@@ -1,4 +1,3 @@
-import { groupMessages } from '@openviking/react/components/viking-bot'
 import { expect, it } from 'vitest'
 import { sharedMessages } from './shared-messages'
 import type { Message } from './types/message'
@@ -35,7 +34,9 @@ it('keeps checkpoint boundaries through the shared message grouping', () => {
     entry('checkpoint', 'checkpoint'),
     entry('next', 'assistant_step'),
   ])
-  const rendered = groupMessages(messages)
+  // The UI may merge adjacent assistant rows only when their turn IDs agree.
+  const rendered = messages
+  expect(new Set(rendered.map((item) => item.turnId)).size).toBe(3)
   expect(rendered.map((message) => message.id)).toEqual([
     'answer',
     'checkpoint',

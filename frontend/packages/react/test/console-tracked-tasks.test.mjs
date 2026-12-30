@@ -6,7 +6,7 @@ import { OpenVikingProvider } from '@openviking/react/client';
 import { mount, ok, settle } from './helpers/module-dom.mjs';
 
 const fetch = async () => ok([]);
-const task = (id) => ({ id, kind: 'command', status: 'running' });
+const task = (id) => ({ id, kind: 'compile', status: 'running' });
 
 function taskService(polls) {
   return {
@@ -24,10 +24,9 @@ function taskService(polls) {
 function terminal(tasks, service, key) {
   return h(Console, {
     key,
-    mode: 'command',
-    trackedTasks: tasks,
-    taskService: service,
-    conversation: { messages: [], composer: false },
+    modes: ['command'],
+    tasks: { tracked: tasks, service },
+    conversation: { messages: [], slots: { composer: false } },
   });
 }
 
@@ -99,5 +98,86 @@ test('the default task stack displays and dismisses host errors', async () => {
     assert.deepEqual(removed, ['request']);
   } finally {
     await view.unmount();
+  }
+});
+
+test('page and child share a task but releasing a page registration keeps the child poll', async () => {
+  const polls = [];
+  const service = taskService(polls);
+  const frame = (outer, inner) =>
+    h(
+      OpenVikingProvider,
+      { fetch },
+      h(
+        TaskNoticeCenter,
+        { service, trackedTasks: outer },
+        terminal(inner, service),
+      ),
+    );
+  const list = [task('one')];
+  const view = await mount(frame(list, list));
+  try {
+    assert.equal(polls.length, 1);
+    await view.render(frame([], list));
+    assert.equal(polls[0].signal.aborted, false);
+    await view.render(frame([], []));
+    assert.equal(polls[0].signal.aborted, true);
+  } finally {
+    await view.unmount();
+  }
+});
+test('changing scope restarts a same-id poll without retaining its prior owner', async () => {
+  const polls = [];
+  const service = taskService(polls);
+  const frame = (scopeKey) =>
+    h(
+      OpenVikingProvider,
+      { fetch },
+      h(Console, {
+        scopeKey,
+        modes: [],
+        tasks: { service, tracked: [task('shared')] },
+      }),
+    );
+  const view = await mount(frame('a'));
+  try {
+    await view.render(frame('b'));
+    assert.equal(polls.length, 2);
+    assert.equal(polls[0].signal.aborted, true);
+    assert.equal(polls[1].signal.aborted, false);
+  } finally {
+    await view.unmount();
+  }
+});
+
+test('an aborted Provider cannot register fresh work on a retained task list', async () => {
+  const polls = [];
+  const service = taskService(polls);
+  const ac = new AbortController();
+  const frame = (id) =>
+    h(
+      OpenVikingProvider,
+      { fetch, signal: ac.signal },
+      h(
+        TaskNoticeCenter,
+        { service, trackedTasks: [task(id)] },
+        terminal([task(id)], service),
+      ),
+    );
+  const view = await mount(frame('A'));
+  try {
+    assert.equal(polls.length, 1);
+    ac.abort();
+    await view.render(frame('B'));
+    assert.ok(polls[0].signal.aborted);
+    assert.equal(polls.length, 1);
+  } finally {
+    await view.unmount();
+  }
+  const early = await mount(frame('C'));
+  try {
+    assert.equal(polls.length, 1);
+  } finally {
+    await early.unmount();
   }
 });

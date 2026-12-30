@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from collections.abc import Sequence
 from contextlib import asynccontextmanager
 from datetime import timezone
 from functools import lru_cache
@@ -710,6 +711,39 @@ class SQLAccountStore(AccountStore):
                 paths = results[user_id]
                 user.frozen_files = json.dumps(paths) if paths else None
         return results
+
+    _MEMBERSHIP_IN_BATCH_SIZE = 500
+
+    async def get_user_memberships(
+        self, account_id: str, user_ids: Sequence[str]
+    ) -> dict[str, UserSummary]:
+        unique_ids = list(dict.fromkeys(user_ids))
+        if not unique_ids:
+            return {}
+        result: dict[str, UserSummary] = {}
+        async with self._session_factory() as session:
+            for offset in range(0, len(unique_ids), self._MEMBERSHIP_IN_BATCH_SIZE):
+                chunk = unique_ids[offset : offset + self._MEMBERSHIP_IN_BATCH_SIZE]
+                rows = (
+                    await session.scalars(
+                        select(User)
+                        .join(
+                            Account,
+                            and_(
+                                Account.service_name == User.service_name,
+                                Account.account_pk == User.account_pk,
+                            ),
+                        )
+                        .where(
+                            User.service_name == self._service_name,
+                            Account.account_id == account_id,
+                            User.user_id.in_(chunk),
+                        )
+                    )
+                ).all()
+                for user in rows:
+                    result[user.user_id] = UserSummary(user_id=user.user_id, role=user.role)
+        return result
 
     async def get_user(self, account_id: str, user_id: str) -> UserSummary | None:
         async with self._session_factory() as session:

@@ -135,10 +135,10 @@ export function usage({ isWindows = false } = {}) {
     "  --harness LIST     Comma-separated harnesses: claude, codex, cursor, trae, trae-cn, trae-cli, zcode, kimicode, codebuddy, qoder, antigravity, copilot, mcode, opencode, pi, dsh, dsh-desktop, cli.",
     "                     Use trae-cli for TraeCode CLI 2.0 (installed through its Codex-compatible plugin format).",
     "                     dsh is the dsh CLI from npm; dsh-desktop is DeepSeek Harness Desktop (macOS and Windows).",
-    "                     cli is the OpenViking CLI (ov), installed from npm. Without --harness: the detected ones and cli.",
+    "                     cli is the OpenViking CLI (ov), installed from npm. An install without --harness: the detected ones and cli.",
     "  --claude-bin LIST  Comma-separated Claude-format CLI commands (default: claude).",
     "  --codex-bin LIST   Comma-separated Codex-format CLI commands (default: codex).",
-    "  --dsh-profile NAME DeepSeek Harness profile to install into (default: web). desktop selects dsh-desktop instead.",
+    "  --dsh-profile NAME DeepSeek Harness profile to install into or uninstall from (default: web). desktop selects dsh-desktop instead.",
     "  --lang LANG        en | zh (default: asked first, with the system locale preselected;",
     "                     with --yes or no terminal, the system locale).",
     "  --source MODE      Advanced: archive (the OpenViking release) | dev (this checkout's plugins).",
@@ -150,10 +150,10 @@ export function usage({ isWindows = false } = {}) {
     "  --user ID          Optional OpenViking user.",
     "  --statusline       Register the Claude Code statusline without asking.",
     "  --no-statusline    Skip the statusline prompt.",
-    "  --uninstall        Remove the Cursor, TRAE, TRAE CN, ZCode, Kimi Code, CodeBuddy Code, Qoder CLI, Antigravity, GitHub Copilot and MiniMax Code integrations,",
-    "                     plus any legacy TraeCode CLI hook config. Claude Code, Codex, OpenCode,",
-    "                     pi, dsh and dsh-desktop are removed with the commands the install prints at the end.",
-    "  --yes, -y          Ask nothing: use defaults and install without asking for confirmation.",
+    "  --uninstall        Remove OpenViking from the --harness ones; without --harness, asks, with those that have it",
+    "                     preselected. --harness is required with --yes or no terminal. cli is removed only when",
+    "                     selected; ovcli.conf is kept.",
+    "  --yes, -y          Ask nothing: use defaults and go ahead without asking for confirmation.",
   ];
   if (isWindows) {
     lines.push("  --install-node     Install Node.js without asking when it is missing or too old.");

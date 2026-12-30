@@ -73,7 +73,7 @@ from openviking_cli.utils.config import (
     resolve_config_path,
 )
 from openviking_cli.utils.logger import configure_server_logging
-from openviking_gateway.config import MOUNT_PATH as GATEWAY_MOUNT_PATH
+from openviking_gateway.config import MOUNT_PATHS as GATEWAY_MOUNT_PATHS
 
 logger = get_logger(__name__)
 
@@ -290,10 +290,11 @@ def create_app(
         _dump_body_fn = create_dump_http_body_middleware(
             max_bytes=config.observability.dump_body.max_bytes,
         )
+        _gateway_mount_prefixes = tuple(f"{mount_path}/" for mount_path in GATEWAY_MOUNT_PATHS)
 
         @app.middleware("http")
         async def dump_http_body(request: Request, call_next: Callable):
-            if request.url.path.startswith(GATEWAY_MOUNT_PATH + "/"):
+            if request.url.path.startswith(_gateway_mount_prefixes):
                 return await call_next(request)
             return await _dump_body_fn(request, call_next)
 
@@ -641,7 +642,8 @@ def create_app(
         get_openviking_config(), config, lambda: service
     )
     if app.state.gateway_app is not None:
-        # The gateway answers every method and its own WebSocket upgrades below this prefix.
-        app.mount(GATEWAY_MOUNT_PATH, app.state.gateway_app)
+        # The gateway answers every method and its own WebSocket upgrades below these prefixes.
+        for mount_path in GATEWAY_MOUNT_PATHS:
+            app.mount(mount_path, app.state.gateway_app)
 
     return app

@@ -40,7 +40,7 @@ test('opening a nested target expands only its ancestors, loads missing pages an
     return h(VikingBotInteraction, {
       request: {
         kind: 'target',
-        initialUri: selected,
+        defaultUri: selected,
         directoryPicker: {
           rows,
           operations: {

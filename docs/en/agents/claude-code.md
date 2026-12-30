@@ -101,6 +101,24 @@ Set them in `ovcli.conf` or in the environment; a changed setting takes effect i
 
 Memories are filed under a peer derived from the repository you work in; see [Workspace peer](../reference/config/client.md#workspace-peer). To give a directory that is not a repository its own memory, create `.openviking/config.json` in it containing `{"version": 1, "peer": {"id": "my-project"}}`.
 
+## Uninstall
+
+Run:
+
+::: code-group
+
+```bash [macOS / Linux]
+curl -fsSL https://openviking.ai/install | bash -s -- --uninstall --yes --harness claude
+```
+
+```powershell [Windows PowerShell (Beta)]
+& ([scriptblock]::Create((irm https://openviking.ai/install.ps1))) --uninstall --yes --harness claude
+```
+
+:::
+
+Uninstall removes the `openviking-memory` plugin, the `openviking` marketplace, and OpenViking's statusline and marketplace auto-update entries in `~/.claude/settings.json`; restart Claude Code to finish. `~/.openviking/ovcli.conf` and other configuration are preserved.
+
 ## Troubleshooting
 
 | Issue | Cause | Solution |

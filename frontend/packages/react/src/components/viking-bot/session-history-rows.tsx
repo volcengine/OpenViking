@@ -1,4 +1,3 @@
-import { DropdownItem } from '../../shared/primitives/dropdown/index.js';
 import { SessionHistoryMenu } from './session-history-menu.js';
 import type { Locale } from '../../shared/locale.js';
 import type { VikingBotSession, VikingBotSessions } from './capabilities.js';
@@ -47,9 +46,9 @@ export function renderSessionHistoryRows({
   };
   return (
     <ul role="none">
-      {sessions.items.map((session) => {
+      {sessions.items?.map((session) => {
         const date = new Date(session.updatedAt ?? '');
-        const current = sessions.currentId === session.id || undefined;
+        const current = sessions.activeKey === session.id || undefined;
         const content = (
           <>
             <span title={session.title}>{session.title}</span>
@@ -60,13 +59,15 @@ export function renderSessionHistoryRows({
         );
         return (
           <li key={session.id} role="none">
-            <DropdownItem
+            <button
+              type="button"
+              role="menuitem"
               className="ov-viking-bot__history-option"
               aria-current={current}
               onClick={() => onSelect(session.id)}
             >
               {content}
-            </DropdownItem>
+            </button>
             <SessionHistoryMenu
               session={session}
               sessions={sessions}

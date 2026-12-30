@@ -7,8 +7,11 @@ Reference: bot/vikingbot/agent/loop.py AgentLoop structure
 """
 
 import asyncio
+import hashlib
 import json
 import re
+import threading
+from collections import OrderedDict
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -68,6 +71,94 @@ logger = get_logger(__name__)
 # Models whose max output tokens is BELOW this value (e.g. gpt-4o-mini at 16384)
 # must set `vlm.max_tokens` in ov.conf to their own limit to override this default.
 _DEFAULT_EXTRACTION_MAX_OUTPUT_TOKENS = 32768
+
+
+# Compiled prompt-schema artifacts depend only on static inputs. Reuse the base
+# generator/model across commits, but keep every request-scoped object out of the
+# cache (notably ExtractionOutputContext and provider-extended model subclasses).
+_PROMPT_SCHEMA_CACHE_MAX = 8
+_PROMPT_SCHEMA_CACHE: "OrderedDict[Tuple[Any, ...], Tuple[Any, Any]]" = OrderedDict()
+_PROMPT_SCHEMA_CACHE_LOCK = threading.RLock()
+
+
+def _fingerprint_value(value: Any) -> Any:
+    if hasattr(value, "model_dump"):
+        return value.model_dump()
+    if isinstance(value, dict):
+        return {str(key): _fingerprint_value(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_fingerprint_value(item) for item in value]
+    return value
+
+
+def _schemas_fingerprint(schemas: List[Any]) -> str:
+    """Return a deterministic fingerprint of the complete schema definitions."""
+    schema_payloads = []
+    for schema in schemas:
+        model_fields = getattr(type(schema), "model_fields", None)
+        if model_fields:
+            schema_payloads.append(
+                {name: _fingerprint_value(getattr(schema, name)) for name in model_fields}
+            )
+        elif hasattr(schema, "model_dump"):
+            schema_payloads.append(schema.model_dump())
+        else:
+            schema_payloads.append(str(schema))
+    payload = json.dumps(
+        schema_payloads,
+        sort_keys=True,
+        ensure_ascii=False,
+        default=str,
+    )
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def _sorted_scope_ids(role_scope: Any, attribute: str) -> Tuple[str, ...]:
+    """Return a stable, complete copy of one role-scope identifier list."""
+    values = getattr(role_scope, attribute, None) if role_scope is not None else None
+    return tuple(sorted(str(value) for value in (values or ())))
+
+
+def _get_or_build_prompt_schema_artifacts(
+    *,
+    schemas: List[Any],
+    output_language: str,
+    output_format: str,
+    link_enabled: bool,
+    consolidation: bool,
+    role_scope: Any,
+) -> Tuple[Any, Any, Any]:
+    """Reuse base artifacts across requests when all construction inputs match."""
+    cache_key = (
+        _schemas_fingerprint(schemas),
+        str(output_language),
+        bool(link_enabled),
+        bool(consolidation),
+        _sorted_scope_ids(role_scope, "peer_ids"),
+    )
+    with _PROMPT_SCHEMA_CACHE_LOCK:
+        cached = _PROMPT_SCHEMA_CACHE.get(cache_key)
+        if cached is None:
+            generator = SchemaModelGenerator(
+                schemas,
+                template_context={"language": output_language},
+                consolidation=consolidation,
+            )
+            generator.generate_all_models()
+            cached = (
+                generator,
+                generator.create_structured_operations_model(role_scope),
+            )
+            _PROMPT_SCHEMA_CACHE[cache_key] = cached
+            while len(_PROMPT_SCHEMA_CACHE) > _PROMPT_SCHEMA_CACHE_MAX:
+                _PROMPT_SCHEMA_CACHE.popitem(last=False)
+        else:
+            _PROMPT_SCHEMA_CACHE.move_to_end(cache_key)
+
+    generator, operations_model = cached
+    # Output protocol instances carry request/retry state. Recreate them per run
+    # instead of sharing a global instance across concurrent extraction loops.
+    return generator, operations_model, create_extraction_output_protocol(output_format)
 
 
 @dataclass
@@ -230,18 +321,7 @@ class ExtractLoop:
 
         # 从 provider 获取 schemas（内部自动加载 registry）
         schemas = self.context_provider.get_memory_schemas(self.ctx)
-
-        # 初始化 schema 生成器（使用 schemas 而非 registry）
         output_language = self.context_provider.get_output_language()
-        self.schema_model_generator = SchemaModelGenerator(
-            schemas,
-            template_context={"language": output_language},
-            consolidation=getattr(self.context_provider, "is_consolidation", False),
-            # include_decision_reasoning=(
-            #     type(self.context_provider).__name__ != "PatchMergeContextProvider"
-            # ),
-        )
-        self.schema_model_generator.generate_all_models()
 
         # Resolve global link support before generating the operations model.
         config = get_openviking_config()
@@ -257,9 +337,24 @@ class ExtractLoop:
         # 预计算 operations_model
         role_scope = self._isolation_handler.get_read_scope() if self._isolation_handler else None
 
-        self._operations_model = self.schema_model_generator.create_structured_operations_model(
-            role_scope
+        output_format = getattr(config.memory, "extraction_output_format", "python")
+        consolidation = getattr(self.context_provider, "is_consolidation", False)
+        (
+            self.schema_model_generator,
+            self._operations_model,
+            self._output_protocol,
+        ) = _get_or_build_prompt_schema_artifacts(
+            schemas=schemas,
+            output_language=output_language,
+            output_format=output_format,
+            link_enabled=self._link_enabled,
+            consolidation=consolidation,
+            role_scope=role_scope,
         )
+
+        # Providers may append request-scoped operation fields (for example
+        # directory_merges) and mutate their own schema inventory. The extension
+        # must run on every request against the cached base model.
         directory_operations: tuple[str, ...] = ()
         extend_model = getattr(type(self.context_provider), "extend_operations_model", None)
         if extend_model is not None:
@@ -271,15 +366,13 @@ class ExtractLoop:
         allowed_tools = tuple(self.context_provider.get_tools())
         self._set_tool_schemas(allowed_tools)
 
-        output_format = getattr(config.memory, "extraction_output_format", "python")
-        self._output_protocol = create_extraction_output_protocol(output_format)
         self._output_context = ExtractionOutputContext(
             operations_model=self._operations_model,
             schemas=tuple(schemas),
             page_id_map=self._extract_context.page_id_map,
             read_file_contents=self.context_provider.read_file_contents,
             link_enabled=self._link_enabled,
-            consolidation=getattr(self.context_provider, "is_consolidation", False),
+            consolidation=consolidation,
             role_scope=role_scope,
             available_tools=allowed_tools,
             template_context={"language": output_language},

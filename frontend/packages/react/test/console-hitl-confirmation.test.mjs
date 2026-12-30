@@ -14,7 +14,11 @@ import {
   tool,
 } from './helpers/console-hitl.mjs';
 
-beforeEach(() => initHitlI18n('en'));
+beforeEach(() =>
+  initHitlI18n('en', {
+    console_hitl_confirmation_title_wiki: 'Wiki review fixture',
+  }),
+);
 
 const source = 'viking://resources/source';
 const target = 'viking://resources/notes_wiki';
@@ -90,7 +94,7 @@ test('complete Wiki answers are reviewed, validated and sent once in tool order'
     await view.start();
     assert.match(
       view.container.querySelector('h3').textContent,
-      /Review the suggested configuration/,
+      /Wiki review fixture/,
     );
     await changeHitlLanguage('zh');
     assert.match(

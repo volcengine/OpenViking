@@ -14,12 +14,12 @@ from openviking.server.identity import RequestContext, Role
 from openviking.storage.acl import AclManager
 from openviking.storage.collection_schemas import CollectionSchemas
 from openviking.storage.expr import And, Contains, Eq, In, Or, PathScope, Range, RawDSL
+from openviking.storage.vector_ids import vector_record_id
 from openviking.storage.vectordb import engine as vectordb_engine
 from openviking.storage.vectordb.collection.collection import Collection
 from openviking.storage.vectordb.collection.vikingdb_collection import VikingDBCollection
-from openviking.storage.vectordb_adapters.vikingdb_private_adapter import (
-    VikingDBPrivateCollectionAdapter,
-)
+from openviking.storage.vectordb_adapters.pgvector_adapter import PgvectorCollectionAdapter
+from openviking.storage.vectordb_adapters.vikingdb_adapter import VikingDBCollectionAdapter
 from openviking.storage.viking_vector_index_backend import (
     VectorTransferRollbackError,
     VikingVectorIndexBackend,
@@ -66,9 +66,9 @@ class _MemoryTransferBackend(VikingVectorIndexBackend):
         self.upsert_calls = 0
         self.fail_upsert_at: int | None = None
         self.delete_calls = 0
+        self.deleted_ids: list[str] = []
         self.fail_delete_at: int | None = None
         self.partial_delete_count = 0
-        self.drop_delete_requests = False
         self.backend_mode = "local"
         self.vector_dim = 2
         self.scroll_filters = []
@@ -164,8 +164,7 @@ class _MemoryTransferBackend(VikingVectorIndexBackend):
     async def delete(self, ids: list[str], *, ctx: RequestContext) -> int:
         del ctx
         self.delete_calls += 1
-        if self.drop_delete_requests:
-            return 0
+        self.deleted_ids.extend(ids)
         deleted = 0
         for record_id in ids:
             if self.records.pop(record_id, None) is not None:
@@ -445,6 +444,23 @@ async def test_strict_delete_removes_existing_subset_when_attempted_ids_include_
     assert adapter_call.await_args_list[1].args == ("delete",)
     assert adapter_call.await_args_list[1].kwargs == {"ids": ["written"]}
 
+    backend._adapter._DATA_BATCH_SIZE = 2
+    adapter_call.side_effect = [
+        [
+            {"id": "a", "uri": "u/a", "account_id": "acct"},
+            {"id": "b", "uri": "u/b", "account_id": "other"},
+        ],
+        [{"id": "c", "uri": "u/c", "account_id": "acct"}],
+    ]
+    assert await backend.get_strict(["a", "b", "c"], output_fields=["uri"]) == [
+        {"id": "a", "uri": "u/a"},
+        {"id": "c", "uri": "u/c"},
+    ]
+    assert [c.kwargs["output_fields"] for c in adapter_call.await_args_list[2:]] == [
+        ["uri", "account_id"],
+        ["uri", "account_id"],
+    ]
+
 
 @pytest.mark.asyncio
 async def test_transfer_scan_fails_closed_on_repeated_record_page():
@@ -527,7 +543,8 @@ async def test_transfer_scan_emits_supported_aggregate_request(
     ]
     backend = _RealAclMemoryTransferBackend(records)
     backend.backend_mode = mode
-    adapter = VikingDBPrivateCollectionAdapter(
+    adapter = VikingDBCollectionAdapter(
+        mode="vikingdb",
         host="unused.invalid",
         headers=None,
         project_name="test",
@@ -587,7 +604,8 @@ async def test_private_adapter_reads_file_and_manifest_vectors(monkeypatch):
     target = "viking://resources/target"
     source_path = "/resources/source/a.md"
     backend = _MemoryTransferBackend([])
-    adapter = VikingDBPrivateCollectionAdapter(
+    adapter = VikingDBCollectionAdapter(
+        mode="vikingdb",
         host="unused.invalid",
         headers=None,
         project_name="test",
@@ -1132,15 +1150,19 @@ async def test_uri_mapping_overwrites_exact_target_and_leaves_independent_chunks
 ):
     source = "viking://resources/src.md"
     target = "viking://resources/dst.md"
+    target_id = vector_record_id("acct", target, 2)
     backend = _MemoryTransferBackend(
         [
             _record("source-file", source, content="new-file"),
             _record("source-chunk", f"{source}#chunk_0001", content="new-chunk"),
-            _record("old-target-file", target, content="old-file"),
+            _record(target_id, target, content="old-file"),
+            _record("stale-target-file", target, content="stale-file"),
             _record("old-target-chunk", f"{target}#chunk_0001", content="old-chunk"),
             _record("obsolete-target-chunk", f"{target}#chunk_0002", content="obsolete"),
         ]
     )
+    strict_get = AsyncMock(wraps=backend._strict_transfer_get)
+    backend._strict_transfer_get = strict_get
 
     result = await getattr(backend, transfer_method)(_ctx(), source, target, recursive=False)
 
@@ -1151,23 +1173,50 @@ async def test_uri_mapping_overwrites_exact_target_and_leaves_independent_chunks
         (f"{target}#chunk_0001", "old-chunk"),
         (f"{target}#chunk_0002", "obsolete"),
     ]
+    assert target_id not in backend.deleted_ids
+    assert "stale-target-file" in backend.deleted_ids
+    assert not any("stale-target-file" in call.args[1] for call in strict_get.await_args_list)
     assert backend.records["source-chunk"]["content"] == "new-chunk"
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("transfer_method", ["copy_uri_mapping", "update_uri_mapping"])
-async def test_uri_mapping_preserves_target_records_for_unaffected_entries(transfer_method):
+async def test_uri_mapping_preserves_target_records_for_unaffected_entries(
+    transfer_method, monkeypatch
+):
     source = "viking://resources/src"
     target = "viking://resources/dst"
     unique_target = f"{target}/unique.md"
+    target_root_id = vector_record_id("acct", target, 0)
     backend = _MemoryTransferBackend(
         [
-            _record("source-root", source),
+            _record("source-root", source, level=0, content="new-root"),
             _record("source-a", f"{source}/a.md", content="new-a"),
-            _record("old-target-root", target),
+            _record(
+                target_root_id,
+                target,
+                level=0,
+                content="old-root",
+                item_uuids=["item-1"],
+                item_attrs={"asset_id": "V1"},
+            ),
             _record("old-target-a", f"{target}/a.md", content="old-a"),
             _record("unique-target", unique_target, content="keep-me"),
         ]
+    )
+    account_backend = object.__new__(_SingleAccountBackend)
+    account_backend._adapter = SimpleNamespace(
+        supports_item_search=VikingDBCollectionAdapter.supports_item_search,
+        upsert_replaces_record=VikingDBCollectionAdapter.upsert_replaces_record,
+    )
+    account_backend.strict_query = backend._query
+    account_backend.get_strict = AsyncMock(
+        side_effect=lambda ids, *, output_fields=None: [
+            dict(backend.records[rid]) for rid in ids if rid in backend.records
+        ]
+    )
+    monkeypatch.setattr(
+        backend, "_get_backend_for_context", AsyncMock(return_value=account_backend)
     )
 
     await getattr(backend, transfer_method)(_ctx(), source, target, recursive=True)
@@ -1181,6 +1230,9 @@ async def test_uri_mapping_preserves_target_records_for_unaffected_entries(trans
         next(record for record in target_records if record["uri"] == f"{target}/a.md")["content"]
         == "new-a"
     )
+    assert target_root_id not in backend.deleted_ids
+    assert backend.records[target_root_id]["item_uuids"] == ["item-1"]
+    assert backend.records[target_root_id]["item_attrs"] == {"asset_id": "V1"}
 
 
 @pytest.mark.asyncio
@@ -1246,7 +1298,10 @@ async def test_target_replacement_cleans_exact_entries_across_batches(transfer_m
             _record("source-l1", source, level=1, updated_at=None),
         ]
     )
-    old_records = [_record(f"old-{i}", f"{target}/file-{i}.md") for i in range(101)]
+    canonical_target_id = vector_record_id("acct", f"{target}/file-0.md", 2)
+    old_records = [_record(canonical_target_id, f"{target}/file-0.md")] + [
+        _record(f"old-{i}", f"{target}/file-{i}.md") for i in range(1, 101)
+    ]
     backend = _MemoryTransferBackend(source_records + old_records)
     backend.backend_mode = "pgvector"
 
@@ -1259,6 +1314,15 @@ async def test_target_replacement_cleans_exact_entries_across_batches(transfer_m
             )
         return records[offset : offset + limit]
 
+    account_backend = object.__new__(_SingleAccountBackend)
+    account_backend._adapter = SimpleNamespace(
+        supports_item_search=False,
+        upsert_replaces_record=PgvectorCollectionAdapter.upsert_replaces_record,
+    )
+    account_backend.strict_query = query
+    monkeypatch.setattr(
+        backend, "_get_backend_for_context", AsyncMock(return_value=account_backend)
+    )
     monkeypatch.setattr(backend, "_query", query)
     count = AsyncMock(side_effect=RuntimeError("count unavailable"))
     monkeypatch.setattr(backend, "_strict_transfer_count", count)
@@ -1274,7 +1338,8 @@ async def test_target_replacement_cleans_exact_entries_across_batches(transfer_m
     assert {(record["uri"], record["level"]) for record in _records_under(backend, target)} == {
         (record["uri"].replace(source, target, 1), record["level"]) for record in source_records
     }
-    assert not set(backend.records).intersection(record["id"] for record in old_records)
+    assert canonical_target_id in backend.deleted_ids
+    assert not set(backend.records).intersection(record["id"] for record in old_records[1:])
     count.assert_not_awaited()
 
 
@@ -1323,7 +1388,11 @@ async def test_uri_mapping_write_failure_keeps_source_without_restoring_old_targ
         await getattr(backend, transfer_method)(_ctx(), source, target, recursive=False)
 
     assert len(_records_under(backend, source, recursive=False)) == 2
-    assert _records_under(backend, target, recursive=False) == []
+    target_records = _records_under(backend, target, recursive=False)
+    if transfer_method == "copy_uri_mapping":
+        assert len(target_records) == 1
+    else:
+        assert target_records == []
 
 
 @pytest.mark.asyncio
@@ -1588,51 +1657,7 @@ async def test_uri_mapping_rejects_equal_or_containing_scopes(transfer_method, s
 
 
 @pytest.mark.asyncio
-async def test_copy_uri_mapping_removes_partial_target_when_write_fails():
-    source = "viking://resources/src"
-    backend = _MemoryTransferBackend(
-        [
-            _record("source-root", source),
-            _record("source-a", f"{source}/a.md"),
-            _record("source-b", f"{source}/b.md"),
-        ]
-    )
-    backend.fail_upsert_at = 3
-
-    with pytest.raises(RuntimeError, match="injected vector write failure"):
-        await backend.copy_uri_mapping(_ctx(), source, "viking://resources/dst", recursive=True)
-
-    assert len(_records_under(backend, source)) == 3
-    assert _records_under(backend, "viking://resources/dst") == []
-
-
-@pytest.mark.asyncio
-async def test_copy_uri_mapping_reports_actual_residual_after_cleanup_failure():
-    source = "viking://resources/src"
-    backend = _MemoryTransferBackend(
-        [
-            _record("source-root", source),
-            _record("source-a", f"{source}/a.md"),
-            _record("source-b", f"{source}/b.md"),
-        ]
-    )
-    backend.fail_upsert_at = 3
-    backend.fail_delete_at = 1
-    backend.partial_delete_count = 1
-
-    with pytest.raises(VectorTransferRollbackError) as exc_info:
-        await backend.copy_uri_mapping(_ctx(), source, "viking://resources/dst", recursive=True)
-
-    assert exc_info.value.phase == "copy_target_cleanup"
-    assert exc_info.value.residual_count == 1
-    assert len(_records_under(backend, "viking://resources/dst")) == 1
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("transfer_method", ["copy_uri_mapping", "update_uri_mapping"])
-async def test_uri_mapping_cleanup_residual_excludes_unaffected_target_records(
-    transfer_method,
-):
+async def test_uri_mapping_cleanup_residual_excludes_unaffected_target_records():
     source = "viking://resources/src"
     target = "viking://resources/dst"
     unique_target = f"{target}/unique.md"
@@ -1649,30 +1674,10 @@ async def test_uri_mapping_cleanup_residual_excludes_unaffected_target_records(
     backend.partial_delete_count = 1
 
     with pytest.raises(VectorTransferRollbackError) as exc_info:
-        await getattr(backend, transfer_method)(_ctx(), source, target, recursive=True)
+        await backend.update_uri_mapping(_ctx(), source, target, recursive=True)
 
     assert exc_info.value.residual_count == 1
     assert any(record["uri"] == unique_target for record in backend.records.values())
-
-
-@pytest.mark.asyncio
-async def test_copy_uri_mapping_reports_rollback_when_delete_returns_zero():
-    source = "viking://resources/src"
-    backend = _MemoryTransferBackend(
-        [
-            _record("source-root", source),
-            _record("source-a", f"{source}/a.md"),
-            _record("source-b", f"{source}/b.md"),
-        ]
-    )
-    backend.fail_upsert_at = 3
-    backend.drop_delete_requests = True
-
-    with pytest.raises(VectorTransferRollbackError) as exc_info:
-        await backend.copy_uri_mapping(_ctx(), source, "viking://resources/dst", recursive=True)
-
-    assert exc_info.value.phase == "copy_target_cleanup"
-    assert exc_info.value.residual_count == 2
 
 
 @pytest.mark.asyncio

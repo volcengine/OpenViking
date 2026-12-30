@@ -163,13 +163,14 @@ Manage Streamable HTTP MCP servers, tool catalogs, and Live Context mounts (see 
 |---|---|---|
 | `ov mcps add` | `ov mcps add <json> [-w/--wait] [-p/--uri <uri>]` | Register MCP server(s) from `{"mcpServers": {...}}` JSON |
 | `ov mcps validate` | `ov mcps validate <json>` | Validate connectivity and tool discovery without registering |
-| `ov mcps list` / `show` / `status` / `remove` | `ov mcps list [-p <uri>]`<br>`ov mcps show\|status\|remove <name> [-p <uri>]` | List, inspect, probe, or delete a registered MCP server |
+| `ov mcps list` / `show` / `status` | `ov mcps list [-p <uri>]`<br>`ov mcps show\|status <name> [-p <uri>]` | List, inspect, or probe a registered MCP server |
+| `ov mcps remove` | `ov mcps remove <name> [-p/--uri <uri>] [--unmount]` | Refuse removal with `CONFLICT` if associated mounts exist; `--unmount` deletes their nodes and mount records before removing the server |
 | `ov mcps sync` | `ov mcps sync <name> [-w/--wait] [-p/--uri <uri>]` | Refresh a registered MCP server's tool catalog |
 | `ov mcps find` | `ov mcps find <query> [-n/--limit 10] [-p/--uri <uri>]` | Search registered MCP tool catalogs (`limit` `1`–`100`) |
 | `ov mcps invoke` | `ov mcps invoke <tool-uri> [--args <json>] [--timeout-seconds <sec>]` | Invoke a registered MCP tool |
 | `ov mcps mount` | `ov mcps mount <mcp-tool-uri> <live-context-node-uri> --title <title> [--description <text>] [--timeout-seconds 60] [--args <json>] [-w/--wait]` | Mount an MCP tool as a Live Context Markdown node |
 | `ov mcps unmount` | `ov mcps unmount <live-context-node-uri> [-w/--wait]` | Remove a Live Context mount |
-| `ov mcps mounts` | `ov mcps mounts [--mcp <name>] [--tool <tool>] [--status VALID,REVIEW,INVALID,REMOVED,UNKNOWN] [-p/--uri <uri>]` | List Live Context mounts with optional status/server filters |
+| `ov mcps mounts` | `ov mcps mounts [--mcp <name>] [--tool <tool>] [--status VALID,REVIEW,INVALID,REMOVED,UNKNOWN] [-p/--uri <uri>] [--offset <N>] [--limit <N>]` | List Live Context mounts in both spaces; `--uri` filters by node URI or directory; defaults to offset 0 and limit 100 (maximum 1000) |
 
 ### `ov compile`
 
@@ -178,12 +179,12 @@ Run or save VikingBot Skill compilation jobs (see [Context Compilation](../../fe
 | Command | Signature & Key Options | Purpose |
 |---|---|---|
 | `ov compile` (one-off) | `ov compile --from <uri,...> --to <uri> --skill <uri\|memory> [--instruction <text>] [--args <json>]` | Submit a one-off compilation task (omit `--from` with `--skill memory` to consolidate `--to` in place) |
-| `ov compile` (rules) | `ov compile --to viking://~/memories/rules [--instruction <text>] [--from <uri,...>]` | Supply at least one of `--instruction` or `--from`. Omit `--skill`, `--args` and `--idempotency-key`. |
-| `ov compile --compile-name` | `ov compile --compile-name <name> [--idempotency-key <key>] [--args <json>]` | Execute a saved persistent Compile configuration (reuse `--idempotency-key` across retries; cannot combine with `--from`, `--to`, `--skill`, or `--instruction`) |
+| `ov compile --compile-name` | `ov compile --compile-name <name> [--idempotency-key <key>] [--args <json>]` | Run a saved configuration. Pass `--args '{"is_full_mode":true}'` to force a full compile for this run only. Reuse `--idempotency-key` across retries. Omit `--from`, `--to`, `--skill`, and `--instruction` when running by name. |
 | `ov compile create` | `ov compile create --compile-name <name> --from <uri,...> --to <uri> --skill <uri> [--instruction <text>] [--args <json>]` | Save a named Compile configuration without executing it |
 | `ov compile list` / `get` / `update` | `ov compile list [--compile-name <name>] [--scope account] [--limit 20] [--cursor <c>]`; `ov compile get <name>`; `ov compile update <name> [--auto-update true\|false] [--update-schedule <json>] [--args <json>] [--unset-arg <key>]` | List, inspect, and merge-update saved configurations (sends saved `revision` automatically to detect concurrent edits; `--unset-arg` removes top-level arg keys) |
 | `ov compile runs` | `ov compile runs list <name> [--limit 5] [--cursor <c>]`; `ov compile runs get <name> <task_id>`; `ov compile runs outputs <name> <task_id> [--limit 20] [--cursor <c>]` | Inspect run history, task status, and generated outputs |
 | `ov compile memory` | `ov compile memory [--to viking://~/memories] [--instruction <text>] [--args <json>]` | Consolidate existing memories in place |
+| `ov compile rules` | `ov compile rules [--instruction <text>] [--from <uri,...>]` | Compile rules into the current user's rules directory. Supply `--instruction`, `--from`, or both. |
 
 ## Snapshots and OVPack Transfer
 

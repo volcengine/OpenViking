@@ -87,11 +87,8 @@ test('Console keeps command draft and history above a failed panel and mode swit
 
 test('Console inherits its error slot into a failed panel, preserving toolbar slots and command state', async (t) => {
   t.mock.method(console, 'error', () => {});
-  const errorFallback = h(
-    'aside',
-    { className: 'console-host-error' },
-    'Host console failure',
-  );
+  const errorFallback = () =>
+    h('aside', { className: 'console-host-error' }, 'Host console failure');
   const host = await mountConsole(async () => ok('Saved history'));
   try {
     await host.execute('ov health');

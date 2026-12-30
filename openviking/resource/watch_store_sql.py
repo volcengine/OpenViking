@@ -528,23 +528,38 @@ class SQLWatchStore(WatchStore):
     ) -> list[WatchTask]:
         c = self._tasks.c
         clauses = [self._scope, c.deleted.is_(False), self._authority(authority)]
+        if self.dialect_name == "postgresql" and not authority.root:
+            clauses.extend(
+                [
+                    func.md5(c.account_id) == func.md5(authority.account_id),
+                    func.md5(c.user_id) == func.md5(authority.user_id),
+                ]
+            )
         if active_only:
             clauses.append(c.enabled.is_(True))
         if scope_account_id is not None:
             clauses.append(c.account_id == scope_account_id)
         if target_uri is not None:
             clauses.extend([c.target_uri_hash == _hash(target_uri), c.target_uri == target_uri])
+        # Unscoped list_tasks powers public GET /watches (which strips secrets);
+        # single-URI lookup (target_uri set) still decrypts auth_state for callers.
+        include_private = target_uri is not None
+        columns = (
+            list(self._tasks.c)
+            if include_private
+            else [col for col in self._tasks.c if col.name not in _SECRET_FIELDS]
+        )
         async with self._transaction() as session:
             rows = await self._rows(
                 session,
-                select(*self._tasks.c)
+                select(*columns)
                 .where(*clauses)
                 .order_by(
                     c.created_at.desc(),
                     c.task_id.desc(),
                 ),
             )
-            return [self._task(row) for row in rows]
+            return [self._task(row, include_private=include_private) for row in rows]
 
     async def list_tasks_page(
         self,

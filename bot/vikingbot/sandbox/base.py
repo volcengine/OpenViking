@@ -26,6 +26,8 @@ class SandboxFileInfo:
 class SandboxBackend(ABC):
     """Abstract base class for sandbox backends."""
 
+    supports_working_dir: bool = False
+
     def __init__(self):
         pass
 
@@ -405,8 +407,10 @@ class SandboxBackend(ABC):
         if sandbox_path.resolve() == self.workspace.resolve():
             raise PermissionError("Refusing to remove the sandbox workspace root")
         local = extended_path(sandbox_path)
-        if os.path.exists(local):
+        if os.path.isdir(local) and not os.path.islink(local):
             await asyncio.to_thread(shutil.rmtree, local)
+        elif os.path.lexists(local):
+            await asyncio.to_thread(os.unlink, local)
 
     @staticmethod
     def _ensure_command_succeeded(output: str, operation: str) -> None:

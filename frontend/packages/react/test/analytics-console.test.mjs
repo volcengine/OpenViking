@@ -14,7 +14,7 @@ for (const status of ['completed', 'failed', 'cancelled']) {
         }),
     };
     const analytics = { onEvent: (event) => events.push(event) };
-    const props = { taskService };
+    const props = { tasks: { service: taskService } };
     const host = await mount(
       async () => ok({ task_id: 'private-task', status: 'success' }),
       props,

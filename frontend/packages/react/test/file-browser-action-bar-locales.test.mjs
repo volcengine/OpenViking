@@ -3,7 +3,6 @@ import { test } from 'node:test';
 import { mockAgentConnectCatalog } from './helpers/agent-connect-catalog.mjs';
 import { act, createElement } from 'react';
 import { mount, ok } from './helpers/module-dom.mjs';
-import { FileBrowserActionBar } from '@openviking/react/components/file-browser-action-bar';
 import { FileBrowser } from '@openviking/react/modules/file-browser';
 import { OpenVikingProvider } from '@openviking/react/client';
 import { getI18n, initI18n } from '@openviking/react/i18n';
@@ -15,60 +14,58 @@ globalThis.getComputedStyle = window.getComputedStyle.bind(window);
 const drawerContent = (trigger) =>
   document.getElementById(trigger.getAttribute('aria-controls'));
 
-for (const module of [false, true]) {
-  test(`${module ? 'FileBrowser' : 'FileBrowserActionBar'} keeps its drawer open when the shared language changes`, async (t) => {
-    mockAgentConnectCatalog(t);
-    await initI18n();
-    let imports = 0;
-    const render = (locale, labels) => {
-      const props = {
-        locale,
-        agentConnect: { apiKey: 'demo-key' },
-        onImportResources: () => imports++,
-        renderImportResources: (trigger) =>
+test(`FileBrowser keeps its drawer open when the shared language changes`, async (t) => {
+  mockAgentConnectCatalog(t);
+  await initI18n();
+  let imports = 0;
+  const render = (locale) => {
+    const props = {
+      locale,
+      agentConnect: { apiKey: 'demo-key' },
+      onImportResources: () => imports++,
+      slots: {
+        importResources: ({ trigger }) =>
           createElement('span', { 'data-import-anchor': '' }, trigger),
-        labels: module ? { actionBar: labels } : labels,
-      };
-      return module
-        ? createElement(
-            OpenVikingProvider,
-            { fetch: () => ok([]) },
-            createElement(FileBrowser, props),
-          )
-        : createElement(FileBrowserActionBar, props);
+      },
     };
-    const host = await mount(render('zh-CN', { importResources: undefined }));
-    const row = () =>
-      host.container.querySelector('.ov-file-browser-action-bar');
-    const importButton = () =>
-      row().querySelector('[data-import-anchor] > button');
-    try {
-      const trigger = row().querySelector('button');
-      assert.equal(trigger.textContent, '连接 Agent');
-      assert.equal(importButton().textContent, '导入资源');
-      await act(() => trigger.click());
-      const content = drawerContent(trigger);
-      assert.ok(content);
-      assert.equal(trigger.getAttribute('aria-expanded'), 'true');
-      assert.equal(content.lang, 'zh-CN');
+    return createElement(
+      OpenVikingProvider,
+      { fetch: () => ok([]) },
+      createElement(FileBrowser, props),
+    );
+  };
+  const host = await mount(render('zh-CN', { importResources: undefined }));
+  const row = () => host.container.querySelector('.ov-file-browser-action-bar');
+  const importButton = () =>
+    row().querySelector('[data-import-anchor] > button');
+  try {
+    const trigger = row().querySelector('button');
+    assert.equal(trigger.textContent, '连接 Agent');
+    assert.equal(importButton().textContent, '导入资源');
+    await act(() => trigger.click());
+    const content = drawerContent(trigger);
+    assert.ok(content);
+    assert.equal(trigger.getAttribute('aria-expanded'), 'true');
+    assert.equal(content.lang, 'zh-CN');
 
-      await act(() => getI18n().changeLanguage('en'));
-      assert.ok(drawerContent(trigger) === content);
-      assert.equal(trigger.getAttribute('aria-expanded'), 'true');
-      assert.equal(row().querySelector('button').textContent, 'Connect Agent');
-      assert.equal(importButton().textContent, 'Import resources');
-      assert.equal(content.lang, 'en-US');
+    await act(() => getI18n().changeLanguage('en'));
+    assert.ok(drawerContent(trigger) === content);
+    assert.equal(trigger.getAttribute('aria-expanded'), 'true');
+    assert.equal(row().querySelector('button').textContent, 'Connect Agent');
+    assert.equal(importButton().textContent, 'Import resources');
+    assert.equal(content.lang, 'en-US');
 
-      await host.render(render('en-US', { importResources: '' }));
-      assert.equal(importButton().textContent, '');
-      assert.equal(row().querySelector('button').textContent, 'Connect Agent');
-      await act(() => importButton().click());
-      assert.equal(imports, 1);
-    } finally {
-      await host.unmount();
-    }
-  });
-}
+    await act(() =>
+      initI18n('en', { file_browser_action_bar_import_resources: 'Add file' }),
+    );
+    assert.equal(importButton().textContent, 'Add file');
+    assert.equal(row().querySelector('button').textContent, 'Connect Agent');
+    await act(() => importButton().click());
+    assert.equal(imports, 1);
+  } finally {
+    await host.unmount();
+  }
+});
 
 test('AgentConnect in an open drawer follows i18n independently of Provider and module locale', async (t) => {
   mockAgentConnectCatalog(t);

@@ -18,8 +18,10 @@ test('ScopeCascade owns coordination and reports complete identities and resets'
       option(library + '/' + space + '/user'),
     ],
   };
-  const onChange = (selection) => changes.push(selection);
-  const view = await mount(h(ScopeCascade, { ...api, onChange }));
+  const onSelectionChange = (selection) => changes.push(selection);
+  const view = await mount(
+    h(ScopeCascade, { loaders: api, onSelectionChange }),
+  );
   try {
     assert.deepEqual(changes.at(-1), {
       libraryId: 'a',
@@ -30,16 +32,18 @@ test('ScopeCascade owns coordination and reports complete identities and resets'
     const before = loads;
     await view.render(
       h(ScopeCascade, {
-        ...api,
-        onChange: (selection) => changes.push(selection),
+        loaders: api,
+        onSelectionChange: (selection) => changes.push(selection),
       }),
     );
     assert.equal(loads, before);
     await view.render(
       h(ScopeCascade, {
-        ...api,
-        loadLibraries: async () => [option('b')],
-        onChange,
+        loaders: {
+          ...api,
+          loadLibraries: async () => [option('b')],
+        },
+        onSelectionChange,
       }),
     );
     assert.equal(changes.at(-2), null);

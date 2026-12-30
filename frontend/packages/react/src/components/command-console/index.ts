@@ -1,4 +1,4 @@
-export * from './command-console.js';
+export { CommandConsole } from './command-console.js';
 export type {
   CommandConsoleCommandDefinition,
   CommandConsoleCommandExample,
@@ -30,3 +30,5 @@ export type {
   CommandConsoleWriteResultUriLine,
   CommandConsoleQuickCommand,
 } from './types.js';
+
+export type { ErrorFallbackSlotProps } from '../../shared/error-boundary/types.js';

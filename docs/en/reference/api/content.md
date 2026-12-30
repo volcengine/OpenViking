@@ -185,8 +185,8 @@ Writes a UTF-8 text file with optional optimistic CAS (`expected_timestamp_versi
 |---|---|---|---|---|---|
 | `uri` | Body | string | Yes | — | Target file Viking URI |
 | `content` | Body | string | Yes | — | UTF-8 text content |
-| `mode` | Body | string | No | `"replace"` | `"replace"` overwrites or creates; `"append"` appends or creates; `"create"` aliases `"replace"` |
-| `expected_timestamp_version` | Body | integer | No | `null` | Optimistic CAS version (`>= 0`; `0` valid); verified via fresh backend stat under the write lock |
+| `mode` | Body | string | No | `"replace"` | `"replace"` overwrites or creates; `"append"` appends or creates; `"create"` checks under the write lock and returns `409 ALREADY_EXISTS` if the file exists |
+| `expected_timestamp_version` | Body | integer | No | `null` | Optimistic CAS version (`>= 0`; `0` valid); verified via fresh backend stat under the write lock; incompatible with `"create"` |
 | `wait` | Body | boolean | No | `false` | Wait for file summary/vector refresh (eligible parent refresh still runs asynchronously) |
 | `defer_processing` | Body | boolean | No | `false` | Overrides `wait`; commits file (and optional snapshot) without indexing (`"deferred"`; call `reindex()` later) |
 | `processing_mode` | Body | string | No | `"semantic_and_vectors"` | `"semantic_and_vectors"` or `"vectors_only"` (removed `regenerate_semantics`/`revectorize` flags are rejected) |
@@ -212,7 +212,6 @@ curl -X POST http://localhost:1933/api/v1/content/write \
   -d '{
     "uri": "viking://resources/docs/api.md",
     "content": "# Updated API\n\nFresh content.",
-    "mode": "replace",
     "expected_timestamp_version": 1796601600123,
     "tags": ["team=search", "env=prod"],
     "tag_mode": "replace"

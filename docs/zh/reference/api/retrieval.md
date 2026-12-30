@@ -159,7 +159,7 @@ curl -X POST http://localhost:1933/api/v1/search/search \
 
 `POST /api/v1/search/search` · 权限：`USER / ADMIN`
 
-在单次服务端请求中按 token 预算组装可直接注入的 XML 上下文块（`rendered`），支持有界查询扩展、跨轮去重和可选服务端摘要重写（`mode="context"`）。替代已弃用的 `POST /api/v1/search/recall`（见[会话与记忆 API](memory.md)）。
+在单次服务端请求中按 token 预算组装可直接注入的 XML 上下文块（`rendered`），支持有界查询扩展、跨轮去重和可选服务端摘要重写（`mode="context"`）。
 
 **请求参数**
 

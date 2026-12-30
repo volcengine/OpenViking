@@ -145,7 +145,7 @@ During extraction (not file init), path, body, embedding, and overview templates
 - `get_first_message_time_from_ranges(ranges)`, `get_first_message_time_with_weekday_from_ranges(ranges)` — first source message date (optional weekday; may be empty).
 - `get_year(ranges)`, `get_month(ranges)`, `get_day(ranges)`, `get_timestamp_from_ranges(ranges)` — date parts or compact timestamp (falls back to current time).
 - `get_session_timestamp()`, `get_source_archive_suffix()` — session timestamp and stable archive/scope suffix.
-- `get_event_content(ranges, summary[, ratio_threshold])`, `get_resource_event_content(ranges, summary)` — assembled event body or resource-add event text.
+- `get_event_content(ranges, summary[, ratio_threshold])` assembles the event body.
 
 Error handling: undeclared variables in `description` or `fields[].description` raise `unknown_variable` and abort that extraction batch; missing write-URI placeholders are rejected; embedding/body render errors fall back to plain abstract/content; failed overview renders keep the existing `.overview.md`. For account-level template overrides and allowlists (such as Events bodies), see [Admin and ACL API](../reference/api/admin.md).
 

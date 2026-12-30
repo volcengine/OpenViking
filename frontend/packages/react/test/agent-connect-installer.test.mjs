@@ -40,6 +40,7 @@ test('new plugin installers use edition-specific catalog instructions and copy t
   t.mock.method(globalThis, 'fetch', async () => Response.json(catalog));
 
   let clipboard = '';
+  const events = [];
   let failNext = true;
   Object.defineProperty(navigator, 'clipboard', {
     configurable: true,
@@ -55,11 +56,12 @@ test('new plugin installers use edition-specific catalog instructions and copy t
   });
   const baseUrl = 'https://staging.example/openviking/{{apiKey}}';
   const apiKey = "demo'key${literal}";
-  const view = (isEnterprise) =>
+  const view = (enterprise) =>
     createElement(AgentConnect, {
       baseUrl,
       apiKey,
-      isEnterprise,
+      onCopy: (...args) => events.push(args),
+      enterprise,
     });
   const click = (target) => act(async () => target.click());
   await initI18n('en', {});
@@ -71,8 +73,8 @@ test('new plugin installers use edition-specific catalog instructions and copy t
       items.slice(-4).map((item) => item.textContent),
       ['Doubao Work', 'Qoder', 'CodeBuddy', 'WorkBuddy'],
     );
-    for (const isEnterprise of [false, true]) {
-      await host.render(view(isEnterprise));
+    for (const enterprise of [false, true]) {
+      await host.render(view(enterprise));
       for (const [id, name, restart] of hosts) {
         await click(items.find((item) => item.textContent === name));
         const detail = container.querySelector('.ov-agent-connect__detail');
@@ -99,12 +101,15 @@ test('new plugin installers use edition-specific catalog instructions and copy t
         const complete = detail.querySelector('.ov-agent-connect__copy');
         if (failNext) {
           await click(complete);
+          assert.deepEqual(events, []);
           assert.equal(complete.textContent, 'Copy failed, please try again');
         }
         await click(complete);
         assert.equal(complete.textContent, 'Copied');
         const full = clipboard;
+        assert.deepEqual(events.splice(0), [[]]);
         await click(detail.querySelector('.ov-agent-connect__code-copy'));
+        assert.deepEqual(events.splice(0), [[]]);
         assert.match(
           clipboard,
           /^curl -fsSL --retry 2 https:\/\/openviking\.ai\/install /,
@@ -112,7 +117,7 @@ test('new plugin installers use edition-specific catalog instructions and copy t
         assert.ok(
           clipboard.endsWith(`--url '${baseUrl}' --api-key ${quotedKey}`),
         );
-        const guide = isEnterprise ? 'onboarding-team.md' : 'onboarding.md';
+        const guide = enterprise ? 'onboarding-team.md' : 'onboarding.md';
         assert.equal(full, `${clipboard}\n/agents/en/${guide}\n${restart}`);
         assert.ok(
           detail

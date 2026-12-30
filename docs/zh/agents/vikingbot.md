@@ -24,7 +24,7 @@ description: 运行 OpenViking 内置多渠道 AI Agent（VikingBot）：支持�
 - **主动任务**：**Cron**（一次性、固定间隔或 cron 表达式）与 **Heartbeat**（周期读取工作区 `HEARTBEAT.md`）。
 - **OpenViking 上下文增强**：召回 Resource、Peer Profile（基于可信 `actor_peer_id`）、`events`/`entities`/`preferences` 与可复用 Experience，并将本地会话增量同步至 OpenViking Session 提取长期记忆。注意：`actor_peer_id` 仅限制同一用户下的 peer 集合，真正的多用户隔离需要独立的 OpenViking 用户身份。
 
-> **两个 Gateway 的区别**：**VikingBot Gateway** 承接 Bot 对话与聊天渠道；为 OpenAI/Anthropic 兼容客户端提供带上下文的模型请求代理见 [OpenViking 网关](gateway/overview.md)。
+> **两个 Gateway 的区别**：**VikingBot Gateway** 承接 Bot 对话与聊天渠道；为 OpenAI/Anthropic 兼容客户端提供带上下文的模型请求代理见 [OpenViking 上下文 API](gateway/overview.md)。
 
 ## 安装与共享配置
 

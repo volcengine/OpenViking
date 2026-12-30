@@ -46,7 +46,7 @@ description: 导入资源、临时文件上传、共享资源操作、索引重�
 | `create_parent` | Body | boolean | 否 | `false` | 父目录不存在时自动创建 |
 | `add_type` | Body | string | 否 | `null` | 显式指定 Connector 类型；要求同时传 `path` 和精确 `to`，禁止与 `parent` 或 `temp_file_id` 组合 |
 | `source_name` | Body | string | 否 | `null` | 来源显示名；上传文件省略时使用原始文件名 |
-| `reason` | Body | string | 否 | `""` | 添加原因；非空时走记忆抽取链路并记录资源 URI 引用（后续删除资源仍保留记忆及引用） |
+| `reason` | Body | string | 否 | `""` | 导入原因。普通导入时，若 `instruction` 为空，解析器使用 `reason` 作为处理指令 |
 | `instruction` | Body | string | 否 | `""` | 语义提取处理指令（实验特性） |
 | `processing_mode` | Body | string | 否 | `"semantic_and_vectors"` | `"semantic_and_vectors"` 生成 `.abstract.md`/`.overview.md` 与向量；`"vectors_only"` 跳过 VLM 摘要、保留已有摘要并仅更新文件向量 |
 | `strict` | Body | boolean | 否 | `false` | `false` 仅允许全新空原生目标首次导入部分提交（`status="partial"`、`import_complete=false`、`failed_files`）；已有目标更新遇到失败始终拒绝 |
@@ -76,12 +76,13 @@ description: 导入资源、临时文件上传、共享资源操作、索引重�
 | 私有 TOS / Connector | 快照 URL：`tos_signature`（`X-Tos-Signature`）与 `tos_access`（`X-Tos-Access`）二选一（不持久化）。TOS Connector（`tos://` 不回退内置访问器）：`tos_prefix` 与 `exclude` |
 | 网页爬虫 | `depth`（`> 0` 启用同域 BFS + trafilatura 提取）、`max_pages`、`include_paths` / `exclude_paths`（路径前缀匹配，如 `"/docs/"`）、`allow_external_links`、`skip_download_links`（默认 `true`） |
 | 整站导入 | `site`（`true`/`false`）以及 `max_pages` 等 `webfeed` 覆盖参数 |
-| 飞书 / Lark | `feishu_access_token`（用户 token）、`feishu_refresh_token`（用户 token Watch，可同时传入 `feishu_app_id` + `feishu_app_secret`，否则由匹配的服务端 `FEISHU_APP_ID`/`FEISHU_APP_SECRET` 或 `ov.conf` `feishu.*` 刷新）、`feishu_app_id`（请求级应用导入，需宿主提供 Client Assertion）、`lark_file: {"tenant_access_token": "..."}`（一次性单文档，与用户 token 互斥）、`feishu_recursive`（递归 Wiki 子节点）、`feishu_max_download_bytes`（默认每次导入 1 GiB） |
+| 飞书 / Lark | `feishu_access_token`（用户 token）、`feishu_refresh_token`（用户 token Watch，可同时传入 `feishu_app_id` + `feishu_app_secret`，否则由匹配的服务端 `FEISHU_APP_ID`/`FEISHU_APP_SECRET` 或 `ov.conf` `feishu.*` 刷新）、`feishu_app_id`（请求级应用导入，需宿主提供 Client Assertion）、`lark_file: {"tenant_access_token": "..."}`（一次性单文档，与用户 token 互斥）、`feishu_preflight`（布尔值，默认 `false`；开启入队前远端预检，预检不自动重试）、`feishu_recursive`（递归 Wiki 子节点）、`feishu_expand_mentions`（布尔值，默认 `false`；适用于内置飞书解析器处理的单文档、目录及递归 Wiki，选择 Understanding 后开启此项会报参数错误；开启后将 Docx 人员提及解析为姓名和邮箱，字段/权限不可用时保留原 `@open_id`）、`feishu_max_download_bytes`（默认每次导入 1 GiB） |
 
 **契约规则**：
 - **目标作用域**：支持 `viking://resources/...`、个人目录别名 `viking://~/resources/...`、`viking://user/{user_id}/resources/...` 与 `viking://user/{user_id}/peers/{peer_id}/resources/...`（`user_id`/`peer_id` 须为安全单段标识，禁止 `/`, `.`, `..`, `:`, `+`；拒绝无 uid 的 `viking://user/resources/...`）。省略 `to` 与 `parent` 时回退用户或服务端 `add_targets.resource_uri`。写权限在入队前校验；不可读同名冲突自动追加 `_1`、`_2`。
 - **飞书与凭据**：Mindnote 需 `mindnote:node:read`（图片下载需 `docs:document.media:download`，无权限时保留正文与原图链接）；Slides 导出为 PPTX（超时 120 秒）；私有域名须配置 `feishu.oauth_base_url`。Watch 私有凭据保存在服务端私有 Watch 状态中（仅在开启 VikingFS 文件加密时静态加密）。直接编辑纯文本请使用[内容 API](content.md)。
 - **非严格首次导入**：`strict=false` 下仅全新空预占的原生目标允许部分提交；零成功文件、根节点/鉴权失败或已有目标更新的任意失败均拒绝整轮导入。嵌套 ZIP 失败以 `bundle.zip/path/to/file` 形式上报。
+- **飞书流控与重试**：入队前预检默认关闭，远端权限与内容错误由后台任务返回。后台导入按飞书域名与凭据身份（应用 ID、显式 tenant token 或用户 token）共享进程内 FIFO 并发 AIMD 窗口（上限由集群配置 `feishu.max_concurrent` 控制，默认 `4`）与冷却时间。仅自动重试 GET 的限流（HTTP 429、`99991400`、下载 `1061045`）和瞬态错误（非限流瞬态错误最多退避 3 次），单次 API 准入与重试总预算为 60 秒，并遵守 `Retry-After` / `X-OGW-RateLimit-Reset` 恢复头；`POST` 等写操作不自动重放。`wait=true` 会等待后台重试。普通单文档仍可能在提交阶段创建 Understanding 任务，其内部飞书调用不受本机窗口控制。
 
 **请求示例**
 
@@ -111,7 +112,7 @@ curl -X POST http://localhost:1933/api/v1/resources \
 }
 ```
 
-**返回字段**：`status`（原生导入为 `"success"`，Connector 导入为 `"accepted"`，非严格首次导入部分成功为 `"partial"` 并附带 `import_complete: false` 与 `failed_files`）、`root_uri`（直达外部 Understanding 解析出标题前可能省略）、`task_id`。`wait=false` 时 `"success"` 或 `"accepted"` 均不代表处理完成，须轮询 `GET /api/v1/tasks/{task_id}`（见[系统与任务 API](system-and-ops.md)）至 `completed` 并处理 `failed`/`cancelled`（Git 导入阶段含 `queued`、`fetching`、`parsing`、`finalizing`、`processing_queue`）。常见错误：`400 INVALID_ARGUMENT`/`INVALID_URI`、`403 PERMISSION_DENIED`、`409 CONFLICT`。
+**返回字段**：`status`（原生导入为 `"success"`，Connector 导入为 `"accepted"`，非严格首次导入部分成功为 `"partial"` 并附带 `import_complete: false` 与 `failed_files`）、`root_uri`（目标需在后台确定时，提交响应省略该字段）、`task_id`。不创建 Watch 的飞书导入关闭预检、未传 `to` 且来源名称尚未知时，会在后台读取来源后确定目标；不使用 Understanding 的导入也适用。最终 `root_uri` 从已完成任务的结果中获取。`wait=false` 时 `"success"` 或 `"accepted"` 均不代表处理完成，须轮询 `GET /api/v1/tasks/{task_id}`（见[系统与任务 API](system-and-ops.md)）至 `completed` 并处理 `failed`/`cancelled`（Git 导入阶段含 `queued`、`fetching`、`parsing`、`finalizing`、`processing_queue`）。常见错误：`400 INVALID_ARGUMENT`/`INVALID_URI`、`403 PERMISSION_DENIED`、`409 CONFLICT`。
 
 **SDK**：Python `client.add_resource(path, to=..., parent=..., wait=..., options=...)` · TypeScript `client.addResource(source, options)` · Go `client.AddResource(ctx, path, opts)`（SDK 自动上传本地文件与目录）。
 
@@ -128,7 +129,7 @@ curl -X POST http://localhost:1933/api/v1/resources \
 | 参数 | 位置 | 类型 | 必填 | 默认值 | 说明 |
 |---|---|---|---|---|---|
 | `file` | Body | UploadFile | 是 | — | 本地文件（`multipart/form-data`；直接 HTTP 导入本地目录需先打包为 `.zip`） |
-| `upload_mode` | Body | string | 否 | `"local"` | `"local"`（单节点）或 `"shared"`（分布式共享存储，返回 `shared_<upload_id>`，同账号在 `server.temp_upload.ttl_seconds` 默认 12 小时内可重复消费） |
+| `upload_mode` | Body | string | 否 | `"local"` | `"local"`（单节点）或 `"shared"`（分布式共享存储，返回 `shared_<upload_id>`，上传者本人在 `server.temp_upload.ttl_seconds` 默认 2d 内可重复消费；内容位于用户 temp 桶并按日桶清理） |
 | `telemetry` | Body | boolean | 否 | `false` | 是否返回操作遥测数据 |
 
 **请求示例**
@@ -151,7 +152,7 @@ curl -X POST http://localhost:1933/api/v1/resources/temp_upload \
 }
 ```
 
-**返回字段**：`temp_file_id`（`local` 模式返回 `upload_<id>.<ext>`，`shared` 模式返回 `shared_<upload_id>`，传入 `POST /api/v1/resources`）。`api_key` 模式下该接口仅接受 user/admin API Key，ROOT Key 在解析上传正文前即返回 `403`（`dev` 模式默认 ROOT 仍支持普通上传；ROOT 全量恢复须改用 `POST /api/v1/admin/full-restore/upload`，见 [OVPack API](ovpack.md)）。常见错误：`400 INVALID_ARGUMENT`、`401 UNAUTHENTICATED`、`403 PERMISSION_DENIED`、`413`（超过体积上限）。
+**返回字段**：`temp_file_id`（`local` 模式返回 `upload_<id>.<ext>`，`shared` 模式返回 `shared_<YYYYMMDD>-<uuid>`，传入 `POST /api/v1/resources`）。shared 上传位于 `viking://buckets/temp/{user_id}/{YYYY}/{MM}/{DD}/up-{uuid}/`。`api_key` 模式下该接口仅接受 user/admin API Key，ROOT Key 在解析上传正文前即返回 `403`（`dev` 模式默认 ROOT 仍支持普通上传；ROOT 全量恢复须改用 `POST /api/v1/admin/full-restore/upload`，见 [OVPack API](ovpack.md)）。常见错误：`400 INVALID_ARGUMENT`、`401 UNAUTHENTICATED`、`403 PERMISSION_DENIED`、`413`（超过体积上限）。
 
 **SDK**：本地路径由 Python（`ovcli.conf` 中设置 `upload.mode = "shared"`）、TypeScript 与 Go（`Config{UploadMode: "shared"}`）SDK 自动调用。
 

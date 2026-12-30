@@ -18,6 +18,7 @@ If you are trying OpenViking for the first time, run the [Quickstart](quickstart
 | Query live external system state | Mount remote MCP tools as searchable Live Context nodes | [Live Context](../features/live-context.md) |
 | Enforce mandatory constraints during tasks | Compile policies into Rules and recall applicable requirements | [Rules (Beta)](../features/rules.md) |
 | Distill sources into readable knowledge | Incrementally compile sources into a wiki, knowledge graph, or report | [Context Compilation](../features/context-compilation.md) |
+| Ingest 3D, CAD, and multimodal sources with detail | Parse STEP, DWG, audio/video, and 38 other formats into Markdown + JSON artifacts via Understanding API | [Multimodal Content Understanding](../features/understanding-api.md) |
 | Isolate teams, share directories, and protect secrets | Account/User/Peer boundaries, directory ACLs, and versioned Privacy masking | [Tenants, Users, and Peer Isolation](../features/tenancy-and-peers.md) · [Access Control](../features/access-control.md) |
 
 ## Context Types
@@ -41,7 +42,7 @@ Every item is addressed by a `viking://` URI. Read directly when you know the pa
 | **CLI & Web Studio** | Terminal operations in [CLI Setup](cli.md) (`ov`), and visual browsing, retrieval inspection, and task monitoring in [Web Studio](studio.md). |
 | **Existing Agent** | Adding shared context and memory to coding agents and frameworks. Capture, commit, and recall behavior varies by plugin. See [Agent Onboarding](../agents/onboarding.md) and [Agent Integrations](../agents/overview.md). |
 | **VikingBot** | Built-in agent for Q&A and tool tasks; used directly in the [Quickstart](quickstart.md). |
-| **Gateway** | Proxying model requests from API-key clients to add memory and OpenViking tools without writing a plugin. See [Gateway Overview](../agents/gateway/overview.md). |
+| **Context API** | Proxying model requests from API-key clients to add memory and OpenViking tools without writing a plugin. See [OpenViking Context API](../agents/gateway/overview.md). |
 | **SDK / HTTP** | Controlling ingestion, retrieval, sessions, and administration from your own application. See [API Overview](../reference/api/overview.md). |
 
 ## Deployment Modes

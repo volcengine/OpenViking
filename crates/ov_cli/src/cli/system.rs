@@ -26,6 +26,15 @@ pub(crate) enum TaskCommands {
         #[arg(long, value_name = "status")]
         status: Option<String>,
     },
+    /// Emit a durable task
+    Emit {
+        /// Task type to emit, for example directory_expire
+        #[arg(long, value_name = "type")]
+        task_type: String,
+        /// Task arguments as key:value pairs or a JSON object
+        #[arg(long, value_name = "args")]
+        args: Option<String>,
+    },
     /// Watch task management (auto-refresh subscriptions)
     Watch {
         #[command(subcommand)]

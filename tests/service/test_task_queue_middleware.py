@@ -652,9 +652,7 @@ async def test_worker_exception_ack_policy(tracked_queue, monkeypatch, worker, f
         else:
             await asyncio.wait_for(queue.dequeue(), timeout=2)
     else:
-        manager = QueueManager(object())
-        manager._poll_interval = 0.001
-        manager._REQUEUE_POLL_INTERVAL = 0.001
+        manager = QueueManager(object(), idle_poll_interval_seconds=0.001)
         await asyncio.wait_for(manager._worker_async_concurrent(queue, stop, 2), 1)
 
     acks = [call for call in transport.write.await_args_list if call.args[0].endswith("/ack")]

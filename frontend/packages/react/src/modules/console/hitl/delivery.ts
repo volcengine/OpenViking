@@ -1,4 +1,5 @@
-import type { VikingBotInteractionAnswer } from '../../../components/viking-bot/index.js';
+import type { VikingBotInteractionAnswer } from '../../../components/viking-bot/interaction/types.js';
+
 import type { VikingBotMessage } from '../../../components/viking-bot/model.js';
 import { formatAnswers } from './answers.js';
 import type { HitlGroup } from './types.js';

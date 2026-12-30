@@ -4,12 +4,14 @@ import test from 'node:test';
 import { execFileSync } from 'node:child_process';
 import hostI18next from 'i18next';
 
-test('VikingBot default labels capture the language on first read', async (t) => {
+test('VikingBot resolves labels for the current language without eager translation', async (t) => {
   const { getI18n, initI18n } = await import('@openviking/react/i18n');
   const translate = t.mock.method(getI18n(), 't');
   try {
-    const { DEFAULT_LABELS, DEFAULT_INTERACTION_LABELS, getDefaultLabels } =
+    const { VikingBotComposer } =
       await import('@openviking/react/components/viking-bot');
+    const { mount, settle } = await import('./helpers/module-dom.mjs');
+    const { act, createElement } = await import('react');
     const translatedKeys = translate.mock.calls.map(
       ({ arguments: [key] }) => key,
     );
@@ -20,15 +22,25 @@ test('VikingBot default labels capture the language on first read', async (t) =>
       [],
     );
     await initI18n('en');
-    assert.equal({ ...DEFAULT_LABELS }.send, 'Send');
-    assert.equal(typeof DEFAULT_LABELS.attachmentLimit, 'function');
-    assert.equal(DEFAULT_INTERACTION_LABELS.submit, 'Submit');
-    await getI18n().changeLanguage('zh');
-    assert.equal(DEFAULT_LABELS.send, 'Send');
-    assert.equal(DEFAULT_INTERACTION_LABELS.submit, 'Submit');
-    assert.equal(getDefaultLabels().send, '发送');
-    await getI18n().changeLanguage('en');
-    assert.equal(getDefaultLabels().send, 'Send');
+    const view = await mount(createElement(VikingBotComposer, { onSend() {} }));
+    try {
+      const send = () =>
+        view.container
+          .querySelector('.ov-viking-bot__submit')
+          ?.getAttribute('aria-label');
+      for (let step = 0; step < 120 && !send(); step++) await settle();
+      assert.equal(send(), 'Send');
+      await act(async () => {
+        await getI18n().changeLanguage('zh');
+      });
+      assert.equal(send(), '发送');
+      await act(async () => {
+        await getI18n().changeLanguage('en');
+      });
+      assert.equal(send(), 'Send');
+    } finally {
+      await view.unmount();
+    }
   } finally {
     await initI18n('zh');
   }
@@ -44,8 +56,6 @@ test('the i18n subpath configures components without changing the host instance'
   const hostStore = hostI18next.store;
   const { initI18n, getI18n } = await import('@openviking/react/i18n');
   const root = await import('@openviking/react');
-  const { getOpenVikingDirectoryTourSteps } =
-    await import('@openviking/react/components/directory-tour');
   assert.equal('initI18n' in root, false);
   assert.equal('getI18n' in root, false);
   assert.throws(() => import.meta.resolve('@openviking/react/i18n/instance'), {
@@ -62,12 +72,57 @@ test('the i18n subpath configures components without changing the host instance'
     { cwd: import.meta.dirname, encoding: 'utf8' },
   ).trim();
   assert.equal(initialLanguage, 'zh');
-  await initI18n('en');
-  assert.match(getOpenVikingDirectoryTourSteps()[0].title, /User memories/);
-  await initI18n('zh');
-  assert.match(getOpenVikingDirectoryTourSteps()[0].title, /用户记忆/);
+  initI18n('en', { immediate: 'Ready' });
+  assert.equal(getI18n().isInitialized, true);
+  assert.equal(getI18n().t('immediate'), 'Ready');
+  assert.equal(getI18n().language, 'en');
+  initI18n('zh');
+  assert.equal(getI18n().language, 'zh');
   assert.equal(hostI18next.store, hostStore);
   assert.equal(hostI18next.language, 'en');
   assert.equal(hostI18next.options.defaultNS, 'host');
   assert.equal(hostI18next.t('welcome'), 'Host English');
+});
+
+test('ErrorContent built-in details labels follow initI18n language switches', async () => {
+  const { initI18n } = await import('@openviking/react/i18n');
+  const { ErrorContent } =
+    await import('@openviking/react/components/error-content');
+  const { mount } = await import('./helpers/module-dom.mjs');
+  const { act, createElement } = await import('react');
+  try {
+    await initI18n('en');
+    const view = await mount(
+      createElement(ErrorContent, {
+        size: 'inline-card',
+        title: 'Request failed',
+        details: 'HTTP 503',
+      }),
+    );
+    try {
+      const toggle = () =>
+        view.container.querySelector('.ov-error-content__details-toggle');
+      assert.equal(toggle()?.textContent, 'View details');
+      await act(() => toggle()?.click());
+      assert.equal(toggle()?.textContent, 'Hide details');
+      assert.equal(
+        view.container.querySelector('.ov-error-content__details-title')
+          ?.textContent,
+        'Diagnostics',
+      );
+      await act(async () => {
+        await initI18n('zh');
+      });
+      assert.equal(toggle()?.textContent, '收起详情');
+      assert.equal(
+        view.container.querySelector('.ov-error-content__details-title')
+          ?.textContent,
+        '诊断信息',
+      );
+    } finally {
+      await view.unmount();
+    }
+  } finally {
+    await initI18n('zh');
+  }
 });

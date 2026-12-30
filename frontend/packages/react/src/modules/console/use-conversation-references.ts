@@ -3,6 +3,7 @@ import { createOvClient } from '../../client/client.js';
 import { useOvClient, useOvSignal } from '../../client/provider.js';
 import type { OvClient, OvRequestOptions } from '../../client/types.js';
 import type { VikingBotReferences } from '../../components/viking-bot/index.js';
+
 import type { ConsoleChatOptions } from './types.js';
 import { useDirectoryTree } from '../../shared/directory-tree/use-directory-tree.js';
 import { mentionSearchRows, MENTION_ROOT } from './mention-search.js';
@@ -34,7 +35,7 @@ export function useConversationReferences({
   const [fallback] = useState(createOvClient);
   const client = directoryClient ?? inheritedClient ?? fallback;
   const {
-    baseURL,
+    baseUrl,
     apiKey,
     accountId,
     userId,
@@ -46,11 +47,11 @@ export function useConversationReferences({
       client,
       scopeKey,
       enabled,
-      options: { baseURL, apiKey, accountId, userId, resourceId, signal },
+      options: { baseUrl, apiKey, accountId, userId, resourceId, signal },
     }),
     [
       client,
-      baseURL,
+      baseUrl,
       apiKey,
       accountId,
       userId,
@@ -162,7 +163,7 @@ export function useConversationReferences({
             expanded: row.hasChildren ? !hidden?.has(row.uri) : undefined,
           }))
       : tree.rows,
-    selected,
+    value: selected,
     onChange,
     onOpenChange,
     onQueryChange: setQuery,
@@ -175,7 +176,7 @@ export function useConversationReferences({
       setSearch(undefined);
       setAttempt((current) => current + 1);
     },
-    isLoading: keyword ? !result : !tree.isReady && tree.isInitializing,
+    loading: keyword ? !result : !tree.isReady && tree.isInitializing,
     error: keyword ? result?.error : tree.error?.message,
   };
   return {

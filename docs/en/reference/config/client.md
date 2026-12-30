@@ -229,7 +229,7 @@ Resolution order (highest first): environment variables → [workspace layers](#
 
 ### Commit Settings
 
-Shared-loader memory plugins commit before host compaction and at session end. Between those points, the server commits using the session's auto-commit policy applied after the first write:
+Shared-loader memory plugins commit before host compaction and at session end. Between those points, the server commits using the session's auto-commit policy, set before the first write:
 
 | Setting | Environment Variable | Default | Effect |
 |---|---|---|---|

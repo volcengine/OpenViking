@@ -55,7 +55,7 @@ async def read_skill_history(
 ) -> Optional[Dict[str, Any]]:
     """Read history without inventing ownership for pre-existing installations."""
     try:
-        raw = await viking_fs.read(_history_uri(root_uri), ctx=ctx)
+        raw = (await viking_fs.read_file_bytes(_history_uri(root_uri), ctx=ctx)).decode("utf-8")
     except NotFoundError:
         return None
     try:

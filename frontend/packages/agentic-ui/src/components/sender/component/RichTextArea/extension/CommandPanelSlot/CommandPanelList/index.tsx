@@ -2,28 +2,22 @@
  * Copyright (c) 2026 Bytedance, Inc. and its affiliates.
  * SPDX-License-Identifier: MIT
  */
-"use client";
-import { useConfig } from "../../../../../../config-provider";
+'use client';
+import type { Ref } from 'react';
+import { useConfig } from '../../../../../../config-provider';
 
-import type React from "react";
-import {
-  forwardRef,
-  useEffect,
-  useImperativeHandle,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import type React from 'react';
+import { useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 
-import classNames from "clsx";
-import { IconCheck } from "@arco-design/web-react/icon/index.js";
+import classNames from 'clsx';
+import { IconCheck } from '@arco-design/web-react/icon/index.js';
 
 import type {
   commandPanelConfig,
   commandPanelGroup,
   commandPanelItem,
   commandPanelOption,
-} from "../../../interface";
+} from '../../../interface';
 
 /* -------------------------------------------------------------------------- */
 /*                            shared list helpers                             */
@@ -33,27 +27,21 @@ export function getCommandItemKey(item: commandPanelItem) {
   return item.value ?? item.label;
 }
 
-function isGroupedOption(
-  option: commandPanelOption,
-): option is commandPanelGroup[] {
-  return Boolean(option.length) && "items" in (option[0] as object);
+function isGroupedOption(option: commandPanelOption): option is commandPanelGroup[] {
+  return Boolean(option.length) && 'items' in (option[0] as object);
 }
 
-export function normalizeGroups(
-  option?: commandPanelOption,
-): commandPanelGroup[] {
+export function normalizeGroups(option?: commandPanelOption): commandPanelGroup[] {
   if (!option?.length) {
     return [];
   }
-  return isGroupedOption(option)
-    ? option
-    : [{ items: option as commandPanelItem[] }];
+  return isGroupedOption(option) ? option : [{ items: option as commandPanelItem[] }];
 }
 
 export function filterGroups(
   groups: commandPanelGroup[],
   query: string,
-  filter?: commandPanelConfig["filter"],
+  filter?: commandPanelConfig['filter'],
 ): commandPanelGroup[] {
   const q = query.trim().toLowerCase();
   if (!q) {
@@ -90,7 +78,7 @@ export type CommandPanelListProps = {
   /** 搜索关键字，组件内部按 filter 过滤 */
   query?: string;
   /** 自定义过滤逻辑 */
-  filter?: commandPanelConfig["filter"];
+  filter?: commandPanelConfig['filter'];
   /** 选中项回调，group 为该项所属分组（扁平数据时为 undefined） */
   onSelect: (item: commandPanelItem, group?: commandPanelGroup) => void;
   /** 已选中的 value 列表，命中则在行尾显示对勾（用于下钻/多选场景） */
@@ -98,11 +86,11 @@ export type CommandPanelListProps = {
   /** 头部插槽（如下钻面板顶部的搜索框） */
   header?: React.ReactNode;
   /** 自定义单行渲染 */
-  renderItem?: commandPanelConfig["renderItem"];
+  renderItem?: commandPanelConfig['renderItem'];
   /** 自定义分组标题渲染 */
-  renderGroupTitle?: commandPanelConfig["renderGroupTitle"];
+  renderGroupTitle?: commandPanelConfig['renderGroupTitle'];
   /** 空态渲染 */
-  renderEmpty?: commandPanelConfig["renderEmpty"];
+  renderEmpty?: commandPanelConfig['renderEmpty'];
   /**
    * 无结果时是否仍展示空态面板，默认 `true`。
    * 设为 `false` 时，若同时没有 renderEmpty/header，则整块隐藏面板（用于一级命令面板）。
@@ -120,256 +108,239 @@ export type CommandPanelListProps = {
  * 命令面板的纯展示列表：负责分组渲染、键盘高亮导航、选中对勾。
  * 不含定位与 Suggestion 逻辑，可被一级面板与业务下钻面板共用。
  */
-const CommandPanelList = forwardRef<CommandPanelListRef, CommandPanelListProps>(
-  (props, ref) => {
-    const agenticConfig = useConfig();
-    const prefixCls = agenticConfig.getPrefixCls("sender");
+const CommandPanelList = ({ ref, ...props }: CommandPanelListProps & { ref?: Ref<CommandPanelListRef> }) => {
+  const agenticConfig = useConfig();
+  const prefixCls = agenticConfig.getPrefixCls('sender');
 
-    const {
-      option,
-      query = "",
-      filter,
-      onSelect,
-      selectedValues,
-      header,
-      renderItem,
-      renderGroupTitle,
-      renderEmpty,
-      showEmptyState = false,
-      className,
-    } = props;
+  const {
+    option,
+    query = '',
+    filter,
+    onSelect,
+    selectedValues,
+    header,
+    renderItem,
+    renderGroupTitle,
+    renderEmpty,
+    showEmptyState = false,
+    className,
+  } = props;
 
-    const [activeIndex, setActiveIndex] = useState(0);
-    const listRef = useRef<HTMLDivElement>(null);
+  const [activeIndex, setActiveIndex] = useState(0);
+  const listRef = useRef<HTMLDivElement>(null);
 
-    const groups = useMemo(
-      () => filterGroups(normalizeGroups(option), query, filter),
-      [option, query, filter],
-    );
+  const groups = useMemo(() => filterGroups(normalizeGroups(option), query, filter), [option, query, filter]);
 
-    const flatItems = useMemo(
-      () => groups.flatMap((group) => group.items),
-      [groups],
-    );
+  const flatItems = useMemo(() => groups.flatMap((group) => group.items), [groups]);
 
-    /** flatItems 同序的所属分组映射，用于选中时回传 group */
-    const flatGroups = useMemo(
-      () => groups.flatMap((group) => group.items.map(() => group)),
-      [groups],
-    );
+  /** flatItems 同序的所属分组映射，用于选中时回传 group */
+  const flatGroups = useMemo(() => groups.flatMap((group) => group.items.map(() => group)), [groups]);
 
-    const selectableIndexes = useMemo(
-      () =>
-        flatItems.reduce<number[]>((acc, item, index) => {
-          if (!item.disabled) {
-            acc.push(index);
-          }
-          return acc;
-        }, []),
-      [flatItems],
-    );
-
-    useEffect(() => {
-      setActiveIndex(selectableIndexes[0] ?? 0);
-    }, [selectableIndexes]);
-
-    useEffect(() => {
-      const list = listRef.current;
-      const node = list?.querySelector(
-        `[data-cmd-index="${activeIndex}"]`,
-      ) as HTMLElement | null;
-      if (!list || !node) {
-        return;
-      }
-
-      // 只滚动命令列表，避免 Portal 内的下钻面板带动文档页面滚动。
-      const listRect = list.getBoundingClientRect();
-      const nodeRect = node.getBoundingClientRect();
-      if (nodeRect.top < listRect.top) {
-        list.scrollTop -= listRect.top - nodeRect.top;
-      } else if (nodeRect.bottom > listRect.bottom) {
-        list.scrollTop += nodeRect.bottom - listRect.bottom;
-      }
-    }, [activeIndex]);
-
-    const selectByIndex = (index: number) => {
-      const item = flatItems[index];
-      if (!item || item.disabled) {
-        return;
-      }
-      onSelect(item, flatGroups[index]);
-    };
-
-    const move = (delta: number) => {
-      if (!selectableIndexes.length) {
-        return;
-      }
-      const pos = selectableIndexes.indexOf(activeIndex);
-      const nextPos =
-        (pos + delta + selectableIndexes.length) % selectableIndexes.length;
-      setActiveIndex(selectableIndexes[nextPos] ?? 0);
-    };
-
-    useImperativeHandle(ref, () => ({
-      move,
-      selectActive: () => selectByIndex(activeIndex),
-      onKeyDown: (event) => {
-        if (event.key === "ArrowDown") {
-          move(1);
-          return true;
+  const selectableIndexes = useMemo(
+    () =>
+      flatItems.reduce<number[]>((acc, item, index) => {
+        if (!item.disabled) {
+          acc.push(index);
         }
-        if (event.key === "ArrowUp") {
-          move(-1);
-          return true;
-        }
-        if (event.key === "Enter") {
-          selectByIndex(activeIndex);
-          return true;
-        }
-        return false;
-      },
-    }));
+        return acc;
+      }, []),
+    [flatItems],
+  );
 
-    const isSelected = (item: commandPanelItem) =>
-      Boolean(selectedValues?.includes(getCommandItemKey(item)));
+  useEffect(() => {
+    setActiveIndex(selectableIndexes[0] ?? 0);
+  }, [selectableIndexes]);
 
-    const body = !flatItems.length
-      ? renderEmpty
-        ? renderEmpty(query)
-        : null
-      : (() => {
-          let flatIndex = -1;
-          return groups.map((group, groupIndex) => (
-            <div
-              className={`${prefixCls}-rich-text-area-extension-command-panel-slot-command-panel-list--group`}
-              key={group.key ?? group.title ?? groupIndex}
-            >
-              {group.title ? (
-                renderGroupTitle ? (
-                  renderGroupTitle(group)
-                ) : (
-                  <div
-                    className={`${prefixCls}-rich-text-area-extension-command-panel-slot-command-panel-list--group-title`}
-                  >
-                    {group.title}
-                  </div>
-                )
-              ) : null}
-              {group.items.map((item) => {
-                flatIndex += 1;
-                const index = flatIndex;
-                const active = index === activeIndex;
-                const commonProps = {
-                  onMouseDown: (e: React.MouseEvent) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    selectByIndex(index);
+  useEffect(() => {
+    const list = listRef.current;
+    const node = list?.querySelector(`[data-cmd-index="${activeIndex}"]`) as HTMLElement | null;
+    if (!list || !node) {
+      return;
+    }
+
+    // 只滚动命令列表，避免 Portal 内的下钻面板带动文档页面滚动。
+    const listRect = list.getBoundingClientRect();
+    const nodeRect = node.getBoundingClientRect();
+    if (nodeRect.top < listRect.top) {
+      list.scrollTop -= listRect.top - nodeRect.top;
+    } else if (nodeRect.bottom > listRect.bottom) {
+      list.scrollTop += nodeRect.bottom - listRect.bottom;
+    }
+  }, [activeIndex]);
+
+  const selectByIndex = (index: number) => {
+    const item = flatItems[index];
+    if (!item || item.disabled) {
+      return;
+    }
+    onSelect(item, flatGroups[index]);
+  };
+
+  const move = (delta: number) => {
+    if (!selectableIndexes.length) {
+      return;
+    }
+    const pos = selectableIndexes.indexOf(activeIndex);
+    const nextPos = (pos + delta + selectableIndexes.length) % selectableIndexes.length;
+    setActiveIndex(selectableIndexes[nextPos] ?? 0);
+  };
+
+  useImperativeHandle(ref, () => ({
+    move,
+    selectActive: () => selectByIndex(activeIndex),
+    onKeyDown: (event) => {
+      if (event.key === 'ArrowDown') {
+        move(1);
+        return true;
+      }
+      if (event.key === 'ArrowUp') {
+        move(-1);
+        return true;
+      }
+      if (event.key === 'Enter') {
+        selectByIndex(activeIndex);
+        return true;
+      }
+      return false;
+    },
+  }));
+
+  const isSelected = (item: commandPanelItem) => Boolean(selectedValues?.includes(getCommandItemKey(item)));
+
+  const body = !flatItems.length
+    ? renderEmpty
+      ? renderEmpty(query)
+      : null
+    : (() => {
+        let flatIndex = -1;
+        return groups.map((group, groupIndex) => (
+          <div
+            className={`${prefixCls}-rich-text-area-extension-command-panel-slot-command-panel-list--group`}
+            key={group.key ?? group.title ?? groupIndex}
+          >
+            {group.title ? (
+              renderGroupTitle ? (
+                renderGroupTitle(group)
+              ) : (
+                <div
+                  className={`${prefixCls}-rich-text-area-extension-command-panel-slot-command-panel-list--group-title`}
+                >
+                  {group.title}
+                </div>
+              )
+            ) : null}
+            {group.items.map((item) => {
+              flatIndex += 1;
+              const index = flatIndex;
+              const active = index === activeIndex;
+              const commonProps = {
+                onMouseDown: (e: React.MouseEvent) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  selectByIndex(index);
+                },
+                onMouseEnter: (e: React.MouseEvent) => {
+                  e.preventDefault();
+                  if (!item.disabled) {
+                    setActiveIndex(index);
+                  }
+                },
+                key: getCommandItemKey(item),
+                active,
+                className: classNames(
+                  `${prefixCls}-rich-text-area-extension-command-panel-slot-command-panel-list--item`,
+                  {
+                    [`${prefixCls}-rich-text-area-extension-command-panel-slot-command-panel-list--item-active`]:
+                      active,
+                    [`${prefixCls}-rich-text-area-extension-command-panel-slot-command-panel-list--item-disabled`]:
+                      item.disabled,
                   },
-                  onMouseEnter: (e: React.MouseEvent) => {
-                    e.preventDefault();
-                    if (!item.disabled) {
-                      setActiveIndex(index);
-                    }
-                  },
-                  key: getCommandItemKey(item),
-                  active,
-                  className: classNames(
-                    `${prefixCls}-rich-text-area-extension-command-panel-slot-command-panel-list--item`,
-                    {
-                      [`${prefixCls}-rich-text-area-extension-command-panel-slot-command-panel-list--item-active`]:
-                        active,
-                      [`${prefixCls}-rich-text-area-extension-command-panel-slot-command-panel-list--item-disabled`]:
-                        item.disabled,
-                    },
-                  ),
-                };
+                ),
+              };
 
-                if (renderItem) {
-                  return (
-                    <div data-cmd-index={index} key={commonProps.key}>
-                      {renderItem(item, commonProps)}
-                    </div>
-                  );
-                }
-
+              if (renderItem) {
                 return (
-                  <div
-                    data-cmd-index={index}
-                    key={commonProps.key}
-                    className={commonProps.className}
-                    onMouseDown={commonProps.onMouseDown}
-                    onMouseEnter={commonProps.onMouseEnter}
-                  >
-                    {item.icon ? (
-                      <span
-                        className={`${prefixCls}-rich-text-area-extension-command-panel-slot-command-panel-list--item-icon`}
-                      >
-                        {item.icon}
-                      </span>
-                    ) : null}
-                    <span
-                      className={`${prefixCls}-rich-text-area-extension-command-panel-slot-command-panel-list--item-main`}
-                    >
-                      <span
-                        className={`${prefixCls}-rich-text-area-extension-command-panel-slot-command-panel-list--item-label`}
-                      >
-                        {item.label}
-                      </span>
-                      {item.description ? (
-                        <span
-                          className={`${prefixCls}-rich-text-area-extension-command-panel-slot-command-panel-list--item-description`}
-                        >
-                          {item.description}
-                        </span>
-                      ) : null}
-                    </span>
-                    {item.suffix ? (
-                      <span
-                        className={`${prefixCls}-rich-text-area-extension-command-panel-slot-command-panel-list--item-suffix`}
-                      >
-                        {item.suffix}
-                      </span>
-                    ) : null}
-                    {isSelected(item) ? (
-                      <span
-                        className={`${prefixCls}-rich-text-area-extension-command-panel-slot-command-panel-list--item-check`}
-                      >
-                        <IconCheck />
-                      </span>
-                    ) : null}
+                  <div data-cmd-index={index} key={commonProps.key}>
+                    {renderItem(item, commonProps)}
                   </div>
                 );
-              })}
-            </div>
-          ));
-        })();
+              }
 
-    return (
-      <div
-        ref={listRef}
-        className={classNames(
-          `${prefixCls}-rich-text-area-extension-command-panel-slot-command-panel-list--command-panel`,
-          className,
-        )}
-        style={
-          !showEmptyState && !flatItems.length && !renderEmpty && !header
-            ? { display: "none" }
-            : undefined
-        }
-      >
-        {header ? (
-          <div
-            className={`${prefixCls}-rich-text-area-extension-command-panel-slot-command-panel-list--header`}
-          >
-            {header}
+              return (
+                <div
+                  data-cmd-index={index}
+                  key={commonProps.key}
+                  className={commonProps.className}
+                  onMouseDown={commonProps.onMouseDown}
+                  onMouseEnter={commonProps.onMouseEnter}
+                >
+                  {item.icon ? (
+                    <span
+                      className={`${prefixCls}-rich-text-area-extension-command-panel-slot-command-panel-list--item-icon`}
+                    >
+                      {item.icon}
+                    </span>
+                  ) : null}
+                  <span
+                    className={`${prefixCls}-rich-text-area-extension-command-panel-slot-command-panel-list--item-main`}
+                  >
+                    <span
+                      className={`${prefixCls}-rich-text-area-extension-command-panel-slot-command-panel-list--item-label`}
+                    >
+                      {item.label}
+                    </span>
+                    {item.description ? (
+                      <span
+                        className={`${prefixCls}-rich-text-area-extension-command-panel-slot-command-panel-list--item-description`}
+                      >
+                        {item.description}
+                      </span>
+                    ) : null}
+                  </span>
+                  {item.suffix ? (
+                    <span
+                      className={`${prefixCls}-rich-text-area-extension-command-panel-slot-command-panel-list--item-suffix`}
+                    >
+                      {item.suffix}
+                    </span>
+                  ) : null}
+                  {isSelected(item) ? (
+                    <span
+                      className={`${prefixCls}-rich-text-area-extension-command-panel-slot-command-panel-list--item-check`}
+                    >
+                      <IconCheck />
+                    </span>
+                  ) : null}
+                </div>
+              );
+            })}
           </div>
-        ) : null}
-        {body}
-      </div>
-    );
-  },
-);
+        ));
+      })();
 
-CommandPanelList.displayName = "CommandPanelList";
+  return (
+    <div
+      ref={listRef}
+      className={classNames(
+        `${prefixCls}-rich-text-area-extension-command-panel-slot-command-panel-list--command-panel`,
+        className,
+      )}
+      style={
+        !showEmptyState && !flatItems.length && !renderEmpty && !header ? { display: 'none' } : undefined
+      }
+    >
+      {header ? (
+        <div
+          className={`${prefixCls}-rich-text-area-extension-command-panel-slot-command-panel-list--header`}
+        >
+          {header}
+        </div>
+      ) : null}
+      {body}
+    </div>
+  );
+};
+
+CommandPanelList.displayName = 'CommandPanelList';
 
 export default CommandPanelList;

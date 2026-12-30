@@ -22,7 +22,6 @@ import {
   listProfiles,
   listUpstreams,
   saveProfile,
-  toGatewayError,
 } from '#/features/admin/gateway/lib/api'
 import { protocolLabel } from '#/features/admin/gateway/lib/localize'
 import { PROFILE_DEFAULTS } from '#/features/admin/gateway/lib/profile-schema'
@@ -110,15 +109,7 @@ export function OverviewQuickStart({
         await invalidate('upstreams')
       }
     },
-    onError: (error) =>
-      invalidate(
-        'upstreams',
-        'profiles',
-        // A stale /access offered the import; the refreshed one hides it.
-        ...(toGatewayError(error).reason === 'vlm_import_forbidden'
-          ? (['access'] as const)
-          : []),
-      ),
+    onError: () => invalidate('upstreams', 'profiles'),
   })
   const noUsable = run.data?.kind === 'noUsable' ? run.data.result : undefined
   const failed = run.isError || Boolean(noUsable)

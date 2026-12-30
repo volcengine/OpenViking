@@ -4,7 +4,7 @@ description: "Use OpenViking for persistent context in Hermes Agent."
 
 # Hermes
 
-> **Recommended: connect through [OpenViking Gateway](gateway/overview.md).** Turn the plugin below off, point the model base URL at the gateway, and use a gateway key instead of the provider key. The gateway then recalls context for each new user message and saves the conversation. The [upstream](gateway/studio-management.md#upstreams) needs its own provider API key, so a subscription login cannot be used. Settings are in [Connect clients](gateway/connect-clients.md#openclaw-and-hermes), with [Get started with OpenViking Gateway](gateway/overview.md) for a first key; [Gateway or plugin?](gateway/overview.md#gateway-or-plugin) covers which fits better. The official page is [openviking.ai/gateway](https://openviking.ai/gateway).
+> **Recommended: connect through [OpenViking Context API](gateway/overview.md).** Turn the plugin below off, point the model base URL at the gateway, and use a gateway key instead of the provider key. The gateway then recalls context for each new user message and saves the conversation. The [upstream](gateway/studio-management.md#upstreams) needs its own provider API key, so a subscription login cannot be used. Settings are in [Connect clients](gateway/connect-clients.md#openclaw-and-hermes), with [Get started with OpenViking Context API](gateway/overview.md) for a first key; [Gateway or plugin?](gateway/overview.md#gateway-or-plugin) covers which fits better. The official page is [openviking.ai/gateway](https://openviking.ai/gateway).
 
 Use OpenViking for persistent context in [Hermes Agent](https://hermes-agent.nousresearch.com/).
 

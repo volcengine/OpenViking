@@ -48,13 +48,12 @@
 
 /* ── 模式下拉 ─────────────────────────────────────────────────────── */
 
-/* The Trigger sets position and stacking. Select paints its inner popup. */
 .ov-file-browser-search__menu {
   z-index: calc(var(--ov-ui-modal-z-index, 1001) + 1);
-  width: min(259px, calc(100vw - 16px));
 }
 
-.ov-file-browser-search__menu .arco-select-popup {
+.ov-file-browser-search__menu .arco-popover-content {
+  width: min(259px, calc(100vw - 16px));
   box-sizing: border-box;
   padding: 4px;
   border: 0.5px solid var(--ov-ui-color-border-3, var(--ov-ui-border-3-default));
@@ -63,13 +62,16 @@
   box-shadow: var(--ov-ui-tour-shadow-default);
 }
 
-.ov-file-browser-search__menu .arco-select-popup-inner {
+.ov-file-browser-search__menu-list {
+  display: flex;
+  flex-direction: column;
   max-height: min(256px, calc(100dvh - 96px));
+  overflow: auto;
 }
 
-.ov-file-browser-search__menu
-  .ov-file-browser-search__menu-item.arco-select-option {
+.ov-file-browser-search__menu .ov-file-browser-search__menu-item {
   display: flex;
+  width: 100%;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
@@ -84,27 +86,24 @@
 }
 
 .ov-file-browser-search__menu
-  .ov-file-browser-search__menu-item:is(
-    :hover,
-    :focus-visible,
-    .arco-select-option-hover
-  ) {
+  .ov-file-browser-search__menu-item:is(:hover, :focus-visible) {
   background: var(--ov-ui-color-bg-3, var(--ov-ui-file-search-active-default));
 }
 
 .ov-file-browser-search__menu
-  .ov-file-browser-search__menu-item.arco-select-option-selected {
+  .ov-file-browser-search__menu-item[aria-selected='true'] {
   background: var(--ov-ui-color-bg-3, var(--ov-ui-file-search-active-default));
   color: var(--ov-ui-color-text-1, var(--ov-ui-text-1-default));
 }
 
 .ov-file-browser-search__menu
-  .ov-file-browser-search__menu-item.arco-select-option-selected
+  .ov-file-browser-search__menu-item[aria-selected='true']
   .ov-file-browser-search__menu-name {
   font-weight: 500;
 }
 
-.ov-file-browser-search__menu .arco-select-option-icon {
+.ov-file-browser-search__menu-check {
+  flex: none;
   width: 16px;
   height: 16px;
   color: var(--ov-ui-color-primary, var(--ov-ui-primary-default));

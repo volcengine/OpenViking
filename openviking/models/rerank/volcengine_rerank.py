@@ -6,7 +6,6 @@ VikingDB Rerank API Client.
 Provides rerank functionality for hierarchical retrieval.
 """
 
-import json
 import math
 
 # For logging, use Python's built-in logging
@@ -14,7 +13,7 @@ import time
 from typing import List, Optional
 
 from openviking.models.rerank.base import RerankBase
-from openviking.storage.vectordb.collection.volcengine_clients import ClientForDataApi
+from openviking.storage.vectordb.collection.vikingdb_clients import ClientForDataApi
 from openviking_cli.utils import get_logger
 
 logger = get_logger(__name__)

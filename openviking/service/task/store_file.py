@@ -11,7 +11,7 @@ import json
 import threading
 import time
 from collections import defaultdict
-from collections.abc import AsyncIterator, Callable, Collection
+from collections.abc import AsyncIterator, Callable, Collection, Sequence
 from copy import deepcopy
 from dataclasses import dataclass, fields, replace
 from typing import Any, Dict, List, Optional
@@ -44,6 +44,7 @@ from openviking.service.task.domain import (
 from openviking.service.task.events import append_task_event
 from openviking.service.task.store_base import (
     SYSTEM_TASK_ACCOUNT_ID,
+    SYSTEM_TASK_USER_ID,
     DeleteTasksResult,
     QueueWorkCounts,
     StoreOperationCode,
@@ -745,29 +746,36 @@ class FileTaskWorkStore(TaskWorkStore):
         account_id: str,
         user_id: str,
     ) -> set[str]:
-        requested = set()
-        for task_id in set(task_ids):
-            status = await self.get_task_status(task_id, account_id=account_id, user_id=user_id)
-            if status in (
-                TaskStatus.CANCELLING,
-                TaskStatus.CANCELLED,
-            ):
-                requested.add(task_id)
-        return requested
+        statuses = await self.get_task_statuses(
+            [(task_id, account_id, user_id) for task_id in set(task_ids)]
+        )
+        return {
+            task_id
+            for (task_id, _, _), status in statuses.items()
+            if status in (TaskStatus.CANCELLING, TaskStatus.CANCELLED)
+        }
 
-    async def get_task_status(
+    async def get_task_statuses(
         self,
-        task_id: str,
+        items: Sequence[tuple[str, str, str]],
         *,
-        account_id: str,
-        user_id: str,
-    ) -> Optional[TaskStatus]:
-        task = await self._load_task(task_id, account_id, user_id)
-        if task is None:
-            return None
-        with self._lock:
-            live = self._task_cache.get((account_id, user_id, task_id))
-            return live.status if live is not None else None
+        bypass_cache: bool = False,
+    ) -> dict[tuple[str, str, str], TaskStatus]:
+        statuses: dict[tuple[str, str, str], TaskStatus] = {}
+        for task_id, account_id, user_id in dict.fromkeys(items):
+            if bypass_cache:
+                task = await self.get_durable_task(task_id, account_id=account_id, user_id=user_id)
+                if task is not None:
+                    statuses[(task_id, account_id, user_id)] = task.status
+                continue
+            task = await self._load_task(task_id, account_id, user_id)
+            if task is None:
+                continue
+            with self._lock:
+                live = self._task_cache.get((account_id, user_id, task_id))
+                if live is not None:
+                    statuses[(task_id, account_id, user_id)] = live.status
+        return statuses
 
     async def list(
         self,
@@ -781,6 +789,7 @@ class FileTaskWorkStore(TaskWorkStore):
         before: tuple[float, str] | None = None,
         include_internal: bool = True,
         q: Optional[str] = None,
+        statuses: Optional[Collection[str]] = None,
     ) -> List[TaskRecord]:
         """List matching Tasks.
 
@@ -802,11 +811,12 @@ class FileTaskWorkStore(TaskWorkStore):
                 resource_id=resource_id,
                 include_internal=include_internal,
                 q=q,
+                statuses=statuses,
             )
         if account_id:
             users = [user_id] if user_id else await self._owner_users(account_id)
             for owner_user in users:
-                for payload in await self._list_owner_payloads(account_id, owner_user):
+                async for payload in self._iter_owner_payloads(account_id, owner_user):
                     try:
                         self._put_if_absent(
                             _task_from_payload(payload, account_id=account_id, user_id=owner_user)
@@ -834,10 +844,81 @@ class FileTaskWorkStore(TaskWorkStore):
                 resource_id=resource_id,
                 include_internal=include_internal,
                 q=q,
+                statuses=statuses,
             )
         ]
         tasks.sort(key=lambda task: (task.created_at, task.task_id), reverse=True)
         return tasks if limit is None else tasks[:limit]
+
+    async def count_task_outcomes(
+        self,
+        *,
+        since: float,
+        until: float,
+        owner: tuple[str, str] | None,
+        task_type: str | None,
+        exclude_task_types: Collection[str],
+    ) -> tuple[int, int]:
+        """Count metadata without hydrating Task/Work aggregates.
+
+        FileStore has no time index. Read the selected owner's JSON files
+        one at a time. ROOT also sees the global cache, as in its legacy list
+        view, but does not enumerate other owners' cold files.
+        """
+        root_scope = owner is None
+        owner = owner if owner is not None else (SYSTEM_TASK_ACCOUNT_ID, SYSTEM_TASK_USER_ID)
+        visible: dict[str, tuple[float, float, TaskStatus]] = {}
+        owner_rows: dict[str, tuple[float, float, TaskStatus]] = {}
+
+        def is_visible(kind: str, meta: dict[str, Any]) -> bool:
+            return (
+                (not task_type or kind == task_type)
+                and kind not in exclude_task_types
+                and not meta.get("internal")
+            )
+
+        # Read durable metadata before the cache snapshot, so a newer cached
+        # state takes precedence even if an on-disk read was in flight.
+        async for payload in self._iter_owner_payloads(owner[0], owner[1]):
+            try:
+                if is_visible(payload["task_type"], payload.get("meta") or {}):
+                    owner_rows.setdefault(
+                        payload["task_id"],
+                        (
+                            float(payload["created_at"]),
+                            float(payload["updated_at"]),
+                            TaskStatus(payload["status"]),
+                        ),
+                    )
+            except (ValueError, TypeError, KeyError, AttributeError):
+                continue
+
+        with self._lock:
+            for (account, user, task_id), task in self._task_cache.items():
+                is_owner = (account, user) == owner
+                if (root_scope or is_owner) and is_visible(task.task_type, task.meta):
+                    metadata = (task.created_at, task.updated_at, task.status)
+                    if root_scope:
+                        # The list sorts newest first, then keeps the last ID.
+                        previous = visible.get(task_id)
+                        if previous is None or metadata[0] <= previous[0]:
+                            visible[task_id] = metadata
+                    if is_owner:
+                        owner_rows[task_id] = metadata
+                elif is_owner:
+                    owner_rows.pop(task_id, None)
+
+        # The ROOT system-owner view wins cache duplicates, as before.
+        if root_scope:
+            visible.update(owner_rows)
+        else:
+            visible = owner_rows
+        completed = failed = 0
+        for _, updated_at, status in visible.values():
+            if since <= updated_at <= until:
+                completed += status == TaskStatus.COMPLETED
+                failed += status == TaskStatus.FAILED
+        return completed, failed
 
     async def list_durable(
         self, account_id: str, *, task_type: Optional[str] = None
@@ -880,6 +961,7 @@ class FileTaskWorkStore(TaskWorkStore):
         resource_id: Optional[str],
         include_internal: bool,
         q: Optional[str],
+        statuses: Optional[Collection[str]] = None,
     ) -> List[TaskRecord]:
         from openviking.service.task.pagination import matches
 
@@ -915,6 +997,7 @@ class FileTaskWorkStore(TaskWorkStore):
                 resource_id=resource_id,
                 include_internal=include_internal,
                 q=q,
+                statuses=statuses,
             ):
                 continue
             candidate = (*key, record)
@@ -1419,12 +1502,13 @@ class FileTaskWorkStore(TaskWorkStore):
         except (AGFSNotFoundError, FileNotFoundError):
             return []
 
-    async def _list_owner_payloads(self, account_id: str, user_id: str) -> List[Dict[str, Any]]:
+    async def _iter_owner_payloads(
+        self, account_id: str, user_id: str
+    ) -> AsyncIterator[Dict[str, Any]]:
         try:
             entries = await self._ls(self._task_dir(account_id, user_id))
         except (AGFSNotFoundError, FileNotFoundError):
-            return []
-        payloads = []
+            return
         for item in entries:
             path = (
                 item.get("path") or f"{self._task_dir(account_id, user_id)}/{item.get('name', '')}"
@@ -1434,10 +1518,9 @@ class FileTaskWorkStore(TaskWorkStore):
             try:
                 value = json.loads(_decode_bytes(await self._read(path)))
                 if isinstance(value, dict):
-                    payloads.append(value)
+                    yield value
             except (AGFSNotFoundError, FileNotFoundError, ValueError, TypeError):
                 continue
-        return payloads
 
     async def _iter_task_payloads(self) -> AsyncIterator[Optional[Dict[str, Any]]]:
         seen = set()

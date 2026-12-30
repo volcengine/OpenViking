@@ -816,6 +816,7 @@ class SkillProcessor:
                 rel_uri_path = rel_path.as_posix()
             else:
                 rel_uri_path = aux_file.name
+            rel_uri_path = rel_uri_path.replace("\\", "/")
             aux_uri = safe_join_viking_uri(skill_dir_uri, rel_uri_path)
 
             file_bytes = aux_file.read_bytes()

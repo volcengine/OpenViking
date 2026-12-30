@@ -34,12 +34,13 @@ test('restores multiple saved folders across pages, then saves collapses without
       : listing(call),
   );
   const snapshots = [];
-  const onExpandedUrisChange = (uris) => snapshots.push([...uris]);
+  const onExpansionSnapshotChange = ({ expandedUris: uris }) =>
+    snapshots.push([...uris]);
   const view = await mount(
     browser(fetch, {
       uri: CURRENT_FILE,
-      defaultExpandedUris: initial,
-      onExpandedUrisChange,
+      defaultExpansion: { expandedUris: initial, collapsedUris: [] },
+      onExpansionSnapshotChange,
     }),
   );
   let saved;
@@ -74,8 +75,8 @@ test('restores multiple saved folders across pages, then saves collapses without
   const element = (uri) =>
     browser(reloadedFetch, {
       uri,
-      defaultExpandedUris: saved,
-      onExpandedUrisChange,
+      defaultExpansion: { expandedUris: saved, collapsedUris: [] },
+      onExpansionSnapshotChange,
     });
   const reloaded = await mount(element(CURRENT_FILE));
   try {
@@ -101,10 +102,12 @@ test('restores multiple saved folders across pages, then saves collapses without
   }
 });
 
-test('an explicit empty snapshot overrides the single default expansion path', async () => {
+test('an explicit empty snapshot starts with only the root expanded', async () => {
   const fetch = recordingFetch(listing);
   const view = await mount(
-    browser(fetch, { defaultExpandedUri: NESTED, defaultExpandedUris: [] }),
+    browser(fetch, {
+      defaultExpansion: { expandedUris: [], collapsedUris: [] },
+    }),
   );
   try {
     assert.equal(expanded(view, BETA), 'false');

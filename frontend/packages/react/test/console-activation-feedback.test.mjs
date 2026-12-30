@@ -16,7 +16,7 @@ const mountActivation = (activation) =>
     async () => assert.fail('Controlled empty chat must not request data'),
     {
       defaultMode: 'conversation',
-      conversation: { messages: [], composer: false },
+      conversation: { messages: [], slots: { composer: false } },
       chatOptions: { activation },
     },
   );

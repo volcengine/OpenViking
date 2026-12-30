@@ -22,7 +22,7 @@ function CancelCase() {
           key: 'guide',
           source: { content: '# A body', fileName: 'a.md' },
           activeLevelKey: active,
-          onLevelChange: setActive,
+          onActiveLevelChange: setActive,
           loading: active === 'L1',
           levels: [level('L0', '# A body'), level('L1', '# B')],
         },
@@ -49,7 +49,7 @@ function SnapshotCase() {
           key: 'guide',
           source: { content: '# A body', fileName: 'a.md' },
           activeLevelKey: active,
-          onLevelChange: setActive,
+          onActiveLevelChange: setActive,
           loading: (active === 'L1' && !bReady) || (active === 'L2' && !cReady),
           levels: [
             level('L0', '# A body'),
@@ -91,7 +91,7 @@ function ConfirmCase() {
           key: 'guide',
           source: levels[0].source,
           activeLevelKey: active,
-          onLevelChange: setActive,
+          onActiveLevelChange: setActive,
           operations: { openParent: () => {} },
           slots: {
             confirmFallback: ({ onConfirm, onCancel }) => (

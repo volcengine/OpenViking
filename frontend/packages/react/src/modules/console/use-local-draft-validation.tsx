@@ -1,13 +1,12 @@
 import { useState } from 'react';
 import { OvClientError } from '../../client/errors.js';
 import type { VikingBotDraft } from '../../components/viking-bot/model.js';
-import type { Locale } from '../../shared/locale.js';
 import { localizeBotError } from './chat/errors.js';
 import { nativeChatInput } from './chat/native-input.js';
 import { ConversationFeedback } from './conversation-feedback.js';
 
 /** Validate the native payload before clearing the composer or creating a session. */
-export function useLocalDraftValidation(enabled: boolean, locale: Locale) {
+export function useLocalDraftValidation(enabled: boolean) {
   const [failure, setFailure] = useState<OvClientError>();
   return {
     validate: (draft: VikingBotDraft) => {
@@ -27,11 +26,7 @@ export function useLocalDraftValidation(enabled: boolean, locale: Locale) {
       }
     },
     feedback: failure ? (
-      <ConversationFeedback
-        error={localizeBotError(failure)!}
-        title=""
-        locale={locale}
-      />
+      <ConversationFeedback error={localizeBotError(failure)!} title="" />
     ) : undefined,
   };
 }

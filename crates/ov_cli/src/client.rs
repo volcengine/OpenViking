@@ -1706,6 +1706,18 @@ impl HttpClient {
         self.get("/api/v1/tasks", &params).await
     }
 
+    pub async fn emit_task(
+        &self,
+        task_type: &str,
+        args: Map<String, Value>,
+    ) -> Result<serde_json::Value> {
+        let body = json!({
+            "task_type": task_type,
+            "args": Value::Object(args),
+        });
+        self.post("/api/v1/tasks/emit", &body).await
+    }
+
     // ============ Pack Methods ============
 
     async fn stream_response_to_file(
@@ -3002,7 +3014,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let dump = dir.path().join("dump");
         let part_name = "accounts/acme/data/part-0001.ovpack";
-        let manifest = json!({"kind": "openviking.full-dump", "version": 2, "files": {(part_name): {"size": 12}}}).to_string();
+        let manifest = json!({"kind": "openviking.full-dump", "version": 3, "files": {(part_name): {"size": 12}}}).to_string();
         std::fs::create_dir_all(dump.join("accounts/acme/data")).unwrap();
         let archive = dir.path().join("dump.ovpack");
         let mut zip = zip::ZipWriter::new(std::fs::File::create(&archive).unwrap());

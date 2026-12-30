@@ -1,5 +1,4 @@
-import type { WikiFileData } from '@openviking/react/components/wiki-dashboard';
-import type { ExperienceDashboardData } from '@openviking/react/components/experience-dashboard';
+import type { ExperienceDashboardData } from '@openviking/react/modules/file-browser';
 /** Fixed fictional fixtures in the native API shape; no network or credentials. */
 export const DEMO_USER = 'viking://user/alice';
 export const DEMO_WIKI = `${DEMO_USER}/resources/handbook`;
@@ -154,31 +153,7 @@ export const dashboardDemoFetch: typeof fetch = (input, init) => {
   return Promise.resolve(dashboardDemoResponse(url, init) ?? ok([]));
 };
 
-export const wikiViewData: WikiFileData = {
-  path: DEMO_WIKI_FILE,
-  conflicts: [record, fixed].map((item, index) => ({
-    id: String(index),
-    matchText: item.match_text,
-    description: item.problem_description,
-    reason: item.reason,
-    severity: item.severity,
-    state: item.state,
-    beginTime: item.begin_time,
-    fixTime: item.fix_time,
-    fixPlan: item.fix_plan,
-    resolutionBasis: item.resolution_basis,
-    location: { status: 'missing' },
-  })),
-};
 export const experienceViewData: ExperienceDashboardData = {
-  experiences: [
-    {
-      uri: DEMO_EXPERIENCE,
-      name: 'release-check.md',
-      modTime: '2026-11-09 12:03',
-      isUpdated: true,
-    },
-  ],
   outcomes: [
     { outcome: 'success', count: 8 },
     { outcome: 'partial', count: 2 },

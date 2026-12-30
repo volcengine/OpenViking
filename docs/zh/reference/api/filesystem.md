@@ -311,7 +311,7 @@ curl -X POST http://localhost:1933/api/v1/fs/mkdir \
 
 **返回字段**：`uri`（创建的目录规范 URI）。`as_item=true` 时响应额外返回服务端生成的 `item_uuid` 与 `item_attrs`。常见错误：`400 INVALID_ARGUMENT`（托管工具/Skill 路径或客户端传入 `item_uuid`）、`403 PERMISSION_DENIED`、`501 NOT_IMPLEMENTED`（本地索引开启 `as_item=true`）。
 
-**SDK**：Python `client.mkdir(uri, description=..., acl=..., as_item=..., item_attrs=...)`（返回 `None`） · TypeScript `client.mkdir(uri, description, acl)` · Go `client.Mkdir(ctx, uri, description, acl...)`
+**SDK**：Python `client.mkdir(uri, description=..., acl=..., as_item=..., item_attrs=...)` · TypeScript `client.mkdir(uri, description, acl)` · Go `client.Mkdir(ctx, uri, description, acl...)`
 
 ### 删除文件或目录
 
@@ -355,7 +355,7 @@ curl -X DELETE "http://localhost:1933/api/v1/fs?uri=viking://resources/old-proje
 
 `POST /api/v1/fs/cp` · 权限：`USER / ADMIN / ROOT`（需 `from_uri` 的 `read` 与目标路径的 `write` 权限）
 
-将文件或目录复制到精确目标路径 `to_uri`（父目录须已存在，不追加源名称），并直接改写复用源向量而无需重新解析或嵌入。已有文件将被覆盖（保留目标 ACL）；已有目录递归合并并保留目标独有条目（新条目继承目标父目录 ACL）。文件加双 Exact 锁、目录加双 Tree 锁，操作非原子——合并后失败回滚可能删除整个目标目录。
+将文件或目录复制到精确目标路径 `to_uri`（父目录须已存在，不追加源名称），并直接改写复用源向量而无需重新解析或嵌入。已有文件将被覆盖（保留目标 ACL）；已有目录递归合并，保留目标独有条目与已有目录摘要（新条目继承目标父目录 ACL）。同名覆盖条目的向量记录按目标 URI 覆盖写，目标独有向量保留。文件加双 Exact 锁、目录加双 Tree 锁；操作非原子，向量复制失败不会回滚或清理目标，目标可能保留已复制/已覆盖的文件和部分向量更新。
 
 **请求参数**
 
@@ -400,7 +400,7 @@ curl -X POST http://localhost:1933/api/v1/fs/cp \
 }
 ```
 
-**返回字段**：`vectors` 汇报向量改写统计；`semantic_status` 为 `"queued"`（异步刷新目标父目录 L0/L1）或 `"failed"`（附 `semantic_error`，不回滚已完成的复制）。常见错误：`400 INVALID_ARGUMENT`（复制目录未传 `recursive=true`、类型冲突、源/目标重叠或托管工具/Skill 路径）、`403 PERMISSION_DENIED`、`404 NOT_FOUND`、`409 CONFLICT`（路径锁繁忙）。
+**返回字段**：`vectors` 汇报向量改写统计；`semantic_status` 为 `"queued"`（异步刷新目标父目录 L0/L1；合并到已有目录时刷新目标目录本身）或 `"failed"`（附 `semantic_error`，不回滚已完成的复制）。常见错误：`400 INVALID_ARGUMENT`（复制目录未传 `recursive=true`、类型冲突、源/目标重叠或托管工具/Skill 路径）、`403 PERMISSION_DENIED`、`404 NOT_FOUND`、`409 CONFLICT`（路径锁繁忙）。
 
 **SDK**：Python `—` · TypeScript `—` · Go `—`
 

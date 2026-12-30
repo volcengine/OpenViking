@@ -16,7 +16,7 @@ function deferred() {
 const propsFor = (eligible, extra = {}) => ({
   locale: 'en-US',
   defaultMode: 'conversation',
-  conversation: { messages: [], composer: false },
+  conversation: { messages: [], slots: { composer: false } },
   chatOptions: {
     activation: {
       isEligible: () => eligible.promise,
@@ -70,7 +70,7 @@ for (const example of ['hidden textarea', 'complete CommandConsole']) {
               : createElement(CommandConsole, {
                   records: [],
                   value: '',
-                  onValueChange() {},
+                  onChange() {},
                   inputRef: sample,
                 }),
         },

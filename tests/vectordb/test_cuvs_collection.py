@@ -255,13 +255,15 @@ def test_local_collection_routes_dense_search_to_cuvs(monkeypatch):
         assert [item.id for item in result.data] == ["first"]
         assert len(collection.search_by_scalar("default", "rank", limit=3).data) == 3
 
-        collection.update_data(
+        collection.upsert_data(
             [
                 {
                     "id": "second",
                     "vector": [2, 0, 0, 0],
                     "account_id": "a",
                     "rank": 2,
+                    "created_at": "2026-07-01T00:00:00Z",
+                    "uri": "/docs/deep/two",
                 }
             ]
         )

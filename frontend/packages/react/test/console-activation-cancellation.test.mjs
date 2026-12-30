@@ -11,11 +11,10 @@ function deferred() {
   });
   return { promise, resolve };
 }
-const propsFor = (activation, signal, scopeKey = 'initial') => ({
+const propsFor = (activation, scopeKey = 'initial') => ({
   defaultMode: 'conversation',
-  conversation: { messages: [], composer: false },
+  conversation: { messages: [], slots: { composer: false } },
   chatOptions: { activation },
-  requestOptions: { signal },
   scopeKey,
 });
 function assertBotActive(host) {
@@ -65,10 +64,10 @@ test('scope cancellation is settled, ignores late readiness, and resumes only wi
     start: async () => assert.fail('Cancellation must not start the Bot'),
   };
   const props = {
-    ...propsFor(activation, scope.signal),
+    ...propsFor(activation),
     onModeChange: (mode) => changes.push(mode),
   };
-  const host = await mount(unexpectedRequest, props);
+  const host = await mount(unexpectedRequest, props, { signal: scope.signal });
   try {
     await tick();
     assertBotActive(host);
@@ -89,11 +88,13 @@ test('scope cancellation is settled, ignores late readiness, and resumes only wi
     assert.deepEqual([eligibilityCalls, queries.length], callsAfterAbort);
 
     const fresh = new AbortController();
-    await host.render({
-      ...props,
-      scopeKey: 'fresh-scope',
-      requestOptions: { signal: fresh.signal },
-    });
+    await host.render(
+      {
+        ...props,
+        scopeKey: 'fresh-scope',
+      },
+      { signal: fresh.signal },
+    );
     await tick();
     assertBotActive(host);
     const card = host.container.querySelector('.ov-console-activation');
@@ -120,14 +121,12 @@ test('an initially aborted scope shows static cancellation without querying', as
     assert.fail('An aborted scope cannot query or start');
   const host = await mount(
     unexpectedRequest,
-    propsFor(
-      {
-        isEligible: unexpected,
-        getStatus: unexpected,
-        start: unexpected,
-      },
-      scope.signal,
-    ),
+    propsFor({
+      isEligible: unexpected,
+      getStatus: unexpected,
+      start: unexpected,
+    }),
+    { signal: scope.signal },
   );
   try {
     await tick();

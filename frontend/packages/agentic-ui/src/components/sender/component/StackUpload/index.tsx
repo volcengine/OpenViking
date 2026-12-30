@@ -4,9 +4,9 @@
  */
 "use client";
 
+import type { Ref } from "react";
 import { ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import {
-  forwardRef,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -28,17 +28,16 @@ import Upload, {
 type UploadRenderProps = Parameters<NonNullable<UploadProps["render"]>>[0];
 const TriggerUploadButton = Upload.TriggerUploadButton;
 
-export interface StackUploadProps
-  extends Omit<
-    UploadProps,
-    | "children"
-    | "fileItemSize"
-    | "fileListDisplayMode"
-    | "render"
-    | "renderUploadList"
-    | "showFileLabel"
-    | "style"
-  > {
+export interface StackUploadProps extends Omit<
+  UploadProps,
+  | "children"
+  | "fileItemSize"
+  | "fileListDisplayMode"
+  | "render"
+  | "renderUploadList"
+  | "showFileLabel"
+  | "style"
+> {
   className?: string;
   style?: CSSProperties;
   /** 上传入口文案。 */
@@ -141,9 +140,7 @@ function StackUploadLayout(props: StackUploadLayoutProps) {
 
     measure();
     const resizeObserver =
-      typeof ResizeObserver === "undefined"
-        ? undefined
-        : new ResizeObserver(measure);
+      typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(measure);
     resizeObserver?.observe(boundaryElement);
     window.addEventListener("resize", measure);
     return () => {
@@ -185,9 +182,7 @@ function StackUploadLayout(props: StackUploadLayoutProps) {
       style={style}
       data-state={effectiveExpanded ? "expanded" : "collapsed"}
       data-has-files={hasFiles}
-      onMouseEnter={
-        effectiveExpanded ? () => requestHoverExpanded(true) : undefined
-      }
+      onMouseEnter={effectiveExpanded ? () => requestHoverExpanded(true) : undefined}
       onMouseLeave={() => requestHoverExpanded(false)}
     >
       <div
@@ -215,9 +210,7 @@ function StackUploadLayout(props: StackUploadLayoutProps) {
                 <button
                   className={className}
                   type="button"
-                  aria-label={
-                    edge === "start" ? "向左滚动素材" : "向右滚动素材"
-                  }
+                  aria-label={edge === "start" ? "向左滚动素材" : "向右滚动素材"}
                   onClick={onClick}
                 >
                   <Icon aria-hidden />
@@ -238,96 +231,91 @@ function StackUploadLayout(props: StackUploadLayoutProps) {
   );
 }
 
-const StackUpload = forwardRef<UploadInstance, StackUploadProps>(
-  (
-    {
-      accept = "image/*,video/*,audio/*",
-      className,
-      style,
-      label = "参考内容",
-      expandOnHover = true,
-      expanded: controlledExpanded,
-      defaultExpanded = false,
-      onExpandedChange,
-      onPreviewVisibleChange,
-      disabled,
-      ...uploadProps
-    },
-    ref,
-  ) => {
-    const agenticConfig = useConfig();
-    const prefixCls = agenticConfig.getPrefixCls("sender-stack-upload");
-    const [uncontrolledExpanded, setUncontrolledExpanded] =
-      useState(defaultExpanded);
-    const [previewingFileUids, setPreviewingFileUids] = useState<
-      ReadonlySet<string>
-    >(() => new Set());
-    const expanded = controlledExpanded ?? uncontrolledExpanded;
+const StackUpload = ({
+  ref,
+  accept = "image/*,video/*,audio/*",
+  className,
+  style,
+  label = "参考内容",
+  expandOnHover = true,
+  expanded: controlledExpanded,
+  defaultExpanded = false,
+  onExpandedChange,
+  onPreviewVisibleChange,
+  disabled,
+  ...uploadProps
+}: StackUploadProps & { ref?: Ref<UploadInstance> }) => {
+  const agenticConfig = useConfig();
+  const prefixCls = agenticConfig.getPrefixCls("sender-stack-upload");
+  const [uncontrolledExpanded, setUncontrolledExpanded] = useState(defaultExpanded);
+  const [previewingFileUids, setPreviewingFileUids] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
+  const expanded = controlledExpanded ?? uncontrolledExpanded;
 
-    function handleExpandedChange(nextExpanded: boolean) {
-      if (controlledExpanded === undefined) {
-        setUncontrolledExpanded(nextExpanded);
-      }
-      if (nextExpanded !== expanded) {
-        onExpandedChange?.(nextExpanded);
-      }
+  function handleExpandedChange(nextExpanded: boolean) {
+    if (controlledExpanded === undefined) {
+      setUncontrolledExpanded(nextExpanded);
     }
-
-    function handlePreviewVisibleChange(file: UploadItem, visible: boolean) {
-      setPreviewingFileUids((current) => {
-        const hasFile = current.has(file.uid);
-        if (hasFile === visible) {
-          return current;
-        }
-
-        const next = new Set(current);
-        if (visible) {
-          next.add(file.uid);
-        } else {
-          next.delete(file.uid);
-        }
-        return next;
-      });
-      onPreviewVisibleChange?.(file, visible);
+    if (nextExpanded !== expanded) {
+      onExpandedChange?.(nextExpanded);
     }
+  }
 
-    return (
-      <Upload
-        {...uploadProps}
-        ref={ref}
-        accept={accept}
+  function handlePreviewVisibleChange(file: UploadItem, visible: boolean) {
+    setPreviewingFileUids((current) => {
+      const hasFile = current.has(file.uid);
+      if (hasFile === visible) {
+        return current;
+      }
+
+      const next = new Set(current);
+      if (visible) {
+        next.add(file.uid);
+      } else {
+        next.delete(file.uid);
+      }
+      return next;
+    });
+    onPreviewVisibleChange?.(file, visible);
+  }
+
+  return (
+    <Upload
+      {...uploadProps}
+      ref={ref}
+      accept={accept}
+      disabled={disabled}
+      fileItemSize={78}
+      fileListDisplayMode="media"
+      showFileLabel
+      onPreviewVisibleChange={handlePreviewVisibleChange}
+      render={(renderProps) => (
+        <StackUploadLayout
+          className={className}
+          style={style}
+          expandOnHover={expandOnHover}
+          expanded={expanded}
+          previewExpanded={previewingFileUids.size > 0}
+          onExpandedChange={handleExpandedChange}
+          renderProps={renderProps}
+        />
+      )}
+    >
+      <TriggerUploadButton
+        className={`${prefixCls}-trigger`}
         disabled={disabled}
-        fileItemSize={78}
-        fileListDisplayMode="media"
-        showFileLabel
-        onPreviewVisibleChange={handlePreviewVisibleChange}
-        render={(renderProps) => (
-          <StackUploadLayout
-            className={className}
-            style={style}
-            expandOnHover={expandOnHover}
-            expanded={expanded}
-            previewExpanded={previewingFileUids.size > 0}
-            onExpandedChange={handleExpandedChange}
-            renderProps={renderProps}
-          />
-        )}
+        icon={null}
       >
-        <TriggerUploadButton
-          className={`${prefixCls}-trigger`}
-          disabled={disabled}
-          icon={null}
-        >
-          <span className={`${prefixCls}-trigger-expanded`}>
-            <Plus aria-hidden />
-            <span>{label}</span>
-          </span>
-          <Plus className={`${prefixCls}-trigger-compact`} aria-hidden />
-        </TriggerUploadButton>
-      </Upload>
-    );
-  },
-);
+        <span className={`${prefixCls}-trigger-expanded`}>
+          <Plus aria-hidden />
+          <span>{label}</span>
+        </span>
+        <Plus className={`${prefixCls}-trigger-compact`} aria-hidden />
+      </TriggerUploadButton>
+    </Upload>
+  );
+};
 
 StackUpload.displayName = "StackUpload";
 

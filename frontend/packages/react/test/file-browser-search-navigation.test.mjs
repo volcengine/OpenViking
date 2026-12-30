@@ -25,8 +25,11 @@ test('ranked results highlight by keyboard and open without fetching a search pr
   const view = await mount(
     h(
       OpenVikingProvider,
-      { baseURL: 'https://ov.test', fetch },
-      h(FileBrowser, { uri: '', onUriChange: (uri) => opened.push(uri) }),
+      { baseUrl: 'https://ov.test', fetch },
+      h(FileBrowser, {
+        uri: null,
+        onNavigate: ({ uri: uri }) => opened.push(uri),
+      }),
     ),
   );
   const wait = (ms) =>
@@ -92,7 +95,7 @@ test('composing Chinese input waits for confirmation before scheduling search', 
   const view = await mount(
     h(
       OpenVikingProvider,
-      { baseURL: 'https://ov.test', fetch },
+      { baseUrl: 'https://ov.test', fetch },
       h(FileBrowser),
     ),
   );

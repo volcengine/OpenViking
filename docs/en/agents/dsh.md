@@ -97,6 +97,24 @@ The installer needs Node.js, which Desktop does not provide. On macOS, without N
 
 Recall, capture, commits, offline retries and the rest are shared with the other integrations: see the [Capability Reference](plugin-development.md).
 
+## Upgrade and uninstall
+
+Re-run the install command to upgrade. To uninstall, run:
+
+::: code-group
+
+```bash [macOS / Linux]
+curl -fsSL https://openviking.ai/install | bash -s -- --uninstall --yes --harness dsh
+```
+
+```powershell [Windows PowerShell (Beta)]
+& ([scriptblock]::Create((irm https://openviking.ai/install.ps1))) --uninstall --yes --harness dsh
+```
+
+:::
+
+Add `--dsh-profile <name>` when the plugin is in a profile other than `web`. For Desktop, quit it first and replace `dsh` with `dsh-desktop`. Uninstall removes only `@openviking/dsh-memory-plugin` from the profile; the rest of the profile and `~/.openviking/ovcli.conf` are preserved.
+
 ## See also
 
 - [Capability Reference](plugin-development.md)

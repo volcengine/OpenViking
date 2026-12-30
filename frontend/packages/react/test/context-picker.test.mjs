@@ -2,7 +2,7 @@ import { mount } from './helpers/module-dom.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { act, createElement as h, useState } from 'react';
-import { ContextPicker } from '@openviking/react/components/context-picker';
+import { ContextPicker } from './helpers/internal-hooks.mjs';
 
 const folder = (name, extra = {}) => ({
   kind: 'entry',
@@ -36,7 +36,6 @@ test('multiple selection is independent and survives filtering and replacement r
     return h(ContextPicker, {
       open: true,
       multiple: true,
-      autoReveal: false,
       rows,
       value,
       onChange: setValue,
@@ -80,10 +79,9 @@ test('late rows restore URI selection; the host owns confirmation, errors and op
   const render = (extra = {}) =>
     h(ContextPicker, {
       open: true,
-      autoReveal: false,
       rows: [],
       value: [selected],
-      isReady: false,
+      treeLoading: true,
       onConfirm: () => {
         calls++;
       },
@@ -94,14 +92,14 @@ test('late rows restore URI selection; the host owns confirmation, errors and op
   try {
     assert.equal(button('Confirm').disabled, true);
     await view.render(
-      render({ rows: [{ ...selected, id: 'loaded' }], isReady: true }),
+      render({ rows: [{ ...selected, id: 'loaded' }], treeLoading: false }),
     );
     assert.equal(item('loaded').getAttribute('aria-selected'), 'true');
     await click(button('Confirm'));
     assert.equal(calls, 1);
     assert.ok(dialog());
     await view.render(
-      render({ rows: [selected], isReady: true, error: 'Saving failed' }),
+      render({ rows: [selected], treeLoading: false, error: 'Saving failed' }),
     );
     assert.equal(
       dialog().querySelector('[role=alert]').textContent,
@@ -110,7 +108,7 @@ test('late rows restore URI selection; the host owns confirmation, errors and op
     assert.equal(item('wiki').getAttribute('aria-selected'), 'true');
     assert.equal(button('Confirm').disabled, false);
     await view.render(
-      render({ rows: [selected], isReady: true, confirming: true }),
+      render({ rows: [selected], treeLoading: false, confirming: true }),
     );
     assert.equal(button('Confirm').disabled, true);
     assert.equal(button('Cancel').disabled, true);
@@ -128,14 +126,13 @@ test('search, footer actions, disabled rows and keyboard selection use host call
   let changes = 0;
   let actions = 0;
   const rows = [folder('locked', { disabled: true }), folder('wiki')];
-  function Host({ disabled = false }) {
+  function Host({ confirming = false }) {
     const [value, setValue] = useState([]);
     return h(ContextPicker, {
       open: true,
-      autoReveal: false,
       rows,
       value,
-      disabled,
+      confirming,
       query: 'wi',
       onQueryChange: (next) => {
         query = next;
@@ -189,7 +186,7 @@ test('search, footer actions, disabled rows and keyboard selection use host call
     assert.equal(query, '');
     await click(button('Add skill'));
     assert.equal(actions, 1);
-    await view.render(h(Host, { disabled: true }));
+    await view.render(h(Host, { confirming: true }));
     await click(item('wiki'));
     assert.equal(changes, 1);
     assert.equal(dialog().querySelector('input').disabled, true);

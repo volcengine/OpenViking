@@ -15,7 +15,7 @@ export function SourceSelectionTags({
   onOpen,
   onRemove,
   onOpenUri,
-  renderTag,
+  renderTag: Tag,
 }: {
   uris: readonly string[];
   uriRef: Ref<HTMLButtonElement>;
@@ -24,7 +24,7 @@ export function SourceSelectionTags({
   onOpen: () => void;
   onRemove?: (uri: string) => void;
   onOpenUri?: (uri: string) => void;
-  renderTag?: ConsoleHitlOptions['renderSourceTag'];
+  renderTag?: NonNullable<ConsoleHitlOptions['slots']>['sourceTag'];
 }) {
   useI18nRevision();
   const labels = hitlLabels();
@@ -46,9 +46,9 @@ export function SourceSelectionTags({
       : undefined;
   return (
     <div className="ov-viking-bot__compile-source-tags">
-      {renderTag ? (
+      {Tag ? (
         <div key={uri} className="ov-viking-bot__compile-source-tag-slot">
-          {renderTag(path, remove)}
+          <Tag content={path} remove={remove} />
         </div>
       ) : (
         <span className="ov-viking-bot__compile-source-tag">

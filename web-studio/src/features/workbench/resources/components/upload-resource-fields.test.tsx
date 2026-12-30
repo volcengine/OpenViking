@@ -9,9 +9,12 @@ import {
 } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import i18n from '#/i18n'
 import type { SelectedUploadFile } from '#/features/workbench/resources/components/upload-resource-fields'
 import { UploadResourceFields } from '#/features/workbench/resources/components/upload-resource-fields'
 import { MAX_UPLOAD_FILES } from '#/features/workbench/resources/lib/upload'
+
+const translate = i18n.getFixedT('en', 'addResource')
 
 const mocks = vi.hoisted(() => ({
   onDrop: null as ((files: File[]) => void) | null,
@@ -57,7 +60,7 @@ describe('UploadResourceFields', () => {
         onFilesChange={(update) => {
           current = typeof update === 'function' ? update(current) : update
         }}
-        t={(key) => key}
+        t={translate}
       />,
     )
 
@@ -91,7 +94,7 @@ describe('UploadResourceFields', () => {
         onFilesChange={(update) => {
           current = typeof update === 'function' ? update(current) : update
         }}
-        t={(key) => key}
+        t={translate}
       />,
     )
 
@@ -101,9 +104,12 @@ describe('UploadResourceFields', () => {
     mocks.pending.get('second.pdf')?.(null)
 
     await waitFor(() => expect(current).toHaveLength(MAX_UPLOAD_FILES))
-    expect(mocks.toast).toHaveBeenCalledWith('tooManyFiles', {
-      duration: 2500,
-    })
+    expect(mocks.toast).toHaveBeenCalledWith(
+      translate('tooManyFiles', { count: MAX_UPLOAD_FILES }),
+      {
+        duration: 2500,
+      },
+    )
   })
 
   it('removes from the latest files after an asynchronous append', async () => {
@@ -119,7 +125,7 @@ describe('UploadResourceFields', () => {
         onFilesChange={(update) => {
           current = typeof update === 'function' ? update(current) : update
         }}
-        t={(key) => key}
+        t={translate}
       />,
     )
 
@@ -127,7 +133,9 @@ describe('UploadResourceFields', () => {
     mocks.pending.get('new.pdf')?.(null)
     await Promise.resolve()
     await Promise.resolve()
-    fireEvent.click(screen.getByRole('button', { name: 'fileInfo.remove' }))
+    fireEvent.click(
+      screen.getByRole('button', { name: translate('fileInfo.remove') }),
+    )
 
     expect(current.map(({ file }) => file.name)).toEqual(['new.pdf'])
   })

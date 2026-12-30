@@ -61,8 +61,10 @@ from openviking.session.memory.account_templates import (
 from openviking.session.memory.utils.content_visibility import visible_content
 from openviking.storage.abstract_overview import (
     body_for_preview,
+    ensure_resource_parent_directories,
     is_abstract_overview_uri,
     render_abstract_overview,
+    write_default_directory_abstract,
 )
 from openviking.storage.acl import AclAction, AclMode, AclSpec
 from openviking.storage.content_write import ContentWriteCoordinator
@@ -545,7 +547,7 @@ class FSService:
         validate_item_declaration(as_item, item_attrs)
         viking_fs = self._ensure_initialized()
         self._reject_storage_internal_target(uri)
-        directory_uri, abstract_uri = self._resolve_directory_uris(uri)
+        directory_uri = VikingURI(uri).join(".abstract.md").parent.uri
         namespace_policy = namespace_policy_for_uri(directory_uri)
         await viking_fs._ensure_access(directory_uri, ctx, action=AclAction.WRITE)
         file_only = namespace_policy.processing_mode is NamespaceProcessingMode.FILE_ONLY
@@ -584,40 +586,18 @@ class FSService:
                 if as_item
                 else (None, None)
             )
+            await ensure_resource_parent_directories(viking_fs, directory_uri, ctx=ctx)
             await viking_fs.mkdir(uri, ctx=ctx, lease_ref=lease)
             if file_only:
                 return None
 
-            abstract = self._normalize_directory_description(description) or (
-                f"# {uri_leaf_name(directory_uri)}"
-            )
-            await viking_fs.write_file(
-                abstract_uri,
-                render_abstract_overview(
-                    ContextLevel.ABSTRACT,
-                    directory_uri,
-                    abstract,
-                    {
-                        "generated_by": {"component": "FSService", "trigger": "mkdir"},
-                        "freshness": {
-                            "total_entries": 0,
-                            "sampled_entries": 0,
-                            "unsampled_entries": 0,
-                            "pending_child_changes": 0,
-                        },
-                    },
-                ),
+            await write_default_directory_abstract(
+                viking_fs,
+                directory_uri,
                 ctx=ctx,
+                description=description,
                 lease_ref=lease,
-            )
-            await vectorize_directory_meta(
-                uri=directory_uri,
-                abstract=abstract,
-                overview="",
-                context_type=context_type_for_uri(directory_uri),
-                ctx=ctx,
                 ingest_options=IngestOptions(acl_update=acl_update, item_root=item_root),
-                include_overview=False,
             )
             return declaration
 
@@ -625,19 +605,6 @@ class FSService:
         """Lock the target subtree, including when the target does not exist."""
         viking_fs = self._ensure_initialized()
         return {"path": viking_fs._uri_to_path(uri, ctx=ctx), "kind": "tree"}
-
-    @staticmethod
-    def _normalize_directory_description(description: Optional[str]) -> Optional[str]:
-        if description is None:
-            return None
-        abstract = description.strip()
-        return abstract or None
-
-    @staticmethod
-    def _resolve_directory_uris(uri: str) -> tuple[str, str]:
-        abstract_uri = VikingURI(uri).join(".abstract.md").uri
-        directory_uri = VikingURI(abstract_uri).parent.uri
-        return directory_uri, abstract_uri
 
     async def rm(
         self,
@@ -719,29 +686,41 @@ class FSService:
         return result
 
     @staticmethod
-    def _semantic_refresh_parent_uri(uri: str, context_type: str) -> Optional[str]:
-        if namespace_policy_for_uri(uri).processing_mode is NamespaceProcessingMode.FILE_ONLY:
+    def _semantic_refresh_dir_uri(dir_uri: str, context_type: str) -> Optional[str]:
+        if namespace_policy_for_uri(dir_uri).processing_mode is NamespaceProcessingMode.FILE_ONLY:
             return None
         if context_type not in {"resource", "skill", "memory"}:
             return None
-        parent = VikingURI(uri).parent
+        if not VikingURI(dir_uri).scope:
+            return None
+        normalized = dir_uri.rstrip("/")
+        if normalized in {"viking://user", "viking://agent"}:
+            return None
+        classification = classify_uri(normalized)
         if context_type == "memory" and (
-            parent is None
-            or classify_uri(parent.uri).is_memory_root
-            or uri.rsplit("/", 1)[-1] in {".abstract.md", ".overview.md", ".relations.json"}
+            not classification.is_memory or classification.is_memory_root
         ):
             return None
-        if context_type == "skill":
-            if parent is None:
-                return None
-            classification = classify_uri(parent.uri)
-            if (
-                not classification.is_skill
-                or classification.is_skill_root
-                or classification.is_skill_namespace
-            ):
-                return None
-        return parent.uri if parent and parent.scope else None
+        if context_type == "skill" and (
+            not classification.is_skill
+            or classification.is_skill_root
+            or classification.is_skill_namespace
+        ):
+            return None
+        return normalized
+
+    @classmethod
+    def _semantic_refresh_parent_uri(cls, uri: str, context_type: str) -> Optional[str]:
+        if context_type == "memory" and uri.rsplit("/", 1)[-1] in {
+            ".abstract.md",
+            ".overview.md",
+            ".relations.json",
+        }:
+            return None
+        parent = VikingURI(uri).parent
+        if parent is None:
+            return None
+        return cls._semantic_refresh_dir_uri(parent.uri, context_type)
 
     async def _enqueue_transfer_rebuild(
         self,
@@ -836,6 +815,7 @@ class FSService:
             )
 
         result = dict(transfer_result or {})
+        merged_target_uri = result.pop("_merged_target_uri", None)
         result.setdefault("from", from_uri)
         result.setdefault("to", to_uri)
         result.setdefault("recursive", recursive)
@@ -872,15 +852,25 @@ class FSService:
                 result["semantic_error"] = str(exc)
             return result
 
-        refresh_parent_uri = self._semantic_refresh_parent_uri(to_uri, context_type)
-        if not refresh_parent_uri:
+        merged_existing_dir = merged_target_uri == to_uri.rstrip("/")
+        refresh_uri = (
+            self._semantic_refresh_dir_uri(to_uri, context_type)
+            if merged_existing_dir
+            else self._semantic_refresh_parent_uri(to_uri, context_type)
+        )
+        if not refresh_uri:
             if target_policy.processing_mode is NamespaceProcessingMode.FILE_ONLY:
                 result["semantic_status"] = "skipped"
                 result["vector_status"] = "skipped"
             return result
 
-        result["semantic_root_uri"] = refresh_parent_uri
-        action, error = await enqueue_directory_refresh(refresh_parent_uri, 1, ctx=ctx)
+        result["semantic_root_uri"] = refresh_uri
+        action, error = await enqueue_directory_refresh(
+            refresh_uri,
+            1,
+            ctx=ctx,
+            **({"force_refresh": True} if merged_existing_dir else {}),
+        )
         if error:
             result["semantic_status"] = "failed"
             result["semantic_error"] = error
@@ -1184,10 +1174,11 @@ class FSService:
         ctx: RequestContext,
         *,
         extra_fields: Optional[Sequence[str]] = None,
+        refresh: bool = False,
     ) -> Dict[str, Any]:
         """Get resource status."""
         viking_fs = self._ensure_initialized()
-        return await viking_fs.stat(uri, ctx=ctx, extra_fields=extra_fields)
+        return await viking_fs.stat(uri, ctx=ctx, extra_fields=extra_fields, refresh=refresh)
 
     async def ensure_write_access(self, uri: str, ctx: RequestContext) -> None:
         """Validate write access without mutating the target."""

@@ -15,11 +15,11 @@
     "check": "npm run lint",
     "lint": "npm run check:release-notes && npm run build:lib && node scripts/lint.mjs",
     "lint:fix": "npm run build:lib && node scripts/lint.mjs --fix",
-    "typecheck": "npm run build:lib && tsc --noEmit -p packages/react/tsconfig.json && tsc --noEmit -p packages/react/tsconfig.config.json && tsc --noEmit -p docs/tsconfig.json",
+    "typecheck": "npm run build:lib && tsc --noEmit -p packages/react/tsconfig.json && tsc --noEmit -p packages/react/tsconfig.config.json && node packages/agentic-ui/scripts/typecheck.mjs && tsc --noEmit -p docs/tsconfig.json",
     "test": "npm run check:swatches && npm run build:lib && node scripts/test.mjs",
-    "build:lib": "npm run build --workspace @openviking/react && node scripts/analytics-docs.mjs --check && node scripts/monitoring-docs.mjs --check",
+    "build:lib": "npm run clean:lib && npm run build --workspace @openviking/react && node scripts/analytics-docs.mjs --check && node scripts/monitoring-docs.mjs --check && node scripts/docs-api-contract.mjs --check && node scripts/consumer-api-contract.mjs --check && node scripts/llms-docs.mjs --check",
     "clean:lib": "node -e \"require('node:fs').rmSync('packages/react/dist',{recursive:true,force:true})\"",
-    "build:docs": "npm run build --workspace @openviking/ui-docs",
+    "build:docs": "npm run build --workspace @openviking/ui-docs && node scripts/llms-docs.mjs --out docs/doc_build",
     "build": "npm run build:lib && npm run build:docs",
     "preview": "npm run preview --workspace @openviking/ui-docs --",
     "format": "prettier --write .",
@@ -32,7 +32,7 @@
     "version:react": "node scripts/release-notes.mjs --changesets-only && changeset version && npm install --package-lock-only --ignore-scripts --no-audit --no-fund && npm run sync:release-notes",
     "sync:analytics-docs": "npm run build --workspace @openviking/react && node scripts/analytics-docs.mjs",
     "sync:monitoring-docs": "node scripts/monitoring-docs.mjs",
-    "test:package": "npm run build:lib && node --test scripts/package.test.mjs"
+    "test:package": "npm run build:lib && node --import ./packages/react/test/helpers/arco-node.mjs --test scripts/package.test.mjs"
   },
   "devDependencies": {
     "@arco-design/web-react": "2.66.15",

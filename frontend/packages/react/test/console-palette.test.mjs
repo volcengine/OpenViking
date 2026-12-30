@@ -107,7 +107,7 @@ test('slash palette uses the built-in group order without duplicate commands', a
   }
 });
 
-test('Console exposes the terminal empty state and lets the host replace its quick commands', async () => {
+test('Console exposes the terminal empty state with default quick commands', async () => {
   const host = await mount(async () => ok({ state: 'ready' }));
   try {
     const names = () =>
@@ -147,24 +147,6 @@ test('Console exposes the terminal empty state and lets the host replace its qui
       'ov compile create --compile-name <name> --from <source-uri> --to <target-uri> --skill <skill-uri>',
     );
     assert.equal(host.records.length, 0);
-
-    await host.render({
-      quickCommands: [
-        { name: 'status', value: 'ov status   ' },
-        { name: 'missing', value: '' },
-        { name: 'help', value: '' },
-      ],
-    });
-    assert.deepEqual(names(), ['status', 'help']);
-    await pick('status');
-    assert.equal(host.input.value, 'ov status   ');
-
-    await host.render({ quickCommands: [] });
-    assert.deepEqual(names(), []);
-    assert.equal(
-      host.container.querySelector('.ov-command-console__empty'),
-      null,
-    );
   } finally {
     await host.dispose();
   }
@@ -191,9 +173,6 @@ test('Console keeps quick commands above the input after execution', async () =>
     assert.match(host.input.value, /^ov compile create /);
     assert.equal(document.activeElement, host.input);
     assert.equal(host.records.length, 1);
-
-    await host.render({ quickCommands: [] });
-    assert.equal(bar(), null);
   } finally {
     await host.dispose();
   }

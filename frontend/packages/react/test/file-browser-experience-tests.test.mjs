@@ -33,7 +33,7 @@ const render = (fetch, dataSource, currentUri = uri) =>
     h(FileBrowser, {
       rootUri: directory,
       uri: currentUri,
-      dashboardKinds: ['experience'],
+
       experienceDataSource: dataSource,
     }),
   );

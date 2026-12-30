@@ -157,3 +157,49 @@ test('the regular copy action still copies on a single click with its hover hint
     await view.unmount();
   }
 });
+
+test('message copy waits for the writer, rejects false results and permits retry', async () => {
+  const pending = Promise.withResolvers();
+  let attempts = 0;
+  const view = await renderFooter(userMessage, {
+    onCopy: () => (++attempts === 1 ? pending.promise : Promise.resolve()),
+  });
+  try {
+    const copy = view.container.querySelector('.ov-viking-bot__copy');
+    await act(async () => {
+      copy.click();
+      copy.click();
+    });
+    assert.equal(attempts, 1);
+    assert.equal(copy.hasAttribute('data-copied'), false);
+    await act(async () => pending.resolve(false));
+    assert.equal(copy.hasAttribute('data-copied'), false);
+    await act(async () => copy.click());
+    assert.equal(attempts, 2);
+    assert.equal(copy.getAttribute('data-copied'), 'true');
+  } finally {
+    await view.unmount();
+  }
+});
+
+test('message controls stay accessible without joining the live reply', async () => {
+  await initI18n('en');
+  const view = await renderFooter(reply, { showTime: false });
+  try {
+    const button = view.container.querySelector(
+      'button[aria-label="Copy message"]',
+    );
+    assert.ok(button);
+    assert.ok(button.closest('[aria-live="off"]'));
+    assert.equal(button.closest('[aria-hidden="true"]'), null);
+    button.focus();
+    assert.equal(document.activeElement, button);
+    await act(async () => button.click());
+    assert.deepEqual(view.copied, ['Private body: reply']);
+    const feedback = view.container.querySelectorAll('[role="status"]');
+    assert.equal(feedback.length, 1);
+    assert.ok(feedback[0].textContent.trim());
+  } finally {
+    await view.unmount();
+  }
+});

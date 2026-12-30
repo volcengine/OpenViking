@@ -2,22 +2,23 @@
 
 A terminal-style view of command records and their results, with an input area that provides command suggestions and parameter help.
 
-## When to use
+## Quick start
+
+The first record is a sample directory listing. Type a command and press Enter to see the new record and local confirmation. Supply `records` and handle `onSubmit`. No commands are executed. For asynchronous commands, return a promise to clear the draft on success and preserve it on failure. Clear controlled drafts in the host.
+
+```tsx file="../../_demos/command-console-local.tsx" preview
+
+```
+
+### When to use
 
 - You want a command-line style input and result view, with your own commands and execution. The component sends no requests, does not use local storage and does not need `OpenVikingProvider`.
 - You need one view for different kinds of command output, such as text, search results, resource previews, status and write results.
 - When you use [Console](../modules/console), its command mode already includes CommandConsole, so you do not need to add it yourself.
 
-## Import
+## More examples
 
-```tsx
-import { CommandConsole } from '@openviking/react/components/command-console';
-import '@openviking/react/components/command-console/style.css';
-```
-
-## Examples
-
-### Basic usage
+### Completions and simulated results
 
 Shows command records with several result types and an input area with completion. Type `/` to see suggestions, then submit `ov compile --compile-name demo-wiki`, `ov task list`, `ov session get session_demo` or `ov help` to get a write result, a table, a status card and command help.
 
@@ -25,7 +26,7 @@ Shows command records with several result types and an input area with completio
 
 ```
 
-The example uses fixed simulated data: submitting appends a pending record that is replaced by the result a moment later, and no request is sent. `busy` locks input while the result card shows progress; `disabled` also shows the unavailable message. Clicking a resource link only shows an alert.
+The example uses fixed simulated data: submitting appends a pending record that is replaced by the result a moment later, and no request is sent. `busy` locks input while the result card shows progress; omitting `onSubmit` disables submission and shows the unavailable message. Select a resource link to see its URI below the example.
 
 ### Empty state and quick commands
 
@@ -35,7 +36,9 @@ Quick commands appear while there are no records. Clicking one only fills the in
 
 ```
 
-Every quick command in the example fills a complete command except `compile`, which fills only `ov compile `, so you still need to add `--compile-name <name>`.
+A quick command can fill either a complete command or a prefix awaiting arguments (for example, `ov compile `).
+
+:::details Rendering failure
 
 ### Rendering failure
 
@@ -45,30 +48,25 @@ When host content fails to render, the component shows the default fallback: an 
 
 ```
 
+:::
+
 ## API
 
 ### CommandConsole
 
-| Property         | Description                                                                                                                                                      | Type                                                                  | Default                              |
-| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- | ------------------------------------ |
-| records          | Command records to display, in submission order                                                                                                                  | `readonly CommandConsoleRecord[]`                                     | Required                             |
-| value            | Text in the input area (controlled)                                                                                                                              | `string`                                                              | Required                             |
-| history          | Commands recalled by the arrow keys, in submission order                                                                                                         | `readonly Pick<CommandConsoleRecord, 'command'>[]`                    | `records`                            |
-| disabled         | Disables input and submission, and shows `labels.unavailableMessage` below the input area                                                                        | `boolean`                                                             | `false`                              |
-| busy             | Locks input and submission while result cards show progress, without an unavailable message                                                                      | `boolean`                                                             | `false`                              |
-| emptyState       | Content shown when there are no records; replaces the built-in empty state, and `null` shows no empty state                                                      | `ReactNode`                                                           | -                                    |
-| quickCommands    | Shortcuts in the built-in empty state and above the input after commands have run                                                                                | `readonly CommandConsoleQuickCommand[]`                               | -                                    |
-| commands         | Command catalogue used for suggestions, parameter help and pending skeletons; without it you can still type and submit, but get no suggestions or parameter help | `readonly CommandConsoleCommandDefinition[]`                          | `[]`                                 |
-| commandGroups    | Group names and order in the suggestion list; undeclared groups follow in order of appearance                                                                    | `readonly CommandConsoleCommandGroup[]`                               | `[]`                                 |
-| inputRef         | Ref to the command textarea for programmatic focus or access; accepts object and callback refs                                                                   | `Ref<HTMLTextAreaElement>`                                            | -                                    |
-| onValueChange    | Called when the input changes, including accepted suggestions and examples; the input is read-only when omitted                                                  | `(value: string) => void`                                             | -                                    |
-| onSubmit         | Called on Enter with the trimmed command text; submission is disabled when omitted                                                                               | `(command: string) => void`                                           | -                                    |
-| onOpenUri        | Called when a resource link is clicked, with the link target; links navigate natively through `href` when omitted                                                | `(uri: string) => void`                                               | -                                    |
-| onCopy           | Called after a successful copy, with the copied text                                                                                                             | `(text: string) => void`                                              | -                                    |
-| slots            | Replaces rendering-error content; see [error display slots](../guide/getting-started#custom-error-display)                                                       | `{ errorFallback?: ReactNode \| ((reset: () => void) => ReactNode) }` | -                                    |
-| labels           | Overrides interface text, see [CommandConsoleLabels](#commandconsolelabels)                                                                                      | `CommandConsoleLabels`                                                | -                                    |
-| locale           | Formatting and layout only; copy follows [i18next](../guide/i18n)                                                                                                | `'zh-CN' \| 'en-US'`                                                  | Inherited, otherwise follows i18next |
-| className, style | Appearance and layout; other HTML attributes are passed to the root element                                                                                      | HTML attributes                                                       | -                                    |
+| Property         | Description                                                                                                                                                                      | Type                                                                                        | Default  |
+| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- | -------- |
+| records          | Command records to display, in submission order                                                                                                                                  | `readonly CommandConsoleRecord[]`                                                           | Required |
+| value            | Controlled input. Omit for a local draft.                                                                                                                                        | `string`                                                                                    | -        |
+| busy             | Locks input and submission while result cards show progress, without an unavailable message                                                                                      | `boolean`                                                                                   | `false`  |
+| quickCommands    | Shortcuts in the built-in empty state and above the input after commands have run                                                                                                | `readonly CommandConsoleQuickCommand[]`                                                     | -        |
+| commands         | Command catalogue used for suggestions, parameter help and pending skeletons; without it you can still type and submit, but get no suggestions or parameter help                 | `readonly CommandConsoleCommandDefinition[]`                                                | `[]`     |
+| onChange         | Controlled input is read-only when omitted.                                                                                                                                      | `(value: string) => void`                                                                   | -        |
+| onSubmit         | Receives a trimmed command. A pending promise prevents duplicate submissions.                                                                                                    | `(command: string) => void \| Promise<void>`                                                | -        |
+| onOpenUri        | Called when a resource link is clicked, with the link target; links navigate natively through `href` when omitted                                                                | `(uri: string) => void`                                                                     | -        |
+| slots            | Replaces the empty state (`emptyState`; `null` hides it) and rendering-error content (`errorFallback`); see [error display slots](../guide/getting-started#custom-error-display) | `{ emptyState?: ReactNode; errorFallback?: ComponentType<ErrorFallbackSlotProps> \| null }` | -        |
+| labels           | Overrides interface text, see [CommandConsoleLabels](#commandconsolelabels)                                                                                                      | `CommandConsoleLabels`                                                                      | -        |
+| className, style | Root style and layout with accessibility, focus and keyboard attributes                                                                                                          | HTML attributes                                                                             | -        |
 
 ### CommandConsoleRecord
 
@@ -97,6 +95,8 @@ The union of execution results, distinguished by `variant`.
 | `'status'`           | Key/value status rows                                                | `CommandConsoleStatusContent`          |
 | `'write-result'`     | Result lines of a write command                                      | `CommandConsoleWriteResultContent`     |
 | `'command-help'`     | Available commands listed in groups                                  | `CommandConsoleCommandHelpContent`     |
+
+:::details Text, search and resources
 
 ### CommandConsoleTextContent
 
@@ -166,6 +166,10 @@ The union of execution results, distinguished by `variant`.
 | label    | Detail name; details with the same name share one column | `string` | Required |
 | value    | Detail value; resource addresses in it become links      | `string` | Required |
 
+:::
+
+:::details Status, writes and help
+
 ### CommandConsoleStatusContent
 
 | Property | Description                                   | Type                                 | Default  |
@@ -215,6 +219,10 @@ The union of execution results, distinguished by `variant`.
 | name        | Command text to display; clicking it fills the input | `string` | Required |
 | description | Command description                                  | `string` | -        |
 
+:::
+
+:::details Quick commands, arguments and labels
+
 ### CommandConsoleQuickCommand
 
 | Property     | Description                                                                                                                                                  | Type     | Default        |
@@ -225,22 +233,21 @@ The union of execution results, distinguished by `variant`.
 
 ### CommandConsoleCommandDefinition
 
-| Property    | Description                                                                                                                                                  | Type                                                                                                               | Default               |
-| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------ | --------------------- |
-| name        | Command name, unique in the catalogue and possibly several words, such as `session get`; shown in suggestions and quick commands, and used to match commands | `string`                                                                                                           | Required              |
-| inputText   | Command prefix filled into the input when a suggestion is accepted, also used to display records; for example `ov find` when `name` is `find`                | `string`                                                                                                           | Same as `name`        |
-| aliases     | Aliases that work like `name` for `/` completion and command matching                                                                                        | `readonly string[]`                                                                                                | -                     |
-| group       | `key` of the group the command belongs to, from `commandGroups`                                                                                              | `string`                                                                                                           | -                     |
-| description | Command description, shown at the top of the parameter help                                                                                                  | `string`                                                                                                           | Required              |
-| usage       | Usage line, shown above the parameter table                                                                                                                  | `string`                                                                                                           | Required              |
-| summary     | Short description that suggestions and quick commands show in preference to `description`                                                                    | `string`                                                                                                           | Same as `description` |
-| params      | Parameter descriptions, shown in the parameter table                                                                                                         | `readonly CommandConsoleCommandParam[]`                                                                            | -                     |
-| options     | Option descriptions, shown in the parameter table                                                                                                            | `readonly CommandConsoleCommandOption[]`                                                                           | -                     |
-| examples    | Example commands, shown in the parameter help; clicking one fills the input without submitting                                                               | `readonly (string \| CommandConsoleCommandExample)[]`                                                              | -                     |
-| quickStart  | Ordered steps and optional documentation link shown in the parameter help in place of the examples. A step's command fills the input when clicked            | `{ documentation?: { label: string; href: string }; steps: readonly { description: string; command?: string }[] }` | -                     |
-| skeleton    | Loading skeleton shown while the command runs, matching search, resource preview, resource tree, status, write result or a generic shape                     | `'search' \| 'resource' \| 'tree' \| 'status' \| 'write' \| 'generic'`                                             | `'generic'`           |
-
-The optional `resolveUriArguments(text)` callback receives the text after the command prefix. Return `{ start, end, uri }` entries in text order with non-overlapping ranges (UTF-16 offsets, end exclusive) to preserve complete parameter values in input and command history links. Other text uses token-based link detection.
+| Property            | Description                                                                                                                                                     | Type                                                                                                               | Default               |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ | --------------------- |
+| name                | Command name, unique in the catalogue and possibly several words, such as `session get`; shown in suggestions and quick commands, and used to match commands    | `string`                                                                                                           | Required              |
+| inputText           | Command prefix filled into the input when a suggestion is accepted, also used to display records; for example `ov find` when `name` is `find`                   | `string`                                                                                                           | Same as `name`        |
+| aliases             | Aliases that work like `name` for `/` completion and command matching                                                                                           | `readonly string[]`                                                                                                | -                     |
+| group               | `key` of the group the command belongs to in the suggestion list                                                                                                | `string`                                                                                                           | -                     |
+| description         | Command description, shown at the top of the parameter help                                                                                                     | `string`                                                                                                           | Required              |
+| usage               | Usage line, shown above the parameter table                                                                                                                     | `string`                                                                                                           | Required              |
+| summary             | Short description that suggestions and quick commands show in preference to `description`                                                                       | `string`                                                                                                           | Same as `description` |
+| params              | Parameter descriptions, shown in the parameter table                                                                                                            | `readonly CommandConsoleCommandParam[]`                                                                            | -                     |
+| options             | Option descriptions, shown in the parameter table                                                                                                               | `readonly CommandConsoleCommandOption[]`                                                                           | -                     |
+| examples            | Example commands, shown in the parameter help; clicking one fills the input without submitting                                                                  | `readonly (string \| CommandConsoleCommandExample)[]`                                                              | -                     |
+| quickStart          | Ordered steps and optional documentation link shown in the parameter help in place of the examples. A step's command fills the input when clicked               | `{ documentation?: { label: string; href: string }; steps: readonly { description: string; command?: string }[] }` | -                     |
+| skeleton            | Loading skeleton shown while the command runs, matching search, resource preview, resource tree, status, write result or a generic shape                        | `'search' \| 'resource' \| 'tree' \| 'status' \| 'write' \| 'generic'`                                             | `'generic'`           |
+| resolveUriArguments | Optional callback receiving the text after the command prefix and returning non-overlapping `{ start, end, uri }` UTF-16 ranges to preserve full argument links | `(text: string) => readonly { start: number; end: number; uri: string }[]`                                         | -                     |
 
 ### CommandConsoleCommandParam
 
@@ -276,12 +283,12 @@ The optional `resolveUriArguments(text)` callback receives the text after the co
 
 ### CommandConsoleLabels
 
-Defaults are the copy used when `locale` is `'en-US'`.
+Defaults are the copy used when the application language is `'en-US'`.
 
 | Property           | Description                                                                                | Type                          | Default                                           |
 | ------------------ | ------------------------------------------------------------------------------------------ | ----------------------------- | ------------------------------------------------- |
 | placeholder        | Placeholder of the input, also its accessible name                                         | `string`                      | `>_ Enter CLI commands, e.g. ov find OpenViking`  |
-| unavailableMessage | Message shown when `disabled` is `true`; changing it does not disable the component        | `string`                      | `Commands are unavailable right now.`             |
+| unavailableMessage | Message shown when `onSubmit` is omitted; changing it does not disable the component       | `string`                      | `Commands are unavailable right now.`             |
 | send               | Label for `↵` in the shortcut hints below the input                                        | `string`                      | `Send`                                            |
 | allCommands        | Label for `/` in the shortcut hints                                                        | `string`                      | `All commands`                                    |
 | historyCommands    | Label for `↑` in the shortcut hints                                                        | `string`                      | `History`                                         |
@@ -314,9 +321,13 @@ Defaults are the copy used when `locale` is `'en-US'`.
 | formatMinutesAgo   | Formats elapsed whole minutes                                                              | `(minutes: number) => string` | `N minute(s) ago`                                 |
 | formatHoursAgo     | Formats elapsed whole hours                                                                | `(hours: number) => string`   | `N hour(s) ago`                                   |
 
+:::
+
+:::details Notes
+
 ## Notes
 
-- `onSubmit` only reports the command text and your app runs it: add a record with `status: 'pending'`, then update it to `'success'` or `'error'`. A pending record does not block further submissions; set `disabled` if you need that.
+- Run the command in the host and update `records`. Return the asynchronous operation to preserve input on failure.
 - Report a failure with `status: 'error'` and put the message in a `text` result. The component does not parse command output, so convert the response into a `CommandConsoleRecordContent` yourself.
 - `'success'` only means the command itself succeeded; a task it started may still be running.
 - Session creation, history panels and toolbars are yours to compose around the component, which has no slots for them. After you switch sessions or history, update `records` and `value`.
@@ -326,14 +337,15 @@ Defaults are the copy used when `locale` is `'en-US'`.
 - Hovering or selecting a suggestion shows its usage, examples and parameter table beside the list. Once you accept a command, positional parameters are hinted in light text after the command name until you start typing arguments.
 - Records follow new output only while the reader is near the bottom. Scrolling up keeps the reading position, and submitting a command resumes following.
 - The root element is `height: 100%`: the record area scrolls and the input stays at the bottom, so give the parent a definite height.
-- `viking://`, `http://` and `https://` addresses in the input, records and results become links, and clicking one never submits the command. `onOpenUri` receives the address.
-- Links in descriptive text exclude trailing sentence punctuation, while links in commands, code blocks and resource values keep punctuation that belongs to file names. Structured `uri` fields accept only the three schemes above and show anything else as plain text.
+- `viking://`, `http://`, and `https://` addresses in the input, records, and results become links, and clicking one never submits the command; `onOpenUri` receives the address. Structured `uri` fields accept only those three schemes and show anything else as plain text.
 - In Markdown text, `http(s)` links and addresses open in a new tab and do not call `onOpenUri`; `viking://` ones do.
-- JSON and Markdown code blocks have a copy button, and a successful copy calls `onCopy`. If the browser refuses the clipboard write, no success feedback is shown and `onCopy` is not called.
+- JSON and Markdown code blocks include a copy button that writes through the browser Clipboard API. If the browser refuses the clipboard write, no success feedback is shown.
 - `createdAtMs` shows "Just now" under one minute, whole minutes under one hour, whole hours under 24 hours, then the local `YYYY-MM-DD HH:mm`; a future timestamp shows "Just now". Override the text with `labels.justNow`, `labels.formatMinutesAgo` and `labels.formatHoursAgo`.
 - Each render formats a valid `createdAtMs`, falling back to `createdAt` when missing or invalid. Time is recalculated on render without a refresh timer.
 - Colors come from the `--ov-ui-color-*` theme variables, and dark mode follows the `.dark` class on `<html>`; see [Getting started](../guide/getting-started).
 - Types are exported from `@openviking/react/components/command-console`; the package root exports only the component and `CommandConsoleProps`.
+
+:::
 
 ## Analytics
 

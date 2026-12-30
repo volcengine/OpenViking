@@ -6,6 +6,18 @@ describe('detectRemoteResourceKind', () => {
   it.each([
     ['https://example.feishu.cn/docx/doxcn123', 'feishu'],
     ['https://open.larksuite.com/wiki/wikcn123', 'feishu'],
+    [
+      'https://ncn3ibpndsgh.feishu.cn/drive/folder/DkUN123?from=space_personal_filelist',
+      'feishu',
+    ],
+    ['https://open.larksuite.com/drive/folder/folder-token', 'feishu'],
+    ['https://example.feishu.cn/file/file-token', 'feishu'],
+    ['https://example.feishu.cn/slides/slides-token', 'feishu'],
+    ['https://example.feishu.cn/docs/doc-token', 'feishu'],
+    ['https://example.feishu.cn/mindnote/mindnote-token', 'feishu'],
+    ['https://example.feishu.cn/drive/file/file-token', 'webPage'],
+    ['https://example.feishu.cn/drive/folder/', 'webPage'],
+    ['https://feishu.cn.evil.example/drive/folder/token', 'webPage'],
     ['https://github.com/volcengine/OpenViking', 'git'],
     ['git@github.com:volcengine/OpenViking.git', 'git'],
     ['https://gitlab.com/group/repo.git', 'git'],

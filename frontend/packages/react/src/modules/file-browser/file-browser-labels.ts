@@ -72,14 +72,16 @@ export function resolveLabels(
 
 /** Shared shell labels followed by explicit preview overrides. */
 export function resolvePreviewLabels(text: ResolvedLabels): FilePreviewLabels {
-  return {
-    loading: text.loading,
-    copyPath: text.copyPath,
-    previewMode: text.previewMode,
-    sourceMode: text.sourceMode,
-    viewSwitch: text.viewSwitch,
-    ...text.previewLabels,
-  };
+  return mergeLabels<FilePreviewLabels>(
+    {
+      loading: text.loading,
+      previewMode: i18next.t('file_browser_preview_mode', '预览'),
+      sourceMode: i18next.t('file_browser_source_mode', '源码'),
+      copyPath: i18next.t('file_browser_copy_path', '复制路径'),
+      viewSwitch: i18next.t('file_browser_view_switch', '切换视图'),
+    },
+    text.previewLabels,
+  );
 }
 
 export function withDirectoryEmptyLabel(

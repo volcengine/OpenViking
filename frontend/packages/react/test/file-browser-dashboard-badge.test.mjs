@@ -113,7 +113,9 @@ test('Wiki directory badges explain the file unit, cap 100, and hide unknown res
       '3',
     );
     await view.render(
-      tree(fetch, target, { renderDashboard: () => h('p', null, 'Host view') }),
+      tree(fetch, target, {
+        slots: { dashboard: () => h('p', null, 'Host view') },
+      }),
     );
     assert.match(view.container.textContent, /Host view/);
     assert.equal(badge(view)?.textContent, '3');

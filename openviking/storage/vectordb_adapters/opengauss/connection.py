@@ -245,7 +245,24 @@ def read_operation(method):
     @wraps(method)
     def wrapped(self, *args, **kwargs):
         conn = getattr(self, "_conn", None)
-        if isinstance(conn, _ReadWriteConnectionProxy):
+        if getattr(type(conn), "read_operation", None) is not None:
+            with conn.read_operation():
+                return method(self, *args, **kwargs)
+        return method(self, *args, **kwargs)
+
+    return wrapped
+
+
+def autocommit_read_operation(method):
+    """Mark a read that can use an async autocommit read pool when available."""
+
+    @wraps(method)
+    def wrapped(self, *args, **kwargs):
+        conn = getattr(self, "_conn", None)
+        if getattr(type(conn), "autocommit_read_operation", None) is not None:
+            with conn.autocommit_read_operation():
+                return method(self, *args, **kwargs)
+        if getattr(type(conn), "read_operation", None) is not None:
             with conn.read_operation():
                 return method(self, *args, **kwargs)
         return method(self, *args, **kwargs)
@@ -264,7 +281,7 @@ def _create_connection_pool(
     max_size: int,
 ):
     psycopg2 = _import_psycopg2()
-    return psycopg2.pool.ThreadedConnectionPool(
+    pool = psycopg2.pool.ThreadedConnectionPool(
         minconn=min_size,
         maxconn=max_size,
         host=host,
@@ -275,6 +292,9 @@ def _create_connection_pool(
         options="-c client_encoding=UTF8 -c search_path=public",
         connect_timeout=10,
     )
+    # Retain connections grown beyond a configured lower startup minimum.
+    pool.minconn = pool.maxconn
+    return pool
 
 
 def _import_psycopg2():

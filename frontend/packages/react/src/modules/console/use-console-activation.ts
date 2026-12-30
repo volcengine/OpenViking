@@ -3,7 +3,7 @@ import { useBotActivation } from './use-bot-activation.js';
 import type { ConsoleMode, ConsoleProps } from './types.js';
 
 export function useConsoleActivation(
-  { chatOptions, scopeKey, requestOptions }: ConsoleProps,
+  { chatOptions, scopeKey }: ConsoleProps,
   modes: readonly ConsoleMode[],
 ) {
   const inheritedSignal = useOvSignal();
@@ -11,9 +11,7 @@ export function useConsoleActivation(
     activation: chatOptions?.activation,
     enabled: modes.includes('conversation'),
     scopeKey: chatOptions?.scopeKey ?? scopeKey,
-    signal:
-      (chatOptions?.requestOptions ?? requestOptions)?.signal ??
-      inheritedSignal,
+    signal: inheritedSignal,
   });
   const { status } = activation.state;
   const chatReady = status === 'ready';

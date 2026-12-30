@@ -1,10 +1,10 @@
 ---
-description: 将 Claude Code、Codex、聊天应用与 SDK 接入 OpenViking 网关，配置内置 OpenViking 工具与长对话压缩。
+description: 将 Claude Code、Codex、聊天应用与 SDK 接入 OpenViking 上下文 API，配置内置 OpenViking 工具与长对话压缩。
 ---
 
 # 接入客户端与内置工具
 
-接入任意客户端只需三项：**网关地址**（`<server>/gateway`）、**网关密钥**（`ovgw_…`，开启 `openviking_keys: true` 时也可用 OpenViking API Key）以及绑定匹配协议的**已启用上游**。
+接入任意客户端只需三项：**网关地址**（`<server>/context`）、**网关密钥**（`ovgw_…`，开启 `openviking_keys: true` 时也可用 OpenViking API Key）以及绑定匹配协议的**已启用上游**。
 
 通用前提：不接受直连订阅令牌（Codex 可经 CLIProxyAPI 代理）；OpenAI **Responses** 每轮须发完整历史并设 `store: false`。
 
@@ -14,13 +14,13 @@ description: 将 Claude Code、Codex、聊天应用与 SDK 接入 OpenViking 网
 
 | 客户端 | 协议 | Base URL | 对话识别 |
 | --- | --- | --- | --- |
-| [Claude Code](#claude-code) | Anthropic Messages | `https://ov.example.com/gateway` | Claude Code 会话头 |
-| [Codex CLI](#codex-cli) | Responses | `https://ov.example.com/gateway/v1` | Codex 会话头 |
-| [聊天客户端 / SDK](#chat-clients-and-sdks) | 对应协议 | `…/gateway/v1`（Anthropic 不加 `/v1`） | 建议传 `X-OpenViking-Session` |
-| [Open WebUI](#open-webui) | Chat Completions | `https://ov.example.com/gateway/v1` | `X-OpenViking-Session` |
-| [OpenCode / pi / DSH](#opencode-pi-dsh) | 三种均可 | `…/gateway/v1`（Anthropic 用 `…/gateway`） | 会话头或历史匹配 |
-| [OpenClaw / Hermes](#openclaw-and-hermes) | Chat / Anthropic | `…/gateway/v1`（Anthropic 用 `…/gateway`） | 历史匹配 / `session_affinity_header` |
-| [方舟 / ModelArk SDK](#ark-sdks) | 三种均可 | `…/gateway/api/v3` 或 `…/gateway/api/compatible` | 客户端请求头 |
+| [Claude Code](#claude-code) | Anthropic Messages | `https://ov.example.com/context` | Claude Code 会话头 |
+| [Codex CLI](#codex-cli) | Responses | `https://ov.example.com/context/v1` | Codex 会话头 |
+| [聊天客户端 / SDK](#chat-clients-and-sdks) | 对应协议 | `…/context/v1`（Anthropic 不加 `/v1`） | 建议传 `X-OpenViking-Session` |
+| [Open WebUI](#open-webui) | Chat Completions | `https://ov.example.com/context/v1` | `X-OpenViking-Session` |
+| [OpenCode / pi / DSH](#opencode-pi-dsh) | 三种均可 | `…/context/v1`（Anthropic 用 `…/context`） | 会话头或历史匹配 |
+| [OpenClaw / Hermes](#openclaw-and-hermes) | Chat / Anthropic | `…/context/v1`（Anthropic 用 `…/context`） | 历史匹配 / `session_affinity_header` |
+| [方舟 / ModelArk SDK](#ark-sdks) | 三种均可 | `…/context/api/v3` 或 `…/context/api/compatible` | 客户端请求头 |
 
 ## 常用请求头 {#common-headers}
 
@@ -52,7 +52,7 @@ description: 将 Claude Code、Codex、聊天应用与 SDK 接入 OpenViking 网
 ### Claude Code {#claude-code}
 
 ```bash
-export ANTHROPIC_BASE_URL=https://ov.example.com/gateway
+export ANTHROPIC_BASE_URL=https://ov.example.com/context
 export ANTHROPIC_AUTH_TOKEN='<gateway-key>'
 export CLAUDE_CODE_GATEWAY_HINT_HEADERS=1
 ```
@@ -68,20 +68,20 @@ model_provider = "openviking"
 model = "<model>"
 
 [model_providers.openviking]
-name = "OpenViking Gateway"
-base_url = "https://ov.example.com/gateway/v1"
+name = "OpenViking Context API"
+base_url = "https://ov.example.com/context/v1"
 wire_api = "responses"
 env_key = "OPENVIKING_GATEWAY_KEY"
 ```
 
-Codex 探测 WebSocket 遇 HTTP 426 后自动回退 HTTP。用 ChatGPT 订阅可将 [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) 配为*通用* **Responses** 上游。
+Codex 探测 WebSocket 遇 HTTP 426 后自动回退 HTTP。用 ChatGPT 订阅可将 [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) 配为*自定义* **Responses** 上游。
 
 ### 聊天客户端与 SDK {#chat-clients-and-sdks}
 
 ```python
 from openai import OpenAI
 
-client = OpenAI(base_url="https://ov.example.com/gateway/v1", api_key="<gateway-key>")
+client = OpenAI(base_url="https://ov.example.com/context/v1", api_key="<gateway-key>")
 reply = client.chat.completions.create(
     model="<model>",
     messages=[{"role": "user", "content": "发布日期最后定在哪天？"}],
@@ -89,26 +89,26 @@ reply = client.chat.completions.create(
 )
 ```
 
-- Chat Completions 流式建议带 `"stream_options": {"include_usage": true}`；Responses 须带完整历史且 `store: false`；Anthropic 指向 `…/gateway`。
+- Chat Completions 流式建议带 `"stream_options": {"include_usage": true}`；Responses 须带完整历史且 `store: false`；Anthropic 指向 `…/context`。
 - 嵌入应用可发 `X-OpenViking-Session-Prefix: <prefix>`（1–32 位字母/数字/`_`/`-`）定制保存会话名前缀。
 - 流式中途上游超时/断连时，网关追加原生错误事件（`error` / `response.failed`）并关闭流。
 
 ### Open WebUI {#open-webui}
 
-在 **Admin Panel → Settings → Connections** 填 `https://ov.example.com/gateway/v1` + 网关密钥，加自定义请求头 `{"X-OpenViking-Session":"{{CHAT_ID}}","X-OpenViking-Task":"{{TASK}}"}`，并设环境变量 `RAG_SYSTEM_CONTEXT=true`（共用连接的用户共享记忆）。
+在 **Admin Panel → Settings → Connections** 填 `https://ov.example.com/context/v1` + 网关密钥，加自定义请求头 `{"X-OpenViking-Session":"{{CHAT_ID}}","X-OpenViking-Task":"{{TASK}}"}`，并设环境变量 `RAG_SYSTEM_CONTEXT=true`（共用连接的用户共享记忆）。
 
 ### OpenCode、pi 与 DSH {#opencode-pi-dsh}
 
 关闭原生插件后在各自配置中添加 `openviking` 服务商并导出 `OPENVIKING_GATEWAY_KEY`（完整片段可在 Studio **接入**页复制）：
-- **OpenCode**（`~/.config/opencode/opencode.json`）：`baseURL: "https://ov.example.com/gateway/v1"`，`apiKey: "{env:OPENVIKING_GATEWAY_KEY}"`，`npm` 按协议选 `@ai-sdk/openai-compatible` / `@ai-sdk/openai` / `@ai-sdk/anthropic`。
-- **pi**（`~/.pi/agent/models.json`）：`apiKey: "$OPENVIKING_GATEWAY_KEY"`，`api` 选 `openai-completions` / `openai-responses`（`…/gateway/v1`）或 `anthropic-messages`（`…/gateway`）。
+- **OpenCode**（`~/.config/opencode/opencode.json`）：`baseURL: "https://ov.example.com/context/v1"`，`apiKey: "{env:OPENVIKING_GATEWAY_KEY}"`，`npm` 按协议选 `@ai-sdk/openai-compatible` / `@ai-sdk/openai` / `@ai-sdk/anthropic`。
+- **pi**（`~/.pi/agent/models.json`）：`apiKey: "$OPENVIKING_GATEWAY_KEY"`，`api` 选 `openai-completions` / `openai-responses`（`…/context/v1`）或 `anthropic-messages`（`…/context`）。
 - **DSH**（`cordis.patch.yml`）：在 `llm-pi-ai → providers.openviking` 使用与 pi 相同的 `api`/`baseURL` 及 `apiKeyEnv: OPENVIKING_GATEWAY_KEY`。
 
 ### OpenClaw 与 Hermes {#openclaw-and-hermes}
 
 关闭原生插件后配置模型服务商（网关自动跳过心跳、定时任务与子 Agent 唤醒）：
 - **OpenClaw**：`models.providers.openviking` 配 `baseUrl`、`api`、`apiKey` 并将 `agents.defaults.model.primary` 设为 `openviking/<model>`。
-- **Hermes**（`config.yaml`）：配 `api: "https://ov.example.com/gateway/v1"`、`api_key` 与 `session_affinity_header: X-OpenViking-Session`（切勿在 `extra_headers` 写死会话 ID）。
+- **Hermes**（`config.yaml`）：配 `api: "https://ov.example.com/context/v1"`、`api_key` 与 `session_affinity_header: X-OpenViking-Session`（切勿在 `extra_headers` 写死会话 ID）。
 
 ### 火山方舟与 BytePlus 方舟 SDK {#ark-sdks}
 
@@ -117,7 +117,7 @@ reply = client.chat.completions.create(
 ```python
 from volcenginesdkarkruntime import Ark
 
-client = Ark(base_url="https://ov.example.com/gateway/api/v3", api_key="<gateway-key>")
+client = Ark(base_url="https://ov.example.com/context/api/v3", api_key="<gateway-key>")
 ```
 
 ## 验证接入与对话识别机制 {#conversation-recognition}
@@ -135,7 +135,7 @@ client = Ark(base_url="https://ov.example.com/gateway/api/v3", api_key="<gateway
 
 工具自动同步自 OpenViking MCP（加 `openviking_` 前缀）：`find`、`search`、`grep`、`glob`、`session_history`、`list`、`tree`、`read`、`remember`、`write`、`edit`、`add_resource`、`add_skill`、`rm`、`mv`、`download`。
 
-> **风控警告**：勾选的工具**不经客户端确认**直接执行（全选约占 3,500 Token）。聊天应用建议取消 `rm`/`mv`（旧配置禁 `forget` 时自动同禁 `rm`/`mv`）；需逐次审批请改用插件或 MCP。开启**显示工具调用**时会在回复中展示单行进度（如 `> OpenViking find: "..." — done`）。
+> **风控警告**：勾选的工具**不经客户端确认**直接执行（全选约占 3,500 Token）。聊天应用建议取消 `rm`/`mv`（旧配置禁 `forget` 时自动同禁 `rm`/`mv`），或在配置上设 `tools_read_only: true`（仅 API）只提供标为只读的工具；需逐次审批请改用插件或 MCP。开启**显示工具调用**时会在回复中展示单行进度（如 `> OpenViking find: "..." — done`）。
 
 ### 客户端要求与不提供工具的原因 {#client-requirements}
 
@@ -153,7 +153,7 @@ client = Ark(base_url="https://ov.example.com/gateway/api/v3", api_key="<gateway
 
 ### 导入文件与技能 {#import-files-and-skills}
 
-开启 `add_resource` / `add_skill` 后支持三种导入：**URL 直接导入**；**客户端 shell 上传**（返回 `<public_url>/gateway/uploads` 一次性链接，或设 `mcp_file_links: direct`）；**消息附件内嵌 `base64`/`text`**（不抓附件外链，受 `max_body_bytes` 限制）。
+开启 `add_resource` / `add_skill` 后支持三种导入：**URL 直接导入**；**客户端 shell 上传**（返回 `<public_url>/context/uploads` 一次性链接，或设 `mcp_file_links: direct`）；**消息附件内嵌 `base64`/`text`**（不抓附件外链，受 `max_body_bytes` 限制）。
 
 ### 工具上限与失败处理 {#tool-limits}
 
