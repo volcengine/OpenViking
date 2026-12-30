@@ -169,6 +169,19 @@ test("assessProbes blames the key when the authenticated /health is rejected too
   assert.equal(effectiveHealthProbe({ health, healthAuth: { ...health } }), health);
 });
 
+test("assessProbes points a rejected key at the console of the service that hosts the url", () => {
+  const health = { ok: false, status: 401, latencyMs: 40, json: { status: "error", error: { message: "missing or invalid" } } };
+  for (const [baseUrl, expected] of [
+    ["https://api.vikingdb.cn-beijing.volces.com/openviking", ["console.volcengine.com"]],
+    ["https://api.vikingdb.ap-southeast-1.bytepluses.com/openviking", ["console.byteplus.com"]],
+    ["https://ov.example.com", []],
+  ]) {
+    const report = createReport();
+    assessProbes(report, { health, healthAuth: { ...health } }, { baseUrl, apiKey: "k".repeat(64) }, describeApiKey("k".repeat(64)));
+    assert.deepEqual([...new Set(report.render().match(/console\.(?:volcengine|byteplus)\.com/g))], expected, baseUrl);
+  }
+});
+
 test("assessProbes names the missing key when a gated /health gets no credentials", () => {
   const report = createReport();
   const health = { ok: false, status: 401, latencyMs: 40, json: { status: "error", error: { message: "missing or invalid" } } };

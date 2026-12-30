@@ -8,6 +8,7 @@
 import fs from "node:fs";
 import path from "node:path";
 
+import { managedServiceAt } from "../../../agent-hook-plugin/lib/managed-services.mjs";
 import { updateOpencodeConfig } from "./jsonc-edit.mjs";
 
 const INTEGRATION_ID = "openviking-memory";
@@ -649,9 +650,8 @@ function isKnownLegacyOpenVikingServer(value) {
     const url = new URL(value.url);
     const local = ["127.0.0.1", "localhost", "::1"].includes(url.hostname)
       && url.port === "1933" && url.pathname.replace(/\/$/u, "") === "/mcp";
-    const cloud = url.hostname === "api.vikingdb.cn-beijing.volces.com"
-      && url.pathname.replace(/\/$/u, "") === "/openviking/mcp";
-    return local || cloud;
+    const managed = url.pathname.replace(/\/$/u, "") === "/openviking/mcp" && Boolean(managedServiceAt(url));
+    return local || managed;
   } catch {
     return false;
   }

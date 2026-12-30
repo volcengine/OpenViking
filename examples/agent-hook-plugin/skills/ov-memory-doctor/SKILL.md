@@ -11,7 +11,7 @@ Troubleshooting for the OpenViking context integration in Claude Code, Codex, Cu
 
 - **Install** — the plugin the host loads (Claude Code, Codex, Antigravity, Kimi Code, CodeBuddy Code, Qoder CLI, OpenCode, pi, DeepSeek Harness) or the hooks and MCP server the installer wrote into the host's configuration (Cursor, TRAE, ZCode, GitHub Copilot, MiniMax Code), the runtime beside them, and the skills. When these are wrong, nothing runs and nothing is logged anywhere.
 - **Configuration** — `~/.openviking/ovcli.conf`, `~/.openviking/ov.conf` and `OPENVIKING_*` environment variables, resolved as env → ovcli.conf → ov.conf → defaults. A malformed file reads as "no config" and the integration silently falls back to `http://127.0.0.1:1933` with no key (Claude Code disables itself instead); a stray env var silently overrides the file.
-- **Connection** — on a self-hosted server `/health` answers 200 even with a bad key, so everything can look reachable while every real request 401s. On OpenViking Cloud the gateway authenticates `/health` and `/ready` too, so the same probe answers 401 without a key and says nothing about the url.
+- **Connection** — on a self-hosted server `/health` answers 200 even with a bad key, so everything can look reachable while every real request 401s. On the OpenViking Managed Service the gateway authenticates `/health` and `/ready` too, so the same probe answers 401 without a key and says nothing about the url.
 
 When the resolved url is loopback, the server runs on this machine and the doctor adds a **Server health** section: whether anything listens on the port, plugin-only keys in `ov.conf` that make the server refuse to start, and `GET /ready`, the server's own per-subsystem verdict. For a remote server only `/ready` is probed. Everything else on the server side is `openviking-server doctor`, run in the server's Python environment.
 
@@ -66,8 +66,8 @@ Work top-down; fix the first ✗ and rerun before chasing the next. Findings tha
 | `ovcli.conf cannot be parsed` / `no usable config` | Trailing comma/comment; the file is treated as absent and the localhost default applies | Fix the JSON. Fresh machine: create `~/.openviking/ovcli.conf` with `url` + `api_key`, `chmod 600`. |
 | `node is not on PATH` / node < 18 | Hooks and the MCP server run `node`; GUI launches often lack nvm/volta shims | Put node on PATH for the environment that launches the host. |
 | `server unreachable` (refused / dns / timeout / tls) | Wrong url/port, server down, DNS/VPN, private CA | Compare with `curl -sS <url>/health`; curl OK + doctor fails ⇒ proxy or CA issue (Step 3). |
-| `base URL ends with /api/v1` or `/mcp`, no scheme, `GET /health → 404` | url shape wrong; Cloud needs the `/openviking` prefix | Fix `url` to the API root. |
-| `/health is authenticated at this deployment` (info) / `api key rejected on /health → 401` | OpenViking Cloud gates `/health` and `/ready` at the gateway | The info line needs no fix. The ✗ means the gateway rejected this key: use one issued for that deployment. |
+| `base URL ends with /api/v1` or `/mcp`, no scheme, `GET /health → 404` | url shape wrong; the OpenViking Managed Service needs the `/openviking` prefix | Fix `url` to the API root. |
+| `/health is authenticated at this deployment` (info) / `api key rejected on /health → 401` | The OpenViking Managed Service gates `/health` and `/ready` at the gateway | The info line needs no fix. The ✗ means the gateway rejected this key: use one issued for that deployment. |
 | `api key rejected` then `system/status → 401 Invalid API Key` | Key invalid/revoked/for another deployment | Get the key re-issued; check nothing overrides ovcli.conf ("← env" in the Configuration section). |
 | `using the ROOT api key` / `403 ROOT API keys cannot access tenant-scoped data APIs` | `api_key` fell through to `ov.conf server.root_api_key`, or the root key was pasted | Use a user/admin key. |
 | `server is in trusted mode and needs account + user` | Server identity comes from headers | Set `account` and `user` in ovcli.conf. |
@@ -96,7 +96,7 @@ Prove the key and identity by hand (`Bearer` is case-sensitive with exactly one 
 
 ```bash
 URL=<url>; KEY=<key>
-curl -sS "$URL/health"                                  # reachability, version, auth_mode (401 on Cloud: the gateway gates /health)
+curl -sS "$URL/health"                                  # reachability, version, auth_mode (401 on the managed service: the gateway gates /health)
 curl -sS -H "Authorization: Bearer $KEY" "$URL/health"  # 200 without account_id/user_id/role ⇒ key invalid
 curl -sS -w '\n%{http_code}\n' -H "Authorization: Bearer $KEY" "$URL/api/v1/system/status"  # real 401/403
 ```
@@ -133,7 +133,9 @@ docker logs --tail 100 openviking           # container deployments
 
 - Source and issues: <https://github.com/volcengine/OpenViking> — the integrations live under `examples/`, the shared installer under `examples/memory-plugin-shared/`.
 - Documentation index (LLM-friendly): <https://docs.openviking.ai/llms.txt>; the harness integration pages under it cover install paths, configuration keys and known limitations.
-- `https://api.vikingdb.cn-beijing.volces.com/openviking` is the Volcengine-hosted OpenViking Service (OpenViking Cloud): the path prefix is part of the base url, it accepts `Authorization: Bearer` only, and its keys are issued from the Volcengine console rather than by a self-hosted admin.
+- The OpenViking Managed Service has two providers. On both, the path prefix is part of the base url, only `Authorization: Bearer` is accepted, and keys are created in that provider's console under User Management → API Key rather than by a self-hosted admin. Keys of the two are not interchangeable.
+  - Volcengine: `https://api.vikingdb.cn-beijing.volces.com/openviking`, keys from <https://console.volcengine.com/vikingdb/openviking/region:openviking+cn-beijing>
+  - BytePlus: `https://api.vikingdb.ap-southeast-1.bytepluses.com/openviking`, keys from <https://console.byteplus.com/vikingdb/openviking/region:openviking+ap-southeast-1>
 
 ## Rules
 

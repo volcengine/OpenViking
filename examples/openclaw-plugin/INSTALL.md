@@ -57,6 +57,27 @@ node -v
 openclaw --version
 ```
 
+## Connect To The OpenViking Managed Service
+
+With the managed service you do not run `openviking-server`. Create an API key in the console of your provider, under User Management → API Key:
+
+| Provider | Server URL | Console |
+| --- | --- | --- |
+| Volcengine | `https://api.vikingdb.cn-beijing.volces.com/openviking` | [Volcengine console](https://console.volcengine.com/vikingdb/openviking/region:openviking+cn-beijing) |
+| BytePlus | `https://api.vikingdb.ap-southeast-1.bytepluses.com/openviking` | [BytePlus console](https://console.byteplus.com/vikingdb/openviking/region:openviking+ap-southeast-1) |
+
+API keys of the two services are not interchangeable.
+
+Install the plugin and point it at the service, for example on BytePlus:
+
+```bash
+openclaw plugins install clawhub:@openviking/openclaw-plugin
+openclaw openviking setup --base-url https://api.vikingdb.ap-southeast-1.bytepluses.com/openviking --api-key <API_KEY>
+openclaw gateway restart
+```
+
+Then continue with [Verify](#4-verify).
+
 ## Start OpenViking Server
 
 For a local OpenViking server on the same machine as OpenClaw:

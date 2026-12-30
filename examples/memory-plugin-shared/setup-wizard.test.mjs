@@ -97,3 +97,29 @@ test("declining the confirmation writes nothing but still names the target", asy
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+for (const [choice, name, url, consoleUrl] of [
+  ["2", "Volcengine", "https://api.vikingdb.cn-beijing.volces.com/openviking", "https://console.volcengine.com/vikingdb/openviking/region:openviking+cn-beijing"],
+  ["3", "BytePlus", "https://api.vikingdb.ap-southeast-1.bytepluses.com/openviking", "https://console.byteplus.com/vikingdb/openviking/region:openviking+ap-southeast-1"],
+]) {
+  test(`${name} needs a key of its own and names its console`, async () => {
+    const dir = await mkdtemp(join(tmpdir(), "ov-wizard-managed-"));
+    const target = join(dir, "ovcli.conf");
+    try {
+      await writeFile(target, JSON.stringify({ url: "https://old.example.com", api_key: "sk-old" }));
+      const io = scriptedIo([choice, "", "-", "sk-new", "y"]);
+      await runSetupWizard({
+        input: io.input,
+        output: io.output,
+        env: { OPENVIKING_CLI_CONFIG_FILE: target },
+      });
+
+      assert.deepEqual(JSON.parse(await readFile(target, "utf-8")), { url, api_key: "sk-new" });
+      assert.ok(io.transcript().includes(consoleUrl), io.transcript());
+      assert.match(io.transcript(), /API key is required/);
+      assert.doesNotMatch(io.transcript(), /unauthenticated local mode|enter = keep/);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+}

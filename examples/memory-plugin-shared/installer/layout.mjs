@@ -15,6 +15,7 @@ export const ENGINE_FILES = Object.freeze([
   "memory-plugin-shared/lib/install/",
   "agent-hook-plugin/lib/atomic-write.mjs",
   "agent-hook-plugin/lib/cli-launch.mjs",
+  "agent-hook-plugin/lib/managed-services.mjs",
 ]);
 const EXCLUDED = [/\.test\.mjs$/u, /(^|\/)fixtures\//u, /(^|\/)node_modules\//u, /(^|\/)\.git\//u];
 

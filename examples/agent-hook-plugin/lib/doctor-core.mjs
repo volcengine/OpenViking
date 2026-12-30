@@ -20,6 +20,7 @@ import { join, resolve as resolvePath } from "node:path";
 import { runCliSync } from "./cli-launch.mjs";
 import { HARNESS_CONFIG_KEYS, HARNESS_KEYS, harnessKey, KNOB_BY_NAME, pluginConfigKeys } from "./config-schema.mjs";
 import { expandHome as expandLeadingTilde, userHome, userOvDir } from "./home.mjs";
+import { managedServiceAt } from "./managed-services.mjs";
 import { buildOvHeaders } from "./ov-http.mjs";
 import { resolveWorkspaceSettings } from "./plugin-config.mjs";
 import { CONFIG_DIR_NAME, LOCAL_FILE, TEAM_FILE, workspaceConfigPaths } from "./workspace-config.mjs";
@@ -611,7 +612,7 @@ export async function probeOpenViking(conn, { timeoutMs = 5000, mcp = true } = {
 
 /**
  * The /health answer the rest of the report should read. A gateway that
- * authenticates ahead of OpenViking (Cloud behind the Volcengine gateway)
+ * authenticates ahead of OpenViking (a managed service)
  * answers the credential-less probe with 401/403 before the request reaches
  * the server, so version, auth_mode and identity all come from the
  * authenticated probe instead.
@@ -643,23 +644,27 @@ export function assessProbes(report, probes, conn, keyInfo) {
     // The url is fine: something in front of OpenViking demands credentials on
     // /health itself. Read it with the key and carry on down the ladder.
     const authed = probes.healthAuth;
+    const service = managedServiceAt(conn.baseUrl);
+    const keySource = service
+      ? `; ${service.label} keys are created under User Management → API Key in ${service.consoleUrl} — keys of the Volcengine and BytePlus services are not interchangeable`
+      : "";
     if (authed?.ok && isObject(authed.json)) {
       report.info(`/health is authenticated at this deployment — without a key it answers ${health.status}, so the report reads it with the api key`);
       health = authed;
     } else if (!conn.apiKey && !conn.account && !conn.user) {
       report.fail(`GET /health → ${health.status} and no credentials are configured`, serverErrorMessage(health),
-        "this deployment authenticates /health itself (OpenViking Cloud does); set api_key in ~/.openviking/ovcli.conf or OPENVIKING_API_KEY");
+        `this deployment authenticates /health itself; set api_key in ~/.openviking/ovcli.conf or OPENVIKING_API_KEY${keySource}`);
       return summary;
     } else {
       report.fail(`api key rejected on /health → ${authed?.status || health.status}`,
         `${serverErrorMessage(authed) || serverErrorMessage(health) || "(no message)"} — key ${keyInfo?.display || "?"}`,
-        "this deployment authenticates /health itself and rejected this key; check it against the key issued for this deployment (OpenViking Cloud keys come from the Volcengine console)");
+        `this deployment authenticates /health itself and rejected this key; check it against the key issued for this deployment${keySource}`);
       return summary;
     }
   }
   if (health.status === 404) {
     report.fail(`GET /health → 404 at ${conn.baseUrl}`, "the url points at a web server, but not at an OpenViking API root",
-      "check for a missing path prefix (OpenViking Cloud needs /openviking) or a reverse proxy that does not forward /health");
+      "check for a missing path prefix (the OpenViking Managed Service needs /openviking) or a reverse proxy that does not forward /health");
     return summary;
   }
   if (health.status >= 300 && health.status < 400) {

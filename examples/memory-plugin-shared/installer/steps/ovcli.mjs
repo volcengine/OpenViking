@@ -3,8 +3,9 @@
 
 import fs from "node:fs";
 
+import { MANAGED_SERVICES } from "../../../agent-hook-plugin/lib/managed-services.mjs";
 import { isServerUrl } from "../args.mjs";
-import { DEFAULT_SERVER_URL, SERVICE_URLS, UNSET } from "../catalog.mjs";
+import { DEFAULT_SERVER_URL, UNSET } from "../catalog.mjs";
 import { StepFailure, cancelRun } from "../errors.mjs";
 import { httpGet } from "../http.mjs";
 
@@ -109,17 +110,17 @@ export async function promptConnection(ctx, currentUrl, currentKey) {
   else def = 0;
   const choice = await ui.menu(t("Where do you connect to OpenViking?", "连接到哪个 OpenViking 服务？"), def, [
     `${t("Self-hosted / local", "自建 / 本地")}  [${DEFAULT_SERVER_URL}]`,
-    t("OpenViking Service", "OpenViking 托管服务"),
+    t("OpenViking Managed Service", "OpenViking 托管服务"),
     custom,
   ]);
   let url;
-  let provider = "";
+  let provider = null;
   if (choice === 0) {
     url = DEFAULT_SERVER_URL;
   } else if (choice === 1) {
-    const which = await ui.menu(t("Cloud provider", "云服务商"), ctx.lang === "zh" ? 0 : 1, ["Volcengine", "BytePlus"]);
-    provider = which === 0 ? "volcengine" : "byteplus";
-    url = SERVICE_URLS[provider];
+    const providers = Object.values(MANAGED_SERVICES);
+    provider = providers[await ui.menu(t("Cloud provider", "云服务商"), ctx.lang === "zh" ? 0 : 1, providers.map(({ label }) => label))];
+    url = provider.url;
   } else {
     for (;;) {
       const answer = await ui.ask(`${t("Server URL", "服务地址")} [${currentUrl || DEFAULT_SERVER_URL}]: `);
@@ -146,10 +147,8 @@ export async function promptConnection(ctx, currentUrl, currentKey) {
         ? t(`API key [Enter = keep ${maskSecret(t, keyNow)}; ${hidden}]: `, `API key [回车 = 保留 ${maskSecret(t, keyNow)}；${hidden}]: `)
         : t(`API key [Enter = keep ${maskSecret(t, keyNow)}, '-' = clear; ${hidden}]: `, `API key [回车 = 保留 ${maskSecret(t, keyNow)}，输入 '-' 清空；${hidden}]: `);
     } else if (provider) {
-      if (provider === "volcengine") {
-        ctx.info(t("Get an API key in the OpenViking console, under User Management → API Key:", "在 OpenViking 控制台的「用户管理 → API Key」获取密钥："));
-        ctx.info("  https://console.volcengine.com/vikingdb/openviking/region:openviking+cn-beijing");
-      }
+      ctx.info(t("Get an API key in the OpenViking console, under User Management → API Key:", "在 OpenViking 控制台的「用户管理 → API Key」获取密钥："));
+      ctx.info(`  ${provider.consoleUrl}`);
       question = t(`API key (${hidden}): `, `API key（${hidden}）: `);
     } else {
       question = t(`API key (press Enter if the server needs none; ${hidden}): `, `API key（服务未开启鉴权可直接回车；${hidden}）: `);
@@ -165,7 +164,7 @@ export async function promptConnection(ctx, currentUrl, currentKey) {
     else if (reply) key = reply;
     else key = keyNow ? KEEP : "";
     if (provider && !key) {
-      ctx.error(t("An API key is required for the OpenViking Service.", "OpenViking 托管服务需要 API Key。"));
+      ctx.error(t("An API key is required for the OpenViking Managed Service.", "OpenViking 托管服务需要 API Key。"));
       continue;
     }
     return { url, key };
