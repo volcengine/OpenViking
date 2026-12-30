@@ -4,6 +4,7 @@
 import { dshInvocation } from '../../../managed-dsh.cjs';
 
 import { execFile as execFileCallback } from '../../daemon/src/platform/index.mjs';
+import { WINDOWS_CODEX_APP, isCodexAppPath, refreshCodexApp } from '../../daemon/src/platform/codex-app.mjs';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
@@ -120,9 +121,32 @@ function codexCustomProvider(env) {
   return { id, missingKey: key && !env[key]?.trim() ? key : '' };
 }
 
+// The standalone installer normally exposes a stable bin directory. A shell
+// can also put the release itself on PATH. Only use its current link when
+// both names point to the same file. Leave npm shims and manual pins alone.
+function standaloneEntry(file) {
+  const current = file.replace(/([\\/]packages[\\/]standalone[\\/])releases[\\/][^\\/]+([\\/](?:bin[\\/])?codex(?:\.exe)?)$/i, '$1current$2');
+  if (current !== file) {
+    try { if (fs.realpathSync.native(current) === fs.realpathSync.native(file)) return current; } catch {}
+  }
+  return file;
+}
+
 async function detectCodex({ env, execFileImpl }) {
-  const bin = which('codex', env);
-  const result = { id: 'codex', label: 'Codex', model: 'codex:', bin, binEnv: 'CODEX_BIN', available: false, note: t('未安装', 'not installed') };
+  const explicit = env.CODEX_BIN;
+  const found = explicit ? null : which('codex', env);
+  const desktop = explicit ? explicit === WINDOWS_CODEX_APP : !found || isCodexAppPath(found);
+  const bin = desktop ? await refreshCodexApp({ force: true, env }) : explicit || standaloneEntry(found);
+  const result = { id: 'codex', label: 'Codex', model: 'codex:', bin: desktop && bin ? WINDOWS_CODEX_APP : bin,
+    binEnv: 'CODEX_BIN', available: false, note: t('未安装', 'not installed') };
+  if (explicit && !bin) return { ...result, note: t('未找到 Codex 桌面版的命令行程序', 'Codex desktop CLI not found') };
+  if (explicit && !desktop) {
+    try {
+      const file = locateBinary(explicit, env);
+      if (!file || !fs.statSync(file).isFile()) return result;
+      fs.accessSync(file, fs.constants.X_OK);
+    } catch { return result; }
+  }
   if (!bin) return result;
   if ((await run(execFileImpl, bin, ['login', 'status'], env)).ok) return { ...result, available: true, note: t('已登录', 'logged in') };
   const provider = codexCustomProvider(env);

@@ -20,7 +20,7 @@ description: "安装 OpenViking SuperAgent，了解本机目录结构、Runtime 
 | Runtime | 安装与登录要求 |
 | --- | --- |
 | **Claude Code** | 安装 2.1.259 或更新版本并完成登录 |
-| **Codex** | 安装 Codex CLI 并完成登录 |
+| **Codex** | 安装 Codex CLI 并登录。Windows 也可直接使用 Microsoft Store 版 Codex 自带的 CLI。已有配置如需跟随桌面版升级，可把 `config.json` 中带版本号的 WindowsApps 路径改为 `"CODEX_BIN": "codex:windows-app"`（位于 `env` 下）。 |
 | **TRAE CLI（TraeX）** | 安装支持 `app-server` 的版本并完成登录 |
 | **Pi** | 随安装包附带，直接复用 `~/.pi/agent` 下的模型配置；如尚未配置，安装后运行 `ovsa pi` 并执行 `/login` |
 | **OpenCode** | 安装 1.x（1.15.7 或更新版本）并登录，暂不支持 2.x |

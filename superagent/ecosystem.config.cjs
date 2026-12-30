@@ -5,6 +5,7 @@
 
 const fs = require('node:fs');
 const { homeDir: platformHomeDir, hostPlatformId } = require('./packages/daemon/src/platform/index.mjs');
+const { WINDOWS_CODEX_APP, withoutCodexAppPath } = require('./packages/daemon/src/platform/codex-app.mjs');
 const { capabilities, TERMUX_ARM64 } = require('./packages/daemon/src/capabilities.mjs');
 const { ecosystemSearchPath, pm2Bin, pm2Options } = require('./packages/console/src/pm2-platform.mjs');
 const { defaultConsoleEndpoint } = require('./packages/console/src/targets.mjs');
@@ -55,6 +56,8 @@ function buildEcosystem(sourceEnv = process.env) {
   }
   const sharedDaemonEnv = resolvedDeploymentDaemonEnv(deployment, sourceEnv);
   const systemDaemonEnvOverrides = deploymentDaemonEnvOverrides(sourceEnv);
+  const inherited = ecosystemSearchPath(sourceEnv, fallbackPath);
+  const searchPath = sharedDaemonEnv.CODEX_BIN === WINDOWS_CODEX_APP ? withoutCodexAppPath(inherited) : inherited;
 
   const daemonApps = deployment.agents.map((agent) => ({
     ...common,
@@ -96,7 +99,7 @@ function buildEcosystem(sourceEnv = process.env) {
       OV_SUPERAGENT_WORKSPACE: agent.workspace,
       OV_SUPERAGENT_MODEL: agent.model,
       ...openVikingAgentEnv(agent),
-      PATH: ecosystemSearchPath(sourceEnv, fallbackPath),
+      PATH: searchPath,
     }),
   }));
 
@@ -121,7 +124,7 @@ function buildEcosystem(sourceEnv = process.env) {
       // bin\pm2 on POSIX, bin\pm2.cmd on Windows: the console's PM2 comes
       // from the release it drives either way.
       PM2_BIN: pm2Bin(releaseDir),
-      PATH: ecosystemSearchPath(sourceEnv, fallbackPath),
+      PATH: searchPath,
     },
   };
 

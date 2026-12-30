@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import assert from 'node:assert/strict';
+import childProcess from 'node:child_process';
 import fs from 'node:fs';
 import { supportsFileModes } from '../../daemon/src/platform/index.mjs';
 import os from 'node:os';
@@ -179,6 +180,69 @@ test('OpenViking: a missing explicit config never falls back to the default iden
     fetchImpl: async () => { calls++; return Response.json({ status: 'ok' }); } });
   assert.equal(detected.usable, false);
   assert.equal(calls, 0);
+});
+
+test('Windows setup stores the desktop source and never replaces an explicit CLI', { skip: process.platform !== 'win32' }, async t => {
+  const home = tempDir(t, 'superagent-desktop-');
+  const PackageFullName = 'OpenAI.Codex_26.12.1.0_x64__2p2nqsd0c76g0';
+  const InstallLocation = path.join(home, 'WindowsApps', PackageFullName);
+  const dir = path.join(InstallLocation, 'app', 'resources');
+  const file = path.join(dir, 'codex.exe');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(file, '');
+  t.mock.method(childProcess, 'execFile', (_command, _args, _opts, done) => {
+    done(null, JSON.stringify({ PackageFamilyName: 'OpenAI.Codex_2p2nqsd0c76g0', PackageFullName, InstallLocation }));
+  });
+  const probe = async overrides => (await detectRuntimes({
+    env: { HOME: home, SYSTEMROOT: process.env.SystemRoot, PATH: '', ...overrides },
+    execFileImpl: async (bin, args) => {
+      if (bin !== file || args[0] !== 'login') throw new Error('not installed');
+      return { stdout: 'Logged in' };
+    },
+  }))[0];
+  for (const env of [{}, { PATH: dir }, { CODEX_BIN: 'codex:windows-app' }]) {
+    const result = await probe(env);
+    assert.equal(result.available, true);
+    assert.equal(result.bin, 'codex:windows-app');
+  }
+  assert.equal((await probe({ CODEX_BIN: file })).bin, file);
+  assert.equal((await probe({ CODEX_BIN: 'missing', PATH: dir })).available, false);
+});
+
+test('Codex setup preserves explicit commands and follows a standalone CLI upgrade', async t => {
+  const home = tempDir(t, 'superagent-codex-');
+  const root = path.join(home, 'packages', 'standalone');
+  const command = process.platform === 'win32' ? 'codex.exe' : 'codex';
+  const releases = ['a', 'b'].map(version => path.join(root, 'releases', version));
+  for (const dir of releases) {
+    fs.mkdirSync(path.join(dir, 'bin'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'bin', command), path.basename(dir), { mode: 0o755 });
+  }
+  const current = path.join(root, 'current');
+  fs.symlinkSync(releases[0], current, 'junction');
+  const first = path.join(releases[0], 'bin', command);
+  const second = path.join(releases[1], 'bin', command);
+  const calls = [];
+  const probe = async (env) => (await detectRuntimes({
+    env: { HOME: home, PATH: path.dirname(first), PATHEXT: '.exe', ...env },
+    execFileImpl: async (file, args) => {
+      if (args[0] !== 'login') throw new Error('not installed');
+      calls.push(file);
+      return { stdout: 'Logged in' };
+    },
+  }))[0];
+  assert.equal((await probe({ CODEX_BIN: second })).bin, second);
+  assert.deepEqual(calls, [second]);
+  assert.equal((await probe({ CODEX_BIN: path.join(home, 'missing') })).available, false);
+  assert.deepEqual(calls, [second]);
+  assert.equal((await probe({ CODEX_BIN: first })).bin, first);
+  const detected = await probe({});
+  assert.equal(detected.bin, path.join(current, 'bin', command));
+  fs.unlinkSync(current);
+  fs.symlinkSync(releases[1], current, 'junction');
+  fs.rmSync(releases[0], { recursive: true });
+  assert.equal(fs.readFileSync(detected.bin, 'utf8'), 'b');
+  assert.equal((await probe({ CODEX_BIN: detected.bin })).available, true);
 });
 
 test('runtimes: installed and logged-in CLIs are offered, the rest say what is missing', async (t) => {

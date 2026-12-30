@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import * as defaultPlatform from '../../daemon/src/platform/index.mjs';
+import { WINDOWS_CODEX_APP, withoutCodexAppPath } from '../../daemon/src/platform/codex-app.mjs';
+import { readManifest } from './manifest.mjs';
 import { capabilitiesFor } from '../../daemon/src/capabilities.mjs';
 
 import { execFile as execFileCallback } from 'node:child_process';
@@ -295,7 +297,11 @@ function enableStartupEntry({ file, homeDir, env, output }) {
   }
   fs.mkdirSync(path.join(homeDir, '.ov-superagent', 'logs'), { recursive: true });
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  const text = startupEntry(homeDir, env.PATH ?? env.Path ?? null);
+  // Keep custom tool directories, but don't freeze the desktop package version at login.
+  const inherited = env.PATH ?? env.Path ?? null;
+  const clean = withoutCodexAppPath(inherited);
+  const desktop = clean !== inherited && (env.CODEX_BIN ?? readManifest(env).value?.env?.CODEX_BIN) === WINDOWS_CODEX_APP;
+  const text = startupEntry(homeDir, desktop ? clean || null : inherited);
   fs.writeFileSync(file, Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(text, 'utf16le')]));
   output.write(t(`开机自启已开启（${file}）\n`, `Autostart is on (${file})\n`));
   output.write(t('登录这个用户后自动启动，不是系统服务，也不需要管理员；输出在 ~/.ov-superagent/logs/autostart.log\n',

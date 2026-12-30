@@ -29,6 +29,7 @@ import { listMemoryArchive, readMemoryArchive, readMemorySoul, readOpenViking, r
 import { callRouter, stopTask } from './router.mjs';
 import { readReviewCase, readReviewFlow, readReviewInbox } from './review-cases.mjs';
 import { readChannels, readRuntime, readStatus } from './status.mjs';
+import { WINDOWS_CODEX_APP, refreshCodexApp } from '../../../daemon/src/platform/codex-app.mjs';
 import { refreshRuntimePath } from '../../../daemon/src/runtime-env.mjs';
 import { readTask, readTaskSession, readTasks } from './tasks.mjs';
 import { readTimers } from './timers.mjs';
@@ -72,7 +73,10 @@ const ROUTES = [
   }],
   ['status', ({ agent, fetchImpl }) => readStatus(agent, { fetchImpl })],
   ['runtime', async ({ agent, env }) => {
-    await refreshRuntimePath({ force: true });
+    await Promise.all([
+      refreshRuntimePath({ force: true }),
+      agent.runtimeConfig?.codexBin === WINDOWS_CODEX_APP && refreshCodexApp({ force: true }),
+    ]);
     return readRuntime(agent, { env });
   }],
   ['conversation', ({ agent, query }) => readConversation(agent, { before: int(query, 'before') })],

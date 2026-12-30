@@ -237,6 +237,12 @@ test('Windows: HOME override selects launcher, USERPROFILE/APPDATA selects Start
   assert.ok(text.includes(launcher));
   assert.ok(text.includes(`shell.Environment("PROCESS")("HOME") = "${custom}"`));
   assert.ok(text.includes(env.PATH));
+  if (process.platform === 'win32') {
+    const desktop = 'C:\\Program Files\\WindowsApps\\OpenAI.Codex_26.12.1.0_x64__2p2nqsd0c76g0\\app\\resources';
+    const updated = { ...env, CODEX_BIN: 'codex:windows-app', PATH: desktop + ';' + env.PATH };
+    assert.equal(await autostartCommand(['enable'], { env: updated, platform: windows, output: { write() {} } }), 0);
+    assert.equal(fs.readFileSync(entry).subarray(2).toString('utf16le'), text);
+  }
   assert.equal(autostartEnabled({ env, platform: windows }), true);
   assert.equal(fs.existsSync(path.join(profile, '.ov-superagent')), false);
   assert.equal(await autostartCommand(['disable'], { env, platform: windows, output: { write() {} } }), 0);

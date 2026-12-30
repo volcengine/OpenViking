@@ -20,7 +20,7 @@ Preparation required per runtime:
 | Runtime | Setup Requirement |
 | --- | --- |
 | **Claude Code** | Install version 2.1.259 or later and sign in |
-| **Codex** | Install Codex CLI and sign in |
+| **Codex** | Install Codex CLI and sign in. On Windows you can also use the CLI bundled with the Microsoft Store Codex app. To follow app updates, set `env.CODEX_BIN` to `codex:windows-app` in `config.json` instead of a versioned WindowsApps path. |
 | **TRAE CLI (TraeX)** | Install a version supporting `app-server` and sign in |
 | **Pi** | Bundled; reuses `~/.pi/agent` model config. Without one, run `ovsa pi` after install and execute `/login` |
 | **OpenCode** | Install 1.x (1.15.7 or later) and sign in; 2.x is not supported yet |
