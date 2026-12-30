@@ -42,6 +42,7 @@ IMAGE_EXTENSIONS = frozenset(
 IMAGE_ABSTRACT_PLACEHOLDERS = frozenset(
     {"Image summary generation failed", "SVG image (format not supported by VLM)"}
 )
+GENERIC_IMAGE_TITLES = frozenset({"image summary", "summary", "图片摘要", "图像摘要"})
 HEAD_LINES = 20
 MAX_LISTED = 20000
 _FRONTMATTER = re.compile(r"\A---[ \t]*\r?\n(.*?)\r?\n(?:---|\.\.\.)[ \t]*(?:\r?\n|\Z)", re.DOTALL)
@@ -237,6 +238,8 @@ def main() -> int:
         title = title_of(first_head, text_members[0] if text_members else members[0])
         if not first_head.strip():
             title = title_of(summary, members[0])
+        if not text_members and title.casefold() in GENERIC_IMAGE_TITLES:
+            title = PurePosixPath(members[0]).name.replace("_", " ")
         cited = []
         for position, member in enumerate(members, 1):
             number += 1

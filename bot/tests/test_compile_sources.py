@@ -48,7 +48,7 @@ from openviking.utils.image_input import (
     MAX_IMAGE_INPUT_DOWNLOAD_BYTES,
 )
 from openviking.utils.media_limits import DEFAULT_IMAGE_PREVIEW_MAX_DIMENSION
-from openviking_cli.exceptions import NotFoundError
+from openviking_cli.exceptions import InvalidArgumentError, NotFoundError
 
 URI = "viking://resources/cedar/diagram.png"
 TEXT = "viking://resources/cedar/notes.md"
@@ -259,15 +259,8 @@ async def test_compile_image_abstract_reaches_chat_completion_wire(
     ] == [("compile", "image-reader", "system", prompts[0][0])]
     sent = requests[-1]["messages"]
     serialized = json.dumps(sent)
-    assert URI in serialized and "Diagram abstract" in serialized
-    assert "Retry limit: 7." in serialized and "base64," not in serialized
-    assert [
-        p
-        for m in sent
-        if m["role"] == "user" and isinstance(m["content"], list)
-        for p in m["content"]
-        if p["type"] == "image_url"
-    ] == []
+    assert URI in serialized and "Diagram abstract" in serialized and "Retry limit: 7." in serialized and "base64," not in serialized
+    assert not any(p["type"] == "image_url" for m in sent if m["role"] == "user" and isinstance(m["content"], list) for p in m["content"])
 
 
 async def test_compile_records_distinct_system_prompts_across_workers(runtime, tmp_path):
@@ -356,67 +349,37 @@ async def test_image_abstract_snapshot_preserves_worker_text_and_assignment_boun
     get.assert_awaited_once_with(f"sources/{image.source_id}")
     assert isinstance(result, str)
     payload = json.loads(result)
-    assert payload["text"] == IMAGE_ABSTRACT
-    assert payload["representation"] == IMAGE_ABSTRACT_REPRESENTATION
+    assert payload["text"] == IMAGE_ABSTRACT and payload["representation"] == IMAGE_ABSTRACT_REPRESENTATION
     assert payload["complete"] is True and "image" not in payload
     stored = await pipeline.files.get(f"sources/{image.source_id}")
-    assert stored["text"] == IMAGE_ABSTRACT
-    assert stored["hash"] == content_hash(IMAGE_ABSTRACT)
-    assert stored["representation"] == IMAGE_ABSTRACT_REPRESENTATION
-    assert "image" not in stored
+    assert stored["text"] == IMAGE_ABSTRACT and stored["hash"] == content_hash(IMAGE_ABSTRACT)
+    assert stored["representation"] == IMAGE_ABSTRACT_REPRESENTATION and "image" not in stored
     pipeline.client.stat.assert_not_awaited()
     pipeline.client.download_bytes.assert_not_awaited()
 
     get.reset_mock()
     excerpt = await reader.execute(source_range=image.source_id, start_line=2, end_line=2)
     get.assert_awaited_once_with(f"sources/{image.source_id}")
-    assert json.loads(excerpt)["excerpts"] == [
-        {"start_line": 2, "end_line": 2, "text": "Retry limit: 7."}
-    ]
+    assert json.loads(excerpt)["excerpts"] == [{"start_line": 2, "end_line": 2, "text": "Retry limit: 7."}]
     with pytest.raises(ValueError, match="outside this assignment"):
         await reader.execute(source_range="foreign")
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "problem",
-    [
-        "missing",
-        "missing_file",
-        "empty",
-        "failed_summary",
-        "unsupported_svg",
-        "unsupported_format",
-        "error",
-    ],
-)
-async def test_image_without_abstract_is_unsupported_without_reading_original(runtime, problem):
+@pytest.mark.parametrize("effect,exc", [
+    (NotFoundError(URI, resource_type="index"), UnsupportedSource), (NotFoundError(URI), NotFoundError),
+    (InvalidArgumentError(f"abstract is not supported for namespace: {URI}"), UnsupportedSource),
+    (InvalidArgumentError("bad request"), InvalidArgumentError),
+    ("", UnsupportedSource), ("Image summary generation failed", UnsupportedSource),
+    ("SVG image (format not supported by VLM)", UnsupportedSource), ("Unsupported image format: invalid ICO", UnsupportedSource),
+    (RuntimeError("index unavailable"), RuntimeError),
+])
+async def test_image_without_abstract_is_unsupported_without_reading_original(runtime, effect, exc):
     pipeline, _ = runtime
-    if problem == "missing":
-        pipeline.client.read_content.side_effect = NotFoundError(URI, resource_type="index")
-    elif problem == "missing_file":
-        pipeline.client.read_content.side_effect = NotFoundError(URI)
-    elif problem == "empty":
-        pipeline.client.read_content.return_value = ""
-    elif problem == "failed_summary":
-        pipeline.client.read_content.return_value = "Image summary generation failed"
-    elif problem == "unsupported_svg":
-        pipeline.client.read_content.return_value = "SVG image (format not supported by VLM)"
-    elif problem == "unsupported_format":
-        pipeline.client.read_content.return_value = "Unsupported image format: invalid ICO"
-    else:
-        pipeline.client.read_content.side_effect = RuntimeError("index unavailable")
-
-    if problem == "error":
-        with pytest.raises(RuntimeError, match="index unavailable"):
-            await read_source(pipeline.client, URI)
-    elif problem == "missing_file":
-        with pytest.raises(NotFoundError):
-            await read_source(pipeline.client, URI)
-    else:
-        with pytest.raises(UnsupportedSource) as caught:
-            await read_source(pipeline.client, URI)
-        assert caught.value.code == "IMAGE_ABSTRACT_UNAVAILABLE"
+    setattr(pipeline.client.read_content, "side_effect" if isinstance(effect, Exception) else "return_value", effect)
+    with pytest.raises(exc) as caught:
+        await read_source(pipeline.client, URI)
+    assert exc is not UnsupportedSource or caught.value.code == "IMAGE_ABSTRACT_UNAVAILABLE"
     pipeline.client.read_raw.assert_not_awaited()
     pipeline.client.stat.assert_not_awaited()
     pipeline.client.download_bytes.assert_not_awaited()
@@ -444,20 +407,14 @@ async def test_image_abstract_assignments_use_the_text_shard_budget(runtime):
     batches = pack_source_shards(materials, limits)
 
     assert [len(batch) for batch in batches] == [2, 2, 1]
-    for batch in batches:
-        assert all(part.representation == IMAGE_ABSTRACT_REPRESENTATION for part in batch)
-        assert all(part.image is None for part in batch)
-        assert 0 < sum(part.input_chars for part in batch) <= limits.shard_chars
+    assert all(p.representation == IMAGE_ABSTRACT_REPRESENTATION and p.image is None for b in batches for p in b)
+    assert all(0 < sum(p.input_chars for p in b) <= limits.shard_chars for b in batches)
     pipeline.client.download_bytes.assert_not_awaited()
-
-    abstract = "# Diagram\n\n" + "\n\n".join(f"Fact {index}: {'x' * 30}" for index in range(20))
+    abstract = "# Diagram\n\n" + "\n\n".join(f"Fact {i}: {'x' * 30}" for i in range(20))
     pipeline.client.read_content.return_value = abstract
-    source = await read_source(pipeline.client, URI)
-    parts = split_source(URI, source, 100)
-    assert len(parts) > 1
-    assert "".join(part.content for part in parts) == abstract
-    assert all(part.representation == IMAGE_ABSTRACT_REPRESENTATION for part in parts)
-    assert all(part.uri == URI for part in parts)
+    parts = split_source(URI, await read_source(pipeline.client, URI), 100)
+    assert len(parts) > 1 and "".join(p.content for p in parts) == abstract
+    assert all(p.representation == IMAGE_ABSTRACT_REPRESENTATION and p.uri == URI for p in parts)
 
 
 def test_small_sources_share_a_shard_within_the_character_budget():
@@ -680,10 +637,7 @@ async def test_memory_file_worker_uses_image_abstract(runtime):
             tool = ToolCallRequest("bundle", "read_file", {"path": "inputs/shard.md"}, 0)
         elif turn == 3:
             bundle = messages[-1]["content"]
-            assert "Source type: VLM image abstract" in bundle
-            assert f"Parent document: {URI}" in bundle
-            assert f"Image URI: {URI}" in bundle
-            assert "# Diagram abstract" in bundle and "Retry limit: 7." in bundle
+            assert all(s in bundle for s in ("Source type: VLM image abstract", f"Parent document: {URI}", f"Image URI: {URI}", "# Diagram abstract", "Retry limit: 7."))
             tool = ToolCallRequest(
                 "write", "write_file", {"path": "cedar.md", "content": markdown}, 0
             )

@@ -11,7 +11,7 @@ from urllib.parse import urlsplit
 
 from loguru import logger
 
-from openviking.parse.parsers.media.utils import get_media_type
+from openviking.parse.parsers.media.utils import get_media_type, is_degraded_image_summary
 from openviking.service.filesystem.service import is_binary_read_error
 from openviking.utils.compile_recovery import source_set_digest
 from openviking_cli.exceptions import InvalidArgumentError, NotFoundError
@@ -25,9 +25,6 @@ _FRONTMATTER = re.compile(r"\A---\r?\n.*?\r?\n(?:---|\.\.\.)(?:\r?\n|$)", re.DOT
 _TABLE_SEPARATOR = re.compile(r"\s*\|(?:\s*:?-{3,}:?\s*\|)+\s*")
 
 IMAGE_ABSTRACT_REPRESENTATION = "index_abstract"
-IMAGE_ABSTRACT_PLACEHOLDERS = frozenset(
-    {"Image summary generation failed", "SVG image (format not supported by VLM)"}
-)
 
 
 @dataclass(frozen=True)
@@ -84,12 +81,11 @@ async def read_source(client, uri) -> str | CompileSourceRange:
             if exc.details.get("type") != "index":
                 raise
             abstract = ""
-        summary = abstract.strip()
-        if (
-            not summary
-            or summary in IMAGE_ABSTRACT_PLACEHOLDERS
-            or summary.startswith("Unsupported image format:")
-        ):
+        except InvalidArgumentError as exc:
+            if "abstract is not supported for namespace" not in str(exc):
+                raise
+            abstract = ""
+        if is_degraded_image_summary(abstract):
             raise UnsupportedSource(
                 "IMAGE_ABSTRACT_UNAVAILABLE",
                 f"Image abstract is unavailable: {uri}",

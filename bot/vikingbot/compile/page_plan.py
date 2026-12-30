@@ -134,6 +134,9 @@ def document_id(uri: str, roots: Iterable[str] = ()) -> str:
     return parent if parent else name
 
 
+_GENERIC_IMAGE_TITLES = frozenset({"image summary", "summary", "图片摘要", "图像摘要"})
+
+
 def document_title(head: str, uri: str) -> str:
     """Return the title of a document from the first lines of its first file."""
     frontmatter = _FRONTMATTER.match(head)
@@ -230,7 +233,8 @@ async def describe_documents(
         first_text = next(
             (uri for uri in members if get_media_type(urlsplit(uri).path, None) != "image"), None
         )
-        if first_text is None and heads is not None:
+        image_only = first_text is None
+        if image_only and heads is not None:
             first_text = next((uri for uri in members if uri in heads), None)
         first_head = ""
         if first_text:
@@ -252,11 +256,15 @@ async def describe_documents(
             size = sum(sizes[member] for member in members)
         else:
             size = sum(await asyncio.gather(*(chars_of(member) for member in members)))
+        title_source = first_text or members[0]
+        title = document_title(first_head or summary, title_source)
+        if image_only and title.casefold() in _GENERIC_IMAGE_TITLES:
+            title = title_source.rsplit("/", 1)[-1]
         description = {
             "abstract": abstract,
             "overview": overview,
             "head": "" if (abstract or overview) else summary[:head_chars].strip(),
-            "title": document_title(first_head or summary, first_text or members[0]),
+            "title": title,
             "files": len(members),
             "size": size,
         }

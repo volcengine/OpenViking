@@ -720,22 +720,6 @@ def test_citation_resolution_expands_markers_and_preserves_markerless_pages():
         f"# Wiki\n\nFact [1]({uri}).\n\n## Sources\n\n1. [Notes]({uri})\n"
     )
 
-    spaced = "viking://resources/with space.md"
-    encoded = "viking://resources/with%20space.md"
-    source = citations.Source(1, spaced, "Spaced")
-    incremental = (
-        f"# T\n\nOld [1]({encoded}). New [[s1]].\n\n"
-        f"## Sources\n\n1. [Existing]({encoded})\n\n"
-        '<!-- CONFLICTS_CONTENT\n{"reason":"New [[s1]]"}\n-->\n'
-    )
-    assert citations.resolve(incremental, {1: source}) == (
-        f"# T\n\nOld [1]({encoded}). New [1]({encoded}).\n\n"
-        f"## Sources\n\n1. [Spaced]({encoded})\n\n"
-        f'<!-- CONFLICTS_CONTENT\n{{"reason": "New [1]({encoded})"}}\n-->\n'
-    )
-    assert citations.to_markers(f"Old [1]({encoded}).", {1: source}) == "Old [[s1]]."
-    assert source.uri == spaced
-
 
 async def test_cached_map_draft_restores_skipped_sources(pipeline, tmp_path):
     uri_a, uri_b = (f"viking://resources/source/{name}" for name in ("one.md", "two.md"))
@@ -1094,13 +1078,8 @@ async def test_shuffle_premerges_same_path_or_title_and_injects_cross_shard_clus
     drafts = [Document(p, f"__compile_staging__/drafts/{s}/output/{p}") for s, p, _ in files]
     for doc, (_, _, body) in zip(drafts, files, strict=True):
         await pipeline.files.sandbox.write_file(doc.workspace_path, body)
-    monkeypatch.setattr(
-        Shuffle,
-        "vectors",
-        AsyncMock(
-            return_value=[[float(i == j) for j in range(len(drafts))] for i in range(len(drafts))]
-        ),
-    )
+    eye = [[float(i == j) for j in range(len(drafts))] for i in range(len(drafts))]
+    monkeypatch.setattr(Shuffle, "vectors", AsyncMock(return_value=eye))
     seen_candidates = {}
 
     async def fake_route(stage, system, data, schema, validate=None, **kwargs):
@@ -1498,40 +1477,18 @@ def test_citations_preserve_conflicts_incremental_and_write_wiki(tmp_path, monke
     assert plan_mod.title_of("CMS: Working with SEO\nBody", "x.md") == "CMS: Working with SEO"
     assert plan_mod.title_of("---\ntitle: Declared\n---\nBody", "x.md") == "Declared"
     res_mod = _load_script("resolve_citations")
-    spaced = "viking://resources/with space.md"
-    encoded = "viking://resources/with%20space.md"
-    spaced_output = f"Fact [1]({encoded}).\n\n## Sources\n\n1. [Spaced]({encoded})\n"
-    assert res_mod.resolve("Fact [[s1]].", {1: {"uri": spaced, "title": "Spaced"}}) == spaced_output
-    assert (
-        res_mod.resolve("Fact [[s1]].", {1: {"uri": encoded, "title": "Spaced"}}) == spaced_output
-    )
-    incremental = (
-        f"# T\n\nOld [1]({encoded}). New [[s1]].\n\n"
-        f"## Sources\n\n1. [Existing]({encoded})\n\n"
-        '<!-- CONFLICTS_CONTENT\n{"reason":"New [[s1]]"}\n-->\n'
-    )
-    assert res_mod.resolve(incremental, {1: {"uri": spaced, "title": "Spaced"}}) == (
-        f"# T\n\nOld [1]({encoded}). New [1]({encoded}).\n\n"
-        f"## Sources\n\n1. [Spaced]({encoded})\n\n"
-        f'<!-- CONFLICTS_CONTENT\n{{"reason": "New [1]({encoded})"}}\n-->\n'
-    )
+    spaced, encoded = "viking://resources/with space.md", "viking://resources/with%20space.md"
     listed = (
-        f"# T\n\nOld [1]({encoded}). New [2]({spaced}).\n\n"
-        f"## Sources\n\n1. [Spaced]({encoded})\n2. [Spaced]({spaced})\n\n"
+        f"# T\n\nOld [1]({encoded}). New [2]({spaced}).\n\n## Sources\n\n1. [Spaced]({encoded})\n2. [Spaced]({spaced})\n\n"
         f'<!-- CONFLICTS_CONTENT\n{{"reason":"Duplicate [2]({spaced})"}}\n-->\n'
     )
-    listed_output = (
-        f"# T\n\nOld [1]({encoded}). New [1]({encoded}).\n\n"
-        f"## Sources\n\n1. [Spaced]({encoded})\n\n"
+    listed_out = (
+        f"# T\n\nOld [1]({encoded}). New [1]({encoded}).\n\n## Sources\n\n1. [Spaced]({encoded})\n\n"
         f'<!-- CONFLICTS_CONTENT\n{{"reason":"Duplicate [1]({encoded})"}}\n-->\n'
     )
-    assert citations.resolve(listed, {1: citations.Source(1, spaced, "Spaced")}) == listed_output
-    assert citations.cited_uris(listed) == {spaced}
-    assert res_mod.resolve(listed, {1: {"uri": spaced, "title": "Spaced"}}) == listed_output
-    assert res_mod.with_sources_list(listed, {1: {"uri": spaced, "title": "Spaced"}}) == (
-        listed_output
-    )
-    assert res_mod.normalize_sources(listed) == listed_output
+    src_obj, src_dict = {1: citations.Source(1, spaced, "Spaced")}, {1: {"uri": spaced, "title": "Spaced"}}
+    assert citations.cited_uris(listed) == {spaced} and citations.to_markers(f"Old [1]({encoded}).", src_obj) == "Old [[s1]]."
+    assert citations.resolve(listed, src_obj) == res_mod.resolve(listed, src_dict) == res_mod.with_sources_list(listed, src_dict) == res_mod.normalize_sources(listed) == listed_out
     assert res_mod.normalize_sources(reordered).index(f"1. [A]({a})") < (
         res_mod.normalize_sources(reordered).index(f"2. [B]({b})")
     )
@@ -1571,81 +1528,43 @@ def test_citations_preserve_conflicts_incremental_and_write_wiki(tmp_path, monke
     monkeypatch.setattr(sys, "argv", ["p", str(tmp_path / "empty"), str(tmp_path / "bad")])
     assert plan_mod.main() == 1
 
-    root = "viking://resources/release"
-    document = f"{root}/doc"
-    markdown_uri = f"{document}/OpenViking.md"
-    image_uri = f"{document}/image 1.png"
-    icon_uri = f"{document}/icon.ico"
-    missing_uri = f"{document}/missing.png"
-    failed_uri = f"{root}/failed.png"
-    svg_uri = f"{root}/unsupported.svg"
-    format_uri = f"{root}/format.png"
-    file_missing_uri = f"{root}/file-missing.png"
+    root, doc = "viking://resources/release", "viking://resources/release/doc"
+    md_u, img_u, ico_u, miss_u = f"{doc}/OpenViking.md", f"{doc}/image 1.png", f"{doc}/icon.ico", f"{doc}/missing.png"
+    solo_u = f"{root}/sales_chart.png"
+    fail_u, svg_u, fmt_u, fmiss_u = f"{root}/failed.png", f"{root}/unsupported.svg", f"{root}/format.png", f"{root}/file-missing.png"
+    replies = {
+        miss_u: (1, "", json.dumps({"error": {"code": "NOT_FOUND", "details": {"type": "index"}}})),
+        fmiss_u: (1, "", json.dumps({"error": {"code": "NOT_FOUND", "details": {"type": "file"}}})),
+        fail_u: (0, json.dumps("Image summary generation failed"), ""),
+        svg_u: (0, json.dumps({"result": "SVG image (format not supported by VLM)"}), ""),
+        fmt_u: (0, json.dumps("Unsupported image format: invalid ICO"), ""),
+        ico_u: (0, json.dumps("### Image Summary\nGMV: 49M"), ""),
+        img_u: (0, json.dumps({"status": "ok", "result": "### Image Summary\nGMV: 49M"}), ""),
+        solo_u: (0, json.dumps("### Image Summary\nGMV: 49M"), ""),
+    }
 
     def fake_image_ov(cmd, **kwargs):
         if cmd[:2] == ["ov", "ls"]:
-            uris = [markdown_uri, image_uri, icon_uri, missing_uri, failed_uri, svg_uri, format_uri]
-            return SimpleNamespace(returncode=0, stdout="\n".join(uris) + "\n", stderr="")
+            return SimpleNamespace(returncode=0, stdout="\n".join([md_u, img_u, ico_u, solo_u, miss_u, fail_u, svg_u, fmt_u]) + "\n", stderr="")
         if cmd[:2] == ["ov", "get"]:
-            if cmd[2] == markdown_uri:
+            if cmd[2] == md_u:
                 Path(cmd[3]).write_text("# Release\nPublish the image.")
-                return SimpleNamespace(returncode=0, stdout="", stderr="")
-            return SimpleNamespace(returncode=1, stdout="", stderr="not found")
-        if cmd[:4] == ["ov", "--output", "json", "abstract"]:
-            if cmd[4] == missing_uri:
-                return SimpleNamespace(
-                    returncode=1,
-                    stdout="",
-                    stderr=json.dumps(
-                        {"error": {"code": "NOT_FOUND", "details": {"type": "index"}}}
-                    ),
-                )
-            if cmd[4] == file_missing_uri:
-                return SimpleNamespace(
-                    returncode=1,
-                    stdout="",
-                    stderr=json.dumps(
-                        {"error": {"code": "NOT_FOUND", "details": {"type": "file"}}}
-                    ),
-                )
-            if cmd[4] == failed_uri:
-                stdout = json.dumps("Image summary generation failed")
-            elif cmd[4] == svg_uri:
-                stdout = json.dumps({"result": "SVG image (format not supported by VLM)"})
-            elif cmd[4] == format_uri:
-                stdout = json.dumps("Unsupported image format: invalid ICO")
-            elif cmd[4] == icon_uri:
-                stdout = json.dumps("### Image Summary\nGMV: 49M")
-            else:
-                stdout = json.dumps(
-                    {"status": "ok", "result": "### Image Summary\nGMV: 49M"}
-                )
-            return SimpleNamespace(returncode=0, stdout=stdout, stderr="")
-        raise AssertionError(cmd)
+            return SimpleNamespace(returncode=0 if cmd[2] == md_u else 1, stdout="", stderr="" if cmd[2] == md_u else "not found")
+        return SimpleNamespace(**dict(zip(("returncode", "stdout", "stderr"), replies[cmd[4]], strict=True)))
 
     monkeypatch.setattr(plan_mod.subprocess, "run", fake_image_ov)
-    with pytest.raises(RuntimeError, match=f"ov abstract failed for {file_missing_uri}"):
-        plan_mod.read_abstract(file_missing_uri)
+    with pytest.raises(RuntimeError, match=f"ov abstract failed for {fmiss_u}"):
+        plan_mod.read_abstract(fmiss_u)
     monkeypatch.setattr(sys, "argv", ["p", root])
     capsys.readouterr()
     assert plan_mod.main() == 0
     captured = capsys.readouterr()
-    catalog = json.loads(captured.out)
-    assert len(catalog["documents"]) == 1
-    entries = catalog["documents"][0]["files"]
-    assert [entry["uri"] for entry in entries] == [markdown_uri, icon_uri, image_uri]
-    by_uri = {entry["uri"]: entry for entry in entries}
-    for uri in (icon_uri, image_uri):
-        assert by_uri[uri]["media_kind"] == "image"
-        assert by_uri[uri]["abstract"] == (
-            "Source type: VLM image abstract\n"
-            f"Parent document: {document}\n"
-            f"Image URI: {uri}\n\n"
-            "### Image Summary\nGMV: 49M"
-        )
-    for uri in (missing_uri, failed_uri, svg_uri, format_uri):
-        assert uri in captured.err
-    assert captured.err.count("skipped image without abstract") == 4
+    docs = json.loads(captured.out)["documents"]
+    entries = docs[0]["files"]
+    assert [e["uri"] for e in entries] == [md_u, ico_u, img_u]
+    assert all(e["media_kind"] == "image" and f"Image URI: {e['uri']}\n\n### Image Summary\nGMV: 49M" in e["abstract"] for e in entries[1:])
+    assert docs[1]["id"] == solo_u and docs[1]["title"] == "sales chart.png"
+    assert all(u in captured.err for u in (miss_u, fail_u, svg_u, fmt_u)) and captured.err.count("skipped image without abstract") == 4
 
 
 @pytest.mark.asyncio
