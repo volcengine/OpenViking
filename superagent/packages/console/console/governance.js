@@ -11,6 +11,12 @@ const input = (value, attrs = {}) => h('input', { value, ...attrs });
 const area = (value, rows, attrs = {}) => h('textarea', { rows, ...attrs }, value);
 const split = (value, delimiter) => value.split(delimiter).map((s) => s.trim()).filter(Boolean);
 
+function revisionChanged(previous, next) {
+  return next.revision !== previous.revision
+    || (previous.permissionsRevision != null && next.permissionsRevision != null
+      && previous.permissionsRevision !== next.permissionsRevision);
+}
+
 // Status reads must never patch form controls. Ignore late replies after a save, reload or close.
 export function watchApplication(client, initial, update, delay = 1500) {
   let timer;
@@ -19,13 +25,17 @@ export function watchApplication(client, initial, update, delay = 1500) {
   async function check() {
     let data;
     try {
-      data = await client.governance();
+      data = await client.governance({ statusOnly: true });
     } catch {
       if (!stopped) update(null);
       return;
     }
     if (stopped) return;
-    if (data.revision !== initial.revision) {
+    if (data?.revision == null || (initial.sections && !data.sections)) {
+      update(null);
+      return;
+    }
+    if (revisionChanged(initial, data)) {
       update(data, 'conflict');
       return;
     }
@@ -514,13 +524,12 @@ function policyFields(data, client, modal, notify, runtimeUI) {
       : [source, runtime && runtimeUI.runtimeLabel(runtime), model].filter(Boolean).join(' · ');
   }
   syncJudge(data);
-  const ack = toggle(data.preferReactionAck, t("轻量确认优先用表情回复"), t("收到指示或确认状态时用表情反馈，避免“收到”“好的”刷屏"));
-  const quiet = toggle(data.hideIntermediateToolNoise, t("飞书群隐藏中间工具噪音"), t("中间检索与命令输出仅在桌面动态与控制台可见，群内只发最终结果"));
+  const quiet = toggle(data.hideIntermediateToolNoise, t("飞书群隐藏中间工具噪音"), t("中间检索与命令输出仅在桌面动态与控制台可见。群内只发最终结果，已核验的最终内容可分段发送。"));
   const limit = input(data.routerToolLimit, { type: 'number', min: 1, max: 20, required: true });
   const judge = h('section', { class: 'gov-line gov-model-row' },
     heading('chat', t("旁听判定模型")), judgeButton, judgeCurrent);
   const behavior = h('section', {}, h('div', { class: 'gov-line' }, heading('quiet', t("群聊行为"))),
-    proactive, ack.row, quiet.row);
+    proactive, quiet.row);
   const limits = h('section', {}, h('div', { class: 'gov-line gov-limits' },
     heading('quota', t("Router 工具上限")), limit));
   limit.setAttribute('aria-label', t("Router 工具上限"));
@@ -529,7 +538,7 @@ function policyFields(data, client, modal, notify, runtimeUI) {
     panel: h('section', { class: 'gov-policy' }, judge, behavior, limits),
     values: {
       behavior: () => ({ proactivity: proactive.querySelector(':checked').value,
-        preferReactionAck: ack.control.checked, hideIntermediateToolNoise: quiet.control.checked }),
+        hideIntermediateToolNoise: quiet.control.checked }),
       limits: () => ({ routerToolLimit: limit.valueAsNumber }),
     },
   };
@@ -582,11 +591,13 @@ export function createGovernancePage({ client, errorText, runtimeUI = {
     let dialog = null;
     let stopped = false;
     let unsubscribe = () => {};
+    let focusRead = 0;
     const message = h('div', { class: 'gov-message', role: 'status' });
     const draft = h('span', { class: 'gov-draft', hidden: true }, t("有未保存的修改"));
     const reload = button([icon('reload'), t("重新读取")], async () => {
       if (dirty && !window.confirm(t("重新读取将放弃当前草稿，继续吗？"))) return;
       unsubscribe();
+      focusRead++;
       busy(true);
       try {
         const latest = await client.governance();
@@ -664,10 +675,12 @@ export function createGovernancePage({ client, errorText, runtimeUI = {
       changed();
     }
     function showConflict() {
+      unsubscribe();
       conflict = true;
       message.textContent = t("其他窗口已修改配置。请先复制要保留的内容，再重新读取。");
       changed();
     }
+    const timeout = t("等待超时，可重新读取。");
     function status(current, reason) {
       if (reason === 'conflict') return showConflict();
       if (!current) {
@@ -675,6 +688,12 @@ export function createGovernancePage({ client, errorText, runtimeUI = {
         return;
       }
       data.sections = current.sections;
+      if (current.sections.persona !== 'pending') {
+        unsubscribe();
+        if (message.textContent === timeout) message.textContent = '';
+      } else if (reason === 'timeout' && !conflict) {
+        message.textContent = timeout;
+      }
       if (current.sections.persona === 'unavailable') message.textContent = t("未能核实原人设文件的读写结果。请检查原位置并重新读取。");
       if (current.status === 'invalid') {
         conflict = true;
@@ -688,11 +707,7 @@ export function createGovernancePage({ client, errorText, runtimeUI = {
     }
     function watch() {
       unsubscribe();
-      if (data.sections.persona !== 'pending') return;
-      unsubscribe = watchApplication(client, data, (fresh, reason) => {
-        status(fresh, reason);
-        if (reason === 'timeout' && !conflict && !stopped) watch();
-      });
+      if (!conflict && data.sections.persona === 'pending') unsubscribe = watchApplication(client, data, status);
     }
     async function submit(id) {
       if (buttons[id].disabled) return;
@@ -703,6 +718,7 @@ export function createGovernancePage({ client, errorText, runtimeUI = {
       if (id === 'persona' && !persona.confirmMode()) return;
       const change = id === 'persona' ? persona.values() : policy.values[id]();
       unsubscribe();
+      focusRead++;
       busy(true);
       message.textContent = t("正在保存…");
       try {
@@ -732,18 +748,18 @@ export function createGovernancePage({ client, errorText, runtimeUI = {
     watch();
     async function refreshOnFocus() {
       if (closed || stopped || conflict || fields.disabled || dialog?.open) return;
-      const version = data.revision;
+      const request = ++focusRead;
       try {
         const fresh = await client.governance();
-        if (closed || stopped || conflict || fields.disabled || dialog?.open || version !== data.revision) return;
-        if (fresh.revision !== version) {
+        if (closed || stopped || conflict || fields.disabled || dialog?.open || request !== focusRead) return;
+        if (revisionChanged(data, fresh)) {
           if (dirty) showConflict();
           else show(fresh);
         } else {
           policy.syncJudge(fresh);
           status(fresh);
         }
-      } catch { if (!closed && !stopped && !dirty) status(null); }
+      } catch { if (!closed && !stopped && request === focusRead && !conflict && !dirty) status(null); }
     }
     window.addEventListener('focus', refreshOnFocus);
     disposeEditor = () => {

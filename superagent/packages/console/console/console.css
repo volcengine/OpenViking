@@ -1866,7 +1866,7 @@ nav.instance-settings-tabs a:focus-visible { outline: 2px solid var(--conv-accen
 @media (min-width: 1341px) and (min-height: 870px) {
   .gov-layout { --gov-gap: clamp(16px, 2.1vh, 28px); }
   /* Keep the model summary compact and align the Router limit with the persona footer. */
-  .gov-policy > section:has(.gov-options) { flex-grow: 2; grid-template-rows: max-content minmax(max-content, 5fr) repeat(2, minmax(max-content, 1fr)); }
+  .gov-policy > section:has(.gov-options) { flex-grow: 2; grid-template-rows: max-content minmax(max-content, 5fr) minmax(max-content, 1fr); }
 
   .gov-options { gap: clamp(10px, 1.2vh, 24px); }
   .gov-policy > section + section {

@@ -60,3 +60,12 @@ test('language changes refresh existing labels and format Router feedback withou
     setLanguage(initial);
   }
 });
+
+test('group behavior describes verified final parts without exposing a second reply preference', async () => {
+  const ui = await readFile(new URL('../console/governance.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(ui, /preferReactionAck|轻量确认优先用表情回复/);
+  assert.equal(Object.hasOwn(english, '轻量确认优先用表情回复'), false);
+  const description = Object.keys(english).find(key => key.includes('群内只发最终结果'));
+  assert.ok(description && ui.includes(description) && description.includes('已核验'));
+  assert.match(english[description], /verified parts/);
+});
