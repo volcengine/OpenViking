@@ -39,8 +39,13 @@ use crate::core::types::{
 const SERIAL_METADATA_THRESHOLD: usize = 64;
 const METADATA_CHUNK_SIZE: usize = 64;
 const METADATA_IO_BUDGET: usize = 64;
+/// Bound blocking LocalFS syscalls so slow EFS / JuiceFS FUSE mounts cannot
+/// exhaust Tokio's shared blocking pool and starve SQLite/crypto/git work.
+const DATA_IO_BUDGET: usize = 128;
 static METADATA_IO: LazyLock<Arc<Semaphore>> =
     LazyLock::new(|| Arc::new(Semaphore::new(METADATA_IO_BUDGET)));
+static DATA_IO: LazyLock<Arc<Semaphore>> =
+    LazyLock::new(|| Arc::new(Semaphore::new(DATA_IO_BUDGET)));
 
 /// Hold completed listings or entries awaiting parallel metadata reads.
 enum DirectoryListing {
@@ -538,6 +543,20 @@ impl LocalFileSystem {
     {
         let permit = METADATA_IO.clone().acquire_owned().await
             .map_err(|e| Error::Internal(format!("metadata I/O budget closed: {}", e)))?;
+        Self::run_blocking_fs(move || {
+            let _permit = permit;
+            job()
+        }).await
+    }
+
+    /// Run content read/write work under its own bounded blocking budget.
+    async fn run_data_io<T, F>(job: F) -> Result<T>
+    where
+        T: Send + 'static,
+        F: FnOnce() -> Result<T> + Send + 'static,
+    {
+        let permit = DATA_IO.clone().acquire_owned().await
+            .map_err(|e| Error::Internal(format!("data I/O budget closed: {}", e)))?;
         Self::run_blocking_fs(move || {
             let _permit = permit;
             job()
@@ -1223,7 +1242,7 @@ impl FileSystem for LocalFileSystem {
         let local_path = self.resolve_path(path)?;
         let path = path.to_string();
 
-        Self::run_blocking_fs(move || {
+        Self::run_metadata_io(move || {
             // Check if file already exists
             if local_path.exists() {
                 return Err(Error::AlreadyExists(path.clone()));
@@ -1249,7 +1268,7 @@ impl FileSystem for LocalFileSystem {
         let local_path = self.resolve_path(path)?;
         let path = path.to_string();
 
-        Self::run_blocking_fs(move || {
+        Self::run_metadata_io(move || {
             // Check if directory already exists
             if local_path.exists() {
                 return Err(Error::AlreadyExists(path.clone()));
@@ -1277,7 +1296,7 @@ impl FileSystem for LocalFileSystem {
         let local_path = self.resolve_path(path)?;
         let path = path.to_string();
 
-        Self::run_blocking_fs(move || {
+        Self::run_metadata_io(move || {
             let map_remove_error = |error: io::Error| match error.kind() {
                 ErrorKind::NotFound => Error::NotFound(path.clone()),
                 ErrorKind::NotADirectory => Error::NotADirectory(path.clone()),
@@ -1313,7 +1332,7 @@ impl FileSystem for LocalFileSystem {
         let local_path = self.resolve_path(path)?;
         let path = path.to_string();
 
-        Self::run_blocking_fs(move || {
+        Self::run_metadata_io(move || {
             // Check if exists
             if !local_path.exists() {
                 return Err(Error::NotFound(path));
@@ -1333,7 +1352,7 @@ impl FileSystem for LocalFileSystem {
         let local_path = self.resolve_path(path)?;
         let path = path.to_string();
 
-        Self::run_blocking_fs(move || {
+        Self::run_data_io(move || {
             let data = if offset == 0 && size == 0 {
                 fs::read(&local_path)
             } else {
@@ -1366,7 +1385,7 @@ impl FileSystem for LocalFileSystem {
         let path = path.to_string();
         let data = data.to_vec();
 
-        Self::run_blocking_fs(move || {
+        Self::run_data_io(move || {
             // Check if it's a directory
             if local_path.exists() && local_path.is_dir() {
                 return Err(Error::plugin(format!("is a directory: {}", path)));
@@ -1429,7 +1448,7 @@ impl FileSystem for LocalFileSystem {
         let local_path = self.resolve_path(path)?;
         let expected = expected.to_vec();
         let new_data = new_data.to_vec();
-        Self::run_blocking_fs(move || {
+        Self::run_metadata_io(move || {
             Self::compare_and_write_locked(local_path, expected, new_data)
         })
         .await
@@ -1439,7 +1458,7 @@ impl FileSystem for LocalFileSystem {
     async fn compare_and_remove(&self, path: &str, expected: &[u8]) -> Result<bool> {
         let local_path = self.resolve_path(path)?;
         let expected = expected.to_vec();
-        Self::run_blocking_fs(move || Self::compare_and_remove_locked(local_path, expected)).await
+        Self::run_metadata_io(move || Self::compare_and_remove_locked(local_path, expected)).await
     }
 
     /// List `path` entries with `offset`, `limit`, `sort_by`, and `sort_order`.
@@ -1538,7 +1557,7 @@ impl FileSystem for LocalFileSystem {
         // Task-local context is not inherited by spawn_blocking.
         let refresh = FsContextView::current().refresh();
 
-        Self::run_blocking_fs(move || {
+        Self::run_metadata_io(move || {
             // Get file metadata
             let metadata = if refresh && !cfg!(windows) {
                 // Inspect the read-only handle; it closes automatically on drop.
@@ -1574,7 +1593,7 @@ impl FileSystem for LocalFileSystem {
         let new_local = self.resolve_path(new_path)?;
         let old_path = old_path.to_string();
 
-        Self::run_blocking_fs(move || {
+        Self::run_metadata_io(move || {
             // Check if old path exists
             if !old_local.exists() {
                 return Err(Error::NotFound(old_path));
@@ -1602,7 +1621,7 @@ impl FileSystem for LocalFileSystem {
         let src_path = src_path.to_string();
         let dst_path = dst_path.to_string();
 
-        Self::run_blocking_fs(move || {
+        Self::run_metadata_io(move || {
             if !src_local.exists() {
                 return Err(Error::NotFound(src_path));
             }
@@ -1685,7 +1704,7 @@ impl FileSystem for LocalFileSystem {
         let local_path = self.resolve_path(path)?;
         let path = path.to_string();
 
-        Self::run_blocking_fs(move || {
+        Self::run_metadata_io(move || {
             // Check if exists
             if !local_path.exists() {
                 return Err(Error::NotFound(path));
@@ -1703,10 +1722,14 @@ impl FileSystem for LocalFileSystem {
 
         // Get parent directory
         if let Some(parent) = local_path.parent() {
+            let parent = parent.to_path_buf();
             // Create all parent directories if they don't exist
-            tokio::fs::create_dir_all(parent).await.map_err(|e| {
-                Error::plugin(format!("failed to create parent directories: {}", e))
-            })?;
+            Self::run_metadata_io(move || {
+                fs::create_dir_all(&parent).map_err(|e| {
+                    Error::plugin(format!("failed to create parent directories: {}", e))
+                })
+            })
+            .await?;
         }
 
         Ok(())
@@ -1725,9 +1748,6 @@ impl FileSystem for LocalFileSystem {
 
         let local_path = self.resolve_path(path)?;
         let candidate_scan = is_candidate_scan();
-        if !candidate_scan && !local_path.exists() {
-            return Err(Error::NotFound(path.to_string()));
-        }
         let matcher = if candidate_scan {
             Some(match candidate_matcher(pattern, options.case_insensitive) {
                 Some(matcher) => matcher,
@@ -1753,7 +1773,10 @@ impl FileSystem for LocalFileSystem {
         // Directory walking and file reads are blocking I/O.
         let parallel_grep = self.parallel_grep_enabled();
         let respect_ignore_files = self.grep_respect_ignore_files;
-        Self::run_blocking_fs(move || {
+        Self::run_data_io(move || {
+            if !candidate_scan && !local_path.exists() {
+                return Err(Error::NotFound(path_owned.clone()));
+            }
             let options = GrepOptions {
                 recursive,
                 case_insensitive,
@@ -1824,7 +1847,7 @@ impl FileSystem for LocalFileSystem {
         let path_owned = path.to_string();
         let pattern_owned = pattern.to_string();
 
-        Self::run_blocking_fs(move || {
+        Self::run_data_io(move || {
             LocalFileSystem::glob_via_walk(
                 base_path.as_path(),
                 &path_owned,
