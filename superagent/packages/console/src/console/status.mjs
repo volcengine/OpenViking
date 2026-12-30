@@ -132,20 +132,26 @@ const ACCOUNT_FIELDS = new Map([
   ['telegram', 'bot_id AS account'],
   ['slack', 'bot_user_id AS account'],
   ['qq', 'app_id AS account'],
-  ['onebot', 'self_id AS account, self_name AS nickname'],
+  ['onebot', 'self_id AS account'],
 ]);
 
-function savedIdentity(agent, id) {
+function savedIdentity(agent, id, account, nickname) {
   let db;
   try {
-    if (id === 'dingtalk') {
+    if (id === 'dingtalk' && !account) {
       const app = JSON.parse(fs.readFileSync(path.join(agent.dataDir, 'dingtalk.json'), 'utf8'));
       return { account: app.robotCode || app.clientId };
     }
-    const fields = ACCOUNT_FIELDS.get(id);
-    if (!fields) return;
+    // Only OneBot stores a nickname. Other profiles can fill an account ID only.
+    const fields = [
+      !account && ACCOUNT_FIELDS.get(id),
+      id === 'onebot' && !nickname && 'self_name AS nickname',
+    ].filter(Boolean);
+    if (!fields.length) return;
     db = new DatabaseSync(path.join(agent.dataDir, id, 'state.sqlite3'), { readOnly: true });
-    return db.prepare(`SELECT ${fields} FROM account WHERE singleton = 1`).get();
+    // Disable SQLite busy retries for optional fields. The next poll can try again.
+    db.exec('PRAGMA busy_timeout = 0');
+    return db.prepare(`SELECT ${fields.join(', ')} FROM account WHERE singleton = 1`).get();
   } catch {
     // Old, offline or not yet bound. A missing profile must not hide the card.
     return;
@@ -164,14 +170,16 @@ function channelIdentities(agent, live) {
   return ids.map((id) => {
     const primary = id === agent.channel;
     const state = live[id];
-    const saved = primary || mail.has(id) ? null : savedIdentity(agent, id);
-    const nickname = displayField(state?.nickname) || displayField(saved?.nickname);
+    const account = mail.get(id) || displayField(state?.account);
+    const liveName = displayField(state?.nickname);
+    const saved = primary || mail.has(id) ? null : savedIdentity(agent, id, account, liveName);
+    const nickname = liveName || displayField(saved?.nickname);
     const channelName = !primary && agent.channelNames?.[id];
     return {
       id, primary,
       ...(channelName ? { channelName } : {}),
       ...(nickname ? { nickname } : {}),
-      account: mail.get(id) || displayField(state?.account) || displayField(saved?.account),
+      account: account || displayField(saved?.account),
     };
   });
 }
