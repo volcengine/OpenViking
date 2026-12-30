@@ -23,6 +23,7 @@ Design notes:
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import shutil
 import uuid
@@ -45,6 +46,8 @@ _ROOT_TYPES = frozenset({"dir", "file"})
 # path to the md5 of its final (encoding-normalized) bytes. The incremental diff
 # reads this so it can compare fingerprints without re-reading file contents.
 ARTIFACT_MANIFEST_NAME = ".artifact_manifest.json"
+PARSE_FILE_BUFFER_LIMIT = 64 * 1024**2
+PARSE_FILE_CHUNK_SIZE = 1024**2
 
 
 @dataclass(frozen=True)
@@ -111,6 +114,7 @@ class ParseOutputStore(ABC):
     """
 
     backend: str
+    file_buffer_limit: int | None = PARSE_FILE_BUFFER_LIMIT
 
     @abstractmethod
     async def create_artifact(self, *, root_type: str = "dir") -> ParseArtifactRef:
@@ -124,6 +128,20 @@ class ParseOutputStore(ABC):
 
     @abstractmethod
     async def read_bytes(self, ref: ParseArtifactRef, rel_path: str) -> bytes: ...
+
+    async def write_file(self, ref: ParseArtifactRef, rel_path: str, source: Path) -> str:
+        """Copy a file to a bytes-only store with an explicit buffer bound."""
+
+        def read() -> tuple[bytes, str]:
+            with source.open("rb") as stream:
+                content = stream.read(PARSE_FILE_BUFFER_LIMIT + 1)
+            if len(content) > PARSE_FILE_BUFFER_LIMIT:
+                raise ValueError("Artifact file exceeds the bytes-only store buffer limit")
+            return content, content_md5(content)
+
+        content, md5 = await asyncio.to_thread(read)
+        await self.write_bytes(ref, rel_path, content)
+        return md5
 
     @abstractmethod
     async def list(self, ref: ParseArtifactRef, rel_path: str = "") -> List[ArtifactEntry]: ...
@@ -204,6 +222,14 @@ class ParseArtifactWriter:
 
     async def write_text(self, rel_path: str, content: str, *, encoding: str = "utf-8") -> None:
         await self.write_bytes(rel_path, content.encode(encoding))
+
+    async def write_file(self, rel_path: str, source: Path) -> None:
+        rel_path = self.relative_path(rel_path)
+        if not rel_path or rel_path == ARTIFACT_MANIFEST_NAME:
+            raise ValueError("artifact business file path must not be the manifest path")
+        md5 = await self.store.write_file(self.ref, rel_path, source)
+        self._md5_by_rel[rel_path] = md5
+        self._finalized = False
 
     async def finalize(self, *, resource_rel: str = "") -> ParseArtifactRef:
         if not self._finalized:
@@ -414,6 +440,7 @@ class LocalParseOutputStore(ParseOutputStore):
     """
 
     backend = "local"
+    file_buffer_limit = None
 
     def __init__(self, local_root: str) -> None:
         if not local_root:
@@ -462,6 +489,20 @@ class LocalParseOutputStore(ParseOutputStore):
     async def read_bytes(self, ref: ParseArtifactRef, rel_path: str) -> bytes:
         target = self._resolve(ref, rel_path)
         return await asyncio.to_thread(target.read_bytes)
+
+    async def write_file(self, ref: ParseArtifactRef, rel_path: str, source: Path) -> str:
+        target = self._resolve(ref, rel_path)
+
+        def copy() -> str:
+            digest = hashlib.md5(usedforsecurity=False)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with source.open("rb") as input_file, target.open("wb") as output_file:
+                while chunk := input_file.read(PARSE_FILE_CHUNK_SIZE):
+                    output_file.write(chunk)
+                    digest.update(chunk)
+            return digest.hexdigest()
+
+        return await asyncio.to_thread(copy)
 
     async def list(self, ref: ParseArtifactRef, rel_path: str = "") -> List[ArtifactEntry]:
         base = self._resolve(ref, rel_path)

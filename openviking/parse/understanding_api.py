@@ -34,6 +34,7 @@ from openviking.parse.image_rewrite import (
 )
 from openviking.parse.output import (
     ARTIFACT_MANIFEST_NAME,
+    PARSE_FILE_BUFFER_LIMIT,
     ParseArtifactRef,
     create_parse_artifact_writer,
 )
@@ -54,7 +55,6 @@ from openviking.server.dependencies import get_server_config
 from openviking.service.task.tracker_concurrency import run_to_completion
 from openviking.storage.internal_names import WEBDAV_RESERVED_FILENAMES, is_storage_internal_name
 from openviking.storage.viking_fs import get_viking_fs
-from openviking.utils.content_hash import content_md5
 from openviking.utils.path_safety import (
     normalize_storage_path_segments,
     sanitize_relative_viking_path,
@@ -1044,25 +1044,56 @@ class UnderstandingAPI(BaseParser):
         return complete_obj
 
     async def _download_zip(self, zip_url: str) -> Path:
-        async with httpx.AsyncClient(timeout=60.0, follow_redirects=True) as client:
-            rsp = await client.get(zip_url)
-        rsp.raise_for_status()
-        with tempfile.NamedTemporaryFile(
+        output = tempfile.NamedTemporaryFile(
             delete=False,
             suffix=".zip",
             dir=get_parser_download_temp_dir(),
-        ) as f:
-            f.write(rsp.content)
-            return Path(f.name)
+        )
+        path = Path(output.name)
+
+        def discard() -> None:
+            try:
+                output.close()
+            finally:
+                path.unlink(missing_ok=True)
+
+        try:
+            async with httpx.AsyncClient(timeout=300.0, follow_redirects=True) as client:
+                async with client.stream(
+                    "GET", zip_url, headers={"Accept-Encoding": "identity"}
+                ) as response:
+                    response.raise_for_status()
+                    encoding = response.headers.get("content-encoding", "").strip().casefold()
+                    if encoding not in {"", "identity"}:
+                        raise ValueError("ZIP download requires identity Content-Encoding")
+                    # Raw iteration avoids HTTP content-decoder allocations before chunking.
+                    async for chunk in response.aiter_raw(chunk_size=1024**2):
+                        await run_to_completion(
+                            lambda chunk=chunk: asyncio.to_thread(output.write, chunk)
+                        )
+            await run_to_completion(lambda: asyncio.to_thread(output.close))
+            return path
+        except BaseException:
+            await run_to_completion(lambda: asyncio.to_thread(discard))
+            raise
 
     @staticmethod
     def _extract_zip_artifact(
-        zip_path: Path, extract_path: Path
+        zip_path: Path, extract_path: Path, *, max_file_bytes: int | None = None
     ) -> tuple[list[tuple[Path, str, bool]], str]:
         """Validate, extract and scan a ZIP without using asynchronous storage."""
         with zipfile.ZipFile(zip_path, "r") as zf:
             has_content = False
             for rel_path, member in iter_safe_zip_members(zf):
+                is_file = not (member.is_dir() or member.filename.endswith(("/", "\\")))
+                if is_file and member.compress_type not in {zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED}:
+                    raise ValueError("Unsupported ZIP compression method for bounded extraction")
+                if (
+                    max_file_bytes is not None
+                    and is_file
+                    and member.file_size > max_file_bytes
+                ):
+                    raise ValueError("ZIP file exceeds the bytes-only store buffer limit")
                 for index, part in enumerate(rel_path.parts):
                     raw_name = part.strip().casefold()
                     normalized_name = normalize_storage_path_segments(part).casefold()
@@ -1097,7 +1128,7 @@ class UnderstandingAPI(BaseParser):
             for child in root_dir.rglob("*")
             if child.name.strip().casefold() != IMAGE_MAPPINGS_FILENAME
         ]
-        mappings = build_artifact_image_mappings(root_dir)
+        mappings = build_artifact_image_mappings(root_dir, max_file_bytes=PARSE_FILE_BUFFER_LIMIT)
         return entries, json.dumps(mappings, ensure_ascii=False) if mappings else ""
 
     @staticmethod
@@ -1119,23 +1150,25 @@ class UnderstandingAPI(BaseParser):
             try:
                 entries, mappings_json = await run_to_completion(
                     lambda: asyncio.to_thread(
-                        UnderstandingAPI._extract_zip_artifact, zip_path, Path(extract_dir.name)
+                        UnderstandingAPI._extract_zip_artifact,
+                        zip_path,
+                        Path(extract_dir.name),
+                        max_file_bytes=getattr(
+                            writer.store, "file_buffer_limit", PARSE_FILE_BUFFER_LIMIT
+                        ),
                     )
                 )
                 await writer.mkdir(resource_rel)
-
-                def read_file(child: Path) -> tuple[bytes, str]:
-                    content = child.read_bytes()
-                    return content, content_md5(content)
 
                 for child, rel, is_dir in entries:
                     if is_dir:
                         await writer.mkdir(f"{resource_rel}/{rel}")
                     else:
-                        content, md5 = await run_to_completion(
-                            lambda child=child: asyncio.to_thread(read_file, child)
+                        await run_to_completion(
+                            lambda child=child, rel=rel: writer.write_file(
+                                f"{resource_rel}/{rel}", child
+                            )
                         )
-                        await writer.write_bytes(f"{resource_rel}/{rel}", content, md5=md5)
                 if mappings_json:
                     await writer.write_text(
                         f"{resource_rel}/{IMAGE_MAPPINGS_FILENAME}", mappings_json

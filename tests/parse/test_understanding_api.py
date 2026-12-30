@@ -204,7 +204,7 @@ async def test_parse_prepared_file_id_creates_response_and_polls(monkeypatch, tm
         if request.url.path == "/result.zip":
             assert auth is None
             assert "X-OpenViking-Resource-Id" not in request.headers
-            return httpx.Response(200, content=archive.getvalue())
+            return httpx.Response(200, stream=httpx.ByteStream(archive.getvalue()))
         assert request.headers["X-OpenViking-Resource-Id"] == "kb-shared"
         owner = {"Bearer key-a": "a", "Bearer rotated-a": "a", "Bearer legacy-key": "b"}[auth]
         if request.url.path.endswith("/files"):
