@@ -384,7 +384,6 @@ export function createConsoleClient({ baseUrl = '', source = null, apiKey = null
         submitChannelFlowInput: (flowId, value) => get(`${base}/channels/flows/${flowId}/input`, undefined, { value }),
         cancelChannelFlow: (flowId) => get(`${base}/channels/flows/${flowId}/cancel`, undefined, {}),
         /** @returns {Promise<LarkProfile>} */
-        larkDelegation: (body) => get(`${base}/channels/lark/delegation`, undefined, body),
         lark: () => get(`${base}/channels/lark`),
         /**
          * The Lark bot's avatar, or a group's, where LarkProfile says there is one. An <img> cannot send the key,
