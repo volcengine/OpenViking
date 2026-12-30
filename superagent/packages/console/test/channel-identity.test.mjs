@@ -38,12 +38,14 @@ test('repeated polls skip local identities when live fields suffice, even withou
   live.onebot.nickname = 'Live';
   const close = t.mock.method(DatabaseSync.prototype, 'close');
   const read = t.mock.method(fs, 'readFileSync');
+  const stat = t.mock.method(fs.promises, 'stat');
   for (let i = 0; i < 2; i++) {
     const items = await poll();
     assert.equal(items.onebot.nickname, 'Live');
     for (const id of agent.connectors) assert.equal(items[id].account, id + '-live');
   }
   assert.equal(close.mock.callCount(), 0);
+  assert.equal(stat.mock.callCount(), 0);
   assert.ok(!read.mock.calls.some(({ arguments: [file] }) => file === path.join(agent.dataDir, 'dingtalk.json')));
 });
 
@@ -98,4 +100,111 @@ test('primary identity stays live-only and mailboxes still use the configured ad
   assert.equal(items.slack.primary, true);
   assert.equal(items.slack.account, null);
   assert.equal(items['email-work'].account, 'sample@example.invalid');
+});
+
+test('real connector snapshots reuse only unchanged, missing display fields', async t => {
+  const { agent, live, poll, profile } = fixture(t);
+  agent.connectors.push('telegram', 'qq', 'dingtalk', 'email');
+  live.telegram = { running: true, account: null, nickname: '@Example' };
+  live.qq = { running: true, account: null };
+  live.onebot = { running: true, account: '300' };
+  live.dingtalk = { running: true, account: null };
+  profile('telegram', "'100' AS bot_id, 'hidden' AS token");
+  profile('qq', "'200' AS app_id, 'hidden' AS owner_id");
+  profile('onebot', "'Alice' AS self_name, 'hidden' AS token");
+  const ding = path.join(agent.dataDir, 'dingtalk.json');
+  fs.writeFileSync(ding, JSON.stringify({ robotCode: '400', clientSecret: 'hidden' }));
+  agent.emailAccounts = Array.from({ length: 4 }, (_, i) => {
+    const id = 'email-' + i;
+    live[id] = { running: true, account: null };
+    const config = path.join(agent.dataDir, id + '.json');
+    fs.writeFileSync(config, JSON.stringify({ address: i + '@example.invalid', imap: {}, smtp: {}, password: 'hidden' }));
+    return { id, config };
+  });
+
+  const close = t.mock.method(DatabaseSync.prototype, 'close');
+  const read = t.mock.method(fs.promises, 'readFile');
+  const sync = t.mock.method(fs, 'readFileSync');
+  for (let i = 0; i < 3; i++) {
+    const items = await poll();
+    assert.equal(items.telegram.account, '100');
+    assert.equal(items.telegram.nickname, '@Example');
+    assert.equal(items.qq.account, '200');
+    assert.equal(items.onebot.account, '300');
+    assert.equal(items.onebot.nickname, 'Alice');
+    assert.equal(items.dingtalk.account, '400');
+    for (const [index, { id }] of agent.emailAccounts.entries()) {
+      assert.equal(items[id].account, index + '@example.invalid');
+    }
+    assert.doesNotMatch(JSON.stringify(items), /hidden/);
+  }
+  assert.equal(close.mock.callCount(), 3);
+  assert.equal(read.mock.callCount(), 5);
+  assert.equal(sync.mock.callCount(), 0);
+  live.telegram.account = '101';
+  live.onebot.nickname = 'Online';
+  live.dingtalk.account = '401';
+  const next = await poll();
+  assert.equal(next.telegram.account, '101');
+  assert.equal(next.onebot.nickname, 'Online');
+  assert.equal(next.dingtalk.account, '401');
+  assert.equal(close.mock.callCount(), 3);
+  assert.equal(read.mock.callCount(), 5);
+});
+
+test('a WAL-only commit, exclusive update, recovery and file replacement are visible on the next poll', async t => {
+  const { live, poll, profile } = fixture(t);
+  const file = profile('onebot', "'Alice' AS self_name");
+  live.onebot = { running: true, account: '300' };
+  const writer = new DatabaseSync(file);
+  try {
+    writer.exec("PRAGMA journal_mode=WAL; UPDATE account SET self_name='Alice A'");
+    assert.equal((await poll()).onebot.nickname, 'Alice A');
+    writer.exec("UPDATE account SET self_name='Alice B'");
+    assert.equal((await poll()).onebot.nickname, 'Alice B');
+    writer.exec('PRAGMA journal_mode=DELETE');
+    assert.equal((await poll()).onebot.nickname, 'Alice B');
+    writer.exec("BEGIN EXCLUSIVE; UPDATE account SET self_name='Alice C'");
+    assert.equal((await poll()).onebot.nickname, undefined);
+    writer.exec('COMMIT');
+    assert.equal((await poll()).onebot.nickname, 'Alice C');
+  } finally { writer.close(); }
+  fs.renameSync(file, file + '.old');
+  assert.equal((await poll()).onebot.nickname, undefined);
+  const replacement = new DatabaseSync(file);
+  try { replacement.exec("CREATE TABLE account AS SELECT 1 AS singleton, 'New' AS self_name"); }
+  finally { replacement.close(); }
+  assert.equal((await poll()).onebot.nickname, 'New');
+});
+
+test('identical connector IDs stay isolated across instances, paths and mailbox replacements', async t => {
+  const a = fixture(t);
+  const b = fixture(t);
+  for (const [instance, name] of [[a, 'first'], [b, 'other']]) {
+    instance.agent.connectors.push('email');
+    instance.live.onebot = { account: '123' };
+    instance.profile('onebot', "'" + name + "' AS self_name");
+    const config = path.join(instance.agent.dataDir, 'mail.json');
+    instance.agent.emailAccounts = [{ id: 'email-same', config }];
+    write(config, name);
+  }
+  function write(config, name) {
+    fs.writeFileSync(config, JSON.stringify({ address: name + '@example.invalid', imap: {}, smtp: {} }));
+  }
+  const [first, other] = await Promise.all([a.poll(), b.poll()]);
+  assert.equal(first.onebot.nickname, 'first');
+  assert.equal(other.onebot.nickname, 'other');
+  assert.equal(first['email-same'].account, 'first@example.invalid');
+  assert.equal(other['email-same'].account, 'other@example.invalid');
+  const mailbox = a.agent.emailAccounts[0];
+  write(mailbox.config + '.new', 'third');
+  fs.renameSync(mailbox.config + '.new', mailbox.config);
+  assert.equal((await a.poll())['email-same'].account, 'third@example.invalid');
+  mailbox.config += '.moved';
+  assert.equal((await a.poll())['email-same'].account, null);
+  fs.writeFileSync(mailbox.config, '{');
+  assert.equal((await a.poll())['email-same'].account, null);
+  write(mailbox.config, 'fresh');
+  assert.equal((await a.poll())['email-same'].account, 'fresh@example.invalid');
+  assert.equal((await b.poll())['email-same'].account, 'other@example.invalid');
 });

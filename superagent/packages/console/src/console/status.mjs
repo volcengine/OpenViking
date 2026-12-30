@@ -5,10 +5,8 @@
 // meta table and the manifest) next to what its daemon reports on /health.
 
 import os from 'node:os';
-import fs from 'node:fs';
-import { DatabaseSync } from 'node:sqlite';
-import { mailboxesOf } from '../../../cli/src/email.mjs';
 import path from 'node:path';
+import { channelIdentities } from './channel-identity.mjs';
 import { isRuntimeDefaultModel, RUNTIME_IDS } from '../../../daemon/src/runtime-catalog.mjs';
 import { runtimeAvailability } from '../../../daemon/src/runtime-availability.mjs';
 import { readOVConfig } from '../../../daemon/src/ov-connection.mjs';
@@ -126,67 +124,9 @@ function routerState(health) {
   return 'idle';
 }
 
-// Read only display fields. Never open a connector client (it can take over
-// the running session), return credentials or use the owner's contact ID.
-const ACCOUNT_FIELDS = new Map([
-  ['telegram', 'bot_id AS account'],
-  ['slack', 'bot_user_id AS account'],
-  ['qq', 'app_id AS account'],
-  ['onebot', 'self_id AS account'],
-]);
-
-function savedIdentity(agent, id, account, nickname) {
-  let db;
-  try {
-    if (id === 'dingtalk' && !account) {
-      const app = JSON.parse(fs.readFileSync(path.join(agent.dataDir, 'dingtalk.json'), 'utf8'));
-      return { account: app.robotCode || app.clientId };
-    }
-    // Only OneBot stores a nickname. Other profiles can fill an account ID only.
-    const fields = [
-      !account && ACCOUNT_FIELDS.get(id),
-      id === 'onebot' && !nickname && 'self_name AS nickname',
-    ].filter(Boolean);
-    if (!fields.length) return;
-    db = new DatabaseSync(path.join(agent.dataDir, id, 'state.sqlite3'), { readOnly: true });
-    // Disable SQLite busy retries for optional fields. The next poll can try again.
-    db.exec('PRAGMA busy_timeout = 0');
-    return db.prepare(`SELECT ${fields.join(', ')} FROM account WHERE singleton = 1`).get();
-  } catch {
-    // Old, offline or not yet bound. A missing profile must not hide the card.
-    return;
-  } finally {
-    db?.close();
-  }
-}
-
-function displayField(value, length = 120) {
-  return typeof value === 'string' && value.trim() ? clip(value.trim(), length) : null;
-}
-
-function channelIdentities(agent, live) {
-  const mail = new Map(mailboxesOf(agent).map(({ id, address }) => [id, displayField(address, 320)]));
-  const ids = agent.connectors.flatMap((type) => type === 'email' && mail.size ? [...mail.keys()] : [type]);
-  return ids.map((id) => {
-    const primary = id === agent.channel;
-    const state = live[id];
-    const account = mail.get(id) || displayField(state?.account);
-    const liveName = displayField(state?.nickname);
-    const saved = primary || mail.has(id) ? null : savedIdentity(agent, id, account, liveName);
-    const nickname = liveName || displayField(saved?.nickname);
-    const channelName = !primary && agent.channelNames?.[id];
-    return {
-      id, primary,
-      ...(channelName ? { channelName } : {}),
-      ...(nickname ? { nickname } : {}),
-      account: account || displayField(saved?.account),
-    };
-  });
-}
-
-function connectorStates(agent, health) {
+async function connectorStates(agent, health) {
   const live = health.body?.connectors ?? {};
-  return channelIdentities(agent, live).map((identity) => {
+  return (await channelIdentities(agent, live)).map((identity) => {
     const state = live[identity.id];
     const error = state?.error ?? state?.lastError;
     return {
@@ -262,7 +202,7 @@ export async function readStatus(agent, { fetchImpl = globalThis.fetch } = {}) {
       activeTurns: health.body?.activeTurns ?? null,
     },
     routerState: routerState(health),
-    connectors: connectorStates(agent, health),
+    connectors: await connectorStates(agent, health),
     agentInformation,
     ...data,
   };
@@ -336,6 +276,6 @@ export async function readChannels(agent, { fetchImpl = globalThis.fetch } = {})
     reachable: health.reachable,
     failure: health.failure,
     displayName: agent.displayName,
-    connectors: connectorStates(agent, health),
+    connectors: await connectorStates(agent, health),
   };
 }
