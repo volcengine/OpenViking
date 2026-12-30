@@ -10,15 +10,21 @@ const BATCH_SIZE = 50;
 
 // Revisions copy the authenticated identity of the original. A message ID
 // alone does not identify a sender or conversation across tenants.
-const sameMessage = alias => ['connector_instance', 'source', 'tenant_key', 'chat_id', 'chat_type',
-  'message_id', 'message_type', 'thread_id', 'thread_root_id', 'root_id', 'sender_type', 'sender_id']
-  .map(column => `${alias}.${column} IS original.${column}`).join(' AND ');
+// Unary + keeps SQLite on the message and receive-time indexes even
+// without ANALYZE, avoiding a scan of the sender's or connector's history.
+const sameMessage = alias => `${alias}.connector_instance = original.connector_instance
+  AND ${alias}.message_id = original.message_id AND ${alias}.source = original.source
+  AND ${alias}.tenant_key IS original.tenant_key AND ${alias}.chat_id = original.chat_id
+  AND ${alias}.chat_type = original.chat_type AND ${alias}.message_type = original.message_type
+  AND ${alias}.thread_id IS original.thread_id AND ${alias}.thread_root_id IS original.thread_root_id
+  AND ${alias}.root_id IS original.root_id AND ${alias}.sender_type = original.sender_type
+  AND +${alias}.sender_id IS original.sender_id`;
 
 // Lark message lookups expose the latest text for known IDs. Watch private
 // messages and group messages addressed to, answered by, or assigned by Vika.
 export class LarkMessageEdits {
-  constructor({ store, tasks = null, connectors, router, botId = () => null, logger, maxEventBytes, now = Date.now }) {
-    Object.assign(this, { store, tasks, connectors, router, botId, logger, maxEventBytes, now });
+  constructor({ config, store, tasks = null, connectors, router, botId = () => null, logger, maxEventBytes, now = Date.now }) {
+    Object.assign(this, { config, store, tasks, connectors, router, botId, logger, maxEventBytes, now });
     this.cursor = '';
     // The task tables only exist on instances that have run the workers scheduler.
     // Count every task that owned any revision, even before the watch
@@ -43,9 +49,9 @@ export class LarkMessageEdits {
           ROW_NUMBER() OVER (
             PARTITION BY original.seq ORDER BY e.create_time_ms DESC, e.seq DESC
           ) AS version_rank
-        FROM connector_events e JOIN connector_events original
+        FROM connector_events e CROSS JOIN connector_events original
           ON ${sameMessage('e')} AND original.kind = 'message.created' AND original.status = 'DONE'
-        WHERE e.connector_instance = 'lark' AND e.source = 'lark'
+        WHERE +e.connector_instance = 'lark' AND e.source = 'lark'
           AND e.message_type = 'text' AND e.sender_type = 'user' AND e.chat_type IN ('p2p', 'group')
           AND e.status = 'DONE' AND e.received_at_ms >= ?
           AND e.kind IN ('message.created', 'message.edited', 'message.task_edited')
@@ -60,7 +66,7 @@ export class LarkMessageEdits {
           AND NOT EXISTS (SELECT 1 FROM connector_events other
             WHERE other.connector_instance = original.connector_instance AND other.message_id = original.message_id
               AND other.chat_id = original.chat_id AND other.kind = 'message.created' AND other.status = 'DONE'
-              AND other.seq != original.seq)
+              AND (other.seq < original.seq OR NOT (${sameMessage('other')})))
       )
       SELECT w.seq, w.message_id, w.owners FROM watched w
       JOIN connector_events original ON original.seq = w.first_seq
@@ -136,7 +142,7 @@ export class LarkMessageEdits {
 
   routeEdit(taskId, original, { chatId, updatedAt, text, mentions = original.mentions }, candidates = []) {
     if (chatId !== original.chatId || updatedAt <= Math.max(original.createTimeMs, original.data.message_updated_at ?? 0)
-      || text === original.content) return;
+      || text === original.content || this.config?.ignoredSenderIds?.has(original.senderId)) return;
     const event = normalizeEvent({
       ...original.envelope,
       id: `message_edit:${original.messageId}:${updatedAt}`,
