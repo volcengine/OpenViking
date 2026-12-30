@@ -89,7 +89,7 @@ Key rules:
 
 ## Cross-Turn Deduplication, Peer Weighting, and Digest Rewrite
 
-- **Cross-turn cooldown (`dedup_turns`)**: accepts `0`–`100` (requires `session_id`); recently injected URIs are logged in `{session_uri}/.recall_log.json` and skipped for the next N recall turns. Use `exclude_uris` (up to 200 items; directory URIs exclude entire subtrees) for stateless exclusions.
+- **Cross-turn cooldown (`dedup_turns`)**: accepts `0`–`100` (requires `session_id`); recently injected URIs are logged in `{session_uri}/.recall_log.json` and skipped for the next N recall turns. Use `exclude_uris` (up to 200 items; directory URIs exclude entire subtrees) for stateless exclusions. When rewrite succeeds, only URIs cited in the final `digest` enter cooldown, even if `entries` and `rendered` contain more results. If you display only `rendered`, disable rewrite to apply cooldown to the full block.
 - **Peer weighting**: `peer_scope="actor"` excludes other Peers, while `"all"` keeps all Peers and applies `other_peer_penalty` to non-actor Peer hits.
 - **Server-side digest rewrite (`rewrite`)**: `true` or `"auto"` (`"auto"` requires `query_planner`) synthesizes candidates into up to `rewrite_max_bullets` (default `6`) bullets in `digest`. When the model judges candidates irrelevant (`stats.rewrite == "no_relevant"`), both `digest` and `rendered` return `""` without writing to the dedup log.
 

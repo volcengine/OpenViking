@@ -715,6 +715,52 @@ def test_built_in_memory_types_report_one_declared_category():
     )
 
 
+@pytest.mark.parametrize("rewrite", ["one", "capped", "invalid"])
+async def test_followup_recall_keeps_entries_omitted_from_the_digest(monkeypatch, rewrite):
+    first = f"{USER_ROOT}/memories/preferences/a.md"
+    second = f"{USER_ROOT}/memories/preferences/b.md"
+    answer = f"- Short answers {first}"
+    if rewrite == "capped":
+        answer += f"\n- Python examples {second}"
+    elif rewrite == "invalid":
+        answer = "uncited answer"
+
+    planner = SimpleNamespace(get_completion_async=AsyncMock(return_value=answer))
+    session = _fake_session()
+    session.uri = f"{USER_ROOT}/sessions/recall"
+    service = _service(
+        hits=[_hit(first, 0.9, "Short answers"), _hit(second, 0.8, "Python examples")],
+        bodies={},
+        session=session,
+        vlm_resolver=SimpleNamespace(get_query_planner=AsyncMock(return_value=planner)),
+    )
+    service.viking_fs = SimpleNamespace(
+        read_file=AsyncMock(return_value=""), write_file=AsyncMock()
+    )
+    monkeypatch.setattr(
+        rewrite_module, "get_openviking_config", lambda: OpenVikingConfig.from_dict({})
+    )
+    params = AssembleParams(
+        query="format",
+        session_id="recall",
+        query_expansion="off",
+        dedup_turns=5,
+        rewrite=True,
+        rewrite_max_bullets=1,
+    )
+    result = await assemble_context(service=service, ctx=_ctx(), params=params)
+    assert {entry.uri for entry in result.entries} == {first, second}
+    assert first in result.rendered and second in result.rendered
+    assert result.stats["rewrite"] == ("failed" if rewrite == "invalid" else "ok")
+    assert second not in result.digest
+
+    service.viking_fs.read_file.return_value = service.viking_fs.write_file.await_args.kwargs[
+        "content"
+    ]
+    followup = await assemble_context(service=service, ctx=_ctx(), params=params)
+    assert [entry.uri for entry in followup.entries] == ([] if rewrite == "invalid" else [second])
+
+
 async def test_no_relevant_digest_keeps_uris_out_of_the_dedup_ledger(monkeypatch):
     """Nothing was injected, so nothing may enter the cooldown window."""
     recorded = []
