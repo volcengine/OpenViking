@@ -1054,7 +1054,7 @@ class TextEmbeddingHandler(DequeueHandlerBase):
                                 "Directory index write skipped; summary file is gone: %s",
                                 self._embedding_delivery_log_context(embedding_msg),
                             )
-                            self._merge_request_stats(queue_stats_id, processed=1)
+                            self._merge_request_stats(embedding_msg.telemetry_id, processed=1)
                             return ProcessResult.success()
                     elif inserted_data.get("context_type") == ContextType.SKILL.value:
                         # Cancelling the waiter cannot stop a threaded DB write.
