@@ -268,13 +268,17 @@ pub async fn remove(
     client: &HttpClient,
     name: &str,
     target_uri: Option<&str>,
+    unmount: bool,
     output_format: OutputFormat,
     compact: bool,
 ) -> Result<()> {
     validate_server_name(name)?;
-    let params = target_uri
+    let mut params = target_uri
         .map(|uri| vec![("target_uri".to_string(), uri.to_string())])
         .unwrap_or_default();
+    if unmount {
+        params.push(("unmount".to_string(), "true".to_string()));
+    }
     let response: Value = client
         .delete(&format!("/api/v1/mcps/{name}"), &params)
         .await?;
@@ -745,10 +749,15 @@ pub async fn mounts(
     status: &[String],
     tool: Option<&str>,
     target_uri: Option<&str>,
+    offset: u32,
+    limit: u32,
     output_format: OutputFormat,
     compact: bool,
 ) -> Result<()> {
-    let mut params = Vec::new();
+    let mut params = vec![
+        ("offset".to_string(), offset.to_string()),
+        ("limit".to_string(), limit.to_string()),
+    ];
     if let Some(mcp) = mcp {
         validate_server_name(mcp)?;
         params.push(("mcp".to_string(), mcp.to_string()));
@@ -797,6 +806,9 @@ fn render_mounts_for_table(response: &Value, output_format: OutputFormat) -> Opt
         .bold()
         .to_string(),
     ];
+    if let Some(offset) = payload.get("next_offset").and_then(Value::as_u64) {
+        lines.push(format!("Next page: --offset {offset}"));
+    }
     if let Some(counts) = payload.get("counts").and_then(Value::as_object) {
         let summary = counts
             .iter()

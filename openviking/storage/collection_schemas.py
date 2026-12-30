@@ -19,18 +19,16 @@ from typing import Any, Dict, List, Optional
 
 from openviking.core.context import ContextType
 from openviking.core.index_metadata import (
-    FileInfo,
-    IndexMetadata,
     deserialize_index_metadata,
-    file_size_from_metadata,
     merge_index_metadata,
+    read_record_metadata,
 )
 from openviking.models.embedder.base import embed_compat
 from openviking.models.model_error import UNKNOWN_BRIEF, ModelErrorKind, brief_for, model_error_kind
 from openviking.observability.log_safety import safe_log_fields, safe_uri_for_log
 from openviking.server.error_mapping import map_upstream_model_error
 from openviking.server.identity import RequestContext, Role
-from openviking.service.task.domain import make_work_error, resolve_work_errors_code
+from openviking.service.task.domain import make_work_error
 from openviking.service.task.tracker_concurrency import run_to_completion
 from openviking.service.task.work_index import get_task_context
 from openviking.storage.acl import (
@@ -52,7 +50,7 @@ from openviking.storage.queuefs.embedding_msg import (
     missing_initial_record_fields,
 )
 from openviking.storage.queuefs.named_queue import DequeueHandlerBase
-from openviking.storage.queuefs.process_result import ProcessOutcome, ProcessResult
+from openviking.storage.queuefs.process_result import ProcessResult
 from openviking.storage.vector_ids import vector_record_id
 from openviking.storage.viking_vector_index_backend import (
     UpsertOptions,
@@ -132,6 +130,7 @@ class CollectionSchemas:
                 {"FieldName": "level", "FieldType": "int64"},
                 {"FieldName": "name", "FieldType": "string"},
                 {"FieldName": "description", "FieldType": "string"},
+                {"FieldName": "metadata", "FieldType": "json"},
                 {"FieldName": "tags", "FieldType": "string"},
                 {"FieldName": "search_tags", "FieldType": "list<string>"},
                 {"FieldName": "abstract", "FieldType": "string"},
@@ -369,13 +368,16 @@ async def init_context_collection(storage) -> bool:
     missing_scalar_indexes = sorted(expected_scalar_indexes - existing_scalar_indexes)
 
     async def _update_local_schema() -> None:
-        if vectordb_cfg.backend not in {"local", "cuvs"} or "Fields" not in existing_meta:
+        if (
+            vectordb_cfg.backend not in {"local", "cuvs", "pgvector", "opengauss"}
+            or "Fields" not in existing_meta
+        ):
             return
         if not missing_fields and not missing_scalar_indexes:
             return
         if not hasattr(storage, "update_collection_schema"):
             raise EmbeddingConfigurationError(
-                "Local context collection does not support automatic schema updates"
+                f"{vectordb_cfg.backend} context collection does not support automatic schema updates"
             )
         await storage.update_collection_schema(schema["Fields"], schema["ScalarIndex"])
 
@@ -676,31 +678,6 @@ class TextEmbeddingHandler(DequeueHandlerBase):
             )
         )[0]
 
-    async def on_dequeue(self, data: Optional[Dict[str, Any]]) -> ProcessResult:
-        """Process dequeued message and add embedding vector(s)."""
-        if not data:
-            return ProcessResult.success()
-
-        try:
-            message = EmbeddingMsg.from_json(data["data"])
-        except Exception as exc:
-            return self._embedding_failed(None, f"Invalid embedding message: {exc}")
-        return await self._apply_message(message, delivery=data)
-
-    async def write_embedding(self, message: EmbeddingMsg) -> bool:
-        """Apply a vector mutation in the caller, including any model call."""
-        result = await self._apply_message(message)
-        if result.outcome is not ProcessOutcome.SUCCESS:
-            from openviking_cli.exceptions import OpenVikingError
-
-            code = resolve_work_errors_code(result.errors, default="PROCESSING_ERROR")
-            raise OpenVikingError(
-                result.error or f"Inline embedding ended with {result.outcome.value}",
-                code=code,
-                details={"errors": list(result.errors or ())},
-            )
-        return True
-
     async def _upsert_directory_refresh(
         self, data: Dict[str, Any], ctx: RequestContext, options: UpsertOptions
     ) -> str:
@@ -731,15 +708,20 @@ class TextEmbeddingHandler(DequeueHandlerBase):
             data, ctx=ctx, options=options, _commit_guard=commit_guard
         )
 
-    async def _apply_message(self, embedding_msg: EmbeddingMsg, *, delivery=None) -> ProcessResult:
-        queue_stats_id = embedding_msg.telemetry_id if delivery is not None else ""
+    async def on_dequeue(self, data: Optional[Dict[str, Any]]) -> ProcessResult:
+        """Process dequeued message and add embedding vector(s)."""
+        if not data:
+            return ProcessResult.success()
+
+        embedding_msg: Optional[EmbeddingMsg] = None
         request_failed_message: Optional[str] = None
         execute_started_at: float | None = None
         queue_wait_ms = 0.0
         execute_status = "ok"
         try:
+            embedding_msg = EmbeddingMsg.from_json(data["data"])
             execute_started_at = time.perf_counter()
-            if delivery is not None and embedding_msg.queue_enqueued_at > 0:
+            if embedding_msg.queue_enqueued_at > 0:
                 queue_wait_ms = max((time.time() - embedding_msg.queue_enqueued_at) * 1000.0, 0.0)
             inserted_data = dict(embedding_msg.context_data)
             inserted_data.pop("_write_source", None)  # Ignore sources in already queued messages.
@@ -761,14 +743,12 @@ class TextEmbeddingHandler(DequeueHandlerBase):
 
             with telemetry_ctx:
                 if self._vikingdb.is_closing:
-                    if delivery is None:
-                        raise RuntimeError("Vector store is closing")
                     logger.debug("Skip embedding dequeue during shutdown")
-                    self._merge_request_stats(queue_stats_id, processed=1)
+                    self._merge_request_stats(embedding_msg.telemetry_id, processed=1)
                     return ProcessResult.success()
 
                 if embedding_msg.action is IndexAction.NONE:
-                    self._merge_request_stats(queue_stats_id, processed=1)
+                    self._merge_request_stats(embedding_msg.telemetry_id, processed=1)
                     logger.debug(
                         "Skipping no-op embedding message: %s", type(embedding_msg.id).__name__
                     )
@@ -776,7 +756,7 @@ class TextEmbeddingHandler(DequeueHandlerBase):
 
                 if embedding_msg.action not in {IndexAction.UPSERT, IndexAction.MERGE}:
                     result = await self._apply_non_embedding_operation(embedding_msg, ctx)
-                    self._merge_request_stats(queue_stats_id, processed=1)
+                    self._merge_request_stats(embedding_msg.telemetry_id, processed=1)
                     return ProcessResult.success(result)
 
                 if not isinstance(embedding_msg.message, (str, list)):
@@ -784,8 +764,8 @@ class TextEmbeddingHandler(DequeueHandlerBase):
                         "Skipping unsupported message type: %s",
                         type(embedding_msg.message).__name__,
                     )
-                    self._merge_request_stats(queue_stats_id, processed=1)
-                    return ProcessResult.success(delivery)
+                    self._merge_request_stats(embedding_msg.telemetry_id, processed=1)
+                    return ProcessResult.success(data)
 
                 # Circuit breaker: if API is known-broken, re-enqueue and wait
                 provider = self._embedding_provider
@@ -803,16 +783,11 @@ class TextEmbeddingHandler(DequeueHandlerBase):
                         from openviking.observability.reporting.token_sources import (
                             bind_dashboard_token_source_type,
                         )
+                        from openviking.utils.model_aimd import offline_model_scope
 
                         purpose = embedding_msg.context_data.get("context_type", "unknown")
-                        if delivery is not None:
-                            from openviking.utils.model_aimd import offline_model_scope
-
-                            model_scope = offline_model_scope()
-                        else:
-                            model_scope = nullcontext()
                         with (
-                            model_scope,
+                            offline_model_scope(),
                             bind_ingestion_source_type(embedding_msg.source_type),
                             bind_embedding_purpose(purpose),
                             bind_dashboard_token_source_type(embedding_msg.dashboard_source_type),
@@ -834,14 +809,14 @@ class TextEmbeddingHandler(DequeueHandlerBase):
                         except Exception:
                             pass
                     except CircuitBreakerOpen as embed_err:
-                        if delivery is not None and self._vikingdb.has_queue_manager:
+                        if self._vikingdb.has_queue_manager:
                             self._log_breaker_open_reenqueue_summary(account_id)
                             execute_status = "requeued"
                             wait = getattr(embed_err, "retry_after", 0)
                             if wait > 0:
                                 await asyncio.sleep(wait)
                             await self._reenqueue_embedding_msg(embedding_msg)
-                            self._merge_request_stats(queue_stats_id, requeue_count=1)
+                            self._merge_request_stats(embedding_msg.telemetry_id, requeue_count=1)
                             return ProcessResult.requeued()
                         execute_status = "error"
                         logger.error(
@@ -849,7 +824,7 @@ class TextEmbeddingHandler(DequeueHandlerBase):
                             self._embedding_delivery_log_context(embedding_msg),
                         )
                         request_failed_message = self._embedding_error_msg(
-                            embedding_msg, "Embedding provider circuit breaker is open"
+                            embedding_msg, "Circuit breaker open and no queue manager"
                         )
                         return self._embedding_failed(
                             embedding_msg,
@@ -874,7 +849,7 @@ class TextEmbeddingHandler(DequeueHandlerBase):
                             pass
 
                         execute_status = "error"
-                        self._merge_request_stats(queue_stats_id, error_count=1)
+                        self._merge_request_stats(embedding_msg.telemetry_id, error_count=1)
                         log_level = (
                             logging.INFO
                             if kind
@@ -913,14 +888,18 @@ class TextEmbeddingHandler(DequeueHandlerBase):
                         EmbeddingEventDataSource.record_error(error_code="not_initialized")
                     except Exception:
                         pass
-                    self._merge_request_stats(queue_stats_id, error_count=1)
+                    self._merge_request_stats(embedding_msg.telemetry_id, error_count=1)
                     execute_status = "error"
                     request_failed_message = error_msg
                     return self._embedding_failed(embedding_msg, error_msg)
 
                 # Write to vector database
                 try:
-                    preserve_file_size = inserted_data.pop("_preserve_file_size", False)
+                    preserve_metadata = bool(
+                        inserted_data.pop("_preserve_index_metadata", False)
+                        or inserted_data.pop("_preserve_file_size", False)
+                    )
+                    meta_external_mode = inserted_data.pop("_metadata_external_mode", "merge")
                     raw_upsert_options = inserted_data.pop("_upsert_options", {})
                     extracted_memory_type = raw_upsert_options.pop("extracted_memory_type", None)
                     # Reuse the actual vector-store ID when a semantic plan
@@ -955,6 +934,9 @@ class TextEmbeddingHandler(DequeueHandlerBase):
                             merge_modes["search_tags"] = str(
                                 raw_upsert_options.get("search_tag_mode", "replace")
                             )
+                        if "metadata" in inserted_data and "metadata" not in merge_fields:
+                            merge_fields["metadata"] = inserted_data.pop("metadata")
+                            merge_modes["metadata"] = meta_external_mode
                         existing_records = await self._vikingdb.get_strict(
                             [inserted_data["id"]], ctx=ctx
                         )
@@ -988,33 +970,24 @@ class TextEmbeddingHandler(DequeueHandlerBase):
                                     f"record_id={inserted_data.get('id')} "
                                     f"missing_fields={missing_fields}"
                                 )
-                    elif preserve_file_size:
+                    elif preserve_metadata:
                         existing_records = await self._vikingdb.get_strict(
                             [inserted_data["id"]], ctx=ctx
                         )
-                    if preserve_file_size and existing_records:
-                        # A failed stat must not clear a known size, including
-                        # when UPSERT replaces the complete stored record.
-                        previous = existing_records[0].get("description")
-                        description = merge_index_metadata(
-                            previous, inserted_data.get("description")
-                        )
-                        if deserialize_index_metadata(description):
-                            size = file_size_from_metadata(previous)
-                            if size is not None:
-                                description = merge_index_metadata(
-                                    description,
-                                    IndexMetadata(file_info=FileInfo(size=size)).model_dump_json(),
+                        if existing_records:
+                            previous = read_record_metadata(existing_records[0])
+                            incoming_meta = inserted_data.get("metadata")
+                            if previous or deserialize_index_metadata(incoming_meta):
+                                inserted_data["metadata"] = merge_index_metadata(
+                                    previous, incoming_meta, external_mode=meta_external_mode
                                 )
-                            inserted_data["description"] = description
                     upsert_options = normalize_upsert_options(
                         {**raw_upsert_options, "partial_update": False}
                     )
                     # Standalone directory refreshes have no caller-owned write lease.
                     task = get_task_context()
                     if (
-                        delivery is not None
-                        and task is not None
+                        task is not None
                         and task.task_type == "semantic_refresh"
                         and inserted_data.get("is_leaf") is False
                         and uri
@@ -1046,11 +1019,11 @@ class TextEmbeddingHandler(DequeueHandlerBase):
                     )
                 except CollectionNotFoundError as db_err:
                     # During shutdown, queue workers may finish one dequeued item.
-                    if delivery is not None and self._vikingdb.is_closing:
+                    if self._vikingdb.is_closing:
                         logger.debug(
                             "Skip embedding write during shutdown: %s", type(db_err).__name__
                         )
-                        self._merge_request_stats(queue_stats_id, processed=1)
+                        self._merge_request_stats(embedding_msg.telemetry_id, processed=1)
                         return ProcessResult.success()
                     error_msg = self._embedding_error_msg(
                         embedding_msg,
@@ -1058,28 +1031,28 @@ class TextEmbeddingHandler(DequeueHandlerBase):
                     )
                     self._log_embedding_error(logging.ERROR, error_msg, embedding_msg)
 
-                    self._merge_request_stats(queue_stats_id, error_count=1)
+                    self._merge_request_stats(embedding_msg.telemetry_id, error_count=1)
                     execute_status = "error"
                     request_failed_message = error_msg
                     return self._embedding_failed(embedding_msg, error_msg)
                 except Exception as db_err:
-                    if delivery is not None and self._vikingdb.is_closing:
+                    if self._vikingdb.is_closing:
                         logger.debug(
                             "Skip embedding write during shutdown: %s", type(db_err).__name__
                         )
-                        self._merge_request_stats(queue_stats_id, processed=1)
+                        self._merge_request_stats(embedding_msg.telemetry_id, processed=1)
                         return ProcessResult.success()
                     error_msg = self._embedding_error_msg(
                         embedding_msg,
                         f"Failed to write to vector database: {db_err}",
                     )
                     self._log_embedding_error(logging.ERROR, error_msg, embedding_msg)
-                    self._merge_request_stats(queue_stats_id, error_count=1)
+                    self._merge_request_stats(embedding_msg.telemetry_id, error_count=1)
                     execute_status = "error"
                     request_failed_message = error_msg
                     return self._embedding_failed(embedding_msg, error_msg)
 
-                self._merge_request_stats(queue_stats_id, processed=1)
+                self._merge_request_stats(embedding_msg.telemetry_id, processed=1)
                 from openviking.observability.reporting.facts import (
                     report_initialized_directory_summary,
                 )
@@ -1101,7 +1074,7 @@ class TextEmbeddingHandler(DequeueHandlerBase):
             )
 
             if embedding_msg is not None:
-                self._merge_request_stats(queue_stats_id, error_count=1)
+                self._merge_request_stats(embedding_msg.telemetry_id, error_count=1)
                 execute_status = "error"
                 request_failed_message = error_msg
             return self._embedding_failed(
@@ -1111,13 +1084,12 @@ class TextEmbeddingHandler(DequeueHandlerBase):
             if embedding_msg is not None and execute_started_at is not None:
                 from openviking.metrics.datasources.resource import ResourceIngestionEventDataSource
 
-                if delivery is not None:
-                    ResourceIngestionEventDataSource.record_stage(
-                        stage="embedding_queue_wait",
-                        status=execute_status,
-                        duration_seconds=queue_wait_ms / 1000.0,
-                        account_id=embedding_msg.context_data.get("account_id"),
-                    )
+                ResourceIngestionEventDataSource.record_stage(
+                    stage="embedding_queue_wait",
+                    status=execute_status,
+                    duration_seconds=queue_wait_ms / 1000.0,
+                    account_id=embedding_msg.context_data.get("account_id"),
+                )
                 ResourceIngestionEventDataSource.record_stage(
                     stage="embedding_execute",
                     status=execute_status,

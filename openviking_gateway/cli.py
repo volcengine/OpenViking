@@ -103,7 +103,8 @@ def init(path: Path) -> int:
 
     key = current.get("management_key", "")
     if _prompt_confirm(
-        "Require a management key to change upstreams and profiles?", default=bool(key)
+        "Set a management key? Without one, upstreams and profiles can be changed only when "
+        "OpenViking runs in local dev mode."
     ):
         if not key or not _prompt_confirm(f"Keep the current key ({_mask_secret(key)})?"):
             key = "ovgm_" + secrets.token_urlsafe(32)

@@ -71,7 +71,7 @@ class SemanticMsg:
     changes: Optional[Dict[str, List[str]]] = (
         None  # {"added": [...], "modified": [...], "deleted": [...]}
     )
-    source: Optional[Dict[str, str]] = None
+    source: Optional[Dict[str, Any]] = None
     generation_trigger: str = "semantic_refresh"
     aggregate_directory: bool = True
     propagate_to_parent: bool = True
@@ -109,7 +109,7 @@ class SemanticMsg:
         coalesce_key: str = "",
         coalesce_version: int = 0,
         changes: Optional[Dict[str, List[str]]] = None,
-        source: Optional[Dict[str, str]] = None,
+        source: Optional[Dict[str, Any]] = None,
         generation_trigger: str = "semantic_refresh",
         aggregate_directory: bool = True,
         propagate_to_parent: bool = True,

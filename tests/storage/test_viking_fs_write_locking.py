@@ -88,16 +88,30 @@ class _FakeAGFS:
         """Pretend parent directories already exist."""
         return None
 
+    async def ensure_parent_dirs_async(self, path, mode="755", *, ctx=None):
+        del mode
+        self.ensure_parent_dirs(path, ctx=ctx)
+        return {"message": "parent directories ensured"}
+
     def write(self, path, data, ctx=None):
         """Record writes and simulate a successful backend write."""
         self.storage[path] = data
         return path
+
+    async def write_async(self, path, data, max_retries=3, *, ctx=None):
+        del max_retries
+        self.write(path, data, ctx=ctx)
+        return f"Written {len(data)} bytes"
 
     def read(self, path, ctx=None):
         """Return stored data or raise FileNotFoundError when missing."""
         if path not in self.storage:
             raise FileNotFoundError(path)
         return self.storage[path]
+
+    async def read_async(self, path, offset=0, size=-1, stream=False, *, ctx=None):
+        del offset, size, stream
+        return self.read(path, ctx=ctx)
 
 
 class _AsyncAppendAGFS:

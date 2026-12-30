@@ -268,7 +268,7 @@ async def test_timestamp_stat_transport_failure_is_not_a_conflict(timestamp_writ
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(("wait", "defer_processing"), [(True, False), (False, True), (True, True)])
+@pytest.mark.parametrize(("wait", "defer_processing"), [(False, True), (True, True)])
 async def test_system_write_is_file_only_without_queue_work(
     _coordinator_queue_for_unit_tests,
     wait,

@@ -162,6 +162,11 @@ for (const backend of ['sqlite', 'ov']) {
     await assert.rejects(finish({}), { code: 'timer_scope' });
     await assert.rejects(finish({ task_ids: [task], report_ids: [report + 1] }), { code: 'timer_scope' });
     const binding = { task_ids: [task], report_ids: [report] };
+    for (const index of [1, 2]) {
+      await assert.rejects(finish({ ...binding, report_part: { index, total: 2 } }), { code: "invalid_input" });
+    }
+    assert.equal(f.service.connectors.calls.length, 0);
+    assert.equal(f.store.db.prepare("SELECT count(*) n FROM timer_results").get().n, 0);
     assert.equal((await finish(binding)).data.completed, true);
     assert.equal((await finish(binding)).data.duplicate, true);
     assert.equal(f.service.connectors.calls.length, 1);

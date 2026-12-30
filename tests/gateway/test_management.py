@@ -6,6 +6,7 @@ import json
 import httpx
 import pytest
 from aiohttp import web
+from conftest import MANAGER
 from test_costs import row
 
 from openviking_gateway.app import create_app, health_loop, seed_defaults
@@ -14,7 +15,7 @@ from openviking_gateway.standalone import check_openviking, create_standalone_ap
 from openviking_gateway.storage import digest
 
 P = "/admin"
-MANAGER = {"X-OpenViking-Gateway-Management-Key": "ovgm_" + "m" * 40}
+ADMIN = {"X-API-Key": "admin-key"}
 
 
 @pytest.mark.parametrize(
@@ -24,8 +25,8 @@ MANAGER = {"X-OpenViking-Gateway-Management-Key": "ovgm_" + "m" * 40}
 @pytest.mark.parametrize("managed", [False, True])
 async def test_permissions_matrix(running_gateway, role, key, managed):
     app, client, _, _, _, _ = running_gateway
-    if managed:
-        app.state.config.management_key = MANAGER[next(iter(MANAGER))]
+    if not managed:
+        app.state.config.management_key = ""
     if role == "dev":
         app.state.test_backend["auth_mode"] = "dev"
         app.state.viking.identities.clear()
@@ -34,11 +35,18 @@ async def test_permissions_matrix(running_gateway, role, key, managed):
     headers = {"X-API-Key": key} if key else {}
     access = (await client.get(P + "/access", headers=headers)).json()
     assert access["role"] == ("root" if role == "dev" else role)
-    assert access["can_write_objects"] is not managed
+    # Without a management key only a local dev-mode OpenViking may change objects.
+    writable = role == "dev" and not managed
+    denial = "management_key_required" if managed else "management_key_not_configured"
+    assert access["managed"] is managed and access["can_write_objects"] is writable
+    assert access["warnings"] == ([] if managed or writable else [denial])
     # Dev has a single default user, so there is nobody else to issue for.
     assert access["can_issue_for_others"] is (role in {"admin", "root"})
     response = await client.put(P + "/policies/matrix", headers=headers, json={"name": "matrix"})
-    assert response.status_code == (403 if managed else 200)
+    if writable:
+        assert response.status_code == 200
+    else:
+        assert response.status_code == 403 and response.json()["reason"] == denial
     if managed:
         response = await client.put(
             P + "/policies/matrix", headers={**headers, **MANAGER}, json={"name": "matrix"}
@@ -50,7 +58,7 @@ async def test_permissions_matrix(running_gateway, role, key, managed):
         json={
             "name": "self",
             "openviking_key": "user-key",
-            "policy_id": "matrix",
+            "policy_id": "matrix" if managed or writable else "default",
             "upstream_ids": ["chat"],
         },
     )
@@ -61,7 +69,6 @@ async def test_permissions_matrix(running_gateway, role, key, managed):
 
 async def test_management_key_alone_never_grants_ov_data_access(running_gateway):
     app, client, _, _, _, _ = running_gateway
-    app.state.config.management_key = MANAGER[next(iter(MANAGER))]
     app.state.test_backend["health_status"] = {"": 401}
     path = P + "/policies/automation?account_id=separate"
     assert (await client.put(path, headers=MANAGER, json={"name": "automation"})).status_code == 200
@@ -80,7 +87,6 @@ async def test_management_key_alone_never_grants_ov_data_access(running_gateway)
 
 async def test_manager_cannot_elevate_user_scope(running_gateway):
     app, client, _, _, _, _ = running_gateway
-    app.state.config.management_key = MANAGER[next(iter(MANAGER))]
     headers = {"X-API-Key": "user-key", **MANAGER}
     assert (
         await client.put(P + "/policies/p?account_id=other", headers=headers, json={})
@@ -100,13 +106,12 @@ async def test_readonly_secret_redaction_and_base_change(running_gateway):
     await app.state.management.save(
         "tenant", "upstreams", "chat", {**old, "headers": {"Secret-Header": "hidden"}}
     )
-    app.state.config.management_key = MANAGER[next(iter(MANAGER))]
-    view = (await client.get(P + "/upstreams/chat", headers=admin)).json()
+    view = (await client.get(P + "/upstreams/chat", headers=ADMIN)).json()
     assert view["has_api_key"] and view["auth_mode"] == "managed"
     assert not {"api_key", "headers", "header_names"} & view.keys()
     changed = await client.put(
         P + "/upstreams/chat",
-        headers={**admin, **MANAGER},
+        headers=admin,
         json={"name": "chat", "protocol": "chat", "base_url": "https://new.example/v1"},
     )
     assert changed.status_code == 200 and not changed.json()["has_api_key"]
@@ -282,6 +287,7 @@ async def test_health_401_is_reachable_and_recall_works(running_gateway):
 
 async def test_dev_and_trusted_identity(running_gateway):
     app, client, _, _, _, _ = running_gateway
+    app.state.config.management_key = ""
     app.state.test_backend["auth_mode"] = "dev"
     app.state.viking.identities.clear()
     identity = await app.state.viking.health()
@@ -772,9 +778,8 @@ async def test_fetch_models_requires_write_access_and_existing_upstream(running_
     app, client, admin, _, captured, _ = running_gateway
     response = await client.post(P + "/upstreams/missing/models", headers=admin)
     assert response.status_code == 404 and response.json()["reason"] == "not_found"
-    app.state.config.management_key = MANAGER[next(iter(MANAGER))]
     before = len(captured)
-    response = await client.post(P + "/upstreams/chat/models", headers=admin)
+    response = await client.post(P + "/upstreams/chat/models", headers=ADMIN)
     assert response.status_code == 403 and response.json()["reason"] == "management_key_required"
     assert len(captured) == before
 
@@ -848,12 +853,11 @@ async def test_upstream_test_continues_without_unavailable_tools(running_gateway
 
 
 async def test_upstream_test_requires_write_access(running_gateway):
-    app, client, admin, _, captured, _ = running_gateway
-    app.state.config.management_key = MANAGER[next(iter(MANAGER))]
+    _, client, _, _, captured, _ = running_gateway
 
     response = await client.post(
         P + "/upstreams/chat/test",
-        headers=admin,
+        headers=ADMIN,
         json={"model": "model"},
     )
 
@@ -879,12 +883,15 @@ async def test_vlm_permissions_idempotency_and_confirmation(running_gateway):
             "skipped": [{"id": "azure", "reason": "azure_unsupported"}],
         }
 
+    assert (await client.post(P + "/upstreams/import-vlm", headers=ADMIN)).status_code == 404
     app.state.vlm_source = source
-    assert not (await client.get(P + "/access", headers=admin)).json()["can_import_vlm"]
-    assert (await client.post(P + "/upstreams/import-vlm", headers=admin)).status_code == 403
     root = {"X-API-Key": "root"}
+    assert not (await client.get(P + "/access", headers=root)).json()["can_import_vlm"]
+    response = await client.post(P + "/upstreams/import-vlm", headers=root)
+    assert response.status_code == 403 and response.json()["reason"] == "management_key_required"
+    assert (await client.get(P + "/access", headers=admin)).json()["can_import_vlm"]
     for _ in range(2):
-        result = (await client.post(P + "/upstreams/import-vlm", headers=root)).json()
+        result = (await client.post(P + "/upstreams/import-vlm", headers=admin)).json()
         assert result["needs_confirmation"] == [{"id": "vlm-plan", "name": "Plan"}]
     assert (
         len(
@@ -896,11 +903,13 @@ async def test_vlm_permissions_idempotency_and_confirmation(running_gateway):
         )
         == 1
     )
-    app.state.config.management_key = MANAGER[next(iter(MANAGER))]
-    assert (await client.post(P + "/upstreams/import-vlm", headers=root)).status_code == 403
     assert (
         await client.post(P + "/upstreams/import-vlm?account_id=elsewhere", headers=MANAGER)
     ).status_code == 200
+    app.state.config.management_key = ""
+    response = await client.post(P + "/upstreams/import-vlm", headers=root)
+    assert response.status_code == 403
+    assert response.json()["reason"] == "management_key_not_configured"
 
 
 async def test_standalone_health_studio_and_readonly_forwarding(running_gateway, tmp_path):
@@ -1160,7 +1169,6 @@ async def test_loopback_standalone_refuses_trusted_only(tmp_path, monkeypatch):
 
 async def test_non_ascii_management_header_is_rejected_cleanly(running_gateway):
     app, client, _, _, _, _ = running_gateway
-    app.state.config.management_key = MANAGER[next(iter(MANAGER))]
     response = await client.get(
         P + "/access",
         headers=[
@@ -1188,7 +1196,7 @@ async def test_version_error_includes_required_version(running_gateway):
 
 
 async def test_vlm_reimport_refreshes_source_fields_and_keeps_edits(running_gateway):
-    app, client, _, _, _, _ = running_gateway
+    app, client, admin, _, _, _ = running_gateway
     candidate = {
         "id": "vlm-main",
         "name": "main",
@@ -1208,8 +1216,7 @@ async def test_vlm_reimport_refreshes_source_fields_and_keeps_edits(running_gate
         }
 
     app.state.vlm_source = source
-    root = {"X-API-Key": "root"}
-    result = (await client.post(P + "/upstreams/import-vlm", headers=root)).json()
+    result = (await client.post(P + "/upstreams/import-vlm", headers=admin)).json()
     assert result["skipped"] == [{"id": "vlm-bad", "reason": "invalid_configuration"}]
     previous = await app.state.management.get("tenant", "upstreams", "vlm-main")
     edited = {
@@ -1225,7 +1232,7 @@ async def test_vlm_reimport_refreshes_source_fields_and_keeps_edits(running_gate
     }
     await app.state.management.save("tenant", "upstreams", "vlm-main", edited)
     candidate.update(api_key="second", base_url="https://model.example/v2", models=["model-b"])
-    await client.post(P + "/upstreams/import-vlm", headers=root)
+    await client.post(P + "/upstreams/import-vlm", headers=admin)
     value = await app.state.management.get("tenant", "upstreams", "vlm-main")
     assert value["api_key"] == "second" and value["base_url"] == "https://model.example/v2"
     assert value["models_url"] is None

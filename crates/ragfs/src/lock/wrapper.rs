@@ -217,6 +217,32 @@ impl FileSystem for PathLockWrappedFS {
         Self::merge_operation_and_release(result, release)
     }
 
+    async fn write_owned(
+        &self,
+        path: &str,
+        data: bytes::Bytes,
+        offset: u64,
+        flags: WriteFlag,
+    ) -> crate::core::Result<u64> {
+        if Self::should_bypass_auto_lock(path) || self.encryption_handles_pathlock(path).await {
+            return self.inner.write_owned(path, data, offset, flags).await;
+        }
+        let requests = [PathLockRequest {
+            path: path.to_string(),
+            kind: PathLockKind::Exact,
+        }];
+        if self.should_skip_auto_lock(&requests).await? {
+            return self.inner.write_owned(path, data, offset, flags).await;
+        }
+        let lease = self
+            .manager
+            .acquire_exact(path, self.manager.default_lock_timeout(), None)
+            .await?;
+        let result = self.inner.write_owned(path, data, offset, flags).await;
+        let release = self.manager.release(&lease).await;
+        Self::merge_operation_and_release(result, release)
+    }
+
     async fn read_dir(
         &self,
         path: &str,

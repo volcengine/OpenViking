@@ -886,6 +886,24 @@ describe('OverviewPage quick mode', () => {
     expect(screen.queryByRole('button', { name: 'Get a key' })).toBeNull()
   })
 
+  it('offers no unlocking when the gateway has no management key', async () => {
+    api.getAccess.mockResolvedValue({
+      ...LOCKED,
+      managed: false,
+      warnings: ['management_key_not_configured'],
+    })
+    renderOverview()
+
+    expect(
+      await screen.findByText(
+        'Waiting for your gateway admin to add a profile',
+      ),
+    ).toBeTruthy()
+    expect(
+      screen.queryByRole('button', { name: 'Enter gateway management key' }),
+    ).toBeNull()
+  })
+
   it("imports OpenViking's model settings from step 1 without issuing a key", async () => {
     let stored: Upstream[] = []
     api.listUpstreams.mockImplementation(async () => stored)

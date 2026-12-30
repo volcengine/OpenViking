@@ -21,21 +21,28 @@ description: 部署 OpenViking 上下文 API（嵌入 Server、Docker Compose、
 
 默认关闭，任选一种开启（数据存 `<storage.workspace>/gateway`）：
 1. **CLI 向导**：`openviking-server init` 开启同端口网关并重启。
-2. **配置文件**：`ov.conf` 加 `{"gateway": {"enabled": true}}` 并重启。
+2. **配置文件**：`ov.conf` 加 `{"gateway": {"enabled": true, "management_key": "<management-key>"}}` 并重启。
 3. **Studio**：API Key 模式下 `root` 点 **上下文 API → 开启网关**（需单 worker 且 `ov.conf` 可写）。
+
+API Key 模式下，向导和 Studio 会在没有[管理密钥](#gateway-management-key)时自动生成一把，仅展示一次。本地 dev 模式无需密钥。
 
 ### Docker Compose {#docker-compose}
 
-在 `.env` 设 `OPENVIKING_GATEWAY_ENABLED=true`（按需加 `OPENVIKING_GATEWAY_MANAGEMENT_KEY`、`OPENVIKING_PUBLIC_BASE_URL`），执行 `docker compose up -d`（改 `.env` 须用 `up -d` 而非 `restart`）。
+在 `.env` 设 `OPENVIKING_GATEWAY_ENABLED=true` 和 `OPENVIKING_GATEWAY_MANAGEMENT_KEY`（按需加 `OPENVIKING_PUBLIC_BASE_URL`），执行 `docker compose up -d`（改 `.env` 须用 `up -d` 而非 `restart`）。
 
 ### 嵌入 Helm Chart {#embedded-helm}
 
 `deploy/helm/openviking` 保持 `replicaCount: 1` 并启用（加密继承 `config.encryption`，详见 [Helm README](https://github.com/volcengine/OpenViking/blob/main/deploy/helm/README.md#openviking-context-api)）：
 
+```bash
+kubectl create secret generic openviking-gateway \
+  --from-literal=management-key="$(openssl rand -base64 32)"
+```
+
 ```yaml
 gateway:
   enabled: true
-  existingSecret: ""  # 可选 Secret，字段：management-key
+  existingSecret: openviking-gateway
 config:
   gateway:
     public_url: https://ov.example.com
@@ -51,7 +58,8 @@ config:
 {
   "openviking_url": "https://ov.example.com",
   "host": "127.0.0.1",
-  "port": 1935
+  "port": 1935,
+  "management_key": "<management-key>"
 }
 ```
 
@@ -64,13 +72,16 @@ docker run -d --no-healthcheck -p 1935:1935 \
   ghcr.io/volcengine/openviking:'<gateway-image-tag>' openviking-gateway
 ```
 
-启动检查：Redis `PING` 失败直接退出；拒绝 `trusted` 认证；绑定公网地址时会退避探测 OpenViking 至确认 `api_key` 模式才开端口（K8s 留足 `startupProbe`）；连公共云服务务必配 `OPENVIKING_GATEWAY_MANAGEMENT_KEY`。
+启动检查：Redis `PING` 失败直接退出；拒绝 `trusted` 认证；绑定公网地址时会退避探测 OpenViking 至确认 `api_key` 模式才开端口（K8s 留足 `startupProbe`）。
 
 ### 独立 Helm Chart（`deploy/helm/openviking-gateway`） {#standalone-helm}
 
 ```bash
+kubectl create secret generic gateway-credentials \
+  --from-literal=management-key="$(openssl rand -base64 32)"
 helm upgrade --install gateway ./deploy/helm/openviking-gateway \
   --set-string image.tag='<gateway-image-tag>' \
+  --set-string existingSecret=gateway-credentials \
   --set-string config.openviking_url=https://ov.example.com
 ```
 
@@ -96,7 +107,10 @@ ov.example.com {
 
 ### 网关管理密钥 {#gateway-management-key}
 
-可选（≥ 32 字符，如 `openssl rand -base64 32`）。设置后**仅**携带 `X-OpenViking-Gateway-Management-Key` 的请求可修改上游与配置（含 `root`/管理员）。通过 `init`、`management_key`、`OPENVIKING_GATEWAY_MANAGEMENT_KEY` 或 Helm Secret 设置，改后重启生效（轮换不影响已签发密钥）。
+修改上游与上下文配置（含导入 OpenViking 模型配置）须在 `X-OpenViking-Gateway-Management-Key` 中携带这把部署级密钥，`root` 和管理员也不例外。**未设管理密钥时，上游与上下文配置对所有人只读**。唯一例外是本地 dev 模式的 OpenViking 服务，无需密钥。
+
+- **设置方式**：通过 `init`、`management_key`、`OPENVIKING_GATEWAY_MANAGEMENT_KEY` 或 Helm Secret 设置，至少 32 字符（如 `openssl rand -base64 32`），重启生效。轮换不影响已签发密钥。
+- **无需密钥**：模型请求、签发密钥、查看日志，以及 `management_api: false` 的部署。
 
 ### 加密 {#encryption}
 
@@ -180,7 +194,7 @@ X-OpenViking-Profile: {"max_tokens":3000,"client_overrides":false}
 
 ## 排障速查 {#troubleshooting}
 
-优先看三处：Studio **概览 → OpenViking** 卡片、筛选**异常**的**请求日志**、Server/网关日志。
+优先看三处：Studio **概览 → OpenViking** 卡片、筛选**异常**的**请求日志**、Server/网关日志。调用方也可[在回复中取得诊断信息](connect-clients.md#response-diagnostics)。
 
 ### 启动失败与 Studio 设置卡片 {#startup-and-studio}
 
@@ -192,6 +206,7 @@ X-OpenViking-Profile: {"max_tokens":3000,"client_overrides":false}
 | `host_routing requires trusted_host_headers: true and management_api: false` | 按要求设置这两项，或关闭 [`host_routing`](#host-routing) |
 | Studio 提示**未开启网关（404）** / **密钥无效（401）** | 开 `gateway.enabled: true` 重启，或更新连接密钥 / `openviking_url` |
 | 上游/配置只读（`management_key_required`） | 点**输入网关管理密钥**解锁 |
+| 上游/配置只读（`management_key_not_configured`） | 设置[管理密钥](#gateway-management-key)并重启 |
 
 ### 签发密钥与客户端/上游错误 {#key-and-request-errors}
 

@@ -18,7 +18,7 @@ import { normalizeOVUri, OVToolClient } from '../ov-tools.mjs';
 import { opaqueRef, redactSensitive, safeError } from '../logger.mjs';
 import { BOT_SENDERS, externalTag, isoMinute, larkEditNotice, metadataTag, oneLine, plainFacts, readMetadataTag, senderLabel, userIdTag } from '../runtime-input.mjs';
 import { personDirectory, personId } from '../ov-person.mjs';
-import { TimerSchedule, deferredTaskText, timerRecordUri, timerResumeUntil, zonedDateTime } from '../timers.mjs';
+import { MAX_OCCURRENCE_CHECK_ATTEMPTS, TimerSchedule, deferredTaskText, timerRecordUri, timerResumeUntil, zonedDateTime } from '../timers.mjs';
 import {
   APPROVAL_SECONDS, approvalCard, approvalMessage, approvalNote, approvalQuestion, approvalStatusText, approvedText,
   parseApprovalReply, settledApprovalCard,
@@ -597,6 +597,7 @@ export class ActionService {
   async taskCreate(input, caller) {
     const tasks = this.requireTasks();
     const rows = this.taskInputs(input.trigger_ids, input.decision_instance);
+    this.assertTaskScope(rows, rows[0]);
     // The runtime, model and effort asked for this task's worker, over the
     // workers' settings (agents[].taskWorkerChoice; call() refuses them where
     // it is off). They spend the owner's quota: only the owner's request
@@ -695,28 +696,78 @@ export class ActionService {
     };
   }
 
+  // The inbound ledger expires before task rounds do. Recover the tenant
+  // from this round's own conversation key, never from a proposed input.
+  taskRoundOrigin(round) {
+    const { origin_instance: connectorInstance, origin_source: source, origin_chat: chatId,
+      origin_chat_type: chatType, origin_scope: scope } = round;
+    if (!connectorInstance || !source) return null;
+    let key;
+    try { key = JSON.parse(scope); } catch { return null; }
+    if (!Array.isArray(key) || key[0] !== connectorInstance) return null;
+    // Non-chat events (including timers) have a three-part subject key.
+    if (chatId == null && chatType == null && key.length === 3) return { source, connectorInstance, chatId, chatType };
+    if (!chatId || !chatType || key.length !== 5) return null;
+    const [, , tenantKey, , threadId] = key;
+    if (tenantKey !== null && (typeof tenantKey !== 'string' || !tenantKey)) return null;
+    // A root can acquire a thread later. Its stored key keeps the original
+    // null thread, while a key created in a thread must still name that thread.
+    if (threadId !== null && threadId !== round.origin_thread) return null;
+    if (scope !== conversationKeyFor(connectorInstance, { id: chatId, tenant_id: tenantKey, thread_id: threadId })) return null;
+    const event = this.store.acceptedRow(round.origin_seq);
+    if (event && (event.scope_key !== scope || event.connector_instance !== connectorInstance || event.source !== source
+      || event.chat_id !== chatId || event.chat_type !== chatType || event.tenant_key !== tenantKey
+      || event.thread_id !== threadId || event.event_id !== round.origin_event)) return null;
+    return { source, chatType, connectorInstance, tenantKey, chatId };
+  }
+
+  // Chat IDs are local to a connector account and tenant. Apply the
+  // existing owner exception to the initial batch as well as later input.
+  assertTaskScope(rows, origin) {
+    if (!origin?.chat_id) return;
+    const foreign = rows.filter(row => row.chat_id && (row.chat_id !== origin.chat_id || row.source !== origin.source
+      || row.connector_instance !== origin.connector_instance || row.tenant_key !== origin.tenant_key)
+      && !this.isOwnerEvent(this.store.inboundBySeq(row.seq) ?? {}));
+    if (foreign.length) {
+      throw blocked('other_chat', `Only the owner's lines may join a task across chats. Decide on ${foreign.map(row => row.event_id).join(', ')} where received. ${NO_ACTION}`);
+    }
+  }
+
   async taskRoute(input, caller) {
     const tasks = this.requireTasks();
     const rows = this.taskInputs(input.trigger_ids, input.decision_instance);
     if (rows.some(strictTimer)) await verifyDelegation(this, rows, caller, tasks.get(input.task_id));
     const target = tasks.get(input.task_id);
-    // A task's worker reports to the chat it was asked in: lines from another
-    // chat join it only when the owner wrote them.
-    const foreign = target ? rows.filter((row) => row.chat_id && target.origin_chat && row.chat_id !== target.origin_chat
-      && !this.isOwnerEvent(this.store.inboundBySeq(row.seq) ?? {})) : [];
-    if (foreign.length) {
-      throw blocked('other_chat', `Not routed: ${foreign.map((row) => `event=${row.event_id}`).join(', ')} is from another chat than ${target.id}, and only the owner's lines may join a task across chats. Decide on it where it was written. ${NO_ACTION}`);
-    }
     let task;
+    let routed = [];
     this.checkTimerAssignment(rows, target);
     requirePrepared(this, rows, caller, target);
     const before = target?.round ?? 1;
     try {
-      task = tasks.route(input.task_id, rows, input.role, { requester: senderLabel(this.store.inboundBySeq(rows[0].seq)) });
+      task = tasks.route(input.task_id, rows, input.role, {
+        prepareInputs: (fresh, round, reopening) => {
+          // A new round may move with the owner. Its first new input
+          // determines the audience for the rest of this batch.
+          const origin = this.taskRoundOrigin(round);
+          if (!origin) throw blocked('other_chat', 'Cannot verify the original task conversation. ' + NO_ACTION);
+          this.assertTaskScope(reopening ? [fresh[0]] : fresh, { chat_id: origin.chatId, source: origin.source,
+            connector_instance: origin.connectorInstance, tenant_key: origin.tenantKey });
+          if (reopening) this.assertTaskScope(fresh, fresh[0]);
+          routed = fresh;
+          return senderLabel(this.store.inboundBySeq(fresh[0].seq));
+        },
+      });
     } catch (error) {
+      if (error.code === 'other_chat') throw error;
       throw blocked(error.code ?? 'unknown_task', `${error.message}. ${NO_ACTION}`);
     }
-    this.routedDecisions(rows);
+    if (!routed.length) {
+      return {
+        text: `No new input for ${task.id}. Previously routed inputs keep their recorded role and any hand-back.`,
+        data: { task_id: task.id, status: task.status, duplicate: true },
+      };
+    }
+    this.routedDecisions(routed);
     if ((task.round ?? 1) > before) {
       return {
         text: `Reopened ${task.id} for round ${task.round}: its worker takes this request on in its own session and directory. Acknowledge at most once if the active Soul calls for it. The result comes back as a [task report] input with round=${task.round}.`,
@@ -724,7 +775,7 @@ export class ActionService {
       };
     }
     return {
-      text: `Routed ${rows.length} input(s) to ${task.id} as ${input.role}; status ${task.status}.`,
+      text: `Routed ${routed.length} input(s) to ${task.id} as ${input.role}; status ${task.status}.`,
       data: { task_id: task.id, status: task.status },
     };
   }
@@ -1498,7 +1549,10 @@ export class ActionService {
     try {
       const covers = caller.covers ?? [fence];
       for (const row of covers) {
-        const { created, previous } = this.store.recordDecision({ row, outcome: 'delivered', coveredBy: this.coveredBy(row, fence) });
+        const { created, previous, row: decision } = this.store.recordDecision({
+          row, outcome: 'delivered', coveredBy: this.coveredBy(row, fence),
+        });
+        if (required && decision?.outcome !== 'delivered') throw new Error('Report decision was not recorded.');
         if (created && previous === 'silent') caller.trace.overrode = 'silent';
       }
       if (covers.length !== 1 || covers[0].seq !== fence.seq) caller.trace.covers = covers.length;
@@ -1686,6 +1740,7 @@ export class ActionService {
       const rows = this.store.acceptedMessageEvents(implicit.messageId, fence.connector_instance);
       if (rows.length === 1 && inScope(rows[0])) [responseTo] = rows;
     }
+    caller.attributed = explicit !== undefined || caller.covers != null || responseTo.seq === fence.seq;
     caller.trace.responseSeq = responseTo.seq;
     caller.covers ??= [responseTo];
     return responseTo;
@@ -1734,9 +1789,40 @@ export class ActionService {
     return fence.connector_instance === 'timer' && fence.kind === 'reminder.due';
   }
 
-  // A daily timer shares its decision scope across runs. Only the nested
-  // final delivery may bind a report across connectors. Recheck after any
-  // asynchronous content preparation, immediately before reservation.
+  // A reply needs the original tenant, never the latest message with
+  // the same chat ID. Older recurring runs can still have a definition.
+  timerReplyTarget(timer, scope) {
+    const target = timer.delivery;
+    const definition = !timer.created_from_event && this.timers.get?.(timer.id);
+    const id = timer.created_from_event ?? (definition?.createdFromSource === target.source ? definition.createdFromEventId : null);
+    const origin = id && this.store.acceptedEvents(id, target.source)[0];
+    if (!origin || origin.chat_id !== target.chat_id || scope.unknown || scope.threadId || scope.inThread) return false;
+    const key = conversationKeyFor(target.source, { id: target.chat_id, tenant_id: origin.tenant_key });
+    const message = this.messageScope(target.source, scope.messageId);
+    return message?.chat_id === target.chat_id && !message.thread_id && message.conv_key === key && scope.convKey === key
+      && this.store.acceptedMessageEvents(scope.messageId, target.source).every(row => row.conv_key === key);
+  }
+
+  // The same timer can have a report from the trigger or any earlier
+  // check. A missing task ID must not silently turn it into a plain send.
+  // With an explicit selection, hold only a different, unfinished series.
+  pendingTimerReport(occurrence, selected = null) {
+    const db = this.store.db;
+    if (!this.tasks && !db.prepare('SELECT 1 FROM sqlite_schema WHERE name = ?')
+      .get(selected ? 'task_report_parts' : 'task_report_deliveries')) return false;
+    const events = [`timer:${occurrence}`, ...Array.from({ length: MAX_OCCURRENCE_CHECK_ATTEMPTS },
+      (_, i) => `timer-check:${occurrence}:${i + 1}`)];
+    return db.prepare(`SELECT 1 FROM task_rounds a JOIN task_reports r ON r.task_id = a.task_id AND r.round = a.round
+      JOIN task_report_deliveries d ON d.report_id = r.id
+      ${selected ? 'JOIN task_report_parts p ON p.report_id = r.id' : ''}
+      WHERE a.origin_instance = 'timer' AND a.origin_event IN (${events.map(() => '?').join(',')})
+        AND (d.settled_at_ms IS NULL OR d.settled_by = 'unrelayed')
+        ${selected?.length ? `AND r.id NOT IN (${selected.map(() => '?').join(',')})` : ''}
+      LIMIT 1`).get(...events, ...(selected ?? []));
+  }
+
+  // Only a numbered prefix or a nested final delivery can bind a report
+  // across connectors. Recheck after asynchronous content preparation.
   timerReportOrigin(caller, fence, inboundSeq, connector, scope) {
     const occurrence = caller.finishingOccurrence;
     const check = this.timers?.getOccurrenceCheck(occurrence);
@@ -1746,35 +1832,60 @@ export class ActionService {
       const event = JSON.parse(row.event_json);
       const timer = event.data?.timer;
       if (event.connector !== 'timer' || timer?.occurrence_id !== occurrence
+        || timer.created_from_event !== check.event.data.timer.created_from_event
         || timer.delivery?.mode !== target?.mode || timer.delivery?.source !== target?.source
         || timer.delivery?.chat_id !== target?.chat_id) return false;
       const attempt = timer.check_attempt;
       return row.event_id === check.eventId || (Number.isSafeInteger(attempt) && attempt > 0
         && attempt <= check.attempt + 1 && row.event_id === `timer-check:${occurrence}:${attempt}`);
     };
-    if (!check || check.status === 'completed' || check.event?.data?.timer?.occurrence_id !== occurrence
+    if (!check || this.timers.needsRefresh || this.timers.unconfirmed || !['pending', 'exhausted'].includes(check.status)
+      || (caller.reportPart && check.event?.data?.timer?.completion)
+      || check.event?.data?.timer?.occurrence_id !== occurrence
       || (caller.taskIds?.length && !this.tasks) || !matches(fence) || !caller.covers.every(matches)
       || (inboundSeq !== fence.seq && !matches(this.store.acceptedRow(inboundSeq)))) {
       throw blocked('inactive_occurrence', `The report must belong to this pending timer occurrence. ${NO_ACTION}`);
     }
+    if (caller.reportPart) this.guardWorkerCheck(occurrence, true);
     const owner = target?.mode === 'owner' && this.connectors.owner(connector);
     const authorized = target?.mode === 'owner'
       ? caller.trace.tool === 'notify_owner' && connector === this.config.channel
         && scope.owner && scope.owner === owner?.id && actionKey(scope.ownerTarget) === actionKey(owner?.target)
       : target?.mode === 'chat' && connector === target.source && scope.chatId === target.chat_id
-        && (!caller.taskIds?.length || (!scope.unknown && !scope.threadId && !scope.inThread
-          && scope.convKey === conversationKeyFor(connector, { id: target.chat_id })));
+        && (caller.trace.tool === 'send_message'
+          ? !scope.threadId && !scope.inThread && scope.convKey === conversationKeyFor(connector, { id: target.chat_id })
+          : caller.trace.tool === 'reply_message' && this.timerReplyTarget(check.event.data.timer, scope));
     if (!authorized) throw blocked('timer_delivery_target', `The report must use the configured timer destination. ${NO_ACTION}`);
+    if (!caller.taskIds?.length && this.pendingTimerReport(occurrence)) {
+      throw blocked('ambiguous_report', 'Include task_ids for the pending timer report before finishing.');
+    }
     return seq => matches(this.store.acceptedRow(seq));
   }
 
   // Explicit report_ids narrow reportTargets. A newer result in that same
   // round must not disappear from the freshness check as a consequence.
-  assertCurrentTimerReports(reports) {
+  assertCurrentTimerReports(reports, confirmedPart = null) {
     const selected = new Set(reports.map(r => r.id));
     for (const taskId of new Set(reports.map(r => r.task_id))) {
-      if (!selected.has(this.tasks.delivery(this.tasks.get(taskId))?.reportId)) {
+      const current = this.tasks.delivery(this.tasks.get(taskId));
+      if (!selected.has(current?.reportId) || (confirmedPart && (current.state !== 'sent'
+        || current.parts?.confirmed !== confirmedPart.total || current.parts.total !== confirmedPart.total))) {
         throw blocked('ambiguous_report', 'The worker result changed. Verify the latest report before finishing.');
+      }
+    }
+  }
+
+  // bindParts enforces order, total and destination. Also check that the
+  // receipts still point to sends attributed to this occurrence.
+  checkTimerParts(reports, scope) {
+    const parts = this.store.db.prepare(`SELECT o.connector, o.inbound_seq, o.conv_key, o.chat_id
+      FROM task_report_parts p LEFT JOIN outbox o ON o.id = p.outbox_id WHERE p.report_id = ?`);
+    for (const report of reports) {
+      for (const row of parts.all(report.id)) {
+        if (row.connector !== scope.connector || row.conv_key !== (scope.convKey ?? null)
+          || row.chat_id !== (scope.chatId ?? null) || !scope.timerOrigin(row.inbound_seq)) {
+          throw blocked('report_part_conflict', 'Cannot verify an earlier part of this timer report.');
+        }
       }
     }
   }
@@ -1811,7 +1922,7 @@ export class ActionService {
     this.authorizeTimerDelivery(fence, { connector, action, chatId, toOwner });
     const response = this.attribution(check, input.response_to_id, fence);
     const scope = toOwner ? { owner: owner.id, ownerTarget: owner.target }
-      : { chatId, threadId: target?.thread_id, inThread: input.reply_in_thread,
+      : { chatId, messageId: input.message_id, threadId: target?.thread_id, inThread: input.reply_in_thread,
         convKey: reply ? target?.conv_key : conversationKeyFor(connector, { tenant_id: fence.tenant_key, id: chatId }) };
     const origin = this.timerReportOrigin(check, fence, response.seq, connector, scope);
     if (!origin(row.inbound_seq) || row.connector !== connector || row.action !== action
@@ -1828,11 +1939,12 @@ export class ActionService {
       if (this.tasks.working(ids).length) mismatch();
       const reports = this.tasks.reportTargets({
         taskIds: ids, reportIds: input.report_ids, by: tool, strict: true,
-        scope: { ...scope, connector, decisionScope: fence.scope_key, decisionSeq: fence.seq, timerOrigin: origin },
+        scope: { ...scope, connector, decisionScope: fence.scope_key, responseSeq: response.seq, timerOrigin: origin },
         seqs: check.covers.map(r => r.seq),
       });
       if (reports.length !== bound.length || reports.some((r, i) => r.id !== bound[i].id || r.outbox_id !== row.id)) mismatch();
-      this.assertCurrentTimerReports(reports);
+      this.assertCurrentTimerReports(reports, input.report_part);
+      if (input.report_part) this.checkTimerParts(reports, { ...scope, connector, timerOrigin: origin });
     }
     if (receipt.binding !== timerBinding(timerContent(input), bound, payload)) mismatch();
     return row.id;
@@ -1875,7 +1987,8 @@ export class ActionService {
     if (!part && input.markdown === undefined && input.sticker === undefined) {
       throw blocked('invalid_input', `Only text and stickers can be interim: send this file, card or choices again without interim. ${NO_ACTION}`);
     }
-    if (connector !== fence.connector_instance || !convKey || convKey !== fence.conv_key) {
+    // Timer parts use the pending occurrence's destination in deliver().
+    if (!(part && this.isTimerReminder(fence)) && (connector !== fence.connector_instance || !convKey || convKey !== fence.conv_key)) {
       throw blocked('invalid_input', `An interim message goes only where decision_id is: the same chat, and inside its thread when it has one (reply to its message_id=). ${NO_ACTION}`);
     }
     if (part && part.index === part.total) return false;
@@ -1991,9 +2104,17 @@ export class ActionService {
     // approval is the only action that may send the mail itself.
     const by = metadata.approval ? 'notify_owner' : caller.trace.tool;
     const part = caller.reportPart;
+    if (part && fence && this.isTimerReminder(fence)) {
+      const timer = JSON.parse(fence.event_json).data?.timer;
+      if (!timer?.occurrence_id || timer.completion || (final && !caller.finishingOccurrence)) {
+        throw blocked('invalid_input', 'Send only ordinary numbered prefixes directly. Use finish for the final result.');
+      }
+      if (!final) caller.finishingOccurrence = timer.occurrence_id;
+    }
     const canSettle = caller.authority && fence && SETTLING.has(by);
     const select = this.tasks && canSettle && (final || caller.taskIds?.length);
-    const reportScope = { ...scope, connector, decisionScope: fence?.scope_key, decisionSeq: fence?.seq, inThread: input.reply_in_thread };
+    const reportScope = { ...scope, connector, decisionScope: fence?.scope_key,
+      responseSeq: caller.attributed ? inboundSeq : null, payload: input, inThread: input.reply_in_thread };
     if (caller.finishingOccurrence) {
       const origin = this.timerReportOrigin(caller, fence, inboundSeq, connector, reportScope);
       if (caller.taskIds?.length) reportScope.timerOrigin = origin;
@@ -2005,6 +2126,9 @@ export class ActionService {
     }) : [];
     if (caller.finishingOccurrence) this.assertCurrentTimerReports(reports);
     const reportIds = reports.map(row => row.id);
+    if (caller.finishingOccurrence && reportIds.length && this.pendingTimerReport(caller.finishingOccurrence, reportIds)) {
+      throw blocked('report_part_conflict', 'Finish the outstanding numbered report for this occurrence first.');
+    }
     // A retry can drop the task IDs, part number or caller's optional label.
     if (canSettle && uncertainReportReply(this.store.db, {
       connector, key, reportKey, reportIds, named: Boolean(caller.taskIds?.length),
@@ -2017,6 +2141,10 @@ export class ActionService {
     if (part) {
       if (!reports.length) throw blocked('invalid_input', 'No matching task report for this part.');
       destination = actionKey(reportIds, connector, scope.convKey, scope.chatId, scope.owner, action, input.message_id, input.reply_in_thread);
+      if (caller.finishingOccurrence) {
+        destination = actionKey(destination, caller.finishingOccurrence, scope.ownerTarget);
+        this.checkTimerParts(reports, reportScope);
+      }
       key = actionKey('numbered-report', destination, part.index, part.total, canonical);
       metadata = { ...metadata, reportPart: part };
     } else if (metadata.interim && reportIds.length) {
@@ -2045,7 +2173,7 @@ export class ActionService {
       inboundSeq, runtimeToken: caller.authority ?? null, metadata,
       onReserve: reports.length || timerResult ? (outboxId) => {
         // Another finish may have reserved during asynchronous preparation.
-        if (timerResult && this.store.timerResult(timerResult.ref)) {
+        if (caller.finishingOccurrence && this.store.timerResult(actionKey(caller.finishingOccurrence))) {
           throw blocked('uncertain_not_retried', 'A timer delivery is already reserved. Verify it before proceeding.');
         }
         if (!reports.length) return;
@@ -2057,7 +2185,9 @@ export class ActionService {
     if (caller.timerFinish) caller.timerFinish.reserved = true;
     if (!reservation.claimed) {
       if (reservation.status === 'SENT') {
-        if (reportScope.timerOrigin && reports.some(row => row.outbox_id !== reservation.id)) {
+        if (reportScope.timerOrigin && reports.some(row => final ? row.outbox_id !== reservation.id
+          : !this.store.db.prepare('SELECT 1 FROM task_report_parts WHERE report_id = ? AND part = ? AND outbox_id = ?')
+            .get(row.id, part.index, reservation.id))) {
           throw blocked('ambiguous_report', 'The earlier send was not bound to this report. Verify delivery before finishing.');
         }
         this.settleDecision(caller, fence, final);
@@ -2218,7 +2348,12 @@ export class ActionService {
     // The reply lands where its target is. A target outside any chat (a mail)
     // has no chat: it never borrows the decision's.
     const chatId = target ? target.chat_id : fence.chat_id;
-    const interim = this.interim(input, caller, fence, connector, target?.conv_key ?? null, spec);
+    // A numbered reply to a thread root lands inside the thread. Keep
+    // the actual target for reportDestination and for the receipt key.
+    const toRoot = caller.reportPart && inThread && fence.thread_id && !target?.thread_id
+      && input.message_id === fence.thread_root_id && target?.chat_id === fence.chat_id
+      && target.conv_key === conversationKeyFor(connector, { id: chatId, tenant_id: fence.tenant_key });
+    const interim = this.interim(input, caller, fence, connector, toRoot ? fence.conv_key : target?.conv_key ?? null, spec);
     this.authorizeTimerDelivery(fence, { connector, action: 'message.reply', chatId });
     if (spec.approval) return this.proposeReply(input, caller, connector, fence);
     this.authorize(fence);
@@ -3157,7 +3292,7 @@ export class ActionService {
     }
     if (!check.event?.data?.timer?.completion) this.guardWorkerCheck(input.occurrence_id, true);
     const prior = this.store.timerResult(actionKey(input.occurrence_id));
-    if (prior && !input.delivery) {
+    if (!input.delivery && (prior || this.pendingTimerReport(input.occurrence_id, []))) {
       throw blocked('ambiguous_report', 'Verify the reserved timer delivery before finishing.');
     }
     if (prior && prior.status !== 'SENT' && prior.status !== 'PENDING'

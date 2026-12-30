@@ -22,6 +22,9 @@ from openviking_gateway.kernel import MemoryKernel
 from openviking_gateway.models import Policy
 from openviking_gateway.storage import SQLiteKernelStore, SQLiteManagementStore
 
+# serve_gateway configures this management key.
+MANAGER = {"X-OpenViking-Gateway-Management-Key": "ovgm_" + "m" * 40}
+
 
 def local_encryptor(key_file):
     """OpenViking's local-provider encryptor; it creates the root key file on first use."""
@@ -523,7 +526,11 @@ def gateway_config():
 @asynccontextmanager
 async def serve_gateway(tmp_path, gateway_backend, gateway_config, *, encrypted=True):
     base, captured, writes, override = gateway_backend
-    settings = {"storage_path": str(tmp_path), **gateway_config}
+    settings = {
+        "storage_path": str(tmp_path),
+        "management_key": next(iter(MANAGER.values())),
+        **gateway_config,
+    }
     config = GatewayConfig.model_validate(settings)
     encryptor = local_encryptor(tmp_path / "master.key") if encrypted else None
     app = create_app(config, openviking_url=base, encryptor=encryptor)
@@ -534,7 +541,7 @@ async def serve_gateway(tmp_path, gateway_backend, gateway_config, *, encrypted=
             transport=httpx.ASGITransport(app=app, root_path="/context"),
             base_url="http://gateway/context",
         ) as client:
-            admin = {"X-API-Key": "admin-key"}
+            admin = {"X-API-Key": "admin-key", **MANAGER}
             minted = None
             if config.management_api:
                 for protocol, upstream in default_upstreams(base).items():

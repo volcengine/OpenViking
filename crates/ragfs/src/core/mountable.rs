@@ -917,6 +917,16 @@ impl FileSystem for ArcFileSystem {
         self.0.write(path, data, offset, flags).await
     }
 
+    async fn write_owned(
+        &self,
+        path: &str,
+        data: bytes::Bytes,
+        offset: u64,
+        flags: WriteFlag,
+    ) -> Result<u64> {
+        self.0.write_owned(path, data, offset, flags).await
+    }
+
     async fn read_dir(
         &self,
         path: &str,
@@ -1025,6 +1035,20 @@ impl FileSystem for MountableFS {
     async fn write(&self, path: &str, data: &[u8], offset: u64, flags: WriteFlag) -> Result<u64> {
         let (mount_info, rel_path) = self.find_mount(path).await?;
         mount_info.fs.write(&rel_path, data, offset, flags).await
+    }
+
+    async fn write_owned(
+        &self,
+        path: &str,
+        data: bytes::Bytes,
+        offset: u64,
+        flags: WriteFlag,
+    ) -> Result<u64> {
+        let (mount_info, rel_path) = self.find_mount(path).await?;
+        mount_info
+            .fs
+            .write_owned(&rel_path, data, offset, flags)
+            .await
     }
 
     async fn compare_and_write(

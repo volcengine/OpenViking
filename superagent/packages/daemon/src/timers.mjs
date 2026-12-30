@@ -613,6 +613,9 @@ function eventForTimer(timer, nowMs, config = null) {
         occurrence_id: occurrenceId,
         delivery: timer.delivery,
         ...(timer.completion ? { completion: timer.completion } : {}),
+        // A one-shot definition can be gone before its worker replies.
+        ...(timer.delivery?.mode === 'chat' && timer.createdFromSource === timer.delivery.source
+          && { created_from_event: timer.createdFromEventId }),
       },
     },
   };
