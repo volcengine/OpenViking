@@ -12,6 +12,7 @@ use futures::future::BoxFuture;
 use futures::stream::{FuturesUnordered, StreamExt};
 use tokio::sync::RwLock;
 
+use crate::core::context::{FsContextInner, FS_CTX};
 use crate::core::internal_names::is_hidden_runtime_lock_name;
 use crate::core::FileSystem;
 use crate::crypto;
@@ -917,7 +918,12 @@ impl FilesystemPathLockProvider {
         }
         for directory in missing.into_iter().rev() {
             if let Err(error) = self.fs.mkdir(&directory, 0o755).await {
-                match self.fs.stat(&directory).await {
+                let bypass_ctx = Arc::new(
+                    FS_CTX
+                        .try_with(|ctx| ctx.as_ref().clone().with_bypass_cache(true))
+                        .unwrap_or_else(|_| FsContextInner::new("").with_bypass_cache(true)),
+                );
+                match FS_CTX.scope(bypass_ctx, self.fs.stat(&directory)).await {
                     Ok(info) if info.is_dir => {}
                     _ => {
                         return Err(PathLockError::Io(format!(
