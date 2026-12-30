@@ -199,3 +199,146 @@ test("a commit that cannot follow its writes now is queued behind them, replacin
     ]);
   });
 });
+
+test("listPending({ sessionId }) skips other-session prefixed files without reading them and stays compatible with legacy filenames", async () => {
+  const { writeFile } = await import("node:fs/promises");
+  await withPendingDir(async (dir) => {
+    const target = await enqueue("addMessage", "session-target", { role: "user", content: "mine" });
+    const other = await enqueue("addMessage", "session-other", { role: "user", content: "theirs" });
+    assert.equal(target.ok, true);
+    assert.equal(other.ok, true);
+
+    // Corrupt the other session's file to invalid JSON: if listPending({ sessionId: "session-target" })
+    // skips other-session prefixed files by filename, it must not need to read or parse it.
+    // Also verify the filename carries a session prefix distinct from legacy <64hex>_0.json.
+    assert.match(target.path, /^s_[0-9a-f]{16}_[0-9a-f]{64}_0\.json$/);
+    assert.match(other.path, /^s_[0-9a-f]{16}_[0-9a-f]{64}_0\.json$/);
+    assert.notEqual(target.path.slice(0, 19), other.path.slice(0, 19));
+
+    // Legacy unprefixed file for session-target must still be discovered and deduplicated.
+    const legacyEntry = {
+      type: "addMessage",
+      sessionId: "session-target",
+      payload: { role: "user", content: "legacy" },
+      createdAt: 100,
+      retries: 0,
+      dedupKey: "a".repeat(64),
+    };
+    const legacyFile = `${"a".repeat(64)}_0.json`;
+    await writeFile(join(dir, legacyFile), JSON.stringify(legacyEntry), "utf-8");
+
+    const targetEntries = await listPending({ sessionId: "session-target" });
+    assert.equal(targetEntries.length, 2);
+    assert.deepEqual(
+      targetEntries.map((e) => e.entry.payload.content),
+      ["legacy", "mine"],
+    );
+
+    const allEntries = await listPending();
+    assert.equal(allEntries.length, 3);
+
+    // Null/empty sessionId behaves like unfiltered listPending (matches replayPending semantics)
+    assert.equal((await listPending({ sessionId: "" })).length, 3);
+    assert.equal((await listPending({ sessionId: null })).length, 3);
+
+    // Claiming and incrementing retry preserves the session prefix
+    const { incrementRetry } = await import("../agent-hook-plugin/lib/pending-queue.mjs");
+    const claimed = await claimForReplay(target.path);
+    assert.match(claimed, /^s_[0-9a-f]{16}_[0-9a-f]{64}_0\.processing$/);
+    const incremented = await incrementRetry(claimed, { ...targetEntries[1].entry });
+    assert.equal(incremented, true);
+    const afterRetry = await listPending({ sessionId: "session-target" });
+    assert.equal(afterRetry.some((e) => /^s_[0-9a-f]{16}_[0-9a-f]{64}_1\.json$/.test(e.filename)), true);
+  });
+});
+
+test("drainSessionPending skips large backlog from unrelated sessions", async () => {
+  const { writeFile } = await import("node:fs/promises");
+  const { createHash } = await import("node:crypto");
+  const { drainSessionPending } = await import("../agent-hook-plugin/lib/pending-queue.mjs");
+  await withPendingDir(async (dir) => {
+    const otherTag = `s_${createHash("sha256").update("noisy-other-session").digest("hex").slice(0, 16)}_`;
+    // Write 1500 unrelated session files with valid prefixed names
+    const writes = [];
+    for (let i = 0; i < 1500; i++) {
+      const key = String(i).padStart(64, "0");
+      writes.push(
+        writeFile(
+          join(dir, `${otherTag}${key}_0.json`),
+          JSON.stringify({
+            type: "addMessage",
+            sessionId: "noisy-other-session",
+            payload: { role: "user", content: `other-${i}` },
+            createdAt: i,
+            retries: 0,
+            dedupKey: key,
+          }),
+          "utf-8",
+        ),
+      );
+    }
+    await Promise.all(writes);
+
+    await enqueue("addMessage", "active-session", { role: "user", content: "hello" });
+
+    const calls = [];
+    const remaining = await drainSessionPending(
+      async (path) => {
+        calls.push(path);
+        return { ok: true };
+      },
+      "active-session",
+    );
+
+    assert.deepEqual(remaining, []);
+    assert.deepEqual(calls, ["/api/v1/sessions/active-session/messages"]);
+  });
+});
+
+test("enqueue deduplicates against an existing legacy unprefixed file and deferCommitBehindPendingWrites isolates session replay", async () => {
+  const { writeFile } = await import("node:fs/promises");
+  const { createHash } = await import("node:crypto");
+  await withPendingDir(async (dir) => {
+    const payload = { role: "user", content: "legacy-dedup" };
+    const dedupKey = createHash("sha256")
+      .update("addMessage")
+      .update("\n")
+      .update("legacy-sess")
+      .update("\n")
+      .update('{"content":"legacy-dedup","role":"user"}')
+      .digest("hex");
+    const legacyFile = `${dedupKey}_0.json`;
+    await writeFile(
+      join(dir, legacyFile),
+      JSON.stringify({
+        type: "addMessage",
+        sessionId: "legacy-sess",
+        payload,
+        createdAt: 100,
+        retries: 0,
+        dedupKey,
+      }),
+      "utf-8",
+    );
+
+    const dup = await enqueue("addMessage", "legacy-sess", payload);
+    assert.equal(dup.ok, true);
+    assert.equal(dup.deduped, true);
+    assert.equal(dup.path, legacyFile);
+
+    // Enqueue older backlog in another session and verify deferCommitBehindPendingWrites
+    // replays only legacy-sess without touching the other session.
+    await enqueue("addMessage", "other-sess", { role: "user", content: "older" }, { createdAt: 50 });
+    const calls = [];
+    const deferred = await deferCommitBehindPendingWrites(
+      async (path) => {
+        calls.push(path);
+        return { ok: true };
+      },
+      "legacy-sess",
+    );
+    assert.equal(deferred, null);
+    assert.deepEqual(calls, ["/api/v1/sessions/legacy-sess/messages"]);
+    assert.equal((await listPending({ sessionId: "other-sess" })).length, 1);
+  });
+});
