@@ -22,9 +22,11 @@ from openviking.server.auth.plugins import ApiKeyAuthPlugin
 from openviking.server.config import ServerConfig
 from openviking.server.dependencies import set_service
 from openviking.server.identity import RequestContext, Role
+from openviking.server.temp_upload_store import TempUploadStore
 from openviking.service.task.tracker import get_task_tracker
 from openviking.service.view.model import MountTable, RequestView
 from openviking_cli.session.user_id import UserIdentifier
+from tests.utils.ovpack import build_ovpack_bytes
 
 pytestmark = pytest.mark.asyncio
 BASE = "/api/v1"
@@ -139,7 +141,7 @@ async def test_mount_rules_name_the_mount_and_field(mixed):
         assert error["message"].startswith(f"Mounts[1].{field}: "), error
 
 
-async def test_a_mount_covers_a_directory_but_not_a_file(mixed):
+async def test_a_mount_covers_a_directory_but_not_a_file(mixed, service):
     api, create = mixed
     outer, other = HOME + "/a_a", HOME + "/other"
     place, covered = outer + "/b", outer + "/b/own.md"
@@ -150,7 +152,7 @@ async def test_a_mount_covers_a_directory_but_not_a_file(mixed):
     for target, at_fault in ((covered, covered), (covered + "/c", f"A parent of {covered}/c")):
         error = await create([dict(SUBSCRIBED, To=target)], ["work"], status=400)
         assert error["message"] == f"Mounts[0].To: {at_fault} is a file"
-    await create([*ROOTS, dict(SUBSCRIBED, To=place)], ["work"])
+    await create([*ROOTS, *(dict(SUBSCRIBED, To=to) for to in (place, DOCS + "/b"))], ["work"])
     assert await read(api, place + FILE) == "ViewToken work"
     await read(api, covered, status=404)
     # What the mount covers must not change with the directory around it.
@@ -169,6 +171,13 @@ async def test_a_mount_covers_a_directory_but_not_a_file(mixed):
     ):
         error = await api(method, path, status=409, **args)
         assert error["message"].startswith(f"{place} is mounted inside {outer}. ")
+    service.pack_tasks.upload_store = TempUploadStore.build(api.app.state.config)
+    pack = {"files": {"file": build_ovpack_bytes("docs")}, "data": {"upload_mode": "shared"}}
+    upload = await api("POST", "/resources/temp_upload", **pack)
+    body = {"temp_file_id": upload["temp_file_id"], "parent": "viking://resources", "wait": False}
+    task = await api("POST", "/pack/import", json=body)
+    task = await get_task_tracker().wait(task["task_id"], "team", "assistant", timeout=20)
+    assert task.result["code"] == "CONFLICT"
     await api("POST", "/fs/mv", view=False, json=move)
     assert await read(api, HOME + "/c/b/own.md") == "own"
 

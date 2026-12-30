@@ -247,6 +247,8 @@ class MountTable:
     name: str
     mounts: Mapping[str, Mount]
     children: Mapping[str, tuple[str, ...]]
+    # What load() was given, so that a queued task can build the same table.
+    stored: tuple[dict, list[dict]]
 
     @classmethod
     def load(cls, definition: dict, grantors: list[dict], account: str, user: str):
@@ -290,6 +292,7 @@ class MountTable:
             definition["Name"],
             MappingProxyType(table),
             MappingProxyType({p: tuple(sorted(v)) for p, v in children.items()}),
+            (definition, grantors),
         )
 
     def lookup(self, uri: str) -> Mount | None:

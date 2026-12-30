@@ -9,6 +9,7 @@ import json
 import tempfile
 import time
 from contextlib import asynccontextmanager, suppress
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, AsyncIterator, Awaitable, Callable, Iterable
 from zipfile import BadZipFile
@@ -25,6 +26,7 @@ from openviking.service.task.domain import DeletedTask, TaskPatch, TaskStatus
 from openviking.service.task.tracker import get_task_tracker
 from openviking.service.task.tracker_concurrency import run_to_completion
 from openviking.service.task.work_index import bind_task_context, extract_task_metadata
+from openviking.service.view.model import MountTable, RequestView
 from openviking.storage.ovpack.format import (
     OVPACK_BUNDLE_KIND,
     OVPACK_FORMAT_VERSION,
@@ -132,6 +134,7 @@ class PackTasks(DequeueHandlerBase):
     async def submit(
         self, operation: str, args: dict[str, Any], ctx: RequestContext
     ) -> dict[str, str]:
+        view = ctx.view if operation == "import" else None
         # Export only reads. Its archive is kept outside the exported directory.
         ctx = ctx.native_for(
             args.get("uri") or args.get("parent") or "viking://", write=operation != "export"
@@ -179,6 +182,7 @@ class PackTasks(DequeueHandlerBase):
                 "group_ids": list(ctx.group_ids),
                 "actor_peer_id": ctx.actor_peer_id,
                 "from_oauth": ctx.from_oauth,
+                "view": view and view.table.stored,
                 **owner,
             }
             try:
@@ -324,6 +328,10 @@ class PackTasks(DequeueHandlerBase):
                 raise InvalidArgumentError("Invalid OVPack task operation")
             args = dict(payload["args"])
             write_callbacks = {"on_write": record_write}
+            pack_ctx = ctx
+            if payload.get("view"):
+                table = MountTable.load(*payload["view"], ctx.account_id, ctx.user.user_id)
+                pack_ctx = replace(ctx, view=RequestView(table, None))
             if operation in _FULL_OPERATIONS:
                 transfer = self._full_transfer(operation, ctx)
                 async with self._full_staging:
@@ -390,7 +398,7 @@ class PackTasks(DequeueHandlerBase):
                             )
                             uri = await apply_bundle(
                                 manifest_source.local_path,
-                                ctx=ctx,
+                                ctx=pack_ctx,
                                 resolve_part=part_resolver,
                                 expected_part_count=len(part_ids),
                                 **write_callbacks,
@@ -408,7 +416,7 @@ class PackTasks(DequeueHandlerBase):
                                 else self._pack.restore_ovpack
                             )
                             uri = await apply_pack(
-                                source.local_path, ctx=ctx, **write_callbacks, **args
+                                source.local_path, ctx=pack_ctx, **write_callbacks, **args
                             )
                             result["uri"] = uri
                         finally:

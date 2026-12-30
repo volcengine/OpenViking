@@ -287,11 +287,12 @@ async def import_ovpack(
     parent = validate_request_viking_uri(
         resolve_path_variables(body.parent), ctx, field_name="parent"
     )
-    ctx = ctx.native_for(parent)
+    # The package names the directory that it writes, so the import checks that one itself.
+    view_ctx, ctx = ctx, ctx.native_for(parent)
     if not body.wait:
         args = body.model_dump(exclude={"wait"}, exclude_none=True)
         args["parent"] = parent
-        result = await service.pack_tasks.submit("import", args, ctx)
+        result = await service.pack_tasks.submit("import", args, view_ctx)
         return Response(status="ok", result=result)
 
     if is_bundle:
@@ -303,7 +304,7 @@ async def import_ovpack(
             result = await service.pack.import_ovpack_bundle(
                 manifest_resolved.local_path,
                 parent,
-                ctx=ctx,
+                ctx=view_ctx,
                 resolve_part=part_resolver,
                 expected_part_count=len(body.part_temp_file_ids),
                 on_conflict=body.on_conflict,
@@ -319,7 +320,7 @@ async def import_ovpack(
         result = await service.pack.import_ovpack(
             resolved.local_path,
             parent,
-            ctx=ctx,
+            ctx=view_ctx,
             on_conflict=body.on_conflict,
             vector_mode=body.vector_mode,
         )
