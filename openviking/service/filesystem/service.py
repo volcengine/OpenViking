@@ -1954,15 +1954,26 @@ class FSService:
         if store is None:
             raise NotInitializedError("Vector store")
 
-        async def _has_tagged_ancestor() -> bool:
-            if not ancestors:
-                return False
+        descendant_query = store.scroll(
+            filter=And(
+                [
+                    PathScope("uri", uri, depth=-1),
+                    RawDSL({"op": "must_not", "field": "uri", "conds": [uri], "para": "-d=0"}),
+                    In("level", [0, 1]),
+                    Eq("search_tags", "compile_target=true"),
+                ]
+            ),
+            limit=1,
+            output_fields=["uri"],
+            ctx=ctx,
+        )
+        if ancestors:
             uri_filter = (
                 Eq("uri", ancestors[0])
                 if len(ancestors) == 1
                 else Or([Eq("uri", parent) for parent in ancestors])
             )
-            records, _ = await store.scroll(
+            ancestor_query = store.scroll(
                 filter=And(
                     [uri_filter, In("level", [0, 1]), Eq("search_tags", "compile_target=true")]
                 ),
@@ -1970,32 +1981,17 @@ class FSService:
                 output_fields=["uri"],
                 ctx=ctx,
             )
-            return bool(records)
-
-        async def _has_tagged_descendant() -> bool:
-            records, _ = await store.scroll(
-                filter=And(
-                    [
-                        PathScope("uri", uri, depth=-1),
-                        RawDSL({"op": "must_not", "field": "uri", "conds": [uri], "para": "-d=0"}),
-                        In("level", [0, 1]),
-                        Eq("search_tags", "compile_target=true"),
-                    ]
-                ),
-                limit=1,
-                output_fields=["uri"],
-                ctx=ctx,
+            (ancestor_records, _), (descendant_records, _) = await asyncio.gather(
+                ancestor_query, descendant_query
             )
-            return bool(records)
-
-        ancestor_tagged, descendant_tagged = await asyncio.gather(
-            _has_tagged_ancestor(), _has_tagged_descendant()
-        )
-        if ancestor_tagged:
+        else:
+            ancestor_records = []
+            descendant_records, _ = await descendant_query
+        if ancestor_records:
             raise InvalidArgumentError(
                 "Parent directory is already a Compile target. Choose another directory."
             )
-        if descendant_tagged:
+        if descendant_records:
             raise InvalidArgumentError(
                 "Child directory is already a Compile target. Choose another directory."
             )
