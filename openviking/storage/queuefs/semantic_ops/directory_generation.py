@@ -143,7 +143,7 @@ def _render_directory_overview(
     for link, summary, min_desc in zip(links, summaries, min_desc_costs, strict=True):
         link_cost = len(link) + bool(selected)
         if used_links + link_cost + reserved_summaries + min_desc > budget:
-            break
+            continue
         selected.append((link, summary))
         used_links += link_cost
         reserved_summaries += min_desc

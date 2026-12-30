@@ -178,6 +178,23 @@ async def test_overview_truncates_an_overlong_summary_and_keeps_the_access_guide
         assert not desc.startswith("#")
         assert len(desc) >= 60
 
+    skipped_long_first = await generate_directory_semantics(
+        "viking://resources/docs",
+        {
+            f"{'a' * 120}.md": {"kind": "file", "summary": "Description"},
+            "b.md": {"kind": "file", "summary": "Description"},
+        },
+        previous=None,
+        total_entries=2,
+        config=SemanticConfig(overview_max_chars=600),
+        language="en",
+        complete=AsyncMock(return_value="Intro"),
+        max_concurrent_llm=2,
+    )
+    assert len(skipped_long_first.overview) <= 600
+    assert "- [b.md](./b.md): Description" in skipped_long_first.overview
+    assert "Only some entries are listed" in skipped_long_first.overview
+
 
 @pytest.mark.asyncio
 async def test_empty_directory_skips_model_and_renders_navigation():
