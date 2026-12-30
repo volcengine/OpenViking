@@ -13,7 +13,7 @@ from openviking_gateway.blocks import gateway_note
 from openviking_gateway.capture import capture_messages
 from openviking_gateway.client import VikingError
 from openviking_gateway.models import Policy
-from openviking_gateway.notices import RECALL_NOTICE, recall_notice
+from openviking_gateway.notices import RECALL_NOTICE, recall_notice, without_recall_notice
 from openviking_gateway.protocols import SSEDecoder
 from openviking_gateway.tool_protocols import tool_protocol
 from openviking_gateway.tool_protocols.common import merge_delta, sse
@@ -131,6 +131,20 @@ def test_anthropic_strip_drops_the_lead_block(trimmed):
     ]
     string = [{"role": "assistant", "content": SHOWN + "A."}]
     assert adapter.strip_lead(string) == [{"role": "assistant", "content": "A."}]
+
+
+@pytest.mark.parametrize("protocol", ["chat", "anthropic", "responses"])
+@pytest.mark.parametrize("lead", [" ", "  ", "\n", " \n\t"])
+def test_strip_lead_accepts_whitespace_before_the_notice(protocol, lead):
+    text = lead + SHOWN + "Answer."
+    assert without_recall_notice(text) == "Answer."
+    messages = [{"role": "assistant", "content": text}]
+    assert tool_protocol(protocol).strip_lead(messages) == [
+        {"role": "assistant", "content": "Answer."}
+    ]
+    alone = [{"role": "assistant", "content": lead + SHOWN}]
+    expected = [] if protocol == "responses" else [{"role": "assistant", "content": ""}]
+    assert tool_protocol(protocol).strip_lead(alone) == expected
 
 
 @pytest.mark.parametrize("protocol", ["chat", "anthropic", "responses"])

@@ -136,12 +136,14 @@ def recall_notice(parts, reason, entries):
 def without_recall_notice(text):
     """``text`` without the recall notice it starts with; "" when it held nothing else."""
     # Bounded, so relaying a long reply never scans or copies it to look.
-    if not text[:64].lstrip().startswith("> OpenViking "):
+    head = text[:64]
+    offset = len(head) - len(head.lstrip())
+    if not head[offset:].startswith("> OpenViking "):
         return text
     # A client may have trimmed the whitespace after a notice that stood alone.
     if RECALL_NOTICE.fullmatch(text.strip() + "\n\n"):
         return ""
-    match = RECALL_NOTICE.match(text)
+    match = RECALL_NOTICE.match(text, offset)
     return text[match.end() :] if match else text
 
 
