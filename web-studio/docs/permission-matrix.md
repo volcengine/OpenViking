@@ -78,7 +78,7 @@ Account Admin **不只是能看用户列表**，而是有一组本 Account 管�
 网关通过 OpenViking 身份限制 Account、User 范围，同时可以配置独立 Management Key。不能只凭 Root/Admin/User 三个角色决定网关所有按钮的权限。
 
 - 配置了 Management Key 时，网关对象写入还需要通过该管理凭据检查；仅有 Root 或 Account Admin Key 不足以通过此检查。
-- 未配置 Management Key 时，对象写入检查的规则不同，不能断言普通 User 在所有部署中都不能修改网关对象。
+- 未配置 Management Key 时，上游和上下文配置对所有角色（包括 Root）只读，写入返回 403 `management_key_not_configured`；只有本地开发模式（`auth_mode` 为 `dev`）的 OpenViking 例外，无需密钥即可修改。从 OpenViking 导入模型配置遵循同样的规则。
 - 网关日志、Key 列表对 User 按自身过滤，Admin 在本 Account 范围查看。
 - 给其他用户签发网关 Key 时，Admin 仍需要实际有效的目标用户凭据；拥有管理角色不能自动读出其他用户完整 Key。
 - 管理凭据不替代 OpenViking 操作自身的角色与 Account 检查。应分别看 `/gateway/admin/access` 返回的能力及具体接口检查。

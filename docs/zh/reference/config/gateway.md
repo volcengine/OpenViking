@@ -28,6 +28,7 @@ description: 查询 OpenViking 上下文 API 的配置字段、环境变量、�
 ```json
 {
   "openviking_url": "http://openviking:1933",
+  "management_key": "$GATEWAY_MANAGEMENT_KEY",
   "openviking_keys": true,
   "default_upstreams": {
     "ark-chat": {
@@ -113,7 +114,7 @@ description: 查询 OpenViking 上下文 API 的配置字段、环境变量、�
     <tr>
       <td class="ov-key"><code>management_key</code></td>
       <td class="ov-def">空</td>
-      <td>可选网关管理密钥（不少于 32 字符）</td>
+      <td>修改上游与上下文配置所需的密钥（不少于 32 字符），见<a href="../../agents/gateway/operations#gateway-management-key">网关管理密钥</a></td>
     </tr>
     <tr>
       <td class="ov-key"><code>openviking_keys</code></td>

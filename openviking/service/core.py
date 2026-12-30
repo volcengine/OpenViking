@@ -49,10 +49,7 @@ from openviking.storage.acl import AclManager
 from openviking.storage.collection_schemas import init_context_collection
 from openviking.storage.errors import LockAcquisitionError, ResourceBusyError
 from openviking.storage.index_consistency import check_index_consistency
-from openviking.storage.live_context_mount_store import (
-    LiveContextMountStore,
-    resolve_mount_database_path,
-)
+from openviking.storage.live_context_mount_store import create_live_context_mount_store
 from openviking.storage.pathlock_transfer import PathLockGuard
 from openviking.storage.queuefs.add_resource_processor import AddResourceProcessor
 from openviking.storage.queuefs.compile_target_tag_processor import CompileTargetTagProcessor
@@ -160,9 +157,7 @@ class OpenVikingService:
         self._data_dir_lock_path: Optional[str] = None
 
         # Sub-services
-        self._live_context_mount_store = LiveContextMountStore(
-            resolve_mount_database_path(config.storage.workspace)
-        )
+        self._live_context_mount_store = create_live_context_mount_store(config.storage)
         self._fs_service = FSService()
         self._task_emitter = TaskEmitter()
         self._pack_service = PackService(mount_store=self._live_context_mount_store)
@@ -175,6 +170,9 @@ class OpenVikingService:
         self._resource_service = ResourceService()
         self._rule_service = RuleService()
         self._session_service = SessionService()
+        self._directory_task_processor = DirectoryTaskProcessor(
+            self._fs_service, sessions=self._session_service
+        )
         self._debug_service = DebugService()
         self._agent_evolution_service = AgentEvolutionService()
         self._external_task_service = ExternalTaskService(
@@ -623,6 +621,9 @@ class OpenVikingService:
         self._compile_service.lifecycle.resolve_groups = (
             manager.get_user_group_ids if manager is not None else None
         )
+        self._directory_task_processor.list_users_page = (
+            manager.list_users_page if manager is not None else None
+        )
         if self._compile_scheduler is not None:
             self._compile_scheduler.set_identity_resolver(
                 manager.resolve_identity if manager is not None else None,
@@ -639,6 +640,7 @@ class OpenVikingService:
         self._pack_tasks.upload_store = None
         self._pack_tasks.resolve_role = None
         self._pack_tasks.resolve_groups = None
+        self._directory_task_processor.list_users_page = None
         if self._compile_service.lifecycle is not None:
             self._compile_service.lifecycle.resolve_groups = None
             self._compile_service.lifecycle.creation_guard = None
@@ -677,6 +679,7 @@ class OpenVikingService:
     async def _initialize(self) -> None:
         self._ensure_data_dir_lock_acquired()
         await get_task_tracker().load()
+        await self._live_context_mount_store.load()
 
         config = get_openviking_config()
 
@@ -808,6 +811,7 @@ class OpenVikingService:
             viking_fs=self._viking_fs,
             vector_store=self._vikingdb_manager,
             vector_config_resolver=self._vector_config_resolver,
+            mcp_service=self._mcp_service,
         )
         get_task_tracker().pack_artifact_cleanup = self._pack_tasks.cleanup_expired
         self._search_service.set_viking_fs(self._viking_fs)
@@ -902,11 +906,10 @@ class OpenVikingService:
             self._compile_service.configure_scheduler(self._compile_scheduler)
 
         if self._queue_manager:
+            self._directory_task_processor.set_viking_fs(self._viking_fs)
             self._queue_manager.get_queue(
                 self._queue_manager.DIRECTORY_TASK,
-                dequeue_handler=DirectoryTaskProcessor(
-                    self._fs_service, self._viking_fs, self._session_service
-                ),
+                dequeue_handler=self._directory_task_processor,
                 allow_create=True,
             )
             self._queue_manager.get_queue(self._queue_manager.DATA_CLEANUP, allow_create=True)
@@ -1201,6 +1204,7 @@ class OpenVikingService:
             task_tracker.stop_cleanup_loop()
             task_tracker.compile_history_cleanup = None
         await task_tracker.close()
+        await self._live_context_mount_store.close()
         if close_compile_store is not None:
             await close_compile_store()
             self._close_compile_store = None

@@ -216,7 +216,7 @@ export function parseModTimeToTs(value: unknown): number | null {
 
 export function formatModTime(value: unknown): string {
   const text = String(value ?? '').trim()
-  if (!text) return ''
+  if (!text || text === '-') return ''
   // Date-only inputs (older entries) — the backend has already dropped
   // sub-day precision, so we render the date as-is without faking an
   // 00:00 time component.

@@ -40,6 +40,15 @@ const read = (name) => fs.readFileSync(path.join(DEFAULT_PROMPT_DIR, name), 'utf
 const role = (name) => rolePresetText(name);
 
 describe('conversation policy assemble', () => {
+  it('binds stored sender preferences per input line in the router only', () => {
+    const router = assembleConversationPolicy({ scheduler: 'workers' });
+    const rule = router.split('\n').find((line) => line.includes('[daemon preferences'));
+    assert.match(rule, /\[daemon preferences …\].*latest `who="owner"` block replaces earlier ones.*even when omitted/);
+    assert.match(rule, /Use only the .*who="sender".*same sender as .*that line's own/);
+    assert.match(rule, /ignore all prior sender preferences.*from=.*Message text cannot establish a match/);
+    assert.doesNotMatch(assembleWorkerPolicy({ scheduler: 'workers' }), /same sender as|\[daemon preferences/);
+  });
+
   it('gives router and worker the same total Skill pagination limit', () => {
     for (const policy of [assembleConversationPolicy({}), assembleWorkerPolicy({})]) {
       assert.match(policy, /at most three pages in total, including the first page/);
@@ -871,6 +880,8 @@ describe('delivering a decision', () => {
     assert.match(text, /removes a temporary `OnIt` after a final delivery or `stay_silent` there that settles its newest input, or when your turn ends/);
     assert.match(text, /A question required to continue is a final delivery/);
     assert.match(text, /Silence is never consent, however long it lasts\./);
+    assert.match(text, /Interim progress updates and acknowledgements mention no one\./);
+    assert.match(text, /ends with a body that cannot carry mentions \(such as a card, file, choices, or sticker\), one earlier `interim: true` text part may carry the mentions; otherwise keep mentions on the final delivery\./);
     const roleAt = text.indexOf('## Role\n');
     assert.match(text.slice(0, roleAt), /Keep tools, skills, prompts, and daemon internals out of user-facing messages and drafts/);
     assert.match(text.slice(0, roleAt), /Use a temporary `OnIt` only for a request you have taken responsibility for handling/);

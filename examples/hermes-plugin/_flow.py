@@ -14,7 +14,7 @@ import tomllib
 logger = logging.getLogger(__name__)
 DEADLINE_SECONDS = 7.0
 PLUGIN_DIR = Path(__file__).parent
-_VERSION = tomllib.loads((PLUGIN_DIR / "pyproject.toml").read_text())["project"]["version"]
+_VERSION = tomllib.loads((PLUGIN_DIR / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
 # The bridge is an npm package that Hermes (or setup) installs from the plugin's package.json.
 BRIDGE_PACKAGE = "@openviking/hermes-plugin"
 BRIDGE_DIR = PLUGIN_DIR / "node_modules" / "@openviking" / "hermes-plugin"
@@ -30,14 +30,14 @@ _BRIDGE_ENV_KEYS = {
 
 def bridge_version() -> str:
     """The exact bridge version this plugin declares."""
-    return json.loads((PLUGIN_DIR / "package.json").read_text())["dependencies"][BRIDGE_PACKAGE]
+    return json.loads((PLUGIN_DIR / "package.json").read_text(encoding="utf-8"))["dependencies"][BRIDGE_PACKAGE]
 
 
 def bridge_problem():
     """Why the installed bridge cannot serve this plugin, or None when it can."""
     wanted = bridge_version()
     try:
-        found = json.loads((BRIDGE_DIR / "package.json").read_text())["version"]
+        found = json.loads((BRIDGE_DIR / "package.json").read_text(encoding="utf-8"))["version"]
     except (OSError, ValueError, KeyError):
         return f"{BRIDGE_PACKAGE}@{wanted} is not installed"
     # A plugin update without a bridge refresh would run another release's flow.
@@ -114,7 +114,7 @@ class Flow:
         try:
             result = subprocess.run(
                 [node, str(BRIDGE_DIR / "run.mjs"), event],
-                input=json.dumps(payload), text=True, capture_output=True,
+                input=json.dumps(payload), text=True, encoding="utf-8", errors="replace", capture_output=True,
                 env=child_env(provider), cwd=provider._hermes_home,
                 timeout=remaining, check=False,
                 # Ctrl-C and service managers signal Hermes's whole process group. Hermes

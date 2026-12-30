@@ -24,15 +24,30 @@ export function namesFromTurns(reader, chatId, { since = null, until = null, lim
   const connectorScope = connector == null ? '' : `AND EXISTS (
     SELECT 1 FROM connector_events e WHERE e.seq=activities.inbound_seq AND e.connector_instance=?
   )`;
-  // When querying a narrow time window (<= 24h), steer SQLite to activities_time
-  // instead of scanning every turn_started/steered row via activities_kind.
-  const kindCol = since != null && until != null && until - since <= 86_400_000 ? '+kind' : 'kind';
+  // Order just the IDs in the visible range first. Fetching the full input
+  // text before ordering would read every prompt in a months-long thread,
+  // even after finding enough recent matches for the page.
+  const byTime = since != null && until != null;
+  const kinds = "kind IN ('agent.turn_started','agent.steered')";
+  // Keep the original LIKE semantics (including _ and %). A short ID may
+  // match a longer pattern across the delimiter. Recheck all possible hits
+  // in the original text before limiting by activity ID.
+  const archive = reader.hasIndex('archive_prompt_time');
+  const prefix = archive ? chatId.split('%', 1)[0] : '';
+  const promptIds = archive
+    ? `SELECT id FROM temp.prompt_times WHERE chat_hint IN (
+         SELECT id FROM temp.prompt_chats WHERE id=0 OR length(chat_id)<length(?) OR chat_id LIKE ?)`
+    : byTime && reader.hasIndex('activities_prompt_time')
+      ? `SELECT id FROM activities INDEXED BY activities_prompt_time WHERE ${kinds}` : null;
+  const selection = promptIds ? `id IN (${promptIds} ${range})`
+    : `${byTime && until - since <= 86_400_000 ? '+' : ''}${kinds} ${range}`;
+  const params = [connector, ...(archive ? [prefix, prefix + '%'] : []), since, until];
   const rows = reader.all(`SELECT detail_json FROM activities
-    WHERE ${kindCol} IN ('agent.turn_started', 'agent.steered') AND detail_json LIKE ? ${connectorScope} ${range}
-    ORDER BY id DESC LIMIT ?`, `%chat=${chatId}%`, ...[connector, since, until].filter((value) => value != null), limit);
+    WHERE detail_json LIKE ? ${connectorScope} AND ${selection}
+    ORDER BY id DESC LIMIT ?`, `%chat=${chatId}%`, ...params.filter(value => value != null), limit);
   const line = new RegExp(`\\[chat=${chatId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b[^\\]\\n]*\\]`, 'g');
   for (const row of rows) {
-    const input = parseJson(row.detail_json, {}).input;
+    const input = parseJson(row.detail_json, {})?.input;
     if (typeof input !== 'string') continue;
     for (const [meta] of input.matchAll(line)) {
       const msg = /\b(?:message_id|msg)=(\S+)/.exec(meta)?.[1];
@@ -106,6 +121,28 @@ export function readChats(agent, { now = Date.now() } = {}) {
       else entry.groups += 1;
       entry.week += chat.week;
       if (chat.lastAt != null && (entry.lastAt == null || chat.lastAt > entry.lastAt)) entry.lastAt = chat.lastAt;
+    }
+    // Mail has a thread subject, not a chat_id. Count it on the channel card only.
+    const mailboxes = agent.emailAccounts?.map(({ id }) => id);
+    if (mailboxes?.length) {
+      // A sender's clock can be ahead. Bound the mail date by receipt so a
+      // future-dated message cannot re-enter the window when that date arrives.
+      const mail = reader.all(`
+        SELECT connector_instance, MAX(mail_at) AS last_at,
+               SUM(CASE WHEN mail_at >= ? THEN 1 ELSE 0 END) AS week
+        FROM (
+          SELECT connector_instance,
+                 CASE WHEN create_time_ms > received_at_ms THEN received_at_ms
+                      ELSE ${EVENT_AT} END AS mail_at
+          FROM connector_events
+          WHERE chat_id IS NULL AND source = 'email' AND kind IN ('email.received', 'email.list')
+            AND connector_instance IN (${marks(mailboxes)})
+        )
+        WHERE mail_at <= ?
+        GROUP BY connector_instance`, now - WEEK_MS, ...mailboxes, now);
+      for (const row of mail) {
+        sources[row.connector_instance] = { groups: 0, direct: 0, documents: 0, week: row.week, lastAt: row.last_at };
+      }
     }
     return { chats: list, sources };
   });

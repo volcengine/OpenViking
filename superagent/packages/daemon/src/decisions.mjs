@@ -293,9 +293,9 @@ export class DecisionPolicy {
   // sent; an answered one stays answered. Unlike a loop stop, every one of
   // them is shown: the new session never saw them, and its history ends
   // before the first. Returns { items, notice }, or null when none is left.
-  resumeInterrupted({ inboundSeqs = [], from, to, failed = false } = {}) {
+  async resumeInterrupted({ inboundSeqs = [], from, to, failed = false } = {}) {
     if (this.isStopping()) return null;
-    const rows = [];
+    const pending = [];
     let decided = 0;
     for (const seq of new Set(inboundSeqs)) {
       const row = this.store.inboundBySeq(seq);
@@ -304,24 +304,29 @@ export class DecisionPolicy {
         decided += 1;
         continue;
       }
-      rows.push(row);
+      pending.push(row);
     }
-    rows.sort((a, b) => a.seq - b.seq);
-    this.logger.info('switch_interrupted_settlement', { decided, resumed: rows.length, failed });
-    if (rows.length === 0) return null;
-    const last = rows.at(-1);
+    pending.sort((a, b) => a.seq - b.seq);
+    const prepared = await Promise.all(pending.map((row) => this.harness.resumeItem(row)));
+    if (this.isStopping()) return null;
+    // An input can be settled while its preferences are being read.
+    const items = prepared.filter((item) => !this.store.decisionOutcome(item.seq));
+    decided += prepared.length - items.length;
+    this.logger.info('switch_interrupted_settlement', { decided, resumed: items.length, failed });
+    if (items.length === 0) return null;
+    const last = items.at(-1);
     this.recordActivity('agent.switch_resumed', {
       summary: failed
-        ? `切换到 ${to} 失败，被打断的 ${rows.length} 条输入交回 ${from} 继续处理`
-        : `${from} 切换到 ${to}，被打断的 ${rows.length} 条输入交给 ${to} 继续处理`,
+        ? `切换到 ${to} 失败，被打断的 ${items.length} 条输入交回 ${from} 继续处理`
+        : `${from} 切换到 ${to}，被打断的 ${items.length} 条输入交给 ${to} 继续处理`,
       status: failed ? 'RESUMED_ON_PREVIOUS' : 'RESUMED',
       conversationKey: last.conversationKey,
       inboundSeq: last.seq,
-      metadata: { from, to, inboundSeqs: rows.map((row) => row.seq), decided },
+      metadata: { from, to, inboundSeqs: items.map((item) => item.seq), decided },
     });
     return {
-      items: rows.map((row) => this.harness.redelivery(row, { seq: row.seq, undecided: false }).item),
-      notice: switchNotice({ from, to, failed, sent: failed ? [] : sentSince(this.store, rows[0].seq) }),
+      items,
+      notice: switchNotice({ from, to, failed, sent: failed ? [] : sentSince(this.store, items[0].seq) }),
     };
   }
 

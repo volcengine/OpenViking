@@ -434,7 +434,6 @@ export const DOCS_SECTIONS = {
   savingStatus: { page: 'requests', id: 'saving-status' },
   // Deployment and operations
   enableGateway: { page: 'operations', id: 'enable-it-in-the-server' },
-  publicService: { page: 'operations', id: 'public-openviking-service' },
   publicAddress: { page: 'operations', id: 'public-address' },
   lostManagementKey: { page: 'operations', id: 'lost-the-management-key' },
   // Troubleshooting

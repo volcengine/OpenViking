@@ -215,14 +215,18 @@ test('a completed report can span replies with progress disabled and settles onl
   const delivery = () => s.tasks.delivery(s.tasks.get(id)).state;
   const pending = delivery();
   assert.notEqual(pending, 'sent');
-  const first = { ...target, markdown: 'Findings', interim: true };
+  const first = { ...target, markdown: 'Findings', mention_user_ids: ['ou_requester12345'], interim: true };
+  const card = { schema: '2.0', body: { elements: [{ tag: 'markdown', content: 'Evidence' }] } };
   await s.call('reply_message', first);
   assert.equal(delivery(), pending);
   assert.equal((await s.call('reply_message', first)).data.duplicate, true);
-  await s.call('reply_message', { ...target, markdown: 'Evidence' });
+  await s.call('reply_message', { ...target, card });
   assert.equal(delivery(), 'sent');
   assert.equal((await s.call('reply_message', first)).data.duplicate, true);
-  assert.deepEqual(s.replies().map(({ input }) => input.content.text), ['Findings', 'Evidence']);
+  assert.deepEqual(s.replies().map(({ input }) => input.content), [
+    { type: 'markdown', text: 'Findings', mentions: [{ id: 'ou_requester12345' }] },
+    { type: 'card', card },
+  ]);
 });
 
 test('a newer thread input interrupts delivery and reoffers only the outstanding work', async (t) => {

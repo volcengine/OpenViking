@@ -33,6 +33,7 @@ For an existing job, change only the requested fields. Use `ov compile update "$
 ov compile update "$name" --auto-update true \
   --update-schedule '{"frequency":"daily","hour":10,"minute":0}'
 ```
+For hourly schedules, use `{"frequency":"hourly","interval_hours":5,"minute":15}` instead (1–23 hours, optional `minute`).
 
 Use `--auto-update false` to pause. A new `--from` replaces all sources, changing `--to` resets the incremental baseline, and `--args` replaces supplied top-level keys. To remove a saved key shown in `args`, use `--unset-arg <key>`. On a revision conflict, reread the configuration and review intervening changes before retrying. Check the saved configuration after updating. Neither saving nor updating submits an immediate run.
 

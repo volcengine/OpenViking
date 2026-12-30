@@ -31,6 +31,14 @@ description: OpenViking 服务端、网关、SDK 与 Agent 插件的安全升级
 
 ## 近期关键变更与迁移
 
+### 使用 HTTP Task Service 的 Compile 升级 {#compile-http-task-service}
+
+当 `storage.meta_store.provider="http"` 时，请按以下顺序升级。旧版 Task Service 可能拒绝带有 `sync_status` 的请求并返回 HTTP 422，或让配置中的最近任务状态停留在 `queued`。
+
+1. **检查远端存储。** 确认 Task Service 能保存和返回配置中的 `last_task_id`、`last_task_status` 及运行记录中的 `meta.token_usage`。使用 SQL 时，按服务端的升级说明补齐缺失列。存量配置未记录的值可为 `NULL`，无需回填历史任务。
+2. **升级所有 Task Service 实例。** `POST /api/v1/inner/tasks/compile/runs/update` 需要支持布尔字段 `sync_status`，默认值为 `true`。更新成功且包含 `status` 时，只有 `task_id` 与配置的 `last_task_id` 一致才同步状态。传 `false` 时只更新运行记录。
+3. **升级 OpenViking 并验证。** 运行一次已保存的 Compile 配置，确认配置的 `last_task_id` 指向本次运行，且 `last_task_status` 与该运行的最终状态一致。
+
 ### Working Memory 默认关闭迁移 {#working-memory-migration}
 
 新版默认关闭 Working Memory（`working_memory.enabled=false`；commit 仍保存原文并提取长期记忆，仅跳过归档 `overview` 与 checkpoint 摘要）：
@@ -47,6 +55,7 @@ description: OpenViking 服务端、网关、SDK 与 Agent 插件的安全升级
 | **Watch API 语义** | 带 `watch_interval > 0` 重新导入不再更新或恢复已有 Watch（冲突返回 `409`）；请改用 `PATCH /api/v1/watches/{task_id}` 或先删后建，Connector 共享目标统一按 `task_id` 管理。 |
 | **OpenViking 上下文 API（原名 OpenViking 网关）** | 地址前缀改为 `/context`；`/gateway` 将在不久后删除，请将客户端改用 `/context`。按路径分流的反代须转发 `/context`，上传和下载链接已改用该前缀。密钥、命令与配置名不变。 |
 | **OpenViking 上下文 API 配置** | `session_ttl_seconds`（默认 `86400`）取代 `session_ttl_days`；每轮回复后立即写 OpenViking，告警需适配 `capture_issues: {"failed": n}`；未配置 `disabled_tools` 时默认启用全部工具；文件日志改按小时轮转（`requests.jsonl.YYYY-MM-DD_HH`）。 |
+| **OpenViking 上下文 API 管理密钥** | 影响在 v0.5.1–v0.6.0 上以 `api_key` 模式开启上下文 API 且未设管理密钥的部署。模型请求与已签发密钥不受影响，但修改或测试上游、拉取模型列表、修改上下文配置、导入 VLM 配置会返回 `403 management_key_not_configured`。请设置 `gateway.management_key` 或 `OPENVIKING_GATEWAY_MANAGEMENT_KEY`（至少 32 字符）并重启，随后检查现有上游与上下文配置：此前账号内任意用户都能修改，且记录不含修改人。 |
 | **LangChain / LangGraph** | 服务端已移除 `openviking.integrations.langchain`；请安装 `langchain-openviking` 并改用 `langchain_openviking` 导入前缀（推荐 `with_openviking_memory(..., history_factory=...)` 配合宿主原生历史）。 |
 | **编码 Agent 插件与 pi 扩展** | Claude Code / Codex 插件合并为 `examples/agent-hook-plugin` v1.0（Codex 升级后需重新信任 hooks）；工作区 Peer 默认改用 `git` 派生（沿用目录请设 `peer.source: "cwd"`）；pi 扩展 0.4.0 改为 `openviking_*` 服务端 MCP 工具并拒绝 Root Key。 |
 

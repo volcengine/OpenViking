@@ -158,7 +158,7 @@ cli@X.Y.Z
 
 After a `cli@*` tag is pushed, the `Rust CLI Build` workflow builds the `ov` binary for multiple platforms and publishes npm packages:
 
-- Platform packages: `@openviking/cli-linux-x64`, `@openviking/cli-linux-arm64`, `@openviking/cli-darwin-x64`, `@openviking/cli-darwin-arm64`, `@openviking/cli-win32-x64`
+- Platform packages: `@openviking/cli-linux-x64`, `@openviking/cli-linux-arm64`, `@openviking/cli-linux-riscv64`, `@openviking/cli-darwin-x64`, `@openviking/cli-darwin-arm64`, `@openviking/cli-win32-x64`
 - Wrapper package: `@openviking/cli`
 
 The workflow injects the version from the tag into the platform packages and wrapper package. If the same version already exists on npm, the workflow skips the already published package.

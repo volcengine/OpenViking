@@ -26,7 +26,7 @@ struct Part {
 fn read_manifest(reader: impl io::Read) -> Result<Manifest> {
     let manifest: Manifest = serde_json::from_reader(BufReader::new(reader))?;
     if manifest.kind != "openviking.full-dump"
-        || manifest.version != 2
+        || manifest.version != 3
         || !valid_names(std::iter::once(MANIFEST).chain(manifest.files.keys().map(String::as_str)))
     {
         return Err(Error::Parse("Invalid full OVPack inventory".into()));
@@ -184,5 +184,23 @@ impl HttpClient {
             paths.push(path);
         }
         Ok((manifest_path, paths))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::read_manifest;
+    use serde_json::json;
+
+    #[test]
+    fn full_dump_rejects_unsupported_versions() {
+        for version in [1, 2, 4] {
+            let manifest = json!({
+                "kind": "openviking.full-dump",
+                "version": version,
+                "files": {},
+            });
+            assert!(read_manifest(manifest.to_string().as_bytes()).is_err());
+        }
     }
 }

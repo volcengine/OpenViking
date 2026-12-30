@@ -263,9 +263,12 @@ function fakeCodexSource(dir, { behavior, failBlob, workerProfile }) {
     let heldTurn = null;
     const turnTexts = new Map();
     const logError = (error) => fs.appendFileSync(INPUT_LOG, JSON.stringify({ method: 'tool-error', text: String(error.message) }) + '\\n');
+    // Preference headers can repeat an id. Take both ids from the same input header.
+    const inputs = (text) => [...text.matchAll(/^(?:\\[Lark edit [^\\]\\n]*\\] )?\\[(?:chat|source)=([^\\]\\n]+)/gm)]
+      .map(([, header]) => ({ decision: / event=(\\S+)/.exec(header)?.[1], target: / message_id=(\\S+)/.exec(header)?.[1] }))
+      .filter(({ decision }) => decision);
     const replyToNewest = (text) => {
-      const decision = [...text.matchAll(/ event=(\\S+)/g)].at(-1)?.[1];
-      const target = [...text.matchAll(/ message_id=(\\S+)/g)].at(-1)?.[1];
+      const { decision, target } = inputs(text).at(-1) ?? {};
       if (!decision) return Promise.resolve();
       return callTool(actionEndpoint('fake-codex'), 'reply_message', { decision_id: decision, message_id: target, markdown: 'mock reply' })
         .catch(logError);
@@ -305,8 +308,7 @@ function fakeCodexSource(dir, { behavior, failBlob, workerProfile }) {
         if (BEHAVIOR === 'complete') {
           send({ method: 'turn/completed', params: { turn: { id: turnId, status: 'completed' } } });
         } else if (BEHAVIOR === 'silent' || BEHAVIOR === 'reject-second' || BEHAVIOR === 'compact' || BEHAVIOR === 'reply') {
-          const decision = [...text.matchAll(/ event=(\\S+)/g)].at(-1)?.[1];
-          const target = [...text.matchAll(/ message_id=(\\S+)/g)].at(-1)?.[1];
+          const { decision, target } = inputs(text).at(-1) ?? {};
           const done = () => send({ method: 'turn/completed', params: { turn: { id: turnId, status: 'completed' } } });
           if (!decision) { done(); return; }
           const [tool, input] = BEHAVIOR !== 'reply' ? ['stay_silent', { decision_id: decision, reason: 'mock' }]
@@ -320,14 +322,14 @@ function fakeCodexSource(dir, { behavior, failBlob, workerProfile }) {
           const done = () => send({ method: 'turn/completed', params: { turn: { id: turnId, status: 'completed' } } });
           setTimeout(() => {
             const current = turnTexts.get(turnId) ?? text;
-            const events = [...current.matchAll(/ event=(\\S+)/g)].map((match) => match[1]);
-            const targets = [...current.matchAll(/ message_id=(\\S+)/g)].map((match) => match[1]);
-            if (!events.length || !targets.length) { done(); return; }
+            const lines = inputs(current);
+            const events = lines.map(({ decision }) => decision);
+            if (!lines[0]?.target) { done(); return; }
             const input = {
               decision_id: events.at(-1),
               response_to_id: events[0],
               covers: [...new Set(events)],
-              message_id: targets[0],
+              message_id: lines[0].target,
               markdown: '2+2=4；3+3=6',
             };
             fs.appendFileSync(INPUT_LOG, JSON.stringify({ method: 'action-call', tool: 'reply_message', input }) + '\\n');
@@ -338,8 +340,7 @@ function fakeCodexSource(dir, { behavior, failBlob, workerProfile }) {
               });
           }, 250);
         } else if (BEHAVIOR === 'loop' || BEHAVIOR === 'reply-loop') {
-          const decision = [...text.matchAll(/ event=(\\S+)/g)].at(-1)?.[1];
-          const target = [...text.matchAll(/ message_id=(\\S+)/g)].at(-1)?.[1];
+          const { decision, target } = inputs(text).at(-1) ?? {};
           const done = (status) => send({ method: 'turn/completed', params: { turn: { id: turnId, status } } });
           if (!decision) { done('completed'); return; }
           const [tool, input] = BEHAVIOR === 'loop' ? ['stay_silent', { decision_id: decision }]
@@ -374,7 +375,7 @@ function fakeCodexSource(dir, { behavior, failBlob, workerProfile }) {
             work = callTool(endpoint, 'send_task_progress', { progress_id: id, markdown: '先同步一个发现：' + finding })
               .then(() => fs.appendFileSync(INPUT_LOG, JSON.stringify({ method: 'progress-sent', text: id }) + '\\n'));
           } else if (/TASK/.test(text)) {
-            const decision = [...text.matchAll(/ event=(\\S+)/g)].at(-1)?.[1];
+            const { decision } = inputs(text).at(-1) ?? {};
             work = callTool(endpoint, 'task', { action: 'create', trigger_ids: [decision], title: 'mock task', worker_profile: ${JSON.stringify(workerProfile)} });
           }
           work.catch(logError).then(() => complete(turnId));
@@ -402,7 +403,7 @@ function fakeCodexSource(dir, { behavior, failBlob, workerProfile }) {
           if (text.startsWith('[daemon inbox]')) {
             callTool(actionEndpoint('fake-codex'), 'message_check', {})
               .then((result) => fs.appendFileSync(INPUT_LOG, JSON.stringify({ method: 'tool-result', text: result.text }) + '\\n'), logError);
-          } else if (/ event=/.test(text)) {
+          } else if (inputs(text).length) {
             const turnId = heldTurn;
             heldTurn = null;
             replyToNewest(text).then(() => complete(turnId));

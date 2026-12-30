@@ -1,4 +1,5 @@
 import { CodeBlock } from '#/features/admin/gateway/components/code-block'
+import { CodeText } from '#/features/admin/gateway/components/connect-text'
 import { DocsLink } from '#/features/admin/gateway/components/docs-link'
 import { EnableGatewayCard } from '#/features/admin/gateway/components/gateway-enable'
 import { SetupCard } from '#/features/admin/gateway/components/setup-card'
@@ -88,7 +89,22 @@ export function GatewayUnavailable({
           label={t('unavailable.terminal')}
           code="openviking-server init"
         />
-        <CodeBlock label={CONFIG_FILE} code={'{"gateway":{"enabled":true}}'} />
+        {serverMode === 'dev' ? (
+          <CodeBlock
+            label={CONFIG_FILE}
+            code={'{"gateway":{"enabled":true}}'}
+          />
+        ) : (
+          <>
+            <CodeBlock
+              label={CONFIG_FILE}
+              code={`{"gateway":{"enabled":true,"management_key":"${t('management.keyPlaceholder')}"}}`}
+            />
+            <p className="text-sm leading-6 text-muted-foreground">
+              <CodeText text={t('unavailable.managementKey')} />
+            </p>
+          </>
+        )}
       </SetupCard>
     )
     // Studio edits ov.conf through the admin API, which needs a root key.

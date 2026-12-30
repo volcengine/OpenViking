@@ -4,6 +4,7 @@
 """Tests for content write endpoint."""
 
 import json
+from unittest.mock import patch
 
 import pytest
 
@@ -387,7 +388,7 @@ async def test_write_rejects_removed_semantic_flags(client_with_resource):
     assert resp.status_code == 400
 
 
-async def test_api_create_overwrites_the_same_file_and_updates_persisted_tags(client):
+async def test_write_rejects_duplicate_create_and_updates_persisted_tags(client, service):
     uri = "viking://resources/write-contract/page.md"
 
     for options, text, tags in (
@@ -397,7 +398,7 @@ async def test_api_create_overwrites_the_same_file_and_updates_persisted_tags(cl
             {"Team=Search"},
         ),
         (
-            {"mode": "create", "tags": ["env=prod"], "tag_mode": "append"},
+            {"mode": "replace", "tags": ["env=prod"], "tag_mode": "append"},
             "replacement",
             {"env=prod", "Team=Search"},
         ),
@@ -410,6 +411,15 @@ async def test_api_create_overwrites_the_same_file_and_updates_persisted_tags(cl
         )
         assert written.status_code == 200, written.text
         assert written.json()["result"]["mode"] == options["mode"]
+        if options["mode"] == "create":
+            fs = service.viking_fs
+            with patch.object(fs, "stat_raw", wraps=fs.stat_raw) as stat:
+                duplicate = await client.post(
+                    "/api/v1/content/write", json={"uri": uri, "mode": "create", "content": "other"}
+                )
+            assert any(c.args == (uri,) and c.kwargs.get("refresh") for c in stat.await_args_list)
+            assert duplicate.status_code == 409, duplicate.text
+            assert duplicate.json()["error"]["code"] == "ALREADY_EXISTS"
         result = await client.get("/api/v1/content/read", params={"uri": uri})
         assert result.status_code == 200, result.text
         assert result.json()["result"] == (

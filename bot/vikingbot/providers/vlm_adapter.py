@@ -662,12 +662,19 @@ class VLMProviderAdapter(LLMProvider):
             if isinstance(raw_usage, dict)
             else getattr(raw_usage, "completion_tokens_details", None)
         )
-        cached = cls._usage_value(prompt_details, "cached_tokens") if prompt_details else 0
+        cached = cls._usage_value(raw_usage, "cache_read_input_tokens") or cls._usage_value(
+            prompt_details, "cached_tokens"
+        )
+        created = cls._usage_value(raw_usage, "cache_creation_input_tokens") or cls._usage_value(
+            prompt_details, "cache_write_tokens"
+        )
         reasoning = (
             cls._usage_value(completion_details, "reasoning_tokens") if completion_details else 0
         )
         if cached:
             usage["cache_read_input_tokens"] = cached
+        if created:
+            usage["cache_creation_input_tokens"] = created
         if reasoning:
             usage["reasoning_tokens"] = reasoning
         return usage

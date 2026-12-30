@@ -21,16 +21,16 @@ description: 管理网关上游、上下文配置、网关密钥、用量概览�
 
 在 `X-API-Key` 或 `Authorization: Bearer` 中携带 OpenViking API Key（其他 `Authorization` 方案不视为密钥，两个请求头携带不同密钥返回 `401 credential_conflict`；身份缓存 ≤ 30 秒；本地 dev 模式固定为 root `default/default`；不支持 `trusted` 模式）。所有端点均接受可选 `?account_id=<id>`，仅 root 可跨账号指定，admin 和 user 限于本账号。
 
-配置网关管理密钥后，修改或测试上游/上下文配置及导入 VLM 配置必须携带 `X-OpenViking-Gateway-Management-Key`（admin 和 root 亦然；错误密钥直接返回 `401 management_key_invalid`）。管理密钥可单独调用 `/access` 与读写上游/上下文配置（`account_id` 默认 `default`）；签发密钥、读取概览与日志始终需要 OpenViking 身份。
+修改上游与上下文配置、测试上游、拉取模型列表及导入 VLM 配置必须携带 `X-OpenViking-Gateway-Management-Key`，admin 和 root 亦然：未携带返回 `403 management_key_required`，密钥错误返回 `401 management_key_invalid`。部署未设[管理密钥](../../agents/gateway/operations.md#gateway-management-key)时，这些调用返回 `403 management_key_not_configured`；仅本地 dev 模式的 OpenViking 服务可免密钥调用。管理密钥可单独调用 `/access` 与读写上游/上下文配置（`account_id` 默认 `default`）；签发密钥、读取概览与日志始终需要 OpenViking 身份。
 
-| 操作 | 未设置管理密钥 | 已设置管理密钥 |
-|---|---|---|
-| 读取上游与上下文配置 | 本账号用户 | 本账号用户，或单独使用管理密钥（任意账号） |
-| 写/删上游与配置；测试/拉取模型 | 本账号用户 | 必须携带管理密钥 |
-| 导入服务端 VLM 配置 | 嵌入部署 root | 必须携带管理密钥（仅嵌入部署） |
-| 签发/读取/吊销密钥；重置保存 | user 限本人 · admin 限本账号 · root 限目标账号 | 同左（管理密钥不附加权限） |
-| 读取概览与请求日志 | user 限本人 · admin/root 限本账号 | 同左（必须携带 OpenViking 身份） |
-| 删除用户 / 账号网关数据 | 用户数据：admin 或 root · 账号数据：root | 同左 |
+| 操作 | 可调用者 |
+|---|---|
+| 读取上游与上下文配置 | 本账号用户，或单独使用管理密钥（任意账号） |
+| 写/删上游与配置；测试/拉取模型 | 管理密钥 |
+| 导入服务端 VLM 配置 | 管理密钥（仅嵌入部署） |
+| 签发/读取/吊销密钥；重置保存 | user 限本人 · admin 限本账号 · root 限目标账号 |
+| 读取概览与请求日志 | user 限本人 · admin/root 限本账号 |
+| 删除用户 / 账号网关数据 | 用户数据：admin 或 root · 账号数据：root |
 
 ## 权限、概览与发现
 
@@ -68,7 +68,7 @@ curl "http://127.0.0.1:1933/context/admin/access" \
 }
 ```
 
-**返回字段**：`managed`（是否配置管理密钥）、能力布尔值（`can_write_objects`、`can_import_vlm`、`can_issue_for_others`）、`role` / `account_id` / `user_id` 以及 `warnings`（独立网关连接公共 OpenViking 服务且未设管理密钥时包含 `"public_openviking_without_management_key"`）。无效 OpenViking API Key 返回 `401 openviking_http_401`。
+**返回字段**：`managed`（是否配置管理密钥）、能力布尔值（`can_write_objects`、`can_import_vlm`、`can_issue_for_others`）、`role` / `account_id` / `user_id` 以及 `warnings`（未设管理密钥且调用方无写权限时为 `["management_key_not_configured"]`，否则为空）。无效 OpenViking API Key 返回 `401 openviking_http_401`。
 **SDK**：仅 HTTP。
 
 ### 查询用量概览
@@ -389,7 +389,7 @@ curl "http://127.0.0.1:1933/context/admin/upstreams/openai?account_id=team" \
 
 ### 创建或替换上游
 
-`PUT /context/admin/upstreams/{identifier}` · 权限：`写权限（已配管理密钥时须携带）`
+`PUT /context/admin/upstreams/{identifier}` · 权限：`管理密钥（未设密钥的本地 dev 模式除外）`
 
 在 `{identifier}` 下创建或整包替换上游配置（未知字段报 `422 invalid_configuration`）。省略 `priority` 时保留已存值（新建为 `0`）。`api_key` 与 `headers` 只写不读：`base_url` 不变时留空或省略均保留已存凭据（提交 `headers` 对象替换整组，空字符串项沿用同名旧值）；**修改 `base_url` 会清空已存 `api_key` 及全部请求头值**。
 
@@ -443,12 +443,12 @@ curl -X PUT "http://127.0.0.1:1933/context/admin/upstreams/openai?account_id=tea
 }
 ```
 
-**返回字段**：保存后的可编辑上游视图（含 `has_api_key`、`header_names`、`revision`）。常见错误：`403 management_key_required`、`422 invalid_configuration`（绝不回显提交的凭据）、`422 upstream_address_blocked`（[上游地址限制](../../agents/gateway/operations.md#upstream-egress)）。
+**返回字段**：保存后的可编辑上游视图（含 `has_api_key`、`header_names`、`revision`）。常见错误：`403 management_key_required` 或 `management_key_not_configured`、`422 invalid_configuration`（绝不回显提交的凭据）、`422 upstream_address_blocked`（[上游地址限制](../../agents/gateway/operations.md#upstream-egress)）。
 **SDK**：仅 HTTP。
 
 ### 删除上游
 
-`DELETE /context/admin/upstreams/{identifier}` · 权限：`写权限（已配管理密钥时须携带）`
+`DELETE /context/admin/upstreams/{identifier}` · 权限：`管理密钥（未设密钥的本地 dev 模式除外）`
 
 删除未被网关密钥引用的上游。若仍有密钥引用，返回 `409 in_use`（含 `key_count`）；请先吊销相关密钥或设置 `enabled: false`。
 
@@ -479,7 +479,7 @@ curl -X DELETE "http://127.0.0.1:1933/context/admin/upstreams/openai?account_id=
 
 ### 测试上游连接或模型
 
-`POST /context/admin/upstreams/{identifier}/test` · 权限：`写权限（已配管理密钥时须携带）`
+`POST /context/admin/upstreams/{identifier}/test` · 权限：`管理密钥（未设密钥的本地 dev 模式除外）`
 
 执行连通性测试（`{}`，请求 `GET /v1/models`，设置了 `models_url` 时请求该地址）或轻量非流式生成测试（`{"model": "<名称>"}`，解析别名并附加允许的 OpenViking 工具）。超时取 `min(upstream_timeout_seconds, 60s)`。
 
@@ -517,7 +517,7 @@ curl -X POST "http://127.0.0.1:1933/context/admin/upstreams/openai/test" \
 
 ### 拉取上游模型列表
 
-`POST /context/admin/upstreams/{identifier}/models` · 权限：`写权限（已配管理密钥时须携带）`
+`POST /context/admin/upstreams/{identifier}/models` · 权限：`管理密钥（未设密钥的本地 dev 模式除外）`
 
 向已保存上游发起单次不翻页的模型列表 `GET`（Chat/Responses 追加 `/models`；Anthropic 追加 `/v1/models?limit=1000` 并默认附 `anthropic-version: 2023-06-01`；设置了 `models_url` 时原样使用该地址；响应体上限 1 MiB，超时取 `min(upstream_timeout_seconds, 60s)`），不修改已存配置。
 
@@ -556,7 +556,7 @@ curl -X POST "http://127.0.0.1:1933/context/admin/upstreams/openai/models" \
 
 ### 导入服务端 VLM 配置
 
-`POST /context/admin/upstreams/import-vlm` · 权限：`管理密钥（未设时限嵌入部署 Root）`
+`POST /context/admin/upstreams/import-vlm` · 权限：`管理密钥（未设密钥的本地 dev 模式除外）`
 
 将嵌入部署的 OpenViking 服务端 VLM 凭据导入目标账号，固定生成 ID `vlm-<credential id>`。重复导入会刷新服务端来源字段（`base_url`、`api_key`、`headers`、`protocol`、`vendor`、`coding_plan`、`append_endpoint_path`、`key_header`），保留网关侧编辑的字段（`name`、`enabled`、`priority`、`models`、`aliases`、`context_windows`、`allow_coding_plan`、`failover`、`prices`、`currency`）。`models_url` 会重置为 `null`。
 
@@ -598,7 +598,7 @@ curl -X POST "http://127.0.0.1:1933/context/admin/upstreams/import-vlm" \
 }
 ```
 
-**返回字段**：`imported`、`needs_confirmation`（需显式开启 `allow_coding_plan: true` 的 Coding Plan 上游）与 `skipped`（`reason`：`"openai_codex"`、`"litellm_no_api_base"`、`"litellm_unsupported_route"`、`"upstream_address_blocked"` 或 `"invalid_configuration"`）。独立网关返回 `404 vlm_import_unavailable`，无权限返回 `403 vlm_import_forbidden`。
+**返回字段**：`imported`、`needs_confirmation`（需显式开启 `allow_coding_plan: true` 的 Coding Plan 上游）与 `skipped`（`reason`：`"openai_codex"`、`"litellm_no_api_base"`、`"litellm_unsupported_route"`、`"upstream_address_blocked"` 或 `"invalid_configuration"`）。独立网关返回 `404 vlm_import_unavailable`，无写权限返回 `403 management_key_required` 或 `management_key_not_configured`。
 **SDK**：仅 HTTP。
 
 ## 上下文配置
@@ -694,7 +694,7 @@ curl "http://127.0.0.1:1933/context/admin/policies/default" \
 
 ### 创建或替换上下文配置
 
-`PUT /context/admin/policies/{identifier}` · 权限：`写权限（已配管理密钥时须携带）`
+`PUT /context/admin/policies/{identifier}` · 权限：`管理密钥（未设密钥的本地 dev 模式除外）`
 
 在 `{identifier}` 下创建或整包替换上下文配置（拒绝未知字段并返回 `422 invalid_configuration`；回传的存储字段 `id` 与 `revision` 会被自动忽略）。
 
@@ -739,12 +739,12 @@ curl -X PUT "http://127.0.0.1:1933/context/admin/policies/strict?account_id=team
 }
 ```
 
-**返回字段**：保存后的上下文配置及递增后的 `revision`。常见错误：`403 management_key_required`、`422 invalid_configuration`。
+**返回字段**：保存后的上下文配置及递增后的 `revision`。常见错误：`403 management_key_required` 或 `management_key_not_configured`、`422 invalid_configuration`。
 **SDK**：仅 HTTP。
 
 ### 删除上下文配置
 
-`DELETE /context/admin/policies/{identifier}` · 权限：`写权限（已配管理密钥时须携带）`
+`DELETE /context/admin/policies/{identifier}` · 权限：`管理密钥（未设密钥的本地 dev 模式除外）`
 
 删除未被网关密钥引用的上下文配置。若仍被引用，返回 `409 in_use`（含 `key_count`）。
 
@@ -1085,7 +1085,7 @@ curl -X POST "http://127.0.0.1:1935/context/host/upstreams/models" \
 |---|---|---|
 | 400 | `unknown_user`、`unknown_policy`、`unknown_upstream`、`user_required` | 目标对象不存在，或 root 签发密钥未提供 `user_id` 与 `openviking_key` |
 | 401 | `management_key_invalid`、`credential_conflict`、`openviking_http_401`、`openviking_identity_missing` | 管理密钥错误、`X-API-Key` 与 `Authorization: Bearer` 密钥冲突，或 OpenViking API Key 被拒绝/无对应身份 |
-| 403 | `management_key_required`、`trusted_mode_unsupported`、`other_account`、`forbidden`、`root_key_not_allowed`、`vlm_import_forbidden` | 权限不足、越权跨账号或认证模式不支持 |
+| 403 | `management_key_required`、`management_key_not_configured`、`trusted_mode_unsupported`、`other_account`、`forbidden`、`root_key_not_allowed` | 请求未携带或部署未设管理密钥、权限不足、越权跨账号或认证模式不支持 |
 | 404 | `not_found`、`vlm_import_unavailable` | 对象不存在/不可见，或独立网关调用 VLM 导入 |
 | 409 | `in_use`（含 `key_count`）、`user_key_unreadable` | 对象仍被密钥引用，或目标用户密钥仅存哈希需传 `openviking_key` |
 | 422 | `invalid_configuration` | 请求体或 `base_url` 非法（绝不回显凭据） |

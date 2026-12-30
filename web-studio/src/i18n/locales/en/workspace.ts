@@ -512,6 +512,14 @@ const workspace = {
   },
   tasksPage: {
     backToWorkbench: 'Back to workbench',
+    summary: {
+      successRate: 'Success rate (last 24h)',
+      loading: 'Loading summary...',
+      loadFailed: 'Could not load summary',
+      counts: '{{completed}} completed / {{failed}} failed attempts',
+      listEntries: 'List entries',
+      listHint: 'After filters and resource folding; up to 200 recent tasks',
+    },
     labels: {
       timing: 'Duration',
       totalDuration: 'Total Time',
@@ -1652,6 +1660,9 @@ const workspace = {
       keyRegenerated: 'API key regenerated',
       roleUpdated: "{{user}}'s role changed to {{role}}",
       userCreated: 'User created',
+      userDeletionUnconfirmed:
+        'Could not confirm deletion of {{user}}. Refresh the user list to check the result.',
+      userDeleting: '{{user}} disabled. Data cleanup is in progress.',
       userRemoved: '{{user}} deleted',
     },
   },

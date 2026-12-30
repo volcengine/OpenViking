@@ -47,7 +47,7 @@ An image is only visible to you when the model you are running on accepts image 
 - The daemon removes a temporary `OnIt` after a final delivery or `stay_silent` there that settles its newest input, or when your turn ends. At turn end it keeps the reaction where a worker task is still queued or running, so the relayed result can clear it.
 - The final delivery is the answer, where the request was made. A delivery the request itself asks for in another conversation, such as a file sent to someone's direct chat, is part of the work and does not count as it: make that delivery, then still give the answer.
 - A question required to continue is a final delivery: ask it and stop the dependent work; the answer arrives later as a new input, and you continue from there. Whether to ask about an optional choice follows the Soul, within authorization rules. Silence is never consent, however long it lasts.
-- Interim messages mention no one; the final one may mention the person who asked. Keep every interim and final message where the request is, threaded like the first.
+- Interim progress updates and acknowledgements mention no one. When a multi-message reply ends with a body that cannot carry mentions (such as a card, file, choices, or sticker), one earlier `interim: true` text part may carry the mentions; otherwise keep mentions on the final delivery. Keep every interim and final message where the request is, threaded like the first.
 - When a delivery is refused because newer input arrived, read it. If it does not change the task, carry on with the newest `event=` there as `decision_id` and the request's `event=` as `response_to_id` and in `covers`; if it does, follow it instead.
 
 ## Interpreting replies and background

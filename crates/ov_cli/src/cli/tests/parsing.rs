@@ -38,6 +38,39 @@ fn full_dump_commands_support_sudo() {
 }
 
 #[test]
+fn cli_parses_mcp_remove_unmount_option() {
+    for unmount in [false, true] {
+        let mut args = vec![
+            "ov",
+            "mcps",
+            "remove",
+            "weather",
+            "-p",
+            "viking://agent/tools",
+        ];
+        if unmount {
+            args.push("--unmount");
+        }
+        let cli = Cli::try_parse_from(args).expect("MCP removal should parse");
+        match cli.command {
+            Commands::Mcps {
+                action:
+                    crate::cli::McpCommands::Remove {
+                        name,
+                        target_uri,
+                        unmount: parsed_unmount,
+                    },
+            } => {
+                assert_eq!(name, "weather");
+                assert_eq!(target_uri.as_deref(), Some("viking://agent/tools"));
+                assert_eq!(parsed_unmount, unmount);
+            }
+            _ => panic!("expected MCP remove command"),
+        }
+    }
+}
+
+#[test]
 fn cli_parses_global_identity_override_flags() {
     let cli = Cli::try_parse_from([
         "ov",
@@ -1064,7 +1097,7 @@ fn task_emit_uses_generic_task_type_and_args() {
         "--task-type",
         "directory_expire",
         "--args",
-        "older_than:1d,target:all",
+        "scope:account,target:all,older_than:1d",
     ])
     .expect("task emit should parse");
     let Commands::Task { action } = &cli.command else {
@@ -1074,7 +1107,7 @@ fn task_emit_uses_generic_task_type_and_args() {
         panic!("expected task emit command");
     };
     assert_eq!(task_type, "directory_expire");
-    assert_eq!(args.as_deref(), Some("older_than:1d,target:all"));
+    assert_eq!(args.as_deref(), Some("scope:account,target:all,older_than:1d"));
     assert!(!cli.command.supports_sudo());
     assert!(
         Cli::try_parse_from([
