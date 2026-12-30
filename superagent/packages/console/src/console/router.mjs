@@ -30,8 +30,9 @@ async function callDaemonConsole(agent, fetchImpl, routePath, body, { timeoutMs,
   throw new ServiceError(503, 'router_unavailable');
 }
 
-export function callGovernance(agent, fetchImpl, body) {
-  return callDaemonConsole(agent, fetchImpl, CONSOLE_GOVERNANCE_PATH, body, {
+export function callGovernance(agent, fetchImpl, body, statusOnly = false) {
+  const route = statusOnly ? CONSOLE_GOVERNANCE_PATH + '?view=status' : CONSOLE_GOVERNANCE_PATH;
+  return callDaemonConsole(agent, fetchImpl, route, body, {
     timeoutMs: 12_000, unavailableCode: body === undefined ? 'governance_unavailable' : 'router_result_unknown',
   });
 }

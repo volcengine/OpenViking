@@ -64,7 +64,12 @@ export function createConsoleRouter({ config, runtime, available, ready, record,
     const pathname = url?.pathname ?? CONSOLE_ROUTER_PATH;
     if (pathname === CONSOLE_GOVERNANCE_PATH) {
       if (!governance) return { status: 503, body: { error: 'governance_unavailable' } };
-      if (request.method === 'GET') return governance.handle();
+      if (request.method === 'GET') {
+        if (url?.searchParams?.get('view') !== 'status') return governance.handle();
+        // Poll only the live snapshot. Explicit reloads still read the source.
+        const { revision, sections, status, applied } = governance.view();
+        return { status: 200, body: { revision, sections, status, applied } };
+      }
       if (request.method !== 'POST') return { status: 405, body: { error: 'method_not_allowed' } };
       return governance.handle(await readRequest(request, 64 * 1024));
     }

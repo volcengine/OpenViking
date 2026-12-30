@@ -280,7 +280,7 @@ export function createConsoleApi({
     if (governanceId) {
       if (!writable) throw new ApiError(403, 'api_key_required');
       const agent = found(listInstances(env).find(item => item.id === governanceId), 'instance_not_found');
-      if (method === 'GET') return callGovernance(agent, fetchImpl);
+      if (method === 'GET') return callGovernance(agent, fetchImpl, undefined, url.searchParams.get('view') === 'status');
       if (method !== 'POST' || !body || typeof body !== 'object' || Array.isArray(body)) throw new ApiError(400, 'invalid_body');
       if (jobs?.busy?.()) throw new ApiError(409, 'busy');
       return callGovernance(agent, fetchImpl, body);

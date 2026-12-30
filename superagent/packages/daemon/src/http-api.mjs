@@ -79,7 +79,9 @@ export async function startHttpApi({ config, store, logger, serviceSnapshot, con
         return;
       }
 
-      if (consoleRouter && (url.pathname === CONSOLE_ROUTER_PATH || url.pathname === CONSOLE_GOVERNANCE_PATH || CONSOLE_TASK_STOP.test(url.pathname)) && !url.searchParams.size) {
+      const governanceStatus = request.method === 'GET' && url.pathname === CONSOLE_GOVERNANCE_PATH && url.search === '?view=status';
+      if (consoleRouter && (governanceStatus || (!url.searchParams.size && (url.pathname === CONSOLE_ROUTER_PATH
+          || url.pathname === CONSOLE_GOVERNANCE_PATH || CONSOLE_TASK_STOP.test(url.pathname))))) {
         const { status, body } = await consoleRouter(request, url);
         send(response, status, 'application/json; charset=utf-8', body);
         return;

@@ -1394,9 +1394,10 @@ test('authenticated console saves a persona in the live daemon and rejects stale
       agentName: 'Alpha', soulUri: OV_SOUL_URI, soulText: 'Old', workerSlots: 3, workerReservedSlots: 1 };
     const listenFile = new ListenFile({ file: path.join(dataDir, 'listen.json') });
     let document = config.soulText;
+    let reads = 0;
     const governance = new Governance({
       config, listenFile, logger, actions: { routerToolBudget: { limit: 6 },
-        ovClient: { read: async () => document },
+        ovClient: { read: async () => { reads++; return document; } },
         ovToolClient: () => ({ async write({ content, uri }) { assert.equal(uri, OV_SOUL_URI); document = content; } }),
       },
       async reloadSoulWhenIdle() { await governance.load(config); },
@@ -1416,6 +1417,15 @@ test('authenticated console saves a persona in the live daemon and rejects stale
       const headers = { authorization: `Bearer ${apiKey}` };
       const { body: initial } = await get(route, headers);
       assert.equal(initial.sections.permissions, undefined);
+      const statusRoute = route + '?view=status';
+      assert.equal((await get(statusRoute)).status, 401);
+      const before = reads;
+      for (let i = 0; i < 6; i++) {
+        const { body: state } = await get(statusRoute, headers);
+        assert.deepEqual(state, { revision: initial.revision, sections: initial.sections,
+          status: initial.status, applied: initial.applied });
+      }
+      assert.equal(reads, before);
       const change = { ...initial, action: 'persona', expected: initial.revision, role: 'Review changes', mode: 'form' };
       assert.equal((await post(route, change)).status, 200);
       await governance.pending;
