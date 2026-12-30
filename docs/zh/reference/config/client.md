@@ -79,7 +79,7 @@ export OPENVIKING_CLI_CONFIG_FILE=/path/to/ovcli.conf
       <td>网关鉴权挑战重试时发送的 <code>X-Gateway-Token</code></td>
     </tr>
     <tr>
-      <td class="ov-group" rowspan="6">密钥与身份</td>
+      <td class="ov-group" rowspan="7">密钥与身份</td>
       <td class="ov-key"><code>api_key</code></td>
       <td class="ov-def"><code>null</code></td>
       <td>普通数据操作使用的 user/admin key</td>
