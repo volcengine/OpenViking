@@ -255,7 +255,7 @@ class WatchManager:
     async def _record_task_watch(self, watch: WatchTask, run_id: str) -> None:
         await self.tracker.patch_task(
             run_id,
-            TaskPatch(meta={"watch_task_id": watch.task_id}),
+            TaskPatch(meta={"watch_task_id": watch.task_id, "trigger_source": "initial"}),
             account_id=watch.account_id,
             user_id=watch.user_id,
         )
@@ -542,7 +542,7 @@ class WatchManager:
                     uri=task.to_uri,
                 ) from lock_error
             return receipt
-        return await self._execute(run)
+        return await self._execute(run, trigger_source="manual" if manual else "schedule")
 
     async def due(self, limit: int) -> list[WatchRun]:
         """Return already occupied runs; all execution parameters are fixed here."""
@@ -593,9 +593,9 @@ class WatchManager:
 
     async def execute(self, run: WatchRun) -> Optional[WatchReceipt]:
         """Submit a reserved snapshot without re-reading the Watch."""
-        return await run_to_completion(lambda: self._execute(run))
+        return await run_to_completion(lambda: self._execute(run, trigger_source="schedule"))
 
-    async def _execute(self, run: WatchRun) -> Optional[WatchReceipt]:
+    async def _execute(self, run: WatchRun, *, trigger_source: str) -> Optional[WatchReceipt]:
         task, task_id = run.task, run.task_id
         # Release the data target lock before preparation or an external
         # Connector request, whose callback may import into this target.
@@ -625,7 +625,9 @@ class WatchManager:
                         started_at=run.started_at,
                     )
                     return None
-            result = await self._submit_resource(run, on_task_created)
+            result = await self._submit_resource(
+                run, on_task_created, trigger_source=trigger_source
+            )
             if actual_run.run_id is None:
                 if isinstance(result, WatchRunResult):
                     outcome = result
@@ -684,7 +686,9 @@ class WatchManager:
                 return await self._trigger(run.task_id, manual=manual)
         return WatchReceipt(run.task_id, run.run_id, True)
 
-    async def _submit_resource(self, run: WatchRun, on_task_created: Any) -> Any:
+    async def _submit_resource(
+        self, run: WatchRun, on_task_created: Any, *, trigger_source: str
+    ) -> Any:
         # Keep parser-backed Feishu dependencies out of WatchManager's import boundary.
         from openviking.resource.feishu_watch_auth import (
             FeishuOAuthClient,
@@ -711,6 +715,7 @@ class WatchManager:
         kwargs.pop("build_index", None)
         kwargs.pop("summarize", None)
         kwargs.pop("watch_task_id", None)
+        kwargs.pop("watch_trigger_source", None)
         if is_external_feishu_auth(auth):
             ctx.api_key, kwargs["args"] = await restore_feishu_request(
                 self._resource_service._connector, auth, path=task.path, ctx=ctx
@@ -776,6 +781,7 @@ class WatchManager:
             enforce_public_remote_targets=True,
             wait_for_completion=False,
             watch_task_id=task.task_id,
+            watch_trigger_source=trigger_source,
             on_task_created=on_task_created,
             **kwargs,
         )

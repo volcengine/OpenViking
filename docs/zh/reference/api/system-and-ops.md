@@ -371,6 +371,8 @@ curl -X POST http://localhost:1933/api/v1/tasks/uuid-xxx/cancel \
 
 按创建时间倒序列出当前调用方可见的后台任务，支持条件过滤与游标分页。
 
+Watch 的执行记录通过 `meta.watch_task_id` 返回所属 Watch ID。有记录时，`meta.trigger_source` 的取值为 `initial`（创建 Watch 时的首次导入）、`manual`（手动刷新）或 `schedule`（周期刷新）。
+
 **请求参数**
 
 | 参数 | 位置 | 类型 | 必填 | 默认值 | 说明 |
@@ -378,6 +380,7 @@ curl -X POST http://localhost:1933/api/v1/tasks/uuid-xxx/cancel \
 | `task_type` | Query | string | 否 | `null` | 按任务类型过滤（如 `session_commit`、`add_resource`、`compile`） |
 | `status` | Query | string | 否 | `null` | 按状态过滤（`pending`、`running`、`cancelling`、`completed`、`failed`、`cancelled`） |
 | `resource_id` | Query | string | 否 | `null` | 按目标 URI 或会话 ID 过滤 |
+| `watch_task_id` | Query | string | 否 | `null` | 按所属 Watch ID 过滤 |
 | `include_internal` | Query | boolean | 否 | `false` | 包含 Connector（`add_resource`）和 Compile（`compile_target_tag`）内部任务 |
 | `limit` | Query | integer | 否 | `50` | 每页最大条数（`1`–`200`） |
 | `pagination` | Query | string | 否 | `null` | 仅 HTTP；传 `"cursor"` 返回 `{items, has_more, next_cursor}` 分页对象 |

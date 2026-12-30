@@ -361,6 +361,8 @@ curl -X POST http://localhost:1933/api/v1/tasks/uuid-xxx/cancel \
 
 Lists visible background tasks ordered newest-first, with optional filtering and cursor pagination.
 
+Watch executions include the originating Watch ID in `meta.watch_task_id`. When recorded, `meta.trigger_source` is `initial` for the import that created the Watch, `manual` for a manual refresh, or `schedule` for a scheduled refresh.
+
 **Parameters**
 
 | Parameter | In | Type | Required | Default | Description |
@@ -368,6 +370,7 @@ Lists visible background tasks ordered newest-first, with optional filtering and
 | `task_type` | Query | string | No | `null` | Filter by task type (e.g. `session_commit`, `add_resource`, `compile`) |
 | `status` | Query | string | No | `null` | Filter by status (`pending`, `running`, `cancelling`, `completed`, `failed`, `cancelled`) |
 | `resource_id` | Query | string | No | `null` | Filter by target URI or session ID |
+| `watch_task_id` | Query | string | No | `null` | Filter by the originating Watch ID |
 | `include_internal` | Query | boolean | No | `false` | Include internal Connector (`add_resource`) and Compile (`compile_target_tag`) tasks |
 | `limit` | Query | integer | No | `50` | Max tasks per page (`1`–`200`) |
 | `pagination` | Query | string | No | `null` | HTTP-only; set `"cursor"` to return `{items, has_more, next_cursor}` instead of an array |

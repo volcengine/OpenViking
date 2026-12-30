@@ -278,7 +278,7 @@ async def list_tasks(
     if pagination == "cursor":
         from openviking.service.task.pagination import decode_cursor, encode_cursor, page_scope
 
-        filters = {
+        filters: dict[str, Any] = {
             "task_type": task_type,
             "status": status,
             "resource_id": resource_id,
@@ -321,7 +321,7 @@ async def list_tasks(
             resource_id=resource_id,
             limit=limit,
             include_internal=include_internal,
-            **watch_filter,
+            watch_task_id=watch_task_id,
         )
     elif _ctx.role == Role.ROOT:
         system_tasks = await tracker.list_tasks(
