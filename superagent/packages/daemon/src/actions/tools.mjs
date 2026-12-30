@@ -199,9 +199,9 @@ const TIMER_SCHEDULE = {
 };
 const TIMER_DELIVERY = {
   type: 'object', required: ['mode'], additionalProperties: false,
-  description: 'Use {"mode":"owner"} for the owner or {"mode":"chat","source":"lark","chat_id":"oc_..."} for a specific chat. Targets the chat, not a thread. Do not pass a tool call.',
+  description: 'Use {"mode":"owner"} for the owner, {"mode":"chat","source":"lark","chat_id":"oc_..."} for a specific chat, or {"mode":"team_dm"} when each run decides which people to message directly (Lark only). A chat target is the whole chat, not a thread. Do not pass a tool call.',
   properties: {
-    mode: { type: 'string', enum: ['owner', 'chat'] },
+    mode: { type: 'string', enum: ['owner', 'chat', 'team_dm'] },
     source: { type: 'string', minLength: 1, description: 'Required for chat. Copy the target connector from trusted context.' },
     chat_id: { type: 'string', minLength: 1, description: 'Required for chat. Copy the full target chat= value.' },
   },
@@ -210,7 +210,7 @@ const TIMER_DELIVERY = {
 // messages give only the field (see validateInput).
 const TIMER_INSTANT_NOTE = (field) => () => `${field} must be a valid ISO 8601 date and time: 2030-01-02T09:00:00 is local time in the schedule time zone; 2030-01-02T09:00:00+08:00 or 2030-01-02T01:00:00Z is that exact instant.`;
 const TIMER_NOTES = {
-  'delivery.mode': () => 'delivery.mode must be "owner" or "chat": {"mode":"owner"} reaches the owner; {"mode":"chat","source":"lark","chat_id":"oc_..."} reaches that chat.',
+  'delivery.mode': () => 'delivery.mode must be "owner", "chat" or "team_dm": {"mode":"owner"} reaches the owner; {"mode":"chat","source":"lark","chat_id":"oc_..."} reaches that chat; {"mode":"team_dm"} messages people directly on Lark.',
   'schedule.run_at': TIMER_INSTANT_NOTE('schedule.run_at'),
   'schedule.anchor_at': TIMER_INSTANT_NOTE('schedule.anchor_at'),
 };
@@ -229,10 +229,11 @@ export const TOOLS = [
     description: 'Start one new bot message in a chat, outside any thread: exactly one of markdown, file_path, file_key, sticker, card, or choices. Use a full chat id from daemon-authenticated metadata or list_chats. Never answer a thread= message with it: reply to its message_id= with reply_in_thread instead. choices returns immediately; the answer arrives later as authenticated card input. The decision must be a chat message; a non-chat event (email, calendar, issue, ...) can only notify_owner. Follow the system\'s decision and task-report delivery protocols, only when the user asked for the delivery or a requested follow-up is due.',
     inputSchema: schema({
       source: SOURCE,
-      chat_id: { type: 'string', pattern: ID, description: 'Full chat id (the chat= value). Never guess or shorten.' },
+      chat_id: { type: 'string', pattern: ID, description: 'Full chat id (the chat= value). Never guess or shorten. Required unless user_id is given.' },
+      user_id: { type: 'string', pattern: LARK_SENDER_ID.source, description: 'Only for a due timer with delivery mode team_dm, instead of chat_id: the Lark open_id (ou_...) of the person to message directly. Never guess it.' },
       ...CONTENT_PROPERTIES, ...MENTIONS,
       ...DELIVERY_FIELDS, idempotency_key: IDEMPOTENCY, ...INTERIM,
-    }, ['chat_id', 'decision_id']),
+    }, ['decision_id']),
     workersInput: TASK_IDS,
     annotations: WRITE,
   },

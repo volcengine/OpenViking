@@ -506,6 +506,9 @@ function deliveryText(delivery) {
     const target = delivery.source === 'lark' ? `Lark chat ${delivery.chat_id}` : `${delivery.source ?? 'chat'} ${delivery.chat_id}`;
     return `Delivery target: if this task requires a message, send its final result to ${target}.`;
   }
+  if (delivery?.mode === 'team_dm') {
+    return 'Delivery target: message each person this task calls for directly, using send_message with source=lark and user_id=<their open_id, ou_...>. Take the open_id from trusted records; if it is missing, tell the owner with notify_owner instead of guessing. For several people, send each message first, then finish with a reason.';
+  }
   return 'Delivery target: if this task requires a message, send its final result to the owner.';
 }
 

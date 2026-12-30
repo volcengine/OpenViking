@@ -159,7 +159,7 @@ describe('owner authorization for timer tools', () => {
     const { service, call, acceptChat, repository, wakeups } = setup(t);
     const { schedule, delivery } = service.tools().find(tool => tool.name === 'timer').inputSchema.properties;
     assert.deepEqual(delivery.required, ['mode']);
-    assert.deepEqual(delivery.properties.mode.enum, ['owner', 'chat']);
+    assert.deepEqual(delivery.properties.mode.enum, ['owner', 'chat', 'team_dm']);
     assert.deepEqual(schedule.required, ['type']);
     assert.deepEqual(schedule.properties.type.enum, ['once', 'interval', 'daily', 'weekly']);
     for (const alias of ['day_of_week', 'days_of_week']) assert.match(schedule.properties[alias].description, /Sunday = 0/);
@@ -174,7 +174,7 @@ describe('owner authorization for timer tools', () => {
       await assert.rejects(create(invalid), { code: 'invalid_input' });
     }
     await assert.rejects(create(target), {
-      code: 'invalid_input', message: /^delivery\.mode must be "owner" or "chat": \{"mode":"owner"\} reaches the owner/,
+      code: 'invalid_input', message: /^delivery\.mode must be "owner", "chat" or "team_dm": \{"mode":"owner"\} reaches the owner/,
     });
     await assert.rejects(create({ mode: 'chat', ...target, thread_id: 'omt_123' }),
       { code: 'invalid_input', message: 'unknown field: delivery.thread_id' });

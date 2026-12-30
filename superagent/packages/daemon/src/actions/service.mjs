@@ -1581,9 +1581,17 @@ export class ActionService {
     }
   }
 
-  authorizeTimerDelivery(fence, { connector, action, chatId = null, toOwner = false }) {
+  authorizeTimerDelivery(fence, { connector, action, chatId = null, userId = null, toOwner = false }) {
     const delivery = timerDelivery(fence);
+    // A direct message by user id exists only for a timer the owner set up for it.
+    if (userId && delivery?.mode !== 'team_dm') {
+      throw blocked('timer_delivery_target', `Delivery blocked: user_id is only for a timer whose delivery mode is "team_dm". ${NO_ACTION}`);
+    }
     if (!delivery) return;
+    if (delivery.mode === 'team_dm') {
+      if (toOwner || (userId && this.manifest(connector)?.name === 'lark')) return;
+      throw blocked('timer_delivery_target', `Delivery blocked: this timer occurrence is configured for direct messages. Use send_message with a Lark user_id, or notify_owner. ${NO_ACTION}`);
+    }
     if (delivery.mode === 'owner') {
       if (toOwner) return;
       throw blocked('timer_delivery_target', `Delivery blocked: this timer occurrence is configured for the owner. Use notify_owner. ${NO_ACTION}`);
@@ -1843,6 +1851,8 @@ export class ActionService {
   }
 
   async sendMessage(input, caller) {
+    const userId = input.user_id ?? null;
+    if (Boolean(input.chat_id) === Boolean(userId)) throw blocked('invalid_input', `Pass exactly one of chat_id or user_id. ${NO_ACTION}`);
     const connector = this.route(caller, 'message.send', 'actions', input.source, { chatId: input.chat_id });
     const spec = this.actionSpec(connector, 'message.send', input.chat_id);
     if (!spec) {
@@ -1850,30 +1860,30 @@ export class ActionService {
     }
     const fence = this.fence(input, caller);
     this.authorize(fence);
-    this.authorizeTimerDelivery(fence, { connector, action: 'message.send', chatId: input.chat_id });
+    this.authorizeTimerDelivery(fence, { connector, action: 'message.send', chatId: input.chat_id, userId });
     // A plain send lands in the chat's main conversation.
     const interim = this.interim(input, caller, fence, connector,
       conversationKeyFor(connector, { tenant_id: fence.tenant_key, id: input.chat_id }), spec);
     this.assertStaysInThread(fence, connector, input.chat_id);
     const responseTo = this.attribution(caller, input.response_to_id, fence);
-    const content = await this.content(input, connector, 'message.send', { chatId: input.chat_id, fence, caller });
+    const content = await this.content(input, connector, 'message.send', { chatId: input.chat_id, fence, caller, ...(userId ? { answerer: userId } : {}) });
     try {
       const result = await this.deliver({
         caller, connector, action: 'message.send',
-        input: { chat_id: input.chat_id, content: content.payload },
-        key: this.key(input.idempotency_key, 'send', connector, deliveryRef(fence), deliveryRef(responseTo), input.chat_id, content.canonical),
+        input: { ...(userId ? { user_id: userId } : { chat_id: input.chat_id }), content: content.payload },
+        key: this.key(input.idempotency_key, 'send', connector, deliveryRef(fence), deliveryRef(responseTo), userId ?? input.chat_id, content.canonical),
         summary: content.summary, journalText: content.journalText,
         scope: { chatId: input.chat_id, convKey: responseTo.conv_key },
         fence,
         inboundSeq: responseTo.seq,
-        metadata: interim ? { interim: true } : {},
+        metadata: userId ? { notify: userId, decisionEvent: fence.event_id } : interim ? { interim: true } : {},
         final: !interim,
       });
       const warning = this.rememberCard(content, result, { connector, chatId: input.chat_id, seen: [fence] });
       if (!result.dry_run && !interim && caller.covers.some((row) => row.seq === fence.seq)) {
         await this.clearTemporaryReaction(fence.conv_key);
       }
-      return this.deliveryResult(result, `message to chat_id=${input.chat_id}`, warning);
+      return this.deliveryResult(result, userId ? `direct message to user_id=${userId}` : `message to chat_id=${input.chat_id}`, warning);
     } finally {
       content.cleanup();
     }
@@ -2653,16 +2663,16 @@ export class ActionService {
   normalizeDelivery(delivery) {
     const value = delivery && typeof delivery === 'object' && !Array.isArray(delivery) ? delivery : null;
     if (!value) throw blocked('invalid_input', 'delivery must be an object');
-    if (value.mode === 'owner') {
+    if (value.mode === 'owner' || value.mode === 'team_dm') {
       if (value.source !== undefined || value.chat_id !== undefined) {
         throw blocked('invalid_input', 'delivery.source and delivery.chat_id are only valid for mode "chat"');
       }
-      return { mode: 'owner' };
+      return { mode: value.mode };
     }
     if (value.mode === 'chat' && typeof value.source === 'string' && typeof value.chat_id === 'string' && value.chat_id) {
       return { mode: 'chat', source: value.source, chat_id: value.chat_id };
     }
-    throw blocked('invalid_input', 'delivery must be {mode:"owner"} or {mode:"chat", source, chat_id}');
+    throw blocked('invalid_input', 'delivery must be {mode:"owner"}, {mode:"team_dm"} or {mode:"chat", source, chat_id}');
   }
 
   async createTimer(input, caller) {
