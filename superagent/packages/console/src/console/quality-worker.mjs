@@ -137,7 +137,7 @@ function scan(reader) {
     .sort((a,b) => a.rank.localeCompare(b.rank)).slice(0,auditLimit)
     .map(({seq}) => ({...sample(seq),audit:true}));
   const counts = ruleCounts(flags.values());
-  return { start,end,archive,audit,coverage:lifecycle.counters,
+  return { start,end,archive,audit,coverage:lifecycle.counters,latency:lifecycle.latency(),
     messages:messages.size,assigned:tasks.size,reminded:nudges.size,
     counts,candidates:flags.size,controls:controls.size,handback,reports,search,turns:summarize(turns),rows,
     // A persisted event is stronger evidence than a schema-version heuristic.

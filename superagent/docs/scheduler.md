@@ -244,9 +244,16 @@ pull request, a document), and it takes only what is about that result:
   how it ended, with the summary and answer of its last real round (not of an
   earlier round handed back too). The router
   decides on the handed-back lines as new inputs.
-- **One request, one live task.** `task_create` refuses a line a live task
-  already holds as part of its request; `task_route` refuses lines from another
-  chat than the task's unless the owner wrote them.
+- **Assignments.** By default, creation rejects an input held by a live task. An exact create
+  replay returns its task ID even after completion. An explicitly independent
+  item can use a stable `work_key` on a single trigger. The pair of original
+  sequence and key is unique. A different request with that key is rejected.
+  Use distinct, narrow titles so each worker knows its part of the original
+  request. Keep writes to one resource in one task. Use `follows` for a
+  separate dependent result once the parent has supplied it. Keys do not
+  increase capacity, grant permission or change the owner-only cross-chat rule.
+  A replay of one unkeyed pre-upgrade request can reuse a completed task
+  only when its original input and plain assignment match uniquely.
 - **Live input for workers.** New task inputs reach a working worker within a
   step instead of after its turn. Nothing is pushed: the worker's own runtime
   pulls them (`task_check` under the worker's authority) at two points, after a
@@ -615,6 +622,21 @@ are needed in the request.
   A profile disabled at startup for a missing file stops its tasks the same
   way until the file is restored.
 
+### Measuring delivery
+
+The quality view measures first substantive replies, first confirmed reports
+and completion from the same request receipt time. The first reply metric
+counts an agent message to the requester, excluding reactions and private
+owner notices.
+
+The console measures assignment, queue, execution, relay and transport
+times per round where timestamps exist. Completion requires confirmed results
+for every observed, non-returned item in the window. Owner notices do not
+qualify. The task timeline still shows the status of a bound owner notice.
+The slow-reply rule uses the same first
+substantive reply as the latency table. It flags replies sent at least
+two minutes after receipt.
+
 ### Slots
 
 `OV_SUPERAGENT_WORKER_SLOTS` worker turns run at once (3 by default), plus up
@@ -786,11 +808,21 @@ erase its receipt. Failed writes retry automatically and pending deliveries are
 recovered at startup, without rerunning the worker. Task reports in the inbox
 do not expire under the incoming-event age limit.
 
-A report is **settled** when the router answers for its task, not when it was
-shown: a final delivery or `stay_silent` that names the task (`task_ids`,
-offered on those tools only with this scheduler) or is made on its origin. An
-answer to a later input of the task settles nothing, since it may be an
-acknowledgement. Each report carries a receipt (`task-report:<id>`) that the
+A final delivery or `stay_silent` settles only the selected reports. Use
+`task_ids` for a shared request, even if only one worker has finished.
+To select a particular result from a task with several reports, include
+its `report_ids` as well. The router can omit the report ID for a unique
+answer to a resolved question or a confirmed catch-up draft when the
+worker received the input being answered. A later message can be the
+freshness fence without becoming the answer's source. An unnamed reply
+on an unambiguous origin can settle that report. Acknowledging a later
+input alone does not settle it.
+
+The outbox reservation, report bindings and required decisions commit
+together before the connector runs. A reservation prevents another offer
+but does not prove delivery. If the outcome is uncertain, verify the
+receipt before taking further action. Changing a caller label does not
+clear a hold. Each report carries a receipt (`task-report:<id>`) that the
 runtimes return when a router turn ends:
 
 - a finished turn that left it unsettled offers it once more, marked

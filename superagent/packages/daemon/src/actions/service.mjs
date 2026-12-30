@@ -30,6 +30,7 @@ import { WORKER_RUNTIMES } from '../worker-executor.mjs';
 import { larkMessageReads } from '../conversation-policy.mjs';
 import { SCAN_TITLE, cleanSubject, scanStartLines, writeSoulSubject } from '../onboarding.mjs';
 import { RouterToolBudget } from '../router-tool-budget.mjs';
+import { uncertainReportReply } from '../task-delivery.mjs';
 import { getRuntimeDefinition, staticModelEntries } from '../runtime-catalog.mjs';
 import { sanitizeMemberName } from '../roster.mjs';
 import { listedModel, workerModelProblem } from '../worker-profiles.mjs';
@@ -536,7 +537,7 @@ export class ActionService {
     return this.tasks;
   }
 
-  async taskCreate(input) {
+  async taskCreate(input, caller) {
     const tasks = this.requireTasks();
     const rows = this.taskInputs(input.trigger_ids, input.decision_instance);
     // The runtime, model and effort asked for this task's worker, over the
@@ -562,23 +563,44 @@ export class ActionService {
     if (!profile && asking && !this.isOwnerEvent(this.store.inboundBySeq(rows[0].seq) ?? {})) {
       throw blocked('not_owner', `Not created: only the owner may choose a task's worker runtime, model or effort, and this request is not the owner's. Create the task without them, and tell the person their choice is not applied. ${NO_ACTION}`);
     }
+    const workKey = input.work_key ?? null;
+    if (workKey && rows.length !== 1) throw blocked('invalid_input', 'work_key needs exactly one trigger.');
+    const requestKey = actionKey('assignment', rows.map(row => row.seq), input.title, input.note ?? '',
+      input.report_to_owner === true, input.follows, input.worker_profile, input.runtime, input.model, input.effort);
+    const replay = () => {
+      const prior = tasks.assignment(rows[0].seq, workKey, requestKey)
+        ?? (rows.length === 1 && !workKey && !asking && !input.worker_profile && !input.follows
+          ? tasks.legacyAssignment(rows[0].seq, input) : null);
+      if (!prior) return null;
+      if ((prior.request_key != null && prior.request_key !== requestKey) || (workKey && workKey !== prior.work_key)) {
+        throw blocked('task_exists', `The assignment conflicts with ${prior.id}. Keep its work_key and route changes to that task.`);
+      }
+      return { text: `Already assigned to ${prior.id} (${prior.status}). No new work started.`,
+        data: { task_id: prior.id, status: prior.status, duplicate: true } };
+    };
+    // A replay needs no live worker. Recheck after asynchronous selection
+    // in case a concurrent request created the assignment in the meantime.
+    const existing = replay();
+    if (existing) return existing;
     let worker = await this.resolveWorker(selection);
+    this.assertAuthority(caller.authority);
     if (profile) {
       notRun = worker.problem ? profileProblem(profile, worker) : null;
       this.profileOutage(profile.id, notRun);
       if (notRun) {
         profile = null;
         worker = await this.resolveWorker();
+        this.assertAuthority(caller.authority);
       }
     } else if (notRun) {
       this.profileOutage(input.worker_profile, notRun);
     }
+    const concurrent = replay();
+    if (concurrent) return concurrent;
     if (worker.problem) throw workerRefusal(worker);
     const { askedRuntime, runtime, model, effort } = worker;
-    // One request, one task: a line a live task already holds as its request
-    // or a follow-up is not started a second time.
     for (const row of rows) {
-      const holder = tasks.liveHolder(row.seq);
+      const holder = tasks.liveHolder(row.seq, workKey);
       if (holder) {
         const routeHint = isCompactTools(this.config) ? 'task(action="route")' : 'task_route';
         throw blocked('task_exists', `Not created: event=${row.event_id} is already part of ${holder}, which is still working on it. Leave it there, or ${routeHint} other lines to it. ${NO_ACTION}`);
@@ -587,8 +609,11 @@ export class ActionService {
     if (input.follows && !tasks.get(input.follows)) {
       throw blocked('unknown_task', `No task ${input.follows} to follow. ${NO_ACTION} Use a task ID from task_list or omit follows for independent work.`);
     }
+    if (workKey && input.follows && tasks.get(input.follows).status !== 'done') {
+      throw blocked('task_exists', `Wait for ${input.follows} to finish before assigning work that depends on it.`);
+    }
     const requester = senderLabel(this.store.inboundBySeq(rows[0].seq));
-    const task = tasks.create({ rows, title: input.title, note: input.note ?? '', reportToOwner: input.report_to_owner === true,
+    const task = tasks.create({ rows, workKey, requestKey, title: input.title, note: input.note ?? '', reportToOwner: input.report_to_owner === true,
       leads: input.leads ?? '', requester, runtime, parent: input.follows ?? null,
       model: model || null, effort: effort || null, askedRuntime: askedRuntime || null, workerProfile: profile?.id ?? null });
     this.routedDecisions(rows);
@@ -993,6 +1018,8 @@ export class ActionService {
       }
       const taskIds = Array.isArray(effectiveInput.task_ids) ? [...new Set(effectiveInput.task_ids)] : [];
       caller.taskIds = taskIds;
+      caller.reportIds = effectiveInput.report_ids;
+      if (caller.reportIds && !taskIds.length) throw blocked('invalid_input', 'Include task_ids with report_ids.');
       if (taskIds.length && this.tasks && name !== 'stay_silent') {
         const working = this.tasks.working(taskIds);
         if (working.length) {
@@ -1000,12 +1027,6 @@ export class ActionService {
         }
       }
       let result = await this[HANDLERS[name]](effectiveInput, caller);
-      // A delivery settles reports as it enters the outbox (settleDecision).
-      if (this.tasks && silence) {
-        const settled = this.tasks.settleReports({ taskIds, seqs: caller.covers.map((row) => row.seq),
-          by: name, outboxId: null });
-        if (settled) trace.settledReports = settled;
-      }
       // Only a call that changed nothing says STOP: a success after a refused
       // attempt (decision_ambiguous fixed with decision_instance) is a fix.
       if (silence && result.data?.duplicate) {
@@ -1383,24 +1404,22 @@ export class ActionService {
   // did decide, and a nudge must not invite a resend. Kept after a loop stop:
   // the ledger tells the inputs that were answered from those the stopped
   // turn left behind.
-  settleDecision(caller, fence, final) {
+  settleDecision(caller, fence, final, { required = false } = {}) {
     if (!caller.authority || !fence || !final) return;
     try {
       const covers = caller.covers ?? [fence];
       for (const row of covers) {
-        const { created, previous } = this.store.recordDecision({ row, outcome: 'delivered', coveredBy: this.coveredBy(row, fence) });
+        const { created, previous, row: decision } = this.store.recordDecision({
+          row, outcome: 'delivered', coveredBy: this.coveredBy(row, fence),
+        });
+        if (required && decision?.outcome !== 'delivered') throw new Error('Report decision was not recorded.');
         if (created && previous === 'silent') caller.trace.overrode = 'silent';
       }
       if (covers.length !== 1 || covers[0].seq !== fence.seq) caller.trace.covers = covers.length;
-      if (this.tasks && SETTLING.has(caller.trace.tool) && caller.trace.outboxId != null) {
-        const settled = this.tasks.settleReports({
-          taskIds: caller.taskIds, seqs: covers.map((row) => row.seq),
-          by: caller.trace.tool, outboxId: caller.trace.outboxId,
-        });
-        if (settled) caller.trace.settledReports = settled;
-      }
     } catch (error) {
-      // Bookkeeping only: it must never stop the delivery itself.
+      // Named and inferred report decisions commit with the reservation.
+      // Ordinary deliveries retain the existing best-effort bookkeeping.
+      if (required) throw error;
       this.logger.warn('decision_record_failed', { error: safeError(error) });
     }
   }
@@ -1418,6 +1437,23 @@ export class ActionService {
     if (!single) caller.trace.covers = covers.length;
     const delivered = (other) => this.store.decisionFor(other.connector_instance, other.event_id)?.outcome === 'delivered';
     const open = covers.filter((other) => !delivered(other));
+    // One input may already be decided while another of its reports is
+    // still offered. Resolve and record both before awaiting any cleanup.
+    const recorded = this.store.transaction(() => {
+      if (this.tasks) {
+        const reports = this.tasks.reportTargets({ taskIds: caller.taskIds, reportIds: caller.reportIds,
+          seqs: covers.map(other => other.seq), by: 'stay_silent', strict: true });
+        const settled = this.tasks.bindReports(reports, { final: true, by: 'stay_silent' });
+        if (settled) caller.trace.settledReports = settled;
+      }
+      return open.filter((other) => this.store.recordDecision({
+        row: other, outcome: 'silent', coveredBy: this.coveredBy(other, row),
+      }).created);
+    });
+    if (recorded.length === 0 && caller.trace.settledReports) {
+      return { text: 'Silence recorded for the selected reports. Existing input decisions are unchanged.',
+        data: { settled_reports: caller.trace.settledReports } };
+    }
     if (open.length === 0) {
       return { text: `A delivery is already recorded for ${single ? 'this input' : 'every input it covers'}; nothing to change. Do not call stay_silent for it.`, data: { duplicate: true, delivered: true } };
     }
@@ -1426,7 +1462,6 @@ export class ActionService {
     if (superseded) caller.trace.newerSeq = newerSeq;
     caller.trace.superseded = superseded;
     const reason = input.reason ? redactSensitive(input.reason).trim() || null : null;
-    const recorded = open.filter((other) => this.store.recordDecision({ row: other, outcome: 'silent', coveredBy: this.coveredBy(other, row) }).created);
     if (recorded.length === 0) {
       return { text: `Already recorded: nothing is sent for ${single ? 'this input' : 'the inputs it covers'}. Do not call stay_silent again for ${single ? 'it' : 'them'}.`, data: { duplicate: true } };
     }
@@ -1565,6 +1600,7 @@ export class ActionService {
       const rows = this.store.acceptedMessageEvents(implicit.messageId, fence.connector_instance);
       if (rows.length === 1 && inScope(rows[0])) [responseTo] = rows;
     }
+    caller.attributed = explicit !== undefined || caller.covers != null || responseTo.seq === fence.seq;
     caller.trace.responseSeq = responseTo.seq;
     caller.covers ??= [responseTo];
     return responseTo;
@@ -1730,7 +1766,7 @@ export class ActionService {
   }
 
   async deliver({
-    caller, connector, action, input, key, summary, journalText, scope, fence = null, inboundSeq = null, metadata = {}, final = true,
+    caller, connector, action, input, key, reportKey, summary, journalText, scope, fence = null, inboundSeq = null, metadata = {}, final = true,
   }) {
     // Preparing the content may have awaited (a mention lookup), and a newer
     // message or a runtime switch could have landed meanwhile. Re-check right
@@ -1753,18 +1789,51 @@ export class ActionService {
         `Delivery blocked: the ${connector} connector is temporarily unavailable and reconnects on its own. ${NO_ACTION}`);
     }
     const spec = this.actionSpec(connector, action, scope.chatId) ?? {};
-    const reportIds = caller.taskIds?.length && this.tasks && (action === 'message.send' || action === 'message.reply')
-      ? this.tasks.checkReportDelivery(caller.taskIds, (caller.covers ?? []).map((row) => row.seq), scope) : [];
-    // A new inbound changes the freshness fence, but not an identical report part.
+    // An approval card or numbered draft goes to the owner. The later
+    // approval is the only action that may send the mail itself.
+    const by = metadata.approval ? 'notify_owner' : caller.trace.tool;
+    const canSettle = caller.authority && fence && SETTLING.has(by);
+    const select = this.tasks && canSettle && (final || caller.taskIds?.length);
+    const reportScope = { ...scope, connector, decisionScope: fence?.scope_key,
+      responseSeq: caller.attributed ? inboundSeq : null, payload: input, inThread: input.reply_in_thread };
+    const reports = select ? this.tasks.reportTargets({
+      taskIds: caller.taskIds, reportIds: caller.reportIds, by, strict: true,
+      scope: reportScope,
+      seqs: (caller.covers ?? [fence]).map(row => row.seq),
+    }) : [];
+    const reportIds = reports.map(row => row.id);
+    // A retry can drop the task IDs or caller's optional label.
+    if (canSettle && uncertainReportReply(this.store.db, {
+      connector, key, reportKey, reportIds, named: Boolean(caller.taskIds?.length),
+      action, input, inboundSeq, convKey: scope.convKey ?? null,
+    })) {
+      throw blocked('uncertain_not_retried', `This report may already have arrived. Verify delivery before proceeding. ${NO_ACTION}`);
+    }
+    if (reportIds.length) metadata = { ...metadata, reportKey };
     if (metadata.interim && reportIds.length) {
       key = actionKey('report-part', reportIds, connector, scope.convKey, action, input);
-      metadata = { ...metadata, reportIds };
     }
+    if (metadata.interim && reportIds.length) metadata = { ...metadata, reportIds };
+    // Keep the ordinary key for a retry with or without task_ids. Only
+    // disambiguate a known sibling. An unbound reply can predate the
+    // report and must neither be sent twice nor acquire it retroactively.
+    if (final && caller.taskIds?.length && reportIds.length) {
+      const prior = this.store.db.prepare(`SELECT o.id FROM outbox o
+        WHERE o.connector = ? AND o.idempotency_key = ? AND EXISTS (
+          SELECT 1 FROM task_report_deliveries d WHERE d.outbox_id = o.id
+        )`).get(connector, key);
+      if (prior && reports.some(row => row.outbox_id !== prior.id)) key = actionKey('task-result', reportIds, key);
+    }
+    let settled = 0;
     const reservation = this.store.reserveOutbox({
       connector, action, idempotencyKey: key, payload: input, summary,
-      caller: caller.authority ? 'agent' : 'daemon', retryUncertain: Boolean(spec.idempotent),
+      caller: caller.authority ? 'agent' : 'daemon', retryUncertain: Boolean(spec.idempotent) && !reports.length,
       chatId: scope.chatId ?? null, threadId: scope.threadId ?? null, convKey: scope.convKey ?? null,
       inboundSeq, runtimeToken: caller.authority ?? null, metadata,
+      onReserve: reports.length ? (outboxId) => {
+        settled = this.tasks.bindReports(reports, { outboxId, by, final });
+        if (settled) this.settleDecision(caller, fence, final, { required: true });
+      } : null,
     });
     caller.trace.outboxId = reservation.id;
     if (!reservation.claimed) {
@@ -1777,9 +1846,10 @@ export class ActionService {
       }
       throw reservation.status === 'PENDING'
         ? blocked('in_progress', `Delivery blocked: this identical action is still in progress. ${NO_ACTION}`)
-        : blocked('uncertain_not_retried', `Delivery blocked: this identical action was already attempted and its outcome is uncertain. ${NO_ACTION}`);
+        : blocked('uncertain_not_retried', `Delivery blocked: this identical action was already attempted and its outcome is uncertain. Verify delivery before proceeding. ${NO_ACTION}`);
     }
-    this.settleDecision(caller, fence, final);
+    if (settled) caller.trace.settledReports = settled;
+    else this.settleDecision(caller, fence, final);
     caller.trace.attempt = reservation.attempt;
     caller.trace.invoked = true;
     let result;
@@ -1852,8 +1922,8 @@ export class ActionService {
     this.authorize(fence);
     this.authorizeTimerDelivery(fence, { connector, action: 'message.send', chatId: input.chat_id });
     // A plain send lands in the chat's main conversation.
-    const interim = this.interim(input, caller, fence, connector,
-      conversationKeyFor(connector, { tenant_id: fence.tenant_key, id: input.chat_id }), spec);
+    const convKey = conversationKeyFor(connector, { tenant_id: fence.tenant_key, id: input.chat_id });
+    const interim = this.interim(input, caller, fence, connector, convKey, spec);
     this.assertStaysInThread(fence, connector, input.chat_id);
     const responseTo = this.attribution(caller, input.response_to_id, fence);
     const content = await this.content(input, connector, 'message.send', { chatId: input.chat_id, fence, caller });
@@ -1861,9 +1931,9 @@ export class ActionService {
       const result = await this.deliver({
         caller, connector, action: 'message.send',
         input: { chat_id: input.chat_id, content: content.payload },
-        key: this.key(input.idempotency_key, 'send', connector, deliveryRef(fence), deliveryRef(responseTo), input.chat_id, content.canonical),
+        ...this.deliveryKeys(input.idempotency_key, 'send', connector, deliveryRef(fence), deliveryRef(responseTo), input.chat_id, content.canonical),
         summary: content.summary, journalText: content.journalText,
-        scope: { chatId: input.chat_id, convKey: responseTo.conv_key },
+        scope: { chatId: input.chat_id, convKey },
         fence,
         inboundSeq: responseTo.seq,
         metadata: interim ? { interim: true } : {},
@@ -1890,9 +1960,9 @@ export class ActionService {
       const result = await this.deliver({
         caller, connector, action: 'message.send',
         input: { ...owner.target, content: content.payload },
-        key: this.key(input.idempotency_key, 'notify', connector, deliveryRef(fence), deliveryRef(responseTo), owner.id, content.canonical),
+        ...this.deliveryKeys(input.idempotency_key, 'notify', connector, deliveryRef(fence), deliveryRef(responseTo), owner.id, content.canonical),
         summary: content.summary, journalText: content.journalText,
-        scope: {},
+        scope: { owner: owner.id },
         fence,
         inboundSeq: responseTo.seq,
         metadata: { notify: 'owner', decisionEvent: fence.event_id },
@@ -1930,10 +2000,12 @@ export class ActionService {
       const result = await this.deliver({
         caller, connector, action: 'message.reply',
         input: { message_id: input.message_id, content: content.payload, reply_in_thread: inThread },
-        key: this.key(input.idempotency_key, 'reply', connector, deliveryRef(fence), deliveryRef(responseTo),
+        ...this.deliveryKeys(input.idempotency_key, 'reply', connector, deliveryRef(fence), deliveryRef(responseTo),
           input.message_id, inThread, content.canonical),
         summary: content.summary, journalText: content.journalText,
-        scope: { chatId, threadId: target?.thread_id ?? null, convKey: target ? target.conv_key : responseTo.conv_key },
+        scope: { chatId, threadId: target?.thread_id ?? null, convKey: target ? target.conv_key : responseTo.conv_key,
+          messageId: input.message_id, unknown: !target,
+          requiresThread: Boolean(target?.thread_id && this.manifest(connector)?.name === 'lark') },
         fence,
         inboundSeq: responseTo.seq,
         // Non-chat history is rendered from the event it answers.
@@ -1995,10 +2067,11 @@ export class ActionService {
       to: reply.to, subject: reply.subject, responseSeq: responseTo.seq,
       ...(typeof reply.from === 'string' ? { from: reply.from } : {}),
     };
-    const key = this.key(input.idempotency_key, 'approval', connector, eventRef(fence), input.message_id, draftText);
-    const delivery = { caller, connector: im, action: 'message.send', key,
+    const delivery = { caller, connector: im, action: 'message.send',
+      ...this.deliveryKeys(input.idempotency_key, 'approval', connector, eventRef(fence), input.message_id, draftText),
       summary: `[mail reply draft for the owner to approve] ${draftText}`,
-      scope: {}, fence, inboundSeq: responseTo.seq, metadata: { notify: 'owner', decisionEvent: fence.event_id, approval: true } };
+      scope: { approvalSeq: target.seq }, fence, inboundSeq: responseTo.seq,
+      metadata: { notify: 'owner', decisionEvent: fence.event_id, approval: true } };
     if (!byCard) return this.proposeByMessage({ delivery, draft, im, owner });
     const question = approvalQuestion(draft, owner.id);
     const result = await this.deliver({
@@ -2157,7 +2230,7 @@ export class ActionService {
     const result = await this.deliver({
       caller, connector, action: 'message.react',
       input: { message_id: input.message_id, emoji_type: input.emoji_type },
-      key: this.key(null, 'reaction', connector, eventRef(fence), eventRef(responseTo), input.message_id, input.emoji_type, temporary),
+      key: actionKey('reaction', connector, eventRef(fence), eventRef(responseTo), input.message_id, input.emoji_type, temporary),
       summary: `[reaction ${input.emoji_type}]`,
       scope: { chatId: target?.chat_id ?? fence.chat_id, threadId: target?.thread_id ?? null, convKey: responseTo.conv_key },
       fence,
@@ -2189,7 +2262,7 @@ export class ActionService {
     const result = await this.deliver({
       caller, connector, action: 'message.retract',
       input: { message_id: input.message_id },
-      key: this.key(null, 'retract', connector, input.message_id),
+      key: actionKey('retract', connector, input.message_id),
       summary: '[message retracted]',
       scope: { chatId: target?.chat_id ?? null, convKey: target?.conv_key ?? null },
       fence,
@@ -2198,11 +2271,11 @@ export class ActionService {
     return this.deliveryResult(result, `retraction of message_id=${input.message_id}`);
   }
 
-  key(requested, ...parts) {
-    const canonical = actionKey(...parts);
-    // A caller label is bound to the payload, so reusing one label for two
-    // different messages cannot make the provider collapse the second.
-    return requested ? actionKey('caller', requested, canonical) : canonical;
+  deliveryKeys(requested, ...parts) {
+    // Labels still distinguish provider requests, but cannot clear a hold
+    // on the same report content, decision and destination.
+    const reportKey = actionKey(...parts);
+    return { reportKey, key: requested ? actionKey('caller', requested, reportKey) : reportKey };
   }
 
   deliveryResult(result, what, warning = null) {

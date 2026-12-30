@@ -3,7 +3,7 @@
 
 // Only emit counts, identifiers and elapsed times. Error summaries can contain
 // command inputs, provider responses or credentials.
-import { scopeOf, timedOut } from './quality-facts.mjs';
+import { reportStatusSql, scopeOf, timedOut } from './quality-facts.mjs';
 
 const minute = 60000;
 const has = (columns,table,keys) => keys.every((k) => columns(table).has(k));
@@ -27,7 +27,8 @@ function roundIndex({db,columns,start,end,flag,unavailable}) {
   if (!columns('tasks').has('asked_refused')) unavailable.push('settingRefused');
   const state = has(columns,'tasks',['id','round','status']);
   const reports = has(columns,'task_reports',['id','round','task_id','state','created_at_ms'])
-    && has(columns,'task_report_deliveries',['report_id','outbox_id','settled_by']);
+    && has(columns,'task_report_deliveries',['report_id','outbox_id','settled_by'])
+    && has(columns,'outbox',['id','status','action','sent_at_ms']);
   if (!state) unavailable.push('runningLong');
   if (!reports) unavailable.push('reportUncertain','finalSlow');
   const rows = db.prepare(`SELECT r.task_id task,r.round,r.origin_seq seq,r.opened_at_ms opened,
@@ -50,22 +51,71 @@ function roundIndex({db,columns,start,end,flag,unavailable}) {
   }
   if (reports) {
     const reportRows = db.prepare(`SELECT p.task_id task,p.round,p.id report,p.created_at_ms created,
-      d.settled_by,d.outbox_id,o.status,o.action,o.sent_at_ms sent
+      d.outbox_id,${reportStatusSql(columns)} AS status,o.sent_at_ms sent,
+      ${columns('outbox').has('created_at_ms') ? 'o.created_at_ms' : 'NULL'} queued
       FROM task_reports p JOIN task_report_deliveries d ON p.id=d.report_id
       LEFT JOIN outbox o ON o.id=d.outbox_id
-      WHERE p.state='done' AND p.created_at_ms>=? AND p.created_at_ms<? ORDER BY p.id`);
+      WHERE p.state='done' ${columns('task_report_deliveries').has('ready') ? 'AND d.ready=1' : ''}
+        AND p.created_at_ms>=? AND p.created_at_ms<? ORDER BY p.id`);
     for (const p of reportRows.iterate(start,end)) {
       const r = index.get(p.task)?.find((v) => v.round === p.round);
       if (!r || r.outcome !== 'done' || r.ended == null || r.ended >= end) continue;
       const evidence = {task:r.task,round:r.round,report:p.report};
-      if (p.status === 'SENT' && ['message.reply','message.send'].includes(p.action)
-          && p.sent >= p.created && p.sent < end && p.settled_by !== 'notify_owner') {
-        r.sent = {id:p.outbox_id,at:p.sent};
+      // A later selected result can still be outstanding while an earlier
+      // catch-up report has already reached the chat.
+      r.created = p.created;
+      r.sent = null;
+      if (p.status === 'SENT' && Number.isFinite(p.sent) && p.sent >= p.created && p.sent < end) {
+        r.sent = {id:p.outbox_id,at:p.sent,queued:p.queued};
+        r.firstConfirmed = Math.min(r.firstConfirmed ?? p.sent,p.sent);
+        // Report IDs order the handoffs. The connector may confirm
+        // deliveries in a different order.
+        if (!r.lastConfirmed || p.sent > r.lastConfirmed.at) r.lastConfirmed = r.sent;
+      } else {
+        r.incomplete = true;
       }
       if (p.status === 'UNCERTAIN') flag(r.seq,'reportUncertain',evidence);
     }
   }
   return index;
+}
+
+// Stage samples are per round. User-facing milestones are per request,
+// so a split assignment cannot multiply a slow response or hide a missing
+// result. No synthetic zeroes for missing events or reversed timestamps.
+function latency(index,messages) {
+  const stages = { dispatch:[],queue:[],execution:[],relay:[],transport:[],firstReply:[],firstResult:[],complete:[] };
+  const requests = new Map();
+  function add(name,from,to) {
+    if (Number.isFinite(from) && Number.isFinite(to) && to >= from) stages[name].push(to-from);
+  }
+  for (const rounds of index.values()) for (const r of rounds) {
+    const m = messages.get(r.seq);
+    if (!m || m.sender_type !== 'user' || r.outcome === 'handed_back') continue;
+    if (!requests.has(r.seq)) requests.set(r.seq,[]);
+    requests.get(r.seq).push(r);
+    add('dispatch',m.received,r.opened);
+    add('queue',r.opened,r.started);
+    add('execution',r.started,r.created);
+    add('relay',r.created,r.sent?.queued);
+    add('transport',r.sent?.queued,r.sent?.at);
+  }
+  for (const [seq,rows] of requests) {
+    const m = messages.get(seq);
+    const confirmed = rows.filter(r => r.firstConfirmed >= m.received);
+    add('firstReply',m.received,m.firstContent?.at);
+    if (confirmed.length) add('firstResult',m.received,Math.min(...confirmed.map(r => r.firstConfirmed)));
+    if (confirmed.length === rows.length && rows.every(r => !r.incomplete)) {
+      add('complete',m.received,Math.max(...rows.map(r => r.lastConfirmed.at)));
+    }
+  }
+  const summary = {requests:requests.size};
+  for (const [name,values] of Object.entries(stages)) {
+    values.sort((a,b) => a-b);
+    const p = q => values[Math.ceil(values.length*q)-1] ?? null;
+    summary[name] = {count:values.length,p50:p(.5),p95:p(.95)};
+  }
+  return summary;
 }
 
 export function lifecycleSignals(ctx) {
@@ -79,6 +129,11 @@ export function lifecycleSignals(ctx) {
     if (a.kind === 'agent.loop_stopped') flag(a.seq,'loopStopped',a.id);
     if (a.kind === 'agent.fallback' && a.status === 'FAILED') flag(a.seq,'fallbackFailed',a.id);
     const worker = a.kind.startsWith('task.');
+    if (a.kind === 'task.turn_started') {
+      const round = index.get(d.task)?.find(r => r.round === d.round);
+      if (round && a.at >= round.opened && (round.ended == null || a.at <= round.ended)) round.started ??= a.at;
+      return;
+    }
     if (!a.kind.endsWith('.turn_completed') && a.kind !== 'task.runtime_switched' && a.kind !== 'task.asked_refused') return;
     const round = worker && index.get(d.task)?.findLast((r) => d.round != null ? r.round === d.round
       : r.opened <= a.at && (r.ended == null || a.at <= r.ended));
@@ -118,16 +173,18 @@ export function lifecycleSignals(ctx) {
     for (const rounds of index.values()) {
       for (const r of rounds) {
         const m = messages.get(r.seq);
-        if (!m || !r.sent || m.received > r.sent.at) continue;
-        if (r.sent.at-m.received >= 30*minute) flag(r.seq,'finalSlow',{task:r.task,round:r.round,
-          outbox:r.sent.id,minutes:Math.floor((r.sent.at-m.received)/minute)});
+        const last = r.lastConfirmed;
+        if (!m || !last || m.received > last.at) continue;
+        if (last.at-m.received >= 30*minute) flag(r.seq,'finalSlow',{task:r.task,round:r.round,
+          outbox:last.id,minutes:Math.floor((last.at-m.received)/minute)});
       }
     }
     const corrections = new Map();
     for (const m of messages.values()) {
       if (m.sender_type !== 'user') continue;
-      if (m.first && m.first.at - m.received >= 2*minute) {
-        flag(m.seq,'firstSlow',{outbox:m.first.id,seconds:Math.floor((m.first.at-m.received)/1000)});
+      const first = m.firstContent;
+      if (first && first.at - m.received >= 2*minute) {
+        flag(m.seq,'firstSlow',{outbox:first.id,seconds:Math.floor((first.at-m.received)/1000)});
       }
       if (!(m.mention || m.chat_type === 'p2p' || m.repliesToBot)) continue;
       const text = String(m.text ?? '').replace(/^(@\S+\s*)+/, '').trim();
@@ -148,5 +205,5 @@ export function lifecycleSignals(ctx) {
     if (!has(ctx.columns,'outbox',['caller','payload_json','connector'])) unavailable.push('firstSlow');
     if (!counters.compactions) unavailable.push('compactRepeat');
   }
-  return {observe,timings,counters};
+  return {observe,timings,counters,latency:() => latency(index,messages)};
 }

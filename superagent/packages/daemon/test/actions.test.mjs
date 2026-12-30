@@ -3018,6 +3018,28 @@ describe('workers scheduler', () => {
     return { tasks, turns };
   }
 
+  it('binds a mail task only to its own approval request without claiming an email send', async t => {
+    const { service, store, workspace, call, connectors } = setup(t, {
+      scheduler: 'workers', ids: ['lark', 'email'], profile: 'test-profile',
+      run: () => ({ message_id: 'om_approval_card', chat_id: 'oc_p2p12345678' }),
+    });
+    const { tasks, turns } = attachTasks(service, store, workspace);
+    const mail = store.ingest(mailEvent()).inbound;
+    const other = store.ingest(mailEvent({ uid: 8, thread: 'gmail:108' })).inbound;
+    const { data } = await call('task', { action: 'create', trigger_ids: [mail.eventId], title: 'Draft a reply' });
+    tasks.report(data.task_id, { state: 'done', draft: 'Thursday works' });
+    turns[0].finish({ text: '' });
+    await new Promise(resolve => setImmediate(resolve));
+    const draft = target => call('reply_message', { decision_id: mail.eventId, message_id: target.messageId,
+      markdown: 'Thursday works', task_ids: [data.task_id] });
+    await assert.rejects(draft(other), { code: 'ambiguous_report' });
+    const result = await draft(mail);
+    assert.match(result.text, /Nothing was sent yet/);
+    assert.deepEqual(connectors.calls.map(({ connector, action }) => [connector, action]), [['lark', 'message.send']]);
+    const binding = store.db.prepare('SELECT settled_by FROM task_report_deliveries WHERE report_id=1').get();
+    assert.equal(binding.settled_by, 'notify_owner');
+  });
+
   it('offers the router its task tools only with the workers scheduler; workers see only their own set', (t) => {
     const legacy = setup(t).service.tools().map((tool) => tool.name);
     assert.ok(!legacy.some((name) => name.startsWith('task_')));

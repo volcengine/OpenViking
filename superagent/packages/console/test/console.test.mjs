@@ -188,7 +188,8 @@ async function withConsole(callback, { onHealth = HEALTHY, larkRunner = null, fe
   } finally {
     await server.close();
     await new Promise((resolve) => health.close(resolve));
-    fs.rmSync(root, { recursive: true, force: true });
+    // Windows can briefly retain a handle after the server releases its test database.
+    await fs.promises.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 }
 
@@ -480,15 +481,39 @@ test('report handling, outbox receipts, and input rounds use their own records',
         assert.deepEqual(result.timeline.filter(({ kind }) => kind.startsWith('task.report_')).map(({ kind, at }) => [kind, at]),
           [['task.report_queued', NOW - 2900], ...(receipt ? [[receipt, NOW]] : [])]);
       }
-      for (const [action, kind] of [['stay_silent', 'task.report_silent'], ['unrelayed', 'task.unrelayed'], ['handed_back', 'task.report_handed_back']]) {
+      db.exec(`UPDATE task_report_deliveries SET settled_by = 'notify_owner';
+        UPDATE outbox SET action='message.send' WHERE id=1;
+        ALTER TABLE cognition_journal ADD COLUMN dedupe_key;
+        ALTER TABLE cognition_journal ADD COLUMN detail_json;
+        UPDATE cognition_journal SET dedupe_key='outbox:1',detail_json='{"notify":"owner"}' WHERE seq=1`);
+      for (const [status, kind] of [['SENT','sent'], ['FAILED','failed'], ['UNCERTAIN','uncertain'], ['PENDING','queued']]) {
+        update.run(status, NOW, status === 'SENT' ? NOW : null);
+        const steps = (await task()).timeline.filter(step => step.kind.startsWith('task.report_'));
+        assert.equal(steps.at(-1).kind, 'task.report_' + kind);
+        assert.equal(steps.at(-1).detail, 'owner');
+      }
+      db.exec("UPDATE cognition_journal SET detail_json='{}'");
+      update.run('SENT', NOW, NOW);
+      assert.equal((await task()).timeline.at(-1).kind, 'task.report_sent');
+      update.run('SENT', NOW, NOW - 60000);
+      assert.equal((await task()).timeline.at(-1).kind, 'task.report_settled');
+      update.run('SENT', NOW, NOW);
+      db.exec("UPDATE outbox SET action='message.reply' WHERE id=1");
+      for (const [action, kind] of [['stay_silent', 'task.report_silent'], ['unrelayed', 'task.unrelayed'],
+        ['handed_back', 'task.report_handed_back']]) {
         db.prepare('UPDATE task_report_deliveries SET outbox_id = NULL, settled_by = ?').run(action);
         const result = await task();
         assert.equal(result.timeline.at(-1).kind, kind);
         if (action === 'handed_back') assert.equal(result.finalReport, null);
       }
+      db.exec("UPDATE task_report_deliveries SET outbox_id = 1, settled_by = 'reply_message'");
       db.exec("UPDATE decisions SET covered_by = NULL WHERE seq = 8");
       const conversation = (await get('/api/instances/alpha/conversation')).body;
       assert.equal(conversation.rounds.find(({ seq }) => seq === 8).decision, 'recorded');
+      db.exec('ALTER TABLE outbox RENAME TO historical_outbox');
+      const historical = await task();
+      assert.equal(historical.inputs[0].round, 4);
+      assert.equal(historical.timeline.some(step => step.kind === 'task.report_sent'), false);
     } finally { db.close(); }
   });
 });
@@ -2055,5 +2080,28 @@ test('console exposes latest roundOpenedAt on tasks list and detail for duration
     assert.equal(list.tasks.find((item) => item.id === 't2').roundOpenedAt, null);
     const { body: detail } = await get('/api/instances/alpha/tasks/t1');
     assert.equal(detail.roundOpenedAt, NOW - 15_000);
+  });
+});
+
+test('task detail preserves old reports when round or delivery metadata is unavailable', async () => {
+  await withConsole(async ({ get, dataDir }) => {
+    const db = new DatabaseSync(path.join(dataDir, 'superagent.sqlite3'));
+    try {
+      for (const change of [
+        'ALTER TABLE task_report_deliveries DROP COLUMN settled_by',
+        'ALTER TABLE task_report_deliveries DROP COLUMN settled_at_ms',
+        'ALTER TABLE task_report_deliveries RENAME TO archived_deliveries',
+        'ALTER TABLE task_rounds RENAME COLUMN opened_at_ms TO archived_opened',
+        'ALTER TABLE task_rounds RENAME TO archived_rounds',
+      ]) {
+        db.exec(change);
+        const list = await get('/api/instances/alpha/tasks');
+        assert.equal(list.status, 200, change);
+        const { status, body } = await get('/api/instances/alpha/tasks/t1');
+        assert.equal(status, 200, change);
+        assert.equal(body.finalReport.draft, '已整理三项配置');
+        assert.equal(body.timeline.some(step => step.kind === 'task.report_sent'), false);
+      }
+    } finally { db.close(); }
   });
 });
