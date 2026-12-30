@@ -18,6 +18,10 @@ import pytest_asyncio
 import uvicorn
 
 from openviking.models.embedder.base import DenseEmbedderBase, EmbedResult
+from openviking.observability.task_usage import (
+    register_task_usage_subscriber,
+    unregister_task_usage_subscriber,
+)
 from openviking.server.app import create_app
 from openviking.server.config import ServerConfig
 from openviking.server.identity import RequestContext, Role
@@ -198,12 +202,17 @@ async def service(temp_dir: Path, monkeypatch):
         path=str(temp_dir / "data"), user=UserIdentifier.the_default_user("test_user")
     )
     await svc.initialize()
-    await svc.recover()
-    await svc.start_background()
-    svc.viking_fs.query_embedder = svc._config.embedding.get_embedder()
-    _install_session_commit_queue_fallback(svc, monkeypatch)
-    yield svc
-    await svc.close()
+    # These in-process API tests bypass the ServerRuntime lifespan.
+    register_task_usage_subscriber()
+    try:
+        await svc.recover()
+        await svc.start_background()
+        svc.viking_fs.query_embedder = svc._config.embedding.get_embedder()
+        _install_session_commit_queue_fallback(svc, monkeypatch)
+        yield svc
+    finally:
+        await svc.close()
+        unregister_task_usage_subscriber()
 
 
 @pytest_asyncio.fixture(scope="function")

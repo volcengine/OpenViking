@@ -344,6 +344,7 @@ class WorkRecord:
     updated_at: float = field(default_factory=time.time)
     account_id: Optional[str] = None
     user_id: Optional[str] = None
+    token_usage: Optional[list[dict[str, Any]]] = None
 
     def is_open(self) -> bool:
         return self.state not in TERMINAL_WORK_STATES
@@ -630,4 +631,12 @@ def finalize_task(task: TaskRecord, works: Iterable[WorkRecord]) -> bool:
         # One-off Compile snapshots outlive auth cleanup; task expiry reclaims them by task id.
         task.auth = compile_snapshot_auth(task.task_type, task.auth)
     task.processing_seconds = processing_seconds(works)
+    if any(work.token_usage for work in works):
+        from openviking.observability.task_usage import summarize_usage
+
+        tokens = summarize_usage(row for work in works for row in (work.token_usage or ()))
+        if tokens:
+            if task.result is None:
+                task.result = {}
+            task.result.setdefault("usage", {})["tokens"] = tokens
     return True
