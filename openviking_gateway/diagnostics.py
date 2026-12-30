@@ -1,6 +1,9 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
-"""The opt-in ``openviking_diagnostics`` object: allowlisted facts of the request record."""
+"""The opt-in ``openviking_diagnostics`` object: allowlisted facts of the request record,
+and what its gateway tool calls said, which the record never holds."""
+
+import orjson
 
 from .protocols import SSEDecoder, reframe, string_type
 
@@ -22,6 +25,8 @@ CALL_FIELDS = (
 )
 TOOL_FIELDS = ("round", "name", "outcome", "reason", "duration_ms", "result_bytes")
 FAILOVER_FIELDS = ("kind", "upstream_id", "status", "reason")
+# UTF-8 bytes of a tool result the object repeats.
+RESULT_BYTES = 4096
 
 
 def recorded(**values):
@@ -33,8 +38,26 @@ def entries(metrics, name, fields):
     return [recorded(**{f: entry.get(f) for f in fields}) for entry in metrics.get(name, ())]
 
 
-def payload(metrics):
-    """A new object for the client; never store it back into ``metrics``, which is logged."""
+def tool_texts(arguments, result=None):
+    """A gateway call's fields the record lacks; without a ``result`` the request ended first."""
+    try:
+        parsed = orjson.loads(arguments)
+    except orjson.JSONDecodeError:
+        parsed = None
+    found = {"arguments": parsed if isinstance(parsed, dict) else arguments}
+    if result is not None:
+        data = result.encode()
+        found["result"] = data[:RESULT_BYTES].decode(errors="ignore")
+        if len(data) > RESULT_BYTES:
+            found["result_truncated"] = True
+    return found
+
+
+def payload(metrics, tool_content):
+    """A new object for the client; never store it back into ``metrics``, which is logged.
+
+    ``tool_content`` holds the ``tool_texts`` arguments of each entry in ``metrics["tools"]``.
+    """
     get = metrics.get
     context = {}
     # Neither is set when the request failed before preparation.
@@ -66,7 +89,12 @@ def payload(metrics):
             upstream_ttfb=get("upstream_ttfb_ms"),
         ),
         "upstream_calls": entries(metrics, "upstream_calls", CALL_FIELDS),
-        "tools": entries(metrics, "tools", TOOL_FIELDS),
+        "tools": [
+            {**entry, **tool_texts(**content)}
+            for entry, content in zip(
+                entries(metrics, "tools", TOOL_FIELDS), tool_content, strict=True
+            )
+        ],
         **({"failover": entries(metrics, "failover", FAILOVER_FIELDS)} if get("failover") else {}),
         "degradations": list(get("degradations", ())),
     }

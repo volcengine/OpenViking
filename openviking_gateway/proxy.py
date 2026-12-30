@@ -1052,7 +1052,7 @@ class ProxyRequest:
     def diagnostics_payload(self):
         """The diagnostics object of a reply that is complete but not sent yet."""
         self.close_call()
-        return diagnostics.payload(self.metrics)
+        return diagnostics.payload(self.metrics, self.record.tool_content)
 
     async def finish(self):
         """Book an answered request and write its record; called once per answered request."""
@@ -1174,6 +1174,7 @@ class ProxyRequest:
             self.app.state.kernel.capture,
             **({"unsealer": Unsealer(self.secrets)} if self.sealing else {}),
         )
+        self.record.tool_content = loop.tool_content
 
         def record_round(adapter, upstream_response, error):
             self.billing.end(

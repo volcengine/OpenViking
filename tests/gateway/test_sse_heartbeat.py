@@ -296,6 +296,8 @@ def hidden_tool_proxy(monkeypatch, tasks):
     source_closed = []
 
     class Loop:
+        tool_content = []
+
         async def run(self, response, send):
             tasks.append(asyncio.current_task())
             try:

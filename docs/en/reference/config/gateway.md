@@ -206,7 +206,7 @@ Example standalone `gateway.conf` routing OpenViking keys before any account is 
     <tr>
       <td class="ov-key"><code>response_diagnostics</code></td>
       <td class="ov-def"><code>false</code></td>
-      <td>Let callers get diagnostics, including upstream IDs and models, in a reply by sending <code>X-OpenViking-Diagnostics: 1</code>; see <a href="../../agents/gateway/connect-clients#response-diagnostics">diagnostics in the reply</a></td>
+      <td>Let callers get diagnostics, including upstream IDs, models, and tool arguments and results, in a reply by sending <code>X-OpenViking-Diagnostics: 1</code>; see <a href="../../agents/gateway/connect-clients#response-diagnostics">diagnostics in the reply</a></td>
     </tr>
     <tr>
       <td class="ov-group" rowspan="11">Timeouts &amp; Limits</td>

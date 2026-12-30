@@ -604,7 +604,7 @@ async def test_diagnostics_only_when_enabled_and_asked_for(
     assert found["degradations"] == []
 
 
-async def test_diagnostics_and_record_hold_no_content(running_gateway):
+async def test_only_the_reply_holds_tool_content(running_gateway):
     app, client, admin, key, _, _ = running_gateway
     app.state.config.response_diagnostics = True
     await enable_tools(client, admin, recall=True)
@@ -620,20 +620,25 @@ async def test_diagnostics_and_record_hold_no_content(running_gateway):
         if request.path == PATHS["chat"]:
             messages = (await request.json())["messages"]
             assert "quartz memory" in orjson.dumps(messages[0]).decode()
-            value = native_response("chat", 1, owned=messages[-1]["role"] != "tool")
-            for call in value["choices"][0]["message"].get("tool_calls", []):
-                call["function"]["arguments"] = '{"query":"quartz argument"}'
-            return web.json_response(value)
+            if messages[-1]["role"] == "tool":
+                return web.json_response({"error": {"message": "quartz refusal"}}, status=400)
+            value = native_response("chat", 1, owned=True)
+            [call] = value["choices"][0]["message"]["tool_calls"]
+            call["function"]["arguments"] = '{"query":"quartz argument"}'
+            return await reply(request, "chat", value, True)
 
     app.state.test_backend["handler"] = backend
     response = await client.post(
         PATHS["chat"],
         headers={"Authorization": "Bearer " + key["key"], "X-OpenViking-Diagnostics": "1"},
-        json=request_body("chat", False),
+        json=request_body("chat", True),
     )
-    found = response.json()[KEY]
+    found, _ = carrier("chat", response, True)
     [record] = (await client.get("/admin/logs", headers=admin)).json()
-    assert found["tools"] == record["tools"] and found["tools"][0]["reason"] == "tool_error"
+    [tool], [entry] = found["tools"], record["tools"]
+    assert tool.pop("arguments") == {"query": "quartz argument"}
+    assert tool.pop("result") == "quartz result"
+    assert tool == entry and entry["reason"] == "tool_error"
     assert "quartz" not in orjson.dumps([found, record]).decode() and KEY not in record
     # The record names the provider's host; the client is not told.
     assert record["upstream_calls"][0]["upstream_host"] == "127.0.0.1"
@@ -659,7 +664,9 @@ async def test_diagnostics_stay_out_of_everything_stored(running_gateway, protoc
     headers = {"Authorization": "Bearer " + key["key"], "X-OpenViking-Diagnostics": "1"}
     body = request_body(protocol, True)
     response = await client.post(PATHS[protocol], headers=headers, json=body)
-    assert carrier(protocol, response, True)[0]["tools"][0]["reason"] == "openviking_http_503"
+    [tool] = carrier(protocol, response, True)[0]["tools"]
+    assert tool["reason"] == "openviking_http_503" and tool["arguments"] == {"query": "blue"}
+    assert tool["result"] == "Invalid tool arguments or OpenViking operation failed"
     body[FIELD[protocol]] += [
         *visible_output(protocol, response, True, lead=None),
         {"role": "user", "content": "Continue"},
@@ -670,6 +677,8 @@ async def test_diagnostics_stay_out_of_everything_stored(running_gateway, protoc
     assert len(writes) == 2
     stored = orjson.dumps([requests, writes]).decode()
     assert KEY not in stored and '"reason"' not in stored
+    logs = (await client.get("/admin/logs", headers=admin)).text
+    assert "openviking_search" in logs and "blue" not in logs and "operation failed" not in logs
 
 
 async def test_retry_repeats_the_notice_and_a_continuation_shows_none(running_gateway):

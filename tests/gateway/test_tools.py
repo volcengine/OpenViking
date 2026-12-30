@@ -9,6 +9,7 @@ from conftest import MCP_TOOLS, mcp_tool
 
 from openviking_gateway.capture import capture_messages
 from openviking_gateway.client import VikingError
+from openviking_gateway.diagnostics import tool_texts
 from openviking_gateway.models import Policy, Upstream
 from openviking_gateway.notices import TOOL_NOTICE, tool_tail
 from openviking_gateway.storage import SQLiteKernelStore
@@ -448,12 +449,25 @@ async def test_every_gateway_call_leaves_an_entry(
     name = "openviking_new_context" if case == "crowded" else "openviking_find"
     assert (entry["name"], entry["outcome"], entry.get("reason")) == (name, outcome, reason)
     assert entry["round"] == loop.rounds + (case == "cut_off")
+    # What the call said stays beside the record.
+    assert not entry.keys() & {"arguments", "result"}
+    assert len(loop.tool_content) == len(prepared.metrics["tools"])
+    content = loop.tool_content[-1]
+    assert content["arguments"] == (calls or [call])[-1]["function"]["arguments"]
     if case == "cut_off":
-        assert "result_bytes" not in entry
+        assert "result_bytes" not in entry and "result" not in content
         return
     # The reason stays in the record; the model gets the result alone.
     result = loop.body["messages"][-1]
     assert "reason" not in result and entry["result_bytes"] == len(result["content"].encode())
+    assert content["result"] == result["content"]
+
+
+def test_diagnostics_cut_a_result_between_characters():
+    whole = "a" + "é" * 2047
+    assert tool_texts("[1]", whole + "b") == {"arguments": "[1]", "result": whole + "b"}
+    cut = {"arguments": {"a": 1}, "result": whole, "result_truncated": True}
+    assert tool_texts('{"a":1}', whole + "é") == cut
 
 
 def test_capture_drops_tool_notices_from_assistant_text():

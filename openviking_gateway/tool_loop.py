@@ -89,6 +89,8 @@ class HiddenToolLoop:
         self.hidden, self.window = False, None
         self.rounds, self.token_cost, self.refused = 0, 0, False
         self.returned = False
+        # Beside each entry of the record's ``tools``: its call's arguments and result text.
+        self.tool_content = []
         self.round = ToolRound([], [], {}, False)
         self.observe_upstream = None
         self.failed_response = None
@@ -214,15 +216,18 @@ class HiddenToolLoop:
             found.append((call, name))
         return found
 
-    def tool_entry(self, name):
+    def tool_entry(self, name, call):
         """The record's entry for a gateway call; ``unknown`` stands if the request ends first."""
+        written = self.adapter.invalid_arguments.get(
+            call.get("id"), call["function"].get("arguments") or ""
+        )
         entry = {"round": self.rounds + 1, "name": name, "outcome": "unknown"}
         self.prepared.metrics.setdefault("tools", []).append(entry)
+        self.tool_content.append({"arguments": written})
         return entry
 
-    @staticmethod
-    def finish_entry(entry, result, skipped=False):
-        """Complete ``entry``, taking ``reason`` out of ``result``: only the record gets it."""
+    def finish_entry(self, entry, result, skipped=False):
+        """Complete the latest ``entry``; ``reason`` leaves ``result``: only the record gets it."""
         failed, content = result.get("failed", False), result["content"]
         reason = result.pop("reason", "tool_error" if failed else "")
         if skipped:
@@ -230,6 +235,9 @@ class HiddenToolLoop:
         elif content != UNKNOWN_OUTCOME:
             entry["outcome"] = "failed" if failed else "done"
         entry["result_bytes"] = len(content.encode())
+        # Results are sealed only on their way to the model, so a sealing request repeats none.
+        if not self.unsealer:
+            self.tool_content[-1]["result"] = content
         if reason:
             entry["reason"] = reason
 
@@ -264,7 +272,7 @@ class HiddenToolLoop:
                 events.extend(self.adapter.notice("\n\n" + notice_head(call)))
                 for event in self.stream(events):
                     yield event
-            entry = self.tool_entry(call["function"]["name"])
+            entry = self.tool_entry(call["function"]["name"], call)
             if skipped:
                 result = {
                     "role": "tool",
@@ -314,7 +322,7 @@ class HiddenToolLoop:
                 "custom": True,
                 "reason": "nested_call",
             }
-            self.finish_entry(self.tool_entry(name), result)
+            self.finish_entry(self.tool_entry(name, call), result)
             results.append(result)
             self.token_cost += added_tokens(result)
             self.returned = True

@@ -206,7 +206,7 @@ description: 查询 OpenViking 上下文 API 的配置字段、环境变量、�
     <tr>
       <td class="ov-key"><code>response_diagnostics</code></td>
       <td class="ov-def"><code>false</code></td>
-      <td>允许调用方发送 <code>X-OpenViking-Diagnostics: 1</code>，在回复中取得诊断信息（含上游 ID 与模型），见<a href="../../agents/gateway/connect-clients#response-diagnostics">在回复中返回诊断信息</a></td>
+      <td>允许调用方发送 <code>X-OpenViking-Diagnostics: 1</code>，在回复中取得诊断信息（含上游 ID、模型、工具参数与结果），见<a href="../../agents/gateway/connect-clients#response-diagnostics">在回复中返回诊断信息</a></td>
     </tr>
     <tr>
       <td class="ov-group" rowspan="11">超时、熔断与限流</td>

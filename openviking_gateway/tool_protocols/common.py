@@ -400,6 +400,8 @@ class ToolProtocol(ABC):
     def begin(self) -> None:
         self.output, self.calls, self.usage, self.envelope = [], [], {}, {}
         self.finish = None
+        # By call ID: arguments that did not parse, where the call holds ``{}`` instead.
+        self.invalid_arguments: dict[str, str] = {}
 
     @property
     def stop_reason(self) -> str | None:

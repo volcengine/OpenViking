@@ -8,6 +8,7 @@ import pytest
 from aiohttp import web
 from test_app import enable_tools
 
+from openviking_gateway.diagnostics import KEY
 from openviking_gateway.protocols import SSEDecoder, heartbeat
 from openviking_gateway.tool_loop import RETURNED, HiddenToolLoop
 from openviking_gateway.tool_protocols import ResponseCapture
@@ -1628,9 +1629,10 @@ async def test_anthropic_stream_no_argument_tool(running_gateway, arguments, own
         return web.Response(body=b"".join(sse(e) for e in events), content_type="text/event-stream")
 
     app.state.test_backend["handler"] = backend
+    app.state.config.response_diagnostics = True
     response = await client.post(
         "/v1/messages",
-        headers={"Authorization": "Bearer " + key["key"]},
+        headers={"Authorization": "Bearer " + key["key"], "X-OpenViking-Diagnostics": "1"},
         json=request_body("anthropic", True),
     )
     if not owned:
@@ -1641,6 +1643,8 @@ async def test_anthropic_stream_no_argument_tool(running_gateway, arguments, own
     visible = visible_response("anthropic", response, True)
     assert visible["stop_reason"] == "end_turn"
     assert len(requests) == 2
+    [tool] = SSEDecoder.data(SSEDecoder().feed(response.content)[-1])[KEY]["tools"]
+    assert tool["arguments"] == ("{broken" if arguments == "{broken" else {})
     assistant, result = requests[1]["messages"][-2:]
     assert assistant["content"][-1]["input"] == {}
     if arguments == "{broken":
@@ -1859,9 +1863,11 @@ async def test_tool_continuation_transport_failure_has_fixed_detail(
         assert stream_failure(protocol, response.content) == (kind, detail)
         last = [e for f in SSEDecoder().feed(response.content) if (e := SSEDecoder.data(f))][-1]
         last = last["response"] if protocol == "responses" else last
-    found = last.get("openviking_diagnostics")
+    found = last.get(KEY)
     assert bool(found) == asked
     if asked:
         errors = [c.get("error") for c in found["upstream_calls"]]
-        assert errors == [None, "upstream_disconnected"] and len(found["tools"]) == 1
+        assert errors == [None, "upstream_disconnected"]
+        [tool] = found["tools"]
+        assert (tool["arguments"], tool["result"]) == ({"query": "blue"}, "")
         assert found["degradations"] == ["hidden_tool_loop_failed"]

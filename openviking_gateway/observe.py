@@ -242,6 +242,8 @@ class RequestRecord:
         self.refused = False
         # This request's reply carries the diagnostics object.
         self.diagnostics = False
+        # What its gateway tool calls said: for that object only, never for ``metrics``.
+        self.tool_content = []
         self.stats = getattr(getattr(app, "state", None), "stats", None) if recorded else None
         if self.stats:
             self.stats.inflight_requests += 1
@@ -359,7 +361,7 @@ class RequestRecord:
         if reason == "openviking_version_mismatch":
             body["required_version"] = self.app.state.config.min_server_version
         if self.diagnostics:
-            body[diagnostics.KEY] = diagnostics.payload(self.metrics)
+            body[diagnostics.KEY] = diagnostics.payload(self.metrics, self.tool_content)
         return JSONResponse(body, status_code=status, headers={**headers, **self.headers(True)})
 
     async def emit(self):
