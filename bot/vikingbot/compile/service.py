@@ -992,16 +992,16 @@ class BotCompileService:
         *,
         task_id: str,
         pipeline: Pipeline,
-        waves: list[list[str]],
+        ordered_files: list[str],
+        raw_waves_estimate: int,
         deleted_notices: list[dict[str, Any]],
         make_source_shards: Callable[..., AsyncIterator[Any]],
         record_metrics: Callable[[CompileTask], None],
         unsupported: set[str],
         source_identities: Mapping[str, Mapping[str, Any]] | None = None,
     ) -> tuple[bool, bool]:
-        """Execute bounded sequential Waves, publishing and indexing between Waves."""
+        """Execute bounded sequential Waves via streaming sanitized-char packing."""
         request = pipeline.request
-        total_waves = len(waves)
         all_created: list[str] = []
         all_updated: list[str] = []
         all_unchanged: list[str] = []
@@ -1014,6 +1014,17 @@ class BotCompileService:
         partial = False
         used_receipt = False
         last_pipeline = pipeline
+
+        # Group ordered source URIs by whole document so a document is never split across waves.
+        by_doc: dict[str, list[str]] = {}
+        doc_order: list[str] = []
+        for uri in ordered_files:
+            doc = document_id(uri, request.from_)
+            if doc not in by_doc:
+                by_doc[doc] = []
+                doc_order.append(doc)
+            by_doc[doc].append(uri)
+        doc_groups: list[tuple[str, list[str]]] = [(doc, by_doc[doc]) for doc in doc_order]
 
         checkpoint_uri = safe_join_viking_uri(request.to, WAVE_CHECKPOINT_FILENAME)
         skill_digest = await _pipeline_skill_digest(pipeline)
@@ -1082,20 +1093,125 @@ class BotCompileService:
                 exc,
             )
 
+        async def _prefetch_doc(members: list[str]) -> tuple[dict[str, Any], int]:
+            """Read and sanitize one document's files once, returning prefetched results and chars."""
+            prefetched: dict[str, Any] = {}
+            sanitized_chars = 0
+            for start in range(0, len(members), 8):
+                batch = members[start : start + 8]
+                contents = await asyncio.gather(
+                    *(read_source(pipeline.client, uri) for uri in batch),
+                    return_exceptions=True,
+                )
+                for uri, content in zip(batch, contents, strict=True):
+                    if isinstance(content, BaseException) and not isinstance(content, Exception):
+                        raise content
+                    prefetched[uri] = content
+                    if isinstance(content, str):
+                        sanitized_chars += len(content)
+            return prefetched, sanitized_chars
+
+        def _match_completed_prefix(start_doc_idx: int) -> tuple[str, dict[str, Any], int] | None:
+            """Check whether a saved completed wave matches the exact remaining prefix at start_doc_idx."""
+            if not completed_waves or start_doc_idx >= len(doc_groups):
+                return None
+            for saved_hash, saved_info in completed_waves.items():
+                saved_files = saved_info.get("wave_files")
+                if not isinstance(saved_files, list) or not saved_files:
+                    continue
+                collected: list[str] = []
+                end_idx = start_doc_idx
+                while end_idx < len(doc_groups) and len(collected) < len(saved_files):
+                    collected.extend(doc_groups[end_idx][1])
+                    end_idx += 1
+                if collected == saved_files and (
+                    wave_inputs_hash(saved_files, source_identities, changes=request.changes)
+                    == saved_hash
+                ):
+                    return saved_hash, saved_info, end_idx
+            return None
+
         waves_completed = 0
-        for wave_idx, wave_files in enumerate(waves, 1):
+        wave_idx = 0
+        doc_idx = 0
+        pending_doc: tuple[list[str], dict[str, Any], int] | None = None
+        max_chars = self.limits.wave_max_chars
+
+        while doc_idx < len(doc_groups) or pending_doc is not None:
             current_task = await self.store.get(task_id)
             if current_task.status in TERMINAL_STATUSES or current_task.status == "cancelling":
                 raise asyncio.CancelledError()
+            wave_idx += 1
+
+            # Fast-path checkpoint reuse without re-downloading completed waves.
+            if pending_doc is None:
+                matched = _match_completed_prefix(doc_idx)
+                if matched is not None:
+                    saved_hash, saved, next_doc_idx = matched
+                    is_last = next_doc_idx >= len(doc_groups)
+                    if not (is_last and deleted_notices):
+                        doc_idx = next_doc_idx
+                        reported_total = (
+                            wave_idx if is_last else max(wave_idx + 1, raw_waves_estimate)
+                        )
+                        all_created.extend(saved.get("created") or [])
+                        all_updated.extend(saved.get("updated") or [])
+                        all_unchanged.extend(saved.get("unchanged") or [])
+                        all_published.update(saved.get("published") or [])
+                        used_receipt = True
+                        waves_completed += 1
+
+                        def _mark_reused(
+                            task, idx=wave_idx, tot=reported_total, done=waves_completed
+                        ):
+                            record_metrics(task)
+                            task.meta.setdefault("pipeline", {})["waves"] = {
+                                "current": idx,
+                                "total": tot,
+                                "completed": done,
+                            }
+
+                        await self.store.update(task_id, _mark_reused)
+                        logger.info(
+                            "Compile {} reusing completed wave {}/{} ({})",
+                            task_id,
+                            wave_idx,
+                            reported_total,
+                            saved_hash[:12],
+                        )
+                        continue
+
+            # Stream-pack whole documents up to wave_max_chars of sanitized text.
+            wave_files: list[str] = []
+            wave_prefetched: dict[str, Any] = {}
+            used_chars = 0
+            if pending_doc is not None:
+                p_members, p_prefetched, p_chars = pending_doc
+                wave_files.extend(p_members)
+                wave_prefetched.update(p_prefetched)
+                used_chars += p_chars
+                pending_doc = None
+            while doc_idx < len(doc_groups):
+                _, members = doc_groups[doc_idx]
+                doc_prefetched, doc_chars = await _prefetch_doc(members)
+                doc_idx += 1
+                if wave_files and max_chars > 0 and used_chars + doc_chars > max_chars:
+                    pending_doc = (members, doc_prefetched, doc_chars)
+                    break
+                wave_files.extend(members)
+                wave_prefetched.update(doc_prefetched)
+                used_chars += doc_chars
+
+            is_last = doc_idx >= len(doc_groups) and pending_doc is None
+            reported_total = wave_idx if is_last else max(wave_idx + 1, raw_waves_estimate)
             wave_hash = wave_inputs_hash(wave_files, source_identities, changes=request.changes)
-            is_last = wave_idx == total_waves
             wave_notices = deleted_notices if is_last else []
 
-            def _mark_wave(task, idx=wave_idx, done=waves_completed):
+            def _mark_wave(task, idx=wave_idx, tot=reported_total, done=waves_completed):
                 record_metrics(task)
                 task.meta.setdefault("pipeline", {})["waves"] = {
                     "current": idx,
-                    "total": total_waves,
+                    "total": tot,
                     "completed": done,
                 }
 
@@ -1108,17 +1224,18 @@ class BotCompileService:
                 all_published.update(saved.get("published") or [])
                 used_receipt = True
                 waves_completed += 1
+                wave_prefetched.clear()
                 await self.store.update(
                     task_id,
-                    lambda task, idx=wave_idx, done=waves_completed: _mark_wave(
-                        task, idx=idx, done=done
+                    lambda task, idx=wave_idx, tot=reported_total, done=waves_completed: _mark_wave(
+                        task, idx=idx, tot=tot, done=done
                     ),
                 )
                 logger.info(
                     "Compile {} reusing completed wave {}/{} ({})",
                     task_id,
                     wave_idx,
-                    total_waves,
+                    reported_total,
                     wave_hash[:12],
                 )
                 continue
@@ -1126,16 +1243,20 @@ class BotCompileService:
             wave_pipeline = pipeline if wave_idx == 1 else pipeline.for_next_wave()
             last_pipeline = wave_pipeline
             logger.info(
-                "Compile {} starting wave {}/{} ({} files)",
+                "Compile {} starting wave {}/{} ({} files, {} sanitized chars)",
                 task_id,
                 wave_idx,
-                total_waves,
+                reported_total,
                 len(wave_files),
+                used_chars,
             )
             wave_rendered = await wave_pipeline.run(
-                make_source_shards(wave_pipeline, wave_files, wave_notices),
+                make_source_shards(
+                    wave_pipeline, wave_files, wave_notices, prefetched=wave_prefetched
+                ),
                 notices=wave_notices,
             )
+            wave_prefetched.clear()
             current_task = await self.store.get(task_id)
             if current_task.status in TERMINAL_STATUSES or current_task.status == "cancelling":
                 raise asyncio.CancelledError()
@@ -1183,13 +1304,14 @@ class BotCompileService:
                 waves_completed += 1
                 await self.store.update(
                     task_id,
-                    lambda task, idx=wave_idx, done=waves_completed: _mark_wave(
-                        task, idx=idx, done=done
+                    lambda task, idx=wave_idx, tot=reported_total, done=waves_completed: _mark_wave(
+                        task, idx=idx, tot=tot, done=done
                     ),
                 )
             if not wave_pipeline.failures and not wave_conflicts:
                 wave_record = {
                     "wave": wave_idx,
+                    "wave_files": wave_files,
                     "created": wave_result.get("created", []),
                     "updated": wave_result.get("updated", []),
                     "unchanged": wave_result.get("unchanged", []),
@@ -1210,7 +1332,7 @@ class BotCompileService:
                         {
                             "version": WAVE_CHECKPOINT_VERSION,
                             "signature": checkpoint_sig,
-                            "total_waves": total_waves,
+                            "total_waves": reported_total,
                             "waves": completed_waves,
                         },
                         ensure_ascii=False,
@@ -1232,6 +1354,8 @@ class BotCompileService:
                     await wave_pipeline.files.sandbox.remove_tree(COMPILE_DRAFT_ROOT)
                 except Exception:
                     pass
+
+        total_waves = wave_idx
 
         if all_published or all_conflicts or used_receipt:
             try:
@@ -1344,7 +1468,7 @@ class BotCompileService:
         source_hashes: dict[str, str] = {}
         unsupported: set[str] = set()
 
-        def make_source_shards(wave_pipeline, wave_ordered, wave_deleted):
+        def make_source_shards(wave_pipeline, wave_ordered, wave_deleted, *, prefetched=None):
             packer = SourceShards(source_limits)
 
             async def _gen():
@@ -1354,10 +1478,31 @@ class BotCompileService:
                 sizes: dict[str, int] = {}
                 for start in range(0, len(wave_ordered), 8):
                     uris = wave_ordered[start : start + 8]
-                    contents = await asyncio.gather(
-                        *(read_source(client, uri) for uri in uris),
-                        return_exceptions=True,
-                    )
+                    if prefetched is not None:
+                        missing_uris = [u for u in uris if u not in prefetched]
+                        fetched = (
+                            dict(
+                                zip(
+                                    missing_uris,
+                                    await asyncio.gather(
+                                        *(read_source(client, uri) for uri in missing_uris),
+                                        return_exceptions=True,
+                                    ),
+                                    strict=True,
+                                )
+                            )
+                            if missing_uris
+                            else {}
+                        )
+                        contents = [
+                            prefetched.pop(uri) if uri in prefetched else fetched[uri]
+                            for uri in uris
+                        ]
+                    else:
+                        contents = await asyncio.gather(
+                            *(read_source(client, uri) for uri in uris),
+                            return_exceptions=True,
+                        )
                     for uri, content in zip(uris, contents, strict=True):
                         if isinstance(content, UnsupportedSource):
                             unsupported.add(uri)
@@ -1438,7 +1583,8 @@ class BotCompileService:
                 return await self._run_multi_wave_pipeline(
                     task_id=task_id,
                     pipeline=pipeline,
-                    waves=waves,
+                    ordered_files=source_files,
+                    raw_waves_estimate=len(waves),
                     deleted_notices=deleted_notices,
                     make_source_shards=make_source_shards,
                     record_metrics=record_metrics,

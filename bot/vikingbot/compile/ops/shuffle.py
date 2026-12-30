@@ -400,10 +400,28 @@ class Shuffle:
                     Group(g["group"], [by_id[p] for p in g["drafts"]], g["historical_files"])
                     for g in saved
                 ]
+        existing = getattr(r, "existing_target_uris", None) or {}
         if rule.mode == "all":
-            return [Group("all", documents, sorted({h["uri"] for hits in histories for h in hits}))]
+            all_hist = {h["uri"] for hits in histories for h in hits}
+            if node.against_target and existing:
+                for doc in documents:
+                    exact_uri = existing.get(output_path_key(doc.path))
+                    if exact_uri:
+                        all_hist.add(exact_uri)
+            return [Group("all", documents, sorted(all_hist))]
         if len(documents) == 1 and not histories[0]:
-            return [Group(digest(list(by_id))[:24], documents)]
+            exact_uri = (
+                existing.get(output_path_key(documents[0].path))
+                if node.against_target and existing
+                else None
+            )
+            return [
+                Group(
+                    digest(list(by_id))[:24],
+                    documents,
+                    [exact_uri] if exact_uri else [],
+                )
+            ]
         titles, same_path, same_title, same_cluster = [], {}, {}, {}
         source_plan = getattr(r, "source_plan", None)
         plan_assignment = source_plan.assignment if source_plan is not None else {}
@@ -667,6 +685,13 @@ class Shuffle:
             for left, right in pairs
             if left not in considered.get(right, ()) or (right, left) in pairs
         ]
+        if node.against_target and existing:
+            for doc in documents:
+                exact_uri = existing.get(output_path_key(doc.path))
+                if exact_uri:
+                    doc_targets = targets.setdefault(doc.workspace_path, [])
+                    if exact_uri not in doc_targets:
+                        doc_targets.append(exact_uri)
         groups = group_related_documents(list(by_id), [*forced_links, *mutual])
         return [
             Group(

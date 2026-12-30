@@ -304,6 +304,7 @@ def test_multi_wave_failure_preserves_waves_through_finally_for_rollback_guard(t
             ]
         )
         client.download_bytes = AsyncMock(side_effect=Exception("not found"))
+        client.read_raw = AsyncMock(return_value="x" * 80)
         client.write = AsyncMock(return_value={})
         client.rm = AsyncMock(return_value={})
 
@@ -413,3 +414,223 @@ def test_sanitize_source_text_strips_inline_base64_and_rejects_pure_blobs():
     scientific = f"# Sequence\n{dna}\n{protein}\n{hex_digest}\n"
     assert sanitize_source_text(scientific, "viking://resources/seq.md") == scientific
     assert sanitize_source_text(prose, "viking://resources/clean.md") == prose
+
+
+def test_summary_bounds_oversized_hub_and_sends_empty_subpages():
+    import asyncio
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock, MagicMock, patch
+
+    from vikingbot.compile.ops import summary as summary_op
+    from vikingbot.compile.plan import Summary
+    from vikingbot.compile.results import Document
+
+    huge = ("A" * 50_000) + ("B" * 50_000)
+    bounded = summary_op._bound_previous_report(huge, summary_op.PREVIOUS_HUB_MAX_CHARS)
+    assert len(bounded) < len(huge)
+    assert "omitted" in bounded
+
+    captured = {}
+
+    async def fake_generate(worker, prompt, payload, refs, stage="summary"):
+        captured["prompt"] = prompt
+        captured["payload"] = payload
+        return [
+            Document(
+                path="open-questions.md",
+                workspace_path="/tmp/open-questions.md",
+                source_refs=[],
+            ),
+            Document(
+                path="open-questions/diagnostics.md",
+                workspace_path="/tmp/open-questions/diagnostics.md",
+                source_refs=[],
+            ),
+        ]
+
+    runtime = MagicMock()
+    runtime.contract = SimpleNamespace(
+        summary=Summary(paths=["open-questions.md"], instructions="Write hub + subpages")
+    )
+    runtime.existing_target_uris = {}
+    runtime.target = "viking://resources/out"
+    runtime.failures = []
+    runtime.evidence = {}
+    runtime.request = SimpleNamespace(from_=["viking://resources/src"])
+    runtime.files = SimpleNamespace(
+        sandbox=SimpleNamespace(read_file_bytes=AsyncMock(return_value=b"# Topic\n"))
+    )
+    runtime.generate = fake_generate
+
+    docs = [Document(path="analysis/p1.md", workspace_path="/tmp/p1.md", source_refs=[])]
+    with patch.object(summary_op, "read_existing", AsyncMock(return_value=huge.encode("utf-8"))):
+        out = asyncio.run(summary_op.run(runtime, docs))
+
+    assert captured["payload"]["existing_summary_subpages"] == []
+    assert "omitted" in captured["payload"]["previous_reports"]["open-questions.md"]
+    assert {d.path for d in out} == {
+        "analysis/p1.md",
+        "open-questions.md",
+        "open-questions/diagnostics.md",
+    }
+
+
+def test_shuffle_preattaches_exact_path_existing_targets():
+    import asyncio
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock, MagicMock
+
+    from vikingbot.compile.models import CompileLimits
+    from vikingbot.compile.ops.shuffle import Shuffle
+    from vikingbot.compile.plan import Node, Routing
+    from vikingbot.compile.results import Document
+
+    doc = Document(
+        path="entity/pgdh.md",
+        workspace_path="/tmp/drafts-1/output/entity/pgdh.md",
+        source_refs=["s1"],
+    )
+    runtime = MagicMock()
+    runtime.limits = CompileLimits()
+    runtime.contract = SimpleNamespace(
+        routing=Routing(mode="semantic", instructions="Group same subject")
+    )
+    runtime.existing_target_uris = {"entity/pgdh.md": "viking://resources/out/entity/pgdh.md"}
+    runtime.resume = None
+    runtime.source_plan = None
+    runtime.split_cluster_ids = set()
+    runtime.request = SimpleNamespace(from_=["viking://resources/src"])
+    runtime.evidence = {}
+    runtime.warnings = []
+    runtime.files = SimpleNamespace(
+        sandbox=SimpleNamespace(read_file_bytes=AsyncMock(return_value=b"# PGDH\nBody.\n"))
+    )
+
+    shuffler = Shuffle(runtime)
+    shuffler.candidates = AsyncMock(return_value=[])
+    node = Node("groups", "shuffle", "drafts", "routing", against_target=True)
+    groups = asyncio.run(shuffler.run(node, [doc]))
+
+    assert len(groups) == 1
+    assert groups[0].target_uris == ["viking://resources/out/entity/pgdh.md"]
+
+
+def test_streaming_wave_packing_skips_base64_bloat_without_double_downloads(tmp_path):
+    import asyncio
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock, MagicMock, patch
+
+    from vikingbot.compile.models import CompileLimits, CompileTask, SanitizedCompileRequest
+    from vikingbot.compile.service import BotCompileService
+    from vikingbot.compile.store import CompileTaskStore
+
+    async def _run():
+        store = CompileTaskStore(tmp_path / "stream_wave")
+        f1 = "viking://resources/src/doc1/a.md"
+        f2 = "viking://resources/src/doc2/b.md"
+        request = SanitizedCompileRequest(
+            from_=["viking://resources/src"],
+            to="viking://resources/out",
+            skill="viking://user/default/skills/llm-wiki",
+            instruction="Compile docs",
+        )
+        task = CompileTask(
+            task_id="cmp_stream_b64",
+            principal_scope="default:default",
+            sanitized_request=request,
+            status="accepted",
+            stage="queued",
+            created_at="2026-12-30T00:00:00+00:00",
+            updated_at="2026-12-30T00:00:00+00:00",
+            meta={},
+        )
+        await store.create(task)
+
+        service = object.__new__(BotCompileService)
+        service.store = store
+        service.limits = CompileLimits(wave_max_chars=500)
+        service._finish_task = AsyncMock()
+
+        b64 = "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAIBAQEBAQIBAQECAgICAgQDAgICAgUEBAMEBgUG" * 10
+        raw_content = (
+            "# Paper\nThis study reports clinical findings across 200 TB patients.\n"
+            f"![fig](data:image/jpeg;base64,{b64})\n"
+        )
+        read_counts = {f1: 0, f2: 0}
+
+        async def fake_read_raw(uri):
+            read_counts[uri] += 1
+            return raw_content
+
+        client = MagicMock()
+        client.stat = AsyncMock(return_value={"uri": "viking://resources/src", "isDir": True})
+        # Raw disk sizes (400 + 400 > 500) look like 2 waves, but sanitized text (~50 + 50 < 500) fits in 1 wave!
+        client.list_resources = AsyncMock(
+            return_value=[
+                {"uri": f1, "isDir": False, "size": 400, "modTime": "2026-12-30T00:00:00Z"},
+                {"uri": f2, "isDir": False, "size": 400, "modTime": "2026-12-30T00:00:00Z"},
+            ]
+        )
+        client.read_raw = fake_read_raw
+        client.download_bytes = AsyncMock(side_effect=Exception("not found"))
+        client.write = AsyncMock(return_value={})
+        client.rm = AsyncMock(return_value={})
+
+        loop_mock = MagicMock()
+        loop_mock.sessions = MagicMock()
+        loop_mock.sessions.get_or_create = AsyncMock(return_value=SimpleNamespace(messages=[]))
+        loop_mock.conversation_key = "conv"
+        loop_mock.record = AsyncMock()
+
+        wave_runs = 0
+
+        def make_pipeline():
+            p = MagicMock()
+            p.client = client
+            p.request = request
+            p.usage = {"prompt_tokens": 10, "completion_tokens": 5, "cache_read_input_tokens": 0}
+            p.failures = []
+            p.warnings = []
+            p.artifacts = []
+            p.skill = "# Skill"
+            p.skill_dir = None
+            p.skill_files = []
+            p.loop = loop_mock
+            p.session_key = "sess"
+            p.files = SimpleNamespace(sandbox=SimpleNamespace(remove_tree=AsyncMock()))
+            p.plan_sources = AsyncMock()
+            p.fully_published = MagicMock(return_value=True)
+
+            async def _run_wave(shards, notices=None):
+                nonlocal wave_runs
+                wave_runs += 1
+                async for _ in shards:
+                    pass
+                return SimpleNamespace(
+                    operations=[{"uri": "viking://resources/out/p.md", "content": "ok"}],
+                    unchanged=[],
+                    link_count=0,
+                    used_publication_receipt=False,
+                    deleted_on_resume=set(),
+                )
+
+            p.run = _run_wave
+            p.for_next_wave = make_pipeline
+            return p
+
+        fake_publish = AsyncMock(
+            return_value={
+                "created": ["viking://resources/out/p.md"],
+                "updated": [],
+                "unchanged": [],
+                "conflicts": [],
+            }
+        )
+        with patch("vikingbot.compile.service.publish", fake_publish):
+            await service._run_pipeline("cmp_stream_b64", make_pipeline())
+
+        # Both docs packed into 1 single Wave after base64 stripping, and each file read only ONCE!
+        assert wave_runs == 1
+        assert read_counts == {f1: 1, f2: 1}
+
+    asyncio.run(_run())

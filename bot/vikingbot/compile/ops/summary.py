@@ -118,6 +118,23 @@ def _page_metadata(path: str, raw: bytes) -> dict:
 
 # Cap total staged previous summary content (hubs + topic subpages) to keep prompts bounded.
 PREVIOUS_SUMMARY_MAX_CHARS = 180_000
+# Cap any single previous hub report staged verbatim so oversized legacy monoliths do not
+# crowd out incremental inventory or discourage splitting when the Skill requests subpages.
+PREVIOUS_HUB_MAX_CHARS = 60_000
+
+
+def _bound_previous_report(text: str, max_chars: int) -> str:
+    """Truncate an oversized previous report preserving head and tail context."""
+    if len(text) <= max_chars:
+        return text
+    head_len = int(max_chars * 0.65)
+    tail_len = max_chars - head_len
+    omitted = len(text) - max_chars
+    return (
+        text[:head_len]
+        + f"\n\n[... {omitted} chars of oversized previous report omitted ...]\n\n"
+        + text[-tail_len:]
+    )
 
 
 def _subpage_prefixes(paths: list[str]) -> tuple[str, ...]:
@@ -168,8 +185,9 @@ async def run(runtime, documents):
             if current is not None:
                 try:
                     decoded = current.decode("utf-8")
-                    previous_reports[path] = decoded
-                    staged_chars += len(decoded)
+                    bounded = _bound_previous_report(decoded, PREVIOUS_HUB_MAX_CHARS)
+                    previous_reports[path] = bounded
+                    staged_chars += len(bounded)
                 except UnicodeDecodeError:
                     pass
         for rel, uri in existing_subpages:
@@ -215,15 +233,18 @@ async def run(runtime, documents):
     refs = sorted({ref for doc in documents for ref in doc.source_refs})
     subpage_hint = (
         f" Subpages under {', '.join(subpage_prefixes)} are allowed when the Skill requests them; "
-        "reuse existing_summary_subpages and output only the hub report plus added or modified "
-        "subpages."
+        "existing_summary_subpages lists the exact subpages currently on disk (an empty list [] "
+        "means no subpages exist yet—do not claim subpages are retained on disk unless listed "
+        "there). Reuse existing_summary_subpages and output only the hub report plus added or "
+        "modified subpages."
         if subpage_prefixes
         else ""
     )
     incremental_hint = (
         " Previous report(s) are staged in previous_summary_files; update them by integrating "
         "the newly processed pages in summary_inventory while preserving still-relevant themes, "
-        "details, and links. Untouched subpages remain preserved on disk."
+        "details, and links. Untouched subpages listed in existing_summary_subpages remain "
+        "preserved on disk."
         if previous_reports
         else ""
     )
@@ -232,14 +253,14 @@ async def run(runtime, documents):
         "summary_paths": paths,
         "draft_only": True,
         **(
+            {"existing_summary_subpages": [rel for rel, _ in existing_subpages]}
+            if subpage_prefixes
+            else {}
+        ),
+        **(
             {
                 "previous_reports": previous_reports,
                 "unchanged_page_count": len(unchanged_uris),
-                **(
-                    {"existing_summary_subpages": [rel for rel, _ in existing_subpages]}
-                    if existing_subpages
-                    else {}
-                ),
             }
             if previous_reports
             else {}
