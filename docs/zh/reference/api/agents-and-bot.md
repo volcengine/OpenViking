@@ -37,8 +37,7 @@ OpenViking 负责 Compile 配置、快照、回滚恢复与任务生命周期管
 | `to` | Body | string | 是 | `—` | 可写且与 `from` 不重叠的输出目录 URI |
 | `skill` | Body | string | 是 | `—` | 可读 Skill 目录或 `SKILL.md` URI |
 | `instruction` | Body | string \| null | 否 | `null` | 补充提示指令（`null` 使用 Skill 默认行为） |
-| `args` | Body | object | 否 | `null` | Runtime 参数；`owner_user_id` 仅 GLOBAL 可用（普通用户报 `403`）；`auto_update` / `update_schedule`（`frequency`：`"daily"`\|`"weekly"`\|`"hourly"`，`hourly` 必填 `interval_hours` 1–23，可选 `weekday` 1–7、`hour` 0–23、`minute` 0–59）需开启 `compile_api.scheduler_enabled=true` 并配置调度后端 |
-| `args.update_schedule.timezone` | Body | string | 否 | `Asia/Shanghai` | IANA 时区名称，例如 `America/New_York`。未设置时区的旧计划也使用默认值。 |
+| `args` | Body | object | 否 | `null` | Runtime 参数；`owner_user_id` 仅 GLOBAL 可用（普通用户报 `403`）；`auto_update` / `update_schedule`（`frequency`：`"daily"`\|`"weekly"`\|`"hourly"`，`hourly` 必填 `interval_hours` 1–23，可选 `weekday` 1–7、`hour` 0–23、`minute` 0–59、`timezone`）需开启 `compile_api.scheduler_enabled=true` 并配置调度后端 |
 
 **请求示例**
 
@@ -71,6 +70,8 @@ curl -X POST http://localhost:1933/api/v1/compile/create \
 ```
 
 **返回字段**：返回 `200 OK` 及规范化后的 `result.compile_name`。调度字段与 Runtime `args` 分开存储。
+
+`timezone` 使用 IANA 时区名称，例如 `America/New_York`。创建计划时省略该字段，默认使用 `Asia/Shanghai`。未设置时区的旧计划也使用该默认值。
 
 `daily` 和 `weekly` 按任务当地时间执行，仅传 `frequency` 时，服务端在 `00:00`–`03:59` 内分配固定时间。夏令时切换导致计划时间跳过时，任务顺延到首个有效分钟，时间重复时只执行第一次。`hourly` 按实际经过的小时数计时，间隔由 `interval_hours`（1–23）指定。省略 `minute` 时，服务端随机分配一个固定分钟（0–59）。
 

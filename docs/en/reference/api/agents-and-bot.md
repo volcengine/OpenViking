@@ -37,8 +37,7 @@ Saves a named Compile configuration (and optional schedule) and creates `to` if 
 | `to` | Body | string | Yes | `—` | Writable output directory URI disjoint from `from` |
 | `skill` | Body | string | Yes | `—` | Readable Skill directory or `SKILL.md` URI |
 | `instruction` | Body | string \| null | No | `null` | Extra prompt instructions (`null` uses Skill default) |
-| `args` | Body | object | No | `null` | Runtime args; `owner_user_id` is GLOBAL-only (`403` for users); `auto_update` / `update_schedule` (`frequency`: `"daily"`\|`"weekly"`\|`"hourly"`, `interval_hours` 1–23 required for `hourly`, optional `weekday` 1–7, `hour` 0–23, `minute` 0–59) require `compile_api.scheduler_enabled=true` and a configured scheduler backend |
-| `args.update_schedule.timezone` | Body | string | No | `Asia/Shanghai` | IANA time zone name, such as `America/New_York`. Existing schedules without a time zone also use the default. |
+| `args` | Body | object | No | `null` | Runtime args; `owner_user_id` is GLOBAL-only (`403` for users); `auto_update` / `update_schedule` (`frequency`: `"daily"`\|`"weekly"`\|`"hourly"`, `interval_hours` 1–23 required for `hourly`, optional `weekday` 1–7, `hour` 0–23, `minute` 0–59, and `timezone`) require `compile_api.scheduler_enabled=true` and a configured scheduler backend |
 
 **Request**
 
@@ -71,6 +70,8 @@ curl -X POST http://localhost:1933/api/v1/compile/create \
 ```
 
 **Response fields**: Returns `200 OK` with normalized `result.compile_name`. Schedule controls are stored separately from Runtime `args`.
+
+Set `timezone` to an IANA time zone name such as `America/New_York`. New and existing schedules without a time zone use `Asia/Shanghai` by default.
 
 `daily` and `weekly` use the task’s local time. If only `frequency` is set, the server assigns a fixed time between `00:00` and `03:59`. During daylight saving transitions, skipped times move to the first valid minute and repeated times trigger only once, at the first occurrence. For `hourly`, `interval_hours` specifies elapsed hours (1–23). If `minute` is omitted, the server randomly assigns a fixed minute (0–59).
 
