@@ -12,6 +12,7 @@ from fnmatch import fnmatchcase
 from functools import cached_property
 from itertools import islice, takewhile
 
+from openviking.concurrency import bounded_map
 from openviking.core.namespace_policy import NamespaceProcessingMode, namespace_policy_for_uri
 from openviking.service.view.model import ROOT, contains, parent, path_key
 from openviking.service.view.operations import (
@@ -194,11 +195,11 @@ class _MergedListing:
             ]
             if self.by_time:
                 # Position by name finds a stored directory in passing. A timestamp does not.
-                paths = [
-                    p
-                    for p in paths
-                    if self._replaces(p, {"isDir": True}) or not await self._exists(p)
-                ]
+                async def missing(path):
+                    return self._replaces(path, {"isDir": True}) or not await self._exists(path)
+
+                added = await bounded_map(paths, missing, concurrency=WINDOW_SIZE)
+                paths = [p for p, new in zip(paths, added, strict=True) if new]
         return sorted(paths, key=self._key, reverse=self.descending and not self.by_time)
 
     @cached_property
