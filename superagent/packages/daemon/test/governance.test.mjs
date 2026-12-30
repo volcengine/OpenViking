@@ -140,6 +140,71 @@ test('a missing default can fall back, but a service failure or a racing default
   assert.deepEqual(host.writes, []);
 });
 
+test('when both addresses are empty a new Soul goes to the default', async t => {
+  const { host, ctl, files, save } = fallback(t);
+  files.set(LEGACY_OV_SOUL_URI, '  ');
+  const page = (await ctl.handle()).body;
+  assert.equal((await save(page)).status, 200);
+  await ctl.pending;
+  assert.deepEqual(host.writes, [OV_SOUL_URI]);
+  assert.equal(files.get(LEGACY_OV_SOUL_URI), '  ');
+  assert.equal(host.config.soulUri, OV_SOUL_URI);
+  assert.equal(host.config.soulText, 'edited');
+});
+
+test('a blank fallback never authorizes overwriting a newly populated default', async t => {
+  const { host, ctl, files, save } = fallback(t);
+  files.set(LEGACY_OV_SOUL_URI, '');
+  const page = (await ctl.handle()).body;
+  host.actions.ovClient.read = async uri => {
+    if (uri === LEGACY_OV_SOUL_URI) files.set(OV_SOUL_URI, 'external');
+    return files.get(uri);
+  };
+  assert.equal((await save(page)).status, 409);
+  assert.deepEqual(host.writes, []);
+});
+
+test('an older preview and a second editor cannot redirect an in-flight save', async t => {
+  const { host, ctl, files, save } = fallback(t);
+  const first = Promise.withResolvers();
+  const read = host.actions.ovClient.read;
+  host.actions.ovClient.read = () => first.promise;
+  const stale = ctl.handle();
+  host.actions.ovClient.read = read;
+  const page = (await ctl.handle()).body;
+  first.resolve('old root');
+  await stale;
+  assert.equal(ctl.view().revision, page.revision);
+  const delayed = Promise.withResolvers();
+  host.actions.ovClient.read = uri => uri === LEGACY_OV_SOUL_URI ? delayed.promise : read(uri);
+  const pending = save(page);
+  assert.equal((await save(page)).status, 409);
+  files.set(LEGACY_OV_SOUL_URI, 'external');
+  delayed.resolve(files.get(LEGACY_OV_SOUL_URI));
+  assert.equal((await pending).status, 409);
+  assert.deepEqual(host.writes, []);
+});
+
+test('the OV clients can save to a late fallback after HTTP 404 without creating a default', async t => {
+  const { host, ctl, save } = fallback(t);
+  const ov = await fakeOV(t);
+  const configPath = path.join(host.config.workspace, 'ov.json');
+  fs.writeFileSync(configPath, JSON.stringify({ url: ov.url, api_key: 'example' }));
+  host.config.openVikingConfigPath = configPath;
+  host.actions.ovClient = new OVSessionClient(configPath);
+  delete host.actions.ovToolClient;
+  const historical = 'viking://user/owner/memories/soul.md';
+  ov.state.files.set(historical, 'historical');
+  const page = (await ctl.handle()).body;
+  assert.equal(page.soulMarkdown, 'historical');
+  assert.equal((await save(page)).status, 200);
+  await ctl.pending;
+  assert.equal(host.config.soulText, 'edited');
+  assert.equal(ov.state.files.get(historical), 'edited');
+  assert(!ov.state.files.has('viking://user/owner/SOUL.md'));
+  assert.equal(ov.state.requests.filter(r => r.route === 'POST /api/v1/content/write').length, 1);
+});
+
 test('an explicit historical URI stays pinned even when the default exists', async t => {
   const { host } = fixture(t);
   const ctl = new Governance(host);

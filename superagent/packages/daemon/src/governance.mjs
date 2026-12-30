@@ -245,16 +245,15 @@ export class Governance {
     const fetch = candidate => client.read(candidate, 0, -1);
     const result = await readOpenVikingSoul(uri, fetch);
     if (result.unavailable) fail('soul_unavailable');
-    // An empty historical file never becomes the destination for a new Soul.
-    if (result.missing) return { uri, text: result.text };
-    if (verifyFallback && uri === OV_SOUL_URI && result.uri === LEGACY_OV_SOUL_URI) {
-      // The default may have appeared while the fallback read was in flight.
+    if (verifyFallback && uri === OV_SOUL_URI && (result.missing || result.uri === LEGACY_OV_SOUL_URI)) {
+      // The default may have appeared while reading even an empty fallback.
       let primary;
       try { primary = await fetch(uri); }
       catch (error) { if (error?.httpStatus !== 404) fail('soul_unavailable'); }
       if (String(primary ?? '').trim()) fail('router_settings_changed');
     }
-    return { uri: result.uri, text: result.text };
+    // An empty historical file never becomes the destination for a new Soul.
+    return { uri: result.missing ? uri : result.uri, text: result.text };
   }
 
   async readView() {
