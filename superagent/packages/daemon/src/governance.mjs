@@ -11,7 +11,7 @@ import { InstanceLock } from './lock.mjs';
 import { parseUniqueJson } from './unique-json.mjs';
 import { updateListenFileAsync } from './listen-config.mjs';
 import { updateManifest, validateManifest } from './deployment-manifest.mjs';
-import { DEFAULT_PROMPT_DIR, OV_SOUL_URI, isLocalSoul, loadSoul, readOpenVikingSoul } from './conversation-policy.mjs';
+import { DEFAULT_PROMPT_DIR, LEGACY_OV_SOUL_URI, OV_SOUL_URI, isLocalSoul, loadSoul, readOpenVikingSoul } from './conversation-policy.mjs';
 
 const levels = { mention_only: 'mention', silent_observer: 'smart', proactive: 'all' };
 const json = value => JSON.stringify(value, null, 2) + '\n';
@@ -67,7 +67,7 @@ function checkPersona(v) {
 }
 
 function checkBehavior(v) {
-  valid(typeof v.hideIntermediateToolNoise === 'boolean' && typeof v.preferReactionAck === 'boolean');
+  valid(typeof v?.hideIntermediateToolNoise === 'boolean');
 }
 
 // The daemon owns one active router settings snapshot. ListenFile independently
@@ -121,28 +121,37 @@ export class Governance {
       catch { daemon.logger.warn('judge_settings_unavailable', {}); }
     }
     this.sourceGeneration = 0;
+    this.previewGeneration = 0;
     this.raw = read(this.file, null);
     this.settings = settings(this.raw);
   }
 
   get uri() { return this.config.soulUri || OV_SOUL_URI; }
 
+  // loadSoul records the resolved address in the runtime. Only an implicit
+  // fallback should keep checking the default before the historical address.
+  lookupUri(config) {
+    const uri = config.soulUri || OV_SOUL_URI;
+    return uri === LEGACY_OV_SOUL_URI && (this.configuredUri || OV_SOUL_URI) === OV_SOUL_URI ? OV_SOUL_URI : uri;
+  }
+
   start() {
     const { behavior, routerToolLimit } = this.settings;
-    this.config.groupPreferences = behavior;
+    this.config.groupPreferences = behavior && { hideIntermediateToolNoise: behavior.hideIntermediateToolNoise };
     const budget = this.host.actions?.routerToolBudget;
     if (budget && routerToolLimit !== undefined) budget.limit = routerToolLimit;
   }
 
   live(persona) {
-    return this.config.agentName === persona.displayName && (this.config.soulText ?? '') === persona.soulMarkdown;
+    return (!this.preview || this.preview.uri === this.uri) && this.config.agentName === persona.displayName
+      && (this.config.soulText ?? '') === persona.soulMarkdown;
   }
 
   // Both explicit transitions and idle reloads read the configured source.
   // A preview can be used for display, never to populate the runtime.
   async load(config, client = this.host.actions?.ovClient, options = {}) {
     const generation = this.sourceGeneration;
-    const loaded = await loadSoul(config, client, options);
+    const loaded = await loadSoul(config, client, { ...options, uri: this.lookupUri(config) });
     if (generation === this.sourceGeneration) {
       if (this.savedName) config.agentName = this.savedName;
       if (loaded && !this.pending) this.preview = null;
@@ -150,8 +159,8 @@ export class Governance {
     return loaded;
   }
 
-  requestReload(persona) {
-    this.preview = persona.soulMarkdown;
+  requestReload(persona, uri) {
+    this.preview = { uri, text: persona.soulMarkdown };
     this.savedName = persona.displayName;
     this.reloadError = null;
     const pending = Promise.resolve().then(() => this.host.reloadSoulWhenIdle()).catch(() => {}).finally(() => {
@@ -173,7 +182,7 @@ export class Governance {
     const listen = this.host.listenFile;
     const level = listen?.defaultLevel() ?? 'all';
     const limit = this.host.actions?.routerToolBudget?.limit ?? 6;
-    const text = this.preview ?? this.config.soulText ?? '';
+    const text = this.preview?.text ?? this.config.soulText ?? '';
     const name = this.savedName ?? this.config.agentName;
     const persona = personaFields(name, text);
     const judgeSettings = this.judgeSettings?.view();
@@ -186,11 +195,11 @@ export class Governance {
     };
     const status = Object.values(sections).some(s => ['error', 'external', 'unavailable'].includes(s)) ? 'error'
       : sections.persona === 'pending' ? 'pending' : 'applied';
-    const revision = digest([this.raw, listen?.stamp, name, this.uri, text, limit]);
+    const revision = digest([this.raw, listen?.stamp, name, this.uri, this.preview?.uri ?? this.uri, text, limit]);
     return { ...persona, revision, sections, status, applied: status === 'applied',
       source: isLocalSoul(this.uri) ? 'file' : 'openviking',
       proactivity: Object.keys(levels).find(k => levels[k] === level),
-      preferReactionAck: behavior?.preferReactionAck ?? false, hideIntermediateToolNoise: behavior?.hideIntermediateToolNoise ?? false,
+      hideIntermediateToolNoise: behavior?.hideIntermediateToolNoise ?? false,
       routerToolLimit: limit, judgeConfigured: this.judge, judgeSettings,
       effective: { soulMatches: this.live(persona), routerToolLimit: limit, listen: level } };
   }
@@ -210,7 +219,8 @@ export class Governance {
       const listen = this.host.listenFile;
       valid(listen && !listen.current().error);
       const stamp = listen.stamp;
-      saved.behavior = { preferReactionAck: body.preferReactionAck, hideIntermediateToolNoise: body.hideIntermediateToolNoise };
+      // Preserve historical keys on disk without exposing or accepting them as settings.
+      saved.behavior = { ...saved.behavior, hideIntermediateToolNoise: body.hideIntermediateToolNoise };
       finish = () => updateListenFileAsync(listen.path, value => {
         if (listen.current().error || stamp !== listen.stamp) fail('router_settings_changed');
         value['*'] = levels[body.proactivity];
@@ -227,27 +237,38 @@ export class Governance {
     return this.view();
   }
 
-  async readSource() {
-    if (isLocalSoul(this.uri)) return read(this.uri, '');
+  async readSource({ verifyFallback = false } = {}) {
+    const uri = this.lookupUri(this.config);
+    if (isLocalSoul(uri)) return { uri, text: read(uri, '') };
     const client = this.host.actions?.ovClient;
     if (!client?.read) fail('soul_unavailable');
-    const result = await readOpenVikingSoul(this.uri, uri => client.read(uri, 0, -1));
+    const fetch = candidate => client.read(candidate, 0, -1);
+    const result = await readOpenVikingSoul(uri, fetch);
     if (result.unavailable) fail('soul_unavailable');
-    if (result.text && result.uri !== this.uri) fail('router_settings_changed');
-    return result.text;
+    // An empty historical file never becomes the destination for a new Soul.
+    if (result.missing) return { uri, text: result.text };
+    if (verifyFallback && uri === OV_SOUL_URI && result.uri === LEGACY_OV_SOUL_URI) {
+      // The default may have appeared while the fallback read was in flight.
+      let primary;
+      try { primary = await fetch(uri); }
+      catch (error) { if (error?.httpStatus !== 404) fail('soul_unavailable'); }
+      if (String(primary ?? '').trim()) fail('router_settings_changed');
+    }
+    return { uri: result.uri, text: result.text };
   }
 
   async readView() {
     if (!this.writing) {
-      const version = this.sourceGeneration;
+      const version = ++this.previewGeneration;
+      const active = this.uri;
       try {
-        const text = await this.readSource();
-        if (version === this.sourceGeneration && !this.writing) {
-          this.preview = text === this.config.soulText ? null : text;
+        const source = await this.readSource();
+        if (version === this.previewGeneration && !this.writing && active === this.uri) {
+          this.preview = source.uri === active && source.text === this.config.soulText ? null : source;
           this.sourceError = false;
         }
       } catch {
-        if (version === this.sourceGeneration) this.sourceError = true;
+        if (version === this.previewGeneration) this.sourceError = true;
       }
     }
     return { status: 200, body: this.view() };
@@ -256,12 +277,15 @@ export class Governance {
   async savePersona(body) {
     const text = checkPersona(body);
     this.sourceGeneration++;
+    this.previewGeneration++;
     const { displayName, expected } = body;
     this.assertFresh(expected);
     const current = this.view();
-    const source = this.uri;
-    const prior = await this.readSource();
-    if (prior !== current.soulMarkdown || source !== this.uri) fail('router_settings_changed');
+    if (this.sourceError) fail('soul_unavailable');
+    const active = this.uri;
+    const source = this.preview?.uri ?? active;
+    const { uri, text: prior } = await this.readSource({ verifyFallback: true });
+    if (prior !== current.soulMarkdown || source !== uri) fail('router_settings_changed');
     this.assertFresh(expected);
     const manifest = this.config.manifestPath;
     const verify = value => {
@@ -279,7 +303,9 @@ export class Governance {
       }
     }
     const finish = async () => {
-      if (await this.readSource() !== text || this.uri !== source) fail('soul_unavailable');
+      const stored = await this.readSource({ verifyFallback: true });
+      if (stored.uri !== source || this.uri !== active) fail('router_settings_changed');
+      if (stored.text !== text) fail('soul_unavailable');
       if (manifest && displayName !== current.displayName) {
         await serializeFileEdit(manifest, () => updateManifest(manifest, value => {
           verify(value).displayName = displayName;
@@ -300,7 +326,7 @@ export class Governance {
       await finish();
     }
     this.sourceError = false;
-    this.requestReload({ displayName, soulMarkdown: text });
+    this.requestReload({ displayName, soulMarkdown: text }, source);
     return this.view();
   }
 

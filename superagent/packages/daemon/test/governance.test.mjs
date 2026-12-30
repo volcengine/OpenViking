@@ -49,6 +49,111 @@ function fixture(t) {
   return { host, ctl, persona, save };
 }
 
+test('behavior edits ignore retired acknowledgement options and preserve existing data', async t => {
+  const { host, ctl } = fixture(t);
+  for (const old of [undefined, true, false]) {
+    const behavior = { hideIntermediateToolNoise: true };
+    if (old !== undefined) behavior.preferReactionAck = old;
+    fs.writeFileSync(ctl.file, JSON.stringify({ behavior }));
+    const router = new Governance(host);
+    router.start();
+    assert.deepEqual(host.config.groupPreferences, { hideIntermediateToolNoise: true });
+    assert(!Object.hasOwn(router.view(), 'preferReactionAck'));
+    for (const extra of [{}, { preferReactionAck: !old }]) {
+      const result = await router.handle({ action: 'behavior', expected: router.view().revision,
+        proactivity: 'mention_only', hideIntermediateToolNoise: false, ...extra });
+      assert.equal(result.status, 200);
+      assert.deepEqual(host.config.groupPreferences, { hideIntermediateToolNoise: false });
+      assert.deepEqual(JSON.parse(fs.readFileSync(ctl.file)).behavior, { ...behavior, hideIntermediateToolNoise: false });
+    }
+  }
+});
+
+function fallback(t) {
+  const { host } = fixture(t);
+  const { config, actions } = host;
+  config.soulUri = OV_SOUL_URI;
+  config.soulText = '';
+  const files = new Map([[OV_SOUL_URI, ''], [LEGACY_OV_SOUL_URI, 'historical']]);
+  actions.ovClient.read = async uri => files.get(uri) ?? '';
+  actions.ovToolClient = () => ({ async write({ uri, content }) { host.writes.push(uri); files.set(uri, content); } });
+  const ctl = new Governance(host);
+  host.reloadSoulWhenIdle = () => ctl.load(config);
+  const save = page => ctl.handle({ ...saved, action: 'persona', expected: page.revision, mode: 'markdown', soulMarkdown: 'edited' });
+  return { host, ctl, files, save };
+}
+
+test('a late legacy fallback previews, edits and reloads the resolved document', async t => {
+  const { host, ctl, files, save } = fallback(t);
+  const page = (await ctl.handle()).body;
+  assert.equal(page.sections.persona, 'external');
+  assert.equal(page.soulMarkdown, 'historical');
+  assert.equal(host.config.soulUri, OV_SOUL_URI);
+  assert.equal((await save(page)).status, 200);
+  await ctl.pending;
+  assert.deepEqual(host.writes, [LEGACY_OV_SOUL_URI]);
+  assert.equal(files.get(OV_SOUL_URI), '');
+  assert.equal(host.config.soulUri, LEGACY_OV_SOUL_URI);
+  assert.equal(host.config.soulText, 'edited');
+  assert.equal((await ctl.handle()).body.sections.persona, 'applied');
+});
+
+test('identical text at a new address invalidates old revisions, including after startup fallback', async t => {
+  for (const startup of [true, false]) {
+    const { host, ctl, files, save } = fallback(t);
+    if (startup) await loadSoul(host.config, host.actions.ovClient);
+    const legacy = (await ctl.handle()).body;
+    files.set(OV_SOUL_URI, legacy.soulMarkdown);
+    assert.equal((await save(legacy)).status, 409);
+    const primary = (await ctl.handle()).body;
+    assert.notEqual(primary.revision, legacy.revision);
+    assert.equal((await save(legacy)).status, 409);
+    assert.deepEqual(host.writes, []);
+    assert.equal((await save(primary)).status, 200);
+    await ctl.pending;
+    assert.deepEqual(host.writes, [OV_SOUL_URI]);
+    assert.equal(host.config.soulUri, OV_SOUL_URI);
+    assert.equal(host.config.soulText, 'edited');
+    assert.equal(files.get(LEGACY_OV_SOUL_URI), 'historical');
+  }
+});
+
+test('a missing default can fall back, but a service failure or a racing default blocks writes', async t => {
+  const { host, ctl, files, save } = fallback(t);
+  files.delete(OV_SOUL_URI);
+  host.actions.ovClient.read = async uri => {
+    if (!files.has(uri)) throw Object.assign(new Error('missing'), { httpStatus: 404 });
+    return files.get(uri);
+  };
+  const page = (await ctl.handle()).body;
+  assert.equal(page.soulMarkdown, 'historical');
+  host.actions.ovClient.read = async uri => {
+    if (uri === LEGACY_OV_SOUL_URI) files.set(OV_SOUL_URI, 'new');
+    return files.get(uri);
+  };
+  assert.equal((await save(page)).status, 409);
+  host.actions.ovClient.read = async uri => {
+    if (uri === OV_SOUL_URI) throw Object.assign(new Error('forbidden'), { httpStatus: 403 });
+    return files.get(uri);
+  };
+  assert.equal((await save(page)).body.error, 'soul_unavailable');
+  assert.deepEqual(host.writes, []);
+});
+
+test('an explicit historical URI stays pinned even when the default exists', async t => {
+  const { host } = fixture(t);
+  const ctl = new Governance(host);
+  host.reloadSoulWhenIdle = () => ctl.load(host.config);
+  const reads = [];
+  host.actions.ovClient.read = async uri => { reads.push(uri); return host.document; };
+  const page = (await ctl.handle()).body;
+  assert.equal((await ctl.handle({ ...saved, action: 'persona', expected: page.revision })).status, 200);
+  await ctl.pending;
+  assert.deepEqual([...new Set(reads)], [LEGACY_OV_SOUL_URI]);
+  assert.deepEqual(host.writes, [LEGACY_OV_SOUL_URI]);
+  assert.equal(host.config.soulText, host.document);
+});
+
 test('persona uses the existing OpenViking URI and leaves the listen file untouched', async t => {
   const { ctl, host, persona } = fixture(t);
   const uri = host.config.soulUri;

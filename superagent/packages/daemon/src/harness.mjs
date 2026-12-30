@@ -345,10 +345,6 @@ export class Harness {
     if (event.chatType === 'group' && event.external == null) {
       event = { ...event, external: groupExternal(this.store.db, inbound.seq) };
     }
-    const preference = event.chatType === 'group' && this.config.groupPreferences;
-    const ack = preference && (preference.preferReactionAck
-      ? 'For a lightweight acknowledgement, prefer a reaction when supported.'
-      : 'When acknowledgement is needed, keep the text brief.');
     const line = formatInboundLine(event, null, {
       ...(idleHint ?? {}),
       owner,
@@ -365,7 +361,7 @@ export class Harness {
       isOwner: (message) => this.isOwner(message), canList: this.canListMessages(event), config: this.config,
     }) : '';
     this.route(eventDeliveryItem(event, inbound.seq, {
-      text: [line, ack, hint, block].filter(Boolean).join('\n'),
+      text: [line, hint, block].filter(Boolean).join('\n'),
       ...memory,
     }),
       inputMeta(event, { owner, mention }));
