@@ -1385,7 +1385,10 @@ export class ActionService {
     try {
       const covers = caller.covers ?? [fence];
       for (const row of covers) {
-        const { created, previous } = this.store.recordDecision({ row, outcome: 'delivered', coveredBy: this.coveredBy(row, fence) });
+        const { created, previous, row: decision } = this.store.recordDecision({
+          row, outcome: 'delivered', coveredBy: this.coveredBy(row, fence),
+        });
+        if (required && decision?.outcome !== 'delivered') throw new Error('Report decision was not recorded.');
         if (created && previous === 'silent') caller.trace.overrode = 'silent';
       }
       if (covers.length !== 1 || covers[0].seq !== fence.seq) caller.trace.covers = covers.length;
@@ -1573,6 +1576,7 @@ export class ActionService {
       const rows = this.store.acceptedMessageEvents(implicit.messageId, fence.connector_instance);
       if (rows.length === 1 && inScope(rows[0])) [responseTo] = rows;
     }
+    caller.attributed = explicit !== undefined || caller.covers != null || responseTo.seq === fence.seq;
     caller.trace.responseSeq = responseTo.seq;
     caller.covers ??= [responseTo];
     return responseTo;
@@ -1766,7 +1770,8 @@ export class ActionService {
     const by = metadata.approval ? 'notify_owner' : caller.trace.tool;
     const canSettle = caller.authority && fence && SETTLING.has(by);
     const select = this.tasks && canSettle && (final || caller.taskIds?.length);
-    const reportScope = { ...scope, connector, decisionScope: fence?.scope_key, decisionSeq: fence?.seq, inThread: input.reply_in_thread };
+    const reportScope = { ...scope, connector, decisionScope: fence?.scope_key,
+      responseSeq: caller.attributed ? inboundSeq : null, payload: input, inThread: input.reply_in_thread };
     const reports = select ? this.tasks.reportTargets({
       taskIds: caller.taskIds, reportIds: caller.reportIds, by, strict: true,
       scope: reportScope,

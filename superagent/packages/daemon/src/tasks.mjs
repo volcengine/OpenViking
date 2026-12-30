@@ -1905,7 +1905,7 @@ export class TaskManager {
     };
     const decided = [...new Set(seqs.filter(seq => seq != null))];
     const named = taskIds.length > 0;
-    const decisionSeq = by === 'stay_silent' && decided.length === 1 ? decided[0] : scope?.decisionSeq;
+    const responseSeq = by === 'stay_silent' && decided.length === 1 ? decided[0] : scope?.responseSeq;
     if (!named && reportIds.length) ambiguous();
     // A task-only store may acquire its event ledger after construction.
     // Cache a usable lookup, never the absence of a scope column.
@@ -1964,7 +1964,8 @@ export class TaskManager {
       // A retry without report IDs must not consume a later result, even
       // when both reports belong to the same task and round.
       if (!reportIds.length && open.length && rows.length > 1
-          && !(open.length === 1 && open[0] === rows[0] && answeredQuestions(this.db, rows, decisionSeq))) {
+          && !(open.length === 1 && open[0] === rows[0] && retained.includes(responseSeq)
+            && answeredQuestions(this.db, rows, responseSeq, scope))) {
         ambiguous();
       }
       if (strict && by !== 'stay_silent' && open.some(row => row.round === row.current_round

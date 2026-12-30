@@ -786,11 +786,21 @@ erase its receipt. Failed writes retry automatically and pending deliveries are
 recovered at startup, without rerunning the worker. Task reports in the inbox
 do not expire under the incoming-event age limit.
 
-A report is **settled** when the router answers for its task, not when it was
-shown: a final delivery or `stay_silent` that names the task (`task_ids`,
-offered on those tools only with this scheduler) or is made on its origin. An
-answer to a later input of the task settles nothing, since it may be an
-acknowledgement. Each report carries a receipt (`task-report:<id>`) that the
+A final delivery or `stay_silent` settles only the selected reports. Use
+`task_ids` for a shared request, even if only one worker has finished.
+To select a particular result from a task with several reports, include
+its `report_ids` as well. The router can omit the report ID for a unique
+answer to a resolved question or a confirmed catch-up draft when the
+worker received the input being answered. A later message can be the
+freshness fence without becoming the answer's source. An unnamed reply
+on an unambiguous origin can settle that report. Acknowledging a later
+input alone does not settle it.
+
+The outbox reservation, report bindings and required decisions commit
+together before the connector runs. A reservation prevents another offer
+but does not prove delivery. If the outcome is uncertain, verify the
+receipt before taking further action. Changing a caller label does not
+clear a hold. Each report carries a receipt (`task-report:<id>`) that the
 runtimes return when a router turn ends:
 
 - a finished turn that left it unsettled offers it once more, marked

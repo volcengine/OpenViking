@@ -412,6 +412,14 @@ export class Store {
         ON cognition_journal(message_id) WHERE message_id IS NOT NULL;
       CREATE INDEX IF NOT EXISTS cognition_journal_inbound
         ON cognition_journal(inbound_seq);
+      CREATE INDEX IF NOT EXISTS outbox_uncertain_input
+        ON outbox(connector, inbound_seq, action, conv_key) WHERE status = 'UNCERTAIN';
+      CREATE INDEX IF NOT EXISTS journal_uncertain_report
+        ON cognition_journal(CASE WHEN json_valid(detail_json) THEN json_extract(detail_json, '$.reportKey') END)
+        WHERE kind = 'outbound' AND status = 'UNCERTAIN';
+      CREATE INDEX IF NOT EXISTS journal_uncertain_interim
+        ON cognition_journal(dedupe_key) WHERE kind = 'outbound' AND status = 'UNCERTAIN'
+        AND CASE WHEN json_valid(detail_json) THEN json_type(detail_json, '$.reportIds') END = 'array';
 
       -- A prior sidecar may have died after Lark accepted an action but before
       -- its local commit. Preserve that ambiguity for catch-up; never silently
@@ -1483,18 +1491,21 @@ export class Store {
           WHERE id = ?`).run(attempt, now, id);
         this.db.prepare("UPDATE cognition_journal SET status = 'PENDING' WHERE dedupe_key = ?").run(`outbox:${id}`);
       } else {
-        id = number(this.db.prepare(`
+        const inserted = this.db.prepare(`
           INSERT INTO outbox(connector, action, idempotency_key, payload_json, summary, caller, status,
             chat_id, conv_key, inbound_seq, created_at_ms, updated_at_ms)
           VALUES (?, ?, ?, ?, ?, ?, 'PENDING', ?, ?, ?, ?, ?)
         `).run(connector, action, idempotencyKey, JSON.stringify(payload), summary, caller,
-          chatId, convKey, inboundSeq, now, now).lastInsertRowid);
+          chatId, convKey, inboundSeq, now, now);
+        if (!inserted.changes) throw new Error('Outbox reservation was not recorded.');
+        id = number(inserted.lastInsertRowid);
         onReserve?.(id);
-        this.appendCognitionJournal({
+        const entry = this.appendCognitionJournal({
           kind: 'outbound', status: 'PENDING', atMs: now, chatId, threadId, actor: 'me', text: summary,
           runtimeToken, dedupeKey: `outbox:${id}`,
           metadata: { action, source: connector, connectorInstance: connector, ...metadata },
         });
+        if (onReserve && !entry) throw new Error('Report journal entry was not recorded.');
       }
       this.recordActivity({
         eventKey: `outbox:${id}:${attempt}:queued`, kind: 'delivery.queued', conversationKey: convKey,

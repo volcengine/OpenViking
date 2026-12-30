@@ -733,6 +733,105 @@ test('a fallback answer retains the input taken by the worker even when timestam
   assert.equal(s.replies().length, 2);
 });
 
+for (const question of ['confirmed', 'superseded']) {
+  test('answer attribution survives later group chatter after a ' + question + ' question', async t => {
+    const s = setup(t);
+    const id = await s.start();
+    await s.report({ state: 'needs_user', question: 'Which version?' });
+    s.turns[0].finish({ text: '' });
+    await settle();
+    if (question === 'confirmed') await replyToReport(s, [id], { markdown: 'Which version?' });
+    const line = (name, senderId) => s.store.ingest(chatEvent({ eventId: 'evt-' + name, chatId: GROUP,
+      chatType: 'group', threadId: s.accepted.threadId, messageId: 'om_' + name, senderId })).inbound;
+    const answer = line('answer', 'ou-user');
+    await s.call('task', { action: 'route', task_id: id, role: 'owner', trigger_ids: [answer.eventId] });
+    await s.report({ state: 'done', draft: 'Final' });
+    s.turns.at(-1).finish({ text: '' });
+    await settle();
+    const chatter = line('chatter', 'ou_other');
+    const send = fields => replyToReport(s, [id], { decision_id: chatter.eventId, message_id: answer.messageId,
+      markdown: 'Final', ...fields });
+    await assert.rejects(send({}), { code: 'ambiguous_report' });
+    await assert.rejects(send({ response_to_id: answer.eventId, covers: [chatter.eventId] }), { code: 'ambiguous_report' });
+    const fields = { response_to_id: answer.eventId, covers: [answer.eventId] };
+    const result = await send(fields);
+    assert.equal((await send(fields)).data.duplicate, true);
+    assert.equal(s.store.db.prepare('SELECT inbound_seq FROM outbox WHERE id=?').get(result.data.outbox_id).inbound_seq, answer.seq);
+    assert.equal(s.tasks.delivery(s.tasks.get(id)).sent.text, 'Final');
+    assert.equal(s.replies().length, question === 'confirmed' ? 2 : 1);
+  });
+}
+
+for (const stage of ['confirmed', 'unsettled', 'uncertain']) {
+  test('a task-only final needs one new answer and a confirmed catch-up report: ' + stage, async t => {
+    const s = setup(t, { connectorSend: () => {
+      if (stage === 'uncertain') throw new Error('timeout');
+      return { message_id: 'om_result_' + s.replies().length };
+    } });
+    const id = await s.start();
+    let latest;
+    const finish = async draft => {
+      await s.report({ state: 'done', draft });
+      s.turns.at(-1).finish({ text: '' });
+      await settle();
+    };
+    for (let i = 1; i <= 4; ++i) {
+      latest = s.store.ingest(chatEvent({ eventId: 'evt-extra-' + i, chatId: GROUP, chatType: 'group',
+        threadId: s.accepted.threadId, messageId: 'om_extra_' + i })).inbound;
+      await s.call('task', { action: 'route', task_id: id, role: 'owner', trigger_ids: [latest.eventId] });
+      await finish('Draft ' + i);
+    }
+    const send = (markdown, fields) => replyToReport(s, [id], { decision_id: latest.eventId,
+      message_id: latest.messageId, markdown, ...fields });
+    if (stage === 'confirmed') await send('Draft 4');
+    if (stage === 'uncertain') await assert.rejects(send('Draft 4'), /timeout/);
+    await finish('Final');
+    if (stage !== 'confirmed') {
+      await assert.rejects(send('Final'), { code: 'ambiguous_report' });
+      assert.equal(s.replies().length, stage === 'uncertain' ? 1 : 0);
+      return;
+    }
+    await assert.rejects(send('Draft 4', { idempotency_key: 'retry' }), { code: 'ambiguous_report' });
+    assert.equal(s.tasks.delivery(s.tasks.get(id)).state, 'offered');
+    await send('Final');
+    assert.equal((await send('Final')).data.duplicate, true);
+    assert.equal(s.tasks.delivery(s.tasks.get(id)).sent.text, 'Final');
+    assert.equal(s.replies().length, 2);
+  });
+}
+
+test('an ignored reservation or decision cannot send an unrecorded report', async t => {
+  const s = setup(t);
+  const id = await finishReport(s, 'One');
+  const send = () => replyToReport(s, [id], { markdown: 'Result' });
+  const { db } = s.store;
+  for (const table of ['outbox', 'decisions', 'cognition_journal']) {
+    db.exec('CREATE TEMP TRIGGER ignore_write BEFORE INSERT ON ' + table + ' BEGIN SELECT RAISE(IGNORE); END');
+    await assert.rejects(send(), /not recorded/);
+    assert.equal(s.replies().length, 0);
+    assert.equal(db.prepare('SELECT count(*) n FROM outbox').get().n, 0);
+    assert.equal(s.tasks.delivery(s.tasks.get(id)).state, 'offered');
+    db.exec('DROP TRIGGER ignore_write');
+  }
+  await send();
+  assert.equal(s.replies().length, 1);
+});
+
+test('a disabled worker scheduler still respects an uncertain file after a schema upgrade', async t => {
+  const s = setup(t, { connectorSend: () => { throw new Error('timeout'); } });
+  const id = await finishReport(s, 'File');
+  fs.writeFileSync(path.join(s.tasks.config.workspace, 'proof.txt'), 'evidence');
+  const send = (ids, label) => replyToReport(s, ids, { file_path: 'proof.txt', idempotency_key: label });
+  await assert.rejects(send([id], 'before'), /timeout/);
+  const { db } = s.store;
+  db.exec("UPDATE cognition_journal SET detail_json = '{' WHERE kind = 'outbound'");
+  s.service.tasks = null;
+  await assert.rejects(send(null, 'after'), { code: 'uncertain_not_retried' });
+  db.exec('CREATE TABLE schema_change(id INTEGER)');
+  await assert.rejects(send(null, 'again'), { code: 'uncertain_not_retried' });
+  assert.equal(s.replies().length, 1);
+});
+
 test('a later one waits five minutes from the last one handed over, and a newer one replaces the one waiting', async (t) => {
   const s = setup(t);
   const id = await s.start();

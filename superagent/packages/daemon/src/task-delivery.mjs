@@ -3,31 +3,64 @@
 
 import { conversationKeyFor } from './event.mjs';
 
-// A final reservation has already settled its report, so an unlabelled
-// retry may select no reports. Consult the original send's durable binding.
+// The outbox can survive a change of scheduler. Only a matching legacy
+// candidate needs a binding lookup. Refresh it after a schema change.
+const bindings = new WeakMap();
+function bindingChecks(db) {
+  const version = db.prepare('PRAGMA schema_version').get().schema_version;
+  let cached = bindings.get(db);
+  if (cached?.version !== version) {
+    const tables = ['task_report_deliveries'];
+    const checks = tables.filter(table => db.prepare("SELECT 1 FROM pragma_table_info(?) WHERE name='outbox_id'").get(table))
+      .map(table => db.prepare(`SELECT 1 FROM ${table} WHERE outbox_id = ? LIMIT 1`));
+    cached = { version, checks };
+    bindings.set(db, cached);
+  }
+  return cached.checks;
+}
+
+// Start with the unique caller key, the original input, or the journal
+// evidence for a relabelled send. Do not walk a connector's other timeouts.
 export function uncertainReportReply(db, { connector, key, reportKey, reportIds, named, action, input, inboundSeq, convKey }) {
+  const candidates = named ? [] : [
+    'SELECT id FROM outbox WHERE connector = :connector AND idempotency_key IN (:key, :reportKey)',
+    `SELECT id FROM outbox WHERE status = 'UNCERTAIN' AND connector = :connector
+       AND inbound_seq = :seq AND action = :action AND conv_key IS :conv`,
+    `SELECT CAST(substr(dedupe_key, 8) AS INTEGER) AS id FROM cognition_journal
+       WHERE kind = 'outbound' AND status = 'UNCERTAIN'
+         AND CASE WHEN json_valid(detail_json) THEN json_extract(detail_json, '$.reportKey') END = :reportKey`,
+  ];
+  const params = { ':connector': connector };
+  if (!named) Object.assign(params, { ':key': key, ':reportKey': reportKey, ':seq': inboundSeq, ':action': action, ':conv': convKey });
+  if (reportIds.length) {
+    // An interim report can have no final outbox binding yet.
+    candidates.push(`SELECT CAST(substr(dedupe_key, 8) AS INTEGER) AS id FROM cognition_journal
+      WHERE kind = 'outbound' AND status = 'UNCERTAIN'
+        AND CASE WHEN json_valid(detail_json) THEN json_type(detail_json, '$.reportIds') END = 'array'
+        AND EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid(detail_json) THEN detail_json END, '$.reportIds')
+          WHERE type = 'integer' AND value IN (SELECT value FROM json_each(:ids)))`);
+    params[':ids'] = JSON.stringify(reportIds);
+  }
+  if (!candidates.length) return false;
   const pending = db.prepare(`SELECT o.id, o.idempotency_key, o.action, o.inbound_seq, o.conv_key,
-      o.payload_json, j.detail_json FROM outbox o LEFT JOIN cognition_journal j ON j.dedupe_key = 'outbox:' || o.id
-    WHERE o.status = 'UNCERTAIN' AND o.connector = ? AND o.caller != 'receipt'`);
-  for (const prior of pending.iterate(connector)) {
+      o.payload_json, j.detail_json FROM (${candidates.join(' UNION ')}) c
+    CROSS JOIN outbox o ON o.id = c.id LEFT JOIN cognition_journal j ON j.dedupe_key = 'outbox:' || o.id
+    WHERE o.status = 'UNCERTAIN' AND o.connector = :connector AND o.caller != 'receipt'`);
+  let checks;
+  for (const prior of pending.iterate(params)) {
     let detail;
     try { detail = JSON.parse(prior.detail_json); } catch { /* Older journals can be incomplete. */ }
     const ids = Array.isArray(detail?.reportIds) ? detail.reportIds.filter(Number.isSafeInteger) : [];
-    if (!detail?.reportPart && ids.some(id => reportIds.includes(id))) return true;
-    // Explicitly named siblings may send identical content.
+    if (ids.some(id => reportIds.includes(id))) return true;
     if (named) continue;
     if (detail?.reportKey && detail.reportKey === reportKey) return true;
-    // Historical rows lack the label-independent key. An exact payload
-    // match must also be for the same operation, input and conversation.
     const sameInput = inboundSeq != null && prior.inbound_seq === inboundSeq
       && prior.action === action && prior.conv_key === convKey;
     if (prior.idempotency_key !== key && prior.idempotency_key !== reportKey
       && !(sameInput && samePayload(prior.payload_json, input))) continue;
     if (ids.length || detail?.reportKey) return true;
-    for (const table of ['task_report_deliveries']) {
-      if (db.prepare("SELECT 1 FROM pragma_table_info(?) WHERE name='outbox_id'").get(table)
-        && db.prepare(`SELECT 1 FROM ${table} WHERE outbox_id = ? LIMIT 1`).get(prior.id)) return true;
-    }
+    checks ??= bindingChecks(db);
+    if (checks.some(check => check.get(prior.id))) return true;
   }
   return false;
 }
@@ -71,14 +104,23 @@ export function reportDestination(db, row, scope) {
   return Boolean(scope.inThread && rootId && rootId === scope.messageId && scope.convKey === root);
 }
 
-// Older routers name the task, not the report. A question and its
-// answer share a round. Only narrow that history if the worker took
-// the deciding input after the last question and before this answer.
-export function answeredQuestions(db, [answer, ...earlier], decisionSeq) {
-  if (decisionSeq == null || decisionSeq === answer.origin_seq) return false;
-  if (!earlier.every(row => row.task_id === answer.task_id && row.round === answer.round
-    && row.state === 'needs_user' && (row.settled_by === 'superseded'
-      || reportDelivery(db, row).state === 'sent'))) return false;
+// The freshness fence may be later group chatter. Require an actual
+// worker claim for the attributed, covered input and a unique open answer.
+export function answeredQuestions(db, [answer, ...earlier], responseSeq, scope) {
+  if (responseSeq == null || responseSeq === answer.origin_seq || answer.while_working) return false;
+  for (const row of earlier) {
+    if (row.task_id !== answer.task_id || row.round !== answer.round) return false;
+    if (row.state === 'needs_user' && row.settled_by === 'superseded') continue;
+    if (row.state !== 'needs_user' && !row.while_working) return false;
+    if (reportDelivery(db, row).state !== 'sent') return false;
+    if (row.while_working && (row.owner_input_id == null || !(answer.owner_input_id > row.owner_input_id))) return false;
+    // A catch-up draft and its successor can answer the very same event.
+    // Do not give a retry of the draft a new key and the final binding.
+    if (scope?.payload) {
+      const prior = db.prepare('SELECT payload_json FROM outbox WHERE id = ?').get(row.outbox_id);
+      if (!prior || samePayload(prior.payload_json, scope.payload)) return false;
+    }
+  }
   // Old reports have no claim snapshot. Only a single owner input
   // strictly between the two reports is evidence for a legacy answer.
   const input = db.prepare(`SELECT seq FROM task_inputs
@@ -87,7 +129,7 @@ export function answeredQuestions(db, [answer, ...earlier], decisionSeq) {
         (? IS NULL AND created_at_ms > ? AND seen_at_ms < ?)) LIMIT 2`).all(
     answer.task_id, answer.round, answer.owner_input_id, answer.owner_input_id,
     earlier[0].created_at_ms, answer.created_at_ms);
-  return input.length === 1 && input[0].seq === decisionSeq;
+  return input.length === 1 && input[0].seq === responseSeq;
 }
 
 // Report disposition and transport confirmation have separate lifetimes.
