@@ -1130,6 +1130,28 @@ def test_agfs_pathlock_config_validates_provider_and_expiry(tmp_path):
         AGFSConfig(path=str(tmp_path), pathlock={"lock_expire_secs": 0.0})
 
 
+def test_agfs_pathlock_warns_when_lock_expire_exceeds_memory_apply_timeout(monkeypatch, tmp_path):
+    """Values above 300s remain valid but warn because stale locks outlive a single wait."""
+    import openviking_cli.utils.config.agfs_config as agfs_config_module
+
+    warnings: list[str] = []
+    monkeypatch.setattr(
+        agfs_config_module.logger,
+        "warning",
+        lambda msg, *args, **_kwargs: warnings.append(msg % args if args else str(msg)),
+    )
+
+    ok_config = AGFSConfig(path=str(tmp_path), pathlock={"lock_expire_secs": 300.0})
+    assert ok_config.pathlock.lock_expire_secs == 300.0
+    assert warnings == []
+
+    high_config = AGFSConfig(path=str(tmp_path), pathlock={"lock_expire_secs": 1800.0})
+    assert high_config.pathlock.lock_expire_secs == 1800.0
+    assert len(warnings) == 1
+    assert "1800.0" in warnings[0]
+    assert "300.0" in warnings[0]
+
+
 def test_redis_pathlock_enables_shared_runtime_without_cachefs(tmp_path):
     """Redis PathLock alone should enable the configured Redis Runtime."""
     config = OpenVikingConfig.from_dict({

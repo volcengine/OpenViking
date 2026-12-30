@@ -6,6 +6,9 @@ import json
 from dataclasses import asdict, dataclass, field, fields
 from typing import Any, Dict, List
 
+# Maximum Phase 2 requeues after transient path-lock contention before failing terminally.
+SESSION_COMMIT_LOCK_MAX_RETRIES = 5
+
 
 @dataclass
 class SessionCommitMsg:
@@ -35,6 +38,14 @@ class SessionCommitMsg:
     # Version 1 snapshots explicitly encode WM. Version 0 (before default-off)
     # omitted true; only queued work, never saved user intent, inherits that value.
     memory_policy_version: int = 1
+    # Count of bounded Phase 2 requeues after transient path-lock contention.
+    lock_retry_count: int = 0
+
+    def __post_init__(self) -> None:
+        try:
+            self.lock_retry_count = max(0, int(self.lock_retry_count or 0))
+        except (TypeError, ValueError):
+            self.lock_retry_count = 0
 
     @property
     def queue_group_key(self) -> str:

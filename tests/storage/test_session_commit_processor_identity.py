@@ -20,16 +20,20 @@ from openviking.observability.context import get_root_observability_context
 from openviking.service.task.domain import WorkState
 from openviking.service.task.queue_middleware import TaskWorkQueueMiddleware
 from openviking.service.task.store_file import FileTaskWorkStore
-from openviking.service.task.tracker import TaskTracker
-from openviking.service.task.work_index import bind_task_context
+from openviking.service.task.tracker import TaskStatus, TaskTracker
+from openviking.service.task.work_index import TaskWorkRejected, bind_task_context
 from openviking.session.memory.utils.streaming_batcher import (
     StreamingBatcher,
     StreamingBatcherConfig,
 )
 from openviking.session.session import Session
+from openviking.storage.errors import LockAcquisitionError
 from openviking.storage.queuefs.named_queue import NamedQueue
 from openviking.storage.queuefs.process_result import ProcessOutcome
-from openviking.storage.queuefs.session_commit_msg import SessionCommitMsg
+from openviking.storage.queuefs.session_commit_msg import (
+    SESSION_COMMIT_LOCK_MAX_RETRIES,
+    SessionCommitMsg,
+)
 from openviking.storage.queuefs.session_commit_processor import SessionCommitProcessor
 from openviking.utils.model_aimd import offline_model_calls, raise_semantic_model_errors
 from tests.test_task_tracker import _FakeAgfs
@@ -277,3 +281,114 @@ async def test_cancelled_queued_commit_writes_terminal_marker_before_returning()
     marker = json.loads(viking_fs.files[marker_uri])
     assert marker["stage"] == "cancelled"
     assert marker["error"] == "session commit cancelled"
+
+
+async def test_lock_contention_requeues_with_backoff_and_preserves_work_id(monkeypatch):
+    import ragfs_python
+
+    attempts: list[int] = []
+
+    class ContendedSession(_FakeSession):
+        async def resume_queued_commit(self, msg):
+            attempts.append(msg.lock_retry_count)
+            if msg.lock_retry_count < 2:
+                raise LockAcquisitionError("lock acquire timed out after 300001ms")
+            return await super().resume_queued_commit(msg)
+
+    captured: dict = {}
+    session = ContendedSession(captured)
+    processor = SessionCommitProcessor(SimpleNamespace(session=Mock(return_value=session)))
+    tracker = TaskTracker(FileTaskWorkStore(_FakeAgfs()))
+    sleep_mock = AsyncMock()
+    monkeypatch.setattr("openviking.service.task.tracker._instance", tracker)
+    monkeypatch.setattr(
+        "openviking.storage.queuefs.session_commit_processor.asyncio.sleep",
+        sleep_mock,
+    )
+    client = ragfs_python.RAGFSBindingClient()
+    client.mount("queuefs", "/queue", {"backend": "memory"})
+    queue = NamedQueue(
+        client,
+        "/queue",
+        "SessionCommit",
+        dequeue_handler=processor,
+        middlewares=[TaskWorkQueueMiddleware()],
+    )
+    monkeypatch.setattr(
+        "openviking.storage.queuefs.session_commit_processor.get_queue_manager",
+        lambda: SimpleNamespace(enqueue=lambda _name, data, **kw: queue.enqueue(data, **kw)),
+    )
+    owner = {"account_id": "acme", "user_id": "alice"}
+    msg = _make_msg()
+    try:
+        await tracker.create("session_commit", task_id=msg.task_id, **owner)
+        with bind_task_context(msg.task_id, "acme", "alice"):
+            receipt = await queue.enqueue(msg.to_dict(), group_key=msg.queue_group_key)
+
+        await queue.dequeue()
+        assert (
+            await tracker.get_work_state(msg.task_id, receipt.work_id, **owner) is WorkState.PENDING
+        )
+        assert get_root_observability_context() is None
+
+        await queue.dequeue()
+        assert (
+            await tracker.get_work_state(msg.task_id, receipt.work_id, **owner) is WorkState.PENDING
+        )
+
+        await queue.dequeue()
+        assert (await queue.get_status()).is_complete
+        assert await tracker.get_work_state(msg.task_id, receipt.work_id, **owner) is WorkState.DONE
+        summary = await tracker.get_work_summary(msg.task_id, **owner)
+        assert summary.queues["SessionCommit"].requeue_count == 2
+        assert attempts == [0, 1, 2]
+        assert [call.args[0] for call in sleep_mock.await_args_list] == [2.0, 4.0]
+        assert captured == owner
+    finally:
+        client.close()
+
+
+async def test_lock_contention_exhaustion_and_cancellation_on_requeue(monkeypatch):
+    tracker = TaskTracker(FileTaskWorkStore(_FakeAgfs()))
+    monkeypatch.setattr("openviking.service.task.tracker._instance", tracker)
+    monkeypatch.setattr(
+        "openviking.storage.queuefs.session_commit_processor.asyncio.sleep",
+        AsyncMock(),
+    )
+
+    # Exhausted lock retry outside _run_memory_extraction fails terminally.
+    exhausted_msg = replace(_make_msg(), lock_retry_count=SESSION_COMMIT_LOCK_MAX_RETRIES)
+    failing_session = _FakeSession({})
+    failing_session.resume_queued_commit = AsyncMock(
+        side_effect=LockAcquisitionError("archive meta lock timed out")
+    )
+    processor = SessionCommitProcessor(SimpleNamespace(session=Mock(return_value=failing_session)))
+    result = await processor.on_dequeue({"data": exhausted_msg.to_dict()})
+    assert result.outcome is ProcessOutcome.FAILED
+    task = await tracker.get(
+        exhausted_msg.task_id,
+        account_id="acme",
+        user_id="alice",
+    )
+    assert task.status is TaskStatus.FAILED
+
+    # TaskWorkRejected during requeue finalizes cancellation instead of raising.
+    cancelled_msg = replace(_make_msg(), task_id="task-cancelled")
+    viking_fs = _MemoryVikingFS()
+    real_session = Session(
+        viking_fs=viking_fs,
+        session_id=cancelled_msg.session_id,
+        session_uri=cancelled_msg.session_uri,
+    )
+    real_session.resume_queued_commit = AsyncMock(side_effect=LockAcquisitionError("lock busy"))
+    monkeypatch.setattr(
+        "openviking.storage.queuefs.session_commit_processor.get_queue_manager",
+        lambda: SimpleNamespace(enqueue=AsyncMock(side_effect=TaskWorkRejected("cancelled"))),
+    )
+    cancel_processor = SessionCommitProcessor(
+        SimpleNamespace(session=Mock(return_value=real_session))
+    )
+    cancel_result = await cancel_processor.on_dequeue({"data": cancelled_msg.to_dict()})
+    assert cancel_result.outcome is ProcessOutcome.CANCELLED
+    marker = json.loads(viking_fs.files[f"{cancelled_msg.archive_uri}/.failed.json"])
+    assert marker["stage"] == "cancelled"

@@ -89,6 +89,7 @@ from openviking.session.working_memory import (
     WM_UPDATE_TOOL,
 )
 from openviking.storage.abstract_overview import render_abstract_overview
+from openviking.storage.errors import LockAcquisitionError
 from openviking.telemetry import get_current_telemetry, tracer
 from openviking.telemetry.context import bind_telemetry_stage
 from openviking.utils.model_retry import is_retryable_api_error, retry_async
@@ -2446,6 +2447,10 @@ class Session:
                 effective_memory_types=_effective_memory_types(queued_policy),
             )
 
+        from openviking.storage.queuefs.session_commit_msg import (
+            SESSION_COMMIT_LOCK_MAX_RETRIES,
+        )
+
         await self._run_memory_extraction(
             task_id=msg.task_id,
             archive_uri=msg.archive_uri,
@@ -2461,6 +2466,7 @@ class Session:
             session_window_context=msg.session_window_context,
             summary_token_ratio=msg.summary_token_ratio,
             reasoning_effort=msg.reasoning_effort,
+            allow_lock_retry=msg.lock_retry_count < SESSION_COMMIT_LOCK_MAX_RETRIES,
         )
         return True
 
@@ -2590,6 +2596,7 @@ class Session:
         session_window_context: int = 128_000,
         summary_token_ratio: float = 0.25,
         reasoning_effort: Optional[str] = None,
+        allow_lock_retry: bool = False,
     ) -> None:
         """Phase 2: Extract memories and enqueue semantic work in the background."""
         from openviking.service.task.tracker import get_task_tracker
@@ -3115,6 +3122,15 @@ class Session:
             telemetry.set_error("session.commit.phase2", type(e).__name__, str(e))
             snapshot = telemetry.finish("error")
             _publish_telemetry_summary_best_effort(snapshot)
+            if allow_lock_retry and isinstance(e, LockAcquisitionError):
+                logger.warning(
+                    "session memory extraction hit lock contention; deferring for retry "
+                    "session_hash=%s error_type=%s",
+                    short_hash(str(self.session_id)),
+                    type(e).__name__,
+                    extra={"error_type": type(e).__name__},
+                )
+                raise
             await self._write_failed_marker(
                 archive_uri,
                 stage="memory_extraction",

@@ -347,7 +347,10 @@ class AGFSPathLockConfig(BaseModel):
     )
     lock_expire_secs: float = Field(
         default=30.0,
-        description="Seconds before an unrefreshed lock token becomes stale.",
+        description=(
+            "Seconds before an unrefreshed lock token becomes stale. "
+            "Should stay below the 300s memory-apply lock wait timeout so stale locks can be reclaimed."
+        ),
     )
 
     @model_validator(mode="after")
@@ -373,6 +376,15 @@ class AGFSPathLockConfig(BaseModel):
             raise ValueError("pathlock sqlite_path must be an absolute local file path")
         if not math.isfinite(self.lock_expire_secs) or self.lock_expire_secs < 1.0:
             raise ValueError("pathlock lock_expire_secs must be finite and >= 1.0")
+        # Matches openviking.session.memory.streaming_memory_updater._MEMORY_APPLY_LOCK_TIMEOUT_SECONDS.
+        if self.lock_expire_secs > 300.0:
+            logger.warning(
+                "storage.agfs.pathlock.lock_expire_secs=%.1f exceeds the 300.0s memory-apply "
+                "lock wait timeout; stale locks may outlive a single wait attempt before being "
+                "reclaimed (recommended default: 30.0).",
+                self.lock_expire_secs,
+                extra={"degraded": True},
+            )
         return self
 
 

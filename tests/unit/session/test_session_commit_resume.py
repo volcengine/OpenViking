@@ -14,7 +14,12 @@ from openviking.service.task.store_file import FileTaskWorkStore
 from openviking.service.task.tracker import TaskStatus, TaskTracker, set_task_tracker
 from openviking.session.memory_policy import MemoryPolicy
 from openviking.session.session import Session, SessionMeta
-from openviking.storage.queuefs.session_commit_msg import SessionCommitMsg
+from openviking.storage.errors import LockAcquisitionError
+from openviking.storage.queuefs.process_result import ProcessOutcome
+from openviking.storage.queuefs.session_commit_msg import (
+    SESSION_COMMIT_LOCK_MAX_RETRIES,
+    SessionCommitMsg,
+)
 from openviking.storage.queuefs.session_commit_processor import SessionCommitProcessor
 from tests.test_task_tracker import _FakeAgfs
 
@@ -437,3 +442,154 @@ def test_session_commit_message_ignores_unknown_fields():
     assert message.auto_commit_policy == {}
     assert "actor_peer_id" not in message.to_dict()
     assert "usage_uris" not in message.to_dict()
+
+
+def test_session_commit_message_normalizes_lock_retry_count():
+    base = {
+        "task_id": "task-1",
+        "session_id": "session-1",
+        "session_uri": "viking://user/default/sessions/session-1",
+        "archive_uri": "viking://user/default/sessions/session-1/history/archive_001",
+        "user": {"account_id": "default", "user_id": "default"},
+    }
+    assert SessionCommitMsg.from_dict(base).lock_retry_count == 0
+    assert SessionCommitMsg.from_dict({**base, "lock_retry_count": -3}).lock_retry_count == 0
+    assert SessionCommitMsg.from_dict({**base, "lock_retry_count": "bad"}).lock_retry_count == 0
+    assert SessionCommitMsg.from_dict({**base, "lock_retry_count": 3}).lock_retry_count == 3
+
+
+@pytest.mark.asyncio
+async def test_phase2_lock_contention_requeues_and_recovers_without_failing_archive(monkeypatch):
+    session_uri = "viking://user/default/sessions/session-1"
+    archive_uri = f"{session_uri}/history/archive_001"
+    archived = Message(id="archived", role="user", parts=[TextPart("remember this")])
+    files = {
+        f"{session_uri}/.meta.json": json.dumps(
+            {"session_id": "session-1", "message_count": 0, "commit_count": 1}
+        ),
+        f"{archive_uri}/messages.jsonl": archived.to_jsonl() + "\n",
+        f"{archive_uri}/.meta.json": json.dumps({"phase1": {"status": "ready"}}),
+    }
+    storage = _MemoryVikingFS(files)
+    extract = AsyncMock(
+        side_effect=[
+            LockAcquisitionError("lock acquire timed out after 300001ms"),
+            {"contexts": [SimpleNamespace(category="profile")]},
+        ]
+    )
+    session = Session(
+        viking_fs=storage,
+        session_id="session-1",
+        session_uri=session_uri,
+        session_compressor=SimpleNamespace(extract_long_term_memories=extract),
+    )
+    tracker = TaskTracker(_TaskStore())
+    queue_manager = SimpleNamespace(enqueue=AsyncMock())
+    sleep_mock = AsyncMock()
+    monkeypatch.setattr("openviking.service.task.tracker._instance", tracker)
+    monkeypatch.setattr(
+        "openviking.storage.queuefs.session_commit_processor.get_queue_manager",
+        lambda: queue_manager,
+    )
+    monkeypatch.setattr(
+        "openviking.storage.queuefs.session_commit_processor.asyncio.sleep",
+        sleep_mock,
+    )
+    monkeypatch.setattr(
+        "openviking.session.session.get_openviking_config",
+        lambda: SimpleNamespace(
+            memory=SimpleNamespace(extraction_enabled=True, session_skill_extraction_enabled=False)
+        ),
+    )
+    message = SessionCommitMsg(
+        task_id="task-lock-1",
+        session_id=session.session_id,
+        session_uri=session_uri,
+        archive_uri=archive_uri,
+        user=session.user.to_dict(),
+        memory_policy=MemoryPolicy(memory_types={"profile"}, enable_working_memory=False).to_dict(),
+    )
+    processor = SessionCommitProcessor(SimpleNamespace(session=lambda *args, **kwargs: session))
+
+    first_result = await processor.on_dequeue(message.to_dict())
+
+    assert first_result.outcome is ProcessOutcome.REQUEUED
+    assert f"{archive_uri}/.failed.json" not in files
+    assert f"{archive_uri}/.done" not in files
+    task = await tracker.get(message.task_id)
+    assert task.status is TaskStatus.RUNNING
+    sleep_mock.assert_awaited_once_with(2.0)
+    requeued_payload = queue_manager.enqueue.await_args.args[1]
+    assert requeued_payload["lock_retry_count"] == 1
+    assert queue_manager.enqueue.await_args.kwargs == {"group_key": message.queue_group_key}
+
+    second_result = await processor.on_dequeue(requeued_payload)
+
+    assert second_result.outcome is ProcessOutcome.SUCCESS
+    assert f"{archive_uri}/.failed.json" not in files
+    assert f"{archive_uri}/.done" in files
+    task = await tracker.get(message.task_id)
+    assert task.status is TaskStatus.COMPLETED
+    assert task.result["memories_extracted"] == {"profile": 1}
+
+
+@pytest.mark.asyncio
+async def test_phase2_lock_contention_fails_terminally_after_retry_limit(monkeypatch):
+    session_uri = "viking://user/default/sessions/session-1"
+    archive_uri = f"{session_uri}/history/archive_001"
+    archived = Message(id="archived", role="user", parts=[TextPart("remember this")])
+    files = {
+        f"{session_uri}/.meta.json": json.dumps(
+            {"session_id": "session-1", "message_count": 0, "commit_count": 1}
+        ),
+        f"{archive_uri}/messages.jsonl": archived.to_jsonl() + "\n",
+        f"{archive_uri}/.meta.json": json.dumps({"phase1": {"status": "ready"}}),
+    }
+    storage = _MemoryVikingFS(files)
+    extract = AsyncMock(side_effect=LockAcquisitionError("lock acquire timed out after 300001ms"))
+    session = Session(
+        viking_fs=storage,
+        session_id="session-1",
+        session_uri=session_uri,
+        session_compressor=SimpleNamespace(extract_long_term_memories=extract),
+    )
+    tracker = TaskTracker(_TaskStore())
+    queue_manager = SimpleNamespace(enqueue=AsyncMock())
+    sleep_mock = AsyncMock()
+    monkeypatch.setattr("openviking.service.task.tracker._instance", tracker)
+    monkeypatch.setattr(
+        "openviking.storage.queuefs.session_commit_processor.get_queue_manager",
+        lambda: queue_manager,
+    )
+    monkeypatch.setattr(
+        "openviking.storage.queuefs.session_commit_processor.asyncio.sleep",
+        sleep_mock,
+    )
+    monkeypatch.setattr(
+        "openviking.session.session.get_openviking_config",
+        lambda: SimpleNamespace(
+            memory=SimpleNamespace(extraction_enabled=True, session_skill_extraction_enabled=False)
+        ),
+    )
+    message = SessionCommitMsg(
+        task_id="task-lock-exhausted",
+        session_id=session.session_id,
+        session_uri=session_uri,
+        archive_uri=archive_uri,
+        user=session.user.to_dict(),
+        memory_policy=MemoryPolicy(memory_types={"profile"}, enable_working_memory=False).to_dict(),
+        lock_retry_count=SESSION_COMMIT_LOCK_MAX_RETRIES,
+    )
+    processor = SessionCommitProcessor(SimpleNamespace(session=lambda *args, **kwargs: session))
+
+    result = await processor.on_dequeue(message.to_dict())
+
+    assert result.outcome is ProcessOutcome.SUCCESS
+    sleep_mock.assert_not_awaited()
+    queue_manager.enqueue.assert_not_awaited()
+    failed = json.loads(files[f"{archive_uri}/.failed.json"])
+    assert failed["stage"] == "memory_extraction"
+    assert failed["skipped"] is True
+    assert "300001ms" in failed["error"]
+    task = await tracker.get(message.task_id)
+    assert task.status is TaskStatus.FAILED
