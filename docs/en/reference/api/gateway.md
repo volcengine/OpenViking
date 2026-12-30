@@ -213,7 +213,7 @@ curl "http://127.0.0.1:1933/context/admin/logs?limit=50" \
 ]
 ```
 
-**Response fields**: Metadata groups cover identity/routing (`request_id`, `endpoint`, `kind`, `model`, `stream`, `upstream_id`, `credential_id`, `session`, `protocol`, `peer`, `session_source`), status/failover/errors (`status`, `499` on client abort, `error_reason`, `error_origin`, `error_class`, `upstream_error_code`, `stream_error`, `client_disconnected`, `failover[]`, `degradation`, `degradations`, `revocation_reason`, `bookkeeping_failed`), memory/tools/compaction (`recall_reason`, `recall_count`, `recall_ms`, `replay_hits`, `capture_status`, `capture_reason`, `capture_messages`, `openviking_session`, `tool_skip_reason`, `tool_stop_reason`, `compaction_failed`, `context_tokens`, `context_window`), and usage/timings (`input_tokens` incl. cached/cache-write, `output_tokens`, `first_upstream_*` / `hidden_upstream_*`, `upstream_calls[]`, `read_ms` / `auth_ms` / `route_ms` / `prepare_ms` / `added_ms` / `upstream_ttfb_ms` / `first_chunk_ms` / `total_ms` / `compaction_ms`). `estimated_cost` is computed on read (omitted when no prices exist; `null` if unpriceable). Separately, when `snapshot_interval_seconds > 0`, gateway processes emit periodic `{"event": "snapshot", "schema": 1}` log lines with interval counters and no tenant IDs.
+**Response fields**: Metadata groups cover identity/routing (`request_id`, `endpoint`, `kind`, `model`, `stream`, `upstream_id`, `credential_id`, `session`, `protocol`, `peer`, `session_source`), status/failover/errors (`status`, `499` on client abort, `error_reason`, `error_origin`, `error_class`, `upstream_error_code`, `stream_error`, `client_disconnected`, `failover[]`, `degradation`, `degradations`, `revocation_reason`, `bookkeeping_failed`), memory/tools/compaction (`recall_reason`, `recall_count`, `recall_ms`, `replay_hits`, `context_skip_reason` (why no context was added), `capture_status`, `capture_reason`, `capture_messages`, `openviking_session`, `tool_skip_reason`, `tool_stop_reason`, `tools[]` (one per gateway tool call: `round`, `name`, `outcome` `done` / `failed` / `skipped` / `unknown`, `reason`, `duration_ms`, `result_bytes`), `compaction_failed`, `context_tokens`, `context_window`), and usage/timings (`input_tokens` incl. cached/cache-write, `output_tokens`, `first_upstream_*` / `hidden_upstream_*`, `upstream_calls[]`, `read_ms` / `auth_ms` / `route_ms` / `prepare_ms` / `added_ms` / `upstream_ttfb_ms` / `first_chunk_ms` / `total_ms` / `compaction_ms`). `estimated_cost` is computed on read (omitted when no prices exist; `null` if unpriceable). Separately, when `snapshot_interval_seconds > 0`, gateway processes emit periodic `{"event": "snapshot", "schema": 1}` log lines with interval counters and no tenant IDs.
 **SDK**: HTTP only.
 
 ### Get Client Guides
@@ -1092,9 +1092,9 @@ Match on stable top-level `reason`, not English `detail`. Unclassified errors us
 | 422 | `upstream_address_blocked` | `upstream_egress: public` refuses a `base_url` or `models_url` that is not HTTPS or names a non-public IP |
 | 503 | `openviking_unavailable`, `openviking_unreachable`, `openviking_timeout`, `openviking_version_mismatch` (`required_version`) | OpenViking unreachable, timed out, or older than standalone gateway requires |
 
-### Model Route Errors
+### Model Route Errors {#model-route-errors}
 
-Gateway-generated errors on `/context/v1/*`, `/context/api/v3/*`, and `/context/api/compatible/v1/*` return `{"reason": "...", "detail": "...", "request_id": "..."}` (provider errors relay unchanged; WebSocket on Responses returns empty `426`, logged as `websocket_unsupported`).
+Gateway-generated errors on `/context/v1/*`, `/context/api/v3/*`, and `/context/api/compatible/v1/*` return `{"reason": "...", "detail": "...", "request_id": "..."}` (provider errors relay unchanged; WebSocket on Responses returns empty `426`, logged as `websocket_unsupported`). When [diagnostics](../../agents/gateway/connect-clients.md#response-diagnostics) are on for the request, the error body also has `openviking_diagnostics`.
 
 | Origin | HTTP & `reason` |
 |---|---|

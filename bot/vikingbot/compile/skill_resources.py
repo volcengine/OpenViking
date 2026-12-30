@@ -2,7 +2,7 @@
 
 import json
 
-from vikingbot.agent.tools.base import MultimodalToolResult, Tool
+from vikingbot.agent.tools.base import Tool
 
 
 class EvidenceReader(Tool):
@@ -11,8 +11,7 @@ class EvidenceReader(Tool):
     name = "read_evidence"
     description = (
         "Read assigned original evidence. Optional start_line/end_line are one-based, inclusive "
-        "lines within the source_range shard; omit both for the complete shard. "
-        "For image evidence omit line bounds to view the original image."
+        "lines within the source_range shard; omit both for the complete shard."
     )
     parameters = {
         "type": "object",
@@ -45,7 +44,7 @@ class EvidenceReader(Tool):
         for reference in full:
             self.spans.pop(reference, None)
 
-    async def read(self, source_range, spans=(), *, include_image=False):
+    async def read(self, source_range, spans=()):
         """Return exact original excerpts with shard metadata, or the full shard without bounds.
 
         Reject unauthorized IDs and invalid shard-local lines; merge overlapping/adjacent
@@ -56,13 +55,6 @@ class EvidenceReader(Tool):
         value = await self.files.get(f"sources/{source_range}")
         if value is None:
             raise ValueError("Assigned source range is missing")
-        if value.get("image"):
-            if spans:
-                raise ValueError("Image evidence has no text line ranges")
-            return {
-                **{key: item for key, item in value.items() if key != "image" or include_image},
-                "complete": False,
-            }
         lines = value["text"].splitlines(keepends=True)
         merged = []
         for start, end in sorted(spans):
@@ -93,11 +85,7 @@ class EvidenceReader(Tool):
         if (start_line is None) != (end_line is None):
             raise ValueError("Supply both start_line and end_line, or neither")
         spans = [] if start_line is None else [(start_line, end_line)]
-        value = await self.read(source_range, spans, include_image=True)
+        value = await self.read(source_range, spans)
         if self.recovery_evidence is not None and value["complete"]:
             self.recovery_evidence.add(source_range)
-        image = value.pop("image", None)
-        text = json.dumps(value, ensure_ascii=False)
-        if image:
-            return MultimodalToolResult(text, [{"type": "text", "text": text}, image])
-        return text
+        return json.dumps(value, ensure_ascii=False)

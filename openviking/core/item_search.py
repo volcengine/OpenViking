@@ -46,6 +46,7 @@ def validate_item_search_options(
     read_content: bool = False,
     include_provenance: bool = False,
     events_time_decay_protection: str | None = None,
+    extra_fields: Sequence[str] | None = None,
 ) -> None:
     if not query.strip() and not image_url:
         raise ValueError("Item Search requires a query or image_url")
@@ -57,6 +58,8 @@ def validate_item_search_options(
         raise ValueError("include_provenance is not supported with search_as_item")
     if events_time_decay_protection is not None:
         raise ValueError("Item Search does not support event time decay")
+    if extra_fields:
+        raise ValueError("extra_fields is not supported with search_as_item")
 
 
 def encode_item_attrs(item_attrs: Mapping[str, str]) -> list[str]:

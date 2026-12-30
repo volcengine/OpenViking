@@ -708,10 +708,9 @@ class AsyncAGFSClient:
         fs_ctx: Dict[str, str] | None = None,
     ) -> None:
         """Release an owned lease."""
-        await self.run(
-            "pathlock_release",
-            _fs_ctx_or_default("/", fs_ctx),
-            owned_lease_ref,
+        resolved_ctx = _fs_ctx_or_default("/", fs_ctx)
+        await run_to_completion(
+            lambda: self._client.pathlock_release_async(resolved_ctx, owned_lease_ref)
         )
 
     async def pathlock_release_selected(

@@ -213,7 +213,7 @@ curl "http://127.0.0.1:1933/context/admin/logs?limit=50" \
 ]
 ```
 
-**返回字段**：元数据按分组涵盖身份与路由（`request_id`、`endpoint`、`kind`、`model`、`stream`、`upstream_id`、`credential_id`、`session`、`protocol`、`peer`、`session_source`）、状态/转移/错误（`status`、客户端中断为 `499`、`error_reason`、`error_origin`、`error_class`、`upstream_error_code`、`stream_error`、`client_disconnected`、`failover[]`、`degradation`、`degradations`、`revocation_reason`、`bookkeeping_failed`）、记忆/工具/压缩（`recall_reason`、`recall_count`、`recall_ms`、`replay_hits`、`capture_status`、`capture_reason`、`capture_messages`、`openviking_session`、`tool_skip_reason`、`tool_stop_reason`、`compaction_failed`、`context_tokens`、`context_window`）与用量/耗时（`input_tokens` 含缓存读写、`output_tokens`、`first_upstream_*` / `hidden_upstream_*`、`upstream_calls[]`、`read_ms` / `auth_ms` / `route_ms` / `prepare_ms` / `added_ms` / `upstream_ttfb_ms` / `first_chunk_ms` / `total_ms` / `compaction_ms`）。`estimated_cost` 读取时计算（无定价时省略，不可估时为 `null`）。另在 `snapshot_interval_seconds > 0` 时，各网关进程周期输出 `{"event": "snapshot", "schema": 1}` 区间状态行，不含租户 ID。
+**返回字段**：元数据按分组涵盖身份与路由（`request_id`、`endpoint`、`kind`、`model`、`stream`、`upstream_id`、`credential_id`、`session`、`protocol`、`peer`、`session_source`）、状态/转移/错误（`status`、客户端中断为 `499`、`error_reason`、`error_origin`、`error_class`、`upstream_error_code`、`stream_error`、`client_disconnected`、`failover[]`、`degradation`、`degradations`、`revocation_reason`、`bookkeeping_failed`）、记忆/工具/压缩（`recall_reason`、`recall_count`、`recall_ms`、`replay_hits`、`context_skip_reason`（未注入上下文的原因）、`capture_status`、`capture_reason`、`capture_messages`、`openviking_session`、`tool_skip_reason`、`tool_stop_reason`、`tools[]`（每次网关工具调用一条：`round`、`name`、`outcome` 取 `done` / `failed` / `skipped` / `unknown`、`reason`、`duration_ms`、`result_bytes`）、`compaction_failed`、`context_tokens`、`context_window`）与用量/耗时（`input_tokens` 含缓存读写、`output_tokens`、`first_upstream_*` / `hidden_upstream_*`、`upstream_calls[]`、`read_ms` / `auth_ms` / `route_ms` / `prepare_ms` / `added_ms` / `upstream_ttfb_ms` / `first_chunk_ms` / `total_ms` / `compaction_ms`）。`estimated_cost` 读取时计算（无定价时省略，不可估时为 `null`）。另在 `snapshot_interval_seconds > 0` 时，各网关进程周期输出 `{"event": "snapshot", "schema": 1}` 区间状态行，不含租户 ID。
 **SDK**：仅 HTTP。
 
 ### 查询客户端接入地址
@@ -1092,9 +1092,9 @@ curl -X POST "http://127.0.0.1:1935/context/host/upstreams/models" \
 | 422 | `upstream_address_blocked` | `upstream_egress: public` 下 `base_url` 或 `models_url` 不是 HTTPS 或为非公网 IP |
 | 503 | `openviking_unavailable`、`openviking_unreachable`、`openviking_timeout`、`openviking_version_mismatch`（含 `required_version`） | OpenViking 不可达、超时，或版本低于独立网关要求 |
 
-### 模型路由错误
+### 模型路由错误 {#model-route-errors}
 
-网关在 `/context/v1/*`、`/context/api/v3/*`、`/context/api/compatible/v1/*` 产生的错误体为 `{"reason": "...", "detail": "...", "request_id": "..."}`（服务商错误原样透传；Responses 路由上的 WebSocket 请求返回空 `426`，日志记为 `websocket_unsupported`）。
+网关在 `/context/v1/*`、`/context/api/v3/*`、`/context/api/compatible/v1/*` 产生的错误体为 `{"reason": "...", "detail": "...", "request_id": "..."}`（服务商错误原样透传；Responses 路由上的 WebSocket 请求返回空 `426`，日志记为 `websocket_unsupported`）。请求启用[诊断信息](../../agents/gateway/connect-clients.md#response-diagnostics)时，错误体还带 `openviking_diagnostics`。
 
 | 来源 | HTTP 与 `reason` |
 |---|---|

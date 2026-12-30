@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "installerCommand": "curl -fsSL https://openviking.ai/install | bash -s -- --yes --lang zh --harness {{harness}},cli --url {{baseUrl}} --api-key {{apiKey}}",
+  "installerCommand": "curl -fsSL https://openviking.ai/install | bash -s -- --yes --with-dependencies --lang zh --harness {{harness}},cli --url {{baseUrl}} --api-key {{apiKey}}",
   "labels": {
     "title": "连接 Agent",
     "mainstream": "接入主流 Agent",

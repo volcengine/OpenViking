@@ -608,6 +608,7 @@ export class OpenVikingClient {
       time_field: options.timeField,
       level: options.level,
       tags: options.tags,
+      extra_fields: options.extraFields,
       include_provenance: options.includeProvenance,
       read_content: options.readContent,
       args: kind === "search" ? (options as SearchOptions).args : undefined,
@@ -675,6 +676,7 @@ export class OpenVikingClient {
           ? normalizeURI(options.excludeUri)
           : undefined,
         tags: options.tags,
+        extra_fields: options.extraFields,
         include_tags: options.includeTags || undefined,
       }),
     });
@@ -692,6 +694,7 @@ export class OpenVikingClient {
         pattern,
         uri: normalizeSearchScope(uri),
         node_limit: resolvedOptions.nodeLimit ?? 256,
+        extra_fields: resolvedOptions.extraFields,
         tags: resolvedOptions.tags,
         include_tags: resolvedOptions.includeTags || undefined,
       }),

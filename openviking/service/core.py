@@ -802,9 +802,6 @@ class OpenVikingService:
             privacy_config_service=self._privacy_config_service,
             privacy_sanitizer=self._privacy_sanitizer,
             watch_manager=self._watch_manager,
-            semantic_processor=self._queue_manager.semantic_processor
-            if self._queue_manager
-            else None,
         )
         self._task_emitter.set_viking_fs(self._viking_fs)
         self._pack_service.set_dependencies(

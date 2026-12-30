@@ -494,6 +494,7 @@ async def test_tasks_need_their_target_in_place(users, service):
     project, other = "viking://resources/project", "viking://resources/other"
     for uri in (project, other):
         await write(api, uri + FILE, "one")
+    await service.resources.wait_processed()
     ids, owner = [], {"account_id": "team", "user_id": "assistant"}
     for kind, uri, meta in (
         ("add_resource", project + "/a", {"parent": other}),
@@ -507,7 +508,9 @@ async def test_tasks_need_their_target_in_place(users, service):
     moved = {"From": project, "To": DOCS}
     for mounts, count in (([moved, at(other)], 0), ([at(project, Access="ro")], 3), (ROOTS, 4)):
         await create(mounts)
-        assert {task["task_id"] for task in await api("GET", "/tasks")} == set(ids[:count])
+        # The writes above have tasks too.
+        listed = {task["task_id"] for task in await api("GET", "/tasks")}
+        assert listed & set(ids) == set(ids[:count])
         for place, task_id in enumerate(ids):
             await api("GET", "/tasks/" + task_id, status=200 if place < count else 403)
     # Cancelling needs write access. An error for a record does not tell its path.

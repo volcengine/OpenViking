@@ -78,6 +78,7 @@ from vikingbot.compile.renderer import (
     validate_relative_file_path,
 )
 from vikingbot.compile.results import Document, Source
+from vikingbot.compile.sources import IMAGE_ABSTRACT_REPRESENTATION
 
 # Total character budget for auto-inlining Skill reference/config files into the shared prompt.
 INLINE_REFERENCES_MAX_CHARS = 80_000
@@ -713,7 +714,6 @@ class Pipeline:
         assignment = self.source_plan.assignment
         by_document: dict[str, list[tuple[int, Source]]] = {}
         sizes = Counter()
-        media = set()
         unplanned = 0
         for index, batch in enumerate(seeded):
             for source in batch:
@@ -724,8 +724,6 @@ class Pipeline:
                     continue
                 by_document.setdefault(doc, []).append((index, source))
                 sizes[doc] += meta["end_char"] - meta["start_char"] + meta.get("context_chars", 0)
-                if meta.get("media_kind"):
-                    media.add(doc)
 
         shards = []
         self.shard_topics = []
@@ -733,7 +731,7 @@ class Pipeline:
         limit = self.limits.shard_chars
         for group in shard_clusters(self.source_plan.clusters, sizes, limit):
             docs = [doc for cluster in group for doc in cluster["documents"]]
-            keep_seeds = any(doc in media or sizes[doc] > limit for doc in docs)
+            keep_seeds = any(sizes[doc] > limit for doc in docs)
             parts: dict[int, list[Source]] = {}
             for doc in docs:
                 for index, source in by_document[doc]:
@@ -947,8 +945,13 @@ class Pipeline:
 
         return {
             "file_count": count,
-            "image_count": sum(
-                self.evidence[r.source_id].get("media_kind") == "image" for r in sources
+            "image_count": len(
+                {
+                    self.evidence[r.source_id]["uri"]
+                    for r in sources
+                    if self.evidence[r.source_id].get("representation")
+                    == IMAGE_ABSTRACT_REPRESENTATION
+                }
             ),
             "range_count": len(sources),
             "total_chars": sum(lengths),
@@ -974,10 +977,10 @@ class Pipeline:
 
         async def write_source(item):
             """Atomically write one (ID, metadata, range); return its source identity and evidence."""
-            source_id, metadata, text, context, image = item
+            source_id, metadata, text, context = item
             await self.files.put(
                 f"sources/{source_id}",
-                {**metadata, **({"image": image} if image else {"text": text, "context": context})},
+                {**metadata, "text": text, "context": context},
             )
             return Source(source_id, metadata), metadata
 
@@ -1003,7 +1006,7 @@ class Pipeline:
             for part in batch:
                 metadata = {
                     "uri": part.uri,
-                    "hash": part.sha256 or content_hash(part.content),
+                    "hash": content_hash(part.content),
                     "start_char": part.start_char,
                     "end_char": part.end_char,
                     "start_line": part.start_line,
@@ -1013,13 +1016,13 @@ class Pipeline:
                 }
                 if part.context:
                     metadata["context_chars"] = len(part.context)
-                if part.image:
-                    metadata["media_kind"] = "image"
+                if part.representation:
+                    metadata["representation"] = part.representation
                 source_id = digest(metadata)[:24]
                 if source_id in seen:
                     continue
                 seen.add(source_id)
-                pending.append((source_id, metadata, part.content, part.context, part.image))
+                pending.append((source_id, metadata, part.content, part.context))
                 if len(pending) >= self.limits.io_concurrency:
                     await flush()
             if pending:
@@ -1058,7 +1061,7 @@ class Pipeline:
                 notice_shard, notice_chars = [], 0
                 shards.append(notice_shard)
             notice_chars += len(text)
-            pending.append((source_id, metadata, text, "", None))
+            pending.append((source_id, metadata, text, ""))
             if len(pending) >= self.limits.io_concurrency:
                 await flush()
         if pending:

@@ -10,6 +10,7 @@ from typing import Any, Dict, Optional
 
 from openviking.observability.context import bind_execution_context
 from openviking.observability.log_safety import safe_uri_for_log, short_hash
+from openviking.observability.task_usage import merge_prepared_usage
 from openviking.parse.accessors.feishu_retry import feishu_execution_scope
 from openviking.server.error_mapping import mapped_error_result
 from openviking.server.identity import RequestContext, Role
@@ -247,6 +248,13 @@ class AddResourceProcessor(DequeueHandlerBase):
                 telemetry_id = telemetry.telemetry_id
             register_telemetry(telemetry)
         current_stage = "queued"
+        total_files = (msg.prepared or {}).get("total_files")
+        if rows := (msg.prepared or {}).get("_token_usage"):
+            merge_prepared_usage(rows)
+
+        def _note_total_files(count: int) -> None:
+            nonlocal total_files
+            total_files = count
 
         async def _set_stage(stage: str) -> None:
             nonlocal current_stage
@@ -289,6 +297,7 @@ class AddResourceProcessor(DequeueHandlerBase):
                         resource_lock=resource_lock,
                         stage_callback=_set_stage,
                         task_auth=task_auth,
+                        on_total_files=_note_total_files,
                     )
                     if result.get("status") == "error":
                         errors = result.get("errors") or ["resource processing failed"]
@@ -305,6 +314,8 @@ class AddResourceProcessor(DequeueHandlerBase):
                         )
                         code = result.get("code")
                         failure_result = {"code": code} if isinstance(code, str) and code else {}
+                        if "total_files" in result:
+                            failure_result["total_files"] = result["total_files"]
                         if isinstance(result.get("details"), dict):
                             failure_result["details"] = result["details"]
                         await tracker.fail(
@@ -348,14 +359,9 @@ class AddResourceProcessor(DequeueHandlerBase):
                 )
                 telemetry.set("resource.total.duration_ms", telemetry.elapsed_ms())
 
-                # Extract token usage summary from telemetry and inject into result
                 _snapshot = telemetry.finish()
                 if _snapshot is not None:
                     result["telemetry"] = _snapshot.to_dict(include_summary=True)
-                    _tokens = _snapshot.summary.get("tokens", {})
-                    if _tokens:
-                        result.setdefault("usage", {})
-                        result["usage"]["tokens"] = _tokens
                     resource_summary = _snapshot.summary.get("resource", {})
                     logger.debug(
                         "Resource ingestion completed %s target=%s duration_ms=%s",
@@ -419,6 +425,8 @@ class AddResourceProcessor(DequeueHandlerBase):
                     type(exc).__name__,
                 )
                 failure_result = mapped_error_result(exc)
+                if total_files is not None:
+                    failure_result = {**(failure_result or {}), "total_files": total_files}
                 await tracker.fail(
                     msg.task_id,
                     str(exc),

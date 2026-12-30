@@ -59,7 +59,6 @@ logger = get_logger(__name__)
 
 if TYPE_CHECKING:
     from openviking.storage.context_update_plan import SemanticPlan, SemanticTreeEntry
-    from openviking.utils.embedding_utils import EmbeddingWriter
 
 # Session-internal files that should never be summarized by the semantic pipeline.
 # These are canonical archives (e.g. session transcripts) whose content provides
@@ -217,7 +216,7 @@ class SemanticTreeExecutor:
         ingest_options: IngestOptions | None = None,
         coalesce_key: str = "",
         coalesce_version: int = 0,
-        source: Optional[Dict[str, str]] = None,
+        source: Optional[Dict[str, Any]] = None,
         generation_trigger: str = "semantic_refresh",
         aggregate_directory: bool = True,
         copy_source_uri: str = "",
@@ -231,7 +230,6 @@ class SemanticTreeExecutor:
         source_contents: Optional[Mapping[tuple[str, int], str | bytes]] = None,
         source_raw_contents: Optional[Mapping[tuple[str, int], str | bytes]] = None,
         materialize_content: bool = False,
-        write_embedding: Optional["EmbeddingWriter"] = None,
     ):
         self._processor = processor
         self._context_type = context_type
@@ -278,8 +276,7 @@ class SemanticTreeExecutor:
         )
         self._aggregate_directory = aggregate_directory
         self._copy_source_uri = copy_source_uri
-        self._write_embedding = write_embedding
-        self._task_context = None if write_embedding is not None else get_task_context()
+        self._task_context = get_task_context()
         self._telemetry = get_current_telemetry()
         self._telemetry_id = telemetry_id
         self._stale = False
@@ -390,9 +387,7 @@ class SemanticTreeExecutor:
         }
 
     def _handle_node_failure(self, uri: str, error: Exception) -> None:
-        if self._write_embedding is not None or (
-            raise_semantic_model_errors.get() and explicit_model_error_kind(error) is None
-        ):
+        if raise_semantic_model_errors.get() and explicit_model_error_kind(error) is None:
             raise error
         if self._context_type == "skill":
             message = f"{uri}: {error}"
@@ -412,15 +407,6 @@ class SemanticTreeExecutor:
                     code=code,
                 )
             )
-
-    async def run_file(self, parent: str, uri: str) -> None:
-        """Run just this file in the caller, with no directory traversal or scheduler."""
-        self._root_uri = parent
-        with (
-            bind_ingestion_source_type(self._source_type),
-            bind_dashboard_token_source_type(self._dashboard_source_type),
-        ):
-            await self._file_summary_task(parent, uri)
 
     async def run(self, root_uri: str) -> None:
         """Run DAG execution starting from root_uri."""
@@ -1304,7 +1290,7 @@ class SemanticTreeExecutor:
                 safe_path_for_log(str(file_path)),
                 type(e).__name__,
             )
-            if self._context_type == "resource" and self._write_embedding is None:
+            if self._context_type == "resource":
                 from openviking.utils.embedding_utils import (
                     _coerce_text_file_content,
                     _is_text_content,
@@ -1357,8 +1343,6 @@ class SemanticTreeExecutor:
             use_summary = self._is_code_repo and bool(summary_dict.get("summary"))
             try:
                 vectorize_kwargs: Dict[str, Any] = {}
-                if self._write_embedding is not None:
-                    vectorize_kwargs["write_embedding"] = self._write_embedding
                 if file_content is not None:
                     vectorize_kwargs["file_content"] = file_content
                 if self._telemetry_id is not None:
@@ -1381,6 +1365,10 @@ class SemanticTreeExecutor:
                     # Only a summary of these same bytes is safe to retain.
                     if slot is not None and (slot.existing_fields or {}).get("md5") == file_md5:
                         summary_dict = {"name": file_name, "summary": slot.abstract}
+                if self._generation_trigger == "reindex":
+                    vectorize_kwargs["record_actor"] = False
+                if self._source is not None:
+                    vectorize_kwargs["source"] = self._source
                 enqueued = await self._processor._vectorize_single_file(
                     parent_uri=parent_uri,
                     context_type=self._context_type,
@@ -1556,8 +1544,18 @@ class SemanticTreeExecutor:
             ),
         }
         source_root = self._semantic_resource_root or self._root_uri
-        if dir_uri == source_root and self._source and "kind" in self._source:
-            metadata["source"] = self._source
+        dir_source = (
+            None
+            if (self._changes_provided and not self._recursive and self._semantic_plan is None)
+            else self._source
+        )
+        if (
+            dir_uri == source_root
+            and dir_source
+            and dir_source.get("kind")
+            and dir_source.get("uri")
+        ):
+            metadata["source"] = dir_source
         abstract_source = (
             self._source
             if self._source
@@ -1732,8 +1730,6 @@ class SemanticTreeExecutor:
             if need_vectorize and not self._skip_vectorization:
                 try:
                     directory_vector_kwargs: Dict[str, Any] = {}
-                    if self._write_embedding is not None:
-                        directory_vector_kwargs["write_embedding"] = self._write_embedding
                     include_abstract = abstract is not None
                     include_overview = overview is not None
                     if not include_overview:
@@ -1789,7 +1785,20 @@ class SemanticTreeExecutor:
                         }
                     if self._telemetry_id is not None:
                         directory_vector_kwargs["telemetry_id"] = self._telemetry_id
+                    if self._generation_trigger == "reindex":
+                        directory_vector_kwargs["record_actor"] = False
                     if include_abstract or include_overview:
+                        dir_source = (
+                            None
+                            if (
+                                self._changes_provided
+                                and not self._recursive
+                                and self._semantic_plan is None
+                            )
+                            else self._source
+                        )
+                        if dir_source is not None:
+                            directory_vector_kwargs["source"] = dir_source
                         enqueued_levels = await self._processor._vectorize_directory(
                             dir_uri,
                             context_type=self._context_type,
@@ -1842,11 +1851,6 @@ class SemanticTreeExecutor:
                             "level": level,
                             "account_id": self._ctx.account_id,
                         }
-                    ),
-                    **(
-                        {"write_embedding": self._write_embedding}
-                        if self._write_embedding is not None
-                        else {}
                     ),
                     ctx=self._ctx,
                     **(

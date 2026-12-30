@@ -2102,6 +2102,7 @@ class AsyncHTTPClient:
         # New output options are keyword-only to preserve positional compatibility.
         *,
         files_with_matches: bool = False,
+        extra_fields: Optional[List[str]] = None,
     ) -> Dict[str, Any]:
         """Search content; each match's size is complete plaintext bytes, or None if unknown."""
         request_json = {
@@ -2115,6 +2116,8 @@ class AsyncHTTPClient:
             request_json["tags"] = list(tags)
         if files_with_matches:
             request_json["files_with_matches"] = True
+        if extra_fields is not None:
+            request_json["extra_fields"] = list(extra_fields)
         if include_tags:
             request_json["include_tags"] = True
         request_json["node_limit"] = node_limit
@@ -4016,6 +4019,7 @@ class SyncHTTPClient:
         # New output options are keyword-only to preserve positional compatibility.
         *,
         files_with_matches: bool = False,
+        extra_fields: Optional[List[str]] = None,
     ) -> Dict[str, Any]:
         """Search content; each match's size is complete plaintext bytes, or None if unknown."""
         return run_async(
@@ -4026,6 +4030,7 @@ class SyncHTTPClient:
                 case_insensitive=case_insensitive,
                 tags=tags,
                 files_with_matches=files_with_matches,
+                extra_fields=extra_fields,
                 include_tags=include_tags,
                 node_limit=node_limit,
                 level_limit=level_limit,

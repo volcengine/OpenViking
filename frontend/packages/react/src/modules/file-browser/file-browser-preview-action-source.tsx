@@ -1,5 +1,6 @@
 import { markPreviewAction } from '../../shared/analytics/preview-actions.js';
 import { writeTextToClipboard } from '../../shared/clipboard.js';
+import { copyOverviewText } from '../../shared/markdown/overview-links.js';
 import { CopyIcon } from '../../icons/index.js';
 import type {
   FilePreviewAction,
@@ -37,7 +38,12 @@ export function previewActionContext(
             ]),
           },
           className: 'ov-file-browser__preview-action--copy-content',
-          onClick: () => writeTextToClipboard(content),
+          onClick: () =>
+            writeTextToClipboard(
+              !context.editing && context.levelKey === 'l1' && context.path
+                ? copyOverviewText(content, context.path)
+                : content,
+            ),
         },
         'copyContent',
       ),
