@@ -104,7 +104,9 @@ export class MessageInbox {
     if (!db) throw new TypeError('db is required');
     if (!runtime) throw new TypeError('runtime is required');
     Object.assign(this, { db, runtime, capabilities, logger, recordActivity, maxAgeMs,
-      noticeDelayMs, wakeDelayMs, wakeBatch, now, setTimer, clearTimer, isObsolete });
+      noticeDelayMs, wakeDelayMs, wakeBatch, now, setTimer, clearTimer });
+    this.isObsolete = entry => isObsolete(entry)
+      || (entry.meta.kind === 'task.report' && Boolean(this.reportObsolete?.(entry)));
     this.db.exec(SCHEMA);
     this.insertRow = this.db.prepare(`
       INSERT INTO inbox_pending(scope_key, seq, item_json, meta_json, created_at_ms) VALUES (?, ?, ?, ?, ?)

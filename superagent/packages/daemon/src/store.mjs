@@ -177,6 +177,46 @@ function rowToPublicActivity(row) {
   };
 }
 
+// Store only the occurrence digest and its delivery proof. A null proof
+// deliberately holds a damaged or conflicting legacy reservation for review.
+function timerProof(receipt) {
+  if (typeof receipt?.named !== 'boolean' || ![receipt.ref, receipt.target, receipt.binding]
+    .every(value => typeof value === 'string' && value.length > 0)) return null;
+  return JSON.stringify([receipt.named, receipt.target, receipt.binding]);
+}
+
+function migrateTimerResults(db) {
+  // Creation and backfill share a transaction. The table itself is the
+  // migration marker, so a missing table is rebuilt rather than left empty.
+  if (db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'timer_results'").get()) return;
+  db.exec(`CREATE TABLE timer_results (
+    ref TEXT PRIMARY KEY,
+    outbox_id INTEGER,
+    proof TEXT
+  ) WITHOUT ROWID;
+  CREATE INDEX timer_results_outbox ON timer_results(outbox_id);`);
+
+  // Read the old timer key range once, never the entire delivery category.
+  // Retries of a single outbox can have multiple queued activities.
+  const insert = db.prepare(`INSERT INTO timer_results(ref, outbox_id, proof) VALUES (?, ?, ?)
+    ON CONFLICT(ref) DO UPDATE SET proof = NULL
+    WHERE outbox_id IS NOT excluded.outbox_id OR proof IS NOT excluded.proof`);
+  for (const row of db.prepare(`SELECT a.event_key, a.kind, a.outbox_id, a.detail_json, o.status
+      FROM activities a LEFT JOIN outbox o ON o.id = a.outbox_id
+      WHERE a.event_key >= 'timer-final:' AND a.event_key < 'timer-final;'`).iterate()) {
+    const [, ref, id, attempt] = row.event_key.split(':');
+    const receipt = parseJsonObject(row.detail_json).timerResult;
+    const valid = row.kind === 'delivery.queued' && receipt?.ref === ref && String(row.outbox_id) === id
+      && /^[1-9]\d*$/.test(attempt) && row.event_key === `timer-final:${ref}:${id}:${attempt}:queued`;
+    if (valid && row.status === 'FAILED') continue;
+    insert.run(ref, row.outbox_id, valid ? timerProof(receipt) : null);
+    if (typeof receipt?.ref === 'string' && receipt.ref !== ref) insert.run(receipt.ref, row.outbox_id, null);
+  }
+  db.exec(`UPDATE timer_results SET proof = NULL WHERE outbox_id IN (
+    SELECT outbox_id FROM timer_results GROUP BY outbox_id HAVING count(*) > 1
+  )`);
+}
+
 export class Store {
   constructor(databasePath, logger) {
     fs.mkdirSync(path.dirname(databasePath), { recursive: true, mode: 0o700 });
@@ -412,6 +452,14 @@ export class Store {
         ON cognition_journal(message_id) WHERE message_id IS NOT NULL;
       CREATE INDEX IF NOT EXISTS cognition_journal_inbound
         ON cognition_journal(inbound_seq);
+      CREATE INDEX IF NOT EXISTS outbox_uncertain_input
+        ON outbox(connector, inbound_seq, action, conv_key) WHERE status = 'UNCERTAIN';
+      CREATE INDEX IF NOT EXISTS journal_uncertain_report
+        ON cognition_journal(CASE WHEN json_valid(detail_json) THEN json_extract(detail_json, '$.reportKey') END)
+        WHERE kind = 'outbound' AND status = 'UNCERTAIN';
+      CREATE INDEX IF NOT EXISTS journal_uncertain_interim
+        ON cognition_journal(dedupe_key) WHERE kind = 'outbound' AND status = 'UNCERTAIN'
+        AND CASE WHEN json_valid(detail_json) THEN json_type(detail_json, '$.reportIds') END = 'array';
 
       -- A prior sidecar may have died after Lark accepted an action but before
       -- its local commit. Preserve that ambiguity for catch-up; never silently
@@ -442,6 +490,7 @@ export class Store {
           AND json_extract(detail_json, '$.event.kind') = 'message.action';
       `);
     });
+    this.transaction(() => migrateTimerResults(this.db));
     migrateMeetingStore(this.db);
     this.transaction(() => migrateActivityBatches(this.db));
     this.db.exec(`
@@ -1465,9 +1514,14 @@ export class Store {
   // reclaimed only when the provider honours the idempotency key.
   reserveOutbox({
     connector, action, idempotencyKey, payload, summary = '', caller, retryUncertain = false,
-    chatId = null, threadId = null, convKey = null, inboundSeq = null, runtimeToken = null, metadata = {},
+    chatId = null, threadId = null, convKey = null, inboundSeq = null, runtimeToken = null, metadata = {}, onReserve = null,
+    timerResult = null,
   }, now = Date.now()) {
     return this.transaction(() => {
+      const part = metadata?.reportPart;
+      if (timerResult && (metadata?.interim || (part && part.index !== part.total))) {
+        throw new Error('Only the final part can reserve a timer result.');
+      }
       const existing = this.db.prepare('SELECT * FROM outbox WHERE connector = ? AND idempotency_key = ?')
         .get(connector, idempotencyKey);
       let id;
@@ -1478,35 +1532,84 @@ export class Store {
           return { id, claimed: false, status: existing.status,
             result: existing.result_json ? JSON.parse(existing.result_json) : null };
         }
+        // Only an identical, unnamed timer send on an idempotent connector
+        // can reuse its original reservation. A plain send cannot reclaim it.
+        const held = this.db.prepare('SELECT ref FROM timer_results WHERE outbox_id = ?').get(id);
+        if (timerResult || held) {
+          const prior = held && this.timerResult(held.ref);
+          if (!timerResult || held?.ref !== timerResult.ref || prior?.status !== 'UNCERTAIN'
+            || prior.receipt?.named !== false || timerProof(prior.receipt) !== timerProof(timerResult)
+            || existing.action !== action || existing.payload_json !== JSON.stringify(payload)) {
+            return { id, claimed: false, status: existing.status, result: null };
+          }
+        }
         attempt = number(existing.attempt_count) + 1;
         this.db.prepare(`UPDATE outbox SET status = 'PENDING', attempt_count = ?, last_error = NULL, updated_at_ms = ?
           WHERE id = ?`).run(attempt, now, id);
         this.db.prepare("UPDATE cognition_journal SET status = 'PENDING' WHERE dedupe_key = ?").run(`outbox:${id}`);
       } else {
-        id = number(this.db.prepare(`
+        const inserted = this.db.prepare(`
           INSERT INTO outbox(connector, action, idempotency_key, payload_json, summary, caller, status,
             chat_id, conv_key, inbound_seq, created_at_ms, updated_at_ms)
           VALUES (?, ?, ?, ?, ?, ?, 'PENDING', ?, ?, ?, ?, ?)
         `).run(connector, action, idempotencyKey, JSON.stringify(payload), summary, caller,
-          chatId, convKey, inboundSeq, now, now).lastInsertRowid);
-        this.appendCognitionJournal({
+          chatId, convKey, inboundSeq, now, now);
+        if (!inserted.changes) throw new Error('Outbox reservation was not recorded.');
+        id = number(inserted.lastInsertRowid);
+        onReserve?.(id);
+        const entry = this.appendCognitionJournal({
           kind: 'outbound', status: 'PENDING', atMs: now, chatId, threadId, actor: 'me', text: summary,
           runtimeToken, dedupeKey: `outbox:${id}`,
           metadata: { action, source: connector, connectorInstance: connector, ...metadata },
         });
+        if (onReserve && !entry) throw new Error('Report journal entry was not recorded.');
       }
-      this.recordActivity({
-        eventKey: `outbox:${id}:${attempt}:queued`, kind: 'delivery.queued', conversationKey: convKey,
+      const recorded = this.recordActivity({
+        eventKey: `${timerResult ? 'timer-final:' + timerResult.ref : 'outbox'}:${id}:${attempt}:queued`,
+        kind: 'delivery.queued', conversationKey: convKey,
         inboundSeq, outboxId: id, status: 'PENDING', summary, occurredAtMs: now,
-        metadata: { connector, action, attempt },
+        metadata: { connector, action, attempt, ...(timerResult && { timerResult }) },
       }, now);
+      if (timerResult) {
+        const proof = timerProof(timerResult);
+        // A different key or connector must not reserve this occurrence twice.
+        // The report bindings, journal and queue entry roll back on conflict.
+        if (recorded && proof && !existing) {
+          this.db.prepare('INSERT OR IGNORE INTO timer_results(ref, outbox_id, proof) VALUES (?, ?, ?)')
+            .run(timerResult.ref, id, proof);
+        }
+        const saved = this.timerResult(timerResult.ref);
+        if (!recorded || !proof || saved?.id !== id || saved.status !== 'PENDING' || timerProof(saved.receipt) !== proof) {
+          throw new Error('Timer delivery reservation was not recorded.');
+        }
+      }
       return { id, claimed: true, status: 'PENDING', attempt, result: null };
     });
+  }
+
+  // A missing outbox (retention), audit entry or contradictory proof is
+  // different from an unreserved occurrence. Never authorize a resend on loss.
+  timerResult(ref) {
+    this.timerResultStatement ??= this.db.prepare(`SELECT t.proof, a.detail_json, o.id, o.action, o.connector, o.caller,
+        o.payload_json, o.inbound_seq, o.chat_id, o.conv_key, o.status
+      FROM timer_results t LEFT JOIN outbox o ON o.id = t.outbox_id
+      LEFT JOIN activities a ON a.event_key = 'timer-final:' || t.ref || ':' || o.id || ':' || o.attempt_count || ':queued'
+        AND a.kind = 'delivery.queued' AND a.outbox_id = o.id
+      WHERE t.ref = ?`);
+    const row = this.timerResultStatement.get(ref);
+    if (!row) return undefined;
+    const receipt = parseJsonObject(row.detail_json).timerResult;
+    if (!row.proof || receipt?.ref !== ref || timerProof(receipt) !== row.proof) return { status: null };
+    delete row.proof;
+    row.receipt = receipt;
+    return row;
   }
 
   settleOutbox(id, status, { result = null, error = null, journalText = null } = {}, now = Date.now()) {
     return this.transaction(() => {
       const row = this.db.prepare('SELECT * FROM outbox WHERE id = ?').get(id);
+      // A late callback cannot overwrite a terminal receipt.
+      if (row.status === 'SENT' || row.status === 'FAILED' || row.status === status) return;
       const remoteMessageId = typeof result?.message_id === 'string' ? result.message_id : null;
       this.db.prepare(`
         UPDATE outbox SET status = ?, result_json = ?, remote_message_id = ?, last_error = ?, updated_at_ms = ?,
@@ -1514,6 +1617,8 @@ export class Store {
         WHERE id = ?
       `).run(status, result === null ? null : JSON.stringify(result), remoteMessageId,
         error === null ? null : String(error).slice(0, 4_000), now, status, now, id);
+      // Release only a definite rejection. An ambiguous send retains its key.
+      if (status === 'FAILED') this.db.prepare('DELETE FROM timer_results WHERE outbox_id = ? AND proof IS NOT NULL').run(id);
       // Publish richer history only with confirmed delivery. The outbox and
       // activity feed keep their original summary, even on success.
       this.db.prepare(`UPDATE cognition_journal SET status = ?, message_id = COALESCE(?, message_id),
