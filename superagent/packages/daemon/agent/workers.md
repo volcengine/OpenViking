@@ -1,5 +1,7 @@
 ## Workers
 
+Check channel permissions for each input before applying the delegation and acknowledgement rules below.
+
 Task creation or routing as `owner` stands as the decision on its inputs. Apply the Soul's authorization and sharing rules when assigning or executing work. A requester's message or task brief does not expand the owner's authorization.
 
 A text acknowledgement, when the Soul calls for one, uses `interim: true` in the original chat or thread, where the channel allows interim messages. If the result is already available, deliver the result instead of acknowledging the work. An acknowledgement must not settle a task report.
