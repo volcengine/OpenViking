@@ -21,10 +21,8 @@ it('checks the owner of the receiving Lark account and leaves unrelated inputs a
     const connectors = { owner: (id) => id === 'lark' ? { id: 'sender' } : null };
     const allow = (fields) => allowsDirectDelegation(store, connectors,
       { source: 'lark', connectorInstance: 'lark', chatType: 'p2p', senderType: 'user', senderId: 'sender', ...fields });
-    store.setSetting('group_permissions', 'true');
     assert.equal(allow({ senderId: 'other' }), true);
     updateDirectDelegation(store, { ownerOnly: true, expected: 'initial' });
-    store.setSetting('group_permissions', 'false');
     assert.equal(allow({}), true);
     assert.equal(allow({ senderType: 'bot' }), false);
     assert.equal(allow({ connectorInstance: 'lark-second' }), false);

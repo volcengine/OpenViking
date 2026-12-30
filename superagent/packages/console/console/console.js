@@ -2690,7 +2690,7 @@ function chatAvatar(chat, larkChat) {
 // Load only on demand. The client and the revision belong to the same instance.
 function larkDelegationPanel(client) {
   const content = h('div', { class: 'panel-body' });
-  const note = h('span', { role: 'status', class: 'muted small-line' });
+  const note = h('div', { role: 'status', class: 'muted small-line', style: 'margin-top:6px;text-wrap:pretty' });
   const check = h('input', { type: 'checkbox', onchange: () => {
     note.textContent = '';
     save.disabled = current.revision !== 'invalid' && check.checked === current.ownerOnly;
@@ -2720,7 +2720,7 @@ function larkDelegationPanel(client) {
   }
   content.append(h('label', {}, check, ' ', t("仅允许主人委派任务")),
     h('p', { class: 'muted small-line' }, t("适用于本实例的所有飞书私聊。开启后，其他人仍可对话，但不能新建、补充或重开 Worker 任务。群聊权限不变。")),
-    h('div', { class: 'toolbar' }, save, reload, note));
+    h('div', { class: 'inline-value' }, save, reload), note);
   let opened = false;
   return h('details', { class: 'panel panel-gap fold', ontoggle: (event) => {
     if (!opened && event.target.open) {
