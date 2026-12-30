@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
-import { stat } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { getAgentDir } from '@earendil-works/pi-coding-agent';
 import { availableChatModels, loadPiModels } from './pi-models.mjs';
@@ -23,7 +23,12 @@ async function piVersion(target) {
   const dir = getAgentDir();
   const files = await Promise.all(['auth.json', 'models.json', 'models-store.json', 'settings.json'].map(async name => {
     try {
-      const file = await stat(path.join(dir, name), { bigint: true });
+      const filename = path.join(dir, name);
+      const file = await stat(filename, { bigint: true });
+      // Pi initializes both missing stores with {} during discovery. This
+      // carries no credentials or models and must not invalidate a cold start.
+      if (file.size === 2n && (name === 'auth.json' || name === 'models-store.json')
+        && await readFile(filename, 'utf8') === '{}') return null;
       return [file.ino, file.size, file.mtimeNs, file.ctimeNs].join(':');
     } catch (error) {
       if (error.code !== 'ENOENT') throw error;

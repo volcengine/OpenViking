@@ -157,7 +157,7 @@ test('Pi shares discovery only inside one active judge, never a conversation or 
   state.model = 'sample/pi-b';
   assert.equal((await judge.ask(input)).reason, 'pi-b');
   assert.equal(loads, 5);
-  fs.writeFileSync(path.join(dir, 'auth.json'), '{}');
+  fs.writeFileSync(path.join(dir, 'auth.json'), '{"sample":{}}');
   await judge.ask(input);
   fs.writeFileSync(path.join(dir, 'models.json'), '{}');
   await judge.ask(input);
@@ -266,4 +266,60 @@ test('a router switch discards stale verdicts and prevents queued material reach
   assert.deepEqual(calls, [fixed.model]);
   assert.equal((await judge.ask(input, 'a')).p, 1);
   assert.deepEqual(calls, [fixed.model, state.model]);
+});
+
+test('initializing empty Pi stores is harmless, replacing them during discovery prevents dispatch', async t => {
+  const dir = isolatePi(t);
+  const auth = path.join(dir, 'auth.json');
+  let loads = 0, sent = 0;
+  const loadPi = async () => {
+    if (++loads === 1) {
+      fs.writeFileSync(auth, '{}');
+      fs.writeFileSync(path.join(dir, 'models-store.json'), '{}');
+    } else if (loads === 2) {
+      fs.writeFileSync(auth, '{"sample":{}}');
+    }
+    const { models } = await fakePi();
+    models.completeSimple = async () => { sent++; return reply('{"verdict":"notify"}'); };
+    return { models };
+  };
+  const judge = activeJudge({ config: {} }, fixed, { loadPi });
+  assert.equal((await judge.ask(input)).p, 1);
+  assert.equal((await judge.ask(input)).p, 1);
+  assert.equal(loads, 1);
+  fs.writeFileSync(path.join(dir, 'settings.json'), '{}');
+  await assert.rejects(judge.ask(input), /request failed/);
+  assert.equal(sent, 2);
+  assert.equal((await judge.ask(input)).p, 1);
+  assert.equal(loads, 3);
+});
+
+test('timed-out discovery cannot dispatch late or displace its successful replacement', async t => {
+  isolatePi(t);
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const started = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  let loads = 0;
+  const calls = [];
+  const loadPi = async () => {
+    const id = ++loads;
+    if (id === 1) {
+      started.resolve();
+      await release.promise;
+    }
+    const { models } = await fakePi();
+    models.completeSimple = async () => { calls.push(id); return reply('{"verdict":"notify"}'); };
+    return { models };
+  };
+  const judge = activeJudge({ config: {} }, fixed, { loadPi });
+  const first = judge.ask(input, 'slow');
+  await started.promise;
+  t.mock.timers.tick(10_000);
+  await assert.rejects(first, /timed out/);
+  assert.equal((await judge.ask(input, 'other')).p, 1);
+  release.resolve();
+  await nextTurn();
+  assert.equal((await judge.ask(input, 'slow')).p, 1);
+  assert.deepEqual(calls, [2, 2]);
+  assert.equal(loads, 2);
 });

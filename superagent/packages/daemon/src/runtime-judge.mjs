@@ -103,10 +103,10 @@ export function activeJudge(host, config, {
       if (follow && !target.available) throw new Error('Runtime judge: router unavailable');
       const id = follow ? target.runtime : config.source;
       if (!judgeRuntimes.includes(id)) throw new Error('Runtime judge unavailable');
-      const installed = host.config.listenJudge;
+      const installed = host.config?.listenJudge;
       function assertCurrent() {
         const current = resolve();
-        if (host.config.listenJudge !== installed || (follow && (!current.available || current.runtime !== id))
+        if (host.config?.listenJudge !== installed || (follow && (!current.available || current.runtime !== id))
           || current.model !== target.model || current.effort !== target.effort) throw new Error('Judge changed');
       }
       return schedule(group, async signal => {
