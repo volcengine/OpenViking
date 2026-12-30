@@ -20,7 +20,7 @@ const MAX_REQUEST_BYTES = 1_000_000;
 // agent called.
 const DEFAULT_WRITE_TOOLS = Object.freeze([
   'send_message', 'notify_owner', 'reply_message', 'react_to_message', 'retract_message',
-  'stay_silent', 'create_timer', 'cancel_timer', 'finish_timer_occurrence', 'timer',
+  'stay_silent', 'create_timer', 'cancel_timer', 'finish_timer_occurrence', 'timer', 'timer_progress',
   'task', 'task_create', 'task_route', 'task_stop',
   'read_meeting_inbox', 'listen_set', 'send_task_progress',
 ]);

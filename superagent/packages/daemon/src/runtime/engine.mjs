@@ -692,11 +692,12 @@ export class SessionRuntime {
 
   // A steer counts once the CLI was seen to take it (Antigravity can refuse
   // one mid-turn; Codex answers its turn/steer only later).
-  hasTurnInput(seq) {
+  hasTurnInput(seqOrReceipt) {
     const turn = this.turn;
     if (this.phase !== 'turn' || !turn || turn.cancelling) return false;
     const prompts = [turn.prompt, ...turn.steers.filter((steer) => steer.taken).map((steer) => steer.prompt)];
-    return itemsOf(prompts).some((item) => item.seq === seq);
+    return itemsOf(prompts).some((item) => typeof seqOrReceipt === 'string'
+      ? item.receiptId === seqOrReceipt : item.seq === seqOrReceipt);
   }
 
   cancelTurn() {

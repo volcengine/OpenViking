@@ -647,6 +647,7 @@ export class PersonalAgentDaemon {
         logger: this.logger.child({ component: 'timer' }),
         config: this.config,
         occurrenceCheckDelayMs: this.config.timerOccurrenceCheckDelayMs,
+        timerWorkerState: (id) => this.tasks?.timerWorkerState(id),
         onStuck: this.config.timerStorage === 'sqlite' ? null : async ({ since }) => {
           const ref = `timer-storage:${since}`;
           this.recordSystemActivity('system.timers_unavailable', {
@@ -718,6 +719,7 @@ export class PersonalAgentDaemon {
       this.ready = true;
       if (this.connectors.connectors.has('lark')) {
         this.larkMessageEdits = new LarkMessageEdits({
+          config: this.config,
           store: this.store, tasks: this.tasks, connectors: this.connectors, logger: this.logger,
           router: (event) => this.harness.handleConnectorEvent(event),
           botId: () => this.connectors.connector('lark').self?.id,

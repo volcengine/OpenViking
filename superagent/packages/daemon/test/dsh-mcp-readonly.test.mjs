@@ -38,7 +38,7 @@ const mcpPath = fileURLToPath(new URL('../src/actions/mcp.mjs', import.meta.url)
 // test instead of silently widening what a scoped child agent can do.
 const DEFAULT_WRITE_TOOLS = [
   'send_message', 'notify_owner', 'reply_message', 'react_to_message', 'retract_message',
-  'stay_silent', 'create_timer', 'cancel_timer', 'finish_timer_occurrence', 'timer',
+  'stay_silent', 'create_timer', 'cancel_timer', 'finish_timer_occurrence', 'timer', 'timer_progress',
   'task', 'task_create', 'task_route', 'task_stop',
   'read_meeting_inbox', 'listen_set', 'send_task_progress',
 ];
@@ -118,6 +118,8 @@ describe('the read-only MCP instance a DSH child agent gets', () => {
     // A withheld name is refused whether or not this instance lists it.
     const silent = await call({ readOnly: true }, 3, 'stay_silent', { decision_id: 'message:om_decision123456' });
     assert.equal(silent.result.isError, true);
+    const progress = await call({ readOnly: true }, 5, 'timer_progress', { action: 'prepare' });
+    assert.match(progress.result.content[0].text, /cannot call timer_progress/);
     assert.equal(connectors.calls.length, 0, 'a withheld tool must never reach the connector');
 
     // The same request through the daemon's own surface is delivered: the

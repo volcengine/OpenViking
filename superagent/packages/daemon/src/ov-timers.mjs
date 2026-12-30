@@ -380,9 +380,19 @@ export class OVTimerRepository {
     });
   }
 
-  markOccurrenceCompleted(occurrenceId) {
+  saveProgress(occurrenceId, progress) {
     return this.mutate((state) => {
       const check = state.timer_occurrence_checks.find((entry) => entry.occurrenceId === occurrenceId);
+      if (!check || check.status === 'completed' || (check.progress?.version ?? 0) !== progress.version - 1) return false;
+      check.progress = progress;
+      return true;
+    });
+  }
+
+  markOccurrenceCompleted(occurrenceId, version) {
+    return this.mutate((state) => {
+      const check = state.timer_occurrence_checks.find((entry) => entry.occurrenceId === occurrenceId);
+      if (version !== undefined && check?.progress?.version !== version) return null;
       if (check) check.status = 'completed';
       return check ?? null;
     });

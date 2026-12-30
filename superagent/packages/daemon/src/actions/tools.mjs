@@ -197,6 +197,20 @@ const TIMER_SCHEDULE = {
     timezone: { ...TIMER_TIMEZONE, description: 'Overrides the top-level timezone for this schedule.' },
   },
 };
+const TIMER_COMPLETION = {
+  ...schema({
+    version: { type: 'integer', enum: [1] },
+    delivery: { type: 'string', enum: ['required', 'none', 'conditional'],
+      description: 'required confirms one final send. none (record only) and conditional (send on alert) require record=openviking.' },
+    record: { type: 'string', enum: ['openviking'] },
+    rules: { type: 'array', minItems: 1, maxItems: 8, items: schema({
+      uri: { type: 'string', minLength: 1, maxLength: 1024 },
+      sha256: { type: 'string', pattern: '^[0-9a-f]{64}$' },
+    }, ['uri']) },
+  }, ['delivery']),
+  description: 'At creation translate the owner’s explicit task requirements into saved conditions applied automatically on every run. Omit for ordinary reminders. Never add storage, rule reads or notifications without authorization. Add rules for full OpenViking resource reads (16000 characters combined, optional SHA-256) or record for verified pending and result records.',
+};
+
 const TIMER_DELIVERY = {
   type: 'object', required: ['mode'], additionalProperties: false,
   description: 'Use {"mode":"owner"} for the owner or {"mode":"chat","source":"lark","chat_id":"oc_..."} for a specific chat. Targets the chat, not a thread. Do not pass a tool call.',
@@ -206,6 +220,8 @@ const TIMER_DELIVERY = {
     chat_id: { type: 'string', minLength: 1, description: 'Required for chat. Copy the full target chat= value.' },
   },
 };
+const WAIT_FOR_WORKER = { type: 'boolean', description: 'Only when requested, keep early completion checks silent while a delegated worker runs. The last check and final report still reach you. Default false.' };
+
 // Errors for create_timer that name the expected form; the schema's own
 // messages give only the field (see validateInput).
 const TIMER_INSTANT_NOTE = (field) => () => `${field} must be a valid ISO 8601 date and time: 2030-01-02T09:00:00 is local time in the schedule time zone; 2030-01-02T09:00:00+08:00 or 2030-01-02T01:00:00Z is that exact instant.`;
@@ -215,10 +231,29 @@ const TIMER_NOTES = {
   'schedule.anchor_at': TIMER_INSTANT_NOTE('schedule.anchor_at'),
 };
 
+const TASK_ROLE = {
+  type: 'string', enum: ['owner', 'context'],
+  description: 'Route as owner once per task the input changes, answers or reopens. Use context for background. Only an explicit owner route in the same active round promotes context.',
+};
 const TASK_ID = { type: 'string', pattern: '^t[0-9]{1,6}$' };
+const WORK_KEY = { type: 'string', pattern: '^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$',
+  description: 'Create only. For independent results explicitly requested in one input, give each a stable key and a distinct, scoped title. Reuse the key on retries. Never split writes to the same resource.' };
 const TASK_IDS = {
+  report_ids: { type: 'array', minItems: 1, maxItems: 10, items: { type: 'integer', minimum: 1 },
+    description: 'Exact report_id values from the named task_ids. Include them when a task has multiple results.' },
   task_ids: { type: 'array', maxItems: 10, items: TASK_ID,
     description: 'The tasks whose [task report] this delivery relays or settles (task= values). Only for reports; leave it out otherwise.' },
+};
+
+const REPORT_DELIVERY = {
+  ...TASK_IDS,
+  report_part: {
+    ...schema({
+      index: { type: 'integer', minimum: 1, maximum: 100 },
+      total: { type: 'integer', minimum: 2, maximum: 100 },
+    }, ['index', 'total']),
+    description: 'For a multipart report with task_ids, number each requested text or file from 1 to total. Wait for each success. Only the last closes the report. Omit interim.',
+  },
 };
 
 export const TOOLS = [
@@ -233,7 +268,7 @@ export const TOOLS = [
       ...CONTENT_PROPERTIES, ...MENTIONS,
       ...DELIVERY_FIELDS, idempotency_key: IDEMPOTENCY, ...INTERIM,
     }, ['chat_id', 'decision_id']),
-    workersInput: TASK_IDS,
+    workersInput: REPORT_DELIVERY,
     annotations: WRITE,
   },
   {
@@ -249,7 +284,7 @@ export const TOOLS = [
       ...CONTENT_PROPERTIES,
       ...DELIVERY_FIELDS, idempotency_key: IDEMPOTENCY,
     }, ['decision_id']),
-    workersInput: TASK_IDS,
+    workersInput: REPORT_DELIVERY,
     annotations: WRITE,
   },
   {
@@ -264,7 +299,7 @@ export const TOOLS = [
       reply_in_thread: { type: 'boolean', default: false, description: 'Lark and Slack: reply inside the message thread. Set it on every reply to a message that has thread=.' },
       ...DELIVERY_FIELDS, idempotency_key: IDEMPOTENCY, ...INTERIM,
     }, ['message_id', 'decision_id']),
-    workersInput: TASK_IDS,
+    workersInput: REPORT_DELIVERY,
     annotations: WRITE,
   },
   {
@@ -333,6 +368,7 @@ export const TOOLS = [
     inputSchema: schema({
       trigger_ids: { type: 'array', minItems: 1, maxItems: 10, items: { type: 'string', pattern: REF },
         description: 'event= values of the input lines that make up the request, oldest first; the first is the one the result answers.' },
+      work_key: WORK_KEY,
       title: { type: 'string', minLength: 1, maxLength: 120, description: 'A short title, in the request\'s language.' },
       note: { type: 'string', maxLength: 400, description: 'Optional, at most 30 words: routing facts only (who asked, request constraints, applicable sharing restrictions). Never a plan.' },
       report_to_owner: { type: 'boolean', description: 'Set true for work that must stay silent in its origin chat and be reported privately to the owner: relay its [task report] with notify_owner. Such a task shares no interim results.' },
@@ -356,7 +392,7 @@ export const TOOLS = [
     inputSchema: schema({
       task_id: { type: 'string', pattern: '^t[0-9]{1,6}$', description: 'The task, as task_list or a [daemon tasks] line names it.' },
       trigger_ids: { type: 'array', minItems: 1, maxItems: 10, items: { type: 'string', pattern: REF }, description: 'event= values of the input lines.' },
-      role: { type: 'string', enum: ['owner', 'context'] },
+      role: TASK_ROLE,
       decision_instance: DECISION_INSTANCE,
     }, ['task_id', 'trigger_ids', 'role']),
     annotations: LOCAL_WRITE,
@@ -386,17 +422,18 @@ export const TOOLS = [
       task_id: { ...TASK_ID, description: 'route/stop: target task id from task_list or [daemon tasks].' },
       trigger_ids: { type: 'array', minItems: 1, maxItems: 10, items: { type: 'string', pattern: REF },
         description: 'create/route: event= values of the input lines (create: oldest first, origin first).' },
+      work_key: WORK_KEY,
       title: { type: 'string', minLength: 1, maxLength: 120, description: 'create: short title in the request\'s language.' },
       note: { type: 'string', maxLength: 400, description: 'create: optional, at most 30 words of routing facts and sharing restrictions (never a plan).' },
       report_to_owner: { type: 'boolean', description: 'create: true to stay silent in origin chat and report privately to owner.' },
       leads: { type: 'string', maxLength: 3000, description: 'create: memory hits (viking:// URI + summary, or fitting Skill name + SKILL.md URI) and queries run.' },
       follows: { ...TASK_ID, description: 'create: task whose result this separate work builds on (not for changing that result: use route).' },
-      role: { type: 'string', enum: ['owner', 'context'], description: 'route: "owner" (changes/answers/reopens) or "context" (background while working).' },
+      role: TASK_ROLE,
       reason: { type: 'string', maxLength: 200, description: 'stop: who asked to stop, briefly.' },
       // Dropped on every action (ignored, below). It is in the schema because
       // models name the input they act on here too, and Pi refuses a field the
       // schema does not have before the Core sees the call.
-      decision_id: { ...DECISION, description: 'stop: optional event= of the input that asks for it.' },
+      decision_id: { ...DECISION, description: 'Compatibility field. Ignored on all task actions.' },
       decision_instance: DECISION_INSTANCE,
     }, ['action']),
     workerChoiceInput: {
@@ -407,7 +444,7 @@ export const TOOLS = [
     actionRules: {
       create: {
         required: ['trigger_ids', 'title'],
-        allowed: ['action', 'trigger_ids', 'title', 'note', 'report_to_owner', 'leads', 'follows', 'decision_instance', 'worker_profile', 'runtime', 'model', 'effort'],
+        allowed: ['action', 'trigger_ids', 'title', 'work_key', 'note', 'report_to_owner', 'leads', 'follows', 'decision_instance', 'worker_profile', 'runtime', 'model', 'effort'],
         ignored: ['decision_id'],
       },
       route: {
@@ -745,14 +782,16 @@ export const TOOLS = [
     compact: 'legacy',
     timer: true,
     title: 'Create a timer',
-    description: 'Create one reminder timer for this instance. Use schedule only for fixed wake times: type once, interval, daily, or weekly. Dynamic conditions such as workdays, holidays, or makeup workdays belong in text for the AI to judge after wakeup, not in schedule. It carries out the undecided owner request or approval in this turn (response_to_id, or decision_id when left out), or a pending due reminder deferring its own work once to its original target; repeating the same request returns the existing timer.',
+    description: 'Create one reminder timer for this instance. Map explicit requirements in the request to completion once at creation. Omit it for ordinary reminders. Do not add notifications or records. Use schedule only for fixed wake times: type once, interval, daily, or weekly. Dynamic conditions such as workdays, holidays, or makeup workdays belong in text for the AI to judge after wakeup, not in schedule. It carries out the undecided owner request or approval in this turn (response_to_id, or decision_id when left out), or a pending due reminder deferring its own work once to its original target; repeating the same request returns the existing timer.',
     inputSchema: schema({
       title: { type: 'string', minLength: 1, maxLength: 200 },
       text: { type: 'string', minLength: 1, maxLength: 4000 },
       timezone: TIMER_TIMEZONE,
       schedule: TIMER_SCHEDULE,
+      wait_for_worker: WAIT_FOR_WORKER,
       max_runs: { type: 'integer', minimum: 1, maximum: 1_000_000 },
       delivery: TIMER_DELIVERY,
+      completion: TIMER_COMPLETION,
       ...OWNER_FIELDS,
     }, ['title', 'text', 'schedule', 'delivery', 'decision_id']),
     inputNotes: TIMER_NOTES,
@@ -780,6 +819,22 @@ export const TOOLS = [
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
   },
   {
+    name: 'timer_progress',
+    timer: true,
+    title: 'Check or record a timer occurrence',
+    description: 'For timers with completion requirements. Use status to inspect remaining steps. Use prepare for requested rules or pending records before delegation. Use result with content and any unresolved gaps. Conditional results require outcome and basis. Never infer clear from missing evidence. Retry only missing steps. Use the current reminder decision_id. The owner can also inspect status.',
+    inputSchema: schema({
+      action: { type: 'string', enum: ['status', 'prepare', 'result'] },
+      occurrence_id: { type: 'string', pattern: '^tm_[A-Za-z0-9_-]{1,64}:\\d{1,16}$' },
+      content: { type: 'string', pattern: '\\S', maxLength: 64000 },
+      outcome: { type: 'string', enum: ['clear', 'alert', 'incomplete'] },
+      basis: { type: 'string', pattern: '\\S', maxLength: 4000 },
+      gaps: { type: 'array', maxItems: 20, items: { type: 'string', pattern: '\\S', maxLength: 500 } },
+      ...OWNER_FIELDS,
+    }, ['action', 'occurrence_id', 'decision_id']),
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+  },
+  {
     name: 'finish_timer_occurrence',
     compact: 'legacy',
     timer: true,
@@ -787,6 +842,7 @@ export const TOOLS = [
     description: 'Finish one timer occurrence. For a final result, supply delivery with an existing send_message, reply_message, or notify_owner tool and its input: the daemon sends first and completes only after confirmed success. If the task requires no delivery, omit delivery and provide reason. For questions awaiting the owner, use ordinary delivery tools instead and leave the occurrence unfinished. Never use this tool for interim updates or choices. Use the occurrence_id shown in the timer event.',
     inputSchema: schema({
       occurrence_id: { type: 'string', pattern: '^tm_[A-Za-z0-9_-]{1,64}:\\d{1,16}$' },
+      decision_id: { ...DECISION, description: 'Required for verified silent completion. For a send, put decision_id inside delivery.input.' },
       delivery: schema({
         tool: { type: 'string', enum: ['send_message', 'reply_message', 'notify_owner'] },
         input: { type: 'object', description: 'The existing delivery tool input, including this occurrence\'s event= as decision_id. Its normal schema and delivery restrictions apply.' },
@@ -802,15 +858,17 @@ export const TOOLS = [
     compact: 'only',
     timer: true,
     title: 'Manage reminder timers',
-    description: 'Manage reminder timers. action="create": create a timer (fixed schedule: once/interval/daily/weekly; dynamic conditions like workdays go in text; requires title, text, schedule, delivery, decision_id). action="list": list active timers (requires decision_id). action="cancel": cancel by timer_id (requires timer_id, decision_id). action="finish": finish a due occurrence by occurrence_id with either result_delivery ({tool, input} for send_message/reply_message/notify_owner; daemon sends first) or reason (when no message is needed); never use for interim updates or questions awaiting the owner. create/list/cancel carry out an undecided owner request (response_to_id or decision_id) or a pending due reminder acting on itself.',
+    description: 'Manage reminder timers. Map explicit requirements in the request to completion once at creation. Omit it for ordinary reminders. Do not add notifications or records. Verified silent finish needs decision_id and reason. action="create": create a timer (fixed schedule: once/interval/daily/weekly; dynamic conditions like workdays go in text; requires title, text, schedule, delivery, decision_id). action="list": list active timers (requires decision_id). action="cancel": cancel by timer_id (requires timer_id, decision_id). action="finish": finish a due occurrence by occurrence_id with either result_delivery ({tool, input} for send_message/reply_message/notify_owner; daemon sends first) or reason (when no message is needed); never use for interim updates or questions awaiting the owner. create/list/cancel carry out an undecided owner request (response_to_id or decision_id) or a pending due reminder acting on itself.',
     inputSchema: schema({
       action: { type: 'string', enum: ['create', 'list', 'cancel', 'finish'] },
       title: { type: 'string', minLength: 1, maxLength: 200, description: 'create: timer title.' },
       text: { type: 'string', minLength: 1, maxLength: 4000, description: 'create: reminder instructions and any dynamic conditions.' },
       timezone: TIMER_TIMEZONE,
       schedule: TIMER_SCHEDULE,
+      wait_for_worker: WAIT_FOR_WORKER,
       max_runs: { type: 'integer', minimum: 1, maximum: 1_000_000, description: 'create: optional max trigger count.' },
       delivery: TIMER_DELIVERY,
+      completion: TIMER_COMPLETION,
       timer_id: { type: 'string', pattern: '^tm_[A-Za-z0-9_-]{1,64}$', description: 'cancel: active timer id.' },
       occurrence_id: { type: 'string', pattern: '^tm_[A-Za-z0-9_-]{1,64}:\\d{1,16}$', description: 'finish: occurrence_id from the due timer event.' },
       result_delivery: {
@@ -827,7 +885,7 @@ export const TOOLS = [
     actionRules: {
       create: {
         required: ['title', 'text', 'schedule', 'delivery', 'decision_id'],
-        allowed: ['action', 'title', 'text', 'timezone', 'schedule', 'max_runs', 'delivery', 'decision_id', 'decision_instance', 'response_to_id'],
+        allowed: ['action', 'title', 'text', 'timezone', 'schedule', 'max_runs', 'wait_for_worker', 'delivery', 'completion', 'decision_id', 'decision_instance', 'response_to_id'],
       },
       list: {
         required: ['decision_id'],
@@ -839,8 +897,8 @@ export const TOOLS = [
       },
       finish: {
         required: ['occurrence_id'],
-        allowed: ['action', 'occurrence_id', 'result_delivery', 'reason'],
-        ignored: ['decision_id', 'decision_instance', 'response_to_id'],
+        allowed: ['action', 'occurrence_id', 'result_delivery', 'reason', 'decision_id'],
+        ignored: ['decision_instance', 'response_to_id'],
       },
     },
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
@@ -1102,7 +1160,22 @@ export function toolDefinition(tool, {
       tool.descriptionFooter,
     ].filter(Boolean).join(' ')
     : (botOnly && tool.botOnlyDescription) || tool.description;
-  let description = tool.workerChoiceInput ? `${base} ${choice ? workerChoice : WORKER_CHOICE_OFF}` : base;
+  const properties = { ...tool.inputSchema.properties, ...extra };
+  let description = base;
+  if (tool.name === 'task') {
+    // The compact schema is flat. Describe fields after applying profile
+    // and choice settings, including tolerated fields with no effect.
+    const visible = names => (names ?? []).filter(name => Object.hasOwn(properties, name));
+    for (const action of properties.action.enum) {
+      const rule = tool.actionRules[action];
+      const required = visible(rule.required);
+      const ignored = visible(rule.ignored);
+      description += ` ${action} accepts only ${visible(rule.allowed).join(', ')}.`;
+      if (required.length) description += ` Required: ${required.join(', ')}.`;
+      if (ignored.length) description += ` Ignored: ${ignored.join(', ')}.`;
+    }
+  }
+  if (tool.workerChoiceInput) description += ` ${choice ? workerChoice : WORKER_CHOICE_OFF}`;
   if (progress) description += ` ${tool.progressDescription}`;
   if (profiles) {
     description += [
@@ -1116,7 +1189,6 @@ export function toolDefinition(tool, {
       JSON.stringify(workerProfiles.map(({ id, description, runtime, model, effort }) => ({ id, description, runtime, model, effort }))),
     ].join('');
   }
-  let properties = { ...tool.inputSchema.properties, ...extra };
   let changed = Object.keys(extra).length > 0 || description !== tool.description;
   if (actionEnum && tool.actionRules) {
     const allowedProps = new Set(actionEnum.flatMap((action) => tool.actionRules[action]?.allowed ?? []));
