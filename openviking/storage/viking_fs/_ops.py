@@ -14,7 +14,7 @@ from typing import Any, Dict, List, Literal, Optional, Sequence, Union
 
 from openviking.concurrency import FILE_TASK_CONCURRENCY, bounded_map
 from openviking.core.context import ContextLevel
-from openviking.core.index_metadata import extract_entry_metadata, read_record_metadata
+from openviking.core.index_metadata import extract_entry_metadata
 from openviking.core.namespace import (
     is_hidden_by_actor_peer_view,
     is_protected_container_root,
@@ -2204,22 +2204,21 @@ class _OpsMixin:
         include_tags: bool = False,
         include_metadata: bool = False,
     ) -> List[Dict[str, Any]]:
-        seen: set[str] = set()
-        entries: List[Dict[str, Any]] = []
+        records_by_uri: Dict[str, List[Dict[str, Any]]] = {}
         for record in records:
             if not isinstance(record, dict):
                 continue
-            entry_uri = record.get("uri")
-            if not isinstance(entry_uri, str) or not entry_uri:
+            raw_uri = record.get("uri")
+            if not isinstance(raw_uri, str) or not raw_uri:
                 continue
-            entry_uri = _normalize_uri_for_glob(entry_uri)
-            if entry_uri in seen:
-                continue
-            seen.add(entry_uri)
+            records_by_uri.setdefault(_normalize_uri_for_glob(raw_uri), []).append(record)
 
-            level = record.get("level")
-            is_dir = level != 2 if level is not None else bool(record.get("isDir", False))
-            name = record.get("name") or entry_uri.rstrip("/").rsplit("/", 1)[-1]
+        entries: List[Dict[str, Any]] = []
+        for entry_uri, uri_records in records_by_uri.items():
+            primary = next((r for r in uri_records if r.get("level") == 0), uri_records[0])
+            level = primary.get("level")
+            is_dir = level != 2 if level is not None else bool(primary.get("isDir", False))
+            name = primary.get("name") or entry_uri.rstrip("/").rsplit("/", 1)[-1]
             if not self._is_remote_glob_uri_visible(
                 entry_uri,
                 str(name),
@@ -2231,17 +2230,15 @@ class _OpsMixin:
             if not self._is_accessible(entry_uri, ctx):
                 continue
 
-            entry = dict(record)
+            entry = dict(primary)
             entry["uri"] = entry_uri
             entry["name"] = entry.get("name") or name
             entry["isDir"] = bool(is_dir)
-            if include_tags and "search_tags" in record:
-                entry["tags"] = normalize_search_tags(
-                    record.get("search_tags"), discard_invalid=True
-                )
+            if include_tags:
+                entry["tags"] = extract_entry_tags(uri_records, is_dir=is_dir)[0]
                 entry.pop("search_tags", None)
-            if include_metadata and ("metadata" in record or "description" in record):
-                entry["metadata"] = read_record_metadata(record)
+            if include_metadata:
+                entry["metadata"] = extract_entry_metadata(uri_records, is_dir=is_dir)
                 entry.pop("description", None)
             entries.append(entry)
         return entries
@@ -2513,9 +2510,9 @@ class _OpsMixin:
                 if recursive:
                     item["rel_path"] = entry.get("rel_path", "")
             item["access"] = entry["access"]
-            if "tags" in entry and entry.get("access") != "container":
+            if "tags" in entry and entry.get("access") not in {"denied", "container"}:
                 item["tags"] = entry["tags"]
-            if "metadata" in entry and entry.get("access") != "container":
+            if "metadata" in entry and entry.get("access") not in {"denied", "container"}:
                 item["metadata"] = entry["metadata"]
             result.append(item)
 

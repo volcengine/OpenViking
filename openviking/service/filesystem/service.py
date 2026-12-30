@@ -299,7 +299,7 @@ class FSService:
                 dict.fromkeys(
                     str(entry["uri"])
                     for entry in entries
-                    if entry.get("uri") and entry.get("access") != "container"
+                    if entry.get("uri") and entry.get("access") not in {"container", "denied"}
                 )
             )
             if uris:
@@ -334,7 +334,7 @@ class FSService:
                     not l2_records or all("abstract" in record for record in l2_records)
                 )
                 for entry in entries:
-                    if entry.get("access") == "container":
+                    if entry.get("access") in {"container", "denied"}:
                         continue
                     uri = str(entry.get("uri") or "")
                     is_dir = bool(entry.get("isDir", False))
@@ -348,7 +348,7 @@ class FSService:
                         collect_file_abstracts[uri] = file_abstract or ""
         result_entries: List[Dict[str, Any]] = []
         for entry in entries:
-            if entry.get("access") == "container":
+            if entry.get("access") in {"container", "denied"}:
                 result_entries.append(
                     {k: v for k, v in entry.items() if k not in {"tags", "search_tags", "metadata"}}
                 )
@@ -1770,11 +1770,15 @@ class FSService:
         )
         if project_tags or project_metadata:
             need_tags = project_tags and any(
-                isinstance(m, dict) and m.get("access") != "container" and "tags" not in m
+                isinstance(m, dict)
+                and m.get("access") not in {"container", "denied"}
+                and "tags" not in m
                 for m in matches
             )
             need_metadata = project_metadata and any(
-                isinstance(m, dict) and m.get("access") != "container" and "metadata" not in m
+                isinstance(m, dict)
+                and m.get("access") not in {"container", "denied"}
+                and "metadata" not in m
                 for m in matches
             )
             if need_tags or need_metadata:
@@ -1790,7 +1794,7 @@ class FSService:
                     m
                     for m in matches
                     if isinstance(m, dict)
-                    and m.get("access") != "container"
+                    and m.get("access") not in {"container", "denied"}
                     and required.issubset(m.get("tags") or ())
                 ]
             if node_limit is not None and node_limit > 0:

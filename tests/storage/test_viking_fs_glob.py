@@ -330,6 +330,18 @@ async def test_glob_remote_uses_remote_fields_for_extra_fields(monkeypatch, fs):
     vector_store = _RemoteGlobVectorStore(
         [
             {
+                "uri": "viking://resources/dir.md",
+                "level": 1,
+                "name": "dir.md",
+                "metadata": {"layer": "l1"},
+            },
+            {
+                "uri": "viking://resources/dir.md",
+                "level": 0,
+                "name": "dir.md",
+                "metadata": {"layer": "l0"},
+            },
+            {
                 "uri": "viking://resources/remote.md",
                 "level": 2,
                 "name": "remote.md",
@@ -340,7 +352,7 @@ async def test_glob_remote_uses_remote_fields_for_extra_fields(monkeypatch, fs):
                 "search_tags": ["team=search"],
                 "metadata": {"doc_id": "r1"},
                 "description": '{"file_info":{"size":10}}',
-            }
+            },
         ],
         count=1000,
     )
@@ -365,13 +377,20 @@ async def test_glob_remote_uses_remote_fields_for_extra_fields(monkeypatch, fs):
     result = await fs.glob(
         "**/*.md",
         uri="viking://resources",
-        node_limit=2,
+        node_limit=3,
         ctx=_default_ctx(),
         extra_fields=["updated_at", "tags", "metadata"],
     )
 
     assert result == {
         "matches": [
+            {
+                "uri": "viking://resources/dir.md",
+                "name": "dir.md",
+                "isDir": True,
+                "tags": [],
+                "metadata": {"layer": "l0"},
+            },
             {
                 "uri": "viking://resources/remote.md",
                 "name": "remote.md",
@@ -382,9 +401,9 @@ async def test_glob_remote_uses_remote_fields_for_extra_fields(monkeypatch, fs):
                 "updated_at": "2026-08-31T00:00:00Z",
                 "tags": ["team=search"],
                 "metadata": {"doc_id": "r1", "__file_info": {"size": 10}},
-            }
+            },
         ],
-        "count": 1,
+        "count": 2,
     }
     assert len(vector_store.random_calls) == 1
     assert vector_store.random_calls[0]["output_fields"] == [

@@ -379,19 +379,7 @@ async def init_context_collection(storage) -> bool:
             raise EmbeddingConfigurationError(
                 f"{vectordb_cfg.backend} context collection does not support automatic schema updates"
             )
-        try:
-            await storage.update_collection_schema(schema["Fields"], schema["ScalarIndex"])
-        except Exception as exc:
-            sqlstate = getattr(exc, "sqlstate", None) or getattr(exc, "pgcode", None)
-            if vectordb_cfg.backend in {"pgvector", "opengauss"} and sqlstate == "42501":
-                logger.warning(
-                    "Insufficient database privilege to auto-add missing fields %s on %s; "
-                    "continuing with existing schema",
-                    missing_fields,
-                    vectordb_cfg.backend,
-                )
-                return
-            raise
+        await storage.update_collection_schema(schema["Fields"], schema["ScalarIndex"])
 
     base_description, existing_embedding_meta = _decode_collection_description(
         existing_meta.get("Description")

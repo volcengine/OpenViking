@@ -755,6 +755,12 @@ async def test_grep_skips_tag_projection_without_tags_or_include_tags(request_co
         "viking://resources", "needle", ctx=request_context, extra_fields=["tags", "metadata"]
     )
     assert meta_res["matches"][0]["metadata"] == {"doc_id": "g1", "__file_info": {"size": 12}}
+    # ACL denied placeholders must never query or expose tags/metadata.
+    denied = [{"uri": "viking://resources/a.md", "isDir": False, "access": "denied"}]
+    attached = await FSService(viking_fs=viking_fs, vikingdb=FakeVikingDB())._attach_tags(
+        denied, request_context, include_tags=True, include_metadata=True
+    )
+    assert attached == denied
 
 
 @pytest.mark.asyncio

@@ -89,6 +89,9 @@ def _apply_scalar_overrides(embedding_msg, overrides: Optional[Dict[str, Any]]) 
     for field, value in overrides.items():
         if field.startswith("_") or field in NON_PORTABLE_VECTOR_RECORD_FIELDS or value is None:
             continue
+        if field == "metadata" and isinstance(value, Mapping):
+            _apply_metadata_update(embedding_msg, value, external_mode="merge")
+            continue
         embedding_msg.context_data[field] = value
 
 
@@ -135,11 +138,16 @@ def _apply_metadata_update(
         patch = embedding_msg.field_patch
         values = dict(patch.values) if patch else {}
         modes = dict(patch.modes) if patch else {}
-        if "metadata" in values:
+        existing_meta = (
+            values["metadata"]
+            if "metadata" in values
+            else embedding_msg.context_data.pop("metadata", None)
+        )
+        if existing_meta is not None:
             base_mode = modes.get("metadata", "merge")
             combined_mode = "replace" if "replace" in {base_mode, external_mode} else "merge"
             values["metadata"] = merge_index_metadata(
-                values["metadata"],
+                existing_meta,
                 metadata,
                 external_mode=external_mode,
                 preserve_nulls=(combined_mode == "merge"),

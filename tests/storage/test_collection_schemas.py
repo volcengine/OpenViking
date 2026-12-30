@@ -893,21 +893,14 @@ async def test_init_context_collection_backfills_metadata_for_empty_legacy_colle
     } == {"tags"}
     assert set(scalar_index) - set(existing_scalar_index) == {"tags"}
 
-    # pgvector / opengauss auto-add missing metadata column and degrade cleanly on SQLSTATE 42501.
-    class _PrivErr(RuntimeError):
-        sqlstate = "42501"
-
-    for backend_name, err in (("pgvector", None), ("opengauss", _PrivErr("denied"))):
-        schema_updates.clear()
-        existing_fields[:] = [f for f in existing_schema["Fields"] if f["FieldName"] != "metadata"]
-        existing_scalar_index[:] = existing_schema["ScalarIndex"]
-        cfg = _DummyConfig(_DummyEmbedder(), backend=backend_name)
-        monkeypatch.setattr("openviking_cli.utils.config.get_openviking_config", lambda c=cfg: c)
-        storage = _FakeStorage()
-        if err:
-            storage.update_collection_schema = AsyncMock(side_effect=err)
-        assert await init_context_collection(storage) is False
-        assert len(schema_updates) == (0 if err else 1)
+    # pgvector / opengauss also auto-add missing metadata column on startup.
+    schema_updates.clear()
+    existing_fields[:] = [f for f in existing_schema["Fields"] if f["FieldName"] != "metadata"]
+    existing_scalar_index[:] = existing_schema["ScalarIndex"]
+    pg_cfg = _DummyConfig(_DummyEmbedder(), backend="pgvector")
+    monkeypatch.setattr("openviking_cli.utils.config.get_openviking_config", lambda: pg_cfg)
+    assert await init_context_collection(_FakeStorage()) is False
+    assert len(schema_updates) == 1
 
 
 @pytest.mark.asyncio

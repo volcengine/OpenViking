@@ -30,6 +30,7 @@ enum SearchRenderMode {
 struct SearchRenderContext {
     mode: SearchRenderMode,
     node_limit: i32,
+    show_tags: bool,
 }
 
 impl SearchRenderContext {
@@ -37,6 +38,7 @@ impl SearchRenderContext {
         Self {
             mode: SearchRenderMode::Find,
             node_limit,
+            show_tags: false,
         }
     }
 
@@ -44,13 +46,20 @@ impl SearchRenderContext {
         Self {
             mode: SearchRenderMode::Search,
             node_limit,
+            show_tags: false,
         }
+    }
+
+    fn with_tags(mut self, show_tags: bool) -> Self {
+        self.show_tags = show_tags;
+        self
     }
 
     fn skills_list() -> Self {
         Self {
             mode: SearchRenderMode::SkillsList,
             node_limit: 0,
+            show_tags: false,
         }
     }
 
@@ -58,6 +67,7 @@ impl SearchRenderContext {
         Self {
             mode: SearchRenderMode::SkillsFind,
             node_limit,
+            show_tags: false,
         }
     }
 
@@ -65,6 +75,7 @@ impl SearchRenderContext {
         Self {
             mode: SearchRenderMode::McpFind,
             node_limit,
+            show_tags: false,
         }
     }
 
@@ -163,6 +174,9 @@ pub async fn find(
     output_format: OutputFormat,
     compact: bool,
 ) -> Result<()> {
+    let show_tags = extra_fields
+        .as_ref()
+        .is_some_and(|items| items.iter().any(|item| item == "tags"));
     let result = client
         .find(
             query.to_string(),
@@ -188,7 +202,7 @@ pub async fn find(
         &result,
         output_format,
         compact,
-        SearchRenderContext::find(node_limit),
+        SearchRenderContext::find(node_limit).with_tags(show_tags),
     );
     Ok(())
 }
@@ -217,6 +231,9 @@ pub async fn search(
     output_format: OutputFormat,
     compact: bool,
 ) -> Result<()> {
+    let show_tags = extra_fields
+        .as_ref()
+        .is_some_and(|items| items.iter().any(|item| item == "tags"));
     let result = client
         .search(
             query.to_string(),
@@ -257,7 +274,7 @@ pub async fn search(
             &result,
             output_format,
             compact,
-            SearchRenderContext::search(node_limit),
+            SearchRenderContext::search(node_limit).with_tags(show_tags),
         );
     }
     Ok(())
@@ -407,6 +424,7 @@ fn render_search_results_for_table_with_context(
             context
                 .is_some_and(|context| context.mode == SearchRenderMode::McpFind)
                 .then_some("tool"),
+            context.is_some_and(|context| context.show_tags),
             &mut lines,
         );
     }
@@ -544,6 +562,7 @@ fn render_search_result_card(
     split_name_and_description: bool,
     prefer_root_uri: bool,
     kind_override: Option<&str>,
+    show_tags: bool,
     lines: &mut Vec<String>,
 ) {
     let object = item.as_object();
@@ -604,17 +623,7 @@ fn render_search_result_card(
         }
     }
 
-    if let Some(meta) = object
-        .and_then(|object| object.get("metadata"))
-        .and_then(Value::as_object)
-        .filter(|meta| !meta.is_empty())
-    {
-        let rendered_meta = Value::Object(meta.clone()).to_string();
-        lines.push(format!(
-            "{SEARCH_INDENT}{}",
-            theme::muted(format!("metadata: {rendered_meta}"))
-        ));
-    }
+    render_extra_attrs(object, show_tags, lines);
 
     if let Some(content) = object
         .and_then(|object| object.get("content"))
@@ -1067,6 +1076,14 @@ fn render_grep_match_card(
             lines.push(format!("{SEARCH_INDENT}{}", theme::body(line)));
         }
     }
+    render_extra_attrs(object, show_tags, lines);
+}
+
+fn render_extra_attrs(
+    object: Option<&serde_json::Map<String, Value>>,
+    show_tags: bool,
+    lines: &mut Vec<String>,
+) {
     if show_tags {
         let tags = object
             .and_then(|object| object.get("tags"))
@@ -1384,19 +1401,23 @@ mod tests {
                 "uri": "viking://user/default/memories/entities/.overview.md",
                 "level": 1,
                 "score": 0.452,
-                "abstract": "Entity memories from user's world."
+                "abstract": "Entity memories from user's world.",
+                "tags": ["team=search"],
+                "metadata": {"doc_id": "m1"}
             }
         ]);
 
         let rendered = strip_ansi(
             &render_search_results_for_table_with_context(
                 &results,
-                Some(SearchRenderContext::find(10)),
+                Some(SearchRenderContext::find(10).with_tags(true)),
             )
             .expect("cards"),
         );
 
         assert!(rendered.starts_with("1 result\nRanked by relevance · limit 10 final results\n\n"));
+        assert!(rendered.contains("tags: team=search"));
+        assert!(rendered.contains(r#"metadata: {"doc_id":"m1"}"#));
     }
 
     #[test]

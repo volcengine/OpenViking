@@ -1365,6 +1365,21 @@ async def test_planned_merge_does_not_copy_context_into_patch_seed(monkeypatch, 
     assert "metadata" not in msg.context_data
     assert "description" not in msg.context_data
     assert msg.field_patch == FieldPatch(values, modes)
+    if stat_available:
+        # OVPack recompute passes archive metadata via scalar_override on default MERGE.
+        queue.items.clear()
+        await embedding_utils.vectorize_file(
+            file_path="viking://resources/repo/a.py",
+            summary_dict={"name": "a.py", "summary": "large summary"},
+            parent_uri="viking://resources/repo",
+            ctx=DummyReq(),
+            scalar_override={"metadata": {"doc_id": "ovp", "__source": {"kind": "git"}}},
+        )
+        assert queue.items[0].field_patch.values["metadata"] == {
+            "__file_info": {"size": 4, "created_by": "default", "updated_by": "default"},
+            "__source": {"kind": "git"},
+            "doc_id": "ovp",
+        }
 
 
 def test_semantic_processor_uses_merge_for_unplanned_vectorization():
