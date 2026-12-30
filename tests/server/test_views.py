@@ -380,7 +380,7 @@ async def test_message_images_come_from_the_view(users, service):
             await api("POST", "/sessions/s1/messages" + path, json=body, status=status)
 
 
-async def test_nested_mounts_merge_and_hide_what_they_cover(mixed, service):
+async def test_nested_mounts_merge_and_hide_what_they_cover(mixed, service, monkeypatch):
     api, create = mixed
     top = "viking://resources/"
     for uri in ("alpha/a.md", "vendor/own.md", "zeta/z.md"):
@@ -462,6 +462,20 @@ async def test_nested_mounts_merge_and_hide_what_they_cover(mixed, service):
         assert not hits, uri
     params = {"uri": work + FILE}
     assert await api("GET", "/content/overview", params=params) == ""
+    # A search is repeated without its limit only if the ACL denies some of its first matches.
+    await service.runtime_config_manager.patch_account("team", {"acl": {"enabled": True}})
+    body = {"uri": top, "pattern": "ViewToken own"}
+    native = AsyncMock(wraps=service.viking_fs.grep)
+    monkeypatch.setattr(service.viking_fs, "grep", native)
+    for limits in ([1], [1, None]):
+        whole = (await api("POST", "/search/grep", json=dict(body, node_limit=None)))["matches"]
+        native.reset_mock()
+        page = await api("POST", "/search/grep", json=dict(body, node_limit=1))
+        assert whole and page["matches"] == whole[:1] and page["limit_reached"]
+        assert [call.kwargs["node_limit"] for call in native.await_args_list] == limits
+        first = whole[0]["uri"].rpartition("/")[0]
+        denied = {"uri": first, "acl_mode": "restricted", "entries": []}
+        await api("PUT", "/acl", "boss", view=False, json=denied)
 
 
 async def test_accounts_searched_together_match_one_by_one(users, service, monkeypatch):

@@ -585,18 +585,18 @@ async def pattern_search(service, native, ctx, *, uri, **opts):
             return {key: [project(row, bound.mount) for row in rows]}
         bound = await ctx.view.bind(path, ctx)
         if remaining():
-            # Storage applies its limit before dropping ACL-hidden rows.
-            if grep and not one and await service._ensure_initialized()._acl_enabled(bound.ctx):
-                options["node_limit"] = None
-            else:
-                options["node_limit"] = remaining()
+            options["node_limit"] = remaining()
         inner = path_key(path) in table.children
         # The summary files of a mount away from its original path read as empty.
         unnamed = grep and not mount.in_place
 
         async def fetch():
             result = await native(uri=bound.uri, ctx=bound.ctx, **options)
-            if not (inner or unnamed or lists_covered(path)):
+            limit = options["node_limit"] or 0
+            cut = result.get("limit_reached") or result.get("candidate_limit_reached")
+            # ACL filtering can leave a truncated page short.
+            short = grep and not one and result.get("limit_reached") and len(result[key]) < limit
+            if not (short or inner or unnamed or lists_covered(path)):
                 return result
 
             # Drop what inner mounts replace, then refill a page that lost matches.
@@ -611,13 +611,7 @@ async def pattern_search(service, native, ctx, *, uri, **opts):
                 )
 
             matches = [entry for entry in result[key] if shown(entry)]
-            # Only grep always tells whether a limit cut its results.
-            cut = not grep or result.get("limit_reached") or result.get("candidate_limit_reached")
-            if (
-                cut
-                and options["node_limit"]
-                and len(matches) < min(len(result[key]), options["node_limit"])
-            ):
+            if short or ((not grep or cut) and len(matches) < min(limit, len(result[key]))):
                 result = await native(
                     uri=bound.uri, ctx=bound.ctx, **dict(options, node_limit=None)
                 )
