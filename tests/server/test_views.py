@@ -196,12 +196,15 @@ async def test_directory_operations_never_reach_what_a_mount_covers(mixed, servi
     # This directory was only in the view, as the parent of a mount.
     await api("POST", "/fs/mkdir", json={"uri": vendor})
     await service.resources.wait_processed()
-    await api("POST", "/snapshot/commit", json={"message": "m", "paths": ["viking://resources"]})
+    commit = {"message": "m", "paths": ["viking://resources"]}
+    await api("POST", "/snapshot/commit", view=False, json=commit)
     preview = {"source_commit": "main", "dry_run": True}
     # The same requests work on a directory without a mount.
     for uri, status in ((DOCS, 409), (clean, 200)):
         for method, path, args in (
             ("GET", f"/snapshot/diff-paths?paths={uri}&to=main", None),
+            ("GET", f"/snapshot/log?paths={uri}", None),
+            ("POST", "/snapshot/commit", {"message": "m", "paths": [uri]}),
             ("POST", "/snapshot/restore", {"project_dir": uri, **preview}),
             ("POST", "/privacy-configs/scan", {"uri": uri}),
             ("POST", "/content/set_tags", {"uri": uri, "tags": ["a=b"], "recursive": True}),

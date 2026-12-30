@@ -2379,7 +2379,7 @@ class FSService:
         author_email: Optional[str] = None,
     ) -> Dict[str, Any]:
         """Forward to VikingFS.commit. See viking_fs.commit for semantics."""
-        ctx = ctx.native_for(*(paths or ["viking://"]), whole=False)
+        ctx = ctx.native_for(*(paths or ["viking://"]))
         viking_fs = self._ensure_initialized()
         return await viking_fs.commit(
             message=message,
@@ -2620,7 +2620,7 @@ class FSService:
         paths: Optional[List[str]] = None,
     ) -> List[Dict[str, Any]]:
         """Forward to VikingFS.log. Walks parents[0] up to limit commits, skipping offset."""
-        ctx = ctx.native_for(*(paths or ["viking://"]), write=False, whole=False)
+        ctx = ctx.native_for(*(paths or ["viking://"]), write=False)
         viking_fs = self._ensure_initialized()
         return await viking_fs.log(branch=branch, limit=limit, offset=offset, paths=paths, ctx=ctx)
 
