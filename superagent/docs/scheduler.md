@@ -161,8 +161,12 @@ Both creation and routing check the connector account, tenant and chat.
 Only the owner may contribute lines from another chat. When a follow-up changes
 several tasks, route it as `owner` to each affected task separately.
 Each worker receives its own copy. Use `context` for background only.
-When a Lark edit affects a line assigned to several tasks, the router
-chooses which tasks need the correction.
+A Lark message assigned to several tasks stays shared across edits, even
+if only one worker received the last correction. The router sees the
+remaining candidates and decides which tasks need each change. Stopped,
+dropped, returned and previous-round assignments are excluded. If none
+remain, the edit wakes no worker. A message assigned to just one task
+can still update or reopen it directly within the five-minute window.
 When the owner reopens a task in another chat, the first new input
 sets the chat for that round, including other lines in the same batch.
 Only the current round holds inputs. Repeating a route returns the task
