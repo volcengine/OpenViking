@@ -29,7 +29,7 @@ const STATUS = { queued: '排队', running: '运行', waiting: '等待回复', b
 const STATE = { done: '完成', needs_user: '提问', blocked: '受阻', dropped: '无需处理', failed: '失败', progress: '进展' };
 // Why a task moved to another runtime (tasks.mjs, task_handovers).
 export const HANDOVER_REASON = { round: '新一轮请求，worker 已改用此 Runtime', exhausted: '原 Runtime 额度用尽', failing: '原 Runtime 持续失败' };
-const DELIVERY = { sent: '已发出', silent: '未发（router 判定不必回复）', unrelayed: '未能转发', settled: '已了结', offered: '待 router 转发', pending: '待投递' };
+const DELIVERY = { sent: '已发出', silent: '未发（router 判定不必回复）', unrelayed: '未能转发', settled: '回执待核', sending: '发送中', uncertain: '送达待核', failed: '发送失败', offered: '待 router 转发', pending: '待投递' };
 
 function since(ms, now) {
   const minutes = Math.max(0, Math.floor((now - ms) / 60_000));
@@ -414,7 +414,8 @@ function detailParts(task, now) {
       })),
     reports: task.reports.filter((report) => report.state !== 'progress').map((report) => ({
       at: report.created_at_ms, round: report.round ?? 1, state: report.state, text: report.draft || report.question || report.summary,
-      delivery: report.settled_at_ms ? DELIVERY[report.settled_by === 'stay_silent' ? 'silent' : report.settled_by === 'unrelayed' ? 'unrelayed' : report.settled_by ? 'sent' : 'settled']
+      delivery: report.delivery && !['pending', 'offered'].includes(report.delivery) ? DELIVERY[report.delivery]
+        : report.settled_at_ms != null ? DELIVERY[report.settled_by === 'stay_silent' ? 'silent' : report.settled_by === 'unrelayed' ? 'unrelayed' : 'settled']
         : report.inbox_id ? `待 router 转发${report.offers ? `（已重投 ${report.offers} 次）` : ''}`
           : report.relayed_at_ms === null && report.offers === null ? '未投递（被后续结果取代）' : '待投递',
     })),
