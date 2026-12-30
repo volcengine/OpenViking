@@ -642,6 +642,11 @@ type MatchedContext struct {
 	MatchReason string   `json:"match_reason,omitempty"`
 	Tags        []string `json:"tags,omitempty"`
 	Size        *int64   `json:"size"`
+
+	// Item roots carry their stable ID and attributes. Extra information is optional.
+	ItemUUID      string            `json:"item_uuid,omitempty"`
+	ItemAttrs     map[string]string `json:"item_attrs,omitempty"`
+	ItemExtraInfo map[string]any    `json:"item_extra_info,omitempty"`
 }
 
 // QueryPlan describes search query expansion details when the server returns them.
