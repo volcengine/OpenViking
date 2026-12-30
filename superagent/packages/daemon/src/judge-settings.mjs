@@ -165,7 +165,7 @@ export class JudgeSettings {
       if (body.judge === null) {
         const raw = fs.existsSync(listenFile.path) ? fs.readFileSync(listenFile.path, 'utf8') : '{}';
         const levels = parseListenConfig(raw, { judge: true });
-        requireValue(controller.state?.level !== 'smart' && levels.default !== 'smart'
+        requireValue(levels.default !== 'smart'
           && ![...levels.chats.values()].some(chat => chat.level === 'smart'), 'judge_in_use');
       }
       let next, active;

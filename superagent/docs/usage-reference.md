@@ -276,8 +276,8 @@ Run `ovsa console auth` on the instance host, sign in and open **Instance settin
 
 Each section has a separate save action and status. Saving one section leaves drafts in the others intact.
 
-- **Persona** writes to the source the instance already uses. This can be `viking://~/SOUL.md`, the resolved legacy file, a custom `viking://` URI or an absolute local path. Saving keeps `agents[].soulUri` intact. You can edit the structured fields or the original Markdown. Switching views leaves the document unchanged. Review the warning before replacing custom Markdown with generated text.
-- **Group behavior** sets the default wake level (`mention`, `smart` or `all`) and acknowledgement and output preferences. Per-chat overrides in `listen.json` take precedence. Configure the [judge](#what-wakes-the-agent-in-groups) before selecting `smart`. Saving a judge alone leaves the wake level unchanged.
+- **Persona** writes to the source the instance already uses. This can be `viking://~/SOUL.md`, the resolved legacy file, a custom `viking://` URI or an absolute local path. Saving keeps `agents[].soulUri` intact. You can edit the structured fields or the original Markdown. Switching views leaves the document unchanged. When pasting standing rules, each nonblank line becomes a separate rule. Review the warning before replacing custom Markdown with generated text.
+- **Group behavior** sets the default wake level (`mention`, `smart` or `all`) and whether to hide intermediate tool output. Per-chat overrides in `listen.json` take precedence. Configure the [judge](#what-wakes-the-agent-in-groups) before selecting `smart`. Saving a judge alone leaves the wake level unchanged.
 - **Router tool limit** controls the Router's tool budget independently of group behavior.
 
 A saved persona can be pending until the current Router turn finishes while the judge is already active. Check each status separately. If another editor saved first, copy any drafts you need before clicking **Read latest**.

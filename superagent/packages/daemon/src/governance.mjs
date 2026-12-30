@@ -195,7 +195,9 @@ export class Governance {
     };
     const status = Object.values(sections).some(s => ['error', 'external', 'unavailable'].includes(s)) ? 'error'
       : sections.persona === 'pending' ? 'pending' : 'applied';
-    const revision = digest([this.raw, listen?.stamp, name, this.uri, this.preview?.uri ?? this.uri, text, limit]);
+    // A revision identifies the document being edited. The running Router
+    // catching up to that document is not a second edit.
+    const revision = digest([this.raw, listen?.stamp, name, this.preview?.uri ?? this.uri, text, limit]);
     return { ...persona, revision, sections, status, applied: status === 'applied',
       source: isLocalSoul(this.uri) ? 'file' : 'openviking',
       proactivity: Object.keys(levels).find(k => levels[k] === level),
@@ -219,8 +221,7 @@ export class Governance {
       const listen = this.host.listenFile;
       valid(listen && !listen.current().error);
       const stamp = listen.stamp;
-      // Preserve historical keys on disk without exposing or accepting them as settings.
-      saved.behavior = { ...saved.behavior, hideIntermediateToolNoise: body.hideIntermediateToolNoise };
+      saved.behavior = { hideIntermediateToolNoise: body.hideIntermediateToolNoise };
       finish = () => updateListenFileAsync(listen.path, value => {
         if (listen.current().error || stamp !== listen.stamp) fail('router_settings_changed');
         value['*'] = levels[body.proactivity];

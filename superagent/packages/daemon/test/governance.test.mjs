@@ -18,7 +18,7 @@ import { fakeConnectors } from './action-fixture.mjs';
 
 const logger = { debug() {}, warn() {}, info() {}, error() {}, child() { return this; } };
 const saved = { displayName: '测试助理', role: '核对信息', styleTags: ['简洁'], standingRules: ['按授权执行', '复核后交付'],
-  proactivity: 'mention_only', preferReactionAck: true, hideIntermediateToolNoise: true,
+  proactivity: 'mention_only', hideIntermediateToolNoise: true,
   routerToolLimit: 6, mode: 'form' };
 
 function fixture(t) {
@@ -49,23 +49,19 @@ function fixture(t) {
   return { host, ctl, persona, save };
 }
 
-test('behavior edits ignore retired acknowledgement options and preserve existing data', async t => {
+test('behavior saves only the output preference and leaves the tool limit alone', async t => {
   const { host, ctl } = fixture(t);
-  for (const old of [undefined, true, false]) {
-    const behavior = { hideIntermediateToolNoise: true };
-    if (old !== undefined) behavior.preferReactionAck = old;
-    fs.writeFileSync(ctl.file, JSON.stringify({ behavior }));
-    const router = new Governance(host);
-    router.start();
-    assert.deepEqual(host.config.groupPreferences, { hideIntermediateToolNoise: true });
-    assert(!Object.hasOwn(router.view(), 'preferReactionAck'));
-    for (const extra of [{}, { preferReactionAck: !old }]) {
-      const result = await router.handle({ action: 'behavior', expected: router.view().revision,
-        proactivity: 'mention_only', hideIntermediateToolNoise: false, ...extra });
-      assert.equal(result.status, 200);
-      assert.deepEqual(host.config.groupPreferences, { hideIntermediateToolNoise: false });
-      assert.deepEqual(JSON.parse(fs.readFileSync(ctl.file)).behavior, { ...behavior, hideIntermediateToolNoise: false });
-    }
+  await ctl.save({ action: 'limits', expected: ctl.view().revision, routerToolLimit: 9 });
+  for (const quiet of [true, false]) {
+    const result = await ctl.handle({ action: 'behavior', expected: ctl.view().revision,
+      proactivity: 'mention_only', hideIntermediateToolNoise: quiet });
+    assert.equal(result.status, 200);
+    const behavior = { hideIntermediateToolNoise: quiet };
+    assert.deepEqual(host.config.groupPreferences, behavior);
+    assert.deepEqual(JSON.parse(fs.readFileSync(ctl.file)), { behavior, routerToolLimit: 9 });
+    const restored = new Governance(host);
+    restored.start();
+    assert.equal(restored.view().hideIntermediateToolNoise, quiet);
   }
 });
 
@@ -82,6 +78,33 @@ function fallback(t) {
   const save = page => ctl.handle({ ...saved, action: 'persona', expected: page.revision, mode: 'markdown', soulMarkdown: 'edited' });
   return { host, ctl, files, save };
 }
+
+test('the saved revision survives idle activation in either direction and rejects a new edit', async t => {
+  for (const toDefault of [false, true]) {
+    const { host, ctl, files, save } = fallback(t);
+    if (toDefault) {
+      await ctl.load(host.config);
+      files.set(OV_SOUL_URI, 'default is back');
+    }
+    const target = toDefault ? OV_SOUL_URI : LEGACY_OV_SOUL_URI;
+    const page = (await ctl.handle()).body;
+    assert.notEqual(host.config.soulUri, target);
+    const saved = await save(page);
+    assert.equal(saved.status, 200);
+    assert.equal(saved.body.sections.persona, 'pending');
+    await ctl.pending;
+    const applied = ctl.view();
+    assert.equal(applied.sections.persona, 'applied');
+    assert.equal(host.config.soulUri, target);
+    assert.equal(applied.revision, saved.body.revision);
+    assert.equal((await ctl.handle()).body.revision, saved.body.revision);
+
+    files.set(target, 'concurrent edit');
+    assert.equal((await save(saved.body)).status, 409);
+    assert.equal(files.get(target), 'concurrent edit');
+    assert.deepEqual(host.writes, [target]);
+  }
+});
 
 test('a late legacy fallback previews, edits and reloads the resolved document', async t => {
   const { host, ctl, files, save } = fallback(t);

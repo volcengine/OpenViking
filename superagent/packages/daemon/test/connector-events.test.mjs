@@ -45,12 +45,12 @@ function setup(t, databasePath = ':memory:') {
   return { store, harness, delivered };
 }
 
-it('does not add acknowledgement instructions from retired group preferences', async t => {
+it('keeps tool-noise settings out of group message prompts', async t => {
   const { harness, store, delivered } = setup(t);
   const event = chatEvent({ source: 'slack', chatType: 'group', chatId: 'C123', replyRoute: null });
   const { inbound } = store.ingest(event);
   harness.route = item => delivered.push(item);
-  for (const groupPreferences of [undefined, { preferReactionAck: true }, { preferReactionAck: false }, {}]) {
+  for (const groupPreferences of [undefined, { hideIntermediateToolNoise: true }, { hideIntermediateToolNoise: false }]) {
     harness.config = { ...config, groupPreferences };
     await harness.deliver(event, inbound, {}, { context: false });
     assert.equal(delivered.at(-1).text, delivered[0].text);
