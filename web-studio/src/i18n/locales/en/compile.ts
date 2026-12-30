@@ -1,7 +1,7 @@
 export default {
   schedule: {
     listDescription:
-      'Turn automatic updates on or off, or adjust the schedule here. Schedules use Beijing time (Asia/Shanghai).',
+      'Turn automatic updates on or off, or adjust the schedule. Times are shown in each plan’s time zone.',
     autoUpdate: 'Automatic updates',
     adjust: 'Adjust time',
     setUp: 'Set schedule',
@@ -46,7 +46,9 @@ export default {
     time: 'Run at',
     hour: 'Hour',
     minute: 'Minute',
-    timezone: 'Beijing time (Asia/Shanghai)',
+    timezone: 'Time zone',
+    searchTimezone: 'Search time zones, e.g. Asia/Shanghai',
+    noTimezones: 'No matching time zones',
     weekdays: {
       1: 'Monday',
       2: 'Tuesday',

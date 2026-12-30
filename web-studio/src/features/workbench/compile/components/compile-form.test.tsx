@@ -300,7 +300,10 @@ it('saves a weekly plan without navigating to a task or leaving a submission rec
   )
   expect(api.saveCompileSchedule.mock.calls[0][0].args).toEqual({
     auto_update: true,
-    update_schedule: configuredTarget.update_schedule,
+    update_schedule: {
+      ...configuredTarget.update_schedule,
+      timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    },
   })
   expect(api.saveCompileSchedule.mock.calls[0][1]).toBe('每周_计划')
   expect(api.createCompile).not.toHaveBeenCalled()

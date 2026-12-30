@@ -16,9 +16,12 @@ export type CompileRequest = {
   instruction?: string
   args?: Record<string, unknown>
 }
-export type UpdateSchedule =
-  | { frequency: 'daily'; hour: number; minute: number }
-  | { frequency: 'weekly'; weekday: number; hour: number; minute: number }
+export type UpdateSchedule = {
+  hour: number
+  minute: number
+  /** Absent on plans saved before per-task time zones were supported. */
+  timezone?: string
+} & ({ frequency: 'daily' } | { frequency: 'weekly'; weekday: number })
 // Saved configurations are identified by their creator-scoped compile_name.
 export type CompileConfig = {
   compile_name: string

@@ -1,3 +1,7 @@
+import {
+  DEFAULT_SCHEDULE_ZONE,
+  formatScheduleTime,
+} from '#/features/workbench/compile/components/schedule-timezone'
 import { useAppConnection } from '#legacy/features/connection/hooks/use-app-connection'
 import { ContextLink } from '#legacy/features/workbench/compile/components/context-link'
 import {
@@ -35,7 +39,6 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
-const SCHEDULE_TIME_ZONE = 'Asia/Shanghai'
 const parseTime = (value: string | null | undefined) => {
   const time = value ? new Date(value) : null
   return time && !Number.isNaN(time.getTime()) ? time : null
@@ -114,6 +117,7 @@ export function CompileScheduleTarget({
     setEditing(true)
   }
   const schedule = target.update_schedule
+  const timeZone = schedule?.timezone ?? DEFAULT_SCHEDULE_ZONE
   const time = schedule
     ? `${String(schedule.hour).padStart(2, '0')}:${String(schedule.minute).padStart(2, '0')}`
     : ''
@@ -121,7 +125,7 @@ export function CompileScheduleTarget({
   const lastRun =
     target.last_run_time == null ? null : new Date(target.last_run_time * 1000)
   const formatTime = (value: Date) =>
-    value.toLocaleString(i18n.language, { timeZone: SCHEDULE_TIME_ZONE })
+    formatScheduleTime(value, i18n.language, timeZone)
 
   return (
     <li
@@ -211,6 +215,11 @@ export function CompileScheduleTarget({
               {t(target.auto_update ? 'schedule.adjust' : 'schedule.setUp')}
             </Button>
           </dd>
+          {(schedule || lastRun) && (
+            <dd className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
+              {timeZone}
+            </dd>
+          )}
         </div>
         <div className="space-y-1">
           <dt className="text-xs text-muted-foreground">

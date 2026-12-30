@@ -420,7 +420,10 @@ it('enables a weekly plan in place and refetches current source settings before 
       skill: freshConfig.skill,
       instruction: freshConfig.instruction,
       auto_update: true,
-      update_schedule: enabled.update_schedule,
+      update_schedule: {
+        ...enabled.update_schedule,
+        timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      },
     }),
   )
   await waitFor(() => expect(page.queryByRole('dialog')).toBeNull())

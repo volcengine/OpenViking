@@ -1,7 +1,7 @@
 export default {
   schedule: {
     listDescription:
-      '直接开启、关闭自动更新，或调整执行时间。计划统一使用北京时间（Asia/Shanghai）。',
+      '可开启或关闭自动更新，也可调整执行时间。列表中的时间按各计划的时区显示。',
     autoUpdate: '自动更新',
     adjust: '调整时间',
     setUp: '设置时间',
@@ -41,7 +41,9 @@ export default {
     time: '执行时间',
     hour: '小时',
     minute: '分钟',
-    timezone: '北京时间（Asia/Shanghai）',
+    timezone: '时区',
+    searchTimezone: '搜索时区，例如 Asia/Shanghai',
+    noTimezones: '没有匹配的时区',
     weekdays: {
       1: '周一',
       2: '周二',

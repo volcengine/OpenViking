@@ -1,3 +1,8 @@
+import {
+  DEFAULT_SCHEDULE_ZONE,
+  ScheduleTimezone,
+} from '#/features/workbench/compile/components/schedule-timezone'
+import { getViewerTimezone } from '#legacy/features/workbench/home/lib/format'
 import { CompileSelect } from '#legacy/features/workbench/compile/components/compile-select'
 import type { UpdateSchedule } from '#legacy/features/workbench/compile/lib/api'
 import { useTranslation } from 'react-i18next'
@@ -8,6 +13,7 @@ export const defaultSchedule: UpdateSchedule = {
   frequency: 'daily',
   hour: 9,
   minute: 0,
+  timezone: getViewerTimezone(),
 }
 
 export function ScheduleFields({
@@ -24,6 +30,7 @@ export function ScheduleFields({
   onChange: (schedule: UpdateSchedule) => void
 }) {
   const { t } = useTranslation('compile')
+  const { hour, minute, timezone } = schedule
   return (
     <section className={showToggle ? 'space-y-3 border-t pt-4' : 'space-y-3'}>
       {showToggle && (
@@ -43,7 +50,7 @@ export function ScheduleFields({
             <span className="block">{t('schedule.frequency')}</span>
             <CompileSelect
               label={t('schedule.frequency')}
-              className="min-w-28"
+              className="min-w-24"
               value={schedule.frequency}
               options={[
                 { value: 'daily', label: t('schedule.daily') },
@@ -55,14 +62,11 @@ export function ScheduleFields({
                     ? {
                         frequency: 'weekly',
                         weekday: 1,
-                        hour: schedule.hour,
-                        minute: schedule.minute,
+                        hour,
+                        minute,
+                        timezone,
                       }
-                    : {
-                        frequency: 'daily',
-                        hour: schedule.hour,
-                        minute: schedule.minute,
-                      },
+                    : { frequency: 'daily', hour, minute, timezone },
                 )
               }
             />
@@ -72,7 +76,7 @@ export function ScheduleFields({
               <span className="block">{t('schedule.weekday')}</span>
               <CompileSelect
                 label={t('schedule.weekday')}
-                className="min-w-28"
+                className="min-w-24"
                 value={String(schedule.weekday)}
                 options={Array.from({ length: 7 }, (_, index) => ({
                   value: String(index + 1),
@@ -84,7 +88,7 @@ export function ScheduleFields({
               />
             </div>
           )}
-          <fieldset className="space-y-1 text-sm">
+          <fieldset className="m-0 space-y-1 border-0 p-0 text-sm">
             <legend>{t('schedule.time')}</legend>
             <div className="flex items-center gap-2">
               {timeParts.map((part) => (
@@ -107,9 +111,10 @@ export function ScheduleFields({
               ))}
             </div>
           </fieldset>
-          <p className="pb-2 text-xs text-muted-foreground">
-            {t('schedule.timezone')}
-          </p>
+          <ScheduleTimezone
+            value={timezone ?? DEFAULT_SCHEDULE_ZONE}
+            onChange={(zone) => onChange({ ...schedule, timezone: zone })}
+          />
         </div>
       )}
       <p className="text-xs text-muted-foreground">
