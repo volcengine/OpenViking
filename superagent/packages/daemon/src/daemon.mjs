@@ -18,6 +18,7 @@ import { ClaudeUsage } from './claude-usage.mjs';
 import { WorkerSettings } from './worker-settings.mjs';
 import { formatInboundLine, resolveReplyTarget, senderLabel } from './runtime-input.mjs';
 import { runtimeAvailability } from './runtime-availability.mjs';
+import { WINDOWS_CODEX_APP, cachedCodexApp, refreshCodexApp } from './platform/codex-app.mjs';
 import { runtimePathRevision } from './platform/runtime-path.mjs';
 import { executeCommand, skillsCommandReply, statusHeadline } from './commands.mjs';
 import { COMMAND_CARD_ICON, commandFeedback } from './command-cards.mjs';
@@ -628,6 +629,8 @@ export class PersonalAgentDaemon {
       });
       this.meeting.attachHarness({ runtime: this.agentRuntime });
       await this.agentRuntime.start();
+      // A different router may still use Codex for workers.
+      if (this.config.codexBin === WINDOWS_CODEX_APP) await refreshCodexApp();
       // The example onboarding's tip on what it runs on names: looked up now
       // that the router runs on its own runtime, which new work follows (until
       // start it reports a placeholder), and while nothing waits on it (the
@@ -991,8 +994,12 @@ export class PersonalAgentDaemon {
   runtimesAvailableHere() {
     const now = Date.now();
     const pathRevision = runtimePathRevision();
-    if (!this._runtimesHere || this._runtimesHere.pathRevision !== pathRevision || now - this._runtimesHere.at > 30_000) {
-      this._runtimesHere = { at: now, pathRevision, value: runtimeAvailability(this.config) };
+    const desktop = this.config.codexBin === WINDOWS_CODEX_APP;
+    const codexApp = desktop && cachedCodexApp();
+    if (desktop) void refreshCodexApp();
+    if (!this._runtimesHere || this._runtimesHere.pathRevision !== pathRevision
+      || this._runtimesHere.codexApp !== codexApp || now - this._runtimesHere.at > 30_000) {
+      this._runtimesHere = { at: now, pathRevision, codexApp, value: runtimeAvailability(this.config) };
     }
     return this._runtimesHere.value;
   }

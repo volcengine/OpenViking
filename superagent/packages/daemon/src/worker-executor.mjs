@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import fs from 'node:fs';
+import { WINDOWS_CODEX_APP, codexAppCommand } from './platform/codex-app.mjs';
 import { dshWorkerCommand, dshWorkerReader } from './dsh-worker.mjs';
 import os from 'node:os';
 import path from 'node:path';
@@ -232,7 +233,8 @@ function appServerExec({ runtime, bin, configFile, sanitizeEnv, shellTimeoutS = 
         ...(task.native_session ? ['resume', task.native_session] : forked ? ['fork', forked] : []),
         prompt,
       ];
-      return { command: config[bin], args, env: sanitizeEnv(process.env, config.profile, agentToolEnv(config, authority), config) };
+      const command = runtime === 'codex' && config[bin] === WINDOWS_CODEX_APP ? await codexAppCommand() : config[bin];
+      return { command, args, env: sanitizeEnv(process.env, config.profile, agentToolEnv(config, authority), config) };
     },
     reader() {
       const state = { text: '', usage: { inputTokens: 0, cachedInputTokens: 0, outputTokens: 0 }, error: null, nativeSession: null };

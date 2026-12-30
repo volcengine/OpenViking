@@ -344,11 +344,11 @@ export function createAppServerDriver(dialect, { config, logger, host, timeouts 
     policyVersion: dialect.policyVersion,
     ...(dialect.startHint ? { startHint: dialect.startHint } : {}),
 
-    launch({ authorityToken }) {
+    launch({ authorityToken, command = config[dialect.bin] }) {
       // The daemon's agent tools ride along as an MCP stdio adapter to the Core.
       const tools = agentToolServer(config, authorityToken);
       return {
-        command: config[dialect.bin],
+        command,
         args: [
           'app-server', '--listen', 'stdio://',
           ...dialect.configArgs,

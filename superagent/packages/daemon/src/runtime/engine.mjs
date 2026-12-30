@@ -69,6 +69,7 @@ function outcomeOf(items, error = null) {
  * @property {() => Promise<void>} [preflight]  before the first launch: what a run of the CLI
  *   by itself can tell (`probe`): its version, its flags, the sign-in. Rejects with why it
  *   cannot be used
+ * @property {() => Promise<string>} [resolveCommand]  resolve a versioned binary before each process start
  * @property {(launch: SessionParams & {dir: string, resume: string|null}) =>
  *   {command: string, args: string[], env: object}} launch  synchronous; may write the files the
  *   command line points at under `dir`, which is this process's alone and removed with it.
@@ -351,6 +352,7 @@ export class SessionRuntime {
 
   // One process, from its launch to a session a prompt can be written to.
   async _launch(resume) {
+    const command = this.driver.resolveCommand ? await this.driver.resolveCommand() : undefined;
     if (this.phase === 'stopped') throw new Error(`${this.runtime} stopped during startup`);
     const params = {
       ...this._targetSettings(),
@@ -370,7 +372,7 @@ export class SessionRuntime {
     let opened;
     try {
       await runtimeProcess.start(
-        (dir) => this.driver.launch({ dir, resume, ...params }),
+        (dir) => this.driver.launch({ dir, resume, command, ...params }),
         async () => { opened = await this._handshake(runtimeProcess, resume, params); },
       );
     } catch (error) {

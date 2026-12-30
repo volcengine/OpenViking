@@ -1,6 +1,12 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import childProcess from 'node:child_process';
+import { WINDOWS_CODEX_APP, refreshCodexApp, isCodexAppPath } from '../src/platform/codex-app.mjs';
+import { runtimeAvailability } from '../src/runtime-availability.mjs';
 import { journalFixture } from './ov-fixture.mjs';
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
@@ -202,6 +208,62 @@ describe('formatting helpers', () => {
 });
 
 describe('Codex runtime: start', () => {
+  it('follows the registered Windows app across router restarts without changing pins or replaying a turn',
+    { skip: process.platform !== 'win32' }, async t => {
+      const root = fs.mkdtempSync(path.join(os.tmpdir(), 'codex 用户 '));
+      t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+      const versions = [1, 2, 3].map(version => {
+        const PackageFullName = 'OpenAI.Codex_26.1.' + version + '.0_x64__2p2nqsd0c76g0';
+        const InstallLocation = path.join(root, 'WindowsApps', PackageFullName);
+        const file = path.join(InstallLocation, 'app', 'resources', 'codex.exe');
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.writeFileSync(file, '');
+        return { file, pkg: { PackageFamilyName: 'OpenAI.Codex_2p2nqsd0c76g0', PackageFullName, InstallLocation } };
+      });
+      const [a, b, c] = versions;
+      let current = a.pkg;
+      let reads = 0;
+      const native = childProcess.execFile;
+      t.after(() => { childProcess.execFile = native; });
+      childProcess.execFile = (file, args, options, callback) => {
+        assert.match(file, /\\System32\\WindowsPowerShell\\v1\.0\\powershell.exe$/i);
+        assert.match(args.at(-1), /Get-AppxPackage -Name OpenAI\.Codex/);
+        reads++;
+        const stdout = JSON.stringify(current);
+        if (!current) current = c.pkg;
+        callback(null, stdout);
+      };
+      const config = { codexBin: WINDOWS_CODEX_APP };
+      const env = newAgent(makeStore(), {}, config);
+      t.after(() => env.agent.stop());
+      const first = await handshake(env);
+      assert.equal(env.spawnCalls[0].bin, a.file);
+      await deliver(env.agent, 'once');
+      first.complete();
+      await flush();
+      assert.equal(reads, 1);
+      current = b.pkg; // A remains on disk.
+      first.finish(1);
+      await waitFor(() => env.children.length === 2 && env.agent.phase === 'idle');
+      assert.equal(env.spawnCalls[1].bin, b.file);
+      fs.unlinkSync(b.file);
+      assert.equal(runtimeAvailability(config).codex.available, false);
+      current = null; // the replacement is not registered yet
+      env.children[1].finish(1);
+      await waitFor(() => env.children.length === 3 && env.agent.phase === 'idle');
+      assert.equal(env.spawnCalls[2].bin, c.file);
+      assert.deepEqual(env.children.flatMap(child => child.prompts), ['once']);
+      assert.equal(runtimeAvailability(config).codex.available, true);
+      assert.equal(runtimeAvailability({ codexBin: b.file }).codex.available, false);
+      assert.equal(isCodexAppPath(a.file), true);
+      assert.equal(isCodexAppPath(a.file.replace('2p2nqsd0c76g0', 'other')), false);
+      current = { ...c.pkg, PackageFamilyName: 'other' };
+      await Promise.all([refreshCodexApp({ force: true }), refreshCodexApp({ force: true })]);
+      assert.equal(reads, 5);
+      assert.equal(runtimeAvailability(config).codex.available, false);
+      assert.equal(runtimeAvailability({ codexBin: a.file }).codex.available, true);
+    });
+
   it('reports the native session used for a real turn to the usage collector hook', async () => {
     const sessions = [];
     const env = newAgent(makeStore(), { onAgentSession: (session) => sessions.push(session) });
