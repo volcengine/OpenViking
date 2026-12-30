@@ -294,6 +294,34 @@ test("a session end commits turns that were only queued, after replaying all of 
   }, { env: { OPENVIKING_PENDING_REPLAY_LIMIT: "2" } });
 });
 
+test("capture can resume from the acknowledged prefix while a later batch is in flight", async (t) => {
+  let checkpoint;
+  let requests = 0;
+  const stateFile = () => join(process.env.OPENVIKING_HOOK_STATE_DIR, "flowtest", "s1.json");
+  await withFlow(t, { "/messages/batch": () => {
+    if (++requests === 2) {
+      checkpoint = JSON.parse(readFileSync(stateFile(), "utf8"));
+      return 401;
+    }
+  } }, async ({ run, say, calls }) => {
+    say("user", "previously captured");
+    await run("stop");
+    requests = 0;
+    say("user", "");
+    for (let i = 0; i < 103; i++) say("user", `item ${i}`);
+    await run("stop");
+
+    assert.equal(checkpoint.capturedSinceCommit, 101);
+    // Restore only what was durable before the second request returned.
+    writeFileSync(stateFile(), JSON.stringify(checkpoint));
+    await run("end");
+    const retried = calls("/messages/batch").at(-1).body.messages;
+    assert.deepEqual(retried.map((m) => m.parts[0].text), ["item 100", "item 101", "item 102"]);
+    assert.equal(calls("/commit").length, 1);
+    assert.equal(JSON.parse(readFileSync(stateFile(), "utf8")).capturedSinceCommit, 0);
+  });
+});
+
 test("refused credentials hold the cursor; refused content does not block what follows", async (t) => {
   let status = 401;
   await withFlow(t, { "/messages/batch": () => status }, async ({ run, say, calls }) => {

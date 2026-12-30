@@ -13,6 +13,7 @@ import {
   withAgentHookLock,
   writeHookState,
 } from "../agent-hook-runtime.mjs";
+import { BATCH_LIMIT } from "../batch-send.mjs";
 import { buildCaptureMessage, hasCaptureTrigger, isCaptureEnabled } from "../capture-utils.mjs";
 import { isAuthFailure } from "../retryable.mjs";
 import { commitWhenDue, ensureCommitPolicy } from "./commit.mjs";
@@ -118,7 +119,19 @@ async function captureTurns(ctx, state, stateFile) {
     // A host that calls the event again until it succeeds keeps the turns itself;
     // the offline queue is for events nobody would repeat.
     const queue = !host.redeliverEvents?.includes(ctx.event);
-    const result = await addAgentMessages(ctx.fetchJSON, ctx.sessionId, sends, ctx.peerId, { ...cfg, queue });
+    let acknowledged = 0;
+    const onSent = async (count) => {
+      acknowledged += count;
+      // A resumed keyword batch could lose the trigger in its already sent prefix.
+      if (cfg.captureMode === "keyword" || acknowledged === sends.length || acknowledged % BATCH_LIMIT) return;
+      const counters = await commitWhenDue(ctx, state, { boundary: "", captured: acknowledged });
+      await writeHookState(host.id, ctx.stateKey, {
+        ...state,
+        ...counters,
+        cursor: decoded.cursorAfter(settledTurns(messages, acknowledged)),
+      }, cfg);
+    };
+    const result = await addAgentMessages(ctx.fetchJSON, ctx.sessionId, sends, ctx.peerId, { ...cfg, queue, onSent });
     sent = result.sent;
     captured = result.sent + result.queued;
     // Content the server refused will never land, so the request it refused
