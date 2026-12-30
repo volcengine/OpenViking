@@ -16,6 +16,8 @@ ov language zh-CN   # 或：ov lang zh-CN
 ov --version
 ```
 
+在 Linux RISC-V 上，请从发行版仓库安装 Node.js 和 npm；Node.js 官方目前不提供 `linux-riscv64` 预编译包。
+
 在脚本或 Agent 环境中，也可以通过环境变量 `OPENVIKING_LANG=zh-CN` 或 `OPENVIKING_LANG=en` 指定语言，无需预先保存语言配置；若本地已保存语言设置，则优先于环境变量生效。
 
 ## 连接服务
@@ -122,6 +124,24 @@ API Key 使用 --api-key-env 从已有环境变量读取，或通过 --api-key-s
 ```
 
 </AgentPrompt>
+
+## 卸载
+
+运行：
+
+::: code-group
+
+```bash [macOS / Linux]
+curl -fsSL https://openviking.ai/install | bash -s -- --uninstall --yes --harness cli
+```
+
+```powershell [Windows PowerShell (Beta)]
+& ([scriptblock]::Create((irm https://openviking.ai/install.ps1))) --uninstall --yes --harness cli
+```
+
+:::
+
+卸载会移除全局安装的 `@openviking/cli`；`~/.openviking/ovcli.conf` 和已保存的语言设置保持不变。
 
 ## 常见问题
 

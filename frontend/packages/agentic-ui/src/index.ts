@@ -206,19 +206,6 @@ export {
   type RichTextBlockProps,
   type RichTextValue,
 } from "./components/rich-text-block";
-export {
-  ConversationHistory,
-  type ConversationAction,
-  type ConversationDataItem,
-  type ConversationHistoryRef,
-  type ConversationHistoryRevealOptions,
-  type ConversationItemDomProps,
-  type ConversationItemInteractionState,
-  type ConversationHistoryProps,
-  type ConversationHistorySearchConfig,
-  type ConversationStatus,
-  type ConversationMetadataItem,
-} from "./components/conversation-history";
 export { default as ScrollArea } from "./components/scroll-area";
 export type {
   ScrollAreaHandle,

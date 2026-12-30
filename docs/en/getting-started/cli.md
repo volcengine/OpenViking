@@ -16,6 +16,8 @@ ov language en   # or: ov lang en
 ov --version
 ```
 
+On Linux RISC-V, install Node.js and npm from your distribution; official Node.js builds do not currently provide `linux-riscv64` binaries.
+
 For scripts or CI agents, you can set `OPENVIKING_LANG=en` or `OPENVIKING_LANG=zh-CN` instead of saving a language file; an existing saved language still takes precedence.
 
 ## Connect to a Service
@@ -122,6 +124,24 @@ This task covers installation and connection; source imports will be specified i
 ```
 
 </AgentPrompt>
+
+## Uninstall
+
+Run:
+
+::: code-group
+
+```bash [macOS / Linux]
+curl -fsSL https://openviking.ai/install | bash -s -- --uninstall --yes --harness cli
+```
+
+```powershell [Windows PowerShell (Beta)]
+& ([scriptblock]::Create((irm https://openviking.ai/install.ps1))) --uninstall --yes --harness cli
+```
+
+:::
+
+Uninstall removes the global `@openviking/cli` package; `~/.openviking/ovcli.conf` and the saved language are preserved.
 
 ## Troubleshooting
 

@@ -4,7 +4,7 @@ import type {
   FilePreviewEditorAnnotation,
   FilePreviewFileTab,
 } from './types.js';
-import type { WikiConflict } from '../wiki-dashboard/types.js';
+import type { WikiConflict } from '../../shared/dashboard/wiki-conflict.js';
 
 export type FilePreviewAnnotationLocator = (
   content: string,

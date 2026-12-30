@@ -1,4 +1,3 @@
-@import '../../shared/primitives/tabs/tabs.css';
 .ov-file-browser-workflow {
   --ov-ui-modal-width: 680px;
 }
@@ -35,7 +34,10 @@
   padding: 0;
   border: 0;
 }
-.ov-file-browser-workflow label:not(.arco-checkbox) {
+.ov-file-browser-workflow
+  label:not(.arco-checkbox):where(
+    :not(.ov-pack-import__upload label, .ov-compile-schedule__field > label)
+  ) {
   display: block;
   margin-block-start: 12px;
 }
@@ -170,11 +172,11 @@
   cursor: default;
 }
 .ov-pack-import__upload label {
-  display: flex !important;
+  display: flex;
   align-items: center;
   flex-direction: column;
   gap: 8px;
-  margin: 0 !important;
+  margin: 0;
   padding: 32px 20px;
   border: 1px dashed var(--ov-ui-color-border-3, var(--ov-ui-border-3-default));
   border-radius: 12px;
@@ -234,11 +236,11 @@
   gap: 8px;
 }
 .ov-compile-schedule__field > label {
-  margin: 0 !important;
+  margin: 0;
   font-size: 13px;
 }
 .ov-compile-schedule .arco-select,
-.ov-compile-schedule .arco-input-inner-wrapper {
+.ov-compile-schedule .arco-picker {
   width: 100%;
   min-width: 0;
 }
@@ -270,6 +272,7 @@
   min-height: 36px;
   align-items: center;
   justify-content: center;
+  margin-inline-start: 0;
   border: 0.5px solid var(--ov-ui-color-border-3, var(--ov-ui-border-3-default));
   border-radius: 4px;
   background: var(--ov-ui-color-bg-white, var(--ov-ui-bg-white-default));
@@ -340,4 +343,7 @@
 
 .ov-compile-config__tabs {
   margin-bottom: 16px;
+}
+.ov-compile-config__tabs .arco-tabs-content {
+  display: none;
 }

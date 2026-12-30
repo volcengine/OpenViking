@@ -1,5 +1,6 @@
+import { useSearchSelection } from './use-search-selection.js';
 import { MonitoringFlow } from '../../shared/monitoring/flow-context.js';
-import { useTrack } from '../../shared/analytics/use-track.js';
+
 import { useOpenExposure } from '../../shared/analytics/use-exposure.js';
 import { useRenderErrors } from './file-browser-labels.js';
 import { ErrorBoundary } from '../../shared/error-boundary/error-boundary.js';
@@ -41,9 +42,11 @@ const DEBOUNCE_MS = 400;
  */
 export function FileBrowserSearch({
   open,
+  activeUri,
+  scope,
+  identifyUri,
   rootUri,
   triggerRef,
-  locale,
   text,
   requestOptions,
   advancedOpen,
@@ -51,7 +54,6 @@ export function FileBrowserSearch({
   onOpenResource,
   onClose,
 }: FileBrowserSearchProps) {
-  const track = useTrack();
   const exposure = useOpenExposure('file_browser_search_dialog_show', open);
   const client = useOvClient('local');
   const inputRef = useRef<HTMLInputElement>(null);
@@ -127,11 +129,10 @@ export function FileBrowserSearch({
   };
 
   const hits = useMemo(() => flattenResult(search.result), [search.result]);
-  const openResult = (uri: string) => {
-    track('file_browser_search_result_select');
-    onClose();
-    onOpenResource(uri);
-  };
+  const openResult = useSearchSelection(
+    { open, activeUri, scope, identifyUri, onOpenResource, onClose },
+    inputRef,
+  );
   const retry = () => {
     inputRef.current?.focus();
     search.retry();
@@ -144,7 +145,7 @@ export function FileBrowserSearch({
     <ScopedModal
       open={open}
       title={text.searchTitle}
-      locale={locale}
+
       closeLabel={text.searchDismiss}
       closeIcon={<SearchCloseIcon aria-hidden="true" />}
       triggerRef={triggerRef}
@@ -223,7 +224,7 @@ export function FileBrowserSearch({
             filters={effectiveFilters}
             scopes={scopes}
             requestOptions={requestOptions}
-            locale={locale}
+
             text={text}
             onChange={setFilters}
             onClose={() => {

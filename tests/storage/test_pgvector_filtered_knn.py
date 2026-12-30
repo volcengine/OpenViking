@@ -15,7 +15,7 @@ from openviking.storage.vectordb_adapters.factory import create_collection_adapt
 from openviking_cli.exceptions import FailedPreconditionError
 from openviking_cli.utils.config.vectordb_config import PgvectorConfig, VectorDBBackendConfig
 
-psycopg2 = pytest.importorskip("psycopg2")
+psycopg = pytest.importorskip("psycopg")
 
 SCHEMA = {
     "Fields": [
@@ -454,7 +454,7 @@ def test_unsupported_structure(metric, index_type, implementation, diagnostics):
 def test_budget_error_propagates_and_pool_recovers(diagnostics):
     with collection(options={"mode": "exact", "max_heap_fetches": 1}) as a:
         a.upsert(rows())
-        with pytest.raises(psycopg2.Error):
+        with pytest.raises(psycopg.Error):
             a.query(query_vector=[1, 0, 0])
         assert not diagnostics
         assert a.count() == 15
@@ -474,7 +474,7 @@ def test_ann_partial_budget_is_observable(diagnostics):
 def test_unknown_ast_error_never_falls_back(diagnostics):
     with collection() as a:
         a.upsert(rows())
-        with pytest.raises(psycopg2.Error):
+        with pytest.raises(psycopg.Error):
             a.query(
                 query_vector=[1, 0, 0], filter=RawDSL({"op": "unsupported", "field": "content"})
             )
@@ -556,7 +556,7 @@ def test_large_memory_budget(memory_limit, route, diagnostics):
 
 @contextmanager
 def admin(db="enhanced"):
-    conn = psycopg2.connect(os.environ[f"OV_{db.upper()}_TEST_DSN"])
+    conn = psycopg.connect(os.environ[f"OV_{db.upper()}_TEST_DSN"])
     conn.autocommit = True
     try:
         with conn.cursor() as cursor:
@@ -585,7 +585,7 @@ def test_sql_memory_budget_validation(memory_limit, error):
             "CREATE INDEX ov_budget_validation_idx ON ov_budget_validation "
             "USING hnsw (vector vector_cosine_ops)"
         )
-        with pytest.raises(psycopg2.Error, match=error):
+        with pytest.raises(psycopg.Error, match=error):
             cursor.execute(
                 "SELECT ov_filtered_knn('ov_budget_validation_idx'::regclass, "
                 "'[1,0,0]'::vector, NULL, 4, %s::jsonb)",
@@ -671,7 +671,7 @@ def test_capability_probe_error_is_not_absence(monkeypatch):
             cursor.execute("""CREATE OR REPLACE FUNCTION ov_filtered_knn_version()
                 RETURNS integer LANGUAGE plpgsql STABLE AS $body$
                 BEGIN RAISE EXCEPTION 'probe failure'; END $body$""")
-            with pytest.raises(psycopg2.Error, match="probe failure"):
+            with pytest.raises(psycopg.Error, match="probe failure"):
                 create_collection_adapter(config())
         finally:
             cursor.execute(original)
@@ -689,7 +689,7 @@ def test_capability_probe_error_is_not_absence(monkeypatch):
 
         cfg = config(name=a.collection_name)
         b = create_collection_adapter(cfg)
-        writer = psycopg2.connect(os.environ["OV_ENHANCED_TEST_DSN"])
+        writer = psycopg.connect(os.environ["OV_ENHANCED_TEST_DSN"])
         try:
             with monkeypatch.context() as mp:
                 for target, attr in (
@@ -732,7 +732,7 @@ def test_capability_probe_error_is_not_absence(monkeypatch):
                 restricted = create_collection_adapter(rcfg)
                 assert restricted.collection_exists() and restricted.count() == 2
                 rc = restricted.get_collection()
-                with pytest.raises(psycopg2.errors.InsufficientPrivilege):
+                with pytest.raises(psycopg.errors.InsufficientPrivilege):
                     rc.create_index("default", rc.get_index_meta_data("default"))
             finally:
                 if restricted:
@@ -772,7 +772,7 @@ def test_capability_probe_error_is_not_absence(monkeypatch):
         with pytest.raises(Exception, match="invalid stored nonzero"):
             migrate()
 
-    conn = psycopg2.connect(os.environ["OV_ENHANCED_TEST_DSN"])
+    conn = psycopg.connect(os.environ["OV_ENHANCED_TEST_DSN"])
     try:
         with conn.cursor() as cur:
             cur.execute("CREATE TEMP TABLE probe_sentinel (id integer)")
@@ -824,7 +824,7 @@ def test_rls_and_runtime_execute_revocation(route, monkeypatch, diagnostics):
             )
             try:
                 count = len(diagnostics)
-                with pytest.raises(psycopg2.errors.InsufficientPrivilege):
+                with pytest.raises(psycopg.errors.InsufficientPrivilege):
                     restricted.query(query_vector=[1, 0, 0])
                 assert len(diagnostics) == count
                 assert restricted.count() == 8

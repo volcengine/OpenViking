@@ -8,8 +8,8 @@ import {
 } from './fs-file-editing-write.js';
 export type { WikiSaveStatus, WikiSaveStatusHandler };
 import type { FilePreviewEditing } from '../../components/file-preview/index.js';
-import type { WikiConflict } from '../../components/wiki-dashboard/types.js';
-import { isExperienceFile } from './experience-data.js';
+import type { WikiConflict } from './wiki-dashboard/types.js';
+import { isExperienceFile } from '../experience-dashboard/experience-data.js';
 import { isSystemUri } from '../../shared/resource-uri.js';
 import { isSummaryUri } from './preview-policy.js';
 import { readFileContent } from './fs-read-content.js';
@@ -19,7 +19,7 @@ import {
   prepareWikiManualConflictSave,
   WikiManualConflictSaveError,
 } from './wiki-manual-conflict-save.js';
-import { markWikiBodyEnd, splitWikiMetadata } from './wiki-metadata.js';
+import { markWikiBodyEnd, splitWikiMetadata } from './wiki-metadata-codec.js';
 
 const EDITABLE_TEXT = /\.(?:md|json|jsonl|txt|yaml|yml)$/i;
 

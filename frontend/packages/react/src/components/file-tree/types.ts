@@ -1,11 +1,6 @@
-import type { Locale } from '../../shared/locale.js';
-import type {
-  ForwardRefExoticComponent,
-  HTMLAttributes,
-  PropsWithoutRef,
-  ReactNode,
-  RefAttributes,
-} from 'react';
+import type { Ref } from 'react';
+import type { RootAttributes } from '../../shared/root-attributes.js';
+import type { ReactNode } from 'react';
 
 /**
  * 所有行的公共字段。宿主负责展平行，因此每行都需要 `id` 与 `depth`。
@@ -357,9 +352,9 @@ export type FileTreeInfoKey =
   | 'systemRoot';
 
 /**
- * 目录说明文案。未提供的键跟随 `locale`；传空字符串表示该键不显示。
+ * 目录说明文案。未提供的键跟随 i18next；传空字符串表示该键不显示。
  *
- * Directory copy. Keys left out follow `locale`; an empty string hides that
+ * Directory copy. Keys left out follow i18next; an empty string hides that
  * key.
  */
 export interface FileTreeInfoLabels {
@@ -401,10 +396,6 @@ export interface FileTreeInfoLabels {
  * Replaceable copy with built-in Chinese and English defaults.
  */
 export interface FileTreeLabels {
-  /** 搜索入口文案。Search trigger label. */
-  search?: string;
-  /** 刷新按钮的无障碍名称。Accessible refresh button label. */
-  refresh?: string;
   /**
    * 空树提示。
    * Empty tree message.
@@ -455,24 +446,27 @@ export interface FileTreeLabels {
   info?: FileTreeInfoLabels;
 }
 
-/**
- * 树的插槽。宿主可追加工具栏内容或替换加载指示器。
- * Tree slots for additional toolbar content and a custom loading indicator.
- */
+/** 行插槽。Row content slots. */
+export interface FileTreeRowSlotProps {
+  row: FileTreeEntryRow;
+}
+export interface FileTreeIconSlotProps extends FileTreeRowSlotProps {
+  children: ReactNode;
+}
+export interface FileTreeDirectoryIconSlotProps extends FileTreeIconSlotProps {
+  expanded: boolean;
+}
 export interface FileTreeSlots {
-  /**
-   * 树上方的工具栏，例如搜索、导入来源、刷新。
-   * Toolbar above the tree, for example search, import sources or refresh.
-   */
-  toolbar?: ReactNode;
-  /**
-   * 替换目录加载子节点时展开箭头位置显示的转圈。省略时用内置的 CSS 圆环，
-   * 传入自己的节点可以换成图标或品牌化的加载态；其中的 SVG 按 12 × 12 显示。
-   * Replaces the spinner shown in the expand chevron slot while a directory
-   * loads its children. Omitted uses the built-in CSS ring; pass a node to swap
-   * in an icon or a branded loader. An SVG inside it renders at 12 × 12.
-   */
-  spinner?: ReactNode;
+  loadingFallback?: ReactNode;
+  errorFallback?: ReactNode;
+  emptyFallback?: ReactNode;
+  rowLeading?: import('react').ComponentType<FileTreeRowSlotProps>;
+  rowTrailing?: import('react').ComponentType<FileTreeRowSlotProps>;
+  /** Pass null to suppress row tooltips. */
+  rowTooltip?: FileTreeRowTooltip | null;
+  /** Return children to use the default type icon. */
+  fileIcon?: import('react').ComponentType<FileTreeIconSlotProps>;
+  directoryIcon?: import('react').ComponentType<FileTreeDirectoryIconSlotProps>;
 }
 
 /**
@@ -505,10 +499,6 @@ export interface FileTreeHandle {
 
 /** 文件树操作的执行能力。File-tree operation capabilities. */
 export interface FileTreeOperations {
-  /** 打开宿主搜索界面。Opens the host's search interface. */
-  search?: () => Promise<void>;
-  /** 刷新目录；等待期间自动显示加载态。Refreshes the tree with a pending state. */
-  refresh?: () => Promise<void>;
   /** 选中条目。Selects an entry. */
   select?: (row: FileTreeEntryRow) => Promise<void>;
   /** 展开或折叠目录。Expands or collapses a directory. */
@@ -517,189 +507,63 @@ export interface FileTreeOperations {
   loadMore?: (row: FileTreeLoadMoreRow) => Promise<void>;
   /** 重新加载失败的子节点。Retries a failed children load. */
   retry?: (row: FileTreeErrorRow) => Promise<void>;
-  /** 打开保留策略设置。Opens retention policy settings. */
-  openRetentionSettings?: (uri: string) => Promise<void>;
 }
 
-/**
- * 目录树的公开接口。
- * Public interface of the file tree.
- *
- * 组件渲染行并通知成功的操作；工具栏、搜索、导入、权限流程都由页面层实现，
- * 通过 `toolbar` 插槽注入。
- * The component renders rows and reports successful operations. Toolbars, search,
- * import and permission flows belong to the page layer and are injected
- * through the `toolbar` slot.
- */
-type RootProps = Omit<HTMLAttributes<HTMLDivElement>, 'children' | 'onSelect'>;
-
-export interface FileTreeProps extends RootProps {
+/** 文件树渲染行，工具栏由宿主在树外组合。Compose toolbar actions outside the tree. */
+export type FileTreeProps = FileTreeBaseProps &
+  (
+    | {
+        /** 单选行 id。只读时可省略。Single selected row ID. */
+        selectedKey?: string | null;
+        selectedKeys?: never;
+      }
+    | {
+        /** 多选行 id 列表，不能同时传 selectedKey。Selected IDs for multiple selection. */
+        selectedKeys: readonly string[];
+        selectedKey?: never;
+      }
+  );
+interface FileTreeBaseProps extends RootAttributes {
   /**
-   * 按渲染顺序排列的可见行。
+   * 按渲染顺序排列的可见行。静态数据可从 @openviking/react/components/file-tree 导入 toFileTreeRows。
    * Visible rows in render order.
    */
   rows: readonly FileTreeRow[];
   /**
-   * 默认按传入顺序渲染。设为 `context` 时，只按 Viking URI 首段调整根目录及其子树。
-   * Defaults to input order. `context` reorders root directory branches by Viking URI namespace.
-   */
-  rootOrder?: 'input' | 'context';
-  /** 兼容的格式和布局设置；文案跟随 i18next。Formatting and layout only; copy follows i18next. */
-  locale?: Locale;
-  /**
-   * 操作的执行能力；省略对应方法时禁用该操作。
-   * Operation capabilities; omitting a method disables its operation.
+   * 异步操作，提供方法后同名回调仅在成功时触发。
+   * Optional async operations. Matching callbacks only fire on success.
    */
   operations?: FileTreeOperations;
   /**
-   * 当前选中的行 id，由宿主持有。
-   * Selected row id, owned by the host.
+   * 是否正在首次加载。
+   * Whether the initial tree load is pending.
    */
-  selectedId?: string | null;
-  /** 受控多选；父子节点独立。Controlled independent multiple selection. */
-  selectedIds?: readonly string[];
-  /**
-   * 行尾插槽的位置，默认 `viewport-end` 吸附树的可视区域右侧；
-   * `row-end` 位于完整行末尾并随内容横向滚动；
-   * `viewport-end-scroll` 固定行尾插槽，同时保留名称横向滚动。
-   * Positions the trailing slot. Defaults to `viewport-end`, pinned to the
-   * tree's visible right edge. `row-end` scrolls with the full row;
-   * `viewport-end-scroll` pins the slot while names scroll horizontally.
-   */
-  rowTrailingPosition?: 'row-end' | 'viewport-end' | 'viewport-end-scroll';
-  /**
-   * 显示内置搜索入口；默认显示，未提供 operations.search 时禁用。
-   * Shows the built-in search trigger. Visible by default; disabled without operations.search.
-   */
-  search?: boolean | { disabled?: boolean };
-  /**
-   * 显示内置刷新按钮；默认显示。loading 可表达宿主额外的刷新状态。
-   * Shows the refresh button. Visible by default; loading adds a host-controlled pending state.
-   */
-  refresh?: boolean | { disabled?: boolean; loading?: boolean };
-  /** 刷新按钮的受控加载态，与异步刷新、refresh.loading 合并。Host-controlled refresh pending state. */
-  loading?: boolean;
-  /**
-   * 首次加载是否已完成。
-   * Whether the tree has finished its first load.
-   */
-  isReady?: boolean;
-  /**
-   * 首次加载期间替代行列表显示的内容。
-   * Rendered instead of rows while the first load runs.
-   */
-  loadingFallback?: ReactNode;
-  /**
-   * 整体加载失败时替代行列表显示的内容，通常包含标题与重试入口。
-   * Rendered instead of rows when the whole tree failed to load, usually with a
-   * title and a retry entry.
-   */
-  errorFallback?: ReactNode;
-  /**
-   * 树中没有条目时显示的内容。
-   * Rendered instead of rows when the tree has no entries.
-   */
-  emptyFallback?: ReactNode;
-  /**
-   * 不可选目录行的整行点击切换展开。默认关闭，点击保持忽略；
-   * 引用选择器等需要点击反馈的场景开启。
-   * Toggles expansion when an unselectable directory row is clicked. Off by
-   * default so such clicks stay inert; the reference picker turns it on for
-   * click feedback.
-   */
-  expandOnUnselectableClick?: boolean;
-  /**
-   * 为行元素追加属性。返回的 `className` 会与组件自身的类名合并，
-   * 其余属性覆盖到行元素上，用于一次性高亮、埋点或自定义 `data-*`。
-   * Extra attributes for a row element. The returned `className` is merged with
-   * the component's own classes and the remaining attributes are applied to
-   * the row element, for one-off highlights, analytics or custom `data-*`.
-   */
-  getRowAttributes?: (
-    row: FileTreeRow,
-  ) => HTMLAttributes<HTMLDivElement> & RefAttributes<HTMLDivElement>;
-  /** 展开箭头与文件图标之间的内容。Content between the toggle and icon. */
-  renderRowLeading?: (row: FileTreeEntryRow) => ReactNode;
-  /**
-   * 渲染行尾标记，例如看板入口、状态角标或数量。返回 `null` 时该行不显示标记。
-   * 内容与交互都由宿主决定，包括点击行为，位置由 `rowTrailingPosition` 控制。
-   *
-   * Renders a trailing marker at the end of a row, such as a board entry, a status
-   * badge or a count. Returning `null` shows no marker. Both the content and its
-   * interaction belong to the host, including the click behaviour.
-   * `rowTrailingPosition` controls its position.
-   */
-  renderRowTrailing?: (row: FileTreeEntryRow) => ReactNode;
-  /**
-   * 渲染文件行的行首图标，例如按扩展名区分的类型图标。返回 `null` 或省略时用
-   * 内置的通用文件图标；目录行请使用 `renderDirectoryIcon`。
-   *
-   * Renders the leading icon of a file row, for example a type icon chosen by
-   * extension. Returning `null` or omitting it uses the built-in generic file
-   * icon; use `renderDirectoryIcon` for directory rows.
-   */
-  renderRowIcon?: (row: FileTreeEntryRow) => ReactNode;
-  /**
-   * 渲染目录行的行首图标，例如 Wiki 根目录图标。返回 `null`、`undefined` 或省略时
-   * 回退到内置文件夹图标。
-   *
-   * Renders the leading icon of a directory row, such as a Wiki root icon.
-   * Returning `null`, `undefined`, or omitting it falls back to the built-in
-   * folder icon.
-   */
-  renderDirectoryIcon?: (row: FileTreeEntryRow, expanded: boolean) => ReactNode;
-  /**
-   * 渲染行的悬停浮层内容。返回 `null` 时不展示；延迟、定位与悬停抑制
-   * 由组件处理。
-   * Renders the hover content of a row. Returning `null` shows nothing; the
-   * component handles the delay, positioning and hover suppression.
-   */
-  renderRowTooltip?: (row: FileTreeEntryRow) => ReactNode;
-  /**
-   * 条目成功选中后触发，参数为选中的条目；失败时不触发。
-   * Called after an entry is selected successfully; not called on failure.
-   */
-  onSelect?: (row: FileTreeEntryRow) => void;
-  /**
-   * 目录成功展开或折叠后触发，参数为操作的条目；失败时不触发。
-   * Called after a directory expands or collapses successfully; not called on failure.
-   */
-  onToggleExpand?: (row: FileTreeEntryRow) => void;
-  /**
-   * 下一页子节点加载成功后触发；失败时不触发。
-   * Called after the next page of children loads successfully; not called on failure.
-   */
-  onLoadMore?: (row: FileTreeLoadMoreRow) => void;
-  /**
-   * 重新加载子节点成功后触发；重试失败时不触发。
-   * Called after retrying a children load succeeds; not called on failure.
-   */
-  onRetry?: (row: FileTreeErrorRow) => void;
-  /**
-   * 保留策略设置成功打开后触发，参数为对应 URI；失败时不触发。
-   * Called after retention settings open successfully, with the URI; not called on failure.
-   */
-  onOpenRetentionSettings?: (uri: string) => void;
-  /** 搜索界面成功打开后触发。Called after search opens successfully. */
-  onSearch?: () => void;
-  /** 刷新成功后触发，失败时不触发。Called after a successful refresh only. */
-  onRefresh?: () => void;
-  /**
-   * 自定义工具栏位于内置搜索与刷新上方，可放导入等宿主操作。
-   * A custom toolbar above built-in controls, for host actions such as import.
-   */
+  treeLoading?: boolean;
+  /** 行内容和状态插槽。Row and state slots. */
   slots?: FileTreeSlots;
   /**
-   * 可替换文案，未提供的项使用当前 locale 的内置文案。
-   * Replaceable copy; omitted fields follow locale.
+   * 可替换文案，未提供的项使用当前语言的内置文案。
+   * Replaceable copy; omitted fields follow i18next.
    */
   labels?: FileTreeLabels;
+
+  /**
+   * 单独提供回调即可执行操作。同时提供同名 operations 方法时，仅在异步执行成功后通知。
+   * Each handler works on its own. With a matching operation it reports success only.
+   */
+  onRowSelect?: (row: FileTreeEntryRow) => void;
+  /** 展开或收起目录时通知宿主更新可见行。Update visible rows after toggling a directory. */
+  onToggleExpand?: (row: FileTreeEntryRow) => void;
 }
 
 /**
  * 目录树组件，可通过 ref 查找行或滚动到指定行。
  * A file-tree component whose ref supports row lookup and scrolling.
  */
-export type FileTreeComponent = ForwardRefExoticComponent<
-  PropsWithoutRef<FileTreeProps> & RefAttributes<FileTreeHandle>
->;
+export type FileTreeComponent = (
+  props: FileTreeProps & { ref?: Ref<FileTreeHandle> },
+) => import('react').ReactElement | null;
+
+/** Resolves content synchronously so a null result suppresses both the popover
+ * and its trigger. This is a content resolver, not a mounted component. */
+export type FileTreeRowTooltip = (props: FileTreeRowSlotProps) => ReactNode;

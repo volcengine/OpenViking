@@ -23,6 +23,10 @@ const config = defineConfig({
       ),
     },
   },
+  server: {
+    // The provider catalog is imported from the docs, outside this project.
+    fs: { allow: ['.', '../docs/images/providers'] },
+  },
   optimizeDeps: {
     esbuildOptions: {
       plugins: [

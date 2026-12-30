@@ -104,7 +104,6 @@ export const getBuiltInLabels = localizedCopy(() => ({
     '排查信息复制失败，请重试。',
   ),
   reasoning: i18next.t('viking_bot_reasoning', '推理'),
-  thinking: i18next.t('viking_bot_thinking', '思考中'),
   tool: i18next.t('viking_bot_tool', '工具调用'),
   toolPending: i18next.t('viking_bot_tool_pending', '等待中'),
   toolRunning: i18next.t('viking_bot_tool_running', '正在调用'),
@@ -113,7 +112,6 @@ export const getBuiltInLabels = localizedCopy(() => ({
   context: i18next.t('viking_bot_context', '上下文'),
   empty: i18next.t('viking_bot_empty', '开始对话'),
   retry: i18next.t('viking_bot_retry', '重试'),
-  scrollToLatest: i18next.t('viking_bot_scroll_to_latest', '滚动到最新消息'),
   unavailable: i18next.t('viking_bot_unavailable', 'VikingBot 暂不可用'),
 }));
 

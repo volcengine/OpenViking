@@ -3,7 +3,9 @@ import { Avatar } from '@arco-design/web-react';
 import systemUserIcon from '../../../../icons/svg/dashboards/system-task-user.svg';
 
 export interface UserAvatarProps {
+  /** 取名称前两个字符，空白名称不显示头像。Blank names render nothing. */
   name: string;
+  /** 使用紧凑尺寸。Use the compact avatar. */
   compact?: boolean;
 }
 

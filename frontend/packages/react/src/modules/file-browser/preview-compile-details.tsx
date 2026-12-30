@@ -6,19 +6,21 @@ import type { OvClient, OvRequestOptions } from '../../client/types.js';
 import ChevronIcon from '../../../../icons/svg/chevron-right.svg?react';
 import { FolderIcon } from '../../icons/index.js';
 import { readCompileConfig } from './preview-native.js';
-import { useDashboardQuery } from './use-dashboard-query.js';
+import { useDashboardQuery } from '../../shared/dashboard/use-dashboard-query.js';
 import { PreviewQueryState } from './preview-query-state.js';
 import { PreviewCompileEdit } from './preview-compile-edit.js';
 import type {
   CanEditCompileSkill,
   CompileConfig,
   PreviewWorkflowProps,
+  RenderCompileSourcePicker,
 } from './preview-workflow-types.js';
 
 export type CompileField = 'from' | 'skill' | 'update_schedule' | 'instruction';
 type Props = PreviewWorkflowProps & {
   canWrite: boolean;
   canEditCompileSkill?: CanEditCompileSkill;
+  renderCompileSourcePicker?: RenderCompileSourcePicker;
   loadingText: string;
   retryText: string;
 };
@@ -35,8 +37,9 @@ export function PreviewCompileDetails(props: Props & { compileName?: string }) {
   const [saved, setSaved] = useState<CompileConfig>();
   const [editing, setEditing] = useState<CompileField>();
   const config = saved ?? query.data;
+  const compileName = config?.compile_name || props.compileName;
   const skillReadOnly =
-    config && props.canEditCompileSkill?.(config.skill) === false;
+    config && props.canEditCompileSkill?.(config.skill, compileName) === false;
   const canEditField =
     props.canWrite && !(editing === 'skill' && skillReadOnly);
   if (editing && !canEditField) {
@@ -146,6 +149,7 @@ export function PreviewCompileDetails(props: Props & { compileName?: string }) {
             <PreviewCompileEdit
               {...props}
               initial={config}
+              compileName={compileName}
               field={editing}
               onCancel={() => setEditing(undefined)}
               onSaved={(next) => {

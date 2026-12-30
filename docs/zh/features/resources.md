@@ -114,7 +114,7 @@ OpenViking 中的 `user` 是经过认证的上下文所有者（人、Agent、�
 
 - **实体集合**：按领域命名（如 `items/`、`people/`、`companies/`）。使用商业版 VikingDB 时，可用 `as_item=true` 声明实体目录，通过[检索 API](../reference/api/retrieval.md) 按单个实体返回。
 - **时间序列资料**：日报、邮件归档等在分类目录下按日期分层，不要按日期建分类。URI 支持服务端路径变量，如 `viking://resources/docs/{calendar:ym}/` 会解析为 `docs/2026/05/`（常用变量：`{calendar:today}`、`{calendar:ym}`、`{calendar:yq}`、`{calendar:yw}`），详见 [Viking URI](../concepts/viking-uri.md)。
-- **格式支持**：目录名不代表解析支持，导入前请查阅[资源与内容 API](../reference/api/resources.md) 支持的格式列表。
+- **格式支持**：目录名不代表解析支持；PDF、Office 之外，3D STEP/STP、CAD DWG、音视频等重型格式推荐接入 [Understanding API](understanding-api.md)，能解析 43 种多模态文件并保留结构化细节。纯文本、Markdown、代码等走内置 parser。完整格式列表见[资源与内容 API](../reference/api/resources.md)。
 
 ### Agent 归档规则
 

@@ -12,7 +12,11 @@ import {
   submit,
 } from './helpers/console-hitl.mjs';
 
-beforeEach(() => initHitlI18n('en'));
+beforeEach(() =>
+  initHitlI18n('en', {
+    console_hitl_confirmation_title_wiki: 'Wiki review fixture',
+  }),
+);
 
 // The same complete set of suggestions as the llm-wiki case, with another skill.
 const source = 'viking://resources/source';

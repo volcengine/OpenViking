@@ -49,7 +49,7 @@ def test_postgres_configuration_and_mysql_dialect_compatibility():
         build_api_key_manager("root", None, account_store_provider="postgres")
     store = PostgresAccountStore(service_name="test", params={"user": "ov", "database": "ov"})
     assert store._url.drivername == "postgresql+psycopg"
-    assert store._engine_options["pool_size"] == 10
+    assert store._engine_options["pool_size"] == 32
     for table in Base.metadata.sorted_tables:
         pg_ddl = str(CreateTable(table).compile(dialect=postgresql.dialect()))
         mysql_ddl = str(CreateTable(table).compile(dialect=mysql.dialect()))

@@ -23,7 +23,9 @@ class AccountConfigReader(Protocol):
 
 
 class AclPrincipalDirectory(Protocol):
-    async def get_user_membership(self, account_id: str, user_id: str) -> Any: ...
+    async def get_user_memberships(
+        self, account_id: str, user_ids: Sequence[str]
+    ) -> Mapping[str, Any]: ...
 
     async def get_groups(self, account_id: str) -> list[Any]: ...
 
@@ -347,9 +349,11 @@ class AclManager:
             if kind == "user":
                 if identifier == "*":
                     continue
-                exists = await self._principal_directory.get_user_membership(
-                    ctx.account_id, identifier
-                )
+                exists = (
+                    await self._principal_directory.get_user_memberships(
+                        ctx.account_id, [identifier]
+                    )
+                ).get(identifier)
             else:
                 exists = any(
                     group["group_id"] == identifier
@@ -377,7 +381,7 @@ class AclManager:
         direct = DirectAcl.from_context_fields(record, "acl_direct")
         inherited = DirectAcl.from_context_fields(record, "acl_inherited")
         raw_mode = record.get(ACL_MODE_FIELD, AclMode.NONE.value)
-        if raw_mode is None:
+        if not raw_mode:
             raw_mode = AclMode.NONE.value
         try:
             mode = AclMode(raw_mode)

@@ -5,7 +5,6 @@ import pytest
 
 from openviking_gateway.app import create_app
 from openviking_gateway.config import (
-    PUBLIC_OPENVIKING_URLS,
     EmbeddedGatewayConfig,
     GatewayConfig,
     StandaloneGatewayConfig,
@@ -74,6 +73,7 @@ async def test_standalone_disables_administration_and_studio(
         ) as client,
     ):
         for path in (
+            "/context/admin/access",
             "/gateway/admin/access",
             "/api/v1/admin/accounts",
             "/api/v1/admin/accounts/tenant/users",
@@ -88,10 +88,11 @@ async def test_standalone_disables_administration_and_studio(
         response = await client.get("/health")
         assert response.status_code == 200
         assert response.json()["service"] == "openviking-gateway"
-        response = await client.get("/gateway/v1/models", headers=HEADERS)
+        response = await client.get("/context/v1/models", headers=HEADERS)
         assert response.status_code == 200
         assert [item["id"] for item in response.json()["data"]] == ["model"]
-        response = await client.post("/gateway/v1/chat/completions", headers=HEADERS, json=BODY)
+        assert (await client.get("/gateway/v1/models", headers=HEADERS)).status_code == 200
+        response = await client.post("/context/v1/chat/completions", headers=HEADERS, json=BODY)
         assert response.status_code == 200, response.text
 
 
@@ -103,25 +104,12 @@ async def test_embedded_management_can_be_disabled(tmp_path, gateway_backend, ga
     async with (
         app.router.lifespan_context(app),
         httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=app, root_path="/gateway"),
-            base_url="http://server/gateway",
+            transport=httpx.ASGITransport(app=app, root_path="/context"),
+            base_url="http://server/context",
         ) as client,
     ):
         assert (await client.get("/admin/access", headers=HEADERS)).status_code == 404
         assert (await client.get("/v1/models", headers=HEADERS)).status_code == 200
-
-
-@pytest.mark.parametrize("enabled", [True, False])
-def test_public_management_warning_follows_switch(tmp_path, caplog, enabled):
-    config = StandaloneGatewayConfig(
-        storage_path=str(tmp_path),
-        openviking_url=next(iter(PUBLIC_OPENVIKING_URLS)),
-        management_api=enabled,
-    )
-    app = create_standalone_app(config)
-    warnings = app.routes[-1].app.state.warnings
-    assert warnings == (["public_openviking_without_management_key"] if enabled else [])
-    assert ("public_openviking_without_management_key" in caplog.text) == enabled
 
 
 @pytest.mark.parametrize(

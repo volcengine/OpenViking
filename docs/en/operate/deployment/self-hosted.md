@@ -74,7 +74,7 @@ docker run -d --name openviking -p 1933:1933 \
 
 - **Defaults**: starts HTTP Server + Web Studio (`/studio`, `0.0.0.0:1933`, **auth required**) and VikingBot; add `-e OPENVIKING_WITH_BOT=0` for server-only (in `api_key` mode, configure a User/Admin key for VikingBot, never a Root key).
 - **No host volumes (PaaS / [Railway](https://railway.com/deploy/openviking))**: pass `-e OPENVIKING_CONF_CONTENT="$(cat ov.conf)"` on first start, or run `docker exec -it openviking openviking-server init` while the entrypoint waits.
-- **Docker Compose**: run `docker compose up -d` from repo root (API `1933`, Studio `/studio`, Gateway `/gateway/v1`).
+- **Docker Compose**: run `docker compose up -d` from repo root (API `1933`, Studio `/studio`, Context API `/context/v1`).
 - **Open-source Helm chart** (see [Helm README](https://github.com/volcengine/OpenViking/blob/main/deploy/helm/README.md)):
 
 ```bash

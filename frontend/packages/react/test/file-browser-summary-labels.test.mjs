@@ -102,7 +102,7 @@ for (const [status, error, expected] of [
     const view = await mount(
       createElement(
         OpenVikingProvider,
-        { baseURL: 'https://ov.test', fetch },
+        { baseUrl: 'https://ov.test', fetch },
         createElement(probe(api)),
       ),
     );

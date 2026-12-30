@@ -15,7 +15,7 @@ for (const dismissed of [false, true]) {
     const error = new Error('Library permission lookup failed');
     const host = await mount(unexpected, {
       defaultMode: 'conversation',
-      conversation: { messages: [], composer: false },
+      conversation: { messages: [], slots: { composer: false } },
       chatOptions: {
         activation: {
           async isEligible() {

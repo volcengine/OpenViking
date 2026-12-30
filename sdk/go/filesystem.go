@@ -174,18 +174,20 @@ func (c *Client) Attrs(ctx context.Context, uri string) (map[string]any, error) 
 	return result, err
 }
 
-// Mkdir creates a directory.
-func (c *Client) Mkdir(ctx context.Context, uri string, description string, acl ...ACLSpec) error {
+// Mkdir creates a directory and returns the server result.
+func (c *Client) Mkdir(ctx context.Context, uri string, description string, acl ...ACLSpec) (map[string]any, error) {
 	payload := map[string]any{"uri": NormalizeURI(uri)}
 	setString(payload, "description", description)
 	if len(acl) > 0 {
 		payload["acl"] = acl[0]
 	}
-	return c.doJSON(ctx, http.MethodPost, "/api/v1/fs/mkdir", nil, payload, nil)
+	var result map[string]any
+	err := c.doJSON(ctx, http.MethodPost, "/api/v1/fs/mkdir", nil, payload, &result)
+	return result, err
 }
 
-// Remove deletes a URI.
-func (c *Client) Remove(ctx context.Context, uri string, opts *RemoveOptions) error {
+// Remove deletes a URI and returns the server result, including task_id when present.
+func (c *Client) Remove(ctx context.Context, uri string, opts *RemoveOptions) (map[string]any, error) {
 	if opts == nil {
 		opts = &RemoveOptions{}
 	}
@@ -193,15 +195,19 @@ func (c *Client) Remove(ctx context.Context, uri string, opts *RemoveOptions) er
 	query.Set("uri", NormalizeURI(uri))
 	queryBool(query, "recursive", opts.Recursive)
 	queryBool(query, "wait", opts.Wait)
-	return c.doJSON(ctx, http.MethodDelete, "/api/v1/fs", query, nil, nil)
+	var result map[string]any
+	err := c.doJSON(ctx, http.MethodDelete, "/api/v1/fs", query, nil, &result)
+	return result, err
 }
 
-// Move moves a URI to another URI.
-func (c *Client) Move(ctx context.Context, fromURI, toURI string) error {
-	return c.doJSON(ctx, http.MethodPost, "/api/v1/fs/mv", nil, map[string]any{
+// Move moves a URI to another URI and returns the server result.
+func (c *Client) Move(ctx context.Context, fromURI, toURI string) (map[string]any, error) {
+	var result map[string]any
+	err := c.doJSON(ctx, http.MethodPost, "/api/v1/fs/mv", nil, map[string]any{
 		"from_uri": NormalizeURI(fromURI),
 		"to_uri":   NormalizeURI(toURI),
-	}, nil)
+	}, &result)
+	return result, err
 }
 
 // Read reads file content.

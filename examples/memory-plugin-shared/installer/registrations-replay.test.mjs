@@ -227,8 +227,8 @@ function mockHandler(seen) {
       } });
       return;
     }
-    if (pathname === "/api/v1/search/search" || pathname === "/api/v1/search/recall") {
-      writeJson(res, { status: "error" }, pathname.endsWith("search") ? 503 : 404);
+    if (pathname === "/api/v1/search/search") {
+      writeJson(res, { status: "error" }, 503);
       return;
     }
     if (pathname === "/api/v1/search/find") {

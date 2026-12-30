@@ -285,7 +285,7 @@ class SingleInstanceLock:
             logger.warning("[ingest] fcntl unavailable; single-instance lock disabled")
             return self
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        self._fh = open(self.path, "w")
+        self._fh = open(self.path, "w", encoding="utf-8")
         try:
             fcntl.flock(self._fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError as exc:

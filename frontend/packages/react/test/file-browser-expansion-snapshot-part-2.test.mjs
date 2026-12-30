@@ -27,8 +27,8 @@ test('preserves a saved nested expansion when a later listing page fails', async
       browser(
         fetch,
         {
-          defaultExpandedUris: saved,
-          onExpandedUrisChange: (next) => {
+          defaultExpansion: { expandedUris: saved, collapsedUris: [] },
+          onExpansionSnapshotChange: ({ expandedUris: next }) => {
             saved = [...next];
             snapshots.push(saved);
           },
@@ -80,8 +80,11 @@ test('reveals an initial controlled resource and refreshes one directory on requ
     browser(fetch, {
       ref,
       uri: NESTED_FILE,
-      defaultExpandedUris: [ALPHA],
-      revealInitialUri: true,
+      defaultExpansion: {
+        expandedUris: [ALPHA],
+        collapsedUris: [],
+        selectedUri: null,
+      },
     }),
   );
   try {

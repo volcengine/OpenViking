@@ -964,12 +964,23 @@ def test_feishu_cluster_patch_rejects_unknown_fields():
 
 
 def test_feishu_config_validates_constructor_values():
+    from types import SimpleNamespace
+
+    from openviking.config.account_config import AccountFeishuConfig
+    from openviking.config.feishu import resolve_feishu_config
     from openviking_cli.utils.config.parser_config import FeishuConfig
 
-    with pytest.raises(ValueError, match="request_timeout"):
-        FeishuConfig(request_timeout=0)
-    with pytest.raises(ValueError, match="domain"):
-        FeishuConfig(domain="   ")
+    assert FeishuConfig().max_concurrent == 4
+    resolved = resolve_feishu_config(
+        SimpleNamespace(
+            cluster=SimpleNamespace(feishu=FeishuConfig(max_concurrent=8)),
+            account=SimpleNamespace(feishu=AccountFeishuConfig(app_id="acct-app")),
+        )
+    )
+    assert resolved.max_concurrent == 8
+    for bad in ({"max_concurrent": 0}, {"max_concurrent": True}, {"request_timeout": 0}, {"domain": "   "}):
+        with pytest.raises(ValueError):
+            FeishuConfig(**bad)
 
 
 def test_manager_resolves_account_override_fallback_and_no_fallback():

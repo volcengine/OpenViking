@@ -15,7 +15,7 @@ function deferred() {
 const propsFor = (eligible, extra = {}) => ({
   locale: 'en-US',
   defaultMode: 'conversation',
-  conversation: { messages: [], composer: false },
+  conversation: { messages: [], slots: { composer: false } },
   chatOptions: {
     activation: {
       isEligible: () => eligible.promise,
@@ -129,12 +129,14 @@ for (const source of ['Bot body', 'outside']) {
       defaultMode: 'conversation',
       conversation: {
         messages: [],
-        composer: false,
-        children: createElement(
-          'button',
-          { type: 'button' },
-          'Bot body action',
-        ),
+        slots: {
+          composer: false,
+          messageList: createElement(
+            'button',
+            { type: 'button' },
+            'Bot body action',
+          ),
+        },
       },
     };
     const host = await mount(unexpectedRequest, props);

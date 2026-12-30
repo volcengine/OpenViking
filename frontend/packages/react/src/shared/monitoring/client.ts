@@ -64,8 +64,8 @@ export function bindClient(
   const bound: OvClient & BoundClient = {
     [clientBinding]: binding,
     [rawClient]: raw,
-    get baseURL() {
-      return raw.baseURL;
+    get baseUrl() {
+      return raw.baseUrl;
     },
     request: <T>(spec: OvRequestSpec) => run<T>(spec, (s) => raw.request<T>(s)),
     requestEnvelope: <T>(spec: OvRequestSpec) =>

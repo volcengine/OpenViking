@@ -42,7 +42,7 @@ test('a controlled uri drives the selection', async () => {
   const tree = await mount(
     createElement(
       OpenVikingProvider,
-      { baseURL: 'https://ov.test', fetch },
+      { baseUrl: 'https://ov.test', fetch },
       createElement(Probe, { uri: FILE_A, controlled: true }),
     ),
   );
@@ -52,7 +52,7 @@ test('a controlled uri drives the selection', async () => {
   await tree.render(
     createElement(
       OpenVikingProvider,
-      { baseURL: 'https://ov.test', fetch },
+      { baseUrl: 'https://ov.test', fetch },
       createElement(Probe, { uri: FILE_B, controlled: true }),
     ),
   );
@@ -71,7 +71,7 @@ test('an uncontrolled module keeps its own selection', async () => {
   const tree = await mount(
     createElement(
       OpenVikingProvider,
-      { baseURL: 'https://ov.test', fetch: fetchBoth() },
+      { baseUrl: 'https://ov.test', fetch: fetchBoth() },
       createElement(Probe, { uri: null, controlled: false }),
     ),
   );
@@ -81,7 +81,7 @@ test('an uncontrolled module keeps its own selection', async () => {
   await tree.render(
     createElement(
       OpenVikingProvider,
-      { baseURL: 'https://ov.test', fetch: fetchBoth() },
+      { baseUrl: 'https://ov.test', fetch: fetchBoth() },
       createElement(Probe, { uri: null, controlled: false }),
     ),
   );
@@ -112,7 +112,7 @@ test('an unknown URI is resolved through fs/stat before reading', async () => {
   const tree = await mount(
     createElement(
       OpenVikingProvider,
-      { baseURL: 'https://ov.test', fetch },
+      { baseUrl: 'https://ov.test', fetch },
       createElement(Probe, { uri: NESTED, controlled: true }),
     ),
   );
@@ -148,7 +148,7 @@ test('a root retry clears the tree-level error once it succeeds', async () => {
   const tree = await mount(
     createElement(
       OpenVikingProvider,
-      { baseURL: 'https://ov.test', fetch },
+      { baseUrl: 'https://ov.test', fetch },
       createElement(Probe, { uri: null, controlled: false }),
     ),
   );
@@ -160,7 +160,7 @@ test('a root retry clears the tree-level error once it succeeds', async () => {
   await tree.render(
     createElement(
       OpenVikingProvider,
-      { baseURL: 'https://ov.test', fetch },
+      { baseUrl: 'https://ov.test', fetch },
       createElement(Probe, { uri: null, controlled: false }),
     ),
   );

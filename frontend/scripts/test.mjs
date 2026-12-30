@@ -32,6 +32,8 @@ try {
           source: {
             entry: {
               monitoring: './test/fixtures/monitoring.tsx',
+              'wiki-codec': './src/modules/file-browser/wiki-metadata-codec.ts',
+              'tree-info': './test/fixtures/tree-info.ts',
               'error-boundary':
                 './src/shared/error-boundary/error-boundary.tsx',
               'lazy-content': './src/shared/lazy-content.tsx',
@@ -71,7 +73,7 @@ try {
               'breadcrumb-menu':
                 './src/components/file-preview/file-preview-breadcrumb-menu.tsx',
               'browser-entries':
-                './src/components/file-browser-action-bar/index.ts',
+                './src/components/file-browser-action-bar/file-browser-action-bar.tsx',
               'file-browser': './src/modules/file-browser/use-file-browser.ts',
               console: './src/modules/console/use-console.ts',
               'task-context': './src/shared/task-tracking/context.tsx',
@@ -90,7 +92,6 @@ try {
               'bot-client': './src/client/client.ts',
               'bot-service': './src/modules/console/chat/native-service.ts',
               'bot-submit': './src/components/viking-bot/composer-controls.tsx',
-              'native-controls': './test/fixtures/native-controls.ts',
               'bot-composer-tools':
                 './test/fixtures/viking-bot-composer-tools.ts',
               'bot-composer-events':
@@ -109,6 +110,8 @@ try {
                 './src/modules/console/chat/native-input.ts',
               'console-draft-parts':
                 './src/modules/console/chat/draft-parts.ts',
+              'query-resources':
+                './test/fixtures/viking-bot-query-resources.ts',
               'console-bot-message':
                 './src/modules/console/chat/viking-bot-message.ts',
               'console-native-messages':
@@ -131,12 +134,22 @@ try {
               'reference-tags':
                 './src/components/viking-bot/composer-reference-tags.tsx',
               'resource-link': './src/shared/resource-link/resource-link.tsx',
+              'wiki-view':
+                './src/modules/file-browser/wiki-dashboard/wiki-dashboard.tsx',
+              'session-actions':
+                './src/components/viking-bot/session-actions.tsx',
+              'confirmation-interaction':
+                './src/components/viking-bot/confirmation/viking-bot-confirmation.tsx',
               'wiki-pane': './src/modules/file-browser/wiki-dashboard-pane.tsx',
               'wiki-conflicts': './src/modules/file-browser/wiki-conflicts.ts',
               'wiki-manual-conflict-save':
                 './src/modules/file-browser/wiki-manual-conflict-save.ts',
+              'private-picker': './src/components/context-picker/index.ts',
+              'experience-view': './src/modules/experience-dashboard/index.ts',
+              'experience-content':
+                './src/modules/experience-dashboard/experience-dashboard-content.tsx',
               'experience-pane':
-                './src/modules/file-browser/experience-dashboard-pane.tsx',
+                './src/modules/experience-dashboard/experience-dashboard-pane.tsx',
             },
           },
           tools: {
@@ -153,7 +166,6 @@ try {
         emitCss: false,
         distPath: { root: output },
         dataUriLimit: { image: 64 * 1024 },
-        autoExternal: { exclude: ['react-focus-lock'] },
       },
     },
   });

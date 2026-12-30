@@ -26,7 +26,7 @@ function ReferenceTag({
 }) {
   const path = (
     <MiddleEllipsisPath
-      value={item.uri}
+      text={item.uri}
       className="ov-viking-bot__reference-path"
     />
   );
@@ -73,10 +73,10 @@ export function ReferenceTags({
   disabled?: boolean;
   onOpenUri?: (_uri: string) => void;
 }) {
-  if (!config?.selected.length) {
+  if (!config?.value.length) {
     return null;
   }
-  const items = config.selected;
+  const items = config.value;
   const remaining = items.slice(VISIBLE_LIMIT);
   const renderTag = (item: VikingBotReference, index: number) => (
     <ReferenceTag

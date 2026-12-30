@@ -21,7 +21,7 @@ async function server() {
     requests.push({ path, headers: req.headers, body });
     let result: any = {};
     if (path.endsWith("/content/read")) result = "- prefers concise answers";
-    if (path.endsWith("/search/recall") || path.endsWith("/search/search")) result = { rendered: "Relevant context: jasmine tea", entries: [], stats: {} };
+    if (path.endsWith("/search/search")) result = { rendered: "Relevant context: jasmine tea", entries: [], stats: {} };
     res.statusCode = path.endsWith("/messages/batch") ? mode.captureStatus : 200;
     res.setHeader("content-type", "application/json");
     res.end(JSON.stringify(res.statusCode === 200 ? { status: "ok", result } : { status: "error", error: { message: "test refusal" } }));
@@ -71,7 +71,7 @@ it("runs registered hooks and durable capture with per-message peers, then commi
   expect(sent).toHaveLength(1);
   expect(sent[0].body.messages.map((message: any) => message.peer_id)).toEqual(["alice_1", undefined, "bob_2"]);
   expect(sent[0].body.messages.map((message: any) => message.turn_id)).toEqual(["turn-a#0", "turn-a#1", "turn-a#2"]);
-  const recall = s.requests.find((request) => request.path.endsWith("/search/recall") || request.path.endsWith("/search/search"))!;
+  const recall = s.requests.find((request) => request.path.endsWith("/search/search"))!;
   expect(recall.headers["x-openviking-actor-peer"]).toBe("alice_1");
   expect(recall.body.peer_scope).toBe("actor");
   expect(s.requests.every((request) => request.headers["x-gateway"] === "openclaw")).toBe(true);

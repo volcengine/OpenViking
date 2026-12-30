@@ -67,11 +67,6 @@ export const getBuiltInLabels = localizedCopy(() => ({
     'viking_bot_interaction_directory_create_failed',
     '无法创建目录，请确认目录权限后重试',
   ),
-  directoryRetry: i18next.t('viking_bot_interaction_directory_retry', '重试'),
-  directoryLoadFailed: i18next.t(
-    'viking_bot_interaction_directory_load_failed',
-    '目录加载失败',
-  ),
   directoryParent: (uri: string) =>
     i18next.t('viking_bot_interaction_directory_parent', '父目录：{uri}', {
       uri,
@@ -99,12 +94,6 @@ export const getBuiltInLabels = localizedCopy(() => ({
     'viking_bot_interaction_submit_failed',
     '提交失败，请重试',
   ),
-  invalidAnswer: i18next.t(
-    'viking_bot_interaction_invalid_answer',
-    '请选择有效选项后提交',
-  ),
-  submitted: i18next.t('viking_bot_interaction_submitted', '已提交'),
-  cancelled: i18next.t('viking_bot_interaction_cancelled', '已取消'),
   progress: (index: number, total: number) => `${index + 1} / ${total}`,
   scheduleNone: i18next.t('viking_bot_interaction_schedule_none', '不更新'),
   scheduleDaily: i18next.t('viking_bot_interaction_schedule_daily', '每日'),

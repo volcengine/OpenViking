@@ -100,12 +100,16 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.ov-file-browser-action-bar__drawer {
-  --ov-ui-drawer-width: 1000px;
+.ov-file-browser-action-bar__drawer-body {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  min-height: 100%;
 }
 
 .ov-file-browser-action-bar__drawer .ov-agent-connect {
-  height: 100%;
+  flex: 1 0 auto;
+  height: auto;
 }
 
 .ov-file-browser-action-bar__drawer .ov-agent-connect__canvas {

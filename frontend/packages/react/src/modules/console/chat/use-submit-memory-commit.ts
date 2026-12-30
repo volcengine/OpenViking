@@ -10,7 +10,6 @@ import {
 } from 'react';
 import { isAbortError } from '../../../client/response.js';
 import { Button } from '@arco-design/web-react';
-import type { Locale } from '../../../shared/locale.js';
 import { Notification } from '../../../shared/primitives/notification/notification.js';
 import type { NotificationItem } from '../../../shared/primitives/notification/types.js';
 import type {
@@ -42,7 +41,6 @@ export function useSubmitMemoryCommit({
   actionStatus,
   automaticTaskId,
   automaticTask,
-  locale,
   setSubmissions,
 }: {
   chat: VikingBotChatResult;
@@ -54,7 +52,6 @@ export function useSubmitMemoryCommit({
   actionStatus: Submission['status'] | 'idle';
   automaticTaskId?: string;
   automaticTask?: Pick<TaskSnapshot, 'status'>;
-  locale: Locale;
   setSubmissions: Dispatch<SetStateAction<MemoryCommitSubmissions | undefined>>;
 }) {
   const [notices, setNotices] = useState<NotificationItem[]>([]);
@@ -77,12 +74,11 @@ export function useSubmitMemoryCommit({
     () =>
       notices.length > 0
         ? createElement(Notification, {
-            locale,
             notices,
             onRemove: removeNotice,
           })
         : null,
-    [locale, notices, removeNotice],
+    [notices, removeNotice],
   );
   const notificationScope = useId();
   const copy = resolveConsoleLocale().memoryCommit;

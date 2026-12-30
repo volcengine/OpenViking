@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { markWikiBodyEnd } from '@openviking/react/modules/file-browser/wiki-metadata';
+const { markWikiBodyEnd } = await import(
+  process.env.OV_UI_TEST_HOOKS + '/wiki-codec.js'
+);
 import { metadataFixture } from './helpers/content-metadata-fixture.mjs';
 
 const root = 'viking://user/alice';

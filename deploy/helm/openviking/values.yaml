@@ -2,11 +2,12 @@
 
 replicaCount: 1
 
-# Gateway runs inside the server under /gateway on the same port and uses the server's encryption settings.
+# OpenViking Context API (gateway) runs inside the server under /context on the same port and uses the server's encryption settings.
 gateway:
   enabled: false
-  # Optional Secret name. Entries (each optional): management-key (32+ characters) and
-  # encryption-key (the v0.5.0 gateway key, read only to migrate old data).
+  # Secret name. Entries: management-key (32+ characters; without it upstreams and context
+  # profiles are read-only) and encryption-key (the v0.5.0 gateway key, read only to migrate
+  # old data).
   existingSecret: ""
 
 image:

@@ -44,7 +44,7 @@ for (const askOutput of [false, true]) {
       assert.equal(options[0].checked, true);
       assert.equal(options[1].checked, false);
       assert.equal(
-        view.props.interaction.request.initialValue,
+        view.props.interaction.request.defaultValue,
         recommendations[0],
       );
     } finally {

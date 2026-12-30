@@ -170,9 +170,16 @@ async def test_stat_optionally_skips_count_and_reports_lock(
     count = AsyncMock(return_value=2)
     viking_fs.vector_store = SimpleNamespace(count=count)
 
+    public_stat = AsyncMock(wraps=viking_fs.stat)
+    monkeypatch.setattr(viking_fs, "stat", public_stat)
     default = await service.stat(uri, request_context)
     with_count = await service.stat(uri, request_context, extra_fields=("count",))
     with_lock = await service.stat(uri, request_context, extra_fields=("locked",))
+    public_stat.assert_awaited_with(
+        uri, ctx=request_context, extra_fields=("locked",), refresh=False
+    )
+    await service.stat(uri, request_context, refresh=refresh)
+    public_stat.assert_awaited_with(uri, ctx=request_context, extra_fields=None, refresh=refresh)
 
     assert "count" not in default
     assert "isLocked" not in default
@@ -335,7 +342,7 @@ async def test_concurrent_default_mkdir_vectorizes_once(monkeypatch, request_con
         await asyncio.sleep(0)
 
     monkeypatch.setattr(
-        "openviking.service.filesystem.service.vectorize_directory_meta", record_vectorization
+        "openviking.utils.embedding_utils.vectorize_directory_meta", record_vectorization
     )
     service = FSService(viking_fs=viking_fs)
 
@@ -375,7 +382,7 @@ async def test_mkdir_existing_target_skips_tree_lock(monkeypatch, request_contex
     viking_fs.write_file = AsyncMock()
     viking_fs.prepare_acl_update = AsyncMock()
     vectorize = AsyncMock()
-    monkeypatch.setattr(fs_module, "vectorize_directory_meta", vectorize)
+    monkeypatch.setattr("openviking.utils.embedding_utils.vectorize_directory_meta", vectorize)
     watch_manager = SimpleNamespace(has_running_overlap=AsyncMock())
     service = FSService(viking_fs=viking_fs, watch_manager=watch_manager)
 
@@ -1563,6 +1570,55 @@ async def test_resource_transfer_moves_or_preserves_its_watch(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("as_root", "source", "target_suffix", "target_exists"),
+    [
+        pytest.param(False, "viking://resources", None, True, id="shared-root-merge"),
+        pytest.param(
+            True,
+            "viking://resources/source",
+            "viking://resources/target",
+            True,
+            id="regular-dir-merge",
+        ),
+        pytest.param(
+            True,
+            "viking://resources/source",
+            "viking://resources/fresh",
+            False,
+            id="new-target-dir",
+        ),
+    ],
+)
+async def test_resource_cp_merge_refreshes_existing_target_directory(
+    request_context, local_fs_service, monkeypatch, as_root, source, target_suffix, target_exists
+):
+    service, viking_fs = local_fs_service
+    root_ctx = replace(request_context, role=Role.ROOT)
+    ctx = root_ctx if as_root else request_context
+    target = target_suffix or f"viking://user/{request_context.user.user_id}/resources"
+    await viking_fs.mkdir(source, exist_ok=True, ctx=root_ctx)
+    await viking_fs.mkdir(f"{source}/nested", exist_ok=True, ctx=root_ctx)
+    await viking_fs.write_file(f"{source}/shared.md", "shared", ctx=root_ctx)
+    if target_exists:
+        await viking_fs.mkdir(target, exist_ok=True, ctx=root_ctx)
+        await viking_fs.mkdir(f"{target}/nested", exist_ok=True, ctx=root_ctx)
+        await viking_fs.write_file(f"{target}/private.md", "private", ctx=root_ctx)
+    enqueue_refresh = AsyncMock(return_value=(FreshnessAction.REFRESH_NOW, None))
+    monkeypatch.setattr(fs_module, "enqueue_directory_refresh", enqueue_refresh)
+
+    result = await service.cp(f"{source}/", f"{target}/", recursive=True, ctx=ctx)
+
+    assert "_merged_target_uri" not in result
+    if target_exists:
+        assert result["semantic_root_uri"] == target
+        enqueue_refresh.assert_awaited_once_with(target, 1, ctx=ctx, force_refresh=True)
+    else:
+        assert result["semantic_root_uri"] == "viking://resources"
+        enqueue_refresh.assert_awaited_once_with("viking://resources", 1, ctx=ctx)
+
+
+@pytest.mark.asyncio
 async def test_resource_cp_refresh_failure_does_not_roll_back_copy(
     request_context, local_fs_service, monkeypatch
 ):
@@ -2124,7 +2180,7 @@ async def test_fs_operations_ignore_running_connector_but_protect_native_watch(
 ):
     service, viking_fs, manager = local_watch_fs_service
     monkeypatch.setattr(fs_module, "WATCH_BUSY_WAIT_SECONDS", 0)
-    monkeypatch.setattr(fs_module, "vectorize_directory_meta", AsyncMock())
+    monkeypatch.setattr("openviking.utils.embedding_utils.vectorize_directory_meta", AsyncMock())
     monkeypatch.setattr(
         fs_module,
         "enqueue_directory_refresh",
@@ -2199,15 +2255,11 @@ async def test_local_mkdir_existing_directory_preserves_initialization(
     service, viking_fs = local_fs_service
     uri = "viking://resources/new_directory"
     vectorize = AsyncMock()
-    monkeypatch.setattr(fs_module, "vectorize_directory_meta", vectorize)
+    monkeypatch.setattr("openviking.utils.embedding_utils.vectorize_directory_meta", vectorize)
 
     await viking_fs.mkdir(uri, ctx=request_context)
     abstract_uri = f"{uri}/.abstract.md"
-    await viking_fs._async_agfs.write(
-        viking_fs._uri_to_path(abstract_uri, ctx=request_context),
-        b"# original description",
-        auto_pathlock=False,
-    )
+    await viking_fs.write_file(abstract_uri, "# original description", ctx=request_context)
     original_abstract = await viking_fs.read_file(abstract_uri, ctx=request_context)
     acquire = AsyncMock(wraps=viking_fs._async_agfs.pathlock_acquire_batch)
     monkeypatch.setattr(viking_fs._async_agfs, "pathlock_acquire_batch", acquire)
@@ -2218,6 +2270,9 @@ async def test_local_mkdir_existing_directory_preserves_initialization(
     acquire.assert_not_awaited()
     assert await viking_fs.read_file(abstract_uri, ctx=request_context) == original_abstract
     vectorize.assert_not_awaited()
+    await service.mkdir(f"{uri}/sub/leaf", ctx=request_context)
+    assert await viking_fs.read_file(abstract_uri, ctx=request_context) == original_abstract
+    assert [c.kwargs["uri"] for c in vectorize.await_args_list] == [f"{uri}/sub", f"{uri}/sub/leaf"]
 
 
 @pytest.mark.asyncio

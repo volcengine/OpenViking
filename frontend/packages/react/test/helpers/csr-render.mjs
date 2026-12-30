@@ -4,6 +4,8 @@ import { flushSync } from 'react-dom';
 
 /** Serialize the committed DOM for markup assertions, including normal effects. */
 export function renderMarkup(element) {
+  const previousActEnv = globalThis.IS_REACT_ACT_ENVIRONMENT;
+  globalThis.IS_REACT_ACT_ENVIRONMENT = false;
   const container = document.createElement('div');
   document.body.append(container);
   const root = createRoot(container);
@@ -13,5 +15,6 @@ export function renderMarkup(element) {
   } finally {
     flushSync(() => root.unmount());
     container.remove();
+    globalThis.IS_REACT_ACT_ENVIRONMENT = previousActEnv;
   }
 }

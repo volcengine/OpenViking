@@ -1,8 +1,6 @@
-import { useId, useRef } from 'react';
+import { Radio, Select, TimePicker } from '@arco-design/web-react';
+import { useId, useRef, useState } from 'react';
 import { resolveCompileScheduleWeekday } from '../../client/compile-schedule.js';
-import { Radio } from '../../shared/primitives/radio/radio.js';
-import { Select, SelectOption } from '../../shared/primitives/select/index.js';
-import { TimePicker } from '../../shared/primitives/time-picker/time-picker.js';
 import type { FileBrowserWorkflowLabels } from './preview-workflow-types.js';
 import type { Locale } from '../../shared/locale.js';
 
@@ -28,6 +26,8 @@ export function PreviewCompileSchedule({
   invalid: boolean;
   onChange: (schedule: CompileScheduleDraft) => void;
 }) {
+  const [timeOpen, setTimeOpen] = useState(false);
+  if (disabled && timeOpen) setTimeOpen(false);
   const id = useId();
   const dayNames = new Intl.DateTimeFormat(locale, {
     weekday: 'short',
@@ -56,45 +56,46 @@ export function PreviewCompileSchedule({
     <div className="ov-compile-schedule">
       <fieldset className="ov-compile-schedule__frequency" disabled={disabled}>
         <legend>{text.frequency}</legend>
-        <div className="ov-compile-schedule__choices">
+        <Radio.Group
+          name={`${id}-frequency`}
+          value={value.mode}
+          disabled={disabled}
+          className="ov-compile-schedule__choices"
+          onChange={(mode) => changeMode(mode as CompileScheduleDraft['mode'])}
+        >
           {(['daily', 'weekly', 'none'] as const).map((mode) => (
             <Radio
               key={mode}
-              name={`${id}-frequency`}
               value={mode}
-              checked={value.mode === mode}
-              disabled={disabled}
               className="ov-compile-schedule__choice"
-              onChange={() => changeMode(mode)}
             >
               {mode === 'none' ? text.noSchedule : text[mode]}
             </Radio>
           ))}
-        </div>
+        </Radio.Group>
       </fieldset>
       {value.mode === 'weekly' ? (
         <div className="ov-compile-schedule__field">
           <label id={`${id}-day-label`} htmlFor={`${id}-day`}>
             {text.weekday}
           </label>
-          <Select<number>
+          <Select
             id={`${id}-day`}
-            name="weekday"
             aria-labelledby={`${id}-day-label`}
-            aria-required="true"
-            aria-describedby={invalid ? `${id}-day-error` : undefined}
             status={invalid ? 'error' : undefined}
             size="large"
-            locale={locale}
+            unmountOnExit
             disabled={disabled}
             placeholder={text.selectWeekday}
-            value={value.weekday ? [value.weekday] : []}
-            onChange={(days) => onChange({ ...value, weekday: days[0] })}
+            value={value.weekday}
+            onChange={(weekday) =>
+              onChange({ ...value, weekday: weekday as number | undefined })
+            }
           >
             {Array.from({ length: 7 }, (_, index) => (
-              <SelectOption key={index} value={index + 1}>
+              <Select.Option key={index} value={index + 1}>
                 {dayNames.format(new Date(Date.UTC(2024, 0, index + 1)))}
-              </SelectOption>
+              </Select.Option>
             ))}
           </Select>
           {invalid ? (
@@ -113,16 +114,23 @@ export function PreviewCompileSchedule({
           <label htmlFor={`${id}-time`}>{text.time}</label>
           <TimePicker
             size="large"
-            id={`${id}-time`}
-            value={value.time}
+            format="HH:mm"
+            disableConfirm
+            allowClear={false}
+            unmountOnExit
+            value={value.time || undefined}
             disabled={disabled}
-            name="schedule-time"
-            required
-            pattern="([01][0-9]|2[0-3]):[0-5][0-9]"
-            aria-label={text.time}
-            hourLabel={text.hour}
-            minuteLabel={text.minute}
-            onChange={(time) => onChange({ ...value, time })}
+            popupVisible={!disabled && timeOpen}
+            triggerProps={{
+              onVisibleChange: (next) => {
+                if (!disabled) setTimeOpen(next);
+              },
+            }}
+            data-field="schedule-time"
+            onSelect={(time) => {
+              if (time) onChange({ ...value, time });
+            }}
+            onChange={(time) => onChange({ ...value, time: time ?? '' })}
           />
         </div>
       ) : null}

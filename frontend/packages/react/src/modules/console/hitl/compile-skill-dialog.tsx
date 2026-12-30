@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import type { OvClient, OvRequestOptions } from '../../../client/types.js';
 import type { ContextPickerEntry } from '../../../components/context-picker/index.js';
-import { useLocale } from '../../../shared/locale-context.js';
+import { useI18nRevision } from '../../../shared/locale-context.js';
 import { ScopedModal } from '../../../shared/feedback/scoped-modal.js';
 import { hitlLabels } from './locales.js';
 import type { CompilePickerProps } from './picker-types.js';
@@ -29,7 +29,7 @@ export function CompileSkillDialog({
   setUploading: (open: boolean) => void;
   onUpload: (entry: ContextPickerEntry) => void;
 }) {
-  const locale = useLocale();
+  useI18nRevision();
   const labels = hitlLabels();
   const showUpload = uploading && Boolean(client);
   const back = () => {
@@ -39,7 +39,7 @@ export function CompileSkillDialog({
   return (
     <ScopedModal
       open
-      locale={locale}
+
       title={
         showUpload
           ? labels.skillUploadTitle

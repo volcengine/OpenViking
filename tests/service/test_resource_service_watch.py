@@ -595,6 +595,7 @@ class TestAddResourceArgs:
             allow_local_path_resolution=False,
             processor_kwargs={
                 "feishu_access_token": "u-refreshed",
+                "feishu_preflight": True,
             },
             watch_auth_state={
                 "provider": "feishu",
@@ -741,6 +742,7 @@ class TestAddResourceArgs:
                 to=to_uri,
                 watch_interval=30,
                 is_active=False,
+                args={"feishu_preflight": True},
             )
 
         assert await get_task_by_uri(resource_service, to_uri, request_context) is None

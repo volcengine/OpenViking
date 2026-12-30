@@ -11,7 +11,7 @@ from openviking.concurrency import AsyncSemaphore
 from openviking.observability.log_safety import safe_log_fields, short_hash
 from openviking.resource.watch_manager import WatchManager
 from openviking.resource.watch_types import WatchRun, WatchRunning, WatchRunResult
-from openviking.service.task.domain import TERMINAL_TASK_STATUSES
+from openviking.service.task.domain import TERMINAL_TASK_STATUSES, TaskStatus
 from openviking.service.task.tracker_concurrency import OwnerLoopDispatcher, run_to_completion
 from openviking_cli.utils import get_logger
 
@@ -234,14 +234,29 @@ class WatchRuntime:
         after = ""
         while self._continue(stop_event):
             page = await self.watch_manager.store.running(after=after, limit=self.DUE_BATCH)
+            status_keys = [
+                (state.current_run_id, state.account_id, state.user_id)
+                for state in page
+                if state.current_run_id
+            ]
+            statuses = (
+                await self.watch_manager.tracker.get_task_statuses(status_keys)
+                if status_keys
+                else {}
+            )
             for state in page:
                 if not self._continue(stop_event):
                     return
                 task_id = state.task_id
                 seen.add(task_id)
                 self._active_runs.add(task_id)
+                status = (
+                    statuses.get((state.current_run_id, state.account_id, state.user_id))
+                    if state.current_run_id
+                    else None
+                )
                 try:
-                    if await self._sweep_one(state):
+                    if await self._sweep_one(state, status):
                         self._active_runs.discard(task_id)
                 except asyncio.CancelledError:
                     raise
@@ -259,11 +274,10 @@ class WatchRuntime:
                 return
             after = page[-1].task_id
 
-    async def _sweep_one(self, state: WatchRunning) -> bool:
+    async def _sweep_one(self, state: WatchRunning, status: Optional[TaskStatus]) -> bool:
         run_id = state.current_run_id
         owner = {"account_id": state.account_id, "user_id": state.user_id}
         tracker = self.watch_manager.tracker
-        status = await tracker.get_task_status(run_id, **owner) if run_id else None
         age = state.now - state.run_started_at
         if status is None:
             if age > self._task_missing_grace:
@@ -309,7 +323,8 @@ class WatchRuntime:
                         short_hash(str(run_id)),
                         type(exc).__name__,
                     )
-                status = await tracker.get_task_status(run_id, **owner)
+                key = (run_id, state.account_id, state.user_id)
+                status = (await tracker.get_task_statuses([key])).get(key) if run_id else None
                 if status not in TERMINAL_TASK_STATUSES:
                     await tracker.fail(
                         run_id,

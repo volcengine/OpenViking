@@ -254,31 +254,21 @@ async def upsert_data(request: DataUpsertRequest, req: Request):
         return error_response(e.message, e.code.value, request=req)
 
 
-@data_router.post("/update", response_model=ApiResponse)
-async def update_data(request: DataUpsertRequest, req: Request):
-    """Update existing data in collection using only explicitly provided fields."""
-    try:
-        collection = get_collection_or_raise(request.collection_name, request.project or "default")
-        data_list = data_utils.convert_dict(request.fields)
-
-        logger.debug(
-            "Updating %s records in %s", len(data_list), short_hash(str(request.collection_name))
-        )
-        result = collection.update_data(data_list=data_list)
-        return success_response("update data success", result, request=req)
-    except VikingDBException as e:
-        return error_response(e.message, e.code.value, request=req)
-
-
 @data_router.get("/fetch_in_collection", response_model=ApiResponse)
 async def fetch_data(
     req: Request,
     ids: str = Query(..., description="Primary key list"),
+    output_fields: Optional[str] = Query(None, description="Optional output field list"),
     collection: Any = Depends(get_collection_dependency_snake),
 ):
     """Fetch data from collection"""
     primary_keys = data_utils.convert_dict(ids)
-    data = collection.fetch_data(primary_keys=primary_keys)
+    fields = data_utils.convert_dict(output_fields) if output_fields is not None else None
+    data = (
+        collection.fetch_data(primary_keys=primary_keys, output_fields=fields)
+        if fields is not None
+        else collection.fetch_data(primary_keys=primary_keys)
+    )
     return success_response("fetch data success", asdict(data), request=req)
 
 

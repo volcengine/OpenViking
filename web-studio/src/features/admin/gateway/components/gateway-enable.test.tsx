@@ -100,6 +100,9 @@ function file(overrides: Record<string, unknown> = {}) {
   }
 }
 
+/** ov.conf that already sets a management key, here from the environment. */
+const WITH_KEY = '{"gateway": {"management_key": "$GATEWAY_KEY"}}'
+
 const restarted = (extra: Record<string, unknown> = {}) =>
   file({
     revision: 'r2',
@@ -135,11 +138,10 @@ function renderGateway() {
   )
 }
 
-async function confirmEnable({ protect = false } = {}) {
+async function confirmEnable() {
   fireEvent.click(
     await screen.findByRole('button', { name: 'unavailable.enable.action' }),
   )
-  if (protect) fireEvent.click(screen.getByRole('checkbox'))
   const buttons = screen.getAllByRole('button', {
     name: 'unavailable.enable.action',
   })
@@ -199,7 +201,7 @@ describe('enabling the gateway from Studio', () => {
     expect(
       await screen.findByText('unavailable.enable.description'),
     ).toBeTruthy()
-    await confirmEnable({ protect: true })
+    await confirmEnable()
 
     const key = await screen.findByLabelText<HTMLInputElement>(
       'unavailable.enable.keyTitle',
@@ -238,8 +240,10 @@ describe('enabling the gateway from Studio', () => {
     expect(screen.getByText('management.editing')).toBeTruthy()
   })
 
-  it('opens the gateway right after the restart when no key was generated', async () => {
-    state.get.mockResolvedValueOnce(file()).mockResolvedValue(restarted())
+  it('keeps the management key ov.conf already has and opens the gateway right after the restart', async () => {
+    state.get
+      .mockResolvedValueOnce(file({ content: WITH_KEY }))
+      .mockResolvedValue(restarted())
     state.restart.mockImplementation(async () => {
       state.gatewayOn = true
       return { supported: true, instance_id: 'old', restarting: true }
@@ -248,9 +252,10 @@ describe('enabling the gateway from Studio', () => {
     await confirmEnable()
     expect(await screen.findByText('tabs.overview')).toBeTruthy()
     expect(getManagementKey(BASE_URL)).toBe('')
-    expect(JSON.parse(state.save.mock.calls[0][0]).gateway).not.toHaveProperty(
-      'management_key',
-    )
+    expect(JSON.parse(state.save.mock.calls[0][0]).gateway).toEqual({
+      management_key: '$GATEWAY_KEY',
+      enabled: true,
+    })
   })
 
   it('saves without restarting and keeps the key and the restart step on screen', async () => {
@@ -263,7 +268,7 @@ describe('enabling the gateway from Studio', () => {
     expect(
       await screen.findByText('unavailable.enable.descriptionManualRestart'),
     ).toBeTruthy()
-    await confirmEnable({ protect: true })
+    await confirmEnable()
 
     const key = await screen.findByLabelText<HTMLInputElement>(
       'unavailable.enable.keyTitle',
@@ -287,7 +292,9 @@ describe('enabling the gateway from Studio', () => {
   })
 
   it('says the gateway is still off when it is off after the restart', async () => {
-    state.get.mockResolvedValueOnce(file()).mockResolvedValue(restarted())
+    state.get
+      .mockResolvedValueOnce(file({ content: WITH_KEY }))
+      .mockResolvedValue(restarted())
     renderGateway()
     await confirmEnable()
     expect(await screen.findByText('unavailable.enable.stillOff')).toBeTruthy()
@@ -297,7 +304,7 @@ describe('enabling the gateway from Studio', () => {
   it('keeps the key on screen when the gateway is still off after the restart', async () => {
     state.get.mockResolvedValueOnce(file()).mockResolvedValue(restarted())
     renderGateway()
-    await confirmEnable({ protect: true })
+    await confirmEnable()
     const key = await screen.findByLabelText<HTMLInputElement>(
       'unavailable.enable.keyTitle',
     )
@@ -315,7 +322,7 @@ describe('enabling the gateway from Studio', () => {
   it('shows the saved key when the restart cannot be confirmed', async () => {
     state.restart.mockRejectedValue(new Error('connection reset'))
     renderGateway()
-    await confirmEnable({ protect: true })
+    await confirmEnable()
     expect(
       await screen.findByText('unavailable.enable.restartFailed'),
     ).toBeTruthy()
@@ -332,7 +339,11 @@ describe('enabling the gateway from Studio', () => {
     state.get.mockResolvedValue(file({ writable: false }))
     renderGateway()
     expect(await screen.findByText('unavailable.enable.readOnly')).toBeTruthy()
-    expect(screen.getByText('OPENVIKING_GATEWAY_ENABLED=true')).toBeTruthy()
+    expect(
+      screen.getByText(
+        /OPENVIKING_GATEWAY_ENABLED=true\s+OPENVIKING_GATEWAY_MANAGEMENT_KEY=/,
+      ),
+    ).toBeTruthy()
     expect(screen.getByText(/enabled: true/)).toBeTruthy()
     expect(
       screen.queryByRole('button', { name: 'unavailable.enable.action' }),
@@ -347,7 +358,7 @@ describe('enabling the gateway from Studio', () => {
       .mockResolvedValueOnce(file())
       .mockResolvedValue(restarted({ rolled_back: true }))
     renderGateway()
-    await confirmEnable({ protect: true })
+    await confirmEnable()
     expect(
       await screen.findByText('unavailable.enable.rolledBack'),
     ).toBeTruthy()
@@ -388,7 +399,7 @@ describe('enabling the gateway from Studio', () => {
     expect(
       await screen.findByText('unavailable.notEnabled.description'),
     ).toBeTruthy()
-    expect(screen.getByText(/"enabled":true/)).toBeTruthy()
+    expect(screen.getByText(/"enabled":true,"management_key":/)).toBeTruthy()
     expect(
       screen.getByText('docs.link').closest('a')?.getAttribute('href'),
     ).toBe(gatewayDocsUrl('enableGateway', 'en'))

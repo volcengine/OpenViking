@@ -251,8 +251,8 @@ class Session:
             options=options,
         )
 
-    async def delete(self) -> None:
-        await self._client.delete_session(self.session_id)
+    async def delete(self) -> Dict[str, Any]:
+        return await self._client.delete_session(self.session_id)
 
     async def load(self) -> Dict[str, Any]:
         return await self._client.get_session(self.session_id)
@@ -308,8 +308,8 @@ class SyncSession:
     ) -> Dict[str, Any]:
         return self.commit(keep_recent_count=keep_recent_count, options=options)
 
-    def delete(self) -> None:
-        self._client.delete_session(self.session_id)
+    def delete(self) -> Dict[str, Any]:
+        return self._client.delete_session(self.session_id)
 
     def load(self) -> Dict[str, Any]:
         return self._client.get_session(self.session_id)
@@ -1116,9 +1116,13 @@ class AsyncHTTPClient:
         self,
         name: str,
         target_uri: Optional[str] = None,
+        unmount: bool = False,
     ) -> Dict[str, Any]:
+        """Remove a server; unmount=True also removes all associated live context nodes."""
         name_path = self._path_segment(name)
         params = {"target_uri": VikingURI.normalize(target_uri)} if target_uri is not None else None
+        if unmount:
+            params = {**(params or {}), "unmount": "true"}
         if params is None:
             response = await self._request("DELETE", f"/api/v1/mcps/{name_path}")
         else:
@@ -1327,8 +1331,15 @@ class AsyncHTTPClient:
         mcp: Optional[str] = None,
         tool: Optional[str] = None,
         target_uri: Optional[str] = None,
+        *,
+        status: Optional[str] = None,
+        offset: int = 0,
+        limit: int = 100,
     ) -> Dict[str, Any]:
-        params: Dict[str, Any] = {}
+        """List one page of mounts; use next_offset to request the following page."""
+        params: Dict[str, Any] = {"offset": offset, "limit": limit}
+        if status is not None:
+            params["status"] = status
         if mcp is not None:
             params["mcp"] = mcp
         if tool is not None:
@@ -1650,7 +1661,7 @@ class AsyncHTTPClient:
         acl: Optional[Dict[str, Any]] = None,
         as_item: bool = False,
         item_attrs: Optional[Dict[str, str]] = None,
-    ) -> None:
+    ) -> Dict[str, Any]:
         payload = {"uri": VikingURI.normalize(uri)}
         if description is not None:
             payload["description"] = description
@@ -1672,6 +1683,7 @@ class AsyncHTTPClient:
                 "the target URI; an ordinary directory may already have been created.",
                 details={"uri": payload["uri"], "stage": "item_declaration_confirmation"},
             )
+        return result
 
     async def rm(
         self,
@@ -1679,18 +1691,19 @@ class AsyncHTTPClient:
         recursive: bool = False,
         wait: bool = False,
         timeout: Optional[float] = None,  # Deprecated and ignored.
-    ) -> None:
+    ) -> Dict[str, Any]:
+        """Remove a URI and return the server result, including task_id when present."""
         params = {"uri": VikingURI.normalize(uri), "recursive": recursive, "wait": wait}
         response = await self._request("DELETE", "/api/v1/fs", params=params)
-        self._handle_response(response)
+        return self._handle_response(response)
 
-    async def mv(self, from_uri: str, to_uri: str) -> None:
+    async def mv(self, from_uri: str, to_uri: str) -> Dict[str, Any]:
         response = await self._request(
             "POST",
             "/api/v1/fs/mv",
             json={"from_uri": VikingURI.normalize(from_uri), "to_uri": VikingURI.normalize(to_uri)},
         )
-        self._handle_response(response)
+        return self._handle_response(response)
 
     @overload
     async def read(
@@ -2135,10 +2148,10 @@ class AsyncHTTPClient:
         )
         return self._handle_response(response)
 
-    async def delete_session(self, session_id: str) -> None:
+    async def delete_session(self, session_id: str) -> Dict[str, Any]:
         session_path = self._path_segment(session_id)
         response = await self._request("DELETE", f"/api/v1/sessions/{session_path}")
-        self._handle_response(response)
+        return self._handle_response(response)
 
     async def get_task(self, task_id: str) -> Optional[Dict[str, Any]]:
         response = await self._request("GET", f"/api/v1/tasks/{task_id}")
@@ -3335,8 +3348,12 @@ class SyncHTTPClient:
         self,
         name: str,
         target_uri: Optional[str] = None,
+        unmount: bool = False,
     ) -> Dict[str, Any]:
-        return run_async(self._async_client.remove_mcp(name, target_uri=target_uri))
+        """Remove a server; unmount=True also removes all associated live context nodes."""
+        return run_async(
+            self._async_client.remove_mcp(name, target_uri=target_uri, unmount=unmount)
+        )
 
     def list_mcps(self, target_uri: Optional[str] = None) -> Dict[str, Any]:
         return run_async(self._async_client.list_mcps(target_uri=target_uri))
@@ -3453,12 +3470,20 @@ class SyncHTTPClient:
         mcp: Optional[str] = None,
         tool: Optional[str] = None,
         target_uri: Optional[str] = None,
+        *,
+        status: Optional[str] = None,
+        offset: int = 0,
+        limit: int = 100,
     ) -> Dict[str, Any]:
+        """List one page of mounts; use next_offset to request the following page."""
         return run_async(
             self._async_client.list_mcp_mounts(
                 mcp,
                 tool=tool,
                 target_uri=target_uri,
+                status=status,
+                offset=offset,
+                limit=limit,
             )
         )
 
@@ -3687,8 +3712,8 @@ class SyncHTTPClient:
         acl: Optional[Dict[str, Any]] = None,
         as_item: bool = False,
         item_attrs: Optional[Dict[str, str]] = None,
-    ) -> None:
-        run_async(
+    ) -> Dict[str, Any]:
+        return run_async(
             self._async_client.mkdir(
                 uri,
                 description=description,
@@ -3704,11 +3729,12 @@ class SyncHTTPClient:
         recursive: bool = False,
         wait: bool = False,
         timeout: Optional[float] = None,  # Deprecated and ignored.
-    ) -> None:
-        run_async(self._async_client.rm(uri, recursive=recursive, wait=wait))
+    ) -> Dict[str, Any]:
+        """Remove a URI and return the server result, including task_id when present."""
+        return run_async(self._async_client.rm(uri, recursive=recursive, wait=wait))
 
-    def mv(self, from_uri: str, to_uri: str) -> None:
-        run_async(self._async_client.mv(from_uri, to_uri))
+    def mv(self, from_uri: str, to_uri: str) -> Dict[str, Any]:
+        return run_async(self._async_client.mv(from_uri, to_uri))
 
     @overload
     def read(
@@ -3971,8 +3997,8 @@ class SyncHTTPClient:
     def get_session_archive(self, session_id: str, archive_id: str) -> Dict[str, Any]:
         return run_async(self._async_client.get_session_archive(session_id, archive_id))
 
-    def delete_session(self, session_id: str) -> None:
-        run_async(self._async_client.delete_session(session_id))
+    def delete_session(self, session_id: str) -> Dict[str, Any]:
+        return run_async(self._async_client.delete_session(session_id))
 
     def get_task(self, task_id: str) -> Optional[Dict[str, Any]]:
         return run_async(self._async_client.get_task(task_id))

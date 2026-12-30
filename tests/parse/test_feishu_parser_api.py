@@ -116,7 +116,6 @@ async def _interrupt_staged_add_resource(monkeypatch, task_status):
     )
     service = SimpleNamespace(
         execute_add_resource_job=AsyncMock(side_effect=asyncio.CancelledError),
-        _link_resource_reason_memory=AsyncMock(),
         _initial_source_checkpoint=ResourceService._initial_source_checkpoint,
     )
     viking_fs = SimpleNamespace(
@@ -585,18 +584,17 @@ def test_add_resource_message_round_trips_processing_mode():
 @pytest.mark.asyncio
 @pytest.mark.parametrize("instruction", ["", "按章节解析，保留表格。"])
 @pytest.mark.parametrize(
-    ("source", "preflight_name", "internal_task"),
+    ("source", "internal_task"),
     [
-        ("https://example.larkoffice.com/docx/doxcnToken", None, False),
-        ("https://example.larkoffice.com/sheets/shtcnToken", "Sheet Title", False),
-        ("https://example.larkoffice.com/base/appToken?table=tblSales", "tblSales", False),
-        ("https://example.larkoffice.com/docx/doxcnToken", None, True),
+        ("https://example.larkoffice.com/docx/doxcnToken", False),
+        ("https://example.larkoffice.com/sheets/shtcnToken", False),
+        ("https://example.larkoffice.com/base/appToken?table=tblSales", False),
+        ("https://example.larkoffice.com/docx/doxcnToken", True),
     ],
 )
 async def test_uat_producer_payload_reaches_worker_without_persisting_token(
     monkeypatch,
     source,
-    preflight_name,
     internal_task,
     instruction,
     watch_vfs,
@@ -654,12 +652,7 @@ async def test_uat_producer_payload_reaches_worker_without_persisting_token(
     )
     monkeypatch.setattr("openviking.service.resource.service.uuid4", Mock(return_value="task-1"))
 
-    async def preflight(_self, _source, *, feishu_access_token=None, **kwargs):
-        assert feishu_access_token == "u-secret"
-        assert kwargs["feishu_config"] is feishu_config
-        return SimpleNamespace(
-            source_name=preflight_name, source_format="file", doc_type=source.split("/")[3]
-        )
+    preflight = AsyncMock(side_effect=AssertionError("default must skip remote preflight"))
 
     async def plan_source_job_target(*, source_info, **_kwargs):
         return root_uri, None, source_info.source_name is None, False
@@ -686,12 +679,9 @@ async def test_uat_producer_payload_reaches_worker_without_persisting_token(
     )
 
     expected_initial = {"status": "success", "task_id": "task-1", "source_path": source}
-    if preflight_name:
-        expected_initial["root_uri"] = root_uri
     assert initial_result == expected_initial
-    assert task_tracker.create.await_args.kwargs["resource_id"] == (
-        None if preflight_name is None else root_uri
-    )
+    preflight.assert_not_awaited()
+    assert task_tracker.create.await_args.kwargs["resource_id"] is None
     expected_meta = {"internal": True} if internal_task else {"source_path": source}
     assert task_tracker.create.await_args.kwargs["meta"] == expected_meta
     submit_understanding.assert_awaited_once_with(
@@ -1139,8 +1129,10 @@ async def test_prepared_add_resource_job_forwards_processing_mode():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("reason", ["", "Keep for quarterly planning"])
 async def test_add_resource_processor_persists_final_uri_and_cleans_staged_source(
     monkeypatch,
+    reason,
 ):
     final_uri = "viking://resources/真实文档标题"
     telemetry_id = "telemetry-final-resource"
@@ -1166,7 +1158,6 @@ async def test_add_resource_processor_persists_final_uri_and_cleans_staged_sourc
         execute_add_resource_job=AsyncMock(
             return_value={"status": "success", "root_uri": final_uri}
         ),
-        _link_resource_reason_memory=AsyncMock(),
         _initial_source_checkpoint=ResourceService._initial_source_checkpoint,
     )
     monkeypatch.setattr(
@@ -1196,6 +1187,7 @@ async def test_add_resource_processor_persists_final_uri_and_cleans_staged_sourc
         user_id="user-1",
         role="user",
         bypass_acl=True,
+        reason=reason,
         telemetry_id=telemetry_id,
         defer_target_resolution=True,
         internal_task=True,
@@ -1314,7 +1306,6 @@ async def test_add_resource_processor_collects_stats_without_registered_telemetr
     processor = AddResourceProcessor(
         SimpleNamespace(
             execute_add_resource_job=AsyncMock(side_effect=execute_add_resource_job),
-            _link_resource_reason_memory=AsyncMock(),
             _initial_source_checkpoint=ResourceService._initial_source_checkpoint,
         ),
         QueueManager.ADD_RESOURCE,
@@ -1356,7 +1347,6 @@ async def test_add_resource_processor_replay_skips_lock_adopt_when_result_exists
         execute_add_resource_job=AsyncMock(
             return_value={"status": "success", "root_uri": "viking://resources/duplicated"}
         ),
-        _link_resource_reason_memory=AsyncMock(),
         _initial_source_checkpoint=ResourceService._initial_source_checkpoint,
     )
     task_tracker = SimpleNamespace(

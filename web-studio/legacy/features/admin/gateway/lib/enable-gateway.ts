@@ -134,6 +134,27 @@ function setFields(
   return edits
 }
 
+/** The root object's position; a leading byte order mark stays in place. */
+function rootStart(content: string): number {
+  return skipWhitespace(content, content.startsWith('\uFEFF') ? 1 : 0)
+}
+
+/** Whether ov.conf sets gateway.management_key, `$VAR` references included. */
+export function hasManagementKey(content: string): boolean {
+  if (!isConfigFileObject(content)) return false
+  const root = objectMembers(content, rootStart(content))
+  const gateway = lastMember(root, 'gateway')
+  if (!gateway || content[gateway.valueStart] !== '{') return false
+  const key = lastMember(
+    objectMembers(content, gateway.valueStart),
+    'management_key',
+  )
+  return (
+    key !== undefined &&
+    !['""', 'null'].includes(content.slice(key.valueStart, key.valueEnd))
+  )
+}
+
 /**
  * Turns the gateway on in the text of ov.conf, optionally with a gateway
  * management key. Only the `gateway` section changes: every other member,
@@ -149,8 +170,7 @@ export function enableGatewayContent(
   if (managementKey)
     fields.push(['management_key', JSON.stringify(managementKey)])
 
-  // A leading byte order mark stays in place; the scanner starts after it.
-  const root = skipWhitespace(content, content.startsWith('\uFEFF') ? 1 : 0)
+  const root = rootStart(content)
   const gateway = lastMember(objectMembers(content, root), 'gateway')
   let edits: Edit[]
   if (gateway && content[gateway.valueStart] === '{') {

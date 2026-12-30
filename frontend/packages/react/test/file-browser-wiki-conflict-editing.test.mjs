@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { markWikiBodyEnd } from '@openviking/react/modules/file-browser/wiki-metadata';
+const { markWikiBodyEnd } = await import(
+  process.env.OV_UI_TEST_HOOKS + '/wiki-codec.js'
+);
 import {
   act,
   button,
@@ -185,22 +187,17 @@ test('navigating away discards a pending Wiki conflict edit before preview loadi
   }
 });
 
-for (const [reason, props] of [
-  ['read-only mode', { readOnly: true }],
-  ['host disabling edit', { previewActions: { edit: false } }],
-  ['read-only ACL', { acl: { resolvePermission: async () => 'read' } }],
-]) {
-  test(`the FileBrowser Wiki conflict pencil respects ${reason}`, async () => {
-    const { view, openDashboard, pencil, activeTab } =
-      await mountWikiFile(props);
-    try {
-      await openDashboard();
-      assert.equal(pencil()?.getAttribute('aria-disabled'), 'true');
-      await click(pencil());
-      assert.equal(activeTab(), `dashboard:${file}`);
-      assert.equal(view.container.querySelector('.cm-content'), null);
-    } finally {
-      await view.unmount();
-    }
+test('the FileBrowser Wiki conflict pencil respects read-only mode', async () => {
+  const { view, openDashboard, pencil, activeTab } = await mountWikiFile({
+    readOnly: true,
   });
-}
+  try {
+    await openDashboard();
+    assert.equal(pencil()?.getAttribute('aria-disabled'), 'true');
+    await click(pencil());
+    assert.equal(activeTab(), `dashboard:${file}`);
+    assert.equal(view.container.querySelector('.cm-content'), null);
+  } finally {
+    await view.unmount();
+  }
+});

@@ -91,7 +91,7 @@ test('registered custom cards submit objects, show readable summaries and block 
           createRequest: (card) => ({
             kind: 'custom',
             question: card.title,
-            render: (context) => h(Widget, { context }),
+            slots: { content: (context) => h(Widget, { context }) },
           }),
           serialize: (answer) => ({ ...answer.value, confirmed: true }),
           summarize: (value) => value.project,
@@ -155,7 +155,7 @@ test('host-created source text keeps its string-list payload without a serialize
           createRequest: () => ({
             kind: 'text',
             question: 'Choose a preset',
-            initialValue: ' host-preset \n host-preset \n second-preset',
+            defaultValue: ' host-preset \n host-preset \n second-preset',
           }),
         },
       },

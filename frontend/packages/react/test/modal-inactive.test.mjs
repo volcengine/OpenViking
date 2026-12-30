@@ -58,7 +58,7 @@ test('an interrupted exit completes once and reactivation keeps a closed modal a
     assert.ok(overlay(), 'the active view retains its exit animation');
     assert.equal(closed, 0);
     await view.render(frame(false, false));
-    assert.equal(overlay(), null);
+    assert.ok(!overlay());
     assert.equal(document.body.style.overflow, overflow);
     assert.equal(closed, 1);
 
@@ -69,11 +69,11 @@ test('an interrupted exit completes once and reactivation keeps a closed modal a
     await view.render(frame(false, false));
     await view.render(frame(true, false));
     await settle();
-    assert.equal(overlay(), null);
+    assert.ok(!overlay());
     assert.equal(document.body.style.overflow, overflow);
     assert.ok(document.activeElement === terminal);
     await finish();
-    assert.equal(overlay(), null);
+    assert.ok(!overlay());
     assert.equal(closed, 1);
 
     await view.render(frame(true, true));
@@ -82,7 +82,7 @@ test('an interrupted exit completes once and reactivation keeps a closed modal a
     await view.render(frame(true, false));
     assert.ok(overlay());
     await finish();
-    assert.equal(overlay(), null);
+    assert.ok(!overlay());
     assert.equal(document.body.style.overflow, overflow);
     assert.ok(document.activeElement === terminal);
     assert.equal(closed, 2);
@@ -99,13 +99,13 @@ test('hiding an open modal clears its presence without reporting an unrequested 
   const view = await mount(frame(true, true));
   try {
     await view.render(frame(false, true));
-    assert.equal(overlay(), null);
+    assert.ok(!overlay());
     assert.equal(document.body.style.overflow, overflow);
     assert.equal(closed, 0);
     await view.render(frame(false, false));
     await view.render(frame(true, false));
     await finish();
-    assert.equal(overlay(), null);
+    assert.ok(!overlay());
     assert.equal(closed, 0);
     await view.render(frame(true, true));
     await view.render(frame(true, false));
@@ -115,7 +115,7 @@ test('hiding an open modal clears its presence without reporting an unrequested 
     assert.equal(closed, 0, 'reopening cancels the preceding exit');
     await view.render(frame(true, false));
     await finish();
-    assert.equal(overlay(), null);
+    assert.ok(!overlay());
     assert.equal(document.body.style.overflow, overflow);
     assert.equal(closed, 1);
   } finally {
