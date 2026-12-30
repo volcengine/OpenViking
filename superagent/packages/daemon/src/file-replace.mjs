@@ -2,8 +2,23 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import fs from 'node:fs';
+import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { isRetryableFileReplace, supportsFileReplaceRetry } from './platform/index.mjs';
+
+// Queue live writers before taking the OS lock. A short, asynchronous
+// replacement retry must not look like a second daemon to this process.
+// Never retry an edit: its version and permission checks run at the front.
+const writers = new Map();
+export function serializeFileEdit(file, edit) {
+  const key = path.resolve(file);
+  const previous = writers.get(key) ?? Promise.resolve();
+  const current = previous.then(edit, edit);
+  writers.set(key, current);
+  return current.finally(() => {
+    if (writers.get(key) === current) writers.delete(key);
+  });
+}
 
 function snapshot(file) {
   const info = fs.lstatSync(file, { throwIfNoEntry: false, bigint: true });

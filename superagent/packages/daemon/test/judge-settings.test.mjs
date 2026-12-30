@@ -12,7 +12,7 @@ import { runtimeCatalog } from '../src/judge-runtimes.mjs';
 import { supportsFileReplaceRetry } from '../src/platform/index.mjs';
 import { JudgeSettings } from '../src/judge-settings.mjs';
 import { Governance } from '../src/governance.mjs';
-import { ListenFile } from '../src/listen-config.mjs';
+import { ListenFile, updateListenFileAsync } from '../src/listen-config.mjs';
 import { Listen } from '../src/listen.mjs';
 import { createJudge } from '../src/listen-judge.mjs';
 
@@ -51,6 +51,41 @@ function fixture(t) {
   t.after(() => { fs.rmSync(dir, { recursive: true, force: true }); });
   return { ctl, post, policy, host, secret, env, calls, listen, listenFile, config, manifestPath };
 }
+
+test('an overlapping listen edit waits for the judge transaction and keeps both edits', async t => {
+  const { post, listenFile, config, manifestPath } = fixture(t);
+  const rename = fs.renameSync;
+  let interrupted = false;
+  t.mock.method(fs, 'renameSync', (from, to) => {
+    if (supportsFileReplaceRetry && to === manifestPath && !interrupted) {
+      interrupted = true;
+      throw Object.assign(new Error('sharing violation'), { code: 'EPERM' });
+    }
+    return rename(from, to);
+  });
+  const [judge, edit] = await Promise.allSettled([
+    post({ ...chat, apiKey: randomUUID() }),
+    updateListenFileAsync(listenFile.path, value => { value['*'] = 'mention'; }),
+  ]);
+  assert.equal(judge.value?.status, 200);
+  assert.equal(interrupted, supportsFileReplaceRetry);
+  assert.equal(edit.status, 'fulfilled', edit.reason?.message);
+  assert.equal(config.listenJudge.model, chat.model);
+  assert.equal(listenFile.defaultLevel(), 'mention');
+});
+
+test('a queued judge edit revalidates the revision after an earlier listen edit', async t => {
+  const { post, ctl, listenFile, config } = fixture(t);
+  const before = ctl.view();
+  const [edit, judge] = await Promise.all([
+    updateListenFileAsync(listenFile.path, value => { value['*'] = 'mention'; }),
+    post({ ...chat, apiKey: randomUUID() }, before),
+  ]);
+  assert.equal(edit.default, 'mention');
+  assert.equal(judge.status, 409);
+  assert.equal(judge.body.error, 'judge_changed');
+  assert.equal(config.listenJudge, undefined);
+});
 
 test('judge updates independently, activates native smart listening, and never echoes the secret', async t => {
   const { ctl, post, policy, env, calls, listen, listenFile, config, manifestPath, secret } = fixture(t);

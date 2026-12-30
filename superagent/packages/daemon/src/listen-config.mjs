@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { InstanceLock } from './lock.mjs';
-import { replaceFile } from './file-replace.mjs';
+import { replaceFile, serializeFileEdit } from './file-replace.mjs';
 import { parseUniqueJson } from './unique-json.mjs';
 
 // `<dataDir>/listen.json`: which group lines wake the agent, per chat. The
@@ -186,8 +186,8 @@ export function updateListenFile(file, mutate, { judge = false } = {}) {
   return editListen(file, mutate, judge, false);
 }
 
-export async function updateListenFileAsync(file, mutate, { judge = false } = {}) {
-  return editListen(file, mutate, judge, true);
+export async function updateListenFileAsync(file, mutate, options = {}) {
+  return serializeFileEdit(file, () => editListen(file, mutate, options.judge ?? false, true));
 }
 
 // Writes `"*": "mention"` into the file, creating it, when it has no `"*"`;

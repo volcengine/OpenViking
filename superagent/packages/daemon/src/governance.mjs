@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { runtimeCatalog } from './judge-runtimes.mjs';
-import { replaceFile } from './file-replace.mjs';
+import { replaceFile, serializeFileEdit } from './file-replace.mjs';
 import { JudgeSettings } from './judge-settings.mjs';
 import { InstanceLock } from './lock.mjs';
 import { parseUniqueJson } from './unique-json.mjs';
@@ -281,7 +281,9 @@ export class Governance {
     const finish = async () => {
       if (await this.readSource() !== text || this.uri !== source) fail('soul_unavailable');
       if (manifest && displayName !== current.displayName) {
-        updateManifest(manifest, value => { verify(value).displayName = displayName; });
+        await serializeFileEdit(manifest, () => updateManifest(manifest, value => {
+          verify(value).displayName = displayName;
+        }));
       }
     };
     if (isLocalSoul(source)) {

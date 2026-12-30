@@ -3040,7 +3040,7 @@ export class ActionService {
         if (keys.length === 0) delete chats[chatId];
         else chats[chatId] = keys.length === 1 && entry.level ? entry.level : entry;
         value.chats = chats;
-      }, { judge: this.listen.judge });
+      }, this.listen);
     } catch (error) {
       throw blocked('invalid_listen', `Not changed: ${error.message}. ${NO_ACTION}`);
     }

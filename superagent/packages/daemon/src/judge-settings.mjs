@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { randomUUID } from 'node:crypto';
-import { replaceFile } from './file-replace.mjs';
+import { replaceFile, serializeFileEdit } from './file-replace.mjs';
 import { updateJudgeManifest } from './deployment-manifest.mjs';
 import { createJudge } from './listen-judge.mjs';
 import { activeJudge, judgeChoices, validateChoice } from './runtime-judge.mjs';
@@ -145,6 +145,13 @@ export class JudgeSettings {
   }
 
   async save(body, controller) {
+    const { config, listenFile } = this.host;
+    requireValue(listenFile && config.manifestPath, 'judge_unavailable');
+    return serializeFileEdit(listenFile.path, () => serializeFileEdit(config.manifestPath,
+      () => this.saveLocked(body, controller)));
+  }
+
+  async saveLocked(body, controller) {
     const { config, listenFile, harness } = this.host;
     const listen = harness?.listen;
     requireValue(listen && listenFile && config.manifestPath && this.file, 'judge_unavailable');

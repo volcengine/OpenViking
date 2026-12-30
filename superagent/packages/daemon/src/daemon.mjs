@@ -59,6 +59,7 @@ import { loadSoul, rolePrompt } from './conversation-policy.mjs';
 import { TimerConnector, TimerRepository } from './timers.mjs';
 import { Onboarding } from './onboarding.mjs';
 import { OVTimerRepository } from './ov-timers.mjs';
+import { serializeFileEdit } from './file-replace.mjs';
 import { updateRuntimePreference } from './runtime-preference.mjs';
 import {
   MeetingPlugin,
@@ -439,7 +440,7 @@ export class PersonalAgentDaemon {
         // What a /runtime switch cut off, still undecided, goes on in the runtime that stays.
         resumeInterrupted: (cut) => this.decisionPolicy?.resumeInterrupted(cut) ?? null,
         persistRuntimePreference: this.config.manifestPath && this.config.instanceId
-          ? (runtime) => updateRuntimePreference(this.config, runtime)
+          ? (runtime) => serializeFileEdit(this.config.manifestPath, () => updateRuntimePreference(this.config, runtime))
           : null,
       });
       this.failurePolicy = new FailurePolicy({
@@ -821,9 +822,10 @@ export class PersonalAgentDaemon {
         ? { ok: false, text: '只有已认证的 owner 可以重置会话或修改 Runtime、模型和推理档位。' }
         : await executeCommand(command, this.agentRuntime, {
         publicView,
-        primary: (parsed) => executePrimaryCommand(parsed, {
-          event, config: this.config, connectors: this.connectors,
-        }),
+        primary: (parsed) => {
+          const apply = () => executePrimaryCommand(parsed, { event, config: this.config, connectors: this.connectors });
+          return this.config.manifestPath ? serializeFileEdit(this.config.manifestPath, apply) : apply();
+        },
         tasks: (parsed) => executeTasksCommand(parsed, { event, connectors: this.connectors, tasks: this.tasks, publicView }),
         worker: async (parsed) => {
           if (!this.tasks || !this.workerSettings) {
