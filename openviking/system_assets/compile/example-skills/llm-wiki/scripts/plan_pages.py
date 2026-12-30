@@ -102,6 +102,10 @@ def read_abstract(uri: str) -> str:
             error = {}
         if error.get("code") == "NOT_FOUND" and (error.get("details") or {}).get("type") == "index":
             return ""
+        if error.get("code") == "INVALID_ARGUMENT" and "abstract is not supported for namespace" in (
+            error.get("message") or ""
+        ):
+            return ""
         raise RuntimeError(f"ov abstract failed for {uri}: {detail}")
     try:
         payload = json.loads(result.stdout)

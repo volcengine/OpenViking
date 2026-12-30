@@ -22,19 +22,14 @@ from vikingbot.agent.tools.base import MultimodalToolResult, ToolContext
 from vikingbot.agent.tools.compile import CompileImageReadTool
 from vikingbot.agent.tools.ov_file import VikingMultiReadTool
 from vikingbot.bus.queue import MessageBus
+from vikingbot.compile import sources as compile_sources
 from vikingbot.compile.hashing import content_hash
 from vikingbot.compile.loop import CompileLoop, record_system_prompts
 from vikingbot.compile.models import CompileFailure, CompileLimits, SanitizedCompileRequest
 from vikingbot.compile.pipeline import Pipeline
 from vikingbot.compile.service import BotCompileService, _CompileProvider
 from vikingbot.compile.skill_resources import EvidenceReader
-from vikingbot.compile.sources import (
-    IMAGE_ABSTRACT_REPRESENTATION,
-    UnsupportedSource,
-    pack_source_shards,
-    read_source,
-    split_source,
-)
+from vikingbot.compile.sources import pack_source_shards, read_source, split_source
 from vikingbot.config import loader
 from vikingbot.config.schema import Config, SessionKey
 from vikingbot.integrations.langfuse import LangfuseClient
@@ -347,31 +342,20 @@ async def test_image_abstract_snapshot_preserves_worker_text_and_assignment_boun
     result = await reader.execute(source_range=image.source_id)
 
     get.assert_awaited_once_with(f"sources/{image.source_id}")
-    assert isinstance(result, str)
-    payload = json.loads(result)
-    assert payload["text"] == IMAGE_ABSTRACT and payload["representation"] == IMAGE_ABSTRACT_REPRESENTATION
-    assert payload["complete"] is True and "image" not in payload
-    stored = await pipeline.files.get(f"sources/{image.source_id}")
-    assert stored["text"] == IMAGE_ABSTRACT and stored["hash"] == content_hash(IMAGE_ABSTRACT)
-    assert stored["representation"] == IMAGE_ABSTRACT_REPRESENTATION and "image" not in stored
-    pipeline.client.stat.assert_not_awaited()
-    pipeline.client.download_bytes.assert_not_awaited()
-
+    payload, stored = json.loads(result), await pipeline.files.get(f"sources/{image.source_id}")
+    assert isinstance(result, str) and payload["text"] == stored["text"] == IMAGE_ABSTRACT and payload["representation"] == stored["representation"] == compile_sources.IMAGE_ABSTRACT_REPRESENTATION and payload["complete"] is True and stored["hash"] == content_hash(IMAGE_ABSTRACT) and "image" not in payload and "image" not in stored
+    assert not pipeline.client.stat.await_count and not pipeline.client.download_bytes.await_count
     get.reset_mock()
-    excerpt = await reader.execute(source_range=image.source_id, start_line=2, end_line=2)
-    get.assert_awaited_once_with(f"sources/{image.source_id}")
-    assert json.loads(excerpt)["excerpts"] == [{"start_line": 2, "end_line": 2, "text": "Retry limit: 7."}]
+    assert json.loads(await reader.execute(source_range=image.source_id, start_line=2, end_line=2))["excerpts"] == [{"start_line": 2, "end_line": 2, "text": "Retry limit: 7."}] and get.await_count == 1
     with pytest.raises(ValueError, match="outside this assignment"):
         await reader.execute(source_range="foreign")
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("effect,exc", [
-    (NotFoundError(URI, resource_type="index"), UnsupportedSource), (NotFoundError(URI), NotFoundError),
-    (InvalidArgumentError(f"abstract is not supported for namespace: {URI}"), UnsupportedSource),
-    (InvalidArgumentError("bad request"), InvalidArgumentError),
-    ("", UnsupportedSource), ("Image summary generation failed", UnsupportedSource),
-    ("SVG image (format not supported by VLM)", UnsupportedSource), ("Unsupported image format: invalid ICO", UnsupportedSource),
+    (NotFoundError(URI, resource_type="index"), compile_sources.UnsupportedSource), (NotFoundError(URI), NotFoundError),
+    (InvalidArgumentError(f"abstract is not supported for namespace: {URI}"), compile_sources.UnsupportedSource), (InvalidArgumentError("bad request"), InvalidArgumentError),
+    ("", compile_sources.UnsupportedSource), ("Image summary generation failed", compile_sources.UnsupportedSource), ("SVG image (format not supported by VLM)", compile_sources.UnsupportedSource), ("Unsupported image format: invalid ICO", compile_sources.UnsupportedSource),
     (RuntimeError("index unavailable"), RuntimeError),
 ])
 async def test_image_without_abstract_is_unsupported_without_reading_original(runtime, effect, exc):
@@ -379,10 +363,8 @@ async def test_image_without_abstract_is_unsupported_without_reading_original(ru
     setattr(pipeline.client.read_content, "side_effect" if isinstance(effect, Exception) else "return_value", effect)
     with pytest.raises(exc) as caught:
         await read_source(pipeline.client, URI)
-    assert exc is not UnsupportedSource or caught.value.code == "IMAGE_ABSTRACT_UNAVAILABLE"
-    pipeline.client.read_raw.assert_not_awaited()
-    pipeline.client.stat.assert_not_awaited()
-    pipeline.client.download_bytes.assert_not_awaited()
+    assert exc is not compile_sources.UnsupportedSource or caught.value.code == "IMAGE_ABSTRACT_UNAVAILABLE"
+    assert not pipeline.client.read_raw.await_count and not pipeline.client.stat.await_count and not pipeline.client.download_bytes.await_count
 
 
 @pytest.mark.asyncio
@@ -401,20 +383,12 @@ async def test_image_abstract_assignments_use_the_text_shard_budget(runtime):
     pipeline, _ = runtime
     limits = CompileLimits(shard_chars=100)
     pipeline.client.read_content.return_value = "x" * 40
-    uris = [URI.replace("diagram", str(i)) for i in range(5)]
-
-    materials = [(uri, await read_source(pipeline.client, uri)) for uri in uris]
-    batches = pack_source_shards(materials, limits)
-
-    assert [len(batch) for batch in batches] == [2, 2, 1]
-    assert all(p.representation == IMAGE_ABSTRACT_REPRESENTATION and p.image is None for b in batches for p in b)
-    assert all(0 < sum(p.input_chars for p in b) <= limits.shard_chars for b in batches)
-    pipeline.client.download_bytes.assert_not_awaited()
+    batches = pack_source_shards([(u, await read_source(pipeline.client, u)) for u in (URI.replace("diagram", str(i)) for i in range(5))], limits)
+    assert [len(b) for b in batches] == [2, 2, 1] and all(p.representation == compile_sources.IMAGE_ABSTRACT_REPRESENTATION for b in batches for p in b) and all(0 < sum(p.input_chars for p in b) <= limits.shard_chars for b in batches) and not pipeline.client.download_bytes.await_count
     abstract = "# Diagram\n\n" + "\n\n".join(f"Fact {i}: {'x' * 30}" for i in range(20))
     pipeline.client.read_content.return_value = abstract
     parts = split_source(URI, await read_source(pipeline.client, URI), 100)
-    assert len(parts) > 1 and "".join(p.content for p in parts) == abstract
-    assert all(p.representation == IMAGE_ABSTRACT_REPRESENTATION and p.uri == URI for p in parts)
+    assert len(parts) > 1 and "".join(p.content for p in parts) == abstract and all(p.representation == compile_sources.IMAGE_ABSTRACT_REPRESENTATION and p.uri == URI for p in parts)
 
 
 def test_small_sources_share_a_shard_within_the_character_budget():

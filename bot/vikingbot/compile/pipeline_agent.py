@@ -316,9 +316,7 @@ def assigned_sources(runtime, inputs, drafts) -> dict[str, citations.Source]:
     ]
     if not uris:
         uris = [
-            uri.replace("%20", " ")
-            for draft in drafts
-            for uri in _SOURCE_LINK.findall(draft)
+            citations._canonical_uri(uri) for draft in drafts for uri in _SOURCE_LINK.findall(draft)
         ]
     uris = list(dict.fromkeys(uris))
     groups: dict[str, list[str]] = {}
@@ -333,10 +331,7 @@ def assigned_sources(runtime, inputs, drafts) -> dict[str, citations.Source]:
 
 
 async def _write_bundle(runtime, root, inputs, sources) -> str | None:
-    """Write a shard's text sources into one line-numbered file, so a worker reads its shard once.
-
-    Native image sources cannot be bundled; the file names the read_evidence ID that shows each one.
-    """
+    """Write a shard's text sources into one line-numbered file, so a worker reads its shard once."""
     if not inputs or not all("id" in item for item in inputs):
         return None
     sections = []
@@ -354,11 +349,6 @@ async def _write_bundle(runtime, root, inputs, sources) -> str | None:
             continue
         if sources and uri in sources:
             header += f"\nCite it as {citations.marker(sources[uri].number)}."
-        if source.get("image"):
-            sections.append(
-                f'{header}\nImage source: view it with read_evidence(source_range="{item["id"]}").'
-            )
-            continue
         image_abstract = source.get("representation") == IMAGE_ABSTRACT_REPRESENTATION
         source_kind = "image abstract" if image_abstract else "original file"
         position = f"Lines {source['start_line']}-{source['end_line']} of the {source_kind}."
@@ -480,13 +470,7 @@ async def write_drafts(runtime, system, data, *, stage, worker, attempt_id):
         assignment["bundle"] = bundle
         readonly_paths[bundle] = f"{root}/{bundle}"
     bundle_refs = (
-        [
-            item["id"]
-            for item in inputs
-            if isinstance(item, dict)
-            and "id" in item
-            and (item.get("payload") or {}).get("media_kind") != "image"
-        ]
+        [item["id"] for item in inputs if isinstance(item, dict) and "id" in item]
         if bundle
         else ()
     )
@@ -508,15 +492,6 @@ async def write_drafts(runtime, system, data, *, stage, worker, attempt_id):
     reading = (
         "Read assignment.json with read_file, then read the whole shard bundle it names with "
         "one read_file call. "
-        + (
-            "View image sources with read_evidence. "
-            if any(
-                isinstance(item, dict)
-                and (item.get("payload") or {}).get("media_kind") == "image"
-                for item in inputs
-            )
-            else ""
-        )
         if bundle
         else "Read assignment.json and its draft_bundle once with read_file. "
         "The bundle contains all assigned Markdown drafts. "

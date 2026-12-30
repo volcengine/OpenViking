@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import re
 from bisect import bisect_right
 from dataclasses import asdict, dataclass
@@ -15,7 +14,6 @@ from openviking.parse.parsers.media.utils import get_media_type, is_degraded_ima
 from openviking.service.filesystem.service import is_binary_read_error
 from openviking.utils.compile_recovery import source_set_digest
 from openviking_cli.exceptions import InvalidArgumentError, NotFoundError
-from vikingbot.agent.tools.ov_file import VikingMultiReadTool
 from vikingbot.compile.hashing import content_hash
 from vikingbot.compile.models import CompileFailure, CompileLimits
 
@@ -38,7 +36,6 @@ class CompileSourceRange:
     source frontmatter, enclosing headings and a table header when they fit the repeat budget.
     Continuation flags identify cuts inside an oversized line or table row;
     these fragments require their adjacent ranges for complete interpretation.
-    Native images keep zero offsets and carry their original bytes and hash instead of text.
     """
 
     uri: str
@@ -50,21 +47,15 @@ class CompileSourceRange:
     context: str = ""
     continues_before: bool = False
     continues_after: bool = False
-    image: dict | None = None
-    sha256: str | None = None
     representation: str | None = None
 
     def as_assignment(self) -> dict:
-        """Attach exact text ranges or bounded references to original images."""
-        if self.image:
-            return {"uri": self.uri, "sha256": self.sha256, "media_kind": "image"}
+        """Return this range as an assignment payload."""
         return asdict(self)
 
     @property
     def input_chars(self) -> int:
         """Count source text and repeated context against the batch character budget."""
-        if self.image:
-            return len(json.dumps(self.as_assignment(), ensure_ascii=False))
         return len(self.content) + len(self.context)
 
 
@@ -150,8 +141,6 @@ def split_source(
     """
     representation = None
     if isinstance(content, CompileSourceRange):
-        if content.image:
-            return [content]
         representation = content.representation
         content = content.content
     if max_chars < 1:
@@ -240,52 +229,33 @@ def split_source(
 
 
 class SourceShards:
-    """Pack exact source ranges and image references into shards.
+    """Pack exact source ranges into shards.
 
     A shard is one Map worker's assignment. It holds at most ``shard_chars`` of source text
-    and repeated context, within the inline image limits. Sources join the open shard in
-    reading order, so small files share a worker and files of one directory stay together.
-    Original URIs remain the citation targets for all ranges.
+    and repeated context. Sources join the open shard in reading order, so small files share
+    a worker and files of one directory stay together. Original URIs remain the citation
+    targets for all ranges.
     """
 
     def __init__(self, limits: CompileLimits):
         self.limits = limits
         self.shard: list[CompileSourceRange] = []
         self.size = 0
-        self.image_count = 0
-        self.media_bytes = 0
 
-    def _fits(self, chars: int, part_bytes: int, is_image: bool) -> bool:
+    def _fits(self, chars: int) -> bool:
         """Report whether a range fits the open shard."""
-        return not self.shard or (
-            self.size + chars <= self.limits.shard_chars
-            and self.image_count + is_image <= VikingMultiReadTool._MAX_INLINE_IMAGES
-            and self.media_bytes + part_bytes <= VikingMultiReadTool._MAX_INLINE_MEDIA_BYTES
-        )
+        return not self.shard or self.size + chars <= self.limits.shard_chars
 
     def add(self, uri, content) -> list[list[CompileSourceRange]]:
         """Add one source and return every shard that filled up to make room for it."""
         closed = []
         for part in split_source(uri, content, self.limits.shard_chars):
-            chars, part_bytes = part.input_chars, 0
-            if part.image:
-                from vikingbot.agent.loop import _inline_media_bytes
-
-                part_bytes = _inline_media_bytes([{"content": [part.image]}])
-                if (
-                    chars > self.limits.shard_chars
-                    or part_bytes > VikingMultiReadTool._MAX_INLINE_MEDIA_BYTES
-                ):
-                    raise CompileFailure(
-                        "MEDIA_LIMIT", "Image exceeds the shard budget", stage="pipeline"
-                    )
-            if not self._fits(chars, part_bytes, bool(part.image)):
+            chars = part.input_chars
+            if not self._fits(chars):
                 closed.append(self.shard)
-                self.shard, self.size, self.image_count, self.media_bytes = [], 0, 0, 0
+                self.shard, self.size = [], 0
             self.shard.append(part)
             self.size += chars
-            self.image_count += bool(part.image)
-            self.media_bytes += part_bytes
         return closed
 
     def flush(self) -> list[list[CompileSourceRange]]:

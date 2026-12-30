@@ -81,11 +81,11 @@ def cited_uris(text: str) -> set[str]:
 
 
 def _canonical_uri(uri: str) -> str:
-    return uri.replace("%20", " ")
+    return uri.replace("%20", " ").replace("%28", "(").replace("%29", ")")
 
 
 def _encode_uri(uri: str) -> str:
-    return uri.replace(" ", "%20")
+    return uri.replace(" ", "%20").replace("(", "%28").replace(")", "%29")
 
 
 def _label_of(title: str, uri: str) -> str:
@@ -248,14 +248,15 @@ def resolve(text: str, sources: dict[int, Source]) -> str:
 
     def replace(match: re.Match) -> str:
         source = sources[int(match.group(1))]
-        return f"[{uri_to_num[_canonical_uri(source.uri)]}]({source.uri})"
+        return f"[{uri_to_num[_canonical_uri(source.uri)]}]({_encode_uri(source.uri)})"
 
     body = MARKER.sub(replace, body)
     tail = _rewrite_conflicts(tail, replace)
 
     def rewrite_link(match: re.Match) -> str:
         uri = _canonical_uri(match.group(2).rstrip(".,;:"))
-        return f"[{uri_to_num[uri]}]({_encode_uri(match.group(2))})"
+        num = uri_to_num.get(uri)
+        return f"[{num}]({_encode_uri(match.group(2))})" if num is not None else match.group(0)
 
     body = _NUMBERED_LINK.sub(rewrite_link, body)
     tail = _NUMBERED_LINK.sub(rewrite_link, tail)

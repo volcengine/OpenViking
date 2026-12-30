@@ -767,8 +767,7 @@ async def test_cached_map_draft_restores_skipped_sources(pipeline, tmp_path):
 
 
 async def test_merged_page_keeps_every_source_its_drafts_cite(pipeline):
-    uri = "viking://resources/source/a b.md"
-    encoded = uri.replace(" ", "%20")
+    uri, encoded = "viking://resources/source/a b.md", "viking://resources/source/a%20b.md"
     pipeline.evidence["source"] = {"uri": uri}
     pipeline.titles = {uri: "One"}
     drafts = [
@@ -1477,18 +1476,11 @@ def test_citations_preserve_conflicts_incremental_and_write_wiki(tmp_path, monke
     assert plan_mod.title_of("CMS: Working with SEO\nBody", "x.md") == "CMS: Working with SEO"
     assert plan_mod.title_of("---\ntitle: Declared\n---\nBody", "x.md") == "Declared"
     res_mod = _load_script("resolve_citations")
-    spaced, encoded = "viking://resources/with space.md", "viking://resources/with%20space.md"
-    listed = (
-        f"# T\n\nOld [1]({encoded}). New [2]({spaced}).\n\n## Sources\n\n1. [Spaced]({encoded})\n2. [Spaced]({spaced})\n\n"
-        f'<!-- CONFLICTS_CONTENT\n{{"reason":"Duplicate [2]({spaced})"}}\n-->\n'
-    )
-    listed_out = (
-        f"# T\n\nOld [1]({encoded}). New [1]({encoded}).\n\n## Sources\n\n1. [Spaced]({encoded})\n\n"
-        f'<!-- CONFLICTS_CONTENT\n{{"reason":"Duplicate [1]({encoded})"}}\n-->\n'
-    )
-    src_obj, src_dict = {1: citations.Source(1, spaced, "Spaced")}, {1: {"uri": spaced, "title": "Spaced"}}
-    assert citations.cited_uris(listed) == {spaced} and citations.to_markers(f"Old [1]({encoded}).", src_obj) == "Old [[s1]]."
-    assert citations.resolve(listed, src_obj) == res_mod.resolve(listed, src_dict) == res_mod.with_sources_list(listed, src_dict) == res_mod.normalize_sources(listed) == listed_out
+    spaced, encoded = "viking://resources/Screenshot (1).png", "viking://resources/Screenshot%20%281%29.png"
+    listed = f'# T\n\nOld [1]({encoded}). New [[s1]].\n\n## Sources\n\n1. [Shot]({encoded})\n\n<!-- CONFLICTS_CONTENT\n{{"reason":"Dup [[s1]]"}}\n-->\n'
+    listed_out = f'# T\n\nOld [1]({encoded}). New [1]({encoded}).\n\n## Sources\n\n1. [Shot]({encoded})\n\n<!-- CONFLICTS_CONTENT\n{{"reason": "Dup [1]({encoded})"}}\n-->\n'
+    src_obj, src_dict = {1: citations.Source(1, spaced, "Shot")}, {1: {"uri": spaced, "title": "Shot"}}
+    assert citations.cited_uris(listed_out) == {spaced} and citations.to_markers(f"Old [1]({encoded}).", src_obj) == "Old [[s1]]." and citations.resolve(listed, src_obj) == res_mod.resolve(listed, src_dict) == res_mod.with_sources_list(listed_out, src_dict) == res_mod.normalize_sources(listed_out) == listed_out
     assert res_mod.normalize_sources(reordered).index(f"1. [A]({a})") < (
         res_mod.normalize_sources(reordered).index(f"2. [B]({b})")
     )
@@ -1529,42 +1521,29 @@ def test_citations_preserve_conflicts_incremental_and_write_wiki(tmp_path, monke
     assert plan_mod.main() == 1
 
     root, doc = "viking://resources/release", "viking://resources/release/doc"
-    md_u, img_u, ico_u, miss_u = f"{doc}/OpenViking.md", f"{doc}/image 1.png", f"{doc}/icon.ico", f"{doc}/missing.png"
-    solo_u = f"{root}/sales_chart.png"
-    fail_u, svg_u, fmt_u, fmiss_u = f"{root}/failed.png", f"{root}/unsupported.svg", f"{root}/format.png", f"{root}/file-missing.png"
+    md_u, img_u, ico_u, solo_u = f"{doc}/OpenViking.md", f"{doc}/image 1.png", f"{doc}/icon.ico", f"{root}/sales_chart.png"
+    miss_u, fo_u, fail_u, svg_u, fmt_u, fmiss_u = (f"{root}/{n}" for n in ("missing.png", "file-only.png", "failed.png", "unsupported.svg", "format.png", "file-missing.png"))
     replies = {
-        miss_u: (1, "", json.dumps({"error": {"code": "NOT_FOUND", "details": {"type": "index"}}})),
-        fmiss_u: (1, "", json.dumps({"error": {"code": "NOT_FOUND", "details": {"type": "file"}}})),
-        fail_u: (0, json.dumps("Image summary generation failed"), ""),
-        svg_u: (0, json.dumps({"result": "SVG image (format not supported by VLM)"}), ""),
-        fmt_u: (0, json.dumps("Unsupported image format: invalid ICO"), ""),
-        ico_u: (0, json.dumps("### Image Summary\nGMV: 49M"), ""),
-        img_u: (0, json.dumps({"status": "ok", "result": "### Image Summary\nGMV: 49M"}), ""),
-        solo_u: (0, json.dumps("### Image Summary\nGMV: 49M"), ""),
+        miss_u: (1, "", json.dumps({"error": {"code": "NOT_FOUND", "details": {"type": "index"}}})), fmiss_u: (1, "", json.dumps({"error": {"code": "NOT_FOUND", "details": {"type": "file"}}})),
+        fo_u: (1, "", json.dumps({"error": {"code": "INVALID_ARGUMENT", "message": f"abstract is not supported for namespace: {fo_u}"}})),
+        fail_u: (0, json.dumps("Image summary generation failed"), ""), svg_u: (0, json.dumps({"result": "SVG image (format not supported by VLM)"}), ""), fmt_u: (0, json.dumps("Unsupported image format: invalid ICO"), ""),
+        ico_u: (0, json.dumps("### Image Summary\nGMV: 49M"), ""), img_u: (0, json.dumps({"status": "ok", "result": "### Image Summary\nGMV: 49M"}), ""), solo_u: (0, json.dumps("### Image Summary\nGMV: 49M"), ""),
     }
-
     def fake_image_ov(cmd, **kwargs):
         if cmd[:2] == ["ov", "ls"]:
-            return SimpleNamespace(returncode=0, stdout="\n".join([md_u, img_u, ico_u, solo_u, miss_u, fail_u, svg_u, fmt_u]) + "\n", stderr="")
+            return SimpleNamespace(returncode=0, stdout="\n".join([md_u, img_u, ico_u, solo_u, miss_u, fo_u, fail_u, svg_u, fmt_u]) + "\n", stderr="")
         if cmd[:2] == ["ov", "get"]:
-            if cmd[2] == md_u:
-                Path(cmd[3]).write_text("# Release\nPublish the image.")
-            return SimpleNamespace(returncode=0 if cmd[2] == md_u else 1, stdout="", stderr="" if cmd[2] == md_u else "not found")
+            return SimpleNamespace(returncode=0 if (cmd[2] == md_u and Path(cmd[3]).write_text("# Release\nPublish the image.")) else 1, stdout="", stderr="" if cmd[2] == md_u else "not found")
         return SimpleNamespace(**dict(zip(("returncode", "stdout", "stderr"), replies[cmd[4]], strict=True)))
-
     monkeypatch.setattr(plan_mod.subprocess, "run", fake_image_ov)
     with pytest.raises(RuntimeError, match=f"ov abstract failed for {fmiss_u}"):
         plan_mod.read_abstract(fmiss_u)
     monkeypatch.setattr(sys, "argv", ["p", root])
     capsys.readouterr()
     assert plan_mod.main() == 0
-    captured = capsys.readouterr()
-    docs = json.loads(captured.out)["documents"]
-    entries = docs[0]["files"]
-    assert [e["uri"] for e in entries] == [md_u, ico_u, img_u]
-    assert all(e["media_kind"] == "image" and f"Image URI: {e['uri']}\n\n### Image Summary\nGMV: 49M" in e["abstract"] for e in entries[1:])
-    assert docs[1]["id"] == solo_u and docs[1]["title"] == "sales chart.png"
-    assert all(u in captured.err for u in (miss_u, fail_u, svg_u, fmt_u)) and captured.err.count("skipped image without abstract") == 4
+    out, err = capsys.readouterr()
+    docs = json.loads(out)["documents"]
+    assert [e["uri"] for e in docs[0]["files"]] == [md_u, ico_u, img_u] and docs[1]["id"] == solo_u and docs[1]["title"] == "sales chart.png" and all(e["media_kind"] == "image" and f"Image URI: {e['uri']}\n\n### Image Summary\nGMV: 49M" in e["abstract"] for e in docs[0]["files"][1:]) and all(u in err for u in (miss_u, fo_u, fail_u, svg_u, fmt_u)) and err.count("skipped image without abstract") == 5
 
 
 @pytest.mark.asyncio
