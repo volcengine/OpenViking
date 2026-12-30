@@ -367,6 +367,18 @@ pub trait FileSystem: Send + Sync + Any {
     /// * `Error::IsADirectory` - If the path points to a directory
     async fn write(&self, path: &str, data: &[u8], offset: u64, flags: WriteFlag) -> Result<u64>;
 
+    /// Write owned bytes; wrappers forward this to avoid copying payloads into
+    /// blocking closures. Backends that do not override fall back to `write`.
+    async fn write_owned(
+        &self,
+        path: &str,
+        data: bytes::Bytes,
+        offset: u64,
+        flags: WriteFlag,
+    ) -> Result<u64> {
+        self.write(path, data.as_ref(), offset, flags).await
+    }
+
     /// Replace a file only when its full current content equals `expected`.
     ///
     /// # Arguments

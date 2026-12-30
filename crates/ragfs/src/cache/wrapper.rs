@@ -689,6 +689,21 @@ impl FileSystem for CachedFileSystem {
         Ok(written)
     }
 
+    async fn write_owned(
+        &self,
+        path: &str,
+        data: bytes::Bytes,
+        offset: u64,
+        flags: WriteFlag,
+    ) -> Result<u64> {
+        let written = self
+            .backend
+            .write_owned(path, data, offset, flags)
+            .await?;
+        self.spawn_path_invalidation(path);
+        Ok(written)
+    }
+
     async fn read_dir(
         &self,
         path: &str,

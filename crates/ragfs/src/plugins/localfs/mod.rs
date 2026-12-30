@@ -1236,6 +1236,64 @@ impl LocalFileSystem {
     }
 }
 
+/// Write bytes to a resolved local path; executed on a blocking worker.
+fn write_local_file(
+    local_path: &Path,
+    path: &str,
+    data: &[u8],
+    offset: u64,
+    flags: WriteFlag,
+) -> Result<u64> {
+    // Check if it's a directory
+    if local_path.exists() && local_path.is_dir() {
+        return Err(Error::plugin(format!("is a directory: {}", path)));
+    }
+
+    // Check if parent directory exists
+    if let Some(parent) = local_path.parent() {
+        if !parent.exists() {
+            return Err(Error::NotFound(parent.to_string_lossy().to_string()));
+        }
+    }
+
+    let mut options = fs::OpenOptions::new();
+    match flags {
+        WriteFlag::Create => {
+            options.write(true).create(true).truncate(true);
+        }
+        WriteFlag::CreateNew => {
+            options.write(true).create_new(true);
+        }
+        WriteFlag::Append => {
+            options.append(true);
+        }
+        WriteFlag::Truncate => {
+            options.write(true).truncate(true);
+        }
+        WriteFlag::None => {
+            options.write(true);
+        }
+    }
+    let mut file = options.open(local_path).map_err(|e| {
+        if e.kind() == std::io::ErrorKind::NotFound {
+            Error::NotFound(path.to_string())
+        } else if e.kind() == std::io::ErrorKind::AlreadyExists {
+            Error::AlreadyExists(path.to_string())
+        } else {
+            Error::plugin(format!("failed to open file: {}", e))
+        }
+    })?;
+
+    use std::io::{Seek, SeekFrom, Write};
+    if matches!(flags, WriteFlag::None) && offset > 0 {
+        file.seek(SeekFrom::Start(offset))
+            .map_err(|e| Error::plugin(format!("failed to seek: {}", e)))?;
+    }
+    file.write_all(data)
+        .map_err(|e| Error::plugin(format!("failed to write: {}", e)))?;
+    Ok(data.len() as u64)
+}
+
 #[async_trait]
 impl FileSystem for LocalFileSystem {
     async fn create(&self, path: &str) -> Result<()> {
@@ -1385,57 +1443,20 @@ impl FileSystem for LocalFileSystem {
         let path = path.to_string();
         let data = data.to_vec();
 
-        Self::run_data_io(move || {
-            // Check if it's a directory
-            if local_path.exists() && local_path.is_dir() {
-                return Err(Error::plugin(format!("is a directory: {}", path)));
-            }
+        Self::run_data_io(move || write_local_file(&local_path, &path, &data, offset, flags)).await
+    }
 
-            // Check if parent directory exists
-            if let Some(parent) = local_path.parent() {
-                if !parent.exists() {
-                    return Err(Error::NotFound(parent.to_string_lossy().to_string()));
-                }
-            }
+    async fn write_owned(
+        &self,
+        path: &str,
+        data: bytes::Bytes,
+        offset: u64,
+        flags: WriteFlag,
+    ) -> Result<u64> {
+        let local_path = self.resolve_path(path)?;
+        let path = path.to_string();
 
-            let mut options = fs::OpenOptions::new();
-            match flags {
-                WriteFlag::Create => {
-                    options.write(true).create(true).truncate(true);
-                }
-                WriteFlag::CreateNew => {
-                    options.write(true).create_new(true);
-                }
-                WriteFlag::Append => {
-                    options.append(true);
-                }
-                WriteFlag::Truncate => {
-                    options.write(true).truncate(true);
-                }
-                WriteFlag::None => {
-                    options.write(true);
-                }
-            }
-            let mut file = options.open(&local_path).map_err(|e| {
-                if e.kind() == std::io::ErrorKind::NotFound {
-                    Error::NotFound(path.clone())
-                } else if e.kind() == std::io::ErrorKind::AlreadyExists {
-                    Error::AlreadyExists(path.clone())
-                } else {
-                    Error::plugin(format!("failed to open file: {}", e))
-                }
-            })?;
-
-            use std::io::{Seek, SeekFrom, Write};
-            if matches!(flags, WriteFlag::None) && offset > 0 {
-                file.seek(SeekFrom::Start(offset))
-                    .map_err(|e| Error::plugin(format!("failed to seek: {}", e)))?;
-            }
-            file.write_all(&data)
-                .map_err(|e| Error::plugin(format!("failed to write: {}", e)))?;
-            Ok(data.len() as u64)
-        })
-        .await
+        Self::run_data_io(move || write_local_file(&local_path, &path, &data, offset, flags)).await
     }
 
     /// Atomically replace a local file when its current content exactly matches `expected`.

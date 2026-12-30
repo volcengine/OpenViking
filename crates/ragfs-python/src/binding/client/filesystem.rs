@@ -159,9 +159,10 @@ impl RAGFSBindingClient {
             .map_err(|error| global_policy::write_hook_error(py, error))?;
         let fs_ctx = build_fs_context(ctx);
         let top = self.top.clone();
+        let data = bytes::Bytes::from(data);
         let len = data.len();
         self.run_scoped(py, fs_ctx, move || async move {
-            top.write(&path, &data, 0, WriteFlag::Create).await
+            top.write_owned(&path, data, 0, WriteFlag::Create).await
         })
         .map_err(to_py_err)?;
 
@@ -184,9 +185,10 @@ impl RAGFSBindingClient {
             .map_err(|error| global_policy::write_hook_error(py, error))?;
         let fs_ctx = build_fs_context(ctx);
         let top = self.top.clone();
+        let data = bytes::Bytes::from(data);
         let len = data.len();
         let fut = FS_CTX.scope(fs_ctx, async move {
-            top.write(&path, &data, 0, WriteFlag::Create).await?;
+            top.write_owned(&path, data, 0, WriteFlag::Create).await?;
             Ok::<_, ragfs::core::Error>(format!("Written {} bytes", len))
         });
         self.spawn_asyncio_future(py, fut)
