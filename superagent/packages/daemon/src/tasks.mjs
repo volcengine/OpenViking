@@ -7,11 +7,12 @@ import path from 'node:path';
 import { draftRules } from './conversation-policy.mjs';
 import { chatTag, chatTypeTag, externalTag, groupExternal, metadataTag, oneLine } from './runtime-input.mjs';
 import { safeError } from './logger.mjs';
+import { conversationKeyFor } from './event.mjs';
 import { isCompactTools } from './actions/tools.mjs';
 import { emptyTrash, formatBytes, isDirectory, isDirectoryWithin, moveToTrash, scanDir, TRASH, unsavedWork } from './task-dirs.mjs';
 import { classifyWorkerFailure, refusedSetting } from './worker-settings.mjs';
 import { listedModel } from './worker-profiles.mjs';
-import { answeredQuestions, reportDelivery, reportDestination } from './task-delivery.mjs';
+import { answeredQuestions, bindParts, partBoundary, partSummary, reportDelivery, reportDestination } from './task-delivery.mjs';
 import { recentTranscript, TRANSCRIPT_FORMATS } from './worker-transcript.mjs';
 import { PROGRESS_BRIEF } from './extensions/task-progress.mjs';
 
@@ -187,6 +188,14 @@ const SCHEMA = `
     inbox_id INTEGER,
     created_at_ms INTEGER NOT NULL
   );
+  CREATE TABLE IF NOT EXISTS task_report_parts (
+    report_id INTEGER NOT NULL,
+    part INTEGER NOT NULL,
+    total INTEGER NOT NULL,
+    destination TEXT NOT NULL,
+    outbox_id INTEGER NOT NULL,
+    PRIMARY KEY (report_id, part)
+  );
   -- A task directory's clean-up: pruned_at_ms, its dependency folders were
   -- last deleted; removed_at_ms, the directory itself is gone.
   CREATE TABLE IF NOT EXISTS task_workdirs (
@@ -323,6 +332,7 @@ const INDEXES = `
   CREATE INDEX IF NOT EXISTS tasks_origin ON tasks(origin_seq);
   CREATE INDEX IF NOT EXISTS task_reports_round ON task_reports(task_id, round);
   CREATE INDEX IF NOT EXISTS task_inputs_seq ON task_inputs(seq);
+  CREATE INDEX IF NOT EXISTS task_report_parts_outbox ON task_report_parts(outbox_id);
   CREATE INDEX IF NOT EXISTS task_report_deliveries_outbox ON task_report_deliveries(outbox_id);
   CREATE INDEX IF NOT EXISTS task_rounds_thread ON task_rounds(origin_chat, origin_thread);
 `;
@@ -582,7 +592,7 @@ export class TaskManager {
   card(task, { detail = false } = {}) {
     const where = task.origin_chat ? `chat=${chatTag(metadataTag(task.origin_chat), task.origin_thread)}` : `source=${task.origin_source}`;
     const delivery = this.delivery(task);
-    const showDraft = delivery && ['offered', 'pending', 'unrelayed'].includes(delivery.state);
+    const showDraft = delivery && ['offered', 'pending', 'unrelayed', 'partial'].includes(delivery.state);
     const parts = showDraft ? this.reportParts(delivery.reportId) : [];
     const rounds = task.round > 1 ? ` (${task.round} rounds)` : '';
     // What task_create asked its worker to run on, and what a CLI refused of it.
@@ -611,7 +621,7 @@ export class TaskManager {
       ...(JSON.parse(task.artifacts_json).length ? [`artifacts: ${JSON.parse(task.artifacts_json).map(oneLine).join(', ')}`] : []),
       ...(sent ? [`sent ${new Date(sent.at).toISOString().slice(0, 16)}Z as message_id=${metadataTag(sent.messageId ?? '')}: ${oneLine(clip(sent.text, SUMMARY_CHARS))}`] : []),
       ...parts.map((part) => `${part.status === 'COMMITTED' ? 'Already sent' : 'Delivery unconfirmed'}: ${oneLine(clip(part.text, SUMMARY_CHARS))}`),
-      ...(showDraft && draft ? [`${parts.length ? 'original draft, check prior parts' : 'draft never sent'}:\n${clip(draft, PARENT_DRAFT_CHARS).split('\n').map((line) => `| ${line}`).join('\n')}`] : []),
+      ...(showDraft && draft ? [`${parts.length || delivery.parts?.confirmed ? 'original draft, check prior parts' : 'draft never sent'}:\n${clip(draft, PARENT_DRAFT_CHARS).split('\n').map((line) => `| ${line}`).join('\n')}`] : []),
       ...(task.model || task.effort ? [`worker: ${[task.runtime, task.model && `model ${task.model}`, task.effort && `effort ${task.effort}`].filter(Boolean).join(', ')}`] : []),
       `turns: ${task.turns}, updated ${new Date(task.updated_at_ms).toISOString().slice(0, 16)}Z`,
     ].join('\n');
@@ -633,10 +643,11 @@ export class TaskManager {
       if (delivery.state === 'sent') parts.push(`${what} sent ${this.ago(delivery.sent?.at ?? delivery.at)} ago${delivery.sent?.messageId ? ` as message_id=${metadataTag(delivery.sent.messageId)}` : ''}`);
       else if (delivery.state === 'silent') parts.push(`${what} not sent: you stayed silent on it`);
       else if (['sending', 'uncertain', 'failed'].includes(delivery.state)) parts.push(`${what} delivery ${delivery.state}, check receipts before retrying`);
-      else if (partial) parts.push(`${what} delivery incomplete`);
+      else if (partial || delivery.state === 'partial') parts.push(`${what} delivery incomplete`);
       else if (delivery.state === 'unrelayed') parts.push(`${what} never sent`);
       else if (delivery.state === 'settled') parts.push(`${what} handled, delivery not verified`);
       else parts.push(`${what} not sent yet`);
+      if (delivery.parts) parts.push(`${delivery.parts.confirmed} of ${delivery.parts.total} parts confirmed`);
     }
     return parts.length ? ` · ${parts.join(' · ')}` : '';
   }
@@ -652,9 +663,9 @@ export class TaskManager {
         WHERE x.task_id = r.task_id AND x.round = r.round AND x.outcome = 'handed_back')
       ORDER BY r.id DESC LIMIT 1`).get(task.id);
     if (!row) return null;
-    const { state, sent = null } = reportDelivery(this.db, row);
+    const { state, sent = null, parts } = reportDelivery(this.db, row);
     return { reportId: row.id, reportState: row.state, createdAt: row.created_at_ms, state,
-      at: row.settled_at_ms, sent };
+      at: row.settled_at_ms, sent, ...(parts && { parts: partSummary(parts) }) };
   }
 
   // requester: { id, chatId, direct } lists what one person asked for (a
@@ -745,6 +756,26 @@ export class TaskManager {
     return this.viaOutbox.get(messageId, messageId).id;
   }
 
+  // An attachment can have its own provider message ID. Use only the
+  // confirmed outbox binding, scoped to this account and conversation.
+  boundReplies(event) {
+    // Older callers without an event envelope only support the original lookup.
+    if (!event.parentId || !event.connectorInstance || !event.scopeKey) return null;
+    this.boundReply ??= this.db.prepare(`SELECT DISTINCT o.connector, o.conv_key, o.status, r.task_id
+      FROM outbox o JOIN task_reports r ON r.id IN (
+        SELECT report_id FROM task_report_deliveries WHERE outbox_id = o.id
+        UNION ALL SELECT report_id FROM task_report_parts WHERE outbox_id = o.id
+      )
+      WHERE o.remote_message_id = ?`);
+    const rows = this.boundReply.all(event.parentId);
+    // Only an unbound message may use the legacy origin lookup. A known
+    // receipt outside the current audience is not evidence for this reply.
+    if (!rows.length) return null;
+    const root = conversationKeyFor(event.connectorInstance, { tenant_id: event.tenantKey, id: event.chatId });
+    return rows.filter(row => row.status === 'SENT' && row.connector === event.connectorInstance
+      && (row.conv_key === event.scopeKey || row.conv_key === root)).map(row => row.task_id);
+  }
+
   // Cache only tokenization, never matches, authorization or task state.
   // The exact text is the key, so a changed summary takes effect immediately.
   termsFor(task) {
@@ -770,9 +801,14 @@ export class TaskManager {
     const hits = [];
     // In a thread every reply's parent is the root: only a root the agent
     // sent itself makes the reply one to its task's message.
-    const replyTask = this.taskForMessage(event.parentId, {
-      ownOnly: Boolean(event.threadRootId) && event.parentId === event.threadRootId,
-    });
+    const bound = this.boundReplies(event);
+    const replyTasks = new Set(bound);
+    if (bound === null) {
+      const id = this.taskForMessage(event.parentId, {
+        ownOnly: Boolean(event.threadRootId) && event.parentId === event.threadRootId,
+      });
+      if (id) replyTasks.add(id);
+    }
     let query;
     // The working set, and past it the tasks an exact signal names: the one
     // this line replies to and those asked in its thread, however long ago.
@@ -780,7 +816,7 @@ export class TaskManager {
     const fields = 'id, round, status, updated_at_ms';
     const details = fields + ', title, summary, ended_at_ms, origin_seq, requester_name';
     let pool;
-    if (!owner && !replyTask && !threads.length) {
+    if (!owner && !replyTasks.size && !threads.length) {
       // Without a link, only a live question waiting for this person can
       // match. A missing round still needs the legacy origin fallback below.
       this.waitingFor ??= this.db.prepare(`SELECT t.id, t.round, t.status, t.updated_at_ms FROM tasks t
@@ -797,7 +833,7 @@ export class TaskManager {
     pool ??= this.#workingRows(owner ? fields + ', title, summary' : fields);
     this.hintTask ??= this.db.prepare(`SELECT ${details} FROM tasks WHERE id=?`);
     const known = new Set(pool.map((task) => task.id));
-    for (const id of [replyTask, ...threads]) {
+    for (const id of [...replyTasks, ...threads]) {
       if (!id || known.has(id)) continue;
       const task = this.hintTask.get(id);
       if (task) { pool.push(task); known.add(id); }
@@ -817,10 +853,10 @@ export class TaskManager {
       const asked = byTask.get(task.id) ?? [this.roundOf(this.get(task.id), 1)];
       const current = asked.find((round) => round.round === task.round) ?? asked.at(-1);
       const sameChat = asked.some((round) => round.origin_chat && round.origin_chat === event.chatId);
-      if (!owner && !sameChat && replyTask !== task.id) continue;
+      if (!owner && !sameChat && !replyTasks.has(task.id)) continue;
       const reasons = [];
       let weight = 0;
-      if (replyTask === task.id) {
+      if (replyTasks.has(task.id)) {
         reasons.push('replies to its message');
         weight += 5;
       }
@@ -1832,11 +1868,12 @@ export class TaskManager {
     this.transaction(() => {
       this.setStatus(taskId, ahead ? 'queued' : STATUS_FOR[report.state] ?? 'done');
       // When new input wakes a waiting worker, its next selected report
-      // replaces the unanswered question. Never retire catch-up results.
+      // replaces the unanswered question. Never retire catch-up results
+      // or a numbered bundle that has already started.
       this.db.prepare(`UPDATE task_report_deliveries SET settled_at_ms = ?, settled_by = 'superseded'
         WHERE settled_at_ms IS NULL AND while_working = 0 AND report_id IN (
           SELECT r.id FROM task_reports r WHERE r.task_id = ? AND r.round = ? AND r.id < ?
-            AND r.state = 'needs_user'
+            AND r.state = 'needs_user' AND NOT EXISTS (SELECT 1 FROM task_report_parts p WHERE p.report_id = r.id)
         )`).run(this.now(), taskId, task.round ?? 1, report.id);
       this.db.prepare('INSERT OR IGNORE INTO task_report_deliveries(report_id, created_at_ms, while_working) VALUES (?, ?, ?)')
         .run(report.id, this.now(), ahead ? 1 : 0);
@@ -1884,7 +1921,8 @@ export class TaskManager {
   // thread can change the group's audience without tripping the thread fence.
   prepareReport(item) {
     const id = Number(RECEIPT.exec(item.receiptId)?.[1]);
-    const report = this.db.prepare(`SELECT r.*, d.offers, d.while_working FROM task_reports r
+    const report = this.db.prepare(`SELECT r.*, d.offers, d.while_working,
+      EXISTS(SELECT 1 FROM task_report_parts p WHERE p.report_id = r.id) AS has_parts FROM task_reports r
       JOIN task_report_deliveries d ON d.report_id = r.id WHERE r.id = ?`).get(id);
     if (!report) return item;
     const task = this.get(report.task_id);
@@ -1892,7 +1930,7 @@ export class TaskManager {
     const audience = this.originAudience(origin);
     if (origin.origin_chat_type === 'group') this.reportAudiences.set(id, audience);
     return { ...item, text: this.reportText(task, report, {
-      again: report.offers > 0, working: Boolean(report.while_working), audience,
+      again: report.offers > 0 || Boolean(report.has_parts), working: Boolean(report.while_working), audience,
     }) };
   }
 
@@ -2018,7 +2056,14 @@ export class TaskManager {
 
   reportReminder(task, report) {
     const parts = this.reportParts(report.id);
-    const target = `task_ids=["${task.id}"]`;
+    const target = `task_ids=["${task.id}"] report_ids=[${report.id}]`;
+    const last = partBoundary(this.db, report.id);
+    if (last) return [
+      last.status === 'SENT' && last.part < last.total
+        ? `Resume with ${target} report_part={"index":${last.part + 1},"total":${last.total}}. Keep the original destination.`
+        : `Part ${last.part} of ${last.total} is unconfirmed. Verify delivery before continuing. Do not resend or mark complete.`,
+      ...parts.map(part => quoted(part.text)),
+    ];
     if (!parts.length) return [`You were shown this report before and have not answered for ${task.id}: relay it now with ${target}, or, if a reply you already sent covers it, call stay_silent on its origin event= with ${target}.`];
     return [
       `This report is unfinished. Send only the remaining parts with ${target}. Verify uncertain deliveries before retrying. If already complete, call stay_silent with ${target} on its origin event=.`,
@@ -2085,11 +2130,12 @@ export class TaskManager {
 
   // Invoked synchronously inside the outbox reservation. A duplicate key
   // must never acquire a report that arrived after the original send.
-  bindReports(reports, { outboxId, by, final }) {
-    if (reports.some(row => row.outbox_id != null)) {
+  bindReports(reports, { part, destination, outboxId, by, final }) {
+    if (!part && reports.some(row => row.outbox_id != null)) {
       throw Object.assign(new Error('This report already has a delivery attempt. Check its receipt before taking any further action.'),
         { code: 'report_already_reserved' });
     }
+    bindParts(this.db, reports, part, destination, outboxId);
     if (!final) return 0;
     const settled = this.settleReports({ reports, by, outboxId });
     if (settled !== reports.length) {
@@ -2423,7 +2469,7 @@ export class TaskManager {
       movedFrom: this.movedFrom(task),
       refused: refusals(task),
       report: delivery ? { id: delivery.reportId, state: delivery.reportState, createdAt: delivery.createdAt,
-        delivery: delivery.state, sentAt: delivery.sent?.at ?? null } : null,
+        delivery: delivery.state, sentAt: delivery.sent?.at ?? null, ...(delivery.parts && { parts: delivery.parts }) } : null,
     };
   }
 
@@ -2465,7 +2511,11 @@ export class TaskManager {
       inputs: this.db.prepare('SELECT * FROM task_inputs WHERE task_id = ? ORDER BY id').all(task.id),
       reports: this.db.prepare(`SELECT r.*, d.inbox_id, d.settled_at_ms, d.settled_by, d.offers, d.outbox_id FROM task_reports r
         LEFT JOIN task_report_deliveries d ON d.report_id = r.id WHERE r.task_id = ? ORDER BY r.id`).all(task.id)
-        .map(row => row.state === 'progress' ? row : { ...row, delivery: reportDelivery(this.db, row).state }),
+        .map(row => {
+          if (row.state === 'progress') return row;
+          const { state, parts } = reportDelivery(this.db, row);
+          return { ...row, delivery: state, ...(parts && { parts }) };
+        }),
       children: this.db.prepare('SELECT id, title, status FROM tasks WHERE parent_id = ? ORDER BY created_at_ms').all(task.id),
       rounds: this.rounds(task.id),
       handovers: this.handovers(task.id),

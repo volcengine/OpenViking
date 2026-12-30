@@ -996,6 +996,11 @@ export class ActionService {
       caller.taskIds = taskIds;
       caller.reportIds = effectiveInput.report_ids;
       if (caller.reportIds && !taskIds.length) throw blocked('invalid_input', 'Include task_ids with report_ids.');
+      caller.reportPart = effectiveInput.report_part;
+      if (caller.reportPart && (effectiveInput.interim === true || !taskIds.length || caller.reportPart.index > caller.reportPart.total
+        || effectiveInput.card !== undefined || effectiveInput.choices !== undefined || effectiveInput.sticker !== undefined)) {
+        throw blocked('invalid_input', 'Number text or files for a named task report in order, without interim.');
+      }
       if (taskIds.length && this.tasks && name !== 'stay_silent') {
         const working = this.tasks.working(taskIds);
         if (working.length) {
@@ -1652,17 +1657,20 @@ export class ActionService {
   // final delivery, so it records no decision and leaves the temporary OnIt
   // where it is.
   interim(input, caller, fence, connector, convKey, spec) {
-    if (input.interim !== true) return false;
+    const part = input.report_part;
+    if (!part && input.interim !== true) return false;
+    if (part && spec?.approval) throw blocked('unsupported', 'Approval drafts cannot use numbered parts.');
     if (spec?.interim === false) {
       throw blocked('unsupported', 'No interim message here: this conversation takes only the result. Do not send this message at all, '
         + `with or without interim; finish the work, then give the result in one final reply. ${NO_ACTION}`);
     }
-    if (input.markdown === undefined && input.sticker === undefined) {
+    if (!part && input.markdown === undefined && input.sticker === undefined) {
       throw blocked('invalid_input', `Only text and stickers can be interim: send this file, card or choices again without interim. ${NO_ACTION}`);
     }
     if (connector !== fence.connector_instance || !convKey || convKey !== fence.conv_key) {
       throw blocked('invalid_input', `An interim message goes only where decision_id is: the same chat, and inside its thread when it has one (reply to its message_id=). ${NO_ACTION}`);
     }
+    if (part && part.index === part.total) return false;
     caller.trace.interim = true;
     return true;
   }
@@ -1742,7 +1750,7 @@ export class ActionService {
   }
 
   async deliver({
-    caller, connector, action, input, key, reportKey, summary, journalText, scope, fence = null, inboundSeq = null, metadata = {}, final = true,
+    caller, connector, action, input, key, reportKey, summary, journalText, scope, fence = null, inboundSeq = null, metadata = {}, final = true, canonical,
   }) {
     // Preparing the content may have awaited (a mention lookup), and a newer
     // message or a runtime switch could have landed meanwhile. Re-check right
@@ -1768,6 +1776,7 @@ export class ActionService {
     // An approval card or numbered draft goes to the owner. The later
     // approval is the only action that may send the mail itself.
     const by = metadata.approval ? 'notify_owner' : caller.trace.tool;
+    const part = caller.reportPart;
     const canSettle = caller.authority && fence && SETTLING.has(by);
     const select = this.tasks && canSettle && (final || caller.taskIds?.length);
     const reportScope = { ...scope, connector, decisionScope: fence?.scope_key,
@@ -1778,7 +1787,7 @@ export class ActionService {
       seqs: (caller.covers ?? [fence]).map(row => row.seq),
     }) : [];
     const reportIds = reports.map(row => row.id);
-    // A retry can drop the task IDs or caller's optional label.
+    // A retry can drop the task IDs, part number or caller's optional label.
     if (canSettle && uncertainReportReply(this.store.db, {
       connector, key, reportKey, reportIds, named: Boolean(caller.taskIds?.length),
       action, input, inboundSeq, convKey: scope.convKey ?? null,
@@ -1786,14 +1795,20 @@ export class ActionService {
       throw blocked('uncertain_not_retried', `This report may already have arrived. Verify delivery before proceeding. ${NO_ACTION}`);
     }
     if (reportIds.length) metadata = { ...metadata, reportKey };
-    if (metadata.interim && reportIds.length) {
+    let destination;
+    if (part) {
+      if (!reports.length) throw blocked('invalid_input', 'No matching task report for this part.');
+      destination = actionKey(reportIds, connector, scope.convKey, scope.chatId, scope.owner, action, input.message_id, input.reply_in_thread);
+      key = actionKey('numbered-report', destination, part.index, part.total, canonical);
+      metadata = { ...metadata, reportPart: part };
+    } else if (metadata.interim && reportIds.length) {
       key = actionKey('report-part', reportIds, connector, scope.convKey, action, input);
     }
     if (metadata.interim && reportIds.length) metadata = { ...metadata, reportIds };
     // Keep the ordinary key for a retry with or without task_ids. Only
     // disambiguate a known sibling. An unbound reply can predate the
     // report and must neither be sent twice nor acquire it retroactively.
-    if (final && caller.taskIds?.length && reportIds.length) {
+    if (!part && final && caller.taskIds?.length && reportIds.length) {
       const prior = this.store.db.prepare(`SELECT o.id FROM outbox o
         WHERE o.connector = ? AND o.idempotency_key = ? AND EXISTS (
           SELECT 1 FROM task_report_deliveries d WHERE d.outbox_id = o.id
@@ -1807,7 +1822,7 @@ export class ActionService {
       chatId: scope.chatId ?? null, threadId: scope.threadId ?? null, convKey: scope.convKey ?? null,
       inboundSeq, runtimeToken: caller.authority ?? null, metadata,
       onReserve: reports.length ? (outboxId) => {
-        settled = this.tasks.bindReports(reports, { outboxId, by, final });
+        settled = this.tasks.bindReports(reports, { part, destination, outboxId, by, final });
         if (settled) this.settleDecision(caller, fence, final, { required: true });
       } : null,
     });
@@ -1908,7 +1923,7 @@ export class ActionService {
         caller, connector, action: 'message.send',
         input: { chat_id: input.chat_id, content: content.payload },
         ...this.deliveryKeys(input.idempotency_key, 'send', connector, deliveryRef(fence), deliveryRef(responseTo), input.chat_id, content.canonical),
-        summary: content.summary, journalText: content.journalText,
+        summary: content.summary, journalText: content.journalText, canonical: content.canonical,
         scope: { chatId: input.chat_id, convKey },
         fence,
         inboundSeq: responseTo.seq,
@@ -1931,17 +1946,23 @@ export class ActionService {
     this.authorize(fence, { toOwner: true });
     this.authorizeTimerDelivery(fence, { connector, action: 'message.send', toOwner: true });
     const responseTo = this.attribution(caller, input.response_to_id, fence);
+    const part = caller.reportPart;
+    if (part && this.actionSpec(connector, 'message.send', null)?.interim === false) {
+      throw blocked('unsupported', 'This destination accepts a single result only.');
+    }
+    const interim = Boolean(part && part.index < part.total);
     const content = await this.content(input, connector, 'message.send', { chatId: null, fence, caller, answerer: owner.id });
     try {
       const result = await this.deliver({
         caller, connector, action: 'message.send',
         input: { ...owner.target, content: content.payload },
         ...this.deliveryKeys(input.idempotency_key, 'notify', connector, deliveryRef(fence), deliveryRef(responseTo), owner.id, content.canonical),
-        summary: content.summary, journalText: content.journalText,
+        summary: content.summary, journalText: content.journalText, canonical: content.canonical,
         scope: { owner: owner.id },
         fence,
         inboundSeq: responseTo.seq,
-        metadata: { notify: 'owner', decisionEvent: fence.event_id },
+        metadata: { notify: 'owner', decisionEvent: fence.event_id, ...(interim && { interim: true }) },
+        final: !interim,
       });
       const warning = this.rememberCard(content, result, { connector, chatId: null, seen: [fence] });
       return this.deliveryResult(result, `notification to the owner on ${connector}`, warning);
@@ -1966,7 +1987,12 @@ export class ActionService {
     // The reply lands where its target is. A target outside any chat (a mail)
     // has no chat: it never borrows the decision's.
     const chatId = target ? target.chat_id : fence.chat_id;
-    const interim = this.interim(input, caller, fence, connector, target?.conv_key ?? null, spec);
+    // A numbered reply to a thread root lands inside the thread. Keep
+    // the actual target for reportDestination and for the receipt key.
+    const toRoot = caller.reportPart && inThread && fence.thread_id && !target?.thread_id
+      && input.message_id === fence.thread_root_id && target?.chat_id === fence.chat_id
+      && target.conv_key === conversationKeyFor(connector, { id: chatId, tenant_id: fence.tenant_key });
+    const interim = this.interim(input, caller, fence, connector, toRoot ? fence.conv_key : target?.conv_key ?? null, spec);
     this.authorizeTimerDelivery(fence, { connector, action: 'message.reply', chatId });
     if (spec.approval) return this.proposeReply(input, caller, connector, fence);
     this.authorize(fence);
@@ -1978,7 +2004,7 @@ export class ActionService {
         input: { message_id: input.message_id, content: content.payload, reply_in_thread: inThread },
         ...this.deliveryKeys(input.idempotency_key, 'reply', connector, deliveryRef(fence), deliveryRef(responseTo),
           input.message_id, inThread, content.canonical),
-        summary: content.summary, journalText: content.journalText,
+        summary: content.summary, journalText: content.journalText, canonical: content.canonical,
         scope: { chatId, threadId: target?.thread_id ?? null, convKey: target ? target.conv_key : responseTo.conv_key,
           messageId: input.message_id, unknown: !target,
           requiresThread: Boolean(target?.thread_id && this.manifest(connector)?.name === 'lark') },

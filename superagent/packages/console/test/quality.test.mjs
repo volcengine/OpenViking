@@ -814,16 +814,18 @@ test('separates first reply, confirmed report and completion of every item witho
   db.exec(`CREATE TABLE task_rounds(task_id,round,origin_seq,opened_at_ms,ended_at_ms,outcome);
     CREATE TABLE task_reports(id,task_id,round,state,created_at_ms);
     CREATE TABLE task_report_deliveries(report_id,outbox_id,settled_by);
+    CREATE TABLE task_report_parts(report_id,part,total,outbox_id);
     ALTER TABLE outbox ADD COLUMN created_at_ms;
     INSERT INTO task_rounds VALUES ('a',1,1,110,420,'done'),('b',1,1,130,450,'done'),('c',1,2,160,500,'done');
     INSERT INTO task_reports VALUES (1,'a',1,'done',410),(2,'b',1,'done',440),(3,'c',1,'done',490);
-    INSERT INTO task_report_deliveries VALUES (1,2,'reply_message'),(2,3,'reply_message'),(3,4,'reply_message');
+    INSERT INTO task_report_deliveries VALUES (1,2,'reply_message'),(2,3,'reply_message'),(3,NULL,NULL);
     INSERT INTO outbox VALUES (1,1,'message.reply','SENT',130,120),
       (2,1,'message.reply','SENT',610,510),(3,1,'message.reply','SENT',810,710),
       (4,2,'message.reply','UNCERTAIN',NULL,550);
     ALTER TABLE connector_events ADD COLUMN conv_key DEFAULT 'room';
     ALTER TABLE outbox ADD COLUMN caller DEFAULT 'agent';
     ALTER TABLE outbox ADD COLUMN conv_key DEFAULT 'room';
+    INSERT INTO task_report_parts VALUES (3,1,2,4);
     INSERT INTO activities VALUES (9,'task.turn_started',NULL,NULL,210,'{"task":"a","round":1}');`);
   db.close();
   const data = await qualityReader({start:0,end:10000})(agent,1);
@@ -852,7 +854,9 @@ test('missing delivery evidence cannot turn an owner notice or an unknown outcom
   assert.deepEqual(latency.firstResult,{count:1,p50:600,p95:600});
   assert.deepEqual(latency.complete,{count:0,p50:null,p95:null});
   for (const change of [
-    'ALTER TABLE task_report_deliveries DROP COLUMN settled_by',
+    `CREATE TABLE cognition_journal(dedupe_key TEXT UNIQUE,detail_json);
+     INSERT INTO cognition_journal VALUES ('outbox:1','{"reportPart":{"index":2,"total":2}}')`,
+    'DROP TABLE cognition_journal; ALTER TABLE task_report_deliveries DROP COLUMN settled_by',
     'ALTER TABLE outbox DROP COLUMN sent_at_ms','ALTER TABLE outbox RENAME TO archived_outbox']) {
     db.exec(change);
     const historical = await read();
@@ -894,6 +898,35 @@ test('a later receipt does not complete a round with another outstanding report'
   assert.deepEqual(cells.slice(-3), ['—', '—', '—']);
 });
 
+test('the last part alone cannot confirm a result when an earlier receipt is missing', async t => {
+  const { db, agent } = fixture(t);
+  db.exec(`CREATE TABLE task_rounds(task_id,round,origin_seq,opened_at_ms,ended_at_ms,outcome);
+    CREATE TABLE task_reports(id,task_id,round,state,created_at_ms);
+    CREATE TABLE task_report_deliveries(report_id,outbox_id,settled_by);
+    CREATE TABLE task_report_parts(report_id,part,total,outbox_id,destination);
+    INSERT INTO task_rounds VALUES ('a',1,1,110,420,'done'),('b',1,2,120,420,'done');
+    INSERT INTO task_reports VALUES (1,'a',1,'done',410),(2,'b',1,'done',410);
+    INSERT INTO task_report_deliveries VALUES (1,2,'reply_message'),(2,4,'reply_message');
+    INSERT INTO task_report_parts VALUES (1,1,2,1,'A'),(1,2,2,2,'A'),(2,1,2,3,'B'),(2,2,2,4,'B');
+    INSERT INTO outbox VALUES (2,1,'message.reply','SENT',610),(3,2,'message.reply','SENT',550),(4,2,'message.reply','SENT',700);`);
+  const data = await qualityReader({start:0,end:10000})(agent,1);
+  assert.deepEqual(data.latency.complete,{count:1,p50:680,p95:680});
+  assert.equal(data.latency.firstResult.count,1);
+  async function incomplete(change,uncertain=false) {
+    db.exec(change);
+    const historical = await qualityReader({start:0,end:10000})(agent,1);
+    assert.equal(historical.latency.complete.count,0,change);
+    assert.equal(historical.latency.firstResult.count,0,change);
+    assert.equal(historical.rows.some(r => r.seq === 2 && r.flags.reportUncertain),uncertain,change);
+  }
+  await incomplete(`CREATE TABLE cognition_journal(dedupe_key TEXT UNIQUE,detail_json);
+    INSERT INTO cognition_journal VALUES ('outbox:3','{"notify":"owner"}')`);
+  await incomplete("DROP TABLE cognition_journal; UPDATE outbox SET status='UNCERTAIN' WHERE id=3",true);
+  await incomplete("UPDATE outbox SET status='SENT',sent_at_ms=NULL WHERE id=3");
+  await incomplete("UPDATE outbox SET sent_at_ms=550 WHERE id=3; ALTER TABLE task_report_parts DROP COLUMN destination");
+  await incomplete("ALTER TABLE task_report_parts DROP COLUMN report_id");
+});
+
 test('late delivery of an earlier result controls completion even when the newer result was sent first', async t => {
   const { db, agent } = fixture(t);
   db.exec(`CREATE TABLE task_rounds(task_id,round,origin_seq,opened_at_ms,ended_at_ms,outcome);
@@ -908,6 +941,42 @@ test('late delivery of an earlier result controls completion even when the newer
   assert.equal(data.latency.firstResult.p50,600);
   assert.equal(data.latency.complete.p50,1900000);
   assert.ok(data.rows.find(row => row.seq === 1)?.flags.finalSlow);
+});
+
+test('one outbox receipt or inconsistent destinations cannot prove a multipart delivery', async t => {
+  const { db, agent } = fixture(t);
+  db.exec(`CREATE TABLE task_rounds(task_id,round,origin_seq,opened_at_ms,ended_at_ms,outcome);
+    CREATE TABLE task_reports(id,task_id,round,state,created_at_ms);
+    CREATE TABLE task_report_deliveries(report_id,outbox_id,settled_by);
+    CREATE TABLE task_report_parts(report_id,part,total,outbox_id,destination);
+    INSERT INTO task_rounds VALUES ('a',1,1,110,420,'done'),('b',1,2,130,430,'done');
+    INSERT INTO task_reports VALUES (1,'a',1,'done',410),(2,'b',1,'done',420);
+    INSERT INTO task_report_deliveries VALUES (1,1,'reply_message'),(2,3,'reply_message');
+    INSERT INTO task_report_parts VALUES (1,1,2,1,'A'),(1,2,2,1,'A'),(2,1,2,2,'B'),(2,2,2,3,'C');
+    INSERT INTO outbox VALUES (1,1,'message.reply','SENT',610),(2,2,'message.reply','SENT',630),
+      (3,2,'message.reply','SENT',680);`);
+  db.close();
+  const data = await qualityReader({start:0,end:10000})(agent,1);
+  assert.equal(data.latency.complete.count,0);
+  assert.equal(data.latency.firstResult.count,0);
+});
+
+test('a lone numbered receipt and a gap filled with a fractional part are not complete results', async t => {
+  const { agent, db } = fixture(t);
+  db.exec(`CREATE TABLE task_rounds(task_id,round,origin_seq,opened_at_ms,ended_at_ms,outcome);
+    CREATE TABLE task_reports(id,task_id,round,state,created_at_ms);
+    CREATE TABLE task_report_deliveries(report_id,outbox_id,settled_by);
+    CREATE TABLE task_report_parts(report_id,part,total,outbox_id,destination);
+    INSERT INTO task_rounds VALUES ('a',1,1,110,420,'done'),('b',1,2,130,430,'done');
+    INSERT INTO task_reports VALUES (1,'a',1,'done',410),(2,'b',1,'done',420);
+    INSERT INTO task_report_deliveries VALUES (1,1,'reply_message'),(2,4,'reply_message');
+    INSERT INTO task_report_parts VALUES (1,1,1,1,'A'),(2,1,3,2,'B'),(2,1.5,3,3,'B'),(2,3,3,4,'B');
+    INSERT INTO outbox VALUES (1,1,'message.reply','SENT',610),(2,2,'message.reply','SENT',630),
+      (3,2,'message.reply','SENT',680),(4,2,'message.reply','SENT',700);`);
+  db.close();
+  const data = await qualityReader({start:0,end:10000})(agent,1);
+  assert.equal(data.latency.complete.count,0);
+  assert.equal(data.latency.firstResult.count,0);
 });
 
 test('first reply and slow alerts ignore private sends identified by either journal or ledger', async t => {

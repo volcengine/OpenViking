@@ -626,7 +626,8 @@ The console measures assignment, queue, execution, relay and transport
 times per round where timestamps exist. Completion requires confirmed results
 for every observed, non-returned item in the window. Owner notices do not
 qualify. The task timeline still shows the status of a bound owner notice.
-The slow-reply rule uses the same first
+Numbered deliveries require a distinct confirmed receipt for every
+part at the same destination. The slow-reply rule uses the same first
 substantive reply as the latency table. It flags replies sent at least
 two minutes after receipt.
 
@@ -800,6 +801,22 @@ router. The report ID is the idempotency key; consuming the inbox row does not
 erase its receipt. Failed writes retry automatically and pending deliveries are
 recovered at startup, without rerunning the worker. Task reports in the inbox
 do not expire under the incoming-event age limit.
+
+For a sequence of requested text or file deliveries, set `report_part`
+(`index` from 1 to `total`, 2–100 parts) with the same named reports and
+destination throughout. Do not also set `interim`. Each reservation records
+a row in `task_report_parts` in the outbox transaction. The key includes the
+canonical content (file name and digest for local files), report set, target
+and position. An identical retry reuses its receipt. Changing content, skipping
+a position or advancing without success fails before connector invocation.
+A restart can offer the next item after a confirmed part. The worker's
+artifact list grants no send permission.
+
+Only a confirmed receipt allows the next part. For a Lark thread root,
+keep the reply in the authorized thread. Check a pending or uncertain
+receipt before continuing. The daemon retains earlier parts after a
+restart and shows the next number to the router. Reconcile incomplete
+sequences before using an older daemon.
 
 A final delivery or `stay_silent` settles only the selected reports. Use
 `task_ids` for a shared request, even if only one worker has finished.

@@ -223,6 +223,17 @@ const TASK_IDS = {
     description: 'The tasks whose [task report] this delivery relays or settles (task= values). Only for reports; leave it out otherwise.' },
 };
 
+const REPORT_DELIVERY = {
+  ...TASK_IDS,
+  report_part: {
+    ...schema({
+      index: { type: 'integer', minimum: 1, maximum: 100 },
+      total: { type: 'integer', minimum: 2, maximum: 100 },
+    }, ['index', 'total']),
+    description: 'For a multipart report with task_ids, number each requested text or file from 1 to total. Wait for each success. Only the last closes the report. Omit interim.',
+  },
+};
+
 export const TOOLS = [
   {
     name: 'send_message',
@@ -235,7 +246,7 @@ export const TOOLS = [
       ...CONTENT_PROPERTIES, ...MENTIONS,
       ...DELIVERY_FIELDS, idempotency_key: IDEMPOTENCY, ...INTERIM,
     }, ['chat_id', 'decision_id']),
-    workersInput: TASK_IDS,
+    workersInput: REPORT_DELIVERY,
     annotations: WRITE,
   },
   {
@@ -251,7 +262,7 @@ export const TOOLS = [
       ...CONTENT_PROPERTIES,
       ...DELIVERY_FIELDS, idempotency_key: IDEMPOTENCY,
     }, ['decision_id']),
-    workersInput: TASK_IDS,
+    workersInput: REPORT_DELIVERY,
     annotations: WRITE,
   },
   {
@@ -266,7 +277,7 @@ export const TOOLS = [
       reply_in_thread: { type: 'boolean', default: false, description: 'Lark and Slack: reply inside the message thread. Set it on every reply to a message that has thread=.' },
       ...DELIVERY_FIELDS, idempotency_key: IDEMPOTENCY, ...INTERIM,
     }, ['message_id', 'decision_id']),
-    workersInput: TASK_IDS,
+    workersInput: REPORT_DELIVERY,
     annotations: WRITE,
   },
   {
