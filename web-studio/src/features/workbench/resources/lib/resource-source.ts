@@ -5,7 +5,17 @@ export type RemoteResourceTypeSelection =
   'auto' | Exclude<RemoteResourceKind, 'unknown' | 'webFeed'>
 
 const FEISHU_HOST_SUFFIXES = ['feishu.cn', 'larksuite.com', 'larkoffice.com']
-const FEISHU_PATH_PREFIXES = ['docx', 'wiki', 'sheets', 'base']
+const FEISHU_DOC_PATH_TYPES = [
+  'doc',
+  'docs',
+  'docx',
+  'wiki',
+  'sheets',
+  'base',
+  'mindnote',
+  'mindnotes',
+  'slides',
+]
 const CODE_HOSTS = new Set([
   'github.com',
   'gitlab.com',
@@ -56,11 +66,18 @@ function hasHostSuffix(host: string, suffix: string): boolean {
 
 function looksLikeFeishuUrl(url: URL): boolean {
   const host = url.hostname.toLowerCase().replace(/\.$/, '')
-  const firstPathSegment = url.pathname.split('/').filter(Boolean)[0]
-  return (
-    FEISHU_HOST_SUFFIXES.some((suffix) => hasHostSuffix(host, suffix)) &&
-    FEISHU_PATH_PREFIXES.includes(firstPathSegment)
-  )
+  if (!FEISHU_HOST_SUFFIXES.some((suffix) => hasHostSuffix(host, suffix))) {
+    return false
+  }
+  // Align with backend FeishuAccessor._is_feishu_url path rules.
+  const segments = url.pathname.split('/').filter(Boolean)
+  if (segments.length < 2) return false
+  const [first, second] = segments
+  if (first === 'file') return true
+  if (first === 'drive' && second === 'folder' && segments.length >= 3) {
+    return true
+  }
+  return FEISHU_DOC_PATH_TYPES.includes(first)
 }
 
 function looksLikeWebFeed(url: URL): boolean {

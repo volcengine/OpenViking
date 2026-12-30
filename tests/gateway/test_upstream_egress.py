@@ -12,7 +12,7 @@ import pytest
 import pytest_asyncio
 from aiohttp import ClientSession, web
 from aiohttp.test_utils import RawTestServer
-from conftest import serve_gateway
+from conftest import MANAGER, serve_gateway
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
@@ -27,7 +27,7 @@ from openviking_gateway.host_metrics import HEADER
 from openviking_gateway.models import routable
 
 CHAT = {"model": "model", "messages": [{"role": "user", "content": "Hello there"}]}
-ADMIN = {"X-API-Key": "admin-key"}
+ADMIN = {"X-API-Key": "admin-key", **MANAGER}
 
 
 @pytest.mark.parametrize("mode", ["any", "public"])

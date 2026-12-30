@@ -210,13 +210,17 @@ curl -G "http://localhost:1933/api/v1/fs/attrs" \
     "uri": "viking://resources/docs/api.md",
     "context_type": "resource",
     "attrs": {
-      "tags": ["team=search", "env=prod"]
+      "tags": ["team=search", "env=prod"],
+      "metadata": {
+        "__file_info": {"size": 1024, "created_by": "u_alice", "updated_by": "u_alice"},
+        "doc_id": "biz-1"
+      }
     }
   }
 }
 ```
 
-**Response fields**: `uri` (canonical URI), `context_type` (`resource`, `memory`, `skill`, etc.), `attrs.tags` (explicit `k=v` retrieval tags), `attrs.metadata` (non-indexed external metadata, including internal keys), and `attrs.memory` (memory files only: `MEMORY_FIELDS` metadata with content removed). Errors: `403 PERMISSION_DENIED`, `404 NOT_FOUND`.
+**Response fields**: `uri` (canonical URI), `context_type` (`resource`, `memory`, `skill`, etc.), `attrs.tags` (explicit `k=v` retrieval tags), `attrs.metadata` (structured vector index metadata containing internal `__*` keys and external keys), and `attrs.memory` (memory files only: `MEMORY_FIELDS` metadata with content removed). Errors: `403 PERMISSION_DENIED`, `404 NOT_FOUND`.
 
 **SDK**: Python `client.attrs(uri)` · TypeScript `client.attrs(uri)` · Go `client.Attrs(ctx, uri)`
 

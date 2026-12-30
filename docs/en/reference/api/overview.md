@@ -332,7 +332,7 @@ Catalog of all routes mounted by `openviking-server`. Each heading links to its 
 
 ### [Gateway Management](gateway.md)
 
-Embedded gateways share the server port; standalone gateways use their own port. OpenViking API keys scope account access; changing upstreams/profiles also requires the gateway management key when configured.
+Embedded gateways share the server port; standalone gateways use their own port. OpenViking API keys scope account access; changing upstreams/profiles requires the gateway management key, except in keyless local dev mode.
 
 | Method | Path | Description |
 |---|---|---|

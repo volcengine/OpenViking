@@ -206,13 +206,7 @@ export function useVlmImport({
       onSuccess?.(next)
       await invalidate('upstreams')
     },
-    onError: (error) => {
-      onError?.(error)
-      // A stale /access offered the import; the refreshed one hides it.
-      return toGatewayError(error).reason === 'vlm_import_forbidden'
-        ? invalidate('access')
-        : undefined
-    },
+    onError,
   })
   return { importer, result, dismiss: () => setResult(null) }
 }

@@ -210,13 +210,17 @@ curl -G "http://localhost:1933/api/v1/fs/attrs" \
     "uri": "viking://resources/docs/api.md",
     "context_type": "resource",
     "attrs": {
-      "tags": ["team=search", "env=prod"]
+      "tags": ["team=search", "env=prod"],
+      "metadata": {
+        "__file_info": {"size": 1024, "created_by": "u_alice", "updated_by": "u_alice"},
+        "doc_id": "biz-1"
+      }
     }
   }
 }
 ```
 
-**返回字段**：`uri`（规范 URI）、`context_type`（`resource`、`memory`、`skill` 等）、`attrs.tags`（显式 `k=v` 检索标签）、`attrs.metadata`（非索引外部元数据，包含内部键）以及 `attrs.memory`（仅记忆文件：去除正文后的 `MEMORY_FIELDS` 元数据）。常见错误：`403 PERMISSION_DENIED`、`404 NOT_FOUND`。
+**返回字段**：`uri`（规范 URI）、`context_type`（`resource`、`memory`、`skill` 等）、`attrs.tags`（显式 `k=v` 检索标签）、`attrs.metadata`（向量索引结构化元数据，包含内部 `__*` 键与外部键）以及 `attrs.memory`（仅记忆文件：去除正文后的 `MEMORY_FIELDS` 元数据）。常见错误：`403 PERMISSION_DENIED`、`404 NOT_FOUND`。
 
 **SDK**：Python `client.attrs(uri)` · TypeScript `client.attrs(uri)` · Go `client.Attrs(ctx, uri)`
 
