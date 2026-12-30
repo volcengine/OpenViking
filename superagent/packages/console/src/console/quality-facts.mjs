@@ -21,21 +21,55 @@ function hasJournalDetail(columns) {
 }
 
 // Quality measures replies to the requester. Task history also shows private deliveries.
+export function reportMessageSql(columns,{alias='o',final=false,timeline=false}={}) {
+  const checks = [`coalesce(${alias}.action,'') IN ('message.reply','message.send')`];
+  if (hasJournalDetail(columns)) {
+    // A journaled numbered send cannot prove delivery without its binding.
+    // Keep unknown or failed attempts visible even if the ledger is missing.
+    let unbound = '';
+    if (final) {
+      const parts = columns('task_report_parts');
+      const bound = parts.has('report_id') && parts.has('outbox_id')
+        ? `EXISTS (SELECT 1 FROM task_report_parts x WHERE x.report_id=p.id AND x.outbox_id=${alias}.id)` : '0';
+      unbound = `OR (${alias}.status='SENT' AND json_type(j.detail_json,'$.reportPart') IS NOT NULL AND NOT ${bound})`;
+    }
+    const owner = timeline ? '0' : "json_extract(j.detail_json,'$.notify')='owner'";
+    checks.push(`NOT EXISTS (SELECT 1 FROM cognition_journal j WHERE j.dedupe_key='outbox:'||${alias}.id
+      AND CASE WHEN json_valid(j.detail_json) THEN ${owner} ${unbound} END)`);
+  }
+  return checks.join(' AND ');
+}
+
+// Queries alias the report as p, delivery as d and final outbox row as o. A SENT
+// final attempt proves a whole result only with every numbered receipt.
+// Keep pre-parts databases readable without referencing a missing table.
 export function reportStatusSql(columns,{timeline=false}={}) {
+  const parts = columns('task_report_parts');
   const delivery = columns('task_report_deliveries');
-  const invalid = ["coalesce(o.action,'') NOT IN ('message.reply','message.send')"];
-  if (delivery.has('settled_by')) {
-    const owner = timeline ? " OR (coalesce(d.settled_by,'')='notify_owner' AND o.action='message.send')" : '';
-    invalid.push(`NOT (coalesce(d.settled_by,'') IN ('reply_message','send_message')${owner})`);
-  }
-  if (!timeline && hasJournalDetail(columns)) {
-    invalid.push(`EXISTS (SELECT 1 FROM cognition_journal j WHERE j.dedupe_key='outbox:'||o.id
-      AND CASE WHEN json_valid(j.detail_json) THEN json_extract(j.detail_json,'$.notify')='owner' END)`);
-  }
+  const invalid = ['o.sent_at_ms IS NULL OR p.created_at_ms IS NULL OR o.sent_at_ms<p.created_at_ms'];
+  const owner = timeline ? " OR (coalesce(d.settled_by,'')='notify_owner' AND o.action='message.send')" : '';
+  const route = delivery.has('settled_by')
+    ? `coalesce(d.settled_by,'') IN ('reply_message','send_message')${owner}` : '1';
   if (delivery.has('ready')) invalid.push('d.ready IS NOT 1');
-  return `CASE WHEN ${invalid.join(' OR ')} THEN NULL
-    WHEN o.status='SENT' AND (o.sent_at_ms IS NULL OR p.created_at_ms IS NULL OR o.sent_at_ms<p.created_at_ms)
-      THEN NULL ELSE o.status END`;
+  if (parts.size) invalid.push(incompletePartsSql(parts,columns,timeline));
+  return `CASE WHEN NOT (${route}) OR NOT (${reportMessageSql(columns,{final:true,timeline})}) THEN NULL
+    WHEN o.status='SENT' AND (${invalid.join(' OR ')}) THEN NULL ELSE o.status END`;
+}
+
+function incompletePartsSql(parts,columns,timeline) {
+  if (!parts.has('report_id')) return '1';
+  const canVerify = ['part','total','outbox_id','destination'].every(field => parts.has(field));
+  const incomplete = canVerify ? `LEFT JOIN outbox receipt ON receipt.id=x.outbox_id
+    WHERE x.report_id=p.id GROUP BY x.report_id
+    HAVING COUNT(*)<2 OR MIN(x.part)<>1 OR MAX(x.part)<>COUNT(*) OR COUNT(DISTINCT x.part)<>COUNT(*)
+      OR SUM(CASE WHEN x.part=CAST(x.part AS INTEGER) THEN 1 ELSE 0 END)<>COUNT(*)
+      OR COUNT(x.total)<>COUNT(*) OR MIN(x.total)<>COUNT(*) OR MAX(x.total)<>COUNT(*)
+      OR COUNT(DISTINCT x.outbox_id)<>COUNT(*)
+      OR COUNT(x.destination)<>COUNT(*) OR MIN(length(x.destination))=0 OR COUNT(DISTINCT x.destination)<>1
+      OR COUNT(*)<>SUM(CASE WHEN receipt.status='SENT' AND ${reportMessageSql(columns,{alias:'receipt',timeline})}
+        AND receipt.sent_at_ms BETWEEN p.created_at_ms AND o.sent_at_ms THEN 1 ELSE 0 END)
+      OR MAX(CASE WHEN x.part=x.total THEN x.outbox_id END) IS NOT o.id` : 'WHERE x.report_id=p.id';
+  return `EXISTS (SELECT 1 FROM task_report_parts x ${incomplete})`;
 }
 
 export function taskFacts(reader) {

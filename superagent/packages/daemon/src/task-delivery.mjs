@@ -10,7 +10,7 @@ function bindingChecks(db) {
   const version = db.prepare('PRAGMA schema_version').get().schema_version;
   let cached = bindings.get(db);
   if (cached?.version !== version) {
-    const tables = ['task_report_deliveries'];
+    const tables = ['task_report_deliveries', 'task_report_parts'];
     const checks = tables.filter(table => db.prepare("SELECT 1 FROM pragma_table_info(?) WHERE name='outbox_id'").get(table))
       .map(table => db.prepare(`SELECT 1 FROM ${table} WHERE outbox_id = ? LIMIT 1`));
     cached = { version, checks };
@@ -51,7 +51,7 @@ export function uncertainReportReply(db, { connector, key, reportKey, reportIds,
     let detail;
     try { detail = JSON.parse(prior.detail_json); } catch { /* Older journals can be incomplete. */ }
     const ids = Array.isArray(detail?.reportIds) ? detail.reportIds.filter(Number.isSafeInteger) : [];
-    if (ids.some(id => reportIds.includes(id))) return true;
+    if (!detail?.reportPart && ids.some(id => reportIds.includes(id))) return true;
     if (named) continue;
     if (detail?.reportKey && detail.reportKey === reportKey) return true;
     const sameInput = inboundSeq != null && prior.inbound_seq === inboundSeq
@@ -137,7 +137,49 @@ export function answeredQuestions(db, [answer, ...earlier], responseSeq, scope) 
 // the connector's outbox receipt is evidence of a successful send.
 const STATES = new Map([['PENDING', 'sending'], ['UNCERTAIN', 'uncertain'], ['FAILED', 'failed'], ['SENT', 'sent']]);
 
+function receipts(db, reportId) {
+  // Older task-only stores have no transport status column. The common
+  // single-send path does not need to depend on that schema.
+  if (!db.prepare('SELECT 1 FROM task_report_parts WHERE report_id = ? LIMIT 1').get(reportId)) return [];
+  const rows = db.prepare(`SELECT p.part, p.total, p.outbox_id, p.destination, o.status
+    FROM task_report_parts p LEFT JOIN outbox o ON o.id = p.outbox_id
+    WHERE p.report_id = ? ORDER BY p.part`).all(reportId);
+  // Apply the same evidence checks to display, replay and continuation.
+  // One send can cover several reports, but not two parts of one report.
+  const seen = new Set();
+  for (const [index, row] of rows.entries()) {
+    if (!Number.isInteger(row.total) || row.total < 2 || row.part !== index + 1
+      || row.total !== rows[0].total || row.part > row.total || !row.destination
+      || row.destination !== rows[0].destination || seen.has(row.outbox_id)) row.status = 'UNCERTAIN';
+    seen.add(row.outbox_id);
+  }
+  return rows;
+}
+
 export function reportDelivery(db, row) {
+  const rows = receipts(db, row.id);
+  if (!rows.length) return disposition(db, row);
+  const parts = rows.map(item => ({
+    index: item.part, total: item.total, outboxId: item.outbox_id,
+    state: STATES.get(item.status) ?? 'uncertain',
+  }));
+  if (row.outbox_id == null) {
+    const next = parts.find(p => p.state !== 'sent');
+    return { parts, state: next?.state ?? (parts.length < parts[0].total ? 'partial' : 'uncertain') };
+  }
+  const result = disposition(db, row);
+  if (result.state === 'sent' && (parts.length !== parts[0].total || parts.at(-1).outboxId !== row.outbox_id
+    || parts.some(p => p.state !== 'sent'))) {
+    return { parts, state: 'settled' };
+  }
+  return { parts, ...result };
+}
+
+export function partSummary(parts) {
+  return parts?.length ? { confirmed: parts.filter(p => p.state === 'sent').length, total: parts[0].total } : null;
+}
+
+function disposition(db, row) {
   if (row.settled_by === 'stay_silent') return { state: 'silent' };
   if (row.outbox_id != null) {
     const out = db.prepare('SELECT * FROM outbox WHERE id = ?').get(row.outbox_id);
@@ -153,4 +195,34 @@ export function reportDelivery(db, row) {
   if (row.settled_by === 'unrelayed') return { state: 'unrelayed' };
   if (row.settled_at_ms != null) return { state: 'settled' };
   return { state: row.inbox_id != null ? 'offered' : 'pending' };
+}
+
+// Only a contiguous sequence of confirmed parts can advance. A missing
+// earlier receipt takes precedence over a successful later attempt.
+export function partBoundary(db, reportId) {
+  const parts = receipts(db, reportId);
+  return parts.find(part => part.status !== 'SENT') ?? parts.at(-1);
+}
+
+function partConflict() {
+  return Object.assign(new Error('Check the report and prior receipts. Send only the next numbered part to the same destination after confirmed delivery.'),
+    { code: 'report_part_conflict' });
+}
+
+// Called inside the outbox transaction for NEW reservations only. Identical
+// retries go through the connector's existing idempotency policy. A new
+// payload cannot replace an already attempted part, even after a restart.
+export function bindParts(db, reports, part, destination, outboxId) {
+  for (const report of reports) {
+    const last = partBoundary(db, report.id);
+    if (!part) {
+      if (last) throw partConflict();
+      continue;
+    }
+    if (report.settled_at_ms != null && report.settled_by !== 'unrelayed') throw partConflict();
+    if (part.index !== (last?.part ?? 0) + 1 || (last && (last.status !== 'SENT'
+      || last.total !== part.total || last.destination !== destination))) throw partConflict();
+    db.prepare(`INSERT INTO task_report_parts(report_id, part, total, destination, outbox_id)
+      VALUES (?, ?, ?, ?, ?)`).run(report.id, part.index, part.total, destination, outboxId);
+  }
 }

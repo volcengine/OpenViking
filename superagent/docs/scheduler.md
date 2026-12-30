@@ -662,7 +662,8 @@ The console measures assignment, queue, execution, relay and transport
 times per round where timestamps exist. Completion requires confirmed results
 for every observed, non-returned item in the window. Owner notices do not
 qualify. The task timeline still shows the status of a bound owner notice.
-The slow-reply rule uses the same first
+Numbered deliveries require a distinct confirmed receipt for every
+part at the same destination. The slow-reply rule uses the same first
 substantive reply as the latency table. It flags replies sent at least
 two minutes after receipt.
 
@@ -837,8 +838,38 @@ erase its receipt. Failed writes retry automatically and pending deliveries are
 recovered at startup, without rerunning the worker. Task reports in the inbox
 do not expire under the incoming-event age limit.
 
+For a scheduled result, name the worker reports from this occurrence and
+use the timer's configured destination. A chat reply also needs the original
+creation event to prove its account, tenant and conversation. If that proof
+is unavailable, use the configured send action instead of guessing a target.
+For an ordinary timer, send numbered prefixes with the same timer decision
+and report IDs. Submit the last part through the timer's finish action.
+Timers that require a verified single delivery do not accept numbered parts.
+
+The daemon records the final outbox ID and the evidence for each occurrence
+in `timer_results`. On first use, it imports existing final receipts from the
+activity log. After a confirmed send, retrying completion only settles the
+original occurrence. Missing or conflicting evidence requires verification
+before another attempt. Do not alternate old and new writers during upgrade.
+
+For a sequence of requested text or file deliveries, set `report_part`
+(`index` from 1 to `total`, 2–100 parts) with the same named reports and
+destination throughout. Do not also set `interim`. Each reservation records
+a row in `task_report_parts` in the outbox transaction. The key includes the
+canonical content (file name and digest for local files), report set, target
+and position. An identical retry reuses its receipt. Changing content, skipping
+a position or advancing without success fails before connector invocation.
+A restart can offer the next item after a confirmed part. The worker's
+artifact list grants no send permission.
+
+Only a confirmed receipt allows the next part. For a Lark thread root,
+keep the reply in the authorized thread. Check a pending or uncertain
+receipt before continuing. The daemon retains earlier parts after a
+restart and shows the next number to the router. Reconcile incomplete
+sequences before using an older daemon.
+
 A final delivery or `stay_silent` settles only the selected reports. Use
-`task_ids` for a shared request, including one that reopened multiple tasks, even if only one worker has finished.
+`task_ids` for any shared request, including one that reopened multiple tasks, even if only one worker has finished.
 To select a particular result from a task with several reports, include
 its `report_ids` as well. The router can omit the report ID for a unique
 answer to a resolved question or a confirmed catch-up draft when the
