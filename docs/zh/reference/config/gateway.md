@@ -28,6 +28,7 @@ description: 查询 OpenViking 上下文 API 的配置字段、环境变量、�
 ```json
 {
   "openviking_url": "http://openviking:1933",
+  "management_key": "$GATEWAY_MANAGEMENT_KEY",
   "openviking_keys": true,
   "default_upstreams": {
     "ark-chat": {
@@ -113,7 +114,7 @@ description: 查询 OpenViking 上下文 API 的配置字段、环境变量、�
     <tr>
       <td class="ov-key"><code>management_key</code></td>
       <td class="ov-def">空</td>
-      <td>可选网关管理密钥（不少于 32 字符）</td>
+      <td>修改上游与上下文配置所需的密钥（不少于 32 字符），见<a href="../../agents/gateway/operations#gateway-management-key">网关管理密钥</a></td>
     </tr>
     <tr>
       <td class="ov-key"><code>openviking_keys</code></td>
@@ -157,7 +158,7 @@ description: 查询 OpenViking 上下文 API 的配置字段、环境变量、�
       <td>增删内置辅助请求、噪声文本与插件检测规则（见下文客户端规则）</td>
     </tr>
     <tr>
-      <td class="ov-group" rowspan="9">日志与观测</td>
+      <td class="ov-group" rowspan="10">日志与观测</td>
       <td class="ov-key"><code>log_path</code></td>
       <td class="ov-def">空</td>
       <td>（仅独立）应用日志写入轮转文件（256 MiB × 4，替代 stderr；须 <code>workers: 1</code>）</td>
@@ -201,6 +202,11 @@ description: 查询 OpenViking 上下文 API 的配置字段、环境变量、�
       <td class="ov-key"><code>host_routing</code></td>
       <td class="ov-def"><code>false</code></td>
       <td>由可信前置服务随请求下发上游与配置字段，见<a href="../../agents/gateway/operations#host-routing">前置服务下发上游与配置</a></td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>response_diagnostics</code></td>
+      <td class="ov-def"><code>false</code></td>
+      <td>允许调用方发送 <code>X-OpenViking-Diagnostics: 1</code>，在回复中取得诊断信息（含上游 ID、模型、工具参数与结果），见<a href="../../agents/gateway/connect-clients#response-diagnostics">在回复中返回诊断信息</a></td>
     </tr>
     <tr>
       <td class="ov-group" rowspan="11">超时、熔断与限流</td>

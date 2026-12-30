@@ -689,6 +689,21 @@ impl FileSystem for CachedFileSystem {
         Ok(written)
     }
 
+    async fn write_owned(
+        &self,
+        path: &str,
+        data: bytes::Bytes,
+        offset: u64,
+        flags: WriteFlag,
+    ) -> Result<u64> {
+        let written = self
+            .backend
+            .write_owned(path, data, offset, flags)
+            .await?;
+        self.spawn_path_invalidation(path);
+        Ok(written)
+    }
+
     async fn read_dir(
         &self,
         path: &str,
@@ -802,7 +817,8 @@ impl FileSystem for CachedFileSystem {
         if is_internal_cache_path(&normalized) {
             return self.backend.grep(path, pattern, options).await;
         }
-        if !options.content_callbacks.is_empty() {
+        // A temporarily unreadable candidate must not cache an empty grep result.
+        if crate::core::grep::is_candidate_scan() || !options.content_callbacks.is_empty() {
             let mut result = self.backend.grep(path, pattern, options).await?;
             result
                 .matches

@@ -137,6 +137,8 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
       - Index metadata persisted in ``_ov_index_{collection_name}`` table
     """
 
+    _json_fields: frozenset[str] | set[str] = frozenset()
+
     def __init__(
         self,
         conn,
@@ -180,6 +182,11 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
             for field in meta.get("Fields", [])
             if (field.get("FieldType") or field.get("field_type") or field.get("type"))
             == "date_time"
+        }
+        self._json_fields = {
+            field.get("FieldName") or field.get("field_name") or field.get("name", "")
+            for field in meta.get("Fields", [])
+            if (field.get("FieldType") or field.get("field_type") or field.get("type")) == "json"
         }
         # Verified physical indexes and requested indexes waiting for data.
         self._indexes: Dict[str, Dict[str, Any]] = {}
@@ -460,7 +467,7 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
                 continue
             if column == "vector":
                 record[column] = _coerce_vector(value)
-            elif column == "sparse_vector":
+            elif column == "sparse_vector" or column in self._json_fields:
                 record[column] = _coerce_sparse_vector(value)
             else:
                 record[column] = value
@@ -507,6 +514,11 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
             for field in fields
             if (field.get("FieldType") or field.get("field_type") or field.get("type"))
             == "date_time"
+        }
+        self._json_fields = {
+            field.get("FieldName") or field.get("field_name") or field.get("name", "")
+            for field in fields
+            if (field.get("FieldType") or field.get("field_type") or field.get("type")) == "json"
         }
         self._sparse_maintenance_checks = (
             "sparse_vector" in self._field_names and not self._distributed
@@ -1612,9 +1624,15 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
                     from .retrieval import _validate_sparse_vector
 
                     field_value = _validate_sparse_vector(field_value)
+                if field_name in self._json_fields and field_value is not None:
+                    if not isinstance(field_value, dict):
+                        raise ValueError(
+                            f"json field '{field_name}' must be a dict, got {type(field_value).__name__}"
+                        )
                 if column_type == "jsonb":
                     placeholders.append("%s::jsonb")
-                    field_value = json.dumps(field_value, ensure_ascii=False)
+                    if field_value is not None:
+                        field_value = json.dumps(field_value, ensure_ascii=False, allow_nan=False)
                 else:
                     placeholders.append("%s")
                 values.append(field_value)
@@ -1771,104 +1789,6 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
                 "opengauss_adapter: data committed but pending ANN index materialization failed error_type=%s",
                 type(_log_error).__name__,
             )
-
-    def update_data(self, data_list: List[Dict[str, Any]]):
-        """Update existing records while preserving unspecified fields."""
-        if not data_list:
-            return []
-        for record in data_list:
-            if "id" not in record:
-                raise ValueError("primary key 'id' is required for update")
-
-        all_columns = set(self._get_all_columns())
-        unstored_fields = self._unstored_fields(all_columns)
-        maintain_sparse = "sparse_vector" in all_columns and not self._distributed
-        column_types = self._get_column_types()
-        prepared_updates: list[tuple[str, list[str], list[Any]]] = []
-        sparse_ids: list[str] = []
-
-        for record_index, record in enumerate(data_list):
-            record = self._content_write_record(record, all_columns)
-            primary_key = str(record["id"])
-            unknown_fields = sorted(
-                set(record) - {"id", "_id", "vector"} - all_columns - unstored_fields
-            )
-            if unknown_fields:
-                raise ValueError(
-                    f"openGauss record at index {record_index} contains unknown fields: "
-                    f"{unknown_fields}"
-                )
-
-            assignments: list[str] = []
-            values: list[Any] = []
-            for field_name, field_value in record.items():
-                if field_name in {"id", "_id"} | unstored_fields:
-                    continue
-                _validate_identifier(field_name, kind="openGauss field name")
-                if field_name == "vector":
-                    if "vector" not in all_columns:
-                        raise ValueError("openGauss collection does not define a vector column")
-                    normalized_vector = _validate_vector(
-                        field_value,
-                        self._dim,
-                        field_name=f"record[{record_index}].vector",
-                    )
-                    assignments.append(f"{_quote_identifier(field_name)} = %s::vector")
-                    values.append("[" + ",".join(str(value) for value in normalized_vector) + "]")
-                    continue
-                if field_name in self._date_time_fields:
-                    field_value = _date_time_to_epoch_ms(field_value)
-                if field_name == "sparse_vector" and getattr(self, "_meta", {}).get(
-                    "_sparse_index", {}
-                ).get("sparse_enabled"):
-                    from .retrieval import _validate_sparse_vector
-
-                    field_value = _validate_sparse_vector(field_value)
-                if column_types.get(field_name, "").lower() == "jsonb":
-                    assignments.append(f"{_quote_identifier(field_name)} = %s::jsonb")
-                    field_value = json.dumps(field_value, ensure_ascii=False)
-                else:
-                    assignments.append(f"{_quote_identifier(field_name)} = %s")
-                values.append(field_value)
-            prepared_updates.append((primary_key, assignments, values))
-            if maintain_sparse and "sparse_vector" in record:
-                sparse_ids.append(primary_key)
-
-        table_identifier = _quote_identifier(
-            self._name,
-            kind="openGauss collection name",
-        )
-        with self._lock:
-            cursor = self._cursor()
-            try:
-                missing_ids: list[str] = []
-                for primary_key, assignments, values in prepared_updates:
-                    if assignments:
-                        cursor.execute(
-                            f"UPDATE {table_identifier} SET {', '.join(assignments)} "
-                            f"WHERE {_quote_identifier('id')} = %s",
-                            values + [primary_key],
-                        )
-                    else:
-                        cursor.execute(
-                            f"UPDATE {table_identifier} "
-                            f"SET {_quote_identifier('id')} = {_quote_identifier('id')} "
-                            f"WHERE {_quote_identifier('id')} = %s",
-                            (primary_key,),
-                        )
-                    if cursor.rowcount == 0:
-                        missing_ids.append(primary_key)
-                if missing_ids:
-                    raise ValueError(f"record not found for primary key(s): {missing_ids}")
-                if sparse_ids:
-                    self._sync_sparse_postings_on_cursor(cursor, sparse_ids)
-                self._conn.commit()
-                return [primary_key for primary_key, _, _ in prepared_updates]
-            except Exception:
-                self._conn.rollback()
-                raise
-            finally:
-                cursor.close()
 
     @autocommit_read_operation
     def fetch_data(

@@ -4,6 +4,7 @@
 
 
 import { onShutdown } from './platform/index.mjs';
+import { refreshRuntimePath } from './runtime-env.mjs';
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -25,6 +26,7 @@ try {
   deployment = loadDeploymentManifest(process.env);
   applyDeploymentDaemonEnv(process.env, deployment);
   applyDeploymentAgentEnv(process.env, deployment);
+  await refreshRuntimePath();
   config = getConfig();
   config.manifestPath = deployment.manifestPath;
 } catch (error) {

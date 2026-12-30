@@ -166,6 +166,8 @@ async def test_sqlite_factory_persistence_and_query_plan(tmp_path):
                 TaskRecord(task_id=task_id, task_type="compile", created_at=100, **OWNER)
             )
         await first.close()
+        with sqlite3.connect(tmp_path / "task_store" / "tasks.db") as connection:
+            connection.execute("ALTER TABLE ov_tasks_works DROP COLUMN token_usage")
         await first.load()
         await second.load()
         assert [task.task_id for task in await first.list(limit=2, **OWNER)] == ["c", "b"]
@@ -177,6 +179,8 @@ async def test_sqlite_factory_persistence_and_query_plan(tmp_path):
         async def inspect_database():
             async with first._session_factory() as session:
                 assert await session.scalar(text("PRAGMA journal_mode")) == "wal"
+                columns = await session.execute(text("PRAGMA table_info(ov_tasks_works)"))
+                assert "token_usage" in {column[1] for column in columns}
                 for internal in ("", " AND is_internal = 0"):
                     plan = await session.execute(
                         text(

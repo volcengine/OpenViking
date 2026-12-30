@@ -142,6 +142,8 @@ class _FakeProcessor:
         action="merge",
         field_patch=None,
         use_content=False,
+        source=None,
+        record_actor=True,
     ):
         self.vectorized_files.append(file_path)
         self.file_ingest_options[file_path] = ingest_options
@@ -169,6 +171,8 @@ class _FakeProcessor:
         include_abstract=True,
         include_overview=True,
         md5s=None,
+        source=None,
+        record_actor=True,
     ):
         self.directory_ingest_options[uri] = ingest_options
         self.vectorized_dirs.append(uri)

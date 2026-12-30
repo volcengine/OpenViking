@@ -6,7 +6,8 @@
 
 use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::{PyBytes, PyDict, PyList, PyType};
+use pyo3::sync::GILOnceCell;
+use pyo3::types::{PyBytes, PyDict, PyList, PyString, PyType};
 use pyo3::wrap_pyfunction;
 use cache_runtime_handle::PyCacheRuntimeHandle;
 use std::collections::HashMap;

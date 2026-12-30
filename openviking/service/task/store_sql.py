@@ -305,6 +305,7 @@ class SQLTaskWorkStore(TaskWorkStore):
             error=row.error,
             errors=list(row.errors or ()),
             context_count=int(row.context_count),
+            token_usage=list(row.token_usage) if row.token_usage is not None else None,
             enqueued_at=float(row.enqueued_at),
             started_at=float(row.started_at) if row.started_at is not None else None,
             finished_at=float(row.finished_at) if row.finished_at is not None else None,
@@ -769,6 +770,39 @@ class SQLTaskWorkStore(TaskWorkStore):
                     break
             await self._populate_processing_seconds(session, result)
             return result
+
+    async def count_task_outcomes(
+        self,
+        *,
+        since: float,
+        until: float,
+        owner: tuple[str, str] | None,
+        task_type: str | None,
+        exclude_task_types: Collection[str],
+    ) -> tuple[int, int]:
+        Task = self._models.Task
+        completed = TaskStatus.COMPLETED.value
+        failed = TaskStatus.FAILED.value
+        predicates = [
+            Task.service_name == self._service_name,
+            Task.status.in_((completed, failed)),
+            Task.updated_at >= since,
+            Task.updated_at <= until,
+            Task.is_internal.is_(False),
+        ]
+        if owner is not None:
+            predicates.extend((Task.account_id == owner[0], Task.user_id == owner[1]))
+        if task_type is not None:
+            predicates.append(Task.task_type == task_type)
+        if exclude_task_types:
+            predicates.append(Task.task_type.not_in(sorted(exclude_task_types)))
+
+        # (service_name, task_id) is unique: the unrestricted ROOT scope
+        # already includes the system owner and never counts a task twice.
+        statement = select(Task.status, func.count()).where(*predicates).group_by(Task.status)
+        async with self._session_factory() as session:
+            counts = dict((await session.execute(statement)).all())
+        return counts.get(completed, 0), counts.get(failed, 0)
 
     def snapshot_task_stats(self) -> TaskStatsSnapshot:
         """Return no stale process-local snapshot; callers use durable list APIs."""
@@ -1774,6 +1808,7 @@ class SQLTaskWorkStore(TaskWorkStore):
         context_count_delta: int,
         account_id: str,
         user_id: str,
+        token_usage: Optional[list[dict]] = None,
     ) -> StoreOperationResult:
         if state not in (WorkState.DONE, WorkState.FAILED, WorkState.CANCELLED):
             raise ValueError(f"Non-terminal Work state: {state}")
@@ -1824,6 +1859,8 @@ class SQLTaskWorkStore(TaskWorkStore):
                 )
             if context_count_delta > 0:
                 values["context_count"] = work.context_count + context_count_delta
+            if token_usage is not None:
+                values["token_usage"] = token_usage
             await session.execute(
                 update(Work)
                 .where(*self._work_query(Work, task_id, work_id, account_id, user_id))

@@ -42,6 +42,7 @@ const DAEMON_ENV_FIELDS = Object.freeze([
   'OV_SUPERAGENT_IDLE_REACTION_AFTER_MS',
   'OV_SUPERAGENT_TIMER_OCCURRENCE_CHECK_DELAY_MS',
   'OV_SUPERAGENT_TIMER_STORAGE',
+  'OV_SUPERAGENT_OV_TIMER_CAS',
   'OV_SUPERAGENT_COMPACT_TOOLS',
   'OV_SUPERAGENT_RETENTION_MS',
   'OV_SUPERAGENT_TASK_DIR_PRUNE_DAYS',
@@ -778,6 +779,12 @@ function loadDeploymentManifest(env) {
   } catch {
     throw new Error(`deployment manifest must be valid JSON: ${manifestPath}`);
   }
+  return parseDeploymentManifest(value, manifestPath);
+}
+
+// Offline consoles supply a manifest in memory, with the same validation
+// and defaults as a deployment loaded from disk.
+function parseDeploymentManifest(value, manifestPath = null) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     throw new Error('deployment manifest must be an object');
   }
@@ -998,6 +1005,7 @@ module.exports = {
   applyDeploymentDaemonEnv,
   deploymentDaemonEnvOverrides,
   loadDeploymentManifest,
+  parseDeploymentManifest,
   listenJudgeUrlProblem,
   loadSecretsFile,
   openVikingAgentEnv,

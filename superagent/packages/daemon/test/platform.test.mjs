@@ -1,5 +1,8 @@
 import test from 'node:test';
 import * as requireNative from 'node:child_process';
+import { readWindowsPath } from '../src/platform/runtime-path.mjs';
+import { refreshRuntimePath, runtimeOverrides } from '../src/runtime-env.mjs';
+import { runtimeAvailability } from '../src/runtime-availability.mjs';
 import * as windows from '../src/platform/win32.mjs';
 import * as posix from '../src/platform/posix.mjs';
 import assert from 'node:assert/strict';
@@ -170,3 +173,71 @@ test('a release bin\\pm2.cmd runs that release\'s pm2 with that release\'s Node'
   fs.rmSync(entry);
   assert.throws(() => windows.executableInvocation(shim, args), /Unsupported Windows command shim/);
 });
+
+test('Windows PATH expands only REG_EXPAND_SZ and retries ambiguous output as Unicode', async () => {
+  const env = { SystemRoot: 'C:\\Windows', TOOLS: 'C:\\工具' };
+  const row = (type, value) => Buffer.from('\r\nHKEY\\Environment\r\n    Path    ' + type + '    ' + value + '\r\n');
+  const run = async (file, args) => {
+    assert.equal(file, 'C:\\Windows\\System32\\reg.exe');
+    assert.deepEqual([args[0], ...args.slice(2)], ['query', '/v', 'Path']);
+    return { stdout: args[1].startsWith('HKLM')
+      ? row('REG_EXPAND_SZ', '%TOOLS%\\bin;C:\\more tools') : row('REG_SZ', '%TOOLS%;D:\\user') };
+  };
+  assert.equal(await readWindowsPath({ env, run, fallback: () => assert.fail() }),
+    'C:\\工具\\bin;C:\\more tools;%TOOLS%;D:\\user');
+  for (const value of ['D:\\عربي', 'D:\\?', 'D:\\bad\r\nline']) {
+    const read = async () => ({ stdout: row('REG_SZ', value) });
+    assert.equal(await readWindowsPath({ env, run: read, fallback: () => 'D:\\目录' }), 'D:\\目录');
+  }
+});
+
+test('Windows refresh picks up CLI installs and removals without overriding pins or private paths',
+  { skip: process.platform !== 'win32' }, async t => {
+    const { PersonalAgentDaemon } = await import('../src/daemon.mjs');
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'runtime 用户 '));
+    const original = process.env.PATH;
+    t.after(() => {
+      process.env.PATH = original;
+      fs.rmSync(root, { recursive: true, force: true });
+    });
+    process.env.PATH = root;
+    const bin = path.join(root, 'new bin');
+    fs.mkdirSync(bin);
+    const shim = path.join(bin, 'agy.cmd');
+    fs.writeFileSync(shim, '"node" "%dp0%\\cli.js" %*\r\n');
+    fs.writeFileSync(path.join(bin, 'cli.js'), 'process.stdout.write("ACP fixture")');
+    fs.writeFileSync(path.join(bin, 'other.cmd'), '');
+    const daemon = new PersonalAgentDaemon({ connectors: [], lockPath: path.join(root, 'lock') });
+    const offered = () => daemon.runtimesAvailableHere().agy.available;
+    let current = '';
+    let reads = 0;
+    let now = Date.now();
+    const refresh = (force = false) => refreshRuntimePath({ force, now, read: () => { reads++; return current; } });
+    await refresh();
+    assert.equal(offered(), false);
+    current = '"' + bin + '"';
+    await refresh();
+    await Promise.all([refresh(true), refresh(true)]);
+    assert.equal(reads, 2);
+    assert.equal(offered(), true);
+    assert.equal((await promisify(execFile)('agy', ['acp'], {})).stdout, 'ACP fixture');
+    assert.equal(findExecutable('other'), null);
+    assert.equal(findExecutable('agy', { PATH: '' }), null);
+    const pin = { AGY_BIN: path.join(root, 'missing.exe') };
+    assert.equal(runtimeAvailability(runtimeOverrides({}, pin)).agy.available, false);
+    assert.equal(runtimeAvailability(runtimeOverrides({ AGY_BIN: shim }, pin)).agy.available, true);
+    const first = path.join(root, 'agy.cmd');
+    fs.copyFileSync(shim, first);
+    assert.equal(findExecutable('agy').toLowerCase(), first.toLowerCase());
+    fs.unlinkSync(first);
+    now += 30_001;
+    await refreshRuntimePath({ now, read: () => { throw new Error('denied'); } });
+    assert.equal(offered(), false);
+    await refresh(true);
+    assert.equal(offered(), true);
+    current = '';
+    await refresh(true);
+    assert.equal(offered(), false);
+    await refreshRuntimePath({ inherited: ';;', read: () => bin });
+    assert.equal(findExecutable('agy', { PATH: root + ';;' }), null);
+  });

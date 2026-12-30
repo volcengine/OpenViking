@@ -1599,6 +1599,7 @@ def test_shared_connector_source_falls_back_for_no_split(connector_config, servi
     assert service._connector.should_delegate(path, to=to)
     assert not service._connector.should_delegate(path, to=to, parse_mode=ParseMode.NO_SPLIT)
     assert not service._connector.should_delegate(path, to=to, connector_args={"depth": "1"})
+    assert not service._connector.should_delegate(path, to=to, metadata={"owner": "team"})
 
 
 @pytest.mark.parametrize(

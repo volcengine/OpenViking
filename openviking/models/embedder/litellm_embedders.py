@@ -13,7 +13,6 @@ import litellm
 
 from openviking.models.embedder.base import DenseEmbedderBase, EmbedResult
 from openviking.models.model_error import model_error_boundary
-from openviking.telemetry import get_current_telemetry
 from openviking_cli.utils import get_logger
 
 logger = get_logger(__name__)
@@ -138,7 +137,7 @@ class LiteLLMDenseEmbedder(DenseEmbedderBase):
         return kwargs
 
     def _update_telemetry_token_usage(self, response) -> None:
-        """Update telemetry and token usage from response."""
+        """Record token usage from the provider response."""
         usage = getattr(response, "usage", None)
         if not usage:
             self.record_call_without_usage()
@@ -153,15 +152,8 @@ class LiteLLMDenseEmbedder(DenseEmbedderBase):
         total_tokens = _usage_value("total_tokens", prompt_tokens)
         output_tokens = max(total_tokens - prompt_tokens, 0)
 
-        # Update telemetry
-        get_current_telemetry().add_token_usage_by_source(
-            "embedding",
-            prompt_tokens,
-            output_tokens,
-        )
-
-        # Update token usage tracker
         self.update_token_usage(
+            response=response,
             model_name=self.model_name,
             provider="litellm",
             prompt_tokens=prompt_tokens,

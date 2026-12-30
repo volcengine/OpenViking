@@ -154,7 +154,7 @@ cli@X.Y.Z
 
 推送 `cli@*` tag 后，`Rust CLI Build` workflow 会为多个平台构建 `ov` 二进制，并发布 npm 包：
 
-- 平台包：`@openviking/cli-linux-x64`、`@openviking/cli-linux-arm64`、`@openviking/cli-darwin-x64`、`@openviking/cli-darwin-arm64`、`@openviking/cli-win32-x64`
+- 平台包：`@openviking/cli-linux-x64`、`@openviking/cli-linux-arm64`、`@openviking/cli-linux-riscv64`、`@openviking/cli-darwin-x64`、`@openviking/cli-darwin-arm64`、`@openviking/cli-win32-x64`
 - wrapper 包：`@openviking/cli`
 
 workflow 会把 tag 中的版本写入平台包和 wrapper 包。如果 npm 上已存在同版本包，workflow 会跳过已发布版本。

@@ -2,6 +2,7 @@
 
 import asyncio
 import gzip
+from contextlib import nullcontext
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
@@ -15,6 +16,7 @@ from test_app import enable_tools
 from test_native_tools import PATHS, native_events, native_response, request_body, wire_response
 
 from openviking_gateway import proxy
+from openviking_gateway.diagnostics import KEY
 from openviking_gateway.protocols import SSEDecoder, heartbeat
 from openviking_gateway.tool_protocols import ResponseCapture
 from openviking_gateway.tool_protocols.common import sse
@@ -294,6 +296,8 @@ def hidden_tool_proxy(monkeypatch, tasks):
     source_closed = []
 
     class Loop:
+        tool_content = []
+
         async def run(self, response, send):
             tasks.append(asyncio.current_task())
             try:
@@ -376,7 +380,8 @@ def failing_passthrough(protocol, data, error):
     async def source():
         for chunk in data:
             yield chunk
-        raise error
+        if error:
+            raise error
 
     response = upstream(source)
     request = passthrough(response)
@@ -385,10 +390,19 @@ def failing_passthrough(protocol, data, error):
     return request, response
 
 
+def diagnosed(request):
+    """``request`` asks for diagnostics; the object's content is tested elsewhere."""
+    request.record.diagnostics = True
+    request.diagnostics_payload = lambda: {"request_id": "r-1"}
+
+
 @pytest.mark.parametrize("protocol", ["anthropic", "responses"])
-async def test_passthrough_stream_failure_emits_protocol_error(protocol):
+@pytest.mark.parametrize("asked", [False, True])
+async def test_passthrough_stream_failure_emits_protocol_error(protocol, asked):
     first = first_event(protocol)
     request, response = failing_passthrough(protocol, [first], aiohttp.ServerTimeoutError())
+    if asked:
+        diagnosed(request)
     outgoing = await proxy.ProxyRequest.observe_response(request)
     output = b"".join([chunk async for chunk in outgoing.body_iterator])
     assert output.startswith(first)
@@ -397,6 +411,8 @@ async def test_passthrough_stream_failure_emits_protocol_error(protocol):
     (frame,) = SSEDecoder().feed(added)
     event = SSEDecoder.data(frame)
     assert event is not None
+    found = (event["response"] if protocol == "responses" else event).pop(KEY, None)
+    assert found == ({"request_id": "r-1"} if asked else None)
     if protocol == "anthropic":
         assert frame.startswith(b"event: error\n")
         assert event == {
@@ -439,6 +455,30 @@ async def test_failure_after_terminal_event_adds_nothing():
     assert request.record.metrics["stream_error"] == "upstream_disconnected"
 
 
+CHUNK = {"id": "chatcmpl-1", "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]}
+USAGE = {"id": "chatcmpl-1", "choices": [], "usage": {"completion_tokens": 20}}
+ODD = b": vendor comment\n\n" + sse({"error": {"message": "late"}})
+
+
+@pytest.mark.parametrize("end", [b"data: [DONE]\n\n", b"", b"data: [DONE]"])
+@pytest.mark.parametrize("cut", [False, True])
+@pytest.mark.parametrize("last", [CHUNK, USAGE])
+async def test_chat_diagnostics_keep_the_frame_order(last, cut, end):
+    before = first_event("chat") + (sse(CHUNK) if last is USAGE else b"")
+    data = before + sse(last) + ODD + end
+    pieces = [data[i : i + 7] for i in range(0, len(data), 7)]
+    # A connection cut after the reply ended costs the client no byte it gets today.
+    request, _ = failing_passthrough("chat", pieces, cut and aiohttp.ServerDisconnectedError())
+    diagnosed(request)
+    outgoing, output = await proxy.ProxyRequest.observe_response(request), []
+    with pytest.raises(aiohttp.ServerDisconnectedError) if cut else nullcontext():
+        async for chunk in outgoing.body_iterator:
+            output.append(chunk)
+    if not cut or end.endswith(b"\n"):
+        last = {**last, KEY: {"request_id": "r-1"}}
+    assert b"".join(output) == before + sse(last) + ODD + end
+
+
 @pytest.mark.parametrize(
     ("protocol", "event", "code"),
     [
@@ -458,7 +498,8 @@ async def test_failure_after_terminal_event_adds_nothing():
         ),
     ],
 )
-async def test_upstream_error_event_is_relayed_and_recorded(protocol, event, code):
+@pytest.mark.parametrize("asked", [False, True])
+async def test_upstream_error_event_is_relayed_and_recorded(protocol, event, code, asked):
     data = [first_event(protocol), sse(event)]
 
     async def source():
@@ -468,7 +509,13 @@ async def test_upstream_error_event_is_relayed_and_recorded(protocol, event, cod
     response = upstream(source)
     request = passthrough(response)
     request.capture = ResponseCapture(protocol)
+    if asked:
+        diagnosed(request)
     outgoing = await proxy.ProxyRequest.observe_response(request)
+    if asked and protocol == "responses":
+        # Also the reply's terminal event, so it carries the object beside the error.
+        reply = {**event["response"], KEY: {"request_id": "r-1"}}
+        data[1] = sse({**event, "response": reply})
     assert [chunk async for chunk in outgoing.body_iterator] == data
     metrics = request.record.metrics
     assert metrics["stream_error"] == "upstream_event"

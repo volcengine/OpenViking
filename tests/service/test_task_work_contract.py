@@ -160,7 +160,7 @@ def _relational_backend(provider, tmp_path=None):
             "task_store_init.sql",
             "changes/0001_task_store_service_name.sql",
             "changes/0006_task_works_acct_state.sql",
-            "changes/0010_task_watch_id.sql",
+            "changes/0012_task_watch_id.sql",
         ]
     raw = os.environ.get(f"OV_TEST_{provider.upper()}")
     if not raw:
@@ -850,7 +850,7 @@ async def test_cancellation_closes_pending_work_and_waits_for_running_work(
     for task_id, owner in (("teammate", teammate), ("outside", other_account)):
         await tracker.create("compile", task_id=task_id, **owner)
         await tracker.register_work(task_id, "work", "Semantic", **owner)
-    await tracker.create("compile", task_id="task", **OWNER)
+    await tracker.create("compile", task_id="task", meta={"request": {"skill": "memory"}}, **OWNER)
     await tracker.register_work("task", "root", root_queue, **OWNER)
     await tracker.register_work("task", "child", "Embedding", **OWNER)
     expected = {"Semantic": {"pending": 1, "running": 0}, "Embedding": {"pending": 1, "running": 0}}
@@ -863,6 +863,8 @@ async def test_cancellation_closes_pending_work_and_waits_for_running_work(
         assert (await observer.get("task", **OWNER)).status is TaskStatus.RUNNING
     if child_running:
         assert (await tracker.start_work("task", "child", **OWNER)).is_applied
+        # A memory consolidation error must not override cancellation while embedding drains.
+        await tracker.fail("task", "timeout", result={"code": "UNAVAILABLE"}, **OWNER)
     await tracker.cancel("task", **OWNER)
     assert await observer.get_work_state("task", "child", **OWNER) is (
         WorkState.RUNNING if child_running else WorkState.CANCELLED

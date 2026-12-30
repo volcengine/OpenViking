@@ -59,6 +59,31 @@ impl EncryptionWrappedFS {
         &self.inner
     }
 
+    /// Capture the request context before grep moves to a blocking worker.
+    pub(crate) fn grep_decrypt_callback(&self, path: &str) -> Option<GrepContentCallback> {
+        if Self::should_passthrough_content(path) {
+            return None;
+        }
+        let ctx = FS_CTX.try_with(Arc::clone).ok();
+        let account: Arc<OnceLock<(String, [u8; 32])>> = Arc::new(OnceLock::new());
+        let root_key = self.root_key;
+        let account_keys = Arc::clone(&self.account_keys);
+        Some(Arc::new(move |path, data| {
+            if Self::should_passthrough_content(path) {
+                return Ok(data);
+            }
+            let id = ctx
+                .as_ref()
+                .map(|ctx| ctx.account_id())
+                .filter(|id| !id.is_empty())
+                .ok_or_else(|| Error::internal("account_id missing in FsContext"))?;
+            let cached = account.get_or_init(|| {
+                (id.to_string(), Self::get_account_key(id, &root_key, &account_keys))
+            });
+            Self::decrypt_content(path, &cached.0, &cached.1, data)
+        }))
+    }
+
     /// Construct an encryption layer with a pathlock manager for dual-path exact lock.
     pub fn new(
         inner: Arc<dyn FileSystem>,
@@ -271,11 +296,11 @@ impl EncryptionWrappedFS {
         &self,
         path: &str,
         temp_path: &str,
-        envelope: &[u8],
+        envelope: bytes::Bytes,
     ) -> Result<u64> {
         let written = match self
             .inner
-            .write(temp_path, envelope, 0, WriteFlag::Create)
+            .write_owned(temp_path, envelope.clone(), 0, WriteFlag::Create)
             .await
         {
             Ok(written) => written,
@@ -283,7 +308,7 @@ impl EncryptionWrappedFS {
                 let temp_root = Self::encrypted_temp_root(path);
                 self.create_temp_root(&temp_root).await?;
                 self.inner
-                    .write(temp_path, envelope, 0, WriteFlag::Create)
+                    .write_owned(temp_path, envelope.clone(), 0, WriteFlag::Create)
                     .await?
             }
             Err(Error::AlreadyExists(_)) => {
@@ -292,7 +317,7 @@ impl EncryptionWrappedFS {
                     Err(err) => return Err(err),
                 }
                 self.inner
-                    .write(temp_path, envelope, 0, WriteFlag::Create)
+                    .write_owned(temp_path, envelope.clone(), 0, WriteFlag::Create)
                     .await?
             }
             Err(err) => return Err(err),
@@ -338,15 +363,35 @@ impl FileSystem for EncryptionWrappedFS {
         // the startup probe, so this layer always expects ciphertext.
         let data = self.inner.read(path, 0, 0).await?;
         let account_id = self.require_account_id()?;
-        let plaintext = Self::decrypt_content(
-            path, &account_id, &Self::get_account_key(&account_id, &self.root_key, &self.account_keys), data,
-        )?;
+        let account_key = Self::get_account_key(&account_id, &self.root_key, &self.account_keys);
+        let path = path.to_string();
+        let plaintext = tokio::task::spawn_blocking(move || {
+            Self::decrypt_content(&path, &account_id, &account_key, data)
+        })
+        .await
+        .map_err(|error| {
+            Error::internal(format!("encrypted read blocking task join error: {error}"))
+        })??;
         Ok(slice_bytes(plaintext, offset, size))
     }
 
     async fn write(&self, path: &str, data: &[u8], offset: u64, flags: WriteFlag) -> Result<u64> {
         if Self::should_passthrough_content(path) {
             return self.inner.write(path, data, offset, flags).await;
+        }
+        self.write_owned(path, bytes::Bytes::copy_from_slice(data), offset, flags)
+            .await
+    }
+
+    async fn write_owned(
+        &self,
+        path: &str,
+        data: bytes::Bytes,
+        offset: u64,
+        flags: WriteFlag,
+    ) -> Result<u64> {
+        if Self::should_passthrough_content(path) {
+            return self.inner.write_owned(path, data, offset, flags).await;
         }
 
         // The envelope is indivisible: a partial write (offset > 0) would splice a fragment into
@@ -363,14 +408,27 @@ impl FileSystem for EncryptionWrappedFS {
         }
         let account_id = self.require_account_id()?;
         let account_key = Self::get_account_key(&account_id, &self.root_key, &self.account_keys);
+        let provider_type = self.provider_type;
 
-        let file_key: [u8; 32] = rand::random();
-        let data_iv: [u8; 12] = rand::random();
-        let key_iv: [u8; 12] = rand::random();
+        let envelope = tokio::task::spawn_blocking(move || -> Result<bytes::Bytes> {
+            let file_key: [u8; 32] = rand::random();
+            let data_iv: [u8; 12] = rand::random();
+            let key_iv: [u8; 12] = rand::random();
 
-        let ct = crypto::aes_gcm_encrypt(&file_key, &data_iv, data)?;
-        let enc_key = crypto::aes_gcm_encrypt(&account_key, &key_iv, &file_key)?;
-        let envelope = crypto::build_envelope(self.provider_type, &enc_key, &key_iv, &data_iv, &ct);
+            let ct = crypto::aes_gcm_encrypt(&file_key, &data_iv, &data)?;
+            let enc_key = crypto::aes_gcm_encrypt(&account_key, &key_iv, &file_key)?;
+            Ok(bytes::Bytes::from(crypto::build_envelope(
+                provider_type,
+                &enc_key,
+                &key_iv,
+                &data_iv,
+                &ct,
+            )))
+        })
+        .await
+        .map_err(|error| {
+            Error::internal(format!("encrypted write blocking task join error: {error}"))
+        })??;
         let temp_root = Self::encrypted_temp_root(path);
         let temp_path = Self::encrypted_temp_path(path);
 
@@ -425,7 +483,7 @@ impl FileSystem for EncryptionWrappedFS {
 
         // Release lock on error. On success, release after replace.
         let result = self
-            .encrypted_write_inner(path, &temp_path, &envelope)
+            .encrypted_write_inner(path, &temp_path, envelope)
             .await;
         let replace_result = match result {
             Ok(written) => self.inner.replace(&temp_path, path).await.map(|_| written),
@@ -452,30 +510,12 @@ impl FileSystem for EncryptionWrappedFS {
         pattern: &str,
         options: GrepOptions<'_>,
     ) -> Result<GrepResult> {
-        if Self::should_passthrough_content(path) {
+        let Some(decrypt) = self.grep_decrypt_callback(path) else {
             return self.inner.grep(path, pattern, options).await;
-        }
+        };
         if options.node_limit == Some(0) {
             return Ok(GrepResult::new());
         }
-        let ctx = FS_CTX.try_with(Arc::clone).ok();
-        let account: Arc<OnceLock<(String, [u8; 32])>> = Arc::new(OnceLock::new());
-        let root_key = self.root_key;
-        let account_keys = Arc::clone(&self.account_keys);
-        let decrypt: GrepContentCallback = Arc::new(move |path, data| {
-            if Self::should_passthrough_content(path) {
-                return Ok(data);
-            }
-            let id = ctx
-                .as_ref()
-                .map(|ctx| ctx.account_id())
-                .filter(|id| !id.is_empty())
-                .ok_or_else(|| Error::internal("account_id missing in FsContext"))?;
-            let cached = account.get_or_init(|| {
-                (id.to_string(), Self::get_account_key(id, &root_key, &account_keys))
-            });
-            Self::decrypt_content(path, &cached.0, &cached.1, data)
-        });
         let mut callbacks: Vec<GrepContentCallback> = Vec::with_capacity(options.content_callbacks.len() + 1);
         callbacks.push(decrypt);
         callbacks.extend(options.content_callbacks.iter().cloned());
