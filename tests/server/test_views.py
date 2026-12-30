@@ -382,10 +382,21 @@ async def test_nested_mounts_merge_and_hide_what_they_cover(mixed, service):
     top = "viking://resources/"
     for uri in ("alpha/a.md", "vendor/own.md", "zeta/z.md"):
         await write(api, top + uri, "ViewToken own")
-    await create([*ROOTS, dict(SUBSCRIBED, To=top + "vendor/work")], ["work"])
+    vendor, work = top + "vendor", top + "vendor/work"
+    await create([*ROOTS, dict(SUBSCRIBED, To=work)], ["work"])
     # Written after the view, at the path that the subscription covers.
-    await write(api, top + "vendor/work/late.md", "ViewToken late")
+    await write(api, work + "/late.md", "ViewToken late")
     await service.resources.wait_processed()
+    metadata = {}
+    for user, source, visible in (
+        ("assistant", top + "alpha/a.md", top + "alpha/a.md"),
+        ("work", WORK, work),
+        ("work", WORK + FILE, work + FILE),
+    ):
+        own, body = {"user": user, "view": False}, {"uri": source, "metadata": {"by": visible}}
+        await api("PATCH", "/fs/attrs/metadata", json=body, **own)
+        attrs = await api("GET", "/fs/attrs", params={"uri": source}, **own)
+        metadata[visible] = attrs["attrs"]["metadata"]
     files = [top + p for p in ("alpha/a.md", "vendor/own.md", f"vendor/work{FILE}", "zeta/z.md")]
     tree = [row["uri"] for row in await api("GET", "/fs/tree", params={"uri": top})]
     assert {uri for uri in tree if uri.endswith(".md") and "/." not in uri} == set(files)
@@ -404,6 +415,26 @@ async def test_nested_mounts_merge_and_hide_what_they_cover(mixed, service):
             hits = (await api("POST", "/search/" + op, json=body))[key]
             uris = {hit if op == "glob" else hit["uri"] for hit in hits}
             assert uris <= set(files) and len(uris) == min(limit, 4), op
+    # The metadata matches what the owner of each entry sees.
+    body = {"uri": top, "extra_fields": ["metadata"]}
+    for method, path, args, key, expected in (
+        ("GET", "/fs/ls", {"params": dict(body, uri=vendor)}, None, {work}),
+        ("GET", "/fs/tree", {"params": body}, None, set(metadata)),
+        ("POST", "/search/glob", {"json": dict(body, pattern="**")}, "matches", set(metadata)),
+        ("POST", "/search/grep", {"json": dict(body, pattern="View")}, "matches", {files[2]}),
+        (
+            "POST",
+            "/search/find",
+            {"json": dict(find, extra_fields=["metadata"])},
+            "resources",
+            {files[2]},
+        ),
+    ):
+        rows = await api(method, path, **args)
+        rows = {row["uri"]: row for row in (rows[key] if key else rows)}
+        assert {uri: rows[uri]["metadata"] for uri in expected} == {
+            uri: metadata[uri] for uri in expected
+        }, path
 
 
 async def test_accounts_searched_together_match_one_by_one(users, service, monkeypatch):

@@ -77,6 +77,11 @@ def relative(root, path):
     return path_key(path)[len(path_key(root)) :].lstrip("/")
 
 
+def view_directory(uri, fields):
+    """A directory that only the view defines, so it has no index record."""
+    return {**directory(uri), **({"metadata": {}} if "metadata" in fields else {})}
+
+
 def project_row(entry, mount, table, opts, *, display_root=None):
     """Project one finished listing row, clipping its summaries after projection."""
     row = project(entry, mount, display_root=display_root)
@@ -344,11 +349,13 @@ async def listing(service, native, ctx, *, uri, **opts):
     if opts["simple"] and not opts["extra_fields"]:
         return ListingPage([visible for _, _, visible in rows], more)
 
-    want_abstract = opts["include_abstract"]
+    fields = opts["extra_fields"] or ()
+    want_abstract, want_overview = opts["include_abstract"], opts["include_overview"]
     if want_abstract is None:
-        want_abstract = opts["output"] == "agent"
-    want_overview = bool(opts["include_overview"])
-    details = want_abstract or want_overview or opts["extra_fields"]
+        want_abstract = opts["output"] == "agent" or "abstract" in fields
+    if want_overview is None:
+        want_overview = "overview" in fields
+    details = want_abstract or want_overview or fields
     storage = service._ensure_initialized()
     result = [None] * len(rows)
 
@@ -356,7 +363,7 @@ async def listing(service, native, ctx, *, uri, **opts):
         groups = {}
         for index, (mount, row, visible) in enumerate(rows):
             if row is None:
-                result[index] = directory(visible)
+                result[index] = view_directory(visible, fields)
                 if opts["recursive"]:
                     result[index]["rel_path"] = relative(root, visible)
                 if not (mount and details):
@@ -378,6 +385,9 @@ async def listing(service, native, ctx, *, uri, **opts):
         if is_root:
             # Loading summaries assumes a previously authorized directory.
             await storage._ensure_access(bound.uri, bound.ctx)
+        entries = await service._attach_tags(
+            entries, bound.ctx, include_tags=False, include_metadata="metadata" in fields
+        )
         entries = await storage._finalize_listing_entries(
             entries,
             "original" if is_root else opts["output"],
@@ -556,8 +566,17 @@ async def pattern_search(service, native, ctx, *, uri, **opts):
     async def search(job):
         mount, path, options, suffixes = job
         if options is None:
-            entry = path + "/" if opts.get("extra_fields") is None else directory(path)
-            return {key: [entry]}
+            fields = opts.get("extra_fields")
+            if fields is None:
+                return {key: [path + "/"]}
+            if "metadata" not in fields or path not in table.mounts:
+                return {key: [view_directory(path, fields)]}
+            bound = await ctx.view.bind(path, ctx)
+            await service._ensure_initialized()._ensure_access(bound.uri, bound.ctx)
+            rows = await service._attach_tags(
+                [directory(bound.uri)], bound.ctx, include_tags=False, include_metadata=True
+            )
+            return {key: [project(row, bound.mount) for row in rows]}
         bound = await ctx.view.bind(path, ctx)
         if remaining():
             # Storage applies its limit before dropping ACL-hidden rows.
