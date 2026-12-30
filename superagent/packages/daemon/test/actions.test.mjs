@@ -3348,7 +3348,7 @@ describe('workers scheduler', () => {
       return result;
     };
     await assert.rejects(call('task', { action: 'create', trigger_ids: ['message:' + id], title: 'Check' }),
-      (error) => error.code === 'not_owner');
+      (error) => error.code === 'not_owner' && /decline/i.test(error.message) && !/without a worker/i.test(error.message));
     assert.equal(turns.length, 0);
     await call('reply_message', { message_id: id, decision_id: 'message:' + id, markdown: 'I can help here.' });
   });

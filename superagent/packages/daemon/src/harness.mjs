@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
+import { directInputFacts } from './lark-delegation.mjs';
 import { normalizeEvent, deterministicFilter } from './event.mjs';
 import { commandCandidate, parseCommand } from './commands.mjs';
 import { GroupBurstRouter } from './group-burst.mjs';
@@ -40,7 +41,7 @@ function addressing({ owner, mention, replyTo }) {
 
 // What an inbox notice says about a waiting input: where it is and who wrote
 // it, never its text.
-function inputMeta(event, { owner = false, mention = null } = {}) {
+function inputMeta(event, { owner = false, mention = null, delegationDenied = false } = {}) {
   return {
     chatId: event.chatId ?? null,
     threadId: event.threadId ?? null,
@@ -50,6 +51,7 @@ function inputMeta(event, { owner = false, mention = null } = {}) {
     chatType: event.chatId ? event.chatType ?? null : null,
     from: event.senderId || event.senderName ? senderLabel(event) : null,
     owner: Boolean(owner),
+    ...(delegationDenied ? { delegationDenied } : {}),
     mention: mention ?? null,
   };
 }
@@ -345,9 +347,10 @@ export class Harness {
     if (event.chatType === 'group' && event.external == null) {
       event = { ...event, external: groupExternal(this.store.db, inbound.seq) };
     }
+    const facts = directInputFacts(this.store, event, owner);
     const line = formatInboundLine(event, null, {
       ...(idleHint ?? {}),
-      owner,
+      ...facts,
       mention,
       replyTo,
       // How long only bots have been talking here: the model's cue to stop.
@@ -364,7 +367,7 @@ export class Harness {
       text: [line, hint, block].filter(Boolean).join('\n'),
       ...memory,
     }),
-      inputMeta(event, { owner, mention }));
+      inputMeta(event, { ...facts, mention }));
   }
 
   async deliveryMemory(event, seq, scope) {
@@ -463,19 +466,31 @@ export class Harness {
   // An accepted line shown again, as redeliverUndecided routes it; a runtime
   // switch hands these to its target itself (AgentRuntime._resumeCut).
   redelivery(row, { seq = null, undecided = true } = {}) {
-    const owner = this.isOwner(row);
+    const facts = directInputFacts(this.store, row, this.isOwner(row));
     const mention = this.mentionTarget(row);
     return {
       item: eventDeliveryItem(row, seq, {
         text: formatInboundLine(row, null, {
-          owner,
+          ...facts,
           mention,
           replyTo: row.messageType === 'card_action' ? { kind: 'me' } : resolveReplyTarget(this.store, row),
           undecided,
         }),
       }),
-      meta: { ...inputMeta(row, { owner, mention }), undecided },
+      meta: { ...inputMeta(row, { ...facts, mention }), undecided },
     };
+  }
+
+  // Pending messages can predate a restart or a permission change. Never
+  // infer permissions from the saved prompt or from the sender's words.
+  refreshDirectInput(item, meta) {
+    if (meta.source !== 'lark' || meta.chatType !== 'p2p' || !Number.isSafeInteger(item.seq)) return item;
+    const row = this.store.inboundBySeq(item.seq);
+    if (!row) return item;
+    const facts = directInputFacts(this.store, row, this.isOwner(row));
+    if (facts.owner === meta.owner && Boolean(facts.delegationDenied) === Boolean(meta.delegationDenied)) return item;
+    const current = this.redelivery(row, { seq: row.seq, undecided: !!meta.undecided });
+    return { ...item, text: current.item.text };
   }
 
   // A slash command and every later accepted message share one global order.

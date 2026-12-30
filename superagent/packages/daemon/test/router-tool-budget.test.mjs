@@ -18,6 +18,7 @@ it('shares the six-call budget across native work tools, leaving routing and tra
   for (const name of ['bash', 'Read', 'apply_patch', 'Glob', 'exec_command', 'grep_files']) assert.equal(budget.check(name), null);
   for (const name of ['Bash', 'Edit', 'ls', 'WebFetch']) {
     const reason = budget.check(name);
+    assert.match(reason, /worker_delegation=denied.*stop/i);
     assert.match(reason, /used your own tools 6 times/);
     assert.match(reason, /Acknowledge at most once if the active Soul calls for it/);
   }
@@ -31,7 +32,9 @@ it('denies before execution and keeps routing usable when the budget endpoint fa
   const output = await routerToolHookOutput(event, async () => ({ reason: 'exhausted' }));
   assert.deepEqual(output, { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: 'exhausted' } });
   const offline = async () => { throw new Error('offline'); };
-  assert.equal((await routerToolHookOutput(event, offline)).hookSpecificOutput.permissionDecision, 'deny');
+  const denied = (await routerToolHookOutput(event, offline)).hookSpecificOutput;
+  assert.equal(denied.permissionDecision, 'deny');
+  assert.match(denied.permissionDecisionReason, /worker_delegation=denied.*stop/i);
   assert.equal(await routerToolHookOutput({ ...event, tool_name: 'mcp__personal_agent__task_create' }, offline), null);
 });
 

@@ -99,12 +99,14 @@ export class MessageInbox {
     now = Date.now,
     setTimer = setTimeout,
     clearTimer = clearTimeout,
+    prepareInput = item => item,
     isObsolete = () => false,
   }) {
     if (!db) throw new TypeError('db is required');
     if (!runtime) throw new TypeError('runtime is required');
     Object.assign(this, { db, runtime, capabilities, logger, recordActivity, maxAgeMs,
       noticeDelayMs, wakeDelayMs, wakeBatch, now, setTimer, clearTimer, isObsolete });
+    this.prepareInput = prepareInput;
     this.db.exec(SCHEMA);
     this.insertRow = this.db.prepare(`
       INSERT INTO inbox_pending(scope_key, seq, item_json, meta_json, created_at_ms) VALUES (?, ?, ?, ?, ?)
@@ -211,7 +213,7 @@ export class MessageInbox {
 
   deliveryItems(entries) {
     return entries.map(({ item, meta }) => meta.kind === 'task.report' && this.prepareReport
-      ? this.prepareReport(item) : item);
+      ? this.prepareReport(item) : this.prepareInput(item, meta));
   }
 
   // The runtime is idle: start a turn with the oldest waiting inputs. The rest

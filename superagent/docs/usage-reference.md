@@ -722,10 +722,15 @@ A pending reminder may manage its own follow-up and write its occurrence record.
 
 ## Task delegation in Lark direct messages
 
-Open **Channels → Lark → Task delegation in Lark direct messages** with a Console API key.
-The instance starts with its existing access rules. Turn on **Only the owner can
-delegate tasks** to keep ordinary private conversations open while restricting
-new Worker tasks, follow-ups, shared context, edits to Worker inputs and reopens
-to the owner of the receiving Lark account. An account without an owner accepts
-no private delegation under this setting. Existing work keeps running. This
-setting does not change group permissions, other channels or timer inputs.
+To restrict private delegation, use the authenticated Console API. Read
+`GET /api/instances/:id/channels/lark/delegation` and POST `{"ownerOnly":true,"expected":"<revision>"}`
+to the same endpoint with the returned revision. A stale edit returns 409.
+Set `ownerOnly` to false to restore the default. Existing settings survive upgrades.
+
+When enabled, only the owner verified by the receiving Lark account can
+create, update or reopen Worker tasks in direct messages. This also covers
+shared context and edits. Without a verified owner the restriction still applies.
+For other senders the Router can answer simple questions directly. It should
+decline longer work without trying to do it itself. This guidance does not
+disable tools for the whole turn. Groups, other channels, existing tasks and
+authorized timers keep their own rules.

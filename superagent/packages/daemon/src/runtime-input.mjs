@@ -367,6 +367,7 @@ export function formatInboundLine(message, resolveName = null, authenticated = {
   const undecidedTag = authenticated?.undecided ? ' undecided=1' : '';
   // The sender is the owner this connector reported at check.
   const ownerTag = authenticated?.owner ? ' owner=1' : '';
+  const delegationTag = authenticated?.delegationDenied ? ' worker_delegation=denied' : '';
   const replyTo = authenticated?.replyTo;
   // A quoted message Core has stored shows how it begins, whoever wrote it. One
   // Core never saw shows its full id, escaped like message_id=, so the model can match
@@ -388,7 +389,7 @@ export function formatInboundLine(message, resolveName = null, authenticated = {
     + (message.messageType === 'card_action' ? ` card=${message.parentId}` : '')
     + (['recall', 'reaction'].includes(message.messageType) ? ` target=${metadataTag(message.parentId)}` : '')
     + ` time=${isoMinute(message.createTimeMs)} from=${fromLabel(message.chatId, message.senderId, resolveName, message.source, message.senderName)}`
-    + `${userIdTag(message.source, message.senderType, message.senderId)}${ownerTag}`
+    + `${userIdTag(message.source, message.senderType, message.senderId)}${ownerTag}${delegationTag}`
     + `${BOT_SENDERS.has(message.senderType) ? ' sender=bot' : ''}${botsTag}${replyTag}${mentionTag}${mentionedUserIdsTag(message)}`
     + `${idleTag}${undecidedTag}] ${renderInboundContent(message)}`;
   const edit = larkEditNotice(message);

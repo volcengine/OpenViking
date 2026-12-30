@@ -29,6 +29,13 @@ export function updateDirectDelegation(store, body) {
   });
 }
 
+// An input hint only. The action itself always checks current access.
+export function directInputFacts(store, event, owner) {
+  if (event.source !== 'lark' || event.chatType !== 'p2p' || !directDelegation(store).ownerOnly) return { owner };
+  const verified = Boolean(owner && event.senderType === 'user' && event.senderId);
+  return { owner: verified, delegationDenied: !verified };
+}
+
 // Authorize the actual sender for this connector account, including edits.
 // This check deliberately has no dependency on listening or group policy.
 export function allowsDirectDelegation(store, connectors, event) {

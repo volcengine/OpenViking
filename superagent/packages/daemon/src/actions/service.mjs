@@ -541,7 +541,7 @@ export class ActionService {
     for (const row of rows) {
       if (row.source !== 'lark' || row.chat_type !== 'p2p') continue;
       if (!allowsDirectDelegation(this.store, this.connectors, this.store.inboundBySeq(row.seq))) {
-        throw blocked('not_owner', `Only the owner may delegate tasks in Lark direct messages. Reply in this chat without a worker. ${NO_ACTION}`);
+        throw blocked('not_owner', `This Lark direct request cannot be delegated. Answer simple questions directly. For longer work, decline once in this chat. Do not start it yourself, retry or schedule it. ${NO_ACTION}`);
       }
     }
   }

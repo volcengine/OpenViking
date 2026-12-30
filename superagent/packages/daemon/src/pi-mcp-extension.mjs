@@ -7,7 +7,7 @@ import path from 'node:path';
 import { actionEndpoint, callTool, listTools } from './actions/client.mjs';
 import { isCompactTools } from './actions/tools.mjs';
 import { PI_MCP_STATUS } from './pi-runtime.mjs';
-import { RouterToolBudget } from './router-tool-budget.mjs';
+import { HANDOFF_SCOPE, RouterToolBudget } from './router-tool-budget.mjs';
 
 // Loaded explicitly only by the daemon's Pi process. Nothing is written to
 // ~/.pi or the workspace, and no tools are reimplemented in this extension.
@@ -40,7 +40,7 @@ export default function personalAgentMcp(pi) {
       if (!shellTool(event.toolName) || !event.input) return undefined;
       if (/(^|[\s;&|(`])(?:sleep|Start-Sleep|Wait-(?:Event|Process|Job|Debugger))\b/i.test(String(event.input.command ?? ''))) {
         const createCall = isCompactTools() ? 'task(action="create")' : 'task_create';
-        return { block: true, reason: `Your own shell may not sleep or wait; hand work that waits to a task (${createCall}).` };
+        return { block: true, reason: `${HANDOFF_SCOPE} Your own shell may not sleep or wait; hand work that waits to a task (${createCall}).` };
       }
       const timeout = Number(event.input.timeout);
       event.input.timeout = timeout > 0 ? Math.min(timeout, shellLimit) : shellLimit;

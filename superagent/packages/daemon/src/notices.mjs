@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
+import { directInputFacts } from './lark-delegation.mjs';
 import { formatInboundLine, resolveReplyTarget, eventDeliveryItem } from './runtime-input.mjs';
 import { safeChatLookupError, safeError } from './logger.mjs';
 import { classifyModelError, resolveRuntimeModelTarget } from './runtime-catalog.mjs';
@@ -319,7 +320,7 @@ export class FailurePolicy {
     // This is a turn retry, not a promise of exactly-once arbitrary shell tools.
     const admitted = this.runtime.submit(rows.map((row) => eventDeliveryItem(row, row.seq, {
       text: formatInboundLine(row, null, {
-        owner: this.isOwner(row), mention: this.mentionTarget(row), replyTo: resolveReplyTarget(this.store, row),
+        ...directInputFacts(this.store, row, this.isOwner(row)), mention: this.mentionTarget(row), replyTo: resolveReplyTarget(this.store, row),
       }),
       seq: row.seq,
     })));

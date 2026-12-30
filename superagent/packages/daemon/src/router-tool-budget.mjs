@@ -19,6 +19,9 @@ export function isRouterWorkTool(name) {
   return typeof name === 'string' && WORK_TOOLS.has(name.toLowerCase());
 }
 
+// A tool hook sees a turn, not the input behind a particular call.
+export const HANDOFF_SCOPE = 'For worker_delegation=denied, stop work and decline without retrying. The handoff below applies only to other, authorized requests.';
+
 export class RouterToolBudget {
   constructor(limit = ROUTER_WORK_TOOL_BUDGET, { compact = null } = {}) {
     this.limit = limit;
@@ -33,7 +36,7 @@ export class RouterToolBudget {
     if (this.used >= this.limit) {
       const createCall = (typeof this.compact === 'boolean' ? this.compact : isCompactTools())
         ? 'task(action="create")' : 'task_create';
-      return `You have used your own tools ${this.limit} times in this turn: what still needs work is a task. Hand it to a worker with ${createCall}. Acknowledge at most once if the active Soul calls for it, then go on with your other inputs.`;
+      return `${HANDOFF_SCOPE} You have used your own tools ${this.limit} times in this turn: what still needs work is a task. Hand it to a worker with ${createCall}. Acknowledge at most once if the active Soul calls for it, then go on with your other inputs.`;
     }
     this.used += 1;
     return null;

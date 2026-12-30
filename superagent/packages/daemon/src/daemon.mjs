@@ -461,6 +461,7 @@ export class PersonalAgentDaemon {
         logger: this.logger.child({ component: 'inbox' }),
         recordActivity: (kind, fields) => this.recordSystemActivity(kind, fields),
         maxAgeMs: this.config.maxEventAgeMs,
+        prepareInput: (item, meta) => this.harness.refreshDirectInput(item, meta),
         isObsolete: (entry) => (entry.meta.undecided && Boolean(this.store.decisionOutcome(entry.item.seq)))
           || Boolean(this.tasks?.progress?.obsolete(entry)),
       }) : null;

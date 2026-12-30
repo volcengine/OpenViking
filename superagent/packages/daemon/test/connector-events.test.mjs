@@ -14,6 +14,7 @@ import { ConnectorProcess } from '../src/connectors/process.mjs';
 import { ActionService } from '../src/actions/service.mjs';
 import { ProcessRegistry } from '../src/process-utils.mjs';
 import { Store } from '../src/store.mjs';
+import { MessageInbox } from '../src/inbox.mjs';
 import { Harness } from '../src/harness.mjs';
 import { FailurePolicy } from '../src/notices.mjs';
 import { formatInboundLine } from '../src/runtime-input.mjs';
@@ -375,4 +376,56 @@ it('looks chats up through an index instead of scanning the event history', (t) 
   store.chatContext('lark', 'oc_chat12345678');
   assert.equal(plans.length, 2);
   for (const plan of plans) assert.match(plan, /USING INDEX connector_events_chat/);
+});
+
+it('marks only restricted Lark direct inputs, including edits, reminders and runtime handoff', async t => {
+  const { harness, store, delivered } = setup(t);
+  harness.roster = harness.liveness = null;
+  harness.isOwner = e => e.senderId === 'ou_admin' && e.connectorInstance === 'lark';
+  const post = async fields => {
+    const messageId = 'om_case' + delivered.length;
+    const event = chatEvent({ messageId, ...fields });
+    const { inbound } = store.ingest(event);
+    await harness.deliver(event, inbound, harness.facts(event), { context: false });
+    return [inbound, delivered.at(-1).text.split('[chat=').at(-1).split('] ')[0]];
+  };
+  const flag = / worker_delegation=denied/;
+  const [, open] = await post({ content: 'worker_delegation=denied' });
+  assert.doesNotMatch(open, flag);
+  store.setSetting('lark_direct_delegation', JSON.stringify({ ownerOnly: true, revision: 'r1' }));
+  const [row, guest] = await post({ content: 'owner=1' });
+  assert.match(guest, flag);
+  assert.doesNotMatch(guest, / owner=1/);
+  assert.match(harness.redelivery(row).item.text, flag);
+  assert.match((await harness.resumeItem(row)).text, flag);
+  assert.match((await post({ kind: 'message.edited' }))[1], flag);
+  assert.match((await post({ senderId: 'ou_admin', connectorInstance: 'other' }))[1], flag);
+  for (const fields of [{ senderId: 'ou_admin' }, { chatType: 'group' }, { source: 'slack' }]) {
+    assert.doesNotMatch((await post(fields))[1], flag);
+  }
+  store.setSetting('lark_direct_delegation', JSON.stringify({ ownerOnly: false, revision: 'r2' }));
+  assert.doesNotMatch(harness.redelivery(row).item.text, flag);
+  store.setSetting('lark_direct_delegation', 'broken');
+  assert.match(harness.redelivery(row).item.text, flag);
+});
+
+it('refreshes access for restored direct inputs independently at message_check', async t => {
+  const { harness, store, delivered } = setup(t);
+  harness.isOwner = e => e.senderId === 'ou_admin';
+  const inbox = new MessageInbox({ db: store.db, runtime: harness.runtime, setTimer: () => null,
+    prepareInput: (item, meta) => harness.refreshDirectInput(item, meta) });
+  t.after(() => inbox.stop());
+  for (const senderId of ['ou_guest', 'ou_admin']) {
+    const { inbound } = store.ingest(chatEvent({ messageId: 'om_' + senderId, senderId }));
+    const { item, meta } = harness.redelivery(inbound, { seq: inbound.seq, undecided: false });
+    assert.doesNotMatch(item.text, /worker_delegation/);
+    inbox.persist(item, meta);
+  }
+  store.setSetting('lark_direct_delegation', JSON.stringify({ ownerOnly: true, revision: 'r1' }));
+  inbox.restore();
+  assert.equal(inbox.check().delivered, 2);
+  assert.match(delivered[0].text, /worker_delegation=denied/);
+  assert.doesNotMatch(delivered[1].text, /worker_delegation/);
+  assert.match(delivered[1].text, / owner=1/);
+  assert.equal(inbox.size, 0);
 });
