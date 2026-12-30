@@ -585,8 +585,12 @@ async def pattern_search(service, native, ctx, *, uri, **opts):
                 )
 
             matches = [entry for entry in result[key] if shown(entry)]
-            if options["node_limit"] and len(matches) < min(
-                len(result[key]), options["node_limit"]
+            # Only grep always tells whether a limit cut its results.
+            cut = not grep or result.get("limit_reached") or result.get("candidate_limit_reached")
+            if (
+                cut
+                and options["node_limit"]
+                and len(matches) < min(len(result[key]), options["node_limit"])
             ):
                 result = await native(
                     uri=bound.uri, ctx=bound.ctx, **dict(options, node_limit=None)

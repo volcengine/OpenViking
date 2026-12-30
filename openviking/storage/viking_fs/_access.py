@@ -379,7 +379,7 @@ class _AccessMixin:
         acl_manager = self.acl_manager
         pending: List[str] = []
         acl_enabled = (
-            bool(remaining)
+            any(map(is_acl_uri, remaining))
             and acl_manager is not None
             and await acl_manager.is_enabled(real_ctx.account_id)
         )
