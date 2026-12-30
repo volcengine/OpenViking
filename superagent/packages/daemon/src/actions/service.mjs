@@ -346,18 +346,20 @@ export class ActionService {
 
   // The workers scheduler's tasks (tasks.mjs), and the workers' runtime, on
   // which new tasks run: `supports` whether workers run on a runtime,
+  // `refresh` updates the installation snapshot before a decision,
   // `available` whether it can start on this machine, `modelFor` the model
   // and effort workers take on it, `models` (async) the models it lists here
   // with their effort levels, or null where there is no full list, and
   // `taskChoice` whether per-task worker overrides are enabled now.
   attachTasks(tasks, {
-    runtime = () => null, supports = () => false, available = () => true,
+    runtime = () => null, supports = () => false, available = () => true, refresh = null,
     modelFor = () => null, models = async () => null, taskChoice = null,
   } = {}) {
     this.tasks = tasks;
     this.taskRuntime = runtime;
     this.taskRuntimeSupported = supports;
     this.taskRuntimeAvailable = available;
+    this.refreshTaskRuntimes = refresh;
     this.taskModelFor = modelFor;
     this.taskModels = models;
     this.taskChoiceSetting = taskChoice;
@@ -401,6 +403,8 @@ export class ActionService {
     const askedRuntime = String(asked ?? '').trim().toLowerCase();
     let model = String(name ?? '').trim();
     const effort = String(level ?? '').trim();
+    // The synchronous schema snapshot may predate a package update.
+    if (askedRuntime && this.refreshTaskRuntimes) await this.refreshTaskRuntimes();
     const here = this.taskRuntimes();
     if (askedRuntime && !here.includes(askedRuntime)) return { problem: 'runtime', askedRuntime, here };
     const runtime = askedRuntime || this.taskRuntime();
@@ -471,6 +475,7 @@ export class ActionService {
   // here, with the first model it lists here or in the catalogue, as
   // "codex+gpt-6.3-astra"; the runtime alone without a model, '' without one.
   async workerChoiceExample() {
+    if (this.refreshTaskRuntimes) await this.refreshTaskRuntimes();
     const here = this.taskRuntimes();
     const runtime = here.includes(this.taskRuntime()) ? this.taskRuntime() : here[0];
     if (!runtime) return '';

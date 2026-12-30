@@ -2,7 +2,10 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import assert from 'node:assert/strict';
-import { spawn, spawnSync } from 'node:child_process';
+import childProcess, { spawn, spawnSync } from 'node:child_process';
+import { PersonalAgentDaemon } from '../src/daemon.mjs';
+import { parseCommand } from '../src/commands.mjs';
+import { WINDOWS_CODEX_APP, refreshCodexApp } from '../src/platform/codex-app.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -13,6 +16,7 @@ import { TOOLS, isWorkerTool } from '../src/actions/tools.mjs';
 import { ActionService } from '../src/actions/service.mjs';
 import { DecisionPolicy } from '../src/decisions.mjs';
 import { startActionApi, stopActionApi, toolCallTimeoutMs } from '../src/actions/api.mjs';
+import { callTool, listTools } from '../src/actions/client.mjs';
 import { createMcpHandler } from '../src/actions/mcp.mjs';
 import { resolveCardAction } from '../src/card-messages.mjs';
 import { formatCognitionJournalLine } from '../src/cognition.mjs';
@@ -3658,6 +3662,54 @@ describe('workers scheduler', () => {
     await call('task', { action: 'create', trigger_ids: ['message:om_runtimeOrigin2'], title: '另一件', runtime: 'codex', model: 'GPT-6-Astra', effort: 'ultra' });
     assert.deepEqual(['runtime', 'model', 'effort'].map((key) => tasks.get('t2')[key]), ['codex', 'gpt-6-astra', 'ultra']);
   });
+
+  it('waits for the registered Codex replacement on the first owner task and /runtime after an update',
+    { skip: process.platform !== 'win32' }, async t => {
+      const { service, store, workspace } = setup(t, { scheduler: 'workers', taskWorkerChoice: true });
+      const endpoint = { socketPath: localSocketPath(workspace), authority: TOKEN, client: 'mcp' };
+      const server = await startActionApi({ socketPath: endpoint.socketPath, service, logger });
+      t.after(() => stopActionApi(server));
+      const config = { codexBin: WINDOWS_CODEX_APP, connectors: [], lockPath: path.join(workspace, 'lock') };
+      const daemon = new PersonalAgentDaemon(config);
+      daemon.store = store;
+      daemon.agentRuntime = { snapshot: async () => ({ runtime: 'pi', models: [] }) };
+      daemon.recordSystemActivity = () => {};
+      const menu = () => daemon.runCommand(parseCommand('/runtime'), { chatType: 'p2p' }, null, '/runtime');
+      const { turns } = attachTasks(service, store, workspace, 'pi', {
+        refresh: () => refreshCodexApp(), available: id => daemon.cachedRuntimesHere()[id].available,
+      });
+      const native = childProcess.execFile;
+      t.after(() => { childProcess.execFile = native; });
+      let current;
+      childProcess.execFile = (file, args, options, callback) => setImmediate(() => callback(null, JSON.stringify(current)));
+      const install = version => {
+        const PackageFullName = 'OpenAI.Codex_26.1.' + version + '.0_x64__2p2nqsd0c76g0';
+        const InstallLocation = path.join(workspace, 'WindowsApps', PackageFullName);
+        const exe = path.join(InstallLocation, 'app', 'resources', 'codex.exe');
+        fs.mkdirSync(path.dirname(exe), { recursive: true });
+        fs.writeFileSync(exe, '');
+        current = { PackageFamilyName: 'OpenAI.Codex_2p2nqsd0c76g0', PackageFullName, InstallLocation };
+        return exe;
+      };
+      const old = install(1);
+      await refreshCodexApp({ force: true });
+      fs.unlinkSync(old);
+      const next = install(2);
+      store.ingest(chatEvent({ messageId: 'om_update', chatType: 'p2p', senderId: OWNER.id, content: 'use codex' }));
+      await callTool(endpoint, 'task', { action: 'create', trigger_ids: ['message:om_update'], title: 'Test', runtime: 'codex' });
+      assert.deepEqual(turns.map(turn => turn.task.runtime), ['codex']);
+      fs.unlinkSync(next);
+      const last = install(3);
+      assert.match((await menu()).text, /codex/);
+      fs.unlinkSync(last);
+      const latest = install(4);
+      const tools = await listTools(endpoint);
+      assert.match(tools.find(tool => tool.name === 'task').description, /Runtimes here: .*codex/);
+      fs.unlinkSync(latest);
+      current = null;
+      assert.doesNotMatch((await menu()).text, /codex/);
+      assert.equal(turns.length, 1);
+    });
 
   it('routes concurrent owner tasks to distinct approved profiles with free-form choices disabled', async (t) => {
     const { service, store, workspace, call } = setup(t, { scheduler: 'workers' });
