@@ -48,6 +48,12 @@ from openviking.pyagfs.exceptions import (
     AGFSNotADirectoryError,
     AGFSNotFoundError,
 )
+from openviking.resource.processing_mode import (
+    DEFAULT_PROCESSING_MODE,
+    VECTORS_ONLY,
+    ProcessingMode,
+    normalize_processing_mode,
+)
 from openviking.resource.watch_storage import is_watch_task_control_uri
 from openviking.server.error_mapping import is_not_found_error, map_exception
 from openviking.server.identity import RequestContext, Role
@@ -606,18 +612,30 @@ class FSService:
         viking_fs = self._ensure_initialized()
         return {"path": viking_fs._uri_to_path(uri, ctx=ctx), "kind": "tree"}
 
+    @staticmethod
+    def _validate_processing_mode(mode: str) -> ProcessingMode:
+        try:
+            return normalize_processing_mode(mode)
+        except ValueError as exc:
+            raise InvalidArgumentError(str(exc)) from exc
+
     async def rm(
         self,
         uri: str,
         ctx: RequestContext,
         recursive: bool = False,
         wait: bool = False,
+        *,
+        processing_mode: ProcessingMode = DEFAULT_PROCESSING_MODE,
     ) -> Optional[Dict[str, Any]]:
+        processing_mode = self._validate_processing_mode(processing_mode)
+
         async def execute() -> Optional[Dict[str, Any]]:
             return await self._rm(
                 uri,
                 ctx,
                 recursive=recursive,
+                processing_mode=processing_mode,
             )
 
         result, _task_id = await run_tracked_operation(
@@ -635,6 +653,8 @@ class FSService:
         uri: str,
         ctx: RequestContext,
         recursive: bool = False,
+        *,
+        processing_mode: ProcessingMode = DEFAULT_PROCESSING_MODE,
     ) -> Optional[Dict[str, Any]]:
         """Remove content and refresh derived data without changing Compile metadata."""
         viking_fs = self._ensure_initialized()
@@ -649,7 +669,11 @@ class FSService:
             return result
 
         context_type = context_type_for_uri(uri)
-        refresh_parent_uri = self._semantic_refresh_parent_uri(uri, context_type)
+        refresh_parent_uri = (
+            self._semantic_refresh_parent_uri(uri, context_type)
+            if processing_mode != VECTORS_ONLY
+            else None
+        )
         parent_uri = VikingURI(uri).parent
         parent_exists = parent_uri is not None and await viking_fs.exists(parent_uri.uri, ctx=ctx)
         if parent_exists:
@@ -683,6 +707,9 @@ class FSService:
                     result["semantic_status"] = "deferred"
                 else:
                     result["semantic_status"] = "skipped"
+        if processing_mode == VECTORS_ONLY and isinstance(result, dict):
+            result["semantic_status"] = "skipped"
+            result["vector_status"] = "complete"
         return result
 
     @staticmethod
@@ -776,15 +803,20 @@ class FSService:
         to_uri: str,
         recursive: bool,
         ctx: RequestContext,
+        *,
+        processing_mode: ProcessingMode = DEFAULT_PROCESSING_MODE,
     ) -> Dict[str, Any]:
         """Copy a resource without exposing a cancellable partial transaction."""
+        processing_mode = self._validate_processing_mode(processing_mode)
         from_uri = VikingFS._normalize_transfer_uri(from_uri)
         to_uri = VikingFS._normalize_transfer_uri(to_uri)
         self._reject_storage_internal_target(to_uri)
         self._reject_file_only_semantic_sidecar_target(to_uri)
         validate_account_memory_template_transfer(to_uri)
         return await self._finish_transfer_after_caller_cancel(
-            self._cp_and_refresh(from_uri, to_uri, recursive=recursive, ctx=ctx),
+            self._cp_and_refresh(
+                from_uri, to_uri, recursive=recursive, ctx=ctx, processing_mode=processing_mode
+            ),
             operation="copy",
         )
 
@@ -795,6 +827,7 @@ class FSService:
         *,
         recursive: bool,
         ctx: RequestContext,
+        processing_mode: ProcessingMode = DEFAULT_PROCESSING_MODE,
     ) -> Dict[str, Any]:
         """Copy and refresh as one cancellation-safe unit."""
         viking_fs = self._ensure_initialized()
@@ -819,6 +852,10 @@ class FSService:
         result.setdefault("from", from_uri)
         result.setdefault("to", to_uri)
         result.setdefault("recursive", recursive)
+        if processing_mode == VECTORS_ONLY:
+            result["semantic_status"] = "skipped"
+            return result
+
         context_type = context_type_for_uri(to_uri)
         if not source_indexed and target_indexed:
             target_stat = await viking_fs.stat_raw(to_uri, ctx=ctx)
@@ -880,15 +917,23 @@ class FSService:
             )
         return result
 
-    async def mv(self, from_uri: str, to_uri: str, ctx: RequestContext) -> None:
+    async def mv(
+        self,
+        from_uri: str,
+        to_uri: str,
+        ctx: RequestContext,
+        *,
+        processing_mode: ProcessingMode = DEFAULT_PROCESSING_MODE,
+    ) -> None:
         """Move a resource without exposing a cancellable partial transaction."""
+        processing_mode = self._validate_processing_mode(processing_mode)
         from_uri = VikingFS._normalize_transfer_uri(from_uri)
         to_uri = VikingFS._normalize_transfer_uri(to_uri)
         self._reject_storage_internal_target(to_uri)
         self._reject_file_only_semantic_sidecar_target(to_uri)
         validate_account_memory_template_transfer(to_uri)
         await self._finish_transfer_after_caller_cancel(
-            self._mv_and_refresh(from_uri, to_uri, ctx=ctx),
+            self._mv_and_refresh(from_uri, to_uri, ctx=ctx, processing_mode=processing_mode),
             operation="move",
         )
 
@@ -898,6 +943,7 @@ class FSService:
         to_uri: str,
         *,
         ctx: RequestContext,
+        processing_mode: ProcessingMode = DEFAULT_PROCESSING_MODE,
     ) -> None:
         """Move content and Watch state, migrate exact-target Compile settings, and refresh parents."""
         viking_fs = self._ensure_initialized()
@@ -981,6 +1027,8 @@ class FSService:
                     raise
 
         await move()
+        if processing_mode == VECTORS_ONLY:
+            return
         rebuild_target = not source_indexed and target_indexed
         if rebuild_target:
             await self._refresh_move_parents(
@@ -1737,6 +1785,7 @@ class FSService:
         use_snapshot: bool = False,
         defer_processing: bool = False,
         expected_timestamp_version: int | None = None,
+        validate_extension: bool = True,
     ) -> Dict[str, Any]:
         """Write content with optional snapshots; restores supply their own commit callback."""
         viking_fs = self._ensure_initialized()
@@ -1763,8 +1812,26 @@ class FSService:
             resolve_conflicts=resolve_conflicts,
             defer_processing=defer_processing,
             expected_timestamp_version=expected_timestamp_version,
+            validate_extension=validate_extension,
         )
         return await write()
+
+    async def write_vectors_only(
+        self,
+        uri: str,
+        content: str | bytes,
+        ctx: RequestContext,
+    ) -> None:
+        """Write content and queue file vector maintenance without semantic refresh."""
+        await self.write(
+            uri=uri,
+            content=content,
+            ctx=ctx,
+            mode="replace",
+            wait=False,
+            processing_mode=VECTORS_ONLY,
+            validate_extension=False,
+        )
 
     async def batch_write(
         self,
@@ -2305,8 +2372,10 @@ class FSService:
         ctx: RequestContext,
         *,
         dry_run: bool = False,
+        processing_mode: ProcessingMode = DEFAULT_PROCESSING_MODE,
     ) -> Dict[str, Any]:
         """Restore and snapshot content; a supplied commit also rejects uncommitted edits."""
+        processing_mode = self._validate_processing_mode(processing_mode)
         viking_fs = self._ensure_initialized()
         await viking_fs._ensure_access(uri, ctx, action=AclAction.WRITE)
 
@@ -2373,6 +2442,7 @@ class FSService:
             use_snapshot=True,
             tags=conflict_tags,
             tag_mode="append",
+            processing_mode=processing_mode,
         )
         return result
 

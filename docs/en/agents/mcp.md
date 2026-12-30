@@ -135,21 +135,21 @@ The open-source OpenViking server provides **18 built-in MCP tools**; check the 
 | `list` | List directory entries with available summaries (up to 256 chars) | `uri`, `recursive`, `offset`, `limit`, `sort_by`, `sort_order`, `tags`, `include_tags` |
 | `tree` | Indented recursive directory tree (use `list` for one level, `glob` for patterns) | `uri`, `level_limit` (3), `node_limit` (1000), `offset`, `limit`, `include_abstract`, `tags`, `include_tags` |
 | `remember` | Submit messages to a one-shot session for background long-term memory extraction; returns `task_id` immediately | `messages` (`[{role, content}]`) |
-| `write` | Create, overwrite, or append text under `viking://resources`, `viking://user`, or `viking://agent` (use `add_skill` for skills; `skills/` under user is refused) | `uri`, `content`, `mode` (`replace`/`append`/`create`), `wait`, `acl` |
-| `edit` | Replace an exact string in an existing `viking://` file (fails without modifying if missing or ambiguous) | `uri`, `old_string`, `new_string`, `replace_all`, `wait` |
+| `write` | Create, overwrite, or append text under `viking://resources`, `viking://user`, or `viking://agent` (use `add_skill` for skills; `skills/` under user is refused) | `uri`, `content`, `mode` (`replace`/`append`/`create`), `wait`, `acl`, `processing_mode` (`semantic_and_vectors` default, or `vectors_only` to skip VLM and semantic queues) |
+| `edit` | Replace an exact string in an existing `viking://` file (fails without modifying if missing or ambiguous) | `uri`, `old_string`, `new_string`, `replace_all`, `wait`, `processing_mode` (`semantic_and_vectors` default, or `vectors_only` to skip VLM and semantic queues) |
 | `add_resource` | Ingest a remote URL directly or return a one-shot upload URL for a local file | `path`, `temp_file_id`, `description`, `watch_interval` (minutes), `processing_mode` (`semantic_and_vectors` or `vectors_only`), `to`, `parent`, `tags` / `tag_mode`, `args` (e.g. `parse_mode`, Feishu tokens), `acl` |
 | `add_skill` | Create, install, or replace a skill from `SKILL.md` text, Git/GitHub tree URL, or local file/directory/zip | `data` or `path`, `skills`, `target_uri` (`viking://agent/skills` shares with account), `list_only` |
 | `grep` | Regex search across `viking://` files | `uri`, `pattern` (string or array), `case_insensitive`, `node_limit`, `tags`, `include_tags` |
 | `glob` | Match files by glob pattern | `pattern`, `uri`, `node_limit` |
 | `session_history` | Read-only lookup into saved session archives, live tail, and full tool outputs | `action` (`search`/`read`/`overview`), `session`, `query`, `role`, `from_id`/`to_id`, `id`, `before`/`after`, `offset`, `limit` |
-| `rm` | Delete immediately with the same scope and permission checks as legacy `forget`. To uninstall a skill and clean its privacy config, use `ov skills remove` or `DELETE /api/v1/skills/{name}` | `uri`, `recursive` (default `false`) |
-| `mv` | Move or rename an ordinary resource or memory. Pass the full destination URI including the final name; merges directories and overwrites matching files like `ov mv` | `from_uri`, `to_uri` |
+| `rm` | Delete immediately with the same scope and permission checks as legacy `forget`. To uninstall a skill and clean its privacy config, use `ov skills remove` or `DELETE /api/v1/skills/{name}` | `uri`, `recursive` (default `false`), `processing_mode` (`semantic_and_vectors` default, or `vectors_only` to skip parent semantic refresh) |
+| `mv` | Move or rename an ordinary resource or memory. Pass the full destination URI including the final name; merges directories and overwrites matching files like `ov mv` | `from_uri`, `to_uri`, `processing_mode` (`semantic_and_vectors` default, or `vectors_only` to skip VLM and parent semantic refresh) |
 
 </div>
 
 **URI & ingestion notes:**
 - Use the home alias `viking://~` (expands to `viking://user/<current-user>`). Legacy uid-less paths like `viking://user/memories/...` are rejected; see [Viking URI](../concepts/viking-uri.md).
-- `processing_mode="vectors_only"` skips VLM semantic generation (`.abstract.md` / `.overview.md`) and only vectorizes current files.
+- `processing_mode="vectors_only"` skips VLM semantic generation (`.abstract.md` / `.overview.md`) and only vectorizes current files; for `write`/`edit` it preserves existing summaries, and for `rm`/`mv` it skips parent semantic refresh while still deleting/moving vectors.
 - `add_resource` still creates a Watch when `watch_interval > 0`; manage existing watches via `ov task watch` or [Resources & Watches API](../reference/api/resources.md).
 - Feishu/Lark imports without `args.feishu_access_token` keep the app/tenant-token behavior and support watches. One-time user-token imports pass only `args.feishu_access_token`; user-token watches must also pass `args.feishu_refresh_token` and use server-side application credentials (or request-level `feishu_app_id`/`feishu_app_secret` matching the issuing app).
 

@@ -137,21 +137,21 @@ Save — you are the only thing that saves
 | `list` | 列出目录条目并附带已有摘要（每条最多 256 字符） | `uri`, `recursive`, `offset`, `limit`, `sort_by`, `sort_order`, `tags`, `include_tags` |
 | `tree` | 缩进展示递归目录树（单层列表用 `list`，按名匹配用 `glob`） | `uri`, `level_limit`（3）, `node_limit`（1000）, `offset`, `limit`, `include_abstract`, `tags`, `include_tags` |
 | `remember` | 向一次性会话提交消息触发后台长期记忆提取，立即返回 `task_id` | `messages`（`[{role, content}]`） |
-| `write` | 在 `viking://resources`、`viking://user` 或 `viking://agent` 下创建/覆盖/追加文本（维护 skill 请用 `add_skill`，用户 `skills/` 子树拒绝写入） | `uri`, `content`, `mode`（`replace`/`append`/`create`）, `wait`, `acl` |
-| `edit` | 对已有 `viking://` 文件执行精确字符串替换（未找到或歧义时保持原文件不变） | `uri`, `old_string`, `new_string`, `replace_all`, `wait` |
+| `write` | 在 `viking://resources`、`viking://user` 或 `viking://agent` 下创建/覆盖/追加文本（维护 skill 请用 `add_skill`，用户 `skills/` 子树拒绝写入） | `uri`, `content`, `mode`（`replace`/`append`/`create`）, `wait`, `acl`, `processing_mode`（默认 `semantic_and_vectors`，`vectors_only` 跳过 VLM 和语义队列） |
+| `edit` | 对已有 `viking://` 文件执行精确字符串替换（未找到或歧义时保持原文件不变） | `uri`, `old_string`, `new_string`, `replace_all`, `wait`, `processing_mode`（默认 `semantic_and_vectors`，`vectors_only` 跳过 VLM 和语义队列） |
 | `add_resource` | 直接导入远程 URL，或为本地文件返回单次签名上传 URL | `path`, `temp_file_id`, `description`, `watch_interval`（分钟）, `processing_mode`（`semantic_and_vectors` 或 `vectors_only`）, `to`, `parent`, `tags`/`tag_mode`, `args`（如 `parse_mode`、飞书 token）, `acl` |
 | `add_skill` | 从 `SKILL.md` 文本、Git/GitHub tree URL 或本地文件/目录/zip 新建、安装或替换 skill | `data` 或 `path`, `skills`, `target_uri`（`viking://agent/skills` 为账号共享）, `list_only` |
 | `grep` | 在 `viking://` 文件中执行正则搜索 | `uri`, `pattern`（字符串或数组）, `case_insensitive`, `node_limit`, `tags`, `include_tags` |
 | `glob` | 按 glob 模式查找文件 | `pattern`, `uri`, `node_limit` |
 | `session_history` | 只读查询已保存会话的归档、活跃尾部与完整工具输出 | `action`（`search`/`read`/`overview`）, `session`, `query`, `role`, `from_id`/`to_id`, `id`, `before`/`after`, `offset`, `limit` |
-| `rm` | 立即删除，沿用与旧 `forget` 相同的范围与权限校验；卸载 skill 并清理隐私配置请改用 `ov skills remove` 或 `DELETE /api/v1/skills/{name}` | `uri`, `recursive`（默认 `false`） |
-| `mv` | 移动或重命名普通资源或记忆；目标须传含最终名称的完整 URI，与 `ov mv` 同样合并目录并覆盖同名文件 | `from_uri`, `to_uri` |
+| `rm` | 立即删除，沿用与旧 `forget` 相同的范围与权限校验；卸载 skill 并清理隐私配置请改用 `ov skills remove` 或 `DELETE /api/v1/skills/{name}` | `uri`, `recursive`（默认 `false`）, `processing_mode`（默认 `semantic_and_vectors`，`vectors_only` 跳过父目录语义刷新） |
+| `mv` | 移动或重命名普通资源或记忆；目标须传含最终名称的完整 URI，与 `ov mv` 同样合并目录并覆盖同名文件 | `from_uri`, `to_uri`, `processing_mode`（默认 `semantic_and_vectors`，`vectors_only` 跳过 VLM 和父目录语义刷新） |
 
 </div>
 
 **URI 与导入要点：**
 - 访问个人空间请使用个人目录别名（`~`）（`viking://~` 自动展开为 `viking://user/<当前用户>`）；无 uid 写法 `viking://user/memories/...` 已被拒绝，详见 [Viking URI](../concepts/viking-uri.md)。
-- `processing_mode="vectors_only"` 跳过 VLM 语义理解（不生成/刷新 `.abstract.md` 与 `.overview.md`），仅向量化当前文件。
+- `processing_mode="vectors_only"` 跳过 VLM 语义理解（不生成/刷新 `.abstract.md` 与 `.overview.md`），仅向量化当前文件；用于 `write`/`edit` 时保留已有摘要，用于 `rm`/`mv` 时跳过父目录语义刷新但仍删除/迁移向量。
 - `add_resource` 传入 `watch_interval > 0` 仍可创建 Watch；管理已有 Watch 请使用 `ov task watch` 或[资源与 Watch API](../reference/api/resources.md)。
 - 飞书/Lark 未传 `args.feishu_access_token` 时保持应用/tenant token 行为并支持 watch；一次性用户 token 导入只传 `args.feishu_access_token`；用户 token watch 还须传入 `args.feishu_refresh_token`，并使用服务端应用凭据（或请求级 `feishu_app_id`/`feishu_app_secret`，须与用户 token 签发应用一致）。
 

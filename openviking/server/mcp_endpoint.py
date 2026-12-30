@@ -1633,6 +1633,7 @@ async def write(
     resolve_conflicts: bool = False,
     use_snapshot: bool = False,
     defer_processing: bool = False,
+    processing_mode: ProcessingMode = DEFAULT_PROCESSING_MODE,
     expected_timestamp_version: Annotated[Optional[int], Field(strict=True, ge=0)] = None,
 ) -> str:
     """Write text to a viking:// file. Use this for files you author yourself (notes, profiles, state), the same way you would use a working directory. To change part of an existing file, prefer the edit tool over a full rewrite. To store a file, document, URL, or repo the user gives you, use add_resource; for a skill, use add_skill. Do not copy its text into a file here instead.
@@ -1643,6 +1644,8 @@ async def write(
     - mode="append": append to the end of an existing file; use the supplied content as the initial body if it is missing.
     - resolve_conflicts: mark this edit as conflict resolution for an existing resource
       Markdown file in replace mode; defaults to false.
+    - processing_mode="vectors_only": skip VLM and semantic queue processing;
+      preserve existing summaries and update file vectors only.
     - defer_processing: save content without semantic or vector processing. Run reindex
       for this URI before relying on search; defaults to false.
     - expected_timestamp_version: require a nonnegative integer version from HTTP
@@ -1671,6 +1674,7 @@ async def write(
         resolve_conflicts=resolve_conflicts,
         use_snapshot=use_snapshot,
         defer_processing=defer_processing,
+        processing_mode=processing_mode,
         expected_timestamp_version=expected_timestamp_version,
     )
     written = result.get("written_bytes", 0)
@@ -1694,8 +1698,11 @@ async def edit(
             deprecated=True, description="Deprecated compatibility parameter; accepted and ignored."
         ),
     ] = None,
+    processing_mode: ProcessingMode = DEFAULT_PROCESSING_MODE,
 ) -> str:
     """Replace an exact string with new text in an existing viking:// file. Use this for targeted changes instead of rewriting the whole file with the write tool. old_string must match the file's current content exactly, including indentation and newlines; use the read tool first to see it. The edit fails and the file is left unchanged if old_string is not found, or if it matches more than once and replace_all is false (pass more surrounding context to make it unique, or set replace_all=true to replace every occurrence). Pass new_string="" to delete old_string.
+
+    processing_mode="vectors_only" skips VLM/semantic queues and preserves old summaries.
 
     Editing a memory file preserves its metadata; after an edit, search indexes refresh in the background (pass wait=true to block until search reflects the change).
 
@@ -1735,6 +1742,7 @@ async def edit(
         ctx=ctx,
         mode="replace",
         wait=wait,
+        processing_mode=processing_mode,
     )
     written = result.get("written_bytes", 0)
     message = f"Edited {result.get('uri', uri)} ({written} bytes written)."
@@ -2678,8 +2686,14 @@ def _resolve_mcp_move_uri(uri: str, ctx: RequestContext) -> str:
 
 @_mcp_error_results()
 @mcp.tool(annotations=_RETRY_SAFE_DESTRUCTIVE_TOOL_ANNOTATIONS)
-async def rm(uri: str, recursive: bool = False) -> str:
+async def rm(
+    uri: str,
+    recursive: bool = False,
+    processing_mode: ProcessingMode = DEFAULT_PROCESSING_MODE,
+) -> str:
     """Permanently delete a viking:// URI subject to the caller's filesystem permissions.
+
+    processing_mode="vectors_only" skips parent semantic refresh; target vectors are still deleted.
 
     This deletes immediately. Show the exact URI and get user approval before calling.
     Set recursive=true only with explicit approval to delete the directory and all its contents.
@@ -2688,14 +2702,22 @@ async def rm(uri: str, recursive: bool = False) -> str:
     """
     ctx = _get_ctx()
     resolved = _resolve_mcp_mutation_uri(uri, ctx)
-    await get_service().fs.rm(resolved, ctx=ctx, recursive=recursive)
+    await get_service().fs.rm(
+        resolved, ctx=ctx, recursive=recursive, processing_mode=processing_mode
+    )
     return f"Deleted: {resolved}"
 
 
 @_mcp_error_results()
 @mcp.tool(annotations=_DESTRUCTIVE_TOOL_ANNOTATIONS)
-async def mv(from_uri: str, to_uri: str) -> str:
+async def mv(
+    from_uri: str,
+    to_uri: str,
+    processing_mode: ProcessingMode = DEFAULT_PROCESSING_MODE,
+) -> str:
     """Move or rename a resource or memory. Supply the full destination URI including its name.
+
+    processing_mode="vectors_only" skips VLM and parent semantic refresh; existing vectors move with the entry.
 
     Like ov mv, this merges directories and overwrites files at matching paths.
     Moving a resource into memories does not transfer its Watch subscriptions.
@@ -2703,7 +2725,7 @@ async def mv(from_uri: str, to_uri: str) -> str:
     ctx = _get_ctx()
     source = _resolve_mcp_move_uri(from_uri, ctx)
     target = _resolve_mcp_move_uri(to_uri, ctx)
-    await get_service().fs.mv(source, target, ctx=ctx)
+    await get_service().fs.mv(source, target, ctx=ctx, processing_mode=processing_mode)
     return f"Moved: {source} -> {target}"
 
 

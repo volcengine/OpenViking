@@ -2298,3 +2298,64 @@ async def test_rm_of_missing_path_does_not_create_it(request_context, local_fs_s
 
     await service.rm("viking://resources/gone/leaf.md", ctx=request_context, recursive=True)
     assert not await viking_fs.exists("viking://resources/gone", ctx=request_context)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("operation", ["rm", "cp", "mv"])
+async def test_vectors_only_skips_semantic_postprocessing(request_context, monkeypatch, operation):
+    viking_fs = _FakeVikingFS(is_dir=False)
+    service = FSService(viking_fs=viking_fs)
+    enqueue_refresh = AsyncMock(return_value=(FreshnessAction.REFRESH_NOW, None))
+    monkeypatch.setattr(fs_module, "enqueue_directory_refresh", enqueue_refresh)
+    service._enqueue_transfer_rebuild = AsyncMock()
+    service._refresh_move_parents = AsyncMock()
+
+    source = "viking://resources/project/demo.md"
+    target = "viking://resources/archive/demo.md"
+    if operation == "rm":
+        result = await service.rm(source, ctx=request_context, processing_mode="vectors_only")
+        assert viking_fs.rm_calls
+        assert result["semantic_status"] == "skipped"
+        assert result["vector_status"] == "complete"
+    elif operation == "cp":
+        result = await service.cp(
+            source,
+            target,
+            recursive=False,
+            ctx=request_context,
+            processing_mode="vectors_only",
+        )
+        assert viking_fs.cp_calls
+        assert result["semantic_status"] == "skipped"
+        assert "task_id" not in result
+    else:
+        result = await service.mv(
+            source, target, ctx=request_context, processing_mode="vectors_only"
+        )
+        assert viking_fs.mv_calls
+        assert result is None
+
+    enqueue_refresh.assert_not_awaited()
+    service._enqueue_transfer_rebuild.assert_not_awaited()
+    service._refresh_move_parents.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("operation", ["rm", "cp", "mv"])
+async def test_fs_rejects_invalid_processing_mode_before_mutation(request_context, operation):
+    native = AsyncMock()
+    viking_fs = SimpleNamespace(rm=native, cp=native, mv=native)
+    service = FSService(viking_fs=viking_fs)
+    with pytest.raises(InvalidArgumentError, match="processing_mode"):
+        if operation == "rm":
+            await service.rm("viking://resources/a.md", request_context, processing_mode="bad")
+        else:
+            kwargs = {"recursive": False} if operation == "cp" else {}
+            await getattr(service, operation)(
+                "viking://resources/a.md",
+                "viking://resources/b.md",
+                ctx=request_context,
+                processing_mode="bad",
+                **kwargs,
+            )
+    native.assert_not_awaited()

@@ -188,8 +188,8 @@ Writes a UTF-8 text file with optional optimistic CAS (`expected_timestamp_versi
 | `mode` | Body | string | No | `"replace"` | `"replace"` overwrites or creates; `"append"` appends or creates; `"create"` checks under the write lock and returns `409 ALREADY_EXISTS` if the file exists |
 | `expected_timestamp_version` | Body | integer | No | `null` | Optimistic CAS version (`>= 0`; `0` valid); verified via fresh backend stat under the write lock; incompatible with `"create"` |
 | `wait` | Body | boolean | No | `false` | Wait for file summary/vector refresh (eligible parent refresh still runs asynchronously) |
-| `defer_processing` | Body | boolean | No | `false` | Overrides `wait`; commits file (and optional snapshot) without indexing (`"deferred"`; call `reindex()` later) |
-| `processing_mode` | Body | string | No | `"semantic_and_vectors"` | `"semantic_and_vectors"` or `"vectors_only"` (removed `regenerate_semantics`/`revectorize` flags are rejected) |
+| `defer_processing` | Body | boolean | No | `false` | Overrides `wait` and `processing_mode`; commits file (and optional snapshot) without indexing (`"deferred"`; call `reindex()` later) |
+| `processing_mode` | Body | string | No | `"semantic_and_vectors"` | `"semantic_and_vectors"` or `"vectors_only"` (maintains vectors without regenerating summaries; removed `regenerate_semantics`/`revectorize` flags are rejected) |
 | `use_snapshot` | Body | boolean | No | `false` | Save the written file as a snapshot under the content lock |
 | `tags` | Body | string[] | No | `null` | Explicit `k=v` retrieval tags written on first vector upsert; omitted or `[]` + `replace` preserves existing tags |
 | `tag_mode` | Body | string | No | `"replace"` | `"replace"`, `"append"`, or `"clear"` (`clear` removes existing tags and ignores `tags`) |

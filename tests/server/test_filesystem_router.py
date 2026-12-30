@@ -26,8 +26,22 @@ from openviking_cli.session.user_id import UserIdentifier
 
 
 @pytest.mark.asyncio
+async def test_rm_default_response_omits_vector_status_for_file_only(client, service):
+    ctx = RequestContext(user=service.user, role=Role.ROOT)
+    uri = "viking://buckets/temp/rm-file-only/a.md"
+    await service.viking_fs.write_file(uri, "x", ctx=ctx)
+
+    response = await client.delete("/api/v1/fs", params={"uri": uri})
+
+    assert response.status_code == 200, response.text
+    assert "vector_status" not in response.json()["result"]
+
+
+@pytest.mark.asyncio
 async def test_rm_omits_legacy_memory_cleanup(monkeypatch):
-    async def fake_rm(uri, ctx=None, recursive=False, wait=False):
+    async def fake_rm(
+        uri, ctx=None, recursive=False, wait=False, processing_mode: str = "semantic_and_vectors"
+    ):
         return {
             "estimated_deleted_count": 1,
             "memory_cleanup": {"status": "success"},
@@ -157,7 +171,9 @@ async def test_cp_canonicalizes_home_aliases(monkeypatch):
     calls = []
     calls = []
 
-    async def fake_cp(from_uri, to_uri, recursive=False, ctx=None):
+    async def fake_cp(
+        from_uri, to_uri, recursive=False, ctx=None, processing_mode: str = "semantic_and_vectors"
+    ):
         calls.append((from_uri, to_uri, recursive, ctx))
         return {}
 

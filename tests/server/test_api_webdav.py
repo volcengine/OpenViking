@@ -3,11 +3,16 @@
 
 """Tests for the resources-only WebDAV adapter."""
 
+import asyncio
+import threading
 import xml.etree.ElementTree as ET
 from unittest.mock import AsyncMock
 
 import httpx
+import pytest
 
+from openviking.server.identity import RequestContext, Role
+from openviking.utils import embedding_utils
 from openviking.utils.summarizer import Summarizer
 
 
@@ -187,3 +192,109 @@ async def test_webdav_move_and_delete_text_file(client: httpx.AsyncClient):
 
     deleted_resp = await client.get("/webdav/resources/move-space/renamed.md")
     assert deleted_resp.status_code == 404
+
+
+@pytest.mark.parametrize("method", ["PUT", "DELETE", "MOVE"])
+async def test_webdav_invalid_processing_mode_preserves_existing_files(
+    client, service, method
+):
+    ctx = RequestContext(user=service.user, role=Role.ROOT)
+    for name in ("source", "target"):
+        await service.viking_fs.write_file(
+            f"viking://resources/mode-guard/{name}.md", name, ctx=ctx
+        )
+    response = await client.request(
+        method,
+        "/webdav/resources/mode-guard/source.md",
+        content="replacement",
+        headers={
+            "X-OpenViking-Processing-Mode": "invalid",
+            "Destination": "http://testserver/webdav/resources/mode-guard/target.md",
+        },
+    )
+    assert response.status_code == 400
+    for name in ("source", "target"):
+        assert (
+            await service.viking_fs.read_file(f"viking://resources/mode-guard/{name}.md", ctx=ctx)
+            == name
+        )
+
+
+@pytest.mark.parametrize(
+    ("name", "body"),
+    [("notes.md", "vectors only body"), ("notes.unknown", "hello unknown")],
+)
+async def test_webdav_put_vectors_only_writes_without_semantic_refresh(
+    client: httpx.AsyncClient, service, monkeypatch, name, body
+):
+    assert (await client.request("MKCOL", "/webdav/resources/mode-put")).status_code == 201
+
+    async def unexpected_refresh(*args, **kwargs):
+        raise AssertionError("vectors_only PUT must not schedule semantic refresh")
+
+    monkeypatch.setattr(Summarizer, "refresh_file_parent", unexpected_refresh)
+
+    response = await client.request(
+        "PUT",
+        f"/webdav/resources/mode-put/{name}",
+        content=body.encode("utf-8"),
+        headers={"X-OpenViking-Processing-Mode": "vectors_only"},
+    )
+    assert response.status_code == 201, response.text
+    assert await service.viking_fs.read_file(f"viking://resources/mode-put/{name}") == body
+
+
+async def test_webdav_put_vectors_only_serializes_concurrent_writes(
+    client, service, monkeypatch
+):
+    ctx = RequestContext(user=service.user, role=Role.ROOT)
+    assert (await client.request("MKCOL", "/webdav/resources/mode-race")).status_code == 201
+    uri = "viking://resources/mode-race/a.md"
+
+    original_vectorize = embedding_utils.vectorize_file
+    first_started = threading.Event()
+    release_first = threading.Event()
+    calls = 0
+
+    async def controlled_vectorize(*args, **kwargs):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            first_started.set()
+            await asyncio.to_thread(release_first.wait, 10)
+        return await original_vectorize(*args, **kwargs)
+
+    monkeypatch.setattr(embedding_utils, "vectorize_file", controlled_vectorize)
+
+    upserted_contents = []
+    store = service.viking_fs.vector_store
+    original_upsert = store.upsert
+
+    async def recording_upsert(data, *args, **kwargs):
+        if data.get("uri") == uri:
+            upserted_contents.append(data.get("content"))
+        return await original_upsert(data, *args, **kwargs)
+
+    monkeypatch.setattr(store, "upsert", recording_upsert)
+
+    async def put(body: bytes):
+        return await client.request(
+            "PUT",
+            "/webdav/resources/mode-race/a.md",
+            content=body,
+            headers={"X-OpenViking-Processing-Mode": "vectors_only"},
+        )
+
+    response_a = await asyncio.wait_for(asyncio.create_task(put(b"earlier body")), timeout=5)
+    assert response_a.status_code == 201
+    assert await asyncio.to_thread(first_started.wait, 10)
+
+    response_b = await asyncio.wait_for(put(b"later body"), timeout=5)
+    assert response_b.status_code == 409
+    assert await service.viking_fs.read_file(uri, ctx=ctx) == "earlier body"
+
+    release_first.set()
+    await service.resources.wait_processed()
+
+    assert await service.viking_fs.read_file(uri, ctx=ctx) == "earlier body"
+    assert upserted_contents and upserted_contents[-1] == "earlier body"
