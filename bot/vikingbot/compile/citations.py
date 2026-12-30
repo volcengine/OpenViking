@@ -72,12 +72,20 @@ def link_targets(text: str) -> list[str]:
 
 
 def cited_uris(text: str) -> set[str]:
-    """Return the exact source URIs a page cites as links or bare URIs."""
+    """Return the canonical source URIs a page cites as links or bare URIs."""
     return {
-        target.split("#", 1)[0].split("?", 1)[0]
+        _canonical_uri(target.split("#", 1)[0].split("?", 1)[0])
         for target in link_targets(text)
         if target.startswith("viking://")
     }
+
+
+def _canonical_uri(uri: str) -> str:
+    return uri.replace("%20", " ")
+
+
+def _encode_uri(uri: str) -> str:
+    return uri.replace(" ", "%20")
 
 
 def _label_of(title: str, uri: str) -> str:
@@ -102,7 +110,8 @@ def _extract_sources_section(body: str) -> tuple[str, dict[str, str], bool]:
     section = body[heading.end() : end.start() if end else len(body)]
     existing_titles: dict[str, str] = {}
     for match in _SOURCE_ITEM.finditer(section):
-        title, uri = match.group(1), match.group(2).rstrip(".,;:")
+        title = match.group(1)
+        uri = _canonical_uri(match.group(2).rstrip(".,;:"))
         existing_titles.setdefault(uri, title)
     cleaned = body[: heading.start()].rstrip()
     if end is not None:
@@ -124,7 +133,7 @@ def _ordered_cited_uris(body: str, known: set[str], existing_titles: dict[str, s
     numbered: dict[int, str] = {}
     extra: list[str] = []
     for match in _NUMBERED_LINK.finditer(body):
-        uri = match.group(2).rstrip(".,;:")
+        uri = _canonical_uri(match.group(2).rstrip(".,;:"))
         if uri not in known and uri not in existing_titles:
             continue
         number = int(match.group(1))
@@ -136,7 +145,7 @@ def _ordered_cited_uris(body: str, known: set[str], existing_titles: dict[str, s
     ordered = list(dict.fromkeys(ordered))
     ordered.extend(uri for uri in extra if uri not in ordered)
     for uri in _BARE_URI.findall(body):
-        cleaned = uri.rstrip(".,;:")
+        cleaned = _canonical_uri(uri.rstrip(".,;:"))
         if (cleaned in known or cleaned in existing_titles) and cleaned not in ordered:
             ordered.append(cleaned)
     ordered.extend(uri for uri in existing_titles if uri not in ordered)
@@ -208,12 +217,12 @@ def resolve(text: str, sources: dict[int, Source]) -> str:
     body, tail = _split_conflict_tail(text)
     body, existing_titles, had_heading = _extract_sources_section(body)
 
-    by_uri = {source.uri: source for source in sources.values()}
+    by_uri = {_canonical_uri(source.uri): source for source in sources.values()}
     uri_to_num: dict[str, int] = {}
     used_nums: set[int] = set()
-    for match in _NUMBERED_LINK.finditer(body):
+    for match in _NUMBERED_LINK.finditer(body + "\n" + tail):
         num = int(match.group(1))
-        uri = match.group(2).rstrip(".,;:")
+        uri = _canonical_uri(match.group(2).rstrip(".,;:"))
         uri_to_num.setdefault(uri, num)
         used_nums.add(num)
 
@@ -225,9 +234,10 @@ def resolve(text: str, sources: dict[int, Source]) -> str:
         if source is None:
             unknown.append(match.group(0))
             continue
-        if source.uri not in uri_to_num:
+        uri = _canonical_uri(source.uri)
+        if uri not in uri_to_num:
             next_num += 1
-            uri_to_num[source.uri] = next_num
+            uri_to_num[uri] = next_num
             used_nums.add(next_num)
     if unknown:
         raise ValueError(
@@ -238,13 +248,20 @@ def resolve(text: str, sources: dict[int, Source]) -> str:
 
     def replace(match: re.Match) -> str:
         source = sources[int(match.group(1))]
-        return f"[{uri_to_num[source.uri]}]({source.uri})"
+        return f"[{uri_to_num[_canonical_uri(source.uri)]}]({source.uri})"
 
     body = MARKER.sub(replace, body)
     tail = _rewrite_conflicts(tail, replace)
+
+    def rewrite_link(match: re.Match) -> str:
+        uri = _canonical_uri(match.group(2).rstrip(".,;:"))
+        return f"[{uri_to_num[uri]}]({_encode_uri(match.group(2))})"
+
+    body = _NUMBERED_LINK.sub(rewrite_link, body)
+    tail = _NUMBERED_LINK.sub(rewrite_link, tail)
     cited_uris = _ordered_cited_uris(body, set(by_uri), existing_titles)
     for match in _NUMBERED_LINK.finditer(tail):
-        uri = match.group(2).rstrip(".,;:")
+        uri = _canonical_uri(match.group(2).rstrip(".,;:"))
         if (uri in by_uri or uri in existing_titles) and uri not in cited_uris:
             cited_uris.append(uri)
 
@@ -253,7 +270,7 @@ def resolve(text: str, sources: dict[int, Source]) -> str:
         source = by_uri.get(uri)
         title = (source.title if source and source.title else "") or existing_titles.get(uri, "")
         number = uri_to_num.get(uri, position)
-        lines.append(f"{number}. [{_label_of(title, uri)}]({uri})")
+        lines.append(f"{number}. [{_label_of(title, uri)}]({_encode_uri(uri)})")
 
     if not lines:
         if not had_heading:
@@ -268,10 +285,10 @@ def to_markers(text: str, sources: dict[int, Source]) -> str:
     Only numbered links such as ``[1](viking://...)`` become markers so Skills that write
     human-readable links like ``[Title](viking://...)`` keep their link text untouched.
     """
-    by_uri = {source.uri: source for source in sources.values()}
+    by_uri = {_canonical_uri(source.uri): source for source in sources.values()}
 
     def replace(match: re.Match) -> str:
-        source = by_uri.get(match.group(2).rstrip(".,;:"))
+        source = by_uri.get(_canonical_uri(match.group(2).rstrip(".,;:")))
         return marker(source.number) if source else match.group(0)
 
     return _NUMBERED_LINK.sub(replace, text)

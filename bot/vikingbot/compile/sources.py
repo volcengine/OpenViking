@@ -14,7 +14,7 @@ from loguru import logger
 from openviking.parse.parsers.media.utils import get_media_type
 from openviking.service.filesystem.service import is_binary_read_error
 from openviking.utils.compile_recovery import source_set_digest
-from openviking_cli.exceptions import InvalidArgumentError
+from openviking_cli.exceptions import InvalidArgumentError, NotFoundError
 from vikingbot.agent.tools.ov_file import VikingMultiReadTool
 from vikingbot.compile.hashing import content_hash
 from vikingbot.compile.models import CompileFailure, CompileLimits
@@ -24,18 +24,24 @@ _FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
 _FRONTMATTER = re.compile(r"\A---\r?\n.*?\r?\n(?:---|\.\.\.)(?:\r?\n|$)", re.DOTALL)
 _TABLE_SEPARATOR = re.compile(r"\s*\|(?:\s*:?-{3,}:?\s*\|)+\s*")
 
+IMAGE_ABSTRACT_REPRESENTATION = "index_abstract"
+IMAGE_ABSTRACT_PLACEHOLDERS = frozenset(
+    {"Image summary generation failed", "SVG image (format not supported by VLM)"}
+)
+
 
 @dataclass(frozen=True)
 class CompileSourceRange:
-    """An exact excerpt of one original source, with separately repeated reading context.
+    """A prepared representation of one source, with separately repeated reading context.
 
     ``start_char``/``end_char`` are zero-based, half-open Unicode character offsets;
     ``start_line``/``end_line`` are inclusive, one-based line numbers. ``content``
-    preserves the original text, including line endings. ``context`` repeats source
-    frontmatter, enclosing headings and a table header when they fit the repeat budget.
+    preserves original source text, including line endings; image abstracts instead carry
+    derived VLM-generated text and an ``index_abstract`` representation. ``context`` repeats
+    source frontmatter, enclosing headings and a table header when they fit the repeat budget.
     Continuation flags identify cuts inside an oversized line or table row;
     these fragments require their adjacent ranges for complete interpretation.
-    Images keep zero offsets and carry their original bytes and hash instead of text.
+    Native images keep zero offsets and carry their original bytes and hash instead of text.
     """
 
     uri: str
@@ -49,6 +55,7 @@ class CompileSourceRange:
     continues_after: bool = False
     image: dict | None = None
     sha256: str | None = None
+    representation: str | None = None
 
     def as_assignment(self) -> dict:
         """Attach exact text ranges or bounded references to original images."""
@@ -69,26 +76,43 @@ class UnsupportedSource(CompileFailure):
 
 
 async def read_source(client, uri) -> str | CompileSourceRange:
-    """Keep text reads intact; consume image sources through multi-read's native reader."""
-    if get_media_type(urlsplit(uri).path, None) != "image":
+    """Keep text reads intact and use stored VLM abstracts for image sources."""
+    if get_media_type(urlsplit(uri).path, None) == "image":
         try:
-            text = await client.read_raw(uri)
-        except InvalidArgumentError as exc:
-            if not is_binary_read_error(exc):
+            abstract = await client.read_content(uri, level="abstract", raise_on_error=True)
+        except NotFoundError as exc:
+            if exc.details.get("type") != "index":
                 raise
-            raise UnsupportedSource(exc.code, str(exc), stage="pipeline") from exc
-        # The storage decoder can return arbitrary bytes as Latin-1 for unknown formats.
-        if "\x00" in text:
-            raise UnsupportedSource("INVALID_ARGUMENT", f"Binary content: {uri}", stage="pipeline")
-        return text
-    if VikingMultiReadTool._media_kind(uri) != "image":
-        raise UnsupportedSource(
-            "INVALID_ARGUMENT", f"Unsupported Compile image format: {uri}", stage="pipeline"
+            abstract = ""
+        summary = abstract.strip()
+        if (
+            not summary
+            or summary in IMAGE_ABSTRACT_PLACEHOLDERS
+            or summary.startswith("Unsupported image format:")
+        ):
+            raise UnsupportedSource(
+                "IMAGE_ABSTRACT_UNAVAILABLE",
+                f"Image abstract is unavailable: {uri}",
+                stage="pipeline",
+            )
+        return CompileSourceRange(
+            uri=uri,
+            start_char=0,
+            end_char=len(abstract),
+            start_line=1,
+            end_line=max(1, len(abstract.splitlines())),
+            content=abstract,
+            representation=IMAGE_ABSTRACT_REPRESENTATION,
         )
-    result = await VikingMultiReadTool._read_image(client, uri, for_compile=True)
-    if not result["success"]:
-        raise CompileFailure("SOURCE_READ_FAILED", f"{uri}: {result['content']}", stage="pipeline")
-    return CompileSourceRange(uri, 0, 0, 0, 0, "", image=result["image"], sha256=result["sha256"])
+    try:
+        text = await client.read_raw(uri)
+    except InvalidArgumentError as exc:
+        if not is_binary_read_error(exc):
+            raise
+        raise UnsupportedSource(exc.code, str(exc), stage="pipeline") from exc
+    if "\x00" in text:
+        raise UnsupportedSource("INVALID_ARGUMENT", f"Binary content: {uri}", stage="pipeline")
+    return text
 
 
 async def verify_recovery_sources(
@@ -128,12 +152,12 @@ def split_source(
     frontmatter/headings/table headers use at most one quarter of the budget; their
     original text remains in the source ranges. Empty files retain one empty range.
     """
+    representation = None
     if isinstance(content, CompileSourceRange):
-        return [content]
-    if get_media_type(urlsplit(uri).path, None) == "image":
-        raise CompileFailure(
-            "INVALID_ARGUMENT", "Image evidence must not be split as text", stage="pipeline"
-        )
+        if content.image:
+            return [content]
+        representation = content.representation
+        content = content.content
     if max_chars < 1:
         raise ValueError("Source character budget must be positive")
     lines = content.splitlines(keepends=True)
@@ -212,6 +236,7 @@ def split_source(
                 continues_before=start != offsets[start_line - 1],
                 continues_after=end < len(content)
                 and end != offsets[bisect_right(offsets, end) - 1],
+                representation=representation,
             )
         )
         start = end

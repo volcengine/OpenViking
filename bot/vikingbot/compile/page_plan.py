@@ -11,10 +11,11 @@ from __future__ import annotations
 import asyncio
 import re
 from typing import Any, Awaitable, Callable, Iterable
+from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from vikingbot.agent.tools.ov_file import VikingMultiReadTool
+from openviking.parse.parsers.media.utils import get_media_type
 from vikingbot.compile.hashing import digest
 from vikingbot.compile.models import CompileFailure
 from vikingbot.compile.pipeline_io import bounded_jobs
@@ -171,9 +172,9 @@ async def describe_documents(
     """Return a description of every document, from its L0 or L1 when it has one.
 
     The description keeps the abstract or overview of the document's directory. A directory
-    without either uses its first text file or, for images alone, a filename. Deleted source
-    URIs are described from their paths alone, as deletion notices for the document they
-    belonged to, without reading the missing files.
+    without either uses its first non-image text head, or a prepared image abstract when no
+    text member exists. Deleted source URIs are described from their paths alone, as deletion
+    notices for the document they belonged to, without reading the missing files.
     """
     roots = (roots,) if isinstance(roots, str) else tuple(roots)
     files: dict[str, list[str]] = {}
@@ -227,8 +228,10 @@ async def describe_documents(
                 overview = text.strip()[:head_chars]
         summary = abstract or overview
         first_text = next(
-            (uri for uri in members if VikingMultiReadTool._media_kind(uri) != "image"), None
+            (uri for uri in members if get_media_type(urlsplit(uri).path, None) != "image"), None
         )
+        if first_text is None and heads is not None:
+            first_text = next((uri for uri in members if uri in heads), None)
         first_head = ""
         if first_text:
             if heads is not None and first_text in heads:

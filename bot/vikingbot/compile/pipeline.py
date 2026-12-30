@@ -78,6 +78,7 @@ from vikingbot.compile.renderer import (
     validate_relative_file_path,
 )
 from vikingbot.compile.results import Document, Source
+from vikingbot.compile.sources import IMAGE_ABSTRACT_REPRESENTATION
 
 # Total character budget for auto-inlining Skill reference/config files into the shared prompt.
 INLINE_REFERENCES_MAX_CHARS = 80_000
@@ -947,8 +948,14 @@ class Pipeline:
 
         return {
             "file_count": count,
-            "image_count": sum(
-                self.evidence[r.source_id].get("media_kind") == "image" for r in sources
+            "image_count": len(
+                {
+                    self.evidence[r.source_id]["uri"]
+                    for r in sources
+                    if self.evidence[r.source_id].get("media_kind") == "image"
+                    or self.evidence[r.source_id].get("representation")
+                    == IMAGE_ABSTRACT_REPRESENTATION
+                }
             ),
             "range_count": len(sources),
             "total_chars": sum(lengths),
@@ -1015,6 +1022,8 @@ class Pipeline:
                     metadata["context_chars"] = len(part.context)
                 if part.image:
                     metadata["media_kind"] = "image"
+                if part.representation:
+                    metadata["representation"] = part.representation
                 source_id = digest(metadata)[:24]
                 if source_id in seen:
                     continue

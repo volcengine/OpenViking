@@ -7,8 +7,9 @@ Writes one JSON object to stdout: {"documents": [{"id": ..., "title": ..., "summ
 "files": [{"marker": "[[s1]]", "uri": ..., "title": ...}]}]}. A document is a directory that
 holds the files of one document; a file at the top level of the source is a document of its
 own. Its summary is the directory's L0 (.abstract.md), else its L1 (.overview.md), else the
-head of its first file. Its title comes from the first file itself, never from a summary
-sidecar. Each file gets the marker a page cites it with. Files are read through `ov`.
+head of its first text file, or its first image abstract when no text file exists. Each usable
+file gets a citation marker. Image entries carry their file-level VLM abstract; images without
+one are skipped. Files are read through `ov`.
 """
 
 import argparse
@@ -20,6 +21,27 @@ import tempfile
 from pathlib import Path, PurePosixPath
 
 SIDECARS = (".abstract.md", ".overview.md")
+IMAGE_EXTENSIONS = frozenset(
+    {
+        ".bmp",
+        ".dib",
+        ".gif",
+        ".icns",
+        ".ico",
+        ".jp2",
+        ".jpeg",
+        ".jpg",
+        ".png",
+        ".sgi",
+        ".svg",
+        ".tif",
+        ".tiff",
+        ".webp",
+    }
+)
+IMAGE_ABSTRACT_PLACEHOLDERS = frozenset(
+    {"Image summary generation failed", "SVG image (format not supported by VLM)"}
+)
 HEAD_LINES = 20
 MAX_LISTED = 20000
 _FRONTMATTER = re.compile(r"\A---[ \t]*\r?\n(.*?)\r?\n(?:---|\.\.\.)[ \t]*(?:\r?\n|\Z)", re.DOTALL)
@@ -45,12 +67,58 @@ def ov(*args: str, required: bool = False) -> str:
     return ""
 
 
-def list_markdown(directory: str) -> list[str]:
-    """Return the URIs of the Markdown files under a directory, including hidden ones."""
+def is_image(uri: str) -> bool:
+    return PurePosixPath(uri).suffix.lower() in IMAGE_EXTENSIONS
+
+
+def list_sources(directory: str) -> list[str]:
+    """Return Markdown and image URIs under a directory, including hidden ones."""
     listing = ov(
         "ls", directory, "--recursive", "--all", "--simple", "-n", str(MAX_LISTED), required=True
     )
-    return [line.strip() for line in listing.splitlines() if line.strip().endswith(".md")]
+    return [
+        line.strip()
+        for line in listing.splitlines()
+        if line.strip().endswith(".md") or is_image(line.strip())
+    ]
+
+
+def read_abstract(uri: str) -> str:
+    """Return a file's stored index abstract, distinguishing absence from request failures."""
+    result = subprocess.run(
+        ["ov", "--output", "json", "abstract", uri],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+    )
+    if result.returncode != 0:
+        detail = (result.stderr or result.stdout or "").strip()
+        try:
+            error = json.loads(detail).get("error") or {}
+        except json.JSONDecodeError:
+            error = {}
+        if error.get("code") == "NOT_FOUND" and (error.get("details") or {}).get("type") == "index":
+            return ""
+        raise RuntimeError(f"ov abstract failed for {uri}: {detail}")
+    try:
+        payload = json.loads(result.stdout)
+    except json.JSONDecodeError as error:
+        raise RuntimeError(f"ov abstract returned invalid JSON for {uri}") from error
+    if isinstance(payload, str):
+        return payload
+    abstract = payload.get("result") if isinstance(payload, dict) else None
+    return abstract if isinstance(abstract, str) else ""
+
+
+def image_evidence(document: str, uri: str, abstract: str) -> str:
+    return (
+        "Source type: VLM image abstract\n"
+        f"Parent document: {document}\n"
+        f"Image URI: {uri}\n\n"
+        f"{abstract}"
+    )
 
 
 def read(uri: str) -> str:
@@ -111,7 +179,7 @@ def main() -> int:
     try:
         for source in args.sources:
             root = source.rstrip("/")
-            for uri in list_markdown(root):
+            for uri in list_sources(root):
                 if uri.rsplit("/", 1)[-1] in SIDECARS:
                     continue
                 document = document_of(uri, root)
@@ -126,6 +194,31 @@ def main() -> int:
     number = 0
     for document, members in sorted(files.items()):
         members.sort()
+        abstracts = {}
+        usable_members = []
+        for member in members:
+            if not is_image(member):
+                usable_members.append(member)
+                continue
+            try:
+                abstract = read_abstract(member)
+            except RuntimeError as error:
+                print(f"plan_pages: {error}", file=sys.stderr)
+                return 1
+            summary = abstract.strip()
+            if (
+                not summary
+                or summary in IMAGE_ABSTRACT_PLACEHOLDERS
+                or summary.startswith("Unsupported image format:")
+            ):
+                print(f"plan_pages: skipped image without abstract: {member}", file=sys.stderr)
+                continue
+            abstracts[member] = abstract
+            usable_members.append(member)
+        members = usable_members
+        if not members:
+            continue
+
         summary = ""
         if not (len(members) == 1 and document == members[0]):
             for sidecar in SIDECARS:
@@ -133,17 +226,28 @@ def main() -> int:
                 if text.strip():
                     summary = text
                     break
-        first_head = read_head(members[0])
+        text_members = [member for member in members if not is_image(member)]
+        first_head = (
+            read_head(text_members[0])
+            if text_members
+            else "".join(abstracts[members[0]].splitlines(keepends=True)[:HEAD_LINES])
+        )
         if not summary:
             summary = first_head
-        title = title_of(first_head, members[0])
+        title = title_of(first_head, text_members[0] if text_members else members[0])
         if not first_head.strip():
             title = title_of(summary, members[0])
         cited = []
         for position, member in enumerate(members, 1):
             number += 1
             label = title if len(members) == 1 else f"{title} (part {position})"
-            cited.append({"marker": f"[[s{number}]]", "uri": member, "title": label})
+            entry = {"marker": f"[[s{number}]]", "uri": member, "title": label}
+            if is_image(member):
+                entry.update(
+                    media_kind="image",
+                    abstract=image_evidence(document, member, abstracts[member]),
+                )
+            cited.append(entry)
         documents.append(
             {
                 "id": document,

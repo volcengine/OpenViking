@@ -94,6 +94,30 @@ async def test_documents_use_input_roots_and_bound_shared_stat_requests():
     )
     assert described[f"{R}/a.md"]["title"] == "A" and described[f"{R}/a.md"]["size"] == 123
     assert client.read_raw.await_count == 0 and client.stat.await_count == 0
+    described = await describe_documents(
+        client,
+        [f"{R}/chart.png"],
+        roots=[R],
+        concurrency=1,
+        heads={f"{R}/chart.png": "# Chart\nGMV: 49M"},
+        sizes={f"{R}/chart.png": 20},
+    )
+    assert described[f"{R}/chart.png"]["title"] == "Chart"
+    assert described[f"{R}/chart.png"]["head"] == "# Chart\nGMV: 49M"
+    assert client.read_raw.await_count == 0 and client.stat.await_count == 0
+
+    client.read_raw.side_effect = FileNotFoundError
+    described = await describe_documents(
+        client,
+        [f"{R}/mixed/a.ico", f"{R}/mixed/z.md"],
+        roots=[R],
+        concurrency=1,
+        heads={f"{R}/mixed/a.ico": "# Image\n", f"{R}/mixed/z.md": "# Text\n"},
+        sizes={f"{R}/mixed/a.ico": 20, f"{R}/mixed/z.md": 10},
+    )
+    assert described[f"{R}/mixed"]["title"] == "Text"
+    assert described[f"{R}/mixed"]["head"] == "# Text"
+    assert client.stat.await_count == 0
 
     files = {f"{R}/doc/{index}.md": "x" for index in range(32)}
     active = peak = 0

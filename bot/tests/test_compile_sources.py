@@ -1,6 +1,6 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
-"""Issue #6713: native images must remain readable, cited evidence in Compile."""
+"""Image abstracts must remain readable, cited evidence in Compile."""
 
 import asyncio
 import base64
@@ -18,7 +18,6 @@ import httpx
 import pytest
 from PIL import Image, ImageDraw, ImageOps
 from pydantic import BaseModel
-from vikingbot.agent.loop import _inline_media_bytes
 from vikingbot.agent.tools.base import MultimodalToolResult, ToolContext
 from vikingbot.agent.tools.compile import CompileImageReadTool
 from vikingbot.agent.tools.ov_file import VikingMultiReadTool
@@ -29,7 +28,13 @@ from vikingbot.compile.models import CompileFailure, CompileLimits, SanitizedCom
 from vikingbot.compile.pipeline import Pipeline
 from vikingbot.compile.service import BotCompileService, _CompileProvider
 from vikingbot.compile.skill_resources import EvidenceReader
-from vikingbot.compile.sources import pack_source_shards, read_source, split_source
+from vikingbot.compile.sources import (
+    IMAGE_ABSTRACT_REPRESENTATION,
+    UnsupportedSource,
+    pack_source_shards,
+    read_source,
+    split_source,
+)
 from vikingbot.config import loader
 from vikingbot.config.schema import Config, SessionKey
 from vikingbot.integrations.langfuse import LangfuseClient
@@ -37,16 +42,17 @@ from vikingbot.providers.base import LLMProvider, LLMResponse, ToolCallRequest
 from vikingbot.sandbox.backends.direct import DirectBackend
 from vikingbot.session.manager import SessionManager
 
-from openviking.models.model_error import ModelError, ModelErrorKind
 from openviking.utils import model_aimd
 from openviking.utils.image_input import (
     MAX_COMPILE_IMAGE_DOWNLOAD_BYTES,
     MAX_IMAGE_INPUT_DOWNLOAD_BYTES,
 )
 from openviking.utils.media_limits import DEFAULT_IMAGE_PREVIEW_MAX_DIMENSION
+from openviking_cli.exceptions import NotFoundError
 
 URI = "viking://resources/cedar/diagram.png"
 TEXT = "viking://resources/cedar/notes.md"
+IMAGE_ABSTRACT = "# Diagram abstract\nRetry limit: 7."
 
 
 @pytest.fixture
@@ -60,7 +66,7 @@ async def runtime(request, tmp_path):
         stat=AsyncMock(return_value={"size": len(png)}),
         download_bytes=AsyncMock(return_value=png),
         read_raw=AsyncMock(return_value="# Cedar\n![settings](diagram.png)\n"),
-        read_content=AsyncMock(return_value="visible text"),
+        read_content=AsyncMock(return_value=IMAGE_ABSTRACT),
     )
     provider = SimpleNamespace(
         supports_tool_result_media=Mock(return_value=False), chat=AsyncMock()
@@ -145,19 +151,16 @@ def image_assignment(source):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "backend,status",
-    [("volcengine", 200), ("openai", 200), ("openai", 400), ("openai", 413), ("openai", 429)],
-)
-async def test_compile_image_reaches_chat_completion_wire(
+@pytest.mark.parametrize("backend,status", [("volcengine", 200), ("openai", 200), ("openai", 429)])
+async def test_compile_image_abstract_reaches_chat_completion_wire(
     runtime, tmp_path, monkeypatch, backend, status
 ):
-    """Load Bot configuration and serialize original PNG evidence through the SDK."""
+    """Serialize the stored image abstract as text through the provider SDK."""
     from openai import AsyncOpenAI
     from vikingbot.cli.commands import _make_provider
     from volcenginesdkarkruntime import AsyncArk
 
-    pipeline, png = runtime
+    pipeline, _ = runtime
     model = "doubao-seed-2.1-lite"
     api_base = "https://ark.cn-beijing.volces.com/api/coding/v3"
     selected = {
@@ -204,9 +207,6 @@ async def test_compile_image_reaches_chat_completion_wire(
         body = json.loads(request.content)
         assert str(request.url) == f"{api_base}/chat/completions" and body["model"] == model
         requests.append(body)
-        if len(requests) == 2 and status not in (200, 429):
-            message = "Image too large" if status == 413 else "Model does not support image inputs"
-            return httpx.Response(status, json={"error": {"message": message}})
         reply = replies[len(requests) - 1]
         chunk = {
             "id": "compile-test",
@@ -238,20 +238,14 @@ async def test_compile_image_reaches_chat_completion_wire(
         monkeypatch.setattr(vlm, "get_async_client", lambda: sdk)
         response = pipeline.ask(
             "compile",
-            "Inspect the image.",
+            "Inspect the image abstract.",
             image_assignment(image),
             ImageAnswer,
             worker="image-reader",
             reader=EvidenceReader(pipeline.files, image_assignment(image)),
         )
-        if status in (200, 429):
-            assert (await response).answer == URI
-            assert queue.window.limit == (2 if status == 429 else 4)
-        else:
-            with pytest.raises(ModelError, match="Image too large|does not support image") as error:
-                await response
-            if status == 413:
-                assert error.value.kind is ModelErrorKind.INPUT_TOO_LARGE
+        assert (await response).answer == URI
+        assert queue.window.limit == (2 if status == 429 else 4)
 
     history = SessionManager(tmp_path).get_or_create(pipeline.loop.conversation_key)
     prompts = [
@@ -265,15 +259,15 @@ async def test_compile_image_reaches_chat_completion_wire(
     ] == [("compile", "image-reader", "system", prompts[0][0])]
     sent = requests[-1]["messages"]
     serialized = json.dumps(sent)
-    assert URI in serialized and serialized.count(base64.b64encode(png).decode()) == 1
-    images = [
-        base64.b64decode(p["image_url"]["url"].split(",", 1)[1])
+    assert URI in serialized and "Diagram abstract" in serialized
+    assert "Retry limit: 7." in serialized and "base64," not in serialized
+    assert [
+        p
         for m in sent
         if m["role"] == "user" and isinstance(m["content"], list)
         for p in m["content"]
         if p["type"] == "image_url"
-    ]
-    assert images == [png]
+    ] == []
 
 
 async def test_compile_records_distinct_system_prompts_across_workers(runtime, tmp_path):
@@ -350,8 +344,8 @@ async def test_directory_plan_pipeline_seeds_every_file_before_planning(runtime)
 
 
 @pytest.mark.asyncio
-async def test_image_evidence_snapshot_preserves_worker_media_and_assignment_bounds(runtime):
-    pipeline, png = runtime
+async def test_image_abstract_snapshot_preserves_worker_text_and_assignment_bounds(runtime):
+    pipeline, _ = runtime
     image = await seed(runtime)
     data = image_assignment(image)
     get = AsyncMock(wraps=pipeline.files.get)
@@ -360,47 +354,71 @@ async def test_image_evidence_snapshot_preserves_worker_media_and_assignment_bou
     result = await reader.execute(source_range=image.source_id)
 
     get.assert_awaited_once_with(f"sources/{image.source_id}")
-    assert isinstance(result, MultimodalToolResult)
-    assert _inline_media_bytes([{"content": result.content}]) == len(png)
-    attached = next(part for part in result.content if part["type"] == "image_url")
-    assert base64.b64decode(attached["image_url"]["url"].split(",", 1)[1]) == png
-    assert "base64," not in result.text
-    assert "image" not in json.loads(result.text)
+    assert isinstance(result, str)
+    payload = json.loads(result)
+    assert payload["text"] == IMAGE_ABSTRACT
+    assert payload["representation"] == IMAGE_ABSTRACT_REPRESENTATION
+    assert payload["complete"] is True and "image" not in payload
     stored = await pipeline.files.get(f"sources/{image.source_id}")
-    assert stored["image"] == attached and stored["hash"] == content_hash(png)
-    assert "text" not in stored and stored["start_char"] == stored["end_char"] == 0
-    assert pipeline.loop.provider.should_inline_tool_result_media()
-    pipeline.loop.provider._provider.supports_tool_result_media.assert_not_called()
+    assert stored["text"] == IMAGE_ABSTRACT
+    assert stored["hash"] == content_hash(IMAGE_ABSTRACT)
+    assert stored["representation"] == IMAGE_ABSTRACT_REPRESENTATION
+    assert "image" not in stored
+    pipeline.client.stat.assert_not_awaited()
+    pipeline.client.download_bytes.assert_not_awaited()
 
     get.reset_mock()
-    metadata = await reader.read(image.source_id)
+    excerpt = await reader.execute(source_range=image.source_id, start_line=2, end_line=2)
     get.assert_awaited_once_with(f"sources/{image.source_id}")
-    assert "image" not in metadata and metadata["complete"] is False
-    with pytest.raises(ValueError, match="no text line ranges"):
-        await reader.execute(source_range=image.source_id, start_line=1, end_line=1)
+    assert json.loads(excerpt)["excerpts"] == [
+        {"start_line": 2, "end_line": 2, "text": "Retry limit: 7."}
+    ]
     with pytest.raises(ValueError, match="outside this assignment"):
         await reader.execute(source_range="foreign")
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "problem,code",
+    "problem",
     [
-        ("format", "INVALID_ARGUMENT"),
-        ("size", "SOURCE_READ_FAILED"),
+        "missing",
+        "missing_file",
+        "empty",
+        "failed_summary",
+        "unsupported_svg",
+        "unsupported_format",
+        "error",
     ],
 )
-async def test_image_limitations_never_fall_back_to_binary_text(runtime, problem, code):
+async def test_image_without_abstract_is_unsupported_without_reading_original(runtime, problem):
     pipeline, _ = runtime
-    uri = URI
-    if problem == "format":
-        uri = URI.replace(".png", ".svg")
+    if problem == "missing":
+        pipeline.client.read_content.side_effect = NotFoundError(URI, resource_type="index")
+    elif problem == "missing_file":
+        pipeline.client.read_content.side_effect = NotFoundError(URI)
+    elif problem == "empty":
+        pipeline.client.read_content.return_value = ""
+    elif problem == "failed_summary":
+        pipeline.client.read_content.return_value = "Image summary generation failed"
+    elif problem == "unsupported_svg":
+        pipeline.client.read_content.return_value = "SVG image (format not supported by VLM)"
+    elif problem == "unsupported_format":
+        pipeline.client.read_content.return_value = "Unsupported image format: invalid ICO"
     else:
-        pipeline.client.stat.return_value = {"size": MAX_COMPILE_IMAGE_DOWNLOAD_BYTES + 1}
-    with pytest.raises(CompileFailure) as caught:
-        await read_source(pipeline.client, uri)
-    assert caught.value.code == code
+        pipeline.client.read_content.side_effect = RuntimeError("index unavailable")
+
+    if problem == "error":
+        with pytest.raises(RuntimeError, match="index unavailable"):
+            await read_source(pipeline.client, URI)
+    elif problem == "missing_file":
+        with pytest.raises(NotFoundError):
+            await read_source(pipeline.client, URI)
+    else:
+        with pytest.raises(UnsupportedSource) as caught:
+            await read_source(pipeline.client, URI)
+        assert caught.value.code == "IMAGE_ABSTRACT_UNAVAILABLE"
     pipeline.client.read_raw.assert_not_awaited()
+    pipeline.client.stat.assert_not_awaited()
     pipeline.client.download_bytes.assert_not_awaited()
 
 
@@ -416,33 +434,30 @@ async def test_text_reads_remain_exact_even_without_media_support(runtime, name)
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "budget,expected", [("count", [4, 1]), ("bytes", [2, 2, 1]), ("chars", [1] * 5)]
-)
-async def test_memory_image_assignments_are_bounded_references(
-    runtime, monkeypatch, budget, expected
-):
-    pipeline, png = runtime
-    limits = CompileLimits(shard_chars=200 if budget == "chars" else 40_000)
-    if budget == "bytes":
-        monkeypatch.setattr(VikingMultiReadTool, "_MAX_INLINE_MEDIA_BYTES", len(png) * 2)
+async def test_image_abstract_assignments_use_the_text_shard_budget(runtime):
+    pipeline, _ = runtime
+    limits = CompileLimits(shard_chars=100)
+    pipeline.client.read_content.return_value = "x" * 40
     uris = [URI.replace("diagram", str(i)) for i in range(5)]
+
     materials = [(uri, await read_source(pipeline.client, uri)) for uri in uris]
     batches = pack_source_shards(materials, limits)
-    assert [len(batch) for batch in batches] == expected
-    read = VikingMultiReadTool()
-    read._get_client, read._release_client = AsyncMock(return_value=pipeline.client), AsyncMock()
-    reader = CompileImageReadTool(read, {uri: content_hash(png) for uri in uris})
+
+    assert [len(batch) for batch in batches] == [2, 2, 1]
     for batch in batches:
-        references = [part.as_assignment() for part in batch]
-        assert references == [
-            {"uri": p.uri, "sha256": content_hash(png), "media_kind": "image"} for p in batch
-        ]
-        assert 0 < sum(p.input_chars for p in batch) <= limits.shard_chars
-        native = await reader.execute(ToolContext(), uris=[p.uri for p in batch])
-        assert isinstance(native, MultimodalToolResult)
-        assert _inline_media_bytes([{"content": native.content}]) == len(batch) * len(png)
-        assert len(batch) * len(png) <= VikingMultiReadTool._MAX_INLINE_MEDIA_BYTES
+        assert all(part.representation == IMAGE_ABSTRACT_REPRESENTATION for part in batch)
+        assert all(part.image is None for part in batch)
+        assert 0 < sum(part.input_chars for part in batch) <= limits.shard_chars
+    pipeline.client.download_bytes.assert_not_awaited()
+
+    abstract = "# Diagram\n\n" + "\n\n".join(f"Fact {index}: {'x' * 30}" for index in range(20))
+    pipeline.client.read_content.return_value = abstract
+    source = await read_source(pipeline.client, URI)
+    parts = split_source(URI, source, 100)
+    assert len(parts) > 1
+    assert "".join(part.content for part in parts) == abstract
+    assert all(part.representation == IMAGE_ABSTRACT_REPRESENTATION for part in parts)
+    assert all(part.uri == URI for part in parts)
 
 
 def test_small_sources_share_a_shard_within_the_character_budget():
@@ -537,20 +552,20 @@ async def test_compile_normalizes_images_on_preload_and_worker_reread(runtime, c
         assert not native["success"]
         client.download_bytes.assert_not_awaited()
 
-    source = await read_source(client, URI)
-    url = source.image["image_url"]["url"]
+    source = await VikingMultiReadTool._read_image(client, URI, for_compile=True)
+    url = source["image"]["image_url"]["url"]
     assert url.startswith("data:image/jpeg;base64,")
     rendition = base64.b64decode(url.split(",", 1)[1])
     with Image.open(BytesIO(rendition)) as preview:
         assert preview.size == (limit, 64 if case == "long_edge" else limit)
     assert len(rendition) <= VikingMultiReadTool._MAX_INLINE_MEDIA_BYTES
-    assert source.sha256 == content_hash(original)
+    assert source["sha256"] == content_hash(original)
 
-    reader = CompileImageReadTool(VikingMultiReadTool(), {URI: source.sha256})
+    reader = CompileImageReadTool(VikingMultiReadTool(), {URI: source["sha256"]})
     result = await reader._read_image(client, URI)
-    assert result["image"] == source.image
+    assert result["image"] == source["image"]
     assert result["media_bytes"] == len(rendition)
-    assert result["sha256"] == source.sha256
+    assert result["sha256"] == source["sha256"]
 
 
 async def test_compile_resizes_when_full_resolution_encoding_exceeds_budget(
@@ -562,8 +577,8 @@ async def test_compile_resizes_when_full_resolution_encoding_exceeds_budget(
     budget = 750_000
     monkeypatch.setattr(VikingMultiReadTool, "_MAX_INLINE_MEDIA_BYTES", budget)
 
-    source = await read_source(pipeline.client, URI)
-    data = base64.b64decode(source.image["image_url"]["url"].split(",", 1)[1])
+    source = await VikingMultiReadTool._read_image(pipeline.client, URI, for_compile=True)
+    data = base64.b64decode(source["image"]["image_url"]["url"].split(",", 1)[1])
     assert len(data) <= budget
     with Image.open(BytesIO(data)) as preview:
         assert preview.size == (900, 500)
@@ -604,9 +619,6 @@ async def test_image_pixel_budget_precedes_decode(runtime, large_png, monkeypatc
     monkeypatch.setattr("PIL.PngImagePlugin.PngImageFile.load", unexpected_load)
     with pytest.raises(ValueError, match="pixel decode budget"):
         await VikingMultiReadTool._read_image(pipeline.client, URI)
-    with pytest.raises(CompileFailure, match="pixel decode budget") as caught:
-        await read_source(pipeline.client, URI)
-    assert caught.value.code == "SOURCE_READ_FAILED"
 
 
 @pytest.mark.asyncio
@@ -648,36 +660,30 @@ async def test_concurrent_image_reads_share_conversion_budget(runtime, large_png
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("runtime", ["viking://user/default/memories/cedar"], indirect=True)
-@pytest.mark.parametrize("over_budget", [False, True])
-async def test_memory_file_worker_uses_image_evidence(runtime, monkeypatch, over_budget):
-    pipeline, png = runtime
+async def test_memory_file_worker_uses_image_abstract(runtime):
+    pipeline, _ = runtime
     image = await seed(runtime)
     assignment = image_assignment(image)
     sandbox = pipeline.files.sandbox
     markdown = f"Retry limit: 7. [Source]({URI})"
-    if over_budget:
-        monkeypatch.setattr("vikingbot.agent.loop.loop_tools.MAX_INLINE_TOOL_RESULT_MEDIA_BYTES", 1)
-        markdown = "Image unavailable."
 
     def respond(messages, **kwargs):
         turn = pipeline.loop.provider._provider.chat.await_count
         if turn == 1:
+            assert "View image sources with read_evidence" not in messages[0]["content"]
             tool = ToolCallRequest("assignment", "read_file", {"path": "assignment.json"}, 0)
         elif turn == 2:
             assert "base64," not in json.dumps(messages)
             assigned = json.loads(next(m["content"] for m in messages if m["role"] == "tool"))
             assert assigned["to"] == pipeline.target and assigned["changes"] == pipeline.changes
             assert assigned["inputs"] == assignment["inputs"]
-            tool = ToolCallRequest("view", "read_evidence", {"source_range": image.source_id}, 0)
+            tool = ToolCallRequest("bundle", "read_file", {"path": "inputs/shard.md"}, 0)
         elif turn == 3:
-            evidence = messages[-1]["content"]
-            if over_budget:
-                assert _inline_media_bytes(messages) == 0 and "inline media limit" in evidence
-            else:
-                assert _inline_media_bytes(messages) == len(png)
-                attached = next(p for p in evidence if p["type"] == "image_url")
-                assert base64.b64decode(attached["image_url"]["url"].split(",", 1)[1]) == png
-                assert URI in json.dumps(evidence) and content_hash(png) in json.dumps(evidence)
+            bundle = messages[-1]["content"]
+            assert "Source type: VLM image abstract" in bundle
+            assert f"Parent document: {URI}" in bundle
+            assert f"Image URI: {URI}" in bundle
+            assert "# Diagram abstract" in bundle and "Retry limit: 7." in bundle
             tool = ToolCallRequest(
                 "write", "write_file", {"path": "cedar.md", "content": markdown}, 0
             )
