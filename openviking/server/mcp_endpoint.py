@@ -138,6 +138,22 @@ def _get_ctx() -> RequestContext:
     return ctx
 
 
+_PeerIdArg = Annotated[
+    str,
+    Field(
+        description="The peer this call acts for. Normally filled in by the client "
+        "integration; leave it out otherwise."
+    ),
+]
+
+
+def _get_peer_ctx(peer_id: str) -> RequestContext:
+    """The request context, acting for ``peer_id`` when the call names one."""
+    ctx = _get_ctx()
+    peer = normalize_actor_peer_header(peer_id)
+    return dataclasses.replace(ctx, actor_peer_id=peer) if peer else ctx
+
+
 def _resolve_mcp_workspace_uri(uri: str, ctx: RequestContext) -> str:
     """Resolve MCP workspace URIs, expanding the viking://~ home alias, at its boundary."""
     return validate_request_viking_uri(resolve_path_variables(uri), ctx)
@@ -727,6 +743,7 @@ async def search(
     ] = None,
     search_as_item: Annotated[bool, Field(description=_SEARCH_AS_ITEM_DESCRIPTION)] = False,
     filter: Optional[Dict[str, Any]] = None,
+    peer_id: _PeerIdArg = "",
 ) -> str:
     """Search memories, resources, and skills.
 
@@ -755,7 +772,7 @@ async def search(
     except ValueError as exc:
         raise InvalidArgumentError(str(exc)) from exc
     service = get_service()
-    ctx = _get_ctx()
+    ctx = _get_peer_ctx(peer_id)
     context_filter = resolve_search_filter(
         request_filter=filter,
         context_type=context_type,
@@ -1585,7 +1602,7 @@ class StoreMessage(BaseModel):
 
 @_mcp_error_results()
 @mcp.tool(annotations=_DESTRUCTIVE_TOOL_ANNOTATIONS)
-async def remember(messages: list[StoreMessage]) -> str:
+async def remember(messages: list[StoreMessage], peer_id: _PeerIdArg = "") -> str:
     """Submit information for OpenViking long-term memory extraction. Use when the user says 'remember this', shares preferences, important facts, or decisions worth persisting. Extraction runs in the background and decides which memories to create or update."""
     import uuid
 
@@ -1593,10 +1610,14 @@ async def remember(messages: list[StoreMessage]) -> str:
 
     service = get_service()
     ctx = _get_ctx()
+    # Only the argument tags messages: the actor-peer header alone never does.
+    message_peer = normalize_actor_peer_header(peer_id)
     session_id = f"mcp-store-{uuid.uuid4().hex[:12]}"
     session = await service.sessions.open(session_id, ctx, auto_create=True)
     specs = [
-        {"role": msg.role, "parts": [TextPart(text=msg.content)]} for msg in messages if msg.content
+        {"role": msg.role, "parts": [TextPart(text=msg.content)], "peer_id": message_peer}
+        for msg in messages
+        if msg.content
     ]
     if specs:
         await session.add_messages_async(specs)

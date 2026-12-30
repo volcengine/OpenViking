@@ -131,12 +131,12 @@ Save — you are the only thing that saves
 | `find_mcp_tools` | 按意图语义检索已注册的上游 MCP 工具，返回 `uri`、`score` 及完整 `tool` 定义（含 `inputSchema` 与 annotations），可直接传给 `invoke_mcp_tool` | `query`, `limit`（默认 10） |
 | `invoke_mcp_tool` | 执行 `find_mcp_tools` 选出的上游工具，透传 `content`、`structuredContent` 与 `isError`，不自动重试 | `tool_uri`, `arguments`, `timeout_seconds`（默认 60） |
 | `find` | 无会话上下文的快速语义检索；仅传 `context_type="skill"` 时按包去重并返回 `SKILL.md` URI，覆盖个人与账号共享（`viking://agent/skills`）技能 | `query`, `target_uri`, `limit`, `min_score`, `level`, `context_type`, `tags`（`k=v`）, `read_content`, `events_time_decay_protection` |
-| `search` | 深度语义检索；`mode="context"` 组装可直接注入的上下文（替代原 `recall`）；`list` 模式在 `limit` 后按 skill 包合并 | `query`, `mode`（`list`/`context`）, `target_uri`（list）, `session_id`, `limit`, `min_score`, `level`（list）, `context_type`, `tags`, `events_time_decay_protection`；context 模式另含 `quotas`, `purpose`, `max_tokens`, `detail`/`detail_by_category`, `dedup_turns`, `exclude_uris`, `peer_scope`, `other_peer_penalty`/`other_peer_penalties`, `rewrite`（`off`/`auto`） |
+| `search` | 深度语义检索；`mode="context"` 组装可直接注入的上下文（替代原 `recall`）；`list` 模式在 `limit` 后按 skill 包合并 | `query`, `mode`（`list`/`context`）, `target_uri`（list）, `session_id`, `limit`, `min_score`, `level`（list）, `context_type`, `tags`, `events_time_decay_protection`；context 模式另含 `quotas`, `purpose`, `max_tokens`, `detail`/`detail_by_category`, `dedup_turns`, `exclude_uris`, `peer_scope`, `other_peer_penalty`/`other_peer_penalties`, `rewrite`（`off`/`auto`）, `peer_id` |
 | `read` | 读取一个或多个 `viking://` URI；PNG/JPEG/GIF/WebP 返回原生图片块，WAV/MP3/FLAC/OGG/M4A 返回原生音频块；视频及其他常见二进制文件（如 PDF、Office 文档、压缩包）会被拦截并提示改用 `download` 或 `ov get` | `uri` 或 `uris`, `offset`, `limit`（行数）, `raw` |
 | `download` | 返回单文件的短时单次 `curl` 下载链接（支持任意文件类型，不支持目录） | `uri` |
 | `list` | 列出目录条目并附带已有摘要（每条最多 256 字符） | `uri`, `recursive`, `offset`, `limit`, `sort_by`, `sort_order`, `tags`, `include_tags` |
 | `tree` | 缩进展示递归目录树（单层列表用 `list`，按名匹配用 `glob`） | `uri`, `level_limit`（3）, `node_limit`（1000）, `offset`, `limit`, `include_abstract`, `tags`, `include_tags` |
-| `remember` | 向一次性会话提交消息触发后台长期记忆提取，立即返回 `task_id` | `messages`（`[{role, content}]`） |
+| `remember` | 向一次性会话提交消息触发后台长期记忆提取，立即返回 `task_id` | `messages`（`[{role, content}]`）, `peer_id` |
 | `write` | 在 `viking://resources`、`viking://user` 或 `viking://agent` 下创建/覆盖/追加文本（维护 skill 请用 `add_skill`，用户 `skills/` 子树拒绝写入） | `uri`, `content`, `mode`（`replace`/`append`/`create`）, `wait`, `acl` |
 | `edit` | 对已有 `viking://` 文件执行精确字符串替换（未找到或歧义时保持原文件不变） | `uri`, `old_string`, `new_string`, `replace_all`, `wait` |
 | `add_resource` | 直接导入远程 URL，或为本地文件返回单次签名上传 URL | `path`, `temp_file_id`, `description`, `watch_interval`（分钟）, `processing_mode`（`semantic_and_vectors` 或 `vectors_only`）, `to`, `parent`, `tags`/`tag_mode`, `args`（如 `parse_mode`、飞书 token）, `acl` |
@@ -148,6 +148,8 @@ Save — you are the only thing that saves
 | `mv` | 移动或重命名普通资源或记忆；目标须传含最终名称的完整 URI，与 `ov mv` 同样合并目录并覆盖同名文件 | `from_uri`, `to_uri` |
 
 </div>
+
+`search`、`remember` 的 `peer_id` 指定本次调用所代表的 Peer：`search` 以它为当前 Peer，`remember` 把消息记在该 Peer 名下。通常由客户端集成填写，其他情况无需传入。
 
 **URI 与导入要点：**
 - 访问个人空间请使用个人目录别名（`~`）（`viking://~` 自动展开为 `viking://user/<当前用户>`）；无 uid 写法 `viking://user/memories/...` 已被拒绝，详见 [Viking URI](../concepts/viking-uri.md)。
