@@ -1,6 +1,6 @@
 {
   "abi": 2,
-  "wasmSha256": "08e0ce603fe0818dc1f5d8f2561c371e7aa32b61e39bdf9c49a8205b323e5753",
-  "wasmBytes": 1072781,
-  "workerSha256": "07f6f6303aa736b6cba84866e1ae56eda1aa0ada0727a7075cb5c8fb9adce8ad"
+  "wasmSha256": "3e4d28d5958d0fedd744e8a5fa171f9480fcbaa4808be7a8ab6673db42e466aa",
+  "wasmBytes": 1076261,
+  "workerSha256": "fbc7c2284dac08022e98fef052c1c5e2f0bba4ecc2235d765c727df775e9badc"
 }

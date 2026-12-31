@@ -247,25 +247,15 @@ fn sample_trimmed_curve(
             let r_max = rx.max(ry);
             let close_eps = (1e-6 * r_max).max(1e-9).min(tol * 0.5);
             let span = if let (Some(t1), Some(t2)) = (par1, par2) {
-                let delta = (t2 - t1).abs() * angle;
-                if delta < 1e-12 {
-                    return Err(Invalid);
-                }
-                if delta > TAU + 1e-4 {
-                    return Err(Unsupported);
-                }
-                if (delta - TAU).abs() <= 1e-4 {
-                    if (p1 - p2).norm() > tol {
-                        return Err(Invalid);
-                    }
-                    TAU
-                } else {
-                    let s = ((a2 - a1) * sign).rem_euclid(TAU);
-                    if s < 1e-9 {
-                        return Err(Invalid);
-                    }
-                    s
-                }
+                crate::patch::resolve_periodic_span(
+                    (t1, t2),
+                    (a1, a2),
+                    sense,
+                    TAU / angle,
+                    TAU,
+                    || (p1 - p2).norm() <= tol,
+                )?
+                .0
             } else if (p1 - p2).norm() <= close_eps {
                 TAU
             } else {
@@ -341,30 +331,15 @@ fn sample_trimmed_curve(
                 };
                 let sign = if sense { 1. } else { -1. };
                 let span = if let (Some(t1), Some(t2)) = (par1, par2) {
-                    let delta = (t2 - t1).abs();
-                    let raw_span = c.raw_span();
-                    if !raw_span.is_finite() || raw_span <= 0. {
-                        return Err(Invalid);
-                    }
-                    let norm_delta = delta / raw_span;
-                    if norm_delta < 1e-12 {
-                        return Err(Invalid);
-                    }
-                    if norm_delta > 1.0 + 1e-4 {
-                        return Err(Unsupported);
-                    }
-                    if (norm_delta - 1.0).abs() <= 1e-4 {
-                        if (p1 - p2).norm() > tol {
-                            return Err(Invalid);
-                        }
-                        1.0
-                    } else {
-                        let s = ((u2 - u1) * sign).rem_euclid(1.0);
-                        if s < 1e-9 {
-                            return Err(Invalid);
-                        }
-                        s
-                    }
+                    crate::patch::resolve_periodic_span(
+                        (t1, t2),
+                        (u1, u2),
+                        sense,
+                        c.raw_span(),
+                        1.0,
+                        || (p1 - p2).norm() <= tol,
+                    )?
+                    .0
                 } else if (p1 - p2).norm() <= tol * 0.25 {
                     1.0
                 } else {

@@ -1075,3 +1075,251 @@ ENDSEC;END-ISO-10303-21;"
         mesh_area(&mhyp)
     );
 }
+
+#[test]
+fn pr_review_regression_cross_seam_narrow_patch_vs_full_period() {
+    // PR comment PRRT_kwDOQz3Mys7Kw6__:
+    // Cylinder R=200 mm, H=10 mm, radian angle unit.
+    let cyl_rts = |u1: f64, u2: f64, usense: &str| {
+        format!(
+            "{HEADER}
+#1=PRODUCT_DEFINITION('','',#2,#3);#2=PRODUCT_DEFINITION_FORMATION('','',#4);
+#3=PRODUCT_DEFINITION_CONTEXT('',#5,'design');#4=PRODUCT('seam','',$,(#6));
+#5=APPLICATION_CONTEXT('');#6=PRODUCT_CONTEXT('',#5,'');
+#7=PRODUCT_DEFINITION_SHAPE('','',#1);#8=SHAPE_DEFINITION_REPRESENTATION(#7,#9);
+#9=GEOMETRICALLY_BOUNDED_SURFACE_SHAPE_REPRESENTATION('',(#40),#11);
+{UNITS_MM_RAD}
+#20=CARTESIAN_POINT('',(0.,0.,0.));#21=DIRECTION('',(0.,0.,1.));#22=DIRECTION('',(1.,0.,0.));
+#25=AXIS2_PLACEMENT_3D('',#20,#21,#22);
+#30=CYLINDRICAL_SURFACE('',#25,200.);
+#40=RECTANGULAR_TRIMMED_SURFACE('',#30,{u1:.15},{u2:.15},0.,10.,{usense},.T.);
+ENDSEC;END-ISO-10303-21;"
+        )
+    };
+    let tau = std::f64::consts::TAU;
+    let full_area = tau * 200.0 * 10.0; // 12566.3706...
+
+    // 1) Cross-seam narrow strip 0.0005 rad -> area = 200 * 0.0005 * 10 = 1.0 mm^2.
+    let m05 = parse(cyl_rts(tau - 0.0005, 0.0, ".T.").as_bytes()).unwrap();
+    let a05 = mesh_area(&m05);
+    assert!(
+        (a05 - 1.0).abs() < 0.02,
+        "cross-seam 0.0005 rad expected ~1.0 mm^2, got {a05:.4}"
+    );
+
+    // 2) Cross-seam narrow strip 0.0007 rad -> area = 200 * 0.0007 * 10 = 1.4 mm^2.
+    let m07 = parse(cyl_rts(tau - 0.0007, 0.0, ".T.").as_bytes()).unwrap();
+    let a07 = mesh_area(&m07);
+    assert!(
+        (a07 - 1.4).abs() < 0.02,
+        "cross-seam 0.0007 rad expected ~1.4 mm^2, got {a07:.4}"
+    );
+
+    // 3) Reversed-sense cross-seam narrow strip 0.0005 rad -> area = 1.0 mm^2.
+    let m05_rev = parse(cyl_rts(0.0, tau - 0.0005, ".F.").as_bytes()).unwrap();
+    let a05_rev = mesh_area(&m05_rev);
+    assert!(
+        (a05_rev - 1.0).abs() < 0.02,
+        "reversed cross-seam 0.0005 rad expected ~1.0 mm^2, got {a05_rev:.4}"
+    );
+
+    // 4) True full-period forward (0 -> TAU, .T.), reverse (TAU -> 0, .F.),
+    //    and 6-decimal truncated full period (0 -> 6.283185, .T.).
+    for (label, u1, u2, sense) in [
+        ("forward full", 0.0, tau, ".T."),
+        ("reverse full", tau, 0.0, ".F."),
+        ("truncated full", 0.0, (tau * 1e6).floor() / 1e6, ".T."),
+    ] {
+        let mf = parse(cyl_rts(u1, u2, sense).as_bytes()).unwrap();
+        let af = mesh_area(&mf);
+        assert!(
+            (af - full_area).abs() < 5.0,
+            "{label} expected ~{full_area:.2} mm^2, got {af:.2}"
+        );
+    }
+
+    // 5) Genuine nearly-full arc with a real >0.025 mm gap (R=60 mm, 0 -> TAU - 0.0005, .T.,
+    //    gap = 0.03 mm > 0.025 mm tol): must keep the gap instead of welding to a full period.
+    let cyl_r60_gap = cyl_rts(0.0, tau - 0.0005, ".T.").replace(
+        "CYLINDRICAL_SURFACE('',#25,200.);",
+        "CYLINDRICAL_SURFACE('',#25,60.);",
+    );
+    let m_gap = parse(cyl_r60_gap.as_bytes()).unwrap();
+    let expected_gap_area = 60.0 * (tau - 0.0005) * 10.0;
+    let a_gap = mesh_area(&m_gap);
+    assert!(
+        (a_gap - expected_gap_area).abs() < 2.0,
+        "nearly-full gapped cylinder expected ~{expected_gap_area:.2} mm^2, got {a_gap:.2}"
+    );
+    // Verify it is an open gapped patch (not a seamless closed band) by checking boundary count:
+    // both axial seam edges (at u=0 and u=TAU-0.0005) remain unpaired open boundary edges.
+    assert!(
+        m_gap.positions.iter().any(|p| p[1] < -0.02 && p[0] > 59.9),
+        "gapped cylinder should retain distinct u=TAU-0.0005 seam vertices near y=-0.03"
+    );
+
+    // 6) Over-period ranges with non-coincident endpoints must be rejected as Unsupported.
+    assert_eq!(
+        parse(cyl_rts(0.0, tau + 0.0005, ".T.").as_bytes()).err(),
+        Some(Error::Unsupported)
+    );
+    assert_eq!(
+        parse(cyl_rts(0.0, -(tau + 0.0005), ".T.").as_bytes()).err(),
+        Some(Error::Unsupported)
+    );
+
+    // 7) Same root cause on closed B-spline TRIMMED_CURVE:
+    //    cross-seam short arc (t1 = 1 - 5e-5 -> t2 = 0, sense = .T.) on a large square
+    //    must NOT be misclassified as full-period or rejected as Invalid.
+    let t1 = 1.0 - 5e-5;
+    // On perimeter-800 square [(-100,-100)..(100,100)], last segment [0.75, 1.0] goes
+    // from (-100,-100) to (100,-100), so u = 1 - 5e-5 is at x = 100 - 200*(5e-5/0.25) = 99.96, y = -100.
+    let x_start = 100.0 - 200.0 * (5e-5 / 0.25);
+    let bs_cross_seam = format!(
+        "{HEADER}
+#1=PRODUCT_DEFINITION('','',#2,#3);#2=PRODUCT_DEFINITION_FORMATION('','',#4);
+#3=PRODUCT_DEFINITION_CONTEXT('',#5,'design');#4=PRODUCT('bs_seam','',$,(#6));
+#5=APPLICATION_CONTEXT('');#6=PRODUCT_CONTEXT('',#5,'');
+#7=PRODUCT_DEFINITION_SHAPE('','',#1);#8=SHAPE_DEFINITION_REPRESENTATION(#7,#9);
+#9=MANIFOLD_SURFACE_SHAPE_REPRESENTATION('',(#10),#11);
+#10=SHELL_BASED_SURFACE_MODEL('',(#12));
+{UNITS_MM_RAD}
+#12=OPEN_SHELL('',(#30));
+#20=CARTESIAN_POINT('',(0.,0.,0.));#21=DIRECTION('',(0.,0.,1.));#22=DIRECTION('',(1.,0.,0.));
+#25=AXIS2_PLACEMENT_3D('',#20,#21,#22);#26=PLANE('',#25);
+#40=CARTESIAN_POINT('',(100.,-100.,0.));#41=CARTESIAN_POINT('',(100.,100.,0.));
+#42=CARTESIAN_POINT('',(-100.,100.,0.));#43=CARTESIAN_POINT('',(-100.,-100.,0.));
+#44=B_SPLINE_CURVE_WITH_KNOTS('',1,(#40,#41,#42,#43,#40),.UNSPECIFIED.,.T.,.F.,(2,1,1,1,2),(0.,0.25,0.5,0.75,1.),.UNSPECIFIED.);
+#45=TRIMMED_CURVE('',#44,(PARAMETER_VALUE({t1:.12})),(PARAMETER_VALUE(0.)),.T.,.PARAMETER.);
+#46=CARTESIAN_POINT('',({x_start:.12},-100.,0.));
+#47=CARTESIAN_POINT('',(100.,-99.,0.));
+#48=POLYLINE('',(#40,#47,#46));
+#31=VERTEX_POINT('',#46);#32=VERTEX_POINT('',#40);
+#33=EDGE_CURVE('',#31,#32,#45,.T.);#34=EDGE_CURVE('',#32,#31,#48,.T.);
+#35=ORIENTED_EDGE('',*,*,#33,.T.);#36=ORIENTED_EDGE('',*,*,#34,.T.);
+#37=EDGE_LOOP('',(#35,#36));#38=FACE_OUTER_BOUND('',#37,.T.);
+#30=ADVANCED_FACE('',(#38),#26,.T.);
+ENDSEC;END-ISO-10303-21;"
+    );
+    let mbs = parse(bs_cross_seam.as_bytes()).unwrap();
+    // Right triangle with base 0.04 mm (x: 99.96..100) and height 1.0 mm (y: -100..-99): area = 0.02 mm^2.
+    let abs_area = mesh_area(&mbs);
+    assert!(
+        (abs_area - 0.02).abs() < 0.005,
+        "cross-seam closed B-spline short arc expected ~0.02 mm^2, got {abs_area:.4}"
+    );
+
+    // 8) CIRCLE TRIMMED_CURVE cross-seam narrow arc (R=200, par1=TAU-5e-5, par2=0, sense=.T.):
+    //    chord length is 0.01 mm (<= 0.025 mm tol), must stay a short arc, NOT a full circle!
+    let d_ang = 5e-5f64;
+    let cx = 200.0 * (tau - d_ang).cos();
+    let cy = 200.0 * (tau - d_ang).sin();
+    let circ_cross_seam = format!(
+        "{HEADER}
+#1=PRODUCT_DEFINITION('','',#2,#3);#2=PRODUCT_DEFINITION_FORMATION('','',#4);
+#3=PRODUCT_DEFINITION_CONTEXT('',#5,'design');#4=PRODUCT('circ_seam','',$,(#6));
+#5=APPLICATION_CONTEXT('');#6=PRODUCT_CONTEXT('',#5,'');
+#7=PRODUCT_DEFINITION_SHAPE('','',#1);#8=SHAPE_DEFINITION_REPRESENTATION(#7,#9);
+#9=MANIFOLD_SURFACE_SHAPE_REPRESENTATION('',(#10),#11);
+#10=SHELL_BASED_SURFACE_MODEL('',(#12));
+{UNITS_MM_RAD}
+#12=OPEN_SHELL('',(#30));
+#20=CARTESIAN_POINT('',(0.,0.,0.));#21=DIRECTION('',(0.,0.,1.));#22=DIRECTION('',(1.,0.,0.));
+#25=AXIS2_PLACEMENT_3D('',#20,#21,#22);#26=PLANE('',#25);
+#27=CIRCLE('',#25,200.);
+#40=CARTESIAN_POINT('',({cx:.12},{cy:.12},0.));
+#41=CARTESIAN_POINT('',(200.,0.,0.));
+#42=CARTESIAN_POINT('',(199.,0.,0.));
+#45=TRIMMED_CURVE('',#27,(PARAMETER_VALUE({u1:.15})),(PARAMETER_VALUE(0.)),.T.,.PARAMETER.);
+#46=POLYLINE('',(#41,#42,#40));
+#31=VERTEX_POINT('',#40);#32=VERTEX_POINT('',#41);
+#33=EDGE_CURVE('',#31,#32,#45,.T.);#34=EDGE_CURVE('',#32,#31,#46,.T.);
+#35=ORIENTED_EDGE('',*,*,#33,.T.);#36=ORIENTED_EDGE('',*,*,#34,.T.);
+#37=EDGE_LOOP('',(#35,#36));#38=FACE_OUTER_BOUND('',#37,.T.);
+#30=ADVANCED_FACE('',(#38),#26,.T.);
+ENDSEC;END-ISO-10303-21;",
+        u1 = tau - d_ang
+    );
+    let mcirc = parse(circ_cross_seam.as_bytes()).unwrap();
+    // Triangle (200,0)-(199,0)-(200,-0.01) has area ~0.005 mm^2 (full circle would be ~125,664 mm^2!).
+    let acirc = mesh_area(&mcirc);
+    assert!(
+        acirc > 0.001 && acirc < 0.05,
+        "cross-seam CIRCLE short arc expected ~0.005 mm^2, got {acirc:.4}"
+    );
+
+    // 9) OFFSET_SURFACE around RTS(Cylinder(R=10)) with +50 mm offset -> effective R=60 mm:
+    //    gap 0.0005 rad is 0.03 mm (> 0.025 mm tol) on the offset surface (only 0.005 mm on base).
+    //    Coincidence test must evaluate the offset chart so the 0.03 mm gap is NOT welded!
+    let off_gap = format!(
+        "{HEADER}
+#1=PRODUCT_DEFINITION('','',#2,#3);#2=PRODUCT_DEFINITION_FORMATION('','',#4);
+#3=PRODUCT_DEFINITION_CONTEXT('',#5,'design');#4=PRODUCT('off_gap','',$,(#6));
+#5=APPLICATION_CONTEXT('');#6=PRODUCT_CONTEXT('',#5,'');
+#7=PRODUCT_DEFINITION_SHAPE('','',#1);#8=SHAPE_DEFINITION_REPRESENTATION(#7,#9);
+#9=GEOMETRICALLY_BOUNDED_SURFACE_SHAPE_REPRESENTATION('',(#41),#11);
+{UNITS_MM_RAD}
+#20=CARTESIAN_POINT('',(0.,0.,0.));#21=DIRECTION('',(0.,0.,1.));#22=DIRECTION('',(1.,0.,0.));
+#25=AXIS2_PLACEMENT_3D('',#20,#21,#22);
+#30=CYLINDRICAL_SURFACE('',#25,10.);
+#40=RECTANGULAR_TRIMMED_SURFACE('',#30,0.,{u2:.15},0.,10.,.T.,.T.);
+#41=OFFSET_SURFACE('',#40,50.,.F.);
+ENDSEC;END-ISO-10303-21;",
+        u2 = tau - 0.0005
+    );
+    let m_off_gap = parse(off_gap.as_bytes()).unwrap();
+    assert!(
+        m_off_gap
+            .positions
+            .iter()
+            .any(|p| p[1] < -0.02 && p[0] > 59.9),
+        "offset cylinder (effective R=60) should keep its 0.03 mm gap instead of welding via base R=10"
+    );
+
+    // 10) Torus inner narrow band (major=4000, minor=3500 -> inner R=500, outer R=7500)
+    //     with v in [PI-0.01, PI+0.01] and slightly rounded full u2 = TAU + 3.47e-5:
+    //     inner gap 500 * 3.47e-5 = 0.0173 mm <= tol (0.025 mm), so probing only inside the
+    //     actual trimmed v range accepts it as full U instead of rejecting via outer R=7500.
+    let torus_inner = format!(
+        "{HEADER}
+#1=PRODUCT_DEFINITION('','',#2,#3);#2=PRODUCT_DEFINITION_FORMATION('','',#4);
+#3=PRODUCT_DEFINITION_CONTEXT('',#5,'design');#4=PRODUCT('torus_in','',$,(#6));
+#5=APPLICATION_CONTEXT('');#6=PRODUCT_CONTEXT('',#5,'');
+#7=PRODUCT_DEFINITION_SHAPE('','',#1);#8=SHAPE_DEFINITION_REPRESENTATION(#7,#9);
+#9=GEOMETRICALLY_BOUNDED_SURFACE_SHAPE_REPRESENTATION('',(#40),#11);
+{UNITS_MM_RAD}
+#20=CARTESIAN_POINT('',(0.,0.,0.));#21=DIRECTION('',(0.,0.,1.));#22=DIRECTION('',(1.,0.,0.));
+#25=AXIS2_PLACEMENT_3D('',#20,#21,#22);
+#30=TOROIDAL_SURFACE('',#25,4000.,3500.);
+#40=RECTANGULAR_TRIMMED_SURFACE('',#30,0.,{u2:.15},{v1:.15},{v2:.15},.T.,.T.);
+ENDSEC;END-ISO-10303-21;",
+        u2 = tau + 3.47e-5,
+        v1 = std::f64::consts::PI - 0.01,
+        v2 = std::f64::consts::PI + 0.01,
+    );
+    let m_torus = parse(torus_inner.as_bytes()).unwrap();
+    // Area ~ 2*pi*500 * (3500 * 0.02) = 219,911 mm^2.
+    let a_torus = mesh_area(&m_torus);
+    assert!(
+        (a_torus / (tau * 500.0 * 70.0) - 1.0).abs() < 0.02,
+        "torus inner band expected ~219911 mm^2, got {a_torus:.1}"
+    );
+
+    // 11) Dual-periodic Torus with v crossing 0 by 1e-10 (nearly full V via signed_norm < 0)
+    //     must NOT bypass the full_u && full_v Unsupported guard.
+    let torus_dual = format!(
+        "{HEADER}
+#1=PRODUCT_DEFINITION('','',#2,#3);#2=PRODUCT_DEFINITION_FORMATION('','',#4);
+#3=PRODUCT_DEFINITION_CONTEXT('',#5,'design');#4=PRODUCT('torus_dual','',$,(#6));
+#5=APPLICATION_CONTEXT('');#6=PRODUCT_CONTEXT('',#5,'');
+#7=PRODUCT_DEFINITION_SHAPE('','',#1);#8=SHAPE_DEFINITION_REPRESENTATION(#7,#9);
+#9=GEOMETRICALLY_BOUNDED_SURFACE_SHAPE_REPRESENTATION('',(#40),#11);
+{UNITS_MM_RAD}
+#20=CARTESIAN_POINT('',(0.,0.,0.));#21=DIRECTION('',(0.,0.,1.));#22=DIRECTION('',(1.,0.,0.));
+#25=AXIS2_PLACEMENT_3D('',#20,#21,#22);
+#30=TOROIDAL_SURFACE('',#25,20.,5.);
+#40=RECTANGULAR_TRIMMED_SURFACE('',#30,0.,{tau:.15},1.E-10,0.,.T.,.T.);
+ENDSEC;END-ISO-10303-21;"
+    );
+    assert_eq!(parse(torus_dual.as_bytes()).err(), Some(Error::Unsupported));
+}

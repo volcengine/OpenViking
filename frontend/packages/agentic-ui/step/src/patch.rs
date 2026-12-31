@@ -363,28 +363,10 @@ pub fn sample_offset_curve_3d_trimmed(
     let (a, b) = if let Some(per) = curve.period() {
         let sign = if same { 1. } else { -1. };
         let span = if let (Some(r1), Some(r2), Some(rper)) = (par1, par2, curve.raw_period(angle)) {
-            if !rper.is_finite() || rper <= 0. {
-                return Err(Invalid);
-            }
-            let norm = (r2 - r1).abs() / rper;
-            if norm < 1e-12 {
-                return Err(Invalid);
-            }
-            if norm > 1.0 + 1e-4 {
-                return Err(Unsupported);
-            }
-            if (norm - 1.0).abs() <= 1e-4 {
-                if (p - q).norm() > tol {
-                    return Err(Invalid);
-                }
-                per
-            } else {
-                let s = ((t1_raw - t0) * sign).rem_euclid(per);
-                if s < 1e-12 * per {
-                    return Err(Invalid);
-                }
-                s
-            }
+            resolve_periodic_span((r1, r2), (t0, t1_raw), same, rper, per, || {
+                (p - q).norm() <= tol
+            })?
+            .0
         } else if (p - q).norm() <= tol * 0.25 {
             per
         } else {
@@ -1805,45 +1787,139 @@ pub struct Bounds {
 }
 type UvSample = (V, [Id; 2], f64, f64);
 
-fn convert_domain_pair(
-    raw1: f64,
-    raw2: f64,
+/// Resolve a periodic parameter pair `(raw1, raw2)` (already mapped to `(a, b)` in
+/// internal period `per`) with direction `sense` and raw period `rper`.
+/// Returns `(directed_span, is_full_period)`.
+pub(crate) fn resolve_periodic_span(
+    raw: (f64, f64),
+    mapped: (f64, f64),
     sense: bool,
-    period: Option<f64>,
-    map_val: impl Fn(f64) -> Result<f64>,
-    raw_period: Option<f64>,
-) -> Result<(f64, f64)> {
-    let a = map_val(raw1)?;
-    let b = map_val(raw2)?;
-    if let Some(per) = period {
-        let sign = if sense { 1. } else { -1. };
-        let raw_diff = (raw2 - raw1).abs();
-        if let Some(rper) = raw_period {
-            if !rper.is_finite() || rper <= 0. {
-                return Err(Invalid);
+    rper: f64,
+    per: f64,
+    endpoints_coincident: impl FnOnce() -> bool,
+) -> Result<(f64, bool)> {
+    let (raw1, raw2) = raw;
+    let (a, b) = mapped;
+    if !raw1.is_finite()
+        || !raw2.is_finite()
+        || !a.is_finite()
+        || !b.is_finite()
+        || !rper.is_finite()
+        || rper <= 0.
+        || !per.is_finite()
+        || per <= 0.
+    {
+        return Err(Invalid);
+    }
+    let sign = if sense { 1. } else { -1. };
+    let signed_norm = ((raw2 - raw1) * sign) / rper;
+    let abs_norm = signed_norm.abs();
+    if !abs_norm.is_finite() || abs_norm < 1e-12 {
+        return Err(Invalid);
+    }
+    if abs_norm > 1.0 + 1e-4 {
+        return Err(Unsupported);
+    }
+    let span = ((b - a) * sign).rem_euclid(per);
+    if !span.is_finite() {
+        return Err(Invalid);
+    }
+    if signed_norm > 0. {
+        if (signed_norm - 1.0).abs() <= 1e-4 {
+            if endpoints_coincident() {
+                return Ok((per, true));
             }
-            let norm = raw_diff / rper;
-            if norm < 1e-12 {
-                return Err(Invalid);
-            }
-            if norm > 1.0 + 1e-4 {
+            if signed_norm > 1.0 {
                 return Err(Unsupported);
             }
-            if (norm - 1.0).abs() <= 1e-4 {
-                return Ok((a, a + sign * per));
+            if span < 1e-9 * per {
+                return Err(Invalid);
             }
+            return Ok((span, false));
         }
-        let span = ((b - a) * sign).rem_euclid(per);
-        if span < 1e-9 * per {
+    } else {
+        if signed_norm < -1.0 - 1e-9 {
+            return Err(Unsupported);
+        }
+        if (signed_norm + 1.0).abs() <= 1e-9 && span.min(per - span) <= 1e-9 * per {
+            if endpoints_coincident() {
+                return Ok((per, true));
+            }
             return Err(Invalid);
         }
-        Ok((a, a + sign * span))
+        if per - span <= 1e-4 * per {
+            if endpoints_coincident() {
+                return Ok((per, true));
+            }
+            if per - span <= 1e-9 * per {
+                return Err(Invalid);
+            }
+            return Ok((span, false));
+        }
+    }
+    if span < 1e-9 * per {
+        return Err(Invalid);
+    }
+    Ok((span, false))
+}
+
+fn convert_domain_pair(
+    raw: (f64, f64),
+    mapped: (f64, f64),
+    sense: bool,
+    period: Option<f64>,
+    raw_period: Option<f64>,
+    endpoints_coincident: impl FnOnce() -> bool,
+) -> Result<(f64, f64, bool)> {
+    let (raw1, raw2) = raw;
+    let (a, b) = mapped;
+    if let Some(per) = period {
+        let sign = if sense { 1. } else { -1. };
+        let rper = raw_period.ok_or(Invalid)?;
+        let (span, is_full) =
+            resolve_periodic_span(raw, mapped, sense, rper, per, endpoints_coincident)?;
+        Ok((a, a + sign * span, is_full))
     } else {
         // Non-periodic parameter: ISO 10303-42 WR1/WR2 requires sense == (raw1 < raw2).
         if sense != (raw1 < raw2) || (b - a).abs() < 1e-12 {
             return Err(Invalid);
         }
-        Ok((a, b))
+        Ok((a, b, false))
+    }
+}
+
+fn domain_probes(
+    raw: (f64, f64),
+    mapped: (f64, f64),
+    sense: bool,
+    period: Option<f64>,
+    raw_period: Option<f64>,
+) -> Vec<f64> {
+    let (a, b) = mapped;
+    if let Some(per) = period {
+        let sign = if sense { 1. } else { -1. };
+        let is_near_full = raw_period.is_some_and(|rper| {
+            rper.is_finite()
+                && rper > 0.
+                && ((((raw.1 - raw.0) * sign) / rper - 1.0).abs() <= 1e-4
+                    || (((raw.1 - raw.0) * sign) / rper + 1.0).abs() <= 1e-9)
+        });
+        let span = if is_near_full {
+            per
+        } else {
+            let s = ((b - a) * sign).rem_euclid(per);
+            if s < 1e-9 * per {
+                per
+            } else {
+                s
+            }
+        };
+        [0., 0.25, 0.5, 0.75, 1.0]
+            .into_iter()
+            .map(|k| a + sign * k * span)
+            .collect()
+    } else {
+        vec![a, 0.5 * (a + b), b]
     }
 }
 
@@ -1947,7 +2023,7 @@ pub fn sample_bounded_surface_outer(
 ) -> Result<Vec<Vec<V>>> {
     let tol = 0.025 / scale;
     let (chart, _) = Chart::read(file, key, angle)?;
-    let (u_range, v_range) = match file.kind(key)? {
+    let (u_range, v_range, full_u, full_v) = match file.kind(key)? {
         "RECTANGULAR_TRIMMED_SURFACE" | "OFFSET_SURFACE" => {
             let rts_id = if file.kind(key)? == "OFFSET_SURFACE" {
                 let oa = file.args(key, "OFFSET_SURFACE", 4)?;
@@ -1970,50 +2046,36 @@ pub fn sample_bounded_surface_outer(
             let (base_chart, _) = Chart::read(file, basis_id, angle)?;
             let cone_info = cone_effective_offset(file, key, angle, 0)?;
             let (pu, pv) = base_chart.periods();
-            let ur = match &base_chart {
+            let (au, bu, rper_u) = match &base_chart {
                 Chart::Analytic(Surface {
                     form: Form::Plane, ..
-                }) => convert_domain_pair(u1, u2, usense, None, Ok, None)?,
+                }) => (u1, u2, None),
                 Chart::Analytic(_) | Chart::Sphere(..) | Chart::Revolution(_) => {
-                    convert_domain_pair(u1, u2, usense, pu, |t| Ok(t * angle), Some(TAU / angle))?
+                    (u1 * angle, u2 * angle, Some(TAU / angle))
                 }
-                Chart::Spline(s) => convert_domain_pair(
-                    u1,
-                    u2,
-                    usense,
-                    pu,
-                    |t| {
+                Chart::Spline(s) => {
+                    let map_u = |t| {
                         if s.u_closed {
                             s.u_raw_to_unit_unbounded(t)
                         } else {
                             s.u_raw_to_unit(t)
                         }
-                    },
-                    pu.map(|_| s.u_raw_span()),
-                )?,
-                Chart::Extrusion(e) => convert_domain_pair(
-                    u1,
-                    u2,
-                    usense,
-                    pu,
-                    |t| e.curve.raw_param_to_internal(t, angle),
+                    };
+                    (map_u(u1)?, map_u(u2)?, pu.map(|_| s.u_raw_span()))
+                }
+                Chart::Extrusion(e) => (
+                    e.curve.raw_param_to_internal(u1, angle)?,
+                    e.curve.raw_param_to_internal(u2, angle)?,
                     e.curve.raw_period(angle),
-                )?,
+                ),
                 Chart::Offset(_) => return Err(Unsupported),
             };
-            let vr = match &base_chart {
+            let (av, bv, rper_v, cone_v_shift) = match &base_chart {
                 Chart::Analytic(Surface {
                     form: Form::Torus(..),
                     ..
                 })
-                | Chart::Sphere(..) => convert_domain_pair(
-                    v1,
-                    v2,
-                    vsense,
-                    pv,
-                    |t| Ok(t * angle),
-                    pv.map(|_| TAU / angle),
-                )?,
+                | Chart::Sphere(..) => (v1 * angle, v2 * angle, pv.map(|_| TAU / angle), 0.),
                 Chart::Analytic(Surface {
                     form: Form::Cone(..),
                     ..
@@ -2025,57 +2087,62 @@ pub fn sample_bounded_surface_outer(
                     let (orig_r0, t, total_eff_d, _) = cone_info.ok_or(Invalid)?;
                     let cos_a = 1. / (1. + t * t).sqrt();
                     let sin_a = t * cos_a;
-                    let base_z =
-                        convert_domain_pair(v1, v2, vsense, None, |v| Ok(v * cos_a), None)?;
+                    let (z0, z1) = (v1 * cos_a, v2 * cos_a);
                     // Reject domains whose base or offset cone reaches or crosses the apex (r <= 0).
-                    if orig_r0 + t * base_z.0 <= 1e-6
-                        || orig_r0 + t * base_z.1 <= 1e-6
-                        || orig_r0 + t * base_z.0 + total_eff_d * cos_a <= 1e-6
-                        || orig_r0 + t * base_z.1 + total_eff_d * cos_a <= 1e-6
+                    if orig_r0 + t * z0 <= 1e-6
+                        || orig_r0 + t * z1 <= 1e-6
+                        || orig_r0 + t * z0 + total_eff_d * cos_a <= 1e-6
+                        || orig_r0 + t * z1 + total_eff_d * cos_a <= 1e-6
                     {
                         return Err(Unsupported);
                     }
-                    (
-                        base_z.0 - total_eff_d * sin_a,
-                        base_z.1 - total_eff_d * sin_a,
-                    )
+                    (z0, z1, None, -total_eff_d * sin_a)
                 }
-                Chart::Analytic(_) | Chart::Extrusion(_) => {
-                    convert_domain_pair(v1, v2, vsense, None, Ok, None)?
-                }
-                Chart::Spline(s) => convert_domain_pair(
-                    v1,
-                    v2,
-                    vsense,
-                    pv,
-                    |t| {
+                Chart::Analytic(_) | Chart::Extrusion(_) => (v1, v2, None, 0.),
+                Chart::Spline(s) => {
+                    let map_v = |t| {
                         if s.v_closed {
                             s.v_raw_to_unit_unbounded(t)
                         } else {
                             s.v_raw_to_unit(t)
                         }
-                    },
-                    pv.map(|_| s.v_raw_span()),
-                )?,
-                Chart::Revolution(r) => convert_domain_pair(
-                    v1,
-                    v2,
-                    vsense,
-                    pv,
-                    |t| r.curve.raw_param_to_internal(t, angle),
+                    };
+                    (map_v(v1)?, map_v(v2)?, pv.map(|_| s.v_raw_span()), 0.)
+                }
+                Chart::Revolution(r) => (
+                    r.curve.raw_param_to_internal(v1, angle)?,
+                    r.curve.raw_param_to_internal(v2, angle)?,
                     r.curve.raw_period(angle),
-                )?,
+                    0.,
+                ),
                 Chart::Offset(_) => return Err(Unsupported),
             };
+            let v_probes = domain_probes((v1, v2), (av, bv), vsense, pv, rper_v);
+            let (u0, u1_out, u_is_full) =
+                convert_domain_pair((u1, u2), (au, bu), usense, pu, rper_u, || {
+                    v_probes.iter().all(|&vp| {
+                        (chart.at(au, vp + cone_v_shift) - chart.at(bu, vp + cone_v_shift)).norm()
+                            <= tol
+                    })
+                })?;
+            let u_probes = domain_probes((u1, u2), (au, bu), usense, pu, rper_u);
+            let (v0_base, v1_base, v_is_full) =
+                convert_domain_pair((v1, v2), (av, bv), vsense, pv, rper_v, || {
+                    u_probes.iter().all(|&up| {
+                        (chart.at(up, av + cone_v_shift) - chart.at(up, bv + cone_v_shift)).norm()
+                            <= tol
+                    })
+                })?;
+            let vr = (v0_base + cone_v_shift, v1_base + cone_v_shift);
             if let Chart::Sphere(..) = &base_chart {
                 if vr.0.abs() >= PI * 0.5 - 1e-4 || vr.1.abs() >= PI * 0.5 - 1e-4 {
                     return Err(Unsupported);
                 }
             }
-            (ur, vr)
+            ((u0, u1_out), vr, u_is_full, v_is_full)
         }
         _ if allow_natural_spline => match &chart {
-            Chart::Spline(s) if !s.u_closed && !s.v_closed => ((0., 1.), (0., 1.)),
+            Chart::Spline(s) if !s.u_closed && !s.v_closed => ((0., 1.), (0., 1.), false, false),
             _ => return Err(Unsupported),
         },
         _ => return Err(Unsupported),
@@ -2083,8 +2150,6 @@ pub fn sample_bounded_surface_outer(
     let (pu, pv) = chart.periods();
     let u_min = if pu.is_some() { 16 } else { 4 };
     let v_min = if pv.is_some() { 16 } else { 4 };
-    let full_u = pu.is_some_and(|p| ((u_range.1 - u_range.0).abs() - p).abs() <= 1e-4);
-    let full_v = pv.is_some_and(|p| ((v_range.1 - v_range.0).abs() - p).abs() <= 1e-4);
     if full_u && full_v {
         return Err(Unsupported);
     }

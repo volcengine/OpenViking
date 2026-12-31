@@ -424,8 +424,9 @@ If the user confirms discarding a draft, `setActiveTab` resumes the switch. Befo
 
 ### Content and formats
 
-- Binary content: pass PDF, Office documents and images through `source.file` or `source.url`, and do not decode them into a string for `content`.
-- Supported formats: Markdown, code, JSON and JSONL, plain text, HTML, diff and patch, CSV, TSV, XLSX, PDF, DOCX, PPTX, images, video, and MP3 and WAV audio; CAD and 3D models are not included. The exact extensions follow the built-in FileViewer renderers.
+- Binary content: pass PDF, Office documents, images, and STEP/STP models (`.step`, `.stp`) through `source.file` or `source.url`, and do not decode them into a string for `content`.
+- Supported formats: Markdown, code, JSON and JSONL, plain text, HTML, diff and patch, CSV, TSV, XLSX, PDF, DOCX, PPTX, images, video, MP3 and WAV audio, plus built-in STEP/STP (`.step`, `.stp`) 3D preview; other CAD and 3D model formats are not included. The exact extensions follow the built-in FileViewer renderers.
+- STEP/STP preview limits: provide binary input via `source.file` or `source.url` (passing an explicit `fileType: 'text'` still previews as text), up to 24 MiB per file; when WebGL is unavailable, the file exceeds the limit, or parsing fails, it falls back to the download state (customizable via `slots.downloadFallback`).
 - Images and video: they render with native browser elements, recognized by extension (png, jpg, jpeg, gif, webp, avif, bmp, ico, svg; mp4, webm, mov), `fileType` or MIME type, so what displays depends on the browser.
 - Limits of images and video: they have no source view and cannot be edited; audio (mp3, wav) is played by FileViewer.
 - Image display: images are centered and scaled to fit, show their original pixel size at the bottom right and open enlarged in a dialog on click; video uses the native controls and does not autoplay.
