@@ -726,14 +726,29 @@ async def test_phase2_persists_checkpoint_from_same_summary_call(
     ]
 
 
+@pytest.mark.parametrize(
+    ("body", "expected_choice"),
+    [
+        ({"reasoning_effort": "high"}, "auto"),
+        (
+            {"reasoning_effort": "none"},
+            {"type": "function", "function": {"name": "create_working_memory"}},
+        ),
+    ],
+)
 async def test_wm_creation_returns_two_products_in_one_model_call(
     client,
     monkeypatch,
+    body,
+    expected_choice,
 ):
     session = client(session_id="single_call_checkpoint_generation_test")
     calls: list[dict] = []
 
     class FakeVLM:
+        thinking = False
+        extra_request_body = body
+
         @staticmethod
         def is_available() -> bool:
             return True
@@ -782,6 +797,7 @@ async def test_wm_creation_returns_two_products_in_one_model_call(
     assert result.checkpoint_summaries == ("Queried the service and found pool saturation.",)
     assert len(calls) == 1
     assert calls[0]["tools"][0]["function"]["name"] == "create_working_memory"
+    assert calls[0]["tool_choice"] == expected_choice
     assert '<checkpoint_source index="0">' in calls[0]["prompt"]
     assert calls[0]["prompt"].count("queried the service") == 1
     assert "secret-anchor-id" not in calls[0]["prompt"]
@@ -907,14 +923,32 @@ async def test_wm_creation_retries_over_budget_summary_with_reasoning_effort(
     assert "tools" not in calls[2]
 
 
+@pytest.mark.parametrize(
+    ("body", "configured_effort", "override", "expected_choice"),
+    [
+        ({"reasoning_effort": "high"}, None, None, "auto"),
+        ({}, "high", None, "auto"),
+        ({}, None, "low", "auto"),
+        ({}, "high", "none", {"type": "function", "function": {"name": "update_working_memory"}}),
+        ({}, None, None, {"type": "function", "function": {"name": "update_working_memory"}}),
+    ],
+)
 async def test_wm_update_returns_two_products_in_one_model_call(
     client,
     monkeypatch,
+    body,
+    configured_effort,
+    override,
+    expected_choice,
 ):
     session = client(session_id="single_call_checkpoint_update_test")
     calls: list[dict] = []
 
     class FakeVLM:
+        thinking = False
+        extra_request_body = body
+        reasoning_effort = configured_effort
+
         @staticmethod
         def is_available() -> bool:
             return True
@@ -981,6 +1015,7 @@ Confirm the database state.
     result = await session._generate_archive_summary_async(
         [source],
         latest_archive_overview=prior,
+        reasoning_effort=override,
         checkpoint_requests=[
             _CheckpointRequest(
                 turn_anchor_message_id="anchor-id",
@@ -998,6 +1033,7 @@ Confirm the database state.
     assert "Investigation continues." in result.overview
     assert len(calls) == 1
     assert calls[0]["tools"][0]["function"]["name"] == "update_working_memory"
+    assert calls[0]["tool_choice"] == expected_choice
     assert "checkpoint_summaries" in calls[0]["prompt"]
     assert '<checkpoint_previous index="0">' in calls[0]["prompt"]
     assert "Queried the service and found pool saturation." in calls[0]["prompt"]
