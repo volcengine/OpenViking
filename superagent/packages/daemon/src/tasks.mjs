@@ -995,6 +995,7 @@ export class TaskManager {
       this.recordActivity('task.reopened', { summary: `${taskId} round ${opened.round}`, inboundSeq: rows[0].seq ?? null,
         metadata: { task: taskId, round: opened.round, from: task.status, workdir: opened.workdir_state, session: opened.session_state } });
     }
+    this.running.get(taskId)?.handle?.checkInputs?.();
     if (role === 'owner') {
       // The request changed: an update from before is out of date.
       this.progress?.drop(taskId, 'request_changed');

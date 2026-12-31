@@ -15,7 +15,7 @@ import { startFakeProvider } from './fake-provider.mjs';
 // answered the previous turn is the one that answers the next.
 //
 // A stub cannot show that — `agent.model.select` is a DSH-internal durable
-// event — so this suite drives a real child over the bridge and asserts on what
+// event — so this suite drives a real child over the host protocol and asserts on what
 // reached the provider socket. Each turn's request body is the only honest
 // evidence that the switch ran: the daemon's `appliedModel` bookkeeping is not.
 //
@@ -83,7 +83,7 @@ describe('live dsh applies a model switch on the next turn without restarting', 
   let dsh;
   /** @type {Awaited<ReturnType<typeof startFakeProvider>>} */
   let provider;
-  let sessionId;
+  let session;
 
   before(async () => {
     provider = await startFakeProvider({ reply: 'turn reply from the fake provider' });
@@ -91,13 +91,8 @@ describe('live dsh applies a model switch on the next turn without restarting', 
     dsh = await startLiveDsh({
       root,
       env: hermeticDshEnv({ root, apiKey: API_KEY, baseURL: provider.baseURL }),
-      policy: 'ovsa dsh model switch e2e',
     });
-    await dsh.initialize();
-    sessionId = randomUUID();
-    // An unknown id creates the session; this is the handle the steer and the
-    // select both address.
-    await dsh.rpc('session/working-directory/get', { sessionId });
+    session = await dsh.openSession({ sessionId: randomUUID() });
   });
 
   after(async () => {
@@ -114,20 +109,20 @@ describe('live dsh applies a model switch on the next turn without restarting', 
    */
   async function turn(text) {
     const before = modelRequests(provider).length;
-    await dsh.rpc('session/steer', { sessionId, contentBlocks: [{ type: 'text', text }] });
-    await dsh.rpc('session/wait', { sessionId });
+    await session.rpc('session/steer', { contentBlocks: [{ type: 'text', text }] });
+    await session.rpc('session/wait');
     const requests = modelRequests(provider);
     assert.equal(requests.length, before + 1,
       `one turn must issue exactly one model request; stderr: ${dsh.stderr().slice(-2000)}`);
     return requests.at(-1);
   }
 
-  test('the first turn sends the initialized model and effort to the route', async () => {
+  test('the first turn sends the opened model and effort to the route', async () => {
     const request = await turn('first turn');
     assert.equal(request.path, '/v1/messages');
     assert.equal(request.body.stream, true);
     assert.equal(request.body.model, INITIAL_MODEL);
-    // `initialize` carried reasoningEffort high, which is the adapter default
+    // The open carried reasoningEffort high, which is the adapter default
     // too: this frame is the baseline the later switches are measured against.
     assert.deepEqual(request.body.thinking, { type: 'enabled' });
     assert.deepEqual(request.body.output_config, { effort: 'high' });
@@ -137,10 +132,10 @@ describe('live dsh applies a model switch on the next turn without restarting', 
 
   test('a select without an effort switches the next turn and keeps the same process', async () => {
     const pid = dsh.pid;
-    // No `reasoningEffort`: the bridge records the request as made (null), it
+    // No `reasoningEffort`: the host records the request as made (null), it
     // does not materialize the adapter default into the user's selection.
     assert.deepEqual(
-      await dsh.rpc('superagent/session/model/select', { sessionId, provider: 'deepseek-official', model: SWITCHED_MODEL }),
+      await session.rpc('superagent/session/model/select', { provider: 'deepseek-official', model: SWITCHED_MODEL }),
       { provider: 'deepseek-official', model: SWITCHED_MODEL, reasoningEffort: null },
     );
 
@@ -157,8 +152,8 @@ describe('live dsh applies a model switch on the next turn without restarting', 
 
   test('an explicit effort governs the next turn and clearing it restores the default', async () => {
     assert.deepEqual(
-      await dsh.rpc('superagent/session/model/select', {
-        sessionId, provider: 'deepseek-official', model: SWITCHED_MODEL, reasoningEffort: 'low',
+      await session.rpc('superagent/session/model/select', {
+        provider: 'deepseek-official', model: SWITCHED_MODEL, reasoningEffort: 'low',
       }),
       { provider: 'deepseek-official', model: SWITCHED_MODEL, reasoningEffort: 'low' },
     );
@@ -168,7 +163,7 @@ describe('live dsh applies a model switch on the next turn without restarting', 
       'an explicit effort must reach the provider as the request effort');
 
     assert.deepEqual(
-      await dsh.rpc('superagent/session/model/select', { sessionId, provider: 'deepseek-official', model: SWITCHED_MODEL }),
+      await session.rpc('superagent/session/model/select', { provider: 'deepseek-official', model: SWITCHED_MODEL }),
       { provider: 'deepseek-official', model: SWITCHED_MODEL, reasoningEffort: null },
     );
     const cleared = await turn('cleared effort turn');
@@ -179,8 +174,8 @@ describe('live dsh applies a model switch on the next turn without restarting', 
 
   test('an off effort disables thinking on the wire', async () => {
     assert.deepEqual(
-      await dsh.rpc('superagent/session/model/select', {
-        sessionId, provider: 'deepseek-official', model: SWITCHED_MODEL, reasoningEffort: 'off',
+      await session.rpc('superagent/session/model/select', {
+        provider: 'deepseek-official', model: SWITCHED_MODEL, reasoningEffort: 'off',
       }),
       { provider: 'deepseek-official', model: SWITCHED_MODEL, reasoningEffort: 'off' },
     );
@@ -192,8 +187,8 @@ describe('live dsh applies a model switch on the next turn without restarting', 
 
   test('a rejected effort leaves the running selection untouched', async () => {
     const pid = dsh.pid;
-    const rejected = await dsh.rpcRaw('superagent/session/model/select', {
-      sessionId, provider: 'deepseek-official', model: INITIAL_MODEL, reasoningEffort: 'xhigh',
+    const rejected = await session.rpcRaw('superagent/session/model/select', {
+      provider: 'deepseek-official', model: INITIAL_MODEL, reasoningEffort: 'xhigh',
     });
     // The transport keeps JSON-RPC -32603; the failure class rides in data.code
     // so a caller routes on it instead of matching prose.

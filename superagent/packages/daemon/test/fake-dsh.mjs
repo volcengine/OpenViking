@@ -3,22 +3,21 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 // A fake `dsh` executable for tests. It speaks the same LF-framed JSON-RPC
-// stdio contract as the real process and answers the bridge v2 methods a
+// stdio contract as the real process and answers the host pipe methods a
 // control client uses (`superagent/hello`, `superagent/settings/*`, `superagent/credentials/*`,
 // `superagent/llm/models`, `superagent/llm/model/info`), persisting state into the same
 // two files the real settings and credentials services write:
 //
-//   <DSH_HOME>/profiles/sdk/cordis.patch.yml   the llm-pi-ai providers
+//   <DSH_HOME>/profiles/sdk-preset/cordis.patch.yml   the llm-pi-ai providers
 //   <DSH_HOME>/.credentials.yaml               the stored references
 //
-// The patch document is JSON: JSON is a YAML subset, which is the same
-// convention `buildDshPatch` already uses for superagent's own patch files. The
+// The patch document is JSON, a YAML subset. The
 // credentials document is written in the real service's shape so a test reads
 // the same `version`/`refs` layout the product produces.
 //
 // Environment:
-//   DSH_HOME                 required (or derivable from `--patch <dataDir>/dsh/run/…`)
-//   FAKE_DSH_VERSION         `--version` output (default 0.2.2-rc.5)
+//   DSH_HOME                 required
+//   FAKE_DSH_VERSION         `--version` output (default 0.4.0-rc.2)
 //   FAKE_DSH_LOG             append JSONL of spawn/request/response events here
 //   FAKE_DSH_COLD_REFUSALS   answer this many service calls with -32002 first
 //   FAKE_DSH_DEBUG           print diagnostics to stderr
@@ -29,7 +28,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-const VERSION = process.env.FAKE_DSH_VERSION || '0.2.2-rc.5';
+const VERSION = process.env.FAKE_DSH_VERSION || '0.4.0-rc.2';
 const CREDENTIAL_REF = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const NOT_READY_CODE = -32002;
 const METHODS = Object.freeze([
@@ -40,7 +39,7 @@ const METHODS = Object.freeze([
 ]);
 const SETTINGS_NS = 'llm-pi-ai';
 // Methods that resolve a DSH service, so they can be refused before the boot
-// completes exactly like the real bridge's NOT_READY answer.
+// completes exactly like the real host's NOT_READY answer.
 const SERVICE_METHODS = new Set([
   'superagent/llm/models', 'superagent/llm/model/info', 'superagent/session/model/select',
   'superagent/settings/describe', 'superagent/settings/mutate',
@@ -48,7 +47,7 @@ const SERVICE_METHODS = new Set([
 ]);
 const PROVIDER_ENTRY_ID = 'llm-pi-ai';
 const PROVIDER_ENTRY_NAME = '@deepseek-ai/dsh-llm-pi-ai';
-const PATCH_RELATIVE = path.join('profiles', 'sdk', 'cordis.patch.yml');
+const PATCH_RELATIVE = path.join('profiles', 'sdk-preset', 'cordis.patch.yml');
 const CREDENTIALS_FILE = '.credentials.yaml';
 
 function debug(...args) {
@@ -65,21 +64,11 @@ function parseArgs(argv) {
   return options;
 }
 
-// The control patch lives at <dataDir>/dsh/run/control-patch.yml, so the home
-// directory is <dataDir>/dsh/home — the same layout sanitizeDshEnv creates.
-function deriveDshHome(patchPath, env = process.env) {
+// There is no per-test directory to write into without it, and a shared path
+// would let suites running in parallel write each other's documents.
+function dshHomeOf(env = process.env) {
   if (typeof env.DSH_HOME === 'string' && env.DSH_HOME.trim()) return path.resolve(env.DSH_HOME);
-  if (patchPath) {
-    const runDirectory = path.dirname(path.resolve(patchPath));
-    const dshDirectory = path.dirname(runDirectory);
-    return path.join(dshDirectory, 'home');
-  }
-  // Neither input exists, so there is no per-test directory to write into. A
-  // shared path here would let two suites running in parallel (node --test runs
-  // files concurrently) write each other's settings document and credentials,
-  // and the failure would look like a flaky test rather than a misconfigured
-  // fixture. Refuse instead.
-  throw new Error('fake dsh: neither DSH_HOME nor --patch names a data directory');
+  throw new Error('fake dsh: DSH_HOME is not set');
 }
 
 function readJsonFile(filePath, fallback) {
@@ -149,14 +138,14 @@ function applyPathOp(section, op) {
   node[last] = clone(op.value);
 }
 
-// The bridge's wire taxonomy (bridge v2.1): a numeric JSON-RPC code stays on
+// The host's wire taxonomy: a numeric JSON-RPC code stays on
 // the frame, and a typed failure class rides in `data.code`. A fake that
 // answered bare -32603 would let a caller pass by matching message text.
 //
-// This mirrors `bridgeErrorFrame` in src/dsh-bridge/handlers.mjs. It cannot
+// This mirrors `errorFrame` in packages/dsh-plugin/src/protocol.ts. It cannot
 // import it: this file is copied into a throwaway bin directory and executed as
 // a stand-alone `dsh`, so a relative specifier would not resolve. The mirror is
-// pinned by dsh-bridge.test.mjs, which feeds the same failures through both and
+// pinned by packages/dsh-plugin/test/protocol.test.mjs, which feeds the same failures through both and
 // fails if they disagree.
 const SETTINGS_MESSAGE_CODES = Object.freeze([
   [/overridden by a home patch/i, 'SETTINGS_OVERRIDDEN'],
@@ -174,7 +163,7 @@ export function settingsErrorCode(error, message) {
   return typeof error?.code === 'string' && error.code ? error.code : 'SETTINGS_INVALID';
 }
 
-export function bridgeErrorFrame(error, method) {
+export function errorFrame(error, method) {
   const message = error instanceof Error ? error.message : String(error);
   if (Number.isSafeInteger(error?.code)) {
     return { code: error.code, message, ...(error?.data === undefined ? {} : { data: error.data }) };
@@ -226,7 +215,7 @@ function main() {
     return;
   }
   const options = parseArgs(argv);
-  const dshHome = deriveDshHome(options.patch);
+  const dshHome = dshHomeOf();
   const patchPath = path.join(dshHome, PATCH_RELATIVE);
   const credentialsPath = path.join(dshHome, CREDENTIALS_FILE);
   const logPath = process.env.FAKE_DSH_LOG || '';
@@ -351,8 +340,7 @@ function main() {
   }
 
   const handlers = {
-    initialize: () => ({ serverInfo: { name: 'fake-dsh', version: VERSION } }),
-    'superagent/hello': () => ({ bridge: 'superagent-dsh-bridge', version: 2, methods: [...METHODS] }),
+    'superagent/hello': () => ({ protocol: 'superagent-dsh-host', version: 3, methods: [...METHODS] }),
     'superagent/settings/describe': (params) => {
       const ns = typeof params.ns === 'string' && params.ns.trim() ? params.ns.trim() : SETTINGS_NS;
       if (ns !== SETTINGS_NS) throw invalid(`unsupported settings namespace: ${ns}`);
@@ -414,7 +402,7 @@ function main() {
           name: profile?.displayName ?? route,
           models: presentModels(profile),
           error: null,
-          // The bridge's three-state block: `known` says whether the
+          // The host's three-state block: `known` says whether the
           // credentials service answered at all.
           credential: typeof profile?.apiKeyEnv === 'string'
             ? { ref: profile.apiKeyEnv, present: credentialPresent(profile.apiKeyEnv), known: true }
@@ -480,7 +468,7 @@ function main() {
       log({ event: 'response', method, ok: true });
       write({ jsonrpc: '2.0', id, result: result === undefined ? null : result });
     } catch (error) {
-      const frame = bridgeErrorFrame(error, method);
+      const frame = errorFrame(error, method);
       log({ event: 'response', method, ok: false, code: frame.code, errorCode: frame.data?.code });
       write({ jsonrpc: '2.0', id, error: frame });
     }
@@ -517,8 +505,7 @@ function main() {
 
   log({
     event: 'spawn', argv, cwd: process.cwd(), dshHome, patchPath, credentialsPath,
-    controlPatch: options.patch, version: VERSION,
-    controlPatchExists: options.patch ? fs.existsSync(options.patch) : false,
+    patch: options.patch, version: VERSION,
   });
 }
 

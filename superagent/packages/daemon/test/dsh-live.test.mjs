@@ -1,6 +1,6 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
-// Bridge v2 against a real dsh child process.
+// The host plugin's pipe against a real dsh child process.
 
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -9,8 +9,8 @@ import { randomUUID } from 'node:crypto';
 import { after, before, describe, test } from 'node:test';
 import { supportsFileModes } from '../src/platform/index.mjs';
 import {
-  DSH_BRIDGE_CLI_METHODS, DSH_BRIDGE_ID, DSH_BRIDGE_VERSION, DSH_NOT_READY_CODE,
-  bridgeHelloSupports, isDshNotReady, retryDshNotReady,
+  DSH_CONTROL_METHODS, DSH_HOST_PROTOCOL, DSH_HOST_PROTOCOL_VERSION, DSH_NOT_READY_CODE,
+  dshHostSupports, isDshNotReady, retryDshNotReady,
 } from '../src/dsh-runtime.mjs';
 import {
   cleanupLiveDshRoot, credentialsPath, dshHomePath, hermeticDshEnv, prepareLiveDshRoot,
@@ -18,13 +18,13 @@ import {
 } from './real-dsh.mjs';
 import { startFakeProvider } from './fake-provider.mjs';
 
-// End-to-end coverage of bridge v2 against a real `dsh` child process.
+// End-to-end coverage of the host plugin against a real `dsh` child process.
 //
 // These tests are the only place where the wire contract (method names, reply
 // shapes, NOT_READY timing, and the files DSH writes) is checked against the
 // installed product rather than a stub. A machine without `dsh`, or with a
 // version superagent does not drive, reports the live suites as skipped instead of
-// failing: the bridge contract is then covered only by dsh-bridge.test.mjs.
+// failing: the contract is then covered only by packages/dsh-plugin/test.
 //
 // The fixture is hermetic: a 0700 temp dataDir, a temp HOME (so neither
 // ~/.dsh nor ~/.ov-superagent is touched), operator DEEPSEEK_*/DSH_* removed, and a
@@ -56,7 +56,7 @@ function deepseekProfile(baseURL, { reasoningEfforts = { low: 'low', high: 'high
   };
 }
 
-function bridgeError(frameError) {
+function replyError(frameError) {
   const error = new Error(frameError.message);
   error.code = frameError.code;
   error.data = frameError.data;
@@ -92,7 +92,7 @@ test('the reusable fake provider answers OpenAI completions over SSE', async (t)
   assert.deepEqual((await listing.json()).data.map((model) => model.id), ['fake-model']);
 });
 
-describe('live dsh bridge v2 without a provider key', { skip: liveSkip }, () => {
+describe('live dsh host pipe without a provider key', { skip: liveSkip }, () => {
   /** @type {ReturnType<typeof prepareLiveDshRoot>} */
   let root;
   /** @type {Awaited<ReturnType<typeof startLiveDsh>>} */
@@ -100,7 +100,7 @@ describe('live dsh bridge v2 without a provider key', { skip: liveSkip }, () => 
   /** @type {Awaited<ReturnType<typeof startFakeProvider>>} */
   let provider;
   let coldStart;
-  let sessionId;
+  let session;
   const coldRef = 'LIVE_COLD_REF';
 
   before(async () => {
@@ -109,38 +109,28 @@ describe('live dsh bridge v2 without a provider key', { skip: liveSkip }, () => 
     dsh = await startLiveDsh({
       root,
       env: hermeticDshEnv({ root, baseURL: provider.baseURL }),
-      policy: 'superagent live bridge fixture',
     });
     // The very first frame races the boot: services are resolved per request,
     // and `credentials` is the one that mounts late, so this frame is the only
     // reliable window on the documented NOT_READY contract.
     coldStart = dsh.rpcRaw('superagent/credentials/set', { ref: coldRef, value: 'cold-start-value' });
-    await dsh.initialize();
-    sessionId = randomUUID();
-    await dsh.rpc('session/working-directory/get', { sessionId });
+    session = await dsh.openSession({ sessionId: randomUUID() });
   });
 
   after(async () => {
     // A patch the loader could not apply means the fixture is not measuring
-    // the bridge the product ships; fail the hook instead of hiding it.
+    // the plugin the product ships; fail the hook instead of hiding it.
     const stderr = dsh?.stderr() ?? '';
     await Promise.allSettled([dsh?.stop(), provider?.close()]);
     cleanupLiveDshRoot(root?.root);
     assert.doesNotMatch(stderr, /did not activate|unmatched|not matched/i, `dsh stderr: ${stderr}`);
   });
 
-  test('initialize succeeds and the bridge advertises version 2 with every v2 method', async () => {
+  test('the host advertises this release\'s protocol and its control methods', async () => {
     const hello = await dsh.hello();
-    assert.equal(hello.bridge, DSH_BRIDGE_ID);
-    assert.equal(hello.version, DSH_BRIDGE_VERSION);
-    assert.ok(Array.isArray(hello.methods));
-    assert.equal(new Set(hello.methods).size, hello.methods.length, 'method names are unique');
-    assert.deepEqual([...hello.methods].sort(), [...DSH_BRIDGE_CLI_METHODS].sort());
-    assert.equal(hello.methods.length, 9);
-    assert.ok(bridgeHelloSupports(hello, DSH_BRIDGE_CLI_METHODS));
-    for (const name of ['superagent/settings/describe', 'superagent/settings/mutate', 'superagent/credentials/set', 'superagent/credentials/unset']) {
-      assert.ok(hello.methods.includes(name), `hello must advertise ${name}`);
-    }
+    assert.equal(hello.protocol, DSH_HOST_PROTOCOL);
+    assert.equal(hello.version, DSH_HOST_PROTOCOL_VERSION);
+    assert.ok(dshHostSupports(hello, DSH_CONTROL_METHODS));
   });
 
   test('a cold start answers NOT_READY and retryDshNotReady recovers', async (t) => {
@@ -148,7 +138,7 @@ describe('live dsh bridge v2 without a provider key', { skip: liveSkip }, () => 
     if (first.error) {
       assert.equal(first.error.code, DSH_NOT_READY_CODE);
       assert.deepEqual(first.error.data, { code: 'NOT_READY', service: 'credentials' });
-      assert.ok(isDshNotReady(bridgeError(first.error)));
+      assert.ok(isDshNotReady(replyError(first.error)));
       const value = await retryDshNotReady(
         () => dsh.rpc('superagent/credentials/set', { ref: coldRef, value: 'cold-start-value' }),
         { ceilingMs: 15_000 },
@@ -223,20 +213,20 @@ describe('live dsh bridge v2 without a provider key', { skip: liveSkip }, () => 
   });
 
   test('select applies a model and rejects an unsupported effort without changing the selection', async () => {
-    const applied = await dsh.rpc('superagent/session/model/select', {
-      sessionId, provider: 'deepseek-official', model: 'deepseek-flash', reasoningEffort: 'high',
+    const applied = await session.rpc('superagent/session/model/select', {
+      provider: 'deepseek-official', model: 'deepseek-flash', reasoningEffort: 'high',
     });
     assert.deepEqual(applied, { provider: 'deepseek-official', model: 'deepseek-flash', reasoningEffort: 'high' });
 
-    // Omitting the effort records the request as made — the bridge must not
+    // Omitting the effort records the request as made — the host must not
     // materialize an adapter default and store it as the caller's choice.
-    const omitted = await dsh.rpc('superagent/session/model/select', {
-      sessionId, provider: 'deepseek-official', model: 'deepseek-flash',
+    const omitted = await session.rpc('superagent/session/model/select', {
+      provider: 'deepseek-official', model: 'deepseek-flash',
     });
     assert.deepEqual(omitted, { provider: 'deepseek-official', model: 'deepseek-flash', reasoningEffort: null });
 
-    const rejected = await dsh.rpcRaw('superagent/session/model/select', {
-      sessionId, provider: 'deepseek-official', model: 'deepseek-flash', reasoningEffort: 'xhigh',
+    const rejected = await session.rpcRaw('superagent/session/model/select', {
+      provider: 'deepseek-official', model: 'deepseek-flash', reasoningEffort: 'xhigh',
     });
     // JSON-RPC keeps -32603; the typed failure class rides in `data.code`, so a
     // caller routes on the class instead of matching message text.
@@ -246,17 +236,17 @@ describe('live dsh bridge v2 without a provider key', { skip: liveSkip }, () => 
 
     // The rejected request must not have moved the session: a valid select
     // still resolves and reports its own value.
-    const after = await dsh.rpc('superagent/session/model/select', {
-      sessionId, provider: 'deepseek-official', model: 'deepseek-flash', reasoningEffort: 'max',
+    const after = await session.rpc('superagent/session/model/select', {
+      provider: 'deepseek-official', model: 'deepseek-flash', reasoningEffort: 'max',
     });
     assert.equal(after.reasoningEffort, 'max');
 
-    const unknown = await dsh.rpcRaw('superagent/session/model/select', { sessionId, provider: 'nope', model: 'm' });
+    const unknown = await session.rpcRaw('superagent/session/model/select', { provider: 'nope', model: 'm' });
     assert.equal(unknown.error?.code, -32603);
     assert.equal(unknown.error?.data?.code, 'NO_ADAPTER', JSON.stringify(unknown.error));
     assert.match(unknown.error?.message ?? '', /no adapter registered|unknown|not found/i);
-    await dsh.rpc('superagent/session/model/select', {
-      sessionId, provider: 'deepseek-official', model: 'deepseek-flash', reasoningEffort: 'high',
+    await session.rpc('superagent/session/model/select', {
+      provider: 'deepseek-official', model: 'deepseek-flash', reasoningEffort: 'high',
     });
   });
 
@@ -287,9 +277,6 @@ describe('live dsh bridge v2 without a provider key', { skip: liveSkip }, () => 
     assert.match(patchText, /llm-pi-ai/);
     assert.match(patchText, /deepseek/);
     assert.match(patchText, /DEEPSEEK_API_KEY/);
-    // The run patch must not overlay the namespace it writes through.
-    const runPatch = fs.readFileSync(path.join(root.root, 'dsh', 'run', 'patch.yml'), 'utf8');
-    assert.doesNotMatch(runPatch, /llm-pi-ai/);
     assert.equal(fs.existsSync(path.join(dshHomePath(root.root), 'models.json')), false,
       'there must be no second model-configuration channel');
 
@@ -352,18 +339,18 @@ describe('live dsh bridge v2 without a provider key', { skip: liveSkip }, () => 
     assert.equal(info.context.contextWindow, 1_000_000);
     assert.equal(info.defaultMaxTokens, 384_000);
 
-    const selected = await dsh.rpc('superagent/session/model/select', {
-      sessionId, provider: 'deepseek', model: 'deepseek-chat', reasoningEffort: 'max',
+    const selected = await session.rpc('superagent/session/model/select', {
+      provider: 'deepseek', model: 'deepseek-chat', reasoningEffort: 'max',
     });
     assert.deepEqual(selected, { provider: 'deepseek', model: 'deepseek-chat', reasoningEffort: 'max' });
 
-    const unsupported = await dsh.rpcRaw('superagent/session/model/select', {
-      sessionId, provider: 'deepseek', model: 'deepseek-chat', reasoningEffort: 'medium',
+    const unsupported = await session.rpcRaw('superagent/session/model/select', {
+      provider: 'deepseek', model: 'deepseek-chat', reasoningEffort: 'medium',
     });
     assert.equal(unsupported.error?.data?.code, 'UNSUPPORTED_REASONING_EFFORT', JSON.stringify(unsupported.error));
     assert.match(unsupported.error?.message ?? '', /does not support reasoning effort "medium"/);
-    const supported = await dsh.rpc('superagent/session/model/select', {
-      sessionId, provider: 'deepseek', model: 'deepseek-chat', reasoningEffort: 'low',
+    const supported = await session.rpc('superagent/session/model/select', {
+      provider: 'deepseek', model: 'deepseek-chat', reasoningEffort: 'low',
     });
     assert.equal(supported.reasoningEffort, 'low');
   });
@@ -414,8 +401,8 @@ describe('live dsh bridge v2 without a provider key', { skip: liveSkip }, () => 
   });
 });
 
-// Two settings states cannot be produced through the bridge, because producing
-// them is exactly what the bridge refuses: an overlay that shadows the
+// Two settings states cannot be produced through the pipe, because producing
+// them is exactly what DSH refuses: an overlay that shadows the
 // namespace, and an entry the operator disabled. Both are reached by writing
 // the patch DSH itself reads, which is the situation `ovsa dsh model repair`
 // exists for. Each case owns its process, so a failed assertion cannot leave the
@@ -430,15 +417,15 @@ describe('live dsh settings states that need a hand-edited patch', { skip: liveS
   async function start(t, options = {}) {
     const client = await startLiveDsh({ root, env: hermeticDshEnv({ root }), ...options });
     t.after(() => client.stop());
-    await client.initialize();
+    // `credentials` is the service that mounts last.
+    await retryDshNotReady(() => client.rpc('superagent/credentials/unset', { ref: 'LIVE_WARM_UP' }), { ceilingMs: 15_000 });
     return client;
   }
 
   test('an overlay that names llm-pi-ai makes every write SETTINGS_OVERRIDDEN', async (t) => {
-    // The run patch names the namespace, which is the one thing the design
+    // A launch patch names the namespace, which is the one thing the design
     // forbids: the settings service then refuses to write it at all.
     const client = await start(t, {
-      policy: 'superagent live bridge fixture (overridden)',
       // The override needs a route dict, not a single profile.
       provider: { deepseek: deepseekProfile('http://127.0.0.1:9/v1') },
     });
@@ -446,7 +433,7 @@ describe('live dsh settings states that need a hand-edited patch', { skip: liveS
     // document the settings service reads; nothing here has stored a value, so
     // the credential reports absent.
     const deepseek = entryOf(await client.rpc('superagent/llm/models'), 'deepseek');
-    assert.ok(deepseek, 'a run-patch overlay still contributes its routes');
+    assert.ok(deepseek, 'a launch overlay still contributes its routes');
     assert.deepEqual(deepseek.credential, { ref: 'DEEPSEEK_API_KEY', present: false, known: true });
 
     const mutated = await client.rpcRaw('superagent/settings/mutate', {
@@ -460,7 +447,7 @@ describe('live dsh settings states that need a hand-edited patch', { skip: liveS
   });
 
   test('a disabled entry refuses writes as NOT_CONFIGURABLE', async (t) => {
-    const client = await start(t, { policy: 'superagent live bridge fixture (disabled)' });
+    const client = await start(t);
     const document = profilePatchPath(root.root);
     fs.mkdirSync(path.dirname(document), { recursive: true });
     // Disabling the entry is the state an operator reaches by hand; the write
@@ -485,7 +472,7 @@ describe('live dsh settings states that need a hand-edited patch', { skip: liveS
   });
 });
 
-describe('live dsh bridge v2 with DEEPSEEK_API_KEY', { skip: liveSkip }, () => {
+describe('live dsh host pipe with DEEPSEEK_API_KEY', { skip: liveSkip }, () => {
   let root;
   let dsh;
 
@@ -496,9 +483,7 @@ describe('live dsh bridge v2 with DEEPSEEK_API_KEY', { skip: liveSkip }, () => {
       // A dead local endpoint: no test may reach the network, and a keyed
       // catalogue read must not need the provider to answer.
       env: hermeticDshEnv({ root, apiKey: 'live-fixture-key', baseURL: 'http://127.0.0.1:9/v1' }),
-      policy: 'superagent live bridge fixture (keyed)',
     });
-    await dsh.initialize();
   });
 
   after(async () => {

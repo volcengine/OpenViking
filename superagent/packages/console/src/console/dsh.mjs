@@ -26,7 +26,7 @@ export function readDshSettings(id, env, manifest) {
     revision: revision(value), version: agent.dshVersion ?? null, model: agent.model,
     skillRoots: agent.dshSkillRoots ?? defaultDshSkillRoots(agent.dshHomeMode),
     skillChoices: dshSkillRootChoices('isolated'),
-    versions: versions.map(row => {
+    versions: versions.filter(row => !row.retired).map(row => {
       let installed = false;
       try { managedDshBin(row.version, env); installed = true; } catch {}
       return { version: row.version, installed };
@@ -36,7 +36,7 @@ export function readDshSettings(id, env, manifest) {
 export async function saveDshSettings(id, body, { env = process.env, install = installManagedDsh,
   validate = validateDshModelDraft, write = writeDshModelDraft, probe = probeDsh } = {}) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) throw error(400, 'invalid_dsh_settings');
-  try { testedDshVersion(body.version); } catch { throw error(400, 'invalid_dsh_version'); }
+  try { if (testedDshVersion(body.version).retired) throw new Error('retired'); } catch { throw error(400, 'invalid_dsh_version'); }
   try { assertManagedDshNode(body.version); } catch { throw error(400, 'dsh_node_upgrade_required'); }
   const allowed = dshSkillRootChoices('isolated');
   if (!Array.isArray(body.skillRoots) || body.skillRoots.length !== new Set(body.skillRoots).size

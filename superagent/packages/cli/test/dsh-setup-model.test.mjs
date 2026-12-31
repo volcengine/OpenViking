@@ -34,7 +34,7 @@ function dshRuntime(overrides = {}) {
     id: 'dsh', label: 'DeepSeek Harness', model: 'dsh',
     bin: '/opt/dsh/bin/dsh', binEnv: 'DSH_BIN', installed: true, available: true,
     route: '', fallbackRoute: 'deepseek-official/deepseek-flash',
-    note: 'SDK bridge compatible (0.2.2-rc.5); the built-in route deepseek-official/deepseek-flash needs DEEPSEEK_API_KEY',
+    note: 'DSH host compatible (0.4.0-rc.2); the built-in route deepseek-official/deepseek-flash needs DEEPSEEK_API_KEY',
     ...overrides,
   };
 }
@@ -180,7 +180,7 @@ test('a new DSH instance has a profile of its own and the default skill director
   assert.equal(agent.dshHomeMode, 'isolated');
   assert.deepEqual(agent.dshSkillRoots, defaultDshSkillRoots('isolated'));
   assert.equal(fs.existsSync(path.join(h.home, '.dsh')), false, 'host configuration is untouched');
-  assert.equal(fs.existsSync(path.join(h.dataDir, 'dsh', 'home', 'profiles', 'sdk', 'cordis.patch.yml')), true);
+  assert.equal(fs.existsSync(path.join(h.dataDir, 'dsh', 'home', 'profiles', 'sdk-preset', 'cordis.patch.yml')), true);
 });
 
 test('choosing DSH with no usable route offers the add-model step and writes it at save', async (t) => {
@@ -203,7 +203,7 @@ test('choosing DSH with no usable route offers the add-model step and writes it 
   assert.deepEqual(manifest.env, { DSH_BIN: '/opt/dsh/bin/dsh' });
 
   // The Cordis patch holds the route, and the credential holds the pasted key.
-  const settings = path.join(h.dataDir, 'dsh', 'home', 'profiles', 'sdk', 'cordis.patch.yml');
+  const settings = path.join(h.dataDir, 'dsh', 'home', 'profiles', 'sdk-preset', 'cordis.patch.yml');
   const document = JSON.parse(fs.readFileSync(settings, 'utf8'));
   assert.deepEqual(document.map((row) => row.id), ['llm-pi-ai']);
   const profile = document[0].config.providers.deepseek;
@@ -536,7 +536,7 @@ test('the draft check seeds a throwaway DSH home, then removes it', async (t) =>
       seen = {
         bin,
         dataDir,
-        settings: JSON.parse(fs.readFileSync(path.join(dataDir, 'dsh', 'home', 'profiles', 'sdk', 'cordis.patch.yml'), 'utf8')),
+        settings: JSON.parse(fs.readFileSync(path.join(dataDir, 'dsh', 'home', 'profiles', 'sdk-preset', 'cordis.patch.yml'), 'utf8')),
         credentials: fs.readFileSync(path.join(dataDir, 'dsh', 'home', '.credentials.yaml'), 'utf8'),
       };
       return { compatible: true, route: 'deepseek/deepseek-chat', routes: [{ provider: 'deepseek', models: ['deepseek-chat'], credential: true, error: '' }] };
@@ -584,7 +584,7 @@ test('an instance home that already has a settings document keeps every other ro
   // performs, so an existing route and its key survive.
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'superagent-setup-dsh-merge-'));
   t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
-  const document = path.join(dataDir, 'dsh', 'home', 'profiles', 'sdk', 'cordis.patch.yml');
+  const document = path.join(dataDir, 'dsh', 'home', 'profiles', 'sdk-preset', 'cordis.patch.yml');
   fs.mkdirSync(path.dirname(document), { recursive: true, mode: 0o700 });
   fs.writeFileSync(document, `${JSON.stringify([{
     id: 'llm-pi-ai',

@@ -8,6 +8,7 @@ import path from 'node:path';
 import { redactSensitive, safeError } from '../logger.mjs';
 import { parseUniqueJson } from '../unique-json.mjs';
 import { agentCliCommands } from '../agent-clis.mjs';
+import { inlineImageBlocks } from '../inline-images.mjs';
 import { isCompactTools } from './tools.mjs';
 
 const MAX_BODY_BYTES = 300_000;
@@ -68,7 +69,10 @@ export async function startActionApi({ socketPath, service, logger }) {
         authority: request.headers[AUTHORITY_HEADER],
         via: request.headers[CLIENT_HEADER] === 'mcp' ? 'mcp' : 'unknown',
       });
-      send(response, 200, { ok: true, result });
+      // The MCP adapter inlines images itself. The DSH host plugin cannot: the
+      // resizer is this package's dependency, and the plugin imports none of it.
+      const images = body.inline_images === true ? await inlineImageBlocks(result?.media) : [];
+      send(response, 200, { ok: true, result: images.length > 0 ? { ...result, images } : result });
     } catch (error) {
       // ActionService.call already logged the refusal with its code. Its detail
       // (an input it quotes) is for the model only.
@@ -116,7 +120,7 @@ export function agentToolServer(config, authority) {
 // The budget belongs to the tool surface, not to a runtime: `service.tools()`
 // stamps it on every tool it publishes (`timeoutMs`), so a host that can enforce
 // a per-tool deadline relays that field instead of keeping a number of its own
-// (dsh-host/plugin.mjs). A runtime whose CLI takes one number for the whole
+// (packages/dsh-plugin). A runtime whose CLI takes one number for the whole
 // server converts this one (runtime/drivers/app-server.mjs, pi.mjs,
 // opencode.mjs), so every runtime is asking the same source.
 //

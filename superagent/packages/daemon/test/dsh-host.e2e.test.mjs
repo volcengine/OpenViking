@@ -3,8 +3,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import net from 'node:net';
-import { JsonRpcPeer } from '../src/runtime/jsonrpc-peer.mjs';
 import test from 'node:test';
 import { dshHost, closeDshHost } from '../src/dsh-host/manager.mjs';
 import { WorkerExecutor } from '../src/worker-executor.mjs';
@@ -13,6 +11,7 @@ import { Store } from '../src/store.mjs';
 import { startActionApi, stopActionApi } from '../src/actions/api.mjs';
 import { localSocketPath, spawn, supportsPosixSignals } from '../src/platform/index.mjs';
 import { startFakeProvider } from './fake-provider.mjs';
+import { connectDshSession } from './dsh-session-client.mjs';
 import { cleanupLiveDshRoot, hermeticDshEnv, prepareLiveDshRoot, realDshAvailability } from './real-dsh.mjs';
 const available = await realDshAvailability();
 const logger = { debug() {}, info() {}, warn() {}, error() {}, child() { return this; } };
@@ -46,7 +45,7 @@ test('one real DSH host serves native router/worker presets with separate author
   const api = await startActionApi({ socketPath: config.actionSocketPath, logger, service: {
     tools({ authority }) { seen.push(authority); return [{ name: authority === 'router-only' ? 'send_message' : 'task_report',
       description: 'test scoped tool', inputSchema: { type: 'object', properties: {} } }]; },
-    call(tool, input, { authority }) { calls.push({ tool, authority }); return { text: 'accepted' }; },
+    call(tool, input, { authority }) { if (tool !== 'task_check') calls.push({ tool, authority }); return { text: 'accepted' }; },
   } });
   let hostStarts = 0, diagnostic = '';
   const host = dshHost(config, { spawnHost(bin,args,options) {
@@ -58,8 +57,8 @@ test('one real DSH host serves native router/worker presets with separate author
     return child;
   } });
   const specs = [];
-  const issue = host.issue.bind(host);
-  host.issue = (spec, ...rest) => { specs.push(spec); return issue(spec, ...rest); };
+  const connect = host.connect.bind(host);
+  host.connect = (spec, ...rest) => { specs.push(spec); return connect(spec, ...rest); };
   let runtime;
   const workers = [];
   t.after(async () => { workers.forEach(x=>x.stop()); await runtime?.stop(); await closeDshHost(config);
@@ -104,29 +103,21 @@ test('one real DSH host serves native router/worker presets with separate author
   assert.equal(resumed.nativeSession,a.nativeSession);
   // Bypass WorkerExecutor's policy check to test the plugin's own ownership fence.
   const victim = specs.find(spec => spec.owner === 'task:t1');
-  const launch = host.issue({ ...victim, owner: 'task:intruder' }, root.dataDir);
-  const descriptor = JSON.parse(fs.readFileSync(launch.args[1]));
-  const socket = net.connect({ host: '127.0.0.1', port: descriptor.port });
-  let bind;
-  const bound = new Promise(resolve => { bind = resolve; });
-  const peer = new JsonRpcPeer({ label: 'test-intruder', write: text => socket.write(text),
-    onMessage: frame => { if (frame.method === 'host/bound') bind(); } });
-  socket.on('data', data => peer.read(data));
-  socket.on('error', error => peer.close(error));
-  socket.on('connect', () => socket.write(`${JSON.stringify({ ticket: descriptor.ticket })}\n`));
+  const intruder = await connectDshSession(host, { ...victim, owner: 'task:intruder' });
+  const route = { provider: 'deepseek-official', model: 'deepseek-flash' };
   try {
-    await bound;
-    await peer.request('initialize', { provider: 'deepseek-official', model: 'deepseek-flash' });
-    await assert.rejects(peer.request('session/resume', { sessionId: a.nativeSession }),
-      /Session owner, role, directory or policy changed/);
-    await assert.rejects(peer.request('superagent/settings/mutate', {}), /Unsupported host method/);
-    await assert.rejects(peer.request('session/cancel', { sessionId: routerId }), /Session ownership mismatch/);
-  } finally { peer.close(new Error('done')); socket.destroy(); }
+    await assert.rejects(intruder.request('session/resume', { sessionId: a.nativeSession, ...route }),
+      error => /Session owner, role, directory or policy changed/.test(error.message) && error.data.code === 'SESSION_LOST');
+    for (const method of ['superagent/settings/mutate', 'superagent/credentials/set', 'host/register']) {
+      await assert.rejects(intruder.request(method, {}), /Unsupported host method/);
+    }
+    await assert.rejects(intruder.request('session/cancel', { sessionId: routerId }), /Session ownership mismatch/);
+  } finally { await intruder.close(); }
 
   await runtime.stop(); runtime=factory(options); await runtime.start();
   assert.equal(runtime.threadId,routerId);
   await turn('router resumed');
-  assert.equal(hostStarts,1,'logical channel replacement must not kill a host with active leases');
+  assert.equal(hostStarts,1,'replacing one connection must not kill a host with active leases');
   const denied = await run('denied', null, 'try-delivery');
   assert.equal(denied.error, null, diagnostic);
   assert.ok(!calls.some(x => x.authority === 'worker-denied'), 'unlisted delivery tool must never reach Core');
@@ -158,12 +149,12 @@ test('one real DSH host serves native router/worker presets with separate author
   const oneHandle = workers.at(-1);
   const two = run('keep-two', null, 'held worker two');
   await waitFor(() => hasPrompt('held worker one') && hasPrompt('held worker two'));
-  const profile = path.join(root.dataDir, 'dsh', 'home', 'profiles', 'sdk', 'cordis.patch.yml');
+  const profile = path.join(root.dataDir, 'dsh', 'home', 'profiles', 'sdk-preset', 'cordis.patch.yml');
   const oldProfile = fs.readFileSync(profile);
   fs.appendFileSync(profile, '\n');
   const blocked = await run('config-changed');
   assert.match(blocked.error, /DSH settings changed/);
-  assert.equal(blocked.nativeSession, null, 'a refused channel has no resumable session');
+  assert.equal(blocked.nativeSession, null, 'a refused connection has no resumable session');
   fs.writeFileSync(profile, oldProfile);
   oneHandle.stop();
   assert.equal((await one).error, 'stopped');
@@ -174,7 +165,7 @@ test('one real DSH host serves native router/worker presets with separate author
 
   const crash = run('crash', null, 'held worker crash');
   await waitFor(() => hasPrompt('held worker crash'));
-  host.child.kill('SIGKILL');
+  host.host.child.kill('SIGKILL');
   assert.ok((await crash).error, 'host loss must fail, never report success');
   assert.equal(provider.requests.filter(x => JSON.stringify(x.body?.messages).includes('held worker crash')).length, 1,
     'host must not replay an interrupted worker');
@@ -198,7 +189,7 @@ test('releasing a worker kills its native background shell job', {
   const command = `${quote(process.execPath)} -e ${quote(script)}`;
   const hasResult = body => JSON.stringify(body.messages).includes('tool_result');
   const provider = await startFakeProvider({ hold: hasResult,
-    toolCall: body => hasResult(body) ? null : { name: 'bash', input: { command, description: 'Start a disposable background test process' } } });
+    toolCall: body => hasResult(body) ? null : { name: 'bash', input: { command, run_in_background: true, description: 'Start a disposable background test process' } } });
   const config = { ...root, connectors: [], dshBin: liveDshBin(), dshSkillRoots: [], actionSocketPath: localSocketPath(root.dataDir) };
   const api = await startActionApi({ socketPath: config.actionSocketPath, logger, service: { tools: () => [] } });
   dshHost(config, { spawnHost(bin, args, options) {

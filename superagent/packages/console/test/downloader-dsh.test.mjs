@@ -42,3 +42,15 @@ test('installation resolves only the selected DSH version, validates, publishes,
   assert.equal(calls.filter(args => args.includes('install')).length, 1);
   assert.equal(fs.existsSync(path.join(env.HOME, '.dsh')), false);
 });
+
+test('a newer release is installed beside the one instances still run on', async t => {
+  const { env } = fixture(t);
+  const retired = versions.find(row => row.retired).version;
+  const root = dshInstallRoot(retired, env);
+  packageAt(root, retired);
+  const run = async (_command, args, options) => { if (args.includes('install')) packageAt(options.cwd); return { stdout: version }; };
+  const bin = await installManagedDsh({ version, env, run, probe: async () => ({ compatible: true }) });
+  assert.equal(path.relative(root, bin).split(path.sep)[0], version);
+  assert.equal(managedDshBin(version, env), bin);
+  assert.equal(managedDshBin(retired, env), path.join(root, 'node_modules', '@deepseek-ai', 'dsh', 'lib', 'bin.js'));
+});

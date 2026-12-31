@@ -1,119 +1,173 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
+
+// The daemon's side of the shared host: one process, how a session gets its
+// connection, and what ends it. The host itself is a stand-in that answers the
+// private pipe and listens where it is told to.
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import net from 'node:net';
-import { EventEmitter, once } from 'node:events';
 import { PassThrough } from 'node:stream';
 import test from 'node:test';
 import { DshHost } from '../src/dsh-host/manager.mjs';
+import { dshProfilePatchPath } from '../src/dsh-runtime.mjs';
 
-test('host capabilities are single use, role-bound, and release only their own channel', async t => {
+const later = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+function fixture(t, { answer = () => ({}), config: extra = {} } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ovsa-host-'));
-  const packets = [], children = [], clients = [];
-  const config = { dataDir: dir, workspace: dir, connectors: [], dshSkillRoots: [] };
-  const host = new DshHost(config, { spawnHost(_bin, _args, options) {
-    assert.equal(options.env.PERSONAL_AGENT_AUTHORITY, undefined);
-    assert.equal(options.env.PERSONAL_AGENT_SOCKET, undefined);
-    const child = new EventEmitter();
-    child.stdin = new PassThrough(); child.stdout = new PassThrough(); child.stderr = new PassThrough();
-    child.kill = () => {};
-    child.stdin.on('data', chunk => {
+  const config = { dataDir: dir, workspace: dir, connectors: [], dshSkillRoots: [], actionSocketPath: path.join(dir, 'actions.sock'), ...extra };
+  const children = [], sockets = [], servers = [], logged = [];
+  const logger = { debug() {}, warn: (event, data) => logged.push([event, data]) };
+  const host = new DshHost(config, { logger, spawnHost(command, args, options) {
+    const child = Object.assign(new EventEmitter(), { command, args, options, requests: [], kill() {},
+      stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough() });
+    child.stdin.on('data', async chunk => {
       for (const line of chunk.toString().trim().split('\n')) {
-        const packet = JSON.parse(line); packets.push(packet);
-        if (packet.method === 'bind') child.stdout.write(`${JSON.stringify({ channel: packet.channel,
-          frame: { method: 'host/bound' } })}\n`);
+        const request = JSON.parse(line);
+        child.requests.push(request);
+        if (request.method === 'host/listen') {
+          fs.rmSync(request.params.socketPath, { force: true });
+          const server = net.createServer(socket => { sockets.push(socket); socket.on('error', () => {}); socket.resume(); });
+          servers.push(server);
+          await new Promise(resolve => server.listen(request.params.socketPath, resolve));
+        }
+        const reply = await answer(request);
+        if (reply) child.stdout.write(`${JSON.stringify({ id: request.id, ...(reply.error ? reply : { result: reply }) })}\n`);
       }
     });
-    children.push(child); return child;
+    children.push(child);
+    return child;
   } });
-  await host.prepare();
-  t.after(async () => { clients.forEach(socket => socket.destroy()); await host.close(); fs.rmSync(dir, { recursive: true, force: true }); });
-  const connect = async frame => {
-    const socket = net.connect({ host: '127.0.0.1', port: host.server.address().port });
-    clients.push(socket); socket.on('error', () => {});
-    await once(socket, 'connect'); socket.write(`${JSON.stringify(frame)}\n`); return socket;
-  };
-  const issue = role => {
-    const launch = host.issue({ role, policy: role, authority: `${role}-secret`, cwd: dir }, dir);
-    const descriptor = JSON.parse(fs.readFileSync(launch.args[1]));
-    assert.ok(!fs.readFileSync(launch.args[1], 'utf8').includes('secret'));
-    return descriptor;
-  };
-  const bad = await connect({ ticket: 'unknown' }); await once(bad, 'close');
-  assert.equal(children.length, 0);
-  const first = issue('worker');
-  const worker = await connect({ ticket: first.ticket, role: 'router', authority: 'forged' });
-  await once(worker, 'data');
-  const replay = await connect({ ticket: first.ticket }); await once(replay, 'close');
-  assert.equal(packets[0].params.role, 'worker');
-  assert.equal(packets[0].params.authority, 'worker-secret');
-  const router = await connect({ ticket: issue('router').ticket }); await once(router, 'data');
+  t.after(async () => {
+    await host.close();
+    for (const socket of sockets) socket.destroy();
+    for (const server of servers) server.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  const spec = role => ({ role, preset: role, owner: role, policy: `policy of ${role}`, authority: `${role}-secret`, cwd: dir, enforceRouterBudget: false });
+  return { dir, config, host, children, sockets, logged, spec };
+}
+
+test('sessions share one host, and what they may do reaches it over the pipe alone', async t => {
+  const { dir, host, children, spec } = fixture(t);
+  const [worker, router] = await Promise.all([host.connect(spec('worker')), host.connect(spec('router'))]);
   assert.equal(children.length, 1);
-  const released = once(worker, 'close'); worker.destroy(); await released;
-  await new Promise(resolve => setTimeout(resolve, 30));
-  assert.equal(packets.filter(x => x.method === 'release').length, 1);
+  const [child] = children;
+  assert.deepEqual(child.args.slice(0, 3), ['--profile', 'sdk-preset', '--patch']);
+  assert.ok(fs.existsSync(child.args[3]));
+  assert.equal(child.options.env.PERSONAL_AGENT_AUTHORITY, undefined);
+  assert.equal(child.options.env.PERSONAL_AGENT_SOCKET, undefined);
+  const outside = JSON.stringify([child.args, child.options.env]) + fs.readdirSync(dir, { recursive: true, withFileTypes: true })
+    .filter(entry => entry.isFile()).map(entry => fs.readFileSync(path.join(entry.parentPath, entry.name), 'utf8')).join('\n');
+  for (const secret of ['worker-secret', 'router-secret', worker.token, router.token]) assert.ok(!outside.includes(secret), secret);
+
+  assert.notEqual(worker.token, router.token);
+  const [listen, ...registered] = child.requests;
+  assert.equal(listen.method, 'host/listen');
+  assert.deepEqual(listen.params.shellLimits, { routerMs: 30_000, workerDefaultMs: 300_000, workerMaxMs: 3_600_000 });
+  const { params } = registered.find(request => request.params.token === worker.token);
+  assert.equal(params.spec.authority, 'worker-secret');
+  assert.deepEqual(params.spec.skillDirs, []);
+  assert.ok(params.spec.subagentWithheldTools.includes('send_message'));
+
+  // One that leaves takes nothing with it.
+  worker.socket.destroy();
+  await later(20);
   assert.equal(host.clients.size, 1);
-  assert.equal(router.destroyed, false);
-  const closed = once(router, 'close'); children[0].emit('exit', 1); await closed;
+  assert.equal(router.socket.destroyed, false);
+  // The host that goes takes all, and says why.
+  const lost = new Promise(resolve => router.socket.once('error', resolve));
+  child.stderr.write('last words, api_key=sk-1234567890abcdef1234567890\n');
+  await later(5);
+  child.emit('exit', 1, null);
+  assert.match((await lost).message, /DSH host exited \(code 1/);
+  await later(5);
   assert.equal(host.clients.size, 0);
-  assert.equal(host.child, null);
+  assert.equal(host.host, null);
 });
 
-test('a host whose OVSA plugin did not load fails waiting channels at once with DSH\'s reason', async t => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ovsa-host-'));
-  const children = [], clients = [];
-  let bindReplies = false;
-  const config = { dataDir: dir, workspace: dir, connectors: [], dshSkillRoots: [] };
-  const host = new DshHost(config, { spawnHost() {
-    const child = new EventEmitter();
-    child.stdin = new PassThrough(); child.stdout = new PassThrough(); child.stderr = new PassThrough();
-    child.kill = () => {};
-    child.stdin.on('data', chunk => {
-      for (const line of chunk.toString().trim().split('\n')) {
-        const packet = JSON.parse(line);
-        if (packet.method === 'bind' && bindReplies) child.stdout.write(`${JSON.stringify({ channel: packet.channel, frame: { method: 'host/bound' } })}\n`);
-      }
-    });
-    children.push(child); return child;
-  } });
-  await host.prepare();
-  t.after(async () => { clients.forEach(socket => socket.destroy()); await host.close(); fs.rmSync(dir, { recursive: true, force: true }); });
-  const connect = async () => {
-    const launch = host.issue({ role: 'router', policy: 'p', authority: 'router-secret', cwd: dir }, dir);
-    const { ticket } = JSON.parse(fs.readFileSync(launch.args[1]));
-    const socket = net.connect({ host: '127.0.0.1', port: host.server.address().port });
-    clients.push(socket); socket.on('error', () => {});
-    let received = '';
-    socket.on('data', chunk => { received += chunk; });
-    const closed = once(socket, 'close').then(() => received);
-    await once(socket, 'connect'); socket.write(`${JSON.stringify({ ticket })}\n`);
-    return { socket, closed };
-  };
-  const first = await connect();
-  await new Promise(resolve => setTimeout(resolve, 20));
-  assert.equal(children.length, 1);
-  // Other entries that did not activate are DSH's business, and a line split
-  // across writes is still read whole.
-  children[0].stderr.write('dsh: warning: 2 entries did not activate\nskill-office (@deepseek-ai/dsh-skill-office): failed to import: Error: x\novsa-host (/opt/ovsa/plugin.mjs): failed to im');
-  await new Promise(resolve => setTimeout(resolve, 20));
-  assert.ok(host.child, 'an unrelated entry does not fail the host');
-  children[0].stderr.write("port: Error: Cannot find module '@deepseek-ai/dsh-skill-filesystem'\n    at secret-stack-frame (caller.mjs:1:1)\n");
-  const frame = JSON.parse((await first.closed).trim());
-  assert.match(frame.error.message, /^DSH did not load the OVSA host plugin: ovsa-host \(\/opt\/ovsa\/plugin\.mjs\): failed to import: Error: Cannot find module '@deepseek-ai\/dsh-skill-filesystem' \(tested DSH releases: 0\.2\.2-rc\.5, /);
-  assert.doesNotMatch(frame.error.message, /secret-stack-frame/);
-  assert.equal(host.child, null);
-  assert.equal(host.clients.size, 0);
+test('the end of a lost host\'s stderr is in its report, without secrets', async t => {
+  const { host, children, logged, spec } = fixture(t);
+  const { socket } = await host.connect(spec('worker'));
+  socket.on('error', () => {});
+  children[0].stderr.write('last words, api_key=sk-1234567890abcdef1234567890\n');
+  await later(5);
+  children[0].emit('exit', 1, null);
+  const [event, data] = logged.at(-1);
+  assert.equal(event, 'dsh_host_lost');
+  assert.equal(data.sessions, 1);
+  assert.match(data.stderr, /last words/);
+  assert.doesNotMatch(data.stderr, /1234567890abcdef/);
+});
 
-  // After a channel has bound, stderr is never read: the same line changes nothing.
-  bindReplies = true;
-  const second = await connect();
-  await once(second.socket, 'data');
+test('a host whose plugin did not load fails waiting sessions at once with DSH\'s reason', async t => {
+  let loads = false;
+  const { host, children, spec } = fixture(t, { answer: () => (loads ? {} : null) });
+  const first = host.connect(spec('router')).then(() => null, error => error);
+  await later(20);
+  // Other entries that did not activate are DSH\'s business, and a line split
+  // across writes is still read whole.
+  children[0].stderr.write('dsh: warning: 2 entries did not activate\nskill-office (@deepseek-ai/dsh-skill-office): failed to import: Error: x\novsa-host (/opt/ovsa/index.ts): failed to im');
+  await later(20);
+  assert.ok(host.host, 'an unrelated entry does not fail the host');
+  children[0].stderr.write("port: Error: Cannot find module '@deepseek-ai/dsh-skill-filesystem'\n    at secret-stack-frame (caller.mjs:1:1)\n");
+  const error = await first;
+  assert.match(error.message, /^DSH did not load the OVSA host plugin: ovsa-host \(\/opt\/ovsa\/index\.ts\): failed to import: Error: Cannot find module '@deepseek-ai\/dsh-skill-filesystem' \(tested DSH releases: \d/);
+  assert.doesNotMatch(error.message, /secret-stack-frame/);
+  assert.equal(host.host, null);
+
+  // Once it is up, the same line changes nothing.
+  loads = true;
+  const { socket } = await host.connect(spec('router'));
   assert.equal(children.length, 2);
-  children[1].stderr.write('ovsa-host (/opt/ovsa/plugin.mjs): failed to import: Error: late\n');
-  await new Promise(resolve => setTimeout(resolve, 20));
-  assert.equal(host.child, children[1]);
-  assert.equal(second.socket.destroyed, false);
+  children[1].stderr.write('ovsa-host (/opt/ovsa/index.ts): failed to import: Error: late\n');
+  await later(20);
+  assert.equal(host.host.child, children[1]);
+  assert.equal(socket.destroyed, false);
+});
+
+test('a DSH release the plugin does not declare support for is named as such', async t => {
+  const { host, children, spec } = fixture(t, { answer: () => null });
+  const start = host.connect(spec('router'));
+  await later(5);
+  children[0].stderr.write('dsh: disabling profile plugin row "ovsa-host": Plugin @ov-superagent/dsh-plugin@0.6.0 is incompatible with dsh 0.2.9\n');
+  await assert.rejects(start, /did not load the OVSA host plugin: .*incompatible with dsh 0\.2\.9/);
+});
+
+test('a host that refuses to listen, or never answers, fails the start', async t => {
+  const refused = fixture(t, { answer: () => ({ error: { code: -32603, message: 'preset "ovsa-worker" is invalid' } }) });
+  await assert.rejects(refused.host.connect(refused.spec('worker')), /preset "ovsa-worker" is invalid/);
+  assert.equal(refused.host.host, null);
+  const silent = fixture(t, { answer: () => null });
+  await assert.rejects(silent.host.connect(silent.spec('worker'), { timeoutMs: 30 }), /startup timed out/);
+  assert.ok(silent.host.host, 'a slow host is given a moment to serve the next attempt');
+});
+
+test('changed settings wait for the sessions there are, then get a host of their own', async t => {
+  const { config, host, children, spec } = fixture(t);
+  const { socket } = await host.connect(spec('router'));
+  const document = dshProfilePatchPath(config);
+  fs.mkdirSync(path.dirname(document), { recursive: true });
+  fs.writeFileSync(document, '[]');
+  await assert.rejects(host.connect(spec('worker')), /DSH settings changed; finish active sessions/);
+  assert.equal(socket.destroyed, false);
+  const closed = new Promise(resolve => socket.once('close', resolve));
+  socket.destroy();
+  await closed;
+  await host.connect(spec('worker'));
+  assert.equal(children.length, 2);
+});
+
+test('a stopped host connects nobody and leaves no socket behind', async t => {
+  const { host, spec, dir } = fixture(t);
+  const { socket } = await host.connect(spec('router'));
+  socket.on('error', () => {});
+  await host.close();
+  assert.equal(socket.destroyed, true);
+  await assert.rejects(host.connect(spec('router')), /DSH host is stopped/);
+  assert.equal(fs.existsSync(path.join(dir, 'dsh.sock')), false);
 });

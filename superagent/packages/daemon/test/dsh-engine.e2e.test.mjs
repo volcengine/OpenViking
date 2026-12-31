@@ -60,12 +60,12 @@ test('DSH factory uses Engine: real router prompt, clear effort, reload, and per
     await completed;
   }
   await turn('first router prompt');
-  assert.equal(launches, 1, 'fresh SDK profile creation must not cause a redundant restart');
+  assert.equal(launches, 1, 'fresh profile creation must not cause a redundant restart');
   const request = provider.requests.find(item => item.method === 'POST');
   const names = request.body.tools.map(tool => tool.name);
   assert.ok(names.includes('read'));
   // The Router keeps read-only file tools; native write/edit belong to the
-  // Worker preset (dsh-host/presets.mjs), so the Router prompt must not offer them.
+  // Worker preset (dsh-plugin/src/presets.ts), so the Router prompt must not offer them.
   assert.ok(!names.includes('write'));
   assert.ok(!names.includes('edit'));
   assert.ok(names.some(name => name.includes('task_create')));
@@ -73,7 +73,7 @@ test('DSH factory uses Engine: real router prompt, clear effort, reload, and per
   await turn('clear explicit effort');
   assert.equal(runtime.sessionEffort, '');
   assert.equal(launches, 1, 'model/effort selection is in-place');
-  const patch = path.join(root.dataDir, 'dsh', 'home', 'profiles', 'sdk', 'cordis.patch.yml');
+  const patch = path.join(root.dataDir, 'dsh', 'home', 'profiles', 'sdk-preset', 'cordis.patch.yml');
   fs.appendFileSync(patch, '\n');
   await turn('profile changed');
   assert.equal(launches, 2);
@@ -102,8 +102,7 @@ test('a turn lost with its process keeps the session, and the conversation goes 
     actionMcpPath: fileURLToPath(new URL('../src/actions/mcp.mjs', import.meta.url)) };
   const server = await startActionApi({ socketPath: config.actionSocketPath, logger,
     service: { tools: () => [{ name: 'task_create', description: 'Delegate work', inputSchema: { type: 'object', properties: {} } }] } });
-  let runtime, child, settled;
-  const children = [];
+  let runtime, settled;
   dshHost(config, {
     spawnHost(bin, args, options) {
       const env = hermeticDshEnv({ root, env: options.env, apiKey: 'test-only', baseURL: provider.baseURL });
@@ -118,12 +117,6 @@ test('a turn lost with its process keeps the session, and the conversation goes 
     model: 'deepseek-official/deepseek-flash', effort: '',
     onTurnSucceeded: () => settled?.(null), onTurnFailed: value => settled?.(new Error(value.error)),
     onTurnAbandoned() {}, onAvailable() {},
-    // The CLI channel process of this runtime, so a test can kill it mid-turn.
-    spawn(command, args, spawnOptions) {
-      const spawned = spawn(command, args, spawnOptions);
-      children.push(spawned); child = spawned;
-      return spawned;
-    },
     reconnectBaseMs: 20,
   };
   const waitFor = async predicate => {
@@ -147,7 +140,7 @@ test('a turn lost with its process keeps the session, and the conversation goes 
   const lost = turn('held router turn').then(() => null, error => error);
   await waitFor(() => provider.requests.some(request => request.method === 'POST'
     && JSON.stringify(request.body?.messages).includes('held router turn')));
-  child.kill('SIGKILL');
+  runtime.process.socket.destroy();
   assert.match((await lost).message, /connection lost/);
   // A session that can repair the turn it lost is kept, not replaced: the
   // transcript is the conversation, and a fresh session would read only the journal.

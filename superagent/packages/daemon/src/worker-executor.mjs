@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import fs from 'node:fs';
-import { dshWorkerCommand, dshWorkerReader } from './dsh-worker.mjs';
+import { runDshWorker } from './dsh-worker.mjs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn as nodeSpawn, spawnDetached } from './platform/index.mjs';
@@ -186,7 +186,7 @@ function agyRuleParts(policy) {
 
 // Where a runtime keeps one of a task's sessions, if it is still there.
 export function sessionFile(config, env, runtime, taskId, sessionId) {
-  if (runtime === 'dsh') return null; // SDK persistence is not a Pi JSONL file.
+  if (runtime === 'dsh') return null; // DSH owns its persistence layout.
   if (runtime === 'claude') return claudeSessionFile(env, sessionId);
   if (runtime === 'qoder') return qoderSessionFile(config, env, sessionId);
   if (runtime === 'codex') return codexSessionFile(env, sessionId);
@@ -254,8 +254,10 @@ function appServerExec({ runtime, bin, configFile, sanitizeEnv, shellTimeoutS = 
 }
 
 // Each runtime: how to build one turn's command, and how to read its result.
+// DSH has neither: its turns run on the instance's shared host, and `run` is
+// { done, stop, checkInputs }, with done resolving { state, failure, sessionLost }.
 const RUNTIMES = {
-  dsh: { command: dshWorkerCommand, reader: dshWorkerReader },
+  dsh: { run: runDshWorker },
   pi: {
     async command({ config, task, prompt, authority, model, effort, policyFile, fork }) {
       const env = sanitizePiEnv(process.env, config.profile, agentToolEnv(config, authority), config);
@@ -508,7 +510,8 @@ export class WorkerExecutor {
   // and clean them up themselves (Claude Code after 30 days by default).
   sessionState(task, { maxBytes = FORK_MAX_BYTES } = {}) {
     if (!task.native_session || !WORKER_RUNTIMES.includes(task.runtime)) return 'kept';
-    // DSH owns its persistence layout; session/resume is the existence check.
+    // DSH owns its persistence layout, and compacts a session that grows;
+    // session/resume is the existence check.
     if (task.runtime === 'dsh') return 'kept';
     const file = sessionFile(this.config, process.env, task.runtime, task.id, task.native_session);
     if (!file) return 'deleted';
@@ -530,6 +533,7 @@ export class WorkerExecutor {
     const definition = RUNTIMES[task.runtime];
     if (!definition) throw new Error(`workers do not run on ${task.runtime}; they need ${WORKER_RUNTIMES.join(', ')}`);
     let child = null;
+    let run = null;
     let stopped = false;
     const done = (async () => {
       const scratch = path.join(this.config.dataDir, 'workers', task.id);
@@ -573,11 +577,6 @@ export class WorkerExecutor {
       const turnPrompt = [prompt, preferences, skills].filter(Boolean).join('\n\n');
       fs.writeFileSync(policyFile, policy, { mode: 0o600 });
       const { model, effort } = this.modelFor(task);
-      const { command, args, env } = await definition.command({
-        config: this.config, task, prompt: turnPrompt, authority, model, effort, policy, policyFile, scratch, fork: compatibleFork,
-      });
-      if (stopped) return { text: '', error: 'stopped' };
-      const reader = definition.reader(this.onAgentUsage && ((usage) => this.onAgentUsage(task.runtime, usage)));
       let reportedSession = task.native_session || null;
       const notifySession = (sessionId) => {
         if (!sessionId || sessionId === reportedSession) return;
@@ -588,6 +587,20 @@ export class WorkerExecutor {
       if (!task.native_session && ['pi', 'claude', 'qoder'].includes(task.runtime) && task.session_id) {
         notifySession(task.session_id);
       }
+      const outcome = (state, failure, extra = {}) => ({ ...state,
+        transient: Boolean(state.error && !stopped && (TRANSIENT.test(state.error) || classifyModelError(failure).retryable)), ...extra });
+      if (definition.run) {
+        if (stopped) return { text: '', error: 'stopped' };
+        run = definition.run({ config: this.config, logger: this.logger, task, prompt: turnPrompt, authority, model, effort, policy, onSession: notifySession });
+        if (task.native_session) this.onAgentSession?.(task.runtime, task.native_session);
+        const { state, failure, sessionLost } = await run.done;
+        return outcome({ ...state, error: stopped ? 'stopped' : state.error }, failure, sessionLost && !stopped ? { sessionLost } : {});
+      }
+      const { command, args, env } = await definition.command({
+        config: this.config, task, prompt: turnPrompt, authority, model, effort, policy, policyFile, scratch, fork: compatibleFork,
+      });
+      if (stopped) return { text: '', error: 'stopped' };
+      const reader = definition.reader(this.onAgentUsage && ((usage) => this.onAgentUsage(task.runtime, usage)));
       let stderr = '';
       return await new Promise((resolve) => {
         child = this.spawn(command, args, {
@@ -607,14 +620,18 @@ export class WorkerExecutor {
           reader.close?.();
           const failed = stopped ? 'stopped' : reader.state.error ?? (code === 0 ? reader.incompleteError ?? null : `exit ${code ?? signal}: ${tail(stderr, 600)}`);
           const sessionLost = Boolean(failed && !stopped && task.native_session && SESSION_LOST.test(`${failed}\n${stderr}`));
-          resolve({ ...reader.state, error: failed, transient: Boolean(failed && !stopped && (TRANSIENT.test(failed) || classifyModelError(reader.failure).retryable)), ...(sessionLost ? { sessionLost } : {}) });
+          resolve(outcome({ ...reader.state, error: failed }, reader.failure, sessionLost ? { sessionLost } : {}));
         });
       });
     })();
     return {
       done,
+      // New inputs for the task, for a runtime that can bring them into the
+      // running turn at once. The others pull them (task-input-hook.mjs).
+      checkInputs: () => run?.checkInputs(),
       stop: () => {
         stopped = true;
+        run?.stop();
         if (child && child.exitCode === null) terminateProcessTree(child, 'SIGTERM');
       },
     };
