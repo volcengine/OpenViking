@@ -50,6 +50,7 @@ impl GitService {
             author_name,
             author_email,
         } = req;
+        let commit_started = std::time::Instant::now();
         let ref_name = format!("refs/heads/{branch}");
 
         // Load ignore matcher and initialize counters.
@@ -405,8 +406,15 @@ impl GitService {
         //    collected during enumeration to skip redundant VFS stats, and
         //    pipeline slow-path blob reads/hashes/writes with bounded
         //    concurrency (16) while preserving deterministic tree order.
+        const RACY_GRANULARITY_MARGIN_NS: i128 = 1_000_000_000;
         let writer = self.write_store();
-        let index_saved_at_ns: Option<i128> = prev_index.as_ref().and_then(|idx| idx.saved_at_ns);
+        let index_saved_at_ns: Option<i128> = prev_index.as_ref().and_then(|idx| {
+            idx.saved_at_ns.map(|saved| {
+                saved
+                    .saturating_sub(i128::from(idx.commit_duration_ns))
+                    .saturating_sub(RACY_GRANULARITY_MARGIN_NS)
+            })
+        });
 
         struct ResolvedCandidate {
             rel_path: String,
@@ -486,40 +494,55 @@ impl GitService {
         }
 
         if !slow_indices.is_empty() {
-            let slow_jobs: Vec<(usize, String, Option<ObjectId>)> = slow_indices
+            let slow_jobs: Vec<(usize, String, Option<u64>, Option<ObjectId>)> = slow_indices
                 .into_iter()
                 .map(|idx| {
                     let item = &planned[idx];
                     (
                         idx,
                         item.rel_path.clone(),
+                        item.stat.map(|(size, _)| size),
                         item.prev_entry.as_ref().map(|(o, _)| *o),
                     )
                 })
                 .collect();
             let blob_exists_precheck = self.blob_exists_precheck;
-            let slow_results: Vec<Result<(usize, Option<ObjectId>), GitError>> =
+            let slow_results: Vec<Result<(usize, Option<(ObjectId, bool)>), GitError>> =
                 stream::iter(slow_jobs)
-                    .map(|(idx, rel_path, prev_oid)| {
+                    .map(|(idx, rel_path, expected_size, prev_oid)| {
                         let vfs = self.vfs.clone();
                         let writer = writer.clone();
                         let account = account.clone();
                         async move {
                             let abs = format!("/local/{}/{}", account, rel_path);
-                            let bytes = match vfs.read(&abs, 0, 0).await {
-                                Ok(bytes) => bytes,
-                                Err(
-                                    crate::core::errors::Error::NotFound(_)
-                                    | crate::core::errors::Error::IsADirectory(_)
-                                    | crate::core::errors::Error::NotADirectory(_),
-                                ) => return Ok((idx, None)),
-                                Err(crate::core::errors::Error::Plugin(msg))
-                                    if msg.starts_with("is a directory:") =>
+                            let mut bytes = Vec::new();
+                            let mut cache_stat = true;
+                            for attempt in 0..2 {
+                                bytes = match vfs.read(&abs, 0, 0).await {
+                                    Ok(bytes) => bytes,
+                                    Err(
+                                        crate::core::errors::Error::NotFound(_)
+                                        | crate::core::errors::Error::IsADirectory(_)
+                                        | crate::core::errors::Error::NotADirectory(_),
+                                    ) => return Ok((idx, None)),
+                                    Err(crate::core::errors::Error::Plugin(msg))
+                                        if msg.starts_with("is a directory:") =>
+                                    {
+                                        return Ok((idx, None));
+                                    }
+                                    Err(e) => return Err(e.into()),
+                                };
+                                if attempt == 0
+                                    && bytes.is_empty()
+                                    && expected_size.is_some_and(|size| size > 0)
                                 {
-                                    return Ok((idx, None));
+                                    // Re-read once on unexpected 0-byte read (e.g. O_TRUNC)
+                                    // and skip caching pre-read stat in CommitIndex.
+                                    cache_stat = false;
+                                    continue;
                                 }
-                                Err(e) => return Err(e.into()),
-                            };
+                                break;
+                            }
                             let oid = gix_object::compute_hash(
                                 gix_hash::Kind::Sha1,
                                 gix_object::Kind::Blob,
@@ -538,15 +561,25 @@ impl GitService {
                                 )
                                 .await?;
                             }
-                            Ok((idx, Some(oid)))
+                            Ok((idx, Some((oid, cache_stat))))
                         }
                     })
                     .buffered(16)
                     .collect()
                     .await;
             for res in slow_results {
-                let (idx, oid) = res?;
-                planned[idx].oid = oid;
+                match res? {
+                    (idx, Some((oid, cache_stat))) => {
+                        planned[idx].oid = Some(oid);
+                        if !cache_stat {
+                            planned[idx].stat = None;
+                        }
+                    }
+                    (idx, None) => {
+                        planned[idx].oid = None;
+                        planned[idx].stat = None;
+                    }
+                }
             }
         }
 
@@ -624,6 +657,10 @@ impl GitService {
                     entries: new_index_entries,
                     // Stamped from the backing file's mtime on the next load.
                     saved_at_ns: None,
+                    commit_duration_ns: commit_started
+                        .elapsed()
+                        .as_nanos()
+                        .min(u64::MAX as u128) as u64,
                 };
                 if let Err(e) = store.save(&account, &branch, &new_index).await {
                     warn!("commit index save failed for {account}/{branch}: {e}");
@@ -698,6 +735,10 @@ impl GitService {
                 entries: new_index_entries,
                 // Stamped from the backing file's mtime on the next load.
                 saved_at_ns: None,
+                commit_duration_ns: commit_started
+                    .elapsed()
+                    .as_nanos()
+                    .min(u64::MAX as u128) as u64,
             };
             if let Err(e) = store.save(&account, &branch, &new_index).await {
                 warn!("commit index save failed for {account}/{branch}: {e}");

@@ -769,6 +769,7 @@ mod tests {
             parent_oid: idx_oid(0xCC),
             entries,
             saved_at_ns: None,
+            commit_duration_ns: 0,
         };
 
         store.save("acct", "main", &idx).await.unwrap();

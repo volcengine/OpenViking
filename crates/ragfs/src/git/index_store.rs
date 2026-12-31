@@ -77,6 +77,11 @@ pub struct CommitIndex {
     /// Not part of the on-disk wire format — it is derived from the file's own
     /// timestamp on load.
     pub saved_at_ns: Option<i128>,
+    /// Monotonic elapsed duration (ns) of the commit that produced this index.
+    /// Subtracted from `saved_at_ns` on load so concurrent writes during a
+    /// long-running unlocked commit fall inside the racy-clean window without
+    /// relying on host-vs-storage wall-clock agreement.
+    pub commit_duration_ns: u64,
 }
 
 /// Error type returned by [`IndexStore`] operations. All error variants are
@@ -148,6 +153,8 @@ const INDEX_FORMAT_VERSION: u32 = 1;
 struct WireIndex {
     version: u32,
     parent_oid: String,
+    #[serde(default)]
+    commit_duration_ns: u64,
     entries: Vec<WireEntry>,
 }
 
@@ -176,6 +183,7 @@ pub fn encode_index(index: &CommitIndex) -> Result<Vec<u8>, IndexStoreError> {
     let wire = WireIndex {
         version: INDEX_FORMAT_VERSION,
         parent_oid: index.parent_oid.to_hex().to_string(),
+        commit_duration_ns: index.commit_duration_ns,
         entries,
     };
     serde_json::to_vec(&wire).map_err(|e| IndexStoreError::Decode(e.to_string()))
@@ -215,6 +223,7 @@ pub fn decode_index(bytes: &[u8]) -> Result<Option<CommitIndex>, IndexStoreError
         // racy-clean guard populate `saved_at_ns` from the backing file's own
         // mtime after a successful decode.
         saved_at_ns: None,
+        commit_duration_ns: wire.commit_duration_ns,
     }))
 }
 
@@ -251,6 +260,7 @@ mod tests {
             parent_oid: oid_from_byte(0xCC),
             entries,
             saved_at_ns: None,
+            commit_duration_ns: 1_500_000_000,
         };
         let bytes = encode_index(&idx).unwrap();
         let decoded = decode_index(&bytes).unwrap().unwrap();

@@ -26,7 +26,7 @@ from openviking.server.skill_history import reject_generic_skill_mutation
 from openviking.service.task.domain import TaskPatch
 from openviking.service.task.tracker_concurrency import run_to_completion
 from openviking.service.task.work_index import detach_task_context
-from openviking.storage.acl import AclAction, is_acl_uri
+from openviking.storage.acl import AclAction
 from openviking.storage.viking_fs._base import (
     _prepare_snapshot_diff,
     logger,
@@ -962,16 +962,7 @@ class _SnapshotMixin:
             if path.rsplit("/", 1)[-1] not in _DERIVED_FILE_NAMES
         ]
         if real_ctx.role == Role.GLOBAL and source_changes:
-            source_changes = self._filter_global_snapshot_changes(
-                source_changes, real_ctx, scoped_contexts
-            )
-        if source_changes and await self._acl_enabled(real_ctx):
-            acl_uris = [change["uri"] for change in source_changes if is_acl_uri(change["uri"])]
-            if acl_uris:
-                access = await self._can_access_many(acl_uris, real_ctx, action=AclAction.READ)
-                source_changes = [
-                    change for change in source_changes if access.get(change["uri"], True)
-                ]
+            return self._filter_global_snapshot_changes(source_changes, real_ctx, scoped_contexts)
         return source_changes
 
     def _filter_global_snapshot_changes(

@@ -315,6 +315,32 @@
             }
             other => panic!("expected Blob, got {other:?}"),
         }
+
+        // Also verify a long-running commit's duration widens the racy window:
+        // even when mtime_ns < index file mtime, a file written during the
+        // commit duration must still be re-read on the next commit.
+        let mut loaded = _idx.load("acct", "main").await.unwrap().unwrap();
+        let saved = loaded.saved_at_ns.unwrap();
+        let in_window_mtime = saved - 5_000_000_000;
+        loaded.commit_duration_ns = 10_000_000_000;
+        loaded.entries.get_mut("a.md").unwrap().mtime_ns = in_window_mtime;
+        _idx.save("acct", "main", &loaded).await.unwrap();
+
+        vfs.put("a.md", b"v3", in_window_mtime);
+        let resp = svc.commit(req("acct", "main", None)).await.unwrap();
+        assert!(matches!(resp, CommitResponse::Created { changed: 1, .. }));
+        match svc
+            .show(ShowRequest {
+                account: "acct".to_string(),
+                target_ref: "main".to_string(),
+                path: Some("a.md".to_string()),
+            })
+            .await
+            .unwrap()
+        {
+            ShowResponse::Blob { bytes, .. } => assert_eq!(&bytes[..], b"v3"),
+            other => panic!("expected Blob, got {other:?}"),
+        }
     }
 
     #[tokio::test]
@@ -373,6 +399,7 @@
             parent_oid: bogus,
             entries: HashMap::new(), // doesn't matter; whole file is rejected
             saved_at_ns: None,
+            commit_duration_ns: 0,
         };
         idx.save("acct", "main", &stale).await.unwrap();
         let _ = dir; // keep tempdir alive

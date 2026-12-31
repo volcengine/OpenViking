@@ -150,7 +150,6 @@ CompileName = Annotated[
 _COMPILE_NAME = TypeAdapter(CompileName)
 HISTORY_RETENTION_SECONDS = 30 * 24 * 3600
 GIT_RETRIES = 3
-SNAPSHOT_BUSY_SECONDS = 30.0
 TERMINAL = frozenset({"completed", "failed", "cancelled"})
 _NULL_OID = "0" * 40
 _RESULT_KEYS = {"added": "created", "modified": "updated", "deleted": "deleted"}
@@ -1640,7 +1639,6 @@ class CompileLifecycle:
                     paths,
                     f"compile {task.task_id} start",
                     ctx,
-                    wait_busy=False,
                 )
             if not meta["start_snapshot"]:
                 raise FailedPreconditionError("Compile start snapshot is unavailable")
@@ -1934,7 +1932,6 @@ class CompileLifecycle:
                                 [target],
                                 f"compile {task.task_id} finish",
                                 ctx,
-                                wait_busy=False,
                             )
                         if snapshot.status == "completed":
                             if not meta["finish_snapshot"]:
@@ -2190,7 +2187,6 @@ class CompileLifecycle:
                     [to],
                     f"compile {task.task_id} rollback point",
                     ctx,
-                    wait_busy=False,
                 )
                 if not head:
                     raise FailedPreconditionError("Compile rollback snapshot is unavailable")
@@ -2232,10 +2228,8 @@ class CompileLifecycle:
         paths: List[str],
         message: str,
         ctx: RequestContext,
-        *,
-        wait_busy: bool = True,
     ) -> Optional[str]:
-        return await commit_snapshot(self._fs, paths, message, ctx, wait_busy=wait_busy)
+        return await commit_snapshot(self._fs, paths, message, ctx)
 
 
 async def retry_git(action: Any) -> Any:
@@ -2254,27 +2248,12 @@ async def commit_snapshot(
     paths: List[str],
     message: str,
     ctx: RequestContext,
-    *,
-    wait_busy: bool = True,
 ) -> Optional[str]:
-    """Return the snapshot oid, or None when Git cannot provide a snapshot.
-
-    Busy paths wait up to ``SNAPSHOT_BUSY_SECONDS`` unless ``wait_busy=False``
-    lets the caller defer work through its queue.
-    """
-    deadline = time.monotonic() + SNAPSHOT_BUSY_SECONDS
-    while True:
-        try:
-            result = await retry_git(
-                lambda: viking_fs.commit(message=message, paths=paths, ctx=ctx)
-            )
-            break
-        except AGFSNotSupportedError:
-            return None
-        except ResourceBusyError:
-            if not wait_busy or time.monotonic() >= deadline:
-                raise
-            await asyncio.sleep(0.2)
+    """Return the snapshot oid, or None when Git cannot provide a snapshot."""
+    try:
+        result = await retry_git(lambda: viking_fs.commit(message=message, paths=paths, ctx=ctx))
+    except AGFSNotSupportedError:
+        return None
     oid = result.get("commit_oid")
     return None if not oid or oid == _NULL_OID else oid
 
