@@ -13,7 +13,7 @@ const SETTLE_POLL_MS = 1200;
 const ROLE_INFO = localized(() => ({
   colleague: [t("AI 同事"), t("你的 AI 分身：在工作群里像你一样答疑、跟进，和同事及其他机器人协作。")],
   qa: [t("答疑助手"), t("在答疑群里查证后回答问题，注意隐私，无关话题不接。")],
-  keep: [t("保持当前 soul"), t("不写入预设，OpenViking 里已有的 soul 内容保持不变。")],
+  keep: [t("用已有的 SOUL.md"), t("内容不变。")],
 }));
 
 const INSTANCE_ERRORS = localized(() => ({
@@ -89,7 +89,6 @@ export function createInstanceNewPage({
     workspace: '',
     workspaceEdited: false,
     role: 'colleague',
-    ownSoul: false,
     runtimeId: '',
     dshSkillRoots: new Set(),
     dshBaseURL: '',
@@ -282,8 +281,8 @@ export function createInstanceNewPage({
       draft.ovVerified = res;
       draft.identityMode = res.identityChoices[0].mode;
       draft.role = res.soulExists ? 'keep' : 'colleague';
-      // Sharing a soul with another instance is not left folded away.
-      if (soulSharer()) draft.moreOpen = true;
+      // Which soul to use is not left folded away where there is a choice.
+      if (res.soulExists) draft.moreOpen = true;
       if (res.suggestedId && !draft.nameEdited && !draft.idEdited) suggestName(res);
       if (advance) step = 2;
       draw();
@@ -455,16 +454,6 @@ export function createInstanceNewPage({
   const idTaken = (id) => (preflight.takenIds ?? []).includes(id);
   const idReserved = (id) => (preflight.reservedIds ?? []).includes(id);
 
-  // The instance whose soul this one could share: it is on the same OpenViking
-  // user, and a soul is there. Null otherwise.
-  const soulSharer = () => (draft.ovVerified?.soulExists && draft.identityMode === 'key'
-    ? draft.ovVerified.identityChoices.find((choice) => choice.mode === 'key')?.sharedWith ?? null : null);
-  // A shared soul is taken as it is; a role is chosen only for one of its own.
-  const chosenRole = () => (soulSharer() && !draft.ownSoul ? 'keep' : draft.role);
-
-  // Whether saving writes the chosen role over one OpenViking has already.
-  const replacesSoul = () => Boolean(draft.ovVerified?.soulExists) && draft.identityMode === 'key' && draft.role !== 'keep' && !soulSharer();
-
   function validateStep2() {
     const errors = {};
     const id = draft.id.trim();
@@ -502,18 +491,6 @@ export function createInstanceNewPage({
         onclick: () => { draft.role = key; draw(); },
       }, h('span', { class: 'setup-mark' }), h('span', { class: 'setup-option-text' }, h('b', {}, title), h('small', {}, desc)));
     });
-
-    const sharer = soulSharer();
-    const soulOption = (own, title, desc) => h('button', {
-      type: 'button', class: 'setup-option', role: 'radio', 'aria-checked': String(draft.ownSoul === own),
-      onclick: () => { draft.ownSoul = own; draw(); },
-    }, h('span', { class: 'setup-mark' }), h('span', { class: 'setup-option-text' }, h('b', {}, title), h('small', {}, desc)));
-
-    const replacedSoul = replacesSoul()
-      ? h('div', { class: 'form-subcard' },
-        h('div', { class: 'form-label' }, t("OpenViking 里已有的角色设定会被换掉：")),
-        draft.ovVerified.soulExcerpt ? h('pre', { class: 'setup-text form-soul-excerpt' }, draft.ovVerified.soulExcerpt) : null)
-      : null;
 
     const runtimeCards = h('div', { class: 'setup-options', role: 'radiogroup', 'aria-label': t("Agent 运行时") },
       listed.map((rt) => h('button', {
@@ -605,12 +582,8 @@ export function createInstanceNewPage({
     },
     h('summary', {}, t("更多设置"), h('span', { class: 'muted' }, t("不改也能用"))),
     h('div', { class: 'form-section' },
-      sharer ? field(errors, 'ownSoul', t("角色设定（SOUL）"), h('div', { class: 'setup-options', role: 'radiogroup', 'aria-label': t("角色设定（SOUL）") },
-        soulOption(false, t("用已有的 SOUL.md"), t("内容不变。{0} 也在用，以后改了都生效。", sharer)),
-        soulOption(true, t("单独一份"), t("新建 {0}，不动已有的。", 'viking://~/SOUL-<id>.md')))) : null,
-      sharer && !draft.ownSoul ? null : field(errors, 'role', t("角色"), h('div', { class: 'setup-options', role: 'radiogroup', 'aria-label': t("角色") }, roleOptions),
-        { hint: t("接入后在聊天里也能选，或者直接告诉它。") }),
-      replacedSoul,
+      field(errors, 'role', t("角色"), h('div', { class: 'setup-options', role: 'radiogroup', 'aria-label': t("角色") }, roleOptions),
+        { hint: soulExists && draft.role !== 'keep' ? t("单独写到 {0}，不动已有的 SOUL.md。", 'viking://~/SOUL-<id>.md') : t("接入后在聊天里也能选，或者直接告诉它。") }),
       identityChoices.length > 1
         ? field(errors, 'identityMode', t("用谁的身份读写 OpenViking"), h('div', { class: 'setup-options', role: 'radiogroup' },
           identityChoices.map((choice) => h('button', {
@@ -691,7 +664,7 @@ export function createInstanceNewPage({
 
   function renderStep3Summary() {
     const rt = (preflight.runtimes ?? []).find((item) => item.id === draft.runtimeId);
-    const [roleLabel] = ROLE_INFO[chosenRole()] ?? [draft.role];
+    const [roleLabel] = ROLE_INFO[draft.role] ?? [draft.role];
     return h('section', { class: 'panel form-summary-strip' },
       h('div', { class: 'form-summary-item' }, h('small', {}, t("名字")), h('b', {}, draft.displayName.trim())),
       h('div', { class: 'form-summary-item' }, h('small', {}, 'OpenViking'), h('b', {}, draft.ovVerified ? placeName(draft.ovVerified.place) : '—')),
@@ -707,7 +680,7 @@ export function createInstanceNewPage({
       channels: preflight.channels ?? [],
       consent: preflight.consent,
       // A Q&A assistant is offered less, chosen in step 2 or found there.
-      role: chosenRole() === 'keep' ? draft.ovVerified?.soulRole : draft.role,
+      role: draft.role === 'keep' ? draft.ovVerified?.soulRole : draft.role,
       slack: preflight.slack,
       mailboxes: [],
       onebot: { savedUrl: '' },
@@ -737,9 +710,7 @@ export function createInstanceNewPage({
           id: draft.id.trim(),
           displayName: draft.displayName.trim(),
           workspace: draft.workspace.trim(),
-          role: chosenRole() === 'keep' ? null : draft.role,
-          ownSoul: Boolean(soulSharer()) && draft.ownSoul,
-          soulAction: replacesSoul() ? 'replace' : 'keep',
+          role: draft.role === 'keep' ? null : draft.role,
           ovToken: draft.ovVerified?.ovToken,
           identityMode: draft.identityMode,
           runtimeId: draft.runtimeId,

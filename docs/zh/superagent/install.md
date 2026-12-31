@@ -68,7 +68,7 @@ curl -fsSL https://ovrelease.tos-cn-beijing.volces.com/superagent/releases/<vers
 ovsa setup
 ```
 
-向导最多问三件事，其余都有默认值，之后随时能改。按左方向键或 `Esc` 返回上一步。
+向导一般只问三件事（OpenViking 里已经有 `SOUL.md` 时，会多问一句用它还是单独写一份），其余都有默认值，之后随时能改。按左方向键或 `Esc` 返回上一步。
 
 1. **记忆存在哪个 OpenViking**：这台机器上已有能用的连接，回车就沿用。没有的话选“火山引擎 OpenViking”，到[控制台](https://console.volcengine.com/vikingdb/openviking/)的“用户管理”复制 API Key 贴进来，屏幕上只显示最后几位供你核对。自己部署的填地址，服务需要 Key 时才会再问。
 2. **在哪里和它聊天**：默认飞书，也可以选微信、Slack、Telegram 或 QQ。先接一个，其他渠道和邮箱以后再加。
@@ -76,7 +76,7 @@ ovsa setup
 
 选好之后浏览器依次打开两个飞书页面：第一个创建机器人，名字和头像在页面上就能改；第二个授权它用你的身份读写飞书，不同意就没有这一个。浏览器打不开时，比如在 ssh 里，终端会给出完整链接，可以直接点，也可以按 `c` 复制。窗口有 150 列、80 行那么大的话，还能按 `q` 显示二维码用手机扫。
 
-剩下的 setup 自己完成：选一个已登录的 Runtime 并更新到最新版，启动实例，设为开机自动启动（`ovsa autostart disable` 可以关掉），再等机器人在飞书里跟你打招呼。你回一句，它就知道收发都通了。
+剩下的 setup 自己完成：选一个已登录的 Runtime ，启动实例，设为开机自动启动（`ovsa autostart disable` 可以关掉），再等机器人在飞书里跟你打招呼。你回一句，它就知道收发都通了。
 
 没有问你的设置和它们的默认值：
 

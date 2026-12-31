@@ -38,7 +38,7 @@ import { resolveRuntimeModelTarget } from '../../daemon/src/runtime-catalog.mjs'
 import { WORKER_RUNTIMES } from '../../daemon/src/worker-executor.mjs';
 import { ListenFile, parseListenConfig, updateListenFile } from '../../daemon/src/listen-config.mjs';
 import { onboardingApplies, writeOnboardingSeed } from '../../daemon/src/onboarding.mjs';
-import { ownSoulUri, seededSoul, soulRole, withNamePlaceholder } from './soul.mjs';
+import { ownSoulUri, seededSoul, soulRole } from './soul.mjs';
 import {
   DSH_HOME_SHARED, defaultDshSkillRoots, dshHomePath, dshSkillDirectories, dshSkillRootChoices,
 } from '../../daemon/src/dsh-config.mjs';
@@ -2441,11 +2441,12 @@ async function setupFlow({
     Object.assign(state, newInstancePaths(id, env, homeDir), { displayName });
   };
   let taken = [];
-  // The soul another instance on the same OpenViking user goes by, if any.
-  let sharedSoul = null;
+  // The soul OpenViking has already, if any.
+  let foundSoul = null;
   // What a new instance is in this OpenViking follows from the connection
   // without a question: its name, its own config, and its role. A soul that is
-  // there already is the role; without one it starts as an AI colleague, which
+  // there already is the role unless the owner picks another (askSoul); without
+  // one it starts as an AI colleague, which
   // the owner can change in setup later.
   const settleOV = async () => {
     // Names in use elsewhere: an instance on another machine may live with the
@@ -2463,10 +2464,6 @@ async function setupFlow({
         nameInstance({ taken });
       }
     }
-    // Another instance of this machine may be on this OpenViking user. Whether
-    // the two share its soul is the owner's to say (askSoul); without one there
-    // to share, the new instance starts one of its own.
-    const shared = Boolean(ov.sharedWith);
     let kept = null;
     try {
       const text = await ctx.soul.read({ configPath: state.ovConfig, uri: OV_SOUL_URI });
@@ -2477,12 +2474,12 @@ async function setupFlow({
     }
     state.persona = kept?.role ?? ROLE_PRESETS[0];
     state.presetRole = kept ? kept.role ?? null : state.persona;
-    sharedSoul = shared && kept?.text ? kept.text : null;
-    state.ownSoul = shared && !kept;
-    state.soulUri = state.ownSoul ? ownSoulUri(state.id) : OV_SOUL_URI;
+    foundSoul = kept?.text ? kept : null;
+    state.ownSoul = false;
+    state.soulUri = OV_SOUL_URI;
     state.soulText = kept ? null : rolePresetText(state.persona);
     // The assistant this soul was written for comes back under its own name.
-    if (kept?.name && !shared && kept.name !== state.displayName) {
+    if (kept?.name && kept.name !== state.displayName && !manifest?.agents.some(({ displayName }) => displayName === kept.name)) {
       nameInstance({ taken, name: kept.name });
       await prepareOV();
     }
@@ -2503,14 +2500,21 @@ async function setupFlow({
     }
   };
 
+  // Asked only where a soul is there already. It stays as it is either way: a
+  // role chosen instead goes into a file of the instance's own.
   const askSoul = async () => {
-    if (!sharedSoul) return;
-    state.ownSoul = await prompter.select(t('OpenViking 里已有角色设定（SOUL.md），怎么用', 'OpenViking already has a role (SOUL.md). How should it be used?'), [
-      { label: t('用已有的', 'Use it'), hint: t(`内容不变；${ov.sharedWith} 也在用，以后改了都生效`, `left as it is; ${ov.sharedWith} uses it too, so a later change applies to both`), value: false },
-      { label: t('单独一份', 'One of its own'), hint: t(`复制到 ${ownSoulUri('<id>')}，不动已有的`, `a copy at ${ownSoulUri('<id>')}; the existing one is left alone`), value: true },
-    ], { initial: state.ownSoul ? 1 : 0, label: 'SOUL' });
-    state.soulUri = state.ownSoul ? ownSoulUri(state.id) : OV_SOUL_URI;
-    state.soulText = state.ownSoul ? withNamePlaceholder(sharedSoul) : null;
+    if (!foundSoul) return;
+    const choices = ROLE_CHOICES();
+    const role = await prompter.select(t('OpenViking 里已有 SOUL.md（角色设定），用哪个', 'OpenViking already has a SOUL.md (the role). Which one to use?'), [
+      { label: t('用已有的 SOUL.md', 'The existing SOUL.md'), hint: t('内容不变', 'left as it is'), value: null },
+      ...ROLE_PRESETS.map((name) => ({ label: t(`单独一份：${choices[name].label}`, `One of its own: ${choices[name].label}`),
+        hint: t(`写到 ${ownSoulUri('<id>')}，不动已有的`, `written to ${ownSoulUri('<id>')}; the existing one is left alone`), value: name })),
+    ], { initial: state.ownSoul ? ROLE_PRESETS.indexOf(state.persona) + 1 : 0, label: 'SOUL' });
+    state.ownSoul = role !== null;
+    state.soulUri = role ? ownSoulUri(state.id) : OV_SOUL_URI;
+    state.soulText = role ? rolePresetText(role) : null;
+    state.persona = role ?? foundSoul.role ?? ROLE_PRESETS[0];
+    state.presetRole = role ?? foundSoul.role;
   };
 
   // The agent that does the work is the first one that can run, and is not

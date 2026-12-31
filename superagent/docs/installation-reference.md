@@ -487,7 +487,7 @@ Everything else has a default and is not asked:
 | Setting | Default |
 | --- | --- |
 | Name and instance id | One from a list of short names (Bob, Ken, Alice…) that no instance here or on the same OpenViking user has, or the name a soul in OpenViking already gives |
-| Role | The soul your OpenViking has; the `colleague` preset where there is none. For a second instance on the same OpenViking user, setup asks whether to share that soul (the default) or to start a copy at `viking://~/SOUL-<id>.md` |
+| Role | The soul your OpenViking has; the `colleague` preset where there is none. Where there is one, setup asks whether to use it as it is (the default) or to write a role of its own to `viking://~/SOUL-<id>.md` |
 | Workspace | `~/superagent-workspace/<id>` |
 | Runtime | The first that can run, in the order Codex, Claude Code, Pi, TraeX, OpenCode, Antigravity, Qoder, DSH, Copilot, Droid. When none can, setup says why for each and offers to log in to the bundled Pi; leave to log in to another, and the OpenViking connection you entered is there next time |
 | Start at login | On from the first instance, said once. `ovsa autostart disable` turns it off, and setup never turns it on again |

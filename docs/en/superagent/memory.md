@@ -71,7 +71,7 @@ Edit `SOUL.md` directly in OpenViking or ask the agent to update it in owner DM,
 
 ## Several instances {#multiple-instances}
 
-Each instance requires its own OpenViking configuration (`ovConfig`). With an API key, the instance is whichever user the key belongs to, so opening OpenViking with the same key shows you its memory. Two instances on one key share one memory, which `ovsa setup` points out. It asks whether they also share the role at `viking://~/SOUL.md` (the default) or the new instance gets its own at `viking://~/SOUL-<instance id>.md`. Their timers stay apart. To keep memories apart, give them keys of different users, or, with an administrator's key, let `ovsa setup` create a user for the instance. On a server without authentication or in Trusted mode, each instance gets a user of its own.
+Each instance requires its own OpenViking configuration (`ovConfig`). With an API key, the instance is whichever user the key belongs to, so opening OpenViking with the same key shows you its memory. Two instances on one key share one memory, which `ovsa setup` points out. Their timers stay apart. When `viking://~/SOUL.md` is there already, a new instance either uses it as it is (the default) or gets a role of its own at `viking://~/SOUL-<instance id>.md`; the existing file is left alone. To keep memories apart, give them keys of different users, or, with an administrator's key, let `ovsa setup` create a user for the instance. On a server without authentication or in Trusted mode, each instance gets a user of its own.
 
 Run a given instance under a given OpenViking user on only one machine at a time; stop the old host before migrating.
 

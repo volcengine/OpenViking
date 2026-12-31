@@ -645,7 +645,6 @@ test('new-instance API preflight, check-ov, cancel cleanup, and atomic commit + 
     displayName: 'Work Bot',
     workspace: path.join(ctx.home, 'superagent-workspace', 'work'),
     role: 'qa',
-    soulAction: 'replace',
     ovToken: ov.ovToken,
     runtimeId: 'codex',
     channelType: 'telegram',
@@ -670,7 +669,6 @@ test('new-instance API preflight, check-ov, cancel cleanup, and atomic commit + 
     displayName: 'Work Bot',
     workspace: path.join(ctx.home, 'superagent-workspace', 'work'),
     role: 'qa',
-    soulAction: 'replace',
     ovToken: ov.ovToken,
     runtimeId: 'codex',
     channelType: 'telegram',
@@ -1055,16 +1053,13 @@ test('new-instance OV check: runs as the key it was given; a user of its own is 
   assert.doesNotMatch(JSON.stringify(flow), /made-key|admin-key/);
 });
 
-test('a new instance on the OpenViking user of another one shares its soul or gets its own, as in the terminal setup', async (t) => {
+test('a new instance uses the soul that is there or gets one of its own, and the one there stays as it is', async (t) => {
   const soulThere = `${rolePresetText('colleague').replaceAll('{{AGENT_NAME}}', 'Vika')}Answer in rhyme.\n`;
   for (const { choice, refused, own, content, listens } of [
-    // Shared: the soul that is there is the role, whatever else is asked for.
     { choice: { role: null }, own: false, content: null, listens: 'mention' },
-    { choice: { role: 'qa', soulAction: 'replace' }, own: false, content: null, listens: 'mention' },
-    { choice: { role: 'qa', ownSoul: true }, own: true, content: rolePresetText('qa'), listens: 'all' },
-    { choice: { role: null, ownSoul: true }, own: true, content: `${rolePresetText('colleague')}Answer in rhyme.\n`, listens: 'mention' },
+    { choice: { role: 'qa' }, own: true, content: rolePresetText('qa'), listens: 'all' },
     // Not written: it goes on with the one that is there, whatever was picked.
-    { choice: { role: 'qa', ownSoul: true }, refused: true, own: false, content: rolePresetText('qa'), listens: 'mention' },
+    { choice: { role: 'qa' }, refused: true, own: false, content: rolePresetText('qa'), listens: 'mention' },
   ]) {
     const ctx = makeTempEnv(t);
     const { ovConfig } = writeTestManifest(ctx);
@@ -1093,7 +1088,7 @@ test('a new instance on the OpenViking user of another one shares its soul or ge
     assert.deepEqual(ov.identityChoices, [{ mode: 'key', user: 'amy', sharedWith: 'Vika' }]);
     let flow = await creator.startCreateFlow({
       revision: pre.revision, id: 'work', displayName: 'Work', workspace: path.join(ctx.home, 'superagent-workspace', 'work'),
-      soulAction: 'keep', ...choice, ovToken: ov.ovToken, identityMode: 'key', runtimeId: 'codex', channelType: 'weixin', channelPayload: {},
+      ...choice, ovToken: ov.ovToken, identityMode: 'key', runtimeId: 'codex', channelType: 'weixin', channelPayload: {},
     });
     for (let i = 0; i < 50 && !['done', 'failed'].includes(flow.state); i += 1) {
       await new Promise((resolve) => { setTimeout(resolve, 10); });
@@ -1110,10 +1105,10 @@ test('a new instance on the OpenViking user of another one shares its soul or ge
 });
 
 test('a new instance made through Feishu/Lark keeps what was agreed to, and goes by the name its page was confirmed with', async (t) => {
-  for (const { consent, soul = '', appName, named, agent: kept } of [
+  for (const { consent, soul = '', role = 'colleague', appName, named, agent: kept } of [
     { consent: 'agree', appName: 'Ada', named: 'Ada', agent: { capabilities: ['ownerMessages', 'ownerDocs', 'ownerCalendar'] } },
-    // It keeps the soul that is there, which makes it a Q&A assistant whatever role is asked for.
-    { consent: 'agree', soul: rolePresetText('qa'), appName: 'Ada', named: 'Ada', agent: { capabilities: ['ownerDocs', 'ownerCalendar'] } },
+    // It keeps the soul that is there, which makes it a Q&A assistant.
+    { consent: 'agree', soul: rolePresetText('qa'), role: null, appName: 'Ada', named: 'Ada', agent: { capabilities: ['ownerDocs', 'ownerCalendar'] } },
     { consent: 'decline', appName: null, named: 'Work', agent: { capabilities: [], larkMessageAccess: 'bot', larkOwnerOpenId: 'ou_1' } },
   ]) {
     const ctx = makeTempEnv(t);
@@ -1140,7 +1135,7 @@ test('a new instance made through Feishu/Lark keeps what was agreed to, and goes
     const pre = await creator.preflight({ writable: true });
     const ov = await creator.checkOv({ mode: 'manual', url: 'http://127.0.0.1:1933', instanceId: 'work' });
     const body = { revision: pre.revision, id: 'work', displayName: 'Work', workspace: path.join(ctx.home, 'superagent-workspace', 'work'),
-      role: 'colleague', ovToken: ov.ovToken, runtimeId: 'codex', channelType: 'lark' };
+      role, ovToken: ov.ovToken, runtimeId: 'codex', channelType: 'lark' };
     await assert.rejects(() => creator.startCreateFlow({ ...body, channelPayload: { source: 'create' } }),
       (e) => e.details?.fieldErrors?.consent === 'privacy_consent_required');
     assert.deepEqual(asked, [], 'no page opens before it is answered');
@@ -1184,7 +1179,7 @@ test('a new instance left with a Q&A assistantâ€™s soul does not read its ownerâ
     const pre = await creator.preflight({ writable: true });
     const { ovToken } = await creator.checkOv({ mode: 'manual', url: connection.url, apiKey: 'owner-key', instanceId: 'work' });
     let flow = await creator.startCreateFlow({ revision: pre.revision, id: 'work', displayName: 'Work', workspace: path.join(ctx.home, 'superagent-workspace', 'work'),
-      role: 'colleague', ownSoul: true, ovToken, identityMode: 'key', runtimeId: 'codex', channelType: 'lark', channelPayload: { source: 'create', consent: 'agree' } });
+      role: 'colleague', ovToken, identityMode: 'key', runtimeId: 'codex', channelType: 'lark', channelPayload: { source: 'create', consent: 'agree' } });
     for (let i = 0; i < 50 && !['done', 'failed'].includes(flow.state); i += 1) {
       await new Promise((resolve) => { setTimeout(resolve, 10); });
       flow = await creator.readFlow(flow.id);

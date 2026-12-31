@@ -17,7 +17,7 @@ import { OV_SOUL_URI, rolePresetText } from '../../../daemon/src/conversation-po
 import { defaultDshSkillRoots, dshSkillDirectories, dshSkillRootChoices } from '../../../daemon/src/dsh-config.mjs';
 import { updateListenFile } from '../../../daemon/src/listen-config.mjs';
 import { writeOnboardingSeed } from '../../../daemon/src/onboarding.mjs';
-import { ownSoulUri, soulRole, withNamePlaceholder } from '../../../cli/src/soul.mjs';
+import { ownSoulUri, soulRole } from '../../../cli/src/soul.mjs';
 import { readOVConfig } from '../../../daemon/src/ov-connection.mjs';
 import { WORKER_RUNTIMES } from '../../../daemon/src/worker-executor.mjs';
 import { validateManifest, writeManifest } from '../../../daemon/src/deployment-manifest.mjs';
@@ -471,7 +471,6 @@ export function createInstanceCreator({
 
       const role = body.role === 'keep' || body.role == null || body.role === '' ? null : trimString(body.role);
       if (role !== null && !ROLE_PRESETS.includes(role)) fieldErrors.role = 'invalid_role';
-      const soulAction = body.soulAction === 'replace' ? 'replace' : 'keep';
 
       const ovEntry = ovVerifiedCache.get(trimString(body.ovToken));
       if (!ovEntry) fieldErrors.ovToken = 'ov_not_verified';
@@ -513,16 +512,11 @@ export function createInstanceCreator({
       // Only a connection checked as able to create users is asked to.
       if (identityMode === 'register' && !ovEntry.canRegister) throw new FlowError(400, 'ov_register_unsupported');
       const detectedOv = { ...ovEntry.detected, identity: { mode: identityMode } };
-      // Two instances of this machine on one OpenViking user share its soul, or
-      // the new one gets its own: the owner's choice, as in the terminal setup.
-      // Without a soul there to share it starts one of its own.
-      const shared = identityMode === 'key' && Boolean(ovEntry.sharedWith);
-      const ownSoul = shared && (body.ownSoul === true || !ovEntry.soulText);
-      // The soul: the role chosen, where that is allowed, or the one that is
-      // there, of which an instance with a soul of its own gets a copy.
+      // The soul that is there stays as it is: the instance uses it, or gets the
+      // role chosen in a file of its own, as in the terminal setup.
       const kept = ['register', 'instance'].includes(identityMode) ? '' : ovEntry.soulText;
-      const preset = role && (!kept || ownSoul || (soulAction === 'replace' && !shared)) ? role : ownSoul && !kept ? ROLE_PRESETS[0] : null;
-      const content = preset ? rolePresetText(preset) : ownSoul ? withNamePlaceholder(kept) : null;
+      const ownSoul = Boolean(role && kept);
+      const content = role ? rolePresetText(role) : null;
 
       const larkCliBin = channelType === 'lark' ? resolveLarkCliBin(env, manifest) : null;
       const validatedChannel = validateChannelInput(channelType, body.channelPayload ?? {}, {

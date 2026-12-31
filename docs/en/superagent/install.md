@@ -68,7 +68,7 @@ A first interactive install launches `ovsa setup` automatically. If `ovsa` is no
 ovsa setup
 ```
 
-Setup asks at most three things. Everything else starts at a default you can change later. Press Left or `Esc` to go back a step.
+Setup normally asks three things, and one more when OpenViking already has a `SOUL.md`: use it, or write a separate one. Everything else starts at a default you can change later. Press Left or `Esc` to go back a step.
 
 1. **Which OpenViking keeps the assistant's memory**: when this machine already has a working connection, press Enter to go on with it. Otherwise choose "OpenViking on Volcengine", copy an API key under User management in the [console](https://console.volcengine.com/vikingdb/openviking/) and paste it; only its last characters are shown, for you to check. For an OpenViking of your own, enter its address; a key is asked for only when the server needs one.
 2. **Where to chat with it**: Feishu by default, or WeChat, Slack, Telegram or QQ. One is enough to start; other channels and mailboxes are added later.

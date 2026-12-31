@@ -162,7 +162,7 @@ test('a first setup asks one thing once OpenViking is connected, which chat app,
 test('a soul that is in OpenViking already is the role, and nothing is written over it', async (t) => {
   // Written by the owner: an AI colleague, as far as defaults go, and no preset
   // onboarding could swap for the other one.
-  const own = harness(t, [''], { soulText: 'Hand-written soul.' });
+  const own = harness(t, ['', ''], { soulText: 'Hand-written soul.' });
   assert.equal(await setupCommand(own.options), 0);
   assert.deepEqual(own.souls.map(([kind]) => kind), ['read']);
   assert.equal(own.manifest().agents[0].displayName, 'Bob');
@@ -170,7 +170,7 @@ test('a soul that is in OpenViking already is the role, and nothing is written o
 
   // The Q&A assistant of another machine: it answers in groups unasked, and
   // stores nobody's meeting notes.
-  const qa = harness(t, [''], { soulText: rolePresetText('qa') });
+  const qa = harness(t, ['', ''], { soulText: rolePresetText('qa') });
   assert.equal(await setupCommand(qa.options), 0);
   assert.deepEqual(qa.souls.map(([kind]) => kind), ['read']);
   const [agent] = qa.manifest().agents;
@@ -179,33 +179,33 @@ test('a soul that is in OpenViking already is the role, and nothing is written o
 
   // Earlier releases wrote the name into it: the same assistant comes back under its name.
   for (const [name, id] of [['Vika', 'vika'], ['小维', 'bob']]) {
-    const named = harness(t, [''], { soulText: rolePresetText('colleague').replaceAll('{{AGENT_NAME}}', name) });
+    const named = harness(t, ['', ''], { soulText: rolePresetText('colleague').replaceAll('{{AGENT_NAME}}', name) });
     assert.equal(await setupCommand(named.options), 0);
     assert.deepEqual(named.manifest().agents.map((one) => [one.id, one.displayName]), [[id, name]]);
     assert.deepEqual(fs.readdirSync(path.join(named.home, '.ov-superagent', 'ov')), [`${id}.json`]);
   }
 });
 
-test('a second instance on the OpenViking user of the first shares its soul, or gets a copy next to it, as the owner says', async (t) => {
+test('a new instance uses the SOUL.md that is there or gets one of its own, and the one there stays as it is', async (t) => {
   const theirs = `${rolePresetText('colleague').replaceAll('{{AGENT_NAME}}', 'ASD')}Answer in rhyme.\n`;
-  const copy = `${rolePresetText('colleague')}Answer in rhyme.\n`;
   const own = 'viking://~/SOUL-bob.md';
-  for (const [answers, soulText, uri, written] of [
-    [['1', '', ''], theirs, OV_SOUL_URI, []],
-    // The other one's name stays out of the copy.
-    [['1', '2', ''], theirs, own, [[own, copy]]],
-    // Nothing there to share: not asked, and the first one's place is left alone.
-    [['1', ''], '', own, [[own, rolePresetText('colleague')]]],
+  for (const [answers, soulText, uri, written, role] of [
+    [['1', '', ''], theirs, OV_SOUL_URI, [], 'colleague'],
+    [['1', '2', ''], theirs, own, [[own, rolePresetText('colleague')]], 'colleague'],
+    [['1', '3', ''], theirs, own, [[own, rolePresetText('qa')]], 'qa'],
+    // Nothing there yet: not asked, and the role goes where it is looked for.
+    [['1', ''], '', OV_SOUL_URI, [[OV_SOUL_URI, rolePresetText('colleague')]], 'colleague'],
   ]) {
     const h = harness(t, answers, { soulText,
       ov: { configPath: null, url: 'https://ov.example', usable: true, user: 'amy', authMode: 'api_key', identity: { mode: 'key' }, sharedWith: 'ASD' } });
-    existing(h, {});
+    existing(h, { displayName: 'ASD' });
     h.options.allocate = async () => 3739;
     assert.equal(await setupCommand(h.options), 0);
-    assert.equal(h.manifest().agents[1].soulUri, uri);
+    const [, agent] = h.manifest().agents;
+    assert.deepEqual([agent.id, agent.soulUri, onboardingRole(agent)], ['bob', uri, role]);
     assert.deepEqual(h.souls.filter(([kind]) => kind === 'write').map(([, input]) => [input.uri, input.content]), written);
     assert.equal(h.manifest().defaultInstance, 'asd');
-    assert.equal(h.written().includes('已有角色设定（SOUL.md）'), Boolean(soulText));
+    assert.equal(h.written().includes('已有 SOUL.md'), Boolean(soulText));
   }
 });
 
@@ -1803,7 +1803,7 @@ test('a Feishu name gets one free suffix across existing instances, paths, profi
   assert.equal(agent.displayName, 'Cook');
   assert.equal(agent.workspace, path.join(h.home, 'superagent-workspace', agent.id));
   assert.equal(agent.ovConfig, path.join(root, 'ov', 'cook-7.json'));
-  assert.equal(agent.soulUri, 'viking://~/SOUL-cook-7.md');
+  assert.equal(agent.soulUri, OV_SOUL_URI);
   assert.equal(h.souls.at(-1)[1].uri, agent.soulUri);
 });
 
@@ -2201,7 +2201,7 @@ test('setup checks connectivity once and leaves each onboarding question to the 
     ['qa', { soulText: rolePresetText('qa'), agree: ['ownerDocs', 'ownerCalendar'] }],
     ['none', { env: { OV_SUPERAGENT_ONBOARDING: 'off' } }],
   ]) {
-    const h = harness(t, ['1', ''], { soulText });
+    const h = harness(t, ['1', ...(soulText ? [''] : []), ''], { soulText });
     existing(h, {});
     fs.writeFileSync(path.join(h.home, '.ov-superagent', 'config.json'), JSON.stringify({ ...h.manifest(), env }));
     h.options.allocate = async () => 3739;

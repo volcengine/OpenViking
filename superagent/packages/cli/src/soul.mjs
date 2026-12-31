@@ -30,13 +30,7 @@ export function soulRole(text) {
   return soul.includes(SUBJECT_START) ? 'qa' : seededSoul(soul).role;
 }
 
-// The same soul for an instance of another name.
-export function withNamePlaceholder(text) {
-  const { role, name } = seededSoul(text);
-  return name ? text.replace(SEEDED_SOULS[role], (opening) => opening.replace(name, () => NAME_PLACEHOLDER)) : text;
-}
-
-// Where an instance keeps a soul of its own when the owner does not want it to
-// share the one at OV_SOUL_URI with another instance on the same OpenViking
-// user. A setting like that one, so it sits next to it and not in resources.
+// Where an instance keeps a soul of its own when the owner does not want the
+// one that is at OV_SOUL_URI already. A setting like that one, so it sits next
+// to it and not in resources.
 export const ownSoulUri = (instanceId) => `viking://~/SOUL-${instanceId}.md`;

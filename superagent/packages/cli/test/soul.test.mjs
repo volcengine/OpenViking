@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { rolePresetText } from '../../daemon/src/conversation-policy.mjs';
 import { soulWithSubject } from '../../daemon/src/onboarding.mjs';
-import { ownSoulUri, seededSoul, soulRole, withNamePlaceholder } from '../src/soul.mjs';
+import { ownSoulUri, seededSoul, soulRole } from '../src/soul.mjs';
 
 test('the role of a soul is told for the shipped ones, edited or not, and for none of the owner\'s own', () => {
   const [qa, colleague] = ['qa', 'colleague'].map((role) => rolePresetText(role));
@@ -13,15 +13,12 @@ test('the role of a soul is told for the shipped ones, edited or not, and for no
     ['qa', 'qa', 'colleague', 'qa', null, null, null]);
 });
 
-test('a name written into a shipped soul is found, and makes way for the placeholder the daemon fills in', () => {
+test('a name written into a shipped soul is found', () => {
   for (const role of ['qa', 'colleague']) {
     const shipped = rolePresetText(role);
     const named = shipped.replaceAll('{{AGENT_NAME}}', 'Vika');
     assert.deepEqual([seededSoul(shipped), seededSoul(named)], [{ role, name: null }, { role, name: 'Vika' }]);
-    assert.equal(seededSoul(withNamePlaceholder(named)).name, null);
-    assert.equal(withNamePlaceholder(shipped), shipped);
   }
   assert.deepEqual(seededSoul('Hand-written soul.'), { role: null, name: null });
-  assert.equal(withNamePlaceholder('Hand-written soul.'), 'Hand-written soul.');
   assert.equal(ownSoulUri('bob'), 'viking://~/SOUL-bob.md');
 });
