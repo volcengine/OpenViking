@@ -79,6 +79,8 @@ It also subscribes to events for messages, recalls, reactions, document comments
 
 ## When a permission is missing {#missing}
 
+An app connected by its App ID was not made by setup, so it may never have had them all. Add the ones setup names on the app's permission page in the developer console and publish a version. "Messages and groups" is what it sends and receives messages with, so that block is required. After adding permissions that act as you, run `ovsa login lark` again.
+
 Feishu's page silently leaves out what your organization's security policy does not allow, or what Feishu does not offer to this kind of app, and authorizing again does not add it. Setup says once which kinds are missing, and `ovsa login lark` names them.
 
 Whatever does not need them works. If you do need one, ask an administrator to allow it, then run `ovsa login lark` again.

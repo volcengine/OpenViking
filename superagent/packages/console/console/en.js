@@ -1635,7 +1635,7 @@ export default {
   "渠道连接失败，请核对参数与网络后重试。": "Failed to connect channel. Check the parameters and network and try again.",
   "已识别为国际版 Lark 租户。": "Detected international Lark tenant.",
   "未能读取飞书应用完整配置，已跳过权限核对。": "Could not read full Lark app settings; skipped permission verification.",
-  "飞书应用缺少部分权限或事件，可在开放平台或实例管理中补齐。": "Add missing Lark permissions or events in the developer console or instance settings.",
+  "飞书应用缺少部分权限或事件，请在开放平台补齐并发布版本。": "The Lark app lacks some permissions or events. Add them in the developer console and publish a version.",
   "用手机微信扫码并在手机上确认": "Scan with WeChat on your phone and confirm",
   "二维码已刷新，请用手机微信重新扫码": "QR code refreshed. Scan again with WeChat",
   "绑定 @{0}：扫码或打开链接，在私聊里点 Start": "Bind @{0}: scan or open the link and tap Start in DM",

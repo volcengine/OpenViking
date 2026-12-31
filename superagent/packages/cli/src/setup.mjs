@@ -58,7 +58,7 @@ import { connectQQ } from './qq.mjs';
 import { connectSlack } from './slack.mjs';
 import { connectOneBot, groupDefault, policyPath } from './onebot.mjs';
 import { connectDingTalk } from './dingtalk.mjs';
-import { askConsent, consentAnswer, consentLater, consentShown } from './privacy-consent.mjs';
+import { askConsent, consentAnswer, consentLater, consentShown, consentUrl } from './privacy-consent.mjs';
 
 // `ovsa setup`: add, change or remove an instance. A new instance is asked only
 // what cannot be found out or decided for it: which OpenViking keeps its
@@ -1507,9 +1507,14 @@ export async function connectLark({
   if (missing && !manual) {
     about.asked = { appId: app.appId, scopes, missing };
     reportConfirmed(prompter, inspected, missing);
-  } else if (inspected && lacksAny(reportApp(prompter, scopes, inspected, { manual }))) {
-    prompter.info(t('缺的在飞书开放平台给应用补上；你是应用的所有者或管理员的话，之后运行 ovsa setup 也能补',
-      'Add what is missing in the developer console; if you own or administer the app, ovsa setup can add it later'));
+  } else if (manual && (!inspected || lacksAny(reportApp(prompter, scopes, inspected, { manual })))) {
+    // Someone set this app up by hand: where to add what it lacks, and what for.
+    prompter.info([
+      inspected ? t('在开放平台把缺的补上并发布版本，不影响继续设置', 'Add what is missing in the developer console and publish a version; setup goes on meanwhile')
+        : t('对照权限说明，在开放平台确认应用的权限', 'Check the app\'s permissions in the developer console against the guide'),
+      `${t('开权限', 'Permissions')} ${permissionsUrl(app)}`,
+      `${t('每项权限的用途', 'What each one is for')} ${consentUrl()}#missing`,
+    ].join('\n    '));
   }
   if (scopes.user.length === 0) {
     // Skipping a new OAuth flow is not enough when setup reuses a profile:
