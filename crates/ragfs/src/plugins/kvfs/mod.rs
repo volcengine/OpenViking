@@ -18,13 +18,13 @@ use crate::core::{
 #[derive(Clone)]
 struct KVEntry {
     /// Value (file content)
-    value: Vec<u8>,
+    value: bytes::Bytes,
     /// Last modification time
     mod_time: SystemTime,
 }
 
 impl KVEntry {
-    fn new(value: Vec<u8>) -> Self {
+    fn new(value: bytes::Bytes) -> Self {
         Self {
             value,
             mod_time: SystemTime::now(),
@@ -102,7 +102,7 @@ impl FileSystem for KVFileSystem {
             return Err(Error::already_exists(path));
         }
 
-        store.insert(key, KVEntry::new(Vec::new()));
+        store.insert(key, KVEntry::new(bytes::Bytes::new()));
         Ok(())
     }
 
@@ -117,7 +117,7 @@ impl FileSystem for KVFileSystem {
         }
 
         // Mark as directory by using empty value
-        store.insert(key, KVEntry::new(Vec::new()));
+        store.insert(key, KVEntry::new(bytes::Bytes::new()));
         Ok(())
     }
 
@@ -182,7 +182,19 @@ impl FileSystem for KVFileSystem {
     }
 
     async fn write(&self, path: &str, data: &[u8], offset: u64, flags: WriteFlag) -> Result<u64> {
+        self.write_owned(path, bytes::Bytes::copy_from_slice(data), offset, flags)
+            .await
+    }
+
+    async fn write_owned(
+        &self,
+        path: &str,
+        data: bytes::Bytes,
+        offset: u64,
+        flags: WriteFlag,
+    ) -> Result<u64> {
         let key = Self::path_to_key(path);
+        let data_len = data.len();
         let mut store = self.store.write().await;
 
         match store.get_mut(&key) {
@@ -191,32 +203,50 @@ impl FileSystem for KVFileSystem {
 
                 match flags {
                     WriteFlag::Create | WriteFlag::Truncate => {
-                        entry.value = data.to_vec();
+                        entry.value = data;
                     }
                     WriteFlag::CreateNew => {
                         return Err(Error::AlreadyExists(key));
                     }
                     WriteFlag::Append => {
-                        entry.value.extend_from_slice(data);
+                        // Bytes is immutable/refcounted; appending requires a new buffer.
+                        if entry.value.is_empty() {
+                            entry.value = data;
+                        } else {
+                            let mut merged = Vec::with_capacity(entry.value.len() + data_len);
+                            merged.extend_from_slice(&entry.value);
+                            merged.extend_from_slice(&data);
+                            entry.value = bytes::Bytes::from(merged);
+                        }
                     }
                     WriteFlag::None => {
                         let offset = offset as usize;
-                        let end = offset + data.len();
-
-                        if end > entry.value.len() {
-                            entry.value.resize(end, 0);
+                        let old = entry.value.as_ref();
+                        if offset == 0 && data_len >= old.len() {
+                            entry.value = data;
+                        } else {
+                            let end = offset + data_len;
+                            let new_len = std::cmp::max(old.len(), end);
+                            let mut updated = Vec::with_capacity(new_len);
+                            updated.extend_from_slice(&old[..offset.min(old.len())]);
+                            if offset > old.len() {
+                                updated.resize(offset, 0);
+                            }
+                            updated.extend_from_slice(&data);
+                            if end < old.len() {
+                                updated.extend_from_slice(&old[end..]);
+                            }
+                            entry.value = bytes::Bytes::from(updated);
                         }
-
-                        entry.value[offset..end].copy_from_slice(data);
                     }
                 }
 
-                Ok(data.len() as u64)
+                Ok(data_len as u64)
             }
             None => {
                 if matches!(flags, WriteFlag::Create | WriteFlag::CreateNew) {
-                    store.insert(key, KVEntry::new(data.to_vec()));
-                    Ok(data.len() as u64)
+                    store.insert(key, KVEntry::new(data));
+                    Ok(data_len as u64)
                 } else {
                     Err(Error::not_found(path))
                 }
@@ -234,8 +264,8 @@ impl FileSystem for KVFileSystem {
         let mut store = self.store.write().await;
 
         match store.get_mut(&key) {
-            Some(entry) if entry.value.as_slice() == expected => {
-                entry.value = new_data.to_vec();
+            Some(entry) if entry.value.as_ref() == expected => {
+                entry.value = bytes::Bytes::copy_from_slice(new_data);
                 entry.touch();
                 Ok(true)
             }
@@ -248,7 +278,7 @@ impl FileSystem for KVFileSystem {
         let mut store = self.store.write().await;
 
         match store.get(&key) {
-            Some(entry) if entry.value.as_slice() == expected => {
+            Some(entry) if entry.value.as_ref() == expected => {
                 store.remove(&key);
                 Ok(true)
             }
@@ -395,7 +425,22 @@ impl FileSystem for KVFileSystem {
 
         match store.get_mut(&key) {
             Some(entry) => {
-                entry.value.resize(size as usize, 0);
+                let target = size as usize;
+                if target == 0 {
+                    entry.value = bytes::Bytes::new();
+                } else if target < entry.value.len() {
+                    // Avoid pinning a large original payload when keeping only a small prefix.
+                    entry.value = if target.saturating_mul(2) < entry.value.len() {
+                        bytes::Bytes::copy_from_slice(&entry.value[..target])
+                    } else {
+                        entry.value.slice(0..target)
+                    };
+                } else if target > entry.value.len() {
+                    let mut resized = Vec::with_capacity(target);
+                    resized.extend_from_slice(&entry.value);
+                    resized.resize(target, 0);
+                    entry.value = bytes::Bytes::from(resized);
+                }
                 entry.touch();
                 Ok(())
             }

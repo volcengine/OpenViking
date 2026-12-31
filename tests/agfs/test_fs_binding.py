@@ -56,6 +56,47 @@ class TestVikingFSBindingLocal:
         with pytest.raises(RuntimeError, match="Streaming not supported"):
             await client.read(path, stream=True)
 
+    async def test_write_async_zero_copy_lifetime_and_mutable_snapshot(
+        self, viking_fs_binding_instance
+    ):
+        import gc
+
+        client = viking_fs_binding_instance._async_agfs
+        binding = client._client
+        base = f"/local/default/temp/zero_copy_{uuid.uuid4().hex}"
+        ctx = {"account_id": "default"}
+
+        # Immutable bytes: release Python references before awaiting the write.
+        payload_path = f"{base}/payload.bin"
+        await client.ensure_parent_dirs(payload_path)
+        payload = b"\x00\x01\x02\x03" * (1024 * 1024)
+        payload_len = len(payload)
+        future = binding.write_async(payload_path, payload, 3, ctx=ctx)
+        del payload
+        gc.collect()
+        assert await future == f"Written {payload_len} bytes"
+        written = await client.read(payload_path)
+        assert len(written) == payload_len
+        assert written[:8] == b"\x00\x01\x02\x03\x00\x01\x02\x03"
+        assert written[-8:] == b"\x00\x01\x02\x03\x00\x01\x02\x03"
+
+        # Mutable buffer: the write must keep the call-time snapshot.
+        mutable_path = f"{base}/mutable.bin"
+        mutable = bytearray(b"before-snapshot")
+        future = binding.write_async(mutable_path, mutable, 3, ctx=ctx)
+        mutable[:] = b"after-mutation!"
+        assert await future == "Written 15 bytes"
+        assert await client.read(mutable_path) == b"before-snapshot"
+
+        # memoryview is accepted and preserves existing content behavior.
+        view_path = f"{base}/view.bin"
+        await client.write(view_path, memoryview(b"view-payload"))
+        assert await client.read(view_path) == b"view-payload"
+
+        sliced_view_path = f"{base}/sliced-view.bin"
+        await client.write(sliced_view_path, memoryview(b"01234567")[::2])
+        assert await client.read(sliced_view_path) == b"0246"
+
     async def test_meta_and_search_async_bindings_round_trip(self, viking_fs_binding_instance):
         client = viking_fs_binding_instance._async_agfs
         base = f"/local/default/temp/async_meta_{uuid.uuid4().hex}"

@@ -254,7 +254,13 @@ class AGFSSyncClientProtocol(Protocol):
         max_retries: int = 3,
         ctx: Dict[str, str] | None = None,
     ) -> Awaitable[str]:
-        """Write file content without blocking a Python worker thread."""
+        """Write file content without blocking a Python worker thread.
+
+        Immutable `bytes` payloads are handed to Rust without copying. Mutable
+        buffers such as `bytearray` and `memoryview` are copied at call time
+        through the buffer protocol so an async write observes a snapshot across
+        awaits.
+        """
 
     def mkdir_async(
         self,

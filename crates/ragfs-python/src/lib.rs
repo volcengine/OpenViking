@@ -45,6 +45,7 @@ mod privacy;
 mod privacy_extractor;
 
 include!("binding/convert.rs");
+include!("binding/bytes_input.rs");
 include!("binding/client.rs");
 
 /// Python module definition
