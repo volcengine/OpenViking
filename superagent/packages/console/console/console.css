@@ -1747,9 +1747,9 @@ html.kbd-nav .log-list:focus-visible { outline: 2px solid color-mix(in srgb, var
 .gov-index { display: inline-grid; place-items: center; border-radius: 6px; width: 24px; height: 24px; background: var(--surface-inset); font-size: var(--type-meta); color: var(--muted); }
 .gov-rule-text { overflow-wrap: anywhere; white-space: pre-wrap; }
 .gov-rule .gov-icon { margin-top: 3px; color: var(--muted); width: 16px; height: 16px; }
-.gov-rule:hover { background: var(--conv-list); }
-.gov-rule:hover :is(.gov-icon,.gov-index) { color: var(--conv-accent-text); }
-.gov-rule:hover .gov-index { background: var(--blue-bg); }
+.gov-rule:is(:hover, :focus-visible) { background: var(--blue-bg); border-radius: 6px; }
+.gov-rule:is(:hover, :focus-visible) .gov-icon { color: var(--conv-accent-text); }
+.gov-rule:is(:hover, :focus-visible) .gov-index { background: var(--conv-accent-text); color: var(--conv-canvas); }
 .gov-icon-btn {
   font-size: 13px; width: 30px; height: 30px; padding: 0; border-radius: 6px; display: inline-grid; place-items: center; color: var(--muted);
 }
