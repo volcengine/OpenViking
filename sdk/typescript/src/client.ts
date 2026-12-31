@@ -352,9 +352,13 @@ export class OpenVikingClient {
     });
   }
   /** Remove an MCP server and its tool catalog. */
-  removeMCP(name: string, targetUri?: string): Promise<JsonObject> {
+  removeMCP(
+    name: string,
+    targetUri?: string,
+    options: { unmount?: boolean } = {},
+  ): Promise<JsonObject> {
     return this.request("DELETE", `/api/v1/mcps/${pathPart(name)}`, {
-      query: { target_uri: targetUri },
+      query: { target_uri: targetUri, unmount: options.unmount },
     });
   }
   /** List registered MCP servers. */
@@ -487,14 +491,15 @@ export class OpenVikingClient {
       },
     });
   }
-  /** List live context mounts, optionally filtered by MCP server and tool. */
+  /** List mounts in both spaces; targetUri filters by live context node URI or directory. */
   listMCPMounts(
     mcp?: string,
     tool?: string,
     targetUri?: string,
+    options: { status?: string; offset?: number; limit?: number } = {},
   ): Promise<JsonObject> {
     return this.request("GET", "/api/v1/mcps/mounts", {
-      query: { mcp, tool, target_uri: targetUri },
+      query: { mcp, tool, target_uri: targetUri, ...options },
     });
   }
   /** List resource watches. */
@@ -603,6 +608,7 @@ export class OpenVikingClient {
       time_field: options.timeField,
       level: options.level,
       tags: options.tags,
+      extra_fields: options.extraFields,
       include_provenance: options.includeProvenance,
       read_content: options.readContent,
       args: kind === "search" ? (options as SearchOptions).args : undefined,
@@ -670,6 +676,7 @@ export class OpenVikingClient {
           ? normalizeURI(options.excludeUri)
           : undefined,
         tags: options.tags,
+        extra_fields: options.extraFields,
         include_tags: options.includeTags || undefined,
       }),
     });
@@ -687,6 +694,7 @@ export class OpenVikingClient {
         pattern,
         uri: normalizeSearchScope(uri),
         node_limit: resolvedOptions.nodeLimit ?? 256,
+        extra_fields: resolvedOptions.extraFields,
         tags: resolvedOptions.tags,
         include_tags: resolvedOptions.includeTags || undefined,
       }),

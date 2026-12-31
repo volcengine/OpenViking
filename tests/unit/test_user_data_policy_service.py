@@ -50,6 +50,10 @@ class _FakeAGFS:
         self.calls = []
         self.contexts = []
 
+    async def read_async(self, path, offset=0, size=-1, stream=False, *, ctx=None):
+        del offset, size, stream
+        return self.read(path, ctx=ctx)
+
     def read(self, path, ctx=None):
         self.calls.append(path)
         self.contexts.append(ctx)

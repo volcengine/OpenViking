@@ -47,6 +47,72 @@ description: 将 Claude Code、Codex、聊天应用与 SDK 接入 OpenViking 上
 | OpenAI / Anthropic SDK | `default_headers` 或单次 `extra_headers` |
 | Open WebUI | 连接设置里的自定义请求头 JSON |
 
+### 在回复中返回诊断信息 {#response-diagnostics}
+
+回复可以附带一份诊断信息，说明网关为该请求做了什么：上下文、耗时、服务商调用与内置工具调用。部署侧设 [`response_diagnostics: true`](../../reference/config/gateway.md#gateway-fields)（默认关闭），请求带 `X-OpenViking-Diagnostics: 1` 即可；其他取值会被忽略。
+
+```bash
+curl https://ov.example.com/context/v1/chat/completions \
+  -H "Authorization: Bearer $OPENVIKING_GATEWAY_KEY" -H "Content-Type: application/json" \
+  -H "X-OpenViking-Diagnostics: 1" \
+  -d '{"model": "example-model", "messages": [{"role": "user", "content": "哪天发布？"}]}'
+```
+
+回复会多出一个键 `openviking_diagnostics`，值形如：
+
+```json
+{
+  "request_id": "7c1e4a90b2d8435f9a06e3d15b7f2c84",
+  "context": {"applied": true, "recall_count": 4, "recall_reason": "recalled"},
+  "timings_ms": {"auth": 3.1, "read": 0.4, "route": 1.2, "prepare": {"total": 212.5, "recall": 180.3}, "upstream_ttfb": 1826.4},
+  "upstream_calls": [
+    {"kind": "model", "upstream_id": "example-upstream", "model": "example-model", "status": 200, "duration_ms": 1830.2, "usage": {"prompt_tokens": 5200, "completion_tokens": 48, "total_tokens": 5248}, "stop_reason": "tool_calls", "response_id": "chatcmpl-example-1"},
+    {"kind": "tool_continuation", "upstream_id": "example-upstream", "model": "example-model", "status": 200, "duration_ms": 950.6, "usage": {"prompt_tokens": 6300, "completion_tokens": 120, "total_tokens": 6420}, "stop_reason": "stop", "response_id": "chatcmpl-example-2"}
+  ],
+  "tools": [{"round": 1, "name": "openviking_search", "outcome": "done", "duration_ms": 142.7, "result_bytes": 5120, "arguments": {"query": "发布日期"}, "result": "计划于 5 月 20 日发布。……", "result_truncated": true}],
+  "degradations": []
+}
+```
+
+| 回复 | 键的位置 |
+| --- | --- |
+| JSON 回复或[网关错误](../../reference/api/gateway.md#model-route-errors) | 顶层。JSON 回复会重新序列化，数字写法可能不同 |
+| Chat Completions 流 | 最后一个 chunk，它会与 `[DONE]` 一起到达 |
+| Messages 流 | `message_stop` 的 data |
+| Responses 流 | `response.completed`、`response.incomplete` 或 `response.failed` 的 `response` 对象 |
+| 网关在 Chat Completions 或 Messages 流中追加的错误事件 | 与 `error` 同级 |
+
+没有值的字段会省略；`upstream_calls`、`tools`、`degradations` 可能为空列表：
+
+| 字段 | 内容 |
+| --- | --- |
+| `request_id` | 与响应头 `X-OpenViking-Request-Id` 相同 |
+| `context.applied`、`.reason` | 对话上下文是否生效（未召回到内容时也为 `true`），以及未生效的原因（见下表）。请求在此之前失败则没有 `context` |
+| `context.recall_count`、`.recall_reason` | 本次请求新召回的上下文条数（记忆、资源、技能）与结果：`recalled`、`empty`、`disabled`、`budget`、`recall_timeout` 或 `openviking_*` 错误 |
+| `context.compaction_tokens`、`.compaction_failed` | 本次请求所写摘要的估算 Token 数，以及压缩失败的原因 |
+| `timings_ms` | 单位毫秒。`auth`：校验密钥；`read`：接收请求体；`route`：选择上游；`prepare.total`：准备上下文，其中包含 `prepare.recall` 与 `prepare.compaction`；`seal`：全部[密钥封存](overview.md#seal-secrets)耗时，部分已计入 `prepare.total`；`upstream_ttfb`：实际作答的上游首次响应的耗时 |
+| `upstream_calls[]` | 按顺序列出服务商调用。`kind` 为 `model`、`tool_continuation` 或 `summary`；`usage` 为服务商上报的 Token 数；`error` 为网关原因码。Responses 调用以 `provider_status` / `incomplete_reason` 代替 `stop_reason` |
+| `tools[]` | 按顺序列出[内置工具](#openviking-tools)调用。`outcome` 为 `done`、`failed`、`skipped`（未执行）或 `unknown`（未得到结果，写操作可能已生效）。`result_bytes` 为调用返回文本的大小 |
+| `tools[].arguments`、`.result` | 模型传入的参数（通常是对象，不是 JSON 对象时为字符串），以及调用返回的文本，最多 4096 字节，截断时带 `result_truncated: true`。开启[密钥封存](overview.md#seal-secrets)时不返回 `result`，`arguments` 保留引用 |
+| `tools[].reason` | 未执行：`tools_closed`、`round_limit`、`token_budget`、`history_budget`。结果未知：`timeout`、`receipt_missing`。失败：错误码，如 `invalid_arguments`、`tool_error`、`openviking_http_503`。`reused_receipt` 表示沿用此前一次尝试的结果 |
+| `failover[]` | 切换前放弃的上游：`upstream_id`、`status`、`reason`，摘要调用另有 `kind: "summary"`。仅在发生故障转移时出现 |
+| `degradations[]` | [降级标记](operations.md#cache-compaction-and-degraded)，同 `X-OpenViking-Degraded` |
+
+| `context.reason` | 含义 |
+| --- | --- |
+| `responses_store_enabled` / `responses_server_state` | Responses 未设 `store: false`，或使用了 `previous_response_id`、`conversation`、`background` |
+| `plugin_present` | 该对话已启用原生 OpenViking 插件，且无可回放内容 |
+| `auxiliary_request` | 客户端的辅助请求，且无可回放内容 |
+| `subagent_request` | 子 Agent 请求，且无可回放内容 |
+| `compressed_body` | 请求带 `Content-Encoding` |
+| `unsafe_json` | 请求体为空或无法安全解析 |
+| `probe` | 前置服务的连通性探测 |
+| `prepare_timeout` / `memory_store_failure` | 准备上下文超时或失败，模型调用不带上下文 |
+
+- **绝不包含**：召回上下文的原文与 URI、服务商错误消息、上游地址，以及网关与服务商的密钥。
+- **不带该键**：原样透传的服务商错误体与 `error` 事件；压缩或非 JSON 的服务商回复；中途断开且网关未追加错误事件的流；没有 `finish_reason` 的 Chat Completions 流，以及缺少结束事件的 Messages、Responses 流；`count_tokens` 等其他路由。
+- **在客户端读取**：非流式回复中它是一个额外字段，如 Python SDK 的 `reply.openviking_diagnostics`。流式回复请直接读结束事件：部分辅助方法重组的最终消息（如 Anthropic 的 `get_final_message()` / `finalMessage()`）不含它。许多客户端会完整打印网关错误体，其中也包括该对象。
+
 ## 客户端配置指南 {#client-setup}
 
 ### Claude Code {#claude-code}

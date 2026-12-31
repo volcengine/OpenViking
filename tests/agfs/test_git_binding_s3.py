@@ -26,6 +26,7 @@ Run against TOS::
       python -m pytest tests/agfs/test_git_binding_s3.py -q
 """
 
+import asyncio
 import json
 import os
 import shutil
@@ -173,8 +174,12 @@ def client(git_s3_workspace, ragfs_client_type):
 def _write(client, account: str, rel_path: str, body: bytes) -> str:
     """Write `body` to /local/<account>/<rel_path> via the binding."""
     path = f"/local/{account}/{rel_path}"
-    client.ensure_parent_dirs(path)
-    client.write(path, body)
+
+    async def write_file() -> None:
+        await client.ensure_parent_dirs_async(path)
+        await client.write_async(path, body)
+
+    asyncio.run(write_file())
     return path
 
 

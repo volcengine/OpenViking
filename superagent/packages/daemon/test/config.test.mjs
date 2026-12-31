@@ -83,6 +83,15 @@ describe('configuration safety', { concurrency: false }, () => {
     assert.throws(() => getConfig(), /OV_SUPERAGENT_TIMER_STORAGE/);
   });
 
+  it('requires an explicit opt-in to OV timer CAS', () => {
+    setEnv('OV_SUPERAGENT_OV_TIMER_CAS', undefined);
+    assert.equal(getConfig().ovTimerCas, false);
+    setEnv('OV_SUPERAGENT_OV_TIMER_CAS', 'true');
+    assert.equal(getConfig().ovTimerCas, true);
+    setEnv('OV_SUPERAGENT_OV_TIMER_CAS', 'false');
+    assert.equal(getConfig().ovTimerCas, false);
+  });
+
   it('defaults compact tools on and allows explicit boolean disable', () => {
     setEnv('OV_SUPERAGENT_COMPACT_TOOLS', undefined);
     assert.equal(getConfig().compactTools, true);

@@ -147,6 +147,20 @@ test('passes timer storage selection from the manifest into the daemon environme
   });
 });
 
+test('passes the timer CAS opt-in from the manifest and shell into the managed daemon', () => {
+  const manifest = validManifest();
+  manifest.env.OV_SUPERAGENT_OV_TIMER_CAS = 'true';
+  withManifest(manifest, (manifestPath) => {
+    const deployment = loadDeploymentManifest({ OV_SUPERAGENT_CONFIG: manifestPath });
+    assert.deepEqual(deployment.ignoredFields, []);
+    const env = {};
+    applyDeploymentDaemonEnv(env, deployment);
+    assert.equal(env.OV_SUPERAGENT_OV_TIMER_CAS, 'true');
+    const shell = cleanPm2ControlEnv({ HOME: os.homedir(), OV_SUPERAGENT_OV_TIMER_CAS: 'false' });
+    assert.equal(resolvedDeploymentDaemonEnv(deployment, shell).OV_SUPERAGENT_OV_TIMER_CAS, 'false');
+  });
+});
+
 test('passes OV_SUPERAGENT_COMPACT_TOOLS from the manifest and shell into the daemon environment', () => {
   const manifest = validManifest();
   manifest.env.OV_SUPERAGENT_COMPACT_TOOLS = '0';

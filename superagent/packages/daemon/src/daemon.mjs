@@ -7,6 +7,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { Store } from './store.mjs';
 import { ProcessRegistry } from './process-utils.mjs';
+import { Governance } from './governance.mjs';
 import { AgentRuntime } from './agent-runtime.mjs';
 import { Harness } from './harness.mjs';
 import { MessageInbox } from './inbox.mjs';
@@ -18,6 +19,7 @@ import { ClaudeUsage } from './claude-usage.mjs';
 import { WorkerSettings } from './worker-settings.mjs';
 import { formatInboundLine, resolveReplyTarget, senderLabel } from './runtime-input.mjs';
 import { runtimeAvailability } from './runtime-availability.mjs';
+import { runtimePathRevision } from './platform/runtime-path.mjs';
 import { executeCommand, skillsCommandReply, statusHeadline } from './commands.mjs';
 import { COMMAND_CARD_ICON, commandFeedback } from './command-cards.mjs';
 import { settingsModels, workerModels } from './settings-models.mjs';
@@ -46,7 +48,7 @@ import { LarkMessageEdits } from './lark-message-edits.mjs';
 import { ListenFile, seedDefaultLevel } from './listen-config.mjs';
 import { migrateDingTalkPolicy, migrateOneBotPolicy } from './policy-migration.mjs';
 import { Listen } from './listen.mjs';
-import { createJudge } from './listen-judge.mjs';
+import { activeJudge } from './runtime-judge.mjs';
 import { OWNER_NOTICE_DIR, OwnerNoticeInbox } from './owner-notices.mjs';
 import { IdleLivenessExtension } from './extensions/idle-liveness.mjs';
 import { isProgressOnlyTurn, TaskProgress } from './extensions/task-progress.mjs';
@@ -58,6 +60,7 @@ import { loadSoul, rolePrompt } from './conversation-policy.mjs';
 import { TimerConnector, TimerRepository } from './timers.mjs';
 import { Onboarding } from './onboarding.mjs';
 import { OVTimerRepository } from './ov-timers.mjs';
+import { serializeFileEdit } from './file-replace.mjs';
 import { updateRuntimePreference } from './runtime-preference.mjs';
 import {
   MeetingPlugin,
@@ -250,29 +253,25 @@ export class PersonalAgentDaemon {
       const ovReachable = await this.checkOpenViking(ovClient);
       // The soul, before any runtime assembles its policy; an OV that is down
       // gets one try, so startup does not wait on it.
+      if (this.config.instanceId && this.config.manifestPath) this.governance = new Governance(this);
       await loadSoul(this.config, ovClient, { logger: this.logger, attempts: ovReachable ? 3 : 1 });
       this.timers = this.config.timerStorage === 'sqlite'
         ? new TimerRepository(this.store.db)
         : new OVTimerRepository(ovClient, this.config.instanceId, {
-          store: this.store, logger: this.logger.child({ component: 'timers' }),
+          store: this.store, logger: this.logger.child({ component: 'timers' }), cas: this.config.ovTimerCas,
         });
       if (this.config.timerStorage !== 'sqlite') {
         try {
           await this.timers.load();
-          if (await this.timers.supportsConditions() === false) {
-            this.logger.warn('timer_storage_unsupported');
-            this.recordSystemActivity('system.timers_unavailable', {
-              summary: 'OpenViking 版本过低：定时器需要 0.5.4 或更高版本，升级前不能新建，也不会触发',
-              status: 'DEGRADED',
-            });
-          }
         } catch (error) {
           const status = error.httpStatus;
           if (!(error instanceof OVUnavailableError)
             || (status >= 400 && status < 500 && status !== 408 && status !== 429)) throw error;
           this.logger.warn('timer_storage_unavailable_at_startup', { error: safeError(error) });
           this.recordSystemActivity('system.timers_unavailable', {
-            summary: '定时器暂时不可用：继续收发消息，恢复后自动加载定时器',
+            summary: error.unsupported
+              ? '定时器的条件写需要 OpenViking 0.5.9 或更高版本，旧版本请关闭 OV_SUPERAGENT_OV_TIMER_CAS'
+              : '定时器暂时不可用：继续收发消息，恢复后自动加载定时器',
             status: 'DEGRADED',
           });
         }
@@ -430,13 +429,14 @@ export class PersonalAgentDaemon {
         onAgentSession: ({ runtime, sessionId }) => this.agentInformation.track(runtime, 'primary', sessionId),
         onAgentUsage: ({ runtime, usage }) => this.agentInformation.record(runtime, 'primary', usage),
         onRuntimeSelected: (runtime) => this.failurePolicy?.onRuntimeSelected(runtime),
-        refreshPolicy: (config, { keepLastOnError = false } = {}) => loadSoul(config, ovClient, {
-          logger: this.logger, keepLastOnError, ...(keepLastOnError ? { attempts: 1 } : {}),
-        }),
+        refreshPolicy: (config, { keepLastOnError = false } = {}) => {
+          const options = { logger: this.logger, keepLastOnError, ...(keepLastOnError ? { attempts: 1 } : {}) };
+          return this.governance ? this.governance.load(config, ovClient, options) : loadSoul(config, ovClient, options);
+        },
         // What a /runtime switch cut off, still undecided, goes on in the runtime that stays.
         resumeInterrupted: (cut) => this.decisionPolicy?.resumeInterrupted(cut) ?? null,
         persistRuntimePreference: this.config.manifestPath && this.config.instanceId
-          ? (runtime) => updateRuntimePreference(this.config, runtime)
+          ? (runtime) => serializeFileEdit(this.config.manifestPath, () => updateRuntimePreference(this.config, runtime))
           : null,
       });
       this.failurePolicy = new FailurePolicy({
@@ -543,12 +543,7 @@ export class PersonalAgentDaemon {
           agentName: this.config.agentName,
           mentionsOwner: (event) => this.connectors.mentionsOwner(event),
           release: (scope) => this.harness.release(scope),
-          judge: this.config.listenJudge ? {
-            ask: createJudge(this.config.listenJudge),
-            threshold: this.config.listenJudge.threshold,
-            api: this.config.listenJudge.api,
-            model: this.config.listenJudge.model,
-          } : null,
+          judge: activeJudge(this, this.config.listenJudge),
           profile: (event) => this.judgeProfile(event),
           isOwner: (event) => this.connectors.isOwner(event),
           tellOwner: (key, text) => this.actions.tellOwner('listen-judge', [key], text),
@@ -686,6 +681,7 @@ export class PersonalAgentDaemon {
             }),
             logger: this.logger,
             tasks: this.tasks,
+            governance: this.governance,
           });
         } catch (error) {
           this.logger.warn('console_router_control_unavailable', { error: safeError(error) });
@@ -701,6 +697,7 @@ export class PersonalAgentDaemon {
           }),
         });
       }
+      this.governance?.start();
       await this.connectors.startSubscription(
         (event) => this.harness.handleConnectorEvent(event),
         (status) => this.handleConnectorStatus(status),
@@ -821,9 +818,10 @@ export class PersonalAgentDaemon {
         ? { ok: false, text: '只有已认证的 owner 可以重置会话或修改 Runtime、模型和推理档位。' }
         : await executeCommand(command, this.agentRuntime, {
         publicView,
-        primary: (parsed) => executePrimaryCommand(parsed, {
-          event, config: this.config, connectors: this.connectors,
-        }),
+        primary: (parsed) => {
+          const apply = () => executePrimaryCommand(parsed, { event, config: this.config, connectors: this.connectors });
+          return this.config.manifestPath ? serializeFileEdit(this.config.manifestPath, apply) : apply();
+        },
         tasks: (parsed) => executeTasksCommand(parsed, { event, connectors: this.connectors, tasks: this.tasks, publicView }),
         worker: async (parsed) => {
           if (!this.tasks || !this.workerSettings) {
@@ -994,8 +992,9 @@ export class PersonalAgentDaemon {
   // show up on the next command rather than never.
   runtimesAvailableHere() {
     const now = Date.now();
-    if (!this._runtimesHere || now - this._runtimesHere.at > 30_000) {
-      this._runtimesHere = { at: now, value: runtimeAvailability(this.config) };
+    const pathRevision = runtimePathRevision();
+    if (!this._runtimesHere || this._runtimesHere.pathRevision !== pathRevision || now - this._runtimesHere.at > 30_000) {
+      this._runtimesHere = { at: now, pathRevision, value: runtimeAvailability(this.config) };
     }
     return this._runtimesHere.value;
   }

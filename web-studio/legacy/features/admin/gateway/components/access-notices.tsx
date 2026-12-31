@@ -4,7 +4,6 @@ import { Notice } from '#legacy/features/admin/gateway/components/notice'
 import { requestManagementUnlock } from '#legacy/features/admin/gateway/lib/management-key'
 import { useGateway } from '#legacy/features/admin/gateway/lib/use-gateway'
 import { Button } from '#legacy/shared/ui/button'
-import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 
 const GENERATE_KEY_COMMAND = 'openssl rand -base64 32'
@@ -25,40 +24,15 @@ export function ManagementUnlockButton() {
 
 export function AccessNotices({ objectsTab }: { objectsTab: boolean }) {
   const { t } = useTranslation('gateway')
-  const { access, connection, readOnly } = useGateway()
-  const dismissedKey = `gateway-public-warning:${connection.baseUrl}`
-  const [dismissed, setDismissed] = React.useState(() => {
-    try {
-      return sessionStorage.getItem(dismissedKey) === '1'
-    } catch {
-      return false
-    }
-  })
-  const dismiss = () => {
-    setDismissed(true)
-    try {
-      sessionStorage.setItem(dismissedKey, '1')
-    } catch {
-      /* Storage may be unavailable. */
-    }
-  }
+  const { access, readOnly } = useGateway()
   return (
     <>
-      {!dismissed &&
-      access?.warnings.includes('public_openviking_without_management_key') ? (
-        <Notice
-          tone="warning"
-          title={t('management.publicTitle')}
-          action={
-            <div className="flex gap-2">
-              <DocsLink section="publicService">{t('docs.learnMore')}</DocsLink>
-              <Button size="sm" variant="ghost" onClick={dismiss}>
-                {t('management.dismiss')}
-              </Button>
-            </div>
-          }
-        >
-          <p>{t('management.publicDescription')}</p>
+      {access?.warnings.includes('management_key_not_configured') ? (
+        <Notice tone="warning" title={t('management.notConfiguredTitle')}>
+          <p>
+            {t('management.notConfiguredDescription')}{' '}
+            <DocsLink section="studioAccess" variant="text" />
+          </p>
           <CodeBlock
             code={`OPENVIKING_GATEWAY_MANAGEMENT_KEY=${t('management.keyPlaceholder')}`}
             label={t('unavailable.environment')}

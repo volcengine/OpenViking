@@ -3,12 +3,17 @@ import { useId, useRef, useState } from 'react';
 import { resolveCompileScheduleWeekday } from '../../client/compile-schedule.js';
 import type { FileBrowserWorkflowLabels } from './preview-workflow-types.js';
 import type { Locale } from '../../shared/locale.js';
+import {
+  type CompileScheduleDraft,
+  compileScheduleFields,
+  initialScheduleDraft,
+} from './preview-schedule-draft.js';
 
-export interface CompileScheduleDraft {
-  mode: 'daily' | 'weekly' | 'none';
-  time: string;
-  weekday?: number;
-}
+export {
+  type CompileScheduleDraft,
+  compileScheduleFields,
+  initialScheduleDraft,
+};
 
 /** Scheduled fields retain their values when the update mode is temporarily disabled. */
 export function PreviewCompileSchedule({
@@ -136,21 +141,4 @@ export function PreviewCompileSchedule({
       ) : null}
     </div>
   );
-}
-
-export function compileScheduleFields(schedule: CompileScheduleDraft) {
-  const { mode, time, weekday } = schedule;
-  const [hour, minute] = time.split(':').map(Number);
-  return {
-    auto_update: mode !== 'none',
-    update_schedule:
-      mode === 'none'
-        ? null
-        : {
-            frequency: mode,
-            hour: hour,
-            minute: minute,
-            ...(mode === 'weekly' ? { weekday } : {}),
-          },
-  };
 }

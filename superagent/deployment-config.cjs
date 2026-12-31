@@ -42,6 +42,7 @@ const DAEMON_ENV_FIELDS = Object.freeze([
   'OV_SUPERAGENT_IDLE_REACTION_AFTER_MS',
   'OV_SUPERAGENT_TIMER_OCCURRENCE_CHECK_DELAY_MS',
   'OV_SUPERAGENT_TIMER_STORAGE',
+  'OV_SUPERAGENT_OV_TIMER_CAS',
   'OV_SUPERAGENT_COMPACT_TOOLS',
   'OV_SUPERAGENT_RETENTION_MS',
   'OV_SUPERAGENT_TASK_DIR_PRUNE_DAYS',
@@ -154,8 +155,10 @@ const AGENT_FIELDS = Object.freeze([
   'dwsAuthMode',
   'meetingNotes',
   'emailAccounts',
+  'channelNames',
   'privacyConsent',
   'listenJudge',
+  'listenJudgeRuntime',
 ]);
 // The roles shipped with the release (packages/daemon/agent/roles/<name>.md),
 // which setup can seed the instance's soul in OpenViking with.
@@ -495,6 +498,19 @@ function parseAgent(value, index, ignored) {
   if (connectors.includes('email') !== (emailAccounts.length > 0)) {
     throw new Error(`${label}.emailAccounts and the email connector must be configured together`);
   }
+  // Display names are local to the console. Only configured connector instances
+  // can have one, and mailbox keys are per account, never the generic 'email'.
+  const channelNames = {};
+  if (value.channelNames !== undefined) {
+    if (!value.channelNames || typeof value.channelNames !== 'object' || Array.isArray(value.channelNames)) {
+      throw new Error(`${label}.channelNames must be an object`);
+    }
+    for (const key of [...connectors.filter((type) => type !== 'email'), ...emailAccounts.map((item) => item.id)]) {
+      if (Object.hasOwn(value.channelNames, key)) {
+        channelNames[key] = manifestString(value.channelNames[key], `${label}.channelNames.${key}`, { maxLength: 40 });
+      }
+    }
+  }
   // The lark-cli profile belongs to the lark connector; other instances have none.
   if (!connectors.includes('lark') && value.profile !== undefined) {
     throw new Error(`${label}.profile is only used by the lark connector`);
@@ -559,7 +575,10 @@ function parseAgent(value, index, ignored) {
     throw new Error(`${label}.meetingNotes needs the owner's user access, which larkMessageAccess bot does not have`);
   }
   const privacyConsent = manifestPrivacyConsent(value.privacyConsent, `${label}.privacyConsent`, ignored);
-  const listenJudge = manifestListenJudge(value.listenJudge, `${label}.listenJudge`, ignored);
+  const localJudge = value.listenJudgeRuntime;
+  if (value.listenJudge != null && localJudge != null) throw new Error('Ambiguous listen judge source');
+  const listenJudge = localJudge != null ? parseRuntimeJudge(localJudge)
+    : manifestListenJudge(value.listenJudge, `${label}.listenJudge`, ignored);
   const dwsAuthMode = value.dwsAuthMode ?? 'isolated';
   if (!['isolated', 'shared'].includes(dwsAuthMode)) {
     throw new Error(`${label}.dwsAuthMode must be isolated or shared`);
@@ -626,6 +645,7 @@ function parseAgent(value, index, ignored) {
     dwsAuthMode,
     meetingNotes: value.meetingNotes ?? false,
     emailAccounts: Object.freeze(emailAccounts),
+    channelNames: Object.freeze(channelNames),
     privacyConsent,
     listenJudge,
   });
@@ -639,6 +659,19 @@ function listenJudgeUrlProblem(value, api) {
   try { url = new URL(value); } catch {}
   if (!url || !['http:', 'https:'].includes(url.protocol) || url.search || url.hash) return 'url';
   return value.replace(/\/+$/, '').endsWith(LISTEN_JUDGE_APIS[api].path) ? 'path' : null;
+}
+
+// A runtime decision needs no endpoint or secret. Keep the existing API schema separate.
+function parseRuntimeJudge(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('invalid_judge');
+  const keys = Object.keys(value);
+  if (value.source === 'router' && keys.length === 1) return Object.freeze({ source: 'router' });
+  if (value.source !== 'pi' || keys.some(k => !['source', 'model', 'effort'].includes(k))
+      || typeof value.model !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._:/\[\]-]{0,255}$/.test(value.model)
+      || (value.effort != null && (typeof value.effort !== 'string' || !/^[a-z][a-z0-9_-]{0,31}$/.test(value.effort)))) {
+    throw new Error('invalid_judge');
+  }
+  return Object.freeze({ source: value.source, model: value.model, ...(value.effort ? { effort: value.effort } : {}) });
 }
 
 // With each api's defaults applied, which is what the daemon receives.
@@ -778,6 +811,12 @@ function loadDeploymentManifest(env) {
   } catch {
     throw new Error(`deployment manifest must be valid JSON: ${manifestPath}`);
   }
+  return parseDeploymentManifest(value, manifestPath);
+}
+
+// Offline consoles supply a manifest in memory, with the same validation
+// and defaults as a deployment loaded from disk.
+function parseDeploymentManifest(value, manifestPath = null) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     throw new Error('deployment manifest must be an object');
   }
@@ -980,6 +1019,7 @@ module.exports = {
   BUILTIN_CONNECTORS,
   INSTANCE_ID,
   LISTEN_JUDGE_APIS,
+  parseRuntimeJudge,
   LISTEN_JUDGE_KEY_ENV,
   PRIVACY_CAPABILITIES,
   PRIVACY_CONSENT_VERSION,
@@ -998,6 +1038,7 @@ module.exports = {
   applyDeploymentDaemonEnv,
   deploymentDaemonEnvOverrides,
   loadDeploymentManifest,
+  parseDeploymentManifest,
   listenJudgeUrlProblem,
   loadSecretsFile,
   openVikingAgentEnv,

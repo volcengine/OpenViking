@@ -150,6 +150,7 @@ const SCHEMA = `
     updated_at_ms INTEGER NOT NULL,
     ended_at_ms INTEGER
   );
+  CREATE INDEX IF NOT EXISTS tasks_thread ON tasks(origin_chat, origin_thread);
   CREATE TABLE IF NOT EXISTS task_inputs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     task_id TEXT NOT NULL,
@@ -224,6 +225,7 @@ const SCHEMA = `
     PRIMARY KEY (task_id, round)
   );
   CREATE INDEX IF NOT EXISTS task_rounds_origin ON task_rounds(origin_seq);
+  CREATE INDEX IF NOT EXISTS task_rounds_root ON task_rounds(origin_chat, origin_message) WHERE origin_thread IS NULL;
   -- A task moving from one runtime to another. reason: 'round' (it reopened
   -- for a new round, and workers now run elsewhere), 'exhausted' (its
   -- runtime's quota or usage limit ran out) or 'failing' (its turns kept
@@ -316,6 +318,8 @@ const COLUMNS = [
 // asked in a thread. Created after COLUMNS (outbox_id is a later column).
 const INDEXES = `
   CREATE INDEX IF NOT EXISTS tasks_ended ON tasks(ended_at_ms);
+  CREATE INDEX IF NOT EXISTS tasks_origin ON tasks(origin_seq);
+  CREATE INDEX IF NOT EXISTS task_reports_round ON task_reports(task_id, round);
   CREATE INDEX IF NOT EXISTS task_inputs_seq ON task_inputs(seq);
   CREATE INDEX IF NOT EXISTS task_report_deliveries_outbox ON task_report_deliveries(outbox_id);
   CREATE INDEX IF NOT EXISTS task_rounds_thread ON task_rounds(origin_chat, origin_thread);
@@ -354,19 +358,22 @@ function refusals(task) {
 function bigrams(text) {
   const chars = [...String(text ?? '').toLowerCase().replace(/[\s\p{P}\p{S}]+/gu, ' ')];
   const grams = new Map();
+  let size = 0;
   for (let index = 0; index < chars.length - 1; index += 1) {
     const gram = chars[index] + chars[index + 1];
     if (gram.includes(' ')) continue;
     grams.set(gram, (grams.get(gram) ?? 0) + 1);
+    size += 1;
   }
-  return grams;
+  return { grams, size };
 }
 
 function similarity(query, document) {
   if (query.size === 0 || document.size === 0) return 0;
   let shared = 0;
-  for (const [gram, count] of query) shared += Math.min(count, document.get(gram) ?? 0);
-  return shared / Math.sqrt([...query.values()].reduce((a, b) => a + b, 0) * [...document.values()].reduce((a, b) => a + b, 0));
+  const [shorter, longer] = query.grams.size <= document.grams.size ? [query, document] : [document, query];
+  for (const [gram, count] of shorter.grams) shared += Math.min(count, longer.grams.get(gram) ?? 0);
+  return shared / Math.sqrt(query.size * document.size);
 }
 
 export class TaskManager {
@@ -415,6 +422,7 @@ export class TaskManager {
       FROM tasks WHERE round = 1 AND id NOT IN (SELECT task_id FROM task_rounds)`);
     // Worker authority tokens: token -> task id, for the turn that holds it.
     this.tokens = new Map();
+    this.taskTerms = new Map();
     // Tasks with a turn to run, in the order they asked for it.
     this.pending = [];
     this.running = new Map();
@@ -459,7 +467,8 @@ export class TaskManager {
   // ---- reads ----------------------------------------------------------------
 
   get(taskId) {
-    return this.db.prepare('SELECT * FROM tasks WHERE id = ?').get(taskId) ?? null;
+    this.taskById ??= this.db.prepare('SELECT * FROM tasks WHERE id = ?');
+    return this.taskById.get(taskId) ?? null;
   }
 
   isLive(task) {
@@ -472,11 +481,20 @@ export class TaskManager {
   // ended (setStatus, stop, openRound, runTurn keep that), so both reads walk
   // the end-time index instead of every task.
   workingSet() {
-    const live = this.db.prepare(`SELECT * FROM tasks WHERE ended_at_ms IS NULL
-      AND status NOT IN ${ENDED_SQL} AND (status != 'waiting' OR updated_at_ms >= ?) ORDER BY created_at_ms`).all(this.dormantBefore());
-    const ended = this.db.prepare(`SELECT * FROM tasks WHERE ended_at_ms IS NOT NULL
-      AND status IN ${ENDED_SQL} ORDER BY ended_at_ms DESC LIMIT ?`).all(RECENT_ENDED);
-    return [...live, ...ended];
+    return this.#workingRows('*');
+  }
+
+  #workingRows(columns) {
+    this.workingQueries ??= new Map();
+    if (!this.workingQueries.has(columns)) {
+      const live = this.db.prepare(`SELECT ${columns} FROM tasks WHERE ended_at_ms IS NULL
+        AND status NOT IN ${ENDED_SQL} AND (status != 'waiting' OR updated_at_ms >= ?) ORDER BY created_at_ms`);
+      const ended = this.db.prepare(`SELECT ${columns} FROM tasks WHERE ended_at_ms IS NOT NULL
+        AND status IN ${ENDED_SQL} ORDER BY ended_at_ms DESC LIMIT ?`);
+      this.workingQueries.set(columns, { live, ended });
+    }
+    const { live, ended } = this.workingQueries.get(columns);
+    return [...live.all(this.dormantBefore()), ...ended.all(RECENT_ENDED)];
   }
 
   // A task waiting for a person that has not moved since this time is
@@ -511,18 +529,20 @@ export class TaskManager {
   threadTasks(chatId, threadId, threadRootId = null) {
     if (!chatId || !threadId) return [];
     if (threadRootId) {
-      this.db.prepare('UPDATE task_rounds SET origin_thread = ? WHERE origin_chat = ? AND origin_thread IS NULL AND origin_message = ?')
-        .run(threadId, chatId, threadRootId);
+      this.linkRoot ??= this.db.prepare('UPDATE task_rounds SET origin_thread = ? WHERE origin_chat = ? AND origin_thread IS NULL AND origin_message = ?');
+      this.linkRoot.run(threadId, chatId, threadRootId);
     }
-    return this.db.prepare(`SELECT task_id, MAX(opened_at_ms) AS at FROM task_rounds WHERE origin_chat = ? AND origin_thread = ?
-      GROUP BY task_id ORDER BY at DESC LIMIT ?`).all(chatId, threadId, THREAD_TASKS).map((row) => row.task_id);
+    this.byThread ??= this.db.prepare(`SELECT task_id, MAX(opened_at_ms) AS at FROM task_rounds WHERE origin_chat = ? AND origin_thread = ?
+      GROUP BY task_id ORDER BY at DESC LIMIT ?`);
+    return this.byThread.all(chatId, threadId, THREAD_TASKS).map((row) => row.task_id);
   }
 
   // One round of a task (its current one by default): where it was asked and
   // by whom. A task without the row (never, after the backfill) answers for
   // its round 1 with its own origin.
   roundOf(task, round = task.round ?? 1) {
-    const row = this.db.prepare('SELECT * FROM task_rounds WHERE task_id = ? AND round = ?').get(task.id, round);
+    this.roundById ??= this.db.prepare('SELECT * FROM task_rounds WHERE task_id = ? AND round = ?');
+    const row = this.roundById.get(task.id, round);
     if (row) return row;
     return Object.fromEntries([['task_id', task.id], ['round', round], ['first_turn', 1], ...ORIGIN.map((key) => [key, task[key] ?? null])]);
   }
@@ -653,7 +673,7 @@ export class TaskManager {
         : [...this.workingSet(), ...(query ? this.dormant() : [])];
     if (query) {
       const grams = bigrams(query);
-      rows = rows.map((task) => ({ task, score: similarity(grams, bigrams(`${task.title} ${task.summary}`)) }))
+      rows = rows.map((task) => ({ task, score: similarity(grams, this.termsFor(task)) }))
         .filter((row) => row.score > 0.15).sort((a, b) => b.score - a.score).map((row) => row.task);
     }
     const lines = rows.map((task) => this.card(task));
@@ -705,63 +725,127 @@ export class TaskManager {
   // that opened a thread says nothing about whom a later reply there is for.
   taskForMessage(messageId, { ownOnly = false } = {}) {
     if (!messageId) return null;
-    const viaInput = ownOnly ? null : this.db.prepare(`SELECT i.task_id FROM task_inputs i JOIN connector_events e ON e.seq = i.seq
-      WHERE e.message_id = ? ORDER BY i.id DESC LIMIT 1`).get(messageId);
-    if (viaInput) return viaInput.task_id;
-    const viaOrigin = this.db.prepare(`SELECT r.task_id AS id FROM task_rounds r JOIN outbox o ON o.inbound_seq = r.origin_seq
-      WHERE o.remote_message_id = ? ORDER BY r.opened_at_ms DESC LIMIT 1`).get(messageId)?.id;
-    if (viaOrigin) return viaOrigin;
-    return this.db.prepare(`SELECT r.task_id AS id FROM task_report_deliveries d JOIN task_reports r ON r.id = d.report_id
-      JOIN outbox o ON o.id = d.outbox_id WHERE o.remote_message_id = ? ORDER BY d.settled_at_ms DESC LIMIT 1`).get(messageId)?.id ?? null;
+    if (!ownOnly) {
+      this.viaInput ??= this.db.prepare(`SELECT i.task_id FROM task_inputs i JOIN connector_events e ON e.seq = i.seq
+        WHERE e.message_id = ? ORDER BY i.id DESC LIMIT 1`);
+      const viaInput = this.viaInput.get(messageId);
+      if (viaInput) return viaInput.task_id;
+    }
+    // Most thread roots were posted by someone else. Avoid ordering two
+    // sets of rounds and reports when this agent never sent the message.
+    this.sentMessage ??= this.db.prepare('SELECT 1 FROM outbox WHERE remote_message_id=? LIMIT 1');
+    if (!this.sentMessage.get(messageId)) return null;
+    // Prefer the round that requested the send, then the report it relayed.
+    this.viaOutbox ??= this.db.prepare(`SELECT COALESCE(
+      (SELECT r.task_id FROM task_rounds r JOIN outbox o ON o.inbound_seq = r.origin_seq
+        WHERE o.remote_message_id = ? ORDER BY r.opened_at_ms DESC LIMIT 1),
+      (SELECT r.task_id FROM task_report_deliveries d JOIN task_reports r ON r.id = d.report_id
+        JOIN outbox o ON o.id = d.outbox_id WHERE o.remote_message_id = ? ORDER BY d.settled_at_ms DESC LIMIT 1)
+    ) AS id`);
+    return this.viaOutbox.get(messageId, messageId).id;
+  }
+
+  // Cache only tokenization, never matches, authorization or task state.
+  // The exact text is the key, so a changed summary takes effect immediately.
+  termsFor(task) {
+    const text = `${task.title} ${task.summary}`;
+    if (text.length > 4096) return bigrams(text);
+    const cached = this.taskTerms.get(text);
+    if (cached) return cached;
+    const terms = bigrams(text);
+    if (this.taskTerms.size >= 8 * RECENT_ENDED) this.taskTerms.delete(this.taskTerms.keys().next().value);
+    this.taskTerms.set(text, terms);
+    return terms;
   }
 
   // Tasks an incoming line may belong to, with why. Exact signals first; word
   // overlap only ranks. Only the owner may point across conversations.
-  candidatesFor(event, { owner = false } = {}) {
-    const hits = new Map();
-    const add = (task, reason, weight) => {
-      const hit = hits.get(task.id) ?? { task, reasons: [], weight: 0 };
-      hit.reasons.push(reason);
-      hit.weight += weight;
-      hits.set(task.id, hit);
-    };
+  candidatesFor(event, options) {
+    return this.#rankedTasks(event, options).map(hit => ({ ...hit, task: this.get(hit.task.id) }));
+  }
+
+  // Hints use only these small fields plus the matching rounds. Leave the
+  // worker drafts and attachments out even for exact thread matches.
+  #rankedTasks(event, { owner = false } = {}) {
+    const hits = [];
     // In a thread every reply's parent is the root: only a root the agent
     // sent itself makes the reply one to its task's message.
     const replyTask = this.taskForMessage(event.parentId, {
       ownOnly: Boolean(event.threadRootId) && event.parentId === event.threadRootId,
     });
-    const query = bigrams(event.content);
+    let query;
     // The working set, and past it the tasks an exact signal names: the one
     // this line replies to and those asked in its thread, however long ago.
-    const pool = this.workingSet();
+    const threads = this.threadTasks(event.chatId, event.threadId, event.threadRootId);
+    const fields = 'id, round, status, updated_at_ms';
+    const details = fields + ', title, summary, ended_at_ms, origin_seq, requester_name';
+    let pool;
+    if (!owner && !replyTask && !threads.length) {
+      // Without a link, only a live question waiting for this person can
+      // match. A missing round still needs the legacy origin fallback below.
+      this.waitingFor ??= this.db.prepare(`SELECT t.id, t.round, t.status, t.updated_at_ms FROM tasks t
+        LEFT JOIN task_rounds r ON r.task_id=t.id AND r.round=t.round
+        WHERE t.ended_at_ms IS NULL AND t.status='waiting' AND t.updated_at_ms>=?
+          AND (r.task_id IS NULL OR (r.requester_id IS ? AND r.origin_scope IS ?))
+        ORDER BY t.created_at_ms`);
+      this.legacyThread ??= this.db.prepare(`SELECT 1 FROM tasks t WHERE t.origin_chat=? AND t.origin_thread=?
+        AND NOT EXISTS (SELECT 1 FROM task_rounds WHERE task_id=t.id) LIMIT 1`);
+      if (!event.threadId || !this.legacyThread.get(event.chatId ?? null, event.threadId)) {
+        pool = this.waitingFor.all(this.dormantBefore(), event.senderId ?? null, event.scopeKey ?? null);
+      }
+    }
+    pool ??= this.#workingRows(owner ? fields + ', title, summary' : fields);
+    this.hintTask ??= this.db.prepare(`SELECT ${details} FROM tasks WHERE id=?`);
     const known = new Set(pool.map((task) => task.id));
-    for (const id of [replyTask, ...this.threadTasks(event.chatId, event.threadId, event.threadRootId)]) {
+    for (const id of [replyTask, ...threads]) {
       if (!id || known.has(id)) continue;
-      const task = this.get(id);
+      const task = this.hintTask.get(id);
       if (task) { pool.push(task); known.add(id); }
+    }
+    if (!pool.length) return [];
+    // Fetch only the fields used by routing, once per input. Round history
+    // can contain large worker artifacts and must remain in round order.
+    const byTask = new Map();
+    this.routingRounds ??= this.db.prepare(`SELECT task_id, round, origin_chat, origin_thread, requester_id, origin_scope
+      FROM task_rounds WHERE task_id IN (SELECT value FROM json_each(?)) ORDER BY task_id, round`);
+    for (const row of this.routingRounds.all(JSON.stringify(pool.map(task => task.id)))) {
+      if (!byTask.has(row.task_id)) byTask.set(row.task_id, []);
+      byTask.get(row.task_id).push(row);
     }
     for (const task of pool) {
       // Where any of its rounds was asked; who it waits for is its round's.
-      const rounds = this.rounds(task.id);
-      const asked = rounds.length ? rounds : [this.roundOf(task, 1)];
+      const asked = byTask.get(task.id) ?? [this.roundOf(this.get(task.id), 1)];
       const current = asked.find((round) => round.round === task.round) ?? asked.at(-1);
       const sameChat = asked.some((round) => round.origin_chat && round.origin_chat === event.chatId);
       if (!owner && !sameChat && replyTask !== task.id) continue;
-      if (replyTask === task.id) add(task, 'replies to its message', 5);
+      const reasons = [];
+      let weight = 0;
+      if (replyTask === task.id) {
+        reasons.push('replies to its message');
+        weight += 5;
+      }
       if (event.threadId && asked.some((round) => round.origin_chat === event.chatId && round.origin_thread === event.threadId)) {
-        add(task, 'same thread', 4);
+        reasons.push('same thread');
+        weight += 4;
       }
       if (task.status === 'waiting' && current.requester_id === event.senderId && current.origin_scope === event.scopeKey) {
-        add(task, 'waiting for this person', 4);
+        reasons.push('waiting for this person');
+        weight += 4;
       }
-      // Similar words only rank what an exact signal found, or point the
-      // owner across chats; on their own they say nothing.
-      const score = similarity(query, bigrams(`${task.title} ${task.summary}`));
-      if (score > 0.25 && (owner || hits.has(task.id))) add(task, 'similar words', 1);
+      // Only an owner can match on text alone. Other senders need an exact
+      // signal before we read the task's text or tokenize the input.
+      if (!owner && !weight) continue;
+      const candidate = 'title' in task ? task : this.hintTask.get(task.id);
+      query ??= bigrams(event.content);
+      if (similarity(query, this.termsFor(candidate)) > 0.25) {
+        reasons.push('similar words');
+        weight += 1;
+      }
+      if (weight) hits.push({ task: candidate, reasons, weight });
     }
-    // Of equal weight, the task that moved last first: never the oldest live
-    // one ahead of one that ended minutes ago.
-    return [...hits.values()].sort((a, b) => b.weight - a.weight || b.task.updated_at_ms - a.task.updated_at_ms).slice(0, CANDIDATES);
+    // Of equal weight, the task that moved last first.
+    return hits.sort((a, b) => b.weight - a.weight || b.task.updated_at_ms - a.task.updated_at_ms)
+      .slice(0, CANDIDATES).map(hit => owner ? { ...hit, task: this.hintTask.get(hit.task.id) } : hit);
   }
 
   // What a task is doing, as the router needs it to route: working, waiting
@@ -783,7 +867,7 @@ export class TaskManager {
   // is created and says nothing of the rounds since. Whether the input belongs
   // to one is the router's call, made on what the input asks for.
   hintFor(event, options) {
-    const hits = this.candidatesFor(event, options);
+    const hits = this.#rankedTasks(event, options);
     if (hits.length === 0) return '';
     return `[daemon tasks] near this input: ${hits.map(({ task, reasons }) => {
       const asked = this.roundRequest(task);
@@ -794,8 +878,9 @@ export class TaskManager {
   // The start of what a task's current round asked, without the line's metadata.
   roundRequest(task) {
     const round = this.roundOf(task);
-    const row = this.db.prepare(`SELECT text FROM task_inputs WHERE task_id = ? AND round = ? AND role = 'owner'
-      AND handed_back_at_ms IS NULL ORDER BY (seq = ?) DESC, id LIMIT 1`).get(task.id, task.round ?? 1, round.origin_seq ?? -1);
+    this.requestForRound ??= this.db.prepare(`SELECT text FROM task_inputs WHERE task_id = ? AND round = ? AND role = 'owner'
+      AND handed_back_at_ms IS NULL ORDER BY (seq = ?) DESC, id LIMIT 1`);
+    const row = this.requestForRound.get(task.id, task.round ?? 1, round.origin_seq ?? -1);
     // The words after the line's metadata and any leading @mentions.
     const text = oneLine(String(row?.text ?? '').replace(/^\[[^\]]*\]\s*/, '').replace(/@_user_\d+\s*/g, '')).replace(/^(?:@\S+\s+)+/, '').trim();
     return text ? clip(text, HINT_REQUEST_CHARS).replace(/"/g, "'") : '';
@@ -1307,6 +1392,7 @@ export class TaskManager {
   progressOrigin(task) {
     if (!this.progress) return null;
     const origin = this.progress.originFor(this.roundOf(task));
+    if (origin?.chatType === 'group' && this.config.groupPreferences?.hideIntermediateToolNoise) return null;
     return origin && this.allowsPublicCheckpoint(task, origin) ? origin : null;
   }
 
@@ -1797,7 +1883,7 @@ export class TaskManager {
 
   // A round can have several reports while its worker catches up. Prefer
   // outstanding reports, then the last delivery for retries after settlement.
-  checkReportDelivery(taskIds, seqs, scope) {
+  checkReportDelivery(taskIds, seqs, scope, pendingOnly = false) {
     const reports = [];
     const offered = this.db.prepare(`SELECT r.id, d.settled_at_ms, t.origin_seq, t.origin_chat_type FROM task_reports r
       JOIN task_report_deliveries d ON d.report_id = r.id
@@ -1809,7 +1895,7 @@ export class TaskManager {
       for (const round of this.roundsAnswered(id, seqs, scopes)) {
         const rows = offered.all(id, round, scope.convKey, scope.chatId);
         const pending = rows.filter(row => row.settled_at_ms == null);
-        reports.push(...(pending.length ? pending : rows.slice(0, 1)));
+        reports.push(...(pendingOnly || pending.length ? pending : rows.slice(0, 1)));
       }
     }
     this.assertAudienceFresh(reports);

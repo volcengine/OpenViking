@@ -143,6 +143,7 @@ async def test_embed_compat_binds_query_stage_for_embedding_tokens():
     assert summary["tokens"]["stages"]["embed_query"]["embedding"] == {"total": 9}
 
 
+@pytest.mark.usefixtures("telemetry_model_usage_subscriber")
 def test_vlm_base_defaults_operation_tokens_to_vlm_stage():
     class _DummyVLM(VLMBase):
         def get_completion(self, *args, **kwargs):

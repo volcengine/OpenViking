@@ -24,7 +24,7 @@ Preparation required per runtime:
 | **TRAE CLI (TraeX)** | Install a version supporting `app-server` and sign in |
 | **Pi** | Bundled; reuses `~/.pi/agent` model config. Without one, run `ovsa pi` after install and execute `/login` |
 | **OpenCode** | Install 1.x (1.15.7 or later) and sign in; 2.x is not supported yet |
-| **Antigravity** | Install the `agy` CLI and sign in |
+| **Antigravity** | Install the `agy` CLI and sign in. On Windows, refresh instance settings after installing or removing a CLI to check for the command again. Detection does not verify sign-in. |
 | **GitHub Copilot** | Install the `copilot` CLI and run `copilot login` with a signed-in GitHub account |
 | **Factory Droid** | Install `droid` and sign in, or set `FACTORY_API_KEY` |
 | **Qoder** | Install `qoderclicn` (`qodercli` for Qoder Global) and sign in |

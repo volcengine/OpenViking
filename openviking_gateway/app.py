@@ -23,7 +23,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from .capture import SWEEP_SECONDS
 from .client import CALL, CallContext, VikingClient, VikingError
-from .config import PUBLIC_OPENVIKING_URLS, GatewayConfig, normalize_url
+from .config import GatewayConfig
 from .host_metrics import forwarding_trace
 from .kernel import MemoryKernel
 from .management import (
@@ -215,13 +215,6 @@ def create_app(config: GatewayConfig, *, openviking_url: str, vlm_source=None, e
     app.state.stats, app.state.file_sink = stats, file_sink
     app.state.openviking_url = openviking_url.rstrip("/")
     app.state.vlm_source = vlm_source
-    app.state.warnings = (
-        ["public_openviking_without_management_key"]
-        if config.management_api
-        and not config.management_key
-        and normalize_url(openviking_url) in PUBLIC_OPENVIKING_URLS
-        else []
-    )
 
     async def cleanup_loop():
         while True:

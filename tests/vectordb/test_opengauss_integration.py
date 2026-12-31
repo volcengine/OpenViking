@@ -222,7 +222,7 @@ def test_opengauss_context_retrieval_and_mutation_contract():
 
         before = {row["id"]: row for row in adapter.get(["closest", "farther"])}
         with pytest.raises(ValueError, match="negative sparse weights"):
-            adapter.update_data(
+            adapter.upsert(
                 [
                     {"id": "closest", "content": "must not persist"},
                     {"id": "farther", "sparse_vector": {"alpha": -1.0}},
@@ -230,10 +230,10 @@ def test_opengauss_context_retrieval_and_mutation_contract():
             )
         assert {row["id"]: row for row in adapter.get(["closest", "farther"])} == before
 
-        adapter.update_data([{"id": "closest", "content": ""}])
+        adapter.upsert([{"id": "closest", "content": ""}])
         assert adapter.get(["closest"])[0]["content"] == ""
         assert len(adapter.query(sparse_query_vector={"alpha": 1.0}, filter=scope)) == 2
-        adapter.update_data([{"id": "closest", "sparse_vector": {}}])
+        adapter.upsert([{"id": "closest", "sparse_vector": {}}])
         assert [
             row["id"] for row in adapter.query(sparse_query_vector={"alpha": 1.0}, filter=scope)
         ] == ["farther"]

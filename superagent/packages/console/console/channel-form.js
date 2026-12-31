@@ -36,6 +36,7 @@ const PRIVACY_LABELS = localized(() => ({
 
 const ERROR_TEXT = localized(() => ({
   required: t("这一项不能为空。"),
+  invalid_channel_name: t("渠道名称最多 40 个字符，不能包含控制字符。"),
   invalid_email: t("请输入正确的邮箱地址。"),
   email_oauth_unsupported: t("Outlook / Hotmail 仅支持 OAuth 登录，当前暂不支持接入。"),
   email_already_connected: t("这个邮箱已经接入当前实例。"),
@@ -190,6 +191,7 @@ export function createChannelForm({
 
   const formState = {
     channelType: defaultSelected,
+    names: new Map(),
     setPrimary: mode === 'create',
     // Per-channel values kept across switching so users don't lose typing.
     lark: {
@@ -827,6 +829,7 @@ export function createChannelForm({
         channelType: formState.channelType,
         payload: currentPayload(),
         setPrimary: formState.setPrimary,
+        channelName: formState.setPrimary ? '' : formState.names.get(formState.channelType) ?? '',
       });
       if (!alive) return;
       if (response?.flow) {
@@ -931,6 +934,14 @@ export function createChannelForm({
           h('div', { class: 'form-channel-heading' },
             channelLogo(formState.channelType, 'sm'),
             h('h2', {}, t("{0} 配置", selectedInfo.label)))),
+        mode === 'add' && !formState.setPrimary && !noAvailableChannel
+          ? field('channelName', t("渠道名称（可选）"), h('input', {
+            class: 'setup-input', maxlength: 40, autocomplete: 'off', 'aria-label': t("渠道名称（可选）"),
+            value: formState.names.get(formState.channelType) ?? '',
+            placeholder: formState.channelType === 'weixin' ? t("例如，工作微信") : t("留空使用自动名称"),
+            oninput: (event) => formState.names.set(formState.channelType, event.target.value),
+          }), { hint: formState.channelType === 'weixin' ? t("微信不提供个人昵称。留空时显示“微信”。") : null })
+          : null,
         ...renderChannelSpecificFields()),
       primaryOption ? [h('hr', { class: 'form-divider' }), h('div', { class: 'form-section' }, primaryOption)] : null,
       isInsecureRemote() && hasSecretField()

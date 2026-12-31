@@ -93,6 +93,16 @@ class _FakeVikingFS:
             return list(self._tree_entries_by_user.get((parts[1], parts[3]), self._tree_entries))
         raise AssertionError(path)
 
+    async def ls_async(self, path: str, ctx=None, **kwargs):
+        del kwargs
+        return self.ls(path, ctx=ctx)
+
+    async def read_async(
+        self, path: str, offset: int = 0, size: int = -1, stream: bool = False, *, ctx=None
+    ):
+        del offset, size, stream, ctx
+        return self.read(path)
+
     def read(self, path: str):
         with self._read_lock:
             self.read_calls.append(path)

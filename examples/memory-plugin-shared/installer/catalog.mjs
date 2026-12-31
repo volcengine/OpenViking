@@ -52,8 +52,10 @@ export const FLAGS = Object.freeze([
   { names: ["--uninstall"], takes: "none", key: "uninstall", value: true },
   { names: ["--yes", "-y"], takes: "none", key: "yes", value: true, env: ["OPENVIKING_YES"] },
   { names: ["--help", "-h"], takes: "none", key: "help", value: true },
-  // Windows launcher only (install.ps1): install Node without asking.
-  { names: ["--install-node"], takes: "none", key: "installNode", value: true, env: ["OPENVIKING_INSTALL_NODE"], launcherOnly: true },
+  // For the launchers (install.sh, install.ps1); the core accepts it and does nothing with it.
+  // The second names are the earlier ones, still in published commands.
+  { names: ["--with-dependencies", "--install-node"], takes: "none", key: "withDependencies", value: true,
+    env: ["OPENVIKING_WITH_DEPENDENCIES", "OPENVIKING_INSTALL_NODE"], launcherOnly: true },
 ]);
 
 /**

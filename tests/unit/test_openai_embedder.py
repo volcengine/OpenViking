@@ -4,6 +4,8 @@
 
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from openviking.models.embedder import OpenAIDenseEmbedder
 from openviking.observability.events import register_event_subscriber, unregister_event_subscriber
 
@@ -256,9 +258,9 @@ class TestOpenAIDenseEmbedder:
 
         assert result.dense_vector is not None
 
+    @pytest.mark.usefixtures("telemetry_model_usage_subscriber")
     @patch("openviking.models.embedder.openai_embedders.openai.OpenAI")
-    def test_telemetry_called_when_module_available(self, mock_openai_class):
-        """_update_telemetry_token_usage should call telemetry when module is available"""
+    def test_telemetry_called_when_subscriber_is_registered(self, mock_openai_class):
         mock_client = MagicMock()
         mock_openai_class.return_value = mock_client
 
@@ -283,7 +285,7 @@ class TestOpenAIDenseEmbedder:
         mock_telemetry = MagicMock()
 
         with patch(
-            "openviking.models.embedder.openai_embedders.get_current_telemetry",
+            "openviking.telemetry.model_usage.get_current_telemetry",
             return_value=mock_telemetry,
         ):
             result = embedder.embed("Hello world")

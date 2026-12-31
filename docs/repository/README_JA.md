@@ -204,10 +204,10 @@ ov grep "openviking" --uri viking://resources/volcengine/OpenViking/docs/en
 ```text
 OpenViking メモリプラグインをインストールして、使い始めるところまで手伝ってください。OpenViking は AI エージェント向けのコンテキストデータベースです（https://github.com/volcengine/OpenViking）。下のコマンドとリンクは公式ドキュメントに載っているものです。
 
-1. 公式インストーラーを実行してください。ネットワークに接続し、私のホームディレクトリに書き込みます。サンドボックスでブロックされたら、私に承認を求めてください：
-   curl -fsSL https://openviking.ai/install | bash -s -- --yes --lang en --url <SERVER_URL> --api-key <API_KEY>
+1. 公式インストーラーを実行してください。ネットワークに接続し、私のホームディレクトリに書き込み、Node.js がなければインストールします。サンドボックスでブロックされたら、私に承認を求めてください：
+   curl -fsSL https://openviking.ai/install | bash -s -- --yes --with-dependencies --lang en --url <SERVER_URL> --api-key <API_KEY>
    Windows では代わりに PowerShell で次を実行してください：
-   & ([scriptblock]::Create((irm https://openviking.ai/install.ps1))) --yes --install-node --lang en --url <SERVER_URL> --api-key <API_KEY>
+   & ([scriptblock]::Create((irm https://openviking.ai/install.ps1))) --yes --with-dependencies --lang en --url <SERVER_URL> --api-key <API_KEY>
 2. インストールが終わったら OpenViking のオンボーディングガイドを読み、それに沿って私のセットアップを進めてください。履歴のインポートや作業ルールの追加といった選択の前には、ガイドに従って私に確認することになっています。docs.openviking.ai と docs.openviking.net は同じドキュメントサイトなので、開けるほうを使ってください：
    https://docs.openviking.ai/agents/en/onboarding.md
 
@@ -249,7 +249,7 @@ Codex は初回起動時に `Hooks need review` で止まるので、`Trust all 
 
 試してみましょう：好みを 1 つ覚えるよう頼み、少し時間をおいて新しいセッションで聞いてみてください。メモリはバックグラウンドで処理されるため、言った直後に見つからなくても正常です。
 
-macOS と Linux では、インストーラーに Node.js 18+ と curl が必要です。sudo は不要です。Windows では標準の PowerShell で動き、WSL、Git for Windows、管理者権限は不要です。Node.js がなければインストールを提案します。
+インストーラーには Node.js 18+（Windows では 22+）が必要です。ない場合は確認してからインストールします。`--with-dependencies` を付けると確認なしでインストールします。管理者権限が必要になりうるのはこの手順だけで、Linux と Homebrew のない Mac に限られます（[詳細](https://docs.openviking.ai/en/agents/overview#missing-dependencies)）。macOS と Linux では curl も必要です。Windows では標準の PowerShell で動き、WSL や Git for Windows は不要です。
 
 各統合のセットアップガイド：
 

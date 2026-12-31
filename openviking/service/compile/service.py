@@ -4,11 +4,13 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
 import json
 import re
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any, Mapping
 
 import httpx
@@ -23,6 +25,7 @@ from openviking.observability.log_safety import short_hash
 from openviking.pyagfs.exceptions import AGFSInternalError
 from openviking.server.identity import RequestContext, Role
 from openviking.service.compile.memory import MemoryCompileRunner
+from openviking.service.compile.scheduler import TZ, next_slot, now_iso, utc_schedule
 from openviking.service.compile.targets import (
     CompileLifecycle,
     CompileName,
@@ -39,7 +42,6 @@ from openviking.service.external_task.service import (
     CompileDependencyFailure,
     ExternalTaskCancellation,
     ExternalTaskError,
-    ExternalTaskRetryExhaustedError,
     ExternalTaskService,
     ExternalTaskSnapshot,
 )
@@ -305,13 +307,13 @@ class CompileErrorInfo(BaseModel):
 class CompileSessionAccepted(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
-    session_id: str
+    session_id: str = Field(pattern=r"\S")
 
 
 class CompileSessionStatus(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
-    status: str | None = None
+    status: str
     stage: str
     error: CompileErrorInfo | str | None = None
     meta: dict[str, Any] = Field(default_factory=dict)
@@ -437,62 +439,46 @@ class CompileAPIClient:
                 trust_env=not self._endpoint.local,
                 follow_redirects=False,
             ) as client:
-                response = await client.request(
-                    method,
-                    f"{self._endpoint.base_url}{path}",
-                    headers=dict(headers),
-                    json=dict(json),
+                response = await asyncio.wait_for(
+                    client.request(
+                        method,
+                        f"{self._endpoint.base_url}{path}",
+                        headers=dict(headers),
+                        json=dict(json),
+                    ),
+                    timeout=self._endpoint.http_timeout_seconds,
                 )
-        except httpx.RequestError as exc:
-            reason = str(exc).strip() or type(exc).__name__
-            message = f"Failed to reach the compile kernel service: {reason}"
-            raise ExternalTaskError("UNAVAILABLE", message, transient=True) from exc
+        except (httpx.RequestError, asyncio.TimeoutError) as exc:
+            raise CompileDependencyFailure(
+                "UNAVAILABLE", f"Compile Runtime request failed: {path} ({type(exc).__name__})"
+            ) from exc
 
+        # Only creation acknowledges asynchronous acceptance. Other routes return JSON with 200.
+        expected = 202 if path == "/runtime/v1/tasks" else 200
         try:
             body = response.json()
         except ValueError as exc:
-            if response.is_success:
-                raise ExternalTaskError(
-                    "INVALID_RESPONSE", "Compile API returned a non-JSON response", transient=False
+            if response.status_code == expected:
+                raise CompileDependencyFailure(
+                    "INVALID_RESPONSE", "Compile Runtime returned a non-JSON response"
                 ) from exc
             body = {}
-        if response.is_success:
+        if response.status_code == expected:
             return body
 
-        detail = body.get("detail") if isinstance(body, dict) else None
-        error = body.get("error") if isinstance(body, dict) else None
-        source = detail if isinstance(detail, dict) else error if isinstance(error, dict) else {}
-        status = response.status_code
-        runtime_not_found = status == 404 and path in {
-            "/runtime/v1/tasks",
-            "/runtime/v1/tasks/status",
-            "/runtime/v1/tasks/cancel",
-        }
-        if status == 424 or runtime_not_found:
-            request_id = (
-                body.get("request_id") if isinstance(body, dict) else None
-            ) or headers.get("X-Tt-Logid")
-            detail_message = source.get("message") or (detail if isinstance(detail, str) else None)
-            default_message = (
-                "Compile Runtime resource not found"
-                if runtime_not_found
-                else "Compile dependency failed"
-            )
-            reason = f"HTTP {status} {path}: {detail_message or default_message}"
-            if request_id and str(request_id) not in reason:
-                reason += f" (request_id={request_id})"
-            default_code = "NOT_FOUND" if runtime_not_found else "CompileDependencyFailed"
-            raise CompileDependencyFailure(
-                str(source.get("code") or default_code), reason, http_status=status
-            )
-        default_code = "UNAVAILABLE" if response.status_code >= 500 else "INVALID_ARGUMENT"
-        code = str(source.get("code") or default_code)
-        message = str(source.get("message") or detail or error or "Compile API request failed")
-        raise ExternalTaskError(
-            code,
-            message,
-            transient=response.status_code in {408, 425, 429} or response.status_code >= 500,
-            http_status=status,
+        envelope = body if isinstance(body, dict) else {}
+        detail = envelope.get("detail")
+        error = detail if isinstance(detail, dict) else envelope.get("error")
+        error = error if isinstance(error, dict) else {}
+        message = error.get("message") or (detail if isinstance(detail, str) else None)
+        reason = f"HTTP {response.status_code} {path}: {message or 'Compile dependency failed'}"
+        request_id = envelope.get("request_id") or headers.get("X-Tt-Logid")
+        if request_id and str(request_id) not in reason:
+            reason += f" (request_id={request_id})"
+        raise CompileDependencyFailure(
+            str(error.get("code") or "CompileDependencyFailed"),
+            reason,
+            http_status=response.status_code,
         )
 
     @staticmethod
@@ -500,16 +486,14 @@ class CompileAPIClient:
         try:
             return model.model_validate(body)
         except ValidationError as exc:
-            raise ExternalTaskError(
-                "INVALID_RESPONSE",
-                f"Compile API returned an invalid response: {exc}",
-                transient=False,
+            raise CompileDependencyFailure(
+                "INVALID_RESPONSE", "Compile Runtime returned an invalid response"
             ) from exc
 
 
 def _config_revision(record: Mapping[str, Any]) -> str:
     """Cover execution inputs and scheduling settings, excluding run progress and timestamps."""
-    settings = (execution_signature(record), record["auto_update"], record["update_schedule"])
+    settings = (execution_signature(record), record["auto_update"], utc_schedule(record))
     return hashlib.sha256(json.dumps(settings, sort_keys=True).encode()).hexdigest()
 
 
@@ -649,10 +633,6 @@ class CompileService:
         self, record: dict[str, Any], ctx: RequestContext, auto_update: bool, schedule: dict | None
     ) -> None:
         """Validate credentials and calculate the first future slot without submitting work."""
-        from datetime import datetime
-
-        from openviking.service.compile.scheduler import TZ, next_slot
-
         changed = auto_update != record["auto_update"] or schedule != record["update_schedule"]
         if auto_update:
             if schedule is None:
@@ -906,7 +886,7 @@ class CompileService:
                 compile_name=compile_name,
                 owner_user_id=record["execution_context"]["owner_user_id"],
                 auto_update=record["auto_update"],
-                update_schedule=record["update_schedule"],
+                update_schedule=utc_schedule(record),
                 input_signature=execution_signature(record),
             )
 
@@ -943,13 +923,9 @@ class CompileService:
         task: TaskRecord,
         snapshot: ExternalTaskSnapshot,
     ) -> ExternalTaskSnapshot:
-        """Finalize local output and skip archival after a Runtime session 404."""
+        """Attempt archival before local settlement so cancellation can still roll back output."""
         session_id = task.auth.get("external_task_id")
-        if (
-            session_id
-            and snapshot.status in _TERMINAL_STATUSES
-            and task.meta.get("compile_runtime_http_status") != 404
-        ):
+        if session_id and snapshot.status in _TERMINAL_STATUSES:
             try:
                 await self._client().archive(
                     session_id,
@@ -961,16 +937,15 @@ class CompileService:
                         task.meta.get("request"), task.auth.get("external_request_private")
                     ),
                 )
-            except ExternalTaskError as exc:
-                logger.info(
-                    "compile session archive failed session_hash=%s error_code=%s",
+            except Exception as exc:
+                logger.warning(
+                    "Compile session archive failed session_hash=%s error_type=%s",
                     short_hash(str(session_id)),
-                    exc.code,
-                    extra={"degraded": True},
+                    type(exc).__name__,
                 )
-        if self._lifecycle is None:
-            return snapshot
-        return await self._lifecycle.on_finish(task, snapshot)
+        if self._lifecycle is not None:
+            return await self._lifecycle.on_finish(task, snapshot)
+        return snapshot
 
     @staticmethod
     def submission_meta(_external_task_id: str) -> dict[str, Any]:
@@ -1050,53 +1025,32 @@ class CompileService:
         connection: Mapping[str, Any],
         failure: Exception | None,
     ) -> ExternalTaskCancellation:
-        """Recover an uncertain Compile submission, then stop its Runtime session."""
+        """Interrupt a known session once. Remote cleanup cannot change the local outcome."""
+        measured = {}
+        if external_task_id:
+            try:
+                remote = await self.cancel(
+                    external_task_id, connection, payload=payload, private_payload=private_payload
+                )
+                meta = remote.meta or {}
+                measured = {key: meta[key] for key in ("token_usage", "model_id") if meta.get(key)}
+            except Exception as exc:
+                logger.warning(
+                    "Compile session cancellation failed session_hash=%s error_type=%s",
+                    short_hash(external_task_id),
+                    type(exc).__name__,
+                )
         outcome = (
             ExternalTaskSnapshot(
                 status="failed",
+                meta=measured,
                 error_code=getattr(failure, "code", None) or "INTERNAL",
                 error_message=str(failure) or type(failure).__name__,
             )
             if failure is not None
-            else ExternalTaskSnapshot(status="cancelled")
+            else ExternalTaskSnapshot(status="cancelled", meta=measured)
         )
-        rejected = (
-            task.stage == "submitting"
-            and isinstance(failure, ExternalTaskError)
-            and not isinstance(failure, ExternalTaskRetryExhaustedError)
-            and not failure.transient
-            and (
-                failure.http_status in {401, 403}
-                or failure.code
-                in {
-                    "INVALID_ARGUMENT",
-                    "NOT_FOUND",
-                    "PERMISSION_DENIED",
-                    "UNAUTHENTICATED",
-                    "OperationConflict",
-                }
-            )
-        )
-        if external_task_id is None and (task.stage in {None, "queued"} or rejected):
-            return ExternalTaskCancellation(None, outcome)
-        if external_task_id is None:
-            external_task_id = await self.submit(
-                task.task_id,
-                payload,
-                private_payload,
-                connection,
-            )
-        snapshot = await self.cancel(
-            external_task_id,
-            connection,
-            payload=payload,
-            private_payload=private_payload,
-        )
-        return ExternalTaskCancellation(
-            external_task_id,
-            snapshot,
-            terminal_snapshot=outcome if failure is not None else None,
-        )
+        return ExternalTaskCancellation(external_task_id, outcome)
 
     # ---------- saved configurations and run history ----------
 
@@ -1136,15 +1090,19 @@ class CompileService:
             "instruction",
             "args",
             "auto_update",
-            "update_schedule",
             "task_first_create_time",
             "last_run_time",
-            "last_triggered_slot",
-            "next_triggered_slot",
+            "last_task_id",
+            "last_task_status",
         )
         return {
             "compile_name": compile_name,
             "revision": _config_revision(record),
+            "update_schedule": utc_schedule(record),
+            **{
+                key: now_iso(datetime.fromisoformat(record[key])) if record[key] else None
+                for key in ("last_triggered_slot", "next_triggered_slot")
+            },
             **{key: record[key] for key in fields},
         }
 
@@ -1202,9 +1160,12 @@ class CompileService:
                 raise InvalidArgumentError(
                     "Use top-level scheduling fields when updating a configuration"
                 )
+            # Without a next slot, the saved rule's UTC offset is unknown.
+            if body.auto_update and not record["auto_update"] and body.update_schedule is None:
+                raise InvalidArgumentError("Provide a UTC update_schedule to enable auto_update")
+            saved_schedule = utc_schedule(record)
             args.update(
-                auto_update=body.auto_update,
-                update_schedule=body.update_schedule or record["update_schedule"],
+                auto_update=body.auto_update, update_schedule=body.update_schedule or saved_schedule
             )
             inputs = CompileInputs.model_validate(
                 {
@@ -1261,14 +1222,23 @@ class CompileService:
                 )
             else:
                 replacement["execution_context"].pop("private_args", None)
-            for field in ("task_first_create_time", "last_run_time"):
+            for field in (
+                "task_first_create_time",
+                "last_run_time",
+                "last_task_id",
+                "last_task_status",
+            ):
                 replacement[field] = record[field]
-            if (record["auto_update"], record["update_schedule"]) == (
+            if (record["auto_update"], saved_schedule) == (
                 replacement["auto_update"],
                 replacement["update_schedule"],
             ):
-                for field in ("last_triggered_slot", "next_triggered_slot"):
-                    replacement[field] = record[field]
+                # Task lookup depends on the original slot string.
+                replacement["last_triggered_slot"] = record["last_triggered_slot"]
+                due = record["next_triggered_slot"]
+                replacement["next_triggered_slot"] = (
+                    now_iso(datetime.fromisoformat(due)) if due else None
+                )
             # A new output directory invalidates the old target's incremental baseline.
             replacement["progress"] = {} if target != record["to"] else record["progress"]
             if self._scheduler is not None:
@@ -1563,22 +1533,7 @@ class CompileService:
 
     @staticmethod
     def _snapshot(task: CompileSessionStatus) -> ExternalTaskSnapshot:
-        status = (task.status or "").strip().lower()
-        if not status:
-            normalized_stage = task.stage.strip().lower().replace(" ", "")
-            if "cancelled" in normalized_stage or "canceled" in normalized_stage:
-                status = "cancelled"
-            elif task.error is not None or any(
-                marker in normalized_stage for marker in ("failed", "error")
-            ):
-                status = "failed"
-            elif any(
-                marker in normalized_stage
-                for marker in ("completed", "succeeded", "success", "finished")
-            ):
-                status = "completed"
-            else:
-                status = "running"
+        status = task.status.strip().lower()
         if status in _ACTIVE_STATUSES:
             status = "running"
         elif status == "cancelling":
@@ -1603,11 +1558,7 @@ class CompileService:
             status=status,
             stage=task.stage,
             result=task.result,
-            meta={
-                key: value
-                for key, value in task.meta.items()
-                if key != "compile_runtime_http_status"
-            },
+            meta={key: value for key, value in task.meta.items() if key != "error_code"},
             error_code=error_code,
             error_message=error_message,
         )

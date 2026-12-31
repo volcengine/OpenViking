@@ -99,11 +99,11 @@ test("the proxy fills session_history's session from the call's _meta.sessionId"
   assert.equal(fill({ name: "session_history" }), "");
 });
 
-test("the packaged skills shared with examples/skills stay byte-identical", () => {
+test("the packaged skills shared with examples/skills/en stay byte-identical", () => {
   for (const skill of ["ov-experience-memory", "openviking-skills"]) {
     assert.equal(
       readFileSync(join(fromManifest(manifest.skills), skill, "SKILL.md"), "utf-8"),
-      readFileSync(join(repoRoot, "examples", "skills", skill, "SKILL.md"), "utf-8"),
+      readFileSync(join(repoRoot, "examples", "skills", "en", skill, "SKILL.md"), "utf-8"),
       skill,
     );
   }

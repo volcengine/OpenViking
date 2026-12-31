@@ -175,8 +175,8 @@ Agent 对每条返回规则应执行：
 
 - **VikingBot**：连接 OpenViking 后内置按需调用的 `openviking_rule_search` 工具（Beta），见 [VikingBot](../agents/vikingbot.md)。
 - **其他 Agent**：可结合 HTTP API / Python HTTP SDK 安装配套 Skill（将完整目录放入 Agent 的 Skills 目录）：
-  - [add-rules](https://github.com/volcengine/OpenViking/tree/main/examples/skills/add-rules) — 准备来源、编译并检查产物。
-  - [openviking-rule-search](https://github.com/volcengine/OpenViking/tree/main/examples/skills/openviking-rule-search) — 构造 `task_context`、召回并逐条核验规则。
+  - [add-rules](https://github.com/volcengine/OpenViking/tree/main/examples/skills/zh/add-rules) — 准备来源、编译并检查产物。
+  - [openviking-rule-search](https://github.com/volcengine/OpenViking/tree/main/examples/skills/zh/openviking-rule-search) — 构造 `task_context`、召回并逐条核验规则。
 
 ## 相关文档
 

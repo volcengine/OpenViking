@@ -26,7 +26,9 @@ from openviking.utils.media_limits import (
 from openviking.utils.path_safety import sanitize_relative_viking_path
 from vikingbot.agent.tools.base import MultimodalToolResult, Tool, ToolContext
 from vikingbot.openviking_mount.ov_server import VikingClient
+from vikingbot.openviking_mount.session_state import make_openviking_storage_session_id
 from vikingbot.utils.image_format import sniff_image_format
+from vikingbot.utils.session_paths import is_windows_safe_path_component
 
 if TYPE_CHECKING:
     from vikingbot.config.schema import Config
@@ -1145,9 +1147,14 @@ class VikingMemoryCommitTool(OVFileTool):
             if not actor_peer_id:
                 return "Error: peer id is required for OpenViking memory commit."
             source_session_id = tool_context.session_key.safe_name()
+            storage_prefix = (
+                source_session_id
+                if is_windows_safe_path_component(source_session_id)
+                else make_openviking_storage_session_id(source_session_id)
+            )
             commit_seq = next(self._memory_commit_counter)
             timestamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
-            session_id = f"{source_session_id}__memory_commit__{timestamp}__{commit_seq:04d}"
+            session_id = f"{storage_prefix}__memory_commit__{timestamp}__{commit_seq:04d}"
             result = await client.commit(session_id, messages, peer_id=actor_peer_id)
             session_id = (
                 result.get("session_id", session_id) if isinstance(result, dict) else session_id

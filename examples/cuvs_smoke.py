@@ -108,7 +108,7 @@ def main(algorithm: str, dtype: str) -> None:
             for concurrent_result in concurrent_results
         )
 
-        collection.update_data(
+        collection.upsert_data(
             [
                 {
                     "id": "b",

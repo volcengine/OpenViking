@@ -39,7 +39,6 @@ from openviking.parse.parsers.media.constants import (
 from openviking.parse.temp import get_parser_download_temp_dir
 from openviking.utils import is_code_hosting_blob_url
 from openviking.utils.exceptions import error_code_from_http_status
-from openviking.utils.network_guard import build_httpx_request_validation_hooks
 from openviking_cli.exceptions import (
     DeadlineExceededError,
     InvalidArgumentError,
@@ -212,19 +211,12 @@ class URLTypeDetector:
         # === Step 2: Send HEAD request for headers ===
         try:
             httpx = lazy_import("httpx")
-            client_kwargs = {
-                "timeout": timeout if timeout is not None else self.timeout,
-                "follow_redirects": True,
-            }
-            event_hooks = build_httpx_request_validation_hooks(request_validator)
-            if event_hooks:
-                client_kwargs["event_hooks"] = event_hooks
-                client_kwargs["trust_env"] = False
-
             client = create_parser_httpx_client(
                 ParserNetworkContext(ParserNetworkOperation.HTTP_RESOURCE, url),
                 client_cls=httpx.AsyncClient,
-                **client_kwargs,
+                request_validator=request_validator,
+                timeout=timeout if timeout is not None else self.timeout,
+                follow_redirects=True,
             )
             async with client as active_client:
                 response = await active_client.head(url, headers=headers)
@@ -590,19 +582,12 @@ class HTTPAccessor(DataAccessor):
 
         try:
             # Download content
-            client_kwargs = {
-                "timeout": self.timeout,
-                "follow_redirects": True,
-            }
-            event_hooks = build_httpx_request_validation_hooks(request_validator)
-            if event_hooks:
-                client_kwargs["event_hooks"] = event_hooks
-                client_kwargs["trust_env"] = False
-
             client = create_parser_httpx_client(
                 ParserNetworkContext(ParserNetworkOperation.HTTP_RESOURCE, url),
                 client_cls=httpx.AsyncClient,
-                **client_kwargs,
+                request_validator=request_validator,
+                timeout=self.timeout,
+                follow_redirects=True,
             )
             async with client as active_client:
                 headers = self._request_headers(tos_signature, tos_access)

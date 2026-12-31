@@ -115,7 +115,7 @@ export function reviewLookup(h, select, value = '') {
   return form;
 }
 
-export function createReviewCasePage({ h, errorText, select, channelLabel }) {
+export function createReviewCasePage({ h, errorText, select, channelLabel, agentName }) {
   return function reviewPage({ identity, instance, alive, scopeLabel, topicLabel, senderLabel, onLoad, initialResult, expectedSeq, inline = false }) {
     const initial = identity?.value && (identity.kind === 'seq' ? { seq: identity.value }
       : identity.kind === 'task' ? { task: identity.value, round: identity.round } : null);
@@ -152,7 +152,7 @@ export function createReviewCasePage({ h, errorText, select, channelLabel }) {
     function referenceLine(record) {
       const ref = record.seq != null ? t("输入 #") + record.seq
         : record.id != null ? record.source + ' #' + record.id : record.messageId;
-      const speaker = record.source === 'outbox' ? t("Vika 外发") : record.sender || record.senderId || record.senderType || t("发言者未知");
+      const speaker = record.source === 'outbox' ? agentName(current?.scope?.connector) : record.sender || record.senderId || record.senderType || t("发言者未知");
       return h('div', { class: 'review-message-line' }, h('strong', {}, speaker),
         h('time', {}, instant(record.knownAt || record.at)), ref && metaCode(ref),
         record.filterReason && chip(record.filterReason), record.listen === 'held' && chip(t("监听暂留")),

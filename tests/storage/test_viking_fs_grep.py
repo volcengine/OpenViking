@@ -1,6 +1,7 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
 
+import asyncio
 import threading
 import time
 from types import SimpleNamespace
@@ -27,7 +28,40 @@ from tests.utils.mock_agfs import MockLocalAGFS
 
 
 class _DummyAgfs:
-    pass
+    async def read_async(self, path, offset=0, size=-1, stream=False, *, ctx=None):
+        return await asyncio.to_thread(self.read, path, offset, size)
+
+    async def cat_async(self, path, offset=0, size=-1, stream=False, *, ctx=None):
+        return await self.read_async(path, offset=offset, size=size, stream=stream, ctx=ctx)
+
+    async def write_async(self, path, data, max_retries=3, *, ctx=None):
+        return await asyncio.to_thread(self.write, path, data)
+
+    async def stat_async(self, path, *, ctx=None):
+        return await asyncio.to_thread(self.stat, path)
+
+    async def mkdir_async(self, path, mode="755", *, ctx=None):
+        return await asyncio.to_thread(self.mkdir, path, mode)
+
+    async def ensure_parent_dirs_async(self, path, mode="755", *, ctx=None):
+        return await asyncio.to_thread(self.ensure_parent_dirs, path, mode)
+
+
+@pytest.mark.asyncio
+async def test_indexed_grep_zero_limit_is_unlimited_for_native_binding(monkeypatch, fs):
+    uri = "viking://resources/a.txt"
+    ctx = RequestContext(user=UserIdentifier("acc", "user"), role=Role.ROOT)
+    path = fs._uri_to_path(uri, ctx=ctx)
+    native = AsyncMock(
+        side_effect=lambda *args, node_limit, **kwargs: {
+            "matches": [{"file": path, "line": 1, "content": "hit"}] if node_limit is None else [],
+            "files_scanned": int(node_limit is None),
+        }
+    )
+    monkeypatch.setattr(fs._async_agfs, "grep_files", native)
+    result = await fs._grep_in_files([uri], "hit", False, 0, ctx)
+    assert result["count"] == result["files_scanned"] == 1
+    assert result["matches"][0]["uri"] == uri
 
 
 @pytest.mark.asyncio

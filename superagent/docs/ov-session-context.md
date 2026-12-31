@@ -121,6 +121,15 @@ file in OpenViking changed only on the owner's request; the owner's
 standing rules are the owner's preferences. Sessions created before this
 kept the server's default policy until `/new`.
 Native reasoning and arbitrary tool results are not session archives.
+
+When delivery of an agent's inline Lark card succeeds, the same outbound
+journal row carries up to 4,000 characters of visible text for handoff and OV
+sync. This includes titles, Markdown, nested panels and supported table cells
+in one language. Callback values, image keys and local paths stay out. Cards
+without readable text and uncertain deliveries keep the placeholder. Previously
+synced messages are not backfilled. The outbox summary and delivery key do
+not change.
+
 An outbound row still `PENDING` holds the sync cursor until it settles; a
 handoff prepared meanwhile carries the rows before it.
 

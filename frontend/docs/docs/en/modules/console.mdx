@@ -62,6 +62,8 @@ The stylesheet includes the CommandConsole and VikingBot styles. For the Provide
 
 The panel opens in conversation mode. Switch to Terminal, run `ov ls viking://resources/demo` or `ov read viking://resources/demo/notes.md`, and click a resource link to see the URI that `onOpenUri` receives below the panel.
 
+Run `ov overview viking://resources/demo` and click a link in the result. The terminal displays relative links as full Viking URIs. For a file, it resolves links against the parent directory. If the resource type is unavailable, relative links stay as plain text and absolute links still work. Reading `.overview.md` with `ov read` uses its parent directory directly.
+
 ```tsx file="../../_demos/console-basic.tsx" preview
 
 ```

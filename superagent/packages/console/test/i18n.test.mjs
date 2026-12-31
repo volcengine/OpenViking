@@ -20,7 +20,7 @@ test('console messages have English copy with the same interpolation slots', asy
     assert.ok(translation.trim(), source);
     assert.deepEqual(slots(translation), slots(source), source);
   }
-  for (const file of ['console.js', 'channel-card.js', 'worker-profiles.js', 'activity-card.js', 'activity-inspector.js', 'task-history-drawer.js', 'session-transcript.js', 'session-feed.js', 'quality.js', 'quality-dates.js', 'quality-history.js', 'quality-context.js', 'quality-history-timeline.js', 'quality-settings.js', 'service.js', 'setup.js', 'channel-form.js', 'channel-add.js', 'instance-new.js', 'router-feedback.js', 'router-review.js', 'review-cases.js', 'router-input.js', 'trace-debug.js']) {
+  for (const file of ['console.js', 'channel-card.js', 'settings-channels.js', 'worker-profiles.js', 'governance.js', 'activity-card.js', 'activity-inspector.js', 'task-history-drawer.js', 'session-transcript.js', 'session-feed.js', 'quality.js', 'quality-dates.js', 'quality-history.js', 'quality-context.js', 'quality-history-timeline.js', 'quality-settings.js', 'service.js', 'setup.js', 'channel-form.js', 'channel-add.js', 'instance-new.js', 'router-feedback.js', 'router-review.js', 'review-cases.js', 'router-input.js', 'trace-debug.js']) {
     const source = await readFile(new URL('../console/' + file, import.meta.url), 'utf8');
     for (const [, , message] of source.matchAll(/\bt\((["'])(.*?)\1/g)) {
       assert.ok(Object.hasOwn(english, message), file + ': ' + message);
@@ -59,4 +59,13 @@ test('language changes refresh existing labels and format Router feedback withou
   } finally {
     setLanguage(initial);
   }
+});
+
+test('group behavior describes verified final parts without exposing a second reply preference', async () => {
+  const ui = await readFile(new URL('../console/governance.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(ui, /preferReactionAck|轻量确认优先用表情回复/);
+  assert.equal(Object.hasOwn(english, '轻量确认优先用表情回复'), false);
+  const description = Object.keys(english).find(key => key.includes('群内只发最终结果'));
+  assert.ok(description && ui.includes(description) && description.includes('已核验'));
+  assert.match(english[description], /verified parts/);
 });
