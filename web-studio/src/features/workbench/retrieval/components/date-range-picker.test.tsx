@@ -49,6 +49,11 @@ describe('DateRangePicker', () => {
     expect(screen.getByRole('button', { name: 'Last 7 days' })).toBeDefined()
 
     fireEvent.click(screen.getByRole('button', { name: 'Last 7 days' }))
+    fireEvent.change(screen.getByLabelText('End date'), {
+      target: { value: '2026-07-26' },
+    })
+    expect(screen.getByRole('button', { name: '… → 2026-07-26' })).toBeDefined()
+
     fireEvent.change(screen.getByLabelText('Start date'), {
       target: { value: '2026-07-01' },
     })
