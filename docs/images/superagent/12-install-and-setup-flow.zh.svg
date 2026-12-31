@@ -55,7 +55,7 @@
 <polygon points="1092.0,483.0 1083.0,487.7 1083.0,478.3" fill="#3370FF"/>
 <rect x="1094" y="416" width="306" height="134" rx="10" fill="#FFFFFF" stroke="#1D9358" stroke-width="1.8"/>
 <text x="1247.0" y="457.325" font-size="14.5" font-weight="700" fill="#1F2329" text-anchor="middle">剩下的它自己做</text>
-<text x="1247.0" y="478.325" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">选好并更新编程 Agent</text>
+<text x="1247.0" y="478.325" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">选一个已登录的编程 Agent</text>
 <text x="1247.0" y="496.825" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">启动实例，设为开机自启</text>
 <text x="1247.0" y="515.325" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">机器人打招呼，回一句即接通</text>
 <rect x="68" y="568" width="1344" height="46" rx="10" fill="#FFFFFF" stroke="#E5E6EB" stroke-width="1.2"/>
