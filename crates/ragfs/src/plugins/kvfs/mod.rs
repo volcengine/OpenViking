@@ -210,21 +210,34 @@ impl FileSystem for KVFileSystem {
                     }
                     WriteFlag::Append => {
                         // Bytes is immutable/refcounted; appending requires a new buffer.
-                        let mut merged = entry.value.to_vec();
-                        merged.extend_from_slice(&data);
-                        entry.value = bytes::Bytes::from(merged);
+                        if entry.value.is_empty() {
+                            entry.value = data;
+                        } else {
+                            let mut merged = Vec::with_capacity(entry.value.len() + data_len);
+                            merged.extend_from_slice(&entry.value);
+                            merged.extend_from_slice(&data);
+                            entry.value = bytes::Bytes::from(merged);
+                        }
                     }
                     WriteFlag::None => {
                         let offset = offset as usize;
-                        let end = offset + data_len;
-                        let mut updated = entry.value.to_vec();
-
-                        if end > updated.len() {
-                            updated.resize(end, 0);
+                        let old = entry.value.as_ref();
+                        if offset == 0 && data_len >= old.len() {
+                            entry.value = data;
+                        } else {
+                            let end = offset + data_len;
+                            let new_len = std::cmp::max(old.len(), end);
+                            let mut updated = Vec::with_capacity(new_len);
+                            updated.extend_from_slice(&old[..offset.min(old.len())]);
+                            if offset > old.len() {
+                                updated.resize(offset, 0);
+                            }
+                            updated.extend_from_slice(&data);
+                            if end < old.len() {
+                                updated.extend_from_slice(&old[end..]);
+                            }
+                            entry.value = bytes::Bytes::from(updated);
                         }
-
-                        updated[offset..end].copy_from_slice(&data);
-                        entry.value = bytes::Bytes::from(updated);
                     }
                 }
 
@@ -413,10 +426,18 @@ impl FileSystem for KVFileSystem {
         match store.get_mut(&key) {
             Some(entry) => {
                 let target = size as usize;
-                if target <= entry.value.len() {
-                    entry.value = entry.value.slice(0..target);
-                } else {
-                    let mut resized = entry.value.to_vec();
+                if target == 0 {
+                    entry.value = bytes::Bytes::new();
+                } else if target < entry.value.len() {
+                    // Avoid pinning a large original payload when keeping only a small prefix.
+                    entry.value = if target.saturating_mul(2) < entry.value.len() {
+                        bytes::Bytes::copy_from_slice(&entry.value[..target])
+                    } else {
+                        entry.value.slice(0..target)
+                    };
+                } else if target > entry.value.len() {
+                    let mut resized = Vec::with_capacity(target);
+                    resized.extend_from_slice(&entry.value);
                     resized.resize(target, 0);
                     entry.value = bytes::Bytes::from(resized);
                 }

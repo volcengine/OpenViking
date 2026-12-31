@@ -297,22 +297,34 @@ impl FileSystem for MemFileSystem {
                     }
                     WriteFlag::Append => {
                         // Bytes is immutable/refcounted; appending requires a new buffer.
-                        let mut merged = entry.data.to_vec();
-                        merged.extend_from_slice(&data);
-                        entry.data = bytes::Bytes::from(merged);
+                        if entry.data.is_empty() {
+                            entry.data = data;
+                        } else {
+                            let mut merged = Vec::with_capacity(entry.data.len() + data_len);
+                            merged.extend_from_slice(&entry.data);
+                            merged.extend_from_slice(&data);
+                            entry.data = bytes::Bytes::from(merged);
+                        }
                     }
                     WriteFlag::None => {
                         let offset = offset as usize;
-                        let end = offset + data_len;
-                        let mut updated = entry.data.to_vec();
-
-                        // Extend if necessary
-                        if end > updated.len() {
-                            updated.resize(end, 0);
+                        let old = entry.data.as_ref();
+                        if offset == 0 && data_len >= old.len() {
+                            entry.data = data;
+                        } else {
+                            let end = offset + data_len;
+                            let new_len = std::cmp::max(old.len(), end);
+                            let mut updated = Vec::with_capacity(new_len);
+                            updated.extend_from_slice(&old[..offset.min(old.len())]);
+                            if offset > old.len() {
+                                updated.resize(offset, 0);
+                            }
+                            updated.extend_from_slice(&data);
+                            if end < old.len() {
+                                updated.extend_from_slice(&old[end..]);
+                            }
+                            entry.data = bytes::Bytes::from(updated);
                         }
-
-                        updated[offset..end].copy_from_slice(&data);
-                        entry.data = bytes::Bytes::from(updated);
                     }
                 }
 
@@ -556,10 +568,18 @@ impl FileSystem for MemFileSystem {
             Some(entry) if entry.is_dir => Err(Error::IsADirectory(normalized)),
             Some(entry) => {
                 let target = size as usize;
-                if target <= entry.data.len() {
-                    entry.data = entry.data.slice(0..target);
-                } else {
-                    let mut resized = entry.data.to_vec();
+                if target == 0 {
+                    entry.data = bytes::Bytes::new();
+                } else if target < entry.data.len() {
+                    // Avoid pinning a large original payload when keeping only a small prefix.
+                    entry.data = if target.saturating_mul(2) < entry.data.len() {
+                        bytes::Bytes::copy_from_slice(&entry.data[..target])
+                    } else {
+                        entry.data.slice(0..target)
+                    };
+                } else if target > entry.data.len() {
+                    let mut resized = Vec::with_capacity(target);
+                    resized.extend_from_slice(&entry.data);
                     resized.resize(target, 0);
                     entry.data = bytes::Bytes::from(resized);
                 }

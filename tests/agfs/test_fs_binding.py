@@ -93,6 +93,10 @@ class TestVikingFSBindingLocal:
         await client.write(view_path, memoryview(b"view-payload"))
         assert await client.read(view_path) == b"view-payload"
 
+        sliced_view_path = f"{base}/sliced-view.bin"
+        await client.write(sliced_view_path, memoryview(b"01234567")[::2])
+        assert await client.read(sliced_view_path) == b"0246"
+
     async def test_meta_and_search_async_bindings_round_trip(self, viking_fs_binding_instance):
         client = viking_fs_binding_instance._async_agfs
         base = f"/local/default/temp/async_meta_{uuid.uuid4().hex}"

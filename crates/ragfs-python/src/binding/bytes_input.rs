@@ -32,12 +32,20 @@ unsafe impl Send for PyBytesOwner {}
 
 /// Extract a write payload as `Bytes`, avoiding a copy for immutable Python bytes.
 ///
-/// Mutable buffers such as `bytearray` and `memoryview` are copied at call time so
-/// an async write observes a snapshot even if Python mutates the buffer before the
-/// write completes.
+/// `memoryview` is materialized through CPython's native `tobytes()` instead
+/// of a per-byte Python iterator. Other mutable buffers such as `bytearray` are
+/// copied at call time so an async write observes a snapshot even if Python
+/// mutates the buffer before the write completes.
 fn extract_write_bytes(data: &Bound<'_, PyAny>) -> PyResult<bytes::Bytes> {
     if let Ok(bytes) = data.cast::<PyBytes>() {
         return Ok(bytes::Bytes::from_owner(PyBytesOwner::new(bytes)));
+    }
+    if data.cast::<pyo3::types::PyMemoryView>().is_ok() {
+        // Snapshot the view into a fresh immutable bytes object first; the
+        // buffer protocol is unavailable under the abi3-py310 limited API.
+        let snapshot = data.call_method0("tobytes")?;
+        let snapshot = snapshot.cast::<PyBytes>()?;
+        return Ok(bytes::Bytes::from_owner(PyBytesOwner::new(snapshot)));
     }
     let copied: Vec<u8> = data.extract()?;
     Ok(bytes::Bytes::from(copied))
