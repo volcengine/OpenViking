@@ -283,7 +283,7 @@ async def test_initialized_manager_preserves_middleware_for_each_new_queue(tmp_p
             raise AssertionError("mutating the caller's list changed the queue middleware")
 
     client = create_agfs_client(
-        RagfsBindingConfig(agfs=AGFSConfig(path=str(tmp_path), backend="memory"))
+        RagfsBindingConfig(agfs=AGFSConfig(path=str(tmp_path), backend="local"))
     )
     monkeypatch.setattr(queue_module, "_instance", None)
     try:

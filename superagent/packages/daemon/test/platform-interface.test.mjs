@@ -40,6 +40,25 @@ test('console and upgrade availability follow independent platform policies', ()
   }
 });
 
+test('file replacement retries require both platform support and a caller-approved error code', () => {
+  const denied = Object.assign(new Error('denied'), { code: 'EPERM' });
+  const busy = Object.assign(new Error('busy'), { code: 'EBUSY' });
+  const codes = Object.freeze(['EBUSY', 'EPERM']);
+  assert.equal(windows.supportsFileReplaceRetry, true);
+  assert.equal(windows.isRetryableFileReplace(denied, codes), true);
+  assert.equal(windows.isRetryableFileReplace(busy, codes), true);
+  assert.equal(windows.isRetryableFileReplace(busy, ['EPERM']), false);
+  assert.equal(windows.isRetryableFileReplace(denied, []), false);
+  assert.equal(windows.isRetryableFileReplace(denied, 'EPERM'), false);
+  assert.equal(windows.isRetryableFileReplace(null, codes), false);
+  assert.equal(windows.isRetryableFileReplace({}, codes), false);
+  for (const platform of [posix, termux]) {
+    assert.equal(platform.supportsFileReplaceRetry, false);
+    assert.equal(platform.isRetryableFileReplace(denied, codes), false);
+    assert.equal(platform.isRetryableFileReplace(busy, codes), false);
+  }
+});
+
 test('file mode enforcement is a platform property: posix enforces it, win32 does not', () => {
   assert.equal(posix.supportsFileModes, true);
   assert.equal(windows.supportsFileModes, false);

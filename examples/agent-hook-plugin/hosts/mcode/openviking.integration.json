@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "openviking-memory",
-  "version": "1.0.12",
+  "version": "1.0.13",
   "clients": [
     "mcode"
   ],

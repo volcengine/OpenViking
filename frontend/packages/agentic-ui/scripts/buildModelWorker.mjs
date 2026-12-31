@@ -8,16 +8,17 @@ import { createRsbuild } from "@rsbuild/core";
 
 const packageRoot = fileURLToPath(new URL("../", import.meta.url));
 
-export const buildModelWorker = async (outputRoot) => {
+export const buildModelWorker = async (outputRoot, { name = "model-worker", entry = "model-worker.ts", define = {} } = {}) => {
   const builder = await createRsbuild({
     cwd: packageRoot,
     rsbuildConfig: {
       mode: "production",
       source: {
+        define,
         entry: {
-          "model-worker": path.join(
+          [name]: path.join(
             packageRoot,
-            "src/components/three-d-file-viewer/model-worker.ts",
+            "src/components/three-d-file-viewer", entry,
           ),
         },
       },

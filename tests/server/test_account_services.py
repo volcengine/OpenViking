@@ -406,7 +406,7 @@ async def test_distributed_authentication_state_is_shared_and_service_scoped(tmp
     }
     cache_client = create_agfs_client(
         RagfsBindingConfig(
-            agfs=AGFSConfig(path=str(tmp_path), backend="memory"),
+            agfs=AGFSConfig(path=str(tmp_path), backend="local"),
             cache=CacheConfig(
                 instances={
                     "default": {"provider": "redis", "params": {"endpoints": [redis_url]}},

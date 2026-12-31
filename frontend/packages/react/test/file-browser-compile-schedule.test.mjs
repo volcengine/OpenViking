@@ -12,6 +12,10 @@ import {
   tree,
   workflow,
 } from './helpers/preview-native-dom.mjs';
+import {
+  formatUtcOffsetLabel,
+  localCompileScheduleToUtc,
+} from '@openviking/react/client';
 const config = {
   to: target,
   from: ['viking://resources/source'],
@@ -49,7 +53,12 @@ test('schedule uses visible radio choices, the shared weekday picker and preserv
     const mode = (value) =>
       click(edit().querySelector(`input[value="${value}"]`));
     await mode('weekly');
-    assert.match(edit().textContent, /Run time \(UTC\)/);
+    assert.match(
+      edit().textContent,
+      new RegExp(
+        `Run time \\(${formatUtcOffsetLabel().replace('+', '\\+')}\\)`,
+      ),
+    );
     assert.match(edit().querySelector('[role="combobox"]').textContent, /Mon/);
     await click(edit().querySelector('[role="combobox"]'));
     await click([...document.querySelectorAll('[role="option"]')].at(-1));
@@ -73,14 +82,20 @@ test('schedule uses visible radio choices, the shared weekday picker and preserv
     const saved = fetch.calls.find((call) =>
       call.path.endsWith('/compile/config/update'),
     );
+    const expectedUtc = localCompileScheduleToUtc({
+      frequency: 'weekly',
+      weekday: 7,
+      hour: 10,
+      minute: 45,
+    });
     assert.deepEqual(saved.body, {
       ...config,
       auto_update: true,
       update_schedule: {
         frequency: 'weekly',
-        hour: 10,
-        minute: 45,
-        weekday: 7,
+        hour: expectedUtc.hour,
+        minute: expectedUtc.minute,
+        weekday: expectedUtc.weekday,
       },
     });
     assert.match(workflow().textContent, /Configuration saved/);

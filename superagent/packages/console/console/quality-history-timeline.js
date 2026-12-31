@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import { t } from './i18n.js';
+import { formSelect } from './select.js';
 
 export function actorName(actor) {
   return actor==='assistant' ? t("助手") : actor==='bot' ? t("其他机器人") :
@@ -189,9 +190,9 @@ function threadLabel(row) {
   return row.thread ? name+' · '+t("话题 {0}",row.thread) : name;
 }
 
-export function processLanes(rows,mode='person') {
+export function processLanes(rows,mode='person',agentLabel=t("助手")) {
   const people=new Map(), workers=new Map();
-  const agent={id:'agent',label:'SuperAgent',kind:'agent'};
+  const agent={id:'agent',label:agentLabel,kind:'agent'};
   const allPeople={id:'people',label:t("会话消息"),kind:'person'};
   const allWorkers={id:'workers',label:'Worker',kind:'worker'};
   const identify=row=>{
@@ -412,7 +413,7 @@ function drawFindings({h,summary,actions,checks,byId,go,verdicts,sources}) {
       notes.length>0 && h('div',{class:'th-impact'},notes)));
 }
 
-export function drawTimeline({h,goal,sourceHref,evidenceHref,inspectDecision,messageLink,reveal,draft,messageSeq,focusId,originSeq,onPosition}) {
+export function drawTimeline({h,goal,sourceHref,evidenceHref,inspectDecision,messageLink,reveal,draft,messageSeq,focusId,originSeq,onPosition,agentName}) {
   const checks=new Map((goal.checks ?? []).map(c=>[c.id,c]));
   const byId=new Map(goal.rows.map(e=>[e.id,e]));
   const receipts=callReceipts(goal.rows);
@@ -437,10 +438,8 @@ export function drawTimeline({h,goal,sourceHref,evidenceHref,inspectDecision,mes
   const multiplePeople=new Set(messages.map(m=>m.actor)).size>1;
   const multipleWorkers=new Set(goal.rows.filter(r=>workerEvents.has(r.type)&&r.task).map(r=>r.task)).size>1;
   const group=multiplePeople || multipleWorkers;
-  const layout=h('select',{'aria-label':t("分列方式"),onchange:render},
-    group && h('option',{value:'role'},t("按角色")),
-    h('option',{value:'person'},t("按参与人")),
-    byThread && h('option',{value:'room'},t("按会话和话题")));
+  const layout=formSelect({label:t("分列方式"),className:'select-sm',onchange:render,options:[
+    group && ['role',t("按角色")],['person',t("按参与人")],byThread && ['room',t("按会话和话题")]].filter(Boolean)});
   const signals=new Map((goal.assessment?.feedback ?? []).map(f=>[f.id,f]));
   const elements=new Map();
   const sequence=new Map(goal.rows.map((e,i)=>[e.id,i]));
@@ -614,7 +613,7 @@ export function drawTimeline({h,goal,sourceHref,evidenceHref,inspectDecision,mes
         h('div',{class:'th-clock'},eventTime(h,e),
           isMessage && h('span',{class:layout.value==='person'?'th-actor':'th-card-identity'},(e.sender || actorName(e.actor))),
           isMessage && (layout.value==='person' || byThread) && h('span',{class:layout.value==='room'?'th-actor':'th-chat'},threadLabel(e)),
-          !isMessage && h('span',{class:'th-actor'},workerEvents.has(e.type) && e.task ? 'Worker' : 'SuperAgent'),
+          !isMessage && h('span',{class:'th-actor'},workerEvents.has(e.type) && e.task ? 'Worker' : agentName()),
           signal && h('span',{class:'th-signal '+signal.tone},feedbackLabel(signal.tone)),
           !isMessage && eventRecords(e)),
         h('div',{class:'qa-flex th-meta'},
@@ -653,7 +652,7 @@ export function drawTimeline({h,goal,sourceHref,evidenceHref,inspectDecision,mes
     elements.clear();
     const shown=goal.rows.filter(e=>(!e.background || bg.checked || draft && visibleInPreview(e)) &&
       (!e.details || more.checked || repeated.has(e.id)));
-    const {lanes,bands}=processLanes(shown,layout.value);
+    const {lanes,bands}=processLanes(shown,layout.value,agentName());
     const header=lane=>h('th',{scope:'col',class:'th-column '+lane.kind,'data-lane':lane.id},
       h('span',{class:'th-lane-dot','aria-hidden':'true'}),h('span',{},lane.label));
     const body=bands.map((band,i)=>{
