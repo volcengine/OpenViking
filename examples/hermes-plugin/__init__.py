@@ -1205,6 +1205,15 @@ from . import _setup  # noqa: E402  (needs the helpers above at call time)
 _message_text = flatten_message_text  # OpenAI-style string/list content -> text
 
 
+def _has_user_image(message: Any) -> bool:
+    if not isinstance(message, dict) or message.get("role") != "user":
+        return False
+    content = message.get("content")
+    return isinstance(content, list) and any(
+        isinstance(part, dict) and part.get("type") == "image_url" for part in content
+    )
+
+
 def _rfind_message(messages: List[Any], role: str, start: int, expected: Any = None) -> Optional[int]:
     """Index of the last ``role`` message at or before ``start`` (matching ``expected`` text if given)."""
     expected_text = None if expected is None else _message_text(expected).strip()
@@ -1879,6 +1888,13 @@ class OpenVikingMemoryProvider(MemoryProvider):
         start_idx = locate("user", end_idx, user_content)
         if start_idx is None:
             return []
+        # A caption stripped of skill text can match an earlier turn. Never
+        # attribute an earlier attachment to the current user or sender.
+        latest_user = _rfind_message(messages, "user", last)
+        if latest_user != start_idx and any(_has_user_image(m) for m in messages[start_idx:]):
+            if latest_user is None or latest_user > end_idx:
+                return []  # No reply for this turn yet. Use the clean callback strings.
+            start_idx = latest_user
         return [message for message in messages[start_idx : end_idx + 1] if isinstance(message, dict)]
 
 
@@ -2226,10 +2242,9 @@ class OpenVikingMemoryProvider(MemoryProvider):
             # Hermes removes skill scaffolding from user_content. Never restore
             # transcript text when preserving the user's inline attachments.
             original = first_user.get("content")
+            has_image = _has_user_image(first_user)
             first_user["content"] = user_content
-            if isinstance(original, list) and any(
-                isinstance(part, dict) and part.get("type") == "image_url" for part in original
-            ):
+            if has_image:
                 cfg, env = self._profile_config_and_env()
                 if self._setting("capture_images", cfg, env=env):
                     parts = [

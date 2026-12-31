@@ -370,3 +370,41 @@ def test_prefetch_waits_for_readiness_before_reading_changed_credentials(externa
         "BASE_URL": "https://new.example", "API_KEY": "new-key",
         "ACCOUNT": "new-tenant", "USER": "new-user",
     }
+
+
+@pytest.mark.parametrize("enabled", [False, True])
+@pytest.mark.parametrize("scenario", ["skill", "missing_reply", "same_caption"])
+def test_repeated_caption_never_restores_previous_image(external_provider, monkeypatch, enabled, scenario):
+    home, provider, _ = wired(external_provider)
+    calls = []
+    monkeypatch.setattr(provider._flow, "run", lambda event, payload, **_: calls.append(payload))
+    with (home / "config.yaml").open("a", encoding="utf-8") as config:
+        config.write(f"    capture_images: {str(enabled).lower()}\n")
+
+    def mixed(text, data):
+        return {"role": "user", "content": [
+            {"type": "image_url", "image_url": {"url": "data:image/png;base64," + data}},
+            {"type": "text", "text": text},
+        ]}
+
+    caption = "caption" if scenario == "same_caption" else "[skill body]\n\ncaption"
+    messages = [
+        mixed("caption", "iVBORw0KGgo="),
+        {"role": "assistant", "content": "previous"},
+        mixed(caption, "iVBORw0KGgoA"),
+    ]
+    if scenario != "missing_reply":
+        messages.append({"role": "assistant", "content": "done"})
+    provider.sync_turn("caption", "done", messages=messages)
+    sent = calls[-1]["messages"]
+    assert len(sent) == 2
+    expected = messages[2]["content"] if enabled and scenario == "same_caption" else "caption"
+    assert sent[0]["content"] == expected
+    assert sent[1]["content"] == "done"
+    assert messages[2]["content"][1]["text"] == caption
+    if scenario != "missing_reply":
+        assert calls[-1]["message_start"] == 2
+        assert calls[-1]["message_ids"] == provider._message_ids(messages)[2:]
+    else:
+        assert calls[-1]["message_start"] is None
+        assert not calls[-1]["message_ids"]
