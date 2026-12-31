@@ -15,7 +15,7 @@
 | 当前宿主不在 `完成` 里，`未完成` 里也没提到它 | 安装器没检测到当前宿主。只为它重跑一次，`<值>` 取接入引导附录 A 的 `--harness` 列：`curl -fsSL https://openviking.ai/install \| bash -s -- --yes --with-dependencies --harness <值>,cli`。已保存的连接会保留，不用再带 key。然后从步骤 1 继续。 |
 | Windows | 在 PowerShell 中运行安装器：把 `curl -fsSL https://openviking.ai/install \| bash -s --` 换成 `& ([scriptblock]::Create((irm https://openviking.ai/install.ps1)))`，后面的选项不变。 |
 | docs.openviking.net 打不开 | 换成 docs.openviking.ai，路径不变。安装器本身会自动尝试两个站点。 |
-| 找不到 `ov` 命令 | 用 `--yes --harness cli` 重跑安装器，已保存的连接会保留。`ov` 已安装但不在 `PATH` 里时，把 `$(npm prefix -g)/bin` 加进 `PATH`；安装器回退到 `~/.local` 时则是 `~/.local/bin`。 |
+| 找不到 `ov` 命令 | 用 `--yes --harness cli` 重跑安装器，已保存的连接会保留。`ov` 已安装但不在 `PATH` 里时，把 `$(npm prefix -g)/bin` 加进 `PATH`；安装器回退到 `~/.local` 时则是 `~/.local/bin`。Windows 上是 `npm prefix -g` 输出的目录本身，默认 `%APPDATA%\npm`。 |
 | `ov` 提示需要先设置显示语言 | 运行 `ov language zh-CN`（或 `ov language en`）。 |
 | DeepSeek Harness：`dsh plugin add` 失败 | 安装 pnpm（`npm i -g pnpm`），再用 `--harness dsh` 重跑安装器。 |
 | `安装校验失败`（英文 `Installation validation failed`） | 重跑当前宿主的安装。仍然失败，把失败的检查项告诉用户。 |

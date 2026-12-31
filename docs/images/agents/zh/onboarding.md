@@ -90,7 +90,7 @@
   Windows 上改为在 PowerShell 中运行：
 
   ```powershell
-  & ([scriptblock]::Create((irm https://openviking.ai/install.ps1))) --yes --install-node --lang zh --harness <值>,cli --url <服务地址> --api-key <用户的 key>
+  & ([scriptblock]::Create((irm https://openviking.ai/install.ps1))) --yes --with-dependencies --lang zh --harness <值>,cli --url <服务地址> --api-key <用户的 key>
   ```
 
 - **用户只想追加导入历史或保存资料**：只做步骤 3。

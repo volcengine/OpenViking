@@ -89,7 +89,7 @@ Take these when you explain the value, and put them in terms of the user's own w
   On Windows, run this in PowerShell instead:
 
   ```powershell
-  & ([scriptblock]::Create((irm https://openviking.ai/install.ps1))) --yes --install-node --lang en --harness <value>,cli --url <server URL> --api-key <the user's key>
+  & ([scriptblock]::Create((irm https://openviking.ai/install.ps1))) --yes --with-dependencies --lang en --harness <value>,cli --url <server URL> --api-key <the user's key>
   ```
 
 - **The user only wants to import more history or sync material**: do Step 3 only.

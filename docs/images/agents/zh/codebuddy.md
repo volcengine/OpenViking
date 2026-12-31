@@ -51,6 +51,8 @@ Agent 会检查连接，并带你完成首次使用。
 | headless 运行没有召回 | 升级到 CodeBuddy Code 2.185.0 或更新版本，或使用交互式会话 |
 | 需要日志 | 以 `OPENVIKING_DEBUG=1` 启动 CodeBuddy，查看 `~/.openviking/logs/codebuddy-hooks.log` |
 
+Windows 上，`~` 是 `%USERPROFILE%`；在 PowerShell 中用 `$env:OPENVIKING_DEBUG = '1'` 设置环境变量。
+
 ## 参考
 
 - 源码：[examples/agent-hook-plugin](https://github.com/volcengine/OpenViking/tree/main/examples/agent-hook-plugin)

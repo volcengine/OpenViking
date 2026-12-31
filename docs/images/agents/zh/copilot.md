@@ -51,6 +51,8 @@ Agent 会检查连接，并带你完成首次使用。
 | MCP 连不上 | 检查 `~/.openviking/ovcli.conf` 中的 URL 和 API Key，然后新建会话 |
 | 需要日志 | 以 `OPENVIKING_DEBUG=1` 启动 Copilot，查看 `~/.openviking/logs/copilot-hooks.log` |
 
+Windows 上，`~` 是 `%USERPROFILE%`；在 PowerShell 中用 `$env:OPENVIKING_DEBUG = '1'` 设置环境变量。
+
 ## 参考
 
 - 源码：[examples/agent-hook-plugin](https://github.com/volcengine/OpenViking/tree/main/examples/agent-hook-plugin)

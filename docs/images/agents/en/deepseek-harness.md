@@ -55,7 +55,7 @@ The agent checks the connection and walks you through the first use.
 | DSH reports the plugin is incompatible with this dsh version | The plugin accepts every DSH 0.x release from `0.1.7-rc.2` on; on an older DSH, upgrade it or install `@openviking/dsh-memory-plugin@0`; on DSH 1.0 or later, update the plugin or run `dsh plugin allow-version` |
 | Plugin fails to start after a DSH upgrade | Newer 0.x releases are admitted without prior verification; pin DSH to a verified release such as `0.2.0-rc.2` and open an issue |
 | Package reported missing from npm | pnpm rejects releases younger than 24 hours by default; wait and retry, or add the exact version to `minimumReleaseAgeExclude` in `pnpm-workspace.yaml` |
-| Recall returns no history | Run `curl "$(jq -r '.url' ~/.openviking/ovcli.conf)/health"` to confirm the server is healthy, then check the endpoint and make sure the prompt is at least 3 characters long |
+| Recall returns no history | Run `ov health` to confirm the server is healthy, then check the endpoint and make sure the prompt is at least 3 characters long |
 | OpenViking returns 401 / 403 | Check the API key; trusted-mode deployments must also check `OPENVIKING_ACCOUNT` and `OPENVIKING_USER` |
 | Memories from other projects appear | Set `OPENVIKING_RECALL_PEER_SCOPE=actor` to limit peer memories to the active peer; user-level memories remain shared |
 | Nothing committed after a crash | Commits run at the token threshold, compaction, and session teardown; queued writes replay at the next session start |

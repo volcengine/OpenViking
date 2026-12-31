@@ -74,9 +74,11 @@ The agent checks the connection and walks you through the first use.
 | Problem | Fix |
 |---|---|
 | Plugin is not active | Re-run Install, or check `~/.openviking/ovcli.conf` |
-| Recall is empty | `curl "$(jq -r '.url' ~/.openviking/ovcli.conf)/health"` |
+| Recall is empty | `ov health` |
 | 401 / 403 | Check the credentials |
 | Need logs | `OPENVIKING_DEBUG=1` and `~/.openviking/logs/cc-hooks.log` |
+
+On Windows, `~` is `%USERPROFILE%`; in PowerShell, set the variable with `$env:OPENVIKING_DEBUG = '1'`.
 
 ## Reference
 

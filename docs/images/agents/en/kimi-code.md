@@ -50,7 +50,9 @@ The agent checks the connection and walks you through the first use.
 | Wrong server / 401 | Check `~/.openviking/ovcli.conf` and the API key |
 | Need logs | `OPENVIKING_DEBUG=1` and `~/.openviking/logs/kimicode-hooks.log` |
 | Need a diagnosis | Ask Kimi Code to use the `ov-memory-doctor` skill |
-| Remove only this plugin | `curl -fsSL https://openviking.ai/install \| bash -s -- --uninstall --yes --harness kimicode` |
+| Remove only this plugin | `curl -fsSL https://openviking.ai/install \| bash -s -- --uninstall --yes --harness kimicode`; on Windows (PowerShell): `& ([scriptblock]::Create((irm https://openviking.ai/install.ps1))) --uninstall --yes --harness kimicode` |
+
+On Windows, `~` is `%USERPROFILE%`; in PowerShell, set the variable with `$env:OPENVIKING_DEBUG = '1'`.
 
 ## Reference
 

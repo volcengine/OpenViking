@@ -51,6 +51,8 @@ The agent checks the connection and walks you through the first use.
 | No recall in headless runs | Upgrade to CodeBuddy Code 2.185.0 or later, or use an interactive session |
 | Need logs | Start CodeBuddy with `OPENVIKING_DEBUG=1` and check `~/.openviking/logs/codebuddy-hooks.log` |
 
+On Windows, `~` is `%USERPROFILE%`; in PowerShell, set the variable with `$env:OPENVIKING_DEBUG = '1'`.
+
 ## Reference
 
 - Code: [examples/agent-hook-plugin](https://github.com/volcengine/OpenViking/tree/main/examples/agent-hook-plugin)

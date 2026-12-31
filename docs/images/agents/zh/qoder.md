@@ -52,6 +52,8 @@ Agent 会检查连接，并带你完成首次使用。
 | Windows 上 hook 依赖 Git Bash | 升级到 Qoder CLI 1.1.88 或更新版本，然后重新执行安装 |
 | 需要日志 | 以 `OPENVIKING_DEBUG=1` 启动 Qoder，查看 `~/.openviking/logs/qoder-hooks.log` |
 
+Windows 上，`~` 是 `%USERPROFILE%`；在 PowerShell 中用 `$env:OPENVIKING_DEBUG = '1'` 设置环境变量。
+
 ## 参考
 
 - 源码：[examples/agent-hook-plugin](https://github.com/volcengine/OpenViking/tree/main/examples/agent-hook-plugin)

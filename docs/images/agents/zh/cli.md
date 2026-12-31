@@ -4,7 +4,8 @@
 ### 步骤1：安装 OpenViking CLI，并进入配置流程：
 
 ```bash
-npm i -g @openviking/cli && ov config
+npm i -g @openviking/cli
+ov config
 ```
 
 

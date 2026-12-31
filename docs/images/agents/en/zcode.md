@@ -48,8 +48,10 @@ The agent checks the connection and walks you through the first use.
 |---|---|
 | Hooks do not run | Re-run Install and restart ZCode |
 | MCP tools are missing | Check the absolute command path of `mcp.servers.openviking` in `~/.zcode/cli/config.json` |
-| Duplicate captures | Run `curl -fsSL https://openviking.ai/install \| bash -s -- --uninstall --yes --harness zcode`, then reinstall |
+| Duplicate captures | Run `curl -fsSL https://openviking.ai/install \| bash -s -- --uninstall --yes --harness zcode`; on Windows (PowerShell): `& ([scriptblock]::Create((irm https://openviking.ai/install.ps1))) --uninstall --yes --harness zcode`, then reinstall |
 | Need logs | `OPENVIKING_DEBUG=1` and `~/.openviking/logs/zcode-hooks.log` |
+
+On Windows, `~` is `%USERPROFILE%`; in PowerShell, set the variable with `$env:OPENVIKING_DEBUG = '1'`.
 
 ## Reference
 

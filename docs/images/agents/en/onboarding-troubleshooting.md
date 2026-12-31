@@ -15,7 +15,7 @@ Look here when a command from the [onboarding guide](https://docs.openviking.ai/
 | This host is not under `Done`, and `Not done` doesn't mention it | The installer didn't detect this host. Re-run it for this host alone, with `<value>` from the `--harness` column of Appendix A in the onboarding guide: `curl -fsSL https://openviking.ai/install \| bash -s -- --yes --with-dependencies --harness <value>,cli`. It keeps the saved connection, so leave out the key. Then continue at Step 1. |
 | Windows | Run the installer in PowerShell: replace `curl -fsSL https://openviking.ai/install \| bash -s --` with `& ([scriptblock]::Create((irm https://openviking.ai/install.ps1)))` and keep the options after it. |
 | docs.openviking.ai doesn't load | Use docs.openviking.net with the same path. The installer already tries both hosts. |
-| `ov: command not found` | Re-run the installer with `--yes --harness cli`; it keeps the saved connection. If `ov` is installed but not on `PATH`, add `$(npm prefix -g)/bin`, or `~/.local/bin` when the installer fell back to `~/.local`. |
+| `ov: command not found` | Re-run the installer with `--yes --harness cli`; it keeps the saved connection. If `ov` is installed but not on `PATH`, add `$(npm prefix -g)/bin`, or `~/.local/bin` when the installer fell back to `~/.local`. On Windows it is the directory `npm prefix -g` prints, by default `%APPDATA%\npm`. |
 | `ov` says it needs a display language | Run `ov language en` (or `ov language zh-CN`). |
 | DeepSeek Harness: `dsh plugin add` failed | Install pnpm (`npm i -g pnpm`) and re-run the installer with `--harness dsh`. |
 | `Installation validation failed` | Re-run the install for the current host. If it fails again, show the user the failing check. |

@@ -66,6 +66,8 @@ The agent checks the connection and walks you through the first use.
 | Need logs | `OPENVIKING_DEBUG=1` and `~/.openviking/logs/trae-hooks.log`, `trae-cn-hooks.log`, or `codex-hooks.log` (TraeCode CLI 2.0) |
 | Need a diagnosis | TRAE: run `node $HOME/.openviking/agent-integrations/trae/scripts/ov-memory-doctor.mjs`; for TRAE CN, replace `trae` in the path with `trae-cn`. TraeCode CLI 2.0: run the `$ov-memory-doctor` skill in a session |
 
+On Windows, `~` is `%USERPROFILE%`; in PowerShell, set the variable with `$env:OPENVIKING_DEBUG = '1'`.
+
 ## Reference
 
 - Code: [examples/agent-hook-plugin](https://github.com/volcengine/OpenViking/tree/main/examples/agent-hook-plugin) (TRAE / TRAE CN); TraeCode CLI 2.0 uses the same directory

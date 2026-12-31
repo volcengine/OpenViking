@@ -67,10 +67,12 @@ Agent 会检查连接，并带你完成首次使用。
 | 问题 | 处理 |
 |---|---|
 | 鉴权失败 | 检查 `~/.openviking/ovcli.conf` 的 `api_key`，重启 Codex |
-| 连接失败 | `curl "$(jq -r '.url' ~/.openviking/ovcli.conf)/health"` |
+| 连接失败 | `ov health` |
 | `Hooks need review`，或 Hook 不生效 | `/hooks` 里信任并开启，`/plugins` 里确认插件已启用 |
 | 需要日志 | `OPENVIKING_DEBUG=1`，看 `~/.openviking/logs/codex-hooks.log` |
 | 需要诊断 | 在会话中运行 `$ov-memory-doctor` skill |
+
+Windows 上，`~` 是 `%USERPROFILE%`；在 PowerShell 中用 `$env:OPENVIKING_DEBUG = '1'` 设置环境变量。
 
 ## 参考
 

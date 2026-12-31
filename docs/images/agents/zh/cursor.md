@@ -53,6 +53,8 @@ Agent 会检查连接，并带你完成首次使用。
 | 需要日志 | `OPENVIKING_DEBUG=1`，看 `~/.openviking/logs/cursor-hooks.log` |
 | 需要诊断 | 运行 `node $HOME/.openviking/agent-integrations/cursor/scripts/ov-memory-doctor.mjs` |
 
+Windows 上，`~` 是 `%USERPROFILE%`；在 PowerShell 中用 `$env:OPENVIKING_DEBUG = '1'` 设置环境变量。
+
 ## 参考
 
 - 源码：[examples/agent-hook-plugin](https://github.com/volcengine/OpenViking/tree/main/examples/agent-hook-plugin)

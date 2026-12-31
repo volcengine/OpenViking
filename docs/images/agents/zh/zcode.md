@@ -48,8 +48,10 @@ Agent 会检查连接，并带你完成首次使用。
 |---|---|
 | Hook 未执行 | 重新执行安装并重启 ZCode |
 | MCP 工具未出现 | 检查 `~/.zcode/cli/config.json` 中 `mcp.servers.openviking` 的绝对路径命令 |
-| 重复捕获 | 先运行 `curl -fsSL https://openviking.ai/install \| bash -s -- --uninstall --yes --harness zcode`，再重新安装 |
+| 重复捕获 | 先运行 `curl -fsSL https://openviking.ai/install \| bash -s -- --uninstall --yes --harness zcode`；Windows（PowerShell）：`& ([scriptblock]::Create((irm https://openviking.ai/install.ps1))) --uninstall --yes --harness zcode`，再重新安装 |
 | 需要日志 | 设置 `OPENVIKING_DEBUG=1`，查看 `~/.openviking/logs/zcode-hooks.log` |
+
+Windows 上，`~` 是 `%USERPROFILE%`；在 PowerShell 中用 `$env:OPENVIKING_DEBUG = '1'` 设置环境变量。
 
 ## 参考
 

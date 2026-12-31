@@ -67,10 +67,12 @@ The agent checks the connection and walks you through the first use.
 | Problem | Fix |
 |---|---|
 | Auth error | Check `api_key` in `~/.openviking/ovcli.conf`, restart Codex |
-| Connection error | `curl "$(jq -r '.url' ~/.openviking/ovcli.conf)/health"` |
+| Connection error | `ov health` |
 | `Hooks need review`, or no hook fires | Trust and enable in `/hooks`; confirm the plugin is enabled in `/plugins` |
 | Need logs | `OPENVIKING_DEBUG=1` and `~/.openviking/logs/codex-hooks.log` |
 | Need a diagnosis | Run the `$ov-memory-doctor` skill in a session |
+
+On Windows, `~` is `%USERPROFILE%`; in PowerShell, set the variable with `$env:OPENVIKING_DEBUG = '1'`.
 
 ## Reference
 

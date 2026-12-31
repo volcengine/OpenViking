@@ -55,7 +55,7 @@ Agent 会检查连接，并带你完成首次使用。
 | DSH 提示插件与当前 dsh 版本不兼容 | 插件接受 `0.1.7-rc.2` 起的所有 DSH 0.x 版本；更早的版本请升级 DSH，或安装 `@openviking/dsh-memory-plugin@0`；DSH 已是 1.0 或更高时，升级插件或运行 `dsh plugin allow-version` |
 | 升级 DSH 后插件启动失败 | 更新的 0.x 版本不经预先验证就会被接受；请把 DSH 固定到已验证的版本（如 `0.2.0-rc.2`），并提 issue |
 | 安装时提示包不在 npm registry 中 | pnpm 默认拒绝发布不满 24 小时的版本；可稍后重试，或把精确版本加入 `pnpm-workspace.yaml` 的 `minimumReleaseAgeExclude` |
-| 无法召回历史记忆 | 先执行 `curl "$(jq -r '.url' ~/.openviking/ovcli.conf)/health"` 确认服务端正常；再检查端点配置，并确认 prompt 不少于 3 个字符 |
+| 无法召回历史记忆 | 先执行 `ov health` 确认服务端正常；再检查端点配置，并确认 prompt 不少于 3 个字符 |
 | OpenViking 返回 401 / 403 | 检查 API Key；可信模式部署还需检查 `OPENVIKING_ACCOUNT` 与 `OPENVIKING_USER` |
 | 召回结果混入其他项目的记忆 | 设置 `OPENVIKING_RECALL_PEER_SCOPE=actor`，将 peer 记忆限定为当前 peer；用户级记忆仍会共享 |
 | 异常退出后没有 commit | commit 由 token 阈值、压缩和会话 teardown 触发；排队的写入会在下次会话开始时重放 |

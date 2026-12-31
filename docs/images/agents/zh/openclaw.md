@@ -18,6 +18,8 @@
    openclaw openviking setup --base-url {{OPENVIKING_BASE_URL}} --api-key "$OPENVIKING_API_KEY"
    ```
 
+   PowerShell 中把 `"$OPENVIKING_API_KEY"` 写成 `$env:OPENVIKING_API_KEY`。
+
 3. 配置 `peer_role`：`peer_role` 决定对话关联谁的上下文，并非权限角色。默认值 `sender` 按消息发送者区分，`assistant` 按 Agent 区分，`none` 不区分。如需调整，可执行以下命令：
 
    ```bash

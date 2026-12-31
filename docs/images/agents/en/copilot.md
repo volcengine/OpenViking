@@ -51,6 +51,8 @@ The agent checks the connection and walks you through the first use.
 | MCP does not connect | Check the URL and API key in `~/.openviking/ovcli.conf`, then start a new session |
 | Need logs | Start Copilot with `OPENVIKING_DEBUG=1` and check `~/.openviking/logs/copilot-hooks.log` |
 
+On Windows, `~` is `%USERPROFILE%`; in PowerShell, set the variable with `$env:OPENVIKING_DEBUG = '1'`.
+
 ## Reference
 
 - Code: [examples/agent-hook-plugin](https://github.com/volcengine/OpenViking/tree/main/examples/agent-hook-plugin)

@@ -74,9 +74,11 @@ Agent 会检查连接，并带你完成首次使用。
 | 问题 | 处理 |
 |---|---|
 | 插件未激活 | 重跑安装，或检查 `~/.openviking/ovcli.conf` |
-| 召回为空 | `curl "$(jq -r '.url' ~/.openviking/ovcli.conf)/health"` |
+| 召回为空 | `ov health` |
 | 401 / 403 | 检查鉴权凭据 |
 | 需要日志 | `OPENVIKING_DEBUG=1`，看 `~/.openviking/logs/cc-hooks.log` |
+
+Windows 上，`~` 是 `%USERPROFILE%`；在 PowerShell 中用 `$env:OPENVIKING_DEBUG = '1'` 设置环境变量。
 
 ## 参考
 

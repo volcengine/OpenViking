@@ -50,7 +50,9 @@ Agent 会检查连接，并带你完成首次使用。
 | 连错服务 / 401 | 检查 `~/.openviking/ovcli.conf` 和 API Key |
 | 需要日志 | 设置 `OPENVIKING_DEBUG=1`，查看 `~/.openviking/logs/kimicode-hooks.log` |
 | 需要诊断 | 让 Kimi Code 使用 `ov-memory-doctor` skill |
-| 只卸载该插件 | `curl -fsSL https://openviking.ai/install \| bash -s -- --uninstall --yes --harness kimicode` |
+| 只卸载该插件 | `curl -fsSL https://openviking.ai/install \| bash -s -- --uninstall --yes --harness kimicode`；Windows（PowerShell）：`& ([scriptblock]::Create((irm https://openviking.ai/install.ps1))) --uninstall --yes --harness kimicode` |
+
+Windows 上，`~` 是 `%USERPROFILE%`；在 PowerShell 中用 `$env:OPENVIKING_DEBUG = '1'` 设置环境变量。
 
 ## 参考
 
