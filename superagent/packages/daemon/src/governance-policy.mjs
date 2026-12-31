@@ -189,16 +189,28 @@ function sentTarget(store, { connector, chatId, messageId, account, profile, own
         || row.delivered_id !== messageId || (card && row.content_type !== 'card') || row.recipient !== owner?.id
         || row.recipient !== owner?.target?.user_id || (proof && proof.recipient !== row.recipient)) return null;
     target = chatTarget(store, connector, chatId);
-    if (target === false || (target && (target.chatType !== 'p2p' || target.senderId !== row.recipient))) return null;
+    if (target === false || (target && target.chatType !== 'p2p')) return null;
+    if (card?.type === 'group' && !proof) {
+      // A legacy receipt identifies the destination, not the sending bot.
+      if (proof !== undefined || !target || !knownAccount || account === 'bot'
+          || original?.messageType !== 'interactive'
+          || !['app', 'bot'].includes(original.senderType) || original.threadId
+          || !sameGroup(original, target) || card.tenant_id !== target.tenantKey) return null;
+      // Only a reply or card callback can look past this exact sender echo.
+      // Check its immediate predecessor, never search backwards for a grant.
+      if (action === 'message.reply' && target.seq === original.seq) {
+        const previous = store.db.prepare(`SELECT seq FROM connector_events INDEXED BY connector_events_lark_destination
+          WHERE source = 'lark' AND kind = 'message.created' AND chat_id = ? AND connector_instance = ?
+            AND tenant_key = ? AND chat_type = 'p2p' AND seq < ? ORDER BY seq DESC LIMIT 1`)
+          .get(chatId, connector, target.tenantKey, original.seq);
+        target = previous && store.inboundBySeq(previous.seq);
+        if (!target || target.chatType !== 'p2p' || !sameGroup(original, target)) return null;
+      }
+    }
+    if (target && target.senderId !== row.recipient) return null;
     if (card?.type === 'group') {
       if (card.thread_id || card.threadRootId || row.chat_id != null || !target || target.senderType !== 'user'
           || row.receiptThread || (row.receiptRecipient != null && row.receiptRecipient !== row.recipient)) return null;
-      // Old notify_owner receipts contain the destination but no sender ID.
-      // Only an independently recorded copy of this exact bot card can stand
-      // in for the missing proof. The owner DM below must agree on its scope.
-      if (!proof && (proof !== undefined || !knownAccount || account === 'bot'
-          || original?.messageType !== 'interactive' || !['app', 'bot'].includes(original.senderType)
-          || original.threadId || !sameGroup(original, target) || card.tenant_id !== target.tenantKey)) return null;
       card = { ...card, type: 'p2p' };
     }
     target ??= { connectorInstance: connector, chatId, chatType: 'p2p', tenantKey: card?.tenant_id ?? null };

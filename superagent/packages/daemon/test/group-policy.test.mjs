@@ -917,6 +917,40 @@ test('an owner card cannot change audience on conflicting, missing or forged evi
 });
 
 for (const enabled of [false, true]) {
+  test(`a late echo verifies only the adjacent owner DM for that exact card (rules enabled: ${enabled})`, async t => {
+    const { host, click, receive, save, reply, db, chatId, inbound, sent, call, message_id } =
+      await firstOwnerCard(t, { legacy: true });
+    db.exec("UPDATE cognition_journal SET detail_json = json_remove(detail_json, '$.larkDelivery')");
+    if (enabled) await save();
+    const dm = receive();
+    // An ignored self-echo remains connector evidence, not a newer request.
+    const echo = (id, senderId = 'ou_bot12345678') => host.store.ingest(chatEvent({
+      chatId, chatType: 'p2p', messageId: id, messageType: 'interactive', senderType: 'app', senderId,
+    }), 'ignored_sender').inbound;
+    const reject = async decision => {
+      assert.throws(() => click());
+      await assert.rejects(reply(decision.eventId), { code: 'unverified_target' });
+    };
+    const other = inbound('other', { chatId, chatType: 'p2p', senderId: 'ou_different1234' });
+    const original = echo(message_id);
+    await reject(other);
+    const remove = db.prepare('DELETE FROM connector_events WHERE seq = ?');
+    remove.run(other.seq);
+    remove.run(original.seq);
+    const otherBot = echo(message_id, 'ou_otherbot1234');
+    await reject(dm);
+    remove.run(otherBot.seq);
+    echo(message_id);
+    const unrelated = echo('om_different1234');
+    await reject(dm);
+    remove.run(unrelated.seq);
+    await assert.rejects(call('retract_message', { decision_id: dm.eventId, message_id }), { code: 'unverified_target' });
+    assert.equal(sent.length, 1);
+    assert.equal(click().conversationKey, dm.conversationKey);
+    await reply(dm.eventId);
+    assert.equal(sent.length, 2);
+  });
+
   test(`a pre-policy owner card needs independent bot and DM evidence (rules enabled: ${enabled})`, async t => {
     const { host, click, receive, save, reply, db, chatId, inbound, sent, call, message_id, scope } =
       await firstOwnerCard(t, { legacy: true });
@@ -950,6 +984,7 @@ for (const enabled of [false, true]) {
       "UPDATE outbox SET result_json = json_set(result_json, '$.user_id', 'ou_other12345678')",
       "UPDATE outbox SET payload_json = json_set(payload_json, '$.user_id', 'ou_other12345678')",
       "UPDATE lark_cards SET scope_json = json_set(scope_json, '$.conversation.tenant_id', 'other')",
+      "UPDATE cognition_journal SET detail_json = json_set(detail_json, '$.larkDelivery', null)",
       "UPDATE connector_events SET sender_type = 'user' WHERE seq = " + original.seq,
       "UPDATE connector_events SET tenant_key = 'other' WHERE seq = " + dm.seq,
     ]) {
