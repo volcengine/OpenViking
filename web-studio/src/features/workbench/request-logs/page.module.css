@@ -219,3 +219,35 @@
 :global(.dark) .page [data-log-panel] {
   border-color: var(--border);
 }
+
+/* Dark theme: the light-theme rules above hard-code pale selected/current
+   backgrounds, which hide the light foreground text. Re-map the remaining
+   hard-coded colors to theme variables. */
+:global(.dark) .page [data-log-metrics] > div {
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+:global(.dark) .page [data-log-metrics] p:first-child,
+:global(.dark) .page [data-slot='table-cell']:first-child {
+  color: var(--muted-foreground);
+}
+:global(.dark) .page [data-log-types],
+:global(.dark) .page [data-slot='table-cell'],
+:global(.dark) .page [data-log-pagination] {
+  border-color: var(--border);
+}
+:global(.dark) .page [data-log-types] button[aria-pressed='true'] {
+  background: var(--muted);
+  color: var(--foreground);
+}
+:global(.dark) .page [data-slot='table-head'] {
+  color: var(--foreground);
+}
+:global(.dark) .page [data-log-pagination] a[aria-current='page'] {
+  border-color: var(--border);
+  background: var(--muted);
+  color: var(--foreground);
+}
+:global(.dark) .page [data-log-filters] > button[type='submit'] {
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
