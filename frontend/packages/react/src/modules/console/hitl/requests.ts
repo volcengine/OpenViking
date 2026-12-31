@@ -83,7 +83,7 @@ export function builtinRequest(
       kind: 'schedule',
       question,
       initialValue: { mode: 'none' },
-      timezone: 'Asia/Shanghai',
+      timezone: 'UTC',
     };
   const initial = object(p.initial_value);
   if (
@@ -91,7 +91,7 @@ export function builtinRequest(
     !['disabled', 'daily', 'weekly'].includes(String(initial.frequency))
   )
     return;
-  const timezone = initial.timezone ?? 'Asia/Shanghai';
+  const timezone = initial.timezone ?? 'UTC';
   if (!text(timezone)) return;
   try {
     new Intl.DateTimeFormat('en', { timeZone: timezone });

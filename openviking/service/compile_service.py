@@ -10,6 +10,7 @@ import hashlib
 import json
 import re
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any, Mapping
 
 import httpx
@@ -23,6 +24,7 @@ from openviking.core.uri_validation import matches_content_kind, validate_reques
 from openviking.observability.log_safety import short_hash
 from openviking.pyagfs.exceptions import AGFSInternalError
 from openviking.server.identity import RequestContext, Role
+from openviking.service.compile_scheduler import TZ, next_slot, now_iso, utc_schedule
 from openviking.service.compile_targets import (
     CompileLifecycle,
     CompileName,
@@ -472,7 +474,7 @@ class CompileAPIClient:
 
 def _config_revision(record: Mapping[str, Any]) -> str:
     """Cover execution inputs and scheduling settings, excluding run progress and timestamps."""
-    settings = (execution_signature(record), record["auto_update"], record["update_schedule"])
+    settings = (execution_signature(record), record["auto_update"], utc_schedule(record))
     return hashlib.sha256(json.dumps(settings, sort_keys=True).encode()).hexdigest()
 
 
@@ -607,10 +609,6 @@ class CompileService:
         self, record: dict[str, Any], ctx: RequestContext, auto_update: bool, schedule: dict | None
     ) -> None:
         """Validate credentials and calculate the first future slot without submitting work."""
-        from datetime import datetime
-
-        from openviking.service.compile_scheduler import TZ, next_slot
-
         changed = auto_update != record["auto_update"] or schedule != record["update_schedule"]
         if auto_update:
             if schedule is None:
@@ -850,7 +848,7 @@ class CompileService:
                 compile_name=compile_name,
                 owner_user_id=record["execution_context"]["owner_user_id"],
                 auto_update=record["auto_update"],
-                update_schedule=record["update_schedule"],
+                update_schedule=utc_schedule(record),
                 input_signature=execution_signature(record),
             )
 
@@ -1054,17 +1052,19 @@ class CompileService:
             "instruction",
             "args",
             "auto_update",
-            "update_schedule",
             "task_first_create_time",
             "last_run_time",
             "last_task_id",
             "last_task_status",
-            "last_triggered_slot",
-            "next_triggered_slot",
         )
         return {
             "compile_name": compile_name,
             "revision": _config_revision(record),
+            "update_schedule": utc_schedule(record),
+            **{
+                key: now_iso(datetime.fromisoformat(record[key])) if record[key] else None
+                for key in ("last_triggered_slot", "next_triggered_slot")
+            },
             **{key: record[key] for key in fields},
         }
 
@@ -1122,9 +1122,12 @@ class CompileService:
                 raise InvalidArgumentError(
                     "Use top-level scheduling fields when updating a configuration"
                 )
+            # Without a next slot, the saved rule's UTC offset is unknown.
+            if body.auto_update and not record["auto_update"] and body.update_schedule is None:
+                raise InvalidArgumentError("Provide a UTC update_schedule to enable auto_update")
+            saved_schedule = utc_schedule(record)
             args.update(
-                auto_update=body.auto_update,
-                update_schedule=body.update_schedule or record["update_schedule"],
+                auto_update=body.auto_update, update_schedule=body.update_schedule or saved_schedule
             )
             inputs = CompileInputs.model_validate(
                 {
@@ -1188,12 +1191,16 @@ class CompileService:
                 "last_task_status",
             ):
                 replacement[field] = record[field]
-            if (record["auto_update"], record["update_schedule"]) == (
+            if (record["auto_update"], saved_schedule) == (
                 replacement["auto_update"],
                 replacement["update_schedule"],
             ):
-                for field in ("last_triggered_slot", "next_triggered_slot"):
-                    replacement[field] = record[field]
+                # Task lookup depends on the original slot string.
+                replacement["last_triggered_slot"] = record["last_triggered_slot"]
+                due = record["next_triggered_slot"]
+                replacement["next_triggered_slot"] = (
+                    now_iso(datetime.fromisoformat(due)) if due else None
+                )
             # A new output directory invalidates the old target's incremental baseline.
             replacement["progress"] = {} if target != record["to"] else record["progress"]
             if self._scheduler is not None:

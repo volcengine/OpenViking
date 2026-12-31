@@ -57,17 +57,19 @@ Missing or invalid `compile_name` is rejected; the server never generates a fall
 
 Creation validates inputs and permissions and creates `to` if needed. It does not wait for the target tag to become searchable. Creating a configuration does not start Compile or create a run.
 
-Scheduling controls are stored separately from Runtime arguments. A non-null schedule enables updates unless `auto_update=false` is explicit. A schedule requires `frequency` (`daily`, `weekly`, or `hourly`) and uses Beijing time (`Asia/Shanghai`).
+Scheduling controls are stored separately from Runtime arguments. A non-null schedule enables updates unless `auto_update=false` is explicit. A schedule requires `frequency` (`daily`, `weekly`, or `hourly`) and uses UTC for both the time and day of the week.
 
 For `hourly`, set `interval_hours` to 1–23. If omitted, `minute` is assigned a fixed random value from 0 to 59. Execution starts at the next matching minute and follows the configured interval. If the previous scheduled task is still active, the scheduler skips the current slot.
 
-For daily and weekly schedules with only the frequency, the server assigns a fixed time between 00:00 and 03:59. Weekly schedules also get a fixed `weekday` (1=Monday through 7=Sunday) when omitted. Supplying only `hour` (0–23) assigns a fixed minute within that hour, so `hour: 10` runs between 10:00 and 10:59. Supplying only `minute` (0–59) sets the hour to zero. Read the configuration's `update_schedule` to see the assigned values.
+For daily and weekly schedules with only the frequency, the server assigns a fixed time between 00:00 and 03:59 UTC. Weekly schedules also get a fixed `weekday` (1=Monday through 7=Sunday) when omitted. Supplying only `hour` (0–23) assigns a fixed minute within that hour, so `hour: 10` runs between 10:00 and 10:59. Supplying only `minute` (0–59) sets the hour to zero. Read the configuration's `update_schedule` to see the assigned values.
 
 Scheduled execution requires `compile_api.scheduler_enabled=true` and a Redis
 CacheRuntime selected by `expiry.cache.instance`. Credentials are encrypted and
 revalidated, including current group permissions, at each trigger. Disabled or
 unavailable scheduling returns an error; creation never submits an execution
 as a fallback. A disabled schedule has `next_triggered_slot: null`.
+
+**Upgrade note**: When upgrading from Beijing time (UTC+8) to UTC, the server automatically converts active daily and weekly schedules to preserve their trigger times. Hourly intervals are unchanged. For schedules paused before the upgrade, the server cannot determine the original time zone. To resume, convert the schedule to UTC and explicitly submit `update_schedule`. For weekly schedules, adjust `weekday` if the conversion crosses midnight. Resubmitting the old schedule unchanged delays execution by eight hours.
 
 ### Execute Compile
 
@@ -234,7 +236,7 @@ Pass the configuration's `revision` as the top-level `expected_revision` in the 
 
 Only the configuration owner or the executor saved on the configuration can update it. When `from`, `to`, and `skill` match their saved values, directory permissions are not revalidated, so a revoked target permission does not prevent disabling a scheduled task; changed values are still validated.
 
-Omit top-level `update_schedule` or pass null to keep the saved plan. Enabling automatic updates requires a supplied or saved plan. Disabling automatic updates preserves the plan and clears the next trigger time. Do not put scheduling controls in update `args`.
+To re-enable automatic updates, explicitly supply a top-level `update_schedule` in UTC. For other updates, omit this field or pass null to keep the saved plan. Disabling automatic updates preserves the plan and clears the next trigger time. Do not put scheduling controls in update `args`.
 
 Updating a configuration does not start Compile or reset invocation times. Changing `instruction` or `args.model_name`, editing a Skill, or switching Skills preserves the last successful incremental baseline. An incremental run processes newly added source directories in full. Changing the output directory `to` clears the baseline, so the next run is a full compile. To reprocess all sources with the updated configuration, pass `args.is_full_mode=true` when running by name.
 
@@ -248,7 +250,7 @@ Creation and execution times are in Unix seconds.
 - `last_run_time` records the most recently accepted new task's `created_at`. It is null until the first acceptance. Failed or cancelled executions retain this time, and idempotent replay does not advance it.
 - `last_task_id` and `last_task_status` identify the latest accepted task and its status. Each is null before the first run or when missing from a legacy configuration. Possible statuses are `queued`, `running`, `committing`, `completed`, `failed`, `cancelled`.
 
-Manual and scheduled submissions both update `last_run_time`. `last_triggered_slot` and `next_triggered_slot` belong only to scheduling. Manual execution does not advance them.
+Manual and scheduled submissions both update `last_run_time`. `last_triggered_slot` and `next_triggered_slot` return the previous and next scheduled trigger times in UTC, respectively. Manual execution does not advance them.
 
 A saved run freezes `task_id`, `actor`, `status`, `created_at`, `started_at`, `finished_at`, `params`, `result`, `error`, and `meta`. `params` contains the full public inputs and scheduling configuration accepted for that run. `result` contains `created`, `updated`, and `deleted` counts, plus `completion_status: "noop"` when execution was skipped. Its metadata is limited to:
 

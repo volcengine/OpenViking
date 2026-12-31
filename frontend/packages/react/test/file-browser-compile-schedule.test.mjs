@@ -49,6 +49,7 @@ test('schedule uses visible radio choices, the shared weekday picker and preserv
     const mode = (value) =>
       click(edit().querySelector(`input[value="${value}"]`));
     await mode('weekly');
+    assert.match(edit().textContent, /Run time \(UTC\)/);
     assert.match(edit().querySelector('[role="combobox"]').textContent, /Mon/);
     await click(edit().querySelector('[role="combobox"]'));
     await click([...document.querySelectorAll('[role="option"]')].at(-1));

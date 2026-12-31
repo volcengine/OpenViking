@@ -1162,6 +1162,7 @@ async def test_scheduled_execution_shares_entry_times_and_failed_slots(service, 
     before = await store.get(ctx.account_id, ctx.user.user_id, compile_name)
     assert before["execution_context"]["executor"]["user_id"] == ctx.user.user_id
     due = datetime.fromisoformat(before["next_triggered_slot"])
+    assert due.utcoffset() == timedelta() and due.hour == rule["hour"]
     queue = SimpleNamespace(enqueue=AsyncMock(side_effect=[OSError("queue unavailable"), None]))
     with monkeypatch.context() as patch:
         patch.setattr("openviking.storage.queuefs.get_queue_manager", lambda: queue)
@@ -1263,6 +1264,24 @@ async def test_scheduled_execution_shares_entry_times_and_failed_slots(service, 
     assert disabled["execution_context"]["executor"]["user_id"] == ctx.user.user_id
     assert disabled["execution_context"]["credential"] is disabled["next_triggered_slot"] is None
     scheduler._expiry.unregister.assert_awaited_with(scheduled_identity)
+    update.auto_update = True
+    with pytest.raises(InvalidArgumentError, match="UTC update_schedule"):
+        await service.compile.update_config(update, global_ctx)
+
+    # Monday 01:15 at +08:00 falls on Sunday UTC. Reading the rule must leave storage unchanged.
+    weekly = {"frequency": "weekly", "weekday": 1, "hour": 1, "minute": 15}
+    legacy = new_record({**INPUTS, "auto_update": True, "update_schedule": weekly})
+    legacy["next_triggered_slot"] = "2027-01-04T01:15:00+08:00"
+    name = await store.create(ctx.account_id, ctx.user.user_id, legacy, compile_name="weekly")
+    scope = (ctx.account_id, ctx.user.user_id, name)
+    view = await service.compile.get_config(name, ctx)
+    assert view["update_schedule"] == {**weekly, "weekday": 7, "hour": 17}
+    assert (await store.get(*scope))["update_schedule"] == weekly
+    due = datetime.fromisoformat("2027-01-03T17:15:00+00:00")
+    assert await scheduler.trigger_if_due(*scope, due) == "submitted"
+    saved = await store.get(*scope)
+    assert saved["update_schedule"] == view["update_schedule"]
+    assert saved["next_triggered_slot"] == "2027-01-10T17:15:00+00:00"
 
 
 async def test_configuration_update_preserves_times_and_retry_payload(service, app, monkeypatch):

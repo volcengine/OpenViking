@@ -57,16 +57,18 @@ curl -X POST http://localhost:1933/api/v1/compile/create \
 
 创建接口校验输入和权限，必要时创建 `to`，无需等待目标标签可查询。创建配置不会执行 Compile，也不会产生运行记录。
 
-调度控制与 Runtime 参数分开保存。非空计划默认开启自动更新，除非显式指定 `auto_update=false`。计划必填 `frequency`（`daily`、`weekly` 或 `hourly`），使用北京时间（`Asia/Shanghai`）。
+调度控制与 Runtime 参数分开保存。非空计划默认开启自动更新，除非显式指定 `auto_update=false`。计划必填 `frequency`（`daily`、`weekly` 或 `hourly`），时间和星期均按 UTC 计算。
 
 按小时调度时，`interval_hours` 必填，取值为 1–23。若省略 `minute`，服务端会在 0–59 中随机分配一个固定分钟。首次运行从下一个匹配的分钟开始，后续按固定间隔调度。上一次定时任务尚未结束时，跳过本次执行。
 
-按天或按周调度只传频率时，服务端在 00:00–03:59 中为计划分配固定时间。每周计划省略 `weekday` 时也会分配固定执行日（1 为周一，7 为周日）。只传 `hour`（0–23）时，在该小时内分配固定分钟，例如 `hour: 10` 对应 10:00–10:59。只传 `minute`（0–59）时，小时取 0。查询配置的 `update_schedule` 可查看分配结果。
+按天或按周调度只传频率时，服务端在 UTC 00:00–03:59 中为计划分配固定时间。每周计划省略 `weekday` 时也会分配固定执行日（1 为周一，7 为周日）。只传 `hour`（0–23）时，在该小时内分配固定分钟，例如 `hour: 10` 对应 10:00–10:59。只传 `minute`（0–59）时，小时取 0。查询配置的 `update_schedule` 可查看分配结果。
 
 定时执行要求开启 `compile_api.scheduler_enabled=true`，并通过
 `expiry.cache.instance` 选择 Redis CacheRuntime。凭据加密保存，每次触发时重新验证
 凭据及当前用户组权限。调度未启用或不可用时返回错误，不会退化为立即执行。禁用计划后
 `next_triggered_slot` 为 null。
+
+**升级提示**：从北京时间（UTC+8）升级到 UTC 时，服务端会自动换算已开启的每日和每周计划，保持实际触发时间不变。按小时间隔执行的计划不受影响。升级前已暂停的计划无法自动识别原时区。重新开启时，请将原计划换算为 UTC 并显式提交 `update_schedule`。每周计划换算后若跨天，还需调整 `weekday`。原样回传旧计划会使实际执行时间推迟 8 小时。
 
 ### 执行编译
 
@@ -233,7 +235,7 @@ Compile 保留最近 15 天内、或该 compile-name 最近 15 次完整成功�
 
 只有配置所属用户或该配置保存的执行者可以更新配置。`from`、`to`、`skill` 与已保存值一致时不会重新校验目录权限，因此目标目录权限被回收后仍可关闭定时任务；这些字段发生变化时仍会按新值校验。
 
-省略顶层 `update_schedule` 或传 null 时保留已有计划。开启自动更新需要本次提供或已保存的计划；关闭自动更新会保留计划并清除下次触发时间。更新时不要在 `args` 中传调度参数。
+重新开启自动更新时，必须显式提交按 UTC 设置的顶层 `update_schedule`。其他更新中，省略该字段或传 null 时保留已有计划。关闭自动更新会保留计划并清除下次触发时间。更新时不要在 `args` 中传调度参数。
 
 更新配置不会启动 Compile 或重置调用时间。修改 `instruction`、`args.model_name`、编辑或切换 Skill 都会保留上次成功的增量基线。增量运行中新加入的来源目录会完整处理。修改输出目录 `to` 会清空基线，下次执行全量编译。如需按新配置重新处理全部来源，按名称运行时传入 `args.is_full_mode=true`。
 
@@ -247,7 +249,7 @@ Compile 保留最近 15 天内、或该 compile-name 最近 15 次完整成功�
 - `last_run_time` 记录最近一次成功受理的新 task 的 `created_at`。首次受理前为 null。后续失败或取消不回退，幂等重放不刷新。
 - `last_task_id` 和 `last_task_status` 分别记录最近受理的任务 ID 和状态。首次运行前或历史配置缺少字段时为 null。状态可为 `queued`, `running`, `committing`, `completed`, `failed`, `cancelled`。
 
-手动与定时提交均更新 `last_run_time`。`last_triggered_slot`、`next_triggered_slot` 仅用于调度，手动执行不推进 slot。
+手动与定时提交均更新 `last_run_time`。`last_triggered_slot`、`next_triggered_slot` 分别以 UTC 返回上次和下次计划触发时间，手动执行不改变这两个时间。
 
 run 冻结保存 `task_id`、`actor`、`status`、`created_at`、`started_at`、`finished_at`、`params`、`result`、`error`、`meta`。`params` 是本次受理时的完整公开输入及调度配置；`result` 包含 `created`、`updated`、`deleted` 数量，未执行时还包含 `completion_status: "noop"`。`meta` 仅包含：
 
