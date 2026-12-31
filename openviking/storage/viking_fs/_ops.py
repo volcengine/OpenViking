@@ -2965,16 +2965,15 @@ class _OpsMixin:
     ) -> None:
         """Append binary content to an existing file without rewriting its history.
 
-        The optional `lease_ref` reuses an already-held PathLock lease; without
-        one, automatic path locking applies according to `auto_pathlock`.
+        The file must already exist; the backend append returns NotFound when it
+        does not. The optional `lease_ref` reuses an already-held PathLock lease;
+        without one, automatic path locking applies according to `auto_pathlock`.
         """
         if not isinstance(content, (bytes, bytearray, memoryview)):
             raise TypeError("append_file_bytes content must be bytes-like")
         await self._ensure_access(uri, ctx, action=AclAction.WRITE)
         path = self._uri_to_path(uri, ctx=ctx)
-        await self._ensure_parent_dirs(path, ctx=ctx, lease_ref=lease_ref)
 
-        existed = await file_exists_before(self, path)
         try:
             await self._async_agfs.append(
                 path,
@@ -2984,7 +2983,7 @@ class _OpsMixin:
             )
         finally:
             _invalidate_read_cache(self, uri, ctx)
-        emit_file_change(uri, ctx, "modified" if existed else "added" if existed is False else None)
+        emit_file_change(uri, ctx, "modified")
         await self._notify_post_write(uri, ctx)
 
     async def append_file(

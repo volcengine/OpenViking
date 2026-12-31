@@ -367,6 +367,10 @@ async def test_append_file_bytes_uses_native_append_with_outer_lease(monkeypatch
     )
     monkeypatch.setattr(fs, "_ctx_or_default", lambda _ctx=None: _default_ctx())
     monkeypatch.setattr(fs, "_notify_post_write", AsyncMock())
+    from openviking.storage.viking_fs import _ops as viking_ops
+
+    exists_before = AsyncMock()
+    monkeypatch.setattr(viking_ops, "file_exists_before", exists_before)
 
     lease = {"lease_ref": "outer-ref"}
     await fs.append_file_bytes(
@@ -377,9 +381,8 @@ async def test_append_file_bytes_uses_native_append_with_outer_lease(monkeypatch
         auto_pathlock=False,
     )
 
-    ensure_parent_dirs.assert_awaited_once_with(
-        "/local/default/resources/a.md", ctx=_default_ctx(), lease_ref=lease
-    )
+    ensure_parent_dirs.assert_not_awaited()
+    exists_before.assert_not_awaited()
     assert fake.calls == [
         (
             "/local/default/resources/a.md",
