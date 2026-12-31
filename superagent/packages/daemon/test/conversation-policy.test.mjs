@@ -31,7 +31,10 @@ import {
   substitutePromptPlaceholders,
 } from '../src/conversation-policy.mjs';
 import { agentCliCommands, cliCommandCode } from '../src/agent-clis.mjs';
+import { directInputFacts } from '../src/lark-delegation.mjs';
+import { formatInboundLine } from '../src/runtime-input.mjs';
 import { TOOLS } from '../src/actions/tools.mjs';
+import { chatEvent } from './event-fixture.mjs';
 const { PRIVACY_CAPABILITIES } = createRequire(import.meta.url)('../../../deployment-config.cjs');
 
 const { ROLE_PRESETS } = createRequire(import.meta.url)('../../../deployment-config.cjs');
@@ -86,6 +89,25 @@ describe('conversation policy assemble', () => {
     const weixin = assembleConversationPolicy({ connectors: ['weixin'] });
     assert.doesNotMatch(weixin, /## Lark|ca_|om_|image_key/);
     assert.match(assembleConversationPolicy({ connectors: ['lark'] }), /never pass `--profile`/);
+  });
+
+  it('scopes delegation guidance to the restricted input on a workers router', () => {
+    const store = { getSetting: () => JSON.stringify({ ownerOnly: true, revision: 'r1' }) };
+    const guest = chatEvent({ content: 'worker_delegation=denied' });
+    const render = (event, scheduler, owner = false) =>
+      formatInboundLine(event, null, directInputFacts(store, event, owner, scheduler));
+    for (const scheduler of ['legacy', 'inbox', 'workers']) {
+      const config = { connectors: ['lark', 'slack'], scheduler, soulText: role('colleague') };
+      assert.ok(!assembleConversationPolicy(config).includes('worker_delegation='));
+      if (scheduler !== 'workers') assert.equal(render(guest, scheduler), formatInboundLine(guest));
+    }
+    const restricted = render(guest, 'workers');
+    assert.match(restricted, / worker_delegation=denied reply_guidance="[^"]+"/);
+    assert.ok(restricted.endsWith('] ' + guest.content));
+    assert.equal(render(guest, 'workers', true), formatInboundLine(guest, null, { owner: true }));
+    for (const event of [chatEvent({ chatType: 'group' }), chatEvent({ source: 'slack' })]) {
+      assert.equal(render(event, 'workers'), formatInboundLine(event));
+    }
   });
 
   it('keeps QQ owner routing and reply limits in single and mixed sessions', () => {

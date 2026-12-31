@@ -373,7 +373,11 @@ export function formatInboundLine(message, resolveName = null, authenticated = {
   const undecidedTag = authenticated?.undecided ? ' undecided=1' : '';
   // The sender is the owner this connector reported at check.
   const ownerTag = authenticated?.owner ? ' owner=1' : '';
-  const delegationTag = authenticated?.delegationDenied ? ' worker_delegation=denied' : '';
+  const delegationTag = authenticated?.delegationDenied
+    ? ' worker_delegation=denied reply_guidance="For this input only, answer simple questions and chat normally. '
+      + 'For work beyond a direct reply, briefly decline once here. Even if a tool suggests delegation, '
+      + 'do not accept, start, retry, delegate or schedule the work or promise a handoff."'
+    : '';
   const replyTo = authenticated?.replyTo;
   // A quoted message Core has stored shows how it begins, whoever wrote it. One
   // Core never saw shows its full id, escaped like message_id=, so the model can match

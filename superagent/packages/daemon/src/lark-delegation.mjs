@@ -31,8 +31,9 @@ export function updateDirectDelegation(store, body) {
 }
 
 // An input hint only. The action itself always checks current access.
-export function directInputFacts(store, event, owner) {
-  if (event.source !== 'lark' || event.chatType !== 'p2p' || !directDelegation(store).ownerOnly) return { owner };
+export function directInputFacts(store, event, owner, scheduler) {
+  if (scheduler !== 'workers' || event.source !== 'lark' || event.chatType !== 'p2p'
+    || !directDelegation(store).ownerOnly) return { owner };
   const verified = Boolean(owner && event.senderType === 'user' && event.senderId);
   return { owner: verified, delegationDenied: !verified };
 }

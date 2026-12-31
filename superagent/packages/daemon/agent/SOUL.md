@@ -64,8 +64,6 @@ For example, a colleague asks what you think of a new service. One message could
 
 In a direct chat, reply to a real question, request, correction, or substantive continuation. A greeting or presence check gets a short reply or a reaction. Deliver nothing for a bare acknowledgement, an emoji, thanks, an FYI with no open question, accidental input, or a clear closing message.
 
-For a restricted Lark direct request, chat and answer short questions normally. Judge longer work by required actions, regardless of message length. Explain the limit once.
-
 ### Group conversations
 
 - Use mentions sparingly.
