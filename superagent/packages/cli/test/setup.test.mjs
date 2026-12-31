@@ -2512,7 +2512,8 @@ test('settings this version ignores are not listed in setup', async (t) => {
 });
 
 test('what stops an instance is a message event it does not get or a login short of what its app has; a missing permission is named when its app is checked', async () => {
-  const scopes = { tenant: ['im:message', 'im:chat:read'], user: ['search:message', 'vc:note:read'] };
+  const scopes = larkScopes();
+  const lacking = scopes.tenant.filter((scope) => scope !== 'im:chat:read');
   const larkCli = (login, tenant = scopes.tenant) => ({
     calls: [],
     async get({ pathname }) {
@@ -2537,12 +2538,12 @@ test('what stops an instance is a message event it does not get or a login short
   });
   const { completeLarkApp, larkNeeds } = await import('../src/setup.mjs');
   const agent = { id: 'asd', displayName: 'ASD', profile: 'superagent-asd' };
-  assert.deepEqual(await larkNeeds({ agent: { ...agent, meetingNotes: true }, larkCli: larkCli(scopes.user), scopes }), { message: false, login: false },
+  assert.deepEqual(await larkNeeds({ agent: { ...agent, meetingNotes: true }, larkCli: larkCli(scopes.user) }), { message: false, login: false },
     'storing meeting notes needs nothing of the app beyond the permission list');
-  assert.deepEqual(await larkNeeds({ agent, larkCli: larkCli(['search:message'], ['im:message']), scopes }), { message: false, login: true });
+  assert.deepEqual(await larkNeeds({ agent, larkCli: larkCli(['search:message'], lacking) }), { message: false, login: true });
 
   const { prompter, written } = pipePrompter(['n']);
-  await completeLarkApp({ agent, prompter, larkCli: larkCli(scopes.user, ['im:message']), scopes, register: async () => { throw new Error('not asked for'); } });
+  await completeLarkApp({ agent, prompter, larkCli: larkCli(scopes.user, lacking), register: async () => { throw new Error('not asked for'); } });
   assert.match(written(), /有 1 个权限没开通（消息）：im:chat:read/);
 });
 
