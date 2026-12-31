@@ -329,6 +329,9 @@ class MemoryReadTool(MemoryTool):
             )
             # Parse MEMORY_FIELDS from comment and return dict directly
             mf = MemoryFileUtils.read(content, uri=uri)
+            # Apply the provider's visibility policy before registering any writable page ID.
+            if ctx.memory_filter and not ctx.memory_filter(uri, mf.extra_fields):
+                return {"error": "Memory reserved for consolidation", "read_only": True}
             ctx.read_file_contents[uri] = mf
             # Remove links/backlinks from LLM-visible output (not needed for extraction)
             llm_result = mf.to_metadata()
@@ -416,7 +419,13 @@ class MemorySearchTool(MemoryTool):
                 target_uri=target_uri,
                 limit=limit + 10,
             )
-            return optimize_search_result(search_result.to_dict(), limit=limit)
+            results = search_result.to_dict()
+            if ctx.memory_filter and "memories" in results:
+                # Exclude hidden URIs before truncating, so they do not use a prefetch slot.
+                results["memories"] = [
+                    item for item in results["memories"] if ctx.memory_filter(item["uri"], {})
+                ]
+            return optimize_search_result(results, limit=limit)
         except Exception as e:
             tracer.error(f"Failed to execute search: {e}")
             return {"error": str(e)}

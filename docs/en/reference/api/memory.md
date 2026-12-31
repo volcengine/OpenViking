@@ -24,7 +24,7 @@ Built-in Self memory categories (actual extraction depends on `memory_policy`, A
 | Category | Canonical Self Path | Description |
 |---|---|---|
 | `profile` | `viking://user/{user_id}/memories/profile.md` | User profile information |
-| `preferences` | `viking://user/{user_id}/memories/preferences/` | User preferences grouped by topic |
+| `preferences` | `viking://user/{user_id}/memories/preferences/{topic}.md` | User preferences grouped by topic |
 | `entities` | `viking://user/{user_id}/memories/entities/` | Important entities (people, projects) |
 | `events` | `viking://user/{user_id}/memories/events/` | Significant events |
 | `cases` | `viking://user/{user_id}/memories/cases/` | Trainable and evaluable task cases |
@@ -33,6 +33,7 @@ Built-in Self memory categories (actual extraction depends on `memory_policy`, A
 | `tools` | `viking://user/{user_id}/memories/tools/` | Tool usage knowledge (disabled by default) |
 | `skills` | `viking://user/{user_id}/memories/skills/` | Skill workflow knowledge (disabled by default) |
 
+- Built-in preferences use the current user or peer scope. Routine extraction writes topic files. The first successful commit with preference extraction enabled in a scope triggers [background consolidation](../../features/memory-consolidation.md#upgrade-preferences). Review migration changes in the separate Compile task.
 - `memories/soul.md` holds static agent instructions initialized from defaults on workspace creation (or backfilled on the next self-memory commit if missing). Edit it via the [Content API](content.md); it is never auto-extracted or merged on commit, and existing `soul.md`/`identity.md` files stay untouched.
 - When Phase 2 long-term memory extraction completes on `POST /api/v1/sessions/{session_id}/commit`, OpenViking writes `<archive_uri>/memory_diff.json` (even when all counts are zero). Read it via the [Content API](content.md):
 

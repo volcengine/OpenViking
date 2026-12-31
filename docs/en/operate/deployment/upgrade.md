@@ -51,6 +51,7 @@ Working Memory now defaults to `working_memory.enabled=false` (commits still arc
 
 | Area | Impact & Required Action |
 | --- | --- |
+| **Preference file paths** | The built-in template replaces `preferences/<owner>/<topic>.md` with `preferences/<topic>.md`. Update scripts that construct paths. The first eligible commit in each scope triggers [one-time consolidation](../../features/memory-consolidation.md#upgrade-preferences), including removal of legacy cards clearly about other people. Check backups and snapshot support and stop older writers before upgrading. |
 | **Volcengine KMS `key_file`** | `encryption.volcengine_kms.key_file` is now honored by both Server and Gateway. Move any existing `~/.openviking/openviking-volcengine-root-key.enc` to the configured path before upgrading or startup will fail. |
 | **Watch API semantics** | Re-importing with `watch_interval > 0` no longer updates/resumes an existing Watch (`409 Conflict`). Use `PATCH /api/v1/watches/{task_id}` or delete and recreate; manage shared Connector targets by `task_id`. |
 | **OpenViking Context API (formerly OpenViking Gateway)** | The address prefix is now `/context`; `/gateway` will be removed soon, so switch clients to `/context`. Proxies that route by path must forward `/context`, which upload and download links now use. Keys, commands and config names are unchanged. |

@@ -388,6 +388,21 @@ class ExtractLoop:
         )
         output_contract = self._output_protocol.render_contract(self._output_context)
         context_rules = self._output_protocol.render_context_rules(self._output_context)
+        # Bind the preference owner per request, outside the shared schema cache.
+        user_context = ""
+        user_id = getattr(getattr(self.ctx, "user", None), "user_id", None)
+        if user_id and any(schema.memory_type == "preferences" for schema in schemas):
+            user_context = f"\n\nCurrent user ID: {user_id}"
+            # Account templates can override descriptions, including those saved
+            # before the owner field was retired. Keep attribution request-scoped.
+            if not consolidation and any(schema.is_flat_preferences() for schema in schemas):
+                user_context += (
+                    "\nFor preferences, check each bullet independently. Save only the current "
+                    "user's choices. Omit other people's choices even as context or comparison. "
+                    "Exclude quotations, relayed speech and uncertain ownership. "
+                    'For "I prefer concise answers, Sam likes details", save only '
+                    '"Prefers concise answers." A report of Sam’s choice alone creates no preference.'
+                )
         messages.append(
             {
                 "role": "system",
@@ -395,7 +410,7 @@ class ExtractLoop:
 {provider_instruction}
 {reference_rules}
 {context_rules}
-{output_contract}
+{output_contract}{user_context}
         """,
             }
         )
@@ -1911,6 +1926,25 @@ class ExtractLoop:
                     )
                     # 读取出错表示文件不存在（error dict 含 "error" key）
                     if isinstance(content, Dict) and "error" in content:
+                        if content.get("read_only"):
+                            # A protected destination exists. Do not treat the failed read as
+                            # permission to create over it or move another card's links to it.
+                            operation.uris = [target for target in operation.uris if target != uri]
+                            operation.resolution_skip = MemoryOperationSkip(
+                                reason_code=MemoryOperationSkipCode.AMBIGUOUS_TARGET,
+                                reason=content["error"],
+                            )
+                            replacements = operations.delete_replacements
+                            operations.delete_file_contents = [
+                                card
+                                for card in operations.delete_file_contents
+                                if replacements.get(card.uri) != uri
+                            ]
+                            operations.delete_replacements = {
+                                source: target
+                                for source, target in replacements.items()
+                                if target != uri
+                            }
                         continue
 
                     # execute_tool(MemoryReadTool) 已经返回 parsed dict，直接使用

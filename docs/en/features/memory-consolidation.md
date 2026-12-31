@@ -23,6 +23,64 @@ ov compile memory \
 
 The command returns a background task ID; poll completion with `ov task status <task_id>`.
 
+## Organize preferences by topic after upgrading {#upgrade-preferences}
+
+Older versions added a name folder under `preferences/`. A person's preferences could end up split between their account name and a nickname. The built-in template now uses the existing user or peer scope and writes one file per topic, so you can review and edit related preferences together.
+
+**Most users can continue working without a command.** The first successful long-term memory commit with preferences enabled schedules `preferences_flatten_v2` for the active personal and project scopes. Other projects wait until used. Routine extraction writes only top-level topic files. The background task may still be running when the commit finishes.
+
+Before changing files the service saves a snapshot. The model checks the current user ID, recorded owner and text. Code preserves the existing topic text and appends the user's legacy content, skipping identical blocks. Paraphrases may remain. Conflicts with an existing choice should be set aside for review. Legacy cards clearly and exclusively about other people are deleted separately without transferring their links. Mixed or ambiguous cards stay in place for review.
+
+Find the task with `ov task list --task-type compile` and inspect `migration_id`, `snapshot_oid` and `review` using `ov task status '<task_id>' -o json`. Completion or a review decision stops automatic runs for this version. Failures before writing can retry on later commits, up to three attempts total. Review interrupted or unverified writes against the snapshot.
+
+For example, if you are signed in as `alice`, expect the following changes. All paths are relative to `preferences/`.
+
+| File | Before | Expected result |
+| --- | --- | --- |
+| `alice/editor.md` | Uses Vim and maps `jj` to Escape | Remove this card only after preserving all its content in the file below |
+| `editor.md` | Uses the Dracula dark theme | Keep the theme and add Vim and the `jj` mapping. Create the file if missing |
+| `bob/editor.md` | Bob uses Emacs | Delete separately once the whole card is confirmed to be about Bob |
+| `guest/editor.md` | Uses Sublime Text, no subject identified | Retain for review |
+
+### Optional manual consolidation
+
+After resolving ambiguous ownership you can run a separate consolidation. Manual consolidation follows your instruction. This example leaves other people's cards untouched.
+
+**Check the scope and take a snapshot.** Run as the user who owns the preferences. For a project, set `target` to its `viking://user/<user_id>/peers/<peer_id>/memories/preferences` directory. Omitting `--to` expands the scope.
+
+> Consolidation edits files in place. Review cards with matching names first. If `alice/editor.md` actually describes Bob's habits, correct the ownership before proceeding. The model cannot consult the original conversations and may attribute Bob's preferences to Alice.
+
+```bash
+target='viking://~/memories/preferences'
+ov ls "$target" -r -s
+ov snapshot commit -m 'Before preference consolidation' --paths "$target" -o json --compact=false
+```
+
+**Confirm the snapshot succeeded and save its `commit_oid` before proceeding.** If you recognize an old alias as yours, you can include it in the instruction.
+
+```bash
+ov compile memory --to "$target" \
+  --instruction "Read each file once. Move my verified preferences from owner subfolders \
+into topic files directly under this directory. Cards with legacy_owner or user are sources only. \
+Use the matching topic file without an owner field as the destination, creating it if absent. \
+Preserve all distinct preferences from both cards. Replace only fully merged sources. \
+Leave other people’s and uncertain cards untouched." \
+  -o json --compact=false
+```
+
+**Verify the changes.** Replace the placeholder with the returned `task_id`. Repeat the status command until the task finishes, then check the files and their contents.
+
+```bash
+ov task status '<task_id>' -o json --compact=false
+ov ls "$target" -r -s
+ov read "$target/editor.md"
+ov read "$target/guest/editor.md"
+```
+
+Even if the status is `completed` and `result.errors` is empty, inspect `adds`, `updates`, and `deletes`. Inspect the remaining files for unexpected deletions.
+
+If the model chose the wrong destination or owner, preview [what a restore would change](snapshots.md) with `ov snapshot restore '<commit_oid>' "$target" --dry-run`. Check for later edits that restoring the snapshot could overwrite.
+
 ## Scope and Safety Guarantees
 
 - **Scope**: `--to` accepts a memories root (`.../memories`, including `profile.md` when present) or a single memory-type directory (`.../memories/entities`). Static `soul.md`, disabled/unregistered types, and `peers/*/memories` are excluded by default; pass a peer's memories root explicitly to consolidate peer memories.

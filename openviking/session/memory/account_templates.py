@@ -411,6 +411,28 @@ async def read_account_memory_template(
     return _parse_template(await _read_raw(client, legacy_path), memory_type)
 
 
+def _rebase_legacy_preferences(stored: dict, defaults: dict) -> dict:
+    """Keep account descriptions without reviving the old built-in owner directory."""
+    if (
+        defaults["memory_type"] != "preferences"
+        or defaults["filename_template"] != "{{ topic|lower }}.md"
+        or stored.get("filename_template") != "{{ user|lower }}/{{ topic|lower }}.md"
+        or stored.get("directory") != defaults["directory"]
+    ):
+        return stored
+    fields = {field["name"]: field for field in stored.get("fields", [])}
+    current_fields = {field["name"] for field in defaults["fields"]}
+    if fields.keys() != {"user", "topic", "content"} or current_fields != {"topic", "content"}:
+        return stored
+
+    # Overrides are full snapshots. Only descriptions were editable on preferences.
+    effective = deepcopy(defaults)
+    effective["description"] = stored.get("description", effective["description"])
+    for field in effective["fields"]:
+        field["description"] = fields[field["name"]].get("description", field["description"])
+    return effective
+
+
 def memory_template_result(
     registry: MemoryTypeRegistry, custom: dict | None, memory_type: str
 ) -> dict:
@@ -422,7 +444,7 @@ def memory_template_result(
         "status": "custom" if custom is not None else "system_default",
         "updated_at": updated_at,
         "defaults": defaults,
-        "effective": effective,
+        "effective": _rebase_legacy_preferences(effective, defaults),
     }
 
 
@@ -661,20 +683,22 @@ async def resolve_account_memory_registry(
     )
     resolved = MemoryTypeRegistry(load_schemas=False)
     for schema, template in zip(schemas, templates, strict=True):
+        if template is None:
+            resolved.register(schema.model_copy(deep=True))
+            continue
+        defaults = memory_template_data(schema)
         try:
             resolved.register(
                 _validate_template(
-                    template,
+                    _rebase_legacy_preferences(template, defaults),
                     schema.memory_type,
-                    deployment_defaults=memory_template_data(schema),
+                    deployment_defaults=defaults,
                 ).model_copy(
                     update={
                         "abstract_template": schema.abstract_template,
                         "directory_maintenance": schema.directory_maintenance,
                     }
                 )
-                if template is not None
-                else schema.model_copy(deep=True)
             )
         except (ContentTemplateError, DescriptionTemplateError) as exc:
             raise FailedPreconditionError(

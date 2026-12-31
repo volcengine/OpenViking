@@ -834,10 +834,7 @@ class TestCommit:
                 for topic, preference in preferences.items()
                 if preference in conversation
             ]
-            return (
-                f"sdk.create_preferences(user={user!r}, topic={topic!r}, content={preference!r})\n"
-                "sdk.commit()"
-            )
+            return f"sdk.create_preferences(topic={topic!r}, content={preference!r})\nsdk.commit()"
 
         vlm = SimpleNamespace(
             model="local-test", max_tokens=4096, get_completion_async=extract_preferences
@@ -873,7 +870,7 @@ class TestCommit:
             assert [item["id"] for item in archive["messages"]] == [message.id]
 
         assert len(set(archive_uris)) == 2
-        root = f"viking://user/{user}/memories/preferences/{user}"
+        root = f"viking://user/{user}/memories/preferences"
         for topic, preference in preferences.items():
             content = await session._viking_fs.read_file(f"{root}/{topic}.md", ctx=session.ctx)
             assert preference in content
