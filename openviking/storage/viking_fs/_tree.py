@@ -16,7 +16,7 @@ if TYPE_CHECKING:
 logger = get_logger(__name__)
 
 # Safety bound for one depth-limited indexed subtree scan.
-_MAX_INDEXED_TREE_RECORDS = 10_000
+_MAX_INDEXED_TREE_RECORDS = 40_000
 
 
 async def read_indexed_tree(
