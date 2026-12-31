@@ -71,7 +71,6 @@ description: "OpenViking SuperAgent 向飞书申请哪些权限，每一块用�
 | 让新加的权限生效 | 企业要审核的，[发布版本并由管理员通过](https://open.feishu.cn/document/server-docs/application-scope/introduction)后生效。加的是用你身份的，再运行一次 `ovsa login lark` |
 | 从同意改成不同意 | `ovsa setup` 选这个实例，改“其他设置”里的“隐私授权”。保存时删掉这台机器上你的飞书登录 |
 | 从不同意改成同意 | 同一个地方。保存时打开飞书页面，加上权限，再由你授权 |
-| 换成答疑助手 | `ovsa setup` 选这个实例，改“角色”。之后它查聊天只用机器人自己的身份 |
 | 不让它再碰你的聊天 | 改成不同意，或者在 `ovsa setup` 里给它换一个新的机器人 |
 
 - 在开放平台上去掉的权限，setup 不会再来要。

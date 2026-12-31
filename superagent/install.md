@@ -57,7 +57,7 @@ Releases are published to the TOS bucket in Beijing and to [GitHub Releases](htt
 ovsa setup
 ```
 
-It normally asks three things and does the rest (when OpenViking already has a `SOUL.md`, it also asks whether to use it or write a separate one):
+It normally asks three things and does the rest:
 
 1. **Which OpenViking keeps the memory.** Press Enter for a connection this machine has already, paste an API key for the hosted service, or enter the address of your own.
 2. **Where to chat with it.** Feishu by default; WeChat, Slack, Telegram and QQ work too.

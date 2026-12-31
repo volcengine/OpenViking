@@ -29,8 +29,3 @@ export function soulRole(text) {
   const soul = String(text ?? '');
   return soul.includes(SUBJECT_START) ? 'qa' : seededSoul(soul).role;
 }
-
-// Where an instance keeps a soul of its own when the owner does not want the
-// one that is at OV_SOUL_URI already. A setting like that one, so it sits next
-// to it and not in resources.
-export const ownSoulUri = (instanceId) => `viking://~/SOUL-${instanceId}.md`;

@@ -68,7 +68,7 @@ curl -fsSL https://ovrelease.tos-cn-beijing.volces.com/superagent/releases/<vers
 ovsa setup
 ```
 
-向导一般只问三件事（OpenViking 里已经有 `SOUL.md` 时，会多问一句用它还是单独写一份），其余都有默认值，之后随时能改。按左方向键或 `Esc` 返回上一步。
+向导一般只问三件事，其余都有默认值，之后随时能改。按左方向键或 `Esc` 返回上一步。
 
 1. **记忆存在哪个 OpenViking**：这台机器上已有能用的连接，回车就沿用。没有的话选“火山引擎 OpenViking”，到[控制台](https://console.volcengine.com/vikingdb/openviking/)的“用户管理”复制 API Key 贴进来，屏幕上只显示最后几位供你核对。自己部署的填地址，服务需要 Key 时才会再问。
 2. **在哪里和它聊天**：默认飞书，也可以选微信、Slack、Telegram 或 QQ。先接一个，其他渠道和邮箱以后再加。
@@ -83,7 +83,7 @@ ovsa setup
 | 设置 | 默认值 | 在哪里改 |
 | --- | --- | --- |
 | 名字 | Bob、Ken、Alice 这样的名字。OpenViking 里的角色设定写了名字的话用那个 | 创建飞书机器人的页面上直接改。以后先在[开放平台](https://open.feishu.cn/app)的应用里改名字和头像，发布新版本，再用 `ovsa setup` 把这个实例改成一样的名字 |
-| 角色 | OpenViking 里已有角色设定就沿用，没有就是 AI 同事 | `ovsa setup`，例如换成答疑助手 |
+| 角色 | OpenViking 里已有 `SOUL.md` 就用它，没有就按第 3 问来：同意是 AI 同事，不同意是答疑助手；其他渠道是 AI 同事 | 改 [`SOUL.md`](./memory.md#soul)，或者在私聊里让它改 |
 | 工作目录 | `~/superagent-workspace/<实例名>` | `ovsa setup` |
 | Runtime 和模型 | 第一个能用的，先看 Codex，再看 Claude Code | 私聊里发 `/runtime`，换了就一直用新的，重启也不变 |
 | OpenViking 里的身份 | 你给的 API Key 属于谁就是谁，所以用同一个 Key 打开 OpenViking 就能看到它的记忆。给的是 Root Key 就新建一个用户，它的 Key 存在 `~/.ov-superagent/ov/<实例>.json` 的 `api_key` 里，setup 结束时会告诉你 | `ovsa setup`，管理员 Key 可以给它单独新建用户 |

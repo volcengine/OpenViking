@@ -17,7 +17,7 @@ import { OV_SOUL_URI, rolePresetText } from '../../../daemon/src/conversation-po
 import { defaultDshSkillRoots, dshSkillDirectories, dshSkillRootChoices } from '../../../daemon/src/dsh-config.mjs';
 import { updateListenFile } from '../../../daemon/src/listen-config.mjs';
 import { writeOnboardingSeed } from '../../../daemon/src/onboarding.mjs';
-import { ownSoulUri, soulRole } from '../../../cli/src/soul.mjs';
+import { soulRole } from '../../../cli/src/soul.mjs';
 import { readOVConfig } from '../../../daemon/src/ov-connection.mjs';
 import { WORKER_RUNTIMES } from '../../../daemon/src/worker-executor.mjs';
 import { validateManifest, writeManifest } from '../../../daemon/src/deployment-manifest.mjs';
@@ -68,7 +68,7 @@ import { appManifest, createAppUrl } from '../../../cli/src/slack.mjs';
 import { consentCatalog, FlowError, manifestRevision, resolveLarkCliBin, validateChannelInput } from './channel-flow.mjs';
 
 const require = createRequire(import.meta.url);
-const { BUILTIN_CHANNELS, RESERVED_INSTANCE_IDS, ROLE_PRESETS } = require('../../../../deployment-config.cjs');
+const { BUILTIN_CHANNELS, RESERVED_INSTANCE_IDS } = require('../../../../deployment-config.cjs');
 
 const CACHE_TTL_MS = 30 * 60_000;
 const BARE_DSH_MODELS = new Set(['dsh', 'deepseek-harness']);
@@ -257,7 +257,6 @@ export function createInstanceCreator({
       })),
       dshSkillChoices,
       defaultDshSkillRoots: defaultDshSkillRoots('isolated'),
-      roles: [...ROLE_PRESETS, 'keep'],
       larkCliAvailable,
       channels: BUILTIN_CHANNELS.map((id) => ({
         id,
@@ -389,7 +388,6 @@ export function createInstanceCreator({
       identityChoices,
       soulExists: Boolean(soulText),
       soulRole: soulRole(soulText),
-      soulExcerpt: soulText.trim().split('\n').slice(0, 6).join('\n').slice(0, 300),
       ...(freeId ? { suggestedId: freeId, suggestedName: freeName } : {}),
     };
   }
@@ -469,9 +467,6 @@ export function createInstanceCreator({
         fieldErrors.workspace = 'workspace_in_superagent_home';
       }
 
-      const role = body.role === 'keep' || body.role == null || body.role === '' ? null : trimString(body.role);
-      if (role !== null && !ROLE_PRESETS.includes(role)) fieldErrors.role = 'invalid_role';
-
       const ovEntry = ovVerifiedCache.get(trimString(body.ovToken));
       if (!ovEntry) fieldErrors.ovToken = 'ov_not_verified';
 
@@ -512,16 +507,13 @@ export function createInstanceCreator({
       // Only a connection checked as able to create users is asked to.
       if (identityMode === 'register' && !ovEntry.canRegister) throw new FlowError(400, 'ov_register_unsupported');
       const detectedOv = { ...ovEntry.detected, identity: { mode: identityMode } };
-      // The soul that is there stays as it is: the instance uses it, or gets the
-      // role chosen in a file of its own, as in the terminal setup.
+      // The soul that is there is used as it is.
       const kept = ['register', 'instance'].includes(identityMode) ? '' : ovEntry.soulText;
-      const ownSoul = Boolean(role && kept);
-      const content = role ? rolePresetText(role) : null;
 
       const larkCliBin = channelType === 'lark' ? resolveLarkCliBin(env, manifest) : null;
       const validatedChannel = validateChannelInput(channelType, body.channelPayload ?? {}, {
-        // The role it will have by that soul: a Q&A assistant is offered less.
-        role: soulRole(content ?? kept),
+        // A Q&A assistant, by that soul, is offered less.
+        role: soulRole(kept),
         larkCliAvailable: Boolean(larkCliBin),
       });
 
@@ -544,7 +536,7 @@ export function createInstanceCreator({
           dataDir,
           workspace,
           model,
-          soulUri: ownSoul ? ownSoulUri(id) : OV_SOUL_URI,
+          soulUri: OV_SOUL_URI,
           ovConfig,
           scheduler: WORKER_RUNTIMES.includes(runtime.id) ? 'workers' : 'legacy',
         };
@@ -645,18 +637,22 @@ export function createInstanceCreator({
               });
             }
 
-            let seededRole = soulRole(content ?? kept);
-            if (content) {
-              try {
-                await soul.write({ configPath: ownedOvConfig, uri: finalAgent.soulUri, content });
-              } catch {
-                // Non-fatal, as in setup.mjs: it goes on with what is there, and
-                // as a Q&A assistant by that does not read the owner's chats.
-                finalAgent.soulUri = OV_SOUL_URI;
-                seededRole = soulRole(kept);
-                if (seededRole === 'qa' && finalAgent.privacyConsent) finalAgent.privacyConsent = withoutMessages(finalAgent.privacyConsent);
+            // Without a soul it gets the role its access goes with, as in the
+            // terminal setup: a bot with only its own access is a Q&A assistant,
+            // any other an AI colleague.
+            let text = kept;
+            try {
+              if (!text) text = await soul.read({ configPath: ownedOvConfig, uri: OV_SOUL_URI });
+              if (!text?.trim()) {
+                text = rolePresetText(validatedChannel.access === 'bot' ? 'qa' : 'colleague');
+                await soul.write({ configPath: ownedOvConfig, uri: OV_SOUL_URI, content: text });
               }
+            } catch {
+              // Non-fatal, as in setup.mjs. A soul that cannot be read is left alone.
             }
+            const seededRole = soulRole(text);
+            // A Q&A assistant does not read the owner's chats.
+            if (seededRole === 'qa' && finalAgent.privacyConsent) finalAgent.privacyConsent = withoutMessages(finalAgent.privacyConsent);
 
             // Write default listen.json based on the role.
             const listenLevel = seededRole === 'qa' ? 'all' : 'mention';

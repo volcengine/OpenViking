@@ -38,7 +38,7 @@ import { resolveRuntimeModelTarget } from '../../daemon/src/runtime-catalog.mjs'
 import { WORKER_RUNTIMES } from '../../daemon/src/worker-executor.mjs';
 import { ListenFile, parseListenConfig, updateListenFile } from '../../daemon/src/listen-config.mjs';
 import { onboardingApplies, writeOnboardingSeed } from '../../daemon/src/onboarding.mjs';
-import { ownSoulUri, seededSoul, soulRole } from './soul.mjs';
+import { seededSoul, soulRole } from './soul.mjs';
 import {
   DSH_HOME_SHARED, defaultDshSkillRoots, dshHomePath, dshSkillDirectories, dshSkillRootChoices,
 } from '../../daemon/src/dsh-config.mjs';
@@ -58,7 +58,7 @@ import { connectQQ } from './qq.mjs';
 import { connectSlack } from './slack.mjs';
 import { connectOneBot, groupDefault, policyPath } from './onebot.mjs';
 import { connectDingTalk } from './dingtalk.mjs';
-import { askConsent, consentAnswer, consentLater, consentOutdated, consentShown, withoutMessages } from './privacy-consent.mjs';
+import { askConsent, consentAnswer, consentLater, consentOutdated, consentShown } from './privacy-consent.mjs';
 
 // `ovsa setup`: add, change or remove an instance. A new instance is asked only
 // what cannot be found out or decided for it: which OpenViking keeps its
@@ -343,14 +343,9 @@ function initialState({ current, runtime }) {
     id: current?.id ?? null,
     dataDir: current?.dataDir ?? null,
     displayName: current?.displayName ?? null,
-    // The shipped role to replace the soul in OpenViking with on save, or null
-    // to leave the soul as it is.
-    role: null,
-    // A new instance's, once its OpenViking is known (settleOV): the role it
-    // has there, where its soul is kept, and the text to write there, if any.
+    // A new instance's role, and the text to write as its soul when OpenViking
+    // has none (settleOV, askAgreement).
     persona: ROLE_PRESETS[0],
-    soulUri: null,
-    ownSoul: false,
     soulText: null,
     memoryPage: null,
     workspace: current?.workspace ?? null,
@@ -454,94 +449,12 @@ async function askWorkspace({ prompter, env, homeDir }, state) {
   }), homeDir));
 }
 
-// What each shipped role is for, as setup offers it.
-const ROLE_CHOICES = () => ({
-  colleague: {
-    label: t('AI 同事', 'AI colleague'),
-    hint: t('在工作群答疑、跟进，协同处理任务', 'answers questions and follows up on team tasks'),
-  },
-  qa: {
-    label: t('答疑助手', 'Q&A assistant'),
-    hint: t('查证后回答群里的相关问题', 'checks sources before answering relevant group questions'),
-  },
-});
-
-function roleShown(state) {
-  if (!state.role) return t('保持现在的 soul', 'Keep the current soul');
-  return ROLE_CHOICES()[state.role].label;
-}
-
-// The role is the soul in OpenViking: a shipped role seeds it on save, or it
-// is left as it is.
-async function askRole(ctx, state) {
-  const { prompter } = ctx;
-  const read = readsOwnerChats(state);
-  const choices = ROLE_CHOICES();
-  const options = [
-    ...ROLE_PRESETS.map((name) => ({ ...choices[name], value: name })),
-    { label: t('保留当前 soul', 'Keep current soul'), value: 'keep' },
-  ];
-  const at = state.role ? ROLE_PRESETS.indexOf(state.role) : options.length - 1;
-  const choice = await prompter.select(t('它的角色', 'Its role'), options, { initial: at, label: t('角色', 'Role') });
-  state.role = choice === 'keep' ? null : choice;
-  if (read && !readsOwnerChats(state)) {
-    note(ctx, t('答疑助手查聊天只用机器人自己的身份，隐私授权里不再包含聊天和邮箱', 'A Q&A assistant looks things up in chats only as the bot, so Privacy consent no longer covers your chats and mail'));
-  }
-}
-
-// The role it is about to have: chosen here, or else what its soul gives it;
-// null for a soul of the owner's own, and for one that cannot be read.
+// The role its soul gives it; null for a new instance, for a soul of the
+// owner's own, and for one that cannot be read.
 async function roleOf({ prompter, soul, current }, state) {
-  if (state.role || !current) return state.role;
+  if (!current) return null;
   const read = async () => soulRole(await soul.read({ configPath: state.ovConfig, uri: current.soulUri ?? LEGACY_OV_SOUL_URI }));
   return ready(prompter, read().catch(() => null), t('读取它的角色', 'Reading its role'));
-}
-
-// The first lines of a soul, to show before asking to replace it.
-function soulExcerpt(text, { lines = 12, chars = 800 } = {}) {
-  const all = text.trim().split('\n');
-  let shown = all.slice(0, lines).join('\n');
-  if (shown.length > chars) shown = `${shown.slice(0, chars)}…`;
-  else if (all.length > lines) shown += '\n…';
-  return shown.split('\n').map((line) => `    ${line}`).join('\n');
-}
-
-// The role chosen while changing an instance becomes the soul of its OV user.
-// A soul with text is shown and replaced only when the owner says so. Nothing
-// here stops a save.
-async function seedSoul(ctx, { role, configPath, uri }) {
-  const { prompter, soul } = ctx;
-  if (!role) return false;
-  const label = ROLE_CHOICES()[role].label;
-  let text;
-  try {
-    text = await soul.read({ configPath, uri });
-  } catch (error) {
-    prompter.warn(t(`读不到 soul（${uri}），没有改它：${error.message}`,
-      `Could not read the soul (${uri}), so it is left unchanged: ${error.message}`));
-    return false;
-  }
-  if (text.trim()) {
-    prompter.info(t(`soul（${uri}）已经有内容：\n${soulExcerpt(text)}`,
-      `The soul (${uri}) already has text:\n${soulExcerpt(text)}`));
-    const choice = await prompter.select(t(`换成「${label}」吗？`, `Replace it with ${label}?`), [
-      { label: t('保持不变', 'Leave it unchanged'), value: 'keep' },
-      { label: t(`换成「${label}」`, `Replace it with ${label}`), value: 'replace' },
-    ], { initial: 0, label: 'Soul', back: false });
-    if (choice !== 'replace') {
-      prompter.info(t('soul 保持不变', 'The soul is left unchanged'));
-      return false;
-    }
-  }
-  try {
-    await step(prompter, t(`把「${label}」写入 soul`, `Writing ${label} into the soul`),
-      () => soul.write({ configPath, uri, content: rolePresetText(role) }), () => t(`角色已写入 ${uri}`, `The role is in ${uri}`));
-    return true;
-  } catch (error) {
-    prompter.warn(t(`没能写入 soul：${error.message}；之后再运行 setup 选角色`,
-      `Could not write the soul: ${error.message}; run setup again and choose the role later`));
-    return false;
-  }
 }
 
 // The agents on this machine: the ones that can run first, then the others with
@@ -922,14 +835,6 @@ const larkAnswer = (state) => state.larkApp ?? state.larkKept;
 // Whether the owner has not agreed: the bot has no access as them.
 const larkBotOnly = (state) => state.connectors.includes('lark') && larkAnswer(state).access === 'bot';
 
-// What they agreed to. Made a Q&A assistant, it leaves their chats and mail.
-function agreedConsent(state) {
-  const { consent } = larkAnswer(state);
-  return state.role === 'qa' && consent ? withoutMessages(consent) : consent;
-}
-
-const readsOwnerChats = (state) => state.connectors.includes('lark') && Boolean(agreedConsent(state)?.capabilities.includes('ownerMessages'));
-
 // A new AI colleague on Feishu/Lark stores the owner's meeting notes, unless
 // another instance here already does; a Q&A bot, which serves other people,
 // does not.
@@ -1038,7 +943,7 @@ async function askSwitches(ctx, state) {
         { label: padEnd(listen.label, labelWidth), hint: `${listenLabel(state.listen)} · ${listen.hint}`, value: 'listen' },
         ...(state.judge ? [{ label: padEnd(judge.label, labelWidth), hint: `${judgeShown(state.judge)} · ${judge.hint}`, value: 'judge' }] : []),
         ...(lark ? [{ label: padEnd(t('隐私授权', 'Privacy consent'), labelWidth),
-          hint: `${consentShown(agreedConsent(state), { botOnly: larkBotOnly(state) })} · ${t('要不要让它用你的身份', 'whether it may act as you')}`, value: 'lark' }] : []),
+          hint: `${consentShown(larkAnswer(state).consent, { botOnly: larkBotOnly(state) })} · ${t('要不要让它用你的身份', 'whether it may act as you')}`, value: 'lark' }] : []),
         { label: t('完成', 'Done'), value: 'done' },
       ], { initial: cursor, label: t('其他设置', 'Other settings') });
       if (choice === 'done') return;
@@ -1110,12 +1015,11 @@ function consentChange(state, current) {
   if (larkSource(state, current) !== 'keep') return null;
   if (larkBotOnly(state)) return current.larkMessageAccess === 'bot' ? null : 'decline';
   const had = instanceScopes(current).user;
-  return larkScopes('owner', agreedConsent(state)?.capabilities).user.some((scope) => !had.includes(scope)) ? 'agree' : null;
+  return larkScopes('owner', larkAnswer(state).consent?.capabilities).user.some((scope) => !had.includes(scope)) ? 'agree' : null;
 }
 
 const SETTINGS = [
   { key: 'displayName', label: () => t('机器人名字', 'Bot name'), ask: askName, shown: (state) => state.displayName },
-  { key: 'role', label: () => t('角色', 'Role'), ask: askRole, shown: (state) => roleShown(state) },
   { key: 'workspace', label: () => t('工作目录', 'Workspace'), ask: askWorkspace, shown: (state, { homeDir }) => shortenHome(state.workspace, homeDir) },
   { key: 'runtime', label: () => t('Agent 运行时', 'Agent runtime'), ask: askRuntime,
     shown: runtimeShown },
@@ -2441,13 +2345,11 @@ async function setupFlow({
     Object.assign(state, newInstancePaths(id, env, homeDir), { displayName });
   };
   let taken = [];
-  // The soul OpenViking has already, if any.
-  let foundSoul = null;
+  // Whether OpenViking has no soul yet, so that this instance writes one.
+  let newSoul = false;
   // What a new instance is in this OpenViking follows from the connection
-  // without a question: its name, its own config, and its role. A soul that is
-  // there already is the role unless the owner picks another (askSoul); without
-  // one it starts as an AI colleague, which
-  // the owner can change in setup later.
+  // without a question: its name, its own config, and its role when a soul is
+  // there already, which is used as it is.
   const settleOV = async () => {
     // Names in use elsewhere: an instance on another machine may live with the
     // same OpenViking user, and a removed one leaves its data on this one.
@@ -2474,10 +2376,8 @@ async function setupFlow({
     }
     state.persona = kept?.role ?? ROLE_PRESETS[0];
     state.presetRole = kept ? kept.role ?? null : state.persona;
-    foundSoul = kept?.text ? kept : null;
-    state.ownSoul = false;
-    state.soulUri = OV_SOUL_URI;
-    state.soulText = kept ? null : rolePresetText(state.persona);
+    newSoul = !kept;
+    state.soulText = null;
     // The assistant this soul was written for comes back under its own name.
     if (kept?.name && kept.name !== state.displayName && !manifest?.agents.some(({ displayName }) => displayName === kept.name)) {
       nameInstance({ taken, name: kept.name });
@@ -2498,23 +2398,6 @@ async function setupFlow({
         warnRegistration(prompter, error);
       }
     }
-  };
-
-  // Asked only where a soul is there already. It stays as it is either way: a
-  // role chosen instead goes into a file of the instance's own.
-  const askSoul = async () => {
-    if (!foundSoul) return;
-    const choices = ROLE_CHOICES();
-    const role = await prompter.select(t('OpenViking 里已有 SOUL.md（角色设定），用哪个', 'OpenViking already has a SOUL.md (the role). Which one to use?'), [
-      { label: t('用已有的 SOUL.md', 'The existing SOUL.md'), hint: t('内容不变', 'left as it is'), value: null },
-      ...ROLE_PRESETS.map((name) => ({ label: t(`单独一份：${choices[name].label}`, `One of its own: ${choices[name].label}`),
-        hint: t(`写到 ${ownSoulUri('<id>')}，不动已有的`, `written to ${ownSoulUri('<id>')}; the existing one is left alone`), value: name })),
-    ], { initial: state.ownSoul ? ROLE_PRESETS.indexOf(state.persona) + 1 : 0, label: 'SOUL' });
-    state.ownSoul = role !== null;
-    state.soulUri = role ? ownSoulUri(state.id) : OV_SOUL_URI;
-    state.soulText = role ? rolePresetText(role) : null;
-    state.persona = role ?? foundSoul.role ?? ROLE_PRESETS[0];
-    state.presetRole = role ?? foundSoul.role;
   };
 
   // The agent that does the work is the first one that can run, and is not
@@ -2573,7 +2456,7 @@ async function setupFlow({
     // an old manifest that omitted it keeps the lowercase address it used.
     // TODO(2027-03-31): Remove this implicit legacy pin no later than this date;
     // explicit soulUri values remain untouched as user configuration.
-    agent.soulUri = current ? current.soulUri ?? LEGACY_OV_SOUL_URI : state.soulUri;
+    agent.soulUri = current ? current.soulUri ?? LEGACY_OV_SOUL_URI : OV_SOUL_URI;
     // Setup only runs the dsh found on this machine (PATH or DSH_BIN). A
     // console-pinned managed copy is dropped once setup saves the instance.
     delete agent.dshVersion;
@@ -2623,7 +2506,7 @@ async function setupFlow({
       agent.channelNames = Object.fromEntries(Object.entries(agent.channelNames).filter(([id]) => kept.has(id)));
       if (!Object.keys(agent.channelNames).length) delete agent.channelNames;
     }
-    const consent = state.connectors.includes('lark') ? agreedConsent(state) : null;
+    const consent = state.connectors.includes('lark') ? larkAnswer(state).consent : null;
     if (consent) agent.privacyConsent = consent;
     else delete agent.privacyConsent;
     return withDefaultTempDir(agent, { OV_SUPERAGENT_TEMP_DIR: env.OV_SUPERAGENT_TEMP_DIR ?? manifest?.env?.OV_SUPERAGENT_TEMP_DIR });
@@ -2655,12 +2538,21 @@ async function setupFlow({
     });
     state.connectors = [state.channel];
   };
-  // Feishu's bot is made on a page, which asks for what the owner agrees to here.
+  // Feishu's bot is made on a page, which asks for what the owner agrees to
+  // here. Without a soul in OpenViking the answer is also its role: an AI
+  // colleague acts as the owner, and a bot with only its own access is a Q&A
+  // assistant.
   const askAgreement = async () => {
+    if (newSoul) state.persona = 'colleague';
     const meetings = defaultMeetingNotes(state, state.persona, ctx.agents);
     const agreed = state.channel === 'lark' ? await agree(prompter, { role: state.persona, runtime: runtimeName(state), meetings }) : null;
     state.larkApp = agreed ? { source: 'create', ...agreed } : null;
     if (agreed) note(ctx, consentLater(agreed.access));
+    if (newSoul) {
+      if (larkBotOnly(state)) state.persona = 'qa';
+      state.presetRole = state.persona;
+      state.soulText = rolePresetText(state.persona);
+    }
     // Meeting notes are read as the owner.
     state.switches.meetingNotes = meetings && !larkBotOnly(state);
     state.listen = newListenLevel(state.persona);
@@ -2669,7 +2561,6 @@ async function setupFlow({
   };
   const steps = [
     { ask: chooseOV },
-    { ask: askSoul },
     { ask: pickRuntime, once: true },
     { ask: askFirstIm },
     { ask: askAgreement },
@@ -2691,10 +2582,9 @@ async function setupFlow({
       const config = readOVConfig(state.ovConfig);
       const newUser = paths.id !== state.id && ov.identity?.mode !== 'register' && requestNamesUser(ov.authMode, config);
       Object.assign(state, paths);
-      if (state.ownSoul) state.soulUri = ownSoulUri(state.id);
       await prepareOV({ reuse: newUser ? null : config, target });
       if (newUser && state.soulText) {
-        const existing = await ctx.soul.read({ configPath: state.ovConfig, uri: state.soulUri });
+        const existing = await ctx.soul.read({ configPath: state.ovConfig, uri: OV_SOUL_URI });
         if (existing.trim()) state.soulText = null;
       }
     }
@@ -2714,7 +2604,7 @@ async function setupFlow({
       // A Feishu/Lark instance without consent, or with consent to an older
       // notice, is asked before anything else is changed; ← there goes back
       // to 要做什么, as ← on the list of settings does.
-      if (state.connectors.includes('lark') && consentOutdated(agreedConsent(state)) && !page.consented) {
+      if (state.connectors.includes('lark') && consentOutdated(larkAnswer(state).consent) && !page.consented) {
         page.consented = true;
         try {
           await askLarkConsent(ctx, state);
@@ -2824,20 +2714,10 @@ async function setupFlow({
   const id = state.id;
   const mail = mailPlan(state);
   for (const { config, account } of mail.write) writeEmailAccount(config, account);
-  if (current) {
-    const seeded = await seedSoul(ctx, { role: state.role, configPath: agent.ovConfig, uri: agent.soulUri });
-    // The soul stays as it is, and with it what the app it keeps may read. A new
-    // app was made for the role already.
-    if (state.role && !seeded && !lark) {
-      state.role = null;
-      agent = build();
-    }
-  } else if (state.soulText) {
-    await ctx.soul.write({ configPath: agent.ovConfig, uri: agent.soulUri, content: state.soulText }).then(() => {
-      if (state.ownSoul) prompter.info(t(`角色设定已写到 ${agent.soulUri}`, `Its role is in ${agent.soulUri}`));
-    }, (error) => {
-      prompter.warn(t(`角色没能写进 OpenViking，之后运行 ${cli} setup 再选一次：${error.message}`,
-        `Its role could not be written to OpenViking; choose it again later with ${cli} setup: ${error.message}`));
+  if (!current && state.soulText) {
+    await ctx.soul.write({ configPath: agent.ovConfig, uri: agent.soulUri, content: state.soulText }).catch((error) => {
+      prompter.warn(t(`角色设定没能写进 OpenViking（${agent.soulUri}）：${error.message}`,
+        `Its role could not be written to OpenViking (${agent.soulUri}): ${error.message}`));
     });
   }
 
@@ -3047,11 +2927,6 @@ function describeChanges(before, after, mailboxes, homeDir, state) {
   const was = connectorsOf(before);
   if (before.ovConfig !== after.ovConfig) changes.push(t('更新 OpenViking 连接', 'Update the OpenViking connection'));
   if (before.displayName !== after.displayName) changes.push(`${t('机器人名字：', 'Bot name: ')}${before.displayName} → ${after.displayName}`);
-  if (state?.role) {
-    const label = roleShown(state);
-    changes.push(t(`角色：把「${label}」写入 OpenViking 里的 soul（已有内容时先问你）`,
-      `Role: seed ${label} into the soul in OpenViking (asks first if it has text)`));
-  }
   if (before.workspace !== after.workspace) {
     const move = `${shortenHome(before.workspace, homeDir)} → ${shortenHome(after.workspace, homeDir)}`;
     changes.push(t(`工作目录：${move}（模型会开一次新的会话）`, `Workspace: ${move} (the model starts a new session)`));

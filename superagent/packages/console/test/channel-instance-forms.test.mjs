@@ -514,7 +514,7 @@ test('new-instance API preflight, check-ov, cancel cleanup, and atomic commit + 
   const ctx = makeTempEnv(t);
   writeTestManifest(ctx);
   const jobs = createFakeJobs();
-  let soulWritten = null;
+  const soulsWritten = [];
   let cancelGate = null;
 
   const channelFlows = createChannelFlows({
@@ -568,7 +568,7 @@ test('new-instance API preflight, check-ov, cancel cleanup, and atomic commit + 
     },
     soulTools: {
       read: async () => '# Existing soul\nHello',
-      write: async (args) => { soulWritten = args; },
+      write: async (args) => { soulsWritten.push(args); },
     },
     dshTools: {
       validate: async () => ({ ok: true }),
@@ -629,7 +629,6 @@ test('new-instance API preflight, check-ov, cancel cleanup, and atomic commit + 
     id: 'work',
     displayName: 'Work Bot',
     workspace: path.join(ctx.home, 'superagent-workspace', 'work'),
-    role: 'qa',
     ovToken: ov.ovToken,
     runtimeId: 'codex',
     channelType: 'email',
@@ -644,7 +643,6 @@ test('new-instance API preflight, check-ov, cancel cleanup, and atomic commit + 
     id: 'work',
     displayName: 'Work Bot',
     workspace: path.join(ctx.home, 'superagent-workspace', 'work'),
-    role: 'qa',
     ovToken: ov.ovToken,
     runtimeId: 'codex',
     channelType: 'telegram',
@@ -668,7 +666,6 @@ test('new-instance API preflight, check-ov, cancel cleanup, and atomic commit + 
     id: 'work',
     displayName: 'Work Bot',
     workspace: path.join(ctx.home, 'superagent-workspace', 'work'),
-    role: 'qa',
     ovToken: ov.ovToken,
     runtimeId: 'codex',
     channelType: 'telegram',
@@ -684,15 +681,14 @@ test('new-instance API preflight, check-ov, cancel cleanup, and atomic commit + 
   assert.equal(jobs.started.at(-1).action, 'start');
   assert.equal(jobs.started.at(-1).target, 'work');
 
-  // Verify final dataDir received staged telegram db, listen.json set to 'all' for qa, soul written, manifest updated
+  // Verify final dataDir received staged telegram db, listen.json, manifest updated
   const workDataDir = path.join(ctx.superagentHome, 'data', 'work');
   assert.equal(fs.readFileSync(path.join(workDataDir, 'telegram.sqlite3'), 'utf8'), 'staged-db');
   const listenDoc = JSON.parse(fs.readFileSync(path.join(workDataDir, 'listen.json'), 'utf8'));
-  assert.equal(listenDoc['*'], 'all');
-  // The daemon puts the instance's name in as it reads the soul.
-  assert.ok(soulWritten?.content.includes('{{AGENT_NAME}}'));
-  // The daemon's first start gets to know the owner as a Q&A assistant (onboarding.mjs).
-  assert.equal(JSON.parse(fs.readFileSync(path.join(workDataDir, 'onboarding.json'), 'utf8')).role, 'qa');
+  assert.equal(listenDoc['*'], 'mention');
+  assert.deepEqual(soulsWritten, [], 'the soul that is there is left as it is');
+  // The daemon's first start goes by the role (onboarding.mjs): none for a soul of the owner's own.
+  assert.equal(JSON.parse(fs.readFileSync(path.join(workDataDir, 'onboarding.json'), 'utf8')).role, null);
   const finalManifest = JSON.parse(fs.readFileSync(ctx.configPath, 'utf8'));
   assert.equal(finalManifest.agents.length, 2);
   assert.equal(finalManifest.agents[1].id, 'work');
@@ -756,7 +752,6 @@ test('new-instance early binding error cleans up staging files and supports firs
     id: 'primary',
     displayName: 'Vika',
     workspace: path.join(ctx.home, 'superagent-workspace', 'primary'),
-    role: 'colleague',
     ovToken: ov.ovToken,
     runtimeId: 'codex',
     channelType: 'lark',
@@ -777,7 +772,6 @@ test('new-instance early binding error cleans up staging files and supports firs
     id: 'primary',
     displayName: 'Vika',
     workspace: path.join(ctx.home, 'superagent-workspace', 'primary'),
-    role: 'colleague',
     ovToken: ov.ovToken,
     runtimeId: 'codex',
     channelType: 'weixin',
@@ -920,7 +914,6 @@ test('concurrent new-instance creation rejects overlapping starts with busy and 
     id: 'work',
     displayName: 'Work',
     workspace: path.join(ctx.home, 'superagent-workspace', 'work'),
-    role: 'colleague',
     ovToken: ovA.ovToken,
     runtimeId: 'codex',
     channelType: 'weixin',
@@ -974,7 +967,6 @@ test('concurrent new-instance creation rejects overlapping starts with busy and 
     id: 'work',
     displayName: 'Work',
     workspace: path.join(ctx.home, 'superagent-workspace', 'work'),
-    role: 'colleague',
     ovToken: ovB.ovToken,
     runtimeId: 'codex',
     channelType: 'weixin',
@@ -1024,7 +1016,7 @@ test('new-instance OV check: runs as the key it was given; a user of its own is 
 
   const payload = (ovToken) => ({
     revision: pre.revision, id: 'work', displayName: 'Work', workspace: path.join(ctx.home, 'superagent-workspace', 'work'),
-    role: 'colleague', ovToken, identityMode: 'register', runtimeId: 'codex', channelType: 'weixin', channelPayload: {},
+    ovToken, identityMode: 'register', runtimeId: 'codex', channelType: 'weixin', channelPayload: {},
   });
   // A request naming the hidden choice anyway is refused before anything is made.
   await assert.rejects(() => creator.startCreateFlow(payload(hosted.ovToken)), (e) => e.status === 400 && e.code === 'ov_register_unsupported');
@@ -1053,13 +1045,14 @@ test('new-instance OV check: runs as the key it was given; a user of its own is 
   assert.doesNotMatch(JSON.stringify(flow), /made-key|admin-key/);
 });
 
-test('a new instance uses the soul that is there or gets one of its own, and the one there stays as it is', async (t) => {
+test('a new instance uses the soul that is there, writes one where there is none, and leaves one it cannot read alone', async (t) => {
   const soulThere = `${rolePresetText('colleague').replaceAll('{{AGENT_NAME}}', 'Vika')}Answer in rhyme.\n`;
-  for (const { choice, refused, own, content, listens } of [
-    { choice: { role: null }, own: false, content: null, listens: 'mention' },
-    { choice: { role: 'qa' }, own: true, content: rolePresetText('qa'), listens: 'all' },
-    // Not written: it goes on with the one that is there, whatever was picked.
-    { choice: { role: 'qa' }, refused: true, own: false, content: rolePresetText('qa'), listens: 'mention' },
+  for (const { read, refused, content, role } of [
+    { read: async () => soulThere, content: null, role: 'colleague' },
+    // WeChat has no question about its access: an AI colleague.
+    { read: async () => '', content: rolePresetText('colleague'), role: 'colleague' },
+    { read: async () => '', refused: true, content: rolePresetText('colleague'), role: 'colleague' },
+    { read: async () => { throw new Error('HTTP 503'); }, content: null, role: null },
   ]) {
     const ctx = makeTempEnv(t);
     const { ovConfig } = writeTestManifest(ctx);
@@ -1079,7 +1072,7 @@ test('a new instance uses the soul that is there or gets one of its own, and the
         openViking: async () => ({ usable: true, url: connection.url, authMode: 'api_key', version: '0.6.0', user: 'amy', account: 'default' }),
       },
       soulTools: {
-        read: async () => soulThere,
+        read,
         write: async ({ uri, content: text }) => { written.push([uri, text]); if (refused) throw new Error('HTTP 503'); },
       },
     });
@@ -1088,32 +1081,33 @@ test('a new instance uses the soul that is there or gets one of its own, and the
     assert.deepEqual(ov.identityChoices, [{ mode: 'key', user: 'amy', sharedWith: 'Vika' }]);
     let flow = await creator.startCreateFlow({
       revision: pre.revision, id: 'work', displayName: 'Work', workspace: path.join(ctx.home, 'superagent-workspace', 'work'),
-      ...choice, ovToken: ov.ovToken, identityMode: 'key', runtimeId: 'codex', channelType: 'weixin', channelPayload: {},
+      ovToken: ov.ovToken, identityMode: 'key', runtimeId: 'codex', channelType: 'weixin', channelPayload: {},
     });
     for (let i = 0; i < 50 && !['done', 'failed'].includes(flow.state); i += 1) {
       await new Promise((resolve) => { setTimeout(resolve, 10); });
       flow = await creator.readFlow(flow.id);
     }
     assert.equal(flow.state, 'done');
-    const uri = 'viking://~/SOUL-work.md';
-    assert.deepEqual(written, content ? [[uri, content]] : [], 'nothing is written over the first one’s');
+    assert.deepEqual(written, content ? [[OV_SOUL_URI, content]] : [], 'nothing is written over one that may be there');
     const [, agent] = JSON.parse(fs.readFileSync(ctx.configPath, 'utf8')).agents;
-    assert.equal(agent.soulUri, own ? uri : OV_SOUL_URI);
-    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(agent.dataDir, 'listen.json'), 'utf8')), { '*': listens });
-    assert.equal(JSON.parse(fs.readFileSync(path.join(agent.dataDir, 'onboarding.json'), 'utf8')).role, own && choice.role ? choice.role : 'colleague');
+    assert.equal(agent.soulUri, OV_SOUL_URI);
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(agent.dataDir, 'listen.json'), 'utf8')), { '*': 'mention' });
+    assert.equal(JSON.parse(fs.readFileSync(path.join(agent.dataDir, 'onboarding.json'), 'utf8')).role, role);
   }
 });
 
 test('a new instance made through Feishu/Lark keeps what was agreed to, and goes by the name its page was confirmed with', async (t) => {
-  for (const { consent, soul = '', role = 'colleague', appName, named, agent: kept } of [
-    { consent: 'agree', appName: 'Ada', named: 'Ada', agent: { capabilities: ['ownerMessages', 'ownerDocs', 'ownerCalendar'] } },
+  for (const { consent, soul = '', written, appName, named, agent: kept } of [
+    { consent: 'agree', written: 'colleague', appName: 'Ada', named: 'Ada', agent: { capabilities: ['ownerMessages', 'ownerDocs', 'ownerCalendar'] } },
     // It keeps the soul that is there, which makes it a Q&A assistant.
-    { consent: 'agree', soul: rolePresetText('qa'), role: null, appName: 'Ada', named: 'Ada', agent: { capabilities: ['ownerDocs', 'ownerCalendar'] } },
-    { consent: 'decline', appName: null, named: 'Work', agent: { capabilities: [], larkMessageAccess: 'bot', larkOwnerOpenId: 'ou_1' } },
+    { consent: 'agree', soul: rolePresetText('qa'), appName: 'Ada', named: 'Ada', agent: { capabilities: ['ownerDocs', 'ownerCalendar'] } },
+    // With only its own access it is a Q&A assistant.
+    { consent: 'decline', written: 'qa', appName: null, named: 'Work', agent: { capabilities: [], larkMessageAccess: 'bot', larkOwnerOpenId: 'ou_1' } },
   ]) {
     const ctx = makeTempEnv(t);
     const jobs = createFakeJobs();
     const asked = [];
+    const souls = [];
     const creator = createInstanceCreator({
       env: ctx.env,
       jobs,
@@ -1130,12 +1124,12 @@ test('a new instance made through Feishu/Lark keeps what was agreed to, and goes
         discoverOV: async () => [],
         openViking: async () => ({ usable: true, url: 'http://127.0.0.1:1933', authMode: 'none', version: '0.6.0' }),
       },
-      soulTools: { read: async () => soul, write: async () => {} },
+      soulTools: { read: async () => soul, write: async ({ content }) => { souls.push(content); } },
     });
     const pre = await creator.preflight({ writable: true });
     const ov = await creator.checkOv({ mode: 'manual', url: 'http://127.0.0.1:1933', instanceId: 'work' });
     const body = { revision: pre.revision, id: 'work', displayName: 'Work', workspace: path.join(ctx.home, 'superagent-workspace', 'work'),
-      role, ovToken: ov.ovToken, runtimeId: 'codex', channelType: 'lark' };
+      ovToken: ov.ovToken, runtimeId: 'codex', channelType: 'lark' };
     await assert.rejects(() => creator.startCreateFlow({ ...body, channelPayload: { source: 'create' } }),
       (e) => e.details?.fieldErrors?.consent === 'privacy_consent_required');
     assert.deepEqual(asked, [], 'no page opens before it is answered');
@@ -1150,43 +1144,9 @@ test('a new instance made through Feishu/Lark keeps what was agreed to, and goes
       [named, 'superagent-work', kept.larkMessageAccess, kept.larkOwnerOpenId]);
     assert.deepEqual([agent.privacyConsent.version, agent.privacyConsent.capabilities], [PRIVACY_CONSENT_VERSION, kept.capabilities]);
     assert.deepEqual(asked, [[kept.larkMessageAccess ?? 'owner', kept.capabilities]], 'the app asks for that much');
-  }
-});
-
-test('a new instance left with a Q&A assistant’s soul does not read its owner’s chats and mail, whatever it was made for', async (t) => {
-  for (const { refused, capabilities } of [
-    { refused: false, capabilities: ['ownerMessages', 'ownerDocs', 'ownerCalendar'] },
-    { refused: true, capabilities: ['ownerDocs', 'ownerCalendar'] },
-  ]) {
-    const ctx = makeTempEnv(t);
-    const { ovConfig } = writeTestManifest(ctx);
-    const connection = { url: 'https://ov.example', api_key: 'owner-key', user: 'amy' };
-    fs.writeFileSync(ovConfig, JSON.stringify(connection));
-    const jobs = createFakeJobs();
-    const creator = createInstanceCreator({
-      env: ctx.env,
-      jobs,
-      channelFlows: createChannelFlows({ env: ctx.env, jobs, drivers: { bindLark: async ({ profile }) => ({ profile, ownerOpenId: 'ou_1', appId: 'cli_a1b2c3', brand: 'feishu', appName: null }) } }),
-      allocate: async () => 19965,
-      fetchImpl: offline,
-      detect: {
-        runtimes: async () => [{ id: 'codex', label: 'Codex', model: 'codex', available: true, builtIn: false, note: 'ready' }],
-        discoverOV: async () => [],
-        openViking: async () => ({ usable: true, url: connection.url, authMode: 'api_key', version: '0.6.0', user: 'amy', account: 'default' }),
-      },
-      soulTools: { read: async () => rolePresetText('qa'), write: async () => { if (refused) throw new Error('HTTP 503'); } },
-    });
-    const pre = await creator.preflight({ writable: true });
-    const { ovToken } = await creator.checkOv({ mode: 'manual', url: connection.url, apiKey: 'owner-key', instanceId: 'work' });
-    let flow = await creator.startCreateFlow({ revision: pre.revision, id: 'work', displayName: 'Work', workspace: path.join(ctx.home, 'superagent-workspace', 'work'),
-      role: 'colleague', ovToken, identityMode: 'key', runtimeId: 'codex', channelType: 'lark', channelPayload: { source: 'create', consent: 'agree' } });
-    for (let i = 0; i < 50 && !['done', 'failed'].includes(flow.state); i += 1) {
-      await new Promise((resolve) => { setTimeout(resolve, 10); });
-      flow = await creator.readFlow(flow.id);
-    }
-    assert.equal(flow.state, 'done');
-    const agent = JSON.parse(fs.readFileSync(ctx.configPath, 'utf8')).agents.find(({ id }) => id === 'work');
-    assert.deepEqual([agent.soulUri === OV_SOUL_URI, agent.privacyConsent.capabilities], [refused, capabilities]);
+    assert.deepEqual(souls, written ? [rolePresetText(written)] : []);
+    const listens = !written || written === 'qa' ? 'all' : 'mention';
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(agent.dataDir, 'listen.json'), 'utf8')), { '*': listens });
   }
 });
 

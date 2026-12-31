@@ -68,7 +68,7 @@ A first interactive install launches `ovsa setup` automatically. If `ovsa` is no
 ovsa setup
 ```
 
-Setup normally asks three things, and one more when OpenViking already has a `SOUL.md`: use it, or write a separate one. Everything else starts at a default you can change later. Press Left or `Esc` to go back a step.
+Setup normally asks three things. Everything else starts at a default you can change later. Press Left or `Esc` to go back a step.
 
 1. **Which OpenViking keeps the assistant's memory**: when this machine already has a working connection, press Enter to go on with it. Otherwise choose "OpenViking on Volcengine", copy an API key under User management in the [console](https://console.volcengine.com/vikingdb/openviking/) and paste it; only its last characters are shown, for you to check. For an OpenViking of your own, enter its address; a key is asked for only when the server needs one.
 2. **Where to chat with it**: Feishu by default, or WeChat, Slack, Telegram or QQ. One is enough to start; other channels and mailboxes are added later.
@@ -83,7 +83,7 @@ What it does not ask, and the defaults:
 | Setting | Default | Where to change it |
 | --- | --- | --- |
 | Name | A name such as Bob, Ken or Alice, or the one the role in your OpenViking gives it | On the page that creates the Feishu bot. Later, change the name and picture of the app in the [developer console](https://open.feishu.cn/app) and publish a new version, then give the instance the same name in `ovsa setup` |
-| Role | The one your OpenViking has already, otherwise an AI colleague | `ovsa setup`, for example to make it a Q&A assistant |
+| Role | The `SOUL.md` your OpenViking has already. Without one it follows the third answer: an AI colleague if you agree, a Q&A assistant if you do not; on other channels an AI colleague | Edit [`SOUL.md`](./memory.md#soul), or ask it to in your direct chat |
 | Workspace | `~/superagent-workspace/<instance>` | `ovsa setup` |
 | Runtime and model | The first that works: Codex, then Claude Code, then the others | Send `/runtime` in your direct chat; it stays with the new one, restarts included |
 | Identity in OpenViking | Whoever the API key belongs to, so opening OpenViking with the same key shows its memory. With a Root key, a user is created for it; that user's key is the `api_key` in `~/.ov-superagent/ov/<instance>.json`, which setup says at the end | `ovsa setup`; an administrator's key can make it a user of its own |
