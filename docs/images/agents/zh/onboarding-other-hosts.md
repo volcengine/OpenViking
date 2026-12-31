@@ -8,6 +8,12 @@
    curl -fsSL https://docs.openviking.net/dl/memory-plugin-shared/import-history.mjs -o "<tmp>/ov-import-history.mjs"
    ```
 
+   Windows 上改为在 PowerShell 中运行，`<tmp>` 是 `$env:TEMP` 的值：
+
+   ```powershell
+   Invoke-WebRequest -UseBasicParsing -Uri https://docs.openviking.net/dl/memory-plugin-shared/import-history.mjs -OutFile "<tmp>\ov-import-history.mjs"
+   ```
+
 2. 找到当前宿主在本机保存会话的地方。下表是提示，以本机实际为准。只读，不要改。
 
    | 宿主 | `--harness` | 会话位置 |

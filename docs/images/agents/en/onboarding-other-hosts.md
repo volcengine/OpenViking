@@ -8,6 +8,12 @@ The import script reads Claude Code and Codex history directly. On other hosts, 
    curl -fsSL https://docs.openviking.ai/dl/memory-plugin-shared/import-history.mjs -o "<tmp>/ov-import-history.mjs"
    ```
 
+   On Windows, run this in PowerShell instead; `<tmp>` is the value of `$env:TEMP`:
+
+   ```powershell
+   Invoke-WebRequest -UseBasicParsing -Uri https://docs.openviking.ai/dl/memory-plugin-shared/import-history.mjs -OutFile "<tmp>\ov-import-history.mjs"
+   ```
+
 2. Find where this host keeps its sessions on this machine. The table is a hint; go by what is actually there. Read only; change nothing.
 
    | Host | `--harness` | Where sessions are |

@@ -16,6 +16,7 @@ Look here when a command from the [onboarding guide](https://docs.openviking.ai/
 | Windows | Run the installer in PowerShell: replace `curl -fsSL https://openviking.ai/install \| bash -s --` with `& ([scriptblock]::Create((irm https://openviking.ai/install.ps1)))` and keep the options after it. |
 | docs.openviking.ai doesn't load | Use docs.openviking.net with the same path. The installer already tries both hosts. |
 | `ov: command not found` | Re-run the installer with `--yes --harness cli`; it keeps the saved connection. If `ov` is installed but not on `PATH`, add `$(npm prefix -g)/bin`, or `~/.local/bin` when the installer fell back to `~/.local`. On Windows it is the directory `npm prefix -g` prints, by default `%APPDATA%\npm`. |
+| PowerShell says `…\ov.ps1 cannot be loaded because running scripts is disabled on this system` (Chinese `无法加载文件 …\ov.ps1，因为在此系统上禁止运行脚本`), with `about_Execution_Policies` in the error | Write `ov.cmd` instead of `ov` and keep the rest of the command; likewise `npm.cmd` instead of `npm`. |
 | `ov` says it needs a display language | Run `ov language en` (or `ov language zh-CN`). |
 | DeepSeek Harness: `dsh plugin add` failed | Install pnpm (`npm i -g pnpm`) and re-run the installer with `--harness dsh`. |
 | `Installation validation failed` | Re-run the install for the current host. If it fails again, show the user the failing check. |

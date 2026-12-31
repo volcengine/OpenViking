@@ -206,6 +206,13 @@ This step asks about the scope once. After that, session import, memory import, 
    curl -fsSL https://docs.openviking.ai/dl/memory-plugin-shared/import-history.mjs -o "${TMPDIR:-/tmp}/ov-import-history.mjs" && node "${TMPDIR:-/tmp}/ov-import-history.mjs" --harness <claude|codex> --all-projects --since 14d --max-sessions 50 --dry-run --json
    ```
 
+   On Windows, run this in PowerShell instead:
+
+   ```powershell
+   Invoke-WebRequest -UseBasicParsing -Uri https://docs.openviking.ai/dl/memory-plugin-shared/import-history.mjs -OutFile "$env:TEMP\ov-import-history.mjs"
+   node "$env:TEMP\ov-import-history.mjs" --harness <claude|codex> --all-projects --since 14d --max-sessions 50 --dry-run --json
+   ```
+
    Group the sessions into projects by `sessions[].cwd`; subfolders of one repository are one project. Sessions whose `state` is `imported` or `live` are already in OpenViking and don't need sending again. Sessions without `cwd`, and this conversation (skipped as "still active"), are not projects. Don't list `cwd`s that aren't projects, such as the home or Downloads folder. If the current host is not Claude Code or Codex, first convert its sessions per [Other hosts: convert sessions to JSONL](https://docs.openviking.ai/agents/en/onboarding-other-hosts.md), then dry-run with `--input`; what that page calls "ask the user to confirm as in 3b" and "read back as in 3c" correspond in this guide to the scope question in 3a and to 3c.
 
    Look at each session's `firstPrompt` and `lastPrompt`: secrets in known formats are already replaced with `[REDACTED]`, but plain passwords, account details and anything else the script doesn't recognise are uploaded as they are and stay in the extracted memories. When you see such content, leave that session out of the suggested scope and say so in one sentence in the scope question (without repeating the content).
@@ -217,6 +224,15 @@ This step asks about the scope once. After that, session import, memory import, 
 
    ```bash
    find "<project directory>" -type f \( -name '*.md' -o -name '*.pdf' -o -name '*.docx' -o -name '*.pptx' -o -name '*.xlsx' -o -name '*.html' -o -name '*.txt' -o -name '*.zip' \) -mtime -14 -size -20M -not -path '*/node_modules/*' -not -path '*/.git/*' -not -path '*/dist/*' -not -path '*/build/*' | head -200
+   ```
+
+   On Windows, run this in PowerShell instead (the first column is the file size in KB):
+
+   ```powershell
+   [Console]::OutputEncoding = [Text.Encoding]::UTF8
+   Get-ChildItem -LiteralPath "<project directory>" -Recurse -File -Force |
+     Where-Object { $_.Extension -in '.md', '.pdf', '.docx', '.pptx', '.xlsx', '.html', '.txt', '.zip' -and $_.LastWriteTime -gt (Get-Date).AddDays(-14) -and $_.Length -lt 20MB -and $_.FullName -notmatch '\\(node_modules|\.git|dist|build)\\' } |
+     Select-Object -First 200 | ForEach-Object { '{0} {1}' -f [math]::Ceiling($_.Length / 1KB), $_.FullName }
    ```
 
 3. Find the memories about the user in local agents (this step only checks whether they exist and how big they are):
@@ -279,6 +295,12 @@ These are independent of each other; start them together. When finishing here, t
    node "${TMPDIR:-/tmp}/ov-import-history.mjs" --harness <claude|codex> --all-projects --since 14d --max-sessions 50 --yes --wait --json
    ```
 
+   On Windows, run this in PowerShell instead:
+
+   ```powershell
+   node "$env:TEMP\ov-import-history.mjs" --harness <claude|codex> --all-projects --since 14d --max-sessions 50 --yes --wait --json
+   ```
+
 2. **Memories about the user → their personal memory**: write what item 3 of 3a found into a JSONL file, one line (one session) per source file, each session holding a single user message, and import it with the same script's `--input`. Without `cwd` and with `--peer none`, the memories are extracted into their own memory rather than under a project:
 
    ```json
@@ -287,6 +309,12 @@ These are independent of each other; start them together. When finishing here, t
 
    ```bash
    node "${TMPDIR:-/tmp}/ov-import-history.mjs" --harness <claude|codex> --input "${TMPDIR:-/tmp}/ov-agent-memory.jsonl" --all-projects --peer none --since all --skip-active 0 --yes --wait --json
+   ```
+
+   On Windows, run this in PowerShell instead:
+
+   ```powershell
+   node "$env:TEMP\ov-import-history.mjs" --harness <claude|codex> --input "$env:TEMP\ov-agent-memory.jsonl" --all-projects --peer none --since all --skip-active 0 --yes --wait --json
    ```
 
    - Keep each message to 20,000 characters. The script joins adjacent user messages in a session into one and then cuts it at 20,000 characters (the `--max-message-chars` default), so split a longer source into several sessions (`-1`, `-2` at the end of the `id`), not into several messages in one session.
@@ -319,10 +347,27 @@ ov add-resource "<document path>" --parent-auto-create "viking://resources/<my f
 echo "ov-onboarding-import done"
 ```
 
+On Windows, write this to `$env:TEMP\ov-onboarding-import.ps1` instead:
+
+```powershell
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
+node "$env:TEMP\ov-import-history.mjs" --harness <claude|codex> --all-projects --since 14d --max-sessions 50 --yes --json; "[exit $LASTEXITCODE] <claude|codex> sessions"
+node "$env:TEMP\ov-import-history.mjs" --harness <claude|codex> --input "$env:TEMP\ov-agent-memory.jsonl" --all-projects --peer none --since all --skip-active 0 --yes --json; "[exit $LASTEXITCODE] memories about the user"; Remove-Item "$env:TEMP\ov-agent-memory.jsonl"
+ov add-resource "<document path>" --parent-auto-create "viking://user/<user_id>/resources/<project>"; "[exit $LASTEXITCODE] <document path> → personal space"
+ov add-resource "<document path>" --parent-auto-create "viking://resources/<my folder>/<project>"; "[exit $LASTEXITCODE] <document path> → team folder"
+"ov-onboarding-import done"
+```
+
 Then start it with the command below. It uses Node to start the script as a process of its own (`detached`: out of the host's process group and terminal), so it keeps running when the host quits or restarts; a process started with `nohup … &` stays in the host's process group and ends with it when the host ends the whole group. On Codex, run this command with approval like the other network commands; started inside the sandbox, the background job can't reach the server.
 
 ```bash
 node -e 'const fs = require("fs"); const log = fs.openSync(process.argv[2], "a"); require("child_process").spawn("sh", [process.argv[1]], { detached: true, stdio: ["ignore", log, log] }).unref()' "${TMPDIR:-/tmp}/ov-onboarding-import.sh" "${TMPDIR:-/tmp}/ov-onboarding-import.log"
+```
+
+On Windows, run this in PowerShell instead; the log is `$env:TEMP\ov-onboarding-import.log` (UTF-8):
+
+```powershell
+Start-Process cmd -WindowStyle Hidden -ArgumentList '/c powershell -NoProfile -ExecutionPolicy Bypass -Command "Get-Content -Raw -Encoding UTF8 $env:TEMP/ov-onboarding-import.ps1 | Invoke-Expression" >> "%TEMP%\ov-onboarding-import.log" 2>&1'
 ```
 
 After about 15 seconds, look at the log once: if the first command has reached the server (no error such as `could not reach the server`, `timed out` or `Cannot find module`), go on to 3c without waiting for it to finish; if there is an error, handle it per Troubleshooting and start it again.
@@ -344,6 +389,13 @@ After about 15 seconds, look at the log once: if the first command has reached t
     ```bash
     ov write "viking://resources/<my folder>/<project>/notes/progress.md" --from-file "${TMPDIR:-/tmp}/ov-progress.md"
     ov write "viking://user/<user_id>/resources/<project>/notes/progress.md" --from-file "${TMPDIR:-/tmp}/ov-progress.md"
+    ```
+
+    On Windows, run this in PowerShell instead:
+
+    ```powershell
+    ov write "viking://resources/<my folder>/<project>/notes/progress.md" --from-file "$env:TEMP\ov-progress.md"
+    ov write "viking://user/<user_id>/resources/<project>/notes/progress.md" --from-file "$env:TEMP\ov-progress.md"
     ```
 
 - **If it runs in the background**: don't read back; the read-back and progress summaries wait for [After the restart](#after-the-restart).
@@ -379,7 +431,7 @@ Then stop and wait for the user.
 
 1. **Check the plugin is running.** Look for an `<openviking-context>` block or OpenViking tools in this conversation. If the tools are available, verify the connection by calling the read-only `list` tool (it may appear as `mcp__openviking__list` or `openviking_list`). If neither is present, see "No recall after the restart" in Troubleshooting. Codex: read `~/.codex/config.toml` once more without changing it; if OpenViking's `[hooks.state]` sections have no `trusted_hash`, remind them to trust the hooks again.
 2. **Fill in what's missing.** From this conversation or the continuation message, check whether the rule and the import were done; do whatever is missing, and don't re-ask what was settled.
-3. **Background import**: check the log at the path in the continuation message (if it gives none, `${TMPDIR:-/tmp}/ov-onboarding-import.log`; `TMPDIR` after the restart may differ from the one it was started with). If the last line is `ov-onboarding-import done`, read back and write the progress summaries as in "If it finished here" in 3c; if it's still running, use what is already processed and say the rest is still running. For a file whose `[exit` is followed by something other than `0` in the log, first check with `ov ls` whether it is already in the target folder (a large file can still finish on the server after the command timed out), and retry only the ones that aren't, without re-sending everything; tell them about any that still fail.
+3. **Background import**: check the log at the path in the continuation message (if it gives none, `${TMPDIR:-/tmp}/ov-onboarding-import.log`, or `$env:TEMP\ov-onboarding-import.log` on Windows; `TMPDIR` after the restart may differ from the one it was started with). If the last line is `ov-onboarding-import done`, read back and write the progress summaries as in "If it finished here" in 3c; if it's still running, use what is already processed and say the rest is still running. For a file whose `[exit` is followed by something other than `0` in the log, first check with `ov ls` whether it is already in the target folder (a large file can still finish on the server after the command timed out), and retry only the ones that aren't, without re-sending everything; tell them about any that still fail.
 4. **Bring back the background.** Use the injected context first; if it isn't enough, use `search` (`mode="context"`), and `read` the original when needed. For team content only, use `find` with `target_uri="viking://resources"`; list the team folder with `list`; find team skills with `find` and `context_type="skill"`.
 
 **Tell the user**

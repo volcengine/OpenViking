@@ -206,6 +206,13 @@
    curl -fsSL https://docs.openviking.net/dl/memory-plugin-shared/import-history.mjs -o "${TMPDIR:-/tmp}/ov-import-history.mjs" && node "${TMPDIR:-/tmp}/ov-import-history.mjs" --harness <claude|codex> --all-projects --since 14d --max-sessions 50 --dry-run --json
    ```
 
+   Windows 上改为在 PowerShell 中运行：
+
+   ```powershell
+   Invoke-WebRequest -UseBasicParsing -Uri https://docs.openviking.net/dl/memory-plugin-shared/import-history.mjs -OutFile "$env:TEMP\ov-import-history.mjs"
+   node "$env:TEMP\ov-import-history.mjs" --harness <claude|codex> --all-projects --since 14d --max-sessions 50 --dry-run --json
+   ```
+
    按 `sessions[].cwd` 把会话归到项目，同一个仓库里的子目录算一个项目。`state` 为 `imported` 或 `live` 的已经在 OpenViking 里，不用再传。没有 `cwd` 的会话、当前这段对话（会因「仍在活动」被跳过）不算项目。主目录、下载目录这类不是项目的 `cwd` 不列。当前宿主不是 Claude Code 或 Codex 时，先按[其他宿主：把会话转成 JSONL](https://docs.openviking.net/agents/zh/onboarding-other-hosts.md)转换，再用 `--input` 试运行；那一页说的「3b 请用户确认」和「3c 读回」，在本指南里对应 3a 的范围问题和 3c。
 
    看一眼每个会话的 `firstPrompt`、`lastPrompt`：已知格式的密钥已经替换成 `[REDACTED]`，但明文密码、账号这类脚本认不出的内容会原样上传，提取出的记忆里也会留着。看到这类内容时，把那段会话从建议的范围里去掉，在范围问题里用一句话说明（不复述内容）。
@@ -217,6 +224,15 @@
 
    ```bash
    find "<项目目录>" -type f \( -name '*.md' -o -name '*.pdf' -o -name '*.docx' -o -name '*.pptx' -o -name '*.xlsx' -o -name '*.html' -o -name '*.txt' -o -name '*.zip' \) -mtime -14 -size -20M -not -path '*/node_modules/*' -not -path '*/.git/*' -not -path '*/dist/*' -not -path '*/build/*' | head -200
+   ```
+
+   Windows 上改为在 PowerShell 中运行（第一列是文件大小，KB）：
+
+   ```powershell
+   [Console]::OutputEncoding = [Text.Encoding]::UTF8
+   Get-ChildItem -LiteralPath "<项目目录>" -Recurse -File -Force |
+     Where-Object { $_.Extension -in '.md', '.pdf', '.docx', '.pptx', '.xlsx', '.html', '.txt', '.zip' -and $_.LastWriteTime -gt (Get-Date).AddDays(-14) -and $_.Length -lt 20MB -and $_.FullName -notmatch '\\(node_modules|\.git|dist|build)\\' } |
+     Select-Object -First 200 | ForEach-Object { '{0} {1}' -f [math]::Ceiling($_.Length / 1KB), $_.FullName }
    ```
 
 3. 找本机 Agent 里关于他本人的记忆（这一步只看有没有、有多大）：
@@ -279,6 +295,12 @@
    node "${TMPDIR:-/tmp}/ov-import-history.mjs" --harness <claude|codex> --all-projects --since 14d --max-sessions 50 --yes --wait --json
    ```
 
+   Windows 上改为在 PowerShell 中运行：
+
+   ```powershell
+   node "$env:TEMP\ov-import-history.mjs" --harness <claude|codex> --all-projects --since 14d --max-sessions 50 --yes --wait --json
+   ```
+
 2. **关于他的记忆 → 他的个人记忆**：把 3a 第 3 项找到的内容写成一个 JSONL 文件，每个来源文件一行（一个会话），每个会话只有一条用户消息，用同一个脚本的 `--input` 导入。不带 `cwd`、加 `--peer none`，记忆就会提取到他自己的记忆里，而不是某个项目下：
 
    ```json
@@ -287,6 +309,12 @@
 
    ```bash
    node "${TMPDIR:-/tmp}/ov-import-history.mjs" --harness <claude|codex> --input "${TMPDIR:-/tmp}/ov-agent-memory.jsonl" --all-projects --peer none --since all --skip-active 0 --yes --wait --json
+   ```
+
+   Windows 上改为在 PowerShell 中运行：
+
+   ```powershell
+   node "$env:TEMP\ov-import-history.mjs" --harness <claude|codex> --input "$env:TEMP\ov-agent-memory.jsonl" --all-projects --peer none --since all --skip-active 0 --yes --wait --json
    ```
 
    - 每条消息不超过 20,000 字。脚本会把同一会话里相邻的用户消息合成一条，再截到 20,000 字（`--max-message-chars` 的默认值），所以更长的来源要拆成几个会话（`id` 末尾加 `-1`、`-2`），不要拆成同一会话里的多条消息。
@@ -319,10 +347,27 @@ ov add-resource "<文档路径>" --parent-auto-create "viking://resources/<我�
 echo "ov-onboarding-import done"
 ```
 
+Windows 上改为写进 `$env:TEMP\ov-onboarding-import.ps1`：
+
+```powershell
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
+node "$env:TEMP\ov-import-history.mjs" --harness <claude|codex> --all-projects --since 14d --max-sessions 50 --yes --json; "[exit $LASTEXITCODE] <claude|codex> 会话"
+node "$env:TEMP\ov-import-history.mjs" --harness <claude|codex> --input "$env:TEMP\ov-agent-memory.jsonl" --all-projects --peer none --since all --skip-active 0 --yes --json; "[exit $LASTEXITCODE] 关于他的记忆"; Remove-Item "$env:TEMP\ov-agent-memory.jsonl"
+ov add-resource "<文档路径>" --parent-auto-create "viking://user/<user_id>/resources/<项目名>"; "[exit $LASTEXITCODE] <文档路径> → 个人空间"
+ov add-resource "<文档路径>" --parent-auto-create "viking://resources/<我的文件夹>/<项目名>"; "[exit $LASTEXITCODE] <文档路径> → 团队目录"
+"ov-onboarding-import done"
+```
+
 然后用下面这条启动它。它用 Node 把脚本作为独立进程启动（`detached`：脱离宿主的进程组和终端），宿主退出、重启时它会继续运行；`nohup … &` 启动的进程仍在宿主的进程组里，宿主结束整组进程时会被一起结束。Codex 上，这条命令要像其他联网命令一样经批准后运行，留在沙箱里启动的话，后台任务连不上服务。
 
 ```bash
 node -e 'const fs = require("fs"); const log = fs.openSync(process.argv[2], "a"); require("child_process").spawn("sh", [process.argv[1]], { detached: true, stdio: ["ignore", log, log] }).unref()' "${TMPDIR:-/tmp}/ov-onboarding-import.sh" "${TMPDIR:-/tmp}/ov-onboarding-import.log"
+```
+
+Windows 上改为在 PowerShell 中运行，日志在 `$env:TEMP\ov-onboarding-import.log`（UTF-8）：
+
+```powershell
+Start-Process cmd -WindowStyle Hidden -ArgumentList '/c powershell -NoProfile -ExecutionPolicy Bypass -Command "Get-Content -Raw -Encoding UTF8 $env:TEMP/ov-onboarding-import.ps1 | Invoke-Expression" >> "%TEMP%\ov-onboarding-import.log" 2>&1'
 ```
 
 过 15 秒左右看一眼日志：第一条命令已经连上服务（没有 `could not reach the server`、`timed out`、`Cannot find module` 这类报错），就进入 3c，不用等它完成；有报错时按故障排查处理，再重新启动。
@@ -344,6 +389,13 @@ node -e 'const fs = require("fs"); const log = fs.openSync(process.argv[2], "a")
     ```bash
     ov write "viking://resources/<我的文件夹>/<项目名>/notes/progress.md" --from-file "${TMPDIR:-/tmp}/ov-progress.md"
     ov write "viking://user/<user_id>/resources/<项目名>/notes/progress.md" --from-file "${TMPDIR:-/tmp}/ov-progress.md"
+    ```
+
+    Windows 上改为在 PowerShell 中运行：
+
+    ```powershell
+    ov write "viking://resources/<我的文件夹>/<项目名>/notes/progress.md" --from-file "$env:TEMP\ov-progress.md"
+    ov write "viking://user/<user_id>/resources/<项目名>/notes/progress.md" --from-file "$env:TEMP\ov-progress.md"
     ```
 
 - **放到后台的**：不读回，读回和进展摘要放到[重启之后](#重启之后)。
@@ -379,7 +431,7 @@ node -e 'const fs = require("fs"); const log = fs.openSync(process.argv[2], "a")
 
 1. **确认插件在运行。** 查看当前对话里是否有 `<openviking-context>` 块或 OpenViking 工具。若工具可用，调用只读工具 `list` 验证连接（名字可能带前缀，例如 `mcp__openviking__list`、`openviking_list`）。两者都没有时，见故障排查的「重启后没有召回」。Codex：再只读查看一次 `~/.codex/config.toml`，OpenViking 的 `[hooks.state]` 小节里没有 `trusted_hash` 时，提醒他再信任一次。
 2. **补上缺的。** 从这段对话或续接消息里确认约定和导入是否已经做完，缺了就补做，做过的不要重问。
-3. **后台导入**：看续接消息里写的日志路径（没写时看 `${TMPDIR:-/tmp}/ov-onboarding-import.log`；重启后的 `TMPDIR` 可能和启动时不同）。最后一行是 `ov-onboarding-import done` 时，按 3c「当场做完的」读回、写进展摘要；还在跑时，先用已经整理好的内容，说一句其余还在后台进行。日志里有 `[exit` 后面不是 `0` 的文件时，先用 `ov ls` 看目标目录里是否已经有它（大文件可能在命令超时后仍在服务端处理完），没有的再重试那一个，不要全部重传；重试仍失败的告诉他。
+3. **后台导入**：看续接消息里写的日志路径（没写时看 `${TMPDIR:-/tmp}/ov-onboarding-import.log`，Windows 上看 `$env:TEMP\ov-onboarding-import.log`；重启后的 `TMPDIR` 可能和启动时不同）。最后一行是 `ov-onboarding-import done` 时，按 3c「当场做完的」读回、写进展摘要；还在跑时，先用已经整理好的内容，说一句其余还在后台进行。日志里有 `[exit` 后面不是 `0` 的文件时，先用 `ov ls` 看目标目录里是否已经有它（大文件可能在命令超时后仍在服务端处理完），没有的再重试那一个，不要全部重传；重试仍失败的告诉他。
 4. **取回背景。** 先用注入的上下文；不够再用 `search`（`mode="context"`）查，必要时 `read` 原文。只查团队内容时用 `find` 并设 `target_uri="viking://resources"`；列团队目录用 `list`；找团队技能用 `find` 并设 `context_type="skill"`。
 
 **对用户说**
