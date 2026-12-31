@@ -85,7 +85,7 @@ An app connected by its App ID was not made by setup, so it probably lacks some 
 2. Go to **Permissions & Scopes → Batch Actions → Batch import/export scopes** and replace what is in the editor with the JSON below, then click **Format JSON**. Permissions the app already has are not affected.
 3. If the next step is greyed out, some lines are marked red: your organization has disabled those permissions or does not have them. Delete the marked lines and go on.
 4. When asked which data they may reach, keep the defaults, save, and confirm.
-5. Under **Events and callbacks → Event Configuration**, choose the **long connection** and add the events in the table below that are missing. Choose the long connection under **Callback Configuration** too, and add `card.action.trigger` (card buttons).
+5. Under **Events and callbacks → Event Configuration**, choose the **long connection** and add the events in the table below that are missing, as events the app subscribes to. Choose the long connection under **Callback Configuration** too, and add `card.action.trigger` (card buttons).
 6. **Create Version** and publish it. Permissions that need no review work right after the import; the rest work once the version is published, or once an administrator approves it if your organization reviews it.
 7. Run `ovsa login lark` and authorize again, which is what makes the permissions that act as you work. It also names what is still missing.
 
