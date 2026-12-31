@@ -2,148 +2,155 @@
  * Copyright (c) 2026 Bytedance, Inc. and its affiliates.
  * SPDX-License-Identifier: MIT
  */
-import type { GeometryKernelImportResult } from "@file-viewer/geometry-engine";
+import {
+  modelLimitError,
+  STEP_BYTES,
+  workerUnavailableError,
+} from "./model-limits";
 import type { ModelLoadPhase } from "./model-loading";
-import type { ThreeDFileSource } from "./types";
+import {
+  closeModelImages,
+  deserializeModel,
+  type ModelPacket,
+} from "./model-transfer";
+import type {
+  ModelWorkerRequest,
+  ModelWorkerResponse,
+} from "./model-worker-protocol";
+import type { Loaded3DModel } from "./model-loader";
+import type { ThreeDFileSource, ThreeDGeometryOptions } from "./types";
 
-const wasmUrl = new URL("./assets/occt-import-js.wasm", import.meta.url).href;
-const runtimeUrl = new URL("./assets/occt-import-js.js", import.meta.url).href;
-const workerUrl = new URL("./assets/step-worker.js", import.meta.url).href;
-const TIMEOUT_MS = 120_000;
+const stepWorkerUrl = new URL(
+  "../../../step/prebuilt/ov-cad.js",
+  import.meta.url,
+).href;
 
-export const workerUnavailable = (cause?: unknown) =>
-  Object.assign(
-    new Error("当前环境无法预览此 3D 文件，请下载后查看。", { cause }),
-    {
-      downloadReason: "3d-worker-unavailable" as const,
-    },
-  );
+export const loadStepModelInWorker = async (options: {
+  source: ThreeDFileSource;
+  maxFileBytes?: number | false;
+  geometry?: ThreeDGeometryOptions;
+  signal?: AbortSignal;
+  onPhase?: (phase: ModelLoadPhase) => void;
+  onProgress?: (progress: number) => void;
+  onWarning?: (warning: Error) => void;
+}): Promise<Loaded3DModel> => {
+  options.signal?.throwIfAborted();
+  if (typeof Worker !== "function") throw workerUnavailableError();
+  const cap = options.maxFileBytes;
+  const maxFileBytes =
+    cap === undefined || cap === false ? STEP_BYTES : Math.min(STEP_BYTES, cap);
+  const sourceBytes =
+    typeof options.source === "string" ? 0 : options.source.size;
+  if (sourceBytes > maxFileBytes) throw modelLimitError();
 
-const previewLimit = (message: string) =>
-  Object.assign(new Error(message), {
-    downloadReason: "3d-security-limit" as const,
-  });
+  const baseUrl =
+    typeof document !== "undefined"
+      ? document.baseURI
+      : globalThis.location?.href;
+  const source =
+    typeof options.source === "string"
+      ? new URL(options.source, baseUrl).href
+      : options.source;
 
-interface WorkerResponse {
-  phase?: ModelLoadPhase;
-  progress?: number;
-  result?: GeometryKernelImportResult;
-  error?: string;
-  reason?: "unavailable" | "limit" | "corrupt" | "network";
-}
-
-/** Blob 在 Worker 内读取，避免主线程 arrayBuffer() 和 SDK 的整份 slice()。 */
-export const importStepGeometry = (
-  source: ThreeDFileSource,
-  options: {
-    maxFileBytes?: number | false;
-    signal?: AbortSignal;
-    onPhase?: (phase: ModelLoadPhase) => void;
-    onProgress?: (progress: number) => void;
-  } = {},
-): Promise<GeometryKernelImportResult> =>
-  new Promise((resolve, reject) => {
-    const { signal } = options;
-    let worker: Worker | undefined;
-    let bridgeUrl: string | undefined;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let settled = false;
-    let phase: ModelLoadPhase = "reading";
-    const finish = (action: () => void) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      signal?.removeEventListener("abort", onAbort);
-      worker?.terminate();
-      if (bridgeUrl) URL.revokeObjectURL(bridgeUrl);
-      action();
-    };
-    const onAbort = () =>
-      finish(() =>
-        reject(signal?.reason ?? new DOMException("Aborted", "AbortError")),
-      );
-    const resetTimeout = () => {
-      clearTimeout(timer);
-      timer = setTimeout(
-        () =>
-          finish(() =>
-            reject(previewLimit("STEP 加载或解析超时，请下载后查看。")),
-          ),
-        TIMEOUT_MS,
-      );
-    };
-    try {
-      signal?.throwIfAborted();
-      if (typeof Worker !== "function") throw workerUnavailable();
-      if (
-        globalThis.location?.origin &&
-        new URL(workerUrl).origin !== globalThis.location.origin
-      ) {
-        bridgeUrl = URL.createObjectURL(
-          new Blob([`importScripts(${JSON.stringify(workerUrl)});`], {
-            type: "text/javascript",
-          }),
-        );
-      }
-      worker = new Worker(bridgeUrl ?? workerUrl);
-      worker.addEventListener("error", (event) =>
-        finish(() => reject(workerUnavailable(new Error(event.message)))),
-      );
-      worker.addEventListener("messageerror", () =>
-        finish(() => reject(workerUnavailable())),
-      );
-      worker.addEventListener(
-        "message",
-        (event: MessageEvent<WorkerResponse>) => {
-          if (settled) return;
-          const message = event.data;
-          if (message.error) {
-            const error = message.error;
-            finish(() =>
-              reject(
-                message.reason === "unavailable"
-                  ? workerUnavailable(new Error(error))
-                  : message.reason === "limit"
-                    ? previewLimit(error)
-                    : new Error(error),
-              ),
-            );
-          } else if (message.result) {
-            finish(() => resolve(message.result!));
-          } else if (message.phase) {
-            if (message.phase !== phase) {
-              phase = message.phase;
-              resetTimeout();
-            }
-            try {
-              options.onPhase?.(message.phase);
-              if (message.progress !== undefined)
-                options.onProgress?.(message.progress);
-            } catch (error) {
-              finish(() => reject(error));
-            }
-          }
-        },
-      );
-      signal?.addEventListener("abort", onAbort, { once: true });
-      resetTimeout();
-      const input =
-        typeof source === "string"
-          ? new URL(
-              source,
-              globalThis.document?.baseURI ?? globalThis.location?.href,
-            ).href
-          : source;
-      worker.postMessage({
-        format: "step",
-        source: input,
-        maxFileBytes: options.maxFileBytes ?? 80 * 1024 * 1024,
-        runtimeUrl,
-        wasmUrl,
-      });
-    } catch (error) {
-      finish(() =>
-        reject(signal?.aborted ? signal.reason : workerUnavailable(error)),
+  let bootstrap: string | undefined;
+  let worker: Worker;
+  try {
+    const origin = globalThis.location?.origin;
+    if (origin && new URL(stepWorkerUrl).origin !== origin) {
+      bootstrap = URL.createObjectURL(
+        new Blob([`importScripts(${JSON.stringify(stepWorkerUrl)});`], {
+          type: "text/javascript",
+        }),
       );
     }
-  });
+    worker = new Worker(bootstrap ?? stepWorkerUrl);
+  } catch (error) {
+    if (bootstrap) URL.revokeObjectURL(bootstrap);
+    throw workerUnavailableError(error);
+  }
+
+  let packet: ModelPacket;
+  let cleanup: (() => void) | undefined;
+  try {
+    packet = await new Promise<ModelPacket>((resolve, reject) => {
+      const abort = () =>
+        reject(
+          options.signal?.reason ?? new DOMException("Aborted", "AbortError"),
+        );
+      const failed = (event: ErrorEvent) =>
+        reject(workerUnavailableError(new Error(event.message)));
+      const unreadable = () => reject(workerUnavailableError());
+      const receive = (event: MessageEvent<ModelWorkerResponse>) => {
+        try {
+          const message = event.data;
+          switch (message.type) {
+            case "progress":
+              options.onProgress?.(message.progress);
+              break;
+            case "phase":
+              options.onPhase?.(message.phase);
+              break;
+            case "warning":
+              options.onWarning?.(new Error(message.message));
+              break;
+            case "loaded":
+              if (options.signal?.aborted) {
+                closeModelImages(message.packet);
+                abort();
+              } else resolve(message.packet);
+              break;
+            case "error":
+              reject(
+                Object.assign(new Error(message.message), {
+                  downloadReason: message.downloadReason,
+                }),
+              );
+              break;
+          }
+        } catch (error) {
+          reject(error);
+        }
+      };
+      worker.addEventListener("error", failed);
+      worker.addEventListener("messageerror", unreadable);
+      worker.addEventListener("message", receive);
+      options.signal?.addEventListener("abort", abort, { once: true });
+      const timer = setTimeout(
+        () => reject(new Error("3D model parsing timed out.")),
+        45_000,
+      );
+      cleanup = () => {
+        clearTimeout(timer);
+        worker.removeEventListener("error", failed);
+        worker.removeEventListener("messageerror", unreadable);
+        worker.removeEventListener("message", receive);
+        options.signal?.removeEventListener("abort", abort);
+      };
+      worker.postMessage({
+        source,
+        maxFileBytes,
+        format: "step",
+        resources: [],
+        resourcePolicy: "provided-only",
+        geometry: options.geometry ?? {},
+      } satisfies ModelWorkerRequest);
+    });
+  } finally {
+    cleanup?.();
+    worker.terminate();
+    if (bootstrap) URL.revokeObjectURL(bootstrap);
+  }
+  const restored = await deserializeModel(packet, options.signal);
+  let released = false;
+  return {
+    ...restored,
+    format: "step",
+    prepared: true,
+    revoke: () => {
+      if (!released) {
+        released = true;
+        closeModelImages(packet);
+      }
+    },
+  };
+};

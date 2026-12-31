@@ -42,17 +42,6 @@ export const load3DModel = async (options: {
   onPhase?: (phase: ModelLoadPhase) => void;
 }): Promise<Loaded3DModel> => {
   const format = get3DFileFormat(options.source, options.format);
-  if (format === "step") {
-    const { loadStepModel } = await import("./step-loader");
-    const object = await loadStepModel(
-      options.source,
-      options.signal,
-      options.onPhase,
-      options.onProgress,
-      options.maxFileBytes,
-    );
-    return { object, animations: [], format, revoke: () => {} };
-  }
   const { loadMeshModelInWorker } = await import("./model-worker-client");
   return loadMeshModelInWorker({ ...options, format });
 };

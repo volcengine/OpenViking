@@ -13,19 +13,22 @@ import tailwindcss from '@tailwindcss/vite'
 
 const config = defineConfig({
   resolve: {
-    // Shared UI lives in the sibling workspace and must use Studio's Arco and React instances.
-    dedupe: ['@arco-design/web-react', 'react', 'react-dom'],
+    // Shared UI lives in the sibling workspace and must use Studio's Arco, React, and Three instances.
+    dedupe: ['@arco-design/web-react', 'react', 'react-dom', 'three'],
     alias: {
       '#legacy': fileURLToPath(new URL('./legacy', import.meta.url)),
       react: fileURLToPath(new URL('./node_modules/react', import.meta.url)),
       'react-dom': fileURLToPath(
         new URL('./node_modules/react-dom', import.meta.url),
       ),
+      three: fileURLToPath(new URL('./node_modules/three', import.meta.url)),
     },
   },
   server: {
-    // The provider catalog is imported from the docs, outside this project.
-    fs: { allow: ['.', '../docs/images/providers'] },
+    // The provider catalog and shared UI built assets live outside this project directory.
+    fs: {
+      allow: ['.', '../docs/images/providers', '../frontend/packages/react/dist'],
+    },
   },
   optimizeDeps: {
     esbuildOptions: {

@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: MIT
  */
 import {
+  Group,
   InstancedMesh,
   Line,
   Mesh,
@@ -15,15 +16,68 @@ import {
 } from "three";
 import { yieldModelTask } from "./model-loading";
 
-/** 每批只提交一个可绘制对象，避免首帧集中编译和上传整个装配体。 */
+type Renderable = Mesh | Line | Points;
+
+// STEP 的静态实例只在变换上有差异。相同几何和材质只需预热一次。
+// 限制每批的几何字节数和绘制数，大网格仍独占一次提交。
+function* uploadBatches(children: Renderable[], step: boolean) {
+  const seen = new Map<Mesh["geometry"], Set<Mesh["material"]>>();
+  let batch: Renderable[] = [];
+  let bytes = 0;
+  for (const child of children) {
+    if (!step) {
+      yield [child];
+      continue;
+    }
+    const { geometry, material } = child;
+    let materials = seen.get(geometry);
+    if (materials?.has(material)) continue;
+    if (!materials) {
+      materials = new Set();
+      seen.set(geometry, materials);
+    }
+    materials.add(material);
+    const size = Object.values(geometry.attributes).reduce(
+      (total, attr) => total + attr.array.byteLength,
+      geometry.index?.array.byteLength ?? 0,
+    );
+    if (batch.length && (batch.length >= 16 || bytes + size > 4 * 1024 * 1024)) {
+      yield batch;
+      batch = [];
+      bytes = 0;
+    }
+    bytes += size;
+    batch.push(child);
+  }
+  if (batch.length) yield batch;
+}
+
+const makeProbe = (child: Renderable, scene: Scene) => {
+  child.updateWorldMatrix(true, false);
+  const probe = child.clone(false);
+  probe.visible = true;
+  // 独立探针不受父 Mesh 的隐藏状态影响，同时保留原世界变换与 GPU 资源。
+  probe.matrix.copy(scene.matrixWorld).invert().multiply(child.matrixWorld);
+  probe.matrixAutoUpdate = false;
+  probe.matrixWorldAutoUpdate = true;
+  probe.frustumCulled = false;
+  if (probe instanceof InstancedMesh && child instanceof InstancedMesh) {
+    probe.instanceMatrix = child.instanceMatrix;
+    probe.instanceColor = child.instanceColor;
+    probe.morphTexture = child.morphTexture;
+  }
+  return probe;
+};
+
 export const warmModelForDisplay = async (
   object: Object3D,
   renderer: WebGLRenderer,
   scene: Scene,
   camera: PerspectiveCamera,
   signal: AbortSignal,
+  step = false,
 ) => {
-  const renderables: Array<Mesh | Line | Points> = [];
+  const renderables: Renderable[] = [];
   object.traverseVisible((child) => {
     if (
       child instanceof Mesh ||
@@ -37,21 +91,10 @@ export const warmModelForDisplay = async (
   object.visible = false;
   const textures = new Set<Texture>();
   try {
-    for (const child of renderables) {
+    for (const batch of uploadBatches(renderables, step)) {
       signal.throwIfAborted();
-      child.updateWorldMatrix(true, false);
-      const probe = child.clone(false);
-      probe.visible = true;
-      // 独立探针不受父 Mesh 的隐藏状态影响，同时保留原世界变换与 GPU 资源。
-      probe.matrix.copy(scene.matrixWorld).invert().multiply(child.matrixWorld);
-      probe.matrixAutoUpdate = false;
-      probe.matrixWorldAutoUpdate = true;
-      probe.frustumCulled = false;
-      if (probe instanceof InstancedMesh && child instanceof InstancedMesh) {
-        probe.instanceMatrix = child.instanceMatrix;
-        probe.instanceColor = child.instanceColor;
-        probe.morphTexture = child.morphTexture;
-      }
+      const probes = batch.map((child) => makeProbe(child, scene));
+      const probe = probes.length === 1 ? probes[0] : new Group().add(...probes);
       renderer.compile(probe, camera, scene);
       // compileAsync 内部的轮询不能取消，卸载后还会访问已释放的材质。
       // 使用标准扩展查询完成状态，每次等待都受当前加载任务的 AbortSignal 控制。
@@ -67,9 +110,7 @@ export const warmModelForDisplay = async (
       )
         await yieldModelTask(signal);
       signal.throwIfAborted();
-      for (const material of Array.isArray(child.material)
-        ? child.material
-        : [child.material]) {
+      for (const material of batch.flatMap((child) => child.material)) {
         for (const value of Object.values(material)) {
           if (!(value instanceof Texture) || textures.has(value)) continue;
           renderer.initTexture(value);

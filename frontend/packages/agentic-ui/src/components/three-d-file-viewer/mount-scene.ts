@@ -26,7 +26,8 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { createModelHelpers } from './model-helpers';
 
 import { BLENDER_DEFAULT_CAMERA_POSITION } from './config';
-import { disposeModel, type Loaded3DModel } from './model-loader';
+import { disposeModel } from './model-geometry';
+import type { Loaded3DModel } from './model-loader';
 import {
   applyPerspectiveCameraOptions,
   fitModelToCamera,
@@ -129,83 +130,90 @@ export function mountScene({
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
   renderer.domElement.tabIndex = 0;
   mount.appendChild(renderer.domElement);
-  const orbit = new OrbitControls(perspective, renderer.domElement);
-  const lights = new Group();
-  scene.add(lights);
-  const helpers = createModelHelpers();
-  scene.add(helpers.group);
-  const runtime: ViewerRuntime = {
-    ready: false,
-    scene,
-    camera: perspective,
-    renderer,
-    controls: orbit,
-    lights,
-    helpers,
-    object: null,
-    loaded: null,
-    materials: null,
-    mixer: null,
-    fit: () => {
-      if (runtime.object) {
-        fitModelToCamera(runtime.object, perspective, cameraOptionsRef.current);
-        runtime.helpers.update(runtime.object, helperOptionsRef.current.grid, helperOptionsRef.current.axes);
-      }
-    },
-    setActive: (nextActive) => {
-      if (nextActive) {
-        startRender();
-      } else {
+  try {
+    const orbit = new OrbitControls(perspective, renderer.domElement);
+    const lights = new Group();
+    scene.add(lights);
+    const helpers = createModelHelpers();
+    scene.add(helpers.group);
+    const runtime: ViewerRuntime = {
+      ready: false,
+      scene,
+      camera: perspective,
+      renderer,
+      controls: orbit,
+      lights,
+      helpers,
+      object: null,
+      loaded: null,
+      materials: null,
+      mixer: null,
+      fit: () => {
+        if (runtime.object) {
+          fitModelToCamera(runtime.object, perspective, cameraOptionsRef.current);
+          runtime.helpers.update(runtime.object, helperOptionsRef.current.grid, helperOptionsRef.current.axes);
+        }
+      },
+      setActive: (nextActive) => {
+        if (nextActive) {
+          startRender();
+        } else {
+          rendering = false;
+          cancelAnimationFrame(animationFrame);
+          animationFrame = 0;
+        }
+      },
+    };
+    runtimeRef.current = runtime;
+    const resize = () => {
+      const width = Math.max(1, mount.clientWidth);
+      const height = Math.max(1, mount.clientHeight);
+      renderer.setSize(width, height, false);
+      perspective.aspect = width / height;
+      applyPerspectiveCameraOptions(perspective, cameraOptionsRef.current);
+      runtime.fit();
+    };
+    const resizeObserver = new ResizeObserver(resize);
+    resizeObserver.observe(mount);
+    resize();
+    const clock = new Clock();
+    const render = () => {
+      if (disposed || !behaviorRef.current.active) {
         rendering = false;
-        cancelAnimationFrame(animationFrame);
-        animationFrame = 0;
+        return;
       }
-    },
-  };
-  runtimeRef.current = runtime;
-  const resize = () => {
-    const width = Math.max(1, mount.clientWidth);
-    const height = Math.max(1, mount.clientHeight);
-    renderer.setSize(width, height, false);
-    perspective.aspect = width / height;
-    applyPerspectiveCameraOptions(perspective, cameraOptionsRef.current);
-    runtime.fit();
-  };
-  const resizeObserver = new ResizeObserver(resize);
-  resizeObserver.observe(mount);
-  resize();
-  const clock = new Clock();
-  const render = () => {
-    if (disposed || !behaviorRef.current.active) {
-      rendering = false;
-      return;
-    }
-    const delta = Math.min(clock.getDelta(), 0.1);
-    orbit.autoRotate = behaviorRef.current.autoRotate;
-    orbit.autoRotateSpeed = behaviorRef.current.autoRotateSpeed;
-    orbit.update(delta);
-    if (behaviorRef.current.autoPlayAnimations) runtime.mixer?.update(delta);
-    renderer.render(scene, perspective);
-    animationFrame = requestAnimationFrame(render);
-  };
-  const startRender = () => {
-    if (disposed || rendering || !behaviorRef.current.active) return;
-    rendering = true;
-    clock.getDelta();
-    animationFrame = requestAnimationFrame(render);
-  };
-  startRender();
-  setRuntimeVersion((value) => value + 1);
-  return () => {
-    disposed = true;
-    cancelAnimationFrame(animationFrame);
-    resizeObserver.disconnect();
-    releaseLoadedModel(runtime);
-    helpers.dispose();
-    orbit.dispose();
+      const delta = Math.min(clock.getDelta(), 0.1);
+      orbit.autoRotate = behaviorRef.current.autoRotate;
+      orbit.autoRotateSpeed = behaviorRef.current.autoRotateSpeed;
+      orbit.update(delta);
+      if (behaviorRef.current.autoPlayAnimations) runtime.mixer?.update(delta);
+      renderer.render(scene, perspective);
+      animationFrame = requestAnimationFrame(render);
+    };
+    const startRender = () => {
+      if (disposed || rendering || !behaviorRef.current.active) return;
+      rendering = true;
+      clock.getDelta();
+      animationFrame = requestAnimationFrame(render);
+    };
+    startRender();
+    setRuntimeVersion((value) => value + 1);
+    return () => {
+      disposed = true;
+      cancelAnimationFrame(animationFrame);
+      resizeObserver.disconnect();
+      releaseLoadedModel(runtime);
+      helpers.dispose();
+      orbit.dispose();
+      renderer.dispose();
+      renderer.forceContextLoss();
+      renderer.domElement.remove();
+      if (runtimeRef.current === runtime) runtimeRef.current = null;
+    };
+  } catch (error) {
     renderer.dispose();
     renderer.forceContextLoss();
     renderer.domElement.remove();
-    if (runtimeRef.current === runtime) runtimeRef.current = null;
-  };
+    throw error;
+  }
 }

@@ -424,8 +424,9 @@
 
 ### 内容与格式
 
-- 二进制内容：PDF、Office 文档和图片用 `source.file` 或 `source.url` 传入，不要解码成字符串放进 `content`。
-- 支持的格式：Markdown、代码、JSON 与 JSONL、纯文本、HTML、diff 与 patch、CSV、TSV、XLSX、PDF、DOCX、PPTX、图片、视频，以及 MP3、WAV 音频；CAD 与 3D 模型不在其中。具体扩展名以内置 FileViewer 渲染器为准。
+- 二进制内容：PDF、Office 文档、图片和 STEP/STP 模型（`.step`、`.stp`）用 `source.file` 或 `source.url` 传入，不要解码成字符串放进 `content`。
+- 支持的格式：Markdown、代码、JSON 与 JSONL、纯文本、HTML、diff 与 patch、CSV、TSV、XLSX、PDF、DOCX、PPTX、图片、视频、MP3 与 WAV 音频，以及内置的 STEP/STP（`.step`、`.stp`）3D 模型预览；其他 CAD 与 3D 模型格式不在其中。具体扩展名以内置 FileViewer 渲染器为准。
+- STEP/STP 预览边界：需通过 `source.file` 或 `source.url` 提供二进制内容（显式指定 `fileType: 'text'` 时仍按文本预览），单文件大小上限 24 MiB；当浏览器不支持 WebGL、文件超限或解析失败时，回退到下载态（可用 `slots.downloadFallback` 自定义）。
 - 图片与视频：使用浏览器原生元素显示，按扩展名（png、jpg、jpeg、gif、webp、avif、bmp、ico、svg；mp4、webm、mov）、`fileType` 或 MIME 识别，能否显示取决于浏览器。
 - 图片与视频的边界：没有源码视图，也不能编辑；音频（mp3、wav）由 FileViewer 播放。
 - 图片显示：按比例居中，右下角显示原始像素尺寸，点击在弹窗里放大；视频使用原生播放控件，不自动播放。

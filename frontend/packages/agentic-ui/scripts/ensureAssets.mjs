@@ -25,7 +25,7 @@ const groups = [
 if (full) {
   groups.push(
     ["copyThreeDAssets", "three-d-file-viewer/assets", [
-      ...threeDAssets.map(([, file]) => file), "step-worker.js", "model-worker.js",
+      ...threeDAssets.map(([, file]) => file), "model-worker.js",
     ]],
     ["buildFileViewerCadWorker", "file-viewer/adapters/cad", [
       "cad.worker.js", "cad.worker.js.LICENSE.txt", "assets/licenses/acad-ts-MIT.txt",
@@ -37,7 +37,11 @@ if (full) {
 for (const [name, dir, files] of groups) {
   const output = path.join(packageRoot, "src/components", dir);
   const missing = () => files.filter(file => !existsSync(path.join(output, file)));
-  if (!force && missing().length === 0) continue;
+  const stale = name === "copyThreeDAssets" &&
+    ["step-worker.js", "occt-import-js.js", "occt-import-js.wasm"].some(
+      file => existsSync(path.join(output, file)),
+    );
+  if (!force && !stale && missing().length === 0) continue;
   const script = 'scripts/' + name + '.mjs';
   const result = spawnSync(
     process.execPath,

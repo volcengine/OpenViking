@@ -60,6 +60,7 @@ export async function withBundledPreview(
         window.TextDecoder = TextDecoder;
         window.structuredClone = structuredClone;
         window.Blob = Blob;
+        window.File = File;
         window.Response = Response;
         window.fetch = (input) =>
           Promise.reject(new Error(`Unexpected browser fetch: ${input}`));

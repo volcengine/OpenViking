@@ -150,14 +150,27 @@ test('Modal remains internal and has no root or subpath API', async () => {
   }
 });
 
-test('npm package includes all PDF runtime and font license notices', async () => {
+test('npm package keeps PDF notices, excludes OCCT, and ships lazy STEP worker', async () => {
+  const opts = { cwd: packageRoot, encoding: 'utf8' };
   const [pack] = JSON.parse(
-    execFileSync('npm', ['pack', '--dry-run', '--json'], {
-      cwd: packageRoot,
-      encoding: 'utf8',
-    }),
+    execFileSync('npm', ['pack', '--dry-run', '--json'], opts),
   );
   const packed = new Set(pack.files.map(({ path }) => path));
+  const hasWorker = [...packed].some((f) =>
+    /(?:^|\/)ov-cad(?:\.[^/]*)?\.js$/i.test(f),
+  );
+  assert.ok(hasWorker, 'missing internal prebuilt STEP worker asset');
+  for (const file of packed) {
+    assert.doesNotMatch(file, /model-worker|step-worker|occt-import-js/i);
+    if (/(?:^|\/)ov-cad(?:\.[^/]*)?\.js$/i.test(file)) continue;
+    if (!/\.(?:[cm]?js|map|wasm)$/.test(file)) continue;
+    const raw = (await readFile(new URL(file, packageRoot))).toString('latin1');
+    assert.doesNotMatch(raw, /ReadStepFile|occtimportjs/, file);
+  }
+  assert.doesNotMatch(
+    await readFile(new URL('dist/index.js', packageRoot), 'utf8'),
+    /ov-cad/,
+  );
   for (const [, target] of pdfAssets) {
     if (!target.startsWith('licenses/')) continue;
     const shipped = 'dist/licenses/pdf/' + target.slice('licenses/'.length);
