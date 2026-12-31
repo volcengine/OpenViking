@@ -187,6 +187,9 @@ export function substitutePromptPlaceholders(text, config = {}) {
       const rule = ownerConsentLimits(config);
       return rule ? line.replace('{{LARK_OWNER_CONSENT}}', () => rule) : '';
     })
+    .replaceAll('{{MEMBER_TIMERS}}', () => (config.memberTimerLimit > 0
+      ? `. Anyone else may set, list and cancel their own timers for the chat they ask in, up to ${config.memberTimerLimit} active each, unless the Soul narrows it. For any other timer they ask for,`
+      : '; when anyone else asks you to remind them, or anyone, of something, or for any other timer,'))
     .replaceAll('{{AGENT_NAME}}', () => agentName(config))
     .replaceAll('{{OV_SUPERAGENT_UPGRADE_TARGET}}', upgradeTarget || '(configured target)')
     .replaceAll('{{LARK_CLI}}', () => cliCommandCode(config.larkCliBin || 'lark-cli'))

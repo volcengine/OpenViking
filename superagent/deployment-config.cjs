@@ -144,6 +144,7 @@ const AGENT_FIELDS = Object.freeze([
   'scheduler',
   'taskWorkerChoice',
   'taskProgress',
+  'memberTimerLimit',
   'workerProfiles',
   'model',
   'primaryRuntime',
@@ -546,6 +547,10 @@ function parseAgent(value, index, ignored) {
   if (value.taskWorkerChoice !== undefined && typeof value.taskWorkerChoice !== 'boolean') {
     throw new Error(`${label}.taskWorkerChoice must be a boolean`);
   }
+  if (value.memberTimerLimit !== undefined
+    && (!Number.isSafeInteger(value.memberTimerLimit) || value.memberTimerLimit < 0 || value.memberTimerLimit > 100)) {
+    throw new Error(`${label}.memberTimerLimit must be an integer between 0 and 100`);
+  }
   if (value.taskProgress !== undefined && typeof value.taskProgress !== 'boolean') {
     throw new Error(`${label}.taskProgress must be a boolean`);
   }
@@ -612,6 +617,7 @@ function parseAgent(value, index, ignored) {
     // Whether workers' interim results may reach the requester mid-task
     // (workers scheduler; setup's 其他设置). Off unless turned on.
     taskProgress: value.taskProgress ?? false,
+    memberTimerLimit: value.memberTimerLimit ?? 0,
     workerProfiles: validateWorkerProfiles(value.workerProfiles, `${label}.workerProfiles`),
     // Legacy: when on, the daemon writes "*": "mention" into a listen.json
     // without "*" at start. Setup moves it into listen.json and drops it.
@@ -943,6 +949,7 @@ function applyDeploymentAgentEnv(env, deployment, requestedId) {
   env.OV_SUPERAGENT_WORKER_PROFILES_JSON = JSON.stringify(agent.workerProfiles);
   env.OV_SUPERAGENT_TASK_WORKER_CHOICE = agent.taskWorkerChoice ? 'true' : 'false';
   env.OV_SUPERAGENT_TASK_PROGRESS_ENABLED = agent.taskProgress ? 'true' : 'false';
+  env.OV_SUPERAGENT_MEMBER_TIMER_LIMIT = String(agent.memberTimerLimit);
   env.OV_SUPERAGENT_MEETING_NOTES = agent.meetingNotes ? 'true' : 'false';
   // Set or removed, so another instance's consent never leaks in.
   if (agent.privacyConsent) env.OV_SUPERAGENT_PRIVACY_CONSENT_JSON = JSON.stringify(agent.privacyConsent.capabilities);

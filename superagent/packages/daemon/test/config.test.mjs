@@ -83,6 +83,16 @@ describe('configuration safety', { concurrency: false }, () => {
     assert.throws(() => getConfig(), /OV_SUPERAGENT_TIMER_STORAGE/);
   });
 
+  it('keeps timers to the owner by default and on SQLite, which stores no creator', () => {
+    setEnv('OV_SUPERAGENT_TIMER_STORAGE', undefined);
+    setEnv('OV_SUPERAGENT_MEMBER_TIMER_LIMIT', undefined);
+    assert.equal(getConfig().memberTimerLimit, 0);
+    setEnv('OV_SUPERAGENT_MEMBER_TIMER_LIMIT', '3');
+    assert.equal(getConfig().memberTimerLimit, 3);
+    setEnv('OV_SUPERAGENT_TIMER_STORAGE', 'sqlite');
+    assert.equal(getConfig().memberTimerLimit, 0);
+  });
+
   it('requires an explicit opt-in to OV timer CAS', () => {
     setEnv('OV_SUPERAGENT_OV_TIMER_CAS', undefined);
     assert.equal(getConfig().ovTimerCas, false);

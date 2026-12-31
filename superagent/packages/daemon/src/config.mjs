@@ -349,6 +349,9 @@ export function getConfig() {
     agentName: process.env.OV_SUPERAGENT_AGENT_NAME || process.env.OV_SUPERAGENT_INSTANCE_ID || 'Agent',
     instanceId: process.env.OV_SUPERAGENT_INSTANCE_ID || 'default',
     timerStorage: enumEnv('OV_SUPERAGENT_TIMER_STORAGE', 'ov', ['ov', 'sqlite']),
+    // Active timers each non-owner may have, for the chat they ask in
+    // (agents[].memberTimerLimit). 0: only the owner's. The legacy sqlite store keeps no creator.
+    memberTimerLimit: process.env.OV_SUPERAGENT_TIMER_STORAGE === 'sqlite' ? 0 : intEnv('OV_SUPERAGENT_MEMBER_TIMER_LIMIT', 0, { min: 0, max: 100 }),
     ovTimerCas: boolEnv('OV_SUPERAGENT_OV_TIMER_CAS', false),
     compactTools: boolEnv('OV_SUPERAGENT_COMPACT_TOOLS', true),
     upgradeTarget: process.env.OV_SUPERAGENT_UPGRADE_TARGET || process.env.OV_SUPERAGENT_INSTANCE_ID || '',

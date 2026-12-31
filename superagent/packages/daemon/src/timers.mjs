@@ -532,6 +532,8 @@ export function timerRecordUri(occurrenceId) {
   return `viking://~/resources/reminders/${id}/${time}.md`;
 }
 
+const MEMBER_TIMER = 'A chat member set this timer, not the owner: it carries a member\'s authority only.';
+
 function eventForTimer(timer, nowMs, config = null) {
   const scheduledTimeMs = timer.nextRunAtMs;
   const runCount = timer.runCount + 1;
@@ -548,7 +550,7 @@ function eventForTimer(timer, nowMs, config = null) {
     actor: null,
     content: {
       title: timer.title,
-      text: [timer.text, deliveryText(timer.delivery), completionReceiptText(occurrenceId, config)].filter(Boolean).join('\n\n'),
+      text: [timer.text, timer.createdBy && MEMBER_TIMER, deliveryText(timer.delivery), completionReceiptText(occurrenceId, config)].filter(Boolean).join('\n\n'),
       attachments: [],
     },
     conversation: null,
@@ -565,6 +567,7 @@ function eventForTimer(timer, nowMs, config = null) {
         timezone: timer.timezone,
         occurrence_id: occurrenceId,
         delivery: timer.delivery,
+        created_by: timer.createdBy ?? null,
       },
     },
   };
@@ -575,7 +578,7 @@ function eventForOccurrenceCheck(check, nowMs, config = null) {
   const original = check.event;
   const timer = original.data?.timer ?? {};
   const refreshedBody = original.data?.timer
-    ? [deferredTaskText(original), deliveryText(timer.delivery), completionReceiptText(check.occurrenceId, config)].filter(Boolean).join('\n\n')
+    ? [deferredTaskText(original), timer.created_by && MEMBER_TIMER, deliveryText(timer.delivery), completionReceiptText(check.occurrenceId, config)].filter(Boolean).join('\n\n')
     : original.content?.text;
   return {
     ...original,

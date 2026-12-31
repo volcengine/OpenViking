@@ -260,7 +260,8 @@ does not authorize the operation. Worker tool permissions still apply independen
 For someone else's reminder, ask the owner privately. Use the owner's approval
 in the turn that actually receives it, retaining the original reminder target.
 The approval's meaning is interpreted by the agent; these checks do not bind a
-specific operation payload to a signed approval.
+specific operation payload to a signed approval. With `agents[].memberTimerLimit`
+set, a member's own request is enough for a timer in the chat it came from.
 
 A live pending reminder can list or cancel its own timer, schedule one future
 continuation with its stored task and delivery target, and replace its own
