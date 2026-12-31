@@ -1442,3 +1442,45 @@ async def test_set_tags_does_not_return_write_queue_fields(monkeypatch):
     assert "semantic_status" not in result
     assert "vector_status" not in result
     assert "queue_status" not in result
+
+
+@pytest.mark.asyncio
+async def test_deleted_memory_is_not_reindexed_by_pending_embedding(service, monkeypatch):
+    import asyncio
+    import threading
+
+    import openviking.storage.collection_schemas as collection_schemas
+
+    original_embed = collection_schemas.embed_compat
+    embed_started = threading.Event()
+    release_embed = threading.Event()
+    blocked = False
+
+    async def gated_embed(embedder, content, *, is_query=False):
+        nonlocal blocked
+        if not is_query and not blocked:
+            blocked = True
+            embed_started.set()
+            await asyncio.to_thread(release_embed.wait, 10)
+        return await original_embed(embedder, content, is_query=is_query)
+
+    monkeypatch.setattr(collection_schemas, "embed_compat", gated_embed)
+
+    ctx = RequestContext(user=service.user, role=Role.USER)
+    memory_dir = (
+        f"viking://user/{ctx.user.user_space_name()}/memories/preferences/deleted-while-indexing"
+    )
+    uri = f"{memory_dir}/note.md"
+
+    await service.fs.write(uri, "blue bicycle", ctx, mode="create", wait=False)
+    assert await asyncio.to_thread(embed_started.wait, 10), "embedding for the memory never started"
+
+    await service.fs.rm(uri, ctx=ctx)
+    release_embed.set()
+
+    status = await service.resources.wait_processed()
+    assert status["Embedding"]["error_count"] == 0
+    assert status["Semantic"]["error_count"] == 0
+
+    found = await service.search.find("bicycle", ctx, target_uri=memory_dir, level=[2])
+    assert [e.uri for e in [*found.memories, *found.resources, *found.skills]] == []

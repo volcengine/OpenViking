@@ -2382,6 +2382,10 @@ class MemoryUpdater:
                     account_id=ctx.account_id,
                 )
                 memory_context.set_vectorize(Vectorize(text=embedding_text))
+                from openviking.utils.content_hash import content_md5
+
+                raw_content = content.encode("utf-8") if isinstance(content, str) else content
+                memory_context.md5 = content_md5(raw_content)
 
                 # Convert to embedding msg and enqueue
                 embedding_msg = EmbeddingMsgConverter.from_context(memory_context)
