@@ -51,6 +51,7 @@ Working Memory now defaults to `working_memory.enabled=false` (commits still arc
 
 | Area | Impact & Required Action |
 | --- | --- |
+| **Compile schedule time zone** | Daily and weekly schedules now use UTC instead of Beijing time (UTC+8). Hourly intervals are unchanged. The server automatically converts active schedules to preserve their trigger times. For schedules paused before the upgrade, the server cannot determine the original time zone. To resume, convert the schedule to UTC and explicitly submit `update_schedule`. For weekly schedules, adjust `weekday` if the conversion crosses midnight. Resubmitting the old schedule unchanged delays execution by eight hours. |
 | **Volcengine KMS `key_file`** | `encryption.volcengine_kms.key_file` is now honored by both Server and Gateway. Move any existing `~/.openviking/openviking-volcengine-root-key.enc` to the configured path before upgrading or startup will fail. |
 | **Watch API semantics** | Re-importing with `watch_interval > 0` no longer updates/resumes an existing Watch (`409 Conflict`). Use `PATCH /api/v1/watches/{task_id}` or delete and recreate; manage shared Connector targets by `task_id`. |
 | **OpenViking Context API (formerly OpenViking Gateway)** | The address prefix is now `/context`; `/gateway` will be removed soon, so switch clients to `/context`. Proxies that route by path must forward `/context`, which upload and download links now use. Keys, commands and config names are unchanged. |

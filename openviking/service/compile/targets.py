@@ -237,14 +237,14 @@ class HourlySchedule(TypedDict):
 
 @with_config(ConfigDict(extra="forbid"))
 class ScheduleTime(TypedDict, total=False):
-    """Beijing wall-clock time. Omit both parts to assign a minute before 04:00."""
+    """Omit both fields to assign a minute before 04:00 UTC."""
 
     hour: Annotated[StrictInt, Field(ge=0, le=23)]
     minute: Annotated[StrictInt, Field(ge=0, le=59)]
 
 
 class DailySchedule(ScheduleTime):
-    """Run every day at the same Beijing time."""
+    """Run every day at the same UTC time."""
 
     frequency: Literal["daily"]
 

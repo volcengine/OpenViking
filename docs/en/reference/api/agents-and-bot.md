@@ -37,7 +37,7 @@ Saves a named Compile configuration (and optional schedule) and creates `to` if 
 | `to` | Body | string | Yes | `—` | Writable output directory URI disjoint from `from` |
 | `skill` | Body | string | Yes | `—` | Readable Skill directory or `SKILL.md` URI |
 | `instruction` | Body | string \| null | No | `null` | Extra prompt instructions (`null` uses Skill default) |
-| `args` | Body | object | No | `null` | Runtime args; `owner_user_id` is GLOBAL-only (`403` for users); `auto_update` / `update_schedule` (`frequency`: `"daily"`\|`"weekly"`\|`"hourly"`, `Asia/Shanghai`, `interval_hours` 1–23 required for `hourly`, optional `weekday` 1–7, `hour` 0–23, `minute` 0–59) require `compile_api.scheduler_enabled=true` and Redis CacheRuntime |
+| `args` | Body | object | No | `null` | Runtime args; `owner_user_id` is GLOBAL-only (`403` for users); `auto_update` / `update_schedule` (`frequency`: `"daily"`\|`"weekly"`\|`"hourly"`, times and weekdays in UTC, `interval_hours` 1–23 required for `hourly`, optional `weekday` 1–7, `hour` 0–23, `minute` 0–59) require `compile_api.scheduler_enabled=true` and Redis CacheRuntime |
 
 **Request**
 
@@ -69,7 +69,7 @@ curl -X POST http://localhost:1933/api/v1/compile/create \
 }
 ```
 
-**Response fields**: Returns `200 OK` with normalized `result.compile_name`. Schedule controls are stored separately from Runtime `args`. For `daily` and `weekly`, supplying only `frequency` assigns a fixed time between `00:00` and `03:59` (`Asia/Shanghai`). For `hourly`, `interval_hours` sets the interval in hours (1–23). If `minute` is omitted, the server randomly assigns a fixed minute (0–59).
+**Response fields**: Returns `200 OK` with normalized `result.compile_name`. Schedule controls are stored separately from Runtime `args`. For `daily` and `weekly`, supplying only `frequency` assigns a fixed time between `00:00` and `03:59` UTC. For `hourly`, `interval_hours` sets the interval in hours (1–23). If `minute` is omitted, the server randomly assigns a fixed minute (0–59).
 **SDK**: Python `client.create_compile_task(from_uris, to, skill, compile_name=..., options=...)` · TypeScript `client.createCompileTask(input)` · Go `client.CreateCompileTask(ctx, compileName, input)`
 
 ### Trigger Compile Run
@@ -173,12 +173,12 @@ curl "http://localhost:1933/api/v1/compile/config?compile_name=research-summary"
     "last_task_id": "cmp_0123456789abcdef",
     "last_task_status": "completed",
     "last_triggered_slot": null,
-    "next_triggered_slot": "2026-08-02T10:00+08:00"
+    "next_triggered_slot": "2026-08-02T10:00:00+00:00"
   }
 }
 ```
 
-**Response fields**: `task_first_create_time` is fixed on creation; `last_run_time` tracks the newest accepted run; `last_task_id` and `last_task_status` are the ID and status of that run (status values are `queued` / `running` / `committing` / `completed` / `failed` / `cancelled`; each is `null` before the first run or if missing from a legacy configuration); `last_triggered_slot` / `next_triggered_slot` apply to scheduled runs only (`next_triggered_slot` is `null` when disabled). Returns `404 NOT_FOUND` if absent.
+**Response fields**: `task_first_create_time` is fixed on creation; `last_run_time` tracks the newest accepted run; `last_task_id` and `last_task_status` are the ID and status of that run (status values are `queued` / `running` / `committing` / `completed` / `failed` / `cancelled`; each is `null` before the first run or if missing from a legacy configuration); `last_triggered_slot` / `next_triggered_slot` give the previous and next scheduled trigger times in UTC (`next_triggered_slot` is `null` when disabled). Returns `404 NOT_FOUND` if absent.
 **SDK**: HTTP only.
 
 ### Update Compile Configuration
@@ -204,7 +204,7 @@ Replaces mutable settings for an existing configuration without starting a run o
 | `to` | Body | string \| null | No | Saved `to` | New output directory (`null`/omitted preserves saved `to`) |
 | `instruction` | Body | string \| null | No | `null` | Replaces saved instructions |
 | `args` | Body | object \| null | No | `null` | Runtime args (must not include `auto_update`/`update_schedule`; redacted private subtrees persist unless that subtree changes) |
-| `update_schedule` | Body | object \| null | No | Saved schedule | Top-level schedule (`frequency`, `interval_hours` required for `hourly`, optional `weekday`, `hour`, `minute`) |
+| `update_schedule` | Body | object \| null | When re-enabling automatic updates | Saved schedule | Top-level schedule in UTC (`frequency`, `interval_hours` required for `hourly`, optional `weekday`, `hour`, `minute`) |
 | `expected_revision` | Body | string \| null | No | `null` | Pass saved `revision` for optimistic concurrency control; returns `409` without modifying if execution inputs or scheduling settings changed (omitting skips the check) |
 | `updated_by` | Body | string \| null | No | Caller `user_id` | Audit user ID (≤ 255 Unicode chars) |
 
@@ -300,7 +300,7 @@ curl "http://localhost:1933/api/v1/compile/configs?scope=user&limit=20" \
         "last_task_id": "cmp_0123456789abcdef",
         "last_task_status": "completed",
         "last_triggered_slot": null,
-        "next_triggered_slot": "2026-08-02T10:00+08:00",
+        "next_triggered_slot": "2026-08-02T10:00:00+00:00",
         "owner_user_id": "alice",
         "executor_user_id": "alice",
         "updated_by": "alice"

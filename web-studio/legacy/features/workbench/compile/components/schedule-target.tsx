@@ -35,7 +35,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
-const SCHEDULE_TIME_ZONE = 'Asia/Shanghai'
+const SCHEDULE_TIME_ZONE = 'UTC'
 const parseTime = (value: string | null | undefined) => {
   const time = value ? new Date(value) : null
   return time && !Number.isNaN(time.getTime()) ? time : null
