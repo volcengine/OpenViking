@@ -48,6 +48,44 @@ test('custom schedule cards created by host createRequest keep their declared ti
       time: '02:15',
       timezone: 'UTC',
     });
+    const summary = view.props.messages.find((m) => m.answerSummary);
+    assert.match(summary.answerSummary[0].value, /Mon.*02:15 \(UTC\)/);
+  } finally {
+    await view.unmount();
+  }
+});
+
+test('custom schedule cards without timezone keep raw weekday and time in history summaries', async () => {
+  await initHitlI18n('zh');
+  const view = await mountHitl([card('compile_schedule', '定时')], {
+    hitl: {
+      cards: {
+        compile_schedule: {
+          createRequest: ({ title }) => ({
+            kind: 'schedule',
+            question: title,
+            defaultValue: { mode: 'weekly', weekday: 7, time: '22:15' },
+          }),
+        },
+      },
+    },
+  });
+  try {
+    await view.start();
+    await settle();
+    await submit(view);
+    await settle();
+    const wire = JSON.parse(view.requests[1].text);
+    assert.deepEqual(wire.answers[0].value, {
+      frequency: 'weekly',
+      weekday: 'sunday',
+      time: '22:15',
+    });
+    const summary = view.props.messages.find((m) => m.answerSummary);
+    assert.deepEqual(summary.answerSummary[0], {
+      label: '定时',
+      value: '每周日 22:15',
+    });
   } finally {
     await view.unmount();
   }

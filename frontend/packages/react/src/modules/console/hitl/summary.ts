@@ -98,18 +98,22 @@ function answerRows(
           schedule.weekday as (typeof weekdays)[number],
         );
         if (schedule.frequency === 'weekly' && day < 0) return;
-        const sourceTimezone = text(schedule.timezone)
+        const explicitTimezone = text(schedule.timezone)
           ? schedule.timezone
-          : 'UTC';
-        const local = zonedCompileScheduleToLocal(
-          {
-            frequency: schedule.frequency as 'daily' | 'weekly',
-            hour: parsedTime.hour,
-            minute: parsedTime.minute,
-            ...(schedule.frequency === 'weekly' ? { weekday: day + 1 } : {}),
-          },
-          sourceTimezone,
-        );
+          : undefined;
+        const local = !card?.options?.createRequest
+          ? zonedCompileScheduleToLocal(
+              {
+                frequency: schedule.frequency as 'daily' | 'weekly',
+                hour: parsedTime.hour,
+                minute: parsedTime.minute,
+                ...(schedule.frequency === 'weekly'
+                  ? { weekday: day + 1 }
+                  : {}),
+              },
+              explicitTimezone ?? 'UTC',
+            )
+          : undefined;
         const displayTime = local
           ? formatCompileWallClockTime(local.hour, local.minute)
           : rawTime;
@@ -123,9 +127,7 @@ function answerRows(
             : labels.daily(displayTime);
         const displayTimezone = local
           ? formatUtcOffsetLabel()
-          : text(schedule.timezone)
-            ? schedule.timezone
-            : undefined;
+          : explicitTimezone;
         if (displayTimezone) result += ` (${displayTimezone})`;
       }
     }
