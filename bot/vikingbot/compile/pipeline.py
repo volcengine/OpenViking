@@ -770,6 +770,8 @@ class Pipeline:
                 doc_heads[doc] = text
                 self.titles.setdefault(doc, document_title(text, uri))
 
+        if self.citation_spec is None:
+            await self.prepare_skill()
         if self.citation_spec is None or not doc_heads:
             return doc_heads
 

@@ -464,12 +464,12 @@ async def existing_targets(runtime, assignment, files) -> dict[str, str]:
 
 
 _INLINE_FILE_OPEN = re.compile(
-    r"^[ \t]*(?:<<<FILE(?:\s+path\s*=|\s*:|\s+)\s*([^\r\n>]+?)\s*>>>|"
+    r"^[ \t]*(?:<<<FILE(?:_PATH)?(?:\s+path)*\s*(?:=|:|>|\s)\s*([^\r\n>]+?)\s*>{1,4}|"
     r"=====\s*FILE\s+([^\r\n=]+?)\s*=====)[ \t]*$",
     re.MULTILINE,
 )
 _INLINE_FILE_BLOCK = re.compile(
-    r"^[ \t]*(?:<<<FILE(?:\s+path\s*=|\s*:|\s+)\s*([^\r\n>]+?)\s*>>>[ \t]*\r?\n"
+    r"^[ \t]*(?:<<<FILE(?:_PATH)?(?:\s+path)*\s*(?:=|:|>|\s)\s*([^\r\n>]+?)\s*>{1,4}[ \t]*\r?\n"
     r"(.*?)"
     r"^[ \t]*<<<END_FILE>>>[ \t]*$|"
     r"=====\s*FILE\s+([^\r\n=]+?)\s*=====[ \t]*\r?\n"
@@ -482,10 +482,10 @@ _INLINE_FILE_BLOCK = re.compile(
 def parse_inline_files(text: str) -> tuple[dict[str, str], bool]:
     """Parse delimited file blocks from a single-shot reply.
 
-    Supports ``<<<FILE path="...">>> ... <<<END_FILE>>>`` (including minor spacing or quote
-    variations) and ``===== FILE path ===== ... ===== END FILE =====``. Returns
-    ``(files, complete)`` where ``complete`` is False when an opened block has no matching
-    closing delimiter (for example due to output truncation).
+    Supports ``<<<FILE path="...">>> ... <<<END_FILE>>>`` (including minor spacing, quote,
+    ``FILE_PATH``, or ``>``..``>>>>`` variations) and ``===== FILE path ===== ... ===== END FILE =====``.
+    Returns ``(files, complete)`` where ``complete`` is False when an opened block has no
+    matching closing delimiter (for example due to output truncation).
     """
     if not text:
         return {}, False
@@ -497,11 +497,13 @@ def parse_inline_files(text: str) -> tuple[dict[str, str], bool]:
     for match in _INLINE_FILE_BLOCK.finditer(text):
         match_count += 1
         raw_path = (match.group(1) or match.group(3) or "").strip().strip("\"'` ")
-        content = match.group(2) if match.group(1) is not None else match.group(4)
         while raw_path.startswith("./"):
             raw_path = raw_path[2:]
+        if raw_path.startswith("path "):
+            raw_path = raw_path[5:].strip().strip("\"'` ")
         if not raw_path:
             return {}, False
+        content = match.group(2) if match.group(1) is not None else match.group(4)
         parsed[raw_path] = content
     return parsed, bool(parsed) and match_count == open_count
 

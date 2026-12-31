@@ -728,6 +728,18 @@ def test_parse_inline_files_and_truncation():
         '<<<FILE path="analysis/missing-quote.md>>>\n'
         "# Missing Quote\n"
         "<<<END_FILE>>>\n"
+        "<<<FILE path open-questions.md>>>\n"
+        "# Open Questions\n"
+        "<<<END_FILE>>>\n"
+        '<<<FILE path path="analysis/dup-path.md">>>>\n'
+        "# Dup Path\n"
+        "<<<END_FILE>>>\n"
+        "<<<FILE path>method/angle.md>>\n"
+        "# Angle\n"
+        "<<<END_FILE>>>\n"
+        '<<<FILE_PATH path="result.json">>>>\n'
+        '{"skipped": []}\n'
+        "<<<END_FILE>>>\n"
         "===== FILE concept/mirrored.md =====\n"
         "# Mirrored\n"
         "===== END FILE =====\n"
@@ -738,6 +750,10 @@ def test_parse_inline_files_and_truncation():
         "topics/alpha.md",
         "topics/beta.md",
         "analysis/missing-quote.md",
+        "open-questions.md",
+        "analysis/dup-path.md",
+        "method/angle.md",
+        "result.json",
         "concept/mirrored.md",
     }
     assert "# Alpha" in files["topics/alpha.md"]
