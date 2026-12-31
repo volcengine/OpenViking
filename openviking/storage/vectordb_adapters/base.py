@@ -104,6 +104,7 @@ class CollectionAdapter(ABC):
     # Remote glob can use this adapter's random-search post-processing path.
     # Used when enable_path_glob is unspecified in VectorDB configuration.
     enable_path_glob: bool = False
+    supports_indexed_tree: bool = False
     supports_item_search: bool = False
     # Whether upsert replaces omitted fields on existing primary keys.
     # Adapters whose upsert preserves omitted columns must delete overwritten

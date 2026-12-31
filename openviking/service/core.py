@@ -713,6 +713,7 @@ class OpenVikingService:
             retrieval_config=config.retrieval,
             grep_config=config.grep,
             glob_config=config.glob,
+            tree_config=config.tree,
             enable_recorder=enable_recorder,
             encryptor=self._encryptor,
             vlm_resolver=self._vlm_resolver,

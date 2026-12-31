@@ -2047,7 +2047,7 @@
       "type": "object"
     },
     "FeishuConfig": {
-      "description": "Configuration for Feishu/Lark document parsing.\n\nAttributes:\n    app_id: Feishu app ID (can also be set via FEISHU_APP_ID env var)\n    app_secret: Feishu app secret (can also be set via FEISHU_APP_SECRET env var)\n    domain: Feishu API domain\n    max_rows_per_sheet: Maximum rows per sheet for spreadsheets\n    max_records_per_table: Maximum records per table for bitable\n    download_images: Whether to download images from documents\n    request_timeout: HTTP request timeout in seconds",
+      "description": "Configuration for Feishu/Lark document parsing.\n\nAttributes:\n    app_id: Feishu app ID (can also be set via FEISHU_APP_ID env var)\n    app_secret: Feishu app secret (can also be set via FEISHU_APP_SECRET env var)\n    domain: Feishu API domain\n    max_concurrent: Cluster-owned per-identity in-flight Feishu API request ceiling\n    max_rows_per_sheet: Maximum rows per sheet for spreadsheets\n    max_records_per_table: Maximum records per table for bitable\n    download_images: Whether to download images from documents\n    request_timeout: HTTP request timeout in seconds",
       "properties": {
         "app_id": {
           "default": "",
@@ -4780,6 +4780,23 @@
       "title": "TransactionConfig",
       "type": "object"
     },
+    "TreeConfig": {
+      "description": "Configure how `ov tree` lists directories.",
+      "properties": {
+        "engine": {
+          "default": "fs",
+          "description": "Directory tree engine",
+          "enum": [
+            "fs",
+            "auto"
+          ],
+          "title": "Engine",
+          "type": "string"
+        }
+      },
+      "title": "TreeConfig",
+      "type": "object"
+    },
     "Upstream": {
       "additionalProperties": false,
       "properties": {
@@ -6525,6 +6542,10 @@
     "text": {
       "$ref": "#/$defs/TextConfig",
       "description": "Text parsing configuration"
+    },
+    "tree": {
+      "$ref": "#/$defs/TreeConfig",
+      "description": "Directory tree engine"
     },
     "video": {
       "$ref": "#/$defs/VideoConfig",

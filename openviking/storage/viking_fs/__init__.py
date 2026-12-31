@@ -98,6 +98,7 @@ if TYPE_CHECKING:
     from openviking.storage.acl import AclManager
     from openviking.storage.viking_vector_index_backend import VikingVectorIndexBackend
     from openviking_cli.utils.config import GlobConfig, GrepConfig, RerankConfig, RetrievalConfig
+    from openviking_cli.utils.config.tree_config import TreeConfig
 
 
 # ========== VikingFS Main Class ==========
@@ -136,6 +137,7 @@ class VikingFS(
         embedding_provider: Optional[Any] = None,
         vector_config_resolver: Optional[Any] = None,
         content_cache_config: Optional[Any] = None,
+        tree_config: Optional["TreeConfig"] = None,
     ):
         self.agfs = agfs
         self._async_agfs = AsyncAGFSClient(agfs)
@@ -146,6 +148,7 @@ class VikingFS(
         self.retrieval_config = retrieval_config
         self.grep_config = grep_config
         self.glob_config = glob_config
+        self.tree_config = tree_config
         self._encryptor = encryptor
         self._vlm_resolver = vlm_resolver
         self._embedding_provider = embedding_provider

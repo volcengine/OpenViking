@@ -11,7 +11,11 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from inspect import cleandoc
 from pathlib import Path
+
+from pydantic.json_schema import GenerateJsonSchema, JsonSchemaValue
+from pydantic_core import core_schema
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
@@ -20,6 +24,17 @@ if str(REPO_ROOT) not in sys.path:
 OUT_DIR = REPO_ROOT / "docs" / "images" / "schemas"
 SCHEMA_DRAFT = "https://json-schema.org/draft/2020-12/schema"
 SCHEMA_BASE_URL = "https://docs.openviking.ai/schemas"
+
+
+class ConfigSchemaGenerator(GenerateJsonSchema):
+    def dataclass_schema(self, schema: core_schema.DataclassSchema) -> JsonSchemaValue:
+        result = super().dataclass_schema(schema)
+        cls = schema["cls"]
+        doc = cls.__doc__
+        # Older Pydantic skips stdlib dataclass docs; don't export generated signatures as prose.
+        if doc and not doc.startswith(f"{cls.__name__}("):
+            result.setdefault("description", cleandoc(doc))
+        return result
 
 
 def build_schemas() -> dict[str, dict]:
@@ -34,7 +49,7 @@ def build_schemas() -> dict[str, dict]:
     ]
     result: dict[str, dict] = {}
     for filename, model in specs:
-        schema = model.model_json_schema()
+        schema = model.model_json_schema(schema_generator=ConfigSchemaGenerator)
         result[filename] = {
             "$schema": SCHEMA_DRAFT,
             "$id": f"{SCHEMA_BASE_URL}/{filename}",

@@ -651,6 +651,10 @@ The database remains the source of truth. All account writers should use the sam
   </tbody>
 </table>
 
+## Directory tree engine
+
+`tree.engine` defaults to `"fs"` (AGFS). In `"auto"` mode, resource subtree listings use the index when the account's vector adapter supports indexed tree and the request matches an indexed-tree shape. Files and directories appear after indexing. Unsupported requests or backends, counts above the internal bound, and failed or incomplete index queries use AGFS. The listing also falls back to AGFS if a node is missing or has changed type when its metadata is read. Permission-check failures and other node metadata read errors are returned without retrying the directory walk.
+
 ## Encryption and Logging (`encryption` / `log`)
 
 ```json

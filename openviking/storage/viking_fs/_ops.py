@@ -41,6 +41,7 @@ from openviking.pyagfs.exceptions import (
     AGFSDirectoryNotEmptyError,
     AGFSHTTPError,
     AGFSIsADirectoryError,
+    AGFSNotFoundError,
 )
 from openviking.resource.watch_storage import is_watch_task_control_uri
 from openviking.server.error_mapping import is_not_found_error, map_exception
@@ -74,6 +75,8 @@ from openviking_cli.exceptions import (
     ResourceExhaustedError,
 )
 from openviking_cli.utils.uri import VikingURI
+
+from ._tree import read_indexed_tree
 
 
 def _slice_read_text(text: str, offset: int, limit: int) -> str:
@@ -2545,6 +2548,7 @@ class _OpsMixin:
         include_abstract: Optional[bool] = None,
         include_overview: bool = False,
         overview_limit: int = 4000,
+        use_indexed_tree: bool = False,
     ) -> List[Dict[str, Any]]:
         """
         Recursively list all contents (includes rel_path).
@@ -2580,6 +2584,7 @@ class _OpsMixin:
             offset=offset,
             sort_by=sort_by,
             sort_order=sort_order,
+            use_indexed_tree=use_indexed_tree,
             ctx=ctx,
         )
         return await self._finalize_listing_entries(
@@ -2605,20 +2610,47 @@ class _OpsMixin:
         sort_order: str = "asc",
         ctx: Optional[RequestContext] = None,
         directories_only: bool = False,
+        use_indexed_tree: bool = False,
     ) -> List[Dict[str, Any]]:
         """Recursively list all contents (original format)."""
+        walk_kwargs = {
+            "show_all_hidden": show_all_hidden,
+            "directories_only": directories_only,
+            "node_limit": node_limit,
+            "level_limit": level_limit,
+            "offset": offset,
+            "sort_by": sort_by,
+            "sort_order": sort_order,
+            "ctx": ctx,
+        }
+        visible = None
+        if use_indexed_tree:
+            indexed = await read_indexed_tree(
+                self,
+                uri,
+                level_limit=level_limit,
+                node_limit=node_limit,
+                show_all_hidden=show_all_hidden,
+                sort_by=sort_by,
+                sort_order=sort_order,
+                directories_only=directories_only,
+                ctx=self._ctx_or_default(ctx),
+            )
+            if indexed is not None:
+                visible = [
+                    item
+                    async for item in self._iter_visible_tree_entries(
+                        uri, indexed_entries=indexed, **walk_kwargs
+                    )
+                ]
+                if not await self._hydrate_indexed_tree(visible):
+                    logger.info("Indexed tree node missing or type changed, using AGFS")
+                    visible = None
+        if visible is None:
+            visible = [item async for item in self._iter_visible_tree_entries(uri, **walk_kwargs)]
+
         result = []
-        async for entry, entry_uri in self._iter_visible_tree_entries(
-            uri,
-            show_all_hidden=show_all_hidden,
-            directories_only=directories_only,
-            node_limit=node_limit,
-            level_limit=level_limit,
-            offset=offset,
-            sort_by=sort_by,
-            sort_order=sort_order,
-            ctx=ctx,
-        ):
+        for entry, entry_uri in visible:
             info = entry["info"]
             if entry.get("access") == "denied":
                 result.append(
@@ -2646,6 +2678,36 @@ class _OpsMixin:
             )
             result.append(new_entry)
         return result
+
+    async def _hydrate_indexed_tree(self, entries: List[tuple[Dict[str, Any], str]]) -> bool:
+        """Return False for stale indexed nodes; propagate storage and permission failures."""
+
+        async def hydrate(entry: Dict[str, Any]) -> bool:
+            try:
+                info = await self._async_agfs.stat(entry["path"])
+            except (FileNotFoundError, AGFSNotFoundError):
+                return False
+            except AGFSHTTPError as exc:
+                if exc.status_code == 404:
+                    return False
+                raise
+            if info["isDir"] is not entry["info"]["isDir"]:
+                return False
+            entry["info"] = {
+                "name": entry["info"]["name"],
+                "isDir": info["isDir"],
+                "size": info["size"],
+                "mode": info["mode"],
+                "modTime": info["modTime"],
+            }
+            return True
+
+        hydrated = await bounded_map(
+            [entry for entry, _ in entries if entry.get("access") != "denied"],
+            hydrate,
+            concurrency=FILE_TASK_CONCURRENCY,
+        )
+        return all(hydrated)
 
     # ========== Parent Directory Creation ==========
 

@@ -831,6 +831,7 @@ class _AccessMixin:
         sort_order: str = "asc",
         ctx: Optional[RequestContext] = None,
         directories_only: bool = False,
+        indexed_entries: Optional[List[Dict[str, Any]]] = None,
     ):
         """Yield one visible tree page after namespace and ACL filtering."""
         real_ctx = self._ctx_or_default(ctx)
@@ -849,16 +850,20 @@ class _AccessMixin:
         denied_directories: set[str] = set()
 
         while True:
-            raw_entries = await self._async_agfs.tree_directory(
-                path,
-                show_hidden=show_all_hidden,
-                node_limit=raw_limit,
-                level_limit=level_limit,
-                offset=raw_offset,
-                sort_by=sort_by,
-                sort_order=sort_order,
-                directories_only=directories_only,
-            )
+            if indexed_entries is None:
+                raw_entries = await self._async_agfs.tree_directory(
+                    path,
+                    show_hidden=show_all_hidden,
+                    node_limit=raw_limit,
+                    level_limit=level_limit,
+                    offset=raw_offset,
+                    sort_by=sort_by,
+                    sort_order=sort_order,
+                    directories_only=directories_only,
+                )
+            else:
+                end = None if raw_limit is None else raw_offset + raw_limit
+                raw_entries = indexed_entries[raw_offset:end]
             if not raw_entries:
                 return
 

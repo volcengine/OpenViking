@@ -427,6 +427,7 @@ class FSService:
         offset: int = 0,
         *,
         directories_only: bool = False,
+        use_indexed_tree: bool = False,
     ) -> ListingPage:
         """List directory entries (or descendants when recursive=True), or return one file entry."""
         viking_fs = self._ensure_initialized()
@@ -500,6 +501,8 @@ class FSService:
             }
             if recursive:
                 raw_kwargs["level_limit"] = level_limit
+                if use_indexed_tree:
+                    raw_kwargs["use_indexed_tree"] = True
                 if directories_only:
                     raw_kwargs["directories_only"] = True
                 if sort_by is not None or sort_order != "asc":
@@ -1197,6 +1200,7 @@ class FSService:
             uri,
             ctx,
             recursive=True,
+            use_indexed_tree=True,
             output=output,
             abs_limit=abs_limit,
             show_all_hidden=show_all_hidden,

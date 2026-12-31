@@ -62,6 +62,7 @@ from .rules_config import RulesConfig
 from .runtime_field import RuntimeField
 from .storage_config import StorageConfig
 from .telemetry_config import TelemetryConfig
+from .tree_config import TreeConfig
 from .vlm_config import VLMConfig
 
 
@@ -310,6 +311,7 @@ class OpenVikingConfig(BaseModel):
         description="Grep engine configuration",
     )
 
+    tree: TreeConfig = Field(default_factory=TreeConfig, description="Directory tree engine")
     glob: GlobConfig = Field(
         default_factory=GlobConfig,
         description="Glob engine configuration",

@@ -1,17 +1,22 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
 
+import asyncio
+import threading
 from datetime import datetime, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
 
+from openviking.pyagfs.exceptions import AGFSHTTPError, AGFSNotFoundError
 from openviking.server.identity import RequestContext, Role
 from openviking.storage import viking_fs as viking_fs_module
 from openviking.storage.acl import AclAction, AclLevel
 from openviking.storage.expr import And, Eq, PathScope
 from openviking.storage.viking_fs import VikingFS
+from openviking.storage.viking_fs import _tree as tree_module
+from openviking.storage.viking_fs._tree import read_indexed_tree
 from openviking_cli.session.user_id import UserIdentifier
 
 
@@ -696,3 +701,300 @@ async def test_tree_filters_and_paginates_before_summary_reads(monkeypatch, fs):
             "viking://resources/dir-b",
             "viking://resources/dir-c",
         ]
+
+
+@pytest.fixture
+def indexed_tree(monkeypatch, fs):
+    from contextlib import nullcontext
+
+    from openviking.service.filesystem.service import FSService
+    from openviking_cli.utils.config.tree_config import TreeConfig
+
+    ctx = _default_ctx()
+    root = "viking://resources/docs"
+    records = [
+        {"id": "root", "uri": root, "level": 0, "account_id": ctx.account_id},
+        {"id": "readme", "uri": root + "/README.md", "level": 2, "account_id": ctx.account_id},
+        {"id": "child1", "uri": root + "/empty", "level": 1, "account_id": ctx.account_id},
+        {"id": "child0", "uri": root + "/empty", "level": 0, "account_id": ctx.account_id},
+        {"id": "hidden", "uri": root + "/.hidden", "level": 2, "account_id": ctx.account_id},
+    ]
+    backend = SimpleNamespace(
+        supports_indexed_tree=True,
+        operation=nullcontext,
+        strict_count=AsyncMock(return_value=len(records)),
+        strict_query=AsyncMock(return_value=records),
+    )
+    monkeypatch.setattr(fs, "tree_config", TreeConfig(engine="auto"))
+    store = SimpleNamespace(get_account_backend=AsyncMock(return_value=backend))
+    monkeypatch.setattr(fs, "_get_vector_store", lambda: store)
+    monkeypatch.setattr(fs, "_ensure_traversable", AsyncMock())
+    physical = {
+        fs._uri_to_path(uri, ctx=ctx): make_entry(fs._uri_to_path(uri, ctx=ctx), is_dir=is_dir)
+        for uri, is_dir in [(root, True), (root + "/empty", True), (root + "/README.md", False)]
+    }
+    stat = AsyncMock(side_effect=lambda path, **_: dict(physical[path]["info"]))
+    monkeypatch.setattr(fs._async_agfs, "stat", stat)
+    disk_page = AsyncMock(
+        return_value=[dict(physical[fs._uri_to_path(root + "/empty", ctx=ctx)], rel_path="empty")]
+    )
+    monkeypatch.setattr(fs._async_agfs, "tree_directory", disk_page)
+    return SimpleNamespace(
+        service=FSService(viking_fs=fs),
+        ctx=ctx,
+        root=root,
+        backend=backend,
+        store=store,
+        records=records,
+        disk_page=disk_page,
+        stat=stat,
+    )
+
+
+@pytest.mark.asyncio
+async def test_indexed_tree_uses_tree_order_and_paginates_nodes(indexed_tree):
+    case = indexed_tree
+    first = await case.service.tree(case.root, case.ctx, level_limit=1, node_limit=1)
+    second = await case.service.tree(case.root, case.ctx, level_limit=1, node_limit=1, offset=1)
+
+    assert [(item["rel_path"], item["isDir"]) for item in first.entries] == [("empty", True)]
+    assert first.has_more
+    assert [(item["rel_path"], item["isDir"]) for item in second.entries] == [("README.md", False)]
+    assert not second.has_more
+    case.disk_page.assert_not_awaited()
+    assert case.store.get_account_backend.await_args.args == (case.ctx.account_id,)
+    assert case.backend.strict_count.await_count == 4
+    assert case.backend.strict_query.await_args.kwargs["filter"] == And(
+        [Eq("account_id", case.ctx.account_id), PathScope("uri", case.root, depth=1)]
+    )
+
+
+@pytest.mark.asyncio
+async def test_auto_tree_uses_agfs_without_indexed_tree_support(indexed_tree):
+    indexed_tree.backend.supports_indexed_tree = False
+
+    page = await indexed_tree.service.tree(indexed_tree.root, indexed_tree.ctx)
+
+    assert [entry["rel_path"] for entry in page.entries] == ["empty"]
+    indexed_tree.disk_page.assert_awaited_once()
+    indexed_tree.backend.strict_count.assert_not_awaited()
+    indexed_tree.backend.strict_query.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"show_all_hidden": True},
+        {"sort_by": "name"},
+        {"sort_order": "desc"},
+        {"node_limit": 0},
+        {"level_limit": 0},
+        {"uri": "viking://agent/docs"},
+    ],
+)
+async def test_indexed_tree_skips_unsupported_requests(fs, monkeypatch, overrides):
+    from openviking_cli.utils.config.tree_config import TreeConfig
+
+    monkeypatch.setattr(fs, "tree_config", TreeConfig(engine="auto"))
+    store = SimpleNamespace(get_account_backend=AsyncMock())
+    monkeypatch.setattr(fs, "_get_vector_store", lambda: store)
+
+    kwargs = {
+        "uri": "viking://resources/docs",
+        "level_limit": 1,
+        "node_limit": 10,
+        "show_all_hidden": False,
+        "sort_by": None,
+        "sort_order": "asc",
+        "directories_only": False,
+        "ctx": _default_ctx(),
+    }
+    kwargs.update(overrides)
+
+    assert await read_indexed_tree(fs, **kwargs) is None
+    store.get_account_backend.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_indexed_tree_skips_delegated_access(fs, monkeypatch):
+    from openviking_cli.utils.config.tree_config import TreeConfig
+
+    monkeypatch.setattr(fs, "tree_config", TreeConfig(engine="auto"))
+    store = SimpleNamespace(get_account_backend=AsyncMock())
+    monkeypatch.setattr(fs, "_get_vector_store", lambda: store)
+    ctx = RequestContext(
+        user=UserIdentifier.the_default_user(),
+        role=Role.GLOBAL,
+        data_access=SimpleNamespace(operation=AclAction.READ),
+    )
+
+    assert await read_indexed_tree(
+        fs,
+        "viking://resources/docs",
+        level_limit=1,
+        node_limit=10,
+        show_all_hidden=False,
+        sort_by=None,
+        sort_order="asc",
+        directories_only=False,
+        ctx=ctx,
+    ) is None
+    store.get_account_backend.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "problem", ["truncated", "foreign", "stale", "agfs_not_found", "http_404", "type_changed"]
+)
+async def test_indexed_tree_falls_back_before_returning_any_entries(indexed_tree, problem):
+    case = indexed_tree
+    if problem == "truncated":
+        case.backend.strict_query.return_value = case.records[:-1]
+    elif problem == "foreign":
+        case.records[1]["account_id"] = "other"
+    else:
+        stat = case.stat.side_effect
+
+        def stale_stat(path, **kwargs):
+            if path.endswith("/README.md"):
+                if problem == "type_changed":
+                    return dict(stat(path, **kwargs), isDir=True)
+                if problem == "agfs_not_found":
+                    raise AGFSNotFoundError(path)
+                if problem == "http_404":
+                    raise AGFSHTTPError(path, status_code=404)
+                raise FileNotFoundError(path)
+            return stat(path, **kwargs)
+
+        case.stat.side_effect = stale_stat
+
+    page = await case.service.tree(case.root, case.ctx)
+    assert [entry["rel_path"] for entry in page.entries] == ["empty"]
+    case.disk_page.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_indexed_tree_growth_preserves_has_more(indexed_tree, fs):
+    case = indexed_tree
+    # The bounded query still returns exactly its limit, missing the newly indexed file.
+    case.backend.strict_count.side_effect = [2, 3]
+    case.backend.strict_query.return_value = [case.records[0], case.records[2]]
+    readme = make_entry(fs._uri_to_path(case.root + "/README.md", ctx=case.ctx), is_dir=False)
+    case.disk_page.return_value = [
+        *case.disk_page.return_value,
+        dict(readme, rel_path="README.md"),
+    ]
+
+    page = await case.service.tree(case.root, case.ctx, node_limit=1)
+
+    assert [entry["rel_path"] for entry in page.entries] == ["empty"]
+    assert page.has_more
+    case.disk_page.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_indexed_tree_acl_error_is_not_retried(indexed_tree, fs, monkeypatch):
+    case = indexed_tree
+    permissions = AsyncMock(side_effect=TimeoutError("ACL unavailable"))
+    monkeypatch.setattr(fs, "_permissions_many", permissions)
+
+    with pytest.raises(TimeoutError, match="ACL unavailable"):
+        await case.service.tree(case.root, case.ctx)
+
+    permissions.assert_awaited_once()
+    case.disk_page.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("error", [PermissionError("stat denied"), AGFSHTTPError("unavailable", 503)])
+async def test_indexed_tree_stat_error_is_not_retried(indexed_tree, error):
+    case = indexed_tree
+    stat = case.stat.side_effect
+
+    def failed_stat(path, **kwargs):
+        if path.endswith("/README.md"):
+            raise error
+        return stat(path, **kwargs)
+
+    case.stat.side_effect = failed_stat
+    with pytest.raises(type(error)) as caught:
+        await case.service.tree(case.root, case.ctx)
+
+    assert caught.value is error
+    case.disk_page.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_indexed_tree_uses_internal_record_bound(indexed_tree, monkeypatch):
+    monkeypatch.setattr(tree_module, "_MAX_INDEXED_TREE_RECORDS", 4)
+
+    page = await indexed_tree.service.tree(indexed_tree.root, indexed_tree.ctx)
+
+    assert [entry["rel_path"] for entry in page.entries] == ["empty"]
+    indexed_tree.backend.strict_query.assert_not_awaited()
+    indexed_tree.disk_page.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_indexed_tree_small_build_runs_off_loop_without_large_slot(indexed_tree, monkeypatch):
+    case = indexed_tree
+    build = tree_module._to_tree_candidates
+    worker_ids = []
+
+    def record_thread(*args):
+        worker_ids.append(threading.get_ident())
+        return build(*args)
+
+    monkeypatch.setattr(tree_module, "_to_tree_candidates", record_thread)
+    async with tree_module._LARGE_TREE_SLOT:
+        page = await asyncio.wait_for(case.service.tree(case.root, case.ctx, node_limit=1), 5)
+
+    assert len(worker_ids) == 1 and worker_ids[0] != threading.get_ident()
+    assert [e["rel_path"] for e in page.entries] == ["empty"]
+    assert page.has_more
+    case.disk_page.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_indexed_tree_cancelled_build_holds_slot_before_next_query(indexed_tree, monkeypatch):
+    case = indexed_tree
+    # Exercise large-scan admission with the real page fixture, including the lookahead node.
+    monkeypatch.setattr(tree_module, "_LARGE_INDEXED_TREE_RECORDS", len(case.records))
+    loop = asyncio.get_running_loop()
+    building, counted = asyncio.Event(), asyncio.Event()
+    finish = threading.Event()
+    build = tree_module._to_tree_candidates
+
+    def pause_build(*args):
+        loop.call_soon_threadsafe(building.set)
+        assert finish.wait(5)
+        return build(*args)
+
+    def count(**kwargs):
+        counted.set()
+        return len(case.records)
+
+    monkeypatch.setattr(tree_module, "_to_tree_candidates", pause_build)
+    first = asyncio.create_task(case.service.tree(case.root, case.ctx, node_limit=1))
+    tasks = [first]
+    try:
+        await asyncio.wait_for(building.wait(), 5)
+        first.cancel()
+        case.backend.strict_count.side_effect = count
+        second = asyncio.create_task(case.service.tree(case.root, case.ctx, node_limit=1))
+        tasks.append(second)
+        await asyncio.wait_for(counted.wait(), 5)
+        # The loop served the second request's count while the first worker was still busy.
+        assert not first.done()
+        case.backend.strict_query.assert_awaited_once()
+    finally:
+        finish.set()
+        await asyncio.wait_for(asyncio.gather(*tasks, return_exceptions=True), 5)
+
+    assert first.cancelled()
+    page = second.result()
+    assert [e["rel_path"] for e in page.entries] == ["empty"]
+    assert page.has_more
+    assert case.backend.strict_query.await_count == 2
+    case.disk_page.assert_not_awaited()

@@ -497,6 +497,10 @@ class _SingleAccountBackend:
         return getattr(self._adapter, "enable_path_glob", False) is True
 
     @property
+    def supports_indexed_tree(self) -> bool:
+        return self._adapter.supports_indexed_tree
+
+    @property
     def collection_name(self) -> str:
         return self._collection_name
 
