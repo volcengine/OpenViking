@@ -3,6 +3,9 @@
 
 """Message management tests"""
 
+import json
+from unittest.mock import AsyncMock
+
 import pytest
 
 from openviking.message import ContextPart, TextPart, ToolPart
@@ -122,3 +125,108 @@ class TestAddMessage:
         fresh = client(session_id=session.session_id)
         await fresh.load()
         assert fresh.messages == []
+
+    async def test_add_message_uses_append_fast_path_for_plaintext(
+        self, session: Session, client, monkeypatch
+    ):
+        await session.add_message_async("user", [TextPart("first")])
+        fs = session._viking_fs
+        append_spy = AsyncMock(wraps=fs.append_file_bytes)
+        read_spy = AsyncMock(wraps=fs.read_file)
+        write_spy = AsyncMock(wraps=fs.write_file)
+        monkeypatch.setattr(fs, "append_file_bytes", append_spy)
+        monkeypatch.setattr(fs, "read_file", read_spy)
+        monkeypatch.setattr(fs, "write_file", write_spy)
+
+        await session.add_message_async("assistant", [TextPart("second")])
+
+        assert append_spy.await_count == 1
+        assert not [
+            call for call in read_spy.await_args_list if "messages.jsonl" in str(call)
+        ]
+        write_uris = [
+            call.args[0] if call.args else call.kwargs["uri"]
+            for call in write_spy.await_args_list
+        ]
+        assert not any(uri.endswith("/messages.jsonl") for uri in write_uris)
+        expected_pending = sum(m.estimated_tokens for m in session.messages)
+        assert session.meta.message_count == 2
+        assert session.meta.pending_tokens == expected_pending
+
+        fresh = client(session_id=session.session_id)
+        await fresh.load()
+        assert [m.content for m in fresh.messages] == ["first", "second"]
+        assert fresh.meta.pending_tokens == expected_pending
+        live = await fs.read_file(f"{session.uri}/messages.jsonl", ctx=session.ctx)
+        assert fresh.meta.live_messages_bytes == len(live.encode("utf-8"))
+
+    async def test_add_message_rebuilds_legacy_meta_then_appends(
+        self, session: Session, client, monkeypatch
+    ):
+        await session.add_message_async("user", [TextPart("first")])
+        fs = session._viking_fs
+        meta_uri = f"{session.uri}/.meta.json"
+        raw = json.loads(await fs.read_file(meta_uri, ctx=session.ctx))
+        raw.pop("live_messages_bytes", None)
+        await fs.write_file(meta_uri, json.dumps(raw), ctx=session.ctx)
+
+        append_spy = AsyncMock(wraps=fs.append_file_bytes)
+        monkeypatch.setattr(fs, "append_file_bytes", append_spy)
+        other = client(session_id=session.session_id)
+        await other.add_message_async("user", [TextPart("second")])
+
+        assert append_spy.await_count == 1
+        fresh = client(session_id=session.session_id)
+        await fresh.load()
+        assert [m.content for m in fresh.messages] == ["first", "second"]
+        assert fresh.meta.live_messages_bytes is not None
+        live = await fs.read_file(f"{session.uri}/messages.jsonl", ctx=session.ctx)
+        assert fresh.meta.live_messages_bytes == len(live.encode("utf-8"))
+
+    async def test_add_message_recovers_after_meta_write_failure(
+        self, session: Session, client, monkeypatch
+    ):
+        await session.add_message_async("user", [TextPart("first")])
+        original_save_meta = session._save_meta
+
+        async def fail_once(*, lease_ref=None):
+            raise RuntimeError("meta write failed")
+
+        monkeypatch.setattr(session, "_save_meta", fail_once)
+        with pytest.raises(RuntimeError, match="meta write failed"):
+            await session.add_message_async("assistant", [TextPart("second")])
+
+        monkeypatch.setattr(session, "_save_meta", original_save_meta)
+        await session.add_message_async("user", [TextPart("third")])
+
+        fresh = client(session_id=session.session_id)
+        await fresh.load()
+        assert [m.content for m in fresh.messages] == ["first", "second", "third"]
+        assert fresh.meta.message_count == 3
+        live = await session._viking_fs.read_file(
+            f"{session.uri}/messages.jsonl", ctx=session.ctx
+        )
+        assert fresh.meta.live_messages_bytes == len(live.encode("utf-8"))
+
+    async def test_add_message_keeps_full_rewrite_for_encrypted_session(
+        self, session: Session, client, monkeypatch
+    ):
+        await session.add_message_async("user", [TextPart("first")])
+        fs = session._viking_fs
+        monkeypatch.setattr(fs, "_encryptor", object())
+        append_spy = AsyncMock(wraps=fs.append_file_bytes)
+        write_spy = AsyncMock(wraps=fs.write_file)
+        monkeypatch.setattr(fs, "append_file_bytes", append_spy)
+        monkeypatch.setattr(fs, "write_file", write_spy)
+
+        await session.add_message_async("assistant", [TextPart("second")])
+
+        assert append_spy.await_count == 0
+        write_uris = [
+            call.args[0] if call.args else call.kwargs["uri"]
+            for call in write_spy.await_args_list
+        ]
+        assert sum(uri.endswith("/messages.jsonl") for uri in write_uris) == 1
+        fresh = client(session_id=session.session_id)
+        await fresh.load()
+        assert [m.content for m in fresh.messages] == ["first", "second"]

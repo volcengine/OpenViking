@@ -177,6 +177,11 @@ class VikingFS(
         self._privacy_sanitizer: Optional[Any] = None
         self._data_policy_service: Optional[Any] = None
 
+    @property
+    def encryption_enabled(self) -> bool:
+        """Return whether the underlying binding stack encrypts file contents."""
+        return self._encryptor is not None
+
     def set_vlm_resolver(self, resolver: "VLMResolver") -> None:
         """Set the VLM resolver supplied by the owning service."""
         self._vlm_resolver = resolver

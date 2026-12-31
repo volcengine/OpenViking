@@ -868,7 +868,8 @@ async def test_write_responses_return_pending_tokens_for_commit_policy(
     assert add_resp.status_code == 200
     after_add = add_resp.json()["result"]["pending_tokens"]
     assert after_add > 0
-    assert reads.count("messages.jsonl") == reads.count(".meta.json") == 1
+    assert reads.count("messages.jsonl") == 0
+    assert reads.count(".meta.json") == 1
 
     ctx = RequestContext(user=DEFAULT_USER, role=Role.ROOT)
     meta = json.loads(await service.viking_fs.read_file(f"{session_uri}/.meta.json", ctx=ctx))
@@ -888,7 +889,8 @@ async def test_write_responses_return_pending_tokens_for_commit_policy(
     assert batch_resp.status_code == 200
     after_batch = batch_resp.json()["result"]["pending_tokens"]
     assert after_batch > after_add
-    assert reads.count("messages.jsonl") == reads.count(".meta.json") == 1
+    assert reads.count("messages.jsonl") == 0
+    assert reads.count(".meta.json") == 1
 
     # The write-returned value must match what get_session would have reported,
     # which is exactly the extra round trip this field removes.

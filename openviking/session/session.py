@@ -334,6 +334,9 @@ class SessionMeta:
     created_by_account_id: str = ""
     created_by_user_id: str = ""
     message_count: int = 0
+    # Exact UTF-8 byte length of live messages.jsonl written by this session.
+    # Used to validate append fast-path state; None for legacy metadata.
+    live_messages_bytes: Optional[int] = None
     total_message_count: Optional[int] = 0
     commit_count: int = 0
     memories_extracted: Dict[str, int] = field(default_factory=_default_memory_counts)
@@ -413,6 +416,8 @@ class SessionMeta:
             "last_auto_commit_at": self.last_auto_commit_at,
             "last_idle_commit_accepted_at": self.last_idle_commit_accepted_at,
         }
+        if self.live_messages_bytes is not None:
+            data["live_messages_bytes"] = self.live_messages_bytes
         if self.total_message_count is not None:
             data["total_message_count"] = self.total_message_count
         if self.event_search_tags is not None:
@@ -440,6 +445,11 @@ class SessionMeta:
             or data.get("account_id", ""),
             created_by_user_id=data.get("created_by_user_id", ""),
             message_count=data.get("message_count", 0),
+            live_messages_bytes=(
+                max(0, int(data["live_messages_bytes"]))
+                if data.get("live_messages_bytes") is not None
+                else None
+            ),
             total_message_count=data.get("total_message_count"),
             commit_count=data.get("commit_count", 0),
             memories_extracted=memory_counts,
@@ -538,6 +548,7 @@ class Session:
             created_by_user_id=self.ctx.user.user_id,
         )
         self._loaded = False
+        self._loaded_messages_bytes: Optional[int] = None
         self._tool_output_externalization_config = (
             tool_output_externalization_config.model_copy(deep=True)
             if tool_output_externalization_config is not None
@@ -595,8 +606,10 @@ class Session:
         self._messages = (
             await asyncio.to_thread(self._parse_live_messages, content) if content else []
         )
+        self._loaded_messages_bytes = len((content or "").encode("utf-8"))
         await self._load_meta()
         self._meta.message_count = len(self._messages)
+        self._meta.live_messages_bytes = self._loaded_messages_bytes
         return content
 
     async def _load_meta(self, *, require_pending_tokens: bool = False) -> bool:
@@ -828,6 +841,7 @@ class Session:
                 "",
                 ctx=self.ctx,
             )
+            self._meta.live_messages_bytes = 0
             await self._save_meta()
             return True
         finally:
@@ -923,28 +937,118 @@ class Session:
             role == "user" and len(parts) > 1 and all(isinstance(part, ToolPart) for part in parts)
         )
 
-    async def _append_messages_authoritatively(self, messages: List[Message]) -> None:
-        """Reload and append under the session path lock.
+    def _supports_native_append(self) -> bool:
+        """Return whether this session can persist appends without encryption."""
+        viking_fs = self._viking_fs
+        if viking_fs is None or not callable(getattr(viking_fs, "append_file_bytes", None)):
+            return False
+        encryption_enabled = getattr(viking_fs, "encryption_enabled", False)
+        if callable(encryption_enabled):
+            encryption_enabled = encryption_enabled()
+        if encryption_enabled:
+            return False
+        return getattr(viking_fs, "_encryptor", None) is None
 
-        Different workers can hold stale Session objects. Without sharing the
-        commit lock, an append between commit's root read and root rewrite can
-        be overwritten even though add_message already returned successfully.
-        """
-        if not messages:
-            if self._viking_fs:
-                await self.load()
-            return
-        if not self._viking_fs:
-            await self._apply_appended_messages_to_state(messages)
-            return
+    def _can_increment_append_meta(self) -> bool:
+        """Return whether pending_tokens can be updated without reading history."""
+        if int(self._meta.keep_recent_count or 0) > 0:
+            return False
+        if (
+            self._meta.retention_mode == RETENTION_MODE_TURN_BUDGET
+            and int(self._meta.retained_message_token_budget or 0) > 0
+        ):
+            return False
+        return True
 
-        snapshot: Optional[SessionExpirySnapshot] = None
-        snapshot_error: Optional[Exception] = None
-        async with self._state_lock("messages.jsonl", ".meta.json") as lease:
-            content = await self._reload()
-            await self._apply_appended_messages_to_state(messages)
-            # Payloads are already protected. Bytes bypass the generic sanitizer
-            # so it cannot rewrite JSON keys or identity fields.
+    async def _live_messages_size(self) -> Optional[int]:
+        """Return the current live messages.jsonl size in bytes, or None if unavailable."""
+        stat_raw = getattr(self._viking_fs, "stat_raw", None)
+        if not callable(stat_raw):
+            return None
+        try:
+            info = await stat_raw(f"{self._session_uri}/messages.jsonl", ctx=self.ctx)
+        except Exception as exc:
+            if _is_storage_not_found(exc):
+                return None
+            raise
+        if not isinstance(info, dict):
+            return None
+        try:
+            return int(info.get("size"))
+        except (TypeError, ValueError):
+            return None
+
+    def _apply_in_memory_appended_state(
+        self, messages: List[Message], new_tokens: int, loaded_matches: bool
+    ) -> None:
+        """Update in-memory messages/stats without reading persisted history."""
+        self._messages.extend(messages)
+        for msg in messages:
+            if is_user_query(msg):
+                self._stats.total_turns += 1
+        self._stats.total_tokens += new_tokens
+        if loaded_matches:
+            self._loaded = True
+            self._loaded_messages_bytes = self._meta.live_messages_bytes
+        else:
+            # An unloaded non-empty handle only knows the newly appended tail;
+            # explicit load() restores the full persisted history.
+            self._loaded = False
+            self._loaded_messages_bytes = None
+
+    async def _append_messages_fast(
+        self, messages: List[Message], lease: Dict[str, Any]
+    ) -> None:
+        """Append only the new JSONL bytes and update counters incrementally."""
+        old_bytes = int(self._meta.live_messages_bytes or 0)
+        old_count = int(self._meta.message_count or 0)
+        loaded_matches = (
+            self._loaded
+            and self._loaded_messages_bytes == old_bytes
+            and len(self._messages) == old_count
+        ) or (not self._loaded and old_count == 0 and old_bytes == 0 and not self._messages)
+        new_tokens = sum(int(msg.estimated_tokens or 0) for msg in messages)
+        batch_bytes = await asyncio.to_thread(self._serialize_messages_jsonl, messages)
+
+        await self._viking_fs.append_file_bytes(
+            f"{self._session_uri}/messages.jsonl",
+            batch_bytes,
+            ctx=self.ctx,
+            lease_ref=lease,
+            auto_pathlock=False,
+        )
+
+        self._meta.message_count = old_count + len(messages)
+        if self._meta.total_message_count is not None:
+            self._meta.total_message_count += len(messages)
+        self._meta.pending_tokens = max(0, int(self._meta.pending_tokens or 0) + new_tokens)
+        if messages:
+            self._meta.last_message_at = get_current_timestamp()
+        self._meta.live_messages_bytes = old_bytes + len(batch_bytes)
+        await self._save_meta(lease_ref=lease)
+        self._apply_in_memory_appended_state(messages, new_tokens, loaded_matches)
+
+    async def _append_messages_with_reload(
+        self,
+        messages: List[Message],
+        lease: Dict[str, Any],
+        *,
+        native_append: bool,
+    ) -> None:
+        """Authoritative reload path for encrypted or non-incremental appends."""
+        content = await self._reload()
+        await self._apply_appended_messages_to_state(messages)
+        batch_bytes = await asyncio.to_thread(self._serialize_messages_jsonl, messages)
+        if native_append and content is not None:
+            await self._viking_fs.append_file_bytes(
+                f"{self._session_uri}/messages.jsonl",
+                batch_bytes,
+                ctx=self.ctx,
+                lease_ref=lease,
+                auto_pathlock=False,
+            )
+            self._meta.live_messages_bytes = len(content.encode("utf-8")) + len(batch_bytes)
+        else:
             persisted_content = await asyncio.to_thread(
                 self._serialize_messages_jsonl,
                 messages,
@@ -956,8 +1060,56 @@ class Session:
                 ctx=self.ctx,
                 lease_ref=lease,
             )
-            await self._save_meta(lease_ref=lease)
-            self._loaded = True
+            self._meta.live_messages_bytes = len(persisted_content)
+        await self._save_meta(lease_ref=lease)
+        self._loaded = True
+        self._loaded_messages_bytes = self._meta.live_messages_bytes
+
+    async def _append_messages_authoritatively(self, messages: List[Message]) -> None:
+        """Reload and append under the session path lock.
+
+        Non-encrypted backends with a consistent live snapshot append only the
+        new JSONL bytes and update counters incrementally. Encrypted sessions
+        keep the authoritative reload + whole-file replacement path because
+        the encryption envelope is whole-file.
+        """
+        if not messages:
+            if self._viking_fs:
+                await self.load_meta_only()
+            return
+        if not self._viking_fs:
+            await self._apply_appended_messages_to_state(messages)
+            return
+
+        snapshot: Optional[SessionExpirySnapshot] = None
+        snapshot_error: Optional[Exception] = None
+        async with self._state_lock("messages.jsonl", ".meta.json") as lease:
+            native_append = self._supports_native_append()
+            if native_append:
+                meta_ready = await self._load_meta(require_pending_tokens=True)
+                file_size = await self._live_messages_size()
+                expected_size = self._meta.live_messages_bytes
+                loaded_matches = (
+                    self._loaded
+                    and self._loaded_messages_bytes == expected_size
+                    and len(self._messages) == int(self._meta.message_count or 0)
+                )
+                fast_path = (
+                    meta_ready
+                    and expected_size is not None
+                    and file_size is not None
+                    and file_size == expected_size
+                    and self._can_increment_append_meta()
+                    and (not self._loaded or loaded_matches)
+                )
+                if fast_path:
+                    await self._append_messages_fast(messages, lease)
+                else:
+                    await self._append_messages_with_reload(
+                        messages, lease, native_append=True
+                    )
+            else:
+                await self._append_messages_with_reload(messages, lease, native_append=False)
             if self._expiry_reporter is not None:
                 try:
                     # Report only the state persisted under the Session lock.
@@ -4248,6 +4400,8 @@ class Session:
             ctx=self.ctx,
             lease_ref=lease_ref,
         )
+        self._meta.live_messages_bytes = len(content_bytes)
+        self._loaded_messages_bytes = len(content_bytes)
 
     # ============= Properties =============
 
