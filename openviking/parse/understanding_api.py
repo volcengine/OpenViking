@@ -19,6 +19,7 @@ import os
 import tempfile
 import time
 import zipfile
+from dataclasses import replace
 from pathlib import Path, PurePosixPath
 from typing import Any, Dict, List, Optional, Union
 from urllib.parse import urlparse
@@ -1146,6 +1147,13 @@ class UnderstandingAPI(BaseParser):
             viking_fs=get_viking_fs() if parse_output_store is None else None,
         )
         try:
+            limit = PARSE_FILE_BUFFER_LIMIT
+            store_limit = getattr(writer.store, "file_buffer_limit", None)
+            if store_limit is not None:
+                limit = min(limit, store_limit)
+            if writer.ref.max_file_bytes is not None:
+                limit = min(limit, writer.ref.max_file_bytes)
+            writer.ref = replace(writer.ref, max_file_bytes=limit)
             extract_dir = tempfile.TemporaryDirectory(dir=get_parser_download_temp_dir())
             try:
                 entries, mappings_json = await run_to_completion(
@@ -1153,9 +1161,7 @@ class UnderstandingAPI(BaseParser):
                         UnderstandingAPI._extract_zip_artifact,
                         zip_path,
                         Path(extract_dir.name),
-                        max_file_bytes=getattr(
-                            writer.store, "file_buffer_limit", PARSE_FILE_BUFFER_LIMIT
-                        ),
+                        max_file_bytes=writer.ref.max_file_bytes,
                     )
                 )
                 await writer.mkdir(resource_rel)

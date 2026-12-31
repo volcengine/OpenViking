@@ -43,11 +43,14 @@ class _FakeVikingFS:
     async def mkdir(self, uri: str, exist_ok: bool = False, ctx=None) -> None:
         self.dirs.append(uri)
 
-    async def write_file_bytes(self, uri: str, content: bytes, ctx=None) -> None:
+    async def write_file_bytes(self, uri: str, content: bytes, ctx=None, auto_pathlock=True) -> None:
         self.files[uri] = content
 
-    async def read_file_bytes(self, uri: str, ctx=None) -> bytes:
-        return self.files[uri]
+    async def read_file_bytes(self, uri: str, ctx=None, max_bytes=None) -> bytes:
+        content = self.files[uri]
+        if max_bytes is not None and len(content) > max_bytes:
+            raise ValueError("Artifact file exceeds the read buffer limit")
+        return content
 
     async def ls(self, uri: str, ctx=None, **kwargs) -> list[dict]:
         self.ls_kwargs.append(kwargs)
@@ -178,9 +181,9 @@ class TestAgfsParseOutputStore:
                 super().__init__()
                 self.contexts = []
 
-            async def read_file_bytes(self, uri: str, ctx=None) -> bytes:
+            async def read_file_bytes(self, uri: str, ctx=None, max_bytes=None) -> bytes:
                 self.contexts.append(ctx)
-                return await super().read_file_bytes(uri, ctx=ctx)
+                return await super().read_file_bytes(uri, ctx=ctx, max_bytes=max_bytes)
 
         ctx = object()
         vfs = _ContextVikingFS()

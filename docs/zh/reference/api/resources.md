@@ -71,7 +71,7 @@ description: 导入资源、临时文件上传、共享资源操作、索引重�
 
 | 来源 | 支持的字段 |
 |---|---|
-| 通用 | `parse_mode`：`"default"`、`"no_split"`（每个文档转为单个不拆分 Markdown；单文件且省略 `to` 时不建包裹目录；目录文件改用原生解析器）或 `"none"`（字符串值，非 `null`——直接导入已完成的 Understanding 结果 ZIP URL 或 `temp_file_id`，跳过格式解析并继续走标准语义/向量/ACL/标签流程；不可与 `site=true`、爬虫参数、`parser_backend` 或 Connector 混用；解压上限 10 GiB 且 ≤ 100,000 条目；禁止含 `.abstract.md`/`.overview.md`/`.relations.json`/`.artifact_manifest.json`/`.source.json`/控制文件，忽略并重建 `.image_mappings.json`，拒绝 `..zip` 等无效名称，按文件名或 `args.resource_name` 推断原格式，默认 PDF） |
+| 通用 | `parse_mode`：`"default"`、`"no_split"`（每个文档转为单个不拆分 Markdown；单文件且省略 `to` 时不建包裹目录；目录文件改用原生解析器）或 `"none"`（字符串值，非 `null`——直接导入已完成的 Understanding 结果 ZIP URL 或 `temp_file_id`，跳过格式解析并继续走标准语义/向量/ACL/标签流程；不可与 `site=true`、爬虫参数、`parser_backend` 或 Connector 混用；解压总量上限 10 GiB、单文件上限 64 MiB 且 ≤ 100,000 条目；禁止含 `.abstract.md`/`.overview.md`/`.relations.json`/`.artifact_manifest.json`/`.source.json`/控制文件，忽略并重建 `.image_mappings.json`，拒绝 `..zip` 等无效名称，按文件名或 `args.resource_name` 推断原格式，默认 PDF） |
 | Git（HTTPS） | `branch`、`commit`、`auth_config`：`{"username": "oauth2", "token": "..."}`（仅 TLS；`watch_interval > 0` 时存于 Watch 私有状态且不暴露给查询接口；拒绝明文 HTTP 与带鉴权重定向） |
 | 私有 TOS / Connector | 快照 URL：`tos_signature`（`X-Tos-Signature`）与 `tos_access`（`X-Tos-Access`）二选一（不持久化）。TOS Connector（`tos://` 不回退内置访问器）：`tos_prefix` 与 `exclude` |
 | 网页爬虫 | `depth`（`> 0` 启用同域 BFS + trafilatura 提取）、`max_pages`、`include_paths` / `exclude_paths`（路径前缀匹配，如 `"/docs/"`）、`allow_external_links`、`skip_download_links`（默认 `true`） |

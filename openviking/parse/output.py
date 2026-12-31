@@ -63,14 +63,25 @@ class ParseArtifactRef:
     root: str
     resource_rel: str = ""
     root_type: str = "dir"
+    # Producer-scoped limit; absent for ordinary, unrestricted parse artifacts.
+    max_file_bytes: int | None = None
+
+    def __post_init__(self) -> None:
+        if self.max_file_bytes is not None and (
+            type(self.max_file_bytes) is not int or self.max_file_bytes < 0
+        ):
+            raise ValueError("parse artifact max_file_bytes must be a non-negative integer")
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        data: dict[str, Any] = {
             "backend": self.backend,
             "root": self.root,
             "resource_rel": self.resource_rel,
             "root_type": self.root_type,
         }
+        if self.max_file_bytes is not None:
+            data["max_file_bytes"] = self.max_file_bytes
+        return data
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "ParseArtifactRef":
@@ -93,6 +104,7 @@ class ParseArtifactRef:
             root=root,
             resource_rel=resource_rel,
             root_type=root_type,
+            max_file_bytes=data.get("max_file_bytes"),
         )
 
 
@@ -216,6 +228,8 @@ class ParseArtifactWriter:
         rel_path = self.relative_path(rel_path)
         if not rel_path or rel_path == ARTIFACT_MANIFEST_NAME:
             raise ValueError("artifact business file path must not be the manifest path")
+        if self.ref.max_file_bytes is not None and len(content) > self.ref.max_file_bytes:
+            raise ValueError("Artifact file exceeds the buffer limit")
         await self.store.write_bytes(self.ref, rel_path, content)
         self._md5_by_rel[rel_path] = md5 or content_md5(content)
         self._finalized = False
@@ -240,6 +254,7 @@ class ParseArtifactWriter:
             root=self.ref.root,
             resource_rel=self.relative_path(resource_rel),
             root_type=self.ref.root_type,
+            max_file_bytes=self.ref.max_file_bytes,
         )
 
     async def cleanup(self) -> None:
@@ -379,10 +394,19 @@ class AgfsParseOutputStore(ParseOutputStore):
         fs = self._fs()
         uri = self._resolve(ref, rel_path)
         kwargs = {"ctx": self._ctx} if self._ctx is not None else {}
+        limit = getattr(ref, "max_file_bytes", None)
         if hasattr(fs, "read_file_bytes"):
-            return await fs.read_file_bytes(uri, **kwargs)
-        content = await fs.read(uri, **kwargs)
-        return content.encode("utf-8") if isinstance(content, str) else content
+            if limit is not None:
+                kwargs["max_bytes"] = limit
+            content = await fs.read_file_bytes(uri, **kwargs)
+        else:
+            if limit is not None:
+                kwargs["size"] = limit + 1
+            content = await fs.read(uri, **kwargs)
+            content = content.encode("utf-8") if isinstance(content, str) else content
+        if limit is not None and len(content) > limit:
+            raise ValueError("Artifact file exceeds the read buffer limit")
+        return content
 
     async def list(self, ref: ParseArtifactRef, rel_path: str = "") -> List[ArtifactEntry]:
         from openviking.storage.viking_fs import LS_ALL_NODES
@@ -488,7 +512,23 @@ class LocalParseOutputStore(ParseOutputStore):
 
     async def read_bytes(self, ref: ParseArtifactRef, rel_path: str) -> bytes:
         target = self._resolve(ref, rel_path)
-        return await asyncio.to_thread(target.read_bytes)
+        limit = getattr(ref, "max_file_bytes", None)
+        if limit is None:
+            return await asyncio.to_thread(target.read_bytes)
+
+        def read() -> bytes:
+            size = target.stat().st_size
+            if size > limit:
+                raise ValueError("Artifact file exceeds the read buffer limit")
+            with target.open("rb") as stream:
+                content = stream.read(size + 1)
+            if len(content) > limit:
+                raise ValueError("Artifact file exceeds the read buffer limit")
+            if len(content) > size:
+                raise ValueError("Artifact file grew while being read")
+            return content
+
+        return await asyncio.to_thread(read)
 
     async def write_file(self, ref: ParseArtifactRef, rel_path: str, source: Path) -> str:
         target = self._resolve(ref, rel_path)

@@ -375,18 +375,29 @@ class ResourceProcessor:
     @staticmethod
     def _ensure_parse_artifact_ref(parse_result: Any) -> Any:
         """Resolve an artifact ref for every supported parser result."""
+        from openviking.parse.output import PARSE_FILE_BUFFER_LIMIT, ParseArtifactRef
+
         artifact_ref = getattr(parse_result, "artifact_ref", None)
         ensure = getattr(parse_result, "ensure_artifact_ref", None)
         if callable(ensure):
             artifact_ref = ensure()
+        result_zip = getattr(parse_result, "parser_name", None) in {
+            "UnderstandingAPI", "ArtifactImport"
+        }
         if artifact_ref is not None:
+            if result_zip and isinstance(artifact_ref, ParseArtifactRef):
+                limit = artifact_ref.max_file_bytes
+                if limit is None or limit > PARSE_FILE_BUFFER_LIMIT:
+                    artifact_ref = replace(artifact_ref, max_file_bytes=PARSE_FILE_BUFFER_LIMIT)
+                    parse_result.artifact_ref = artifact_ref
             return artifact_ref
         temp_dir_path = str(getattr(parse_result, "temp_dir_path", "") or "")
         if not temp_dir_path.startswith("viking://temp/"):
             raise RuntimeError("add_resources requires a parse artifact")
-        from openviking.parse.output import ParseArtifactRef
-
-        return ParseArtifactRef(backend="agfs", root=temp_dir_path, root_type="dir")
+        return ParseArtifactRef(
+            backend="agfs", root=temp_dir_path, root_type="dir",
+            max_file_bytes=PARSE_FILE_BUFFER_LIMIT if result_zip else None,
+        )
 
     @staticmethod
     async def _cleanup_parse_result_artifact(
@@ -1095,6 +1106,8 @@ class ResourceProcessor:
                 stage_status = "ok"
                 finalize_start = time.perf_counter()
                 artifact_ref = getattr(parse_result, "artifact_ref", None)
+                if artifact_ref is not None:
+                    artifact_ref = self._ensure_parse_artifact_ref(parse_result)
                 artifact_output_store = (
                     self._store_for_parse_artifact(
                         artifact_ref,
