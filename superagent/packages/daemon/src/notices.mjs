@@ -1,6 +1,8 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
+import { groupAccess, groupInputFacts } from './lark-group-access.mjs';
+import { resolveAudience } from './governance-policy.mjs';
 import { formatInboundLine, resolveReplyTarget, eventDeliveryItem } from './runtime-input.mjs';
 import { safeChatLookupError, safeError } from './logger.mjs';
 import { classifyModelError, resolveRuntimeModelTarget } from './runtime-catalog.mjs';
@@ -317,12 +319,19 @@ export class FailurePolicy {
       + `异常：${errorSummary}\n受影响消息：${affectedInput(last)}`).slice(0, 1200);
     // Preserve input identities and the shared action ledger across runtimes.
     // This is a turn retry, not a promise of exactly-once arbitrary shell tools.
-    const admitted = this.runtime.submit(rows.map((row) => eventDeliveryItem(row, row.seq, {
-      text: formatInboundLine(row, null, {
-        owner: this.isOwner(row), mention: this.mentionTarget(row), replyTo: resolveReplyTarget(this.store, row),
-      }),
-      seq: row.seq,
-    })));
+    const policy = this.config.governance;
+    const retry = policy ? rows.map(row => resolveAudience(this.store.db, row))
+      .filter(row => groupAccess(policy, row) !== 'observe_only') : rows;
+    const admitted = retry.length && this.runtime.submit(retry.map((row) => {
+      const facts = groupInputFacts(policy, row);
+      return eventDeliveryItem(row, row.seq, {
+        ...facts,
+        text: formatInboundLine(row, null, {
+          ...facts,
+          owner: this.isOwner(row), mention: this.mentionTarget(row), replyTo: resolveReplyTarget(this.store, row),
+        }),
+      });
+    }));
     if (returnAfterMs > 0) {
       this.returnTimer = this.setTimer(() => { void this.returnToPrimary(window); }, Math.max(1, window.deadline - this.clock()));
       this.returnTimer?.unref?.();
@@ -427,7 +436,9 @@ export class FailurePolicy {
       return;
     }
     const chatMessage = inbound?.chatId && inbound?.messageId && inbound.kind?.startsWith('message.');
-    const notice = `⚠️ 这一轮处理异常：${error}`.slice(0, 600)
+    const groupPolicy = this.config.governance;
+    const notice = (groupPolicy && groupAccess(groupPolicy, resolveAudience(this.store.db, inbound)) === 'external_redacted'
+      ? '⚠️ 这一轮处理异常。' : `⚠️ 这一轮处理异常：${error}`.slice(0, 600))
       + (chatMessage ? '\n（消息不会自动重试；可再发一次，或用 /effort、/model 调整后重试）'
         : '\n（事件不会自动重试，请检查运行状态后决定是否重试。）');
     this.recordActivity('agent.failure_notice', {

@@ -30,6 +30,7 @@ import { AVATAR_DECODE_WAIT_MS, AVATAR_WAIT_MS, createAvatarCache, waitBriefly }
 import { ConsoleError, createConsoleClient } from './client.js';
 import { h } from './dom.js';
 import { CHANNEL_BRAND, CHANNEL_LABELS, channelCardHead, channelDirectory, channelIdentity, channelLabel, channelLogo, channelType, stateChip } from './channel-card.js';
+import { groupPolicyPanel } from './group-policy.js';
 import { prioritizeChannels, secondaryChannels, settingsChannels } from './settings-channels.js';
 import { workerProfilePanel } from './worker-profiles.js';
 import { createServiceControl } from './service.js';
@@ -2605,6 +2606,13 @@ async function renderSettings(seq) {
 // ---------------------------------------------------------------- Channels
 // Three levels: every channel as a card, one channel's chats, one chat's messages.
 
+let groupEditor;
+function leaveGroupEditor() {
+  if (groupEditor && !groupEditor.leave()) return false;
+  groupEditor = null;
+  return true;
+}
+
 async function renderChannels(seq) {
   const [source, chat] = state.path;
   if (source === 'new' && !chat) return channelAddPage.render();
@@ -2852,11 +2860,13 @@ async function renderChannel(seq, source) {
     ...(larkProblem ? [h('div', { class: 'banner warn', style: 'margin-top:12px' }, t("飞书群列表：{0}", larkProblem))] : []));
   }
 
+  if (isLark && !sourceState.id) groupEditor = groupPolicyPanel(api());
   show(
     pageHead(label, [h('a', { class: 'crumb', href: '#/channels' }, t("消息渠道")), label, instanceName()],
       h('a', { class: 'btn', href: '#/channels' }, t("‹ 全部渠道"))),
     chats.status === 'rejected' ? h('div', { class: 'banner bad' }, t("会话读取失败：{0}", errorText(chats.reason))) : null,
     profile,
+    groupEditor?.panel,
     h('section', { class: 'panel panel-gap' },
       h('div', { class: 'panel-toolbar' }, tabs, h('form', { class: 'mini-search', onsubmit: (event) => event.preventDefault() }, search)),
       list, foot));
@@ -4382,6 +4392,10 @@ async function render() {
 }
 
 function route() {
+  if (!leaveGroupEditor()) {
+    history.replaceState(history.state, '', groupEditor.hash);
+    return;
+  }
   const [page = 'status', ...rest] = location.hash.replace(/^#\/?/, '').split('?')[0].split('/').filter(Boolean);
   const query = new URLSearchParams(location.hash.split('?')[1]);
   if (page === 'router-review' && rest.length) {
@@ -4649,7 +4663,7 @@ function closePicker({ focus = false } = {}) {
 }
 function pickInstance(id) {
   closePicker({ focus: true });
-  if (id === state.instance) return;
+  if (id === state.instance || !leaveGroupEditor()) return;
   state.instance = id;
   storage.setItem(instanceStore(), id);
   renderPicker();
@@ -4907,6 +4921,7 @@ function openSourceManager(trigger) {
 }
 
 async function changeSource(id, { resetRoute = true } = {}) {
+  if (!leaveGroupEditor()) return;
   const request = ++sourceState.request;
   sourceState.id = id;
   sourceState.pending = true;

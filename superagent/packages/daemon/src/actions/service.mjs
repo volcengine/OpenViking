@@ -29,6 +29,8 @@ import { LARK_SENDER_ID, LEGACY_TO_COMPACT_TOOL, TOOLS, dropIgnoredInput, isComp
 import { WORKER_RUNTIMES } from '../worker-executor.mjs';
 import { larkMessageReads } from '../conversation-policy.mjs';
 import { SCAN_TITLE, cleanSubject, scanStartLines, writeSoulSubject } from '../onboarding.mjs';
+import { GROUP_WORK_DENIED, canDelegate, groupAccess, larkGroup, sameGroup } from '../lark-group-access.mjs';
+import { externalRule, guardDelivery, redactExternal, resolveAudience, sameTaskGroup, larkSentScope, larkTarget } from '../governance-policy.mjs';
 import { RouterToolBudget } from '../router-tool-budget.mjs';
 import { getRuntimeDefinition, staticModelEntries } from '../runtime-catalog.mjs';
 import { sanitizeMemberName } from '../roster.mjs';
@@ -104,6 +106,15 @@ const HANDLERS = {
   onboarding_scan: 'onboardingScan',
   onboarding_finish: 'onboardingFinish',
 };
+
+// Private capabilities, never taken from tool arguments or outbox metadata.
+const OWNER_REPORT = Symbol('owner-report');
+const SYSTEM_ALERT = Symbol('system-alert');
+const GROUP_ALERTS = new Map([
+  ['runtime-failure-notice', 'Runtime 处理失败'],
+  ['fallback-notice', 'Runtime 异常，已切换备用模型'],
+  ['fallback-return-failed', '主 Runtime 恢复失败'],
+]);
 
 // What answers for a task's report (workers scheduler): a final delivery or a
 // silence that names the task (task_ids) or is made on its origin.
@@ -517,6 +528,17 @@ export class ActionService {
       }
       return found[0];
     });
+    const policy = this.config.governance;
+    if (policy) {
+      const events = rows.map(row => resolveAudience(this.store.db, this.store.inboundBySeq(row.seq)));
+      if (events.some(event => !event || !canDelegate(policy, event))) {
+        throw blocked('group_delegation_denied', GROUP_WORK_DENIED);
+      }
+      const group = events.find(larkGroup);
+      if (group && events.some(e => !larkGroup(e) || !sameGroup(group, e))) {
+        throw blocked('other_chat', 'Group work must stay in its original chat.');
+      }
+    }
     return [...new Map(rows.map((row) => [row.seq, row])).values()].sort((a, b) => a.seq - b.seq);
   }
 
@@ -588,6 +610,19 @@ export class ActionService {
       throw blocked('unknown_task', `No task ${input.follows} to follow. ${NO_ACTION} Use a task ID from task_list or omit follows for independent work.`);
     }
     const requester = senderLabel(this.store.inboundBySeq(rows[0].seq));
+    if (this.config.governance) {
+      // The worker lookup above awaited. Check the current policy again.
+      const parent = input.follows && tasks.get(input.follows);
+      for (const row of rows) {
+        const event = resolveAudience(this.store.db, this.store.inboundBySeq(row.seq));
+        if (!event || !canDelegate(this.config.governance, event)) {
+          throw blocked('group_delegation_denied', GROUP_WORK_DENIED);
+        }
+        if (parent && larkGroup(event) && !this.sameTaskGroup(parent, event)) {
+          throw blocked('other_chat', 'Group work cannot follow another conversation.');
+        }
+      }
+    }
     const task = tasks.create({ rows, title: input.title, note: input.note ?? '', reportToOwner: input.report_to_owner === true,
       leads: input.leads ?? '', requester, runtime, parent: input.follows ?? null,
       model: model || null, effort: effort || null, askedRuntime: askedRuntime || null, workerProfile: profile?.id ?? null });
@@ -607,10 +642,18 @@ export class ActionService {
     };
   }
 
+  sameTaskGroup(task, event) {
+    return sameTaskGroup(this.tasks?.roundOf(task) ?? task, event, this.store);
+  }
+
   async taskRoute(input) {
     const tasks = this.requireTasks();
     const rows = this.taskInputs(input.trigger_ids, input.decision_instance);
     const target = tasks.get(input.task_id);
+    if (this.config.governance && target && rows.some(row => {
+      const event = this.store.inboundBySeq(row.seq);
+      return larkGroup(event) && !this.sameTaskGroup(target, event);
+    })) throw blocked('other_chat', 'Group work cannot change another conversation.');
     // A task's worker reports to the chat it was asked in: lines from another
     // chat join it only when the owner wrote them.
     const foreign = target ? rows.filter((row) => row.chat_id && target.origin_chat && row.chat_id !== target.origin_chat
@@ -1139,12 +1182,22 @@ export class ActionService {
     if (!owner?.target || !this.supporting('message.send', 'actions').includes(connector)) {
       return { ok: false, stage: 'no-target' };
     }
+    let dispatch;
+    if (larkGroup(event) && this.config.governance && GROUP_ALERTS.has(purpose)) {
+      const category = GROUP_ALERTS.get(purpose);
+      if (!Number.isSafeInteger(event.seq)) return { ok: false, stage: 'no-target' };
+      // Never forward raw provider errors, user text, IDs, or an arbitrary card.
+      text = `${category}（群消息序号 ${event.seq}）。请在管理台查看运行状态。`;
+      card = null;
+      dispatch = SYSTEM_ALERT;
+    }
     const trace = { purpose, connector, action: 'message.send', inboundSeq: event?.seq };
     let result;
     try {
       result = await this.deliver({
         caller: { trace }, connector, action: 'message.send',
         input: { ...owner.target, content: { type: 'markdown', text } },
+        dispatch,
         key: actionKey('daemon', purpose, eventIdentity(event), connector, owner.id),
         summary: text,
         scope: {},
@@ -1188,7 +1241,7 @@ export class ActionService {
         metadata: { notify: 'owner' },
       });
       this.logger.info('daemon_owner_notice', { ...trace, outcome: result.duplicate ? 'duplicate' : result.dry_run ? 'dry_run' : 'ok' });
-      if (this.rememberCard(content, result, { connector, chatId, seen: [] })) this.logger.warn('daemon_owner_card_unregistered', trace);
+      if (this.rememberCard(content, result, { connector, chatId, seen: [], recipient: owner.target?.user_id })) this.logger.warn('daemon_owner_card_unregistered', trace);
     } catch (error) {
       this.logger.warn('daemon_owner_notice', { ...trace, outcome: 'failed', error: safeError(error) });
     }
@@ -1730,7 +1783,7 @@ export class ActionService {
   }
 
   async deliver({
-    caller, connector, action, input, key, summary, journalText, scope, fence = null, inboundSeq = null, metadata = {}, final = true,
+    caller, connector, action, input, key, summary, journalText, scope, fence = null, inboundSeq = null, metadata = {}, final = true, dispatch,
   }) {
     // Preparing the content may have awaited (a mention lookup), and a newer
     // message or a runtime switch could have landed meanwhile. Re-check right
@@ -1740,6 +1793,68 @@ export class ActionService {
       if (fence) {
         if (!this.isTimerReminder(fence)) this.assertFresh(fence, caller);
         this.assertNoBotLoop(fence, action, scope, caller);
+      }
+    }
+    const reportIds = caller.taskIds?.length && this.tasks && (action === 'message.send' || action === 'message.reply')
+      ? this.tasks.checkReportDelivery(caller.taskIds, (caller.covers ?? []).map((row) => row.seq), scope) : [];
+    const policy = this.config.governance;
+    const chatId = scope.chatId;
+    const lark = this.manifest(connector)?.name === 'lark';
+    const account = lark && this.connectors.connector?.(connector)?.self?.id;
+    const sending = action === 'message.send' || action === 'message.reply';
+    let target = null;
+    if (lark && (policy || (account && sending))) {
+      const owner = this.connectors.owner?.(connector);
+      if (action !== 'message.send' || chatId || input.chat_id) {
+        target = larkTarget(this.store, { connector, chatId, action, messageId: input.message_id,
+          account, profile: this.config.profile, owner });
+        if (policy && (!target || (action === 'message.send' && input.chat_id !== chatId))) {
+          throw blocked('unverified_target', 'Cannot verify the destination. No delivery.');
+        }
+      }
+      // Record the account at reservation even with group controls disabled.
+      // An owner send learns its actual chat only from the provider receipt.
+      if (account && sending && target) {
+        metadata = { ...metadata, larkDelivery: { account, connectorInstance: connector, chatId,
+          tenantKey: target.tenantKey, chatType: target.chatType } };
+      } else if (account && action === 'message.send' && metadata.notify === 'owner'
+          && input.user_id && input.user_id === owner?.target?.user_id) {
+        metadata = { ...metadata, larkDelivery: { account, connectorInstance: connector, recipient: input.user_id } };
+      }
+    }
+    if (policy) {
+      const seq = fence?.seq ?? inboundSeq;
+      const event = seq == null ? null : resolveAudience(this.store.db, this.store.inboundBySeq(seq));
+      if (dispatch && seq != null && !event) throw blocked('other_chat', 'Cannot verify the notification source.');
+      const systemAlert = dispatch === SYSTEM_ALERT && !caller.authority;
+      const ownerReport = dispatch === OWNER_REPORT && Boolean(caller.authority);
+      if (larkGroup(event) && metadata.notify === 'owner' && (systemAlert || ownerReport)) {
+        const owner = this.connectors.owner?.(connector);
+        if (!owner?.target || Object.keys(owner.target).some(key => owner.target[key] !== input[key])
+            || (systemAlert && connector !== this.config.channel)) {
+          throw blocked('other_chat', 'Cannot verify the owner destination.');
+        }
+        if (ownerReport) {
+          if (!this.isOwnerEvent(event) && (connector !== this.config.channel || connector !== event.connectorInstance)) {
+            throw blocked('other_chat', 'Group reports use the configured owner route.');
+          }
+          for (const row of [...(caller.covers ?? []), { seq: inboundSeq }]) {
+            const source = resolveAudience(this.store.db, this.store.inboundBySeq(row.seq));
+            if (!sameGroup(event, source) || groupAccess(policy, source) !== 'delegate') {
+              throw blocked('other_chat', 'Cannot mix sources in a group report.');
+            }
+          }
+        }
+      }
+      const reason = guardDelivery(policy, { event, target, connector, chatId, action, input, ownerReport, systemAlert,
+        interim: metadata.interim === true && !reportIds.length, owner: Boolean(event && this.isOwnerEvent(event)), toOwner: metadata.notify === 'owner' });
+      if (reason) throw blocked(reason, 'The current group policy does not allow this delivery.');
+      if ((groupAccess(policy, target) === 'external_redacted' || groupAccess(policy, event) === 'external_redacted')
+          && input.content?.type === 'markdown') {
+        summary = redactExternal(input.content.text, externalRule(policy, event, target));
+        journalText = summary;
+        const mentions = input.content.mentions?.length ? [{ id: event.senderId }] : undefined;
+        input = { ...input, content: { type: 'markdown', text: summary, ...(mentions ? { mentions } : {}) } };
       }
     }
     if (this.config.dryRun) {
@@ -1753,8 +1868,6 @@ export class ActionService {
         `Delivery blocked: the ${connector} connector is temporarily unavailable and reconnects on its own. ${NO_ACTION}`);
     }
     const spec = this.actionSpec(connector, action, scope.chatId) ?? {};
-    const reportIds = caller.taskIds?.length && this.tasks && (action === 'message.send' || action === 'message.reply')
-      ? this.tasks.checkReportDelivery(caller.taskIds, (caller.covers ?? []).map((row) => row.seq), scope) : [];
     // A new inbound changes the freshness fence, but not an identical report part.
     if (metadata.interim && reportIds.length) {
       key = actionKey('report-part', reportIds, connector, scope.convKey, action, input);
@@ -1803,10 +1916,16 @@ export class ActionService {
     return { ...result, outbox_id: reservation.id };
   }
 
+  sentScope(connector, messageId) {
+    const delivered = this.store.deliveredMessage(messageId, connector);
+    if (delivered?.chat_id || this.manifest(connector)?.name !== 'lark') return delivered;
+    return larkSentScope(this.store, connector, messageId, this.config.profile) ?? delivered;
+  }
+
   // Scope of a target message on its connector: an inbound this daemon
   // accepted, one of its own deliveries, or trusted query routing context.
   messageScope(connector, messageId) {
-    return this.store.eventByMessageId(messageId, connector) ?? this.store.deliveredMessage(messageId, connector)
+    return this.store.eventByMessageId(messageId, connector) ?? this.sentScope(connector, messageId)
       ?? this.queryTargets.get(JSON.stringify([connector, 'message', messageId]))?.scope ?? null;
   }
 
@@ -1826,7 +1945,7 @@ export class ActionService {
   // Registers a delivered card against where it landed. `seen` are inbounds that
   // may sit in that chat (the replied-to message, the decision); one counts only
   // if it is in the destination chat on the delivering connector.
-  rememberCard(content, result, { connector, chatId, seen, replyInThread = false, replyTarget = null }) {
+  rememberCard(content, result, { connector, chatId, seen, recipient = null, replyInThread = false, replyTarget = null }) {
     if (content.type !== 'card' || result.dry_run || result.duplicate) return null;
     const destination = result.chat_id || chatId;
     const inbound = seen.find((row) => row?.connector_instance === connector && row.chat_id === destination) ?? null;
@@ -1834,7 +1953,7 @@ export class ActionService {
       registerCard(this.store.db, {
         messageId: result.message_id, profile: this.config.profile, question: content.question ?? null,
         instance: connector, chatId: destination, inbound, chat: inbound ?? this.store.chatContext(connector, destination),
-        replyInThread, replyTarget, data: result,
+        recipient, replyInThread, replyTarget, data: result,
       });
       return null;
     } catch {
@@ -1885,11 +2004,25 @@ export class ActionService {
     this.authorize(fence, { toOwner: true });
     this.authorizeTimerDelivery(fence, { connector, action: 'message.send', toOwner: true });
     const responseTo = this.attribution(caller, input.response_to_id, fence);
+    const policy = fence.source === 'lark' && fence.chat_type === 'group' ? this.config.governance : null;
+    if (policy) {
+      const source = resolveAudience(this.store.db, this.store.inboundBySeq(fence.seq));
+      if (groupAccess(policy, source) !== 'delegate' || !owner.target) {
+        throw blocked('other_chat', 'The current group policy does not allow this notification.');
+      }
+      if (!this.isOwnerEvent(source) && (connector !== source.connectorInstance || connector !== this.config.channel
+          || typeof input.markdown !== 'string' || /<at\b|@(?:all\b|所有人|全体成员)/iu.test(input.markdown)
+          || input.mention_user_ids || input.mention_names
+          || input.chat_id || input.user_id || input.target || input.card_images)) {
+        throw blocked('other_chat', 'Group reports require plain markdown to the configured owner.');
+      }
+    }
     const content = await this.content(input, connector, 'message.send', { chatId: null, fence, caller, answerer: owner.id });
     try {
       const result = await this.deliver({
         caller, connector, action: 'message.send',
         input: { ...owner.target, content: content.payload },
+        dispatch: OWNER_REPORT,
         key: this.key(input.idempotency_key, 'notify', connector, deliveryRef(fence), deliveryRef(responseTo), owner.id, content.canonical),
         summary: content.summary, journalText: content.journalText,
         scope: {},
@@ -1897,7 +2030,7 @@ export class ActionService {
         inboundSeq: responseTo.seq,
         metadata: { notify: 'owner', decisionEvent: fence.event_id },
       });
-      const warning = this.rememberCard(content, result, { connector, chatId: null, seen: [fence] });
+      const warning = this.rememberCard(content, result, { connector, chatId: null, seen: [fence], recipient: owner.target?.user_id });
       return this.deliveryResult(result, `notification to the owner on ${connector}`, warning);
     } finally {
       content.cleanup();
@@ -2005,7 +2138,7 @@ export class ActionService {
       ...delivery,
       input: { ...owner.target, content: { type: 'card', card: approvalCard(draft) } },
     });
-    const warning = this.rememberCard({ type: 'card', question }, result, { connector: im, chatId: null, seen: [fence] });
+    const warning = this.rememberCard({ type: 'card', question }, result, { connector: im, chatId: null, seen: [fence], recipient: owner.target?.user_id });
     if (result.dry_run) return this.deliveryResult(result, 'approval card');
     if (warning) return this.deliveryResult(result, 'approval card', `${warning} The reply cannot be approved; draft it again.`);
     return {
@@ -2185,7 +2318,7 @@ export class ActionService {
       throw blocked('invalid_input', `Delivery blocked: covers needs decision_id. ${NO_ACTION}`);
     }
     const fence = input.decision_id === undefined ? null : this.fence(input, caller);
-    const target = this.store.deliveredMessage(input.message_id, connector);
+    const target = this.sentScope(connector, input.message_id);
     const result = await this.deliver({
       caller, connector, action: 'message.retract',
       input: { message_id: input.message_id },

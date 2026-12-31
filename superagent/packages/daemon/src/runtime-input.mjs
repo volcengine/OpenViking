@@ -287,14 +287,27 @@ export function chatTag(chatId, threadId) {
 // A missing observation does not change the audience. Threads share the
 // latest explicit boolean for their group, scoped to one connector and tenant.
 export function groupExternal(db, seq) {
-  const row = db.prepare(`SELECT json_extract(e.event_json, '$.conversation.external') AS external
-    FROM connector_events origin JOIN connector_events e
-      ON e.connector_instance = origin.connector_instance AND e.tenant_key IS origin.tenant_key
-      AND e.chat_id = origin.chat_id
-    WHERE origin.seq = ? AND e.kind = 'message.created'
-      AND json_type(e.event_json, '$.conversation.external') IN ('true', 'false')
-    ORDER BY e.seq DESC LIMIT 1`).get(seq);
-  return row && Boolean(row.external);
+  const origin = db.prepare('SELECT connector_instance, tenant_key, chat_id FROM connector_events WHERE seq = ?').get(seq);
+  return origin && knownGroupExternal(db, origin.connector_instance, origin.tenant_key, origin.chat_id);
+}
+
+// Ingress must make its access decision before storing the event. Use the
+// same audience history as delivery without inventing a new observation.
+export function knownGroupExternal(db, connector, tenant, chat) {
+  const row = db.prepare('SELECT (' + groupAudienceSql() + ') AS external').get(connector, tenant ?? null, chat);
+  return row.external == null ? undefined : Boolean(row.external);
+}
+
+// For the directory, bind the same three expressions to each distinct scope.
+export function groupAudienceSql(directory = false) {
+  const match = directory
+    ? 'connector_instance = g.connector_instance AND tenant_key IS g.tenant_key AND chat_id = g.chat_id'
+    : 'connector_instance = ? AND tenant_key IS ? AND chat_id = ?';
+  return `SELECT json_extract(event_json, '$.conversation.external')
+  FROM connector_events
+  WHERE ${match} AND chat_type = 'group' AND kind = 'message.created'
+    AND json_type(event_json, '$.conversation.external') IN ('true', 'false')
+  ORDER BY seq DESC LIMIT 1`;
 }
 
 export function externalTag(value) {
@@ -381,8 +394,9 @@ export function formatInboundLine(message, resolveName = null, authenticated = {
     : '';
   const bots = authenticated?.botsSinceHuman;
   const botsTag = Number.isSafeInteger(bots) && bots > 0 ? ` bots_since_human=${bots}` : '';
+  const groupTag = authenticated?.groupReplyOnly ? ' group_delegation=denied' : '';
   const mentionTag = MENTION_TARGETS.has(authenticated?.mention) ? ` mention=${authenticated.mention}` : '';
-  const line = `[chat=${chatTag(metadataTag(message.chatId), message.threadId)}${externalTag(message.external)} source=${message.source || 'lark'}${chatTypeTag(message.chatType)}`
+  const line = `[chat=${chatTag(metadataTag(message.chatId), message.threadId)}${externalTag(message.external)} source=${message.source || 'lark'}${chatTypeTag(message.chatType)}${groupTag}`
     + (message.connectorInstance && message.connectorInstance !== message.source ? ` instance=${metadataTag(message.connectorInstance)}` : '')
     + ` message_id=${metadataTag(message.messageId)} event=${metadataTag(message.eventId)}`
     + (message.messageType === 'card_action' ? ` card=${message.parentId}` : '')

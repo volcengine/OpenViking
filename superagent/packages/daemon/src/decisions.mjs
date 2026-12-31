@@ -265,6 +265,8 @@ export class DecisionPolicy {
         counts.decided += 1;
         continue;
       }
+      // Repeated stops would otherwise notify a now-revoked group.
+      if (!this.harness.admittedEvent(row)) continue;
       if (this.recovered.has(row.seq)) {
         counts.missing += 1;
         this.missing(row, 'MISSING', runtime, 'loop_stopped');
@@ -309,9 +311,18 @@ export class DecisionPolicy {
     pending.sort((a, b) => a.seq - b.seq);
     const prepared = await Promise.all(pending.map((row) => this.harness.resumeItem(row)));
     if (this.isStopping()) return null;
-    // An input can be settled while its preferences are being read.
-    const items = prepared.filter((item) => !this.store.decisionOutcome(item.seq));
-    decided += prepared.length - items.length;
+    // A decision or a group access change can land while another input's
+    // preferences are still loading. A denied input is not a decision.
+    const items = [];
+    for (const [index, item] of prepared.entries()) {
+      if (!item) continue;
+      if (this.store.decisionOutcome(item.seq)) {
+        decided += 1;
+        continue;
+      }
+      const current = this.harness.recheckResumeItem(pending[index], item);
+      if (current) items.push(current);
+    }
     this.logger.info('switch_interrupted_settlement', { decided, resumed: items.length, failed });
     if (items.length === 0) return null;
     const last = items.at(-1);

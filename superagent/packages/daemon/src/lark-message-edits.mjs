@@ -1,6 +1,8 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
+import { canDelegate, groupAccess, larkGroup } from './lark-group-access.mjs';
+import { resolveAudience, sameTaskGroup } from './governance-policy.mjs';
 import { normalizeEvent } from './event.mjs';
 import { senderLabel } from './runtime-input.mjs';
 
@@ -11,8 +13,8 @@ const BATCH_SIZE = 50;
 // Lark message lookups expose the latest text for known IDs. Watch private
 // messages and group messages addressed to, answered by, or assigned by Vika.
 export class LarkMessageEdits {
-  constructor({ store, tasks = null, connectors, router, botId = () => null, logger, maxEventBytes, now = Date.now }) {
-    Object.assign(this, { store, tasks, connectors, router, botId, logger, maxEventBytes, now });
+  constructor({ config, store, tasks = null, connectors, router, botId = () => null, logger, maxEventBytes, now = Date.now }) {
+    Object.assign(this, { config, store, tasks, connectors, router, botId, logger, maxEventBytes, now });
     this.cursor = '';
     // The task tables only exist on instances that have run the workers scheduler.
     const taskJoin = tasks ? `
@@ -118,6 +120,14 @@ export class LarkMessageEdits {
   routeEdit(taskId, original, { chatId, updatedAt, text, mentions = original.mentions }) {
     if (chatId !== original.chatId || updatedAt <= Math.max(original.createTimeMs, original.data.message_updated_at ?? 0)
       || text === original.content) return;
+    // The lookup awaited. A previous grant and the copied envelope's
+    // external flag cannot authorize an edit under the current policy.
+    const policy = this.config?.governance;
+    if (policy && larkGroup(original)) {
+      const current = resolveAudience(this.store.db, original);
+      if (groupAccess(policy, current) === 'observe_only') return;
+      if (taskId && (!canDelegate(policy, current) || !sameTaskGroup(this.tasks.roundOf(this.tasks.get(taskId)), current, this.store))) return;
+    }
     const event = normalizeEvent({
       ...original.envelope,
       id: `message_edit:${original.messageId}:${updatedAt}`,

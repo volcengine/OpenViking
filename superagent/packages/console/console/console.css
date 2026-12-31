@@ -397,6 +397,53 @@ html.kbd-nav .preference-choices input:focus-visible + span { outline: 2px solid
 }
 .usage-note { margin: 0; }
 
+/* Feishu group access, scoped to the channel details page. */
+.group-policy .panel-body { display: grid; gap: 14px; padding-top: 0; }
+.group-policy fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+.group-policy fieldset:not(:empty), .group-policy .group-rules { display: grid; gap: 10px; }
+.group-policy [hidden], .group-policy p:empty, .group-policy .chip:empty { display: none; }
+.group-policy p { margin: 0; font-size: var(--type-label); line-height: 1.6; }
+.group-policy label, .group-policy .group-line, .group-policy .gov-access,
+.group-policy .group-actions, .group-policy-picker :is(header,footer,.gov-search) {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
+}
+.group-policy .group-line { justify-content: space-between; font-size: var(--type-label); }
+.group-policy .group-line > span { color: var(--muted); }
+.group-policy .gov-access { gap: 18px; }
+.group-policy .group-actions { justify-content: flex-end; padding-top: 12px; border-top: 1px solid var(--line); }
+.group-policy label { cursor: pointer; min-height: 28px; }
+.group-policy input:is([type="radio"],[type="checkbox"]) { width: 16px; height: 16px; accent-color: var(--blue); margin: 0; }
+.group-policy-picker {
+  width: min(530px, calc(100vw - 32px)); max-height: calc(100dvh - 40px); padding: 18px;
+  color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
+}
+.group-policy-picker[open] { display: grid; gap: 14px; }
+.group-policy-picker::backdrop { background: rgb(8 16 32 / 40%); }
+.group-policy-picker h2 { font-size: 16px; margin: 0; }
+.group-policy-picker header, .group-policy-picker footer { justify-content: space-between; }
+.group-policy-picker .gov-picked { margin-inline-end: auto; color: var(--muted); }
+.group-policy-picker .gov-directory { display: grid; gap: 10px; min-width: 0; }
+.group-policy-picker .gov-search input { flex: 1 1 0; min-width: 0; }
+.group-policy-picker .gov-group-list { max-height: min(42vh, 360px); overflow-y: auto; scrollbar-width: thin; }
+.group-policy-picker .gov-group-row { flex-wrap: nowrap; min-height: 44px; padding: 8px; border-radius: 6px; }
+.group-policy-picker .gov-group-row:has(:checked) { background: var(--blue-bg); }
+.group-policy-picker .gov-group-row:has(:disabled) { color: var(--muted); cursor: not-allowed; }
+.group-policy-picker .gov-group-row span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.group-policy-picker .gov-group-row small { display: block; font-size: 12px; color: var(--muted); }
+.group-policy-picker input[type="checkbox"] { flex: none; }
+@media (min-width: 1200px) {
+  .group-policy .group-rules { grid-template-columns: 1fr 1fr; column-gap: 28px; }
+  .group-policy .group-line:first-child {
+    grid-row: span 2; align-content: center; gap: 10px 24px;
+    padding-right: 28px; border-right: 1px solid var(--line);
+  }
+}
+@media (max-width: 600px) {
+  .group-policy .group-line, .group-policy .gov-access { gap: 6px 12px; }
+  .group-policy .group-line > span { margin-inline-start: auto; }
+  .group-policy .btn { min-height: 36px; }
+}
+
 details.fold { margin-top: 14px; }
 details.fold > summary { list-style: none; display: flex; align-items: center; gap: 10px; padding: 16px; cursor: pointer; font-weight: 700; }
 details.fold > summary::-webkit-details-marker { display: none; }

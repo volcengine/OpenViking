@@ -3,6 +3,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { DatabaseSync } from 'node:sqlite';
 import { migrateActivityBatches } from './activity-batches.mjs';
 import { reviewIndexes } from './review-indexes.mjs';
@@ -259,6 +260,9 @@ export class Store {
         ON connector_events(received_at_ms);
       CREATE INDEX IF NOT EXISTS connector_events_chat
         ON connector_events(chat_id, seq);
+      CREATE INDEX IF NOT EXISTS connector_events_lark_destination
+        ON connector_events(chat_id, connector_instance, tenant_key, chat_type, seq)
+        WHERE source = 'lark' AND kind = 'message.created';
       CREATE INDEX IF NOT EXISTS connector_events_audience
         ON connector_events(connector_instance, tenant_key, chat_id, seq)
         WHERE kind = 'message.created' AND json_type(event_json, '$.conversation.external') IN ('true', 'false');
@@ -1477,6 +1481,16 @@ export class Store {
         if (existing.status !== 'UNCERTAIN' || !retryUncertain) {
           return { id, claimed: false, status: existing.status,
             result: existing.result_json ? JSON.parse(existing.result_json) : null };
+        }
+        // A retry may reuse a provider key only on the original account
+        // and route. Never rewrite the first attempt's delivery evidence.
+        const journal = this.db.prepare('SELECT detail_json FROM cognition_journal WHERE dedupe_key = ?')
+          .get('outbox:' + id);
+        // A retry cannot add, drop or change a binding. Two unbound
+        // attempts still use ordinary provider idempotency.
+        const prior = parseJsonObject(journal?.detail_json).larkDelivery;
+        if (!isDeepStrictEqual(prior, metadata.larkDelivery)) {
+          return { id, claimed: false, status: existing.status, result: null };
         }
         attempt = number(existing.attempt_count) + 1;
         this.db.prepare(`UPDATE outbox SET status = 'PENDING', attempt_count = ?, last_error = NULL, updated_at_ms = ?

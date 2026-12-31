@@ -1551,6 +1551,71 @@ describe('[contract] a new session: a second instance of the same runtime', () =
     assert.deepEqual(replacement.submitted[0].slice(1), unstarted);
   });
 
+  it('does not resubmit an empty batch when policy fails closed during /new', async t => {
+    const { runtime, store, config, unstarted } = sessionRuntime(t, {
+      recheckQueuedItem: item => harness.recheckQueuedItem(item),
+      refreshPolicy: async () => { config.governance.invalid = true; },
+    });
+    const harness = new Harness({ config, store, runtime, logger: quietLogger });
+    t.after(() => harness.stop());
+    const row = store.ingest(chatEvent({ chatType: 'group', external: false })).inbound;
+    config.governance = { internalAccess: 'delegate', whitelist: [row] };
+    unstarted.splice(0, unstarted.length, { text: 'queued', seq: row.seq, recall: 'old memory' });
+    await runtime.start();
+    await runtime.transition({ kind: 'new-session' });
+    assert.deepEqual(runtime.backend.submitted, []);
+  });
+
+  for (const mode of ['new-session', 'loop-reset', 'fallback', 'failed-new', 'failed-fallback']) {
+    it(`rechecks unstarted group inputs before handing them on after ${mode}`, async t => {
+      const { runtime, store, config, control, unstarted } = sessionRuntime(t, {
+        recheckQueuedItem: item => harness.recheckQueuedItem(item),
+        claudeFactory(options) {
+          const instance = fakeRuntime('claude', options);
+          instance.model = options.model;
+          if (mode === 'failed-fallback') instance.start = async () => { throw new Error('target failed'); };
+          return instance;
+        },
+      });
+      const harness = new Harness({ config, store, runtime, logger: quietLogger });
+      t.after(() => harness.stop());
+      const post = (messageId, chatId, external = false) => store.ingest(chatEvent({
+        messageId, chatId, chatType: 'group', external,
+      })).inbound;
+      const allowed = post('m1', 'allowed');
+      const revoked = post('m2', 'revoked');
+      const changed = post('m3', 'changed');
+      config.governance = { internalAccess: 'delegate', whitelist: [allowed, revoked, changed] };
+      const receipt = unstarted[1];
+      const queued = row => ({ seq: row.seq, text: 'original input', recall: 'private recall',
+        preferences: { owner: 'private' }, skills: 'private skills', onAttached: () => assert.fail() });
+      const kept = queued(allowed);
+      const note = { text: 'notice', seq: null };
+      unstarted.splice(0, unstarted.length, kept, queued(revoked), receipt, queued(changed), note);
+      store.setSetting('claude_model', 'sonnet');
+      await runtime.start();
+      config.governance.whitelist = [allowed, { ...revoked, tenantKey: 'other' }, changed];
+      post('m4', 'changed', true);
+      if (mode === 'loop-reset') {
+        assert.equal(runtime.breakLoop({ tool: 'create_timer', count: 3 }).action, 'new-session');
+        await runtime.transitionBarrier;
+      } else {
+        control.startFails = mode === 'failed-new';
+        const transition = runtime.transition(mode.endsWith('fallback')
+          ? { kind: 'select-runtime', runtime: 'claude', persistPreference: false }
+          : { kind: 'new-session' });
+        if (mode.startsWith('failed-')) await assert.rejects(transition, /replacement failed|target failed/);
+        else await transition;
+      }
+      assert.equal(runtime.backend.submitted.length, 1);
+      const batch = runtime.backend.submitted[0].slice(mode === 'loop-reset' ? 1 : 0);
+      assert.deepEqual(batch.map(item => item.seq), [allowed.seq, null, changed.seq, null]);
+      assert.deepEqual([batch[0], batch[1], batch[3]], [kept, receipt, note]);
+      assert.match(batch[2].text, /external=true/);
+      for (const field of ['recall', 'preferences', 'skills', 'onAttached']) assert.equal(batch[2][field], undefined);
+    });
+  }
+
   it('a changed soul is reloaded only while idle, in a new session of the same epoch that keeps the history', async (t) => {
     let soul = 'original soul';
     const reads = [];

@@ -7,6 +7,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { Store } from './store.mjs';
 import { ProcessRegistry } from './process-utils.mjs';
+import { GroupPolicy } from './group-policy.mjs';
 import { AgentRuntime } from './agent-runtime.mjs';
 import { Harness } from './harness.mjs';
 import { MessageInbox } from './inbox.mjs';
@@ -231,6 +232,8 @@ export class PersonalAgentDaemon {
     }
     try {
       this.store = new Store(this.config.databasePath, this.logger.child({ component: 'store' }));
+      this.groupPolicy = new GroupPolicy(this);
+      this.groupPolicy.prime();
       // Whether this instance still gets to know its owner: decided on the
       // first start, before anything is taken in or set up.
       this.onboarding = new Onboarding({
@@ -431,6 +434,7 @@ export class PersonalAgentDaemon {
         }),
         // What a /runtime switch cut off, still undecided, goes on in the runtime that stays.
         resumeInterrupted: (cut) => this.decisionPolicy?.resumeInterrupted(cut) ?? null,
+        recheckQueuedItem: item => this.harness.recheckQueuedItem(item),
         persistRuntimePreference: this.config.manifestPath && this.config.instanceId
           ? (runtime) => updateRuntimePreference(this.config, runtime)
           : null,
@@ -461,6 +465,7 @@ export class PersonalAgentDaemon {
         logger: this.logger.child({ component: 'inbox' }),
         recordActivity: (kind, fields) => this.recordSystemActivity(kind, fields),
         maxAgeMs: this.config.maxEventAgeMs,
+        recheckQueuedItem: (item, meta) => this.harness.recheckQueuedItem(item, meta),
         isObsolete: (entry) => (entry.meta.undecided && Boolean(this.store.decisionOutcome(entry.item.seq)))
           || Boolean(this.tasks?.progress?.obsolete(entry)),
       }) : null;
@@ -567,7 +572,7 @@ export class PersonalAgentDaemon {
         liveness: this.liveness,
         recall: this.recall,
         prepareEvent: (event) => event.source !== 'lark' ? event : withLastKnownName(this.store,
-          event.kind === 'message.action' ? resolveCardAction(this.store.db, event, this.config.profile)
+          event.kind === 'message.action' ? resolveCardAction(this.store.db, event, this.config.profile, this.actions)
             : LARK_MESSAGE_EVENT_KINDS.has(event.kind) ? resolveLarkMessageEvent(this.store.db, event) : event),
         eventHandler: (event) => {
           // A choice on the Runtime and model card: the Core redraws or
@@ -682,6 +687,7 @@ export class PersonalAgentDaemon {
             }),
             logger: this.logger,
             tasks: this.tasks,
+            groupPolicy: this.groupPolicy,
           });
         } catch (error) {
           this.logger.warn('console_router_control_unavailable', { error: safeError(error) });
@@ -718,6 +724,7 @@ export class PersonalAgentDaemon {
       this.ready = true;
       if (this.connectors.connectors.has('lark')) {
         this.larkMessageEdits = new LarkMessageEdits({
+          config: this.config,
           store: this.store, tasks: this.tasks, connectors: this.connectors, logger: this.logger,
           router: (event) => this.harness.handleConnectorEvent(event),
           botId: () => this.connectors.connector('lark').self?.id,

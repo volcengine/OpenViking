@@ -276,6 +276,18 @@ Enable long-connection `card.action.trigger` in Feishu callback configuration be
 
 Codex/TraeX/Claude/Pi/DSH/OpenCode/Antigravity/Copilot/Droid/Qoder MCP sends, replies, reactions, and retractions all pass through Core authority, freshness, idempotent outbox, and delivery accounting. Policy forbids bypassing them with lark-cli. The fixed bot-profile CLI remains available for non-message documents/calendar work; auth/config/admin operations stay forbidden. Tools can deliver the entire reply; `end_turn` need not also return `agent.message`.
 
+### Feishu group access
+
+Access rules are off by default. Under **Channels → Lark → Group permissions**, enable group access and select confirmed internal groups. A grant belongs to a specific connector instance, tenant and chat. The default is observation only. Choose delegation explicitly to allow tasks and text reports to the configured owner. Failure notifications contain a category and event reference. The group cannot choose a different private destination. These controls do not change direct chat delegation.
+
+Each allowlist entry must contain a connector instance, tenant and chat ID. A bare ID is invalid even when only one tenant has used it. Repair invalid settings on the host with an empty allowlist, then select confirmed internal groups in the console. The daemon never derives grants from message history.
+
+With group access enabled, replies and reactions require a verified target message. A group retraction also requires a decision in that group, a confirmed send or reply in the outbox, and a matching bot account. Messages without that evidence cannot be retracted. Editing a task request checks current permissions again. A follow-up can use the task's stored group identity after old input events expire.
+
+The daemon checks `group-policy.json` in the instance data directory on use. Invalid permissions restrict access, even when `listen.json` is healthy. Fixing a broken listen file does not grant group access. Each save checks the current group policy revision.
+
+With group access enabled, external groups cannot delegate tasks. The Router is instructed to answer simple questions, decline longer work and avoid taking it over locally. Replies use text with sensitive values masked. Valid calendar dates are retained. An administrator can add an `externalRules` array in the policy file. Each entry requires `connectorInstance`, `tenantKey` and `chatId`. Optional fields are `publicDocuments` (exact, individually approved HTTPS URLs), `allowTicketNumber` (eight digits following the explicit label `工单号：`) and `allowSenderMention` (a direct reply to that message's sender only). Leave them unset to keep the defaults. Verify that each document is publicly shareable. The console preserves these exceptions but cannot grant them.
+
 ## What wakes the agent in groups
 
 The Core decides, for each group message on every Connector, whether it wakes the model. Each group has a level:

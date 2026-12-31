@@ -384,6 +384,8 @@ export function createConsoleClient({ baseUrl = '', source = null, apiKey = null
         readChannelFlow: (flowId, { version } = {}) => get(`${base}/channels/flows/${flowId}`, { version: version || undefined }),
         submitChannelFlowInput: (flowId, value) => get(`${base}/channels/flows/${flowId}/input`, undefined, { value }),
         cancelChannelFlow: (flowId) => get(`${base}/channels/flows/${flowId}/cancel`, undefined, {}),
+        groupPolicy: () => get(`${base}/channels/lark/group-policy`),
+        saveGroupPolicy: body => get(`${base}/channels/lark/group-policy`, undefined, body),
         /** @returns {Promise<LarkProfile>} */
         lark: () => get(`${base}/channels/lark`),
         /**

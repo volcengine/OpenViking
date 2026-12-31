@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import { choiceCard } from './actions/content.mjs';
+import { ownerCardConversation } from './governance-policy.mjs';
 import { normalizeEvent } from './event.mjs';
 
 // For a few seconds after a click on a card, Lark refuses an edit of it:
@@ -63,16 +64,19 @@ function cardThreadId(data) {
 // on that Connector (the replied-to message, or the decision when it sits
 // there); only it may vouch for the thread. `chat` supplies tenant and type.
 export function registerCard(db, { messageId, profile, question = null, instance, chatId, inbound = null, chat = null,
-  replyInThread, replyTarget, data, now = Date.now() }) {
+  recipient = null, replyInThread, replyTarget, data, now = Date.now() }) {
   if (!/^om_[A-Za-z0-9_-]{8,}$/.test(messageId ?? '')) throw new Error('card delivery returned no valid message id');
   const destination = findField(data, 'chat_id') || chatId;
   if (!/^oc_[A-Za-z0-9_-]{8,}$/.test(destination ?? '')) throw new Error('card destination could not be verified');
   const threadId = replyInThread ? (cardThreadId(data) || inbound?.thread_id) : null;
   if (replyInThread && !threadId) throw new Error('delivered card thread could not be verified');
+  // A user-addressed owner card is a DM even on first contact. The
+  // connector's last tenant from an unrelated chat is not its tenant.
+  if (recipient && chat?.chat_type && chat.chat_type !== 'p2p') throw new Error('conflicting owner card destination');
   const scope = {
-    instance,
-    conversation: { id: destination, type: chat?.chat_type ?? 'group',
-      tenant_id: chat?.tenant_key ?? null, thread_id: threadId },
+    instance, ...(recipient && { recipient }),
+    conversation: { id: destination, type: recipient ? 'p2p' : chat?.chat_type ?? 'group',
+      tenant_id: recipient && !chat?.chat_type ? null : chat?.tenant_key ?? null, thread_id: threadId },
     threadRootId: replyInThread ? (findField(data, 'root_id') || inbound?.thread_root_id || replyTarget) : null,
   };
   db.prepare(`INSERT INTO lark_cards(message_id, profile, scope_json, question_json, expires_at_ms)
@@ -84,7 +88,7 @@ export function registerCard(db, { messageId, profile, question = null, instance
 
 // Resolve a canonical interaction against the trusted delivery ledger. Provider
 // decoding (including dropping callback tokens) happens in the Lark Connector.
-export function resolveCardAction(db, event, profile) {
+export function resolveCardAction(db, event, profile, routing = null) {
   const eventId = event.eventId;
   const interaction = event.data.interaction ?? {};
   const messageId = interaction.message_id;
@@ -98,6 +102,9 @@ export function resolveCardAction(db, event, profile) {
   const scope = JSON.parse(record.scope_json);
   if (scope.instance !== event.connectorInstance) throw new Error('card callback connector does not match its delivery');
   if (chatId && chatId !== scope.conversation.id) throw new Error('card callback chat does not match its delivery');
+  if (scope.recipient && operator !== scope.recipient) throw new Error('card answerer is not authorized');
+  const conversation = routing
+    ? ownerCardConversation(routing, scope, profile, messageId, operator) : scope.conversation;
   const value = interaction.value;
   let question = record.question_json ? JSON.parse(record.question_json) : null;
   let answer = null;
@@ -116,7 +123,7 @@ export function resolveCardAction(db, event, profile) {
   }
   return {
     ...normalizeEvent({ ...event.envelope,
-      conversation: scope.conversation,
+      conversation,
       message: { ...event.envelope.message, parent_id: messageId,
         root_id: scope.threadRootId, thread_root_id: scope.threadRootId },
       content: { text: content },
