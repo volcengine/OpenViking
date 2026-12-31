@@ -300,6 +300,60 @@ async def test_async_cp_copies_bytes_using_the_supported_io(
 
 
 @pytest.mark.asyncio
+async def test_async_cp_directory_prepares_parent_once() -> None:
+    source = "/local/acct/src"
+    target = "/local/acct/dst"
+    sub_source = f"{source}/sub"
+    sub_target = f"{target}/sub"
+    fs_ctx = {"account_id": "acct"}
+    dirs = {source, sub_source}
+    files = {f"{source}/a.txt": b"a", f"{sub_source}/b.txt": b"b"}
+    children = {
+        source: [{"name": "sub", "isDir": True}, {"name": "a.txt", "isDir": False}],
+        sub_source: [{"name": "b.txt", "isDir": False}],
+    }
+    ensure_calls = []
+    mkdir_calls = []
+
+    class Client:
+        async def stat_async(self, path, *, ctx=None):
+            assert ctx == fs_ctx
+            return {"isDir": path in dirs}
+
+        async def ensure_parent_dirs_async(self, path, mode="755", *, ctx=None):
+            assert ctx == fs_ctx
+            ensure_calls.append(path)
+            return {"message": "parent directories ensured"}
+
+        async def mkdir_async(self, path, mode="755", *, ctx=None):
+            assert ctx == fs_ctx
+            mkdir_calls.append(path)
+            dirs.add(path)
+            return {"message": "created"}
+
+        async def ls_async(self, path, ctx=None, **kwargs):
+            assert ctx == fs_ctx
+            return children[path]
+
+        async def cat_async(self, path, offset=0, size=-1, stream=False, *, ctx=None):
+            assert ctx == fs_ctx
+            return files[path]
+
+        async def write_async(self, path, data, max_retries=3, *, ctx=None):
+            assert ctx == fs_ctx
+            files[path] = data
+            return path
+
+    agfs = AsyncAGFSClient(Client())
+    await agfs.cp(source, target, recursive=True, fs_ctx=fs_ctx)
+
+    assert ensure_calls == [target]
+    assert mkdir_calls == [target, sub_target]
+    assert files[target + "/a.txt"] == b"a"
+    assert files[sub_target + "/b.txt"] == b"b"
+
+
+@pytest.mark.asyncio
 async def test_data_plane_methods_prefer_native_async_bindings() -> None:
     calls: list[tuple[str, tuple[Any, ...], dict[str, Any]]] = []
 

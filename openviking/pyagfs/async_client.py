@@ -483,7 +483,12 @@ class AsyncAGFSClient:
         *,
         fs_ctx: Dict[str, str],
         allow_same_mount_fast_path: bool = False,
+        parent_prepared: bool = False,
     ) -> None:
+        if not parent_prepared:
+            await run_to_completion(
+                lambda: self._client.ensure_parent_dirs_async(dst_path, ctx=fs_ctx)
+            )
         try:
             await run_to_completion(
                 lambda: self._client.mkdir_async(dst_path, ctx=fs_ctx)
@@ -503,6 +508,7 @@ class AsyncAGFSClient:
                     dst_item,
                     fs_ctx=fs_ctx,
                     allow_same_mount_fast_path=allow_same_mount_fast_path,
+                    parent_prepared=True,
                 )
             else:
                 await self._copy_file_async(
@@ -510,6 +516,7 @@ class AsyncAGFSClient:
                     dst_item,
                     fs_ctx=fs_ctx,
                     allow_same_mount_fast_path=allow_same_mount_fast_path,
+                    parent_prepared=True,
                 )
 
     async def _copy_file(self, src_path: str, dst_path: str, *, fs_ctx: Dict[str, str]) -> None:

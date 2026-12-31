@@ -1,9 +1,10 @@
 use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::Mutex;
+use std::sync::{Arc, LazyLock, Mutex};
 
 use grep_regex::RegexMatcher;
+use tokio::sync::Semaphore;
 
 use crate::plugins::LocalFileSystem;
 
@@ -230,6 +231,16 @@ fn candidate_matches(path: &str, mut matches: Vec<GrepMatch>) -> Vec<GrepMatch> 
     matches
 }
 
+/// Bounded admission for candidate grep blocking tasks.
+///
+/// Parallel candidate grep still needs one Tokio blocking worker per active
+/// batch while its scoped workers open files directly. Keep this service's
+/// share bounded so bursts cannot occupy the shared 512-thread blocking pool
+/// and starve metadata/data operations or other tenants.
+const CANDIDATE_GREP_IO_BUDGET: usize = 32;
+static CANDIDATE_GREP_IO: LazyLock<Arc<Semaphore>> =
+    LazyLock::new(|| Arc::new(Semaphore::new(CANDIDATE_GREP_IO_BUDGET)));
+
 async fn grep_local_candidates(
     paths: Vec<LocalGrepCandidate>,
     matcher: RegexMatcher,
@@ -237,6 +248,11 @@ async fn grep_local_candidates(
     requested: usize,
     limit: usize,
 ) -> Result<GrepFilesResult> {
+    let permit = CANDIDATE_GREP_IO
+        .clone()
+        .acquire_owned()
+        .await
+        .map_err(|_| Error::internal("candidate grep I/O budget closed"))?;
     let reservation = GrepThreadReservation::acquire(requested);
     let threads = reservation.threads();
     let callbacks = options.content_callbacks.to_vec();
@@ -247,6 +263,7 @@ async fn grep_local_candidates(
     };
     // Workers open local files directly; they do not submit I/O to the blocking pool.
     tokio::task::spawn_blocking(move || {
+        let _permit = permit;
         let _reservation = reservation;
         let execution = GrepExecution::new(limit, options.files_with_matches);
         let work = || CANDIDATE_SCAN.sync_scope(true, || {

@@ -664,6 +664,27 @@ impl FileSystem for CachedFileSystem {
         Ok(())
     }
 
+    async fn ensure_parent_dirs(&self, path: &str, mode: u32) -> Result<()> {
+        let normalized = normalize_path(path);
+        if normalized == "/" {
+            return Ok(());
+        }
+        if is_internal_cache_path(&normalized) {
+            return self.backend.ensure_parent_dirs(path, mode).await;
+        }
+        let parent = parent_path(&normalized);
+        if parent == "/" {
+            return Ok(());
+        }
+        // Fast path: an already cached parent stat avoids touching the backend.
+        if self.stat(&parent).await.is_ok() {
+            return Ok(());
+        }
+        self.backend.ensure_parent_dirs(path, mode).await?;
+        self.spawn_path_invalidation(path);
+        Ok(())
+    }
+
     async fn remove(&self, path: &str) -> Result<()> {
         self.backend.remove(path).await?;
         self.spawn_path_invalidation(path);

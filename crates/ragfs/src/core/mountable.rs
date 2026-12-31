@@ -901,6 +901,10 @@ impl FileSystem for ArcFileSystem {
         self.0.mkdir(path, mode).await
     }
 
+    async fn ensure_parent_dirs(&self, path: &str, mode: u32) -> Result<()> {
+        self.0.ensure_parent_dirs(path, mode).await
+    }
+
     async fn remove(&self, path: &str) -> Result<()> {
         self.0.remove(path).await
     }
