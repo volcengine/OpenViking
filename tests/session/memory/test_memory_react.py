@@ -46,6 +46,7 @@ from openviking.session.memory.session_extract_context_provider import (
 from openviking.session.memory.utils.memory_file_utils import MemoryFileUtils
 from openviking_cli.exceptions import NotFoundError
 from openviking_cli.session.user_id import UserIdentifier
+from openviking_cli.utils.config.memory_config import MemoryConfig
 
 _DM_ROOT = "viking://user/u1/memories/entities"
 _DM_SOURCE = f"{_DM_ROOT}/legacy_tools"
@@ -1217,6 +1218,27 @@ class TestExtractLoopFinalJsonRetry:
                 "found_in_other_uris": [],
             }
         ]
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("response", ["not json", "", "I can't answer that"])
+    async def test_disabled_format_retry_skips_failed_window(self, preferences_context, response):
+        vlm = MagicMock(model="test-model")
+        vlm.get_completion_async = AsyncMock(return_value=response)
+        loop = ExtractLoop(
+            vlm=vlm, viking_fs=MagicMock(), context_provider=preferences_context, max_iterations=3
+        )
+        memory = MemoryConfig.from_dict(
+            {"extraction_output_format": "json", "extraction_format_retry_enabled": False}
+        )
+        with patch(
+            "openviking.session.memory.extract_loop.get_openviking_config",
+            return_value=SimpleNamespace(memory=memory),
+        ):
+            operations, tools = await loop.run()
+
+        assert operations is None
+        assert tools == []
+        assert vlm.get_completion_async.await_count == 1
 
     @pytest.mark.asyncio
     async def test_final_unparseable_response_skips_extraction(self, preferences_context):

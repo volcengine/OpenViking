@@ -338,6 +338,7 @@ class ExtractLoop:
         role_scope = self._isolation_handler.get_read_scope() if self._isolation_handler else None
 
         output_format = getattr(config.memory, "extraction_output_format", "python")
+        retry_format = getattr(config.memory, "extraction_format_retry_enabled", True)
         consolidation = getattr(self.context_provider, "is_consolidation", False)
         (
             self.schema_model_generator,
@@ -557,7 +558,6 @@ class ExtractLoop:
                         messages.append({"role": "user", "content": inspection})
                         continue
                 break
-            # If no tool calls either, continue to next iteration (don't break!)
             failure_kind = self._last_llm_failure_kind or "unknown"
             parse_error = self._last_parse_error
             # Add format error message if parse failed (max 1 retry). This may raise
@@ -578,7 +578,7 @@ class ExtractLoop:
                 # dedicated error recorded by _call_llm().
                 raise RuntimeError(f"Memory extraction aborted: {parse_error or failure_kind}")
 
-            if self._format_retry_count == 0:
+            if retry_format and self._format_retry_count == 0:
                 self._format_retry_count += 1
                 max_iterations += 1
                 retry_reason = "refusal_text" if failure_kind == "refusal_text" else "format_retry"
@@ -586,7 +586,7 @@ class ExtractLoop:
                 self._add_format_error_message(messages)
 
             # A failure is only terminal when no retry attempt remains after it.
-            retry_remaining = iteration < max_iterations
+            retry_remaining = retry_format and iteration < max_iterations
             if retry_remaining:
                 # Recoverable: another attempt will run. Keep it in the trace only,
                 # not the console/log stream.
@@ -617,7 +617,7 @@ class ExtractLoop:
                         console=True,
                     )
                     break
-                if failure_kind == "parse_error":
+                if failure_kind == "parse_error" or not retry_format:
                     logger.info(
                         "memory operations parse exhausted; returning empty result",
                         extra={"degraded": True},

@@ -591,10 +591,15 @@ The database remains the source of truth. All account writers should use the sam
       <td><code>"auto"</code> switches to remote <code>path_glob</code> on supporting backends</td>
     </tr>
     <tr>
-      <td class="ov-group" rowspan="4"><code>memory</code><br><code>expiry</code></td>
+      <td class="ov-group" rowspan="5"><code>memory</code><br><code>expiry</code></td>
       <td class="ov-key"><code>extraction_enabled</code> / <code>skill_extraction</code></td>
       <td class="ov-def"><code>true</code> / <code>false</code></td>
       <td>Extract long-term memories / reusable Skills on commit</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>extraction_format_retry_enabled</code></td>
+      <td class="ov-def"><code>true</code></td>
+      <td>Set to <code>false</code> to skip a memory window after the first malformed, empty or refused response. This saves model calls but can leave the window without new memories.</td>
     </tr>
     <tr>
       <td class="ov-key"><code>eager_prefetch</code> / <code>prefetch_search_topn</code></td>
