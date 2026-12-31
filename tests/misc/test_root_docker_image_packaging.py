@@ -164,3 +164,13 @@ def test_docker_relative_workspace_is_inside_persistent_mount(tmp_path, monkeypa
     assert Path(config.workspace).is_relative_to(tmp_path / mount_target.lstrip("/"))
     assert config.agfs.path == config.workspace
     assert config.vectordb.path == config.workspace
+
+
+def test_root_dockerfile_installs_and_verifies_pgvector_extra():
+    dockerfile = _read_text("Dockerfile")
+    runtime = dockerfile.rsplit("\nFROM ", maxsplit=1)[1]
+    sync_match = re.search(r"uv sync\b[^\n]+", dockerfile)
+
+    assert sync_match, "uv sync command not found in Dockerfile"
+    assert "--extra pgvector" in sync_match.group(0)
+    assert "import psycopg, psycopg_pool" in runtime
