@@ -2030,6 +2030,7 @@ nav.instance-settings-tabs a:focus-visible { outline: 2px solid var(--conv-accen
 }
 @media (max-width: 360px) {
   .gov-editor .gov-modes .btn { padding-inline: 7px; }
+  .gov-judge-current:not([hidden]) { column-gap: 8px; }
 }
 
 /* Reserve room for reload while the settings tabs remain interactive. */
