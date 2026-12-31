@@ -7,7 +7,6 @@ import json
 import time
 import uuid
 from collections import Counter
-from contextlib import contextmanager
 from typing import Any
 
 import httpx
@@ -80,7 +79,7 @@ from vikingbot.compile.renderer import (
     validate_relative_file_path,
 )
 from vikingbot.compile.results import Document, Source
-from vikingbot.compile.runner import AgentJob, AgentReply, EmbeddedAgentRunner, HttpAgentRunner
+from vikingbot.compile.runner import EmbeddedAgentRunner, HttpAgentRunner
 from vikingbot.compile.sources import IMAGE_ABSTRACT_REPRESENTATION
 
 # Total character budget for auto-inlining Skill reference/config files into the shared prompt.
@@ -652,15 +651,24 @@ class Pipeline:
         return [document for document in documents if not is_root_index(document.path)]
 
     def without_reserved_reports(self, documents, *, stage):
-        """Drop non-summary drafts that collide with paths reserved for the summary stage."""
+        """Drop non-summary drafts that collide with paths or subpage trees reserved for summary."""
         if stage == "summary" or not (self.contract and self.contract.summary):
             return documents
         reserved = {output_path_key(path) for path in self.contract.summary.paths}
+        subpage_prefixes = tuple(
+            f"{key[:-3]}/" for key in reserved if key.endswith(".md") and len(key) > 3
+        )
         if not reserved:
             return documents
-        return [
-            document for document in documents if output_path_key(document.path) not in reserved
-        ]
+
+        def _is_reserved(doc_path: str) -> bool:
+            key = output_path_key(doc_path)
+            return key in reserved or (
+                bool(subpage_prefixes)
+                and any(key.startswith(prefix) for prefix in subpage_prefixes)
+            )
+
+        return [document for document in documents if not _is_reserved(document.path)]
 
     async def collect_drafts(self, root, source_refs, summary):
         """Validate one completed worker directory and attach its handoff to each Markdown draft."""

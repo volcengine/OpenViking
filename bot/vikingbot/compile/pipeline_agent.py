@@ -458,22 +458,28 @@ async def existing_targets(runtime, assignment, files) -> dict[str, str]:
 
 
 _INLINE_FILE_OPEN = re.compile(
-    r"^<<<FILE\s+path=(?:\"([^\r\n\"]+)\"|'([^\r\n']+)'|([^\s>]+))\s*>>>[ \t]*$",
+    r"^[ \t]*(?:<<<FILE(?:\s+path\s*=|\s*:|\s+)\s*([^\r\n>]+?)\s*>>>|"
+    r"=====\s*FILE\s+([^\r\n=]+?)\s*=====)[ \t]*$",
     re.MULTILINE,
 )
 _INLINE_FILE_BLOCK = re.compile(
-    r"^<<<FILE\s+path=(?:\"([^\r\n\"]+)\"|'([^\r\n']+)'|([^\s>]+))\s*>>>[ \t]*\r?\n"
+    r"^[ \t]*(?:<<<FILE(?:\s+path\s*=|\s*:|\s+)\s*([^\r\n>]+?)\s*>>>[ \t]*\r?\n"
     r"(.*?)"
-    r"^<<<END_FILE>>>[ \t]*$",
+    r"^[ \t]*<<<END_FILE>>>[ \t]*$|"
+    r"=====\s*FILE\s+([^\r\n=]+?)\s*=====[ \t]*\r?\n"
+    r"(.*?)"
+    r"^[ \t]*=====\s*END\s+FILE\s*=====[ \t]*$)",
     re.MULTILINE | re.DOTALL,
 )
 
 
 def parse_inline_files(text: str) -> tuple[dict[str, str], bool]:
-    """Parse ``<<<FILE path="...">>> ... <<<END_FILE>>>`` blocks from a single-shot reply.
+    """Parse delimited file blocks from a single-shot reply.
 
-    Returns ``(files, complete)`` where ``complete`` is False when an opened block has no
-    matching closing delimiter (for example due to output truncation).
+    Supports ``<<<FILE path="...">>> ... <<<END_FILE>>>`` (including minor spacing or quote
+    variations) and ``===== FILE path ===== ... ===== END FILE =====``. Returns
+    ``(files, complete)`` where ``complete`` is False when an opened block has no matching
+    closing delimiter (for example due to output truncation).
     """
     if not text:
         return {}, False
@@ -484,12 +490,13 @@ def parse_inline_files(text: str) -> tuple[dict[str, str], bool]:
     match_count = 0
     for match in _INLINE_FILE_BLOCK.finditer(text):
         match_count += 1
-        raw_path = (match.group(1) or match.group(2) or match.group(3) or "").strip()
+        raw_path = (match.group(1) or match.group(3) or "").strip().strip("\"'` ")
+        content = match.group(2) if match.group(1) is not None else match.group(4)
         while raw_path.startswith("./"):
             raw_path = raw_path[2:]
         if not raw_path:
             return {}, False
-        parsed[raw_path] = match.group(4)
+        parsed[raw_path] = content
     return parsed, bool(parsed) and match_count == open_count
 
 
@@ -536,22 +543,26 @@ async def _try_single_shot(
         + reading
         + marker_hint
         + "assignment.json and assigned inputs/ paths are read-only. "
-        "Deliver every deliverable file directly in this single response — do NOT call tools, "
-        "run shell commands, or describe tool calls. Wrap each file in this exact format:\n"
+        "IMPORTANT: You have NO shell or file tools in this step. Do NOT call tools, "
+        "run shell commands, or output tool-call prose. Output EVERY deliverable file "
+        "directly in this single response using this exact delimiter format:\n"
         '<<<FILE path="relative/path.md">>>\n'
         "<complete file content>\n"
         "<<<END_FILE>>>\n"
-        "Paths must be relative to the publication destination (never prefix with to/). "
-        "Output only .md files and the optional result.json at the root. "
-        "Include every required file in full without truncating or omitting facts."
+        "Rules:\n"
+        '- Every file MUST start with <<<FILE path="...">>> on its own line and end with '
+        "<<<END_FILE>>> on its own line.\n"
+        "- Paths must be relative to the publication destination (never prefix with to/).\n"
+        "- Output only .md files and the optional result.json at the root.\n"
+        "- Include every required file in full without truncating or omitting facts."
     )
     messages = [
         {"role": "system", "content": single_shot_system},
         {
             "role": "user",
             "content": (
-                "Process assignment.json and output the requested files in "
-                '<<<FILE path="...">>> blocks. '
+                "Process assignment.json and output every deliverable file directly using "
+                '<<<FILE path="relative/path.md">>> ... <<<END_FILE>>> blocks (no tool calls). '
                 f"The current time is {runtime.timestamp}."
             ),
         },
@@ -577,15 +588,21 @@ async def _try_single_shot(
             str(exc)[:300] or type(exc).__name__,
         )
         return None
-    parsed, complete = parse_inline_files(reply.text or "")
+    raw_reply = reply.text or ""
+    parsed, complete = parse_inline_files(raw_reply)
     if not complete or not parsed:
+        head = raw_reply[:160].replace("\n", "\\n")
+        tail = raw_reply[-160:].replace("\n", "\\n") if len(raw_reply) > 160 else ""
         logger.warning(
             "Single-shot output incomplete or unparseable, falling back to agent runner: "
-            "stage={} worker={} blocks={} complete={}",
+            "stage={} worker={} blocks={} complete={} len={} head={!r} tail={!r}",
             stage,
             worker,
             len(parsed),
             complete,
+            len(raw_reply),
+            head,
+            tail,
         )
         return None
     tool = StoredPageTool(

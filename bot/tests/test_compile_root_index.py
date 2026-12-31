@@ -373,7 +373,7 @@ def test_multi_wave_failure_preserves_waves_through_finally_for_rollback_guard(t
         persisted = await store.get("cmp_e2e_wave")
         pl = persisted.meta.get("pipeline")
         assert isinstance(pl, dict)
-        assert pl["tokens"]["input"] == 1234
+        assert persisted.meta["token_usage"]["input_tokens"] == 1234
         assert pl["waves"] == {"current": 2, "total": 2, "completed": 1}
 
         snap = ExternalTaskSnapshot(status="failed", meta=persisted.meta)
@@ -712,8 +712,10 @@ def test_worker_prompt_prefix_caching_and_parallel_writes(tmp_path):
 
 
 def test_parse_inline_files_and_truncation():
-    """parse_inline_files extracts complete blocks and rejects truncated blocks."""
+    """parse_inline_files extracts complete blocks (including quote/delimiter variants) and rejects truncation."""
+    import pytest
     from vikingbot.compile.pipeline_agent import parse_inline_files
+    from vikingbot.compile.renderer import validate_relative_file_path
 
     reply = (
         "Here are the files:\n"
@@ -723,11 +725,27 @@ def test_parse_inline_files_and_truncation():
         "<<<FILE path='./topics/beta.md'>>>\n"
         "# Beta\n"
         "<<<END_FILE>>>\n"
+        '<<<FILE path="analysis/missing-quote.md>>>\n'
+        "# Missing Quote\n"
+        "<<<END_FILE>>>\n"
+        "===== FILE concept/mirrored.md =====\n"
+        "# Mirrored\n"
+        "===== END FILE =====\n"
     )
     files, complete = parse_inline_files(reply)
     assert complete is True
-    assert set(files.keys()) == {"topics/alpha.md", "topics/beta.md"}
+    assert set(files.keys()) == {
+        "topics/alpha.md",
+        "topics/beta.md",
+        "analysis/missing-quote.md",
+        "concept/mirrored.md",
+    }
     assert "# Alpha" in files["topics/alpha.md"]
+    assert "# Mirrored" in files["concept/mirrored.md"]
+
+    # validate_relative_file_path must reject quotes and angle brackets.
+    with pytest.raises(ValueError):
+        validate_relative_file_path('"analysis/bad.md')
 
     # Truncated second block must be marked incomplete so caller falls back to MA.
     truncated = (
@@ -743,6 +761,25 @@ def test_parse_inline_files_and_truncation():
 
     # Plain prose without delimiters is incomplete.
     assert parse_inline_files("I will write files now.") == ({}, False)
+
+
+def test_without_reserved_reports_drops_summary_subpages():
+    """without_reserved_reports drops both summary hub paths and their subpage trees outside summary."""
+    from types import SimpleNamespace
+
+    from vikingbot.compile.pipeline import Pipeline
+
+    p = Pipeline.__new__(Pipeline)
+    p.contract = SimpleNamespace(summary=SimpleNamespace(paths=("open-questions.md",)))
+    docs = [
+        SimpleNamespace(path="analysis/a.md"),
+        SimpleNamespace(path="open-questions.md"),
+        SimpleNamespace(path="open-questions/diagnostics.md"),
+    ]
+    kept = p.without_reserved_reports(docs, stage="reduce")
+    assert [d.path for d in kept] == ["analysis/a.md"]
+    # Summary stage keeps all of them.
+    assert len(p.without_reserved_reports(docs, stage="summary")) == 3
 
 
 def test_single_shot_delivery_success_and_ma_fallback():
