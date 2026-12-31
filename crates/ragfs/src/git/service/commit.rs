@@ -48,6 +48,7 @@ impl GitService {
             author_name,
             author_email,
         } = req;
+        let commit_started = std::time::Instant::now();
         let ref_name = format!("refs/heads/{branch}");
 
         // Load ignore matcher and initialize counters.
@@ -418,21 +419,27 @@ impl GitService {
             }
         };
 
-        // 3b. Seed the new index. For partial commits (paths=Some), unlisted
-        //     paths in the previous index must be preserved verbatim — they
-        //     were not enumerated this round, so the cache should keep them.
-        //     For full enumeration (paths=None), start empty: only paths seen
-        //     this commit end up in the new index.
+        // Only reuse entries older than the previous commit's read window,
+        // allowing one second for coarse filesystem timestamps.
+        const RACY_GRANULARITY_MARGIN_NS: i128 = 1_000_000_000;
+        let index_saved_at_ns: Option<i128> = prev_index.as_ref().and_then(|idx| {
+            idx.saved_at_ns.map(|saved| {
+                saved
+                    .saturating_sub(i128::from(idx.commit_duration_ns))
+                    .saturating_sub(RACY_GRANULARITY_MARGIN_NS)
+            })
+        });
+
         let mut new_index_entries: HashMap<String, IndexEntry> =
             match (self.index_store.is_some(), &paths, &prev_index) {
-                (true, Some(_), Some(idx)) => idx.entries.clone(),
-                (true, _, _) => HashMap::new(),
+                (true, Some(_), Some(idx)) => idx
+                    .entries
+                    .iter()
+                    .filter(|(_, e)| index_saved_at_ns.is_some_and(|safe| e.mtime_ns < safe))
+                    .map(|(k, v)| (k.clone(), v.clone()))
+                    .collect(),
                 _ => HashMap::new(),
             };
-        // For partial commits we still need to drop entries for any explicitly
-        // listed path before we re-fill it — otherwise a deleted path that
-        // was in the old index would linger. Directory entries clean by
-        // prefix; file/NotFound entries clean by exact key.
         if paths.is_some() {
             for key in &cleanup_exact {
                 new_index_entries.remove(key);
@@ -443,7 +450,6 @@ impl GitService {
             }
         }
 
-        // Filter index seed for ignored paths
         if self.index_store.is_some() {
             new_index_entries.retain(|path, _| should_track_path(path, &ignore_matcher));
         }
@@ -462,14 +468,7 @@ impl GitService {
         if let Some(t) = prev_tree {
             prev_lookup_cache.seed(t, editor.root.clone());
         }
-        // Racy-clean threshold: the time the loaded index was written (from the
-        // backend's own metadata). A cached entry is only trustworthy when its
-        // `mtime_ns` is strictly older than this — otherwise the file may have
-        // been changed (to the same size) within the same clock tick as the
-        // last commit, and `(size, mtime_ns)` cannot detect it. `None` (backend
-        // could not report a write time) forces every entry down the slow path.
         let writer = self.write_store();
-        let index_saved_at_ns: Option<i128> = prev_index.as_ref().and_then(|idx| idx.saved_at_ns);
         for rel_path in candidates {
             let abs = format!("/local/{}/{}", account, rel_path);
             // Candidates include previous snapshot blobs. If one has become a
@@ -481,66 +480,73 @@ impl GitService {
                 Err(e) if is_not_found(&e) => None,
                 Err(e) => return Err(e.into()),
             };
-            match file_info {
-                Some(info) => {
-                    let stat = stat_signature(&info);
-
-                    // Fast Path 1: cached `(size, mtime_ns)` match → reuse oid,
-                    // skip vfs.read + write_object. The cached oid was once
-                    // written by a successful commit, so it's known good in
-                    // the object store. Guarded by the racy-clean check: the
-                    // entry's mtime must predate the index write, otherwise a
-                    // same-size change in the index's clock tick could slip
-                    // through undetected.
-                    let cached = prev_index
-                        .as_ref()
-                        .and_then(|idx| idx.entries.get(&rel_path));
-                    let prev_entry = match prev_tree {
-                        Some(t) => {
-                            crate::git::tree_builder::lookup_cached(
-                                self.object_store.as_ref(),
-                                &account,
-                                t,
-                                &rel_path,
-                                &mut prev_lookup_cache,
-                            )
-                            .await?
+            let prev_entry = match prev_tree {
+                Some(t) => {
+                    crate::git::tree_builder::lookup_cached(
+                        self.object_store.as_ref(),
+                        &account,
+                        t,
+                        &rel_path,
+                        &mut prev_lookup_cache,
+                    )
+                    .await?
+                }
+                None => None,
+            };
+            let mut stat = file_info.as_ref().and_then(stat_signature);
+            let cached = prev_index
+                .as_ref()
+                .and_then(|idx| idx.entries.get(&rel_path));
+            let oid = match (cached, stat) {
+                (Some(entry), Some((size, mtime_ns)))
+                    if entry.size == size
+                        && entry.mtime_ns == mtime_ns
+                        && index_saved_at_ns.is_some_and(|saved| mtime_ns < saved) =>
+                {
+                    Some(entry.oid)
+                }
+                _ if file_info.is_some() => loop {
+                    use crate::core::errors::Error;
+                    let bytes = match self.vfs.read(&abs, 0, 0).await {
+                        Ok(bytes) => bytes,
+                        Err(
+                            Error::NotFound(_) | Error::IsADirectory(_) | Error::NotADirectory(_),
+                        ) => break None,
+                        Err(Error::Plugin(msg)) if msg.starts_with("is a directory:") => {
+                            break None
                         }
-                        None => None,
+                        Err(e) => return Err(e.into()),
                     };
-                    let oid = match (cached, stat) {
-                        (Some(entry), Some((size, mtime_ns)))
-                            if entry.size == size
-                                && entry.mtime_ns == mtime_ns
-                                && index_saved_at_ns.is_some_and(|saved| mtime_ns < saved) =>
-                        {
-                            entry.oid
-                        }
-                        _ => {
-                            let bytes = self.vfs.read(&abs, 0, 0).await?;
-                            let oid = gix_object::compute_hash(
-                                gix_hash::Kind::Sha1,
-                                gix_object::Kind::Blob,
-                                &bytes,
-                            );
-                            let unchanged = prev_entry.as_ref().is_some_and(|(old, _)| *old == oid);
-                            if !unchanged
-                                && !(self.blob_exists_precheck
-                                    && writer.exists(&account, &oid).await?)
-                            {
-                                crate::git::util::put_hashed_object(
-                                    writer.as_ref(),
-                                    &account,
-                                    gix_object::Kind::Blob,
-                                    oid,
-                                    &bytes,
-                                )
-                                .await?;
-                            }
-                            oid
-                        }
-                    };
-
+                    // A concurrent truncate can expose a transient empty file.
+                    // Discard the stale stat so the retry cannot populate the index.
+                    if bytes.is_empty() && stat.is_some_and(|(size, _)| size > 0) {
+                        stat = None;
+                        continue;
+                    }
+                    let oid = gix_object::compute_hash(
+                        gix_hash::Kind::Sha1,
+                        gix_object::Kind::Blob,
+                        &bytes,
+                    );
+                    let unchanged = prev_entry.as_ref().is_some_and(|(old, _)| *old == oid);
+                    if !unchanged
+                        && !(self.blob_exists_precheck && writer.exists(&account, &oid).await?)
+                    {
+                        crate::git::util::put_hashed_object(
+                            writer.as_ref(),
+                            &account,
+                            gix_object::Kind::Blob,
+                            oid,
+                            &bytes,
+                        )
+                        .await?;
+                    }
+                    break Some(oid);
+                },
+                _ => None,
+            };
+            match oid {
+                Some(oid) => {
                     // Skip the upsert if prev_tree already has this exact
                     // path+oid — re-writing the same blob is not an editor
                     // change and shouldn't count toward the no-op decision.
@@ -599,23 +605,6 @@ impl GitService {
                     }
                 }
                 None => {
-                    // Only count as a change if the path actually existed
-                    // in prev_tree, since TreeEditor::remove silently no-ops
-                    // for missing paths. With no prev_tree (root commit) a
-                    // missing path is just irrelevant.
-                    let prev_entry = match prev_tree {
-                        Some(t) => {
-                            crate::git::tree_builder::lookup_cached(
-                                self.object_store.as_ref(),
-                                &account,
-                                t,
-                                &rel_path,
-                                &mut prev_lookup_cache,
-                            )
-                            .await?
-                        }
-                        None => None,
-                    };
                     if prev_entry.is_some() {
                         editor
                             .remove(self.object_store.as_ref(), &account, &rel_path)
@@ -645,6 +634,8 @@ impl GitService {
                     entries: new_index_entries,
                     // Stamped from the backing file's mtime on the next load.
                     saved_at_ns: None,
+                    commit_duration_ns: commit_started.elapsed().as_nanos().min(u64::MAX as u128)
+                        as u64,
                 };
                 if let Err(e) = store.save(&account, &branch, &new_index).await {
                     warn!("commit index save failed for {account}/{branch}: {e}");
@@ -719,6 +710,8 @@ impl GitService {
                 entries: new_index_entries,
                 // Stamped from the backing file's mtime on the next load.
                 saved_at_ns: None,
+                commit_duration_ns: commit_started.elapsed().as_nanos().min(u64::MAX as u128)
+                    as u64,
             };
             if let Err(e) = store.save(&account, &branch, &new_index).await {
                 warn!("commit index save failed for {account}/{branch}: {e}");

@@ -380,7 +380,7 @@ but it does not create the locked target itself. It checks for conflicts first:
 4. Step 3 does not roll back the empty directory
 ```
 
-Acquisition rollback and normal release clean up tokens without guaranteeing removal of a parent chain created to store the sidecar. Snapshots use a separate policy for missing targets; see [snapshot scope and concurrency](../guides/15-snapshot.md#commit-scope-and-concurrency).
+Acquisition rollback and normal release clean up tokens without guaranteeing removal of a parent chain created to store the sidecar. For snapshot concurrency and restore locking rules, see [snapshot scope and concurrency](../guides/15-snapshot.md#commit-scope-and-concurrency).
 
 ### Lock Expiry Cleanup
 

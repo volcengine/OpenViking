@@ -386,7 +386,7 @@ PostgreSQL 是独立于 Redis/CacheRuntime 的共享协调后端。它无需 Red
 如果两个请求同时创建 `java-guide`，两边都可能先看到“当前无冲突”，但最终只有
 fencing token 校验通过的一方成功持有 `TreeLock(java-guide)`；失败方会删除自己的锁。
 
-获取失败的回滚和正常释放只清理 token，不保证删除为存放 sidecar 创建的父目录链。Snapshot 对缺失目标采用单独的策略，见 [快照的范围与并发](../guides/15-snapshot.md#提交范围与并发)。
+获取失败的回滚和正常释放只清理 token，不保证删除为存放 sidecar 创建的父目录链。快照提交的并发行为和恢复时的加锁规则见 [快照的范围与并发](../guides/15-snapshot.md#提交范围与并发)。
 
 ### 锁过期清理
 

@@ -26,23 +26,9 @@ USER / ADMIN 必须给 `commit` 和 `log` 传入 `paths`，给 `restore` 传入 
 
 局部提交沿用分支上一次快照作为基础，范围外文件保留原快照版本。删除后仍要提交被删除 URI 或覆盖它的父目录；从 `paths` 中去掉该 URI 会漏记删除。路径末尾 `/` 不是文件/目录类型声明，当前接口没有逐目标的显式类型参数。
 
-非 ROOT 的显式路径提交先按当前状态选锁，再检查范围权限并生成快照：
+`commit` 不对业务目录或文件加 PathLock，因此不会阻塞 `ov write` 等写入。并发提交通过 Git 引用的比较并交换（CAS）协调。`restore` 写回文件时会锁定目标目录。
 
-| 目标状态 | Filesystem PathLock | 逻辑路径 PathLock（Redis / SQLite / PostgreSQL / memory） |
-| --- | --- | --- |
-| 现有文件 | Exact | Exact |
-| 现有目录 | Tree | Tree |
-| 缺失路径 | 跳过该目标的锁 | Tree |
-
-Filesystem 对缺失目标跳过锁，避免锁文件创建目标目录或缺失的父目录链；该目标仍参与快照删除处理。此时并发重建同一路径可能被漏记或读到尚未写完的内容，后续提交才能记录最终状态。ROOT 不经过这段显式路径加锁流程。
-
-快照通过 native binding 查询实际运行的 Provider 的 handle mode。
-逻辑路径 Provider 会为缺失目标申请 Tree 锁，无需创建业务目录；
-memory 仅协调同一个客户端内的操作。租约有效期间，共享同一锁状态的参与者
-无法取得与它冲突的锁。初始状态检查与取得锁之间，路径仍可能变化。
-共享数据库协调配置见 [PostgreSQL PathLock 配置](../configuration/01-server.md#postgresql-pathlock)。
-
-快照不能视为任意并发 I/O 的全局原子视图。需要确定的业务检查点时，应先结束该范围内的写入，再提交；锁只协调参与 [PathLock 协议](../concepts/09-transaction.md) 的操作。
+快照可能包含并发写入的中间状态。需要一致的快照时，请先完成目标范围内的写入再提交。详见 [PathLock 协议](../concepts/09-transaction.md) 和 [服务端配置](../configuration/01-server.md)。
 
 ## 前置条件
 
