@@ -32,7 +32,7 @@ export default {
   directoryOptions: 'Choose another data identity (advanced)',
   rootSetupTitle: 'Start using the workbench',
   rootSetupDescription:
-    'A Root key manages the service and cannot access user data directly. Current Account: {{account}}. Create a user, then enter the workbench from the credential result. Creating a teammate never replaces your workbench identity automatically.',
+    'A Root key manages the service and cannot access user data directly. Current Account: {{account}}. Create a user for yourself, then choose to sign in as it when its key is shown. Creating a teammate never replaces your workbench identity automatically.',
   rootSetupCreate: 'Create a workbench identity',
   rootSetupExisting: 'Configure an existing User key',
   verifyDirectoryHint:

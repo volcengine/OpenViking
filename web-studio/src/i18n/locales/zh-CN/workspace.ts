@@ -1496,7 +1496,10 @@ const workspace = {
       description:
         '请现在复制保存。离开当前状态后，OpenViking 可能只展示前缀。',
       dismiss: '收起',
+      signInAs:
+        '这是我自己的用户：以 {{user}} 的身份登录，并将此密钥保存在这个浏览器中',
       title: '新的 API 密钥',
+      useNewKey: '使用新密钥',
     },
     loading: '正在加载身份...',
     userList: {

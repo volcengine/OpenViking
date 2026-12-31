@@ -31,7 +31,7 @@ export default {
   directoryOptions: '选择其他数据身份（高级）',
   rootSetupTitle: '开始使用工作台',
   rootSetupDescription:
-    'Root Key 用于管理服务，不能直接访问用户数据。当前 Account：{{account}}。创建使用身份后，可在凭据结果中进入工作台；团队成员的身份不会自动替换你的工作台身份。',
+    'Root Key 用于管理服务，不能直接访问用户数据。当前 Account：{{account}}。创建使用身份后，可在密钥弹窗中选择以该身份登录；团队成员的身份不会自动替换你的工作台身份。',
   rootSetupCreate: '创建使用身份',
   rootSetupExisting: '配置已有 User Key',
   verifyDirectoryHint:
