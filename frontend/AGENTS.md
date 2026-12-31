@@ -199,8 +199,9 @@ ContextPicker 仅供目录和编译交互内部组合。文档示例从 VikingBo
 
 Console 区块使用应用语言。会话消息与发送归宿主时不配置托管能力。快捷输入通知用 `chatOptions.onQuickInputUsed`，替换填入用 `conversation.onQuickInputSelect`。自管进度使用 TaskNoticeCenter 的句柄上下文。
 
-## STEP 源码预览
+## STEP 内置预览
 
-- 私有解析器位于 `packages/agentic-ui/step/`，只随显式启用的源码应用构建。修改时运行该目录 README 中的 Rust 与 Worker 测试，并核查默认 React 发布包没有包含解析器或旧 OCCT 资源。
+- 内置解析器源码位于 `packages/agentic-ui/step/`，预编译单文件产物 `prebuilt/ov-cad.js` 与校验清单 `prebuilt/manifest.json` 托管在仓库中，随 `@openviking/react` 的 `FilePreview` / `FileViewer` 默认内置消费，不新增独立公开出口。
+- 日常前端开发、构建与测试无需 Rust 环境；仅修改 `step/src/` 时需要 Rust 1.88+ 与 `wasm32-unknown-unknown` target，并执行 `packages/agentic-ui/step/README.md` 中的 Rust 测试、`npm run build:step`、`npm run test:step`，同时核查 `packages/react/test/package.test.mjs` 确认未引入旧 OCCT 或 `model-worker` 资源。
 - 公共回归只提交自制或明确允许公开分发的样例。不能把用户原件、私有渲染结果和用于离线对照的旧运行时加入仓库。
 - 逐件验收用 `packages/agentic-ui/step/verify.mjs` 校验本地构建与原始网格。按展开实例比较源几何和颜色，开放壳不计闭合体积。来源对照与双端显示另验。
