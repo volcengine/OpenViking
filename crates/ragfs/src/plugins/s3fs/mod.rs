@@ -675,24 +675,26 @@ impl FileSystem for S3FileSystem {
                 // Normal callers are serialized by PathLock; short bounded
                 // backoff only handles writers that bypass that lock.
                 const MAX_APPEND_ATTEMPTS: usize = 8;
+                const MAX_APPEND_BACKOFF_MS: u64 = 50;
                 let append_result: Result<()> = async {
                     for attempt in 0..MAX_APPEND_ATTEMPTS {
-                        let Some((current, etag)) = self.client.get_object_with_etag(&key).await?
+                        let Some((mut current, etag)) =
+                            self.client.get_object_with_etag(&key).await?
                         else {
                             return Err(Error::NotFound(normalized.clone()));
                         };
-                        let mut combined = Vec::with_capacity(current.len() + data.len());
-                        combined.extend_from_slice(&current);
-                        combined.extend_from_slice(&data);
+                        // Extend the fetched buffer in place so only one combined
+                        // object remains alive while the conditional PUT uploads.
+                        current.extend_from_slice(&data);
                         if self
                             .client
-                            .put_object_if_match(&key, bytes::Bytes::from(combined), &etag)
+                            .put_object_if_match(&key, bytes::Bytes::from(current), &etag)
                             .await?
                         {
                             return Ok(());
                         }
                         if attempt + 1 < MAX_APPEND_ATTEMPTS {
-                            let delay_ms = 5u64 << attempt.min(4);
+                            let delay_ms = (5u64 << attempt.min(4)).min(MAX_APPEND_BACKOFF_MS);
                             tokio::time::sleep(std::time::Duration::from_millis(delay_ms)).await;
                         }
                     }
