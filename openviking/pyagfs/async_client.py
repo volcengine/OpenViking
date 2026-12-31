@@ -311,6 +311,27 @@ class AsyncAGFSClient:
         finally:
             self._notify_mutation(self._client, "write", path)
 
+    async def append(
+        self,
+        path: str,
+        data: Union[bytes, bytearray, memoryview],
+        *,
+        fs_ctx: Dict[str, str] | None = None,
+        auto_pathlock: bool = True,
+    ) -> str:
+        """Append bytes to an existing file.
+
+        Automatic PathLock is enabled by default. Passing a held `lease_ref`
+        in `fs_ctx` reuses that lease instead of acquiring a nested lock.
+        """
+        ctx = _fs_ctx_with_auto_pathlock(path, fs_ctx, auto_pathlock)
+        try:
+            return await run_to_completion(
+                lambda: self._client.append_async(path, data, ctx=ctx)
+            )
+        finally:
+            self._notify_mutation(self._client, "append", path)
+
     async def mkdir(
         self, path: str, mode: str = "755", *, fs_ctx: Dict[str, str] | None = None
     ) -> Dict[str, Any]:

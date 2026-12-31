@@ -262,6 +262,14 @@ class AGFSSyncClientProtocol(Protocol):
         awaits.
         """
 
+    def append_async(
+        self,
+        path: str,
+        data: bytes | bytearray | memoryview,
+        ctx: Dict[str, str] | None = None,
+    ) -> Awaitable[str]:
+        """Append bytes to an existing file without blocking a Python worker thread."""
+
     def mkdir_async(
         self,
         path: str,

@@ -669,6 +669,34 @@ impl FileSystem for S3FileSystem {
                     return Err(err);
                 }
             }
+            WriteFlag::Append => {
+                // S3 objects are immutable; append is read-modify-write with
+                // ETag-guarded writes so concurrent writers cannot lose bytes.
+                const MAX_APPEND_ATTEMPTS: usize = 8;
+                let mut appended = false;
+                for _ in 0..MAX_APPEND_ATTEMPTS {
+                    let Some((current, etag)) = self.client.get_object_with_etag(&key).await?
+                    else {
+                        return Err(Error::NotFound(normalized.clone()));
+                    };
+                    let mut combined = Vec::with_capacity(current.len() + data.len());
+                    combined.extend_from_slice(&current);
+                    combined.extend_from_slice(&data);
+                    if self
+                        .client
+                        .put_object_if_match(&key, bytes::Bytes::from(combined), &etag)
+                        .await?
+                    {
+                        appended = true;
+                        break;
+                    }
+                }
+                if !appended {
+                    return Err(Error::would_block(format!(
+                        "S3 append contention for {key}"
+                    )));
+                }
+            }
             _ => {
                 // S3 always replaces the full object for non-exclusive writes.
                 self.client.put_object(&key, data).await?;
@@ -2442,6 +2470,232 @@ mod tests {
         );
         assert_eq!(matches[0].content, "world");
         assert_eq!(matches[0].line, 2);
+    }
+
+    async fn read_test_http_request(
+        stream: &mut tokio::net::TcpStream,
+    ) -> Option<(
+        String,
+        String,
+        std::collections::HashMap<String, String>,
+        Vec<u8>,
+    )> {
+        use tokio::io::AsyncReadExt;
+
+        let mut buf = Vec::new();
+        let mut chunk = [0u8; 4096];
+        let header_end = loop {
+            let n = stream.read(&mut chunk).await.ok()?;
+            if n == 0 {
+                return None;
+            }
+            buf.extend_from_slice(&chunk[..n]);
+            if let Some(pos) = buf.windows(4).position(|window| window == b"\r\n\r\n") {
+                break pos;
+            }
+        };
+        let head = String::from_utf8_lossy(&buf[..header_end]).to_string();
+        let mut lines = head.split("\r\n");
+        let request_line = lines.next()?;
+        let mut parts = request_line.split_whitespace();
+        let method = parts.next()?.to_string();
+        let target = parts.next()?.to_string();
+        let mut headers = std::collections::HashMap::new();
+        for line in lines {
+            if let Some((name, value)) = line.split_once(':') {
+                headers.insert(name.trim().to_ascii_lowercase(), value.trim().to_string());
+            }
+        }
+        let content_length = headers
+            .get("content-length")
+            .and_then(|value| value.parse::<usize>().ok())
+            .unwrap_or(0);
+        let body_start = header_end + 4;
+        while buf.len() < body_start + content_length {
+            let n = stream.read(&mut chunk).await.ok()?;
+            if n == 0 {
+                break;
+            }
+            buf.extend_from_slice(&chunk[..n]);
+        }
+        let body_end = (body_start + content_length).min(buf.len());
+        Some((method, target, headers, buf[body_start..body_end].to_vec()))
+    }
+
+    async fn append_fixture(prefix: &str, conflict_once: bool) -> S3FileSystem {
+        use crate::core::ConfigValue;
+        use tokio::io::AsyncWriteExt;
+        use tokio::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let endpoint = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            let mut objects: std::collections::HashMap<String, (Vec<u8>, String)> =
+                std::collections::HashMap::new();
+            let mut etag_counter = 0usize;
+            let mut conditional_puts = 0usize;
+            loop {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let Some((method, target, headers, body)) =
+                    read_test_http_request(&mut stream).await
+                else {
+                    continue;
+                };
+                let url = url::Url::parse(&format!("http://localhost{target}")).unwrap();
+                let key = url
+                    .path()
+                    .strip_prefix("/test-bucket/")
+                    .unwrap_or("")
+                    .to_string();
+                let (status, mut response_headers, response_body): (
+                    String,
+                    Vec<(String, String)>,
+                    Vec<u8>,
+                ) = if method == "GET" {
+                    match objects.get(&key) {
+                        Some((stored, etag)) => (
+                            "200 OK".to_string(),
+                            vec![
+                                ("Content-Length".to_string(), stored.len().to_string()),
+                                ("ETag".to_string(), etag.clone()),
+                            ],
+                            stored.clone(),
+                        ),
+                        None => (
+                            "404 Not Found".to_string(),
+                            vec![(
+                                "Content-Length".to_string(),
+                                "<Error><Code>NoSuchKey</Code></Error>".len().to_string(),
+                            )],
+                            b"<Error><Code>NoSuchKey</Code></Error>".to_vec(),
+                        ),
+                    }
+                } else if method == "PUT" {
+                    let if_match = headers.get("if-match").cloned();
+                    let simulate_conflict =
+                        if_match.is_some() && conflict_once && conditional_puts == 0;
+                    conditional_puts += usize::from(if_match.is_some());
+                    let current_etag = objects.get(&key).map(|(_, etag)| etag.clone());
+                    if simulate_conflict {
+                        etag_counter += 1;
+                        objects.insert(
+                            key.clone(),
+                            (b"hello!".to_vec(), format!("\"etag-{etag_counter}\"")),
+                        );
+                        (
+                            "412 Precondition Failed".to_string(),
+                            vec![(
+                                "Content-Length".to_string(),
+                                "<Error><Code>PreconditionFailed</Code></Error>"
+                                    .len()
+                                    .to_string(),
+                            )],
+                            b"<Error><Code>PreconditionFailed</Code></Error>".to_vec(),
+                        )
+                    } else if if_match
+                        .as_ref()
+                        .is_some_and(|value| current_etag.as_deref() != Some(value.as_str()))
+                    {
+                        (
+                            "412 Precondition Failed".to_string(),
+                            vec![(
+                                "Content-Length".to_string(),
+                                "<Error><Code>PreconditionFailed</Code></Error>"
+                                    .len()
+                                    .to_string(),
+                            )],
+                            b"<Error><Code>PreconditionFailed</Code></Error>".to_vec(),
+                        )
+                    } else {
+                        etag_counter += 1;
+                        let etag = format!("\"etag-{etag_counter}\"");
+                        objects.insert(key.clone(), (body, etag.clone()));
+                        (
+                            "200 OK".to_string(),
+                            vec![("ETag".to_string(), etag)],
+                            Vec::new(),
+                        )
+                    }
+                } else {
+                    (
+                        "200 OK".to_string(),
+                        vec![("Content-Length".to_string(), "0".to_string())],
+                        Vec::new(),
+                    )
+                };
+                if !response_headers
+                    .iter()
+                    .any(|(name, _)| name == "Content-Length")
+                {
+                    response_headers.push((
+                        "Content-Length".to_string(),
+                        response_body.len().to_string(),
+                    ));
+                }
+                let mut response = format!("HTTP/1.1 {status}\r\nConnection: close\r\n");
+                for (name, value) in response_headers {
+                    response.push_str(&format!("{name}: {value}\r\n"));
+                }
+                response.push_str("\r\n");
+                stream.write_all(response.as_bytes()).await.unwrap();
+                if !response_body.is_empty() {
+                    stream.write_all(&response_body).await.unwrap();
+                }
+            }
+        });
+        let config = PluginConfig {
+            params: [
+                ("bucket", "test-bucket"),
+                ("endpoint", endpoint.as_str()),
+                ("prefix", prefix),
+                ("access_key_id", "test"),
+                ("secret_access_key", "test"),
+            ]
+            .into_iter()
+            .map(|(key, value)| (key.into(), ConfigValue::String(value.into())))
+            .collect(),
+            ..PluginConfig::default()
+        };
+        S3FileSystem::new(&config).await.unwrap()
+    }
+
+    #[tokio::test]
+    async fn test_s3_append_read_modify_write_and_missing_object() {
+        let fs = append_fixture("append", false).await;
+
+        assert_eq!(
+            fs.write("/file", b"hello", 0, WriteFlag::Create)
+                .await
+                .unwrap(),
+            5
+        );
+        assert_eq!(
+            fs.write("/file", b" world", 0, WriteFlag::Append)
+                .await
+                .unwrap(),
+            6
+        );
+        assert_eq!(fs.read("/file", 0, 0).await.unwrap(), b"hello world");
+        assert!(matches!(
+            fs.write("/missing", b"data", 0, WriteFlag::Append).await,
+            Err(Error::NotFound(path)) if path == "/missing"
+        ));
+    }
+
+    #[tokio::test]
+    async fn test_s3_append_retries_after_etag_conflict() {
+        let fs = append_fixture("append_conflict", true).await;
+
+        fs.write("/file", b"hello", 0, WriteFlag::Create)
+            .await
+            .unwrap();
+        assert_eq!(
+            fs.write("/file", b" world", 0, WriteFlag::Append)
+                .await
+                .unwrap(),
+            6
+        );
+        assert_eq!(fs.read("/file", 0, 0).await.unwrap(), b"hello! world");
     }
 
     #[tokio::test]

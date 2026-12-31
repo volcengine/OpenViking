@@ -2955,6 +2955,38 @@ class _OpsMixin:
         emit_file_change(uri, ctx, "modified" if existed else "added" if existed is False else None)
         await self._notify_post_write(uri, ctx)
 
+    async def append_file_bytes(
+        self,
+        uri: str,
+        content: bytes,
+        ctx: Optional[RequestContext] = None,
+        lease_ref: Dict[str, Any] | None = None,
+        auto_pathlock: bool = True,
+    ) -> None:
+        """Append binary content to an existing file without rewriting its history.
+
+        The optional `lease_ref` reuses an already-held PathLock lease; without
+        one, automatic path locking applies according to `auto_pathlock`.
+        """
+        if not isinstance(content, (bytes, bytearray, memoryview)):
+            raise TypeError("append_file_bytes content must be bytes-like")
+        await self._ensure_access(uri, ctx, action=AclAction.WRITE)
+        path = self._uri_to_path(uri, ctx=ctx)
+        await self._ensure_parent_dirs(path, ctx=ctx, lease_ref=lease_ref)
+
+        existed = await file_exists_before(self, path)
+        try:
+            await self._async_agfs.append(
+                path,
+                content,
+                fs_ctx=self._pathlock_fs_ctx(ctx, lease_ref),
+                auto_pathlock=auto_pathlock,
+            )
+        finally:
+            _invalidate_read_cache(self, uri, ctx)
+        emit_file_change(uri, ctx, "modified" if existed else "added" if existed is False else None)
+        await self._notify_post_write(uri, ctx)
+
     async def append_file(
         self,
         uri: str,

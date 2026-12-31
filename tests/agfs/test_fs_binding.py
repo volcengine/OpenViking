@@ -14,6 +14,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from openviking.pyagfs.exceptions import AGFSNotFoundError
 from openviking.storage import viking_fs
 from openviking.storage.errors import HandoffRecoveryRequired, LockAcquisitionError
 from openviking.storage.pathlock_recovery import adopt_or_reacquire
@@ -55,6 +56,40 @@ class TestVikingFSBindingLocal:
         assert info["isDir"] is False
         with pytest.raises(RuntimeError, match="Streaming not supported"):
             await client.read(path, stream=True)
+
+    async def test_append_async_binding_round_trip_and_snapshot(
+        self, viking_fs_binding_instance
+    ):
+        import gc
+
+        client = viking_fs_binding_instance._async_agfs
+        binding = client._client
+        base = f"/local/default/temp/append_bindings_{uuid.uuid4().hex}"
+        path = f"{base}/file.txt"
+        ctx = {"account_id": "default"}
+
+        await client.ensure_parent_dirs(path)
+        await client.write(path, b"head")
+        assert await client.append(path, b"-tail") == "Appended 5 bytes"
+        assert await client.read(path) == b"head-tail"
+
+        # Immutable bytes append must survive releasing Python references.
+        payload = b"0123456789" * 4096
+        future = binding.append_async(path, payload, ctx=ctx)
+        del payload
+        gc.collect()
+        assert await future == "Appended 40960 bytes"
+        assert await client.read(path) == b"head-tail" + b"0123456789" * 4096
+
+        # Mutable buffers keep call-time snapshot semantics.
+        mutable = bytearray(b"-mutable")
+        future = binding.append_async(path, mutable, ctx=ctx)
+        mutable[:] = b"-changed"
+        assert await future == "Appended 8 bytes"
+        assert (await client.read(path)).endswith(b"-mutable")
+
+        with pytest.raises(AGFSNotFoundError, match="not found"):
+            await client.append(f"{base}/missing.txt", b"x")
 
     async def test_write_async_zero_copy_lifetime_and_mutable_snapshot(
         self, viking_fs_binding_instance

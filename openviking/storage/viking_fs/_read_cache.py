@@ -210,7 +210,7 @@ class ReadContentCache:
         """Invalidate cached bodies after a mutation through AsyncAGFSClient."""
         if not self._enabled:
             return
-        exact = operation in {"write", "rm_file", "cp_file", "_copy_file"}
+        exact = operation in {"write", "append", "rm_file", "cp_file", "_copy_file"}
         for path in paths:
             if exact:
                 self.invalidate(path)
