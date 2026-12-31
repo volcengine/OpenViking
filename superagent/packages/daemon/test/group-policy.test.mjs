@@ -553,6 +553,40 @@ test('duplicate message IDs and ambiguous plain sends cannot resolve to a differ
   assert.equal(host.connectors.calls.length, 0);
 });
 
+test('worker lookup cannot carry a mixed batch past newly enabled group controls', async t => {
+  const { host, inbound, save, call } = fixture(t);
+  const { store, config, actions } = host;
+  const inbox = new MessageInbox({ db: store.db, runtime: { snapshot: () => ({ work: { turnInProgress: true } }) } });
+  const tasks = new TaskManager({ db: store.db, config, inbox, lineFor: row => row.content,
+    executor: { start: () => ({ done: new Promise(() => {}), stop() {} }) } });
+  actions.attachTasks(tasks, { runtime: () => 'codex', supports: () => true });
+  const other = { ...scope, chatId: 'oc_another0123456' };
+  const dm = { chatId: 'oc_direct0123456', chatType: 'p2p', senderId: host.connectors.owner('lark').id };
+  let lookups = 0;
+  actions.resolveWorker = async () => {
+    lookups++;
+    await save({ whitelist: [scope, other] });
+    return { runtime: 'codex' };
+  };
+  const create = async (rows, follows) => {
+    await save({ permissionsEnabled: false, whitelist: [] });
+    return call('task', { action: 'create', trigger_ids: rows.map(row => row.eventId),
+      title: 'Review', ...(follows && { follows }) });
+  };
+  try {
+    await assert.rejects(create([inbound('first'), inbound('other', other)]), { code: 'other_chat' });
+    await assert.rejects(create([inbound('dm', dm), inbound('group')]), { code: 'other_chat' });
+    await assert.rejects(create([inbound('unknown', { tenantKey: 'another' })]), { code: 'group_delegation_denied' });
+    assert.equal((await create([inbound('one'), inbound('two', { threadId: 'thread' })])).data.task_id, 't1');
+    await assert.rejects(create([inbound('foreign', other)], 't1'), { code: 'other_chat' });
+    assert.equal((await create([inbound('follow')], 't1')).data.task_id, 't2');
+    assert.equal(lookups, 6);
+  } finally {
+    tasks.shutdown();
+    inbox.stop();
+  }
+});
+
 test('worker routing and follows survive history cleanup only for the original group', async t => {
   const { host, inbound, save, call } = fixture(t);
   const { store, config, actions } = host;
@@ -818,7 +852,7 @@ async function firstOwnerCard(t, { legacy = false } = {}) {
   })), config.profile, host.actions);
   const receive = () => inbound('firstDM', { chatId, chatType: 'p2p', senderId: owner });
   const reply = (decision_id) => call('reply_message', { decision_id, message_id, markdown: 'ack' });
-  return { host, groupEvent, sent, scope, click, receive, save, reply, db, chatId, inbound, notify };
+  return { host, groupEvent, sent, scope, click, receive, save, reply, db, chatId, inbound, notify, call, message_id };
 }
 
 test('the first owner card is direct before any DM, even when sent with policy off', async t => {
@@ -881,3 +915,51 @@ test('an owner card cannot change audience on conflicting, missing or forged evi
   await deny();
   assert.equal(sent.length, 1);
 });
+
+for (const enabled of [false, true]) {
+  test(`a pre-policy owner card needs independent bot and DM evidence (rules enabled: ${enabled})`, async t => {
+    const { host, click, receive, save, reply, db, chatId, inbound, sent, call, message_id, scope } =
+      await firstOwnerCard(t, { legacy: true });
+    // Main stored only notify and the decision in the journal. The provider
+    // receipt has the chat and message IDs, but does not identify the bot.
+    db.exec("UPDATE cognition_journal SET detail_json = json_remove(detail_json, '$.larkDelivery')");
+    if (enabled) await save();
+    assert.throws(() => click());
+    const first = receive();
+    await assert.rejects(reply(first.eventId), { code: 'unverified_target' });
+    await assert.rejects(call('retract_message', { decision_id: first.eventId, message_id }), { code: 'unverified_target' });
+    const original = inbound('echo', { chatId, chatType: 'p2p', messageId: message_id,
+      messageType: 'interactive', senderType: 'app', senderId: 'ou_bot12345678' });
+    const dm = inbound('laterDM', { chatId, chatType: 'p2p', senderId: first.senderId });
+    const deny = async () => {
+      assert.throws(() => click());
+      await assert.rejects(reply(dm.eventId), { code: 'unverified_target' });
+    };
+    const connector = host.connectors.connector;
+    host.connectors.connector = () => ({ self: { id: 'ou_different1234' } });
+    await deny();
+    host.connectors.connector = connector;
+    assert.throws(() => click({ operator_id: 'ou_unrelated1234' }));
+    for (const sql of [
+      `INSERT INTO outbox(connector, action, idempotency_key, payload_json, caller, status, remote_message_id,
+        result_json, created_at_ms, updated_at_ms) SELECT connector, action, 'duplicate', payload_json, caller,
+        status, remote_message_id, result_json, created_at_ms, updated_at_ms FROM outbox LIMIT 1`,
+      "UPDATE outbox SET status = 'UNCERTAIN'",
+      "UPDATE outbox SET result_json = json_remove(result_json, '$.chat_id')",
+      "UPDATE outbox SET result_json = json_set(result_json, '$.message_id', 'om_other12345678')",
+      "UPDATE outbox SET result_json = json_set(result_json, '$.user_id', 'ou_other12345678')",
+      "UPDATE outbox SET payload_json = json_set(payload_json, '$.user_id', 'ou_other12345678')",
+      "UPDATE lark_cards SET scope_json = json_set(scope_json, '$.conversation.tenant_id', 'other')",
+      "UPDATE connector_events SET sender_type = 'user' WHERE seq = " + original.seq,
+      "UPDATE connector_events SET tenant_key = 'other' WHERE seq = " + dm.seq,
+    ]) {
+      db.exec('SAVEPOINT evidence');
+      try { db.exec(sql); await deny(); } finally { db.exec('ROLLBACK TO evidence; RELEASE evidence'); }
+    }
+    assert.equal(sent.length, 1);
+    assert.equal(click().conversationKey, dm.conversationKey);
+    await reply(dm.eventId);
+    assert.equal(scope().conversation.type, 'group');
+    assert.equal(sent.length, 2);
+  });
+}

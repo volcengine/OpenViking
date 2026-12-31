@@ -30,7 +30,7 @@ import { WORKER_RUNTIMES } from '../worker-executor.mjs';
 import { larkMessageReads } from '../conversation-policy.mjs';
 import { SCAN_TITLE, cleanSubject, scanStartLines, writeSoulSubject } from '../onboarding.mjs';
 import { GROUP_WORK_DENIED, canDelegate, groupAccess, larkGroup, sameGroup } from '../lark-group-access.mjs';
-import { externalRule, guardDelivery, redactExternal, resolveAudience, sameTaskGroup, larkSentScope, larkTarget } from '../governance-policy.mjs';
+import { externalRule, guardDelivery, redactExternal, resolveAudience, sameTaskGroup, larkSentScope, larkTarget, needsOwnerCardCheck } from '../governance-policy.mjs';
 import { RouterToolBudget } from '../router-tool-budget.mjs';
 import { getRuntimeDefinition, staticModelEntries } from '../runtime-catalog.mjs';
 import { sanitizeMemberName } from '../roster.mjs';
@@ -528,18 +528,24 @@ export class ActionService {
       }
       return found[0];
     });
-    const policy = this.config.governance;
-    if (policy) {
-      const events = rows.map(row => resolveAudience(this.store.db, this.store.inboundBySeq(row.seq)));
-      if (events.some(event => !event || !canDelegate(policy, event))) {
-        throw blocked('group_delegation_denied', GROUP_WORK_DENIED);
-      }
-      const group = events.find(larkGroup);
-      if (group && events.some(e => !larkGroup(e) || !sameGroup(group, e))) {
-        throw blocked('other_chat', 'Group work must stay in its original chat.');
-      }
-    }
+    this.requireGroupBatch(rows);
     return [...new Map(rows.map((row) => [row.seq, row])).values()].sort((a, b) => a.seq - b.seq);
+  }
+
+  requireGroupBatch(rows, parent = null) {
+    const policy = this.config.governance;
+    if (!policy) return;
+    const events = rows.map(row => resolveAudience(this.store.db, this.store.inboundBySeq(row.seq)));
+    if (events.some(event => !event || !canDelegate(policy, event))) {
+      throw blocked('group_delegation_denied', GROUP_WORK_DENIED);
+    }
+    const group = events.find(larkGroup);
+    if (group && events.some(e => !larkGroup(e) || !sameGroup(group, e))) {
+      throw blocked('other_chat', 'Group work must stay in its original chat.');
+    }
+    if (group && parent && !this.sameTaskGroup(parent, group)) {
+      throw blocked('other_chat', 'Group work cannot follow another conversation.');
+    }
   }
 
   // Routing an input to a task is the router's decision on it: the turn-end
@@ -609,20 +615,10 @@ export class ActionService {
     if (input.follows && !tasks.get(input.follows)) {
       throw blocked('unknown_task', `No task ${input.follows} to follow. ${NO_ACTION} Use a task ID from task_list or omit follows for independent work.`);
     }
+    // Worker discovery can yield while group controls are enabled or changed.
+    // Recheck the entire batch and its parent against one current snapshot.
+    this.requireGroupBatch(rows, input.follows && tasks.get(input.follows));
     const requester = senderLabel(this.store.inboundBySeq(rows[0].seq));
-    if (this.config.governance) {
-      // The worker lookup above awaited. Check the current policy again.
-      const parent = input.follows && tasks.get(input.follows);
-      for (const row of rows) {
-        const event = resolveAudience(this.store.db, this.store.inboundBySeq(row.seq));
-        if (!event || !canDelegate(this.config.governance, event)) {
-          throw blocked('group_delegation_denied', GROUP_WORK_DENIED);
-        }
-        if (parent && larkGroup(event) && !this.sameTaskGroup(parent, event)) {
-          throw blocked('other_chat', 'Group work cannot follow another conversation.');
-        }
-      }
-    }
     const task = tasks.create({ rows, title: input.title, note: input.note ?? '', reportToOwner: input.report_to_owner === true,
       leads: input.leads ?? '', requester, runtime, parent: input.follows ?? null,
       model: model || null, effort: effort || null, askedRuntime: askedRuntime || null, workerProfile: profile?.id ?? null });
@@ -1808,12 +1804,14 @@ export class ActionService {
     const account = lark && this.connectors.connector?.(connector)?.self?.id;
     const sending = action === 'message.send' || action === 'message.reply';
     let target = null;
-    if (lark && (policy || (account && sending))) {
+    const ownerCard = lark && !policy && ['message.reply', 'message.react', 'message.retract'].includes(action)
+      && needsOwnerCardCheck(this.store, connector, input.message_id, this.config.profile);
+    if (lark && (policy || ownerCard || (account && sending))) {
       const owner = this.connectors.owner?.(connector);
       if (action !== 'message.send' || chatId || input.chat_id) {
         target = larkTarget(this.store, { connector, chatId, action, messageId: input.message_id,
           account, profile: this.config.profile, owner });
-        if (policy && (!target || (action === 'message.send' && input.chat_id !== chatId))) {
+        if ((policy || ownerCard) && (!target || (action === 'message.send' && input.chat_id !== chatId))) {
           throw blocked('unverified_target', 'Cannot verify the destination. No delivery.');
         }
       }

@@ -94,7 +94,7 @@ function registeredCard(store, connector, messageId, profile) {
   let scope;
   try { scope = JSON.parse(row.scope_json); } catch { return false; }
   if (row.profile !== profile || scope?.instance !== connector || !scope.conversation) return false;
-  return { ...scope.conversation, recipient: scope.recipient };
+  return { ...scope.conversation, recipient: scope.recipient, threadRootId: scope.threadRootId };
 }
 
 // Owner notices are addressed by user ID. Route subsequent actions by the
@@ -130,10 +130,21 @@ function sentMessages(store, connector, messageId) {
         chat_id: row.chat_id, status: row.status, action: row.action, content_type: payload.content?.type,
         recipient: payload.user_id, requested: payload.chat_id, parent: payload.message_id,
         delivered_id: receipt.message_id, destination: receipt.chat_id,
+        receiptRecipient: receipt.user_id, receiptThread: receipt.thread_id,
         notify: journal.notify, proof: journal.larkDelivery,
       };
     });
   } catch { return null; }
+}
+
+// A first-contact owner card can be marked as a group in older databases.
+// Its delivery must be verifiable even when group controls are switched off.
+export function needsOwnerCardCheck(store, connector, messageId, profile) {
+  const card = registeredCard(store, connector, messageId, profile);
+  if (card === false || card?.recipient) return true;
+  if (card?.type !== 'group') return false;
+  const sent = sentMessages(store, connector, messageId);
+  return !sent || sent.some(row => row.recipient || row.notify === 'owner');
 }
 
 // Older user-addressed cards were registered as groups before the first DM.
@@ -180,7 +191,14 @@ function sentTarget(store, { connector, chatId, messageId, account, profile, own
     target = chatTarget(store, connector, chatId);
     if (target === false || (target && (target.chatType !== 'p2p' || target.senderId !== row.recipient))) return null;
     if (card?.type === 'group') {
-      if (!proof || card.thread_id || row.chat_id != null || !target || target.senderType !== 'user') return null;
+      if (card.thread_id || card.threadRootId || row.chat_id != null || !target || target.senderType !== 'user'
+          || row.receiptThread || (row.receiptRecipient != null && row.receiptRecipient !== row.recipient)) return null;
+      // Old notify_owner receipts contain the destination but no sender ID.
+      // Only an independently recorded copy of this exact bot card can stand
+      // in for the missing proof. The owner DM below must agree on its scope.
+      if (!proof && (proof !== undefined || !knownAccount || account === 'bot'
+          || original?.messageType !== 'interactive' || !['app', 'bot'].includes(original.senderType)
+          || original.threadId || !sameGroup(original, target) || card.tenant_id !== target.tenantKey)) return null;
       card = { ...card, type: 'p2p' };
     }
     target ??= { connectorInstance: connector, chatId, chatType: 'p2p', tenantKey: card?.tenant_id ?? null };
