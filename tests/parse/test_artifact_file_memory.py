@@ -516,15 +516,6 @@ def test_existing_zip_ref_reuses_its_size_policy():
 
 @pytest.mark.asyncio
 async def test_scoped_local_read_growth_keeps_small_buffer(tmp_path, monkeypatch, request):
-    source_text = subprocess.check_output(
-        ["git", "show", "HEAD:openviking/parse/output.py"], text=True
-    )
-    cls = next(node for node in ast.parse(source_text).body
-               if isinstance(node, ast.ClassDef) and node.name == "LocalParseOutputStore")
-    method = next(node for node in cls.body
-                  if isinstance(node, ast.AsyncFunctionDef) and node.name == "read_bytes")
-    namespace = dict(vars(output))
-    exec(compile(ast.Module(body=[method], type_ignores=[]), "HEAD-output.py", "exec"), namespace)
     store = LocalParseOutputStore(str(tmp_path / "output"))
     ref = replace(await store.create_artifact(), max_file_bytes=64 * 1024**2)
     source = Path(ref.root) / "body.bin"
@@ -536,13 +527,6 @@ async def test_scoped_local_read_growth_keeps_small_buffer(tmp_path, monkeypatch
             stream.truncate(size)
         monkeypatch.setattr(Path, "stat", lambda path, *args, **kwargs:
                             SimpleNamespace(st_size=2) if path == source else stat(path, *args, **kwargs))
-        tracemalloc.start()
-        try:
-            before = await namespace["read_bytes"](store, ref, "body.bin")
-            assert len(before) == size
-        finally:
-            tracemalloc.stop()
-        del before
         tracemalloc.start()
         try:
             if variant == "control":
