@@ -1702,8 +1702,29 @@ html.kbd-nav .log-list:focus-visible { outline: 2px solid color-mix(in srgb, var
 .gov-identity:has([hidden]) { grid-template-columns: minmax(0, 1fr); }
 .gov-stack, .gov-source, .gov-source label { display: flex; flex-direction: column; flex: 1; min-height: 0; gap: var(--gov-gap); }
 .gov-stack { min-height: min-content; }
-.gov-stack > label { flex: none; }
-.gov-stack > label > textarea { height: 120px; resize: none; }
+.gov-stack > label, .gov-replies { flex: none; }
+.gov-replies { display: grid; gap: 5px; min-width: 0; }
+.gov-replies > .gov-line { flex-wrap: wrap; font-size: var(--type-label); font-weight: 500; }
+.gov-stack textarea { resize: none; field-sizing: content; }
+.gov-stack > label > textarea { min-height: 76px; max-height: 96px; }
+.gov-reply-fields {
+  --chat-lines: 3; --general-lines: 6;
+  border: 1px solid var(--gov-line); border-radius: 7px; background: var(--conv-canvas);
+}
+.gov-reply-fields label {
+  display: flex; flex-direction: row; align-items: stretch; gap: 0; padding-block: 6px;
+}
+.gov-reply-fields label + label { border-top: 1px solid var(--line); }
+.gov-reply-fields label > span {
+  flex: none; width: 6em; padding-left: 10px; line-height: 20px; color: var(--muted);
+}
+.gov-reply-fields label:focus-within > span { color: var(--conv-accent-text); }
+.gov-fields .gov-reply-fields textarea {
+  min-height: 1lh; max-height: calc(var(--chat-lines) * 1lh); flex: 1;
+  border: 0; padding-block: 0; scrollbar-width: thin; background: transparent;
+}
+.gov-fields .gov-reply-fields label:last-child textarea { max-height: calc(var(--general-lines) * 1lh); }
+.gov-editor .gov-reply-fields textarea:focus-visible { outline-offset: 1px; }
 .gov-fields .gov-source textarea { flex: 1; min-height: 260px; resize: none; font-family: var(--mono, monospace); line-height: 1.6; }
 .gov-rule-head { flex: none; padding-top: var(--gov-gap); border-top: 1px solid var(--line); }
 .gov-count { padding: 0 7px; line-height: 21px; color: var(--muted); background: var(--surface-inset); font-size: 12px; border-radius: 6px; font-weight: 550; }
@@ -1933,7 +1954,8 @@ nav.instance-settings-tabs a:focus-visible { outline: 2px solid var(--conv-accen
 @media (min-width: 971px) and (max-width: 1160px) {
   .gov-layout { --gov-inset: 12px; grid-template-columns: minmax(0, 1fr) minmax(386px, 1fr); }
   .gov-policy .gov-option { padding-inline: 7px; }
-  .gov-stack > label > textarea { height: 156px; }
+  .gov-line.gov-persona-foot { flex-wrap: nowrap; }
+  .gov-persona-foot .btn[data-save] { padding-inline: 10px; }
 }
 @media (max-width: 970px) {
   .gov-layout { display: block; height: auto; --gov-gap: 16px; }
@@ -1941,7 +1963,9 @@ nav.instance-settings-tabs a:focus-visible { outline: 2px solid var(--conv-accen
   .gov-editor { height: auto; }
   .gov-policy { border-left: 0; border-top: 1px solid var(--line); }
   .gov-rules { flex: none; height: 330px; }
-  .gov-stack > label > textarea { height: 156px; }
+  .gov-stack > label > textarea { max-height: 156px; }
+  .gov-reply-fields { --chat-lines: 8; --general-lines: 12; }
+  .gov-fields .gov-reply-fields textarea { min-height: 2lh; }
   .page-head .gov-actions { gap: 8px; flex-wrap: wrap; }
 }
 @media (max-width: 760px) {
@@ -1962,16 +1986,32 @@ nav.instance-settings-tabs a:focus-visible { outline: 2px solid var(--conv-accen
   .gov-identity { grid-template-columns: minmax(0, 1fr); gap: 9px; }
   .gov-layout { --gov-inset: 13px; }
   .gov-limits { gap: 6px; }
-  .gov-stack > label > textarea { height: 188px; }
+  .gov-stack > label > textarea { max-height: 196px; }
+  .gov-reply-fields label { flex-direction: column; gap: 4px; }
+  .gov-reply-fields label > span { width: auto; }
+  .gov-fields .gov-reply-fields textarea { flex: none; }
   .gov-rule { gap: 6px; }
   .gov-dialog > footer .btn { padding-inline: 8px; }
 }
-@media (min-width: 1161px) and (max-width: 1240px) {
-  .gov-stack > label > textarea { height: 138px; }
+@media (min-width: 971px) and (min-height: 1000px) {
+  .gov-reply-fields { --chat-lines: 4; --general-lines: 8; }
 }
-@media (min-width: 971px) and (max-height: 760px) {
-  /* Share the remaining space between both text areas above the scrollable rules. */
-  .gov-stack > label > textarea { height: clamp(76px, 50vh - 225px, 120px); }
+@media (min-width: 971px) and (max-height: 939px) {
+  .gov-reply-fields { --general-lines: 4; }
+  .gov-reply-fields label { padding-block: 4px; }
+  .gov-fields .gov-reply-fields textarea, .gov-reply-fields label > span { line-height: 18px; }
+}
+@media (min-width: 971px) and (max-height: 800px) {
+  .gov-reply-fields { --general-lines: 3; }
+}
+@media (min-width: 971px) and (max-height: 759px) {
+  .gov-stack > label > textarea { min-height: 56px; max-height: 76px; }
+  .gov-reply-fields { --chat-lines: 2; --general-lines: 2; }
+}
+@media (min-width: 971px) and (max-height: 659px) {
+  .gov-stack > label > textarea { max-height: 56px; }
+  .gov-reply-fields { --chat-lines: 1; }
+  .gov-persona-foot { padding-top: 6px; }
 }
 @media (min-width: 971px) and (max-height: 690px), (min-width: 971px) and (max-width: 1100px) and (max-height: 800px) {
   .gov-policy > section + section { padding-top: 7px; }
@@ -1981,7 +2021,6 @@ nav.instance-settings-tabs a:focus-visible { outline: 2px solid var(--conv-accen
   .gov-layout { --gov-gap: 7px; }
 }
 @media (max-width: 360px) {
-  .gov-stack > label > textarea { height: 223px; }
   .gov-editor .gov-modes .btn { padding-inline: 7px; }
 }
 

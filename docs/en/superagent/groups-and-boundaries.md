@@ -50,7 +50,7 @@ Each quiet, unmatched batch makes one small-model call carrying up to the newest
 
 Sign in on the instance host with **Instance settings → Persona & chats**. The editor keeps the current SOUL source. A saved persona loads when the Router is idle. The Router tool limit, group behavior and judge have separate save actions.
 
-In the structured form, keep **Writing style** for short tags. Use **Reply and communication guidelines** for multiline instructions, with optional headings such as `### Direct chats` and `### Group chats`. Saving an empty field removes that section. If the form cannot reproduce the document exactly, the editor opens the **SOUL.md** source for direct editing.
+In the structured form, keep **Writing style** for short tags. Under **Reply guidelines**, enter plain text in **Direct chat**, **Group chat** and **General**, one instruction per line. Saving the persona adds the headings and bullets automatically. Clear one group to remove just that group, or clear all three to omit the section. Edit custom formatting directly in **SOUL.md**.
 
 Choose a custom API, a Pi model, or follow the current Router on a supported Pi runtime. An unsupported runtime cannot receive messages for classification. Configuring a judge does not enable smart listening. Choose the smart level separately. Per-chat overrides keep priority.
 

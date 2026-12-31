@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { createConsoleClient } from '../console/client.js';
-import { editRules, judgeRuntime, personaSavePlan, watchApplication } from '../console/governance.js';
+import { editRules, judgeRuntime, personaSavePlan, replyDraft, watchApplication } from '../console/governance.js';
 
 test('persona editor is a settings tab with a memory shortcut on writable local sources', async () => {
   const read = (file) => readFile(new URL('../console/' + file, import.meta.url), 'utf8');
@@ -61,6 +61,51 @@ test('the per-rule length limit never truncates a paste or accepts a partial bat
     assert.ok(result.error);
     assert.equal(result.rules, undefined);
   }
+});
+
+test('reply drafts show plain text, omit empty groups and keep the other drafts across edits', () => {
+  const draft = replyDraft();
+  assert.deepEqual(draft.values, ['', '', '']);
+  assert.equal(draft.format(draft.values), '');
+  draft.values[2] = 'Share verified results.';
+  draft.values[0] = '简短回复。\n有疑问先问。';
+  const initial = '### 私聊\n- 简短回复。\n- 有疑问先问。\n\n### 通用原则\n- Share verified results.';
+  assert.equal(draft.format(draft.values), initial);
+  assert.deepEqual(replyDraft(initial).values, draft.values);
+  draft.values[1] = 'Only when addressed.';
+  const all = replyDraft(draft.format(draft.values));
+  assert.deepEqual(all.values, draft.values);
+  all.values[1] = '';
+  assert.equal(all.format(all.values), initial);
+  all.values.fill('');
+  assert.equal(all.format(all.values), '');
+});
+
+test('untouched guidelines round-trip exactly and custom sections stay in the source editor', () => {
+  const original = '### Group chats\nAsk first.  \n\n### 私聊\n- 一条\n- 二条';
+  const draft = replyDraft(original);
+  assert.deepEqual(draft.values, ['一条\n二条', 'Ask first.  ', '']);
+  assert.equal(draft.format(draft.values), original);
+  draft.values[0] = '三条';
+  assert.equal(draft.format(draft.values), '### Group chats\nAsk first.  \n\n### 私聊\n- 三条');
+  const plain = replyDraft('Keep / this.\n\nAnother paragraph.');
+  assert.deepEqual(plain.values, ['', '', 'Keep / this.\n\nAnother paragraph.']);
+  assert.equal(plain.format(plain.values), plain.values[2]);
+  assert.equal(plain.format(['Ask first.', '', plain.values[2]]),
+    '### 私聊\n- Ask first.\n\n### 通用原则\nKeep / this.\n\nAnother paragraph.');
+  for (const value of ['### 私聊\nA\n\n### 私聊\nB', '### 群聊\nA\n### 私聊\nB',
+    '### Other\nA', 'Intro\n\n### 私聊\nB', '### 私聊\n- A\n  - nested', '### 私聊\n- ']) {
+    assert.equal(replyDraft(value), null);
+  }
+});
+
+test('plain text cannot inject a heading and the total byte limit includes all groups', () => {
+  const draft = replyDraft();
+  draft.values[0] = '## Title\n\n### 群聊\nPlain text';
+  draft.values[1] = '短句';
+  assert.deepEqual(replyDraft(draft.format(draft.values)).values, draft.values);
+  draft.values[2] = '界'.repeat(16384);
+  assert.ok(editRules([], 0, 'One', { ...form, replyGuidance: draft.format(draft.values) }).error);
 });
 
 test('check the complete form in UTF-8 including headings and existing rules at the 48 KiB boundary', () => {

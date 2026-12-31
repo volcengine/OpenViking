@@ -173,26 +173,81 @@ export function personaSavePlan(savedMode, view, { formChanged, sourceChanged })
   };
 }
 
+const replyTitles = ['私聊', '群聊', '通用原则'];
+const englishTitles = ['Direct chats', 'Group chats', 'General principles'];
+
+// Only unpack known, unambiguous sections. A role-only edit must preserve
+// spelling, spacing, order and any existing unbulleted paragraphs verbatim.
+export function replyDraft(source = '') {
+  const sections = new Map();
+  for (const block of source ? source.split(/\n\n(?=### )/) : []) {
+    const heading = /^### ([^\n]+)\n/.exec(block);
+    if (!heading && block !== source) return null;
+    const title = heading?.[1] ?? '通用原则';
+    const index = replyTitles.findIndex((name, i) => name === title || englishTitles[i] === title);
+    const body = heading ? block.slice(heading[0].length) : block;
+    if (index < 0 || sections.has(index) || !body.trim() || /^ {0,3}#{1,6}(?:[ \t]|$)/m.test(body)) return null;
+    const lines = body.split('\n');
+    const listed = lines.every(line => !line || line.startsWith('- '));
+    if (!listed && /^ {0,3}[-*+] /m.test(body)) return null;
+    const plain = listed ? lines.map(line => line.slice(2)).join('\n') : body;
+    if (!plain.trim()) return null;
+    sections.set(index, { title, body, plain });
+  }
+  const initial = replyTitles.map((_, i) => sections.get(i)?.plain ?? '');
+  function format(values) {
+    if (values.every((value, i) => value === initial[i])) return source;
+    const order = [...sections.keys()];
+    for (const i of values.keys()) {
+      if (!sections.has(i)) order.splice(order.filter(j => j < i).length, 0, i);
+    }
+    return order.filter(i => values[i].trim()).map(i => {
+      const old = sections.get(i);
+      const body = old && values[i] === old.plain ? old.body
+        : values[i].split('\n').map(line => line ? '- ' + line : '').join('\n');
+      return '### ' + (old?.title ?? replyTitles[i]) + '\n' + body;
+    }).join('\n\n');
+  }
+  return { values: initial.slice(), format };
+}
+
+function replyEditor(source, showSource) {
+  const title = t("回复与沟通策略");
+  const draft = replyDraft(source);
+  if (!draft) {
+    return {
+      node: h('div', { class: 'gov-line' }, title, button(t("在 SOUL.md 中编辑自定义策略"), showSource)),
+      value: () => source,
+    };
+  }
+  const labels = [t("私聊"), t("群聊"), t("通用原则")];
+  const inputs = draft.values.map((value, i) => area(value, i === 2 ? 5 : 3));
+  return {
+    node: h('div', { class: 'gov-replies', role: 'group', 'aria-label': title },
+      h('div', { class: 'gov-line' }, title, hint(t("每行一条"))),
+      h('div', { class: 'gov-reply-fields' }, inputs.map((control, i) =>
+        field(h('span', {}, labels[i]), control)))),
+    value: () => draft.format(inputs.map(input => input.value)), inputs,
+  };
+}
+
 function personaFields(data, changed, modal) {
   const name = input(data.displayName, { required: true, maxlength: 40 });
-  const role = area(data.role, 4, { maxlength: 8192 });
+  const role = area(data.role, 3, { maxlength: 8192 });
   const tags = input(data.styleTags.join('，'), { title: t("用逗号分隔多个标签"), placeholder: t("用逗号分隔多个标签") });
-  const replies = area(data.replyGuidance ?? '', 5, {
-    placeholder: t("可用 ### 私聊、### 群聊分段。留空则省略本节。"),
-  });
+  const replies = replyEditor(data.replyGuidance, () => setMode('markdown'));
   const markdown = area(data.soulMarkdown, 15, { spellcheck: 'false', class: 'mono' });
   // Preserve source bytes on policy-only edits, including CRLF normalized by the textarea.
   const originalText = markdown.value;
   const form = () => ({
     role: role.value.trim(),
-    replyGuidance: replies.value,
+    replyGuidance: replies.value(),
     styleTags: tags.value === data.styleTags.join('，') ? data.styleTags : split(tags.value, /[,，\n]/),
   });
   const fields = () => ({ displayName: name.value.trim(), ...form() });
   const rules = ruleEditor(data.standingRules, changed, modal, fields);
   const tagField = field(t("表达风格"), tags);
-  const structured = h('div', { class: 'gov-stack' }, field(t("角色定位"), role),
-    field(t("回复与沟通策略"), replies), rules.nodes);
+  const structured = h('div', { class: 'gov-stack' }, field(t("角色定位"), role), replies.node, rules.nodes);
   const raw = h('div', { class: 'gov-source' }, field(t("SOUL.md 原文"), markdown));
   let view = data.mode;
   const formButton = button(t("结构化表单"), () => setMode('form'));
@@ -231,11 +286,11 @@ function personaFields(data, changed, modal) {
     confirmMode() {
       const { mode, discardForm, replaceSource } = plan();
       if (mode === 'form') {
-        const invalid = [role, replies].find(control => /^ {0,3}#{1,2}(?:[ \t]|$)/m.test(control.value));
+        const invalid = /^ {0,3}#{1,2}(?:[ \t]|$)/m.test(role.value);
         if (invalid || formTooLarge(fields(), rules.values())) {
-          const control = invalid ?? replies;
+          const control = invalid ? role : replies.inputs?.find(input => input.value !== input.defaultValue) ?? role;
           control.setCustomValidity(invalid
-            ? t("小标题请用 ### 或更低级别。要编辑完整章节，请切换到 SOUL.md。")
+            ? t("角色定位只需填写正文。要编辑章节，请切换到 SOUL.md。")
             : t("人设全文超过 48 KiB，请缩短内容后重试。"));
           control.reportValidity();
           control.setCustomValidity('');
@@ -258,7 +313,7 @@ function personaFields(data, changed, modal) {
         }),
       };
     },
-    draft: () => [name.value, role.value, tags.value, replies.value, rules.values(), markdown.value],
+    draft: () => [name.value, role.value, tags.value, replies.value(), rules.values(), markdown.value],
   };
 }
 
