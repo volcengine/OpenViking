@@ -18,13 +18,13 @@ use crate::core::{
 #[derive(Clone)]
 struct KVEntry {
     /// Value (file content)
-    value: Vec<u8>,
+    value: bytes::Bytes,
     /// Last modification time
     mod_time: SystemTime,
 }
 
 impl KVEntry {
-    fn new(value: Vec<u8>) -> Self {
+    fn new(value: bytes::Bytes) -> Self {
         Self {
             value,
             mod_time: SystemTime::now(),
@@ -102,7 +102,7 @@ impl FileSystem for KVFileSystem {
             return Err(Error::already_exists(path));
         }
 
-        store.insert(key, KVEntry::new(Vec::new()));
+        store.insert(key, KVEntry::new(bytes::Bytes::new()));
         Ok(())
     }
 
@@ -117,7 +117,7 @@ impl FileSystem for KVFileSystem {
         }
 
         // Mark as directory by using empty value
-        store.insert(key, KVEntry::new(Vec::new()));
+        store.insert(key, KVEntry::new(bytes::Bytes::new()));
         Ok(())
     }
 
@@ -182,7 +182,19 @@ impl FileSystem for KVFileSystem {
     }
 
     async fn write(&self, path: &str, data: &[u8], offset: u64, flags: WriteFlag) -> Result<u64> {
+        self.write_owned(path, bytes::Bytes::copy_from_slice(data), offset, flags)
+            .await
+    }
+
+    async fn write_owned(
+        &self,
+        path: &str,
+        data: bytes::Bytes,
+        offset: u64,
+        flags: WriteFlag,
+    ) -> Result<u64> {
         let key = Self::path_to_key(path);
+        let data_len = data.len();
         let mut store = self.store.write().await;
 
         match store.get_mut(&key) {
@@ -191,32 +203,37 @@ impl FileSystem for KVFileSystem {
 
                 match flags {
                     WriteFlag::Create | WriteFlag::Truncate => {
-                        entry.value = data.to_vec();
+                        entry.value = data;
                     }
                     WriteFlag::CreateNew => {
                         return Err(Error::AlreadyExists(key));
                     }
                     WriteFlag::Append => {
-                        entry.value.extend_from_slice(data);
+                        // Bytes is immutable/refcounted; appending requires a new buffer.
+                        let mut merged = entry.value.to_vec();
+                        merged.extend_from_slice(&data);
+                        entry.value = bytes::Bytes::from(merged);
                     }
                     WriteFlag::None => {
                         let offset = offset as usize;
-                        let end = offset + data.len();
+                        let end = offset + data_len;
+                        let mut updated = entry.value.to_vec();
 
-                        if end > entry.value.len() {
-                            entry.value.resize(end, 0);
+                        if end > updated.len() {
+                            updated.resize(end, 0);
                         }
 
-                        entry.value[offset..end].copy_from_slice(data);
+                        updated[offset..end].copy_from_slice(&data);
+                        entry.value = bytes::Bytes::from(updated);
                     }
                 }
 
-                Ok(data.len() as u64)
+                Ok(data_len as u64)
             }
             None => {
                 if matches!(flags, WriteFlag::Create | WriteFlag::CreateNew) {
-                    store.insert(key, KVEntry::new(data.to_vec()));
-                    Ok(data.len() as u64)
+                    store.insert(key, KVEntry::new(data));
+                    Ok(data_len as u64)
                 } else {
                     Err(Error::not_found(path))
                 }
@@ -234,8 +251,8 @@ impl FileSystem for KVFileSystem {
         let mut store = self.store.write().await;
 
         match store.get_mut(&key) {
-            Some(entry) if entry.value.as_slice() == expected => {
-                entry.value = new_data.to_vec();
+            Some(entry) if entry.value.as_ref() == expected => {
+                entry.value = bytes::Bytes::copy_from_slice(new_data);
                 entry.touch();
                 Ok(true)
             }
@@ -248,7 +265,7 @@ impl FileSystem for KVFileSystem {
         let mut store = self.store.write().await;
 
         match store.get(&key) {
-            Some(entry) if entry.value.as_slice() == expected => {
+            Some(entry) if entry.value.as_ref() == expected => {
                 store.remove(&key);
                 Ok(true)
             }
@@ -395,7 +412,14 @@ impl FileSystem for KVFileSystem {
 
         match store.get_mut(&key) {
             Some(entry) => {
-                entry.value.resize(size as usize, 0);
+                let target = size as usize;
+                if target <= entry.value.len() {
+                    entry.value = entry.value.slice(0..target);
+                } else {
+                    let mut resized = entry.value.to_vec();
+                    resized.resize(target, 0);
+                    entry.value = bytes::Bytes::from(resized);
+                }
                 entry.touch();
                 Ok(())
             }

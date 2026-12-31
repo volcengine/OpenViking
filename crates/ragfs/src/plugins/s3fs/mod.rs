@@ -517,7 +517,7 @@ impl FileSystem for S3FileSystem {
         }
 
         // Create empty file
-        self.client.put_object(&key, Vec::new()).await?;
+        self.client.put_object(&key, bytes::Bytes::new()).await?;
 
         // Invalidate caches
         self.invalidate_created_path(&normalized).await;
@@ -644,17 +644,25 @@ impl FileSystem for S3FileSystem {
         }
     }
 
-    async fn write(&self, path: &str, data: &[u8], _offset: u64, flags: WriteFlag) -> Result<u64> {
+    async fn write(&self, path: &str, data: &[u8], offset: u64, flags: WriteFlag) -> Result<u64> {
+        self.write_owned(path, bytes::Bytes::copy_from_slice(data), offset, flags)
+            .await
+    }
+
+    async fn write_owned(
+        &self,
+        path: &str,
+        data: bytes::Bytes,
+        _offset: u64,
+        flags: WriteFlag,
+    ) -> Result<u64> {
         let normalized = Self::normalize_path(path);
         let key = self.client.build_key(&normalized);
+        let data_len = data.len();
 
         match flags {
             WriteFlag::CreateNew => {
-                if let Err(err) = self
-                    .client
-                    .put_object_create_new(&key, data.to_vec())
-                    .await
-                {
+                if let Err(err) = self.client.put_object_create_new(&key, data).await {
                     if matches!(err, Error::AlreadyExists(_)) {
                         self.invalidate_created_path(&normalized).await;
                     }
@@ -663,14 +671,14 @@ impl FileSystem for S3FileSystem {
             }
             _ => {
                 // S3 always replaces the full object for non-exclusive writes.
-                self.client.put_object(&key, data.to_vec()).await?;
+                self.client.put_object(&key, data).await?;
             }
         }
 
         // Invalidate caches
         self.invalidate_created_path(&normalized).await;
 
-        Ok(data.len() as u64)
+        Ok(data_len as u64)
     }
 
     async fn compare_and_write(
@@ -689,7 +697,7 @@ impl FileSystem for S3FileSystem {
         }
         let changed = self
             .client
-            .put_object_if_match(&key, new_data.to_vec(), &etag)
+            .put_object_if_match(&key, bytes::Bytes::copy_from_slice(new_data), &etag)
             .await?;
         if changed {
             self.invalidate_created_path(&normalized).await;
@@ -979,7 +987,7 @@ impl FileSystem for S3FileSystem {
         data.resize(size as usize, 0);
 
         // Write back
-        self.client.put_object(&key, data).await?;
+        self.client.put_object(&key, bytes::Bytes::from(data)).await?;
 
         self.stat_cache.invalidate(&normalized).await;
 
@@ -2062,7 +2070,10 @@ mod tests {
         assert!(fs.stat("/history/a1").await.unwrap().is_dir);
 
         assert!(matches!(fs.stat("/history/a2").await, Err(Error::NotFound(_))));
-        fs.client.put_object(&fs.client.build_key("/history/a2/msg"), Vec::new()).await.unwrap();
+        fs.client
+            .put_object(&fs.client.build_key("/history/a2/msg"), bytes::Bytes::new())
+            .await
+            .unwrap();
         assert!(matches!(fs.mkdir("/history/a2", 0o755).await, Err(Error::AlreadyExists(_))));
         assert!(fs.stat("/history/a2").await.unwrap().is_dir);
     }

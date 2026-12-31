@@ -128,24 +128,25 @@ impl RAGFSBindingClient {
     ///
     /// Args:
     ///     path: File path
-    ///     data: File content as bytes
+    ///     data: File content as bytes-like object. Immutable `bytes` payloads
+    ///         are handed to Rust without copying; mutable buffers are copied.
     ///     ctx: Optional FsContext dict (e.g. {"account_id": ...})
     #[pyo3(signature = (path, data, max_retries=3, ctx=None))]
     fn write_async<'py>(
         &self,
         py: Python<'py>,
         path: String,
-        data: Vec<u8>,
+        data: &Bound<'_, PyAny>,
         max_retries: i32,
         ctx: Option<HashMap<String, String>>,
     ) -> PyResult<Bound<'py, PyAny>> {
         let _ = max_retries; // not applicable for local binding
+        let data = extract_write_bytes(data)?;
         self.write_hooks
-            .check(&path, &data)
+            .check(&path, data.as_ref())
             .map_err(|error| global_policy::write_hook_error(py, error))?;
         let fs_ctx = build_fs_context(ctx);
         let top = self.top.clone();
-        let data = bytes::Bytes::from(data);
         let len = data.len();
         let fut = FS_CTX.scope(fs_ctx, async move {
             top.write_owned(&path, data, 0, WriteFlag::Create).await?;

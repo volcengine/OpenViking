@@ -711,7 +711,7 @@ impl S3Client {
     }
 
     /// Upload an object
-    pub async fn put_object(&self, key: &str, data: Vec<u8>) -> Result<()> {
+    pub async fn put_object(&self, key: &str, data: bytes::Bytes) -> Result<()> {
         let mut request = self
             .client
             .put_object()
@@ -737,7 +737,7 @@ impl S3Client {
     }
 
     /// Upload an object only when the key does not already exist.
-    pub async fn put_object_create_new(&self, key: &str, data: Vec<u8>) -> Result<()> {
+    pub async fn put_object_create_new(&self, key: &str, data: bytes::Bytes) -> Result<()> {
         let mut request = self
             .client
             .put_object()
@@ -768,7 +768,7 @@ impl S3Client {
     }
 
     /// Upload an object only when its ETag still matches `etag`.
-    pub async fn put_object_if_match(&self, key: &str, data: Vec<u8>, etag: &str) -> Result<bool> {
+    pub async fn put_object_if_match(&self, key: &str, data: bytes::Bytes, etag: &str) -> Result<bool> {
         let mut request = self
             .client
             .put_object()
@@ -1263,7 +1263,7 @@ impl S3Client {
                 format!("{}/", dir_key)
             };
 
-            self.put_object(&key, data).await?;
+            self.put_object(&key, bytes::Bytes::from(data)).await?;
         }
         Ok(())
     }

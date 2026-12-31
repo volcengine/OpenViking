@@ -344,14 +344,25 @@ impl FileSystem for SQLFileSystem {
     }
 
     async fn write(&self, path: &str, data: &[u8], offset: u64, flags: WriteFlag) -> Result<u64> {
+        self.write_owned(path, bytes::Bytes::copy_from_slice(data), offset, flags)
+            .await
+    }
+
+    async fn write_owned(
+        &self,
+        path: &str,
+        data: bytes::Bytes,
+        offset: u64,
+        flags: WriteFlag,
+    ) -> Result<u64> {
         let normalized = Self::normalize_path(path);
+        let data_len = data.len();
 
         // Check file size limit
-        if data.len() > MAX_FILE_SIZE {
+        if data_len > MAX_FILE_SIZE {
             return Err(Error::invalid_operation(format!(
                 "file size exceeds maximum limit of {}MB (got {} bytes)",
-                MAX_FILE_SIZE_MB,
-                data.len()
+                MAX_FILE_SIZE_MB, data_len
             )));
         }
 
@@ -363,7 +374,6 @@ impl FileSystem for SQLFileSystem {
         }
 
         let normalized_for_db = normalized.clone();
-        let data_owned = data.to_vec();
         let created_new = self
             .run_blocking_db(move |backend| {
                 let exists = backend.path_exists(&normalized_for_db)?;
@@ -378,7 +388,7 @@ impl FileSystem for SQLFileSystem {
                         return Err(Error::AlreadyExists(normalized_for_db.clone()));
                     }
 
-                    backend.update_file(&normalized_for_db, &data_owned)?;
+                    backend.update_file(&normalized_for_db, &data)?;
                     Ok(false)
                 } else {
                     if !matches!(flags, WriteFlag::Create | WriteFlag::CreateNew) {
@@ -390,7 +400,7 @@ impl FileSystem for SQLFileSystem {
                         return Err(Error::not_found(&parent));
                     }
 
-                    backend.create_file(&normalized_for_db, 0o644, &data_owned)?;
+                    backend.create_file(&normalized_for_db, 0o644, &data)?;
                     Ok(true)
                 }
             })
@@ -400,7 +410,7 @@ impl FileSystem for SQLFileSystem {
             self.cache.invalidate_parent(&normalized).await;
         }
 
-        Ok(data.len() as u64)
+        Ok(data_len as u64)
     }
 
     async fn compare_and_write(
