@@ -37,7 +37,7 @@ for (const [before, after, label] of [
         : ok({ isDir: false, access: permission }),
     );
     const view = await mount(
-      tree(fetch, { defaultUri: file, defaultExpandedUri: URI }),
+      tree(fetch, { defaultUri: file, defaultExpansion: URI }),
     );
     try {
       assert.equal(
@@ -73,7 +73,7 @@ test('a later refresh ignores the previous permission response for the same file
     return ok({ isDir: false, access: phase === 0 ? 'write' : 'read' });
   });
   const view = await mount(
-    tree(fetch, { defaultUri: file, defaultExpandedUri: URI }),
+    tree(fetch, { defaultUri: file, defaultExpansion: URI }),
   );
   try {
     phase = 1;
@@ -108,14 +108,15 @@ test('refresh cancels an older manager probe before it can restore access', asyn
   let phase = 0;
   let signal;
   const pending = deferred();
-  const resolvePermission = async (_uri, context) => {
+  const fetch = fixture((call) => {
+    if (!call.path.endsWith('/fs/stat')) return undefined;
     if (phase === 1) {
-      signal = context.requestOptions.signal;
+      signal = call.init.signal;
       return pending.promise;
     }
-    return phase === 0 ? 'manage' : 'read';
-  };
-  const view = await mount(tree(fixture(), { acl: { resolvePermission } }));
+    return ok({ isDir: true, access: phase === 0 ? 'manage' : 'read' });
+  });
+  const view = await mount(tree(fetch));
   try {
     await click(document.querySelector('.ov-file-browser-acl__tag'));
     phase = 1;
@@ -128,7 +129,9 @@ test('refresh cancels an older manager probe before it can restore access', asyn
       'Can read',
     );
     assert.equal(signal.aborted, true);
-    await act(async () => pending.resolve('manage'));
+    await act(async () =>
+      pending.resolve(await ok({ isDir: true, access: 'manage' })),
+    );
     await settle();
     assert.equal(
       document.querySelector('.ov-file-browser-acl__tag')?.textContent,

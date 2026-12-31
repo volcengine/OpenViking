@@ -4,7 +4,7 @@ from typing import Any, Dict, Optional
 
 from openviking.observability.log_safety import short_hash
 from openviking.storage.vectordb.collection.collection import Collection
-from openviking.storage.vectordb.collection.volcengine_collection import (
+from openviking.storage.vectordb.collection.vikingdb_collection import (
     get_or_create_volcengine_collection,
 )
 from openviking.storage.vectordb.utils.dict_utils import ThreadSafeDictManager

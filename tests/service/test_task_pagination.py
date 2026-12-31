@@ -8,7 +8,7 @@ import json
 
 import pytest
 
-from openviking.service import task_pagination
+from openviking.service.task import pagination as task_pagination
 from openviking_cli.exceptions import InvalidArgumentError
 
 
@@ -18,7 +18,7 @@ def test_cursor_remains_valid_when_another_worker_serves_the_next_page():
 
     # A second uvicorn worker (or a restart) imports the module independently.
     # Pagination must not depend on node-local state.
-    worker_module = importlib.reload(importlib.import_module("openviking.service.task_pagination"))
+    worker_module = importlib.reload(importlib.import_module("openviking.service.task.pagination"))
 
     assert worker_module.decode_cursor(cursor, scope) == (123.4, "cmp_a")
 

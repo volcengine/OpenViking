@@ -1,27 +1,19 @@
-import type { AxiosRequestConfig } from 'axios'
+import type { InternalAxiosRequestConfig } from 'axios'
 import axios from 'axios'
 import { describe, expect, it } from 'vitest'
 
 import { createOvClient } from '#/shared/api/ov-client/client'
 
-function readRequestHeader(config: AxiosRequestConfig, name: string): string {
-  const headers = config.headers as
-    | { get?: (headerName: string) => unknown }
-    | Record<string, unknown>
-    | undefined
-  if (!headers) {
-    return ''
-  }
-  if ('get' in headers && typeof headers.get === 'function') {
-    const value = headers.get(name)
-    return typeof value === 'string' ? value : ''
-  }
-  const value = headers[name] ?? headers[name.toLowerCase()]
+function readRequestHeader(
+  config: InternalAxiosRequestConfig,
+  name: string,
+): string {
+  const value = config.headers.get(name)
   return typeof value === 'string' ? value : ''
 }
 
 function createRecordingClient(baseUrl = 'http://openviking.test') {
-  const requests: AxiosRequestConfig[] = []
+  const requests: InternalAxiosRequestConfig[] = []
   const instance = axios.create({
     adapter: async (config) => {
       requests.push(config)

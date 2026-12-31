@@ -28,7 +28,7 @@ async function setup(controlled = false, previewProps = {}) {
       editing,
     })),
     ...(controlled ? { activeLevelKey: 'L0' } : {}),
-    onLevelChange: (key) => requests.push(key),
+    onActiveLevelChange: (key) => requests.push(key),
     slots: {
       actions: (value) => {
         actions = value;
@@ -151,7 +151,7 @@ test('a changed draft survives declining a level change and is discarded on conf
 test('declining unavailable tabs or levels after confirmation preserves the draft', async () => {
   const selections = [];
   const state = await setup(false, {
-    onActiveKeyChange: (key) => selections.push(key),
+    onActiveChange: (key) => selections.push(key),
   });
   const other = {
     kind: 'content',

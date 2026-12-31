@@ -92,12 +92,13 @@ def export_history(client: Any, session_id: str, output: Path) -> dict[str, Any]
     if snapshot(client, session_id) != first:
         raise RuntimeError("Session changed during export; stop writes and retry")
     serialized = json.dumps(first, ensure_ascii=False, sort_keys=True, indent=2) + "\n"
-    checksum = hashlib.sha256(serialized.encode()).hexdigest()
+    serialized_bytes = serialized.encode("utf-8")
+    checksum = hashlib.sha256(serialized_bytes).hexdigest()
     output.mkdir(parents=True, exist_ok=True)
     target = output / "history.json"
-    if target.exists() and target.read_text(encoding="utf-8") != serialized:
+    if target.exists() and target.read_bytes() != serialized_bytes:
         raise FileExistsError("Output already contains a different snapshot; use a new directory")
-    target.write_text(serialized, encoding="utf-8")
+    target.write_bytes(serialized_bytes)
     handoff = [
         "# Conversation handoff",
         "",

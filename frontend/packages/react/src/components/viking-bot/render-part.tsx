@@ -9,7 +9,7 @@ export interface PartContext {
   /** 打开资源引用。Opens a resource reference. */
   onOpenUri?: (_uri: string) => void;
   /** 复制文本。Copies text. */
-  onCopy?: (_text: string) => void;
+  onCopy?: (_text: string) => void | Promise<void>;
 }
 
 /** 渲染一个片段。Renders one part. */
@@ -18,10 +18,10 @@ export function renderPart(part: VikingBotMessagePart, context: PartContext) {
   if (part.type === 'text') {
     return part.format === 'markdown' ? (
       <div className="ov-viking-bot__text ov-viking-bot__text--markdown">
-        {part.text}
+        {part.displayText ?? part.text}
       </div>
     ) : (
-      <div className="ov-viking-bot__text">{part.text}</div>
+      <div className="ov-viking-bot__text">{part.displayText ?? part.text}</div>
     );
   }
   if (part.type === 'reasoning') {

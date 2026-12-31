@@ -1,7 +1,30 @@
+import type { ReactNode } from 'react';
 import type { OvRequestOptions } from '../../client/types.js';
 import type { Locale } from '../../shared/locale.js';
 
-export type CanEditCompileSkill = (_skillUri: string) => boolean;
+export type CanEditCompileSkill = (
+  _skillUri: string,
+  _compileName?: string,
+) => boolean;
+
+export type RenderCompileSourcePicker =
+  import('react').ComponentType<FileBrowserCompileSourcePickerSlotProps>;
+
+export interface FileBrowserCompileSourcePickerSlotProps {
+  compileName?: string;
+  ownerUserId?: string;
+  skillUri: string;
+  sources: readonly string[];
+  saving: boolean;
+  error: ReactNode;
+  children: ReactNode;
+  onChange: () => void;
+  onCancel: () => void;
+  onConfirm: (
+    uris: readonly string[],
+    fallbackSkillUri?: string,
+  ) => Promise<void>;
+}
 
 export interface FileBrowserWorkflowLabels {
   configure: string;
@@ -84,6 +107,7 @@ export interface PreviewWorkflowProps {
 }
 export interface CompileConfig {
   compile_name?: string;
+  owner_user_id?: string | null;
   args?: Record<string, unknown>;
   to: string;
   from: string[];

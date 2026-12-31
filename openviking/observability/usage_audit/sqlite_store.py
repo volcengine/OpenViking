@@ -282,19 +282,20 @@ class SQLiteUsageAuditStore:
         if self._audit_retention_per_account <= 0:
             return
         for account_id in accounts:
-            conn.execute(
+            row = conn.execute(
                 """
-                DELETE FROM request_audit
+                SELECT id FROM request_audit
                 WHERE account_id = ?
-                  AND id NOT IN (
-                    SELECT id FROM request_audit
-                    WHERE account_id = ?
-                    ORDER BY id DESC
-                    LIMIT ?
-                  )
+                ORDER BY id DESC
+                LIMIT 1 OFFSET ?
                 """,
-                (account_id, account_id, self._audit_retention_per_account),
-            )
+                (account_id, self._audit_retention_per_account),
+            ).fetchone()
+            if row is not None:
+                conn.execute(
+                    "DELETE FROM request_audit WHERE account_id = ? AND id <= ?",
+                    (account_id, row["id"]),
+                )
 
     def _trim_usage_rows(self, conn, max_dates_by_account: dict[str, str]) -> None:
         cutoff_by_account = self._cutoff_dates(
@@ -387,9 +388,7 @@ class SQLiteUsageAuditStore:
         assert self._conn is not None
         day = date.fromisoformat(user_date)
         utc_start, utc_end = _user_day_window_utc(day, tz)
-        rows = self._fetch_hourly_token_rows(
-            account_id, utc_start, utc_end, user_id=user_id
-        )
+        rows = self._fetch_hourly_token_rows(account_id, utc_start, utc_end, user_id=user_id)
         result = {"vlm_input": 0, "vlm_output": 0, "embedding_input": 0}
         for source, token_type, _, _, total in rows:
             key = f"{source}_{token_type}"

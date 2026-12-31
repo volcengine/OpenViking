@@ -1,8 +1,9 @@
-import { mount, ok, recordingFetch, settle } from './helpers/module-dom.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { act, createElement as h } from 'react';
+import { mount, ok, recordingFetch, settle } from './helpers/module-dom.mjs';
 import { OpenVikingProvider } from '@openviking/react/client';
+import { initI18n } from '@openviking/react/i18n';
 import { FileBrowser } from '@openviking/react/modules/file-browser';
 
 const directory = 'viking://user/alice/memories/experiences';
@@ -18,16 +19,15 @@ const fixture = () =>
       return ok({ items: [], total: 0, has_more: false });
     return ok('Document');
   });
-const render = (fetch, dataSource, currentUri = uri, sections) =>
+const render = (fetch, dataSource, currentUri = uri) =>
   h(
     OpenVikingProvider,
     { fetch },
     h(FileBrowser, {
       rootUri: directory,
       uri: currentUri,
-      dashboardKinds: ['experience'],
+
       experienceDataSource: dataSource,
-      experienceDashboardSlots: { sections },
     }),
   );
 
@@ -43,7 +43,8 @@ const openDashboard = (container) =>
     ),
   );
 
-test('experience metrics and section rendering can be overridden independently', async () => {
+test('custom metrics recover independently of native sources', async () => {
+  await initI18n('en');
   const fetch = fixture();
   const requests = [];
   let unavailable = true;
@@ -54,13 +55,7 @@ test('experience metrics and section rendering can be overridden independently',
       return { injectionCount: 2, recallCount: 4, injectionRate: 0.5 };
     },
   };
-  const sections = {
-    effect: ({ data }, content) =>
-      data.effect
-        ? h('div', null, `Custom recalls: ${data.effect.recallCount}`)
-        : content,
-  };
-  const view = await mount(render(fetch, dataSource, uri, sections));
+  const view = await mount(render(fetch, dataSource, uri));
   try {
     await openDashboard(view.container);
     assert.match(view.container.textContent, /Metrics unavailable/);
@@ -70,11 +65,15 @@ test('experience metrics and section rendering can be overridden independently',
         (button) => button.textContent === 'Retry',
       ),
     );
-    assert.match(view.container.textContent, /Custom recalls: 4/);
+    assert.match(
+      view.container.querySelector('.ov-experience-dashboard__metrics')
+        .textContent,
+      /50/,
+    );
     const previous = requests.at(-1);
     await click(
       view.container.querySelector(
-        '[role="combobox"][aria-label="Statistics period"]',
+        '[role="combobox"][aria-label="Select a statistical time range"]',
       ),
     );
     await click(

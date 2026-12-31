@@ -45,8 +45,11 @@ for (const dashboardKinds of [undefined, []]) {
     const page = (uri) =>
       h(
         OpenVikingProvider,
-        { baseURL: 'https://ov.test', fetch },
-        h(FileBrowser, { uri, dashboardKinds }),
+        { baseUrl: 'https://ov.test', fetch },
+        h(FileBrowser, {
+          uri,
+          slots: dashboardKinds ? { dashboard: null } : undefined,
+        }),
       );
     const view = await mount(page(ordinary));
     const meta = () =>
@@ -100,8 +103,8 @@ test('long Wiki preview renders before legacy ownership and finds a trailer beyo
   const view = await mount(
     h(
       OpenVikingProvider,
-      { baseURL: 'https://ov.test', fetch },
-      h(FileBrowser, { uri, dashboardKinds: [] }),
+      { baseUrl: 'https://ov.test', fetch },
+      h(FileBrowser, { uri, slots: { dashboard: null } }),
     ),
   );
   const meta = () =>
@@ -139,8 +142,8 @@ test('failed Compile ownership lookup leaves a short Markdown preview visible', 
   const view = await mount(
     h(
       OpenVikingProvider,
-      { baseURL: 'https://ov.test', fetch },
-      h(FileBrowser, { uri, dashboardKinds: [] }),
+      { baseUrl: 'https://ov.test', fetch },
+      h(FileBrowser, { uri, slots: { dashboard: null } }),
     ),
   );
   const meta = () =>
@@ -171,7 +174,7 @@ test('late Dashboard attrs do not reload directory summaries or non-Markdown fil
     const view = await mount(
       h(
         OpenVikingProvider,
-        { baseURL: 'https://ov.test', fetch },
+        { baseUrl: 'https://ov.test', fetch },
         h(FileBrowser, { uri }),
       ),
     );

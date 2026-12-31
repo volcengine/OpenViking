@@ -4,7 +4,7 @@ import type {
   VikingBotScheduleValue,
 } from './types.js';
 
-export interface VikingBotInteractionFieldContext<Value> {
+export interface VikingBotInteractionControlSlotProps<Value> {
   value: Value;
   onChange: (value: Value) => void;
   disabled: boolean;
@@ -27,7 +27,11 @@ export interface VikingBotInteractionField<Value> {
     context: { signal: AbortSignal },
   ) => ReactNode | Promise<ReactNode>;
   /** Replaces the control; the library retains its label, error and help text. */
-  render?: (context: VikingBotInteractionFieldContext<Value>) => ReactNode;
+  slots?: {
+    control: import('react').ComponentType<
+      VikingBotInteractionControlSlotProps<Value>
+    >;
+  };
 }
 
 /** Names follow the public answer: value, or value.mode/time/weekday. */

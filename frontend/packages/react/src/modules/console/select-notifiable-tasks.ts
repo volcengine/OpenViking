@@ -6,7 +6,6 @@ import type { ConsoleTaskNoticeOptions } from './types.js';
 
 export function selectNotifiableTasks(
   tasks: readonly TrackedTask[],
-  hideCommandTaskNotifications: boolean | undefined,
   options: ConsoleTaskNoticeOptions | undefined,
   noticeKey: (task: TrackedTask) => string,
 ) {
@@ -17,7 +16,6 @@ export function selectNotifiableTasks(
   const trackedTasks = tasks.filter(
     (task) =>
       (task.kind !== 'compile' || task.status || task.queryError) &&
-      !(hideCommandTaskNotifications && task.origins[0] === 'command') &&
       task.origins.some((origin) => origin !== 'command') &&
       (task.origins.includes('host') ||
         (task.kind !== 'resource' && task.origins.includes('tool')) ||

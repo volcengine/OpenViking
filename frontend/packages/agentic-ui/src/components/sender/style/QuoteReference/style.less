@@ -1,0 +1,156 @@
+/*!
+ * Copyright (c) 2026 Bytedance, Inc. and its affiliates.
+ * SPDX-License-Identifier: MIT
+ */
+@import (reference) '../token.less';
+
+.@{agentic-prefix}-sender-quote-reference--wrapper {
+  display: inline-flex;
+  align-self: flex-start;
+  width: fit-content;
+  max-width: 100%;
+}
+.@{agentic-prefix}-sender-quote-reference--chip {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: @agentic-sender-quote-reference--chip-gap;
+  max-width: 100%;
+  padding: @agentic-sender-quote-reference--chip-padding;
+  border-radius: @agentic-sender-quote-reference--chip-border-radius;
+  border: @agentic-border-width solid var(--color-border-2);
+  background: var(--color-bg-1);
+  color: var(--color-text-1);
+  font-size: @agentic-sender-quote-reference--chip-font-size;
+  line-height: @agentic-sender-quote-reference--chip-line-height;
+  cursor: pointer;
+  transition: background-color 0.2s;
+}
+.@{agentic-prefix}-sender-quote-reference--chip:hover,
+.@{agentic-prefix}-sender-quote-reference--chip.@{agentic-prefix}-sender-quote-reference--chip-active {
+  background-color: var(--color-bg-2);
+}
+.@{agentic-prefix}-sender-quote-reference--chip-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  color: var(--color-text-2);
+}
+.@{agentic-prefix}-sender-quote-reference--chip-label {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.@{agentic-prefix}-sender-quote-reference--chip-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-left: @agentic-sender-quote-reference--chip-close-margin-left;
+  padding: 0;
+  border: none;
+  border-radius: @agentic-sender-quote-reference--chip-close-border-radius;
+  background: transparent;
+  color: var(--color-text-3);
+  cursor: pointer;
+  transition: background-color 0.2s;
+}
+.@{agentic-prefix}-sender-quote-reference--chip-close:hover {
+  background-color: color-mix(in srgb, var(--color-text-1) 8%, transparent);
+  color: var(--color-text-1);
+}
+.@{agentic-prefix}-sender-quote-reference--panel {
+  display: flex;
+  flex-direction: column;
+  width: 320px;
+  max-height: @agentic-sender-quote-reference--panel-max-height;
+  overflow-y: auto;
+}
+.@{agentic-prefix}-sender-quote-reference--panel-item {
+  display: flex;
+  align-items: flex-start;
+  gap: @agentic-sender-quote-reference--panel-item-gap;
+  padding: @agentic-sender-quote-reference--panel-item-padding;
+}
+.@{agentic-prefix}-sender-quote-reference--panel-item
+  + .@{agentic-prefix}-sender-quote-reference--panel-item {
+  border-top: 1px solid var(--color-border-1);
+}
+.@{agentic-prefix}-sender-quote-reference--panel-item:hover
+  .@{agentic-prefix}-sender-quote-reference--panel-item-actions {
+  opacity: 1;
+}
+.@{agentic-prefix}-sender-quote-reference--panel-item-index {
+  flex: none;
+  min-width: 20px;
+  font-size: @agentic-sender-quote-reference--panel-item-index-font-size;
+  line-height: @agentic-sender-quote-reference--panel-item-index-line-height;
+  color: var(--color-text-3);
+}
+.@{agentic-prefix}-sender-quote-reference--panel-item-content {
+  display: flex;
+  flex-direction: column;
+  gap: @agentic-sender-quote-reference--panel-item-content-gap;
+  min-width: 0;
+  flex: 1;
+}
+.@{agentic-prefix}-sender-quote-reference--panel-item-field {
+  display: flex;
+  flex-direction: column;
+  gap: @agentic-sender-quote-reference--panel-item-field-gap;
+  min-width: 0;
+}
+.@{agentic-prefix}-sender-quote-reference--panel-item-field-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: @agentic-sender-quote-reference--panel-item-field-header-gap;
+  min-height: @agentic-sender-quote-reference--panel-item-field-header-min-height;
+}
+.@{agentic-prefix}-sender-quote-reference--panel-item-label {
+  font-size: @agentic-sender-quote-reference--panel-item-label-font-size;
+  line-height: @agentic-sender-quote-reference--panel-item-label-line-height;
+  color: var(--color-text-3);
+}
+.@{agentic-prefix}-sender-quote-reference--panel-item-text {
+  font-size: @agentic-sender-quote-reference--panel-item-text-font-size;
+  line-height: @agentic-sender-quote-reference--panel-item-text-line-height;
+  color: var(--color-text-1);
+  word-break: break-word;
+}
+.@{agentic-prefix}-sender-quote-reference--panel-item-clamp {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.@{agentic-prefix}-sender-quote-reference--panel-item-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: @agentic-sender-quote-reference--panel-item-actions-gap;
+  flex: none;
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+.@{agentic-prefix}-sender-quote-reference--panel-item-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: @agentic-sender-quote-reference--panel-item-action-border-radius;
+  background: transparent;
+  color: var(--color-text-3);
+  cursor: pointer;
+  transition: background-color 0.2s;
+}
+.@{agentic-prefix}-sender-quote-reference--panel-item-action:hover {
+  background-color: color-mix(in srgb, var(--color-text-1) 8%, transparent);
+  color: var(--color-text-1);
+}

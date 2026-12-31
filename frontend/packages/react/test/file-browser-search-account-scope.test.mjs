@@ -27,7 +27,7 @@ test('switching accounts cancels the previous search and rejects its late result
   const render = (accountId) =>
     h(
       OpenVikingProvider,
-      { baseURL: 'https://ov.test', fetch, accountId },
+      { baseUrl: 'https://ov.test', fetch, accountId },
       h(FileBrowser),
     );
   const view = await mount(render('A'));

@@ -43,7 +43,7 @@ const treeItem = (name) =>
 const request = {
   kind: 'choice',
   options: [{ value: 'recommended', label: 'Recommended' }],
-  allowCustomInput: { directoryPicker: { rows } },
+  customOption: { directoryPicker: { rows } },
 };
 const submit = (view) =>
   act(async () =>
@@ -139,11 +139,11 @@ test('disabled interactions close the picker and cannot reopen it; host loading 
       render({
         request: {
           ...request,
-          allowCustomInput: {
+          customOption: {
             directoryPicker: {
               rows: [],
-              isReady: false,
-              loadingFallback: 'Loading directories',
+              treeLoading: true,
+              slots: { loadingFallback: 'Loading directories' },
             },
           },
         },
@@ -156,10 +156,10 @@ test('disabled interactions close the picker and cannot reopen it; host loading 
       render({
         request: {
           ...request,
-          allowCustomInput: {
+          customOption: {
             directoryPicker: {
               rows: [{ kind: 'error', id: 'error', depth: 0 }],
-              errorFallback: 'Directory load failed',
+              slots: { errorFallback: 'Directory load failed' },
             },
           },
         },

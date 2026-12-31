@@ -20,6 +20,7 @@ import {
 } from './resource-command-spec.js';
 import { consoleCommands, createCommandHelp } from './command-catalog.js';
 import { formatListResult } from './list-results.js';
+import { commandOverviewLinks } from './overview-links.js';
 import { formatResult } from './results.js';
 import { browserCommandFiles, type CommandExecution } from './command-files.js';
 import type { ConsoleCommandOptions } from './types.js';
@@ -61,7 +62,7 @@ export async function executeCommand(
       throw new ConsoleCommandError('unavailableCommand', command.name);
     }
     options.signal?.throwIfAborted();
-    const last = tokens[command.name.split(' ').length - 1]!;
+    const last = tokens[command.name.split(' ').length - 1];
     return {
       content: await command.execute(
         input.trim().slice(last.end).trim(),
@@ -70,7 +71,7 @@ export async function executeCommand(
     };
   }
   if (
-    (spec.admin && !commandOptions?.allowAdminCommands) ||
+    (spec.admin && !commandOptions?.adminCommandsEnabled) ||
     commandOptions?.allowCommand?.(spec.name) === false
   ) {
     throw new ConsoleCommandError('unavailableCommand', spec.name);
@@ -118,7 +119,7 @@ export async function executeCommand(
   }
   const execution: CommandExecution = {
     signal: options.signal,
-    files: commandOptions?.files ?? browserCommandFiles,
+    files: browserCommandFiles,
     choosePackFile: commandOptions?.choosePackFile,
     onPackImported: commandOptions?.onPackImported,
     request: <T>(spec: OvRequestSpec) => {
@@ -144,8 +145,16 @@ export async function executeCommand(
   }
   onTasks?.(readTaskReferences(spec.name, data));
   const listResult = formatListResult(spec.name, data);
-  return {
-    ...(listResult ?? { content: formatResult(spec.name, data, values) }),
-    telemetry,
-  };
+  if (listResult) return { ...listResult, telemetry };
+  const content = formatResult(spec.name, data, values);
+  if (content.variant === 'resource-preview' && content.uri) {
+    const links = await commandOverviewLinks(
+      spec.name,
+      content.uri,
+      content.content,
+      execution,
+    );
+    if (links) content.resourceLinks = links;
+  }
+  return { content, telemetry };
 }

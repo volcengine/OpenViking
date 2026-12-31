@@ -3,15 +3,18 @@ import contextlib
 import csv
 import json
 import os
+import queue
 import re
-import subprocess
 import sys
 import threading
 import time
+import uuid
+from collections import defaultdict, deque
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
 from pathlib import Path
 
+from chat_worker import ChatWorker, check_chat_runtime, is_valid_answer
 from progress_utils import (
     ThreadSafeProgressTracker,
     make_three_state_progress,
@@ -106,10 +109,14 @@ def load_csv_qa(
     qa_list = []
     with open(input_path, "r", encoding="utf-8", newline="") as f:
         reader = csv.DictReader(f)
-        for row in reader:
+        for position, row in enumerate(reader):
+            # Keep the source row identity even when two questions have identical text.
+            index = (row.get("question_index") or "").strip() or str(position)
             qa_list.append(
                 {
                     "sample_id": row.get("sample_id", ""),
+                    "question_index": index,
+                    "question_id": f"csv_row_{position}",
                     "question": row.get("question", ""),
                     "answer": row.get("answer", ""),
                     "category": "",
@@ -249,46 +256,28 @@ def run_vikingbot_chat(
     question_id: str | None = None,
     config: str | None = None,
     memory_peer_ids: list[str] | None = None,
+    *,
+    worker: ChatWorker | None = None,
 ) -> tuple[str, dict, float, int, list, str]:
     """执行vikingbot chat命令，返回回答、token使用情况、耗时（秒）、迭代次数、使用的工具列表"""
-    bot_log_file = build_bot_log_file(question_id)
-    env = os.environ.copy()
-    if bot_log_file:
-        env["VIKINGBOT_LOG_FILE"] = bot_log_file
     # LoCoMo disables general-purpose tools and OpenViking writes and exports.
-    chat_cmd = ["vikingbot", "chat"]
+    cmd = ["chat"]
     for tool_name in (
-        "web_search", "web_fetch", "exec", "read_file", "write_file", "edit_file",
-        "list_dir", "spawn", "message", "generate_image", "openviking_export",
-        "openviking_memory_commit", "openviking_add_resource",
+        "web_search",
+        "web_fetch",
+        "exec",
+        "read_file",
+        "write_file",
+        "edit_file",
+        "list_dir",
+        "spawn",
+        "message",
+        "generate_image",
+        "openviking_export",
+        "openviking_memory_commit",
+        "openviking_add_resource",
     ):
-        chat_cmd.extend(["--disable-tool", tool_name])
-
-    # 先执行 /new 命令清除会话
-    if sender_peer_id:
-        new_cmd = chat_cmd.copy()
-        if config:
-            new_cmd.extend(["--config", config])
-        new_cmd.extend(
-            [
-                "-m",
-                "/new",
-                "-e",
-                "--sender",
-                sender_peer_id,
-                "--session",
-                question_id,
-            ]
-        )
-        if memory_peer_ids:
-            for peer_id in memory_peer_ids:
-                new_cmd.extend(["--memory-peer", peer_id])
-        try:
-            # print(f'new_cmd={new_cmd}')
-            subprocess.run(new_cmd, capture_output=True, text=True, timeout=300, env=env)
-        except Exception:
-            # 忽略 /new 命令的错误
-            pass
+        cmd.extend(["--disable-tool", tool_name])
 
     # 如果有 question_time，注入到 prompt 中
     if question_time:
@@ -296,62 +285,33 @@ def run_vikingbot_chat(
     else:
         input = f"Answer the question directly: {question}"
 
-    cmd = chat_cmd.copy()
     if config:
         cmd.extend(["--config", config])
-    cmd.extend(["-m", input, "-e"])
-    # 添加 --sender 作为当前 peer，--session 作为会话隔离标识
+    # 同一题重跑也使用空白会话，题号和记忆检索身份保持不变。
+    session_id = f"{question_id or 'locomo'}-{uuid.uuid4().hex}"
+    bot_log_file = build_bot_log_file(question_id or session_id)
+    cmd.extend(["-m", input, "-e", "--session", session_id])
     if sender_peer_id:
-        cmd.extend(["--sender", sender_peer_id, "--session", question_id])
+        cmd.extend(["--sender", sender_peer_id])
     # 添加 --memory-peer 参数，指定当前 User 下需要一并检索的额外 peer 记忆
     if memory_peer_ids:
         for peer_id in memory_peer_ids:
             cmd.extend(["--memory-peer", peer_id])
-    start_time = time.time()
-    try:
-        # print(f'cmd={cmd}')
-        result = subprocess.run(
-            cmd, capture_output=True, text=True, check=True, timeout=600, env=env
-        )
-        end_time = time.time()
-        time_cost = end_time - start_time
-
-        output = result.stdout.strip()
-        # 解析返回的 JSON 结果
-        try:
-            resp_json = json.loads(output, strict=False)
-            response = resp_json.get("text", "")
-            token_usage = resp_json.get(
-                "token_usage", {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
-            )
-            time_cost = resp_json.get("time_cost", time_cost)
-            iteration = resp_json.get("iteration", 0)
-            tools_used_names = resp_json.get("tools_used_names", [])
-        except (json.JSONDecodeError, ValueError):
-            response = f"[PARSE ERROR] {output}"
-            token_usage = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
-            iteration = 0
-            tools_used_names = []
-        return response, token_usage, time_cost, iteration, tools_used_names, bot_log_file
-    except subprocess.CalledProcessError as e:
-        return (
-            f"[CMD ERROR] {e.stderr}",
-            {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
-            0,
-            0,
-            [],
-            bot_log_file,
-        )
-    except subprocess.TimeoutExpired:
-        time_cost = 0
-        return (
-            "[TIMEOUT]",
-            {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
-            time_cost,
-            0,
-            [],
-            bot_log_file,
-        )
+    start_time = time.monotonic()
+    runner = contextlib.nullcontext(worker) if worker else contextlib.closing(ChatWorker())
+    with runner as bot:
+        output = bot.run(cmd, bot_log_file)
+    payload = json.loads(output)
+    if not isinstance(payload, dict) or not is_valid_answer(payload.get("text")):
+        raise ValueError(f"VikingBot returned no valid answer (log: {bot_log_file or 'default'})")
+    return (
+        payload["text"],
+        payload.get("token_usage", {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}),
+        payload.get("time_cost", time.monotonic() - start_time),
+        payload.get("iteration", 0),
+        payload.get("tools_used_names", []),
+        bot_log_file,
+    )
 
 
 def sanitize_log_name(value: str | None) -> str:
@@ -369,43 +329,58 @@ def build_bot_log_file(question_id: str | None) -> str:
     return str(path / f"vikingbot.{sanitize_log_name(question_id)}.log")
 
 
-def load_processed_questions(output_path: str, skip_done: bool = False) -> set[str]:
-    """加载已处理的问题集合。"""
-    if not skip_done or not os.path.exists(output_path):
-        return set()
-
-    processed_questions = set()
-    with open(output_path, "r", encoding="utf-8", newline="") as f:
-        reader = csv.DictReader(f)
-        for row in reader:
-            question = row.get("question")
-            if question:
-                processed_questions.add(question)
-    return processed_questions
+def question_key(row: dict) -> tuple[str, str]:
+    return row["sample_id"], str(row["question_index"])
 
 
-def append_row_to_csv(output_path: str, fieldnames: list[str], row: dict) -> None:
-    """追加单行结果到 CSV。"""
-    file_exists = os.path.exists(output_path)
-    if file_exists:
-        with open(output_path, "r", encoding="utf-8", newline="") as f:
-            reader = csv.DictReader(f)
-            existing_fieldnames = reader.fieldnames or []
-            existing_rows = list(reader)
-        missing_fields = [field for field in fieldnames if field not in existing_fieldnames]
-        if missing_fields:
-            merged_fieldnames = [*existing_fieldnames, *missing_fields]
-            with open(output_path, "w", encoding="utf-8", newline="") as f:
-                writer = csv.DictWriter(f, fieldnames=merged_fieldnames)
-                writer.writeheader()
-                writer.writerows(existing_rows)
-            fieldnames = merged_fieldnames
+def load_results(path: Path, questions: list[dict]) -> list[dict]:
+    with path.open(encoding="utf-8", newline="") as f:
+        rows = list(csv.DictReader(f))
 
-    with open(output_path, "a", encoding="utf-8", newline="") as f:
+    # Older CSV runs omitted the index. Match each occurrence at most once.
+    if any(not row.get("question_index") for row in rows):
+        used = {question_key(row) for row in rows if row.get("question_index")}
+        available = defaultdict(deque)
+        for qa in questions:
+            if question_key(qa) not in used:
+                available[qa["sample_id"], qa["question"]].append(str(qa["question_index"]))
+        for row in rows:
+            if not row.get("question_index"):
+                matches = available[row["sample_id"], row["question"]]
+                row["question_index"] = matches.popleft() if matches else ""
+    return rows
+
+
+def unanswered_row(qa: dict) -> dict:
+    """An empty response keeps a failed or interrupted question visible to judge.py."""
+    return {
+        "sample_id": qa["sample_id"],
+        "question_index": qa["question_index"],
+        "question": qa["question"],
+        "answer": qa["answer"],
+        "category": qa.get("category", ""),
+        "question_time": qa.get("question_time") or "",
+        "evidence": json.dumps(qa.get("evidence", [])),
+        "evidence_text": json.dumps(qa.get("evidence_text", [])),
+        "is_invalid": qa.get("is_invalid", False),
+        "response": "",
+        "result": "",
+        "token_usage": "",
+        "time_cost": "",
+        "iteration": "",
+        "tools_used_names": "",
+        "bot_log_file": "",
+    }
+
+
+def save_results(path: Path, fieldnames: list[str], rows: list[dict]) -> None:
+    """Atomically replace a result file when updating an earlier attempt."""
+    temp = path.with_name(path.name + ".tmp")
+    with temp.open("w", encoding="utf-8", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=fieldnames)
-        if not file_exists:
-            writer.writeheader()
-        writer.writerow(row)
+        writer.writeheader()
+        writer.writerows(rows)
+    temp.replace(path)
 
 
 def main():
@@ -452,12 +427,15 @@ def main():
         "--count", type=int, default=None, help="Number of QA questions to run, default all"
     )
     parser.add_argument(
-        "--threads", type=int, default=100, help="Number of concurrent threads, default: 100"
+        "--threads",
+        type=int,
+        default=100,
+        help="Maximum number of persistent VikingBot workers, default: 100",
     )
     parser.add_argument(
         "--update-mode",
         action="store_true",
-        help="Update mode: if output file exists, update matching question_index rows instead of overwriting",
+        help="Update matching sample and question rows instead of overwriting the entire file",
     )
     parser.add_argument(
         "--group-chat",
@@ -473,7 +451,7 @@ def main():
     parser.add_argument(
         "--skip-done",
         action="store_true",
-        help="Skip questions already present in the output file",
+        help="Skip valid answers and retry incomplete or failed questions",
     )
     parser.add_argument(
         "--no-progress",
@@ -481,13 +459,15 @@ def main():
         help="Disable the live progress bar (fall back to line-by-line logs). Auto-disabled when stderr is not a TTY.",
     )
     args = parser.parse_args()
+    if args.threads < 1:
+        parser.error("--threads must be at least 1")
 
     # 如果指定了 question-index，自动设置 count=1
     if args.question_index is not None and args.count is None:
         args.count = 1
 
     # 确保输出目录存在
-    os.makedirs(os.path.dirname(args.output), exist_ok=True)
+    Path(args.output).parent.mkdir(parents=True, exist_ok=True)
 
     # 加载无效题目集合（按问题内容匹配，因为 errors.json 索引可能与数据不匹配）
     invalid_questions = set()
@@ -504,25 +484,6 @@ def main():
     else:
         print(f"No errors file found at {errors_path}, is_invalid will be False for all questions")
 
-    # --retry-wrong: 从结果 CSV 中提取有效错题
-    retry_wrong_questions = None
-    if args.retry_wrong:
-        retry_wrong_questions = set()
-        retry_wrong_samples = set()
-        with open(args.retry_wrong, "r", encoding="utf-8") as f:
-            reader = csv.DictReader(f)
-            for row in reader:
-                if row.get("is_invalid", "").lower() == "true":
-                    continue
-                if row.get("result") == "WRONG":
-                    retry_wrong_questions.add(row["question"])
-                    retry_wrong_samples.add(row["sample_id"])
-        print(
-            f"[retry-wrong] Found {len(retry_wrong_questions)} valid wrong questions from {args.retry_wrong}"
-        )
-        if retry_wrong_samples:
-            print(f"[retry-wrong] Affected samples: {', '.join(sorted(retry_wrong_samples))}")
-
     # 加载QA数据（所有题目，包括无效题目，只标记 is_invalid）
     qa_list = load_locomo_qa(
         args.input,
@@ -531,24 +492,48 @@ def main():
         question_index=args.question_index,
         invalid_questions=invalid_questions,
     )
-    total = len(qa_list)
 
-    # --retry-wrong: 只保留错题
-    if retry_wrong_questions is not None:
-        before = len(qa_list)
-        qa_list = [qa for qa in qa_list if qa["question"] in retry_wrong_questions]
-        print(f"[retry-wrong] Filtered {before} -> {len(qa_list)} questions (only wrong ones)")
-
-    # 过滤掉 category=5 的问题
     qa_list = [qa for qa in qa_list if str(qa.get("category")) != "5"]
-    print(f"Filtered to {len(qa_list)} questions after removing category=5")
+    if len({question_key(qa) for qa in qa_list}) != len(qa_list):
+        parser.error(
+            "Duplicate question_index within a sample. Use unique indices or omit the column."
+        )
 
-    # 加载已处理的问题
-    processed_questions = load_processed_questions(args.output, skip_done=args.skip_done)
-    remaining = total - len(processed_questions)
-    print(
-        f"Loaded {total} QA questions, {len(processed_questions)} already processed, {remaining} remaining"
-    )
+    output = Path(args.output)
+    existing = []
+    if (args.skip_done or args.update_mode) and output.exists():
+        existing = load_results(output, qa_list)
+    previous = {question_key(row): row for row in existing if row["question_index"]}
+
+    if args.retry_wrong:
+        wrong = {
+            question_key(row): row["question"]
+            for row in load_results(Path(args.retry_wrong), qa_list)
+            if row.get("result") == "WRONG" and row.get("is_invalid", "").lower() != "true"
+        }
+        qa_list = [qa for qa in qa_list if wrong.get(question_key(qa)) == qa["question"]]
+        print(f"[retry-wrong] Selected {len(qa_list)} wrong questions")
+
+    if not qa_list:
+        parser.error("No questions matched the selected filters")
+    remaining_qa = []
+    for qa in qa_list:
+        prior = previous.get(question_key(qa))
+        if (
+            args.skip_done
+            and prior
+            and prior["question"] == qa["question"]
+            and is_valid_answer(prior.get("response"))
+        ):
+            continue
+        remaining_qa.append(qa)
+    remaining_count = len(remaining_qa)
+    if not remaining_count:
+        print("No questions left to process")
+        return
+
+    # Check the interpreter used by spawned workers before replacing any results.
+    check_chat_runtime()
 
     fieldnames = [
         "sample_id",
@@ -572,16 +557,29 @@ def main():
     # 创建线程锁，确保多线程写文件安全
     write_lock = threading.Lock()
 
-    if not args.update_mode and not args.skip_done and os.path.exists(args.output):
-        os.remove(args.output)
+    if existing:
+        # Persist recovered question indices and keep any legacy columns when appending.
+        fieldnames.extend(name for name in existing[0] if name not in fieldnames)
+        save_results(output, fieldnames, existing)
 
-    # 存储处理后的新行
-    new_rows = []
+    def record(row: dict) -> None:
+        prior = previous.get(question_key(row))
+        if prior is not None:
+            if args.update_mode and not row["response"] and is_valid_answer(prior.get("response")):
+                return  # A failed refresh must not discard the previous answer.
+            prior.update(row)
+            if "reasoning" in prior:
+                prior["reasoning"] = ""
+            save_results(output, fieldnames, existing)
+            return
+        existing.append(row)
+        if len(existing) == 1:
+            save_results(output, fieldnames, existing)
+        else:
+            with output.open("a", encoding="utf-8", newline="") as f:
+                csv.DictWriter(f, fieldnames=fieldnames).writerow(row)
+
     processed_count = 0
-
-    # 过滤掉已经处理过的问题
-    remaining_qa = [qa for qa in qa_list if qa["question"] not in processed_questions]
-    remaining_count = len(remaining_qa)
     print(
         f"Starting evaluation with {args.threads} concurrent threads, {remaining_count} questions to process",
         file=sys.stderr,
@@ -596,7 +594,7 @@ def main():
         progress = None
         progress_tracker = None
 
-    def process_qa(qa_item, idx, total_count):
+    def process_qa(qa_item, idx, total_count, worker):
         """单个QA处理函数，供多线程调用"""
         if progress_tracker is not None:
             progress_tracker.job_started()
@@ -604,9 +602,7 @@ def main():
         failed = False
         try:
             question = qa_item["question"]
-            answer = qa_item["answer"]
             question_time = qa_item.get("question_time")
-            # 使用 question_id 作为 session_id，实现完全独立并行
             question_id = qa_item.get("question_id")
             speakers = qa_item.get("speakers", [])
             source_sample_id = qa_item.get("original_sample_id")
@@ -629,74 +625,43 @@ def main():
                 if memory_peer_ids:
                     print(f"  [memory peers: {memory_peer_ids}]")
 
-            response, token_usage, time_cost, iteration, tools_used_names, bot_log_file = (
-                run_vikingbot_chat(
-                    question,
-                    question_time,
-                    sender_peer_id,
-                    question_id,
-                    args.config,
-                    memory_peer_ids,
+            row = unanswered_row(qa_item)
+            try:
+                response, token_usage, time_cost, iteration, tools_used_names, bot_log_file = (
+                    run_vikingbot_chat(
+                        question,
+                        question_time,
+                        sender_peer_id,
+                        question_id,
+                        args.config,
+                        memory_peer_ids,
+                        worker=worker,
+                    )
                 )
-            )
-
-            row = {
-                "sample_id": qa_item["sample_id"],
-                "question_index": qa_item.get("question_index", ""),
-                "result": "",
-                "question": question,
-                "answer": answer,
-                "category": qa_item.get("category", ""),
-                "question_time": question_time or "",
-                "evidence": json.dumps(qa_item.get("evidence", [])),
-                "evidence_text": json.dumps(qa_item.get("evidence_text", [])),
-                "response": response,
-                "token_usage": json.dumps(token_usage, ensure_ascii=False),
-                "time_cost": round(time_cost, 2),
-                "iteration": iteration,
-                "tools_used_names": json.dumps(tools_used_names, ensure_ascii=False),
-                "bot_log_file": bot_log_file,
-                "is_invalid": qa_item.get("is_invalid", False),
-            }
+                row.update(
+                    response=response,
+                    token_usage=json.dumps(token_usage, ensure_ascii=False),
+                    time_cost=round(time_cost, 2),
+                    iteration=iteration,
+                    tools_used_names=json.dumps(tools_used_names, ensure_ascii=False),
+                    bot_log_file=bot_log_file,
+                )
+            except Exception as exc:
+                failed = True
+                print(f"Failed {question_id}: {type(exc).__name__}: {exc}", file=sys.stderr)
 
             # 线程安全的结果收集
             with write_lock:
                 nonlocal processed_count
-                if args.update_mode:
-                    if os.path.exists(args.output):
-                        with open(args.output, "r", encoding="utf-8", newline="") as f:
-                            reader = csv.DictReader(f)
-                            existing_rows = list(reader)
-                            existing_fieldnames = reader.fieldnames or fieldnames
-                        if "bot_log_file" not in existing_fieldnames:
-                            existing_fieldnames.append("bot_log_file")
-
-                        q_idx = str(row.get("question_index", ""))
-                        found = False
-                        for existing_row in existing_rows:
-                            if str(existing_row.get("question_index", "")) == q_idx:
-                                existing_row.update(row)
-                                found = True
-                                break
-                        if not found:
-                            existing_rows.append(row)
-
-                        with open(args.output, "w", encoding="utf-8", newline="") as f:
-                            writer = csv.DictWriter(f, fieldnames=existing_fieldnames)
-                            writer.writeheader()
-                            writer.writerows(existing_rows)
-                    else:
-                        append_row_to_csv(args.output, fieldnames, row)
-                else:
-                    append_row_to_csv(args.output, fieldnames, row)
-
-                new_rows.append(row)
-                processed_questions.add(question)
+                record(row)
+                if failed:
+                    return
                 processed_count += 1
                 if not show_progress:
-                    print(f"Completed {processed_count}/{total_count}, time cost: {round(time_cost, 2)}s")
+                    print(
+                        f"Completed {processed_count}/{total_count}, time cost: {round(time_cost, 2)}s"
+                    )
 
-            return True
         except Exception:
             failed = True
             raise
@@ -704,22 +669,49 @@ def main():
             if progress_tracker is not None:
                 progress_tracker.job_finished(failed=failed)
 
-    # 使用线程池处理：全局并行，每个 question 独立 session
-    ctx = progress if show_progress else contextlib.nullcontext()
-    with ctx:
-        with ThreadPoolExecutor(max_workers=args.threads) as executor:
-            # 提交所有任务
-            futures = []
-            for idx, qa_item in enumerate(remaining_qa, 1):
-                futures.append(executor.submit(process_qa, qa_item, idx, remaining_count))
+    # 每个线程独占一个常驻进程，处理完当前题再领取下一题。
+    stop = threading.Event()
+    pending = queue.SimpleQueue()
+    for idx, qa_item in enumerate(remaining_qa, 1):
+        pending.put((idx, qa_item))
 
-            # 等待所有任务完成
-            for future in as_completed(futures):
+    def run_worker():
+        with contextlib.closing(ChatWorker()) as worker:
+            while not stop.is_set():
                 try:
-                    future.result()
-                except Exception as e:
-                    print(f"Error processing QA item: {str(e)}", file=sys.stderr)
+                    idx, qa_item = pending.get_nowait()
+                except queue.Empty:
+                    return
+                process_qa(qa_item, idx, remaining_count, worker)
 
+    ctx = progress if show_progress else contextlib.nullcontext()
+    try:
+        with ctx, ThreadPoolExecutor(max_workers=args.threads) as executor:
+            try:
+                futures = [
+                    executor.submit(run_worker) for _ in range(min(args.threads, remaining_count))
+                ]
+                for future in as_completed(futures):
+                    future.result()
+            finally:
+                # Stop handing out questions on Ctrl+C before the executor waits for its threads.
+                stop.set()
+    except KeyboardInterrupt:
+        # The executor has drained active workers. Include questions it never started.
+        saved = {question_key(row) for row in existing}
+        existing.extend(unanswered_row(qa) for qa in remaining_qa if question_key(qa) not in saved)
+        save_results(output, fieldnames, existing)
+        raise
+
+    if processed_count != remaining_count:
+        retry = (
+            "Existing answers to failed questions were kept. Retry the selected questions without --skip-done."
+            if args.update_mode
+            else f"Rerun run_eval.py with --skip-done and the same --output {args.output} before grading."
+        )
+        raise SystemExit(
+            f"{remaining_count - processed_count}/{remaining_count} questions failed. {retry}"
+        )
     print(f"Evaluation completed, results saved to {args.output}")
 
 

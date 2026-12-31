@@ -12,9 +12,12 @@
  */
 
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
+import { mkdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { dirname, isAbsolute, join, parse, resolve, sep } from "node:path";
+
+import { writeFileAtomicSync } from "./atomic-write.mjs";
+import { ovHome, userHome } from "./home.mjs";
+import { canonicalCwd, upperDriveLetter, windowsRealpath } from "./win-path.mjs";
 
 // The workspace config file names live here, and `workspace-config.mjs`
 // re-exports them: the walk below needs the filenames to recognise a directory
@@ -32,9 +35,7 @@ const MAX_PEER_ID_LENGTH = 100;
 export function stateDir(env = process.env) {
   const explicit = String(env.OPENVIKING_STATE_DIR || "").trim();
   if (explicit) return explicit;
-  const home = String(env.OPENVIKING_HOME || "").trim();
-  const base = home ? home.replace(/^~(?=$|\/)/, homedir()) : join(homedir(), ".openviking");
-  return join(base, "state");
+  return join(ovHome(env), "state");
 }
 
 function shortHash(value) {
@@ -217,7 +218,7 @@ const NO_ROOT = Object.freeze({ root: "", rootKind: "", git: null, gitRoot: "" }
  * `$HOME` and the filesystem root are never workspace roots: a stray `.git`
  * in either would silently make every unrelated directory one workspace.
  */
-export function findWorkspaceRoot(cwd, env = process.env) {
+export function findWorkspaceRoot(cwd, env = process.env, { platform = process.platform } = {}) {
   const start = String(cwd || "").trim();
   if (!start) return NO_ROOT;
 
@@ -232,13 +233,16 @@ export function findWorkspaceRoot(cwd, env = process.env) {
 
   // `current` and `stopAt` are compared as strings, so they must be
   // canonicalized together. A `$HOME` reached through a symlink plus an
-  // unresolvable cwd would otherwise walk straight past the guard.
-  const home = String(env.HOME || "").trim() || homedir();
+  // unresolvable cwd would otherwise walk straight past the guard. On Windows
+  // the native realpath also settles the case (`c:\` vs `C:\`), which a string
+  // comparison would otherwise trip over.
+  const home = userHome(env, platform);
+  const real = platform === "win32" ? (p) => upperDriveLetter(windowsRealpath(p)) : realpathSync;
   let current;
   let stopAt;
   try {
-    current = realpathSync(absolute);
-    stopAt = realpathSync(home);
+    current = real(absolute);
+    stopAt = real(home);
   } catch {
     current = absolute;
     stopAt = home;
@@ -283,9 +287,7 @@ function readCache(path, now) {
 function writeCache(path, identity, now) {
   try {
     mkdirSync(dirname(path), { recursive: true });
-    const tmp = `${path}.${process.pid}.tmp`;
-    writeFileSync(tmp, JSON.stringify({ ts: now, identity }), { mode: 0o600 });
-    renameSync(tmp, path);
+    writeFileAtomicSync(path, JSON.stringify({ ts: now, identity }), { mode: 0o600 });
   } catch { /* best effort */ }
 }
 
@@ -296,15 +298,16 @@ function writeCache(path, identity, now) {
  * legacy byte-for-byte rule, because they are the two that must reproduce a
  * peer minted before any of this existed.
  */
-export function resolveWorkspaceIdentity({ cwd = "", env = process.env, cache = true, now = Date.now() } = {}) {
-  const key = String(cwd || "");
+export function resolveWorkspaceIdentity({ cwd = "", env = process.env, cache = true, now = Date.now(), platform = process.platform } = {}) {
+  // One spelling per directory on Windows, so the hook and the MCP proxy agree.
+  const key = canonicalCwd(String(cwd || ""), { platform });
   const path = cachePath(key, env);
   if (cache) {
     const hit = readCache(path, now);
     if (hit) return hit;
   }
 
-  const { root, rootKind, git, gitRoot } = findWorkspaceRoot(key, env);
+  const { root, rootKind, git, gitRoot } = findWorkspaceRoot(key, env, { platform });
   // Only the normalized form is kept. The raw URL may carry a token, and this
   // file outlives the process — writing it here would undo the care
   // `normalizeGitRemote` takes to drop userinfo.

@@ -1,24 +1,36 @@
-import { i18next } from '../../i18n/instance.js';
 import { useRef } from 'react';
 import type { VikingBotQuickInput } from '../../components/viking-bot/capabilities.js';
-import type { VikingBotProps } from '../../components/viking-bot/types.js';
+import type { ConversationViewProps } from '../../components/viking-bot/types.js';
 import { VikingBotIcon } from '../../icons/viking-bot-icons.js';
+import { i18next } from '../../i18n/instance.js';
 import { useI18nRevision } from '../../shared/locale-context.js';
 import { getCompileQuickInputsCopy } from './copy/compile-quick-inputs.js';
 
-const builtInPrompts = new Set([
-  // Recognize drafts filled by the previous presets when switching shortcuts.
-  i18next.t(
-    'organize_the_files_in_the_selected_directory_into_a_wiki_',
-    '将选中目录中的文件整理成 Wiki。',
-  ),
-  i18next.t(
-    'generate_a_daily_newspaper_based_on_the_selected_directory_and_set_up_regular_up',
-    '基于选中的目录生成日报，并设置定时更新',
-  ),
+// 旧预设按原文匹配，切换界面语言后仍可替换已保存的草稿。
+const legacyPresets = new Set([
+  '将选中目录中的文件整理成 Wiki。',
+  '基于选中的目录生成日报，并设置定时更新',
   'Organize the files in the selected directory into a Wiki.',
+  'Organize the files in the selected directory into a wiki.',
   'Generate a daily report from the selected directory and schedule updates',
+  'Generate a daily report based on the selected directory and set up regular updates',
 ]);
+
+function isLegacyPreset(draft: string): boolean {
+  return (
+    legacyPresets.has(draft) ||
+    draft ===
+      i18next.t(
+        'organize_the_files_in_the_selected_directory_into_a_wiki_',
+        '将选中目录中的文件整理成 Wiki。',
+      ) ||
+    draft ===
+      i18next.t(
+        'generate_a_daily_newspaper_based_on_the_selected_directory_and_set_up_regular_up',
+        '基于选中的目录生成日报，并设置定时更新',
+      )
+  );
+}
 
 export function useCompileQuickInputProps({
   conversation,
@@ -26,25 +38,27 @@ export function useCompileQuickInputProps({
   managedDraft,
   busy,
   setDraft,
-  onSelect,
+  onUsed,
 }: {
-  conversation?: Partial<VikingBotProps>;
+  conversation?: Partial<ConversationViewProps>;
   enabled: boolean;
   managedDraft: string;
   busy: boolean;
   setDraft: (value: string) => void;
-  onSelect?: VikingBotProps['onQuickInputSelect'];
-}): Pick<VikingBotProps, 'quickInputs' | 'onQuickInputSelect'> {
+  onUsed?: ConversationViewProps['onQuickInputSelect'];
+}): Pick<
+  ConversationViewProps,
+  'quickInputs' | 'onQuickInputSelect' | 'onQuickInputUsed'
+> {
   const previousPreset = useRef<string | undefined>(undefined);
   useI18nRevision();
   if (!enabled) return {};
   if (conversation?.quickInputs !== undefined)
     return {
       quickInputs: conversation.quickInputs,
-      onQuickInputSelect: (input) => {
-        conversation.onQuickInputSelect?.(input);
-        onSelect?.(input);
-      },
+      // Leave insertion to the editor unless the host explicitly replaces it.
+      onQuickInputSelect: conversation.onQuickInputSelect,
+      onQuickInputUsed: onUsed,
     };
   if (busy) return { quickInputs: [] };
   const copy = getCompileQuickInputsCopy().compileQuickInputs;
@@ -79,15 +93,15 @@ export function useCompileQuickInputProps({
           draft !== input.prompt &&
           (!draft ||
             draft === previousPreset.current ||
-            builtInPrompts.has(draft) ||
-            quickInputs.some(({ prompt }) => prompt === draft))
+            quickInputs.some(({ prompt }) => prompt === draft) ||
+            isLegacyPreset(draft))
         ) {
           previousPreset.current = input.prompt;
           if (conversation?.draft === undefined) setDraft(input.prompt);
           conversation?.onDraftChange?.(input.prompt);
         }
       }
-      onSelect?.(input);
+      onUsed?.(input);
     },
   };
 }

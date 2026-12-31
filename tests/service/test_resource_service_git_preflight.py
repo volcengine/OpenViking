@@ -18,8 +18,8 @@ from openviking.parse.network import (
     reset_parser_network_adapter,
 )
 from openviking.server.identity import RequestContext, Role
-from openviking.service import resource_service as resource_service_module
-from openviking.service.resource_service import ResourceService
+from openviking.service.resource import service as resource_service_module
+from openviking.service.resource.service import ResourceService
 from openviking_cli.exceptions import InvalidArgumentError
 from openviking_cli.session.user_id import UserIdentifier
 

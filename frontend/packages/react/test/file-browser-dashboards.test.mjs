@@ -22,6 +22,8 @@ test('Wiki dashboard requires edit or manage access to the shared resource, incl
   const target = `${sharedRoot}/team-experiences`;
   const directLink = `${target}/`;
   for (const access of ['read', 'write', 'manage']) {
+    const permission = deferred();
+    const checkedUris = [];
     const fetch = recordingFetch(({ path, uri }) => {
       if (path.endsWith('/ls'))
         return ok(
@@ -36,15 +38,21 @@ test('Wiki dashboard requires edit or manage access to the shared resource, incl
               ]
             : [],
         );
-      if (path.endsWith('/stat')) return ok({ uri, isDir: true, access });
+      if (path.endsWith('/stat')) {
+        if (uri === target) {
+          checkedUris.push(uri);
+          return permission.promise.then((level) =>
+            ok({ uri, isDir: true, access: level }),
+          );
+        }
+        return ok({ uri, isDir: true, access });
+      }
       if (path.endsWith('/attrs')) {
         return ok({ uri: target, attrs: { tags: ['compile_target=true'] } });
       }
       if (path.endsWith('/configs')) return ok({ configs: [] });
       return ok('Summary');
     });
-    const permission = deferred();
-    const checkedUris = [];
     const ref = { current: null };
     const view = await mount(
       h(
@@ -56,12 +64,10 @@ test('Wiki dashboard requires edit or manage access to the shared resource, incl
           defaultUri: directLink,
           acl: {
             wikiDashboardRequiresWrite: (uri) => uri === target,
-            resolvePermission(uri) {
-              checkedUris.push(uri);
-              return permission.promise;
-            },
           },
-          renderDashboard: () => h('p', null, 'Conflict dashboard content'),
+          slots: {
+            dashboard: () => h('p', null, 'Conflict dashboard content'),
+          },
         }),
       ),
     );
@@ -139,7 +145,7 @@ test('FileBrowser opens metadata-backed Wiki despite a missing registry; permiss
   assert.match(view.container.textContent, /No matching conflicts/);
   await view.render(
     render({
-      renderDashboard: (dashboard) =>
+      renderDashboard: ({ dashboard }) =>
         h('p', null, `Host view: ${dashboard.uri}`),
     }),
   );

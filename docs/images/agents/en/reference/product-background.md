@@ -47,10 +47,10 @@ Team members belong to the same account, each as a user in it. Each member's mem
 
 The team decides the permissions on shared material. When the account has access control (ACL) off, which is the default, every member can read, write and delete anything under `viking://resources/`; when it is on, every member can still manage everything by default, and an admin can make a folder restricted, granting it only to chosen members or groups. Admins always keep management rights on shared material. A refused write returns `PERMISSION_DENIED`. Copying or moving doesn't carry the old permissions along: the new location inherits the target folder's permissions, and moving into the personal space stops sharing.
 
-If they want their own folder to be editable only by them and readable by everyone else, it works only when the account has access control on; then run this on their own folder:
+If they want their own folder to be editable only by them and readable by everyone else, it works only when the account has access control on; then run this on their own folder (`<their folder>` is the `<preferred name>(<user_id>)` set during team onboarding, or just `<user_id>` if an earlier onboarding created it; the name has parentheses, so quote the URI):
 
 ```bash
-ov acl set viking://resources/<user_id> --acl-mode restricted --entry user:<user_id>=manage --entry 'user:*=read'
+ov acl set "viking://resources/<their folder>" --acl-mode restricted --entry user:<user_id>=manage --entry 'user:*=read'
 ```
 
 Do it only when they ask, and only on their own folder. With access control off, a regular member running this command gets `PERMISSION_DENIED … ACL management denied … manage permission required`. That means the team hasn't turned access control on, not that something is wrong with their permissions, and it doesn't affect their reading or writing in the shared folder; to protect their folder, they ask their team admin.

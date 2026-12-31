@@ -15,9 +15,9 @@ from sqlalchemy.exc import IntegrityError, OperationalError
 from openviking.server.auth import get_request_context
 from openviking.server.identity import RequestContext, Role
 from openviking.server.routers import tasks as tasks_router
-from openviking.service.task_domain import TaskRecord, TaskStatus
-from openviking.service.task_store_sqlite import SQLiteTaskWorkStore
-from openviking.service.task_tracker import TaskTracker
+from openviking.service.task.domain import TaskRecord, TaskStatus
+from openviking.service.task.store_sqlite import SQLiteTaskWorkStore
+from openviking.service.task.tracker import TaskTracker
 from openviking_cli.session.user_id import UserIdentifier
 from openviking_cli.utils.config.storage_config import StorageConfig
 from tests.service.test_task_work_contract import OWNER
@@ -133,6 +133,8 @@ async def test_sqlite_factory_persistence_and_query_plan(tmp_path):
                 TaskRecord(task_id=task_id, task_type="compile", created_at=100, **OWNER)
             )
         await first.close()
+        with sqlite3.connect(tmp_path / "task_store" / "tasks.db") as connection:
+            connection.execute("ALTER TABLE ov_tasks_works DROP COLUMN token_usage")
         await first.load()
         await second.load()
         assert [task.task_id for task in await first.list(limit=2, **OWNER)] == ["c", "b"]
@@ -144,6 +146,8 @@ async def test_sqlite_factory_persistence_and_query_plan(tmp_path):
         async def inspect_database():
             async with first._session_factory() as session:
                 assert await session.scalar(text("PRAGMA journal_mode")) == "wal"
+                columns = await session.execute(text("PRAGMA table_info(ov_tasks_works)"))
+                assert "token_usage" in {column[1] for column in columns}
                 for internal in ("", " AND is_internal = 0"):
                     plan = await session.execute(
                         text(
@@ -304,7 +308,7 @@ async def test_sqlite_local_writers_queue_without_blocking_reads_and_cancel_clea
 
 @pytest.mark.asyncio
 async def test_sqlite_unrelated_unique_violation_is_not_business_conflict(tmp_path):
-    from openviking.service.task_tracker import TaskTracker
+    from openviking.service.task.tracker import TaskTracker
 
     store = SQLiteTaskWorkStore(params={"path": str(tmp_path / "tasks.db")})
     tracker = TaskTracker(store)

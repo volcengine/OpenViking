@@ -21,7 +21,7 @@ test('host-created targets normalize valid URI values and preserve custom text',
       hitl: {
         cards: {
           compile_target: {
-            createRequest: () => ({ kind: 'text', initialValue: value }),
+            createRequest: () => ({ kind: 'text', defaultValue: value }),
           },
         },
       },
@@ -45,7 +45,7 @@ test('an explicit host target serializer owns the wire value', async () => {
     hitl: {
       cards: {
         compile_target: {
-          createRequest: () => ({ kind: 'text', initialValue: value }),
+          createRequest: () => ({ kind: 'text', defaultValue: value }),
           serialize: (answer) => ({ hostTarget: answer.value }),
         },
       },
@@ -79,7 +79,7 @@ test('built-in targets reject Skill children and accept supported skills namespa
     );
     try {
       await view.start();
-      assert.equal(view.props.interaction.request.initialValue, undefined);
+      assert.equal(view.props.interaction.request.defaultValue, undefined);
       await openManualTarget(view);
       await input(
         view.container.querySelector('input[name=custom-answer]'),
@@ -128,7 +128,7 @@ test('built-in targets reject a canonical Skill child returned for a selected al
     // A single destination card goes straight to confirmation, so a failed check
     // surfaces as a notification rather than an inline form error.
     assert.match(
-      document.querySelector('.arco-notification-error').textContent,
+      document.querySelector('.ov-notification--error').textContent,
       /Choose the skills namespace root/,
     );
     assert.equal(view.requests.length, 1);

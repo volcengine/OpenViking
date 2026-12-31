@@ -1,8 +1,8 @@
 import { Button, Message, Notification } from '@arco-design/web-react';
-import { useLang } from '@rspress/core/runtime';
+import { getI18n } from '@openviking/react/i18n';
 
 export default function ToastFeedback() {
-  const zh = useLang() === 'zh';
+  const zh = Boolean(getI18n().language?.startsWith('zh'));
   return (
     <div>
       <p>

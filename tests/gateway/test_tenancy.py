@@ -171,6 +171,31 @@ async def test_dev_identity_does_not_revoke_key_partition(running_gateway):
     assert await credential(app, KEYS[0]) == before
 
 
+@pytest.mark.parametrize("gateway_config", [{"openviking_breaker_failures": 1}], indirect=True)
+async def test_breaker_circuits_follow_key_partitions(running_gateway):
+    # Independent backends that all report the same account id: one going quiet must not
+    # skip the identity checks of keys in other partitions.
+    app, client, _, _, _, _ = running_gateway
+    for key in KEYS:
+        assert (await client.get("/v1/models", headers=bearer(key))).status_code == 200
+    checks = []
+
+    async def handler(request):
+        if request.path == "/health" and request.headers.get("X-API-Key") in KEYS:
+            checks.append(request.headers["X-API-Key"])
+            if request.headers["X-API-Key"] == KEYS[0]:
+                return web.json_response({}, status=503)
+        return None
+
+    app.state.test_backend["handler"] = handler
+    app.state.viking.identities.clear()
+    assert (await client.get("/v1/models", headers=bearer(KEYS[0]))).status_code == 200
+    assert app.state.viking.breaker.open_count() == 1
+    assert (await client.get("/v1/models", headers=bearer(KEYS[1]))).status_code == 200
+    assert checks == [KEYS[0], KEYS[1]]
+    assert app.state.viking.breaker.open_count() == 1
+
+
 @pytest.mark.parametrize("source", ["openviking", "issued"])
 @pytest.mark.parametrize("changed", [False, True])
 @pytest.mark.parametrize("gateway_config", [{"tenancy": "account"}], indirect=True)

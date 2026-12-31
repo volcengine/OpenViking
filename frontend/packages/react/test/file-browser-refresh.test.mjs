@@ -58,7 +58,7 @@ test('refresh reloads the preview as well as the listings', async () => {
   const tree = await mount(
     createElement(
       OpenVikingProvider,
-      { baseURL: 'https://ov.test', fetch },
+      { baseUrl: 'https://ov.test', fetch },
       createElement(Probe, { uri: FILE_B, notify() {} }),
     ),
   );
@@ -69,7 +69,7 @@ test('refresh reloads the preview as well as the listings', async () => {
   await tree.render(
     createElement(
       OpenVikingProvider,
-      { baseURL: 'https://ov.test', fetch },
+      { baseUrl: 'https://ov.test', fetch },
       createElement(Probe, { uri: FILE_B, notify() {} }),
     ),
   );
@@ -102,7 +102,7 @@ test('the root and a collapsed directory still read a summary', async () => {
   const tree = await mount(
     createElement(
       OpenVikingProvider,
-      { baseURL: 'https://ov.test', fetch },
+      { baseUrl: 'https://ov.test', fetch },
       createElement(Probe, { uri: ROOT, notify() {} }),
     ),
   );
@@ -118,7 +118,7 @@ test('the root and a collapsed directory still read a summary', async () => {
   await tree.render(
     createElement(
       OpenVikingProvider,
-      { baseURL: 'https://ov.test', fetch },
+      { baseUrl: 'https://ov.test', fetch },
       createElement(Probe, { uri: `${DIR_A}/nested`, notify() {} }),
     ),
   );
@@ -156,7 +156,7 @@ test('an aborted directory read does not keep its stale level', async () => {
   const tree = await mount(
     createElement(
       OpenVikingProvider,
-      { baseURL: 'https://ov.test', fetch },
+      { baseUrl: 'https://ov.test', fetch },
       createElement(Probe, { uri: DIR_A, notify() {} }),
     ),
   );
@@ -164,7 +164,7 @@ test('an aborted directory read does not keep its stale level', async () => {
   await tree.render(
     createElement(
       OpenVikingProvider,
-      { baseURL: 'https://ov.test', fetch },
+      { baseUrl: 'https://ov.test', fetch },
       createElement(Probe, { uri: FILE_B, notify() {} }),
     ),
   );
@@ -174,7 +174,7 @@ test('an aborted directory read does not keep its stale level', async () => {
   await tree.render(
     createElement(
       OpenVikingProvider,
-      { baseURL: 'https://ov.test', fetch },
+      { baseUrl: 'https://ov.test', fetch },
       createElement(Probe, { uri: FILE_B, notify() {} }),
     ),
   );
@@ -204,7 +204,7 @@ test('a failed listing renders an error row with a retry, not an empty tree', as
   const tree = await mount(
     createElement(
       PublicOpenVikingProvider,
-      { baseURL: 'https://ov.test', fetch },
+      { baseUrl: 'https://ov.test', fetch },
       createElement(FileBrowser, null),
     ),
   );
@@ -245,7 +245,7 @@ test('a failed read renders a failure state instead of the unselected artwork', 
   const tree = await mount(
     createElement(
       PublicOpenVikingProvider,
-      { baseURL: 'https://ov.test', fetch },
+      { baseUrl: 'https://ov.test', fetch },
       createElement(FileBrowser, { defaultUri: 'viking://b.md' }),
     ),
   );

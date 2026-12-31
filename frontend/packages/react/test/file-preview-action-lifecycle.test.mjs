@@ -1,7 +1,7 @@
 import { notificationError } from './helpers/feedback-dom.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { act, createElement as h } from 'react';
+import { act, Component, createElement as h } from 'react';
 import { FilePreview } from '@openviking/react/components/file-preview';
 import { mount } from './helpers/module-dom.mjs';
 import { click } from './helpers/acl-dom.mjs';
@@ -57,7 +57,7 @@ const variants = [
   'file-tab',
   'file-tab-pathless',
   'content-tab',
-  'slot-node',
+  'slot-class',
   'slot-null',
   'slot-function',
   'resource',
@@ -86,7 +86,11 @@ for (const variant of variants)
             ? null
             : variant === 'slot-function'
               ? () => h('span', null, 'Host actions')
-              : h('span', null, 'Host actions');
+              : class HostActions extends Component {
+                  render() {
+                    return h('span', null, 'Host actions');
+                  }
+                };
         changed = { tabs: [{ ...a, slots: { actions } }, b] };
       } else if (variant === 'content-tab') {
         changed = {

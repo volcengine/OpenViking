@@ -249,6 +249,7 @@ class ToolExecutor:
         self.spent = {}
 
     async def execute(self, call):
+        """The call's receipt, with the ``reason`` code the request record gets, if any."""
         result = await self._execute(call)
         if not result.get("skipped"):
             self.spend(call.get("function", {}).get("name", ""), result["content"])
@@ -266,10 +267,21 @@ class ToolExecutor:
             try:
                 args = self.arguments(call)
             except (ValueError, TypeError):
-                return {**result, "content": "Invalid tool arguments", "failed": True}
+                return {
+                    **result,
+                    "content": "Invalid tool arguments",
+                    "failed": True,
+                    "reason": "invalid_arguments",
+                }
             return {**result, **await native.handler(self.request, self.credential, args)}
         if name == "openviking_session_history" and (refusal := self.history_over_budget()):
-            return {**result, "content": refusal, "failed": False, "skipped": True}
+            return {
+                **result,
+                "content": refusal,
+                "failed": False,
+                "skipped": True,
+                "reason": "history_budget",
+            }
         # Retries sharing a history and call ID share the claim. A process crash
         # never causes automatic repetition of a potentially committed write.
         anchor = digest(
@@ -286,8 +298,14 @@ class ToolExecutor:
         )
         claim = receipt.value
         if not claim:
-            return {**result, "content": UNKNOWN_OUTCOME, "failed": True}
+            return {
+                **result,
+                "content": UNKNOWN_OUTCOME,
+                "failed": True,
+                "reason": "receipt_missing",
+            }
         timeout = self.policy.get("tool_timeout_seconds", 30)
+        reason = "invalid_arguments"
         try:
             async with async_timeout.timeout(timeout):
                 if claim["owner"] != owner:
@@ -300,14 +318,17 @@ class ToolExecutor:
                                 **result,
                                 "content": saved.value["content"],
                                 "failed": saved.value["failed"],
+                                "reason": "reused_receipt",
                             }
                         if time.time() - claim["time"] > timeout:
                             raise asyncio.TimeoutError
                         await asyncio.sleep(0.05)
+                args = self.arguments(call)
+                reason = "tool_error"
                 if name == "openviking_session_history":
-                    content, failed = await self.history(self.arguments(call))
+                    content, failed = await self.history(args)
                 else:
-                    value = await self._call(name.removeprefix(PREFIX), self.arguments(call))
+                    value = await self._call(name.removeprefix(PREFIX), args)
                     content = result_text(value, self.policy.get("tool_result_bytes", 65536))
                     failed = bool(value.get("isError"))
                 await self.store.state.swap(
@@ -315,15 +336,17 @@ class ToolExecutor:
                 )
                 return {**result, "content": content, "failed": failed}
         except asyncio.TimeoutError:
-            content = UNKNOWN_OUTCOME
-        except (ValueError, TypeError, binascii.Error, VikingError, KeyError):
+            content, reason = UNKNOWN_OUTCOME, "timeout"
+        except (ValueError, TypeError, binascii.Error, VikingError, KeyError) as error:
             # Validation and server errors can contain arguments and secrets.
             content = "Invalid tool arguments or OpenViking operation failed"
+            if isinstance(error, VikingError):
+                reason = error.reason
         if claim["owner"] == owner:
             await self.store.state.swap(
                 scope, receipt_key, receipt, {**claim, "content": content, "failed": True}
             )
-        return {**result, "content": content, "failed": True}
+        return {**result, "content": content, "failed": True, "reason": reason}
 
     def spend(self, name, content):
         if name == "openviking_session_history":

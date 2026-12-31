@@ -9,7 +9,7 @@ import httpx
 import pytest_asyncio
 
 from openviking.server.identity import ResolvedIdentity, Role
-from openviking.service.task_tracker import get_task_tracker, set_task_tracker
+from openviking.service.task.tracker import get_task_tracker, set_task_tracker
 from tests.server.test_auth import _build_task_http_test_app, _set_fake_task_tracker
 
 OWNER: dict[str, Any] = {"account_id": "acme", "user_id": "alice"}

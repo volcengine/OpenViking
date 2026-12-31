@@ -14,7 +14,7 @@ export function useBotService({
   const [fallback] = useState(() => createOvClient());
   const client = inherited ?? fallback;
   const {
-    baseURL,
+    baseUrl,
     apiKey,
     accountId,
     userId,
@@ -24,7 +24,7 @@ export function useBotService({
   const service = useMemo(() => {
     void scopeKey;
     return createNativeBotService(client, {
-      baseURL,
+      baseUrl,
       apiKey,
       accountId,
       userId,
@@ -33,7 +33,7 @@ export function useBotService({
     });
   }, [
     client,
-    baseURL,
+    baseUrl,
     apiKey,
     accountId,
     userId,

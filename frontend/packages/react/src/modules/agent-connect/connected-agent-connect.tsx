@@ -25,6 +25,20 @@ function ConnectedAgentConnect(props: AgentConnectProps) {
   );
 }
 
+/**
+ * 从接入目录生成指引，宿主在运行时提供密钥。自部署服务按需配置 baseUrl。
+ * Loads the public setup catalog. Never embed a real key in source code.
+ *
+ * @example
+ * ```tsx
+ * import { AgentConnect } from '@openviking/react/components/agent-connect'
+ * import '@openviking/react/components/agent-connect/style.css'
+ *
+ * function Demo() {
+ *   return <AgentConnect apiKey="demo-only" />
+ * }
+ * ```
+ */
 export const AgentConnect = withMonitoring(
   ConnectedAgentConnect,
   'AgentConnect',

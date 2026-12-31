@@ -85,8 +85,12 @@ class AlreadyExistsError(OpenVikingError):
 class ConflictError(OpenVikingError):
     """Resource conflict (e.g., locked by another operation)."""
 
-    def __init__(self, message: str, resource: Optional[str] = None):
-        details = {"resource": resource} if resource else {}
+    def __init__(
+        self, message: str, resource: Optional[str] = None, *, details: Optional[dict] = None
+    ):
+        details = dict(details or {})
+        if resource:
+            details["resource"] = resource
         super().__init__(message, code="CONFLICT", details=details)
 
 

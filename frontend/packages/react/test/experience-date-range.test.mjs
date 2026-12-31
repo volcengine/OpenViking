@@ -3,7 +3,7 @@ import test from 'node:test';
 
 import dayjs from 'dayjs';
 
-import { experienceDateBounds } from '../src/modules/file-browser/experience-date-range.ts';
+import { experienceDateBounds } from '../src/modules/experience-dashboard/experience-date-range.ts';
 
 // 断言 UTC 日期，与时区无关：边界本身就是 UTC 语义，用本地格式化会在非 UTC
 // 时区下读成前一天。

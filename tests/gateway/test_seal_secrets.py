@@ -93,18 +93,13 @@ async def logs(client, admin):
 def test_note_fills_list_and_upsert_example_only():
     first = privacy_reference("github-0001", category="auto")
     second = privacy_reference("github-0002", category="auto")
-    assert secret_note([first, second]) == (
-        "OpenViking stored a secret from the user's message and replaced it with a reference: "
-        f"{first}, {second}. You will not see the value. Unless it is clearly for one-off use, "
-        "save it under a proper name now with privacy_upsert (or `ov privacy upsert`), passing "
-        "the reference as the value and a short description of what it is for, for example "
-        'category="credential", target_key="github", values={"token": '
-        f'"{first}"}}, description="GitHub PAT for the acme org". The temporary entry is removed '
-        "once it is saved, so use the reference that privacy_upsert returns from then on. Write "
-        "the reference as is wherever the secret is needed, for example `ov privacy run --env "
-        "NAME='<reference>' -- sh -c '<command using \"$NAME\">'`; do not resolve it to plain "
-        "text or print any part of it. Tell the user what was stored and under which name."
-    )
+    note = secret_note([first, second])
+    assert f"{first}, {second}" in note
+    assert f"ov privacy upsert credential github --field token='{first}'" in note
+    assert "privacy_upsert" not in note
+    assert "ov privacy run --env NAME='<reference>'" in note
+    assert note.count(first) == 2
+    assert note.count(second) == 1
     assert secret_note([]) == ""
 
 
@@ -487,6 +482,36 @@ async def test_cache_sends_only_new_text_and_resends_on_revision(running_gateway
     assert "the first question text" in texts
     record = (await logs(client, admin))[1]
     assert record["seal_cache_hits"] >= 1
+
+
+def test_seal_cache_is_kept_per_resource():
+    # OpenViking servers behind one gateway may repeat account and user names.
+    sealer = sealing.Sealer(None)
+    credential = {"account": "tenant", "openviking_key": "k", "user_id": "alice"}
+    users = {sealer.session(credential, {"resource_id": r}).user for r in ("lib-a", "lib-b")}
+    assert len(users) == 2
+
+
+def test_cache_is_partitioned_by_gateway_account():
+    # Key-partitioned tenancy: independent backends that all report the same account and
+    # user, at the same privacy revision, must not answer from each other's cache.
+    sealer = sealing.Sealer(None)
+
+    def session(account):
+        credential = {
+            "account": account,
+            "openviking_account": "default",
+            "user_id": "default",
+            "openviking_key": "key-" + account,
+        }
+        return sealer.session(credential, {})
+
+    first, second = session("k_first"), session("k_second")
+    unit = ("deploy with " + VALUE, False)
+    first.store("1", unit, None)
+    assert first.lookup("1", unit) is None
+    assert second.lookup("1", unit) is sealing.MISSING
+    assert second.user_id == "default"
 
 
 async def test_egress_seals_recalled_text(running_gateway):
@@ -1188,8 +1213,8 @@ async def test_plugin_session_streams_text_before_a_call_arrives(running_gateway
         "anthropic", [user("anthropic", "list my repos")], True, shell_tools("anthropic")
     )
     async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=spy, root_path="/gateway"),
-        base_url="http://gateway/gateway",
+        transport=httpx.ASGITransport(app=spy, root_path="/context"),
+        base_url="http://gateway/context",
     ) as spying:
         response = await spying.post(PATHS["anthropic"], headers=headers, json=body)
     assert response.status_code == 200, response.text
@@ -1250,6 +1275,8 @@ async def test_egress_seals_the_compaction_summary_request(running_gateway):
 
 async def test_egress_seals_a_hidden_tool_continuation(running_gateway):
     app, client, admin, key, _, _ = running_gateway
+    app.state.config.response_diagnostics = True
+    client.headers["X-OpenViking-Diagnostics"] = "1"
     await profile(client, admin, gateway_tools=True)
     reference = privacy(app).register(VALUE, "github")
     upstream = []
@@ -1283,6 +1310,10 @@ async def test_egress_seals_a_hidden_tool_continuation(running_gateway):
     assert response.status_code == 200, response.text
     assert len(upstream) == 2
     assert VALUE.encode() not in upstream[1] and reference.encode() in upstream[1]
+    # The reply repeats the call, not its result, which the gateway holds unsealed.
+    [tool] = response.json()["openviking_diagnostics"]["tools"]
+    assert tool["arguments"] == {"query": "key"} and "result" not in tool
+    assert VALUE not in response.text
 
 
 async def test_sealing_turned_on_later_drops_privacy_resolve(running_gateway):
@@ -1570,6 +1601,26 @@ async def test_resolve_failure_fails_the_reply(running_gateway, stream, path):
     assert response.status_code == (200 if stream else 502)
     assert "could not resolve a secret reference" in response.text
     assert reference not in response.text
+
+
+@pytest.mark.parametrize("path", ["relay", "tool_loop"])
+@pytest.mark.parametrize("stream", [False, True])
+@pytest.mark.parametrize("failure", [None, 500])
+async def test_sealed_reply_carries_diagnostics(running_gateway, failure, stream, path):
+    app, client, admin, key, _, _ = running_gateway
+    app.state.config.response_diagnostics = True
+    client.headers["X-OpenViking-Diagnostics"] = "1"
+    await profile(client, admin, gateway_tools=path == "tool_loop")
+    fake = privacy(app)
+    reference, fake.resolve_failure = fake.register(VALUE, "github"), failure
+    answer_with(app, "chat", "shell", json.dumps({"c": reference}), "ok", stream)
+    response = await call_tool(client, key, "chat", stream)
+    frames = SSEDecoder().feed(response.content) if stream else [b"data: " + response.content]
+    last = [event for frame in frames if (event := SSEDecoder.data(frame))][-1]
+    [call] = last["openviking_diagnostics"]["upstream_calls"]
+    assert (VALUE in response.text) == (not failure) and reference not in response.text
+    # The tool loop unseals after it closed the call, which had succeeded.
+    assert call.get("error") == ("secret_unseal_failed" if failure and path == "relay" else None)
 
 
 async def test_unreadable_stream_fails_the_reply(running_gateway, monkeypatch):

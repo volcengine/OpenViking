@@ -14,9 +14,11 @@ import {
   resolvePluginPeerId,
 } from "../agent-hook-plugin/lib/workspace-peer.mjs";
 import { resolveWorkspaceIdentity } from "../agent-hook-plugin/lib/workspace-identity.mjs";
+import { homeEnv } from "./test-home.mjs";
 
 async function repo({ remote = "git@github.com:volcengine/OpenViking.git", git = true, marked = false } = {}) {
-  const root = realpathSync(await mkdtemp(join(tmpdir(), "ov-peer-")));
+  // Native: the long form of an 8.3 temp dir on Windows, as the identity sees it.
+  const root = realpathSync.native(await mkdtemp(join(tmpdir(), "ov-peer-")));
   if (git) {
     await mkdir(join(root, ".git"), { recursive: true });
     await writeFile(
@@ -28,7 +30,7 @@ async function repo({ remote = "git@github.com:volcengine/OpenViking.git", git =
     await mkdir(join(root, ".openviking"), { recursive: true });
     await writeFile(join(root, ".openviking", "config.json"), '{"version":1}\n');
   }
-  const env = { HOME: "/nonexistent-home", OPENVIKING_STATE_DIR: join(root, ".state") };
+  const env = { ...homeEnv("/nonexistent-home"), OPENVIKING_STATE_DIR: join(root, ".state") };
   return { root, env };
 }
 
@@ -103,7 +105,7 @@ test("marking a plain directory makes it a workspace, but naming its peer is a s
   // workspace root's name.
   assert.equal(resolve(deep, marked.env, { peerId: "my-project" }).peerId, "my-project");
   const named = resolve(deep, marked.env, { peerSource: "{dir}" });
-  assert.equal(named.peerId, marked.root.split("/").pop(), "{dir} is the marked root, not the subdirectory");
+  assert.equal(named.peerId, marked.root.split(/[\\/]/u).pop(), "{dir} is the marked root, not the subdirectory");
   assert.equal(resolve(marked.root, marked.env, { peerSource: "{dir}" }).peerId, named.peerId);
 });
 
@@ -130,11 +132,11 @@ test("none, and the switch that predates it, both send no peer", async () => {
 test("a template can shape the id, and a list is tried in order", async () => {
   const { root, env } = await repo();
   assert.equal(resolve(root, env, { peerSource: "git-{git_remote}" }).peerId, "git-github.com-volcengine-openviking");
-  assert.equal(resolve(root, env, { peerSource: "team-{dir}" }).peerId, `team-${root.split("/").pop()}`);
+  assert.equal(resolve(root, env, { peerSource: "team-{dir}" }).peerId, `team-${root.split(/[\\/]/u).pop()}`);
 
   const noRemote = await repo({ remote: "" });
   const chain = resolve(noRemote.root, noRemote.env, { peerSource: ["{git_remote}", "team-{dir}"] });
-  assert.equal(chain.peerId, `team-${noRemote.root.split("/").pop()}`, "an empty variable falls through");
+  assert.equal(chain.peerId, `team-${noRemote.root.split(/[\\/]/u).pop()}`, "an empty variable falls through");
   assert.equal(chain.origin, "team-{dir}");
 });
 

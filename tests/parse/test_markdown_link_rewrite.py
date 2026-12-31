@@ -177,7 +177,9 @@ class TestRewriteRelativeLinks:
         source.write_text(
             f"[raw](./目录甲/目录乙/目录丙/big.md#{fragment})\n"
             f"[encoded](./目录甲/目录乙/目录丙/big.md#{encoded_fragment})\n"
-            "[Logs](./目录甲/目录乙/目录丙/big.md#logs--metrics)",
+            "[Logs](./目录甲/目录乙/目录丙/big.md#logs--metrics)\n"
+            f'[titled](./目录甲/目录乙/目录丙/big.md#{fragment} "查看 (排查)")\n'
+            "[page](./目录甲/目录乙/目录丙/big.md '整篇文档')",
             encoding="utf-8",
         )
 
@@ -194,11 +196,13 @@ class TestRewriteRelativeLinks:
         assert result.artifact_ref is not None
         assert list(output.iterdir()) == [Path(result.artifact_ref.root)]
         content = await store.read_bytes(result.artifact_ref, "文档/文档.md")
-        raw, encoded, logs = content.decode().splitlines()
+        raw, encoded, logs, titled, page = content.decode().splitlines()
         directory = "../目录甲/目录乙/目录丙/"
         section = "big/第3章_排查.md"
         assert raw == f"[raw]({directory}{section}#{fragment})"
         assert encoded == f"[encoded]({directory}{section}#{encoded_fragment})"
+        assert titled == f'[titled]({directory}{section}#{fragment} "查看 (排查)")'
+        assert page == f"[page]({directory}big/ '整篇文档')"
         logs_prefix = f"[Logs]({directory}big/"
         assert logs.startswith(logs_prefix)
         logs_file, logs_fragment = logs.removeprefix(logs_prefix).removesuffix(")").split("#")
@@ -237,14 +241,16 @@ class TestRewriteRelativeLinks:
 
     async def test_multiple_links_on_one_line(self, tmp_path: Path):
         kb = self._make_tree(tmp_path)
+        src, dst = "./目录甲/目录乙/目录丙/文档.md", "../目录甲/目录乙/目录丙/文档/"
         out = await self._rewrite(
             self._parser(),
             kb,
-            "a [1](./目录甲/目录乙/目录丙/文档.md) b ![p](./img/a.png)",
+            f"a [1]({src}) b ![p](./img/a.png) [![s](./img/a.png)]({src}) "
+            f"[see [1]]({src}) [a [b]({src}) c](x.md) [list[0]({src})",
         )
         assert out == (
-            "a [1](../目录甲/目录乙/目录丙/文档/) "
-            "b ![p](../img/a.png)"  # stub image: not ingestable -> depth-adjusted
+            f"a [1]({dst}) b ![p](../img/a.png) [![s](../img/a.png)]({dst}) "
+            f"[see [1]]({dst}) [a [b]({dst}) c](x.md) [list[0]({dst})"
         )
 
     async def test_future_bare_file_layout_points_at_file(self, tmp_path: Path):
@@ -316,7 +322,7 @@ class FakeVikingFS:
             content = content.encode("utf-8")
         self.files[uri] = content
 
-    async def write_file_bytes(self, uri, content):
+    async def write_file_bytes(self, uri, content, **kw):
         self.files[uri] = content
 
     async def read(self, uri, offset=0, size=-1):
@@ -586,9 +592,13 @@ class TestImageLinkSplit:
         kb = tmp_path / "kb"
         (kb / "img").mkdir(parents=True)
         _write_valid_png(kb / "img" / "photo.png")
+        (kb / "guide.md").write_text("# Guide\n", encoding="utf-8")
         src = kb / "page.md"
         src.write_text(
-            "![p](./img/photo.png)\n\n![remote](https://example.com/a.png)", encoding="utf-8"
+            "![p](./img/photo.png)\n\n"
+            "![remote](https://example.com/a.png)\n\n"
+            '[![badge](./img/photo.png)](guide.md "View")',
+            encoding="utf-8",
         )
 
         fake = FakeVikingFS()
@@ -600,6 +610,7 @@ class TestImageLinkSplit:
         md = [_decode(c) for u, c in fake.files.items() if u.endswith(".md")]
         assert md and "![p](./img/photo.png)" in md[0], fake.files
         assert "![remote](https://example.com/a.png)" in md[0]
+        assert '[![badge](./img/photo.png)](../guide/ "View")' in md[0]
         assert not any(u.endswith("/a.png") for u in fake.files)
         assert any(u.endswith("/photo.png") for u in fake.files), fake.files
         assert any(u.endswith(".image_mappings.json") for u in fake.files), fake.files

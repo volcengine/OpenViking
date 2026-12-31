@@ -22,6 +22,7 @@ from openviking.session.train import (
     Trajectory,
 )
 from openviking.session.train.components import gradient_estimator as gradient_estimator_module
+from openviking.utils.model_aimd import offline_model_calls
 
 
 class FakeExperienceGradientEstimator(ExperienceGradientEstimator):
@@ -260,6 +261,7 @@ async def test_experience_gradient_estimator_runs_extract_loop(monkeypatch, use_
             captured["extract_loop_kwargs"] = kwargs
 
         async def run(self):
+            assert offline_model_calls.get()
             return ResolvedOperations(
                 upsert_operations=[
                     ResolvedOperation(
@@ -292,6 +294,7 @@ async def test_experience_gradient_estimator_runs_extract_loop(monkeypatch, use_
 
     gradients = await estimator.estimate(analysis, _experience_set(), context)
 
+    assert not offline_model_calls.get()
     assert len(gradients) == 1
     assert [link.to_uri for link in gradients[0].links] == [
         analysis.trajectories[0].uri,

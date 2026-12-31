@@ -9,8 +9,8 @@ description: >
   text, a Git repository, or a local folder; when a skill should work in every
   harness and on every machine; or when the user wants to move local skills
   (~/.claude/skills, ~/.agents/skills, ~/.cursor/skills) into OpenViking —
-  "upload my skills", "save this as a skill", "迁移本地 skill", "把 skill 存到
-  OpenViking", "新建一个 skill". Covers the add_skill tool, running a skill's
+  "upload my skills", "save this as a skill", "migrate my local skills",
+  "save a skill to OpenViking", "create a new skill". Covers the add_skill tool, running a skill's
   helper files, and which local skills must stay local.
 ---
 
@@ -129,10 +129,15 @@ user asks for a team- or account-wide skill: everyone on the account sees it.
 
 ## Delete a skill
 
-Prefer `ov skills remove <name>` or OpenViking Studio; both also drop the
-skill's stored privacy values. `forget(uri="<skill uri>", recursive=true)`
-removes the directory but leaves those values behind, so use it only after the
-user confirms the exact URI.
+Personal and shared skills can have the same name. Check
+`ov skills show <name> -p <parent> --format json` first. Stop if `root_uri`
+is missing or differs from the intended URI. A missing skill can resolve to
+a same-named installation under another parent.
+
+Confirm the full URI and the removal of the user's Privacy values for that
+skill name. Then run `ov skills remove <name> -p <parent>`. Use `--yes` only
+after confirmation. Deleting the directory with `rm` or `forget` leaves the
+Privacy values behind.
 
 To rename a skill, install it under the new name with `add_skill` and remove
 the old one. Moving or copying the directory does not rename it: the skill's

@@ -1,5 +1,3 @@
-@import '../primitives/popover/popover.css';
-
 .ov-path-copy-button {
   appearance: none;
   display: inline-flex;
@@ -65,7 +63,11 @@
   white-space: nowrap;
 }
 
-.ov-popover.ov-path-copy-popover {
+.ov-path-copy-popover-surface .arco-popover-content {
+  padding: 0;
+}
+
+.ov-path-copy-popover {
   width: max-content;
   max-width: calc(100vw - 16px);
   padding: 10px 16px;
@@ -93,28 +95,4 @@
   .ov-path-copy-popover__text {
     transition: none;
   }
-}
-
-.ov-path-copy-popover::after {
-  position: absolute;
-  left: calc(var(--ov-ui-path-copy-arrow-x, 50%) - 4px);
-  width: 8px;
-  height: 8px;
-  border: 1px solid var(--ov-ui-popover-border);
-  background: var(--ov-ui-popover-bg);
-  content: '';
-}
-
-.ov-path-copy-popover[data-placement='top']::after {
-  bottom: -5px;
-  border-top: 0;
-  border-left: 0;
-  transform: rotate(45deg);
-}
-
-.ov-path-copy-popover[data-placement='bottom']::after {
-  top: -5px;
-  border-right: 0;
-  border-bottom: 0;
-  transform: rotate(45deg);
 }

@@ -9,7 +9,7 @@ import pytest
 from openviking.core.namespace import canonical_session_uri
 from openviking.scheduling.expiry import SESSION_ITEM_TYPE, ItemIdentity
 from openviking.server.identity import RequestContext, Role
-from openviking.service.session_service import SessionService
+from openviking.service.session.service import SessionService
 from openviking.storage.viking_fs import VikingFS
 from openviking_cli.exceptions import NotFoundError
 from openviking_cli.session.user_id import UserIdentifier

@@ -6,7 +6,7 @@ import type {
 } from '../../components/file-tree/types.js';
 import { within, type FileBrowserDashboard } from './dashboard-model.js';
 import { normalizeResourceUri } from '../../shared/resource-uri.js';
-import { useDashboardQuery } from './use-dashboard-query.js';
+import { useDashboardQuery } from '../../shared/dashboard/use-dashboard-query.js';
 import { readWikiConflictIndex } from './wiki-conflict-index.js';
 import {
   readDashboardHint,

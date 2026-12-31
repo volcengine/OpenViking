@@ -1,4 +1,6 @@
-@import '@ark-design/ui/styles/aml-theme.css';
+/* 文档站预览使用与业务一致的 AML Arco 主题；对外文档示例仍展示默认 arco.css。 */
+@import './vendor/aml-theme/arco.css';
+@import './vendor/aml-theme/theme.css';
 
 :root {
   --rp-c-brand: #bc3346;
@@ -112,59 +114,185 @@ html:root {
   }
 }
 
-.ov-demo-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 12px;
-}
-
-/*
- * 贴边卡片。Rspress 给预览卡写的是 `padding: 16px`；只有当卡片里放着
- * `.ov-demo-surface` 时才清零，其他示例保留默认内边距。用 `:has()` 而不是给
- * MDX 代码块传类名，是因为 rspress 的 `file=...` 预览语法不支持额外属性。
- *
- * 用两级类名抬高特异性：预览插件把同一条 `padding: 16px` 写在更靠后的样式表
- * 里，同特异性时会被它盖掉。
- *
- * A flush card. Rspress pads the preview card by 16px; it is zeroed only when the
- * card contains `.ov-demo-surface`, so every other example keeps the default
- * padding. `:has()` rather than a class on the MDX block, because rspress's
- * `file=...` preview syntax takes no extra attributes.
- *
- * Two classes raise specificity: the preview plugin writes the same 16px padding
- * in a later stylesheet and would otherwise win at equal specificity.
- */
-.rp-preview .rp-preview--internal__card:has(.ov-demo-surface) {
+/* Demo 使用整行展示区。源码按钮独占底栏，避免挤压组件或遮住操作。 */
+.rp-preview .rp-preview--internal__card {
+  flex-direction: column;
   padding: 0;
-  overflow: hidden;
+  min-width: 0;
+  background-color: var(--rp-c-bg);
 }
 
-/*
- * 预览卡的内边距此前被全局清零，为的是让文件预览这类「外壳自己撑满卡片」的
- * 组件贴边；但卡片由所有示例共用，作用域选择这类普通示例也被顶到了卡片边上。
- * 现在改成按示例标记：只有包含 `.ov-demo-surface` 的卡片才清零。
- *
- * The preview card's padding used to be zeroed globally so a component whose shell
- * fills the card — the file preview — could sit flush. The card is shared by every
- * example, so ordinary demos such as the scope switcher were pushed against the
- * edge too. It is now opt-in: only a card that contains `.ov-demo-surface` is
- * zeroed.
- */
+.rp-preview .rp-preview--internal__card__content {
+  box-sizing: border-box;
+  min-width: 0;
+  padding: 20px;
+  border-start-start-radius: inherit;
+  border-start-end-radius: inherit;
+}
 
-/*
- * 贴边容器：所在卡片会因为它而清零内边距（见上面的 `:has()` 规则），这里只补
- * 一点纵向呼吸，避免页签行紧贴卡片上边框。
- *
- * A flush container: its card zeroes its padding because of it (the `:has()` rule
- * above). It only adds a little vertical breathing room so a tab row does not sit
- * against the top border.
- */
+.rp-preview .rp-preview--internal__card__content:has(.ov-demo-surface) {
+  padding: 0;
+}
+
+.rp-preview .rp-preview--internal__card > .rp-preview-operations {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-block-start: 1px solid var(--rp-c-divider-light);
+}
+
 .ov-demo-surface {
   box-sizing: border-box;
   padding: 8px 0;
   overflow: hidden;
   border-radius: inherit;
+}
+
+.ov-demo-row,
+.ov-demo-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.ov-demo-controls {
+  margin-block: 12px;
+}
+
+.ov-demo-controls:first-child {
+  margin-block-start: 0;
+}
+
+.ov-demo-controls:last-child {
+  margin-block-end: 0;
+}
+
+.ov-demo-hint,
+.ov-demo-feedback {
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--rp-c-text-2);
+  overflow-wrap: anywhere;
+}
+
+.ov-demo-feedback {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  background-color: var(--rp-c-bg-soft);
+  padding: 10px 12px;
+  border-radius: 6px;
+}
+
+.ov-demo-feedback:empty {
+  display: none;
+}
+
+.ov-demo-stack {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+}
+
+.ov-demo-stack > p {
+  margin: 0;
+}
+
+.rp-preview--internal__card__content > output:not(:empty),
+.rp-preview--internal__card__content > p[role='status']:not(:empty) {
+  display: block;
+  margin: 12px 0 0;
+  padding-block-start: 10px;
+  border-block-start: 1px solid var(--rp-c-divider-light);
+  font-size: 13px;
+  color: var(--rp-c-text-2);
+  overflow-wrap: anywhere;
+}
+
+.rp-preview--internal__card__content > pre,
+.ov-demo-result {
+  margin-block: 12px 0;
+  padding: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 240px;
+  overflow: auto;
+  color: var(--rp-c-text-1);
+  background: var(--rp-c-bg-soft);
+  border-radius: 6px;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.rp-preview--internal__card__content > pre:empty,
+.ov-demo-result:empty {
+  display: none;
+}
+
+/* 选择面板在触发器下定位，仅为这些 Demo 放开预览区的滚动裁剪。 */
+.rp-preview
+  .rp-preview--internal__card__content:has(
+    .ov-demo-scope,
+    .ov-scope-switcher__level
+  ) {
+  overflow: visible;
+}
+
+.ov-demo-scope {
+  min-width: 0;
+}
+
+.ov-demo-scope output,
+.ov-demo-scope p[role='status'] {
+  display: block;
+  margin: 12px 0 0;
+  color: var(--rp-c-text-2);
+  overflow-wrap: anywhere;
+}
+
+.ov-demo-icon-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 128px), 1fr));
+  gap: 16px 10px;
+}
+
+.ov-demo-icon-grid > span {
+  display: grid;
+  justify-items: center;
+  align-items: center;
+  grid-template-rows: 36px auto;
+  gap: 4px;
+  color: var(--rp-c-text-1);
+}
+
+.ov-demo-icon-grid code {
+  font-size: 12px;
+  color: var(--rp-c-text-2);
+}
+
+.ov-demo-icon-grid + .ov-demo-icon-grid {
+  padding-block-start: 14px;
+  border-block-start: 1px solid var(--rp-c-divider-light);
+}
+
+.ov-demo-modules {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+  gap: 16px;
+}
+
+@media (max-width: 600px) {
+  .rp-preview .rp-preview--internal__card__content {
+    padding: 12px;
+  }
+  .ov-demo-controls {
+    gap: 8px;
+  }
 }
 
 /* 示例自己画的权限标记，模拟宿主传入 `slots.titleExtra`。组件不提供样式，
@@ -178,27 +306,6 @@ html:root {
   font-size: 12px;
   line-height: 20px;
   white-space: nowrap;
-}
-
-/* 说明文字紧跟在卡片下方，与卡片同宽。 */
-.ov-demo-hint {
-  margin: 0;
-  color: var(--rp-c-text-2);
-  font-size: 12px;
-  font-style: italic;
-}
-
-.ov-demo-modules {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
-  gap: 16px;
-}
-
-.ov-demo-controls {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 20px;
 }
 
 /*
@@ -242,20 +349,6 @@ html:root {
   margin-inline: 0;
 }
 
-/*
- * 预览卡片的操作区（展开代码等）紧贴右边。Rspress 靠卡片自身的 `padding: 16px`
- * 给它留位，而这里把卡片 padding 清零让组件贴边，操作区因此顶到了边缘。单独
- * 补右边距，不影响组件。
- *
- * The preview card's operation buttons sit flush against the right edge. Rspress
- * relies on the card's own `padding: 16px` to inset them; zeroing that padding so
- * the component reaches the edge left them touching it. Add the inset back on the
- * buttons alone.
- */
-.rp-preview--internal__card > .rp-preview-operations {
-  padding-right: 12px;
-}
-
 .rp-doc details.ov-release-notes__group {
   margin-block: 24px;
   padding: 0;
@@ -294,4 +387,191 @@ html:root {
 .ov-release-notes__group > summary:focus-visible {
   outline: 2px solid var(--rp-c-brand);
   outline-offset: 3px;
+}
+
+/* 让示例和参数分组沿用文档主题，标题整行可用键盘或指针展开。 */
+.rp-doc .rp-callout--details {
+  margin-block: 12px;
+  padding: 0;
+  border: 1px solid var(--rp-c-divider);
+  border-radius: 8px;
+  background: var(--rp-c-bg);
+}
+
+.rp-doc .rp-callout--details > summary {
+  margin: 0;
+  padding: 12px 16px;
+  color: var(--rp-c-text-1);
+  font-size: 1rem;
+  line-height: 1.5;
+  cursor: pointer;
+}
+
+.rp-doc .rp-callout--details > summary:hover {
+  color: var(--rp-c-brand);
+}
+
+.rp-doc .rp-callout--details > summary:focus-visible {
+  outline: 2px solid var(--rp-c-brand);
+  outline-offset: 2px;
+  border-radius: inherit;
+}
+
+.rp-doc .rp-callout--details > .rp-callout__content {
+  padding: 0 16px 16px;
+  min-width: 0;
+  cursor: auto;
+}
+
+.rp-doc td span[id] {
+  scroll-margin-top: calc(var(--rp-nav-height) + 24px);
+}
+
+.rp-doc .rp-callout--details > summary::before {
+  content: none;
+}
+
+/* Rspress 依据可见标题生成页内目录，收起时只保留上级入口。 */
+.rp-doc .rp-callout--details:not([open]) > .rp-callout__content {
+  display: none;
+}
+
+.rp-doc .rp-callout--details > .rp-callout__content > :first-child {
+  margin-block-start: 4px;
+}
+
+/* 长事件名和接入路径在单元格中换行，避免把说明列推到视口外。 */
+.rspress-doc .rp-table-scroll-container table:has(td span[id]),
+.rspress-doc
+  > .rp-table-scroll-container
+  table:has(td a[href*='/ui/components/'], td a[href*='/ui/modules/']) {
+  width: 100%;
+  min-width: 0;
+  table-layout: fixed;
+}
+
+.rspress-doc
+  .rp-table-scroll-container
+  table:has(td span[id])
+  :is(td, th, code),
+.rspress-doc
+  > .rp-table-scroll-container:has(
+    a[href*='/ui/components/'],
+    a[href*='/ui/modules/']
+  )
+  :is(th, td, code, a) {
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.rspress-doc td:has(span[id]) + td a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+@media (max-width: 600px) {
+  .rspress-doc .rp-table-scroll-container :is(td, th) {
+    padding-inline: 8px;
+  }
+}
+
+/* Demo 辅助区域只排布宿主内容，控件外观由 Arco 提供。 */
+.ov-demo-scope-panel {
+  display: flex;
+  gap: 8px;
+  flex-direction: column;
+  width: 100%;
+  min-height: 0;
+}
+
+.ov-demo-scope-panel__header,
+.ov-demo-scope-panel__footer,
+.ov-demo-option {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 6px 8px;
+}
+
+.ov-demo-scope-panel__header,
+.ov-demo-option {
+  justify-content: space-between;
+}
+
+.ov-demo-scope-panel__footer {
+  border-block-start: 1px solid var(--color-border-2);
+}
+
+.ov-demo-option {
+  border-radius: 4px;
+  cursor: pointer;
+  min-height: 32px;
+}
+
+.ov-demo-option[data-selected='true'] {
+  background: var(--color-primary-light-1);
+  color: rgb(var(--primary-6));
+}
+
+.ov-demo-option[data-disabled='true'] {
+  color: var(--color-text-3);
+  cursor: not-allowed;
+}
+
+.ov-demo-option:not([data-disabled='true']):hover {
+  background-color: var(
+    --ov-ui-color-fill-hover,
+    var(--ov-ui-fill-hover-default)
+  );
+}
+
+.ov-demo-field {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  margin-block: 4px 12px;
+  margin-inline-end: 12px;
+  font-size: 14px;
+}
+
+.rp-preview--internal__card__content > .ov-demo-row,
+.ov-demo-controls > * {
+  max-width: 100%;
+}
+
+.rp-preview--internal__card__content .ov-demo-controls + p,
+.rp-preview--internal__card__content > p.ov-demo-hint {
+  margin-block: 8px 12px;
+  color: var(--rp-c-text-2);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.rp-preview .rp-preview-operations__button:focus-visible {
+  outline: 2px solid var(--rp-c-brand);
+  outline-offset: 2px;
+}
+
+/* 在双侧栏刚好同时出现的宽度下，为看板和文件浏览保留展示空间。 */
+@media (min-width: 1280px) and (max-width: 1535px) {
+  .rp-doc-layout__doc .rp-doc-layout__doc-container:has(.rp-preview) {
+    padding-inline: clamp(24px, calc(25vw - 296px), 80px);
+  }
+}
+
+.rp-doc .rp-callout--details[open]:hover {
+  background: var(--rp-c-bg);
+}
+
+.rp-preview .rp-preview--internal__card__content > .ov-demo-stack > p {
+  margin-block: 0;
+}
+
+.ov-demo-controls > .ov-demo-field,
+.ov-demo-preview-actions__controls > .ov-demo-field {
+  margin: 0;
 }

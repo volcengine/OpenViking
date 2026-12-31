@@ -5,7 +5,7 @@
 import httpx
 import pytest
 
-from openviking.service.mineru_preflight import wait_for_mineru_ready
+from openviking.service.resource.mineru_preflight import wait_for_mineru_ready
 
 ENDPOINT = "http://127.0.0.1:8000"
 HEALTH_URL = "http://127.0.0.1:8000/health"

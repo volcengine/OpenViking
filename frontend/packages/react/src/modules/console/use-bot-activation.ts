@@ -151,11 +151,51 @@ export function useBotActivation({
   scopeKey?: string;
   signal?: AbortSignal;
 }) {
+  const hasActivation = Boolean(activation);
+  const isEligible = activation?.isEligible;
+  const getStatus = activation?.getStatus;
+  const start = activation?.start;
+  const initialStatus = activation?.initialState?.status;
+  const initialError =
+    activation?.initialState?.status === 'error'
+      ? activation.initialState.error
+      : undefined;
   const lifecycle = useMemo(() => {
-    // A host can change identity behind stable request callbacks.
+    // A host can change identity behind stable request callbacks, or pass a new
+    // activation wrapper / equal inline initialState when render-only fields
+    // (`media`, `startDisabled`, `onBeforeStart`) change; only recreate the
+    // state machine when lifecycle inputs meaningfully change.
     void scopeKey;
-    return createBotActivation({ activation, enabled, signal });
-  }, [activation, enabled, scopeKey, signal]);
+    const initialState: ConsoleBotActivation['initialState'] =
+      initialStatus === 'error'
+        ? { status: 'error', error: initialError }
+        : initialStatus
+          ? { status: initialStatus }
+          : undefined;
+    const lifecycleActivation = hasActivation
+      ? ({
+          isEligible,
+          getStatus,
+          start,
+          initialState,
+        } as ConsoleBotActivation)
+      : undefined;
+    return createBotActivation({
+      activation: lifecycleActivation,
+      enabled,
+      signal,
+    });
+  }, [
+    hasActivation,
+    isEligible,
+    getStatus,
+    start,
+    initialStatus,
+    initialError,
+    enabled,
+    scopeKey,
+    signal,
+  ]);
   // Synchronize the current provider's activation status after mount and scope
   // changes, which may occur without a click. Cleanup aborts requests from the
   // previous scope so late responses cannot enable its replacement.

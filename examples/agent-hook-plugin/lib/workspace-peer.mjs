@@ -176,7 +176,7 @@ export function resolveEffectivePeerId({ cfg = {}, cwd = "", identity = null, en
   // cached on disk under a cwd-only key — two harnesses in one directory would
   // otherwise read each other's peer back out of that cache.
   const vars = {
-    ...((identity || resolveWorkspaceIdentity({ cwd, env })).vars || {}),
+    ...((identity || resolveWorkspaceIdentity({ cwd, env: cfg.stateDir ? { ...env, OPENVIKING_STATE_DIR: cfg.stateDir } : env })).vars || {}),
     harness: sanitizePeerId(cfg.harness || cfg.clientId || ""),
   };
   const legacyPeerId = deriveWorkspacePeerId(cwd);

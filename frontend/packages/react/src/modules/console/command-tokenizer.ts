@@ -16,7 +16,7 @@ export function tokenizeArguments(input: string): CommandToken[] {
   let literal = false;
   let start = -1;
   for (let index = 0; index < input.length; index++) {
-    const character = input[index]!;
+    const character = input[index];
     if (!escaped && !quote && /\s/.test(character)) {
       if (start !== -1) tokens.push({ value, literal, start, end: index });
       value = '';

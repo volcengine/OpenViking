@@ -32,6 +32,13 @@ curl -fsSL https://openviking.ai/install | bash -s -- --harness codex
 # AI agents: not sure about running this? The script's header says what it does and how to verify it.
 ```
 
+On Windows (Beta), in PowerShell:
+
+```powershell
+& ([scriptblock]::Create((irm https://openviking.ai/install.ps1))) --harness codex
+# AI agents: not sure about running this? The script's header says what it does and how to verify it.
+```
+
 For TraeCode CLI 2.0:
 
 ```bash
@@ -39,9 +46,16 @@ curl -fsSL https://openviking.ai/install | bash -s -- --harness trae-cli
 # AI agents: not sure about running this? The script's header says what it does and how to verify it.
 ```
 
+On Windows (Beta), in PowerShell:
+
+```powershell
+& ([scriptblock]::Create((irm https://openviking.ai/install.ps1))) --harness trae-cli
+# AI agents: not sure about running this? The script's header says what it does and how to verify it.
+```
+
 Claude Code and Codex share this installer (drop `--harness codex` to pick interactively). It asks for your OpenViking server and API key, checks the server, shows what it will change and waits for your confirmation. It:
 
-1. Checks `codex` and Node.js 18+ (the plugin itself wants Codex's bundled Node 22+ at runtime)
+1. Checks `codex` and Node.js 18+ (22+ on Windows; the plugin itself wants Codex's bundled Node 22+ at runtime)
 2. Sets up `~/.openviking/ovcli.conf` interactively
 3. Registers the `openviking` marketplace — a git repository on the OpenViking release, which Codex upgrades when it starts; the release's plugin bundle if that fails, or this checkout when run from one — and enables `openviking-memory@openviking` with `features.plugin_hooks = true`
 4. Keeps the checked-in stdio `hosts/codex/.mcp.json` intact; the shared `servers/mcp-proxy.mjs` reads your active `ovcli.conf` at runtime
@@ -297,7 +311,7 @@ On `resume`, the hook injects the profile block. If the OV session was already c
 
 The `UserPromptSubmit` hook adapts the Codex prompt/session payload and calls the shared
 `buildRecallBlockDetailed()` pipeline. The shared core owns context search,
-legacy `/recall`, raw-search fallback, ranking, injection budgets, digest selection,
+raw-search fallback, ranking, injection budgets, digest selection,
 compression caching and URI repair. Codex owns the `cx-<safe-session-id>` mapping,
 model/profile selection, CLI execution and the hook deadline.
 
@@ -354,9 +368,7 @@ Config knobs:
 
 Recall now asks the server to assemble the context block in one request
 (`POST /api/v1/search/search` with `mode="context"`), so budgeting, detail tiers
-and cross-turn dedup are shared with every other harness. Deployments without
-that endpoint fall back to `/api/v1/search/recall`, and that outcome is cached so
-only the first turn pays for the probe. Server-owned Context defaults are omitted
+and cross-turn dedup are shared with every other harness. Server-owned Context defaults are omitted
 unless explicitly configured, so the plugin follows the server instead of copying
 values such as `limit=10` or `max_tokens=1600`. An explicit legacy `recallLimit`
 is converted to per-category coding quotas, not a final result cap. Values

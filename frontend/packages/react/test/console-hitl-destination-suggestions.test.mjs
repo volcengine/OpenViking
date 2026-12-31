@@ -42,7 +42,7 @@ test('output directory suggestions and receipts display Chinese path names while
         .textContent,
       `Save to ${label}`,
     );
-    assert.equal(view.props.interaction.request.initialValue, uri);
+    assert.equal(view.props.interaction.request.defaultValue, uri);
     await submit(view);
     await settle();
     assert.equal(fetch.calls[0].uri, uri);
@@ -111,7 +111,7 @@ for (const output of ['wiki', 'markdown']) {
         radios().map(({ value }) => value),
         [publicUri, personalUri],
       );
-      assert.equal(view.props.interaction.request.initialValue, publicUri);
+      assert.equal(view.props.interaction.request.defaultValue, publicUri);
       assert.equal(radios()[0].checked, true);
       await click(radios()[1]);
       await submit(view);
@@ -122,7 +122,7 @@ for (const output of ['wiki', 'markdown']) {
           ({ textContent }) => textContent === '上一步',
         ),
       );
-      assert.equal(view.props.interaction.request.initialValue, personalUri);
+      assert.equal(view.props.interaction.request.defaultValue, personalUri);
       assert.equal(radios()[1].checked, true);
     } finally {
       await view.unmount();
@@ -146,7 +146,7 @@ test('generated suggestions reuse an existing encoded target with the same reada
     await submit(view);
     await click(view.container.querySelector('input[value=wiki]'));
     await submit(view);
-    assert.equal(view.props.interaction.request.initialValue, existing);
+    assert.equal(view.props.interaction.request.defaultValue, existing);
   } finally {
     await view.unmount();
   }
@@ -172,7 +172,7 @@ test('generated suggestions reuse a current-user alias for an existing encoded t
     await click(view.container.querySelector('input[value=wiki]'));
     await submit(view);
     assert.equal(
-      view.props.interaction.request.initialValue,
+      view.props.interaction.request.defaultValue,
       'viking://resources/研发周报_wiki',
     );
     const radios = [

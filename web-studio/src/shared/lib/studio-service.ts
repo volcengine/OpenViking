@@ -90,7 +90,14 @@ export const STUDIO_FEATURES = [
   // These pages need additional endpoints or mutations that have not been
   // adapted for hosted deployments. One healthy endpoint cannot enable them.
   { id: 'home', domain: 'extensions', to: '/home' },
+  { id: 'usage', domain: 'extensions', to: '/usage' },
   { id: 'arranger', domain: 'extensions', to: '/arranger' },
+  {
+    id: 'monitoring',
+    domain: 'extensions',
+    to: '/monitoring',
+    probe: '/api/v1/observer/system',
+  },
 
   { id: 'vikingbot', domain: 'extensions', to: '/vikingbot' },
   { id: 'compile', domain: 'extensions', to: '/compile' },
@@ -108,10 +115,9 @@ export const STUDIO_FEATURES = [
     probe: '/api/v1/watches',
   },
   {
-    id: 'monitoring',
-    domain: 'extensions',
-    to: '/monitoring',
-    probe: '/api/v1/observer/system',
+    id: 'adminMonitoring',
+    domain: 'management',
+    to: '/admin/monitoring',
   },
   { id: 'gateway', domain: 'management', to: '/admin/gateway' },
   { id: 'botManagement', domain: 'management', to: '/admin/vikingbot' },

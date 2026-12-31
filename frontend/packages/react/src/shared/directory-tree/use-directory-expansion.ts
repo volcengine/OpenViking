@@ -33,7 +33,7 @@ export function useDirectoryExpansion({
   request,
   rootUri,
   cacheScopeKey,
-  defaultExpandedUris,
+  defaultExpandedPathUri,
   defaultExpansionSnapshot,
 }: {
   session: DirectoryQueries | undefined;
@@ -41,7 +41,7 @@ export function useDirectoryExpansion({
   request: QueryRequest | undefined;
   rootUri: string;
   cacheScopeKey?: string;
-  defaultExpandedUris?: readonly string[];
+  defaultExpandedPathUri?: string;
   defaultExpansionSnapshot?: DirectoryExpansionSnapshot;
 }) {
   const { identifyUri, readHome, resolveHome } = useResourceUriIdentity(
@@ -55,7 +55,7 @@ export function useDirectoryExpansion({
     session: DirectoryQueries | undefined;
     state: ExpansionState;
   }>();
-  const [legacySnapshot] = useState(defaultExpandedUris);
+  const [initialPath] = useState(defaultExpandedPathUri);
   const [structuredSnapshot] = useState(defaultExpansionSnapshot);
   const seedSession = useRef<DirectoryQueries>(undefined);
   // Bind the host's mount snapshot to the first committed query scope. A later
@@ -63,11 +63,9 @@ export function useDirectoryExpansion({
   useEffect(() => {
     if (session) seedSession.current ??= session;
   }, [session]);
-  const seed =
-    !seedSession.current || seedSession.current === session
-      ? structuredSnapshot
-      : undefined;
-  const savedExpansion = seed?.expandedUris ?? legacySnapshot;
+  const initialScope = !seedSession.current || seedSession.current === session;
+  const seed = initialScope ? structuredSnapshot : undefined;
+  const savedExpansion = seed?.expandedUris;
   const savedCollapses = seed?.collapsedUris;
   const savedEdits = seed?.pendingEdits;
   const initial = useMemo<ExpansionState>(() => {
@@ -183,6 +181,7 @@ export function useDirectoryExpansion({
     collapsed: state.collapsed,
     pendingEdits: state.pendingEdits,
     edited: state.edited,
+    initialPath: initialScope && !savedExpansion ? initialPath : undefined,
     savedExpansion: savedExpansion === undefined ? undefined : initial.expanded,
     identifyUri,
     readHome,

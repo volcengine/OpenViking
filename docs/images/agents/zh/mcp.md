@@ -27,4 +27,4 @@
 
 ### 步骤 3：测试工具有效性
 
-重新加载后，确认 MCP 工具列表可见，调用 OpenViking 的 `health` 工具校验有效性，再用 `list` 查看当前账号可访问的目录，并确认安装的 skills 可发现。`ov health` 只验证 CLI 连接，不能证明这个客户端的 MCP 已接通。
+重新加载后，在 MCP 工具列表中找到 OpenViking 的只读工具 `list`，调用它查看当前账号可访问的目录。再确认能找到已安装的 skills。`ov health` 只验证 CLI 连接，不能证明这个客户端的 MCP 已接通。

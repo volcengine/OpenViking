@@ -40,7 +40,7 @@ runs:
     - name: Verify native imports
       shell: bash
       run: |
-        uv run --no-sync python -c "import openviking.lib.ragfs_python; import openviking.storage.vectordb.engine as engine; assert engine.ENGINE_VARIANT != 'unavailable', 'Native engine was not loaded'"
+        uv run --no-sync python -c "import openviking.lib.ragfs_python; import openviking.lib.ov_svr_python; import openviking.storage.vectordb.engine as engine; assert engine.ENGINE_VARIANT != 'unavailable', 'Native engine was not loaded'"
     - name: Install Python entry points without recompiling native code
       shell: bash
       env:

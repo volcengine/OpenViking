@@ -14,7 +14,7 @@ import type {
   PreviewHistoryEntry,
   PreviewWorkflowProps,
 } from './preview-workflow-types.js';
-import type { DashboardQuery } from './use-dashboard-query.js';
+import type { DashboardQuery } from '../../shared/dashboard/use-dashboard-query.js';
 
 export function PreviewHistoryList({
   query,

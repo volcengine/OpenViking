@@ -1,6 +1,6 @@
 import { Button, Checkbox } from '@arco-design/web-react';
 
-import { useLang } from '@rspress/core/runtime';
+import { getI18n } from '@openviking/react/i18n';
 import { useMemo, useRef, useState } from 'react';
 import { OpenVikingProvider } from '@openviking/react/client';
 import { FileBrowser } from '@openviking/react/modules/file-browser';
@@ -19,7 +19,7 @@ const entries = [
 ];
 
 export default function FileBrowserNavigation() {
-  const locale = useLang() === 'zh' ? 'zh-CN' : 'en-US';
+  const locale = getI18n().language?.startsWith('zh') ? 'zh-CN' : 'en-US';
   const text =
     locale === 'zh-CN'
       ? {
@@ -105,9 +105,8 @@ export default function FileBrowserNavigation() {
         <FileBrowser
           ref={handle}
           rootUri={ROOT}
-          locale={locale}
-          dashboardKinds={[]}
-          style={{ height: 480 }}
+          slots={{ dashboard: null }}
+          style={{ height: 800 }}
         />
       </OpenVikingProvider>
       <div className="ov-demo-controls">

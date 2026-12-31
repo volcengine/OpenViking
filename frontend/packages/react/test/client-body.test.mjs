@@ -27,7 +27,7 @@ test('a failure while reading the response body is reported, not swallowed', asy
   Response.prototype.text = async () => {
     throw new TypeError('terminated');
   };
-  const client = createOvClient({ baseURL: 'https://ov.test', fetch });
+  const client = createOvClient({ baseUrl: 'https://ov.test', fetch });
 
   try {
     await assert.rejects(
@@ -49,7 +49,7 @@ test('a cancellation during body read keeps its AbortError', async () => {
   Response.prototype.text = async () => {
     throw Object.assign(new Error('aborted'), { name: 'AbortError' });
   };
-  const client = createOvClient({ baseURL: 'https://ov.test', fetch });
+  const client = createOvClient({ baseUrl: 'https://ov.test', fetch });
 
   try {
     await assert.rejects(
@@ -66,7 +66,7 @@ test('a cancellation during body read keeps its AbortError', async () => {
 
 test('a non-JSON response body is returned as text rather than dropped', async () => {
   const fetch = fakeFetch(() => new Response('plain text', { status: 200 }));
-  const client = createOvClient({ baseURL: 'https://ov.test', fetch });
+  const client = createOvClient({ baseUrl: 'https://ov.test', fetch });
 
   const result = await client.request({ method: 'GET', path: '/api/v1/x' });
   assert.equal(result, 'plain text');
@@ -77,7 +77,7 @@ test('multipart uploads preserve identity headers and let fetch choose the bound
     () => new Response('{"status":"ok","result":{"temp_file_id":"upload"}}'),
   );
   const client = createOvClient({
-    baseURL: 'https://ov.test',
+    baseUrl: 'https://ov.test',
     apiKey: 'key',
     accountId: 'account',
     fetch,

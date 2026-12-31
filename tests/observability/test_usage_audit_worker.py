@@ -40,15 +40,40 @@ async def test_usage_audit_worker_close_flushes_queued_events():
     worker = UsageAuditWorker(
         store,
         queue_size=10,
-        batch_size=10,
+        batch_size=3,
         flush_interval_seconds=1.0,
     )
     await worker.start()
-    worker.enqueue(ObservabilityEvent(event_name="demo", payload={"value": 1}))
+    worker.enqueue(ObservabilityEvent(event_name="demo-1", payload={"value": 1}))
+    await asyncio.sleep(0.02)
+    worker.enqueue(ObservabilityEvent(event_name="demo-2", payload={"value": 2}))
+    assert store.batches == []
 
+    # Reaching batch_size across popped + queued events wakes immediately without waiting 1s.
+    worker.enqueue(ObservabilityEvent(event_name="demo-3", payload={"value": 3}))
+    for _ in range(50):
+        if store.batches:
+            break
+        await asyncio.sleep(0.01)
+    assert [[event.event_name for event in batch] for batch in store.batches] == [
+        ["demo-1", "demo-2", "demo-3"]
+    ]
+
+    worker.enqueue(ObservabilityEvent(event_name="demo-4", payload={"value": 4}))
+    await worker.flush()
+    assert [[event.event_name for event in batch] for batch in store.batches] == [
+        ["demo-1", "demo-2", "demo-3"],
+        ["demo-4"],
+    ]
+
+    worker.enqueue(ObservabilityEvent(event_name="demo-5", payload={"value": 5}))
     await worker.close(timeout_seconds=0.2)
 
-    assert [[event.event_name for event in batch] for batch in store.batches] == [["demo"]]
+    assert [[event.event_name for event in batch] for batch in store.batches] == [
+        ["demo-1", "demo-2", "demo-3"],
+        ["demo-4"],
+        ["demo-5"],
+    ]
 
 
 @pytest.mark.asyncio
@@ -58,7 +83,7 @@ async def test_usage_audit_worker_close_waits_for_inflight_batch_after_timeout()
         store,
         queue_size=10,
         batch_size=10,
-        flush_interval_seconds=1.0,
+        flush_interval_seconds=0.1,
     )
     await worker.start()
     worker.enqueue(ObservabilityEvent(event_name="demo", payload={"value": 1}))

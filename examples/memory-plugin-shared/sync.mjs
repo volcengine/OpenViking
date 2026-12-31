@@ -48,12 +48,18 @@ export const TARGETS = [
     dir: join(ROOT, "examples", "pi-coding-agent-extension", "shared"),
     committed: false,
   },
-  // Published as a package too, but ov-install's GitHub source downloads the
-  // plugin file by file at a git ref, and it has no way to run this generator.
+  // Published as a package.
   {
     root: join(ROOT, "examples", "openclaw-plugin"),
     dir: join(ROOT, "examples", "openclaw-plugin", "shared"),
-    committed: true,
+    committed: false,
+  },
+  // Hermes installs its plugin directory from git, but the Node bridge reaches
+  // it as the npm package @openviking/hermes-plugin, which this directory packs.
+  {
+    root: join(ROOT, "examples", "hermes-plugin", "node"),
+    dir: join(ROOT, "examples", "hermes-plugin", "node", "shared"),
+    committed: false,
   },
 ];
 
@@ -75,7 +81,9 @@ export const DATA_TARGETS = [
 // frontmatter would break every skill loader. `committed` means what it means
 // for TARGETS. agent-plugins keeps its own hook-free openviking-memory, and
 // OpenClaw its own operator skill in that one's place.
-export const SKILLS_DIR = join(ROOT, "examples", "skills");
+// Plugin bundles keep their existing English skill IDs and content; translated
+// examples are installed explicitly rather than copied alongside those IDs.
+export const SKILLS_DIR = join(ROOT, "examples", "skills", "en");
 const HOOK_HOST_SKILLS = ["openviking-memory", "openviking-skills", "ov-experience-memory", "openviking-rule-search", "ov-memory-doctor"];
 const SKILL_DIRS = [
   { dir: "examples/agent-hook-plugin/skills", skills: HOOK_HOST_SKILLS, committed: true },
@@ -150,7 +158,9 @@ export async function directSharedImports({ root, dir }) {
       if (!spec.startsWith(".") || spec.endsWith(".d.mts")) continue;
       const resolved = resolvePath(dirname(file), spec);
       if (!resolved.startsWith(dir + sep)) continue;
-      const name = resolved.slice(dir.length + 1);
+      // Module names are lib-relative POSIX paths everywhere else; a native
+      // separator here would make the closure resolve flow/ imports from lib/.
+      const name = resolved.slice(dir.length + 1).split(sep).join("/");
       seeds.add(name);
       // A module this sync has not generated yet is not missing — it is the
       // reason to run the sync. What is missing is a module that exists

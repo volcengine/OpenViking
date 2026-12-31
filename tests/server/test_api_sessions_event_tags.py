@@ -36,11 +36,11 @@ async def test_session_config_updates_event_tags_and_auto_commit_policy(
         },
     )
     assert created.status_code == 200
-    assert _event_tags(created) == ["team=search", "channel=web"]
+    assert _event_tags(created) == ["Team=Search", "team=search", "channel=web"]
     session_id = created.json()["result"]["session_id"]
 
     fetched = await client.get(f"/api/v1/sessions/{session_id}")
-    assert _event_tags(fetched) == ["team=search", "channel=web"]
+    assert _event_tags(fetched) == ["Team=Search", "team=search", "channel=web"]
     assert "event_search_tags" not in fetched.json()["result"]
 
     updated = await client.patch(

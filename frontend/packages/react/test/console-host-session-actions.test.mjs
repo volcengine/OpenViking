@@ -28,12 +28,12 @@ for (const target of ['second', undefined])
         yield { type: 'complete', text: 'old answer' };
       },
     };
-    function Host({ currentId }) {
+    function Host({ activeKey }) {
       view = useConversation(
         {
           chatOptions: { service },
           conversation: {
-            sessions: { items: [], currentId, onSelect() {}, onNew() {} },
+            sessions: { items: [], activeKey, onActiveChange() {}, onNew() {} },
           },
         },
         (next) => {
@@ -45,7 +45,7 @@ for (const target of ['second', undefined])
     const root = createRoot(document.createElement('div'));
     try {
       await act(async () => {
-        root.render(createElement(Host, { currentId: 'first' }));
+        root.render(createElement(Host, { activeKey: 'first' }));
         await tick();
       });
       draft = 'old session question';
@@ -55,15 +55,15 @@ for (const target of ['second', undefined])
       });
       assert.equal(draft, '');
       await act(async () => {
-        root.render(createElement(Host, { currentId: target }));
+        root.render(createElement(Host, { activeKey: target }));
         await tick();
       });
-      assert.equal(view.sessions.currentId, target);
+      assert.equal(view.sessions.activeKey, target);
       await act(async () => {
         finish();
         await tick();
       });
-      assert.equal(view.sessions.currentId, target);
+      assert.equal(view.sessions.activeKey, target);
       assert.equal(draft, '');
     } finally {
       finish();
@@ -99,8 +99,8 @@ for (const state of ['empty', 'selected', 'creating'])
           conversation: {
             sessions: {
               items: [],
-              currentId: state === 'selected' ? 'first' : undefined,
-              onSelect: (id) => selections.push(id),
+              activeKey: state === 'selected' ? 'first' : undefined,
+              onActiveChange: (id) => selections.push(id),
               onNew: () => notifications++,
             },
           },

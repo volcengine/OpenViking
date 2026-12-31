@@ -16,7 +16,7 @@ runs:
 
     - name: Lint and type-check UI
       shell: bash
-      run: npm run lint --prefix frontend
+      run: npm run lint --prefix frontend && npm run typecheck --prefix frontend
 
     - name: Test UI library
       shell: bash

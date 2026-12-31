@@ -3,6 +3,7 @@
 
 import asyncio
 import json
+import threading
 
 import pytest
 
@@ -28,19 +29,6 @@ def session(tmp_path):
         VikingFS(agfs=MockLocalAGFS(root_path=tmp_path)),
         session_id="test_session_tool_results",
     )
-
-
-@pytest.fixture
-def session_with_tool_call(session):
-    tool_id = "test_tool_001"
-    tool_part = ToolPart(
-        tool_id=tool_id,
-        tool_name="test_tool",
-        tool_input={"param": "value"},
-        tool_status="running",
-    )
-    msg = session.add_message("assistant", [tool_part])
-    return session, msg.id, tool_id
 
 
 def _small_config(**overrides):
@@ -77,11 +65,14 @@ async def test_tool_output_externalization_write_contract(
         tool_status="completed",
     )
     calls = 0
+    caller_thread = threading.get_ident()
+    synopsis_threads: list[int] = []
     original_synopsis = tool_result_store.generate_tool_result_synopsis
 
     def wrapped(*args, **kwargs):  # noqa: ANN002, ANN003
         nonlocal calls
         calls += 1
+        synopsis_threads.append(threading.get_ident())
         return original_synopsis(*args, **kwargs)
 
     monkeypatch.setattr(tool_result_store, "generate_tool_result_synopsis", wrapped)
@@ -121,6 +112,7 @@ async def test_tool_output_externalization_write_contract(
                     await session._viking_fs.read_file(f"{part.tool_output_ref}/output.txt") == raw
                 )
                 assert calls == 1
+                assert caller_thread not in synopsis_threads
             else:
                 assert not part.tool_output_ref
                 assert "storage unavailable" in part.tool_output_externalization_error

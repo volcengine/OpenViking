@@ -109,6 +109,22 @@ test("a tool result is labelled with the name of the call it answers", () => {
   assert.equal(toolPart(parts).tool_name, "Read")
 })
 
+test("an OpenAI chat message keeps its text and each of its tool_calls", () => {
+  const parts = extractPartsFromPayload({
+    role: "assistant",
+    content: "Checking both.",
+    tool_calls: [
+      { id: "call_1", type: "function", function: { name: "read_file", arguments: '{"path":"a"}' } },
+      { id: "call_2", type: "function", function: { name: "terminal", arguments: '{"command":"ls"}' } },
+    ],
+  })
+  assert.deepEqual(parts, [
+    { type: "text", text: "Checking both." },
+    { type: "tool", tool_id: "call_1", tool_name: "read_file", tool_status: "running", tool_input: { path: "a" } },
+    { type: "tool", tool_id: "call_2", tool_name: "terminal", tool_status: "running", tool_input: { command: "ls" } },
+  ])
+})
+
 test("a tool result given as content blocks keeps its text and line breaks", () => {
   const result = {
     role: "toolResult",

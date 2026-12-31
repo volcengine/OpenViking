@@ -48,15 +48,15 @@ test('an unresolved reopen survives normalized listings and serialized fold edit
         OpenVikingProvider,
         {
           fetch,
-          baseURL: 'https://ov.test',
+          baseUrl: 'https://ov.test',
           queryClient: new QueryClient({
             defaultOptions: { queries: { retry: false } },
           }),
         },
         h(FileBrowser, {
           rootUri: root,
-          dashboardKinds: [],
-          defaultExpansionSnapshot: copy(saved),
+          slots: { dashboard: null },
+          defaultExpansion: copy(saved),
           onExpansionSnapshotChange: (snapshot) => {
             saved = copy(snapshot);
           },

@@ -44,12 +44,6 @@
 .ov-viking-bot__reference-tag > svg {
   flex-shrink: 0;
 }
-.ov-viking-bot__reference-icon {
-  color: var(--ov-ui-viking-bot-reference-icon-light);
-}
-.dark .ov-viking-bot__reference-icon {
-  color: var(--ov-ui-viking-bot-reference-icon-dark);
-}
 .ov-viking-bot__reference-path {
   min-width: 0;
   overflow: hidden;

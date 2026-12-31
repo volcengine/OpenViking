@@ -47,12 +47,12 @@ REFERENCE = re.compile(
 OV_PRIVACY = re.compile(r"(?<![\w-])ov\s+privacy\b")
 NOTE = (
     "OpenViking stored a secret from the user's message and replaced it with a reference: "
-    "{references}. You will not see the value. Unless it is clearly for one-off use, save it "
-    "under a proper name now with privacy_upsert (or `ov privacy upsert`), passing the "
-    "reference as the value and a short description of what it is for, for example "
-    'category="credential", target_key="github", values={{"token": "{first}"}}, '
-    'description="GitHub PAT for the acme org". The temporary entry is '
-    "removed once it is saved, so use the reference that privacy_upsert returns from then on. "
+    "{references}. You will not see the value. If the `ov` CLI is available for this account "
+    "and the secret is for repeated use, save it under a proper name. Pass the whole "
+    "reference unchanged, for example `ov privacy upsert credential github --field "
+    "token='{first}'`. After saving, use the returned reference because the temporary entry "
+    "is removed. Otherwise reuse the original reference stored in `auto` "
+    "with tools that support it. "
     "Write the reference as is wherever the secret is needed, for example `ov privacy run "
     "--env NAME='<reference>' -- sh -c '<command using \"$NAME\">'`; do not resolve it to "
     "plain text or print any part of it. Tell the user what was stored and under which name."
@@ -73,9 +73,9 @@ SESSION_NOTE = (
     "is given; with `--env NAME=…`, use the variable inside `sh -c '…'`, because `$NAME` "
     "written directly on the command line is expanded by your own shell before `ov` runs. A "
     "reference under `…/privacy/auto/…` was created automatically for a secret OpenViking "
-    "found and works like any other reference. Save one the user gave you and will use again "
-    "under a proper name with a description, as the note that comes with it says; ones that "
-    "only appeared in tool output or files need no action."
+    "found and works like any other reference. If the `ov` CLI is available for this account, "
+    "save one the user gave you and will use again under a proper name, as the note that "
+    "comes with it says. Secrets that only appeared in tool output or files need no action."
 )
 # For a session that gets no session-start text, on requests where sealing replaced a value.
 REPLACED_NOTE = (
@@ -529,7 +529,8 @@ def parse_item(original, item, created):
 
 
 class SealCache:
-    """Per-instance results by (user, revision, text digest, enroll), bounded by size."""
+    """Per-instance results by (resource and user, revision, text digest, enroll), bounded
+    by size."""
 
     def __init__(self, max_bytes, max_users=65536):
         self.max_bytes, self.max_users = max_bytes, max_users
@@ -604,9 +605,9 @@ class SealSession:
         self.sealer, self.cache, self.metrics = sealer, sealer.cache, metrics
         self.key = credential["openviking_key"]
         self.user_id = credential["user_id"]
-        self.user = (
-            credential.get("openviking_account", credential["account"]) + "\0" + self.user_id
-        )
+        # Partitioned by the trusted resource and the gateway's tenant: independent backends
+        # behind one gateway may all report the same OpenViking account and user.
+        self.user = "\0".join((metrics.get("resource_id", ""), credential["account"], self.user_id))
         # The revision a call made for this request reported, so later passes need none.
         self.checked = None
         # References live calls of this request enrolled; only a statistic.
@@ -1120,18 +1121,6 @@ def opens_call(protocol, event):
     return False
 
 
-def reframe(frame, value):
-    """``frame`` with its data replaced by ``value``; its other lines stay."""
-    lines, data = [], b"data: " + orjson.dumps(value)
-    for line in frame.rstrip(b"\r\n").split(b"\n"):
-        if not line.startswith(b"data:"):
-            lines.append(line)
-        elif data:
-            lines.append(data)
-            data = b""
-    return b"\n".join(lines) + b"\n\n"
-
-
 class UnsealRelay:
     """Unsealing for a reply the tool loop does not handle, as the upstream sent it.
 
@@ -1169,7 +1158,7 @@ class UnsealRelay:
                 out.append(frame)
                 continue
             value, old = next(changed), next(before)
-            out.append(frame if value == old else reframe(frame, value))
+            out.append(frame if value == old else protocols.reframe(frame, value))
         return b"".join(out) + rest
 
     async def reply(self, content):

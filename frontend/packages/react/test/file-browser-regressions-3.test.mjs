@@ -44,7 +44,7 @@ test('the public currentUri follows the effective selection', async () => {
   const tree = await mount(
     createElement(
       OpenVikingProvider,
-      { baseURL: 'https://ov.test', fetch },
+      { baseUrl: 'https://ov.test', fetch },
       createElement(Probe, { uri: FILE_A, controlled: false }),
     ),
   );
@@ -56,7 +56,7 @@ test('the public currentUri follows the effective selection', async () => {
   await tree.render(
     createElement(
       OpenVikingProvider,
-      { baseURL: 'https://ov.test', fetch },
+      { baseUrl: 'https://ov.test', fetch },
       createElement(Probe, { uri: FILE_A, controlled: false }),
     ),
   );
@@ -126,7 +126,7 @@ test('a suspended render keeps the committed tree working', async () => {
   const mountTree = (account, suspended) =>
     createElement(
       OpenVikingProvider,
-      { baseURL: 'https://ov.test', fetch, accountId: account },
+      { baseUrl: 'https://ov.test', fetch, accountId: account },
       createElement(
         Suspense,
         { fallback: createElement('b', null, 'fallback') },
@@ -195,7 +195,7 @@ test('an empty failure message still marks the level as failed', async () => {
   const tree = await mount(
     createElement(
       OpenVikingProvider,
-      { baseURL: 'https://ov.test', fetch },
+      { baseUrl: 'https://ov.test', fetch },
       createElement(Probe, { uri: DIR_A, controlled: true }),
     ),
   );

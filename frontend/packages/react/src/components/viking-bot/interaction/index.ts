@@ -1,12 +1,4 @@
 export { VikingBotInteraction } from './interaction-boundary.js';
-export { VikingBotConfirmation } from '../confirmation/viking-bot-confirmation.js';
-export type {
-  VikingBotConfirmationProps,
-  VikingBotConfirmationRow,
-  VikingBotConfirmationLabels,
-} from '../confirmation/types.js';
-export { DEFAULT_INTERACTION_LABELS } from './labels.js';
-export type { InteractionLabels } from './labels.js';
 export type {
   VikingBotInteractionCustomInputContext,
   VikingBotInteractionDirectoryPicker,
@@ -20,7 +12,7 @@ export type {
   VikingBotInteractionLabels,
   VikingBotInteractionOption,
   VikingBotInteractionProps,
-  VikingBotInteractionRenderContext,
+  VikingBotInteractionContentSlotProps,
   VikingBotInteractionRequest,
   VikingBotRepairOption,
   VikingBotScheduleValue,
@@ -29,5 +21,7 @@ export type {
 export type {
   VikingBotInteractionFields,
   VikingBotInteractionField,
-  VikingBotInteractionFieldContext,
+  VikingBotInteractionControlSlotProps,
 } from './field-types.js';
+
+export type { ErrorFallbackSlotProps } from '../../../shared/error-boundary/types.js';

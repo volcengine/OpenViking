@@ -17,6 +17,11 @@ from openviking.prompts import render_prompt
 from openviking.storage.viking_fs import get_viking_fs
 from openviking.utils.image_search import prepare_image_bytes_for_model
 from openviking.utils.media_limits import MAX_MEDIA_FILE_BYTES
+from openviking.utils.model_aimd import (
+    explicit_model_error_kind,
+    raise_semantic_model_errors,
+    record_summary_degradation,
+)
 from openviking_cli.utils.config import get_openviking_config
 from openviking_cli.utils.logger import get_logger
 
@@ -250,6 +255,24 @@ def get_media_base_uri(media_type: str) -> str:
     return f"viking://resources/{media_dir}/{date_str}"
 
 
+IMAGE_SUMMARY_FAILED_PLACEHOLDER = "Image summary generation failed"
+SVG_IMAGE_UNSUPPORTED_PLACEHOLDER = "SVG image (format not supported by VLM)"
+UNSUPPORTED_IMAGE_FORMAT_PREFIX = "Unsupported image format:"
+IMAGE_ABSTRACT_PLACEHOLDERS = frozenset(
+    {IMAGE_SUMMARY_FAILED_PLACEHOLDER, SVG_IMAGE_UNSUPPORTED_PLACEHOLDER}
+)
+
+
+def is_degraded_image_summary(text: str) -> bool:
+    """Return whether an image summary is empty or a known VLM degradation placeholder."""
+    summary = text.strip()
+    return (
+        not summary
+        or summary in IMAGE_ABSTRACT_PLACEHOLDERS
+        or summary.startswith(UNSUPPORTED_IMAGE_FORMAT_PREFIX)
+    )
+
+
 async def generate_image_summary(
     image_uri: str,
     original_filename: str,
@@ -289,7 +312,7 @@ async def generate_image_summary(
                 "SVG unsupported; skipping VLM analysis target=%s degraded=true",
                 safe_uri_for_log(image_uri),
             )
-            return {"name": file_name, "summary": "SVG image (format not supported by VLM)"}
+            return {"name": file_name, "summary": SVG_IMAGE_UNSUPPORTED_PLACEHOLDER}
 
         logger.debug("Generating image summary target=%s", safe_uri_for_log(image_uri))
 
@@ -301,14 +324,26 @@ async def generate_image_summary(
 
         # Call VLM
         async with llm_sem or asyncio.Semaphore(1):
+            try:
+                model_image = await asyncio.to_thread(
+                    prepare_image_bytes_for_model,
+                    image_bytes,
+                    config=getattr(config, "image", None),
+                )
+            except ValueError as e:
+                record_summary_degradation(
+                    e,
+                    summary_type="image",
+                    account_id=ctx.account_id if ctx is not None else None,
+                )
+                logger.info(
+                    "Image model input preparation failed; using default summary error_type=%s degraded=true",
+                    type(e).__name__,
+                )
+                return {"name": file_name, "summary": IMAGE_SUMMARY_FAILED_PLACEHOLDER}
             response = await vlm.get_vision_completion_async(
                 prompt=prompt,
-                images=[
-                    prepare_image_bytes_for_model(
-                        image_bytes,
-                        config=getattr(config, "image", None),
-                    )
-                ],
+                images=[model_image],
             )
 
         logger.debug("Image summary received length=%d", len(response))
@@ -321,14 +356,19 @@ async def generate_image_summary(
                 safe_uri_for_log(image_uri),
                 type(e).__name__,
             )
-            return {"name": file_name, "summary": f"Unsupported image format: {str(e)}"}
+            return {"name": file_name, "summary": f"{UNSUPPORTED_IMAGE_FORMAT_PREFIX} {str(e)}"}
         raise
     except Exception as e:
+        if raise_semantic_model_errors.get() and explicit_model_error_kind(e) is None:
+            raise
+        record_summary_degradation(
+            e, summary_type="image", account_id=ctx.account_id if ctx is not None else None
+        )
         logger.info(
             "Image summary generation failed; using default summary error_type=%s degraded=true",
             type(e).__name__,
         )
-        return {"name": file_name, "summary": "Image summary generation failed"}
+        return {"name": file_name, "summary": IMAGE_SUMMARY_FAILED_PLACEHOLDER}
 
 
 async def generate_audio_summary(
@@ -439,7 +479,7 @@ async def _generate_media_summary(
     result = {"name": original_filename, "summary": ""}
 
     viking_fs = get_viking_fs()
-    stat = await viking_fs.stat(media_uri, ctx=ctx, skip_count=True)
+    stat = await viking_fs.stat_raw(media_uri, ctx=ctx)
     size_bytes = int((stat or {}).get("size", 0))
     supports_media = vlm.supports_media(
         media_type=media_type,
@@ -498,6 +538,11 @@ async def _generate_media_summary(
     except (_InvalidMediaContentError, _MediaTooLargeError):
         return result
     except Exception as error:
+        if raise_semantic_model_errors.get() and explicit_model_error_kind(error) is None:
+            raise
+        record_summary_degradation(
+            error, summary_type=media_type, account_id=ctx.account_id if ctx is not None else None
+        )
         error_type, status, code, _ = _exception_metadata(error)
         logger.info(
             "Media understanding failed; using empty summary media_type=%s degraded=true",

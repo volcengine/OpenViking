@@ -1,8 +1,22 @@
 export interface ConsoleSkeletonProps {
+  /** 用当前界面语言描述加载状态。Accessible loading status. */
   'aria-label': string;
 }
 
-/** Occupies the Console panel while its host resolves the available modes. */
+/**
+ * 等待控制台可用时显示加载占位。
+ * Label the loading state in the host language.
+ *
+ * @example
+ * ```tsx
+ * import { ConsoleSkeleton } from '@openviking/react/modules/console'
+ * import '@openviking/react/modules/console/style.css'
+ *
+ * function Demo() {
+ *   return <ConsoleSkeleton aria-label="Loading" />
+ * }
+ * ```
+ */
 export function ConsoleSkeleton({ 'aria-label': label }: ConsoleSkeletonProps) {
   return (
     <div className="ov-console-skeleton" role="status" aria-label={label}>

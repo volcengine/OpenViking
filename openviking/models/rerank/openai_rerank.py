@@ -64,6 +64,7 @@ class OpenAIRerankClient(RerankBase):
             extra_headers: Optional extra headers for API requests
             timeout: HTTP request timeout in seconds. Defaults to 30. Increase for
                 local LLM servers that incur model cold-start latency on the first call.
+            input_type: Set to "multimodal" only for endpoints that accept image content.
         """
         super().__init__()
         self.api_key = api_key
@@ -102,14 +103,14 @@ class OpenAIRerankClient(RerankBase):
         Standard OpenAI/Cohere and DashScope compatible-api use a flat body:
             {"model": ..., "query": ..., "documents": [...]}
         """
-        query = self._encode_input(query)
-        documents = [self._encode_input(document) for document in documents]
+        encoded_query = self._encode_input(query)
+        encoded_documents = [self._encode_input(document) for document in documents]
         if self._uses_nested_envelope:
             return {
                 "model": self.model_name,
                 "input": {
-                    "query": query,
-                    "documents": documents,
+                    "query": encoded_query,
+                    "documents": encoded_documents,
                 },
                 "parameters": {
                     "return_documents": False,
@@ -117,8 +118,8 @@ class OpenAIRerankClient(RerankBase):
             }
         return {
             "model": self.model_name,
-            "query": query,
-            "documents": documents,
+            "query": encoded_query,
+            "documents": encoded_documents,
             # Required by some OpenAI-compatible providers (e.g. Scaleway);
             # matches CohereRerankClient and is harmless elsewhere.
             "top_n": len(documents),
@@ -145,8 +146,8 @@ class OpenAIRerankClient(RerankBase):
         Batch rerank documents against a query.
 
         Args:
-            query: Query text
-            documents: List of document texts to rank
+            query: Query text or multimodal content parts
+            documents: Text or multimodal content for each candidate
 
         Returns:
             List of rerank scores for each document (same order as input),

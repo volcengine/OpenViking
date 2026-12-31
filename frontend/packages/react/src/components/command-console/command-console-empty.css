@@ -64,6 +64,10 @@
 .ov-command-console__empty-list > .ov-command-console__empty-item {
   margin: 0;
 }
+.ov-command-console__empty-action-wrap {
+  display: block;
+  inline-size: 100%;
+}
 /* 图标与内容 12px，命令名 13ch 定宽、说明占满剩余宽度并省略，行高 43px。 */
 .ov-command-console__empty-action {
   display: flex;

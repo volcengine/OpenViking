@@ -46,7 +46,7 @@ class SrtBackend(SandboxBackend):
         settings_path = self._workspace / "sandboxes" / f"{settings_name}-srt-settings.json"
         settings_path.parent.mkdir(parents=True, exist_ok=True)
 
-        with open(settings_path, "w") as f:
+        with open(settings_path, "w", encoding="utf-8") as f:
             json.dump(srt_config, f, indent=2)
 
         return settings_path

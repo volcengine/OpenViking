@@ -187,6 +187,7 @@ class ParserRouter:
             )
             return await api.submit_file(
                 source_path,
+                instruction=kwargs.get("instruction", ""),
                 source_name=source_name,
                 resolved_extension=(
                     source.meta["resolved_extension"]

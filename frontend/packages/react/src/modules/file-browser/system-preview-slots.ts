@@ -1,11 +1,13 @@
 import { isSystemUri } from '../../shared/resource-uri.js';
 import type { FileBrowserApi } from './file-browser-state-types.js';
-import type { FileBrowserPreviewSlots } from './types.js';
+import type { FileBrowserPreviewSlots } from './preview-types.js';
 
 export function withSystemPreviewSlots(
   tabs: FileBrowserApi['previewTabs'],
   systemDirectoryBody: FileBrowserPreviewSlots['systemDirectoryBody'],
-  systemEditing: FileBrowserPreviewSlots['systemFileEditing'],
+  systemEditing: NonNullable<
+    import('./types.js').FileBrowserProps['editing']
+  >['systemFile'],
 ) {
   return (systemDirectoryBody === null || systemDirectoryBody === undefined) &&
     !systemEditing

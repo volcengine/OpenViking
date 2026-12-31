@@ -1,0 +1,99 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1480" height="860" viewBox="0 0 1480 860" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', 'Noto Sans CJK SC', sans-serif">
+<rect x="0.75" y="0.75" width="1478.5" height="858.5" rx="18" fill="#FFFFFF" stroke="#E5E6EB" stroke-width="1.5"/>
+<text x="40" y="48" font-size="24" font-weight="700" fill="#1F2329" text-anchor="start">Group Message Gating Pipeline &amp; ReleaseGate Batching</text>
+<text x="40" y="74" font-size="14.5" font-weight="400" fill="#646A73" text-anchor="start">Separating wake-up from speaking: all messages persist to SQLite and OpenViking first; held lines spend zero main-model tokens</text>
+<rect x="40" y="108" width="224" height="120" rx="10" fill="#EDF8FA" stroke="#0A7C93" stroke-width="1.8"/>
+<text x="152.0" y="141.75" font-size="15" font-weight="700" fill="#1F2329" text-anchor="middle">Group Message Arrives</text>
+<text x="152.0" y="162.75" font-size="13" font-weight="400" fill="#646A73" text-anchor="middle">Write connector_events</text>
+<text x="152.0" y="181.75" font-size="13" font-weight="400" fill="#646A73" text-anchor="middle">Write cognition_journal</text>
+<text x="152.0" y="200.75" font-size="13" font-weight="400" fill="#646A73" text-anchor="middle">Async sync to OpenViking</text>
+<circle cx="42" cy="110" r="12" fill="#0A7C93"/>
+<text x="42" y="114.68" font-size="13" font-weight="700" fill="#FFFFFF" text-anchor="middle">0</text>
+<rect x="308" y="102" width="356" height="396" rx="14" fill="#F7F3FF" stroke="#7F3BF5" stroke-width="1.6"/>
+<text x="486" y="134" font-size="15" font-weight="700" fill="#7F3BF5" text-anchor="middle">Layer 1: Deterministic Rules (listenVerdict)</text>
+<text x="486" y="155" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">Hot-reloaded listen.json · Zero LLM calls</text>
+<rect x="330" y="172" width="312" height="86" rx="10" fill="#EAF8F0" stroke="#1D9358" stroke-width="1.8"/>
+<text x="486.0" y="199.225" font-size="13.5" font-weight="700" fill="#1F2329" text-anchor="middle">Direct Signal → Wake Now (NULL)</text>
+<text x="486.0" y="220.225" font-size="11.5" font-weight="400" fill="#646A73" text-anchor="middle">@bot / reply to bot / name or alias</text>
+<text x="486.0" y="237.725" font-size="11.5" font-weight="400" fill="#646A73" text-anchor="middle">Bypasses quiet wait; flushes staged lines</text>
+<rect x="330" y="276" width="312" height="96" rx="10" fill="#FFF8EB" stroke="#D97706" stroke-width="1.8"/>
+<text x="486.0" y="299.475" font-size="13.5" font-weight="700" fill="#1F2329" text-anchor="middle">Soft Signals / all → Quiet Wait (pending)</text>
+<text x="486.0" y="320.475" font-size="11.5" font-weight="400" fill="#646A73" text-anchor="middle">30m sticky person · 8h sticky thread</text>
+<text x="486.0" y="337.975" font-size="11.5" font-weight="400" fill="#646A73" text-anchor="middle">Keywords (10m cooldown) · @owner · all</text>
+<text x="486.0" y="355.475" font-size="11.5" font-weight="400" fill="#646A73" text-anchor="middle">(suppressed if @/replying to another)</text>
+<rect x="330" y="390" width="312" height="92" rx="10" fill="#FFFFFF" stroke="#4E5969" stroke-width="1.8"/>
+<text x="486.0" y="420.225" font-size="13.5" font-weight="700" fill="#1F2329" text-anchor="middle">No Signal: Split by Chat Level</text>
+<text x="486.0" y="441.225" font-size="11.5" font-weight="400" fill="#646A73" text-anchor="middle">smart → batch for small-model judge</text>
+<text x="486.0" y="458.725" font-size="11.5" font-weight="400" fill="#646A73" text-anchor="middle">mention → held (zero-token archive)</text>
+<rect x="708" y="114" width="732" height="384" rx="14" fill="#FFF8EB" stroke="#D97706" stroke-width="1.6"/>
+<text x="1074" y="144" font-size="15" font-weight="700" fill="#D97706" text-anchor="middle">Layer 2: ReleaseGate Quiet Window + Layer 3: Smart Small-Model Judge</text>
+<rect x="732" y="166" width="314" height="130" rx="10" fill="#FFFFFF" stroke="#D97706" stroke-width="1.8"/>
+<text x="889.0" y="205.9" font-size="14" font-weight="700" fill="#1F2329" text-anchor="middle">ReleaseGate (Monotonic Batching)</text>
+<text x="889.0" y="226.9" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">Release after 3s quiet (SETTLE_MS)</text>
+<text x="889.0" y="244.9" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">20s grace after wake (TURN_GRACE)</text>
+<text x="889.0" y="262.9" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">Hard cap 45s (MAX_HOLD_MS)</text>
+<rect x="732" y="316" width="362" height="164" rx="12" fill="#FFFFFF" stroke="#7F3BF5" stroke-width="1.8"/>
+<text x="913" y="342" font-size="13.5" font-weight="700" fill="#7F3BF5" text-anchor="middle">Smart Judge (System One / Decisions / Chat)</text>
+<text x="913" y="363" font-size="11.5" font-weight="400" fill="#646A73" text-anchor="middle">Input: profile + 10 prior + ≤50 new lines + focus</text>
+<rect x="744" y="376" width="338" height="48" rx="7" fill="#F7F3FF" stroke="#7F3BF5" stroke-width="1.2"/>
+<text x="913" y="396" font-size="11" font-weight="700" fill="#7F3BF5" text-anchor="middle" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">p = max(addressed, max(owner, domain, open_call)</text>
+<text x="913" y="414" font-size="11" font-weight="700" fill="#7F3BF5" text-anchor="middle" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">× (1 − other_recipient))   ≥ 0.5 → wake</text>
+<text x="913" y="444" font-size="12" font-weight="600" fill="#1D9358" text-anchor="middle">47 real samples: System One avg F1 = 93</text>
+<text x="913" y="464" font-size="11.5" font-weight="400" fill="#646A73" text-anchor="middle">10s timeout, no retry; fail → held (10m alert)</text>
+<rect x="1162" y="166" width="254" height="130" rx="10" fill="#EAF8F0" stroke="#1D9358" stroke-width="1.8"/>
+<text x="1289.0" y="206.65" font-size="14" font-weight="700" fill="#1F2329" text-anchor="middle">Wake Router (Main LLM)</text>
+<text x="1289.0" y="227.65" font-size="11.5" font-weight="400" fill="#646A73" text-anchor="middle">Attaches last 5–20 [daemon context]</text>
+<text x="1289.0" y="245.15" font-size="11.5" font-weight="400" fill="#646A73" text-anchor="middle">(includes all prior held lines)</text>
+<text x="1289.0" y="262.65" font-size="11.5" font-weight="400" fill="#646A73" text-anchor="middle">Woken ≠ must speak (stay_silent)</text>
+<rect x="1162" y="326" width="254" height="140" rx="10" fill="#F5F7FA" stroke="#4E5969" stroke-width="1.8"/>
+<text x="1289.0" y="371.65" font-size="14" font-weight="700" fill="#1F2329" text-anchor="middle">Stay held (Zero-Token Hold)</text>
+<text x="1289.0" y="392.65" font-size="11.5" font-weight="400" fill="#646A73" text-anchor="middle">Zero main-model tokens spent</text>
+<text x="1289.0" y="410.15" font-size="11.5" font-weight="400" fill="#646A73" text-anchor="middle">No decision · No fence block</text>
+<text x="1289.0" y="427.65" font-size="11.5" font-weight="400" fill="#646A73" text-anchor="middle">Archived in OV; searchable</text>
+<polyline points="264,168 306,168" fill="none" stroke="#0A7C93" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="306.0,168.0 297.0,172.7 297.0,163.3" fill="#0A7C93"/>
+<polyline points="642,215 684,215 684,96 1289,96 1289,164" fill="none" stroke="#1D9358" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="1289.0,164.0 1284.3,155.0 1293.7,155.0" fill="#1D9358"/>
+<polyline points="642,324 688,324 688,231 730,231" fill="none" stroke="#D97706" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="730.0,231.0 721.0,235.7 721.0,226.3" fill="#D97706"/>
+<polyline points="1046,231 1160,231" fill="none" stroke="#1D9358" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="1160.0,231.0 1151.0,235.7 1151.0,226.3" fill="#1D9358"/>
+<polyline points="642,418 730,418" fill="none" stroke="#7F3BF5" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="730.0,418.0 721.0,422.7 721.0,413.3" fill="#7F3BF5"/>
+<polyline points="1094,355 1126,355 1126,260 1160,260" fill="none" stroke="#1D9358" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="1160.0,260.0 1151.0,264.7 1151.0,255.3" fill="#1D9358"/>
+<text x="1122" y="310" font-size="11" font-weight="700" fill="#1D9358" text-anchor="end" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">p≥0.5</text>
+<polyline points="1094,405 1160,405" fill="none" stroke="#4E5969" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="1160.0,405.0 1151.0,409.7 1151.0,400.3" fill="#4E5969"/>
+<text x="1127" y="424" font-size="11" font-weight="700" fill="#4E5969" text-anchor="middle" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">p&lt;0.5</text>
+<rect x="40" y="534" width="1400" height="286" rx="14" fill="#F2F7FF" stroke="#3370FF" stroke-width="1.5"/>
+<text x="68" y="566" font-size="16.5" font-weight="700" fill="#3370FF" text-anchor="start">ReleaseGate Timeline: Quiet-Window Batching Prevents Freshness Fence Thrashing</text>
+<text x="68" y="592" font-size="13" font-weight="400" fill="#4E5969" text-anchor="start" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">due = min( max(lastActivity + 3s, grace ? lastRelease + 20s : -∞), firstWaiting + 45s ) — monotonic clock resists NTP jumps</text>
+<line x1="80" y1="682" x2="1380" y2="682" stroke="#4E5969" stroke-width="2.2"/>
+<circle cx="130" cy="682" r="7" fill="#3370FF" stroke="#FFFFFF" stroke-width="2"/>
+<text x="130" y="666" font-size="12" font-weight="700" fill="#3370FF" text-anchor="middle" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">t=0s</text>
+<text x="130" y="710" font-size="12" font-weight="600" fill="#1F2329" text-anchor="middle">Msg 1 arrives</text>
+<circle cx="250" cy="682" r="7" fill="#3370FF" stroke="#FFFFFF" stroke-width="2"/>
+<text x="250" y="666" font-size="12" font-weight="700" fill="#3370FF" text-anchor="middle" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">t=1.2s</text>
+<text x="250" y="644" font-size="12" font-weight="600" fill="#1F2329" text-anchor="middle">Msg 2 arrives</text>
+<circle cx="370" cy="682" r="7" fill="#3370FF" stroke="#FFFFFF" stroke-width="2"/>
+<text x="370" y="666" font-size="12" font-weight="700" fill="#3370FF" text-anchor="middle" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">t=2.5s</text>
+<text x="370" y="710" font-size="12" font-weight="600" fill="#1F2329" text-anchor="middle">Msg 3 arrives</text>
+<circle cx="560" cy="682" r="7" fill="#1D9358" stroke="#FFFFFF" stroke-width="2"/>
+<text x="560" y="666" font-size="12" font-weight="700" fill="#1D9358" text-anchor="middle" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">t=5.5s</text>
+<text x="560" y="644" font-size="12" font-weight="600" fill="#1F2329" text-anchor="middle">3s quiet → Release batch</text>
+<circle cx="760" cy="682" r="7" fill="#D97706" stroke="#FFFFFF" stroke-width="2"/>
+<text x="760" y="666" font-size="12" font-weight="700" fill="#D97706" text-anchor="middle" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">t=12s</text>
+<text x="760" y="710" font-size="12" font-weight="600" fill="#1F2329" text-anchor="middle">Msg 4 arrives (held in 20s grace)</text>
+<circle cx="1020" cy="682" r="7" fill="#7F3BF5" stroke="#FFFFFF" stroke-width="2"/>
+<text x="1020" y="666" font-size="12" font-weight="700" fill="#7F3BF5" text-anchor="middle" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">t=18s</text>
+<text x="1020" y="644" font-size="12" font-weight="600" fill="#1F2329" text-anchor="middle">Router replies → ends grace early</text>
+<circle cx="1260" cy="682" r="7" fill="#1D9358" stroke="#FFFFFF" stroke-width="2"/>
+<text x="1260" y="666" font-size="12" font-weight="700" fill="#1D9358" text-anchor="middle" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">t=21s</text>
+<text x="1260" y="710" font-size="12" font-weight="600" fill="#1F2329" text-anchor="middle">3s after reply → Release Msg 4</text>
+<line x1="370" y1="730" x2="560" y2="730" stroke="#1D9358" stroke-width="2"/>
+<text x="465" y="750" font-size="12" font-weight="700" fill="#1D9358" text-anchor="middle" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">SETTLE_MS = 3s</text>
+<line x1="560" y1="730" x2="1020" y2="730" stroke="#D97706" stroke-width="2" stroke-dasharray="5 3"/>
+<text x="790" y="750" font-size="12" font-weight="700" fill="#D97706" text-anchor="middle">TURN_GRACE_MS (up to 20s; cleared on reply)</text>
+<text x="68" y="796" font-size="13" font-weight="400" fill="#646A73" text-anchor="start">Effect: Rapid group chatter stops invalidating in-flight replies via freshness fence, while MAX_HOLD_MS=45s guarantees bounded wait.</text>
+</svg>

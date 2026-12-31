@@ -6,6 +6,7 @@ import {
   useState,
 } from 'react';
 import type { VikingBotReference } from '../../../components/viking-bot/index.js';
+
 import type { ConsoleChatOptions } from '../types.js';
 
 const emptyReferences: readonly VikingBotReference[] = [];
@@ -38,7 +39,7 @@ export function useReferenceSelection(
     [scope],
   );
   const items =
-    selection?.selected ??
+    selection?.value ??
     (selected?.scope === scope ? selected.items : emptyReferences);
   const onSelectionChange = selection?.onChange;
   const latest = useRef({

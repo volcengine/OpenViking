@@ -5,6 +5,9 @@ import { pathToFileURL } from 'node:url';
 const { createChatController } = await import(
   pathToFileURL(join(process.env.OV_UI_TEST_HOOKS, 'bot-chat.js'))
 );
+const { buildVikingBotMessage } = await import(
+  pathToFileURL(join(process.env.OV_UI_TEST_HOOKS, 'console-bot-message.js'))
+);
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 
 test('an event received before cancellation prevents replay without notifying the UI', async () => {
@@ -24,7 +27,7 @@ test('an event received before cancellation prevents replay without notifying th
         yield { type: 'complete', text: 'Answer' };
       },
     },
-    { persist: false },
+    { persistenceDisabled: true },
   );
   const stop = controller.start();
   try {
@@ -41,87 +44,114 @@ test('an event received before cancellation prevents replay without notifying th
   }
 });
 
-for (const generationStarted of [false, true]) {
-  test(`recovered input survives pre-delivery failures but is not replayed after generation starts (started=${generationStarted})`, async () => {
-    const inputs = [];
-    const saved = [];
-    let creations = 0;
+const draft = (name) => ({
+  text: name,
+  attachments: [{ key: name, name: name + '.txt', uploadId: name }],
+  references: [{ type: 'file', name, uri: 'viking://resources/' + name }],
+});
+const unknown = () =>
+  Object.assign(new Error('transport stopped'), {
+    code: 'BOT_DELIVERY_UNKNOWN',
+  });
+
+function assertBatch(input, names) {
+  assert.deepEqual(
+    input.attachments.map((item) => item.key),
+    names,
+  );
+  assert.deepEqual(
+    input.references.map((item) => item.name),
+    names,
+  );
+  for (const text of ['first-input', 'second-input', 'third-input']) {
+    assert.equal(
+      input.text.split(text).length - 1,
+      names.includes(text) ? 1 : 0,
+    );
+  }
+  assert.doesNotMatch(
+    input.text,
+    /session not created|transport stopped|connection failed/,
+  );
+}
+
+for (const outcome of [
+  'session-error',
+  'rejected',
+  'unknown',
+  'accepted',
+  'iteration',
+]) {
+  test(`recovered input, attachments and references follow the delivery boundary (${outcome})`, async () => {
+    let sessions = 0;
+    const sent = [],
+      ack = [],
+      saved = [];
     const controller = createChatController(
       {
-        createSession: async () => {
-          if (++creations === 1) throw new Error('creation failed');
-          return { id: 'recovered', title: 'Recovered' };
+        async createSession() {
+          if (++sessions === 1) throw new Error('session not created');
+          if (sessions === 2 && outcome === 'session-error') throw unknown();
+          return { id: 'next', title: 'Next' };
         },
         loadMessages: async () => saved.slice(),
         saveMessage: async (_id, message) => saved.push(message),
-        async *stream(input) {
-          inputs.push(input);
-          if (inputs.length === 1) {
-            if (generationStarted) yield { type: 'iteration', iteration: 1 };
+        async *stream(input, _signal, onAccepted) {
+          sent.push(input);
+          if (sent.length === 1 && outcome !== 'session-error') {
+            if (outcome === 'accepted') onAccepted();
+            if (outcome === 'iteration')
+              yield { type: 'iteration', iteration: 1 };
+            if (outcome === 'unknown') throw unknown();
             throw new Error('connection failed');
           }
-          yield { type: 'complete', text: 'answer' };
+          yield { type: 'complete', text: 'recovered' };
         },
       },
       {},
     );
     const stop = controller.start();
     try {
-      assert.equal(await controller.send('fact-A-829c'), false);
-      assert.equal(await controller.send('question-B-37fe'), false);
-      assert.equal(controller.getSnapshot().sessionId, 'recovered');
-      assert.equal(await controller.send('question-C-a430'), true);
-      await tick();
-      assert.equal(creations, 2);
-      assert.equal(inputs.length, 2);
-      for (const fact of ['fact-A-829c', 'question-B-37fe']) {
-        assert.equal(
-          inputs[1].text.split(fact).length - 1,
-          generationStarted ? 0 : 1,
-        );
+      const submit = (name) =>
+        controller.send(draft(name), () => ack.push(name));
+      assert.equal(await submit('first-input'), false);
+      assert.equal(await submit('second-input'), false);
+      const submitted = outcome !== 'session-error';
+      assert.equal(sent.length, submitted ? 1 : 0);
+      if (submitted) {
+        assert.equal(controller.getSnapshot().sessionId, 'next');
+        assertBatch(sent[0], ['first-input', 'second-input']);
       }
-      assert.equal(inputs[1].text.split('question-C-a430').length - 1, 1);
-      assert.doesNotMatch(inputs[1].text, /creation failed|connection failed/);
+      const confirmed = ['accepted', 'iteration'].includes(outcome);
+      assert.deepEqual(ack, confirmed ? ['second-input'] : []);
+      assert.equal(await submit('third-input'), true);
+      await tick();
+      assert.equal(sessions, submitted ? 2 : 3);
+      assert.equal(sent.length, submitted ? 2 : 1);
+      const all = ['first-input', 'second-input', 'third-input'];
+      assertBatch(
+        sent.at(-1),
+        ['rejected', 'session-error'].includes(outcome) ? all : ['third-input'],
+      );
       assert.deepEqual(
-        saved.map((message) => message.parts[0].text),
-        ['fact-A-829c', 'question-B-37fe', 'question-C-a430', 'answer'],
+        ack,
+        confirmed ? ['second-input', 'third-input'] : ['third-input'],
       );
       assert.equal(new Set(saved.map((message) => message.id)).size, 4);
+      assert.deepEqual(
+        saved.map((message) => message.parts[0].text),
+        [
+          ...all.map((name) =>
+            buildVikingBotMessage(name, draft(name).references),
+          ),
+          'recovered',
+        ],
+      );
       await controller.reload();
       assert.deepEqual(controller.getSnapshot().messages, saved);
+      assert.equal(sent.length, submitted ? 2 : 1);
     } finally {
       stop();
     }
   });
 }
-
-test('a prompt with uncertain delivery is excluded from the next submitted input', async () => {
-  const inputs = [];
-  const controller = createChatController(
-    {
-      createSession: async () => ({ id: 'session', title: 'Session' }),
-      loadMessages: async () => [],
-      async *stream(input) {
-        inputs.push(input);
-        if (inputs.length === 1)
-          throw Object.assign(new Error('Connection interrupted'), {
-            code: 'BOT_DELIVERY_UNKNOWN',
-          });
-        yield { type: 'complete', text: 'Reply' };
-      },
-    },
-    { persist: false },
-  );
-  const stop = controller.start();
-  try {
-    assert.equal(
-      await controller.send('Previous possibly accepted input'),
-      false,
-    );
-    assert.equal(await controller.send('New input'), true);
-    assert.equal(inputs.length, 2);
-    assert.equal(inputs[1].text, 'New input');
-  } finally {
-    stop();
-  }
-});

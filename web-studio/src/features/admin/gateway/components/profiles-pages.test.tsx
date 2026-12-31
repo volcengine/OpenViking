@@ -633,6 +633,37 @@ describe('profile editor', () => {
     ])
   })
 
+  it.each([
+    [['forget'], 'rm', false, ['mv', 'removed_tool']],
+    [['forget'], 'mv', false, ['rm', 'removed_tool']],
+    [['forget'], 'forget', false, ['removed_tool', 'mv']],
+    [['rm'], 'forget', false, ['removed_tool']],
+    [['forget'], 'read', true, ['forget', 'read', 'removed_tool']],
+    [['forget', 'read'], 'read', false, ['forget', 'removed_tool']],
+    [[], 'forget', true, ['forget', 'removed_tool']],
+  ])(
+    'preserves tool exclusions %j when toggling %s',
+    async (saved, listed, enabled, expected) => {
+      api.listProfiles.mockResolvedValue([
+        { ...coding, disabled_tools: [...saved, 'removed_tool'] },
+      ])
+      const catalog =
+        listed === 'rm' || listed === 'mv' ? ['rm', 'mv'] : ['forget', 'read']
+      api.listTools.mockResolvedValue(
+        catalog.map((name) => ({ name, description: name })),
+      )
+      renderAt('/admin/gateway/profiles/p1')
+      const box = await screen.findByRole('checkbox', {
+        name: toolName(listed),
+      })
+      expect(box.getAttribute('aria-checked')).toBe(String(enabled))
+      fireEvent.click(box)
+      fireEvent.click(saveButton())
+      await waitFor(() => expect(api.saveProfile).toHaveBeenCalledTimes(1))
+      expect(api.saveProfile.mock.calls[0][2].disabled_tools).toEqual(expected)
+    },
+  )
+
   it('allows disabling every tool', async () => {
     renderAt('/admin/gateway/profiles/p2')
     await screen.findByDisplayValue('Chat')

@@ -18,6 +18,7 @@ import {
   OpenVikingError,
   normalizeURI,
   type AddResourceOptions,
+  type JsonObject,
 } from "../src/index.js";
 
 const ok = (result: unknown) =>
@@ -27,6 +28,94 @@ const ok = (result: unknown) =>
   });
 
 describe("OpenVikingClient", () => {
+  it.each([
+    {
+      method: "remove",
+      expected: {
+        uri: "viking://resources/docs",
+        task_id: "delete-1",
+        queue_status: "queued",
+      },
+      call: (client: OpenVikingClient): Promise<JsonObject> =>
+        client.remove("resources/docs", { recursive: true, wait: false }),
+    },
+    {
+      method: "mkdir",
+      expected: { uri: "viking://resources/docs" },
+      call: (client: OpenVikingClient): Promise<JsonObject> =>
+        client.mkdir("resources/docs"),
+    },
+    {
+      method: "move",
+      expected: { from: "viking://resources/a", to: "viking://resources/b" },
+      call: (client: OpenVikingClient): Promise<JsonObject> =>
+        client.move("resources/a", "resources/b"),
+    },
+    {
+      method: "deleteSession",
+      expected: { session_id: "session-1" },
+      call: (client: OpenVikingClient): Promise<JsonObject> =>
+        client.deleteSession("session-1"),
+    },
+  ])("$method returns the server result", async ({ expected, call }) => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(ok(expected));
+    const client = new OpenVikingClient({
+      baseUrl: "https://example.com",
+      fetch: fetcher,
+    });
+    const result: JsonObject = await call(client);
+    expect(result).toEqual(expected);
+  });
+  it("requests a mount page with the same node and status filters", async () => {
+    const page = { mounts: [], next_offset: 125 };
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(ok(page));
+    const client = new OpenVikingClient({
+      baseUrl: "https://example.com",
+      fetch: fetcher,
+    });
+    const uri = "viking://resources/live";
+    const result = await client.listMCPMounts("weather", "current", uri, {
+      status: "VALID",
+      offset: 100,
+      limit: 25,
+    });
+    const url = new URL(String(fetcher.mock.calls[0]![0]));
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      mcp: "weather",
+      tool: "current",
+      target_uri: uri,
+      status: "VALID",
+      offset: "100",
+      limit: "25",
+    });
+    expect(result).toEqual(page);
+  });
+
+  it.each([false, true])(
+    "removeMCP enables cascade only on request (%s)",
+    async (cascade) => {
+      const fetcher = vi
+        .fn<typeof fetch>()
+        .mockResolvedValue(ok({ removed: true }));
+      const client = new OpenVikingClient({
+        baseUrl: "https://example.com",
+        fetch: fetcher,
+      });
+      const uri = "viking://agent/tools";
+      if (cascade) {
+        await client.removeMCP("weather", uri, { unmount: true });
+      } else {
+        await client.removeMCP("weather", uri);
+      }
+      const [url, init] = fetcher.mock.calls[0]!;
+      const request = new URL(String(url));
+      expect(init?.method).toBe("DELETE");
+      expect(request.pathname).toBe("/api/v1/mcps/weather");
+      expect(request.searchParams.get("target_uri")).toBe(uri);
+      expect(request.searchParams.get("unmount")).toBe(cascade ? "true" : null);
+    },
+  );
+
   it("addMCP preserves the native connection payload", async () => {
     const fetcher = vi
       .fn<typeof fetch>()
@@ -362,6 +451,7 @@ describe("OpenVikingClient", () => {
     await client.write("resources/demo.md", "", {
       resolveConflicts: true,
       useSnapshot: true,
+      expectedTimestampVersion: 0,
     });
 
     expect(JSON.parse(String(fetcher.mock.calls[0]![1]?.body))).toEqual({
@@ -369,6 +459,7 @@ describe("OpenVikingClient", () => {
       content: "",
       resolve_conflicts: true,
       use_snapshot: true,
+      expected_timestamp_version: 0,
     });
   });
 
@@ -396,6 +487,7 @@ describe("OpenVikingClient", () => {
           content: "hello",
           mode: "upsert",
           expectedSha256: "a".repeat(64),
+          expectedTimestampVersion: 0,
           tags: ["team=search"],
           tagMode: "append",
           acl: {
@@ -426,6 +518,7 @@ describe("OpenVikingClient", () => {
         content: "hello",
         mode: "upsert",
         expected_sha256: "a".repeat(64),
+        expected_timestamp_version: 0,
         tags: ["team=search"],
         tag_mode: "append",
         acl: {
@@ -906,6 +999,11 @@ describe("OpenVikingClient", () => {
         uri: "viking://resources/docs",
         include_vectors: true,
       });
+      fetcher.mockResolvedValueOnce(new Response("backup"));
+      await client.backupOVPack(output);
+      expect(JSON.parse(String(fetcher.mock.lastCall?.[1]?.body))).toEqual({
+        include_vectors: false,
+      });
 
       // Multi-part bundle export + auto-detected bundle import.
       const bundleDir = join(directory, "docs-bundle");
@@ -919,7 +1017,10 @@ describe("OpenVikingClient", () => {
         const pathname = new URL(String(input)).pathname;
         if (pathname === "/api/v1/pack/export")
           return new Response(
-            JSON.stringify({ status: "ok", result: { task_id: "t1", status: "accepted" } }),
+            JSON.stringify({
+              status: "ok",
+              result: { task_id: "t1", status: "accepted" },
+            }),
             { status: 200, headers: { "Content-Type": "application/json" } },
           );
         if (pathname === "/api/v1/tasks/t1")
@@ -991,7 +1092,11 @@ describe("OpenVikingClient", () => {
       ).toBe("viking://resources/imported/docs");
 
       // Path traversal in manifest.json must be rejected before uploading.
-      for (const badName of ["../docs.ovpack", "/etc/passwd", "sub/part-0001.ovpack"]) {
+      for (const badName of [
+        "../docs.ovpack",
+        "/etc/passwd",
+        "sub/part-0001.ovpack",
+      ]) {
         await writeFile(
           join(bundleDir, "manifest.json"),
           JSON.stringify({

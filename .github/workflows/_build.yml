@@ -463,6 +463,7 @@ jobs:
         from importlib.resources import files
 
         from openviking.pyagfs import get_binding_client
+        import openviking.lib.ov_svr_python
         import openviking.storage.vectordb.engine as engine
 
         if importlib.util.find_spec("openviking.integrations") is not None:
@@ -473,6 +474,7 @@ jobs:
             raise SystemExit("ragfs binding client was not installed")
 
         print(f"Loaded RAGFS binding client {binding_client.__name__}")
+        print(f"Loaded ov_svr_python native binding {openviking.lib.ov_svr_python.__file__}")
         print(f"Loaded runtime engine variant {engine.ENGINE_VARIANT}")
         print(f"Available engine variants {engine.AVAILABLE_ENGINE_VARIANTS}")
 
@@ -735,6 +737,7 @@ jobs:
         from importlib.resources import files
 
         from openviking.pyagfs import get_binding_client
+        import openviking.lib.ov_svr_python
         import openviking.storage.vectordb.engine as engine
 
         if importlib.util.find_spec("openviking.integrations") is not None:
@@ -745,6 +748,7 @@ jobs:
             raise SystemExit("ragfs binding client was not installed")
 
         print(f"Loaded RAGFS binding client {binding_client.__name__}")
+        print(f"Loaded ov_svr_python native binding {openviking.lib.ov_svr_python.__file__}")
         print(f"Loaded runtime engine variant {engine.ENGINE_VARIANT}")
         print(f"Available engine variants {engine.AVAILABLE_ENGINE_VARIANTS}")
 
@@ -774,11 +778,13 @@ jobs:
         import importlib.util
         from importlib.resources import files
 
+        import openviking.lib.ov_svr_python
         import openviking.storage.vectordb.engine as engine
 
         if importlib.util.find_spec("openviking.integrations") is not None:
             raise SystemExit("Server wheel must not ship the removed framework namespace")
 
+        print(f"Loaded ov_svr_python native binding {openviking.lib.ov_svr_python.__file__}")
         print(f"Loaded runtime engine variant {engine.ENGINE_VARIANT}")
         print(f"Available engine variants {engine.AVAILABLE_ENGINE_VARIANTS}")
 

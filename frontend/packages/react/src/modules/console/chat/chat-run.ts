@@ -71,6 +71,7 @@ export async function runChat({
   const recovered = sessionId
     ? []
     : state.messages.filter((message) => message.role === 'user');
+  let streamStarted = false;
   let complete = false;
   let interrupted = false;
   let recoveredHistory:
@@ -94,6 +95,7 @@ export async function runChat({
       update({ sessionId });
       save(sessionId, recovered);
     }
+    streamStarted = true;
     for await (const event of service.stream(
       { sessionId, ...recoveredDraft },
       signal,
@@ -164,16 +166,19 @@ export async function runChat({
       signal.aborted,
       error,
     );
-    // Ambiguous delivery must not prepend the same input to the next turn.
-    if (
-      !delivery.accepted() &&
-      !(
+    if (!delivery.accepted()) {
+      // The stream submits the entire recovered draft. An uncertain result
+      // retires that batch without acknowledging it to the composer.
+      if (
+        streamStarted &&
         error instanceof Error &&
         'code' in error &&
         error.code === 'BOT_DELIVERY_UNKNOWN'
-      )
-    ) {
-      undelivered.push(draft);
+      ) {
+        undelivered.length = 0;
+      } else {
+        undelivered.push(draft);
+      }
     }
     const finished = await timeline.finish({
       persistPartial: signal.aborted,

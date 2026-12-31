@@ -6,7 +6,7 @@ import { mount } from './helpers/module-dom.mjs';
 
 const interaction = {
   requestKey: 'last-step',
-  request: { kind: 'text', initialValue: 'Draft', multiline: false },
+  request: { kind: 'text', defaultValue: 'Draft', multiline: false },
   onSubmit() {},
 };
 
@@ -46,9 +46,9 @@ test('submission shows the loaded composer directly without remounting or animat
   const render = (pending = true, listKey = 'session') =>
     h(VikingBot, {
       messages: [],
-      messageList: null,
-      composer: h(Composer),
-      listKey,
+      slots: { messageList: null, composer: h(Composer) },
+
+      key: listKey,
       interaction: pending ? interaction : undefined,
     });
   const view = await mount(render(false));
@@ -84,9 +84,9 @@ test('session changes leave no animation or fixed clarification height', async (
   const render = (pending, listKey) =>
     h(VikingBot, {
       messages: [],
-      messageList: null,
-      composer: h('textarea'),
-      listKey,
+      slots: { messageList: null, composer: h('textarea') },
+
+      key: listKey,
       interaction: pending ? interaction : undefined,
     });
   const view = await mount(render(true, 'one'));

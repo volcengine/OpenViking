@@ -45,7 +45,7 @@ export function createSessionsController(
     canRename: item.canRename ?? Boolean(hostRename),
   });
   const refresh = async () => {
-    if (!active) return;
+    if (!active || !service.listSessions) return;
     loading?.abort();
     const controller = new AbortController();
     loading = controller;
@@ -58,10 +58,8 @@ export function createSessionsController(
     );
     update({ isLoading: true, error: undefined });
     try {
-      const sessions = await scopeService(
-        service,
-        operation?.span,
-      ).listSessions(requestSignal);
+      const sessions = await scopeService(service, operation?.span)
+        .listSessions!(requestSignal);
       requestSignal.throwIfAborted();
       if (active && version === revision) {
         update({ sessions: sessions.map(withRenameAvailability) });
@@ -163,7 +161,7 @@ export function createSessionsController(
       }
     },
     remove: async (id: string) => {
-      if (!active || mutation) return false;
+      if (!active || mutation || !service.removeSession) return false;
       mutation = true;
       const requestSignal = signal();
       const operation = workflowForBinding(
@@ -173,7 +171,7 @@ export function createSessionsController(
       );
       update({ error: undefined });
       try {
-        await scopeService(service, operation?.span).removeSession(
+        await scopeService(service, operation?.span).removeSession!(
           id,
           requestSignal,
         );

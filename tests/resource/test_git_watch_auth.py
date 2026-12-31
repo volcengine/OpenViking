@@ -81,7 +81,7 @@ async def test_git_commands_preserve_only_explicit_auth_failure(
     from unittest.mock import AsyncMock
 
     from openviking.parse.accessors.git_accessor import GitAccessor
-    from openviking.service.resource_service import ResourceService
+    from openviking.service.resource.service import ResourceService
     from openviking.utils.git_auth import GIT_AUTH_FAILED
 
     process = SimpleNamespace(returncode=1, communicate=AsyncMock(return_value=(b"", stderr)))

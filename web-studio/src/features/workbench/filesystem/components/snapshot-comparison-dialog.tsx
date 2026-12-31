@@ -134,9 +134,10 @@ export function SnapshotComparisonDialog({ onClose, uri }: Props) {
                     { value: EMPTY_VERSION, label: t('emptyVersion') },
                     ...versionOptions,
                   ]}
-                  onValueChange={(value) =>
-                    setBase(value === EMPTY_VERSION ? '' : value)
-                  }
+                  onValueChange={(value) => {
+                    if (value !== null)
+                      setBase(value === EMPTY_VERSION ? '' : value)
+                  }}
                 >
                   <SelectTrigger
                     id="snapshot-base-version"
@@ -169,7 +170,9 @@ export function SnapshotComparisonDialog({ onClose, uri }: Props) {
                     { value: 'current', label: t('currentContent') },
                     ...versionOptions,
                   ]}
-                  onValueChange={setTarget}
+                  onValueChange={(value) => {
+                    if (value !== null) setTarget(value)
+                  }}
                 >
                   <SelectTrigger
                     id="snapshot-target-version"

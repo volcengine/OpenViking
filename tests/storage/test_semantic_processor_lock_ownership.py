@@ -35,13 +35,17 @@ class _FakePathLock:
     async def pathlock_release(self, lease):
         self.release_calls.append(lease["id"])
 
+    async def pathlock_abandon(self, handoff):
+        """Record cleanup of handoff; return None."""
+        self.release_calls.append(handoff["id"])
+
 
 class _FakeVikingFS:
     def __init__(self, pathlock=None):
         self._async_agfs = pathlock or _FakePathLock()
 
-    async def exists(self, uri, ctx=None):
-        del uri, ctx
+    async def exists(self, uri, ctx=None, *, bypass_cache=False):
+        del uri, ctx, bypass_cache
         return False
 
     async def ls(self, uri, node_limit=None, ctx=None):
@@ -182,12 +186,12 @@ def test_semantic_tree_stats_aggregate_multiple_plans_for_one_request():
 @pytest.mark.parametrize("context_type", ["resource", "memory", "skill"])
 async def test_missing_root_is_acked_before_lock_scope_is_resolved(monkeypatch, context_type):
     """Resolving the lock for a deleted root would recreate it to hold lock metadata."""
-    from openviking.service.task_store import PersistentTaskStore
-    from openviking.service.task_tracker import TaskTracker
+    from openviking.service.task.store_file import FileTaskWorkStore
+    from openviking.service.task.tracker import TaskTracker
     from tests.test_task_tracker import _FakeAgfs
 
     monkeypatch.setattr(
-        "openviking.service.task_tracker._instance", TaskTracker(PersistentTaskStore(_FakeAgfs()))
+        "openviking.service.task.tracker._instance", TaskTracker(FileTaskWorkStore(_FakeAgfs()))
     )
     processor = _processor()
     fs = _FakeVikingFS()
@@ -233,6 +237,48 @@ async def test_missing_root_is_acked_before_lock_scope_is_resolved(monkeypatch, 
 
 
 @pytest.mark.asyncio
+async def test_cached_root_miss_is_confirmed_before_semantic_work_is_skipped(monkeypatch):
+    """A stale process-local miss must not ACK work for a root another instance wrote."""
+    from openviking.service.task.store_file import FileTaskWorkStore
+    from openviking.service.task.tracker import TaskTracker
+    from tests.test_task_tracker import _FakeAgfs
+
+    monkeypatch.setattr(
+        "openviking.service.task.tracker._instance", TaskTracker(FileTaskWorkStore(_FakeAgfs()))
+    )
+    processor = _processor()
+    lookups = []
+
+    class FS(_FakeVikingFS):
+        async def exists(self, uri, ctx=None, *, bypass_cache=False):
+            lookups.append(bypass_cache)
+            return bypass_cache
+
+    monkeypatch.setattr("openviking.storage.queuefs.semantic_processor.get_viking_fs", FS)
+
+    locked = []
+
+    async def resolve(*args, **kwargs):
+        locked.append(True)
+        raise RuntimeError("stop after the existence check")
+
+    monkeypatch.setattr(
+        "openviking.storage.queuefs.semantic_processor.SemanticLockScope.resolve", resolve
+    )
+    msg = SemanticMsg(
+        uri="viking://resources/uploaded",
+        context_type="resource",
+        recursive=True,
+        account_id="default",
+        user_id="alice",
+    )
+    result = await processor.on_dequeue(msg.to_dict())
+    assert lookups == [False, True]
+    assert locked == [True]
+    assert result.outcome is not ProcessOutcome.SUCCESS
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("context_type", "tracked", "fail_generation"),
     [
@@ -247,10 +293,10 @@ async def test_shared_scheduler_drains_each_messages_embeddings_before_unlock(
 ):
     from openviking.pyagfs import AGFSSyncClientProtocol
     from openviking.server.identity import RequestContext, Role
-    from openviking.service.task_queue_middleware import TaskWorkQueueMiddleware
-    from openviking.service.task_store import PersistentTaskStore
-    from openviking.service.task_tracker import TaskStatus, TaskTracker
-    from openviking.service.task_work_index import (
+    from openviking.service.task.queue_middleware import TaskWorkQueueMiddleware
+    from openviking.service.task.store_file import FileTaskWorkStore
+    from openviking.service.task.tracker import TaskStatus, TaskTracker
+    from openviking.service.task.work_index import (
         bind_task_context,
         extract_task_metadata,
     )
@@ -292,8 +338,8 @@ async def test_shared_scheduler_drains_each_messages_embeddings_before_unlock(
     agfs = _FakeAgfs()
     agfs.revision_allocate_async = AsyncMock(return_value=1)
     agfs.revision_publish_async = AsyncMock(return_value=1)
-    tracker = TaskTracker(PersistentTaskStore(agfs))
-    monkeypatch.setattr("openviking.service.task_tracker._instance", tracker)
+    tracker = TaskTracker(FileTaskWorkStore(agfs))
+    monkeypatch.setattr("openviking.service.task.tracker._instance", tracker)
     entered_embedding_drain = asyncio.Event()
     original_wait_for_work = tracker.wait_for_work
 

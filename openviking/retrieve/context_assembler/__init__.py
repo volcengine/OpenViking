@@ -1,6 +1,6 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
-"""Server-side context assembly kernel shared by /search and /recall."""
+"""Server-side context assembly kernel for /search."""
 
 from openviking.retrieve.context_assembler.models import AssembledEntry, AssembleResult
 from openviking.retrieve.context_assembler.params import (
@@ -8,7 +8,6 @@ from openviking.retrieve.context_assembler.params import (
     DEFAULT_LIMIT,
     DEFAULT_MAX_TOKENS,
     DEFAULT_OTHER_PEER_PENALTIES,
-    DEFAULT_QUOTAS,
     DEFAULT_TIER_BY_CATEGORY,
     MAX_EXCLUDE_URIS,
     MEMORY_CATEGORIES,
@@ -22,6 +21,13 @@ from openviking.retrieve.context_assembler.params import (
     normalize_quotas,
 )
 from openviking.retrieve.context_assembler.pipeline import assemble_context
+from openviking.retrieve.context_assembler.quota_config import (
+    QuotaBucket,
+    RetrievalQuotaConfig,
+    invalidate_retrieval_quota_config,
+    load_retrieval_quota_config,
+    parse_retrieval_quota_config,
+)
 from openviking.retrieve.context_assembler.render import render_context, render_entry
 from openviking.retrieve.context_assembler.rewrite import normalize_digest, server_rewrite_enabled
 
@@ -33,19 +39,23 @@ __all__ = [
     "DEFAULT_LIMIT",
     "DEFAULT_MAX_TOKENS",
     "DEFAULT_OTHER_PEER_PENALTIES",
-    "DEFAULT_QUOTAS",
     "DEFAULT_TIER_BY_CATEGORY",
     "DetailRequest",
     "MAX_EXCLUDE_URIS",
     "MEMORY_CATEGORIES",
     "OTHER_MEMORY_CATEGORY",
     "PURPOSE_PRESETS",
+    "QuotaBucket",
     "REPORTED_CATEGORY_KEYS",
+    "RetrievalQuotaConfig",
     "assemble_context",
+    "invalidate_retrieval_quota_config",
+    "load_retrieval_quota_config",
     "normalize_detail",
     "normalize_digest",
     "normalize_penalties",
     "normalize_quotas",
+    "parse_retrieval_quota_config",
     "render_context",
     "render_entry",
     "server_rewrite_enabled",

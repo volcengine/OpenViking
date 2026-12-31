@@ -1,12 +1,12 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs";
-import { homedir } from "node:os";
 import { join } from "node:path";
 
+import { userHome } from "../../lib/home.mjs";
 import { cleanKimicodeText, decode } from "./decode.mjs";
 
 const GUARDED = new Set(["read", "glob", "grep"]);
 
-const kimiCodeHome = () => process.env.KIMI_CODE_HOME || join(homedir(), ".kimi-code");
+const kimiCodeHome = () => process.env.KIMI_CODE_HOME || join(userHome(), ".kimi-code");
 
 function wirePath(sessionId, home = kimiCodeHome()) {
   const indexPath = join(home, "session_index.jsonl");

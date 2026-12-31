@@ -9,8 +9,6 @@ export type InteractionLabels = Required<
   progress: (index: number, total: number) => string;
 };
 
-export const DEFAULT_INTERACTION_LABELS: InteractionLabels = getBuiltInLabels();
-
 export function resolveInteractionLabels(
   labels?: VikingBotInteractionLabels,
 ): InteractionLabels {

@@ -12,9 +12,9 @@
   --vp-c-bg-soft: #eceae0;
   --vp-c-text-1: #202723;
   --vp-c-text-2: #5c665f;
-  --vp-font-family-base: "IBM Plex Sans", "LXGW Neo XiHei Screen Full", sans-serif;
-  --vp-font-family-display: "Source Serif 4", "Noto Serif SC", serif;
-  --vp-font-family-mono: "OV Code", ui-monospace, monospace;
+  --vp-font-family-base: "Inter", "Inter Fallback", "Noto Sans SC", sans-serif;
+  --vp-font-family-display: "Halant", "Halant Fallback", "Noto Sans SC", serif;
+  --vp-font-family-mono: "Paper Mono", "OV Code", monospace;
 
   /* Embed-widget theming. The widget renders in a shadow root whose :host does
      `all: initial` — that resets inherited properties but NOT custom
@@ -409,6 +409,23 @@
   html.ov-assistant-open .VPContent .VPDoc > .container > .aside {
     max-width: 240px;
     padding-left: 16px;
+  }
+}
+
+/* The menu is right-aligned, so a squeezed nav pushes it over the brand. Below
+   1500px the sidebar's topic switcher covers the same entries. Above that only
+   a widened rail runs out of room, and the menu scrolls. */
+@media (min-width: 900px) and (max-width: 1499px) {
+  html.ov-assistant-open .VPNavBarMenu {
+    display: none;
+  }
+}
+
+@media (min-width: 1500px) {
+  html.ov-assistant-open .VPNavBarMenu {
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
   }
 }
 

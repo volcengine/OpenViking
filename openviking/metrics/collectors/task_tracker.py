@@ -3,13 +3,64 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from typing import ClassVar
 
 from openviking.metrics.core.base import MetricCollector
+from openviking.metrics.core.types import normalize_error_code
 from openviking.metrics.datasources.task import TaskStateDataSource
 
-from .base import CollectorConfig, StateMetricCollector
+from .base import CollectorConfig, EventMetricCollector, StateMetricCollector
+
+_TERMINAL_TASK_STATUSES = frozenset({"completed", "failed", "cancelled"})
+
+
+@dataclass
+class TaskOutcomeCollector(EventMetricCollector):
+    """Export end-to-end duration and failure error-code counters for terminal tasks."""
+
+    DOMAIN: ClassVar[str] = "task"
+    # rule: <METRICS_NAMESPACE>_<DOMAIN>_end_to_end_duration_seconds
+    # e.g.: openviking_task_end_to_end_duration_seconds
+    END_TO_END_DURATION_SECONDS: ClassVar[str] = MetricCollector.metric_name(
+        DOMAIN, "end_to_end_duration", unit="seconds"
+    )
+    # rule: <METRICS_NAMESPACE>_<DOMAIN>_error_events_total
+    # e.g.: openviking_task_error_events_total
+    ERROR_EVENTS_TOTAL: ClassVar[str] = MetricCollector.metric_name(
+        DOMAIN, "error_events", unit="total"
+    )
+    SUPPORTED_EVENTS: ClassVar[frozenset[str]] = frozenset({"task.terminal"})
+
+    def collect(self, registry=None) -> None:
+        return None
+
+    def receive_hook(self, event_name: str, payload: dict, registry) -> None:
+        task_type = str(payload.get("task_type") or "").strip()
+        status = str(payload.get("status") or "").strip()
+        if not task_type or status not in _TERMINAL_TASK_STATUSES:
+            return
+        try:
+            duration = float(payload["end_to_end_duration_seconds"])
+        except (KeyError, TypeError, ValueError):
+            return
+        if not math.isfinite(duration) or duration < 0:
+            return
+
+        registry.observe_histogram(
+            self.END_TO_END_DURATION_SECONDS,
+            duration,
+            labels={"task_type": task_type, "status": status},
+            label_names=("task_type", "status"),
+        )
+        if status == "failed":
+            error_code = normalize_error_code(payload.get("error_code"))
+            registry.inc_counter(
+                self.ERROR_EVENTS_TOTAL,
+                labels={"task_type": task_type, "error_code": error_code},
+                label_names=("task_type", "error_code"),
+            )
 
 
 @dataclass

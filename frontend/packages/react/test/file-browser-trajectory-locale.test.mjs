@@ -44,7 +44,7 @@ test('trajectory details translate roles without reloading messages when the lan
       h(FileBrowser, {
         rootUri: directory,
         uri,
-        dashboardKinds: ['experience'],
+
         experienceDataSource,
       }),
     ),

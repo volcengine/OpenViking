@@ -37,7 +37,7 @@ const submit = (view) =>
   );
 const request = (picker = {}) => ({
   kind: 'target',
-  initialUri: folder().uri,
+  defaultUri: folder().uri,
   directoryPicker: {
     rows: [folder()],
     permission: {
@@ -55,7 +55,7 @@ test('late directory rows restore selection; search is host-controlled and cance
     h(VikingBotInteraction, {
       request: request({
         rows,
-        isReady,
+        treeLoading: !isReady,
         query: search,
         onQueryChange: (value) => {
           query = value;

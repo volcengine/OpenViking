@@ -1,12 +1,42 @@
 export default {
+  hostedAddress: 'Service address: {{address}}',
+  showAddress: 'Show service address',
+  hideAddress: 'Hide service address',
+  productName: 'OpenViking',
+  connectTitle: 'Connect to OpenViking',
+  connectDescription:
+    'Connect with an API key using a hosted service or your own deployment.',
+  connectDescriptionDev:
+    'Development mode connects directly to your local server without an API key.',
+  connectDescriptionTrusted:
+    'Trusted mode authenticates with the server Root key and accesses data as the selected identity.',
+  devNoKeyHint:
+    'Development mode detected — no API key is required. Expand Advanced options below if you need a custom Account or User.',
+  trustedKeyLabel: 'Root API Key',
+  trustedKeyPlaceholder: 'Enter the server Root API Key',
+  trustedControlVerified:
+    'Trusted mode detected — Root API Key is verified. Select an Account and User below to continue.',
+  unsupportedLdapMode:
+    'This server uses LDAP authentication. Web Studio currently supports api_key, trusted, and dev modes only.',
+  unsupportedOidcMode:
+    'This server uses OIDC authentication. Web Studio currently supports api_key, trusted, and dev modes only.',
+  privateDeployment: 'Self-hosted',
+  hostedService: 'Volcengine',
+  addressPlaceholder: 'e.g. http://your-server:1933',
+  keyPlaceholder: 'Enter your OpenViking API key',
+  connectAndEnter: 'Connect and enter',
+  teamTagline: 'Keep every team member’s Agent in sync with the team.',
+  showKey: 'Show API key',
+  hideKey: 'Hide API key',
+
   directoryOptions: 'Choose another data identity (advanced)',
   rootSetupTitle: 'Start using the workbench',
   rootSetupDescription:
-    'A Root key manages the service and cannot access user data directly. Current Account: {{account}}. Create a user, then enter the workbench from the credential result. Creating a teammate never replaces your workbench identity automatically.',
+    'A Root key manages the service and cannot access user data directly. Current Account: {{account}}. Create a user for yourself, then choose to sign in as it when its key is shown. Creating a teammate never replaces your workbench identity automatically.',
   rootSetupCreate: 'Create a workbench identity',
   rootSetupExisting: 'Configure an existing User key',
   verifyDirectoryHint:
-    'Optional. Add a separate management credential. Account Admin manages its Account; Root manages the service and all Accounts.',
+    'Leave this blank unless you need extra management permissions. Account Admins can manage their own account. Root can manage the service and all accounts.',
   loadDirectory: 'Load Accounts & Users',
   directoryHint: 'Use a Root or Admin API Key to browse identities.',
   directoryControlRequired:
@@ -19,6 +49,8 @@ export default {
     'An Admin key can select users only in its own account. Enter that user’s API Key to access data.',
   directoryKeyHint:
     'Selecting an identity does not grant data access. Enter its User API Key, or leave it empty to manage accounts only.',
+  directoryTrustedHint:
+    'Trusted mode uses the verified Root API Key for the selected Account and User; no separate User API Key is required.',
   directoryIdentityMismatch:
     'This User API Key belongs to a different account or user. Enter the key for the selected identity.',
 
@@ -69,8 +101,8 @@ export default {
   dataRequestFailed: 'Memory access check failed:',
   enter: 'Enter Studio',
   keyHelp:
-    'Enter a User, Account Admin or Root key. Verification identifies its permissions and identity automatically. Development mode needs no key.',
-  keyLabel: 'API Key',
+    'Use a User or Account Admin key to access your data. A Root key lets you manage the service but cannot access user data directly. Studio verifies your identity and role.',
+  keyLabel: 'Connection API key',
   hostedKeyHelp: 'Enter your Volcengine User API Key to access your memories.',
   advanced: 'Advanced open-source connection (optional)',
   loadUsers: 'Load users in this account',

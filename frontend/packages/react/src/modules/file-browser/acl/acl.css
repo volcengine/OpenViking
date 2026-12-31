@@ -555,10 +555,8 @@
   font-weight: 400;
   line-height: 20px;
 }
-.ov-file-browser-acl-tag-detail.arco-popover {
-  width: min(244px, calc(100vw - 16px));
-}
 .ov-file-browser-acl-tag-detail .arco-popover-content {
+  width: min(244px, calc(100vw - 16px));
   padding: 12px 16px;
   background: var(--ov-ui-color-bg-1, var(--ov-ui-bg-1-default));
   border-color: var(--ov-ui-color-border-2, var(--ov-ui-border-2-default));

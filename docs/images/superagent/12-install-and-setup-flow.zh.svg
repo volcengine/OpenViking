@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1480" height="660" viewBox="0 0 1480 660" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', 'Noto Sans CJK SC', sans-serif">
+<rect x="0.75" y="0.75" width="1478.5" height="658.5" rx="18" fill="#FFFFFF" stroke="#E5E6EB" stroke-width="1.5"/>
+<text x="40" y="48" font-size="24" font-weight="700" fill="#1F2329" text-anchor="start">安装链路、本地目录结构与四步配置向导</text>
+<text x="40" y="74" font-size="14.5" font-weight="400" fill="#646A73" text-anchor="start">双源就近下载并校验 SHA-256，自带 Node / npm / PM2 / lark-cli，通过 ovsa setup 四步完成接入</text>
+<rect x="40" y="102" width="1400" height="212" rx="14" fill="#F2F7FF" stroke="#3370FF" stroke-width="1.5"/>
+<text x="68" y="132" font-size="15.5" font-weight="700" fill="#3370FF" text-anchor="start">阶段 1 · 安装与本机目录结构（无需预先配置 Node 或 PM2）</text>
+<rect x="68" y="152" width="260" height="138" rx="10" fill="#FFFFFF" stroke="#3370FF" stroke-width="1.8"/>
+<text x="198.0" y="195.5" font-size="15" font-weight="700" fill="#1F2329" text-anchor="middle">双源并发获取</text>
+<text x="198.0" y="216.5" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">北京 TOS 与 GitHub Releases</text>
+<text x="198.0" y="235.0" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">同时请求，取先响应的一方</text>
+<text x="198.0" y="253.5" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">校验 SHA-256 哈希</text>
+<circle cx="70" cy="154" r="12" fill="#3370FF"/>
+<text x="70" y="158.68" font-size="13" font-weight="700" fill="#FFFFFF" text-anchor="middle">1</text>
+<polyline points="328,221 372,221" fill="none" stroke="#3370FF" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="372.0,221.0 363.0,225.7 363.0,216.3" fill="#3370FF"/>
+<rect x="374" y="152" width="460" height="138" rx="10" fill="#FFFFFF" stroke="#0A7C93" stroke-width="1.8"/>
+<text x="604.0" y="196.25" font-size="15" font-weight="700" fill="#1F2329" text-anchor="middle">~/.ov-superagent/ 目录结构</text>
+<text x="604.0" y="217.25" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">releases/&lt;ver&gt;/   版本包（含 Node / Pi / lark-cli）</text>
+<text x="604.0" y="235.25" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">current -&gt; ...    当前生效版本  |  rollback -&gt; 上一版</text>
+<text x="604.0" y="253.25" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">bin/ovsa · config.json · pm2/（与本机 PM2 隔离）</text>
+<circle cx="376" cy="154" r="12" fill="#0A7C93"/>
+<text x="376" y="158.68" font-size="13" font-weight="700" fill="#FFFFFF" text-anchor="middle">2</text>
+<polyline points="834,221 878,221" fill="none" stroke="#0A7C93" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="878.0,221.0 869.0,225.7 869.0,216.3" fill="#0A7C93"/>
+<rect x="880" y="152" width="532" height="138" rx="10" fill="#FFFFFF" stroke="#1D9358" stroke-width="1.8"/>
+<text x="1146.0" y="195.5" font-size="15" font-weight="700" fill="#1F2329" text-anchor="middle">独立工作区（由你指定）</text>
+<text x="1146.0" y="216.5" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">与 ~/.ov-superagent/ 分离，存放项目代码与后台任务目录</text>
+<text x="1146.0" y="235.0" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">所有代码、凭证与 CLI 登录态留在当前机器</text>
+<text x="1146.0" y="253.5" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">支持 macOS / Linux / WSL2 及 Windows 10/11（预览版）</text>
+<circle cx="882" cy="154" r="12" fill="#1D9358"/>
+<text x="882" y="158.68" font-size="13" font-weight="700" fill="#FFFFFF" text-anchor="middle">3</text>
+<rect x="40" y="340" width="1400" height="294" rx="14" fill="#F7F3FF" stroke="#7F3BF5" stroke-width="1.5"/>
+<text x="68" y="370" font-size="15.5" font-weight="700" fill="#7F3BF5" text-anchor="start">阶段 2 · ovsa setup 四步配置首个实例（primary）</text>
+<text x="68" y="393" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="start">任意步骤可按左方向键或 Esc 返回修改，前序填写自动保留</text>
+<rect x="68" y="416" width="306" height="134" rx="10" fill="#FFFFFF" stroke="#0A7C93" stroke-width="1.8"/>
+<text x="221.0" y="457.325" font-size="14.5" font-weight="700" fill="#1F2329" text-anchor="middle">1. 连接 OpenViking</text>
+<text x="221.0" y="478.325" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">自动检测本机配置</text>
+<text x="221.0" y="496.825" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">或填本地/远端地址与凭证</text>
+<text x="221.0" y="515.325" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">验证通过并创建专属用户</text>
+<polyline points="374,483 408,483" fill="none" stroke="#0A7C93" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="408.0,483.0 399.0,487.7 399.0,478.3" fill="#0A7C93"/>
+<rect x="410" y="416" width="306" height="134" rx="10" fill="#FFFFFF" stroke="#7F3BF5" stroke-width="1.8"/>
+<text x="563.0" y="457.325" font-size="14.5" font-weight="700" fill="#1F2329" text-anchor="middle">2. 配置 Agent</text>
+<text x="563.0" y="478.325" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">设置名字与独立工作区</text>
+<text x="563.0" y="496.825" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">选择本机已登录 Runtime</text>
+<text x="563.0" y="515.325" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">或用随包附带的 Pi</text>
+<polyline points="716,483 750,483" fill="none" stroke="#7F3BF5" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="750.0,483.0 741.0,487.7 741.0,478.3" fill="#7F3BF5"/>
+<rect x="752" y="416" width="306" height="134" rx="10" fill="#FFFFFF" stroke="#3370FF" stroke-width="1.8"/>
+<text x="905.0" y="457.325" font-size="14.5" font-weight="700" fill="#1F2329" text-anchor="middle">3. 接入聊天渠道</text>
+<text x="905.0" y="478.325" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">飞书双扫码 / Slack / 微信等</text>
+<text x="905.0" y="496.825" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">多渠道时选定主渠道</text>
+<text x="905.0" y="515.325" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">确认消息搜索与隐私范围</text>
+<polyline points="1058,483 1092,483" fill="none" stroke="#3370FF" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="1092.0,483.0 1083.0,487.7 1083.0,478.3" fill="#3370FF"/>
+<rect x="1094" y="416" width="306" height="134" rx="10" fill="#FFFFFF" stroke="#1D9358" stroke-width="1.8"/>
+<text x="1247.0" y="457.325" font-size="14.5" font-weight="700" fill="#1F2329" text-anchor="middle">4. 确认收发与运行</text>
+<text x="1247.0" y="478.325" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">自动启动 primary 实例</text>
+<text x="1247.0" y="496.825" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">机器人打招呼并测试回复</text>
+<text x="1247.0" y="515.325" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">开放本机控制台 :3737</text>
+<rect x="68" y="568" width="1344" height="46" rx="10" fill="#FFFFFF" stroke="#E5E6EB" stroke-width="1.2"/>
+<text x="740" y="596" font-size="13" font-weight="400" fill="#1F2329" text-anchor="middle">验证标准：在私聊里派一个真实任务（如查看项目并跑测试），收到回复且工作区有产出即接通；终端可用 ovsa status / ovsa logs primary 查看状态。</text>
+</svg>

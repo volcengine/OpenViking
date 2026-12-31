@@ -17,7 +17,7 @@ from openviking.server.config import AgentEvolutionConfig, ServerConfig, UserCon
 from openviking.server.dependencies import set_service
 from openviking.server.identity import RequestContext, Role
 from openviking.service.core import OpenVikingService
-from openviking.service.session_service import SessionService
+from openviking.service.session.service import SessionService
 from openviking.session import Session
 from openviking_cli.session.user_id import UserIdentifier
 from openviking_cli.utils.config.open_viking_config import OpenVikingConfig
@@ -33,25 +33,45 @@ class _FakeAGFS:
             raise AGFSNotFoundError(path)
         return self.files[path]
 
+    async def read_async(self, path, offset=0, size=-1, stream=False, *, ctx=None):
+        del offset, size, stream
+        return self.read(path, ctx=ctx)
+
     def write(self, path, data, ctx=None):
         del ctx
         self.files[path] = bytes(data)
         return path
+
+    async def write_async(self, path, data, max_retries=3, *, ctx=None):
+        del max_retries
+        self.write(path, data, ctx=ctx)
+        return f"Written {len(bytes(data))} bytes"
 
     def mv(self, old_path, new_path, ctx=None):
         del ctx
         self.files[new_path] = self.files.pop(old_path)
         return {}
 
+    async def mv_async(self, old_path, new_path, *, ctx=None):
+        return self.mv(old_path, new_path, ctx=ctx)
+
     def ensure_parent_dirs(self, path, ctx=None):
         del path
         del ctx
         return {}
 
+    async def ensure_parent_dirs_async(self, path, mode="755", *, ctx=None):
+        del path, mode, ctx
+        return {"message": "parent directories ensured"}
+
     def rm(self, path, ctx=None):
         del ctx
         self.files.pop(path, None)
         return {}
+
+    async def rm_async(self, path, recursive=False, force=True, *, ctx=None):
+        del recursive, force
+        return self.rm(path, ctx=ctx)
 
     async def pathlock_acquire_batch_async(self, *args):
         return {"lease_ref": "test-lease"}
@@ -59,6 +79,9 @@ class _FakeAGFS:
     def pathlock_release(self, ctx, lease):
         del ctx
         del lease
+
+    async def pathlock_release_async(self, ctx, lease):
+        self.pathlock_release(ctx, lease)
 
 
 class _FakeRuntimeConfig:
@@ -165,7 +188,7 @@ async def test_server_agent_evolution_updates_initialized_runtime_baseline():
 
 def test_server_default_memory_policy_is_configured_on_session_service(fake_viking_fs, monkeypatch):
     monkeypatch.setattr(
-        "openviking.service.session_service.get_default_registry",
+        "openviking.service.session.service.get_default_registry",
         lambda: SimpleNamespace(list_names=lambda **_: ["profile"]),
     )
     monkeypatch.setattr(

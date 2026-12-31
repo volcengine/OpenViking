@@ -9,7 +9,7 @@ from openviking.crypto.encryptor import FileEncryptor
 from openviking.crypto.providers import LocalFileProvider
 from openviking.scheduling.expiry import CallbackRequest, CallbackStatus, ItemIdentity
 from openviking.server.identity import RequestContext, ResolvedIdentity, Role
-from openviking.service.compile_scheduler import CompileScheduler, _ExpiryHandler
+from openviking.service.compile.scheduler import CompileScheduler, _ExpiryHandler
 from openviking_cli.exceptions import FailedPreconditionError, NotFoundError
 from openviking_cli.session.user_id import UserIdentifier
 

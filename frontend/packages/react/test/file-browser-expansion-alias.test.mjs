@@ -27,8 +27,8 @@ function fixture(folderUri = folder) {
 const browser = (fetch, props) =>
   h(
     OpenVikingProvider,
-    { fetch, baseURL: 'https://ov.test' },
-    h(FileBrowser, { rootUri: root, dashboardKinds: [], ...props }),
+    { fetch, baseUrl: 'https://ov.test' },
+    h(FileBrowser, { rootUri: root, slots: { dashboard: null }, ...props }),
   );
 const row = (view, uri) =>
   view.container.querySelector(`[data-file-tree-row-id="${uri}"]`);
@@ -41,8 +41,9 @@ async function toggle(view, uri) {
 
 test('restores a saved canonical branch under its aliased root', async () => {
   const snapshots = [];
-  const onExpandedUrisChange = (uris) => snapshots.push([...uris]);
-  const view = await mount(browser(fixture(), { onExpandedUrisChange }));
+  const onExpansionSnapshotChange = ({ expandedUris: uris }) =>
+    snapshots.push([...uris]);
+  const view = await mount(browser(fixture(), { onExpansionSnapshotChange }));
   try {
     await toggle(view, folder);
     // Opening the parent now expands this sole child automatically.
@@ -55,8 +56,11 @@ test('restores a saved canonical branch under its aliased root', async () => {
   const fetch = fixture();
   const restored = await mount(
     browser(fetch, {
-      defaultExpandedUris: snapshots.at(-1),
-      onExpandedUrisChange,
+      defaultExpansion: {
+        expandedUris: snapshots.at(-1),
+        collapsedUris: [],
+      },
+      onExpansionSnapshotChange,
     }),
   );
   try {
@@ -79,13 +83,17 @@ test('normalizes saved paths and uses the listed spelling to load folders', asyn
   const snapshots = [];
   const view = await mount(
     browser(fetch, {
-      defaultExpandedUris: [
-        folder,
-        `${nested}//`,
-        'viking://user/default/resources-other/outside',
-        'viking://user/other/resources/not-listed',
-      ],
-      onExpandedUrisChange: (uris) => snapshots.push([...uris]),
+      defaultExpansion: {
+        expandedUris: [
+          folder,
+          `${nested}//`,
+          'viking://user/default/resources-other/outside',
+          'viking://user/other/resources/not-listed',
+        ],
+        collapsedUris: [],
+      },
+      onExpansionSnapshotChange: ({ expandedUris: uris }) =>
+        snapshots.push([...uris]),
     }),
   );
   try {
@@ -104,7 +112,7 @@ test('normalizes saved paths and uses the listed spelling to load folders', asyn
   }
 });
 
-test('does not republish a collapsed branch while its alias is unresolved', async () => {
+test('preserves an explicit fold across unresolved aliases and restoration', async () => {
   const aliasFolder = `${root}/folder`;
   const aliasNested = `${aliasFolder}/nested`;
   const other = 'viking://user/default/resources/other';
@@ -125,10 +133,13 @@ test('does not republish a collapsed branch while its alias is unresolved', asyn
     return ok(uri === other ? [{ uri: otherFile }] : []);
   });
   const snapshots = [];
-  const onExpandedUrisChange = (uris) => snapshots.push([...uris]);
-  const open = (defaultExpandedUris) =>
-    mount(browser(fetch, { defaultExpandedUris, onExpandedUrisChange }));
-  const view = await open([folder, nested, other]);
+  const onExpansionSnapshotChange = (snapshot) => snapshots.push(snapshot);
+  const open = (defaultExpansion) =>
+    mount(browser(fetch, { defaultExpansion, onExpansionSnapshotChange }));
+  const view = await open({
+    expandedUris: [folder, nested, other],
+    collapsedUris: [],
+  });
   try {
     assert.ok(row(view, aliasFolder));
     assert.ok(row(view, otherFile));
@@ -149,9 +160,12 @@ test('does not republish a collapsed branch while its alias is unresolved', asyn
     await settle();
     assert.ok(fetch.calls.filter(({ uri }) => uri === 'viking://~').length > 1);
     assert.equal(expanded(view, aliasFolder), 'false');
-    assert.deepEqual(snapshots.at(-1), [other]);
+    assert.deepEqual(snapshots.at(-1).expandedUris, [other]);
     for (const snapshot of snapshots.slice(beforeCollapse))
-      assert.deepEqual(snapshot, [other]);
+      assert.ok(
+        snapshot.collapsedUris.includes(aliasFolder) ||
+          snapshot.collapsedUris.includes(folder),
+      );
   } finally {
     await view.unmount();
   }
@@ -161,7 +175,7 @@ test('does not republish a collapsed branch while its alias is unresolved', asyn
     assert.equal(expanded(reloaded, aliasFolder), 'false');
     assert.equal(row(reloaded, aliasNested), null);
     assert.ok(row(reloaded, otherFile));
-    assert.deepEqual(snapshots.at(-1), [other]);
+    assert.deepEqual(snapshots.at(-1).expandedUris, [other]);
   } finally {
     await reloaded.unmount();
   }

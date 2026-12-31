@@ -113,7 +113,18 @@ class UpstreamBilling:
         self.starts[id(call)] = time.monotonic()
         return call
 
-    def end(self, call, *, status=None, envelope=None, usage=None, complete=False, error=""):
+    def end(
+        self,
+        call,
+        *,
+        status=None,
+        envelope=None,
+        usage=None,
+        stop_reason=None,
+        complete=False,
+        error="",
+    ):
+        """Close ``call``; ``stop_reason`` is the one of a protocol whose envelope has none."""
         started = self.starts.pop(id(call), None)
         if started is None:
             return
@@ -125,7 +136,7 @@ class UpstreamBilling:
         incomplete = envelope.get("incomplete_details")
         if isinstance(incomplete, dict) and isinstance(incomplete.get("reason"), str):
             call["incomplete_reason"] = incomplete["reason"]
-        stop_reason = envelope.get("stop_reason")
+        stop_reason = stop_reason or envelope.get("stop_reason")
         if isinstance(stop_reason, str):
             call["stop_reason"] = stop_reason
         call.update(

@@ -780,7 +780,8 @@ async def test_hints_name_the_sessions_that_hold_earlier_history(setup_kernel, c
 
 
 @pytest.mark.parametrize(("configured", "total"), [(0, 600), (2.5, 2.5)])
-async def test_summary_call_is_limited_by_summary_timeout(configured, total):
+@pytest.mark.parametrize("unexpected", [False, True])
+async def test_summary_call_is_limited_by_summary_timeout(configured, total, unexpected):
     from types import SimpleNamespace
 
     import aiohttp
@@ -791,11 +792,13 @@ async def test_summary_call_is_limited_by_summary_timeout(configured, total):
 
     def post(url, *, timeout, **kwargs):
         timeouts.append(timeout.total)
+        if unexpected:
+            raise RuntimeError("private detail")
         raise aiohttp.ClientConnectionError()
 
     app = SimpleNamespace(
         state=SimpleNamespace(
-            http=SimpleNamespace(post=post),
+            upstream_http=SimpleNamespace(post=post),
             config=SimpleNamespace(
                 upstream_timeout_seconds=600, summary_timeout_seconds=configured
             ),
@@ -805,13 +808,17 @@ async def test_summary_call_is_limited_by_summary_timeout(configured, total):
     )
     request = proxy.ProxyRequest(
         app,
-        SimpleNamespace(headers={}, url=SimpleNamespace(query="")),
+        SimpleNamespace(headers={}, scope={"query_string": b""}),
         "v1/chat/completions",
         {},
         proxy.RequestRecord(None, None),
     )
     request.model = "model"
     upstream = {"id": "chat", "protocol": "chat", "base_url": "http://u/v1", "api_key": "k"}
-    with pytest.raises(SummaryError, match="summary_unavailable"):
+    error = (RuntimeError, "private") if unexpected else (SummaryError, "summary_unavailable")
+    with pytest.raises(error[0], match=error[1]):
         await request.summarize(SimpleNamespace(upstream=upstream), {"model": "model"})
+    [call] = request.metrics["upstream_calls"]
+    # The record names the failure without the exception's own text.
+    assert call["error"] == ("summary_failed" if unexpected else "summary_unavailable")
     assert timeouts == [total]

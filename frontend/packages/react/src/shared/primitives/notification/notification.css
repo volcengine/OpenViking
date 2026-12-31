@@ -51,7 +51,7 @@
 .ov-notification__body {
   min-width: 0;
   flex: 1;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 .ov-notification--closable .ov-notification__title,
 .ov-notification--closable .ov-notification__content {

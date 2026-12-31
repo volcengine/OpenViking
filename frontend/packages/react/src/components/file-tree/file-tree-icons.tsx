@@ -1,9 +1,9 @@
 import {
   ChevronRightIcon,
-  DocumentIcon,
   FolderIcon,
   FolderOpenIcon,
 } from '../../icons/index.js';
+import { renderFileTypeIcon } from '../../shared/file-type-icon.js';
 
 /**
  * 文件夹图标。展开态与收起态叠放在一起交叉淡入，和宿主一致。
@@ -20,9 +20,14 @@ export function FileTreeFolderIcon({ open }: { open: boolean }) {
   );
 }
 
-/** 宿主没有提供 `renderRowIcon` 时的文件图标。Fallback file icon. */
-export function FileTreeFileIcon() {
-  return <DocumentIcon className="ov-file-tree__file-icon" />;
+/** 文件树和选择器共用的文件类型图标。 */
+export function FileTreeFileTypeIcon({
+  name,
+}: {
+  /** 完整文件名。File name including extension. */
+  name: string;
+}) {
+  return renderFileTypeIcon(name);
 }
 
 /** 展开箭头，展开时旋转 90°。The expand chevron, rotated when open. */

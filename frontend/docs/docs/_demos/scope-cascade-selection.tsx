@@ -1,4 +1,4 @@
-import { useLang } from '@rspress/core/runtime';
+import { getI18n } from '@openviking/react/i18n';
 import { useState } from 'react';
 import {
   ScopeCascade,
@@ -16,17 +16,19 @@ const api = {
     ]),
 };
 export default function ScopeCascadeSelectionDemo() {
-  const locale = useLang() === 'zh' ? 'zh-CN' : 'en-US';
+  const locale = getI18n().language?.startsWith('zh') ? 'zh-CN' : 'en-US';
   const [selection, setSelection] = useState<ScopeCascadeSelection | null>(
     null,
   );
   return (
-    <div style={{ minHeight: 320 }}>
-      <ScopeCascade locale={locale} {...api} onChange={setSelection} />
+    <div className="ov-demo-scope">
+      <ScopeCascade loaders={api} onSelectionChange={setSelection} />
       <p role="status">
         {selection
           ? `${selection.libraryId} / ${selection.spaceId} / ${selection.userId}`
-          : 'Loading scope…'}
+          : locale === 'zh-CN'
+            ? '尚未选齐'
+            : 'Selection incomplete'}
       </p>
     </div>
   );

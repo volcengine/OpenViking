@@ -99,6 +99,26 @@ async fn blocking<T: Send + 'static>(
         .map_err(|e| ObjectStoreError::Backend(e.to_string()))?
 }
 
+/// Delete one per-account directory tree, then the account directory if it is empty.
+fn remove_account_dir(base_dir: &Path, account: &str, name: &str) -> std::io::Result<()> {
+    let account_dir = base_dir.join(account);
+    match fs::remove_dir_all(account_dir.join(name)) {
+        Ok(()) => (),
+        Err(err) if err.kind() == ErrorKind::NotFound => (),
+        Err(err) => return Err(err),
+    }
+    match fs::remove_dir(&account_dir) {
+        Ok(()) => (),
+        Err(err)
+            if matches!(
+                err.kind(),
+                ErrorKind::NotFound | ErrorKind::DirectoryNotEmpty
+            ) => {}
+        Err(err) => return Err(err),
+    }
+    Ok(())
+}
+
 #[async_trait]
 impl ObjectStore for LocalObjectStore {
     async fn put(
@@ -315,6 +335,12 @@ impl ObjectStore for LocalObjectStore {
             .await
             .map_err(ObjectStoreError::Io)
     }
+
+    async fn remove_account(&self, account: &str) -> Result<(), ObjectStoreError> {
+        let base_dir = self.base_dir.clone();
+        let account = account.to_string();
+        blocking(move || Ok(remove_account_dir(&base_dir, &account, "objects")?)).await
+    }
 }
 
 /// Local filesystem implementation of RefStore.
@@ -474,6 +500,18 @@ impl RefStore for LocalRefStore {
 
         Ok(result)
     }
+
+    async fn remove_account(&self, account: &str) -> Result<(), RefStoreError> {
+        let base_dir = self.base_dir.clone();
+        let account = account.to_string();
+        tokio::task::spawn_blocking(move || {
+            remove_account_dir(&base_dir, &account, "refs")?;
+            remove_account_dir(&base_dir, &account, ".ref-locks")
+        })
+        .await
+        .map_err(|e| RefStoreError::Backend(e.to_string()))?
+        .map_err(RefStoreError::Io)
+    }
 }
 
 /// Local filesystem implementation of [`IndexStore`].
@@ -555,10 +593,23 @@ impl IndexStore for LocalIndexStore {
         if let Some(parent) = path.parent() {
             tokio::fs::create_dir_all(parent).await?;
         }
-        let tmp_path = path.with_extension("tmp");
+        let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+        let tmp_path = path.with_extension(format!("tmp.{}.{}", std::process::id(), seq));
         tokio::fs::write(&tmp_path, &bytes).await?;
-        tokio::fs::rename(&tmp_path, &path).await?;
+        if let Err(e) = tokio::fs::rename(&tmp_path, &path).await {
+            let _ = tokio::fs::remove_file(&tmp_path).await;
+            return Err(e.into());
+        }
         Ok(())
+    }
+
+    async fn remove_account(&self, account: &str) -> Result<(), IndexStoreError> {
+        let base_dir = self.base_dir.clone();
+        let account = account.to_string();
+        tokio::task::spawn_blocking(move || remove_account_dir(&base_dir, &account, "index"))
+            .await
+            .map_err(|e| IndexStoreError::Backend(e.to_string()))?
+            .map_err(IndexStoreError::Io)
     }
 }
 
@@ -718,6 +769,7 @@ mod tests {
             parent_oid: idx_oid(0xCC),
             entries,
             saved_at_ns: None,
+            commit_duration_ns: 0,
         };
 
         store.save("acct", "main", &idx).await.unwrap();

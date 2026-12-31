@@ -6,7 +6,7 @@ import { act, createElement as h } from 'react';
 
 import { mount } from './helpers/module-dom.mjs';
 
-import { WikiDashboard } from '@openviking/react/components/wiki-dashboard';
+import { WikiDashboard } from './helpers/internal-hooks.mjs';
 
 const key = (node, value) =>
   act(async () =>

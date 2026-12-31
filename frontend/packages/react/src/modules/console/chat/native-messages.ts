@@ -44,6 +44,24 @@ function readPart(part: RawPart): VikingBotMessagePart[] {
     const image = part.image_url as { url: string; detail?: string };
     return [{ type: 'image', src: image.url, detail: image.detail }];
   }
+  if (part.type === 'iteration' && typeof part.iteration === 'number') {
+    return [{ type: 'iteration', iteration: part.iteration }];
+  }
+  if (
+    part.type === 'tool_result' &&
+    typeof part.tool_id === 'string' &&
+    typeof part.tool_output === 'string'
+  ) {
+    return [
+      {
+        type: 'tool_result',
+        id: part.tool_id,
+        name: typeof part.tool_name === 'string' ? part.tool_name : '',
+        output: part.tool_output,
+        isError: part.is_error === true,
+      },
+    ];
+  }
   if (part.type === 'tool') {
     const name = String(part.tool_name);
     const memory = readVikingBotMemoryWriteResult({

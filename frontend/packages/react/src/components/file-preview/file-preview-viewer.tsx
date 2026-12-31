@@ -1,13 +1,13 @@
 import type { Locale } from '../../shared/locale.js';
-import { FileViewerCore } from '@ark-design/ui/file-viewer/core';
+import { FileViewerCore } from '@openviking/agentic-ui/file-viewer/core';
 import type {
   FileViewerState,
   ViewerHandle,
   ViewerViewModeOption,
-} from '@ark-design/ui/file-viewer/core';
+} from '@openviking/agentic-ui/file-viewer/core';
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 
-import type { MarkdownAdapterOptions } from '@ark-design/ui/file-viewer/adapters/markdown';
+import type { MarkdownAdapterOptions } from '@openviking/agentic-ui/file-viewer/adapters/markdown';
 import type { DirectoryLinkMode } from './file-preview-adapters.js';
 
 import { createFilePreviewAdapters } from './file-preview-handle-adapters.js';

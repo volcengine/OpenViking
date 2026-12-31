@@ -1,33 +1,38 @@
 import { createPortal } from 'react-dom';
 import {
+  useCallback,
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
 import { createRequestErrors } from '../../client/error-events.js';
-import { LocaleProvider, useLocale } from '../locale-context.js';
+import { useLocale } from '../locale-context.js';
 import type { Locale } from '../locale.js';
+import {
+  StackedNotification,
+  type NotificationItem,
+} from '../primitives/notification/stacked-notification.js';
 
+import { getBuiltInLabels } from './built-in-labels.js';
 import { NotificationScopeContext } from './notification-context.js';
 import { RequestErrorFeedback } from './request-error-feedback.js';
 
 /** One stack per owning view; nested views share it in the same language/modal. */
 export function NotificationScope({
   children,
-  locale: localeProp,
   isolateRequests = false,
   active = true,
   modal,
 }: {
   children: ReactNode;
-  locale?: Locale;
   isolateRequests?: boolean;
   active?: boolean;
   modal?: string;
 }) {
-  const locale = useLocale(localeProp);
+  const locale = useLocale();
   return (
     <ScopeOwner
       modal={modal}
@@ -95,6 +100,41 @@ function ScopeOwner({
     [errors, modals],
   );
   const activeContainer = inherit ? parent.container : container;
+  const [entries, setEntries] = useState<
+    Array<{ id: string; notice: NotificationItem; onDismiss: () => void }>
+  >([]);
+  const entriesRef = useRef(entries);
+  entriesRef.current = entries;
+  const registerOwnNotice = useCallback(
+    (id: string, notice: NotificationItem, onDismiss: () => void) => {
+      setEntries((prev) => {
+        const index = prev.findIndex((entry) => entry.id === id);
+        if (index === -1) {
+          return [...prev, { id, notice, onDismiss }];
+        }
+        const next = [...prev];
+        next[index] = { id, notice, onDismiss };
+        return next;
+      });
+    },
+    [],
+  );
+  const unregisterOwnNotice = useCallback((id: string) => {
+    setEntries((prev) =>
+      prev.some((entry) => entry.id === id)
+        ? prev.filter((entry) => entry.id !== id)
+        : prev,
+    );
+  }, []);
+  const handleRemoveNotice = useCallback((id: string) => {
+    const target = entriesRef.current.find((entry) => entry.id === id);
+    setEntries((prev) => prev.filter((entry) => entry.id !== id));
+    target?.onDismiss();
+  }, []);
+  const registerNotice = inherit ? parent.registerNotice : registerOwnNotice;
+  const unregisterNotice = inherit
+    ? parent.unregisterNotice
+    : unregisterOwnNotice;
   const value = useMemo(
     () => ({
       active,
@@ -105,12 +145,30 @@ function ScopeOwner({
       modals,
       publish,
       dismiss,
+      registerNotice,
+      unregisterNotice,
     }),
-    [active, activeContainer, locale, modal, errors, modals, publish, dismiss],
+    [
+      active,
+      activeContainer,
+      locale,
+      modal,
+      errors,
+      modals,
+      publish,
+      dismiss,
+      registerNotice,
+      unregisterNotice,
+    ],
+  );
+  const text = getBuiltInLabels();
+  const stackedNotices = useMemo(
+    () => entries.map((entry) => entry.notice),
+    [entries],
   );
   const surface = <div ref={setContainer} className="ov-request-notices" />;
   return (
-    <LocaleProvider locale={locale}>
+    <>
       <NotificationScopeContext.Provider value={value}>
         {children}
         <RequestErrorFeedback errors={errors} />
@@ -118,7 +176,19 @@ function ScopeOwner({
           (modal || typeof document === 'undefined'
             ? surface
             : createPortal(surface, document.body))}
+        {!inherit && stackedNotices.length > 0 && (
+          <StackedNotification
+            container={container}
+            notices={stackedNotices}
+            onRemove={handleRemoveNotice}
+            labels={{
+              more: text.moreNotices,
+              collapse: text.collapseNotices,
+              close: text.closeNotification,
+            }}
+          />
+        )}
       </NotificationScopeContext.Provider>
-    </LocaleProvider>
+    </>
   );
 }

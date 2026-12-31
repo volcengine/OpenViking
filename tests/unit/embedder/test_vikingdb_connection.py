@@ -46,12 +46,9 @@ def test_account_embedding_uses_its_own_sts_token():
         },
     )
     embedder = provider_embedder(effective.get_embedder())
-    try:
-        request = embedder.client.prepare_request("POST", "/api/vikingdb/embedding", data={})
-        assert request.headers["X-Security-Token"] == "account-token"
-        assert request.host == "api-vikingdb.vikingdb.ap-southeast-1.bytepluses.com"
-    finally:
-        embedder.client._session.close()
+    request = embedder.client.prepare_request("POST", "/api/vikingdb/embedding", data={})
+    assert request.headers["X-Security-Token"] == "account-token"
+    assert request.host == "api-vikingdb.vikingdb.ap-southeast-1.bytepluses.com"
 
 
 def provider_embedder(embedder):
@@ -81,14 +78,11 @@ def configured_embedder(mode="dense", **overrides):
 @pytest.mark.parametrize("mode", ["dense", "sparse", "hybrid"])
 def test_configuration_builds_vikingdb_client_with_matching_sts_token(mode):
     embedder = configured_embedder(mode)
-    try:
-        request = embedder.client.prepare_request("POST", "/api/vikingdb/embedding", data={})
-        assert request.headers["X-Security-Token"] == "test-sts-token"
-        assert request.host == "api-vikingdb.vikingdb.ap-southeast-1.bytepluses.com"
-        if mode != "sparse":
-            assert embedder.embedding_type == "text"
-    finally:
-        embedder.client._session.close()
+    request = embedder.client.prepare_request("POST", "/api/vikingdb/embedding", data={})
+    assert request.headers["X-Security-Token"] == "test-sts-token"
+    assert request.host == "api-vikingdb.vikingdb.ap-southeast-1.bytepluses.com"
+    if mode != "sparse":
+        assert embedder.embedding_type == "text"
 
 
 @pytest.mark.parametrize("field", ["dense", "dense_embedding"])
@@ -96,16 +90,13 @@ def test_dense_embedder_reads_provider_vector_field(monkeypatch, field):
     embedder = configured_embedder()
     vector = [1.0, 0.0, 0.0, 0.0]
     monkeypatch.setattr(
-        embedder.client._session,
+        embedder.client._client,
         "request",
         lambda **kwargs: SimpleNamespace(
             status_code=200, json=lambda: {"result": {"data": [{field: vector}]}}
         ),
     )
-    try:
-        assert embedder.embed("test document").dense_vector == vector
-    finally:
-        embedder.client._session.close()
+    assert embedder.embed("test document").dense_vector == vector
 
 
 @pytest.mark.parametrize("field", ["dense", "dense_embedding"])
@@ -113,17 +104,14 @@ def test_hybrid_sync_embedder_reads_both_dense_vector_fields(monkeypatch, field)
     embedder = configured_embedder("hybrid")
     vector = [1.0, 0.0, 0.0, 0.0]
     monkeypatch.setattr(
-        embedder.client._session,
+        embedder.client._client,
         "request",
         lambda **kwargs: SimpleNamespace(
             status_code=200,
             json=lambda: {"result": {"data": [{field: vector, "sparse": {}}]}},
         ),
     )
-    try:
-        assert embedder.embed("test document").dense_vector == vector
-    finally:
-        embedder.client._session.close()
+    assert embedder.embed("test document").dense_vector == vector
 
 
 @pytest.mark.asyncio
@@ -145,14 +133,11 @@ async def test_async_embedding_signs_sts_and_reads_provider_vector_field(monkeyp
         assert request.headers["X-Security-Token"] == "test-sts-token"
         return httpx.Response(200, json={"result": {"data": [{field: vector}]}})
 
-    try:
-        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
-            monkeypatch.setattr(
-                embedder, "_async_client_cache", SimpleNamespace(get=lambda factory: client)
-            )
-            assert (await embedder.embed_async("test document")).dense_vector == vector
-    finally:
-        embedder.client._session.close()
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        monkeypatch.setattr(
+            embedder, "_async_client_cache", SimpleNamespace(get=lambda factory: client)
+        )
+        assert (await embedder.embed_async("test document")).dense_vector == vector
 
 
 def test_credential_override_does_not_inherit_another_credentials_sts_token():
@@ -164,21 +149,14 @@ def test_credential_override_does_not_inherit_another_credentials_sts_token():
         ]
     )
     candidates = [provider_embedder(candidate) for candidate in embedder._embedders]
-    try:
-        assert candidates[0].client.session_token == "test-sts-token"
-        assert candidates[1].client.session_token == ""
-    finally:
-        for candidate in candidates:
-            candidate.client._session.close()
+    assert candidates[0].client.session_token == "test-sts-token"
+    assert candidates[1].client.session_token == ""
 
 
 @pytest.mark.parametrize("token", [None, ""])
 def test_explicit_sts_token_clear_does_not_reinherit_parent(token):
     embedder = configured_embedder(credentials=[{"session_token": token}])
-    try:
-        assert embedder.client.session_token == ""
-    finally:
-        embedder.client._session.close()
+    assert embedder.client.session_token == ""
 
 
 def test_account_embedding_binding_does_not_keep_cluster_session_token():

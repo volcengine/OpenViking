@@ -51,7 +51,7 @@ test('compile required-field validation uses one Toast without making a write re
       false,
     );
     assert.equal(
-      Boolean(document.querySelector('.arco-notification-error')),
+      Boolean(document.querySelector('.ov-notification--error')),
       false,
     );
     assert.equal(edit().querySelector('input:checked').value, 'none');

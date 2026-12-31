@@ -1,6 +1,6 @@
 import { Checkbox, Button, Select } from '@arco-design/web-react';
 import { useId, useMemo, useState } from 'react';
-import { useLang } from '@rspress/core/runtime';
+import { getI18n } from '@openviking/react/i18n';
 
 import { FilePreview } from '@openviking/react/components/file-preview';
 import type { FilePreviewFileTabSlots } from '@openviking/react/components/file-preview';
@@ -8,7 +8,7 @@ import '@openviking/react/components/file-preview/style.css';
 import '#file-preview-actions.css';
 
 export default function FilePreviewFallbacks() {
-  const zh = useLang() === 'zh';
+  const zh = Boolean(getI18n().language?.startsWith('zh'));
   const id = useId();
   const locale = zh ? 'zh-CN' : 'en-US';
   const text = zh
@@ -65,7 +65,7 @@ export default function FilePreviewFallbacks() {
   const slots: FilePreviewFileTabSlots | undefined = custom
     ? {
         loadingFallback: <p role="status">{text.busy}</p>,
-        errorFallback: <p role="status">{text.failed}</p>,
+        errorFallback: () => <p role="status">{text.failed}</p>,
         ...(state === 'missing'
           ? { unsupportedFallback: <p role="status">{text.unsupported}</p> }
           : {}),
@@ -86,9 +86,11 @@ export default function FilePreviewFallbacks() {
   return (
     <div lang={locale}>
       <div className="ov-demo-preview-actions__controls">
-        <label htmlFor={`${id}-format`}>
+        <div className="ov-demo-field">
           {text.format}{' '}
           <Select
+            aria-label={text.format}
+            style={{ width: 180, maxWidth: '100%' }}
             id={`${id}-format`}
             value={format}
             onChange={(value) => {
@@ -99,10 +101,12 @@ export default function FilePreviewFallbacks() {
             <Select.Option value="video">{text.video}</Select.Option>
             <Select.Option value="unsupported">{text.other}</Select.Option>
           </Select>
-        </label>{' '}
-        <label htmlFor={`${id}-state`}>
+        </div>{' '}
+        <div className="ov-demo-field">
           {text.state}{' '}
           <Select
+            aria-label={text.state}
+            style={{ width: 180, maxWidth: '100%' }}
             id={`${id}-state`}
             value={state}
             onChange={(value) => {
@@ -113,7 +117,7 @@ export default function FilePreviewFallbacks() {
             <Select.Option value="loading">{text.loading}</Select.Option>
             <Select.Option value="missing">{text.missing}</Select.Option>
           </Select>
-        </label>{' '}
+        </div>{' '}
         <Checkbox
           id={`${id}-custom`}
           checked={custom}
@@ -123,9 +127,8 @@ export default function FilePreviewFallbacks() {
           {text.custom}
         </Checkbox>
       </div>
-      <div style={{ height: 320 }}>
+      <div style={{ height: 800 }}>
         <FilePreview
-          locale={locale}
           tabs={[
             {
               kind: 'file',

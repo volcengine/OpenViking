@@ -1,0 +1,27 @@
+id: localization.render_interface_text
+name: 显示组件库界面文案
+domain: localization
+trigger: 组件渲染、宿主切换语言或追加词条
+business_rules:
+  - id: localization.rule.single_brace_interpolation
+    description: 组件库独立实例使用单花括号插值；默认文案、内置译文和宿主传入的词条（含 Starling 词条）均使用相同语法。共享接入层直接合并 Starling 词条。
+  - id: localization.rule.keep_template_contracts
+    description: 公开 labels 已有的单花括号契约保持不变；Agent Connect 安装命令和指南的目录协议继续使用双花括号。
+  - id: localization.rule.keep_viking_bot_label_exports
+    description: VikingBot 子路径继续提供 DEFAULT_LABELS 和 DEFAULT_INTERACTION_LABELS。导入不构造这两份文案；兼容对象首次读取时生成快照，getDefaultLabels() 和组件渲染继续使用当前语言和词条。
+acceptance:
+  - id: localization.render_interface_text.schedule
+    description: 每周更新时间在中文和英文下都显示具体星期；宿主追加同语言的词条后仍能正确插值。
+  - id: localization.render_interface_text.notice_count
+    description: 请求失败通知折叠时，中英文都显示实际隐藏条数；英文单条和多条使用对应词形。
+  - id: localization.render_interface_text.viking_bot_label_exports
+    description: 导入 VikingBot 子路径不翻译 VikingBot 默认文案。切换语言后，首次读取兼容对象时获得该语言的快照；再次切换语言只更新 getDefaultLabels() 返回的默认文案。
+implementation:
+  entry: src/i18n/instance.ts
+  view: src/modules/file-browser/preview-workflow-copy.ts
+  feedback: src/shared/feedback/built-in-labels.ts
+  viking_bot: src/components/viking-bot/index.ts
+  tests:
+    - test/locale-resources.test.mjs
+    - test/request-error-feedback.test.mjs
+    - test/i18n-package.test.mjs

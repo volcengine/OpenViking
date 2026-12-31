@@ -403,10 +403,12 @@ test("unsealValue: a string with an `ov privacy` command is left untouched as a 
   const { post, calls } = fakeServer({ vault: { [GH]: GH_REF } });
   const value = {
     command: `ov privacy run --env T='${GH_REF}' -- sh -c 'gh auth status'`,
+    upsert: `ov privacy upsert credential github --field token='${GH_REF}'`,
     other: `echo ${GH_REF}`,
   };
   const result = await unsealValue(post, value);
   assert.equal(result.value.command, value.command);
+  assert.equal(result.value.upsert, value.upsert);
   assert.equal(result.value.other, `echo ${GH}`);
   assert.equal(result.replaced, 1);
   assert.equal(calls.filter((c) => c.path === RESOLVE_PATH).length, 1);
@@ -469,7 +471,7 @@ test("seal and unseal round-trip", async () => {
 
 // The note's wording, pinned word for word.
 const NOTE_TEMPLATE =
-  "OpenViking stored a secret from the user's message and replaced it with a reference: <reference>[, <reference> …]. You will not see the value. Unless it is clearly for one-off use, save it under a proper name now with privacy_upsert (or `ov privacy upsert`), passing the reference as the value and a short description of what it is for, for example category=\"credential\", target_key=\"github\", values={\"token\": \"<reference>\"}, description=\"GitHub PAT for the acme org\". The temporary entry is removed once it is saved, so use the reference that privacy_upsert returns from then on. Write the reference as is wherever the secret is needed, for example `ov privacy run --env NAME='<reference>' -- sh -c '<command using \"$NAME\">'`; do not resolve it to plain text or print any part of it. Tell the user what was stored and under which name.";
+  "OpenViking stored a secret from the user's message and replaced it with a reference: <reference>[, <reference> …]. You will not see the value. If the `ov` CLI is available for this account and the secret is for repeated use, save it under a proper name. Pass the whole reference unchanged, for example `ov privacy upsert credential github --field token='<reference>'`. After saving, use the returned reference because the temporary entry is removed. Otherwise reuse the original reference stored in `auto` with tools that support it. Write the reference as is wherever the secret is needed, for example `ov privacy run --env NAME='<reference>' -- sh -c '<command using \"$NAME\">'`; do not resolve it to plain text or print any part of it. Tell the user what was stored and under which name.";
 
 test("the note is the pinned wording with the references filled in", () => {
   const second = ref("aws-x1", "auto");
@@ -477,7 +479,7 @@ test("the note is the pinned wording with the references filled in", () => {
     sealNote([NEW_REF, second]),
     NOTE_TEMPLATE
       .replace("<reference>[, <reference> …]", `${NEW_REF}, ${second}`)
-      .replace('"token": "<reference>"', `"token": "${NEW_REF}"`),
+      .replace("token='<reference>'", `token='${NEW_REF}'`),
   );
   // The run example keeps the literal placeholders.
   assert.match(sealNote([NEW_REF]), /--env NAME='<reference>' -- sh -c '<command using "\$NAME">'/);

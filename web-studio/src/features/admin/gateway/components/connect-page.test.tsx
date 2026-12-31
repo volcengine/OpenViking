@@ -72,7 +72,7 @@ vi.mock('#/features/admin/gateway/lib/api', async (importOriginal) => ({
 }))
 
 const PUBLIC: ConnectionInfo = {
-  base_url: 'https://gw.example.com/gateway',
+  base_url: 'https://gw.example.com/context',
   public_url_configured: true,
 }
 
@@ -198,9 +198,9 @@ describe('ConnectPage', () => {
   it('shows the address for both client families and links keys and docs', async () => {
     renderPage()
     expect(
-      await screen.findByText('https://gw.example.com/gateway'),
+      await screen.findByText('https://gw.example.com/context'),
     ).toBeTruthy()
-    expect(screen.getByText('https://gw.example.com/gateway/v1')).toBeTruthy()
+    expect(screen.getByText('https://gw.example.com/context/v1')).toBeTruthy()
     expect(screen.queryByText(/public_url/)).toBeNull()
     expect(linkTo('Manage keys')).toBe('/admin/gateway/keys')
     expect(linkTo('Full guide')).toBe(gatewayDocsUrl('claudeCode', 'en'))
@@ -233,14 +233,14 @@ describe('ConnectPage', () => {
     [
       'a loopback address',
       {
-        base_url: 'http://127.0.0.1:1933/gateway',
+        base_url: 'http://127.0.0.1:1933/context',
         public_url_configured: false,
       },
       "Only the gateway's own machine can use this address",
     ],
     [
       'an address that is not the public one',
-      { base_url: 'http://gateway:1933/gateway', public_url_configured: false },
+      { base_url: 'http://gateway:1933/context', public_url_configured: false },
       'Clients may not be able to reach this address',
     ],
   ])('warns about %s', async (_, info, title) => {
@@ -248,6 +248,7 @@ describe('ConnectPage', () => {
     renderPage()
     expect(await screen.findByText(title)).toBeTruthy()
     expect(screen.getAllByText('gateway.public_url')).toHaveLength(1)
+    expect(screen.getByText('/context').tagName).toBe('CODE')
     const docs = within(screen.getByText(title).parentElement as HTMLElement)
     expect(
       docs.getByText('Learn more').closest('a')?.getAttribute('href'),
@@ -257,7 +258,7 @@ describe('ConnectPage', () => {
   it('points a standalone gateway at gateway.conf instead of ov.conf', async () => {
     host.isGatewayHost = true
     api.getConnectionInfo.mockResolvedValue({
-      base_url: 'http://gateway:1935/gateway',
+      base_url: 'http://gateway:1935/context',
       public_url_configured: false,
     })
     try {
@@ -269,6 +270,7 @@ describe('ConnectPage', () => {
       ).toBeTruthy()
       expect(screen.getByText('gateway.conf')).toBeTruthy()
       expect(screen.getByText('OPENVIKING_GATEWAY_PUBLIC_URL')).toBeTruthy()
+      expect(screen.getByText('/context').tagName).toBe('CODE')
       expect(screen.queryByText('ov.conf')).toBeNull()
     } finally {
       host.isGatewayHost = false
@@ -282,7 +284,7 @@ describe('ConnectPage', () => {
     ).toBeTruthy()
     expect(snippetTexts()).toContain(
       [
-        'export ANTHROPIC_BASE_URL=https://gw.example.com/gateway',
+        'export ANTHROPIC_BASE_URL=https://gw.example.com/context',
         "export ANTHROPIC_AUTH_TOKEN='<gateway-key>'",
         'export CLAUDE_CODE_GATEWAY_HINT_HEADERS=1',
       ].join('\n'),
@@ -308,7 +310,12 @@ describe('ConnectPage', () => {
     ).toBeTruthy()
     expect(
       snippetTexts().some((code) =>
-        code.includes('base_url = "https://gw.example.com/gateway/v1"'),
+        code.includes('name = "OpenViking Context API"'),
+      ),
+    ).toBe(true)
+    expect(
+      snippetTexts().some((code) =>
+        code.includes('base_url = "https://gw.example.com/context/v1"'),
       ),
     ).toBe(true)
     expect(

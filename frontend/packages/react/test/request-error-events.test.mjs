@@ -8,7 +8,7 @@ const { createRequestErrors } = await load('request-errors');
 const { observeRequestErrors } = await load('observe-errors');
 const spec = { method: 'GET', path: '/example' };
 const transport = (operation) => ({
-  baseURL: '/api',
+  baseUrl: '/api',
   request: operation,
   requestEnvelope: operation,
   stream: operation,

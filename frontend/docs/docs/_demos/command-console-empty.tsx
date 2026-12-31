@@ -6,7 +6,6 @@ import type { CommandConsoleRecord } from '@openviking/react/components/command-
 import '@openviking/react/components/command-console/style.css';
 import {
   createCommandConsoleCommands,
-  createCommandConsoleCommandGroups,
   createCommandConsoleQuickCommands,
 } from '#command-console-commands';
 
@@ -15,15 +14,19 @@ export default function CommandConsoleEmpty() {
   const [records, setRecords] = useState<readonly CommandConsoleRecord[]>([]);
   const [value, setValue] = useState('');
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', height: 720 }}>
+    <div
+      style={{
+        display: 'flex',
+        flexDirection: 'column',
+        height: 800,
+      }}
+    >
       <CommandConsole
         records={records}
         value={value}
-        locale={locale}
         commands={createCommandConsoleCommands(locale)}
-        commandGroups={createCommandConsoleCommandGroups(locale)}
         quickCommands={createCommandConsoleQuickCommands(locale)}
-        onValueChange={setValue}
+        onChange={setValue}
         onSubmit={(command) => {
           const createdAtMs = Date.now();
           setRecords((current) => [

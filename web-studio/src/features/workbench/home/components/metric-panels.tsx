@@ -109,16 +109,14 @@ function MetricPanel({
         ) : isError ? (
           <p className="mt-4 text-sm text-destructive">{value}</p>
         ) : (
-          <div className="mt-4 wrap-anywhere text-4xl font-bold leading-none tracking-normal tabular-nums text-foreground">
+          <div className="mt-4 text-4xl font-bold leading-none tracking-normal tabular-nums text-foreground">
             <span ref={valueRef}>{value}</span>
           </div>
         )}
       </div>
 
       {children && !isLoading && !isError ? (
-        <div className="mt-4 grid grid-cols-[repeat(auto-fit,minmax(140px,1fr))] gap-x-5 gap-y-1">
-          {children}
-        </div>
+        <div className="mt-4 flex flex-col gap-1">{children}</div>
       ) : null}
     </Panel>
   )

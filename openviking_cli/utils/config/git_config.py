@@ -89,7 +89,7 @@ class GitSnapshotLogPostgresConfig(BaseModel):
     """PostgreSQL SnapshotLog provider config."""
 
     dsn_env: str = Field(default="OPENVIKING_SNAPSHOT_LOG_POSTGRES_DSN", min_length=1)
-    max_connections: int = Field(default=16, ge=1)
+    max_connections: int = Field(default=32, ge=1)
     connect_timeout_ms: int = Field(default=3000, ge=1)
     operation_timeout_ms: int = Field(
         default=3000,
@@ -134,8 +134,7 @@ class GitConfig(BaseModel):
         default="local",
         description="Git object backend. 'local' stores objects on the local filesystem; "
         "'s3' stores them on a remote S3-compatible bucket. When unset, defaults to "
-        "the same backend as 'storage.agfs.backend' (a 'memory' storage backend maps "
-        "to 'local').",
+        "the same backend as 'storage.agfs.backend'.",
     )
     default_branch: str = Field(
         default="main",

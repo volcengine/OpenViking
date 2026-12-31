@@ -44,7 +44,7 @@ test('an expansion still works after Strict Mode replays the effect', async () =
       null,
       createElement(
         OpenVikingProvider,
-        { baseURL: 'https://ov.test', fetch },
+        { baseUrl: 'https://ov.test', fetch },
         createElement(Probe, { uri: null }),
       ),
     ),
@@ -59,7 +59,7 @@ test('an expansion still works after Strict Mode replays the effect', async () =
       null,
       createElement(
         OpenVikingProvider,
-        { baseURL: 'https://ov.test', fetch },
+        { baseUrl: 'https://ov.test', fetch },
         createElement(Probe, { uri: null }),
       ),
     ),
@@ -84,7 +84,7 @@ test('an expansion still works after Strict Mode replays the effect', async () =
       null,
       createElement(
         OpenVikingProvider,
-        { baseURL: 'https://ov.test', fetch },
+        { baseUrl: 'https://ov.test', fetch },
         createElement(Probe, { uri: null }),
       ),
     ),
@@ -124,7 +124,7 @@ test('a per-request accountId change invalidates the pending expansion', async (
   const mountTree = (account) =>
     createElement(
       OpenVikingProvider,
-      { baseURL: 'https://ov.test', fetch },
+      { baseUrl: 'https://ov.test', fetch },
       createElement(Probe, { uri: null, options: optionsByAccount[account] }),
     );
 
@@ -172,7 +172,7 @@ test('a refresh stops when the account changes mid-loop', async () => {
   const mountTree = (account) =>
     createElement(
       OpenVikingProvider,
-      { baseURL: 'https://ov.test', fetch },
+      { baseUrl: 'https://ov.test', fetch },
       createElement(Probe, { uri: null, options: optionsByAccount[account] }),
     );
 

@@ -164,7 +164,7 @@ for (const [fileName, tag] of [
             source: { fileName, url },
             slots: {
               loadingFallback: h('p', null, 'CUSTOM_LOADING'),
-              errorFallback: h('p', null, error),
+              errorFallback: () => h('p', null, error),
               unsupportedFallback: h('p', null, 'CUSTOM_UNSUPPORTED'),
             },
           },

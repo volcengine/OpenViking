@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0-only
 /** Native CONFLICTS_CONTENT protocol. These IDs exist only in the view model. */
-import type { WikiConflict as WikiFileConflictRecord } from '../../components/wiki-dashboard/types.js';
+import type { WikiConflict as WikiFileConflictRecord } from './wiki-dashboard/types.js';
 import {
   createMarkdownAnchorLocator,
   locateMarkdownAnchor as locateWikiConflict,

@@ -158,11 +158,16 @@ class TestExtraHeadersViaFactory:
 
         with (
             patch("openviking.models.embedder.openai_embedders.logger") as mock_logger,
-            patch(
-                "openviking.models.embedder.base.time.monotonic",
-                side_effect=[0.0, 0.0, 0.0, 3.2],
-            ),
+            patch("openviking.models.embedder.base.time") as clock,
         ):
+            # Timing and usage observers may sample the clock independently.
+            clock.monotonic.return_value = 0.0
+
+            async def slow_request(**kwargs):
+                clock.monotonic.return_value = 3.2
+                return async_response
+
+            mock_async_client.embeddings.create.side_effect = slow_request
             await embedder.embed_async("hello")
 
         mock_logger.info.assert_called_once()

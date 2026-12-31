@@ -1,4 +1,5 @@
-import type { VikingBotInteractionAnswer } from '../../../components/viking-bot/index.js';
+import type { VikingBotInteractionAnswer } from '../../../components/viking-bot/interaction/types.js';
+
 import type { VikingBotMessage } from '../../../components/viking-bot/model.js';
 import { formatAnswers } from './answers.js';
 import type { HitlGroup } from './types.js';
@@ -61,7 +62,7 @@ export function createHitlDelivery(
   return async (answers: HitlDraft['answers']) => {
     const input = formatAnswers(
       draft.group,
-      draft.group.cards.map(({ id }) => answers[id]!),
+      draft.group.cards.map(({ id }) => answers[id]),
     );
     update({ ...draft, pendingInput: input });
     await deliverHitlAnswer(

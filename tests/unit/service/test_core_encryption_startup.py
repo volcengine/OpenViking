@@ -24,7 +24,6 @@ def _service_for_close(monkeypatch) -> OpenVikingService:
     service._watch_runtime = None
     service._watch_manager = None
     service._compile_scheduler = None
-    service._ttl_adapter = None
     service._expiry_runtime = None
     service._runtime_config_manager = None
     service._session_auto_commit_scheduler = None

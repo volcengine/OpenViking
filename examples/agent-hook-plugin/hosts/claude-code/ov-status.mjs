@@ -16,15 +16,15 @@
  */
 
 import { existsSync, readFileSync, statSync } from "node:fs";
-import { homedir } from "node:os";
 import { join, resolve as resolvePath } from "node:path";
 
 import { loadAgentHookConfig, makeAgentFetchJSON } from "../../lib/agent-hook-runtime.mjs";
+import { expandHome as expandLeadingTilde, userHome, userOvDir } from "../../lib/home.mjs";
 import host from "./host.mjs";
 import { OV_HOME, readJsonState } from "./state.mjs";
 
 function expandHome(p) {
-  return p ? resolvePath(p.replace(/^~(?=$|\/)/, homedir())) : p;
+  return p ? resolvePath(expandLeadingTilde(p)) : p;
 }
 
 function tryReadJson(path) {
@@ -53,7 +53,7 @@ function fmtAge(ts) {
 }
 
 function homeShort(path) {
-  const h = homedir();
+  const h = userHome();
   return path && path.startsWith(h) ? "~" + path.slice(h.length) : path;
 }
 
@@ -124,9 +124,9 @@ async function main() {
   // Computed rather than file-listed so we never advertise a source that
   // isn't actually in play.
   const cliConfPath = expandHome(process.env.OPENVIKING_CLI_CONFIG_FILE
-    || join(homedir(), ".openviking", "ovcli.conf"));
+    || join(userOvDir(), "ovcli.conf"));
   const ovConfPath = expandHome(process.env.OPENVIKING_CONFIG_FILE
-    || join(homedir(), ".openviking", "ov.conf"));
+    || join(userOvDir(), "ov.conf"));
   const cliConf = tryReadJson(cliConfPath);
   const ovConf = tryReadJson(ovConfPath);
   const cliShort = homeShort(cliConfPath);

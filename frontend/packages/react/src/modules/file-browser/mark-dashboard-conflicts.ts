@@ -1,4 +1,21 @@
-import type { FileBrowserDashboard } from './dashboard-model.js';
+import { useLayoutEffect, useRef } from 'react';
+import {
+  dashboardsEqual,
+  type FileBrowserDashboard,
+} from './dashboard-model.js';
+
+export function useStableDashboards(
+  candidate: ReadonlyMap<string, FileBrowserDashboard>,
+) {
+  const published = useRef(candidate);
+  const stable = dashboardsEqual(published.current, candidate)
+    ? published.current
+    : candidate;
+  useLayoutEffect(() => {
+    published.current = stable;
+  }, [stable]);
+  return stable;
+}
 
 export function markDashboardConflicts(
   dashboards: ReadonlyMap<string, FileBrowserDashboard>,

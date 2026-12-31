@@ -313,6 +313,8 @@ result = client.find(query="hello", limit=5)
 print(result)
 ```
 
+`client.grep(uri, pattern)` returns `matches` with a `size` field containing the complete file size in bytes after decryption. Unknown sizes are `None`; older servers may omit the field. Use `match.get("size")` to decide whether to read the whole file or selected lines.
+
 ### MCP Servers and Live Context
 
 ```python
@@ -365,6 +367,10 @@ The async client exposes the same methods. MCP operations include `add_mcp`,
 `get_mcp_status`, `find_mcp_tools`, `invoke_mcp_tool`, `mount_mcp_tool`,
 `batch_mount_mcp_tools`, `unmount_mcp_tool`, `batch_unmount_mcp_tools`, and
 `list_mcp_mounts`.
+
+`remove_mcp("weather", unmount=True)` removes all associated live context nodes before
+the server. Without `unmount=True`, existing mounts prevent removal. If any unmount
+fails, the server is retained and error details identify the failed nodes.
 
 Registration defaults to `viking://~/tools`. Pass `target_uri="viking://agent/tools"`
 for account-shared servers. `list_mcps` and `find_mcp_tools` merge both spaces

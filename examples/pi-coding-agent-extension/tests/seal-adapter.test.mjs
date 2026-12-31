@@ -75,7 +75,7 @@ test("input is sealed with enroll and the note comes with the run it starts", as
   assert.equal(start.message.customType, SEAL_NOTE_TYPE)
   assert.equal(start.message.display, false)
   assert.match(start.message.content, /^OpenViking stored a secret from the user's message/)
-  assert.ok(start.message.content.includes(`values={"token": "${TYPED_REF}"}`))
+  assert.ok(start.message.content.includes(`ov privacy upsert credential github --field token='${TYPED_REF}'`))
   assert.ok(!start.message.content.includes(SAVED_REF), "only temporary references are listed")
 
   // The note belongs to that one run.
@@ -168,10 +168,10 @@ test("tool_call puts real values in place, in the event's own input", async () =
 test("tool_call leaves OpenViking, own and agent tools alone", async () => {
   const server = fakeServer()
   const h = handlers(server)
-  for (const toolName of ["openviking_privacy_upsert", "openviking_read", ...AGENT_TOOLS]) {
-    const input = { values: { token: SAVED_REF } }
+  for (const toolName of ["openviking_write", "openviking_read", ...AGENT_TOOLS]) {
+    const input = { content: SAVED_REF }
     await h.onToolCall({ toolName, input })
-    assert.equal(input.values.token, SAVED_REF, toolName)
+    assert.equal(input.content, SAVED_REF, toolName)
   }
   assert.equal(server.calls.length, 0)
 })

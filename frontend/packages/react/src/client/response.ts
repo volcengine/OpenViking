@@ -69,12 +69,99 @@ export async function readText(
 export async function readBlob(
   response: Response,
   signal?: AbortSignal,
+  maxBytes?: number,
 ): Promise<Blob> {
+  if (
+    maxBytes !== undefined &&
+    (!Number.isSafeInteger(maxBytes) || maxBytes < 0)
+  )
+    throw new RangeError('Invalid blob byte limit');
   try {
-    return await response.blob();
+    if (maxBytes === undefined) return await response.blob();
+    const reader = response.body?.getReader();
+    const parts: BlobPart[] = [];
+    let size = 0;
+    if (reader) {
+      const cancel = () => {
+        void reader.cancel().catch(() => {});
+      };
+      signal?.addEventListener('abort', cancel, { once: true });
+      try {
+        while (true) {
+          signal?.throwIfAborted();
+          const { done, value } = await reader.read();
+          signal?.throwIfAborted();
+          if (done) break;
+          size += value.byteLength;
+          if (size > maxBytes) {
+            throw new OvClientError({
+              code: 'BLOB_TOO_LARGE',
+              message: 'Binary response exceeded its byte limit',
+            });
+          }
+          if (value.length) parts.push(Uint8Array.from(value));
+        }
+      } catch (error) {
+        cancel();
+        throw error;
+      } finally {
+        signal?.removeEventListener('abort', cancel);
+        reader.releaseLock();
+      }
+    }
+    return new Blob(parts, {
+      type: response.headers.get('content-type') ?? '',
+    });
   } catch (error) {
+    if (error instanceof OvClientError) throw error;
     normalizeTransportError(error, signal);
   }
+}
+
+const REQUEST_ID_IN_TEXT = /\bRequest\s*ID\s*[:：]\s*([0-9a-zA-Z_-]+)/i;
+
+/** 从报错文本末尾或正文中提取服务端附带的 Request ID。 */
+export function extractRequestIdFromText(text?: string): string | undefined {
+  if (!text) return undefined;
+  const match = REQUEST_ID_IN_TEXT.exec(text);
+  return match?.[1]?.trim() || undefined;
+}
+
+function readResponseTraceIds(
+  response: Response,
+  body: unknown,
+  message?: string,
+): { requestId?: string; logId?: string } {
+  const headerRequestId =
+    response.headers.get('x-request-id')?.trim() || undefined;
+  const logId = response.headers.get('x-tt-logid')?.trim() || undefined;
+  let bodyRequestId: string | undefined;
+  if (isRecord(body)) {
+    const errorRecord = isRecord(body.error) ? body.error : undefined;
+    const metadata = isRecord(body.ResponseMetadata)
+      ? body.ResponseMetadata
+      : undefined;
+    const candidates = [
+      body.request_id,
+      errorRecord?.request_id,
+      metadata?.RequestId,
+    ];
+    for (const candidate of candidates) {
+      if (typeof candidate === 'string' && candidate.trim()) {
+        bodyRequestId = candidate.trim();
+        break;
+      }
+    }
+  }
+  const requestId =
+    headerRequestId ||
+    bodyRequestId ||
+    extractRequestIdFromText(message) ||
+    logId;
+  return {
+    ...(requestId ? { requestId } : {}),
+    ...(logId && logId !== requestId ? { logId } : {}),
+  };
 }
 
 /** 由原生错误外壳构造失败，保留错误码、状态与请求标识。 */
@@ -84,12 +171,15 @@ export function toClientError(
   fallbackCode?: string,
 ): OvClientError {
   const envelope = readEnvelope(body);
+  const message = envelope.error?.message ?? response.statusText;
+  const { requestId, logId } = readResponseTraceIds(response, body, message);
   return new OvClientError({
     code: envelope.error?.code ?? fallbackCode ?? `HTTP_${response.status}`,
-    message: envelope.error?.message ?? response.statusText,
+    message,
     statusCode: response.status,
     details: envelope.error?.details,
-    requestId: response.headers.get('x-request-id') ?? undefined,
+    requestId,
+    logId,
     responseBody: body,
   });
 }

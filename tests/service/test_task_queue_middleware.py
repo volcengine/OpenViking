@@ -11,13 +11,19 @@ from uuid import UUID
 
 import pytest
 
+from openviking.metrics.datasources import EmbeddingEventDataSource
+from openviking.observability.task_usage import (
+    register_task_usage_subscriber,
+    unregister_task_usage_subscriber,
+)
 from openviking.pyagfs import AGFSSyncClientProtocol, AsyncAGFSClient
-from openviking.service.task_domain import TaskStatus, WorkState
-from openviking.service.task_queue_middleware import TaskWorkQueueMiddleware
-from openviking.service.task_store import PersistentTaskStore, WorkRegistration
-from openviking.service.task_store_sqlite import SQLiteTaskWorkStore
-from openviking.service.task_tracker import TaskTracker, set_task_tracker
-from openviking.service.task_work_index import (
+from openviking.service.task.domain import TaskStatus, WorkState
+from openviking.service.task.queue_middleware import TaskWorkQueueMiddleware
+from openviking.service.task.store_base import WorkRegistration
+from openviking.service.task.store_file import FileTaskWorkStore
+from openviking.service.task.store_sqlite import SQLiteTaskWorkStore
+from openviking.service.task.tracker import TaskTracker, set_task_tracker
+from openviking.service.task.work_index import (
     TaskWorkRejected,
     bind_task_context,
     extract_task_metadata,
@@ -39,7 +45,7 @@ OWNER = {"account_id": "account", "user_id": "user"}
 
 @pytest.fixture
 def file_task_tracker():
-    tracker = TaskTracker(PersistentTaskStore(_FakeAgfs()))
+    tracker = TaskTracker(FileTaskWorkStore(_FakeAgfs()))
     set_task_tracker(tracker)
     try:
         yield tracker
@@ -366,7 +372,9 @@ async def test_cancellation_during_sync_enqueue(file_task_tracker, committed, se
     assert await tracker.get_work_state("task-1", work_id, **OWNER) is WorkState.DONE
 
 
-async def test_successful_process_records_context_and_vector_count(tracked_queue):
+async def test_successful_process_records_context_and_vector_count(tracked_queue, request):
+    register_task_usage_subscriber()
+    request.addfinalizer(unregister_task_usage_subscriber)
     queue, tracker, transport = tracked_queue
     message = await enqueue_task(queue, tracker, transport)
     metadata = extract_task_metadata(message)
@@ -375,6 +383,14 @@ async def test_successful_process_records_context_and_vector_count(tracked_queue
     class Handler(DequeueHandlerBase):
         async def on_dequeue(self, data):
             seen.append(get_task_context())
+            EmbeddingEventDataSource.record_call(
+                provider="provider",
+                model_name="model",
+                duration_seconds=0,
+                prompt_tokens=3,
+                completion_tokens=0,
+                provider_usage={"usage_model": "model", "input": 3},
+            )
             return ProcessResult.success({"vector_written": True})
 
     await tracker.complete("task-1", {"done": True}, **OWNER)
@@ -388,6 +404,10 @@ async def test_successful_process_records_context_and_vector_count(tracked_queue
     assert await tracker.get_context_count("task-1", **OWNER) == 1
     task = await tracker.get("task-1", **OWNER)
     assert task is not None and task.status is TaskStatus.COMPLETED
+    assert task.result["usage"]["tokens"]["embedding"] == {
+        "total": 3,
+        "by_model": [{"model": "model", "total": 3}],
+    }
     await queue.process_dequeued(message)
     assert len(seen) == 1
     assert await tracker.get_context_count("task-1", **OWNER) == 1
@@ -651,9 +671,7 @@ async def test_worker_exception_ack_policy(tracked_queue, monkeypatch, worker, f
         else:
             await asyncio.wait_for(queue.dequeue(), timeout=2)
     else:
-        manager = QueueManager(object())
-        manager._poll_interval = 0.001
-        manager._REQUEUE_POLL_INTERVAL = 0.001
+        manager = QueueManager(object(), idle_poll_interval_seconds=0.001)
         await asyncio.wait_for(manager._worker_async_concurrent(queue, stop, 2), 1)
 
     acks = [call for call in transport.write.await_args_list if call.args[0].endswith("/ack")]

@@ -190,9 +190,9 @@ class TestGitInheritsFromAgfs:
         assert cfg.git.s3.access_key == "AK"
         assert cfg.git.s3.secret_key == "SK"
 
-    def test_memory_agfs_maps_to_local(self):
-        cfg = OpenVikingConfig(storage={"workspace": "/tmp/x", "agfs": {"backend": "memory"}})
-        assert cfg.git.backend == "local"
+    def test_memory_agfs_backend_is_rejected(self):
+        with pytest.raises(ValidationError, match="Invalid RAGFS backend"):
+            OpenVikingConfig(storage={"workspace": "/tmp/x", "agfs": {"backend": "memory"}})
 
     def test_explicit_git_backend_overrides_inheritance(self):
         cfg = OpenVikingConfig(

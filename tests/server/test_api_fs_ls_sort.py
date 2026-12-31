@@ -9,8 +9,8 @@ import pytest
 
 from openviking.core.namespace import canonical_session_uri
 from openviking.server.identity import RequestContext, Role
-from openviking.service.fs_service import FSService
-from openviking.service.session_service import SessionService
+from openviking.service.filesystem.service import FSService
+from openviking.service.session.service import SessionService
 from openviking.storage.viking_fs import VikingFS
 from openviking_cli.session.user_id import UserIdentifier
 from tests.utils.mock_agfs import MockLocalAGFS

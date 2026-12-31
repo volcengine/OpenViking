@@ -15,7 +15,7 @@ import pytest_asyncio
 from openviking.models.embedder.base import DenseEmbedderBase, EmbedResult
 from openviking.server.identity import RequestContext, Role
 from openviking.service.core import OpenVikingService
-from openviking.service.task_tracker import set_task_tracker
+from openviking.service.task.tracker import set_task_tracker
 from openviking.storage import viking_fs as viking_fs_module
 from openviking_cli.session.user_id import UserIdentifier
 from openviking_cli.utils.config.embedding_config import EmbeddingConfig
@@ -30,6 +30,20 @@ from tests.utils.watch_fixtures import (  # noqa: F401
 
 # Test data root directory
 PROJECT_ROOT = Path(__file__).parent.parent
+
+
+@pytest.fixture
+def telemetry_model_usage_subscriber():
+    from openviking.telemetry.model_usage import (
+        register_telemetry_model_usage_subscriber,
+        unregister_telemetry_model_usage_subscriber,
+    )
+
+    register_telemetry_model_usage_subscriber()
+    try:
+        yield
+    finally:
+        unregister_telemetry_model_usage_subscriber()
 
 
 @pytest.fixture(scope="session")

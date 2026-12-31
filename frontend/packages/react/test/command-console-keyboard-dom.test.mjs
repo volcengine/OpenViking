@@ -25,10 +25,10 @@ test('disabled and read-only histories cannot fill help commands or submit', asy
       {
         records: [record(help)],
         value: 'ov read',
-        disabled,
+        inputDisabled: disabled,
         ...(disabled
           ? {
-              onValueChange() {
+              onChange() {
                 changed++;
               },
             }

@@ -4,13 +4,17 @@
 Test that provider instruction correctly instructs LLM.
 """
 
+import base64
 from types import SimpleNamespace
 
 import pytest
 
 from openviking.message import ImagePart, Message, TextPart, ToolPart
+from openviking.server.identity import RequestContext, Role
 from openviking.session.memory.session_extract_context_provider import SessionExtractContextProvider
 from openviking.session.memory.vision_message_normalizer import IMAGE_DESCRIPTION_PROMPT
+from openviking_cli.session.user_id import UserIdentifier
+from tests.utils.watch_fixtures import local_viking_fs
 
 
 @pytest.fixture(autouse=True)
@@ -51,7 +55,7 @@ class TestProviderInstruction:
             in instruction
         )
         assert (
-            "ONLY read URIs that are explicitly listed in ls/search tool results, returned by previous tool calls"
+            "ONLY read URIs that are explicitly listed in ls/search tool results or returned by previous tool calls."
             in instruction
         )
 
@@ -88,6 +92,8 @@ class TestProviderInstruction:
         assert "attribute each fact to the speaker whose" in instruction
         assert "follow each enabled memory type's own schema rules" in instruction
         assert "Do not infer ownership from neighboring messages" in instruction
+        assert "Distinguish the speaker from the person described" in instruction
+        assert "Do not save the assistant's own traits, plans or preferences" in instruction
         assert "Facts already stored in pre-fetched or explicitly read memories" in instruction
         assert "remain valid sources for" in instruction
         assert "maintenance and may be preserved" in instruction
@@ -107,7 +113,6 @@ class TestProviderInstruction:
         instruction = provider.instruction()
 
         assert "Resource URI Handling" not in instruction
-        assert "Affected memory URIs" not in instruction
 
     def test_instruction_includes_resource_uri_handling_for_user_scoped_resource_uri(self):
         provider = SessionExtractContextProvider(
@@ -130,9 +135,7 @@ class TestProviderInstruction:
         assert "Resource URI Handling" in instruction
         assert "viking://user/{user_id}/resources/..." in instruction
         assert "viking://user/{user_id}/peers/{peer_id}/resources/..." in instruction
-        assert (
-            "system-generated `## Resource Deletion` block's `Affected memory URIs`" in instruction
-        )
+        assert "Preserve resource references as markdown links" in instruction
 
 
 class TestSessionConversationToolFiltering:
@@ -402,8 +405,96 @@ class TestSessionConversationToolFiltering:
         assert provider.messages is not messages
 
 
-def test_session_provider_empty_messages_still_uses_environment_fallback(monkeypatch):
+    async def test_prepare_extraction_messages_uses_bucket_image_bytes_for_vlm(self, tmp_path):
+        class FakeVisionVLM:
+            def __init__(self):
+                self.messages = None
+
+            def is_available(self):
+                return True
+
+            async def get_vision_completion_async(self, **kwargs):
+                self.messages = kwargs.get("messages")
+                return "A tiny bucket image."
+
+        vfs = local_viking_fs(tmp_path / "agfs")
+        ctx = RequestContext(
+            user=UserIdentifier("account-a", "alice"),
+            role=Role.USER,
+        )
+        bucket_uri = (
+            "viking://buckets/user/alice/memory/2026/12/21/0123456789abcdef.png"
+        )
+        image_bytes = b"\x89PNG\r\n\x1a\n" + b"tiny"
+        await vfs.write_file_bytes(bucket_uri, image_bytes, ctx=ctx)
+        messages = [
+            Message(
+                id="m1",
+                role="user",
+                parts=[
+                    TextPart("Please remember this image."),
+                    ImagePart(url=bucket_uri, detail="auto"),
+                ],
+            )
+        ]
+        fake_vlm = FakeVisionVLM()
+        provider = SessionExtractContextProvider(
+            messages=messages,
+            vlm_config=fake_vlm,
+            output_language_override="en",
+            ctx=ctx,
+            viking_fs=vfs,
+        )
+
+        await provider.prepare_extraction_messages()
+        prompt_message = provider._build_conversation_message()
+
+        assert f"[Image]({bucket_uri})" in prompt_message["content"]
+        assert "A tiny bucket image." in prompt_message["content"]
+        image_items = [
+            item
+            for item in fake_vlm.messages[0]["content"]
+            if item.get("type") == "image_url"
+        ]
+        assert len(image_items) == 1
+        assert base64.b64encode(image_bytes).decode("ascii") in image_items[0]["image_url"]["url"]
+        assert "Image URI Handling" in provider.instruction()
+
+        bob_uri = "viking://buckets/user/bob/memory/2026/12/21/0123456789abcdef.png"
+        other_provider = SessionExtractContextProvider(
+            messages=[
+                Message(
+                    id="m2",
+                    role="user",
+                    parts=[TextPart(f"look at [Image]({bob_uri})"), ImagePart(url=bob_uri)],
+                )
+            ],
+            ctx=ctx,
+        )
+        assert "Image URI Handling" not in other_provider.instruction()
+
+
+async def test_session_provider_empty_messages_still_uses_environment_fallback(monkeypatch):
     monkeypatch.setenv("TZ", "Asia/Shanghai")
     provider = SessionExtractContextProvider(messages=[])
-
     assert provider.get_output_language() == "zh-CN"
+
+    class FakeVisionVLM:
+        def is_available(self):
+            return True
+
+        async def get_vision_completion_async(self, **kwargs):
+            return "A photo of a cat on a sofa."
+
+    image_provider = SessionExtractContextProvider(
+        messages=[
+            Message(
+                id="m1",
+                role="user",
+                parts=[ImagePart(url="https://example.com/cat.png")],
+            )
+        ],
+        vlm_config=FakeVisionVLM(),
+    )
+    await image_provider.prepare_extraction_messages()
+    assert image_provider.get_output_language() == "zh-CN"

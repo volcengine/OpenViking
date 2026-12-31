@@ -1,4 +1,5 @@
 import { formatVikingUriLabel } from '../../shared/path-label.js';
+import { writeTextToClipboard } from '../../shared/clipboard.js';
 import { PreviewQueryState } from './preview-query-state.js';
 import { IllustratedEmpty } from '../../shared/empty-state/illustrated-empty.js';
 
@@ -94,9 +95,7 @@ export function PreviewHistoryFile(props: PreviewHistoryProps) {
                   path={props.uri}
                   text={text}
                   onCopy={async () => {
-                    await navigator.clipboard.writeText(
-                      formatVikingUriLabel(props.uri),
-                    );
+                    await writeTextToClipboard(formatVikingUriLabel(props.uri));
                     return true;
                   }}
                 />
@@ -146,7 +145,7 @@ export function PreviewHistoryFile(props: PreviewHistoryProps) {
               const body = history.content.data;
               if (typeof body === 'string' && selected)
                 void copy.copy(async () => {
-                  await navigator.clipboard.writeText(body);
+                  await writeTextToClipboard(body);
                   return true;
                 });
             }}

@@ -8,7 +8,7 @@ from typing import Optional
 
 from openviking.observability.log_safety import safe_uri_for_log
 from openviking.pyagfs.async_client import AsyncAGFSClient
-from openviking.service.task_tracker_concurrency import run_to_completion
+from openviking.service.task.tracker_concurrency import run_to_completion
 from openviking_cli.utils.logger import get_logger
 
 from .named_queue import NamedQueue

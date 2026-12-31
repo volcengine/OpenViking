@@ -95,7 +95,7 @@ test('the remote catalog loads by language, preserves server order, and can reco
     assert.equal(items[1].getAttribute('aria-pressed'), 'true');
     const tag = () =>
       host.container.querySelector('.ov-agent-connect__tag')?.textContent;
-    assert.equal(tag(), '境外');
+    assert.equal(tag(), undefined);
     const iconsUrl = 'https://docs.openviking.net/agents/image/agent-connect/';
     assert.equal(items[1].querySelector('img').src, `${iconsUrl}codex.svg`);
     assert.equal(
@@ -103,7 +103,7 @@ test('the remote catalog loads by language, preserves server order, and can reco
       `${iconsUrl}codex-detail.svg`,
     );
     await act(() => items[0].click());
-    assert.equal(tag(), '境外');
+    assert.equal(tag(), undefined);
     assert.match(
       host.container.querySelector('code').textContent,
       /--lang zh --harness claude,cli /,
@@ -112,14 +112,14 @@ test('the remote catalog loads by language, preserves server order, and can reco
       createElement(AgentConnect, {
         apiKey: 'test-key-123',
         baseUrl: 'https://stg.example/openviking',
-        showOverseasTag: false,
+        showOverseasTag: true,
       }),
     );
-    assert.equal(tag(), undefined);
+    assert.equal(tag(), '境外');
     await act(() =>
       items.find((item) => item.textContent === 'Hermes').click(),
     );
-    assert.equal(tag(), undefined);
+    assert.equal(tag(), '境外');
     const instructions = host.container.querySelector(
       '.ov-agent-connect__instructions',
     ).textContent;
@@ -132,10 +132,10 @@ test('the remote catalog loads by language, preserves server order, and can reco
     await host.render(
       createElement(AgentConnect, {
         apiKey: 'test-key-123',
-        showOverseasTag: true,
+        showOverseasTag: false,
       }),
     );
-    assert.equal(tag(), '境外');
+    assert.equal(tag(), undefined);
     await act(() => host.container.querySelectorAll('[role="tab"]')[1].click());
     assert.ok(
       host.container.querySelector('svg.ov-agent-connect__detail-glyph path'),

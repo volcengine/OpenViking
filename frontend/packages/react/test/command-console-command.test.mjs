@@ -141,7 +141,7 @@ const props = {
   value: '/',
   commands: hostCommands,
   commandGroups: groups,
-  onValueChange() {},
+  onChange() {},
 };
 
 test('a new host command is discoverable without selecting it or opening its details', () => {

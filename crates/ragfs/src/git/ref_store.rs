@@ -38,4 +38,11 @@ pub trait RefStore: Send + Sync + 'static {
         account: &str,
         prefix: &str,
     ) -> Result<Vec<(String, ObjectId)>, RefStoreError>;
+
+    /// Delete every ref stored for `account`; used when the account is deleted.
+    async fn remove_account(&self, _account: &str) -> Result<(), RefStoreError> {
+        Err(RefStoreError::Backend(
+            "account removal unsupported".into(),
+        ))
+    }
 }

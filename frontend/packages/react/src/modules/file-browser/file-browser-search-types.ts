@@ -5,6 +5,9 @@ import type { Locale } from '../../shared/locale.js';
 
 export interface FileBrowserSearchProps {
   open: boolean;
+  activeUri: string | null;
+  scope: string;
+  identifyUri: (uri: string) => string;
   rootUri: string;
   triggerRef: RefObject<HTMLElement | null>;
   locale: Locale;
@@ -14,6 +17,9 @@ export interface FileBrowserSearchProps {
   advancedOpen: boolean;
   onToggleAdvanced: (open: boolean) => void;
   /** 打开搜索结果的 URI。Requests opening the search result URI. */
-  onOpenResource: (uri: string) => void;
+  onOpenResource: (
+    uri: string,
+    onSelected: (target: string) => void,
+  ) => Promise<boolean>;
   onClose: () => void;
 }

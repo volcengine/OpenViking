@@ -132,6 +132,26 @@ describe('AddResourceForm watch options', () => {
     )
   })
 
+  it('auto-detects Feishu folder and file URLs as Feishu', () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    render(
+      <QueryClientProvider client={queryClient}>
+        <AddResourceForm initialMode="remote" />
+      </QueryClientProvider>,
+    )
+
+    const urlInput = screen.getByRole('textbox', { name: 'remoteUrl' })
+    for (const url of [
+      'https://example.feishu.cn/drive/folder/folder-token',
+      'https://example.feishu.cn/file/file-token',
+    ]) {
+      fireEvent.change(urlInput, { target: { value: url } })
+      expect(screen.getByText('feishu.auth.title')).toBeTruthy()
+    }
+  })
+
   it('hides unfinished TOS imports in the watch creation flow', () => {
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },
@@ -146,7 +166,7 @@ describe('AddResourceForm watch options', () => {
       </QueryClientProvider>,
     )
 
-    expect(screen.queryByRole('button', { name: 'mode.upload' })).toBeNull()
+    expect(screen.queryByRole('tab', { name: 'mode.upload' })).toBeNull()
     expect(
       screen.queryByRole('button', { name: /sourcePicker.tos/ }),
     ).toBeNull()
@@ -181,7 +201,10 @@ describe('AddResourceForm watch options', () => {
     expect((remoteUrlInput as HTMLInputElement).value).toBe('')
 
     fireEvent.click(screen.getByRole('button', { name: /sourcePicker.git/ }))
-    expect(screen.getByRole('textbox', { name: 'git.branch' }).value).toBe('')
+    expect(
+      screen.getByRole<HTMLInputElement>('textbox', { name: 'git.branch' })
+        .value,
+    ).toBe('')
     expect(
       screen
         .getByRole('button', { name: 'git.branch' })
@@ -362,7 +385,7 @@ describe('AddResourceForm watch options', () => {
     })
     expect(screen.getByText('destination.tosHint')).toBeTruthy()
 
-    fireEvent.click(screen.getByRole('button', { name: 'mode.upload' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'mode.upload' }))
 
     expect(screen.getByText('destination.parentHint')).toBeTruthy()
     expect(screen.queryByText('destination.tosHint')).toBeNull()

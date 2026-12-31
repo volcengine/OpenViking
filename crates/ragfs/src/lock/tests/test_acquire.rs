@@ -70,11 +70,15 @@ use super::*;
         }
 
         async fn stat(&self, path: &str) -> FsResult<FileInfo> {
-            if path == self.shared_parent
-                && self.initial_missing_stats.fetch_add(1, Ordering::SeqCst) < 2
-            {
-                self.initial_stat_barrier.wait().await;
-                return Err(Error::not_found(path));
+            if path == self.shared_parent {
+                if self.initial_missing_stats.fetch_add(1, Ordering::SeqCst) < 2 {
+                    self.initial_stat_barrier.wait().await;
+                    return Err(Error::not_found(path));
+                }
+                // Model a stale negative stat cache unless the caller bypasses cache.
+                if !crate::core::context::FsContextView::current().bypass_cache() {
+                    return Err(Error::not_found(path));
+                }
             }
             self.inner.stat(path).await
         }

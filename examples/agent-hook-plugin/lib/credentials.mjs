@@ -1,9 +1,10 @@
 import { readFileSync } from "node:fs";
-import { homedir } from "node:os";
 import { join, resolve as resolvePath } from "node:path";
 
-const DEFAULT_OVCLI_CONF_PATH = join(homedir(), ".openviking", "ovcli.conf");
-const DEFAULT_OV_CONF_PATH = join(homedir(), ".openviking", "ov.conf");
+import { expandHome, userOvDir } from "./home.mjs";
+
+const DEFAULT_OVCLI_CONF_PATH = join(userOvDir(), "ovcli.conf");
+const DEFAULT_OV_CONF_PATH = join(userOvDir(), "ov.conf");
 const DEFAULT_TIMEOUT_MS = 15000;
 const MIN_TIMEOUT_MS = 1000;
 
@@ -15,9 +16,8 @@ function str(val, fallback = "") {
 function normalizePath(value) {
   const raw = str(value, "");
   if (!raw) return "";
-  if (raw === "~") return homedir();
-  if (raw.startsWith("~/")) return resolvePath(join(homedir(), raw.slice(2)));
-  return resolvePath(raw);
+  // `~`, `~/x`, and on Windows `~\x` too.
+  return resolvePath(expandHome(raw));
 }
 
 function tryLoadJson(path) {
@@ -369,6 +369,6 @@ export function buildProxyConnection(harness, { env = process.env, manifestUrl =
     timeoutMs: clampTimeout(env.OPENVIKING_TIMEOUT_MS),
     debug: envFlag(env, "OPENVIKING_DEBUG"),
     debugLogPath: str(env.OPENVIKING_DEBUG_LOG)
-      || join(homedir(), ".openviking", "logs", `${name}.log`),
+      || join(userOvDir(), "logs", `${name}.log`),
   };
 }

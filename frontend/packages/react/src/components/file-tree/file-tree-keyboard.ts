@@ -22,18 +22,26 @@ export function handleRowKeyDown(
   {
     root,
     row,
-    onSelect,
+    onRowSelect,
     onToggleExpand,
   }: {
     root: HTMLElement | null;
     row: FileTreeEntryRow;
-    onSelect?: (row: FileTreeEntryRow) => void;
+    onRowSelect?: (row: FileTreeEntryRow) => void;
     onToggleExpand?: (row: FileTreeEntryRow) => void;
   },
 ) {
+  // Only handle row shortcuts when the treeitem itself owns focus so nested
+  // interactive controls (such as trailing action buttons) keep Enter/Space.
+  if (event.target !== event.currentTarget) return;
+
   const isDirectory = row.type === 'directory';
   const expanded = Boolean(row.expanded);
-  const canToggle = isDirectory && !row.disabled;
+  const canToggle =
+    isDirectory &&
+    row.hasChildren !== false &&
+    !row.disabled &&
+    Boolean(onToggleExpand);
 
   switch (event.key) {
     case 'ArrowDown':
@@ -60,7 +68,7 @@ export function handleRowKeyDown(
     case 'Enter':
     case ' ':
       event.preventDefault();
-      if (!row.disabled && row.selectable !== false) onSelect?.(row);
+      if (!row.disabled && row.selectable !== false) onRowSelect?.(row);
       return;
     default:
       return;

@@ -1,0 +1,246 @@
+{
+  "named": [
+    [
+      "actions",
+      "ArrowRightIcon",
+      14,
+      "右箭头 方向 下一步 arrow right next forward",
+      false
+    ],
+    [
+      "actions",
+      "ArrowUpRightIcon",
+      12,
+      "右上箭头 外链 跳转 external link open",
+      true
+    ],
+    [
+      "actions",
+      "ChevronRightIcon",
+      16,
+      "尖括号 展开 收起 折叠 chevron right expand",
+      false
+    ],
+    ["actions", "CheckIcon", 16, "勾选 对号 确认 选中 check tick done", false],
+    [
+      "actions",
+      "MousePointerIcon",
+      14,
+      "鼠标 指针 点击 光标 cursor pointer click",
+      false
+    ],
+    ["actions", "LinkIcon", 14, "链接 网址 关联 链条 url chain link", false],
+    [
+      "actions",
+      "FileLinkIcon",
+      12,
+      "文件链接 关联文件 引用 file link uri",
+      false
+    ],
+    [
+      "actions",
+      "CopyIcon",
+      12,
+      "复制 拷贝 剪贴板 克隆 copy clone clipboard",
+      false
+    ],
+    [
+      "actions",
+      "EditIcon",
+      12,
+      "编辑 修改 铅笔 写入 edit pencil modify write",
+      false
+    ],
+    [
+      "actions",
+      "DeleteIcon",
+      12,
+      "删除 移除 垃圾桶 清空 delete trash bin remove",
+      false
+    ],
+    ["actions", "DownloadIcon", 12, "下载 保存到本地 download save", false],
+    ["actions", "ExportIcon", 12, "导出 分享 输出 export share", false],
+    ["actions", "ImportIcon", 12, "导入 上传 引入 import upload ingest", false],
+    [
+      "actions",
+      "HistoryIcon",
+      12,
+      "历史 版本 记录 时间 回溯 时钟 history version clock",
+      false
+    ],
+    [
+      "actions",
+      "ConnectAgentIcon",
+      16,
+      "接入 智能体 代理 连接 机器人 connect agent bot",
+      false
+    ],
+    [
+      "actions",
+      "FolderIcon",
+      16,
+      "文件夹 目录 路径 folder directory dir",
+      false
+    ],
+    [
+      "actions",
+      "FolderOpenIcon",
+      16,
+      "打开文件夹 展开目录 folder open directory",
+      false
+    ],
+    [
+      "actions",
+      "DocumentIcon",
+      16,
+      "文件 文档 通用文件 页面 file document page",
+      false
+    ],
+    [
+      "entities",
+      "LibraryIcon",
+      14,
+      "知识库 库 渐变 色块 圆点 library swatch collection",
+      true
+    ],
+    [
+      "entities",
+      "SpaceIcon",
+      14,
+      "空间 数据空间 工作空间 租户 作用域 space workspace tenant",
+      false
+    ],
+    [
+      "entities",
+      "UserIcon",
+      14,
+      "用户 成员 账号 个人 头像 user account member profile",
+      false
+    ],
+    [
+      "boards",
+      "ExperienceBoardIcon",
+      14,
+      "经验看板 仪表盘 统计 面板 experience dashboard metrics",
+      false
+    ],
+    [
+      "boards",
+      "WikiBoardIcon",
+      14,
+      "Wiki看板 知识看板 仪表盘 wiki board dashboard",
+      false
+    ],
+    [
+      "boards",
+      "WikiConflictBoardIcon",
+      12,
+      "冲突看板 告警 异常 冲突 wiki conflict warning",
+      false
+    ],
+    [
+      "boards",
+      "WikiBookIcon",
+      16,
+      "书本 知识库 文档手册 阅读 wiki book docs manual",
+      false
+    ],
+    [
+      "boards",
+      "WikiWarningIcon",
+      14,
+      "警告 注意 风险 提示 感叹号 warning alert caution",
+      false
+    ],
+    [
+      "boards",
+      "WikiSuccessIcon",
+      14,
+      "成功 通过 正常 完成 对勾 success ok pass",
+      false
+    ],
+    [
+      "boards",
+      "WikiEditIcon",
+      14,
+      "Wiki编辑 修改 撰写 wiki edit modify",
+      false
+    ],
+    [
+      "boards",
+      "WikiHistoryIcon",
+      12,
+      "Wiki历史 变更记录 版本 wiki history revisions",
+      false
+    ],
+    [
+      "boards",
+      "WikiDiscussIcon",
+      14,
+      "讨论 评论 消息 沟通 气泡 discuss comment chat",
+      false
+    ],
+    [
+      "boards",
+      "FileInputIcon",
+      14,
+      "文件输入 注入 引用 来源 file input source",
+      false
+    ],
+    [
+      "boards",
+      "ScanSearchIcon",
+      14,
+      "扫描 检索 搜索 查找 召回 放大镜 scan search recall find",
+      false
+    ],
+    [
+      "boards",
+      "ActivityIcon",
+      14,
+      "活动 曲线 脉搏 指标 趋势 监控 activity pulse chart",
+      false
+    ],
+    ["media", "PdfIcon", 16, "PDF 文档 电子书 报告 pdf document report", true],
+    [
+      "media",
+      "WordIcon",
+      16,
+      "Word 文档 doc docx 办公 word document office",
+      true
+    ],
+    [
+      "media",
+      "PptIcon",
+      16,
+      "PPT 幻灯片 演示文稿 ppt pptx slides presentation",
+      true
+    ],
+    [
+      "media",
+      "AudioIcon",
+      16,
+      "音频 声音 音乐 语音 mp3 wav audio sound music",
+      true
+    ],
+    [
+      "media",
+      "VideoIcon",
+      16,
+      "视频 影片 录像 播放 mp4 mov video movie media",
+      true
+    ]
+  ],
+  "bot": [
+    ["bulb", "灯泡 灵感 想法 建议 经验 bulb idea tip insight"],
+    ["book", "书本 知识 阅读 文档 wiki book knowledge"],
+    ["video", "视频 教程 演示 播放 video tutorial media"],
+    ["report", "报告 总结 周报 日报 文档 report summary digest"],
+    ["history", "历史 会话记录 过去 时间 history sessions clock"],
+    ["newSession", "新建会话 新对话 创建 聊天 new session chat"],
+    ["remove", "移除 删除 清除 垃圾桶 remove delete trash"],
+    ["tool", "工具 扳手 函数 调用 插件 tool wrench function"],
+    ["contextFolder", "上下文目录 文件夹 引用 资料 context folder reference"],
+    ["contextClose", "关闭 取消 移除 叉号 close cancel dismiss"]
+  ]
+}

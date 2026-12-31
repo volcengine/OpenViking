@@ -162,7 +162,7 @@ async def patch_user_config(
             current.model_dump(by_alias=True, exclude_none=True),
             {
                 field: changes[field]
-                for field in ("add_targets", "ttl", "privacy")
+                for field in ("add_targets", "privacy")
                 if field in changes
             },
         )
@@ -173,7 +173,6 @@ async def patch_user_config(
             payload["team_compile_status"] = changes["team_compile_status"]
         updated = UserConfig.from_stored(payload)
         if updated.model_dump(by_alias=True) != before:
-            await _prepare_ttl_change(ctx, current, updated)
             before_content = json.dumps(before, ensure_ascii=False, sort_keys=True)
             await viking_fs.write_file(
                 user_config_backup_uri(ctx),
@@ -199,25 +198,7 @@ async def patch_user_config(
                     lease_ref=handle,
                 )
                 raise
-            if current.ttl != updated.ttl:
-                await _publish_ttl_change(ctx, updated)
         return updated
-
-
-async def _prepare_ttl_change(ctx: RequestContext, before: UserConfig, after: UserConfig) -> None:
-    if before.ttl == after.ttl:
-        return
-    from openviking.ttl.wiring import get_ttl_adapter
-
-    await get_ttl_adapter().prepare_user_configuration(ctx, before.ttl, after.ttl)
-
-
-async def _publish_ttl_change(ctx: RequestContext, config: UserConfig) -> None:
-    from openviking.ttl.wiring import get_ttl_adapter
-
-    adapter = get_ttl_adapter()
-    if adapter is not None:
-        await adapter.publish_user_configuration(ctx, config.ttl)
 
 
 async def write_user_config(
@@ -233,7 +214,6 @@ async def write_user_config(
     user_config.add_targets.skill_uri = runtime.skill_uri
     uri = user_config_uri(ctx)
     async with _user_config_lock(viking_fs, uri, ctx, lease_ref) as handle:
-        await _prepare_ttl_change(ctx, UserConfig(), user_config)
         await viking_fs.write_file(
             uri,
             json.dumps(
@@ -244,7 +224,6 @@ async def write_user_config(
             ctx=ctx,
             lease_ref=handle,
         )
-        await _publish_ttl_change(ctx, user_config)
 
 
 async def delete_user_config(viking_fs: VikingFS, ctx: RequestContext) -> None:
@@ -252,7 +231,6 @@ async def delete_user_config(viking_fs: VikingFS, ctx: RequestContext) -> None:
         await viking_fs.rm(user_config_uri(ctx), ctx=ctx)
     except (NotFoundError, FileNotFoundError):
         pass
-    await _publish_ttl_change(ctx, UserConfig())
 
 
 async def read_user_privacy(viking_fs: VikingFS, ctx: RequestContext) -> PrivacyConfig:

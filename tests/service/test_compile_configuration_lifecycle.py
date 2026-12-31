@@ -8,34 +8,41 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, call
 from uuid import uuid4
 
+import httpx
 import pytest
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import create_async_engine
 
-from openviking.service.compile_service import CompileService
-from openviking.service.compile_store_sqlite import SQLiteCompileStore
-from openviking.service.compile_targets import (
+from openviking.pyagfs.exceptions import AGFSRefTipError
+from openviking.server.identity import Role
+from openviking.service.compile.service import CompileAPIClient, CompileService, _CompileEndpoint
+from openviking.service.compile.store_sql_schema import make_compile_tables
+from openviking.service.compile.store_sqlite import SQLiteCompileStore
+from openviking.service.compile.targets import (
     CompileLifecycle,
     CompileStateStore,
     execution_signature,
     new_record,
     new_run,
 )
-from openviking.service.external_task_service import (
-    SUBMIT_EXHAUSTED,
+from openviking.service.external_task.service import (
     ExternalTaskError,
     ExternalTaskResultSaveError,
     ExternalTaskService,
     ExternalTaskSnapshot,
 )
-from openviking.service.task_domain import (
+from openviking.service.task.domain import (
+    DeletedTask,
     TaskPatch,
     TaskRecord,
     TaskStatus,
     WorkState,
 )
-from openviking.service.task_store import PersistentTaskStore
-from openviking.service.task_store_sqlite import SQLiteTaskWorkStore
-from openviking.service.task_tracker import TaskTracker
+from openviking.service.task.store_file import FileTaskWorkStore
+from openviking.service.task.store_sqlite import SQLiteTaskWorkStore
+from openviking.service.task.tracker import TaskTracker
 from openviking.storage.errors import LockAcquisitionError, ResourceBusyError
+from openviking.storage.task_service.compile import ListConfigsRequest
 from openviking.utils.compile_recovery import source_set_digest
 from openviking_cli.exceptions import (
     ConflictError,
@@ -186,13 +193,19 @@ class SnapshotFS:
         self._can_access_many = AsyncMock(return_value={})
         self._schedule_restore_reindex_for_paths = AsyncMock(return_value=None)
         self._schedule_vector_rebuild = Mock()
+        self.delete_snapshots = AsyncMock(return_value={"deleted": []})
+        self.messages = {}
+
+    async def show(self, oid, *, ctx=None, **kwargs):
+        return {"oid": oid, "message": self.messages.get(oid, "")}
 
     def _uri_to_path(self, uri, **kwargs):
         return "/local/acme/" + uri.removeprefix("viking://")
 
     _uri_to_tree_path = _uri_to_path
 
-    async def stat(self, uri, *, ctx=None, skip_count=False, **kwargs):
+    async def stat(self, uri, *, ctx=None, extra_fields=None, **kwargs):
+        del ctx, extra_fields, kwargs
         return {"isDir": self.source_is_dir, "count": self.source_counts.get(uri, 1)}
 
     async def commit(self, *, paths, **kwargs):
@@ -215,8 +228,18 @@ def setup(monkeypatch):
     tracker = Tracker()
     fs = SnapshotFS(files)
     store = make_store(files)
+    put_run = store.put_run
+
+    async def put_run_with_messages(*args):
+        run = args[3]
+        for key in ("start_snapshot", "finish_snapshot"):
+            if run["meta"].get(key):
+                fs.messages[run["meta"][key]] = f"compile {run['task_id']} start"
+        return await put_run(*args)
+
+    store.put_run = put_run_with_messages
     finalize = AsyncMock(side_effect=AssertionError("Compile must not wait for target tagging"))
-    monkeypatch.setattr("openviking.service.task_tracker.get_task_tracker", lambda: tracker)
+    monkeypatch.setattr("openviking.service.task.tracker.get_task_tracker", lambda: tracker)
     monkeypatch.setattr(
         "openviking.server.dependencies.get_service",
         lambda: SimpleNamespace(
@@ -304,6 +327,45 @@ def make_task(
     return task
 
 
+async def seed_run(
+    setup, snapshots="ab", *, name="wiki", params=PARAMS, record=None, finished=100, **meta
+):
+    """Create a configuration if needed and store its completed run with start/finish snapshots."""
+    record = record or new_record(params)
+    if not await setup.store.get("acme", "alice", name):
+        await setup.store.create("acme", "alice", record, compile_name=name)
+    task = make_task(setup, compile_name=name, record=record)
+    setup.tracker.tasks[task.task_id].status = TaskStatus.COMPLETED
+    run = new_run(task)
+    run.update(status="completed", finished_at=finished)
+    run["meta"].update(start_snapshot=snapshots[0] * 40, finish_snapshot=snapshots[1] * 40, **meta)
+    await setup.store.put_run("acme", "alice", name, run)
+    return name, task, run
+
+
+def oneoff_task(snapshots="ab"):
+    """Return a finished one-off Compile task carrying the given start/finish snapshots."""
+    return DeletedTask(
+        "cmp_" + "1" * 32,
+        "acme",
+        "alice",
+        "compile",
+        start_snapshot=snapshots[0] * 40,
+        finish_snapshot=snapshots[1] * 40,
+    )
+
+
+def refuse_ref_tip(oid):
+    """Return a delete_snapshots side effect that rejects one commit as a branch tip."""
+
+    async def refuse_tip(**kwargs):
+        if oid in kwargs["commit_ids"]:
+            raise AGFSRefTipError(f"cannot delete {oid[0]}, tip of refs/heads/main")
+        return {"deleted": []}
+
+    return refuse_tip
+
+
 @pytest.fixture
 async def registered(setup):
     """Create a saved configuration and its unstarted task for lifecycle scenarios."""
@@ -374,6 +436,7 @@ def legacy_execution(setup, registered):
             + f"/runs/{task.task_id}.json"
         )
         if configured:
+            record.pop("last_task_id")
             setup.files.files[setup.store._record_path("acme", "alice", name)] = json.dumps(
                 record
             ).encode()
@@ -446,8 +509,9 @@ async def test_legacy_execution_recovery(setup, legacy_execution, configured, ph
         assert outcome.result == {"created": 1, "updated": 0, "deleted": 0}
     if configured:
         assert json.loads(setup.files.files[path]) == run
-        progress = (await setup.store.get("acme", "alice", "wiki"))["progress"]
-        assert progress.get("source_commit") == (
+        state = await setup.store.get("acme", "alice", "wiki")
+        assert state["last_task_id"] == task.task_id
+        assert state["progress"].get("source_commit") == (
             None if expected_status == "cancelled" else run["meta"]["start_snapshot"]
         )
     else:
@@ -475,6 +539,7 @@ async def test_legacy_execution_recovery(setup, legacy_execution, configured, ph
     ("task_store", "configured", "phase"),
     [
         pytest.param("file", True, "running", id="named_existing_session"),
+        pytest.param("file", True, "failed", id="named_failed_cleanup"),
         pytest.param("sqlite", False, "cancel", id="one_off_cancellation"),
         pytest.param("sqlite", True, "finished", id="named_finished_settlement"),
     ],
@@ -496,11 +561,11 @@ async def test_legacy_task_work_settlement(
     store = (
         SQLiteTaskWorkStore(params={"path": str(tmp_path / "tasks.db")})
         if task_store == "sqlite"
-        else PersistentTaskStore(_FakeAgfs())
+        else FileTaskWorkStore(_FakeAgfs())
     )
     tracker = TaskTracker(store)
     await tracker.load()
-    for module in ("task_tracker", "external_task_service"):
+    for module in ("task.tracker", "external_task.service"):
         monkeypatch.setattr(f"openviking.service.{module}.get_task_tracker", lambda: tracker)
     external = ExternalTaskService()
     provider = CompileService(CompileApiConfig(), external, setup.fs)
@@ -508,7 +573,9 @@ async def test_legacy_task_work_settlement(
     provider.configure_lifecycle(CompileLifecycle(setup.store, setup.fs))
     provider.submit = AsyncMock(return_value="new-session")
     provider.get = AsyncMock(return_value=ExternalTaskSnapshot(status="completed"))
-    provider.cancel = AsyncMock(return_value=ExternalTaskSnapshot(status="cancelled"))
+    usage = {"input_tokens": 31, "output_tokens": 0}
+    cancelled = ExternalTaskSnapshot(status="cancelled", meta={"token_usage": usage})
+    provider.cancel = AsyncMock(return_value=cancelled)
     archive = AsyncMock()
     monkeypatch.setattr(provider, "_client", lambda: SimpleNamespace(archive=archive))
     external.register(provider)
@@ -521,6 +588,15 @@ async def test_legacy_task_work_settlement(
             auth=template.auth,
             **owner,
         )
+        if phase == "failed":
+            await tracker.start(task.task_id, **owner)
+            await external.cancel_recovered(task.task_id, failure=RuntimeError("failed"), **owner)
+            failed = await tracker.get(task.task_id, **owner)
+            run = await setup.store.get_run("acme", "alice", "wiki", task.task_id)
+            assert failed.status is TaskStatus.FAILED and run["status"] == "failed"
+            assert run["meta"]["token_usage"] == failed.meta["token_usage"] == usage
+            return
+
         await tracker.register_work(task.task_id, "work", "ExternalTask", **owner)
         await tracker.start_work(task.task_id, "work", queue_name="ExternalTask", **owner)
         if phase == "cancel":
@@ -563,7 +639,7 @@ async def test_legacy_task_work_settlement(
 async def test_deleted_history_settles_delegated_task(
     setup, monkeypatch, tmp_path, backend, deletion, status
 ):
-    """Deleted history preserves Runtime outcome, closes Work, and releases the target."""
+    """Deleted history preserves the Runtime outcome and closes Work."""
     compile_store = (
         SQLiteCompileStore({"path": str(tmp_path / "compile.db")}, "test")
         if backend == "sqlite"
@@ -580,7 +656,7 @@ async def test_deleted_history_settles_delegated_task(
     owner = {"account_id": "acme", "user_id": "bob"}
     tracker = TaskTracker(SQLiteTaskWorkStore(params={"path": str(tmp_path / "tasks.db")}))
     await tracker.load()
-    for module in ("task_tracker", "external_task_service"):
+    for module in ("task.tracker", "external_task.service"):
         monkeypatch.setattr(f"openviking.service.{module}.get_task_tracker", lambda: tracker)
     external = ExternalTaskService()
     provider = CompileService(CompileApiConfig(), external, setup.fs)
@@ -612,7 +688,6 @@ async def test_deleted_history_settles_delegated_task(
         await tracker.register_work(task.task_id, "work", "ExternalTask", **owner)
         await tracker.start_work(task.task_id, "work", queue_name="ExternalTask", **owner)
         await lifecycle.on_start(task)
-        external._owners[external._serialization_key(task)] = {task.task_id}
         commits = deepcopy(setup.fs.commits)
         terminal = ExternalTaskSnapshot(
             status=status,
@@ -620,7 +695,9 @@ async def test_deleted_history_settles_delegated_task(
             error_code="RUNTIME_FAILED" if status == "failed" else None,
             error_message="Runtime failed" if status == "failed" else None,
         )
-        expected_result = terminal.result
+        expected_result = (
+            {**terminal.result, "code": "RUNTIME_FAILED"} if status == "failed" else terminal.result
+        )
         if deletion == "during_finish":
             update_run = compile_store.update_run
 
@@ -651,7 +728,7 @@ async def test_deleted_history_settles_delegated_task(
             setup.fs.output_changes = [{"uri": TARGET + "/page.md", "change_type": "added"}]
             with monkeypatch.context() as patch:
                 patch.setattr(tracker, "complete", AsyncMock(side_effect=OSError("Task outage")))
-                patch.setattr("openviking.service.external_task_service.asyncio.sleep", AsyncMock())
+                patch.setattr("openviking.service.external_task.service.asyncio.sleep", AsyncMock())
                 with pytest.raises(ExternalTaskResultSaveError):
                     await external._apply_snapshot(terminal, task_id=task.task_id, auth={}, **owner)
             assert await tracker.get_work_state(task.task_id, "work", **owner) is WorkState.RUNNING
@@ -664,8 +741,6 @@ async def test_deleted_history_settles_delegated_task(
             external = ExternalTaskService()
             external.register(provider)
             provider.configure_lifecycle(CompileLifecycle(compile_store, setup.fs))
-            await external.restore_tasks([await tracker.get(task.task_id, **owner)])
-            assert external._owners
             assert await external.execute(task.task_id, **owner)
         else:
             assert await external._apply_snapshot(terminal, task_id=task.task_id, auth={}, **owner)
@@ -677,7 +752,6 @@ async def test_deleted_history_settles_delegated_task(
         assert finished.status is TaskStatus(status)
         if status != "cancelled":
             assert finished.result == expected_result
-        assert not external._owners
         assert (
             await tracker.get_work_state(task.task_id, "work", **owner)
             is {
@@ -759,14 +833,14 @@ async def test_output_metrics_preserve_identity_and_commit_time_on_recovery(
     setup.fs.output_changes = [{"uri": uri, "change_type": "added"}]
     save_run = setup.lifecycle._save_run
 
-    async def fail_terminal_save(task, run):
+    async def fail_terminal_save(task, run, **kwargs):
         """Keep the publication checkpoint durable while simulating a failed terminal write."""
         if run["finished_at"] is not None:
             raise OSError("run unavailable")
-        await save_run(task, run)
+        await save_run(task, run, **kwargs)
 
     monkeypatch.setattr(setup.lifecycle, "_save_run", fail_terminal_save)
-    monkeypatch.setattr("openviking.service.compile_targets.time.time", lambda: 1000)
+    monkeypatch.setattr("openviking.service.compile.targets.time.time", lambda: 1000)
     with pytest.raises(OSError, match="run unavailable"):
         await setup.lifecycle.on_finish(task, ExternalTaskSnapshot(status="completed"))
     ((name, event),) = compile_metric_events
@@ -778,7 +852,7 @@ async def test_output_metrics_preserve_identity_and_commit_time_on_recovery(
     assert event["user_id"] == task.user_id
     assert event["updated_at"] == 1000000
 
-    monkeypatch.setattr("openviking.service.compile_targets.time.time", lambda: 2000)
+    monkeypatch.setattr("openviking.service.compile.targets.time.time", lambda: 2000)
     resumed = deepcopy(setup.tracker.tasks[task.task_id])
     resumed.auth = {}
     lifecycle = CompileLifecycle(setup.store, setup.fs)
@@ -791,7 +865,7 @@ async def test_output_metrics_preserve_identity_and_commit_time_on_recovery(
 
 
 @pytest.mark.parametrize(
-    "name", ["", " wiki", "wiki ", "wiki\n", "../wiki", "a/b", "a\\b", "文。", "a" * 65, None, 1]
+    "name", ["", "   ", "wiki\n", "../wiki", "a/b", "a\\b", "文。", "a" * 65, None, 1]
 )
 async def test_invalid_names_are_rejected_without_storage_side_effects(setup, name):
     with pytest.raises(InvalidArgumentError):
@@ -913,22 +987,61 @@ async def test_concurrent_creators_with_same_name_remain_discoverable(setup):
 
 async def test_acceptance_times_are_idempotent_and_never_move_backwards(setup, registered):
     record, compile_name, first = registered
-    later = make_task(
-        setup, compile_name=compile_name, record=record, created_at=300, trigger="scheduled"
-    )
+    same_time = {"compile_name": compile_name, "record": record, "created_at": 300}
+    tied = make_task(setup, **same_time, task_id="cmp_" + "a" * 32)
+    later = make_task(setup, **same_time, task_id="cmp_" + "b" * 32, trigger="scheduled")
     delayed = make_task(setup, compile_name=compile_name, record=record, created_at=200)
     await setup.lifecycle.record_queued(first)
+    assert await setup.lifecycle.on_start(first) == "proceed"
+    await setup.lifecycle.record_queued(tied)
     await asyncio.gather(
         setup.lifecycle.record_queued(later), setup.lifecycle.record_queued(delayed)
     )
+    await setup.lifecycle.record_queued(tied)
     await setup.lifecycle.record_queued(first)
     current = await setup.store.get("acme", "alice", compile_name)
     assert current["task_first_create_time"] == record["task_first_create_time"]
     assert current["last_run_time"] == 300
     runs = await setup.store.list_runs("acme", "alice", compile_name)
-    assert [run["meta"]["trigger"] for run in runs] == ["scheduled", "manual", "initial"]
+    assert current["last_task_id"] == runs[0]["task_id"] == later.task_id
+    assert runs[0]["status"] == "queued"
+    assert [run["meta"]["trigger"] for run in runs] == ["scheduled", "manual", "manual", "initial"]
     older = await setup.store.list_runs("acme", "alice", compile_name, cursor=delayed.task_id)
     assert older == [runs[-1]]
+    await setup.lifecycle.on_finish(first, ExternalTaskSnapshot(status="completed"))
+    assert (await setup.store.get("acme", "alice", compile_name))["last_task_id"] == later.task_id
+    assert (await setup.store.get("acme", "alice", compile_name))["last_task_status"] == "queued"
+
+
+@pytest.mark.parametrize("initial,outcome", [("queued", "cancelled"), ("running", "completed")])
+async def test_previous_run_changes_during_submission(setup, registered, initial, outcome):
+    """Wrap the store to exercise conditional updates without the file store's shared lock."""
+    record, name, first = registered
+    scope = ("acme", "alice", name)
+    lifecycle = CompileLifecycle(Mock(wraps=setup.store), setup.fs)
+    await setup.store.create_run(*scope, {**new_run(first), "status": initial})
+    await lifecycle.record_queued(first)
+    second = make_task(setup, compile_name=name, record=record, created_at=200)
+    async with lifecycle.edit_config(*scope) as config:
+        await lifecycle.record_queued(second, locked_record=config)
+        assert await setup.store.update_run(*scope, first.task_id, {"status": outcome})
+    current = await lifecycle.get_config(*scope)
+    assert current["last_task_id"] == second.task_id
+    assert current["last_run_time"] == second.created_at
+    assert current["last_task_status"] == "queued"
+
+
+async def test_cancel_new_run_during_submission(setup, registered):
+    _, name, task = registered
+    scope = ("acme", "alice", name)
+    lifecycle = CompileLifecycle(Mock(wraps=setup.store), setup.fs)
+    async with lifecycle.edit_config(*scope) as config:
+        await lifecycle.record_queued(task, locked_record=config)
+        cancel = asyncio.create_task(lifecycle.cancel_queued_run(task))
+        await asyncio.sleep(0)
+    await cancel
+    assert (await lifecycle.get_config(*scope))["last_task_status"] == "cancelled"
+    assert (await lifecycle.get_run(*scope, task.task_id))["status"] == "cancelled"
 
 
 @pytest.mark.parametrize(
@@ -952,7 +1065,7 @@ async def test_full_execution_never_touches_compile_storage_or_source_snapshots(
     assert plan["execution"] == {"mode": "full"}
     assert plan["head"] is plan["base"] is None
     assert plan["full_dirs"] == [source] and plan["diff_dirs"] == []
-    assert plan["skill_snapshot"]["snapshot_id"] is None
+    assert "skill_snapshot" not in plan
     setup.fs.output_changes = [{"uri": TARGET + "/page.md", "change_type": "added"}]
     outcome = await lifecycle.on_finish(task, ExternalTaskSnapshot(status="completed"))
     assert outcome.result == {"created": 1, "updated": 0, "deleted": 0}
@@ -973,6 +1086,51 @@ async def test_empty_source_counts_publish_completed_noop(setup, registered):
     assert setup.fs.commits == []
     run = await setup.store.get_run("acme", "alice", name, task.task_id)
     assert run["meta"]["noop_reason"] == "empty_sources"
+
+
+def test_http_compile_store_requests_last_task_fields():
+    assert ListConfigsRequest().model_dump(mode="json", by_alias=True)["include_last_task"] is True
+
+
+async def test_sqlite_store_upgrades_older_table_and_preserves_run_metadata(setup, tmp_path):
+    path = tmp_path / "compile.db"
+    engine = create_async_engine(f"sqlite+aiosqlite:///{path}")
+    async with engine.begin() as connection:
+        tables = make_compile_tables("ov_compile", "sqlite")
+        await connection.run_sync(tables[2].metadata.create_all)
+        for column in ("schedule_interval_hours", "last_task_id", "last_task_status"):
+            await connection.execute(text(f"ALTER TABLE ov_compile_configs DROP COLUMN {column}"))
+        for column in ("noop_reason", "token_usage", "model_id"):
+            await connection.execute(text(f"ALTER TABLE ov_compile_runs DROP COLUMN {column}"))
+    await engine.dispose()
+    store = SQLiteCompileStore({"path": str(path)}, "test")
+    await store.load()
+    rule = {"frequency": "hourly", "interval_hours": 23, "minute": 0}
+    await store.create_config(
+        "acme", "alice", "wiki", new_record({**PARAMS, "update_schedule": rule})
+    )
+    lifecycle = CompileLifecycle(store, setup.fs)
+    record = await lifecycle.get_config("acme", "alice", "wiki")
+    assert record["update_schedule"] == rule
+    assert record["last_task_id"] is None
+    task = make_task(setup, compile_name="wiki", record=record)
+    setup.fs.source_counts = {SOURCE: 0}
+    setup.files.files[f"{setup.fs._uri_to_path(SOURCE)}/.abstract.md"] = "body"
+
+    snapshot = await lifecycle.on_start(task)
+
+    assert snapshot.status == "completed"
+    assert (await lifecycle.get_config("acme", "alice", "wiki"))["last_task_id"] == task.task_id
+    assert (await lifecycle.get_config("acme", "alice", "wiki"))["last_task_status"] == "completed"
+    runs = await store.list_runs("acme", "alice", "wiki", task_id=task.task_id)
+    assert runs[0]["meta"]["noop_reason"] == "empty_sources"
+    measured = {"token_usage": {"input_tokens": 19, "output_tokens": 0}, "model_id": "ep-sqlite"}
+    assert measured.keys().isdisjoint(runs[0]["meta"])
+    runs[0]["meta"].update(measured)
+    await store.update_run("acme", "alice", "wiki", task.task_id, runs[0], replace=True)
+    saved = await lifecycle.get_run("acme", "alice", "wiki", task.task_id)
+    assert measured.items() <= saved["meta"].items()
+    await store.close()
 
 
 async def test_empty_sources_with_baseline_proceed(setup, registered):
@@ -1011,6 +1169,7 @@ async def test_scheduled_run_without_output_changes_preserves_manual_baseline(
 ):
     record, compile_name, first = registered
     setup.files.write = AsyncMock(wraps=setup.files.write)
+    setup.store.update_config = AsyncMock(wraps=setup.store.update_config)
     await setup.lifecycle.record_queued(first)
     assert await setup.lifecycle.on_start(first) == "proceed"
     first_plan = await setup.lifecycle.runtime_changes(
@@ -1020,7 +1179,8 @@ async def test_scheduled_run_without_output_changes_preserves_manual_baseline(
     setup.fs.output_changes = [{"uri": TARGET + "/page.md", "change_type": "added"}]
     await setup.lifecycle.on_finish(first, ExternalTaskSnapshot(status="completed"))
     paths = [call.args[0] for call in setup.files.write.await_args_list]
-    assert sum(path.endswith("/state.json") for path in paths) == 2
+    assert sum(path.endswith("/state.json") for path in paths) == 5  # Four states and one baseline.
+    assert setup.store.update_config.await_count == 3  # running, committing, completed
     state = await setup.store.get("acme", "alice", compile_name)
     assert state["progress"]["source_commit"] == first_plan["head"]
     setup.fs.output_changes = []
@@ -1145,7 +1305,6 @@ async def test_changes_new_roots_and_updated_configuration_do_not_rewrite_frozen
         "processed_roots": [SOURCE],
         "instruction": None,
         "model_name": "",
-        "skill_snapshot": {"uri": SKILL, "snapshot_id": None},
     }
     record["from"] = [SOURCE, "viking://resources/added"]
     compile_name = await setup.store.create("acme", "alice", record, compile_name="wiki")
@@ -1176,7 +1335,7 @@ async def test_changes_new_roots_and_updated_configuration_do_not_rewrite_frozen
     assert run["params"]["instruction"] is None
 
 
-@pytest.mark.parametrize("status", ["failed", "cancelled", "OperationConflict"])
+@pytest.mark.parametrize("status", ["failed", "cancelled"])
 async def test_unsuccessful_runs_preserve_baseline_and_redact_persisted_errors(
     setup, status, compile_metric_events
 ):
@@ -1186,7 +1345,6 @@ async def test_unsuccessful_runs_preserve_baseline_and_redact_persisted_errors(
         "processed_roots": [SOURCE],
         "instruction": None,
         "model_name": "",
-        "skill_snapshot": {"uri": SKILL, "snapshot_id": None},
     }
     compile_name = await setup.store.create("acme", "alice", record, compile_name="wiki")
     setup.fs.source_changes = [{"uri": SOURCE + "/a.md", "change_type": "modified"}]
@@ -1196,18 +1354,6 @@ async def test_unsuccessful_runs_preserve_baseline_and_redact_persisted_errors(
         status=status,
         error_message="Bad request sk-secret_value Authorization: Bearer bearer-secret",
     )
-    if status == "OperationConflict":
-        task.stage = "submitting"
-        rejected = await CompileService.on_cancel(
-            SimpleNamespace(),
-            task,
-            external_task_id=None,
-            payload={},
-            private_payload={},
-            connection={},
-            failure=ExternalTaskError(status, snapshot.error_message, transient=False),
-        )
-        snapshot, status = rejected.snapshot, "failed"
     task.auth = {}
     outcome = await setup.lifecycle.on_finish(task, snapshot)
     run = await setup.store.get_run("acme", "alice", compile_name, task.task_id)
@@ -1226,6 +1372,96 @@ async def test_unsuccessful_runs_preserve_baseline_and_redact_persisted_errors(
     assert compile_metric_events == []
 
 
+@pytest.mark.parametrize(
+    ("http_status", "code", "reentry"),
+    [
+        (401, "AuthenticationError", "on_cancel"),
+        (401, "GatewayApiKeyExpired", "on_finish"),
+        (403, "AccessDenied", "cleanup_failure"),
+        (401, "UNAUTHENTICATED", "none"),
+    ],
+)
+async def test_runtime_auth_rejection_finishes_run_without_resubmission(
+    setup, registered, monkeypatch, tmp_path, http_status, code, reentry
+):
+    _, name, template = registered
+    message = "The API key in the request is missing or invalid"
+    request = AsyncMock(
+        return_value=httpx.Response(http_status, json={"error": {"code": code, "message": message}})
+    )
+    monkeypatch.setattr(httpx.AsyncClient, "request", request)
+    client = CompileAPIClient(_CompileEndpoint("http://runtime.invalid", "", 1, 100))
+    with pytest.raises(ExternalTaskError) as exc:
+        await client.create({}, connection={}, idempotency_key=template.task_id)
+    assert exc.value.code == code and exc.value.http_status == http_status
+    message = f"HTTP {http_status} /runtime/v1/tasks: {message}"
+
+    owner = {"account_id": template.account_id, "user_id": template.user_id}
+    params: dict[str, object] = {"path": str(tmp_path / "tasks.db")}
+    tracker = TaskTracker(SQLiteTaskWorkStore(params=params))
+    await tracker.load()
+    for module in ("task.tracker", "external_task.service"):
+        monkeypatch.setattr(f"openviking.service.{module}.get_task_tracker", lambda: tracker)
+    external = ExternalTaskService()
+    provider = CompileService(CompileApiConfig(), external, setup.fs)
+    provider.configure_lifecycle(setup.lifecycle)
+    submit, cancel = AsyncMock(), AsyncMock()
+    monkeypatch.setattr(provider, "submit", submit)
+    monkeypatch.setattr(provider, "cancel", cancel)
+    external.register(provider)
+    try:
+        task = await tracker.create(
+            "compile", task_id=template.task_id, meta=template.meta, **owner
+        )
+        await tracker.start(task.task_id, **owner)
+        assert await setup.lifecycle.on_start(task) == "proceed"
+        await tracker.patch_task(task.task_id, TaskPatch(stage="submitting"), **owner)
+        failure: Exception | None = exc.value
+        if reentry in {"on_cancel", "on_finish"}:
+            with monkeypatch.context() as interruption:
+                interruption.setattr(
+                    provider, reentry, AsyncMock(side_effect=OSError("cleanup interrupted"))
+                )
+                with pytest.raises(OSError, match="cleanup interrupted"):
+                    await external.cancel_recovered(task.task_id, failure=failure, **owner)
+            auth = await tracker.get_task_auth(task.task_id, **owner)
+            assert auth["external_cleanup_failure"].get("http_status") == http_status
+            pending = await tracker.get(task.task_id, **owner)
+            assert pending.result is None and "error_code" not in pending.meta
+            await tracker.close()
+            tracker = TaskTracker(SQLiteTaskWorkStore(params=params))
+            await tracker.load()
+            external = ExternalTaskService()
+            restarted = CompileService(CompileApiConfig(), external, setup.fs)
+            restarted.configure_lifecycle(CompileLifecycle(setup.store, setup.fs))
+            monkeypatch.setattr(restarted, "submit", submit)
+            monkeypatch.setattr(restarted, "cancel", cancel)
+            provider = restarted
+            external.register(provider)
+            failure = None
+        if reentry == "cleanup_failure":
+            provider.on_cancel = AsyncMock(side_effect=ValueError("cleanup failed"))
+            with pytest.raises(ValueError, match="cleanup failed") as cleanup:
+                await external.cancel_recovered(task.task_id, failure=failure, **owner)
+            assert await external.settle_failed(task.task_id, failure=cleanup.value, **owner)
+            setup.fs.restore.assert_not_awaited()
+        else:
+            await external.cancel_recovered(task.task_id, failure=failure, **owner)
+        submit.assert_not_awaited()
+        cancel.assert_not_awaited()
+        assert request.await_count == 1
+        durable = await tracker.get(task.task_id, **owner)
+        run = await setup.store.get_run("acme", "alice", name, task.task_id)
+        assert durable is not None and run is not None
+        assert durable.status is TaskStatus.FAILED and run["status"] == "failed"
+        assert "error_code" not in durable.meta and "error_code" not in run["meta"]
+        assert durable.result["code"] == run["result"]["code"] == code
+        assert durable.error == f"{code}: {message}"
+        assert run["error"] == message and run["finished_at"] is not None
+    finally:
+        await tracker.close()
+
+
 async def test_duplicate_start_reuses_exact_snapshots_and_plan(setup, registered):
     record, compile_name, task = registered
     duplicate = deepcopy(task)
@@ -1239,8 +1475,8 @@ async def test_duplicate_start_reuses_exact_snapshots_and_plan(setup, registered
 
 async def test_start_resumes_durable_checkpoint_despite_stale_cache(setup):
     files = _FakeAgfs()
-    reader = setup.tracker._store = PersistentTaskStore(files)
-    writer = PersistentTaskStore(files)
+    reader = setup.tracker._store = FileTaskWorkStore(files)
+    writer = FileTaskWorkStore(files)
     task = make_task(setup)
     owner = {"account_id": task.account_id, "user_id": task.user_id}
     task.auth = {"compile_execution": {"phase": "running"}}
@@ -1278,9 +1514,10 @@ async def test_committing_recovery_does_not_resubmit_or_replace_the_start_plan(s
 
 async def test_cleanup_checks_owner_then_executor_task(setup, registered):
     """Alice's expired run remains recoverable while Bob's persisted task is active."""
+    setup.lifecycle.keep_success_runs = 0
     record, name, _ = registered
     task = make_task(setup, compile_name=name, record=record, user_id="bob")
-    tasks = setup.tracker._store = PersistentTaskStore(_FakeAgfs())
+    tasks = setup.tracker._store = FileTaskWorkStore(_FakeAgfs())
     task.status = TaskStatus.RUNNING
     await tasks.create(task)
     run = dict(new_run(task), status="completed", finished_at=100)
@@ -1288,7 +1525,7 @@ async def test_cleanup_checks_owner_then_executor_task(setup, registered):
 
     reads = tasks._agfs.read = AsyncMock(wraps=tasks._agfs.read)
     listings = tasks._agfs.ls = AsyncMock(wraps=tasks._agfs.ls)
-    assert await setup.lifecycle.delete_expired(now=8 * 24 * 3600, limit=10) == 0
+    assert await setup.lifecycle.delete_expired(now=30 * 24 * 3600 + 1000, limit=10) == 0
     assert await setup.store.get_run("acme", "alice", name, task.task_id) == run
     # Owner-scoped lookup first, then the executor fallback for scheduled runs.
     reads.assert_has_awaits(
@@ -1314,14 +1551,10 @@ async def test_cleanup_resumes_past_new_runs_and_retains_pending_recovery(setup)
         tasks.append(task)
     # The oldest run still owns unsettled Work and must remain available for recovery.
     setup.tracker.tasks[tasks[0].task_id].status = TaskStatus.RUNNING
-    now = 7 * 24 * 3600 + 250
-    reads = setup.files.read = AsyncMock(wraps=setup.files.read)
+    now = 30 * 24 * 3600 + 250
     removed = 0
-    for checked in range(1, len(tasks) + 1):
+    for _ in range(1, len(tasks) + 1):
         removed += await setup.lifecycle.delete_expired(now=now, limit=1)
-        paths = [call.args[0] for call in reads.await_args_list if "/runs/" in call.args[0]]
-        assert len(paths) == checked + removed  # Conditional deletion re-reads the selected run.
-        assert len(set(paths)) == checked
     assert removed == 1
     other_id = await setup.store.create("acme", "bob", record, compile_name="wiki-other")
     old_run = dict(run, finished_at=100)
@@ -1332,6 +1565,315 @@ async def test_cleanup_resumes_past_new_runs_and_retains_pending_recovery(setup)
     remaining = await setup.store.list_runs("acme", "alice", compile_name)
     assert [run["created_at"] for run in remaining] == [300, 100]
     assert (await setup.store.get("acme", "alice", compile_name))["last_run_time"] == 300
+
+
+@pytest.mark.parametrize("refreshed", [False, True])
+async def test_cleanup_deletes_expired_snapshots_before_run(setup, monkeypatch, refreshed):
+    """Snapshots go before the run record; a run refreshed after selection is left alone."""
+    setup.lifecycle.keep_success_runs = 0
+    name, task, _ = await seed_run(setup, "ab", base_snapshot="c" * 40)
+    setup.fs.messages["a" * 40] = f"compile cmp_{'e' * 32} start"
+    setup.fs.messages["c" * 40] = f"compile cmp_{'d' * 32} start"
+    other = new_record(PARAMS)
+    other["progress"] = {"source_commit": "b" * 40}
+    await setup.store.create("acme", "bob", other, compile_name="wiki-other")
+    list_runs = setup.store.list_runs = AsyncMock(wraps=setup.store.list_runs)
+    now = 30 * 24 * 3600 + 1000
+    original_get_run = setup.lifecycle.get_run
+
+    async def get_run_after_concurrent_update(*args):
+        latest = await setup.store.get_run("acme", "alice", name, task.task_id)
+        latest["finished_at"] = now - 10
+        await setup.store.put_run("acme", "alice", name, latest)
+        return await original_get_run(*args)
+
+    if refreshed:
+        monkeypatch.setattr(setup.lifecycle, "get_run", get_run_after_concurrent_update)
+
+    assert await setup.lifecycle.delete_expired(now=now, limit=10) == (0 if refreshed else 1)
+
+    deleted = setup.fs.delete_snapshots
+    remaining = await setup.store.get_run("acme", "alice", name, task.task_id)
+    if refreshed:
+        deleted.assert_not_awaited()
+        assert remaining is not None
+        return
+    deleted.assert_awaited_once()
+    kwargs = deleted.await_args.kwargs
+    assert kwargs["commit_ids"] == ["a" * 40, "c" * 40]
+    assert kwargs["dry_run"] is False and kwargs["ctx"].role == Role.ROOT
+    assert remaining is None
+    held = await setup.lifecycle._snapshot_cleanup._load_tombstone("acme", "alice")
+    assert held["pending"] == {"b" * 40: [task.task_id]}
+    full_calls = [
+        c
+        for c in list_runs.await_args_list
+        if not c.kwargs.get("keys_only") and "task_id" not in c.kwargs
+    ]
+    assert len(full_calls) == 1
+
+
+async def test_cleanup_keeps_run_while_snapshot_is_ref_tip(setup):
+    """A ref tip defers the run instead of dropping its snapshot and forgetting it."""
+    setup.lifecycle.keep_success_runs = 0
+    name, task, _ = await seed_run(setup, "cd")
+    deleted = setup.fs.delete_snapshots
+    deleted.side_effect = refuse_ref_tip("d" * 40)
+    now = 30 * 24 * 3600 + 1000
+
+    assert await setup.lifecycle.delete_expired(now=now, limit=10) == 0
+    assert await setup.store.get_run("acme", "alice", name, task.task_id) is not None
+    assert ["c" * 40] in [c.kwargs["commit_ids"] for c in deleted.await_args_list]
+
+    deleted.side_effect = None
+    assert await setup.lifecycle.delete_expired(now=now, limit=10) == 1
+    assert await setup.store.get_run("acme", "alice", name, task.task_id) is None
+
+
+async def test_cleanup_keeps_recent_runs_progress_baselines_and_skill_targets(setup):
+    setup.lifecycle.keep_success_runs = 1
+    baseline = new_record(PARAMS)
+    baseline["progress"] = {"source_commit": "a" * 40}
+    kept = [
+        await seed_run(setup, "ab", name="baseline", record=baseline),
+        await seed_run(
+            setup, "ef", name="skills", params={**PARAMS, "to": "viking://agent/skills"}
+        ),
+    ]
+    recent = [
+        await seed_run(setup, snapshots, finished=finished)
+        for finished, snapshots in ((100, "ab"), (200, "cd"), (300, "ef"))
+    ]
+    now = 30 * 24 * 3600 + 1000
+
+    assert await setup.lifecycle.delete_expired(now=now, limit=10) == 2
+    remaining = await setup.store.list_runs("acme", "alice", "wiki")
+    assert [run["task_id"] for run in remaining] == [recent[-1][1].task_id]
+    assert setup.fs.delete_snapshots.await_count == 2
+
+    # Without the recency allowance only the baseline and the Skill target survive.
+    setup.lifecycle.keep_success_runs = 0
+    assert await setup.lifecycle.delete_expired(now=now, limit=10) == 1
+    for name, task, run in kept:
+        assert await setup.store.get_run("acme", "alice", name, task.task_id) == run
+    assert setup.fs.delete_snapshots.await_count == 3
+
+
+async def test_user_snapshot_gc_reclaims_only_unshared_snapshots(setup, monkeypatch):
+    """A shared snapshot is read once; an output Bob's baseline reads waits until he stops using it."""
+    await seed_run(setup, "ab")
+    await seed_run(setup, "bc")
+    other = new_record(PARAMS)
+    other["progress"] = {"source_commit": "c" * 40}
+    await setup.store.create("acme", "bob", other, compile_name="wiki-baseline")
+    shown = []
+    show = setup.fs.show
+
+    async def counting_show(oid, **kwargs):
+        shown.append(oid)
+        return await show(oid, **kwargs)
+
+    monkeypatch.setattr(setup.fs, "show", counting_show)
+    # Registration reads only the deleted user's configurations.
+    scopes = []
+    list_configs = setup.store.list_configs
+
+    def recording_list_configs(*args, **kwargs):
+        scopes.append(kwargs)
+        return list_configs(*args, **kwargs)
+
+    monkeypatch.setattr(setup.store, "list_configs", recording_list_configs)
+    cleanup = setup.lifecycle._snapshot_cleanup
+    path = cleanup.snapshot_gc_path("acme", "alice")
+
+    await setup.lifecycle.record_user_snapshot_gc("acme", "alice")
+    await setup.lifecycle.record_user_snapshot_gc("acme", "bob")
+
+    assert scopes == [
+        {"account_id": "acme", "user_id": "alice"},
+        {"account_id": "acme", "user_id": "bob"},
+    ]
+    assert sorted(shown) == ["a" * 40, "b" * 40, "c" * 40]
+    assert json.loads(setup.files.files[path])["oids"] == ["a" * 40, "b" * 40, "c" * 40]
+    assert cleanup.snapshot_gc_path("acme", "bob") not in setup.files.files
+
+    # A baseline adopted after the record is still honoured by the drain.
+    later = new_record(PARAMS)
+    later["progress"] = {"source_commit": "b" * 40}
+    await setup.store.create("acme", "bob", later, compile_name="wiki-later")
+
+    assert await cleanup.cleanup_tombstones(limit=10) == 1
+    assert setup.fs.delete_snapshots.await_args.kwargs["commit_ids"] == ["a" * 40]
+    for name in ("wiki-baseline", "wiki-later"):
+        setup.files.files.pop(setup.store._record_path("acme", "bob", name))
+    cleanup.reset_caches()
+    await cleanup.cleanup_tombstones(limit=10)
+    assert setup.fs.delete_snapshots.await_args.kwargs["commit_ids"] == ["b" * 40, "c" * 40]
+    assert path not in setup.files.files
+
+
+async def test_tombstone_defers_unreadable_snapshot_ownership(setup, monkeypatch):
+    _, task, _ = await seed_run(setup, "ab")
+    later = new_record(PARAMS)
+    later["progress"] = {"source_commit": "b" * 40}
+    await setup.store.create("acme", "bob", later, compile_name="wiki-later")
+    failing = {"a" * 40, "b" * 40}
+    show = setup.fs.show
+
+    async def flaky_show(oid, **kwargs):
+        if oid in failing:
+            raise RuntimeError("transient read")
+        return await show(oid, **kwargs)
+
+    monkeypatch.setattr(setup.fs, "show", flaky_show)
+
+    await setup.lifecycle.record_user_snapshot_gc("acme", "alice")
+    cleanup = setup.lifecycle._snapshot_cleanup
+    path = cleanup.snapshot_gc_path("acme", "alice")
+    pending = {"a" * 40: [task.task_id], "b" * 40: [task.task_id]}
+
+    # An unshared snapshot and one Bob's baseline reads both wait for a readable commit.
+    assert await cleanup.cleanup_tombstones(limit=10) == 1
+    assert json.loads(setup.files.files[path])["pending"] == pending
+    setup.fs.delete_snapshots.assert_not_awaited()
+
+    failing.clear()
+    setup.files.files.pop(setup.store._record_path("acme", "bob", "wiki-later"))
+    cleanup.reset_caches()
+    assert await cleanup.cleanup_tombstones(limit=10) == 1
+    assert setup.fs.delete_snapshots.await_args.kwargs["commit_ids"] == ["a" * 40, "b" * 40]
+    assert path not in setup.files.files
+
+
+async def test_tombstone_keeps_ref_tip_until_deletable(setup):
+    await seed_run(setup, "cd")
+    await setup.lifecycle.record_user_snapshot_gc("acme", "alice")
+    path = setup.lifecycle._snapshot_cleanup.snapshot_gc_path("acme", "alice")
+
+    setup.fs.delete_snapshots.side_effect = refuse_ref_tip("d" * 40)
+    assert await setup.lifecycle._snapshot_cleanup.cleanup_tombstones(limit=10) == 1
+    assert json.loads(setup.files.files[path])["oids"] == ["d" * 40]
+
+    setup.fs.delete_snapshots.side_effect = None
+    assert await setup.lifecycle._snapshot_cleanup.cleanup_tombstones(limit=10) == 1
+    assert setup.fs.delete_snapshots.await_args.kwargs["commit_ids"] == ["d" * 40]
+    assert path not in setup.files.files
+
+
+async def test_file_tombstone_drain_resumes_after_the_last_record(setup):
+    """A waiting tombstone listed first does not keep a later tombstone from being drained."""
+    other = new_record(PARAMS)
+    other["progress"] = {"source_commit": "b" * 40}
+    await setup.store.create("acme", "bob", other, compile_name="wiki-baseline")
+    cleanup = setup.lifecycle._snapshot_cleanup
+    setup.fs.messages["c" * 40] = "compile cmp_" + "1" * 32 + " start"
+    await cleanup._save_tombstone("acme", "alice", {"user_id": "alice", "oids": ["b" * 40]})
+    await cleanup._save_tombstone("zzz", "carol", {"user_id": "carol", "oids": ["c" * 40]})
+
+    assert await cleanup.cleanup_tombstones(limit=1) == 1
+    assert await cleanup.cleanup_tombstones(limit=1) == 1
+    assert setup.fs.delete_snapshots.await_args.kwargs["commit_ids"] == ["c" * 40]
+
+
+async def test_sqlite_snapshot_gc_tombstones_roundtrip_and_retried_rows_sink(tmp_path):
+    store = SQLiteCompileStore({"path": str(tmp_path / "compile.db")}, "test")
+    await store.load()
+    try:
+        assert CompileLifecycle(store, None)._snapshot_cleanup._snapshot_gc_store() is store
+        assert await store.iter_snapshot_gc(10) == []
+        await store.save_snapshot_gc("acme", "alice", {"oids": ["a"], "pending": {}})
+        assert await store.get_snapshot_gc("acme", "alice") == {
+            "oids": ["a"],
+            "pending": {},
+        }
+        await store.save_snapshot_gc("acme", "alice", {"oids": [], "pending": {"b": ["t"]}})
+        assert await store.iter_snapshot_gc(10) == [
+            ("acme", "alice", {"oids": [], "pending": {"b": ["t"]}})
+        ]
+        await store.delete_snapshot_gc("acme", "alice")
+        assert await store.iter_snapshot_gc(10) == []
+        for i in range(12):
+            await store.save_snapshot_gc(f"acct{i:02d}", "u", {"oids": [str(i)]})
+        await asyncio.sleep(0.01)
+        for row in await store.iter_snapshot_gc(10):
+            await store.save_snapshot_gc(*row)
+        assert [r[0] for r in await store.iter_snapshot_gc(10)][:2] == ["acct10", "acct11"]
+    finally:
+        await store.close()
+
+
+async def test_sqlite_delete_config_removes_tombstones_only_for_an_account(tmp_path):
+    store = SQLiteCompileStore({"path": str(tmp_path / "compile.db")}, "test")
+    await store.load()
+    try:
+        for account, user in (("acme", "alice"), ("acme", "bob"), ("other-acct", "bob")):
+            await store.save_snapshot_gc(account, user, {})
+
+        # A deleted user's tombstone stays for the drain.
+        await store.delete_config("acme", "alice")
+        assert len(await store.iter_snapshot_gc(10)) == 3
+
+        # A deleted account has no snapshots left for its tombstones to reclaim.
+        await store.delete_config("acme")
+        assert [row[:2] for row in await store.iter_snapshot_gc(10)] == [("other-acct", "bob")]
+    finally:
+        await store.close()
+
+
+@pytest.mark.parametrize("reused", [False, True])
+async def test_oneoff_snapshot_cleanup_reclaims_only_task_owned_snapshots(setup, reused):
+    other = new_record(PARAMS)
+    other["progress"] = {"source_commit": "b" * 40}
+    await setup.store.create("acme", "bob", other, compile_name="wiki")
+    task = oneoff_task()
+    creator = "2" if reused else "1"
+    setup.fs.messages["a" * 40] = f"compile cmp_{creator * 32} start"
+    setup.fs.messages["b" * 40] = f"compile cmp_{creator * 32} finish"
+
+    await setup.lifecycle.delete_oneoff_snapshots((task,))
+
+    deleted = setup.fs.delete_snapshots
+    if reused:
+        deleted.assert_not_awaited()
+    else:
+        deleted.assert_awaited_once()
+        assert deleted.await_args.kwargs["commit_ids"] == ["a" * 40]
+        setup.files.files.pop(setup.store._record_path("acme", "bob", "wiki"))
+        setup.lifecycle._snapshot_cleanup.reset_caches()
+        await setup.lifecycle._snapshot_cleanup.cleanup_tombstones(limit=10)
+        assert deleted.await_args.kwargs["commit_ids"] == ["b" * 40]
+
+
+async def test_oneoff_snapshot_cleanup_queues_ref_tip_until_deletable(setup):
+    task = oneoff_task()
+    setup.fs.messages["a" * 40] = f"compile {task.task_id} start"
+    setup.fs.messages["b" * 40] = f"compile {task.task_id} finish"
+    deleted = setup.fs.delete_snapshots
+    deleted.side_effect = refuse_ref_tip("b" * 40)
+
+    await setup.lifecycle.delete_oneoff_snapshots((task,))
+    cleanup = setup.lifecycle._snapshot_cleanup
+    path = cleanup.snapshot_gc_path("acme", "alice")
+    pending = json.loads(setup.files.files[path])["pending"]
+    assert pending == {"a" * 40: [task.task_id], "b" * 40: [task.task_id]}
+
+    deleted.side_effect = None
+    assert await cleanup.cleanup_tombstones(limit=10) == 1
+    assert deleted.await_args.kwargs["commit_ids"] == ["a" * 40, "b" * 40]
+    assert path not in setup.files.files
+
+
+async def test_held_snapshot_recorded_again_is_not_reread(setup, monkeypatch):
+    other = new_record(PARAMS)
+    other["progress"] = {"source_commit": "b" * 40}
+    await setup.store.create("acme", "bob", other, compile_name="wiki")
+    cleanup, oid = setup.lifecycle._snapshot_cleanup, "b" * 40
+    record = {"user_id": "alice", "oids": [oid], "pending": {oid: ["t"]}}
+    await cleanup._save_tombstone("acme", "alice", record)
+    monkeypatch.setattr(setup.fs, "show", AsyncMock(side_effect=setup.fs.show))
+    assert await cleanup.cleanup_tombstones(limit=10) == 1
+    setup.fs.show.assert_not_awaited()
+    assert await cleanup._load_tombstone("acme", "alice") == {**record, "pending": {}}
 
 
 async def test_cancel_before_output_snapshot_rolls_back_without_advancing_progress(
@@ -1400,7 +1942,6 @@ async def test_cancel_after_publication_still_restores_the_start_snapshot(
                 "processed_roots": [SOURCE],
                 "instruction": None,
                 "model_name": "",
-                "skill_snapshot": {"uri": SKILL, "snapshot_id": None},
             }
             if baseline == "partial":
                 record["execution_context"]["partial_compile"] = {
@@ -1507,6 +2048,8 @@ async def test_baseline_compensation_preserves_later_configuration(
             else:
                 record["execution_context"]["new_context"] = "preserved"
     expected = await setup.store.get("acme", "alice", name)
+    if change not in {"replacement", "deleted"}:
+        expected["last_task_status"] = "cancelled"
     if change == "unrelated":
         expected["progress"] = {}
     setup.tracker.cancelled.add(task.task_id)
@@ -1574,12 +2117,22 @@ async def test_prepared_finalization_replays_with_empty_auth(setup, registered, 
     await setup.lifecycle.on_start(task)
     setup.fs.output_changes = [{"uri": TARGET + "/page.md", "change_type": "added"}]
     task.auth = {}
+    cache = {"cache_read_input_tokens": 4, "cache_creation_input_tokens": 0}
+    previous = {"input_tokens": 8, "output_tokens": 1, **cache}
+    task.meta.update(token_usage=previous, model_id="ep-running")
+    latest = {**previous, "output_tokens": 3}
+    meta = None if status == "cancelled" else {"token_usage": latest}
+    if status == "completed":
+        meta["model_id"] = "ep-final"
+    terminal = ExternalTaskSnapshot(status=status, meta=meta)
 
-    result = await setup.lifecycle.on_finish(task, ExternalTaskSnapshot(status=status))
+    result = await setup.lifecycle.on_finish(task, terminal)
 
     assert result.status == status
     run = await setup.store.get_run("acme", "alice", compile_name, task.task_id)
     assert run["status"] == status and run["finished_at"] is not None
+    assert run["meta"]["token_usage"] == (previous if status == "cancelled" else latest)
+    assert run["meta"]["model_id"] == ("ep-final" if status == "completed" else "ep-running")
 
     restarted = CompileLifecycle(setup.store, setup.fs)
     result = await restarted.on_finish(task, ExternalTaskSnapshot(status=status))
@@ -1622,10 +2175,11 @@ async def test_progress_publication_recovers_after_state_write_failure(
 
 
 @pytest.mark.parametrize("lock_failures", [1, 3])
-async def test_submit_exhaustion_skips_rollback(setup, registered, monkeypatch, lock_failures):
+async def test_submit_timeout_rolls_back_after_lock_contention(
+    setup, registered, monkeypatch, lock_failures
+):
     _, name, task = registered
     await setup.lifecycle.on_start(task)
-    setup.files.pathlock_acquire_tree = AsyncMock()
     lock_error = LockAcquisitionError("Compile admission is locked")
     acquire = setup.files.pathlock_acquire_exact
     failures_left = lock_failures
@@ -1640,20 +2194,21 @@ async def test_submit_exhaustion_skips_rollback(setup, registered, monkeypatch, 
     monkeypatch.setattr(setup.files, "pathlock_acquire_exact", acquire_lock)
     monkeypatch.setattr(asyncio, "sleep", AsyncMock())
     snapshot = ExternalTaskSnapshot(
-        status="failed", stage=SUBMIT_EXHAUSTED, error_message="ConnectTimeout"
+        status="failed",
+        error_code="UNAVAILABLE",
+        error_message="ConnectTimeout",
+        result={"coverage": {"completed": 1}},
     )
+    for _ in range(lock_failures):
+        assert (await setup.lifecycle.on_finish(task, snapshot)).status == "cancelling"
     result = await setup.lifecycle.on_finish(task, snapshot)
     run = await setup.store.get_run("acme", "alice", name, task.task_id)
-    assert result.status == "failed"
-    if lock_failures == 3:
-        assert result == snapshot
-        assert run["status"] == "running" and run["finished_at"] is None
-    else:
-        assert run["status"] == "failed"
-        assert run["error"] == "ConnectTimeout" and run["finished_at"] is not None
-    setup.files.pathlock_acquire_tree.assert_not_awaited()
-    setup.fs.restore.assert_not_awaited()
-    assert setup.fs.commits == [[TARGET, SOURCE]]
+    assert result.status == run["status"] == "failed"
+    assert run["result"] == {"code": "UNAVAILABLE"}
+    assert result.result == {**snapshot.result, **run["result"]}
+    assert (await setup.lifecycle.on_start(task)).error_code == "UNAVAILABLE"
+    assert run["error"] == "ConnectTimeout" and run["finished_at"] is not None
+    setup.fs.restore.assert_awaited_once()
 
 
 @pytest.mark.parametrize("status,scheduling_fails", [("failed", False), ("cancelled", True)])
@@ -1691,8 +2246,8 @@ async def test_rollback_lock_exhaustion_fails_task(setup, registered, monkeypatc
     cancelled = conflict == "cancelled"
     template = make_task(setup) if cancelled else registered[2]
     owner = {"account_id": template.account_id, "user_id": template.user_id}
-    tracker = TaskTracker(PersistentTaskStore(_FakeAgfs()))
-    for module in ("task_tracker", "external_task_service"):
+    tracker = TaskTracker(FileTaskWorkStore(_FakeAgfs()))
+    for module in ("task.tracker", "external_task.service"):
         monkeypatch.setattr(f"openviking.service.{module}.get_task_tracker", lambda: tracker)
     task = await tracker.create("compile", task_id=template.task_id, meta=template.meta, **owner)
     await tracker.start(task.task_id, **owner)
@@ -1726,12 +2281,13 @@ async def test_rollback_lock_exhaustion_fails_task(setup, registered, monkeypatc
         monkeypatch.setattr(setup.files, "pathlock_acquire_tree", AsyncMock(side_effect=error))
     monkeypatch.setattr(asyncio, "sleep", AsyncMock())
     external = ExternalTaskService()
-    provider = CompileService(Mock(), external, setup.fs)
+    provider = CompileService(CompileApiConfig(), external, setup.fs)
     provider.configure_lifecycle(setup.lifecycle)
     external.register(provider)
     terminal = ExternalTaskSnapshot(
         status="cancelled" if cancelled else "failed",
         error_code=None if cancelled else "RUNTIME_FAILED",
+        meta={"token_usage": {"input_tokens": 22}},
     )
     publish = partial(external._apply_snapshot, terminal, task_id=task.task_id, auth={}, **owner)
     for _ in range(60):
@@ -1758,10 +2314,14 @@ async def test_rollback_lock_exhaustion_fails_task(setup, registered, monkeypatc
     await tracker.mark_work_done(task.task_id, "work", **owner)
     failed = await tracker.get(task.task_id, **owner)
     assert failed.status is TaskStatus.FAILED and failed.meta["rollback_lock_retries"] == 60
-    assert failed.result == {"rollback_incomplete": True, "start_snapshot": baseline}
+    code = "COMPILE_ROLLBACK_LOCK_EXHAUSTED" if cancelled else "RUNTIME_FAILED"
+    assert "error_code" not in failed.meta
+    assert failed.result == {"code": code, "rollback_incomplete": True, "start_snapshot": baseline}
     assert failed.error == save_failure.await_args.args[1]
-    assert failed.error.startswith("COMPILE_ROLLBACK_LOCK_EXHAUSTED:")
+    assert failed.error.startswith(f"{code}:")
     if not cancelled:
         run = await setup.store.get_run("acme", "alice", registered[1], task.task_id)
         assert run["status"] == "failed"
         assert run["finished_at"] is not None and run["result"] == failed.result
+        assert "error_code" not in run["meta"]
+        assert run["meta"]["token_usage"] == failed.meta["token_usage"] == {"input_tokens": 22}

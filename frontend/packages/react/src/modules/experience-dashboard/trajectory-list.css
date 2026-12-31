@@ -1,0 +1,633 @@
+/* 轨迹时间线：左侧 24 宽的轨道，竖线与圆点居中。 */
+.ov-experience-dashboard__trajectories {
+  margin-top: 32px;
+}
+
+.ov-experience-dashboard__trajectories h3 {
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0.3px;
+  line-height: 22px;
+}
+
+.ov-experience-dashboard__timeline {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ov-experience-dashboard__timeline-item {
+  display: grid;
+  min-width: 0;
+  align-items: stretch;
+  gap: 8px;
+  grid-template-columns: 24px minmax(0, 1fr);
+}
+
+.ov-experience-dashboard__timeline-rail {
+  position: relative;
+  display: block;
+  width: 24px;
+  min-height: 100%;
+}
+
+.ov-experience-dashboard__timeline-rail::after {
+  position: absolute;
+  content: '';
+  top: 18px;
+  bottom: -16px;
+  inset-inline-start: 11px;
+  width: 1px;
+  background: var(--ov-ui-color-border-2, var(--ov-ui-border-2-default));
+}
+
+.ov-experience-dashboard__timeline-item:last-child
+  .ov-experience-dashboard__timeline-rail::after {
+  display: none;
+}
+
+.ov-experience-dashboard__timeline-rail i {
+  position: absolute;
+  top: 7px;
+  inset-inline-start: 9px;
+  z-index: 1;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ov-ui-color-border-3, var(--ov-ui-border-3-default));
+}
+
+.ov-experience-dashboard__timeline-content {
+  display: flex;
+  min-width: 0;
+  align-items: flex-start;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ov-experience-dashboard__timeline-content time {
+  width: 100%;
+  color: var(--ov-ui-color-text-3, var(--ov-ui-text-3-default));
+  font-size: 12px;
+  line-height: 20px;
+}
+
+.ov-experience-dashboard__trajectory-title {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+/* 轨迹标题是纯文本：可点击的是右侧的打开按钮，所以这里没有悬停变色与手型光标。 */
+/* The trajectory title is plain text: the open button on the right is the clickable
+ * one, so there is no hover colour and no pointer cursor here. */
+.ov-experience-dashboard__trajectory-name {
+  overflow: hidden;
+  min-width: 0;
+  flex: 1;
+  color: var(--ov-ui-color-text-1, var(--ov-ui-text-1-default));
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 22px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ov-experience-dashboard__outcome-tag {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  color: var(--ov-ui-experience-muted);
+  font-size: 13px;
+  line-height: 22px;
+}
+
+.ov-experience-dashboard__outcome-tag i {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: currentcolor;
+}
+
+.ov-experience-dashboard__outcome-tag--success {
+  color: var(--ov-ui-experience-success);
+}
+
+.ov-experience-dashboard__outcome-tag--failure {
+  color: var(--ov-ui-experience-danger);
+}
+
+.ov-experience-dashboard__outcome-tag--partial {
+  color: var(--ov-ui-experience-warning);
+}
+
+/* 轨迹 URI 行：等宽字体、图标与两个 20 高的操作按钮。 */
+.ov-experience-dashboard__trajectory-path {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  align-items: center;
+  gap: 4px;
+  color: var(--ov-ui-experience-muted);
+  font-family: var(--ov-ui-font-mono, ui-monospace, monospace);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.ov-experience-dashboard__trajectory-path > svg {
+  flex: none;
+  color: var(--ov-ui-color-text-2, var(--ov-ui-text-2-default));
+}
+
+.ov-experience-dashboard__trajectory-path
+  > span:not(.ov-experience-dashboard__path-actions) {
+  overflow: hidden;
+  min-width: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ov-experience-dashboard__path-actions {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  margin-inline-start: 2px;
+}
+
+.ov-experience-dashboard__trajectory-description {
+  margin: 4px 0 0;
+  overflow-wrap: anywhere;
+}
+
+.ov-experience-dashboard__icon-button {
+  display: inline-flex;
+  width: 20px;
+  height: 20px;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ov-ui-experience-muted);
+  cursor: pointer;
+}
+
+.ov-experience-dashboard__icon-button:hover:not(:disabled) {
+  color: var(--ov-ui-color-text-1, var(--ov-ui-text-1-default));
+  background: var(--ov-ui-color-bg-3, var(--ov-ui-bg-3-default));
+}
+
+.ov-experience-dashboard__icon-button:disabled {
+  color: var(--ov-ui-color-text-disabled, var(--ov-ui-text-disabled-default));
+  cursor: not-allowed;
+}
+
+.ov-experience-dashboard__load-more {
+  display: flex;
+  min-height: 36px;
+  align-items: center;
+  justify-content: center;
+  margin-top: 8px;
+  color: var(--ov-ui-experience-muted);
+  font-size: 12px;
+  line-height: 20px;
+}
+
+.ov-experience-dashboard__load-more-action {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.ov-experience-dashboard__load-more-action:hover {
+  color: var(--ov-ui-color-primary, var(--ov-ui-primary-default));
+}
+
+/* 来源追溯：一组可折叠的时间线，标题带旋转的折叠箭头。 */
+.ov-experience-dashboard__source-group:first-child {
+  padding-top: 24px;
+}
+
+.ov-experience-dashboard__source-group:last-child {
+  padding-bottom: 16px;
+}
+
+.ov-experience-dashboard__source-group
+  + .ov-experience-dashboard__source-group {
+  margin-top: 32px;
+}
+
+.ov-experience-dashboard__source-group summary {
+  display: flex;
+  min-height: 22px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.ov-experience-dashboard__source-group summary::-webkit-details-marker {
+  display: none;
+}
+
+.ov-experience-dashboard__source-title {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+}
+
+.ov-experience-dashboard__source-title strong {
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 22px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ov-experience-dashboard__source-chevron {
+  flex: none;
+  color: var(--ov-ui-color-text-2, var(--ov-ui-text-2-default));
+  transition: transform 160ms ease;
+}
+
+.ov-experience-dashboard__source-group:not([open])
+  .ov-experience-dashboard__source-chevron {
+  transform: rotate(-90deg);
+}
+
+.ov-experience-dashboard__source-count {
+  flex: none;
+  color: var(--ov-ui-experience-muted);
+  font-size: 12px;
+  line-height: 20px;
+  white-space: nowrap;
+}
+
+/* 测试：一张卡片一份材料，内容区等宽字体、可滚动。 */
+.ov-experience-dashboard__tests {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 20px 0 16px;
+}
+
+.ov-experience-dashboard__test-card {
+  display: flex;
+  max-height: min(560px, calc(100vh - 220px));
+  overflow: hidden;
+  flex-direction: column;
+  border: 1px solid var(--ov-ui-color-border-2, var(--ov-ui-border-2-default));
+  border-radius: 8px;
+  background: var(--ov-ui-color-bg-2, var(--ov-ui-bg-2-default));
+}
+
+.ov-experience-dashboard__test-card > header {
+  display: flex;
+  min-height: 92px;
+  flex: none;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 12px;
+  border-bottom: 1px solid var(--ov-ui-experience-border);
+}
+
+.ov-experience-dashboard__test-card-heading {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ov-experience-dashboard__test-card-heading > strong {
+  font-size: 14px;
+  font-weight: 500;
+  letter-spacing: 0.042px;
+  line-height: 22px;
+}
+
+.ov-experience-dashboard__test-meta-rows {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ov-experience-dashboard__test-meta {
+  display: flex;
+  min-width: 0;
+  min-height: 20px;
+  align-items: center;
+  gap: 8px;
+  color: var(--ov-ui-experience-muted);
+  font-size: 12px;
+  line-height: 20px;
+}
+
+.ov-experience-dashboard__test-meta code {
+  overflow: hidden;
+  min-width: 0;
+  flex: 0 1 auto;
+  font-family: var(--ov-ui-font-mono, ui-monospace, monospace);
+  font-size: inherit;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ov-experience-dashboard__test-meta-label {
+  flex: none;
+}
+
+.ov-experience-dashboard__test-meta--task {
+  align-items: flex-start;
+}
+
+.ov-experience-dashboard__test-task {
+  display: -webkit-box;
+  overflow: hidden;
+  min-width: 0;
+  flex: 1;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+
+.ov-experience-dashboard__copy {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.ov-experience-dashboard__copy--labelled {
+  height: 32px;
+  gap: 4px;
+  padding: 0 12px;
+  border: 1px solid var(--ov-ui-experience-border);
+  border-radius: 6px;
+  background: var(--ov-ui-color-bg-3, var(--ov-ui-bg-3-default));
+  color: var(--ov-ui-color-text-1, var(--ov-ui-text-1-default));
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 22px;
+}
+
+.ov-experience-dashboard__copy--labelled:hover:not(:disabled) {
+  border-color: var(--ov-ui-color-border-3, var(--ov-ui-border-3-default));
+}
+
+.ov-experience-dashboard__copy:disabled {
+  color: var(--ov-ui-color-text-disabled, var(--ov-ui-text-disabled-default));
+  cursor: not-allowed;
+}
+
+.ov-experience-dashboard__test-content {
+  overflow: auto;
+  min-height: 0;
+  padding: 16px;
+  background: var(
+    --ov-ui-color-test-message-surface,
+    var(--ov-ui-test-message-surface-default)
+  );
+  color: var(--ov-ui-color-text-2, var(--ov-ui-text-2-default));
+  font-family: var(--ov-ui-font-mono, ui-monospace, monospace);
+  font-size: 13px;
+  letter-spacing: 0.039px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.ov-experience-dashboard__test-heading {
+  color: var(--ov-ui-experience-muted);
+  font-family: system-ui, sans-serif;
+  font-size: 12px;
+}
+
+.ov-experience-dashboard__test-role-name {
+  color: var(--ov-ui-color-primary, var(--ov-ui-primary-default));
+}
+
+.ov-experience-dashboard__test-role-content {
+  color: var(--ov-ui-experience-success);
+}
+
+/* 目录列表：表头 40 高，行 82 高，列宽与火山版一致。
+ *
+ * 文件名列保底 180，整表保底 560：容器窄于这个宽度时整表横向滚动，而不是把
+ * 文件名压成 0 —— 那会让每一行只剩图标和两个破折号。火山版对嵌入场景用的是
+ * 同一条规则（`minmax(180px, 1fr)` + 容器 `overflow-x: auto`）。
+ *
+ * The file column keeps at least 180 and the table at least 560: below that the table
+ * scrolls horizontally instead of squeezing the name to zero, which would leave each
+ * row with only an icon and two dashes. The console uses the same rule when embedded.
+ */
+.ov-experience-dashboard__table-scroll {
+  overflow-x: auto;
+  max-width: 100%;
+  border-radius: 12px;
+}
+
+.ov-experience-dashboard__table {
+  min-width: 560px;
+  overflow: hidden;
+  border: 1px solid var(--ov-ui-experience-border);
+  border-radius: 12px;
+  background: var(--ov-ui-color-bg-1, var(--ov-ui-bg-1-default, #fff));
+}
+
+.ov-experience-dashboard__table-head,
+.ov-experience-dashboard__table-row {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 60px minmax(180px, 1fr) 140px 140px;
+}
+
+.ov-experience-dashboard__table-head {
+  height: 40px;
+  color: var(--ov-ui-color-text-2, var(--ov-ui-text-2-default));
+  background: var(--ov-ui-color-bg-3, var(--ov-ui-bg-3-default));
+  font-size: 13px;
+  line-height: 22px;
+}
+
+.ov-experience-dashboard__table-head > span {
+  display: flex;
+  align-items: center;
+  padding: 0 16px;
+}
+
+.ov-experience-dashboard__hint-label {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+  cursor: help;
+}
+
+/* 「更新」标记：淡渐变底、实描边、渐变文字，三色都取自主题基线。 */
+/* The "updated" tag: a faded gradient fill, a solid border and gradient text, all
+ * three from the theme baseline. */
+.ov-experience-dashboard__updated-tag {
+  display: inline-flex;
+  height: 18px;
+  flex: none;
+  align-items: center;
+  padding: 0 6px;
+  border: 0.5px solid var(--ov-ui-experience-accent-border);
+  border-radius: 4px 4px 4px 0;
+  background: var(--ov-ui-experience-accent-fade);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 18px;
+  letter-spacing: 0.03px;
+  white-space: nowrap;
+}
+
+.ov-experience-dashboard__updated-tag > span {
+  color: transparent;
+  background: var(--ov-ui-experience-accent-text);
+  background-clip: text;
+}
+
+.ov-experience-dashboard__table-row {
+  min-height: 82px;
+  border-top: 0.5px solid var(--ov-ui-experience-border);
+}
+
+.ov-experience-dashboard__table-index,
+.ov-experience-dashboard__table-metric {
+  display: flex;
+  align-items: center;
+  padding: 10px 16px;
+  color: var(--ov-ui-color-text-2, var(--ov-ui-text-2-default));
+  font-size: 13px;
+  line-height: 22px;
+}
+
+.ov-experience-dashboard__table-metric {
+  color: var(--ov-ui-color-text-1, var(--ov-ui-text-1-default));
+}
+
+.ov-experience-dashboard__table-file {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  justify-content: center;
+  gap: 8px;
+  padding: 16px;
+}
+
+.ov-experience-dashboard__table-file-title {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+}
+
+.ov-experience-dashboard__file-icon {
+  flex: none;
+  color: var(--ov-ui-experience-icon-light, currentColor);
+}
+
+.dark .ov-experience-dashboard__file-icon {
+  color: var(--ov-ui-experience-icon-dark, currentColor);
+}
+
+.ov-experience-dashboard__table-file-name {
+  overflow: hidden;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ov-ui-color-text-1, var(--ov-ui-text-1-default));
+  font: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 22px;
+  text-align: start;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.ov-experience-dashboard__table-file-name:hover:not(:disabled) {
+  color: var(--ov-ui-color-primary, var(--ov-ui-primary-default));
+}
+
+.ov-experience-dashboard__table-file-meta {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 4px;
+  color: var(--ov-ui-experience-muted);
+  font-size: 12px;
+  line-height: 20px;
+  white-space: nowrap;
+}
+
+.ov-experience-dashboard__table-file-meta > span:first-child {
+  overflow: hidden;
+  min-width: 0;
+  font-family: var(--ov-ui-font-mono, ui-monospace, monospace);
+  text-overflow: ellipsis;
+}
+
+.ov-experience-dashboard__pagination {
+  display: flex;
+  justify-content: flex-end;
+  padding: 12px 0 4px;
+}
+
+.ov-experience-dashboard :is(button, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--ov-ui-color-primary, var(--ov-ui-primary-default));
+  outline-offset: 2px;
+}
+
+.ov-experience-dashboard button:disabled {
+  cursor: not-allowed;
+}
+
+@media (max-width: 560px) {
+  .ov-experience-dashboard__test-card {
+    max-height: min(560px, 70dvh);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ov-experience-dashboard__outcome-track span,
+  .ov-experience-dashboard__source-chevron {
+    transition: none;
+  }
+
+  .ov-experience-dashboard__skeleton > div > span {
+    animation: none;
+  }
+}

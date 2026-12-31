@@ -29,15 +29,14 @@ interface RestoreAttempt {
 export function useInitializeDirectoryTree({
   session,
   rootUri,
-  initialPath,
   expansion,
 }: {
   session?: DirectoryQueries;
   rootUri: string;
-  initialPath?: string;
   expansion: ReturnType<typeof useDirectoryExpansion>;
 }) {
   const {
+    initialPath,
     savedExpansion,
     identifyUri,
     isExpanded,

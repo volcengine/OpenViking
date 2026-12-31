@@ -64,33 +64,13 @@ class FileStore(IKVStore):
             key: File path
 
         Returns:
-            Optional[bytes]: File content, returns None if file doesn't exist or read fails
+            Optional[bytes]: File content, or None only when the file does not exist.
         """
+        path = self._validate_path(key)
         try:
-            path = self._validate_path(key)
-            # Open file in binary read-only mode
             with open(path, "rb") as f:
-                # Read all binary data (returns bytes type)
-                binary_data = f.read()
-            return binary_data
+                return f.read()
         except FileNotFoundError:
-            # logger.warning(f"File not found: {key}")
-            return None
-        except PermissionError as _log_error:
-            logger.error(
-                "Permission denied reading file: %s error_type=%s",
-                short_hash(str(key)),
-                type(_log_error).__name__,
-            )
-            return None
-        except ValueError as e:
-            # Path validation failed
-            logger.info("get path rejected error_type=%s", type(e).__name__)
-            return None
-        except Exception as e:
-            logger.error(
-                "Unexpected error reading file %s: %s", short_hash(str(key)), type(e).__name__
-            )
             return None
 
     def put(self, key: str, value: bytes) -> bool:

@@ -102,13 +102,6 @@ PURPOSE_PRESETS: Dict[str, Dict[str, int]] = {
     },
 }
 
-DEFAULT_QUOTAS: Dict[str, int] = {
-    "events": 10,
-    "entities": 10,
-    "preferences": 3,
-    "experiences": 0,
-}
-
 DEFAULT_OTHER_PEER_PENALTIES: Dict[str, float] = {
     "events": 0.1,
     "entities": 0.1,
@@ -147,8 +140,6 @@ class AssembleParams:
     rewrite: Any = False
     rewrite_max_bullets: int = 6
 
-    render: bool = True
-
 
 def normalize_quotas(
     quotas: Optional[Mapping[str, Any]],
@@ -163,12 +154,15 @@ def normalize_quotas(
 
     resolved: Dict[str, int] = {}
     for key, value in quotas.items():
-        if key not in CATEGORY_KEYS:
+        if not isinstance(key, str):
+            continue
+        stripped = key.strip()
+        if stripped not in CATEGORY_KEYS:
             continue
         try:
-            resolved[key] = max(0, int(value))
+            resolved[stripped] = max(0, int(value))
         except (TypeError, ValueError):
-            resolved[key] = 0
+            resolved[stripped] = 0
     return resolved
 
 

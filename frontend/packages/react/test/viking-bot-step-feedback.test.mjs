@@ -12,16 +12,18 @@ const button = (view, name) =>
   );
 
 for (const first of [
-  { kind: 'text', initialValue: 'First', multiline: false },
+  { kind: 'text', defaultValue: 'First', multiline: false },
   {
     kind: 'target',
-    initialUri: 'viking://resources/output',
+    defaultUri: 'viking://resources/output',
     directoryPicker: { rows: [] },
   },
   {
     kind: 'custom',
-    render: (context) =>
-      h('button', { onClick: () => context.submit('First') }, 'Next'),
+    slots: {
+      content: (context) =>
+        h('button', { onClick: () => context.submit('First') }, 'Next'),
+    },
   },
 ]) {
   test(`host error belongs only to the active step after visiting a ${first.kind} question`, async () => {
@@ -29,7 +31,7 @@ for (const first of [
       kind: 'steps',
       steps: [
         first,
-        { kind: 'text', initialValue: 'Second', multiline: false },
+        { kind: 'text', defaultValue: 'Second', multiline: false },
       ],
     };
     const render = (error) => h(VikingBotInteraction, { request, error });
@@ -38,13 +40,13 @@ for (const first of [
       await click(button(view, 'Next'));
       await view.render(render('Host failure'));
       assert.equal(
-        document.querySelectorAll('.arco-notification-error').length,
+        document.querySelectorAll('.ov-notification--error').length,
         1,
       );
       assert.equal(notificationContent().textContent, 'Host failure');
       await click(button(view, 'Previous'));
       assert.equal(
-        document.querySelectorAll('.arco-notification-error').length,
+        document.querySelectorAll('.ov-notification--error').length,
         1,
       );
     } finally {

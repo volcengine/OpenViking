@@ -31,7 +31,8 @@ Choose the registered names that match the current runtime:
 | --- | --- | --- |
 | OpenViking MCP, Codex, Claude Code | `find` or `search` | `read` |
 | OpenCode, pi | `openviking_find` or `openviking_search` | `openviking_read` |
-| OpenClaw | `ov_search` | `ov_read` or `ov_multi_read` |
+| OpenClaw | `openviking__find` or `openviking__search` | `openviking__read` |
+| Hermes | `mcp__openviking__find` or `mcp__openviking__search` | `mcp__openviking__read` |
 
 The host may display MCP names with a namespace such as
 `mcp__openviking__find`. Use the exact registered name and schema shown by the
@@ -53,8 +54,8 @@ context or deeper intent analysis is useful.
    viking://~/memories/experiences
    ```
 
-   For tools using MCP-style parameters, set `target_uri` to this root. For
-   OpenClaw `ov_search`, set `uri` to this root. Never hardcode `default`,
+   For tools using MCP-style parameters, set `target_uri` to this root.
+   Never hardcode `default`,
    `test`, or another user ID. If the server rejects the URI, resolve the root
    as described in *Servers Without the Home Alias* and retry once.
 4. Start with `limit=5` and the tool's normal score threshold. Judge results by

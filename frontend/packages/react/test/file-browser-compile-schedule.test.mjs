@@ -12,6 +12,10 @@ import {
   tree,
   workflow,
 } from './helpers/preview-native-dom.mjs';
+import {
+  formatUtcOffsetLabel,
+  localCompileScheduleToUtc,
+} from '@openviking/react/client';
 const config = {
   to: target,
   from: ['viking://resources/source'],
@@ -49,10 +53,16 @@ test('schedule uses visible radio choices, the shared weekday picker and preserv
     const mode = (value) =>
       click(edit().querySelector(`input[value="${value}"]`));
     await mode('weekly');
+    assert.match(
+      edit().textContent,
+      new RegExp(
+        `Run time \\(${formatUtcOffsetLabel().replace('+', '\\+')}\\)`,
+      ),
+    );
     assert.match(edit().querySelector('[role="combobox"]').textContent, /Mon/);
     await click(edit().querySelector('[role="combobox"]'));
     await click([...document.querySelectorAll('[role="option"]')].at(-1));
-    const input = edit().querySelector('[name="schedule-time"]');
+    const input = edit().querySelector('[data-field="schedule-time"] input');
     await act(async () => {
       Object.getOwnPropertyDescriptor(
         window.HTMLInputElement.prototype,
@@ -62,21 +72,30 @@ test('schedule uses visible radio choices, the shared weekday picker and preserv
     });
     await mode('daily');
     await mode('none');
-    assert.equal(edit().querySelector('[name="schedule-time"]'), null);
+    assert.equal(edit().querySelector('[data-field="schedule-time"]'), null);
     await mode('weekly');
-    assert.equal(edit().querySelector('[name="schedule-time"]').value, '10:45');
+    assert.equal(
+      edit().querySelector('[data-field="schedule-time"] input').value,
+      '10:45',
+    );
     await click(button('Save', edit()));
     const saved = fetch.calls.find((call) =>
       call.path.endsWith('/compile/config/update'),
     );
+    const expectedUtc = localCompileScheduleToUtc({
+      frequency: 'weekly',
+      weekday: 7,
+      hour: 10,
+      minute: 45,
+    });
     assert.deepEqual(saved.body, {
       ...config,
       auto_update: true,
       update_schedule: {
         frequency: 'weekly',
-        hour: 10,
-        minute: 45,
-        weekday: 7,
+        hour: expectedUtc.hour,
+        minute: expectedUtc.minute,
+        weekday: expectedUtc.weekday,
       },
     });
     assert.match(workflow().textContent, /Configuration saved/);

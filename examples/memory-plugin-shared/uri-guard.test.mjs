@@ -9,6 +9,7 @@ import {
   evaluateUriNotice,
   findVikingUri,
   findVikingUriInValue,
+  isOvCommandArgument,
   isSkillUri,
   noticeHookSpecificOutput,
   normalizeToolName,
@@ -59,8 +60,8 @@ test("evaluateUriGuard denies a guarded tool and passes everything else", () => 
 
 test("a shell command that carries a viking:// URI gets a notice, never a deny", () => {
   for (const [tool, input] of [
-    ["Bash", { command: "ov read viking://resources/a.md" }],
-    ["RunCommand", { command: "cat viking://resources/a.md" }],
+    ["Bash", { command: "cat viking://resources/a.md" }],
+    ["RunCommand", { command: "ov status && cat viking://resources/a.md" }],
     ["shell", { command: ["curl", "-d", "{\"uri\":\"viking://resources/a.md\"}", "http://127.0.0.1:1933"] }],
   ]) {
     assert.equal(evaluateUriGuard(tool, input), null, tool)
@@ -69,6 +70,91 @@ test("a shell command that carries a viking:// URI gets a notice, never a deny",
     assert.match(notice?.reason ?? "", /ignore this notice/, tool)
   }
   assert.equal(evaluateUriNotice("Bash", { command: "cat /tmp/a.md" }), null)
+})
+
+test("a viking:// URI the ov CLI carries is an argument, not a path to report", () => {
+  for (const command of [
+    "ov read viking://resources/a.md",
+    "ov write \"viking://resources/a.md\" --from-file ./a.md",
+    "./ov read viking://resources/a.md",
+    "~/bin/ov read viking://resources/a.md",
+    // The head decides, so a long argument between it and the URI changes nothing.
+    `/usr/local/bin/ov add-resource https://example.com/${"x".repeat(120)} --to viking://resources/a`,
+    "env OV_PROFILE=dev ov read viking://resources/a.md",
+    "sudo -u alice ov read viking://resources/a.md",
+    "xargs -I{} ov write {} --to viking://resources/a.md",
+    "echo $(ov read viking://resources/a.md)",
+    "bash -c \"ov read viking://resources/a.md\"",
+    // Windows: npm installs ov.cmd, and a path with spaces is quoted.
+    "ov.cmd read viking://resources/a.md",
+    "C:\\Users\\me\\AppData\\Roaming\\npm\\ov.cmd read viking://resources/a.md",
+    "$env:APPDATA\\npm\\ov.cmd read viking://resources/a.md",
+    "& \"C:\\Program Files\\nodejs\\ov.cmd\" read viking://resources/a.md",
+    "& 'C:\\Program Files\\nodejs\\ov.exe' read viking://resources/a.md",
+    "\"C:\\Program Files\\nodejs\\OV.EXE\" read viking://resources/a.md",
+  ]) {
+    assert.equal(evaluateUriGuard("Bash", { command }), null, command)
+    assert.equal(evaluateUriNotice("Bash", { command }), null, command)
+    assert.equal(isOvCommandArgument(command, command.indexOf("viking://")), true, command)
+  }
+  assert.equal(evaluateUriNotice("shell", { command: ["ov", "read", "viking://resources/a.md"] }), null)
+
+  // The URI has to belong to the ov command: a second command's URI is still a path.
+  const mixed = "ov write viking://resources/a.md && cat viking://resources/b.md"
+  assert.equal(evaluateUriNotice("Bash", { command: mixed })?.uri, "viking://resources/b.md")
+  for (const command of [
+    "cat viking://resources/a.md",
+    "cat coverage viking://resources/a.md",
+    "cat my.ov viking://resources/a.md",
+    "cat ~/ov/notes.md viking://resources/a.md",
+    "cat C:\\ov\\notes.md viking://resources/a.md",
+    "ov-cli read viking://resources/a.md",
+    "sh -c 'cat viking://resources/a.md'",
+  ]) {
+    assert.equal(isOvCommandArgument(command, command.indexOf("viking://")), false, command)
+  }
+})
+
+test("a line continuation keeps a multi-line ov command one command", () => {
+  for (const command of [
+    "ov write \\\n  viking://resources/a.md \\\n  --from-file ./a.md",
+    "ov write \\\r\n  viking://resources/a.md",
+    "sudo \\\n  ov read viking://resources/a.md",
+    "\"ov\" \\\n  read viking://resources/a.md",
+    // PowerShell continues a line with a backtick.
+    "ov.cmd write `\n  viking://resources/a.md `\n  --from-file .\\a.md",
+  ]) {
+    assert.equal(evaluateUriNotice("Bash", { command }), null, command)
+  }
+  // A bare line break still ends the command.
+  assert.equal(evaluateUriNotice("Bash", { command: "ov status\ncat viking://resources/a.md" })?.uri, "viking://resources/a.md")
+  assert.equal(evaluateUriNotice("Bash", { command: "ov status \\\ncat viking://resources/a.md" }), null)
+})
+
+test("a quoted ov command word counts once its quotes are taken off", () => {
+  // Past the 80-character lookback only the command head can name ov.
+  const command = `"ov" add-resource https://example.com/${"x".repeat(120)} --to viking://resources/a`
+  assert.equal(isOvCommandArgument(command, command.indexOf("viking://")), true)
+  assert.equal(evaluateUriNotice("Bash", { command }), null)
+  const other = `"cat" https://example.com/${"x".repeat(120)} viking://resources/a`
+  assert.equal(isOvCommandArgument(other, other.indexOf("viking://")), false)
+})
+
+test("a shell tool's description is prose, not part of the command", () => {
+  const input = { description: "List viking://resources", command: "ov ls viking://resources" }
+  assert.equal(evaluateUriNotice("Bash", input), null)
+  assert.equal(evaluateUriNotice("Bash", { description: "List viking://resources", command: "ls /tmp" }), null)
+  assert.equal(
+    evaluateUriNotice("Bash", { description: "Read it", command: "cat viking://resources/a.md" })?.uri,
+    "viking://resources/a.md",
+  )
+  // A file tool's description is still swept: there a URI may be a location.
+  assert.equal(evaluateUriGuard("Read", { description: "viking://resources/a.md" })?.uri, "viking://resources/a.md")
+})
+
+test("a command the parse cannot follow keeps its notice", () => {
+  const command = `${"$(".repeat(20000)}cat viking://resources/a.md`
+  assert.equal(evaluateUriNotice("Bash", { command })?.uri, "viking://resources/a.md")
 })
 
 test("a viking:// URI inside an {{ov_privacy:...}} reference is not a path", () => {
@@ -162,10 +248,11 @@ test("preToolUseOutput denies file paths, notices shell commands, and passes the
   const denied = preToolUseOutput({ tool_name: "Read", tool_input: { file_path: "viking://resources/a.md" } })
   assert.equal(denied.hookSpecificOutput?.permissionDecision, "deny")
 
-  const noticed = preToolUseOutput({ tool_name: "Bash", tool_input: { command: "ov read viking://resources/a.md" } })
+  const noticed = preToolUseOutput({ tool_name: "Bash", tool_input: { command: "cat viking://resources/a.md" } })
   assert.equal(noticed.hookSpecificOutput?.permissionDecision, undefined)
   assert.match(noticed.hookSpecificOutput?.additionalContext ?? "", /ignore this notice/)
 
+  assert.deepEqual(preToolUseOutput({ tool_name: "Bash", tool_input: { command: "ov read viking://resources/a.md" } }), {})
   assert.deepEqual(preToolUseOutput({ tool_name: "Bash", tool_input: { command: "ls" } }), {})
   assert.deepEqual(preToolUseOutput({ tool_name: "Task", tool_input: { prompt: "viking://resources/a.md" } }), {})
   assert.deepEqual(preToolUseOutput(), {})

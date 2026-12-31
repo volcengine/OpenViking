@@ -1,0 +1,78 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1480" height="720" viewBox="0 0 1480 720" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', 'Noto Sans CJK SC', sans-serif">
+<rect x="0.75" y="0.75" width="1478.5" height="718.5" rx="18" fill="#FFFFFF" stroke="#E5E6EB" stroke-width="1.5"/>
+<text x="40" y="48" font-size="24" font-weight="700" fill="#1F2329" text-anchor="start">架构对照：DeepSeek Super-agent 原型 vs. OpenViking SuperAgent</text>
+<text x="40" y="74" font-size="14.5" font-weight="400" fill="#646A73" text-anchor="start">共同点都是 Router + Worker 双层异步架构；核心分歧在部署拓扑、记忆底座、群聊门控与跟进路由的取舍</text>
+<rect x="40" y="102" width="680" height="580" rx="14" fill="#F5F7FA" stroke="#4E5969" stroke-width="1.6"/>
+<text x="380" y="134" font-size="16.5" font-weight="700" fill="#1F2329" text-anchor="middle">DeepSeek Super-agent 原型 (dsh-superagent-prototype)</text>
+<rect x="225" y="146" width="310" height="26" rx="13.0" fill="#FFFFFF" stroke="#4E5969" stroke-width="1.2"/>
+<text x="380.0" y="163.2" font-size="12" font-weight="600" fill="#4E5969" text-anchor="middle">定位：云端脑手分离 + DSH 插件原型</text>
+<rect x="64" y="192" width="632" height="78" rx="10" fill="#FFFFFF" stroke="#E5E6EB" stroke-width="1.4"/>
+<rect x="78" y="215" width="152" height="30" rx="15.0" fill="#F5F7FA" stroke="#4E5969" stroke-width="1.2"/>
+<text x="154.0" y="234.375" font-size="12.5" font-weight="700" fill="#1F2329" text-anchor="middle">部署与 Runtime</text>
+<text x="246" y="224" font-size="13.5" font-weight="400" fill="#1F2329" text-anchor="start">文章构想云端 ReAct Loop + 端侧 daemon；</text>
+<text x="246" y="245" font-size="13.5" font-weight="400" fill="#1F2329" text-anchor="start">原型绑死 DSH 插件与 preset</text>
+<rect x="64" y="284" width="632" height="78" rx="10" fill="#FFFFFF" stroke="#E5E6EB" stroke-width="1.4"/>
+<rect x="78" y="307" width="152" height="30" rx="15.0" fill="#F5F7FA" stroke="#4E5969" stroke-width="1.2"/>
+<text x="154.0" y="326.375" font-size="12.5" font-weight="700" fill="#1F2329" text-anchor="middle">两级过滤</text>
+<text x="246" y="316" font-size="13.5" font-weight="400" fill="#1F2329" text-anchor="start">未订阅事件经规则 Gate + 模型 Eval；</text>
+<text x="246" y="337" font-size="13.5" font-weight="400" fill="#1F2329" text-anchor="start">订阅事件按 Thread 直通 Worker</text>
+<rect x="64" y="376" width="632" height="78" rx="10" fill="#FFFFFF" stroke="#E5E6EB" stroke-width="1.4"/>
+<rect x="78" y="399" width="152" height="30" rx="15.0" fill="#F5F7FA" stroke="#4E5969" stroke-width="1.2"/>
+<text x="154.0" y="418.375" font-size="12.5" font-weight="700" fill="#1F2329" text-anchor="middle">跟进路由</text>
+<text x="246" y="408" font-size="13.5" font-weight="400" fill="#1F2329" text-anchor="start">Ticket ↔ Thread 多对多订阅，程序直通</text>
+<text x="246" y="429" font-size="13.5" font-weight="400" fill="#1F2329" text-anchor="start">Worker，实测省约 30% Router 决策</text>
+<rect x="64" y="468" width="632" height="78" rx="10" fill="#FFFFFF" stroke="#E5E6EB" stroke-width="1.4"/>
+<rect x="78" y="491" width="152" height="30" rx="15.0" fill="#F5F7FA" stroke="#4E5969" stroke-width="1.2"/>
+<text x="154.0" y="510.375" font-size="12.5" font-weight="700" fill="#1F2329" text-anchor="middle">记忆层</text>
+<text x="246" y="500" font-size="13.5" font-weight="400" fill="#1F2329" text-anchor="start">Inline &amp; Spill + ID 引用链式召回；</text>
+<text x="246" y="521" font-size="13.5" font-weight="400" fill="#1F2329" text-anchor="start">文章明确指出长周期记忆仍是待解瓶颈</text>
+<rect x="64" y="560" width="632" height="78" rx="10" fill="#FFFFFF" stroke="#E5E6EB" stroke-width="1.4"/>
+<rect x="78" y="583" width="152" height="30" rx="15.0" fill="#F5F7FA" stroke="#4E5969" stroke-width="1.2"/>
+<text x="154.0" y="602.375" font-size="12.5" font-weight="700" fill="#1F2329" text-anchor="middle">可靠性与出口</text>
+<text x="246" y="592" font-size="13.5" font-weight="400" fill="#1F2329" text-anchor="start">SQLite Effects 队列 + 独立语义 Watchdog</text>
+<text x="246" y="613" font-size="13.5" font-weight="400" fill="#1F2329" text-anchor="start">+ 投机执行准入表</text>
+<rect x="760" y="102" width="680" height="580" rx="14" fill="#EDF8FA" stroke="#0A7C93" stroke-width="1.8"/>
+<text x="1100" y="134" font-size="16.5" font-weight="700" fill="#0A7C93" text-anchor="middle">OpenViking SuperAgent (ovsa · v0.5.8)</text>
+<rect x="940" y="146" width="320" height="26" rx="13.0" fill="#FFFFFF" stroke="#0A7C93" stroke-width="1.2"/>
+<text x="1100.0" y="163.2" font-size="12" font-weight="600" fill="#0A7C93" text-anchor="middle">定位：本机 BYOM + OpenViking 上下文底座</text>
+<rect x="784" y="192" width="632" height="78" rx="10" fill="#FFFFFF" stroke="#0A7C93" stroke-width="1.4"/>
+<rect x="798" y="215" width="152" height="30" rx="15.0" fill="#EDF8FA" stroke="#0A7C93" stroke-width="1.2"/>
+<text x="874.0" y="234.375" font-size="12.5" font-weight="700" fill="#0A7C93" text-anchor="middle">本机多 Runtime</text>
+<text x="966" y="224" font-size="13.5" font-weight="400" fill="#1F2329" text-anchor="start">Core 跑本机，复用已登录的 Claude / Codex /</text>
+<text x="966" y="245" font-size="13.5" font-weight="400" fill="#1F2329" text-anchor="start">Pi / TRAE / DSH / agy 等，凭证不出机器</text>
+<rect x="784" y="284" width="632" height="78" rx="10" fill="#FFFFFF" stroke="#0A7C93" stroke-width="1.4"/>
+<rect x="798" y="307" width="152" height="30" rx="15.0" fill="#EDF8FA" stroke="#0A7C93" stroke-width="1.2"/>
+<text x="874.0" y="326.375" font-size="12.5" font-weight="700" fill="#0A7C93" text-anchor="middle">三档门控 + 全存</text>
+<text x="966" y="316" font-size="13.5" font-weight="400" fill="#1F2329" text-anchor="start">listen.json 热加载 mention / smart / all，</text>
+<text x="966" y="337" font-size="13.5" font-weight="400" fill="#1F2329" text-anchor="start">小模型 F1=93；未唤醒消息零 token 存 OV</text>
+<rect x="784" y="376" width="632" height="78" rx="10" fill="#FFFFFF" stroke="#0A7C93" stroke-width="1.4"/>
+<rect x="798" y="399" width="152" height="30" rx="15.0" fill="#EDF8FA" stroke="#0A7C93" stroke-width="1.2"/>
+<text x="874.0" y="418.375" font-size="12.5" font-weight="700" fill="#0A7C93" text-anchor="middle">Router 审定归属</text>
+<text x="966" y="408" font-size="13.5" font-weight="400" fill="#1F2329" text-anchor="start">暂不做订阅直通，由 [daemon tasks] 精确打分</text>
+<text x="966" y="429" font-size="13.5" font-weight="400" fill="#1F2329" text-anchor="start">+ Router 按交付物判归属，防止误合并</text>
+<rect x="784" y="468" width="632" height="78" rx="10" fill="#FFFFFF" stroke="#0A7C93" stroke-width="1.4"/>
+<rect x="798" y="491" width="152" height="30" rx="15.0" fill="#EDF8FA" stroke="#0A7C93" stroke-width="1.2"/>
+<text x="874.0" y="510.375" font-size="12.5" font-weight="700" fill="#0A7C93" text-anchor="middle">OpenViking 底座</text>
+<text x="966" y="500" font-size="13.5" font-weight="400" fill="#1F2329" text-anchor="start">全局会话 + 24k/48k 无压缩原文归档</text>
+<text x="966" y="521" font-size="13.5" font-weight="400" fill="#1F2329" text-anchor="start">+ 按人哈希偏好隔离 + 邮件/会议原文入库</text>
+<rect x="784" y="560" width="632" height="78" rx="10" fill="#FFFFFF" stroke="#0A7C93" stroke-width="1.4"/>
+<rect x="798" y="583" width="152" height="30" rx="15.0" fill="#EDF8FA" stroke="#0A7C93" stroke-width="1.2"/>
+<text x="874.0" y="602.375" font-size="12.5" font-weight="700" fill="#0A7C93" text-anchor="middle">Core 出口校验</text>
+<text x="966" y="592" font-size="13.5" font-weight="400" fill="#1F2329" text-anchor="start">Freshness Fence 双查 + 逐条 covers 账本</text>
+<text x="966" y="613" font-size="13.5" font-weight="400" fill="#1F2329" text-anchor="start">+ outbox 防重发 + 五层 Prompt / 缓存 97–99%</text>
+<line x1="720" y1="231" x2="760" y2="231" stroke="#7F3BF5" stroke-width="1.8" stroke-dasharray="4 3"/>
+<circle cx="740" cy="231" r="11" fill="#7F3BF5"/>
+<text x="740" y="235.32" font-size="12" font-weight="700" fill="#FFFFFF" text-anchor="middle">⇄</text>
+<line x1="720" y1="323" x2="760" y2="323" stroke="#7F3BF5" stroke-width="1.8" stroke-dasharray="4 3"/>
+<circle cx="740" cy="323" r="11" fill="#7F3BF5"/>
+<text x="740" y="327.32" font-size="12" font-weight="700" fill="#FFFFFF" text-anchor="middle">⇄</text>
+<line x1="720" y1="415" x2="760" y2="415" stroke="#7F3BF5" stroke-width="1.8" stroke-dasharray="4 3"/>
+<circle cx="740" cy="415" r="11" fill="#7F3BF5"/>
+<text x="740" y="419.32" font-size="12" font-weight="700" fill="#FFFFFF" text-anchor="middle">⇄</text>
+<line x1="720" y1="507" x2="760" y2="507" stroke="#7F3BF5" stroke-width="1.8" stroke-dasharray="4 3"/>
+<circle cx="740" cy="507" r="11" fill="#7F3BF5"/>
+<text x="740" y="511.32" font-size="12" font-weight="700" fill="#FFFFFF" text-anchor="middle">⇄</text>
+<line x1="720" y1="599" x2="760" y2="599" stroke="#7F3BF5" stroke-width="1.8" stroke-dasharray="4 3"/>
+<circle cx="740" cy="599" r="11" fill="#7F3BF5"/>
+<text x="740" y="603.32" font-size="12" font-weight="700" fill="#FFFFFF" text-anchor="middle">⇄</text>
+</svg>

@@ -12,7 +12,7 @@
 
 const WIDGET_URL =
   import.meta.env.VITE_VIKINGBOT_WIDGET_URL ||
-  'https://openviking.net/studio/embed-widget/vikingbot-widget.js'
+  'https://studio.openviking.ai/embed-widget/vikingbot-widget.js'
 const WIDGET_SITE = 'vikingbot'
 
 type WidgetLocale = 'en' | 'zh'

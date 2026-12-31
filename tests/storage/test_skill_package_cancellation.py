@@ -11,10 +11,10 @@ import pytest
 
 from openviking.models.embedder.base import EmbedResult
 from openviking.server.identity import RequestContext, Role
-from openviking.service.task_queue_middleware import TaskWorkQueueMiddleware
-from openviking.service.task_store import PersistentTaskStore
-from openviking.service.task_tracker import TaskTracker
-from openviking.service.task_work_index import (
+from openviking.service.task.queue_middleware import TaskWorkQueueMiddleware
+from openviking.service.task.store_file import FileTaskWorkStore
+from openviking.service.task.tracker import TaskTracker
+from openviking.service.task.work_index import (
     bind_task_context,
     get_task_context,
     prepare_task_payload,
@@ -194,8 +194,8 @@ async def test_active_skill_embedding_cancel_settles_only_after_write_exit(
             "account_id": "acc",
         },
     )
-    tracker = TaskTracker(PersistentTaskStore(_FakeAgfs()))
-    monkeypatch.setattr("openviking.service.task_tracker._instance", tracker)
+    tracker = TaskTracker(FileTaskWorkStore(_FakeAgfs()))
+    monkeypatch.setattr("openviking.service.task.tracker._instance", tracker)
     task = await tracker.create(
         "add_skill", task_id="skill-task", account_id="acc", user_id="alice"
     )
@@ -240,8 +240,8 @@ async def test_active_skill_embedding_cancel_settles_only_after_write_exit(
 
 @pytest.mark.asyncio
 async def test_semantic_cancel_drains_embeddings_before_releasing_package(monkeypatch):
-    tracker = TaskTracker(PersistentTaskStore(_FakeAgfs()))
-    monkeypatch.setattr("openviking.service.task_tracker._instance", tracker)
+    tracker = TaskTracker(FileTaskWorkStore(_FakeAgfs()))
+    monkeypatch.setattr("openviking.service.task.tracker._instance", tracker)
     task = await tracker.create(
         "add_skill", task_id="skill-task", account_id="acc", user_id="alice"
     )

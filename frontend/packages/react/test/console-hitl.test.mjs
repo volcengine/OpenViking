@@ -13,6 +13,11 @@ import {
   submit,
   test,
 } from './console-hitl-fixture.mjs';
+import {
+  formatCompileWallClockTime,
+  formatUtcOffsetLabel,
+  utcCompileScheduleToLocal,
+} from '@openviking/react/client';
 
 test('HITL waits for completion, validates each card and sends one ordered response', async () => {
   await initHitlI18n('zh');
@@ -140,11 +145,20 @@ test('HITL waits for completion, validates each card and sends one ordered respo
           frequency: 'weekly',
           time: '12:27',
           weekday: 'wednesday',
-          timezone: 'Asia/Shanghai',
+          timezone: 'UTC',
         },
       ],
     );
     const answer = view.props.messages.find((message) => message.answerSummary);
+    const local = utcCompileScheduleToLocal({
+      frequency: 'weekly',
+      weekday: 3,
+      hour: 12,
+      minute: 27,
+    });
+    const idx = (local.weekday ?? 1) - 1;
+    const t = formatCompileWallClockTime(local.hour, local.minute);
+    const tz = formatUtcOffsetLabel();
     assert.equal(answer.parts[0].text, view.requests[1].text);
     assert.deepEqual(answer.answerSummary[1], {
       label: '产物',
@@ -152,7 +166,7 @@ test('HITL waits for completion, validates each card and sends one ordered respo
     });
     assert.deepEqual(answer.answerSummary.at(-1), {
       label: '定时',
-      value: '每周三 12:27',
+      value: `每周${'一二三四五六日'[idx]} ${t} (${tz})`,
     });
     assert.equal(
       view.saved.filter((message) => message.role === 'user').at(-1).parts[0]
@@ -161,11 +175,12 @@ test('HITL waits for completion, validates each card and sends one ordered respo
     );
     assert.equal(view.props.interaction, undefined);
     await changeHitlLanguage('en');
+    const enDay = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][idx];
     assert.match(
       view.props.messages
         .find((message) => message.answerSummary)
         .answerSummary.at(-1).value,
-      /Wed.*12:27/,
+      new RegExp(`${enDay}.*${t} \\(${tz.replace('+', '\\+')}\\)`),
     );
     assert.equal(view.requests.length, 2);
   } finally {

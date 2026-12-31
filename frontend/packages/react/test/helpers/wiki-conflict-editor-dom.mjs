@@ -98,7 +98,7 @@ async function mountWikiFile(
     [{ to: target }],
   );
   const render = (uri) =>
-    tree(fetch, uri, { defaultExpandedUri: target, ...props });
+    tree(fetch, uri, { defaultExpansion: target, ...props });
   const view = await mount(render(file));
   return {
     view,

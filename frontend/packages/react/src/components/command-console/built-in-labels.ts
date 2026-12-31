@@ -35,12 +35,12 @@ export const getBuiltInLabels = localizedCopy(() => ({
   codeOutput: i18next.t('command_console_code_output', '命令输出'),
   justNow: i18next.t('command_console_just_now', '刚刚'),
   formatMinutesAgo: (minutes: number) =>
-    i18next.t('command_console_format_minutes_ago', '{{minutes}} 分钟前', {
+    i18next.t('command_console_format_minutes_ago', '{minutes} 分钟前', {
       minutes,
       count: minutes,
     }),
   formatHoursAgo: (hours: number) =>
-    i18next.t('command_console_format_hours_ago', '{{hours}} 小时前', {
+    i18next.t('command_console_format_hours_ago', '{hours} 小时前', {
       hours,
       count: hours,
     }),

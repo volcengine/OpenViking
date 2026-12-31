@@ -1,3 +1,4 @@
+import packageManifest from '../../../package.json';
 import type { SpanId, TraceId } from '../../client/monitoring/trace.js';
 
 export const now = () => performance.now();
@@ -22,7 +23,9 @@ export const eventId = () => hex(16);
 
 declare const __OV_UI_VERSION__: string;
 export const libraryVersion =
-  typeof __OV_UI_VERSION__ === 'string' ? __OV_UI_VERSION__ : 'unknown';
+  typeof __OV_UI_VERSION__ === 'string'
+    ? __OV_UI_VERSION__
+    : packageManifest.version;
 
 /** Opaque local identity; the observed inputs are never retained in the token. */
 export const opaqueIdentity = (..._inputs: unknown[]): object => ({});

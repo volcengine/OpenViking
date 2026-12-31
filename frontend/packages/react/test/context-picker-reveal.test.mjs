@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { act, createElement as h, useState } from 'react';
-import { ContextPicker } from '@openviking/react/components/context-picker';
+import { ContextPicker } from './helpers/internal-hooks.mjs';
 import { mount } from './helpers/module-dom.mjs';
 
 test('multiple opening selections reveal a selected parent and its selected child independently', async () => {

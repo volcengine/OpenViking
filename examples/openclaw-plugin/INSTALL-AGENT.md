@@ -15,11 +15,10 @@ This package is the OpenClaw plugin `@openviking/openclaw-plugin`.
 | --- | --- |
 | Fresh install, latest | `openclaw plugins install clawhub:@openviking/openclaw-plugin` |
 | Upgrade plugin to latest | `openclaw plugins install clawhub:@openviking/openclaw-plugin` |
-| Install or upgrade a specific release | Use the published ClawHub package selector if available; otherwise ask before using backup `ov-install --plugin-version=<REF>` |
+| Install or upgrade a specific release | Use the published ClawHub package selector if available |
 | Upgrade only the plugin | `openclaw plugins install clawhub:@openviking/openclaw-plugin` |
 | Show installed plugins | `openclaw plugins list` |
-| Backup install when ClawHub is unavailable | `npx -y openclaw-openviking-setup-helper@latest --base-url <URL> [--api-key <KEY>]` |
-| Operate on a specific OpenClaw instance | add `--workdir <path>` |
+| Operate on a specific OpenClaw instance | set `OPENCLAW_STATE_DIR=<path>` |
 | Start missing OpenViking server | `openviking-server init && openviking-server doctor && openviking-server` |
 
 Do not install it with:
@@ -34,6 +33,18 @@ That installs an AgentSkill, not the plugin. The plugin install command is:
 openclaw plugins install clawhub:@openviking/openclaw-plugin
 ```
 
+## Convergence upgrade
+
+Automatic recall requires `plugins.entries.openviking.hooks.allowConversationAccess=true`. Setup adds this grant unless an existing value explicitly denies it. There is no `assemble` fallback. Capture and recall configuration still comes from OpenClaw and the plugin's environment variables; shared `ovcli.conf` and workspace overrides do not apply.
+
+`peer_role` now defaults to `sender`, including the owner's messages. Explicit `none` is preserved. Different channel sender IDs stay separate. With `assistant`, recall/capture keep the agent peer but MCP tools have no agent peer.
+
+Tools now come from the server as `openviking__*`, under host policy `bundle-mcp` / `group:plugins`. Check sandbox policy too. Runs without a requester and CLI backends have no requester-scoped tools. An existing `mcp.servers.openviking` is taken over by the plugin resolver; rename an independent server before enabling the plugin. Local file packaging/upload is no longer supported.
+
+Managed context, recall traces, runtime query overrides, and old plugin-defined tool names are removed. Old configuration keys remain accepted with notices. Normal commits use server session policy; idle commits require server `memory.session_auto_commit.enabled`. End/compaction commits remain. `openviking__remember` submits background extraction rather than waiting for a new memory. Capture is at least once; a lost acknowledgement may duplicate messages.
+
+See the [migration reference](./docs/openviking-plugin-reference.md#upgrade-from-the-legacy-plugin) for retired keys and interfaces. Use `OPENVIKING_DEBUG=1` on the Gateway process for diagnostics.
+
 ## Required Inputs
 
 Before setup, determine:
@@ -42,7 +53,7 @@ Before setup, determine:
 | --- | --- | --- |
 | OpenViking base URL | Yes | Ask user or read `OPENVIKING_BASE_URL` |
 | API key | Usually | Ask user or read `OPENVIKING_API_KEY` |
-| Memory scope | Optional; default `none` | Ask whether memory is shared, separated by assistant, or separated by sender. Use `sender`. |
+| Memory scope | Optional; default `sender` | Use the existing explicit setting, or default to `sender`. |
 | Account ID | Only for root API keys | Ask user if setup reports root-key tenant context is needed |
 | User ID | Only for root API keys | Ask user if setup reports root-key tenant context is needed |
 | Slot replacement approval | Only if another context engine owns the slot | Ask user before using `--force-slot` |
@@ -78,11 +89,11 @@ Choose memory scope before building that command:
 
 | Value | Concrete layout | Use when |
 | --- | --- | --- |
-| `none` (default; omit the flag) | Shared `viking://user/<user_id>/memories/...`; no concrete peer memory subtree | General case |
+| `none` (explicit opt-out) | Shared `viking://user/<user_id>/memories/...`; no concrete peer memory subtree | General case |
 | `assistant` | Assistant-attributed peer memory under `.../peers/<assistant_id>/memories/...` | A human is the OpenViking user and uses multiple OpenClaw assistants |
-| `sender` | Sender-attributed peer memory under `.../peers/<sender_id>/memories/...` | An agent is the OpenViking user and receives messages from multiple humans |
+| `sender` (default) | Sender-attributed peer memory under `.../peers/<sender_id>/memories/...` | An agent is the OpenViking user and receives messages from multiple humans |
 
-Setup rejects `person`; always pass `sender`. An existing config that still says `person` keeps working as `sender`. OpenViking initializes the managed `peers/` container for every user; `none` only means that no concrete `peers/<peer_id>/memories` subtree is used. Actor-peer recall includes shared user memory plus the current peer memory, and changing the scope does not move existing memories.
+Setup accepts `none`, `assistant`, and `sender`; use `sender` instead of the legacy alias `person`. An existing config that still says `person` keeps working as `sender`. OpenViking initializes the managed `peers/` container for every user; `none` only means that no concrete `peers/<peer_id>/memories` subtree is used. Actor-peer recall includes shared user memory plus the current peer memory, and changing the scope does not move existing memories.
 
 Examples:
 
@@ -171,16 +182,15 @@ openclaw --version
 
 Requirements:
 
-- Node.js >= 22
-- OpenClaw >= 2026.5.27
+- Node.js compatible with your OpenClaw release (22.22.3+ for 2026.8.1)
+- OpenClaw >= 2026.8.1
 
 Version boundaries:
 
-- `2026.5.27` is the minimum supported OpenClaw version for the current `@openviking/openclaw-plugin` plugin.
+- `2026.8.1` is the minimum supported OpenClaw version for the current `@openviking/openclaw-plugin` plugin.
 - `2026.5.3` starts requiring compiled JavaScript runtime output during package install when a plugin package declares TypeScript entries.
 - `2026.5.4` and later no longer fall back to `.ts` source for installed/global plugin runtime loading when the compiled JavaScript output is missing; the plugin may be skipped.
 - Published ClawHub packages are built before release and include `dist/*.js`, so normal users do not need to build locally.
-- `ov-install` is the backup/source install path. Use it only after the OpenClaw plugin manager or ClawHub path is unavailable/rate-limited, or when the user explicitly asks to install a source ref. For OpenClaw `>= 2026.5.3`, it builds the plugin during installation.
 
 ### 3. Detect or start OpenViking server
 
@@ -319,6 +329,8 @@ Optional end-to-end health check from a repository checkout:
 python examples/openclaw-plugin/health_check_tools/ov-healthcheck.py
 ```
 
+With debug enabled, shared-flow diagnostics are written to `$OPENCLAW_STATE_DIR/openviking/debug.log` (default `~/.openclaw/openviking/debug.log`). Also inspect Gateway logs for plugin notices.
+
 ## Migrate From ov-install
 
 If ov-install was previously used, clean up before switching to `openclaw plugins install`:
@@ -351,26 +363,3 @@ Existing config fields are preserved during migration. The new plugin reads old 
 - `apiKey`
 - `peer_role`: optional; `none`, `assistant`, or `sender`; legacy `person` is accepted as `sender`
 - `peer_prefix`: optional only with `peer_role=assistant`; interactive setup accepts only letters, digits, `_`, and `-`
-
-## Backup Path: ov-install
-
-`ov-install` is the backup path, not the primary user install path. Use it when `openclaw plugins install clawhub:@openviking/openclaw-plugin` cannot reach ClawHub, is rate-limited, or when the user explicitly wants a source ref / Git branch install.
-
-Backup install:
-
-```bash
-npm install -g openclaw-openviking-setup-helper
-ov-install
-```
-
-Backup/source commands:
-
-| Intent | Command |
-| --- | --- |
-| Install from a source ref | `ov-install --plugin-version=<REF>` |
-| Non-interactive backup install | `ov-install --base-url <URL> --api-key <KEY>` |
-| Target a non-default OpenClaw state directory | `ov-install --workdir <PATH>` |
-| Show helper-tracked version | `ov-install --current-version` |
-| Update helper-managed install | `ov-install --update` |
-
-For user installs, always try `openclaw plugins install clawhub:@openviking/openclaw-plugin` first. Choose `ov-install` only as the backup path.

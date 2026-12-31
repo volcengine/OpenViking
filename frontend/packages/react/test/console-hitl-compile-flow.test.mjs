@@ -170,7 +170,7 @@ for (const [output, label, skillName] of [
         view.props.interaction.request.question,
         `${label}${output === 'wiki' ? ' ' : ''}保存目录位置？`,
       );
-      assert.equal(view.props.interaction.request.initialValue, target);
+      assert.equal(view.props.interaction.request.defaultValue, target);
       await submit(view);
       assert.equal(view.props.interaction.request.question, '填写补充要求');
       await input(view.container.querySelector('[name=answer]'), '保留引用');

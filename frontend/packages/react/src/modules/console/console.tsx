@@ -14,11 +14,10 @@ function ConsoleMonitoredView(props: ConsoleProps) {
     <ErrorBoundary
       fallback={props.slots?.errorFallback}
       message={useRenderErrors().console}
-      locale={props.locale}
       resetKeys={[props.scopeKey]}
     >
       <ConsoleTracking {...props}>
-        <NotificationScope locale={props.locale} isolateRequests>
+        <NotificationScope isolateRequests>
           <ConsoleView {...props} />
         </NotificationScope>
       </ConsoleTracking>
@@ -41,10 +40,33 @@ function ConsoleTracking({
   const inherited = useTaskTrackerContext();
   if (inherited) return <>{children}</>;
   return (
-    <TaskTrackingProvider service={props.taskService}>
+    <TaskTrackingProvider service={props.tasks?.service}>
       {children}
     </TaskTrackingProvider>
   );
 }
 
+/**
+ * 配置 Provider 后直接使用 <Console />。仅用终端时传 modes={['command']}。
+ * 自定义对话服务只需实现 createSession 和 stream。在同一作用域保持 service 引用稳定。
+ * 应用已有消息时传 conversation.messages，空数组也会切换为宿主管理。
+ * Use a service for managed chat. Passing conversation.messages or onSend switches to host-owned chat.
+ *
+ * @example
+ * ```tsx
+ * import { Console, type ConsoleChatService } from '@openviking/react/modules/console'
+ * import '@openviking/react/modules/console/style.css'
+ *
+ * const service: ConsoleChatService = {
+ *   async createSession() { return { id: 'demo', title: 'Demo' } },
+ *   async *stream({ text }, signal) {
+ *     signal.throwIfAborted()
+ *     yield { type: 'complete', text }
+ *   },
+ * }
+ * function Demo() {
+ *   return <Console chatOptions={{ service }} />
+ * }
+ * ```
+ */
 export const Console = withMonitoring(ConsoleMonitoredView, 'Console');

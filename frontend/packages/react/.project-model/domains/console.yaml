@@ -2,3 +2,4 @@ id: console
 name: 控制台
 scenarios:
   - console.confirm_wiki
+  - console.switch_compile_quick_input

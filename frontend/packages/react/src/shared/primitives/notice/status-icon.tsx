@@ -1,5 +1,5 @@
 import type { NoticeType } from './types.js';
-import { LoadingIcon } from '../loading-icon/loading-icon.js';
+import { LoadingIcon } from './loading-icon.js';
 import CheckCircleFill from '../../../../../icons/svg/notice/check-circle-fill.svg?react';
 
 /** Status symbols for the notification variants. */

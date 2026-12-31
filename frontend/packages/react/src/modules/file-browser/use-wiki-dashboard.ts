@@ -1,6 +1,6 @@
 import { useCallback } from 'react';
 import type { OvClient, OvRequestOptions } from '../../client/types.js';
-import { useDashboardQuery } from './use-dashboard-query.js';
+import { useDashboardQuery } from '../../shared/dashboard/use-dashboard-query.js';
 import { parseWikiFileConflicts } from './wiki-conflicts.js';
 import { readFileContent } from './fs-read-content.js';
 import { readDashboardStat } from './dashboard-resource.js';
@@ -8,7 +8,7 @@ import { readWikiConflictSummary } from './wiki-conflict-summary.js';
 import type {
   WikiDirectoryData,
   WikiFileData,
-} from '../../components/wiki-dashboard/types.js';
+} from './wiki-dashboard/types.js';
 
 export type WikiDashboardResult =
   | { kind: 'directory'; data: WikiDirectoryData }

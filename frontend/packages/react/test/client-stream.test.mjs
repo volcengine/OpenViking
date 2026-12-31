@@ -53,7 +53,7 @@ test('reads and reassembles stream events while keeping request identity', async
     ]),
   );
   const client = createOvClient({
-    baseURL: 'https://ov.test',
+    baseUrl: 'https://ov.test',
     apiKey: () => 'sk-' + ++credentialReads,
     fetch,
   });

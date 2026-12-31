@@ -302,6 +302,8 @@ result = client.find(query="hello", limit=5)
 print(result)
 ```
 
+`client.grep(uri, pattern)` 返回的 `matches` 包含 `size`，表示解密后完整文件的字节数。大小未知时为 `None`，旧版服务可能省略字段。可通过 `match.get("size")` 判断全文读取还是按行局部读取。
+
 ### MCP Server 与实时上下文
 
 ```python
@@ -353,6 +355,9 @@ print(sync_result["affected_mounts"])
 `get_mcp_status`、`find_mcp_tools`、`invoke_mcp_tool`、
 `mount_mcp_tool`、`batch_mount_mcp_tools`、`unmount_mcp_tool`、
 `batch_unmount_mcp_tools` 和 `list_mcp_mounts`。
+
+`remove_mcp("weather", unmount=True)` 先删除全部关联实时上下文节点，再删除 MCP。
+未指定 `unmount=True` 时，存在挂载就拒绝删除；卸载失败时保留 MCP，错误详情返回失败节点。
 
 ### 高频参数与 Options
 

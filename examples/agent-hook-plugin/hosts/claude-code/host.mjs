@@ -4,7 +4,12 @@ import { dirname, join } from "node:path";
 
 import { loadAgentHookConfig } from "../../lib/agent-hook-runtime.mjs";
 import { applyInputFilters, compileInputFilters } from "../../lib/input-filters.mjs";
-import { denyHookSpecificOutput, noticeHookSpecificOutput, readToolEvent } from "../../lib/uri-guard.mjs";
+import {
+  DEFAULT_TOOL_HINTS,
+  denyHookSpecificOutput,
+  noticeHookSpecificOutput,
+  readToolEvent,
+} from "../../lib/uri-guard.mjs";
 import { bindCurrentSession, currentSessionId } from "./binding.mjs";
 import { createHostCompressor } from "./compressor.mjs";
 import { decode } from "./decode.mjs";
@@ -20,6 +25,11 @@ const CAPTURES = new Set(["turnEnd", "compactSoon", "end"]);
 const EMPTY_RECALL = new Set(["disabled", "no_results", "filtered_out", "request_rejected", "error"]);
 const URI_RE = /viking:\/\/[^\s<>"')\]]+/g;
 const OWN_BLOCKS = /<openviking-context source="(?:session-start|session-history)">[\s\S]*?<\/openviking-context>/g;
+
+// Without Git Bash, Claude Code on Windows offers a PowerShell tool in place of
+// Bash (https://code.claude.com/docs/en/setup); hooks.json's matcher names it,
+// so it gets the same shell notice as Bash.
+const toolHints = { ...DEFAULT_TOOL_HINTS, powershell: DEFAULT_TOOL_HINTS.bash };
 
 const safeName = (id) => String(id).replace(/[^a-zA-Z0-9_-]/g, "_");
 
@@ -169,6 +179,7 @@ export default {
     };
   },
   decode,
+  toolHints,
   tool(payload) {
     const { toolName, toolInput } = readToolEvent(payload);
     return { name: toolName, input: toolInput };

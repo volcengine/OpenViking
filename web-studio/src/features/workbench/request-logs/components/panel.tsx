@@ -40,6 +40,7 @@ type RequestLogPanelProps = {
   page: number
   pageCount: number
   pageSize: number
+  refreshDisabled?: boolean
   total: number
   zeroResult: boolean
 }
@@ -63,15 +64,19 @@ export function RequestLogPanel({
   page,
   pageCount,
   pageSize,
+  refreshDisabled = false,
   total,
   zeroResult,
 }: RequestLogPanelProps) {
   const { t } = useTranslation('requestLogs')
 
   return (
-    <Card className="overflow-hidden">
+    <Card data-log-panel className="overflow-hidden">
       <CardHeader className="gap-4 border-b bg-muted/20">
-        <div className="grid min-w-0 grid-cols-[9rem_minmax(0,1fr)] items-center gap-3">
+        <div
+          data-log-toolbar
+          className="grid min-w-0 grid-cols-[9rem_minmax(0,1fr)] items-center gap-3"
+        >
           <CardTitle className="text-base leading-tight whitespace-nowrap">
             {t('table.title')}
           </CardTitle>
@@ -84,6 +89,7 @@ export function RequestLogPanel({
             onRefresh={onRefresh}
             onReset={onReset}
             onSearch={onSearch}
+            refreshDisabled={refreshDisabled}
             zeroResult={zeroResult}
           />
         </div>

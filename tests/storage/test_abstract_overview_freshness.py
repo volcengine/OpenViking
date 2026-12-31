@@ -105,6 +105,49 @@ async def test_refresh_decision_reuses_sidecar_reads_and_only_marks_large_direct
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("overview_has_source", [False, True])
+async def test_write_abstract_prefers_supplied_document_source(overview_has_source):
+    dir_uri = "viking://resources/doc/chapter"
+    abstract_uri = f"{dir_uri}/.abstract.md"
+    overview_uri = f"{dir_uri}/.overview.md"
+    old_source = {"kind": "http", "uri": "https://example.com/old"}
+    new_source = {"kind": "http", "uri": "https://example.com/new"}
+    overview_metadata = {"source": old_source} if overview_has_source else None
+    files = {
+        overview_uri: render_abstract_overview(
+            ContextLevel.OVERVIEW, dir_uri, "overview", overview_metadata
+        ),
+        abstract_uri: render_abstract_overview(
+            ContextLevel.ABSTRACT, dir_uri, "abstract", {"source": old_source}
+        ),
+    }
+    fs = _FakeFS(files)
+
+    await write_abstract_overview(
+        viking_fs=fs,
+        dir_uri=dir_uri,
+        overview="overview",
+        abstract="abstract",
+        abstract_source=new_source,
+        ctx=None,
+    )
+
+    assert parse_abstract_overview(fs.files[abstract_uri]).metadata["source"] == new_source
+    assert fs.files[overview_uri] == files[overview_uri]
+
+    await write_abstract_overview(
+        viking_fs=fs,
+        dir_uri=dir_uri,
+        overview="overview",
+        abstract="refreshed abstract",
+        ctx=None,
+    )
+
+    assert parse_abstract_overview(fs.files[abstract_uri]).metadata["source"] == new_source
+    assert fs.files[overview_uri] == files[overview_uri]
+
+
+@pytest.mark.asyncio
 async def test_write_result_ignores_metadata_only_changes_and_preserves_new_pending():
     dir_uri = "viking://resources/wide"
     fs = _FakeFS(_files(dir_uri, pending=5))

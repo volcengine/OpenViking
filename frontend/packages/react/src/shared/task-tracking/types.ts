@@ -56,13 +56,8 @@ export interface TaskSource {
   owners: number;
 }
 
-/**
- * 任务来源。`host` 表示宿主通过 `trackedTasks` 或调度句柄显式登记，
- * 这类任务从登记起就展示通知，不等终态。
- *
- * Where a task came from. `host` marks tasks the host registered explicitly, through
- * `trackedTasks` or the tracking handle; those show a notice from registration on, without
- * waiting for a terminal state.
+/** host 由句柄推送进度，不轮询。trackedTasks 走可轮询的 tool 来源。
+ * Handle-driven host uploads push progress. Declarative task lists use the polling path.
  */
 export type TaskOrigin = 'command' | 'memory-commit' | 'tool' | 'host';
 

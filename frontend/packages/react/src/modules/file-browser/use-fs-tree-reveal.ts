@@ -52,7 +52,7 @@ export function useFsTreeReveal({
   // observe removal of the mounted tree; cleanup aborts the active navigation.
   useEffect(() => cancelReveal, [cancelReveal]);
   const reveal = useCallback(
-    async (resource: string, preserveExpansion = false) => {
+    async (resource: string, preserveExpansion = false, initial = false) => {
       cancelReveal();
       const controller = new AbortController();
       active.current = controller;
@@ -92,13 +92,17 @@ export function useFsTreeReveal({
         expandForNavigation(uri);
         // The row is already located. Child refresh errors stay in its error
         // row and must not turn successful selection into a navigation failure.
-        await fetchPage(uri, 0, signal, true);
+        // On mount the initial listing is already fresh. A later explicit
+        // navigation still refreshes it, including an import to this directory.
+        if (!initial || !dirs.current[uri]?.ready)
+          await fetchPage(uri, 0, signal, true);
         return valid();
       };
       if (target === root) return preserveExpansion || expand(rootUri);
       let parent = rootUri;
       while (valid() && (!preserveExpansion || isExpanded(parent))) {
         const cached = dirs.current[parent];
+        if (initial && cached?.error) return false;
         // A listing may omit virtual ancestors (e.g. viking://user) and return
         // a deeper directory directly. Follow actual rows rather than URI segments.
         const find = async (page: DirState) => {

@@ -1,8 +1,4 @@
-import type {
-  ForwardRefExoticComponent,
-  PropsWithoutRef,
-  RefAttributes,
-} from 'react';
+import type { Ref } from 'react';
 import type { FileBrowserProps } from './types.js';
 
 export interface FileBrowserOpenResourceOptions {
@@ -21,6 +17,12 @@ export interface FileBrowserOpenResourceOptions {
 }
 
 export interface FileBrowserHandle {
+  /** 事件内读取当前预览编辑器，加载和无预览时为空。Read the committed editor, if mounted. */
+  getEditor: () =>
+    | ReturnType<
+        import('../../components/file-preview/index.js').FilePreviewHandle['getEditor']
+      >
+    | undefined;
   /** Ask before leaving the current preview with an unsaved edit. */
   confirmLeave?: () => boolean | Promise<boolean>;
   /** Reload the tree and preview, or only the given directory listing. */
@@ -47,7 +49,7 @@ export interface FileBrowserHandle {
   ) => Promise<boolean>;
 }
 
-/** React 18 and 19 ref contract; internal loaders remain private. */
-export type FileBrowserComponent = ForwardRefExoticComponent<
-  PropsWithoutRef<FileBrowserProps> & RefAttributes<FileBrowserHandle>
->;
+/** React 19 ref contract; internal loaders remain private. */
+export type FileBrowserComponent = (
+  props: FileBrowserProps & { ref?: Ref<FileBrowserHandle> },
+) => import('react').ReactElement | null;

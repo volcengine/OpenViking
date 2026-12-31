@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createRef, version } from 'react';
+import { createRef } from 'react';
 import { mount, key } from './helpers/command-console-dom.mjs';
 
 test('object input refs follow replacement and unmount without breaking keyboard recall', async () => {
@@ -45,33 +45,27 @@ test('callback input refs receive replacement and unmount notifications', async 
   assert.deepEqual(second, [input, null]);
 });
 
-test(
-  'React 19 callback input ref cleanups run on replacement and unmount',
-  {
-    skip: Number.parseInt(version, 10) < 19,
-  },
-  async () => {
-    const attached = [];
-    const released = [];
-    const ref = (name) => (node) => {
-      attached.push([name, node]);
-      return () => {
-        released.push(name);
-      };
+test('React 19 callback input ref cleanups run on replacement and unmount', async () => {
+  const attached = [];
+  const released = [];
+  const ref = (name) => (node) => {
+    attached.push([name, node]);
+    return () => {
+      released.push(name);
     };
-    const host = await mount({ inputRef: ref('first') });
-    const input = host.input;
-    try {
-      assert.deepEqual(attached, [['first', input]]);
-      await host.render({ inputRef: ref('second') });
-      assert.deepEqual(attached, [
-        ['first', input],
-        ['second', input],
-      ]);
-      assert.deepEqual(released, ['first']);
-    } finally {
-      await host.dispose();
-    }
-    assert.deepEqual(released, ['first', 'second']);
-  },
-);
+  };
+  const host = await mount({ inputRef: ref('first') });
+  const input = host.input;
+  try {
+    assert.deepEqual(attached, [['first', input]]);
+    await host.render({ inputRef: ref('second') });
+    assert.deepEqual(attached, [
+      ['first', input],
+      ['second', input],
+    ]);
+    assert.deepEqual(released, ['first']);
+  } finally {
+    await host.dispose();
+  }
+  assert.deepEqual(released, ['first', 'second']);
+});

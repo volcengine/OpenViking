@@ -36,6 +36,42 @@ PYTHON_COMMIT_RULE = (
     "If there are no changes, return only sdk.commit()."
 )
 PYTHON_METHODS_HEADER = ("", "Available write methods for this extraction:")
+DIRECTORY_SELECTION_RULES = (
+    "\n- Along with your ordinary card changes, propose directory operations using only the "
+    "first-level names in Prefetched Memory Directory Inventory. Consider only sibling "
+    "directories. Build each URI from its root and directory name. Omit directory operations "
+    "if no directories qualify. For several sources, propose one merge per source.\n"
+)
+DIRECTORY_INSPECTION_RULES = (
+    "\n- Inspect only the directory operations supplied in Selected Directory Operations. "
+    "For each merge, use native `ls` on the source and existing destination, together when "
+    "possible. Both endpoints must be full URIs of existing sibling directories. An `.md` URI "
+    "identifies a card. For a rename, list only its existing source and preserve its order "
+    "after any merges into that directory. Propose candidates in your output "
+    "before inspecting them. "
+    "Use the listings to check for filename collisions. Use any complete card bodies already "
+    "in context. For directory maintenance, use `read` only for colliding cards whose complete "
+    "body is missing from context, after you have listed both directories. Request all missing "
+    "collision cards in one batch of `read` calls. "
+    "Match each read card to its full URI. Compare both complete cards before replacing a "
+    "source card. If they describe the same record and the destination already preserves all "
+    "facts and relevant fields from the source, use only a replacement delete pointing to the "
+    "existing destination card. Keep any additional facts already in the destination. Leave "
+    "same-name cards in place when their identities differ or are uncertain. Use the directory "
+    "operation alone for cards without filename collisions. "
+    "After inspection, return only confirmed directory operations and edits or replacement "
+    "deletes for their same-name card conflicts. Confirm applicable directory operations even "
+    "when no card edits are needed. Your ordinary changes are already kept. "
+    "If you revise an earlier edit to a conflicting card, include its earlier changes in "
+    "the final edit and use the stored card as the patch base. If a source will be replaced, "
+    "carry its earlier changes into the surviving card too. Omit a directory operation if "
+    "a required listing is missing, failed, or truncated."
+)
+PYTHON_DIRECTORY_MERGE_RULE = "- Use sdk.merge_dirs(source_uri='...', target_uri='...') for merges."
+PYTHON_DIRECTORY_RENAME_RULE = (
+    "- Use sdk.rename_dir(source_uri='...', target_uri='...') for renames."
+)
+PYTHON_DIRECTORY_URI_RULE = "- Use standalone calls with directory URI strings."
 PYTHON_ADD_ONLY_PREAMBLE = (
     *PYTHON_FORMAT_RULES,
     PYTHON_CONTENT_RULE,

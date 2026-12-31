@@ -36,12 +36,12 @@ with other MAF chat clients that support chat middleware (including the built-in
 clients). The package installs neither the OpenViking server
 nor a model client unless the `example` extra is selected.
 
-To expose Rule search to the model, attach OpenViking's `/mcp` endpoint through
-MAF's MCP tool integration, using the same authenticated account and user as the
-context provider. The server advertises `rule_search` for dynamic discovery.
-The context provider itself does not register agent tools. Pass `task_context`
-and optionally `rule_probability_threshold` (default `0.65`) to retrieve complete
-Rules before a constrained action or response.
+For tasks subject to OpenViking Rules, call
+`await client.rule_search(task_context=task_context)` on the same initialized
+`AsyncHTTPClient` used by the context provider. You can also use an authorized
+`POST /api/v1/rules/search` request. Check the returned Rules before acting.
+The context provider does not register agent tools, and the built-in MCP server
+does not expose Rule search.
 
 ## Attach to an existing agent
 

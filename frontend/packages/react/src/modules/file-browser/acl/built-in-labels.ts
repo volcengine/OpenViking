@@ -91,9 +91,5 @@ export const getBuiltInLabels = localizedCopy(() => ({
     'file_browser_acl_restore_description',
     '将清空本节点的直接授权，重新跟随上级权限。',
   ),
-  restoreRemoved: i18next.t(
-    'file_browser_acl_restore_removed',
-    '以下直接授权将不再生效：',
-  ),
   readOnly: i18next.t('file_browser_acl_read_only', '宿主已禁止修改权限。'),
 }));

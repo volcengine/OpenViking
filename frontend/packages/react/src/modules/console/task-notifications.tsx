@@ -6,42 +6,30 @@ import { useTaskTrackerContext } from '../../shared/task-tracking/context.js';
 import type { TrackedTask } from '../../shared/task-tracking/types.js';
 import { normalizeTaskUri } from '../../shared/task-tracking/resource-uri.js';
 import { useTaskNotices } from './use-task-notices.js';
-import type { Locale } from '../../shared/locale.js';
 import { useLocale } from '../../shared/locale-context.js';
 import { getI18nRevision } from '../../i18n/instance.js';
 import { resolveConsoleLocale } from './labels.js';
-import { TaskNoticeStack } from './task-notice-stack.js';
-import { StackedNotification } from './workbench-task-notice-stack.js';
+import { TaskNotificationStackView } from './task-notification-stack-view.js';
 import type {
-  ConsoleTaskTrackingHandle,
   ConsoleTaskNoticeContent,
   ConsoleTaskNoticeOptions,
 } from './types.js';
 import { defaultNotice } from './default-task-notice.js';
 import { renderTaskNotice } from './render-task-notice.js';
-
-type OpenUri = (_uri: string) => void;
+import {
+  buildTaskNoticeVersion,
+  type ConsoleTaskNotificationsProps,
+  type OpenUri,
+} from './task-notice-version.js';
 
 export function ConsoleTaskNotifications({
-  locale: localeProp,
   onOpenMemoryUri,
   notices,
   onTaskTrackingChange,
-  hideCommandTaskNotifications,
-  notificationStyle = 'native',
-}: {
-  locale: Locale;
-  hideCommandTaskNotifications?: boolean;
-  notificationStyle?: 'native' | 'workbench';
-  onOpenMemoryUri?: OpenUri;
-  /** 任务通知定制；省略时按状态使用默认标题、说明和按钮。 Per-task overrides; omit for the defaults. */
-  notices?: ConsoleTaskNoticeOptions;
-  /** 拿到登记句柄，供宿主登记自己维护进度的任务。 Receives the handle for host-owned tasks. */
-  onTaskTrackingChange?: (
-    _handle: ConsoleTaskTrackingHandle | undefined,
-  ) => void;
-}) {
-  const locale = useLocale(localeProp);
+  extraNotices,
+  onRemoveExtraNotice,
+}: ConsoleTaskNotificationsProps) {
+  const locale = useLocale();
   const copyRevision = getI18nRevision();
   const { tracker } = useTaskTrackerContext()!;
   const { taskNotice } = resolveConsoleLocale();
@@ -52,7 +40,14 @@ export function ConsoleTaskNotifications({
   // `open` records which open callback the notice is bound to: when it changes the notice must
   // replay too, otherwise the card's link keeps pointing at the old host implementation.
   const versions = useRef(
-    new Map<string, { version: string; open?: OpenUri }>(),
+    new Map<
+      string,
+      {
+        version: string;
+        open?: OpenUri;
+        getContent?: ConsoleTaskNoticeOptions['getContent'];
+      }
+    >(),
   );
   // 展开明细的任务 key；明细默认收起，避免一条通知占满屏。
   // Task keys whose detail is expanded; detail starts collapsed so one notice stays compact.
@@ -115,7 +110,6 @@ export function ConsoleTaskNotifications({
       // progress or finish, so a single tool call does not raise a notice.
       const tasksByNotice = selectNotifiableTasks(
         tracker.getSnapshot(),
-        hideCommandTaskNotifications,
         options.current,
         noticeKey,
       );
@@ -141,37 +135,36 @@ export function ConsoleTaskNotifications({
             : undefined;
         const open = target ? onOpenMemoryUri : undefined;
         const defaults = defaultNotice(task, locale);
-        const override = options.current?.content?.({ locale, task, defaults });
+        const input = { locale, task, defaults };
+        const currentGetContent = options.current?.getContent;
+        const override = currentGetContent?.(input);
         if (override === null) {
           if (versions.current.delete(key)) {
             api.remove(key);
           }
           continue;
         }
-        // 签名要覆盖通知展示的每一项，否则进度或明细变了也不会重渲染。
-        // The signature covers everything the notice shows; otherwise progress or detail
-        // changes would not re-render it.
-        const version = JSON.stringify([
+        const version = buildTaskNoticeVersion({
           locale,
           copyRevision,
-          task.key,
-          task.status,
-          task.stage,
-          task.error,
-          task.queryError,
-          task.uri,
-          task.compile,
-          override?.showResourceUri,
-          task.counts,
-          task.items,
+          task,
+          override,
           memoryCompleted,
           target,
-        ]);
+        });
         const previous = versions.current.get(key);
-        if (previous?.version === version && previous.open === open) {
+        if (
+          previous?.version === version &&
+          previous.open === open &&
+          previous.getContent === currentGetContent
+        ) {
           continue;
         }
-        versions.current.set(key, { version, open });
+        versions.current.set(key, {
+          version,
+          open,
+          getContent: currentGetContent,
+        });
         const dismiss = () => hidden.current.add(key);
         if (memoryCompleted) {
           api.success(
@@ -211,23 +204,19 @@ export function ConsoleTaskNotifications({
     copyRevision,
     api,
     onOpenMemoryUri,
-    hideCommandTaskNotifications,
+    notices?.getContent,
   ]);
-  const stackProps = {
-    notices: taskNotices,
-    onRemove: api.remove,
-    moreLabel: (count: number) =>
-      taskNotice.moreNotices.replace('{count}', String(count)),
-    collapseLabel: taskNotice.collapseAll,
-    closeLabel: taskNotice.closeNotification,
-  };
-  return notificationStyle === 'workbench' ? (
-    <StackedNotification
-      {...stackProps}
-      locale={locale}
-      notices={taskNotices.map((notice) => ({ ...notice, duration: 0 }))}
+  return (
+    <TaskNotificationStackView
+      taskNotices={taskNotices}
+      extraNotices={extraNotices}
+      onRemove={api.remove}
+      onRemoveExtraNotice={onRemoveExtraNotice}
+      moreLabel={(count) =>
+        taskNotice.moreNotices.replace('{count}', String(count))
+      }
+      collapseLabel={taskNotice.collapseAll}
+      closeLabel={taskNotice.closeNotification}
     />
-  ) : (
-    <TaskNoticeStack {...stackProps} />
   );
 }

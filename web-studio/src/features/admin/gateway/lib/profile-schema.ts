@@ -172,11 +172,27 @@ export function validateProfile(settings: ProfileSettings): ValidationErrors {
   return errors
 }
 
+/** Expand old deletion restrictions before a user toggles either permission. */
+export function disabledToolNames(names: string[]): Set<string> {
+  const disabled = new Set(names)
+  if (disabled.delete('forget')) {
+    disabled.add('rm')
+    disabled.add('mv')
+  }
+  return disabled
+}
+
+/** Older MCP servers still list the delete tool as forget. */
+export function toolPermission(tool: GatewayTool): string {
+  return tool.name === 'forget' ? 'rm' : tool.name
+}
+
 /** OpenViking tools a new conversation can be offered under these settings. */
 export function offeredTools(
   settings: ProfileSettings,
   tools: GatewayTool[],
 ): GatewayTool[] {
   if (!settings.gateway_tools) return []
-  return tools.filter((tool) => !settings.disabled_tools.includes(tool.name))
+  const disabled = disabledToolNames(settings.disabled_tools)
+  return tools.filter((tool) => !disabled.has(toolPermission(tool)))
 }

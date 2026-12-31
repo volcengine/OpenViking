@@ -7,9 +7,7 @@ import { editingEvents } from './editing-events.js';
 import { consoleEvents } from './console-events.js';
 import { chatEvents } from './chat-events.js';
 import { connectionEvents } from './connection-events.js';
-import { tourEvents } from './tour-events.js';
 import { dashboardEvents } from './dashboard-events.js';
-import { authEvents } from './auth-events.js';
 
 /** Internal catalogue: one target and one occurrence per event. */
 export const analyticsDefinitions = {
@@ -22,7 +20,5 @@ export const analyticsDefinitions = {
   ...consoleEvents,
   ...chatEvents,
   ...connectionEvents,
-  ...tourEvents,
   ...dashboardEvents,
-  ...authEvents,
 } as const;

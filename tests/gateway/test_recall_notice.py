@@ -1,6 +1,7 @@
 """The recall notice: the user sees it at the start of a reply; the model and memory never do."""
 
 import copy
+import re
 
 import orjson
 import pytest
@@ -12,9 +13,10 @@ from test_native_tools import native_events, native_response, request_body, visi
 from openviking_gateway.blocks import gateway_note
 from openviking_gateway.capture import capture_messages
 from openviking_gateway.client import VikingError
+from openviking_gateway.diagnostics import KEY
 from openviking_gateway.models import Policy
 from openviking_gateway.notices import RECALL_NOTICE, recall_notice
-from openviking_gateway.protocols import SSEDecoder
+from openviking_gateway.protocols import SSEDecoder, reframe
 from openviking_gateway.tool_protocols import tool_protocol
 from openviking_gateway.tool_protocols.common import merge_delta, sse
 
@@ -346,7 +348,7 @@ async def reply(request, protocol, value, streaming):
     return response
 
 
-def visible_output(protocol, response, streaming):
+def visible_output(protocol, response, streaming, lead=NOTICE):
     """The reply as the client keeps it in its history."""
     if protocol == "responses":
         return visible_response(protocol, response, streaming)["output"]
@@ -360,7 +362,7 @@ def visible_output(protocol, response, streaming):
         events = [SSEDecoder.data(f) for f in SSEDecoder().feed(response.content)]
         deltas = [c["delta"] for e in events if e for c in e.get("choices", [])]
         # The notice is the first content, in a chunk that names the role.
-        assert deltas[0] == {"role": "assistant", "content": NOTICE}
+        assert lead is None or deltas[0] == {"role": "assistant", "content": lead}
         for delta in deltas:
             delta = dict(delta)
             if delta.get("tool_calls"):
@@ -376,11 +378,12 @@ async def show_recall(client, admin, tools=False, **policy):
     await enable_tools(client, admin, recall=True, show_recall=True, gateway_tools=tools, **policy)
 
 
-def model_backend(app, protocol, streaming, requests, upstream, respond):
+def model_backend(app, protocol, streaming, requests, upstream, respond, tool_status=200):
     async def backend(request):
         if request.path == "/mcp":
             return web.json_response(
-                {"jsonrpc": "2.0", "id": 1, "result": {"content": [{"type": "text", "text": "x"}]}}
+                {"jsonrpc": "2.0", "id": 1, "result": {"content": [{"type": "text", "text": "x"}]}},
+                status=tool_status,
             )
         if request.path != PATHS[protocol]:
             return None
@@ -536,6 +539,146 @@ async def test_flag_off_relays_upstream_bytes(running_gateway, protocol, streami
     assert response.status_code == 200 and response.content == raw
     logs = (await client.get("/admin/logs", headers=admin)).json()
     assert "hidden_rounds" not in logs[0] and logs[0]["recall_count"] == 1
+
+
+def carrier(protocol, response, streaming):
+    """The diagnostics object from its one place, and the bytes of the reply without it."""
+    # The tool loop gives each reply an id of its own.
+    data = re.sub(rb"ovgw-[0-9a-f]{32}", b"ovgw", response.content)
+    if not streaming:
+        value = orjson.loads(data)
+        return value.pop(KEY, None), orjson.dumps(value)
+    frames = SSEDecoder().feed(data)
+    # The frame before ``[DONE]``, or the last one.
+    last = -2 if protocol == "chat" else -1
+    event = SSEDecoder.data(frames[last])
+    found = (event["response"] if protocol == "responses" else event).pop(KEY, None)
+    frames[last] = reframe(frames[last], event)
+    return found, b"".join(frames)
+
+
+@pytest.mark.parametrize("protocol", PATHS)
+@pytest.mark.parametrize("streaming", [False, True])
+@pytest.mark.parametrize("tools", [False, True])
+async def test_diagnostics_only_when_enabled_and_asked_for(
+    running_gateway, protocol, streaming, tools
+):
+    app, client, admin, key, _, _ = running_gateway
+    await enable_tools(client, admin, recall=True, gateway_tools=tools, show_tool_calls=False)
+
+    # With tools, every request runs one hidden round before it answers.
+    def respond(number):
+        return native_response(protocol, 1, owned=tools and number % 2 == 1)
+
+    model_backend(app, protocol, streaming, [], [], respond)
+    body = request_body(protocol, streaming)
+    replies = []
+    for enabled, value in [(False, "1"), (True, None), (True, "true"), (True, "1")]:
+        app.state.config.response_diagnostics = enabled
+        headers = {"Authorization": "Bearer " + key["key"]}
+        if value:
+            headers["X-OpenViking-Diagnostics"] = value
+        replies.append(await client.post(PATHS[protocol], headers=headers, json=body))
+    *off, on = replies
+    assert not any(KEY.encode() in reply.content for reply in off)
+    sent = [carrier(protocol, reply, streaming) for reply in replies]
+    found = sent[-1][0]
+    assert sent == [(None, sent[0][1])] * 3 + [(found, sent[0][1])]
+    if not streaming:
+        assert int(on.headers["content-length"]) == len(on.content)
+    assert found["request_id"] == on.headers["x-openviking-request-id"]
+    assert found["context"] == {"applied": True, "recall_count": 1, "recall_reason": "recalled"}
+    assert found["timings_ms"].keys() == {"auth", "read", "route", "prepare", "upstream_ttfb"}
+    assert found["timings_ms"]["prepare"].keys() == {"total", "recall"}
+    assert [call["kind"] for call in found["upstream_calls"]] == ["model", "tool_continuation"][
+        : 1 + tools
+    ]
+    for call in found["upstream_calls"]:
+        assert call["status"] == 200 and call["duration_ms"] > 0
+        # The fake Chat stream reports none.
+        assert ("usage" in call) == (protocol != "chat" or not streaming)
+        assert call["upstream_id"] == protocol and "error" not in call
+    assert [(t["round"], t["name"], t["outcome"]) for t in found["tools"]] == (
+        [(1, "openviking_search", "done")] if tools else []
+    )
+    assert found["degradations"] == []
+
+
+async def test_only_the_reply_holds_tool_content(running_gateway):
+    app, client, admin, key, _, _ = running_gateway
+    app.state.config.response_diagnostics = True
+    await enable_tools(client, admin, recall=True)
+
+    async def backend(request):
+        if request.path == "/api/v1/search/search":
+            entry = {"uri": "viking://user/alice/memories/quartz", "text": "quartz memory"}
+            result = {"entries": [entry], "rendered": "quartz memory"}
+            return web.json_response({"status": "ok", "result": result})
+        if request.path == "/mcp":
+            content = [{"type": "text", "text": "quartz result"}]
+            return web.json_response({"id": 1, "result": {"content": content, "isError": True}})
+        if request.path == PATHS["chat"]:
+            messages = (await request.json())["messages"]
+            assert "quartz memory" in orjson.dumps(messages[0]).decode()
+            if messages[-1]["role"] == "tool":
+                return web.json_response({"error": {"message": "quartz refusal"}}, status=400)
+            value = native_response("chat", 1, owned=True)
+            [call] = value["choices"][0]["message"]["tool_calls"]
+            call["function"]["arguments"] = '{"query":"quartz argument"}'
+            return await reply(request, "chat", value, True)
+
+    app.state.test_backend["handler"] = backend
+    response = await client.post(
+        PATHS["chat"],
+        headers={"Authorization": "Bearer " + key["key"], "X-OpenViking-Diagnostics": "1"},
+        json=request_body("chat", True),
+    )
+    found, _ = carrier("chat", response, True)
+    [record] = (await client.get("/admin/logs", headers=admin)).json()
+    [tool], [entry] = found["tools"], record["tools"]
+    assert tool.pop("arguments") == {"query": "quartz argument"}
+    assert tool.pop("result") == "quartz result"
+    assert tool == entry and entry["reason"] == "tool_error"
+    assert "quartz" not in orjson.dumps([found, record]).decode() and KEY not in record
+    # The record names the provider's host; the client is not told.
+    assert record["upstream_calls"][0]["upstream_host"] == "127.0.0.1"
+    assert "127.0.0.1" not in orjson.dumps(found).decode()
+
+
+@pytest.mark.parametrize("protocol", ["chat", "anthropic", "responses"])
+async def test_diagnostics_stay_out_of_everything_stored(running_gateway, protocol):
+    app, client, admin, key, _, writes = running_gateway
+    app.state.config.response_diagnostics = True
+    await enable_tools(client, admin, recall=True)
+    requests = []
+    model_backend(
+        app,
+        protocol,
+        True,
+        requests,
+        [],
+        lambda number: native_response(protocol, number, owned=number == 1),
+        # A failure whose reason comes with the executor's result.
+        tool_status=503,
+    )
+    headers = {"Authorization": "Bearer " + key["key"], "X-OpenViking-Diagnostics": "1"}
+    body = request_body(protocol, True)
+    response = await client.post(PATHS[protocol], headers=headers, json=body)
+    [tool] = carrier(protocol, response, True)[0]["tools"]
+    assert tool["reason"] == "openviking_http_503" and tool["arguments"] == {"query": "blue"}
+    assert tool["result"] == "Invalid tool arguments or OpenViking operation failed"
+    body[FIELD[protocol]] += [
+        *visible_output(protocol, response, True, lead=None),
+        {"role": "user", "content": "Continue"},
+    ]
+    await client.post(PATHS[protocol], headers=headers, json=body)
+    # The third request carries the tool turn as the replay store kept it.
+    assert len(requests) == 3 and "gateway-1" in orjson.dumps(requests[2]).decode()
+    assert len(writes) == 2
+    stored = orjson.dumps([requests, writes]).decode()
+    assert KEY not in stored and '"reason"' not in stored
+    logs = (await client.get("/admin/logs", headers=admin)).text
+    assert "openviking_search" in logs and "blue" not in logs and "operation failed" not in logs
 
 
 async def test_retry_repeats_the_notice_and_a_continuation_shows_none(running_gateway):

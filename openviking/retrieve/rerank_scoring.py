@@ -5,7 +5,7 @@
 import asyncio
 import math
 from dataclasses import dataclass
-from typing import Any, List, Optional
+from typing import Any, List, Optional, Sequence
 
 from openviking.models.rerank import RerankBase
 from openviking.models.rerank.input import RerankInput, has_content, text_content, truncate_input
@@ -58,7 +58,7 @@ def finite_score(value: Any, default: float = 0.0) -> float:
 async def rerank_scores(
     client: Optional[RerankBase],
     query: RerankInput,
-    documents: List[RerankInput],
+    documents: Sequence[RerankInput],
     fallback_scores: List[float],
     max_input_tokens: int = 0,
 ) -> RerankScores:

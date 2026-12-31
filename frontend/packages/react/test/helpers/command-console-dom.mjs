@@ -42,7 +42,7 @@ export async function mount(props = {}, controlled = true, options = {}) {
     const [value, setValue] = useState(input.value);
     return createElement(
       CommandConsole,
-      controlled ? { ...input, value, onValueChange: setValue } : input,
+      controlled ? { ...input, value, onChange: setValue } : input,
     );
   }
   // StrictMode 会重放 effect 的 setup→cleanup→setup，但不重新调用 DOM
@@ -56,7 +56,7 @@ export async function mount(props = {}, controlled = true, options = {}) {
   };
   const render = async (next = {}) => {
     current = { ...current, ...next };
-    await act(() => root.render(tree(current)));
+    await act(async () => root.render(tree(current)));
   };
   await render();
   return {
@@ -65,7 +65,7 @@ export async function mount(props = {}, controlled = true, options = {}) {
     render,
     input: container.querySelector('textarea'),
     async dispose() {
-      await act(() => root.unmount());
+      await act(async () => root.unmount());
       (hosts[0] ?? container).remove();
     },
   };
@@ -77,11 +77,11 @@ export async function key(input, key, init = {}) {
     cancelable: true,
     ...init,
   });
-  await act(() => input.dispatchEvent(event));
+  await act(async () => input.dispatchEvent(event));
   return event;
 }
 export async function type(input, value) {
-  await act(() => {
+  await act(async () => {
     Object.getOwnPropertyDescriptor(
       dom.window.HTMLTextAreaElement.prototype,
       'value',
@@ -90,7 +90,7 @@ export async function type(input, value) {
   });
 }
 export async function click(button) {
-  await act(() => {
+  await act(async () => {
     button.focus();
     button.click();
   });

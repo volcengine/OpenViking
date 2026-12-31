@@ -53,12 +53,12 @@ test('FileBrowser keeps raw names in the tree and decodes preview labels', async
   const view = await mount(
     h(
       OpenVikingProvider,
-      { fetch, baseURL: 'https://ov.test' },
+      { fetch, baseUrl: 'https://ov.test' },
       h(FileBrowser, {
         rootUri: root,
-        dashboardKinds: [],
-        defaultExpandedUris: [folder],
-        onUriChange: (uri) => selected.push(uri),
+        slots: { dashboard: null },
+        defaultExpansion: { expandedUris: [folder], collapsedUris: [] },
+        onNavigate: ({ uri: uri }) => selected.push(uri),
       }),
     ),
   );

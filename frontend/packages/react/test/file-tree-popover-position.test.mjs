@@ -20,9 +20,11 @@ test('only rows without a popover use native titles', async () => {
         uri: `viking://resources/${type}`,
         name: `${type} name`,
       })),
-      renderRowTooltip: (row) =>
-        row.type === 'directory' ? `Information: ${row.name}` : null,
-      renderRowTrailing: () => createElement('button', null, 'Dashboard'),
+      slots: {
+        rowTooltip: ({ row }) =>
+          row.type === 'directory' ? `Information: ${row.name}` : null,
+        rowTrailing: () => createElement('button', null, 'Dashboard'),
+      },
     }),
   );
   const hover = async (from, to) => {
@@ -59,6 +61,17 @@ test('only rows without a popover use native titles', async () => {
     );
     await hover(label, button);
     assert.equal(row.classList.contains('arco-popover-open'), false);
+    await hover(button, document.body);
+    assert.equal(
+      row.classList.contains('arco-popover-open'),
+      false,
+      'leaving the row directly from its trailing action must keep the popover closed',
+    );
+    await hover(null, label);
+    assert.equal(
+      document.querySelector('.arco-popover')?.textContent,
+      'Information: directory name',
+    );
   } finally {
     await tree.unmount();
   }
@@ -141,7 +154,7 @@ test('a directory popover shows an arrow and only shows a description label when
       depth: 0,
     },
   ];
-  const tree = await mount(createElement(FileTree, { rows, locale: 'zh-CN' }));
+  const tree = await mount(createElement(FileTree, { rows }));
   const description = () =>
     document.querySelector(
       '.ov-file-tree__info-popover .ov-file-tree__info-description',
@@ -160,14 +173,13 @@ test('a directory popover shows an arrow and only shows a description label when
     await tree.render(
       createElement(FileTree, {
         rows,
-        locale: 'zh-CN',
         labels: { info: { field: { description: '目录用途' } } },
       }),
     );
     assert.equal(description(), '目录用途 团队成员共享的知识资料');
 
     await act(() => initI18n('en'));
-    await tree.render(createElement(FileTree, { rows, locale: 'en-US' }));
+    await tree.render(createElement(FileTree, { rows }));
     assert.equal(description(), 'Knowledge shared by team members');
   } finally {
     await tree.unmount();

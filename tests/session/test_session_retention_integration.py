@@ -3,6 +3,7 @@
 
 import asyncio
 import json
+import threading
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from uuid import uuid4
@@ -13,9 +14,9 @@ from openviking.message import Message, TextPart, ToolPart
 from openviking.models.vlm.base import ToolCall, VLMResponse
 from openviking.pyagfs import get_binding_client
 from openviking.pyagfs.exceptions import AGFSIoError
-from openviking.service.task_domain import TaskStatus
-from openviking.service.task_store import PersistentTaskStore
-from openviking.service.task_tracker import TaskTracker, get_task_tracker
+from openviking.service.task.domain import TaskStatus
+from openviking.service.task.store_file import FileTaskWorkStore
+from openviking.service.task.tracker import TaskTracker, get_task_tracker
 from openviking.session import working_memory as wm
 from openviking.session.checkpoints import (
     CheckpointPlanner,
@@ -24,6 +25,10 @@ from openviking.session.checkpoints import (
     CheckpointRequest as _CheckpointRequest,
 )
 from openviking.session.memory.constants import AGENT_EVOLUTION_MEMORY_TYPES
+from openviking.session.retention import (
+    fit_active_messages_to_budget as _orig_fit_active_messages_to_budget,
+)
+from openviking.session.retention import plan_retention as _orig_plan_retention
 from openviking.session.session import Session, _ArchiveSummaryResult
 from openviking.storage.viking_fs import VikingFS
 from openviking_cli.exceptions import InternalError, UnavailableError
@@ -110,6 +115,7 @@ async def test_two_pending_archives_are_visible_independent_of_commit_count(
 
 async def test_session_context_enforces_hard_budget_without_mutating_archive_raw(
     client,
+    monkeypatch,
 ):
     session = client(session_id="session_context_hard_budget_test")
     await session.ensure_exists()
@@ -119,9 +125,19 @@ async def test_session_context_enforces_hard_budget_without_mutating_archive_raw
     session._messages = [live]
     await session._write_to_agfs_async(messages=[live])
 
+    loop_thread, fit_threads = threading.get_ident(), []
+    monkeypatch.setattr(
+        "openviking.session.session.fit_active_messages_to_budget",
+        lambda *a, **kw: (
+            fit_threads.append(threading.get_ident()),
+            _orig_fit_active_messages_to_budget(*a, **kw),
+        )[1],
+    )
+
     context = await session.get_session_context(token_budget=100)
     raw = await session._archives.read_messages(f"{session.uri}/history/archive_001")
 
+    assert fit_threads and loop_thread not in fit_threads
     assert context["estimatedTokens"] <= 100
     assert context["stats"]["activeTokens"] <= 100
     assert raw[0].content == "A" * 4000
@@ -1582,9 +1598,9 @@ async def test_commit_externalizes_tool_outputs_across_the_whole_turn(
 ):
     session = client(session_id="turn_wide_externalization_test")
     await session.ensure_exists()
-    session.add_message("user", [TextPart("inspect all files")])
+    await session.add_message_async("user", [TextPart("inspect all files")])
     for index in range(10):
-        session.add_message(
+        await session.add_message_async(
             "assistant",
             [
                 TextPart(f"step {index}"),
@@ -1614,13 +1630,24 @@ async def test_commit_externalizes_tool_outputs_across_the_whole_turn(
 
 async def test_turn_budget_commit_archives_complete_old_turn_and_keeps_latest_user(
     client,
+    monkeypatch,
 ):
     session = client(session_id="turn_budget_phase1_boundary_test")
     await session.ensure_exists()
-    session.add_message("user", [TextPart("first query")])
-    session.add_message("assistant", [TextPart("first answer")])
-    session.add_message("user", [TextPart("latest query")])
-    session.add_message("assistant", [TextPart("latest answer")])
+    await session.add_message_async("user", [TextPart("first query")])
+    await session.add_message_async("assistant", [TextPart("first answer")])
+    await session.add_message_async("user", [TextPart("latest query")])
+    await session.add_message_async("assistant", [TextPart("latest answer")])
+    assert session.stats.total_tokens == sum(m.estimated_tokens for m in session.messages)
+
+    loop_thread, plan_threads = threading.get_ident(), []
+    monkeypatch.setattr(
+        "openviking.session.session.plan_retention",
+        lambda *a, **kw: (
+            plan_threads.append(threading.get_ident()),
+            _orig_plan_retention(*a, **kw),
+        )[1],
+    )
 
     result = await session.commit_async(
         retention_mode="turn_budget",
@@ -1634,6 +1661,7 @@ async def test_turn_budget_commit_archives_complete_old_turn_and_keeps_latest_us
     )
     archived = await session._archives.read_messages(result["archive_uri"])
 
+    assert plan_threads and loop_thread not in plan_threads
     assert [message.content for message in archived] == ["first query", "first answer"]
     assert [message.content for message in session.messages] == ["latest query", "latest answer"]
     assert result["estimated_active_tokens"] > 0
@@ -1645,7 +1673,7 @@ async def test_concurrent_stale_session_instances_use_one_authoritative_phase1_s
 ):
     session_a = client(session_id="multi_worker_phase1_snapshot_test")
     await session_a.ensure_exists()
-    session_a.add_message("user", [TextPart("only once")])
+    await session_a.add_message_async("user", [TextPart("only once")])
     session_b = client(session_id=session_a.session_id)
     await session_b.load()
     disabled_policy = {
@@ -1673,8 +1701,8 @@ async def test_concurrent_stale_workers_append_without_losing_messages(
     await session_b.load()
 
     await asyncio.gather(
-        asyncio.to_thread(session_a.add_message, "user", [TextPart("from worker a")]),
-        asyncio.to_thread(session_b.add_message, "user", [TextPart("from worker b")]),
+        session_a.add_message_async("user", [TextPart("from worker a")]),
+        session_b.add_message_async("user", [TextPart("from worker b")]),
     )
 
     fresh = client(session_id=session_a.session_id)
@@ -1746,7 +1774,7 @@ async def test_add_waits_for_commit_root_rewrite_and_remains_live(
 ):
     committing = client(session_id="add_during_commit_lock_test")
     await committing.ensure_exists()
-    committing.add_message("user", [TextPart("archive me")])
+    await committing.add_message_async("user", [TextPart("archive me")])
     adding = client(session_id=committing.session_id)
     await adding.load()
     commit_inside_rewrite = asyncio.Event()
@@ -1776,7 +1804,7 @@ async def test_add_waits_for_commit_root_rewrite_and_remains_live(
     commit_task = asyncio.create_task(committing.commit_async(memory_policy=disabled_policy))
     await commit_inside_rewrite.wait()
     add_task = asyncio.create_task(
-        asyncio.to_thread(adding.add_message, "assistant", [TextPart("keep me live")])
+        adding.add_message_async("assistant", [TextPart("keep me live")])
     )
     await asyncio.sleep(0.05)
     assert not add_task.done()
@@ -1799,7 +1827,7 @@ async def test_queue_enqueue_failure_keeps_published_archive_and_fails_task(
 ):
     session = client(session_id="queue_enqueue_failure_recovery_test")
     await session.ensure_exists()
-    session.add_message("user", [TextPart("do not lose me")])
+    await session.add_message_async("user", [TextPart("do not lose me")])
 
     class FailingQueueManager:
         async def enqueue(self, _queue_name, data, *, group_key):
@@ -1839,8 +1867,8 @@ async def test_phase1_root_rewrite_failure_marks_orphan_archive_failed(
 ):
     session = client(session_id="phase1_root_failure_recovery_test")
     await session.ensure_exists()
-    session.add_message("user", [TextPart("archive candidate")])
-    session.add_message("assistant", [TextPart("retained tail")])
+    await session.add_message_async("user", [TextPart("archive candidate")])
+    await session.add_message_async("assistant", [TextPart("retained tail")])
     original_write = session._write_to_agfs_async
 
     async def write_then_fail(messages, *, lease_ref=None):
@@ -1878,8 +1906,8 @@ async def test_commit_publication_failure_does_not_block_following_archive(tmp_p
     agfs.mount("localfs", "/local", {"local_dir": str(tmp_path)})
     agfs.mount("queuefs", "/queue", {"backend": "memory"})
     fs = VikingFS(agfs=agfs)
-    tracker = TaskTracker(PersistentTaskStore(agfs))
-    monkeypatch.setattr("openviking.service.task_tracker._instance", tracker)
+    tracker = TaskTracker(FileTaskWorkStore(agfs))
+    monkeypatch.setattr("openviking.service.task.tracker._instance", tracker)
     monkeypatch.setattr("openviking.session.session._enabled_memory_types", lambda: set())
     from openviking.storage.queuefs.queue_manager import QueueManager
 
@@ -2040,7 +2068,7 @@ async def test_stale_worker_uses_lock_snapshot_memory_policy_for_queue_message(
     stale_session = client(session_id="stale_memory_policy_snapshot_test")
     await stale_session.ensure_exists()
     stale_session._agent_evolution_enabled_provider = lambda: False
-    stale_session.add_message("user", [TextPart("archive with persisted policy")])
+    await stale_session.add_message_async("user", [TextPart("archive with persisted policy")])
     updater = client(session_id=stale_session.session_id)
     await updater.load()
     updater.meta.memory_policy = {

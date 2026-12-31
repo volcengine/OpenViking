@@ -31,7 +31,7 @@ def postgres_connection_options(
     if missing:
         raise ValueError(f"PostgreSQL {context} requires: {', '.join(missing)}")
     try:
-        maxsize = int(values.get("maxsize", 10))
+        maxsize = int(values.get("maxsize", 32))
         port = int(values.get("port", 5432))
         timeout = int(values.get("connect_timeout", 10))
     except (TypeError, ValueError) as exc:

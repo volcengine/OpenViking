@@ -150,6 +150,8 @@ pub trait CommitIndexStore: Send + Sync {
     async fn purge_commits(&self, account: &str, oids: &[String]) -> Result<(), SnapshotLogError>;
     /// Discard indexed history before rebuilding the branch.
     async fn clear_branch(&self, account: &str, branch: &str) -> Result<(), SnapshotLogError>;
+    /// Remove the commit, path-history and generation rows of a deleted account.
+    async fn remove_account(&self, account: &str) -> Result<(), SnapshotLogError>;
 }
 
 // Bind markers and transaction syntax vary by backend. Keep the queries and row checks shared.
@@ -302,6 +304,18 @@ macro_rules! impl_commit_index {
                     .bind(branch)
                     .execute(&self.pool)
                     .await?;
+                Ok(())
+            }
+
+            async fn remove_account(&self, account: &str) -> Result<(), SnapshotLogError> {
+                let account_filter = concat!(" WHERE service_name=", $p1, " AND account=", $p2);
+                for table in ["snapshot_log", "snapshot_commit", "snapshot_log_generation"] {
+                    sqlx::query(&format!("DELETE FROM {table}{account_filter}"))
+                        .bind(&self.service_name)
+                        .bind(account)
+                        .execute(&self.pool)
+                        .await?;
+                }
                 Ok(())
             }
         }

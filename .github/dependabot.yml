@@ -21,3 +21,16 @@ updates:
     ignore:
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
+
+  # Rust 依赖更新（workspace 根 Cargo.toml，含 aes-gcm/hkdf/sha2 等加密依赖）
+  - package-ecosystem: "cargo"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    labels:
+      - "dependencies"
+      - "rust"
+    # 与 pip 一致：忽略主要版本更新，避免破坏性变更
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]

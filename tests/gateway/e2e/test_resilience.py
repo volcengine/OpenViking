@@ -146,7 +146,7 @@ async def lane(name):
                 if name == "short":
                     response = await client.get(base + "/health")
                 else:
-                    response = await client.post(base + "/gateway/v1/chat/completions", headers=headers,
+                    response = await client.post(base + "/context/v1/chat/completions", headers=headers,
                         json={"model":"mock", "messages":[{"role":"user","content":str(i)}]})
                 await response.read()
                 assert response.status == 200, response.status
@@ -175,7 +175,7 @@ async def keepalive():
             await asyncio.sleep(6)
 async def long_stream():
     async with aiohttp.ClientSession() as client:
-        async with client.post(base + "/gateway/v1/chat/completions", headers=headers,
+        async with client.post(base + "/context/v1/chat/completions", headers=headers,
             json={"model":"mock-long","stream":True,"messages":[{"role":"user","content":"long rollout"}]}) as r:
             assert r.status == 200
             body = await r.text()
@@ -382,8 +382,20 @@ def test_07_restart_without_aof_loses_capture_document_but_recreates_key(harness
     harness.kubectl("scale", "statefulset/redis", "--replicas=1")
     harness.kubectl("rollout", "status", "statefulset/redis", "--timeout=90s")
     assert harness.redis("DBSIZE") == "0"
-    chat(harness, pod, "fresh-after-restart", [{"role": "user", "content": "recreated credential"}])
-    assert credential_keys(harness, "key-a") and not document(harness, capture)
+
+    def credential_recovered():
+        # A quick Redis restart can finish inside the process credential cache's
+        # two-second TTL. A request after expiry must recreate the database record.
+        chat(
+            harness,
+            pod,
+            "fresh-after-restart",
+            [{"role": "user", "content": "recreated credential"}],
+        )
+        return credential_keys(harness, "key-a")
+
+    wait_for(credential_recovered, timeout=10)
+    assert not document(harness, capture)
     assert all(
         all(c["restartCount"] == 0 for c in p["status"]["containerStatuses"])
         for p in harness.pod_objects()
@@ -439,7 +451,7 @@ def test_11_sse_heartbeats_preserve_actual_client_parsers(harness):
     with ThreadPoolExecutor(max_workers=2) as executor:
         plain = executor.submit(read_stream, harness, pod, "mock-silent", "heartbeat-raw")
         encoded = executor.submit(read_stream, harness, pod, "mock-silent-gzip", "heartbeat-gzip")
-        result = asyncio.run(probe(harness.url(pod) + "/gateway", "key-a"))
+        result = asyncio.run(probe(harness.url(pod) + "/context", "key-a"))
         (harness.directory / "sdk-probe.json").write_text(json.dumps(result, indent=2))
         assert result["passed"], result
         plain, encoded = plain.result(), encoded.result()
@@ -460,7 +472,7 @@ def test_11_sse_heartbeats_preserve_actual_client_parsers(harness):
     harness.redeploy({"upstream_timeout_seconds": 5})
     try:
         pod = harness.pods()[0]
-        stalled = asyncio.run(stall_probe(harness.url(pod) + "/gateway", "key-a"))
+        stalled = asyncio.run(stall_probe(harness.url(pod) + "/context", "key-a"))
         (harness.directory / "sdk-stall-probe.json").write_text(json.dumps(stalled, indent=2))
         assert stalled["passed"], stalled
         hung = harness.request(

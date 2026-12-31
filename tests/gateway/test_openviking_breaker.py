@@ -89,10 +89,10 @@ async def test_circuit_opens_after_consecutive_unanswered_calls_and_closes_on_a_
 
 async def test_circuits_are_per_account(viking):
     viking, override = viking
-    status = [429]
+    status = [503]
     calls = answer(override, status)
     for _ in range(2):
-        with pytest.raises(VikingError, match="openviking_http_429"):
+        with pytest.raises(VikingError, match="openviking_http_503"):
             await call(viking, "tenant")
     with pytest.raises(VikingError, match="openviking_circuit_open"):
         await call(viking, "tenant")
@@ -103,8 +103,9 @@ async def test_circuits_are_per_account(viking):
     assert len(calls) == 4
 
 
-@pytest.mark.parametrize("status", [401, 402, 403, 404, 409])
-async def test_refusals_and_not_found_do_not_open_the_circuit(viking, status):
+# A 429 is one backend's or key's rate limit, not an outage.
+@pytest.mark.parametrize("status", [401, 402, 403, 404, 409, 429])
+async def test_refusals_rate_limits_and_not_found_do_not_open_the_circuit(viking, status):
     viking, override = viking
     calls = answer(override, [status])
     for _ in range(4):
@@ -158,7 +159,7 @@ async def test_open_circuit_skips_identity_recall_profile_and_tools(tmp_path, ga
         assert app.state.viking.breaker.open_count() == 1
         seen.clear()
         app.state.viking.tools_cache.clear()
-        app.state.viking.last_tools = None
+        app.state.viking.last_tools.clear()
         response = await post(client, headers)
         assert response.status_code == 200, response.text
         assert seen == []
@@ -349,3 +350,34 @@ async def test_first_confirmation_keeps_its_own_timeout_without_a_budget(
         response = await post(client, {"Authorization": "Bearer new-key"})
     assert response.status_code == 503 and response.json()["reason"] == "openviking_timeout"
     assert waits == [5]
+
+
+async def test_circuits_follow_the_trusted_resource(tmp_path, gateway_backend):
+    config = {"openviking_breaker_failures": 1, "trusted_host_headers": True}
+    async with serve_gateway(tmp_path, gateway_backend, config) as gateway:
+        app, client, _, issued, _, _ = gateway
+        checks = []
+
+        async def handler(request):
+            if is_openviking_call(request) and request.path == "/health":
+                checks.append(request.path)
+                return web.json_response({}, status=503)
+
+        app.state.test_backend["handler"] = handler
+        app.state.viking.identities.clear()
+
+        def headers(resource):
+            return {
+                "Authorization": "Bearer " + issued["key"],
+                "X-OpenViking-Resource-Id": resource,
+            }
+
+        # Each resource's identity check goes unanswered and opens only its own circuit.
+        for resource in ("library-a", "library-b"):
+            checks.clear()
+            assert (await post(client, headers(resource))).status_code == 200
+            assert checks == ["/health"]
+        assert set(app.state.viking.breaker.circuits) == {"library-a", "library-b"}
+        checks.clear()
+        assert (await post(client, headers("library-a"))).status_code == 200
+        assert checks == []

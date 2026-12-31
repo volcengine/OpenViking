@@ -32,7 +32,7 @@ test('an acknowledged reply recovered from persisted events replaces its live pa
         };
       },
     },
-    { persist: false },
+    { persistenceDisabled: true },
   );
   const stop = controller.start();
   try {

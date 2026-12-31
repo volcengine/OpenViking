@@ -1,13 +1,15 @@
 import { i18next } from '../../i18n/instance.js';
 import { Button } from '@arco-design/web-react';
 
-function AgentConnectSkeleton() {
+function AgentConnectSkeleton({ embedded }: { embedded: boolean }) {
   return (
     <div aria-hidden="true">
-      <div className="ov-agent-connect__header">
-        <span className="ov-agent-connect__placeholder ov-agent-connect__placeholder--title" />
-        <span className="ov-agent-connect__placeholder ov-agent-connect__placeholder--tabs" />
-      </div>
+      {!embedded && (
+        <div className="ov-agent-connect__header">
+          <span className="ov-agent-connect__placeholder ov-agent-connect__placeholder--title" />
+          <span className="ov-agent-connect__placeholder ov-agent-connect__placeholder--tabs" />
+        </div>
+      )}
       <div className="ov-agent-connect__layout">
         <ul className="ov-agent-connect__list ov-agent-connect__placeholder-list">
           {Array.from({ length: 6 }, (_, index) => (
@@ -32,12 +34,14 @@ function AgentConnectSkeleton() {
 export function AgentConnectLoadState({
   loading,
   onRetry,
+  embedded = false,
 }: {
   loading: boolean;
   onRetry: () => void;
+  embedded?: boolean;
 }) {
   return (
-    <div className="ov-agent-connect__canvas">
+    <div className={embedded ? undefined : 'ov-agent-connect__canvas'}>
       {loading ? (
         <>
           <span role="status" className="ov-agent-connect__loading-label">
@@ -46,7 +50,7 @@ export function AgentConnectLoadState({
               '正在加载 Agent 接入指南…',
             )}
           </span>
-          <AgentConnectSkeleton />
+          <AgentConnectSkeleton embedded={embedded} />
         </>
       ) : (
         <div className="ov-agent-connect__load-error">

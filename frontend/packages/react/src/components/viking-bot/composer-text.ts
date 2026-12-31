@@ -1,6 +1,9 @@
 import { useImperativeHandle, type Ref } from 'react';
 import type { VikingBotComposerRef } from './types.js';
-import type { RichTextValue, SenderInstance } from '@ark-design/ui/sender';
+import type {
+  RichTextValue,
+  SenderInstance,
+} from '@openviking/agentic-ui/sender';
 import { useEffect, type RefObject } from 'react';
 
 /** Plain text excludes attachment/tag values, matching the controlled draft. */
@@ -18,8 +21,12 @@ export const toPlainText = (content: RichTextValue[]): string =>
 export function toRichText(text: string): RichTextValue[] {
   const content: RichTextValue[] = [];
   text.split('\n').forEach((line, index) => {
-    if (index) content.push({ type: 'hardBreak' });
-    if (line) content.push({ type: 'text', text: line });
+    if (index) {
+      content.push({ type: 'hardBreak' });
+    }
+    if (line) {
+      content.push({ type: 'text', text: line });
+    }
   });
   return content;
 }
@@ -51,7 +58,9 @@ export function useSyncComposerValue(
 ) {
   useEffect(() => {
     const current = toPlainText(sender.current?.getValue() ?? []);
-    if (current === value) return;
+    if (current === value) {
+      return;
+    }
     writeComposerText(sender.current, value, writing);
   }, [sender, value, writing]);
 }
@@ -61,7 +70,9 @@ export function composerCaret(
   sender: SenderInstance | null,
 ): number | undefined {
   const editor = sender?.getEditor();
-  if (!editor?.state.selection.empty) return undefined;
+  if (!editor?.state.selection.empty) {
+    return undefined;
+  }
   const { doc, selection } = editor.state;
   return doc.textBetween(0, selection.from, '\n', '\n').length;
 }
@@ -71,15 +82,10 @@ export function useComposerHandle(
   senderRef: React.RefObject<SenderInstance | null>,
   value: string,
   setText: (text: string) => void,
-  reportFiles: (files: readonly File[]) => void,
-  remaining: number,
 ) {
   useImperativeHandle(ref, () => ({
     setText,
     appendText: (text: string) => setText(`${value}${text}`),
-    addFiles: (files: readonly File[]) => reportFiles(files),
-    isAttachmentLimitReached: () => remaining === 0,
-    clear: () => setText(''),
     focus: () => senderRef.current?.getEditor()?.commands.focus('end'),
   }));
 }

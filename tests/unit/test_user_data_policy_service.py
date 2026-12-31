@@ -50,6 +50,10 @@ class _FakeAGFS:
         self.calls = []
         self.contexts = []
 
+    async def read_async(self, path, offset=0, size=-1, stream=False, *, ctx=None):
+        del offset, size, stream
+        return self.read(path, ctx=ctx)
+
     def read(self, path, ctx=None):
         self.calls.append(path)
         self.contexts.append(ctx)
@@ -264,6 +268,7 @@ async def test_frozen_reads_fail_closed_without_affecting_global_policy():
 
 
 async def test_freeze_management_invalidates_cached_and_inflight_snapshots():
+    from openviking.server.account_stores.models import FrozenFileChange
     from openviking.server.api_keys.key_mgr import APIKeyManager
 
     entered, release = asyncio.Event(), asyncio.Event()
@@ -298,6 +303,11 @@ async def test_freeze_management_invalidates_cached_and_inflight_snapshots():
         await service.ensure_file_changes_allowed(list(frozen), _ctx())
     await manager.set_frozen_file("acct", "alice", "resources/keep.md", False)
     await service.ensure_file_changes_allowed(list(frozen), _ctx())
+    stored["paths"] = frozen
+    store.set_frozen_files = AsyncMock()
+    await manager.set_frozen_files("acct", [FrozenFileChange("alice", "resources/keep.md", True)])
+    with pytest.raises(PermissionDeniedError):
+        await service.ensure_file_changes_allowed(list(frozen), _ctx())
 
 
 async def test_verified_deletion_authorizes_only_its_owner_and_restores_protection():

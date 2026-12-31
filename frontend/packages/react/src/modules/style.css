@@ -1,4 +1,5 @@
 @import '../theme.css';
 @import './file-browser/style.css';
+@import './experience-dashboard/style.css';
 @import './console/style.css';
 @import './scope-cascade/style.css';

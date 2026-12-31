@@ -233,6 +233,9 @@ def _sdk_kind(error: BaseException) -> tuple[ModelErrorKind, str] | None:
             "InternalServerError": ModelErrorKind.TRANSIENT_SERVICE_ERROR,
         }
         kind = _kind_from_code(error)
+        if kind is None and _status_code(error) == 400 and _body(error).get("code") == 20015:
+            # SiliconFlow reports oversized inputs as HTTP 400 with integer code 20015 (#4676).
+            kind = ModelErrorKind.INPUT_TOO_LARGE
         if kind is None and _status_code(error) == 500:
             # llama.cpp reports inputs above its physical batch capacity as
             # HTTP 500 without a business code. Retrying the same input cannot help.
@@ -279,7 +282,12 @@ def _sdk_kind(error: BaseException) -> tuple[ModelErrorKind, str] | None:
             "ServiceUnavailableError": ModelErrorKind.TRANSIENT_SERVICE_ERROR,
             "InternalServerError": ModelErrorKind.TRANSIENT_SERVICE_ERROR,
         }
-        return _kind_from_code(error) or class_kinds.get(name, ModelErrorKind.UNKNOWN), provider
+        kind = (
+            _kind_from_code(error)
+            or class_kinds.get(name)
+            or _kind_from_status(_status_code(error))
+        )
+        return kind or ModelErrorKind.UNKNOWN, provider
 
     if module.startswith("google.genai"):
         kind = _kind_from_code(error)
@@ -432,6 +440,20 @@ _TRANSIENT_KINDS: frozenset[str] = frozenset(
         ModelErrorKind.TRANSIENT_NETWORK_ERROR.value,
     ]
 )
+
+
+# Canonical API error code for non-transient ModelErrorKind values.
+MODEL_ERROR_KIND_TO_CODE: dict[ModelErrorKind, str] = {
+    ModelErrorKind.AUTHENTICATION_ERROR: "UNAUTHENTICATED",
+    ModelErrorKind.PERMISSION_DENIED: "PERMISSION_DENIED",
+    ModelErrorKind.QUOTA_EXHAUSTED: "RESOURCE_EXHAUSTED",
+    ModelErrorKind.RATE_LIMIT_ERROR: "RESOURCE_EXHAUSTED",
+    ModelErrorKind.MODEL_NOT_FOUND: "NOT_FOUND",
+    ModelErrorKind.UNSUPPORTED: "INVALID_ARGUMENT",
+    ModelErrorKind.INVALID_REQUEST: "INVALID_ARGUMENT",
+    ModelErrorKind.INPUT_TOO_LARGE: "INVALID_ARGUMENT",
+    ModelErrorKind.CONTENT_SAFETY: "INVALID_ARGUMENT",
+}
 
 
 def brief_for(error_type: str | None) -> str | None:

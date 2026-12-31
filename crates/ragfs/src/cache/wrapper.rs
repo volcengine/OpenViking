@@ -2,9 +2,7 @@
 
 use super::envelope::QueryCacheEnvelope;
 use super::CacheMetrics;
-use crate::cache_runtime::{
-    CacheError, CacheResult, CacheRuntime, ScriptRequest, ScriptValue,
-};
+use crate::cache_runtime::{CacheError, CacheResult, CacheRuntime, ScriptRequest, ScriptValue};
 use crate::core::filesystem::{apply_read_dir_options, normalize_prefix_path};
 use crate::core::internal_names::is_hidden_internal_name;
 use crate::core::{
@@ -27,6 +25,8 @@ use tracing::warn;
 use uuid::Uuid;
 use xxhash_rust::xxh3::xxh3_128;
 
+// V2 retains millisecond modification times; V1 payloads only stored seconds.
+const QUERY_CACHE_FORMAT_VERSION: u32 = 2;
 const QUERY_INDEX_GC_TRIGGER_THRESHOLD: u64 = 64;
 const UNLINK_MAX_RETRIES: u32 = 3;
 const UNLINK_RETRY_BASE_MS: u64 = 10;
@@ -480,12 +480,33 @@ impl CachedFileSystem {
 
     /// Schedule asynchronous invalidation for one changed path.
     fn spawn_path_invalidation(&self, path: &str) {
+        self.spawn_invalidation(path, false);
+    }
+
+    /// Schedule invalidation after one or more ancestor directories may have
+    /// been created. In addition to the normal path invalidation, every
+    /// ancestor directory's read_dir bucket must be cleared so new children
+    /// become visible to cached listings.
+    fn spawn_parent_dirs_invalidation(&self, path: &str) {
+        self.spawn_invalidation(path, true);
+    }
+
+    fn spawn_invalidation(&self, path: &str, include_ancestor_read_dirs: bool) {
         if is_encryption_temp_path(path) {
             return;
         }
         self.note_query_index_change();
         let mut keys = Vec::new();
         self.collect_path_change_buckets(path, &mut keys);
+        if include_ancestor_read_dirs {
+            let normalized = normalize_path(path);
+            let parent = parent_path(&normalized);
+            for scope in ancestor_scopes(&parent) {
+                if scope != parent {
+                    keys.push(query_bucket_key(&self.service_name, &scope, "read_dir"));
+                }
+            }
+        }
         self.spawn_bucket_invalidation(keys, path);
     }
 
@@ -643,7 +664,10 @@ impl CachedFileSystem {
     }
 
     fn query_index_key(&self) -> String {
-        format!("{{{}}}:ov:cacheidx:v1", self.service_name)
+        format!(
+            "{{{}}}:ov:cacheidx:v{QUERY_CACHE_FORMAT_VERSION}",
+            self.service_name
+        )
     }
 }
 
@@ -658,6 +682,27 @@ impl FileSystem for CachedFileSystem {
     async fn mkdir(&self, path: &str, mode: u32) -> Result<()> {
         self.backend.mkdir(path, mode).await?;
         self.spawn_path_invalidation(path);
+        Ok(())
+    }
+
+    async fn ensure_parent_dirs(&self, path: &str, mode: u32) -> Result<()> {
+        let normalized = normalize_path(path);
+        if normalized == "/" {
+            return Ok(());
+        }
+        if is_internal_cache_path(&normalized) {
+            return self.backend.ensure_parent_dirs(path, mode).await;
+        }
+        let parent = parent_path(&normalized);
+        if parent == "/" {
+            return Ok(());
+        }
+        // Fast path: an already cached parent stat avoids touching the backend.
+        if self.stat(&parent).await.is_ok() {
+            return Ok(());
+        }
+        self.backend.ensure_parent_dirs(path, mode).await?;
+        self.spawn_parent_dirs_invalidation(path);
         Ok(())
     }
 
@@ -682,6 +727,21 @@ impl FileSystem for CachedFileSystem {
 
     async fn write(&self, path: &str, data: &[u8], offset: u64, flags: WriteFlag) -> Result<u64> {
         let written = self.backend.write(path, data, offset, flags).await?;
+        self.spawn_path_invalidation(path);
+        Ok(written)
+    }
+
+    async fn write_owned(
+        &self,
+        path: &str,
+        data: bytes::Bytes,
+        offset: u64,
+        flags: WriteFlag,
+    ) -> Result<u64> {
+        let written = self
+            .backend
+            .write_owned(path, data, offset, flags)
+            .await?;
         self.spawn_path_invalidation(path);
         Ok(written)
     }
@@ -736,6 +796,9 @@ impl FileSystem for CachedFileSystem {
     }
 
     async fn stat(&self, path: &str) -> Result<FileInfo> {
+        if crate::core::context::FsContextView::current().bypass_cache() {
+            return self.backend.stat(path).await;
+        }
         let normalized = normalize_path(path);
         if is_internal_cache_path(&normalized) {
             return self.backend.stat(path).await;
@@ -796,6 +859,15 @@ impl FileSystem for CachedFileSystem {
         if is_internal_cache_path(&normalized) {
             return self.backend.grep(path, pattern, options).await;
         }
+        // A temporarily unreadable candidate must not cache an empty grep result.
+        if crate::core::grep::is_candidate_scan() || !options.content_callbacks.is_empty() {
+            let mut result = self.backend.grep(path, pattern, options).await?;
+            result
+                .matches
+                .retain(|entry| !is_internal_entry_path(&entry.file));
+            result.count = result.matches.len();
+            return Ok(result);
+        }
 
         let (request, query_hash) = match canonical_query_request(json!({
             "path": normalized.as_str(),
@@ -807,6 +879,7 @@ impl FileSystem for CachedFileSystem {
             "level_limit": options.level_limit,
             "before_context": options.before_context,
             "after_context": options.after_context,
+            "files_with_matches": options.files_with_matches,
         })) {
             Ok(request) => request,
             Err(_) => {
@@ -1006,7 +1079,7 @@ fn current_time_ms() -> u64 {
 fn query_bucket_key(service_name: &str, path: &str, op: &str) -> String {
     let normalized = normalize_path(path);
     format!(
-        "{{{}}}:ov:cache:v1:{}:{}",
+        "{{{}}}:ov:cache:v{QUERY_CACHE_FORMAT_VERSION}:{}:{}",
         service_name,
         encode_path_key(&normalized),
         op
@@ -1017,10 +1090,13 @@ fn query_bucket_key(service_name: &str, path: &str, op: &str) -> String {
 fn query_descendant_pattern(service_name: &str, path: &str) -> String {
     let normalized = normalize_path(path);
     if normalized == "/" {
-        return format!("{{{}}}:ov:cache:v1:*", service_name);
+        return format!(
+            "{{{}}}:ov:cache:v{QUERY_CACHE_FORMAT_VERSION}:*",
+            service_name
+        );
     }
     format!(
-        "{{{}}}:ov:cache:v1:{}/*:*",
+        "{{{}}}:ov:cache:v{QUERY_CACHE_FORMAT_VERSION}:{}/*:*",
         service_name,
         encode_path_key(&normalized)
     )

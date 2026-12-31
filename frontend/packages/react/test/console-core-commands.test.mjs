@@ -26,7 +26,11 @@ test('the five quick commands use scoped native requests and command-specific re
       ]);
       return ok(responses[calls.length - 1]);
     },
-    { taskService: { getTask: async (id) => ({ id, status: 'pending' }) } },
+    {
+      tasks: {
+        service: { getTask: async (id) => ({ id, status: 'pending' }) },
+      },
+    },
   );
   try {
     await host.execute('ov add-resource https://example.com/notes.md');
@@ -132,10 +136,16 @@ test('the five quick commands use scoped native requests and command-specific re
       '/gateway/api/v1/compile',
       { compile_name: '研发-Wiki' },
     ]);
+    await host.execute('ov compile --compile-name "research summary"');
+    assert.equal(host.records.at(-1).dataset.status, 'success');
+    assert.deepEqual(calls.at(-1), [
+      '/gateway/api/v1/compile',
+      { compile_name: 'research_summary' },
+    ]);
     for (const command of [
       'ov compile --from viking://resources/notes',
       'ov compile --compile-name demo-wiki --from viking://resources/notes',
-      'ov compile --compile-name "invalid name"',
+      'ov compile --compile-name "日报\t"',
       `ov compile --compile-name ${'a'.repeat(32)}汉`,
       'ov compile create --compile-name demo-wiki --from viking://resources/notes --to viking://resources/wiki',
       `ov compile create --compile-name demo-wiki --from ${root} --to viking://resources/wiki --skill ${compileSkill} --args '[]'`,
@@ -143,7 +153,7 @@ test('the five quick commands use scoped native requests and command-specific re
       await host.execute(command);
       assert.equal(host.records.at(-1).dataset.status, 'error', command);
     }
-    assert.equal(calls.length, 10);
+    assert.equal(calls.length, 11);
   } finally {
     await host.dispose();
   }

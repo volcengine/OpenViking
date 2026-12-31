@@ -9,7 +9,7 @@ import pytest
 from openviking.observability.events import get_event_bus
 from openviking.observability.reporting import runtime
 from openviking.server.identity import RequestContext, Role
-from openviking.service.task_work_index import bind_task_context
+from openviking.service.task.work_index import bind_task_context
 from openviking.storage.resource_target import AgfsResourceTarget
 from openviking.storage.viking_fs import VikingFS
 from openviking_cli.session.user_id import UserIdentifier

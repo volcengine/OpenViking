@@ -71,12 +71,12 @@ export function toHeaders(layer: OvIdentityLayer): Record<string, string> {
 }
 
 /**
- * 解析客户端级配置。`baseURL` 缺省为空字符串，表示浏览器同源请求。
+ * 解析客户端级配置。`baseUrl` 缺省为空字符串，表示浏览器同源请求。
  *
  * 身份层由调用方求值后传入：函数形式的身份字段每次请求只应求值一次，父层配置
  * 与请求覆盖必须复用同一份结果，否则会重复刷新凭证并可能发出旧值。
  *
- * Resolves client-level configuration. A missing `baseURL` is an empty string,
+ * Resolves client-level configuration. A missing `baseUrl` is an empty string,
  * meaning a same-origin browser request.
  *
  * The caller passes an already-evaluated identity layer: a function-form
@@ -89,7 +89,7 @@ export function resolveClientOptions(
   identity: OvIdentityLayer,
 ): OvResolvedOptions {
   return {
-    baseURL: options.baseURL ?? '',
+    baseUrl: options.baseUrl ?? '',
     credentials: options.credentials ?? 'include',
     headers: toHeaders(identity),
     signal: options.signal,
@@ -97,11 +97,11 @@ export function resolveClientOptions(
 }
 
 /**
- * 在已解析的客户端配置上叠加一次请求的覆盖。`baseURL` 传空字符串表示同源，
+ * 在已解析的客户端配置上叠加一次请求的覆盖。`baseUrl` 传空字符串表示同源，
  * 只有 `undefined` 才继承。
  *
  * Applies one request's override on top of resolved client configuration. An
- * empty `baseURL` means same origin; only `undefined` inherits.
+ * empty `baseUrl` means same origin; only `undefined` inherits.
  */
 export function resolveRequestOptions(
   local: OvRequestOptions | undefined,
@@ -121,7 +121,7 @@ export function resolveRequestOptions(
   }
 
   return {
-    baseURL: local?.baseURL ?? parent.baseURL,
+    baseUrl: local?.baseUrl ?? parent.baseUrl,
     credentials: parent.credentials,
     headers,
     signal: local?.signal ?? parent.signal,
@@ -136,8 +136,8 @@ export function resolveRequestOptions(
  * `/gateway/ov` plus `/api/v1/fs/ls` yields `/gateway/ov/api/v1/fs/ls`, and a
  * leading `/` in the path never drops the prefix.
  */
-export function joinUrl(baseURL: string, path: string): string {
-  const prefix = baseURL.replace(/\/+$/, '');
+export function joinUrl(baseUrl: string, path: string): string {
+  const prefix = baseUrl.replace(/\/+$/, '');
   return `${prefix}${path.startsWith('/') ? path : `/${path}`}`;
 }
 
@@ -183,7 +183,7 @@ export type OvIdentityConfig = Partial<
 
 /** Provider 已解析的配置，供嵌套 Provider 继续继承。 */
 export interface OvProviderBase {
-  baseURL?: string;
+  baseUrl?: string;
   credentials?: RequestCredentials;
   signal?: AbortSignal;
   /** 传输层覆盖。内层未声明时继承外层，否则内层会丢掉外层的自定义 fetch。 */
@@ -210,7 +210,7 @@ export function mergeProviderConfig(
   if (local.resourceId !== undefined) declared.resourceId = local.resourceId;
 
   return {
-    baseURL: local.baseURL ?? inherited?.baseURL,
+    baseUrl: local.baseUrl ?? inherited?.baseUrl,
     credentials: local.credentials ?? inherited?.credentials,
     signal: local.signal ?? inherited?.signal,
     fetch: local.fetch ?? inherited?.fetch,

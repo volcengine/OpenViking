@@ -1,12 +1,40 @@
 export default {
+  hostedAddress: '服务地址：{{address}}',
+  showAddress: '显示服务地址',
+  hideAddress: '隐藏服务地址',
+  productName: 'OpenViking',
+  connectTitle: '连接 OpenViking',
+  connectDescription: '使用 API 密钥连接火山服务或你自己部署的 OpenViking。',
+  connectDescriptionDev: '开发模式无需 API Key，可直接连接本地服务进入工作台。',
+  connectDescriptionTrusted:
+    '可信模式使用服务端 Root API Key 连接，并按所选空间与用户身份访问数据。',
+  devNoKeyHint:
+    '已识别开发（dev）模式，无需填写 API Key，可直接连接；如需指定非默认空间或用户，可展开下方高级选项。',
+  trustedKeyLabel: 'Root API Key',
+  trustedKeyPlaceholder: '请输入服务端的 Root API Key',
+  trustedControlVerified:
+    '已识别可信（trusted）模式，Root API Key 已生效，在下方选择空间和用户即可进入。',
+  unsupportedLdapMode:
+    '该服务启用了 LDAP 认证，当前 Web Studio 仅支持 api_key、trusted 和 dev 模式，暂不支持 LDAP 登录。',
+  unsupportedOidcMode:
+    '该服务启用了 OIDC 认证，当前 Web Studio 仅支持 api_key、trusted 和 dev 模式，暂不支持 OIDC 登录。',
+  privateDeployment: '私有化部署',
+  hostedService: '火山服务',
+  addressPlaceholder: '如：http://your-server:1933',
+  keyPlaceholder: '请输入 OpenViking API 密钥',
+  connectAndEnter: '连接并进入',
+  teamTagline: '让每位成员的 Agent 都能接上团队进度',
+  showKey: '显示 API Key',
+  hideKey: '隐藏 API Key',
+
   directoryOptions: '选择其他数据身份（高级）',
   rootSetupTitle: '开始使用工作台',
   rootSetupDescription:
-    'Root Key 用于管理服务，不能直接访问用户数据。当前 Account：{{account}}。创建使用身份后，可在凭据结果中进入工作台；团队成员的身份不会自动替换你的工作台身份。',
+    'Root Key 用于管理服务，不能直接访问用户数据。当前 Account：{{account}}。创建使用身份后，可在密钥弹窗中选择以该身份登录；团队成员的身份不会自动替换你的工作台身份。',
   rootSetupCreate: '创建使用身份',
   rootSetupExisting: '配置已有 User Key',
   verifyDirectoryHint:
-    '可选。需要额外的管理权限时填写。Account Admin 管理本 Account，Root 管理服务与所有 Account。',
+    '日常访问可留空。仅在需要额外管理权限时填写。账号管理员可管理所属账号，Root 可管理服务和所有账号。',
   loadDirectory: '加载 Account 和 User',
   directoryHint: '使用 Root 或 Admin API Key 浏览可选身份。',
   directoryControlRequired:
@@ -18,6 +46,8 @@ export default {
     'Admin Key 仅可选择所属 Account 中的用户。访问数据还需填写该用户的 API Key。',
   directoryKeyHint:
     '选择身份不会自动授予数据权限。请填写对应的 User API Key；留空则仅进入账号管理。',
+  directoryTrustedHint:
+    '可信模式将复用已验证的 Root API Key 访问所选空间与用户，无需填写个人 User API Key。',
   directoryIdentityMismatch:
     '此 User API Key 属于其他账号或用户，请输入所选身份对应的密钥。',
 
@@ -62,9 +92,9 @@ export default {
   healthRequestFailed: '检查服务健康状态时失败：',
   dataRequestFailed: '检查记忆访问权限时失败：',
   enter: '进入 Studio',
-  keyLabel: 'API Key',
+  keyLabel: '连接 API 密钥',
   keyHelp:
-    '可填写 User、Account Admin 或 Root Key，验证后自动识别权限和身份。开发模式无需填写。',
+    '查看个人数据，请填写用户或账号管理员密钥。Root 密钥可用于管理服务，不能直接访问用户数据。验证后会自动识别身份和角色。',
   hostedKeyHelp: '填写火山服务的用户 API Key，以访问当前用户的记忆。',
   advanced: '开源高级连接配置（选填）',
   loadUsers: '读取此账号的用户',

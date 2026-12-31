@@ -1,11 +1,12 @@
 import { Select } from '@arco-design/web-react';
+import { MiddleEllipsisPath } from '../../components/middle-ellipsis-path/index.js';
 
 import type { ReactNode } from 'react';
 import { useCallback, useState } from 'react';
 import type { OvClient, OvRequestOptions } from '../../client/types.js';
 import { IllustratedEmpty } from '../../shared/empty-state/illustrated-empty.js';
 import { PreviewQueryState } from './preview-query-state.js';
-import { useDashboardQuery } from './use-dashboard-query.js';
+import { useDashboardQuery } from '../../shared/dashboard/use-dashboard-query.js';
 import { readHistoryFiles } from './preview-history-files.js';
 import { PreviewHistoryFile } from './preview-history-file.js';
 import type { PreviewWorkflowProps } from './preview-workflow-types.js';
@@ -67,17 +68,20 @@ export function PreviewHistory(props: PreviewHistoryProps) {
               <div className="ov-file-history__file-navigation">
                 <Select
                   aria-label={text.selectFile}
-                  value={file ? file : undefined}
+                  unmountOnExit
+                  value={file}
                   disabled={!files.data?.length}
-                  onChange={(value: unknown) =>
-                    setSelectedFile(
-                      typeof value === 'string' ? value : undefined,
-                    )
+                  onChange={(uri) => setSelectedFile(uri as string | undefined)}
+                  renderFormat={() =>
+                    file ? <MiddleEllipsisPath text={file} /> : null
                   }
                 >
                   {files.data?.map((uri) => (
-                    <Select.Option key={uri} value={uri}>
-                      {uri}
+                    <Select.Option key={uri} value={uri} aria-label={uri}>
+                      <MiddleEllipsisPath
+                        text={uri}
+                        tooltip={{ position: 'right' }}
+                      />
                     </Select.Option>
                   ))}
                 </Select>

@@ -63,7 +63,7 @@ test('a verified historical card can be answered after switching sessions or rem
     );
     return null;
   }
-  const select = (id) => act(async () => props.sessions.onSelect(id));
+  const select = (id) => act(async () => props.sessions.onActiveChange(id));
   const app = await mount(h(Host));
   try {
     await select('completed');
@@ -125,7 +125,8 @@ for (const initial of ['interrupted', 'complete']) {
     }
     const send = () =>
       act(async () => props.onSend({ text: 'Create a wiki', attachments: [] }));
-    const select = () => act(async () => props.sessions.onSelect('session'));
+    const select = () =>
+      act(async () => props.sessions.onActiveChange('session'));
     const app = await mount(h(Host));
     try {
       await send();

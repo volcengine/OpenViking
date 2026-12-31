@@ -113,8 +113,8 @@ class _SyncMixin:
 
         async def default_is_changed(root_file: str, target_file: str) -> bool:
             try:
-                current_stat = await self.stat(root_file, ctx=ctx, skip_count=True)
-                target_stat = await self.stat(target_file, ctx=ctx, skip_count=True)
+                current_stat = await self.stat_raw(root_file, ctx=ctx)
+                target_stat = await self.stat_raw(target_file, ctx=ctx)
                 current_size = current_stat.get("size") if isinstance(current_stat, dict) else None
                 target_size = target_stat.get("size") if isinstance(target_stat, dict) else None
                 if (

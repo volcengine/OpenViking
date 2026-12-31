@@ -7,9 +7,9 @@ import { mount, ok } from './helpers/console-dom.mjs';
 const member = 'workbench:staging:library-a:member-a';
 const otherMember = 'workbench:staging:library-a:member-b';
 const prefix = 'openviking.console.command-history.v3:';
-const props = (commandHistoryKey) => ({
+const props = (historyKey) => ({
   modes: ['command'],
-  commandHistoryKey,
+  commandOptions: { historyKey },
 });
 const listedCommands = () =>
   [...document.querySelectorAll('.ov-console__history-command')].map(

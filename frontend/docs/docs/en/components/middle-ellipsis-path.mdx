@@ -1,0 +1,36 @@
+# MiddleEllipsisPath
+
+Displays long paths such as `viking://` URIs inside narrow containers. As available width shrinks, directories immediately before the leaf segment collapse first while keeping the prefix and leaf visible. Hovering or focusing a truncated path reveals the full value; copying and navigation continue using the original path.
+
+## Interactive demo
+
+Drag the width slider to see segment-by-segment collapsing, and switch the `tooltip` option to test built-in popover behavior.
+
+```tsx file="../../_demos/middle-ellipsis-path-basic.tsx" preview
+
+```
+
+## Import and stylesheet
+
+```tsx
+import { MiddleEllipsisPath } from '@openviking/react/components/middle-ellipsis-path';
+import '@openviking/react/components/middle-ellipsis-path/style.css';
+```
+
+## API
+
+### MiddleEllipsisPath
+
+| Property  | Description                                                                                                                                                                              | Type                                          | Default  |
+| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- | -------- |
+| text      | Full path string; collapsing affects display only                                                                                                                                        | `string`                                      | Required |
+| focusable | Allow keyboard Tab focus to reveal the tooltip when truncated                                                                                                                            | `boolean`                                     | `false`  |
+| tooltip   | Tooltip config when collapsed; pass `false` to suppress the built-in tooltip when a parent already renders one, or `{ content?, position? }` to customize (defaults: `text` and `'top'`) | `boolean \| MiddleEllipsisPathTooltipOptions` | `true`   |
+| className | Additional CSS class                                                                                                                                                                     | `string`                                      | -        |
+
+### MiddleEllipsisPathTooltipOptions
+
+| Property | Description                           | Type                                            | Default |
+| -------- | ------------------------------------- | ----------------------------------------------- | ------- |
+| content  | Custom tooltip content when collapsed | `string`                                        | `text`  |
+| position | Tooltip placement                     | `'top' \| 'bottom' \| 'left' \| 'right' \| ...` | `'top'` |

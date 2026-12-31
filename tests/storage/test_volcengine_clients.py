@@ -2,32 +2,29 @@ from types import SimpleNamespace
 
 import pytest
 import requests
-from volcengine.base.Request import Request
 
 from openviking.storage.errors import ConnectionError
 from openviking.storage.vectordb.collection.collection import Collection
-from openviking.storage.vectordb.collection.volcengine_api_key_collection import (
-    VolcengineApiKeyCollection,
-)
-from openviking.storage.vectordb.collection.volcengine_clients import (
+from openviking.storage.vectordb.collection.vikingdb_clients import (
     ClientForConsoleApi,
     ClientForDataApi,
     ClientForDataApiWithApiKey,
 )
-from openviking.storage.vectordb.collection.volcengine_collection import VolcengineCollection
+from openviking.storage.vectordb.collection.vikingdb_collection import (
+    VikingDBCollection,
+    get_or_create_volcengine_collection,
+)
 from openviking.storage.vectordb_adapters.base import VIKINGDB_STRING_FIELD_BYTE_LIMIT
 from openviking.storage.vectordb_adapters.local_adapter import LocalCollectionAdapter
-from openviking.storage.vectordb_adapters.vikingdb_private_adapter import (
-    VikingDBPrivateCollectionAdapter,
-)
-from openviking.storage.vectordb_adapters.volcengine_adapter import VolcengineCollectionAdapter
+from openviking.storage.vectordb_adapters.vikingdb_adapter import VikingDBCollectionAdapter
 from openviking_cli.utils.config.vectordb_config import (
     VectorDBBackendConfig,
     VolcengineConfig,
 )
 
 
-def test_console_client_prepare_request_includes_session_token():
+def test_console_client_carries_session_token_and_host():
+    """Construction keeps host resolution and the STS token for signing."""
     client = ClientForConsoleApi(
         "test-ak",
         "test-sk",
@@ -35,14 +32,8 @@ def test_console_client_prepare_request_includes_session_token():
         session_token="test-session-token",
     )
 
-    request = client.prepare_request(
-        "POST",
-        params={"Action": "ListVikingdbCollection", "Version": "2025-06-09"},
-        data={"PageNumber": 1, "PageSize": 10},
-    )
-
-    assert request.headers["X-Security-Token"] == "test-session-token"
-    assert "Authorization" in request.headers
+    assert client.host == "vikingdb.cn-beijing.volcengineapi.com"
+    assert client.session_token == "test-session-token"
 
 
 @pytest.mark.parametrize(
@@ -54,15 +45,13 @@ def test_adapter_routes_management_and_data_calls_to_separate_hosts(
     captured = []
 
     def console_request(client, method, req_params=None, req_body=None):
-        request = client.prepare_request(method, params=req_params, data=req_body)
-        captured.append(("console", request.host, request.headers["X-Security-Token"]))
+        captured.append(("console", client.host, client.session_token))
         return SimpleNamespace(
             status_code=200, json=lambda: {"Result": {"CollectionName": "context"}}
         )
 
     def data_request(client, method, path, req_params=None, req_body=None):
-        request = client.prepare_request(method, path, params=req_params, data=req_body)
-        captured.append(("data", request.host, request.headers["X-Security-Token"]))
+        captured.append(("data", client.host, client.session_token))
         return SimpleNamespace(status_code=200, json=lambda: {"result": {}})
 
     monkeypatch.setattr(ClientForConsoleApi, "do_req", console_request)
@@ -84,7 +73,7 @@ def test_adapter_routes_management_and_data_calls_to_separate_hosts(
             },
         }
     )
-    adapter = VolcengineCollectionAdapter.from_config(config)
+    adapter = VikingDBCollectionAdapter.from_config(config)
     assert adapter.collection_exists()
     adapter.get_collection().fetch_data(["test-record"])
     console = (
@@ -107,10 +96,6 @@ def test_adapter_routes_management_and_data_calls_to_separate_hosts(
     "custom_console,custom_data", [(False, False), (True, False), (False, True), (True, True)]
 )
 def test_collection_creation_keeps_both_custom_hosts(monkeypatch, custom_console, custom_data):
-    from openviking.storage.vectordb.collection.volcengine_collection import (
-        get_or_create_volcengine_collection,
-    )
-
     hosts = []
 
     def console_request(client, method, req_params=None, req_body=None):
@@ -154,135 +139,61 @@ def test_collection_creation_keeps_both_custom_hosts(monkeypatch, custom_console
     ]
 
 
-def test_console_client_do_req_uses_signed_query_params(monkeypatch):
-    captured = {}
+def test_clients_keep_one_pooled_native_client_across_calls(monkeypatch):
+    """Each client owns one native HttpClient instance that serves every request."""
+    seen_clients = []
 
-    def fake_request(**kwargs):
-        captured.update(kwargs)
-        return object()
+    class _RecordingHttpClient:
+        def request(self, **kwargs):
+            seen_clients.append(self)
+            return SimpleNamespace(status_code=200, json=lambda: {"result": {}})
 
-    def fake_prepare_request(self, method, params=None, data=None):
-        request = Request()
-        request.method = method
-        request.path = "/"
-        request.body = '{"PageNumber": 1, "PageSize": 10}'
-        request.headers = {"Authorization": "signed-auth"}
-        request.query = {
-            "Action": "ListVikingdbCollection",
-            "Version": "2025-06-09",
-            "X-Date": "20260405T091640Z",
-            "X-Signature": "signed",
-        }
-        return request
-
-    monkeypatch.setattr(ClientForConsoleApi, "prepare_request", fake_prepare_request)
-
-    client = ClientForConsoleApi("test-ak", "test-sk", "cn-beijing")
-    monkeypatch.setattr(client._session, "request", fake_request)
-    client.do_req(
-        "POST",
-        req_params={"Action": "ListVikingdbCollection", "Version": "2025-06-09"},
-        req_body={"PageNumber": 1, "PageSize": 10},
+    monkeypatch.setattr(
+        "openviking.storage.vectordb.collection.vikingdb_clients.HttpClient",
+        _RecordingHttpClient,
     )
-
-    assert captured["params"]["X-Date"] == "20260405T091640Z"
-    assert captured["params"]["X-Signature"] == "signed"
-
-
-def test_data_client_do_req_uses_signed_query_params(monkeypatch):
-    captured = {}
-
-    def fake_request(**kwargs):
-        captured.update(kwargs)
-        return object()
-
-    def fake_prepare_request(self, method, path, params=None, data=None):
-        request = Request()
-        request.method = method
-        request.path = path
-        request.body = '{"project": "default"}'
-        request.headers = {"Authorization": "signed-auth"}
-        request.query = {
-            "Action": "Search",
-            "Version": "2025-06-09",
-            "X-Date": "20260405T091640Z",
-            "X-Signature": "signed",
-        }
-        return request
-
-    monkeypatch.setattr(ClientForDataApi, "prepare_request", fake_prepare_request)
-
-    client = ClientForDataApi("test-ak", "test-sk", "cn-beijing")
-    monkeypatch.setattr(client._session, "request", fake_request)
-    client.do_req(
-        "POST",
-        "/api/vikingdb/data/search/vector",
-        req_params={"Action": "Search", "Version": "2025-06-09"},
-        req_body={"project": "default"},
-    )
-
-    assert captured["params"]["X-Date"] == "20260405T091640Z"
-    assert captured["params"]["X-Signature"] == "signed"
-
-
-def test_clients_keep_pooled_session_reused_across_calls(monkeypatch):
-    """Each client owns one keep-alive session that serves every request."""
-    from requests.adapters import HTTPAdapter
-
-    for client in (
-        ClientForConsoleApi("test-ak", "test-sk", "cn-beijing"),
-        ClientForDataApi("test-ak", "test-sk", "cn-beijing"),
-        ClientForDataApiWithApiKey(
-            api_key="vk-test-token",
-            host="api-vikingdb.vikingdb.cn-beijing.volces.com",
-        ),
-    ):
-        adapter = client._session.get_adapter("https://example.com")
-        assert isinstance(adapter, HTTPAdapter)
-        # HTTP and HTTPS share the same pooled adapter instance.
-        assert client._session.get_adapter("http://example.com") is adapter
-
-    seen_sessions = []
-
-    def fake_prepare_request(self, *args, **kwargs):
-        request = Request()
-        request.method = "POST"
-        request.path = "/api/vikingdb/data/search/vector"
-        request.body = "{}"
-        request.headers = {}
-        request.query = {}
-        return request
-
-    def fake_request(self, **kwargs):
-        seen_sessions.append(self)
-        return object()
-
-    monkeypatch.setattr(ClientForDataApi, "prepare_request", fake_prepare_request)
-    monkeypatch.setattr(requests.Session, "request", fake_request)
 
     client = ClientForDataApi("test-ak", "test-sk", "cn-beijing")
     client.do_req("POST", "/api/vikingdb/data/search/vector")
     client.do_req("POST", "/api/vikingdb/data/search/vector")
 
-    assert len(seen_sessions) == 2
-    assert seen_sessions[0] is seen_sessions[1] is client._session
+    assert len(seen_clients) == 2
+    assert seen_clients[0] is seen_clients[1] is client._client
 
 
-def test_data_api_key_client_prepare_request_sets_bearer_auth():
-    client = ClientForDataApiWithApiKey(
-        api_key="vk-test-token",
-        host="api-vikingdb.vikingdb.cn-beijing.volces.com",
+def test_data_client_prepare_request_signs_without_sending():
+    """The embedders' async path signs through the same native signer as do_req."""
+    client = ClientForDataApi(
+        "test-ak",
+        "test-sk",
+        "ap-southeast-1",
+        session_token="test-session-token",
     )
 
     request = client.prepare_request(
-        "POST",
-        "/api/vikingdb/data/search/vector",
-        data={"project": "default"},
+        "POST", "/api/vikingdb/embedding", data={"data": [{"text": "hello"}]}
     )
 
-    assert request.headers["Authorization"] == "Bearer vk-test-token"
-    assert request.headers["Host"] == "api-vikingdb.vikingdb.cn-beijing.volces.com"
-    assert request.path == "/api/vikingdb/data/search/vector"
+    assert (request.method, request.host, request.path) == (
+        "POST",
+        "api-vikingdb.vikingdb.ap-southeast-1.volces.com",
+        "/api/vikingdb/embedding",
+    )
+    assert request.body == '{"data": [{"text": "hello"}]}'
+    assert request.headers["X-Security-Token"] == "test-session-token"
+    assert request.headers["Authorization"].startswith("HMAC-SHA256 Credential=test-ak/")
+    assert "/ap-southeast-1/vikingdb/request, " in request.headers["Authorization"]
+    assert request.headers["User-Agent"] == client._user_agent
+
+
+def test_data_api_key_client_keeps_host_and_token():
+    client = ClientForDataApiWithApiKey(
+        api_key="vk-test-token",
+        host="api-vikingdb.vikingdb.cn-beijing.volces.com/",
+    )
+
+    assert client.api_key == "vk-test-token"
+    assert client.host == "api-vikingdb.vikingdb.cn-beijing.volces.com"
 
 
 def test_volcengine_adapter_preserves_session_token_from_config():
@@ -297,7 +208,7 @@ def test_volcengine_adapter_preserves_session_token_from_config():
         ),
     )
 
-    adapter = VolcengineCollectionAdapter.from_config(config)
+    adapter = VikingDBCollectionAdapter.from_config(config)
 
     assert adapter._config()["SessionToken"] == "test-session-token"
 
@@ -313,7 +224,7 @@ def test_volcengine_adapter_supports_api_key_mode_from_config():
         ),
     )
 
-    adapter = VolcengineCollectionAdapter.from_config(config)
+    adapter = VikingDBCollectionAdapter.from_config(config)
 
     assert adapter.mode == "volcengine"
     assert adapter.collection_name == "context"
@@ -338,7 +249,7 @@ def test_volcengine_collection_get_meta_data_returns_empty_on_signature_error(mo
                 }
             }
 
-    collection = VolcengineCollection(
+    collection = VikingDBCollection.from_volcengine(
         ak="test-ak",
         sk="test-sk",
         region="cn-beijing",
@@ -360,7 +271,7 @@ def test_volcengine_collection_get_meta_data_raises_in_strict_mode(monkeypatch):
         def json():
             return {"ResponseMetadata": {"Error": {"Code": "InternalError"}}}
 
-    collection = VolcengineCollection(
+    collection = VikingDBCollection.from_volcengine(
         ak="test-ak",
         sk="test-sk",
         region="cn-beijing",
@@ -390,7 +301,7 @@ def test_volcengine_collection_get_meta_data_returns_empty_on_collection_not_fou
                 }
             }
 
-    collection = VolcengineCollection(
+    collection = VikingDBCollection.from_volcengine(
         ak="test-ak",
         sk="test-sk",
         region="cn-beijing",
@@ -401,55 +312,16 @@ def test_volcengine_collection_get_meta_data_returns_empty_on_collection_not_fou
     assert collection.get_meta_data() == {}
 
 
-def test_volcengine_collection_update_data_posts_to_update_endpoint(monkeypatch):
-    captured = {}
-
-    class _Response:
-        status_code = 200
-
-        @staticmethod
-        def json():
-            return {"result": {"updated": 1}}
-
-    collection = VolcengineCollection(
-        ak="test-ak",
-        sk="test-sk",
-        region="cn-beijing",
-        meta_data={"ProjectName": "default", "CollectionName": "context"},
-    )
-
-    def _fake_do_req(method, path=None, req_params=None, req_body=None):
-        captured["method"] = method
-        captured["path"] = path
-        captured["req_params"] = req_params
-        captured["req_body"] = req_body
-        return _Response()
-
-    monkeypatch.setattr(collection.data_client, "do_req", _fake_do_req)
-
-    result = collection.update_data([{"id": "doc-1", "name": "updated"}])
-
-    assert result == {"updated": 1}
-    assert captured["method"] == "POST"
-    assert captured["path"] == "/api/vikingdb/data/update"
-    assert captured["req_body"] == {
-        "project": "default",
-        "collection_name": "context",
-        "data": [{"id": "doc-1", "name": "updated"}],
-        "ignore_unknown_fields": True,
-    }
-
-
 @pytest.mark.parametrize("failure_path", ["/search/scalar", "/delete"])
 @pytest.mark.parametrize("response_kind", [429, 500, "invalid_json", "success"])
 def test_volcengine_delete_propagates_request_failures(monkeypatch, failure_path, response_kind):
-    collection = VolcengineCollection(
+    collection = VikingDBCollection.from_volcengine(
         ak="test-ak",
         sk="test-sk",
         region="cn-beijing",
         meta_data={"ProjectName": "default", "CollectionName": "context"},
     )
-    adapter = VolcengineCollectionAdapter.from_config(
+    adapter = VikingDBCollectionAdapter.from_config(
         VectorDBBackendConfig(
             backend="volcengine",
             name="context",
@@ -490,7 +362,7 @@ def test_volcengine_delete_propagates_request_failures(monkeypatch, failure_path
             assert deleted_ids == []
 
 
-def test_volcengine_collection_update_data_sanitizes_uri_fields(monkeypatch):
+def test_volcengine_collection_upsert_data_sanitizes_uri_fields(monkeypatch):
     captured = {}
 
     class _Response:
@@ -498,9 +370,9 @@ def test_volcengine_collection_update_data_sanitizes_uri_fields(monkeypatch):
 
         @staticmethod
         def json():
-            return {"result": {"updated": 1}}
+            return {"result": {}}
 
-    collection = VolcengineCollection(
+    collection = VikingDBCollection.from_volcengine(
         ak="test-ak",
         sk="test-sk",
         region="cn-beijing",
@@ -515,15 +387,49 @@ def test_volcengine_collection_update_data_sanitizes_uri_fields(monkeypatch):
 
     monkeypatch.setattr(collection.data_client, "do_req", _fake_do_req)
 
-    collection.update_data(
-        [{"id": "doc-1", "uri": "viking://resources/demo", "parent_uri": "viking://resources"}]
+    adapter = VikingDBCollectionAdapter.from_config(
+        VectorDBBackendConfig(
+            backend="volcengine",
+            name="context",
+            volcengine=VolcengineConfig(ak="test-ak", sk="test-sk", region="cn-beijing"),
+        )
+    )
+    adapter._collection = Collection(collection)
+    nested_json = {
+        "uri": "https://example.com/a/",
+        "parent_uri": "viking://keep/me",
+        "op": "range",
+        "field": "created_at",
+        "empty": {},
+        "nil": None,
+        "items": [1, None, {}],
+    }
+    adapter.upsert(
+        [
+            {
+                "id": "doc-1",
+                "uri": "viking://resources/demo",
+                "parent_uri": "viking://resources",
+                "metadata": nested_json,
+                "cleared": {},
+            }
+        ]
     )
 
-    assert captured["path"] == "/api/vikingdb/data/update"
+    assert captured["path"] == "/api/vikingdb/data/upsert"
     assert captured["req_body"] == {
         "project": "default",
         "collection_name": "context",
-        "data": [{"id": "doc-1", "uri": "/resources/demo", "parent_uri": "/resources"}],
+        "data": [
+            {
+                "id": "doc-1",
+                "uri": "/resources/demo",
+                "parent_uri": "/resources",
+                "metadata": nested_json,
+                "cleared": {},
+            }
+        ],
+        "ttl": 0,
         "ignore_unknown_fields": True,
     }
 
@@ -544,7 +450,7 @@ def test_volcengine_query_preserves_time_filters_and_applies_decay(monkeypatch):
                 }
             }
 
-    collection = VolcengineCollection(
+    collection = VikingDBCollection.from_volcengine(
         ak="test-ak",
         sk="test-sk",
         region="cn-beijing",
@@ -558,7 +464,7 @@ def test_volcengine_query_preserves_time_filters_and_applies_decay(monkeypatch):
 
     monkeypatch.setattr(collection.data_client, "do_req", _fake_do_req)
 
-    adapter = VolcengineCollectionAdapter.from_config(
+    adapter = VikingDBCollectionAdapter.from_config(
         VectorDBBackendConfig(
             backend="volcengine",
             name="context",
@@ -647,7 +553,7 @@ def test_volcengine_collection_date_time_filter_is_idempotent(monkeypatch):
         def json():
             return {"result": {"data": []}}
 
-    collection = VolcengineCollection(
+    collection = VikingDBCollection.from_volcengine(
         ak="test-ak",
         sk="test-sk",
         region="cn-beijing",
@@ -678,213 +584,22 @@ def test_volcengine_collection_date_time_filter_is_idempotent(monkeypatch):
         "gte": "2026-08-10T00:00:00+00:00",
     }
 
-
-def test_volcengine_api_key_collection_update_data_posts_to_update_endpoint(monkeypatch):
-    captured = {}
-
-    class _Response:
-        status_code = 200
-
-        @staticmethod
-        def json():
-            return {"result": {"updated": 1}}
-
-    from openviking.storage.vectordb.collection.volcengine_api_key_collection import (
-        VolcengineApiKeyCollection,
-    )
-
-    collection = VolcengineApiKeyCollection(
-        api_key="vk-test-token",
-        region="cn-beijing",
-        meta_data={"ProjectName": "default", "CollectionName": "context", "IndexName": "default"},
-    )
-
-    def _fake_do_req(method, req_path=None, req_params=None, req_body=None):
-        captured["method"] = method
-        captured["path"] = req_path
-        captured["req_params"] = req_params
-        captured["req_body"] = req_body
-        return _Response()
-
-    monkeypatch.setattr(collection.data_client, "do_req", _fake_do_req)
-
-    result = collection.update_data([{"id": "doc-1", "name": "updated"}])
-
-    assert result == {"updated": 1}
-    assert captured["method"] == "POST"
-    assert captured["path"] == "/api/vikingdb/data/update"
-    assert captured["req_body"] == {
-        "project": "default",
-        "collection_name": "context",
-        "data": [{"id": "doc-1", "name": "updated"}],
-        "ignore_unknown_fields": True,
-    }
-
-
-def test_volcengine_api_key_collection_update_data_sanitizes_uri_fields(monkeypatch):
-    captured = {}
-
-    class _Response:
-        status_code = 200
-
-        @staticmethod
-        def json():
-            return {"result": {"updated": 1}}
-
-    from openviking.storage.vectordb.collection.volcengine_api_key_collection import (
-        VolcengineApiKeyCollection,
-    )
-
-    collection = VolcengineApiKeyCollection(
-        api_key="vk-test-token",
-        region="cn-beijing",
-        meta_data={"ProjectName": "default", "CollectionName": "context", "IndexName": "default"},
-    )
-
-    def _fake_do_req(method, req_path=None, req_params=None, req_body=None):
-        captured["path"] = req_path
-        captured["req_body"] = req_body
-        return _Response()
-
-    monkeypatch.setattr(collection.data_client, "do_req", _fake_do_req)
-
-    collection.update_data(
-        [{"id": "doc-1", "uri": "viking://resources/demo", "parent_uri": "viking://resources"}]
-    )
-
-    assert captured["path"] == "/api/vikingdb/data/update"
-    assert captured["req_body"] == {
-        "project": "default",
-        "collection_name": "context",
-        "data": [{"id": "doc-1", "uri": "/resources/demo", "parent_uri": "/resources"}],
-        "ignore_unknown_fields": True,
-    }
-
-
-def test_volcengine_api_key_collection_uses_date_time_filter_operator(monkeypatch):
-    captured = {}
-
-    class _Response:
-        status_code = 200
-
-        @staticmethod
-        def json():
-            return {"result": {"agg": {"_total": 1}}}
-
-    from openviking.storage.vectordb.collection.volcengine_api_key_collection import (
-        VolcengineApiKeyCollection,
-    )
-
-    collection = VolcengineApiKeyCollection(
-        api_key="vk-test-token",
-        region="cn-beijing",
-        meta_data={"ProjectName": "default", "CollectionName": "context", "IndexName": "default"},
-    )
-
-    def _fake_do_req(method, req_path=None, req_params=None, req_body=None):
-        captured["path"] = req_path
-        captured["req_body"] = req_body
-        return _Response()
-
-    monkeypatch.setattr(collection.data_client, "do_req", _fake_do_req)
-
-    # Both date_time fields (created_at, updated_at) must be normalized to
-    # time_range, while numeric range nodes are left untouched.
-    collection.aggregate_data(
+    # Empty filter dicts and compound filters emptied by URI sanitization must be omitted.
+    collection.aggregate_data(index_name="default", filters={})
+    assert "filter" not in captured["req_body"]
+    collection.search_by_random(
         index_name="default",
-        filters={
-            "op": "and",
-            "conds": [
-                {
-                    "op": "range",
-                    "field": "created_at",
-                    "gte": "2026-08-10T00:00:00+00:00",
-                    "lt": "2026-08-11T00:00:00+00:00",
-                },
-                {
-                    "op": "range",
-                    "field": "updated_at",
-                    "gte": "2026-08-10T00:00:00+00:00",
-                },
-                {"op": "range", "field": "level", "gte": 1},
-            ],
-        },
+        filters={"op": "and", "conds": [{"op": "must", "field": "uri", "conds": [""]}]},
     )
-
-    assert captured["path"] == "/api/vikingdb/data/agg"
-    assert captured["req_body"]["filter"] == {
-        "op": "and",
-        "conds": [
-            {
-                "op": "time_range",
-                "field": "created_at",
-                "gte": "2026-08-10T00:00:00+00:00",
-                "lt": "2026-08-11T00:00:00+00:00",
-            },
-            {
-                "op": "time_range",
-                "field": "updated_at",
-                "gte": "2026-08-10T00:00:00+00:00",
-            },
-            {"op": "range", "field": "level", "gte": 1},
-        ],
-    }
+    assert "filter" not in captured["req_body"]
 
 
-def test_volcengine_api_key_collection_date_time_filter_is_idempotent(monkeypatch):
-    captured = {}
-
-    class _Response:
-        status_code = 200
-
-        @staticmethod
-        def json():
-            return {"result": {"data": []}}
-
-    from openviking.storage.vectordb.collection.volcengine_api_key_collection import (
-        VolcengineApiKeyCollection,
-    )
-
-    collection = VolcengineApiKeyCollection(
-        api_key="vk-test-token",
-        region="cn-beijing",
-        meta_data={"ProjectName": "default", "CollectionName": "context", "IndexName": "default"},
-    )
-
-    def _fake_do_req(method, req_path=None, req_params=None, req_body=None):
-        captured["req_body"] = req_body
-        return _Response()
-
-    monkeypatch.setattr(collection.data_client, "do_req", _fake_do_req)
-
-    # Filters already emitted as time_range (e.g. from merge_time_filter) must
-    # pass through unchanged.
-    collection.search_by_scalar(
-        index_name="default",
-        field="created_at",
-        filters={
-            "op": "time_range",
-            "field": "updated_at",
-            "gte": "2026-08-10T00:00:00+00:00",
-        },
-    )
-
-    assert captured["req_body"]["filter"] == {
-        "op": "time_range",
-        "field": "updated_at",
-        "gte": "2026-08-10T00:00:00+00:00",
-    }
-
-
-@pytest.mark.parametrize("operation", ["upsert", "update_data"])
-def test_volcengine_adapter_truncates_abstract_at_remote_string_limit(operation):
-    adapter = VolcengineCollectionAdapter(
+def test_volcengine_adapter_truncates_abstract_at_remote_string_limit():
+    adapter = VikingDBCollectionAdapter(
+        mode="volcengine",
         ak="test-ak",
         sk="test-sk",
         region="cn-beijing",
-        session_token=None,
-        api_key=None,
-        host=None,
         project_name="default",
         collection_name="context",
         index_name="default",
@@ -896,14 +611,10 @@ def test_volcengine_adapter_truncates_abstract_at_remote_string_limit(operation)
             captured["data"] = data_list
             return None
 
-        def update_data(self, data_list):
-            captured["data"] = data_list
-            return {"updated": 1, "primary_keys": ["doc-1"]}
-
     adapter._collection = _Collection()
     abstract = "a" * (VIKINGDB_STRING_FIELD_BYTE_LIMIT - 3) + "你好"
 
-    getattr(adapter, operation)([{"id": "doc-1", "abstract": abstract}])
+    adapter.upsert([{"id": "doc-1", "abstract": abstract}])
 
     stored = captured["data"][0]["abstract"]
     assert len(stored.encode("utf-8")) <= VIKINGDB_STRING_FIELD_BYTE_LIMIT
@@ -911,8 +622,9 @@ def test_volcengine_adapter_truncates_abstract_at_remote_string_limit(operation)
     assert stored.endswith("你")
 
 
-def test_private_vikingdb_update_normalizes_remote_fields():
-    adapter = VikingDBPrivateCollectionAdapter(
+def test_private_vikingdb_upsert_normalizes_remote_fields():
+    adapter = VikingDBCollectionAdapter(
+        mode="vikingdb",
         host="unused.invalid",
         headers=None,
         project_name="default",
@@ -922,12 +634,12 @@ def test_private_vikingdb_update_normalizes_remote_fields():
     captured = {}
 
     class _Collection:
-        def update_data(self, data_list):
+        def upsert_data(self, data_list, ttl=0):
             captured["data"] = data_list
-            return {"updated": 1, "primary_keys": ["doc-1"]}
+            return None
 
     adapter._collection = _Collection()
-    result = adapter.update_data(
+    result = adapter.upsert(
         [
             {
                 "id": "doc-1",
@@ -954,38 +666,7 @@ def test_local_adapter_does_not_apply_remote_abstract_limit():
     assert normalized["abstract"] == abstract
 
 
-@pytest.mark.parametrize(
-    ("response", "expected_ids"),
-    [
-        ({"updated": 2, "primary_keys": ["stored-2", "stored-1"]}, ["stored-2", "stored-1"]),
-        ({"updated": 2, "ids": ["stored-1", "stored-2"]}, ["stored-1", "stored-2"]),
-        ({"updated": 2}, ["doc-1", "doc-2"]),
-        ({"updated": 2, "ids": "invalid", "primary_keys": "invalid"}, ["doc-1", "doc-2"]),
-        ({"updated": 0}, []),
-        ({"status": "ok"}, []),
-    ],
-    ids=["primary-keys", "ids", "count-only", "malformed-ids", "zero-updates", "no-update-count"],
-)
-def test_volcengine_adapter_update_data_returns_updated_ids(response, expected_ids):
-    adapter = VolcengineCollectionAdapter(
-        ak="test-ak",
-        sk="test-sk",
-        region="cn-beijing",
-        session_token=None,
-        api_key=None,
-        host=None,
-        project_name="default",
-        collection_name="context",
-        index_name="default",
-    )
-    adapter._collection = SimpleNamespace(update_data=lambda rows: response)
-    records = [{"id": "doc-1", "name": "first"}, {"id": "doc-2", "name": "second"}]
-    records.append({"name": "missing-id"})
-
-    assert adapter.update_data(records) == expected_ids
-
-
-def test_http_collection_update_and_fetch_data(monkeypatch):
+def test_http_collection_upsert_and_fetch_data(monkeypatch):
     import json
     from dataclasses import asdict
     from types import SimpleNamespace
@@ -1018,12 +699,13 @@ def test_http_collection_update_and_fetch_data(monkeypatch):
         meta_data={"ProjectName": "default", "CollectionName": "context"},
     )
 
-    assert collection.update_data([record]) == ["doc-1"]
-    assert captured["url"] == "http://127.0.0.1:1933/api/vikingdb/data/update"
+    assert collection.upsert_data([record]) == ["doc-1"]
+    assert captured["url"] == "http://127.0.0.1:1933/api/vikingdb/data/upsert"
     assert captured["json"] == {
         "project": "default",
         "collection_name": "context",
         "fields": json.dumps([record]),
+        "ttl": 0,
     }
     assert collection.fetch_data(["doc-1", "doc-2"]) == expected
 
@@ -1096,7 +778,7 @@ def test_http_collection_update_index_preserves_explicit_empty_scalar_index(monk
 
 
 def test_api_key_retries_ordinary_query_when_unsharded_index_rejects_inferred_partition():
-    collection = VolcengineApiKeyCollection(
+    collection = VikingDBCollection.from_api_key(
         "test-key", host="unused.invalid", meta_data={"CollectionName": "context"}
     )
     calls = []

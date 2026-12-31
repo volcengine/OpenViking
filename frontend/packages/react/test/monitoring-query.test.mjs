@@ -45,7 +45,7 @@ test('managed query clients preserve transport and async credentials without rep
         queryClient,
         apiKey,
         fetch,
-        baseURL: 'https://example.test',
+        baseUrl: 'https://example.test',
         monitoring: enabled ? config : false,
       },
       h(Tree),

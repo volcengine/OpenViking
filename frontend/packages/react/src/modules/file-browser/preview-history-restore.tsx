@@ -56,7 +56,7 @@ export function PreviewHistoryRestore({
         <ScopedModal
           open
           title={text.rollbackTitle}
-          locale={props.locale}
+
           triggerRef={anchor}
           className="ov-file-browser-workflow ov-file-history-restore"
           onClose={
@@ -74,7 +74,6 @@ export function PreviewHistoryRestore({
           <PreviewMutationError
             error={mutation.error}
             title={text.failureTitle(text.rollbackConfirm)}
-            locale={props.locale}
           />
           <div className="ov-file-browser-workflow__actions">
             <Button

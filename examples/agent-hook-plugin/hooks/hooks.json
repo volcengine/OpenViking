@@ -40,7 +40,7 @@
     ],
     "PreToolUse": [
       {
-        "matcher": "Read|Glob|Grep|Edit|Write|Bash",
+        "matcher": "Read|Glob|Grep|Edit|Write|Bash|PowerShell",
         "hooks": [
           {
             "type": "command",

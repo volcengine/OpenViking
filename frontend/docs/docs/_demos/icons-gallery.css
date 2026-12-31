@@ -1,0 +1,129 @@
+.ov-icons-gallery {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.ov-icons-gallery__toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--color-border-2);
+  border-radius: 8px;
+  background: var(--color-bg-2);
+}
+
+.ov-icons-gallery__search-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.ov-icons-gallery__search {
+  flex: 1 1 260px;
+  min-width: 220px;
+}
+
+.ov-icons-gallery__size-value {
+  display: inline-block;
+  min-width: 34px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ov-icons-gallery__section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ov-icons-gallery__section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ov-icons-gallery__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(136px, 1fr));
+  gap: 10px;
+}
+
+.ov-icon-card.arco-btn {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  height: auto;
+  min-height: 92px;
+  padding: 14px 10px 12px;
+  border: 1px solid var(--color-border-2);
+  border-radius: 8px;
+  background: var(--color-bg-1);
+  color: var(--color-text-1);
+  white-space: normal;
+  transition:
+    border-color 140ms ease,
+    background-color 140ms ease,
+    transform 140ms ease;
+}
+
+.ov-icon-card.arco-btn:hover {
+  border-color: rgb(var(--primary-5));
+  background: var(--color-primary-light-1);
+  color: var(--color-text-1);
+}
+
+.ov-icon-card--copied.arco-btn {
+  border-color: rgb(var(--success-6));
+  background: var(--color-success-light-1);
+}
+
+.ov-icon-card__glyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  color: var(--color-text-1);
+}
+
+.ov-icon-card__swatches {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.ov-icon-card__name {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--color-text-2);
+}
+
+.ov-icon-card__sub {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  line-height: 1.3;
+  color: var(--color-text-3);
+}
+
+.ov-icon-card__badge {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  color: rgb(var(--success-6));
+}

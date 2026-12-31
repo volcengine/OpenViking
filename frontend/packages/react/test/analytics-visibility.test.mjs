@@ -15,7 +15,7 @@ async function setup(style, targetStyle) {
     h(FileTree, {
       style: targetStyle,
       rows: [],
-      onSelect() {},
+      onRowSelect() {},
     }),
   );
   const mounted = await mount(

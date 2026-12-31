@@ -30,7 +30,7 @@ export interface OvRequestOptions {
    * `/api/v1`. Omitted inherits the layer above; an empty string means a
    * same-origin request.
    */
-  baseURL?: string;
+  baseUrl?: string;
   /**
    * 凭证。开源版为 `X-API-Key` 的取值；商业版由浏览器 Cookie 承载，无需传入。
    * 函数形式每次请求重新求值，可读取轮换后的凭证。
@@ -94,7 +94,7 @@ export interface OvClientOptions extends OvRequestOptions {
  * decided.
  */
 export interface OvResolvedOptions {
-  baseURL: string;
+  baseUrl: string;
   credentials: RequestCredentials;
   headers: Readonly<Record<string, string>>;
   signal?: AbortSignal;
@@ -125,6 +125,11 @@ export interface OvRequestSpec {
    * `TResult` as `Blob`.
    */
   responseType?: OvResponseType;
+  /**
+   * 可选的二进制成功响应上限，按解码后的字节数计算，超限返回 BLOB_TOO_LARGE。
+   * Optional decoded byte cap on successful blob responses. Excess fails with BLOB_TOO_LARGE.
+   */
+  maxBlobBytes?: number;
   /**
    * 本次请求的身份、作用域与服务地址覆盖，例如切换到另一个库或另一个网关。
    * Identity, scope and service-address override for this request, for example
@@ -281,5 +286,5 @@ export interface OvClient {
    * 当前生效的服务地址，用于缓存键与订阅隔离。
    * The effective service address, used to isolate caches and subscriptions.
    */
-  readonly baseURL: string;
+  readonly baseUrl: string;
 }

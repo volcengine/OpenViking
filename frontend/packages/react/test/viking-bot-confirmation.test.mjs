@@ -1,8 +1,8 @@
 import { afterEach } from 'node:test';
 import { act } from 'react';
 import { getI18n, initI18n } from '@openviking/react/i18n';
+import { confirmationI18n } from './viking-bot-confirmation-fixture.mjs';
 import {
-  BundledConfirmation,
   VikingBotConfirmation,
   assert,
   click,
@@ -13,8 +13,7 @@ import {
   test,
 } from './viking-bot-confirmation-fixture.mjs';
 
-test('public confirmation preserves every row and reports editing without submitting', async () => {
-  assert.equal(VikingBotConfirmation, BundledConfirmation);
+test('confirmation preserves every row and reports editing without submitting', async () => {
   let edits = 0;
   let confirmations = 0;
   const render = (extra = {}) =>
@@ -38,7 +37,10 @@ test('public confirmation preserves every row and reports editing without submit
     await click(view.container.querySelector('button[type=button]'));
     assert.equal(edits, 1);
     assert.equal(confirmations, 0);
-    await act(() => getI18n().changeLanguage('zh'));
+    await act(async () => {
+      await getI18n().changeLanguage('zh');
+      await confirmationI18n.getI18n().changeLanguage('zh');
+    });
     await view.render(
       render({ locale: 'zh-CN', labels: { edit: '检查配置' } }),
     );
@@ -51,4 +53,38 @@ test('public confirmation preserves every row and reports editing without submit
   }
 });
 
-afterEach(() => initI18n('en'));
+test('confirmation cancellation uses the host callback and respects disabled states', async () => {
+  let cancelled = 0;
+  let confirmed = 0;
+  const render = (extra = {}) =>
+    h(VikingBotConfirmation, {
+      rows,
+      onCancel: () => cancelled++,
+      onConfirm: () => confirmed++,
+      ...extra,
+    });
+  const view = await mount(render());
+  try {
+    const close = () =>
+      view.container.querySelector('.ov-viking-bot__interaction-close');
+    assert.ok(close());
+    await click(close());
+    assert.equal(cancelled, 1);
+    assert.equal(confirmed, 0);
+    for (const blocked of [{ disabled: true }, { submitting: true }]) {
+      await view.render(render(blocked));
+      assert.equal(close().disabled, true);
+      await click(close());
+      assert.equal(cancelled, 1);
+    }
+    await view.render(render({ onCancel: undefined }));
+    assert.equal(close(), null);
+  } finally {
+    await view.unmount();
+  }
+});
+
+afterEach(async () => {
+  await initI18n('en');
+  await confirmationI18n.initI18n('en');
+});

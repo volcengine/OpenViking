@@ -1,23 +1,13 @@
-import type { VikingBotProps } from './types.js';
+import type { ConversationViewProps } from './types.js';
 import { VikingBotSessionActions } from './session-actions.js';
 
 type Props = Pick<
-  VikingBotProps,
-  | 'header'
-  | 'sessions'
-  | 'headerActions'
-  | 'onOpenUri'
-  | 'onCopy'
-  | 'labels'
-  | 'locale'
+  ConversationViewProps,
+  'slots' | 'sessions' | 'onOpenUri' | 'onCopy' | 'labels'
 >;
 /** Preserve an explicit host header, including null, before falling back to session controls. */
-export function renderHeaderContent({
-  header,
-  sessions,
-  headerActions,
-  ...props
-}: Props) {
+export function renderHeaderContent({ slots, sessions, ...props }: Props) {
+  const { header, headerActions } = slots ?? {};
   return header !== undefined ? (
     header
   ) : sessions || headerActions ? (

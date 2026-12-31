@@ -8,14 +8,13 @@ export const getBuiltInLabels = localizedCopy((): Required<ShellLabels> => ({
   formatCharacterCount: (count: number) =>
     i18next.t(
       'file_browser_format_character_count',
-      '{{formattedCount}} 字符数',
+      '{formattedCount} 字符数',
       { formattedCount: count.toLocaleString(i18next.language), count },
     ),
   formatPreviewUpdatedAt: (time: string) =>
-    i18next.t('file_browser_format_preview_updated_at', '更新于 {{time}}', {
+    i18next.t('file_browser_format_preview_updated_at', '更新于 {time}', {
       time,
     }),
-  previewModelNotice: i18next.t('file_browser_preview_model_notice', ''),
   accessDenied: i18next.t('file_browser_access_denied', '无权查看此节点。'),
   traverseOnly: i18next.t(
     'file_browser_traverse_only',
@@ -33,9 +32,6 @@ export const getBuiltInLabels = localizedCopy((): Required<ShellLabels> => ({
   loading: i18next.t('file_browser_loading', '加载中…'),
   searchDismiss: i18next.t('file_browser_search_dismiss', 'Esc 退出'),
   searchLoading: i18next.t('file_browser_search_loading', '搜索中…'),
-  previewMode: i18next.t('file_browser_preview_mode', '预览'),
-  sourceMode: i18next.t('file_browser_source_mode', '源码'),
-  copyPath: i18next.t('file_browser_copy_path', '复制路径'),
   copyContent: i18next.t('file_browser_copy_content', '复制内容'),
   copyContentCopied: i18next.t(
     'file_browser_copy_content_copied',
@@ -50,13 +46,12 @@ export const getBuiltInLabels = localizedCopy((): Required<ShellLabels> => ({
   deleteMessage: (name: string) =>
     i18next.t(
       'file_browser_delete_message',
-      '你正在删除文件“{{name}}”，删除后，将从文件系统移除，且你连接的 Agent 不会再读到它。确认删除吗？',
+      '你正在删除文件“{name}”，删除后，将从文件系统移除，且你连接的 Agent 不会再读到它。确认删除吗？',
       { name },
     ),
   deleteFailed: i18next.t('file_browser_delete_failed', '删除文档失败'),
   deleteConfirm: i18next.t('file_browser_delete_confirm', '删除'),
   deleteCancel: i18next.t('file_browser_delete_cancel', '取消'),
-  viewSwitch: i18next.t('file_browser_view_switch', '切换视图'),
   resizeTree: i18next.t('file_browser_resize_tree', '调整目录树大小'),
   l0Summary: i18next.t('file_browser_l0_summary', 'L0 摘要'),
   l1Overview: i18next.t('file_browser_l1_overview', 'L1 概览'),

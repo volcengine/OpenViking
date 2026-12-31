@@ -4,7 +4,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from openviking.server.identity import RequestContext, Role
-from openviking.service.search_service import SearchService
+from openviking.service.search.service import SearchService
 from openviking_cli.session.user_id import UserIdentifier
 
 

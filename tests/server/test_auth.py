@@ -3,6 +3,7 @@
 
 """Tests for multi-tenant authentication (openviking/server/auth.py)."""
 
+import asyncio
 import uuid
 from unittest.mock import AsyncMock
 
@@ -23,8 +24,8 @@ from openviking.server.dependencies import set_service
 from openviking.server.identity import ResolvedIdentity, Role
 from openviking.server.models import ERROR_CODE_TO_HTTP_STATUS, ErrorInfo, Response
 from openviking.server.store_assembly import build_api_key_manager
-from openviking.service.task_store import PersistentTaskStore
-from openviking.service.task_tracker import (
+from openviking.service.task.store_file import FileTaskWorkStore
+from openviking.service.task.tracker import (
     TaskTracker,
     get_task_tracker,
     set_task_tracker,
@@ -45,6 +46,20 @@ class _FakeAgfs:
         self.dirs.add(path.rstrip("/") or "/")
         return {"message": "created", "mode": mode}
 
+    async def mkdir_async(self, path: str, mode: str = "755", *, ctx=None):
+        del ctx
+        return await asyncio.to_thread(self.mkdir, path, mode)
+
+    def ensure_parent_dirs(self, path: str, mode: str = "755", ctx=None):
+        del ctx
+        parent = path.rsplit("/", 1)[0] or "/"
+        if parent not in self.dirs:
+            self.mkdir(parent, mode)
+        return {"message": "parent directories ensured", "mode": mode}
+
+    async def ensure_parent_dirs_async(self, path: str, mode: str = "755", *, ctx=None):
+        return await asyncio.to_thread(self.ensure_parent_dirs, path, mode, ctx=ctx)
+
     def write(self, path: str, data):
         if isinstance(data, str):
             data = data.encode("utf-8")
@@ -52,12 +67,38 @@ class _FakeAgfs:
         self.dirs.add(path.rsplit("/", 1)[0] or "/")
         return "OK"
 
+    async def write_async(self, path: str, data, max_retries: int = 3, *, ctx=None):
+        del max_retries, ctx
+        return await asyncio.to_thread(self.write, path, data)
+
     def read(self, path: str, offset: int = 0, size: int = -1, stream: bool = False):
         del stream
         if path not in self.files:
             raise FileNotFoundError(path)
         data = self.files[path]
         return data[offset : offset + size] if size >= 0 else data[offset:]
+
+    async def read_async(
+        self, path: str, offset: int = 0, size: int = -1, stream: bool = False, *, ctx=None
+    ):
+        del ctx
+        return await asyncio.to_thread(self.read, path, offset, size, stream)
+
+    async def cat_async(
+        self, path: str, offset: int = 0, size: int = -1, stream: bool = False, *, ctx=None
+    ):
+        return await self.read_async(path, offset=offset, size=size, stream=stream, ctx=ctx)
+
+    def stat(self, path: str, *, ctx=None):
+        del ctx
+        if path in self.dirs:
+            return {"name": path.rsplit("/", 1)[-1], "size": 0, "isDir": True}
+        if path not in self.files:
+            raise FileNotFoundError(path)
+        return {"name": path.rsplit("/", 1)[-1], "size": len(self.files[path]), "isDir": False}
+
+    async def stat_async(self, path: str, *, ctx=None):
+        return await asyncio.to_thread(self.stat, path, ctx=ctx)
 
     def ls(self, path: str = "/"):
         prefix = path.rstrip("/") or "/"
@@ -69,13 +110,23 @@ class _FakeAgfs:
             if file_path.startswith(prefix + "/") and "/" not in file_path[len(prefix) + 1 :]
         ]
 
+    async def ls_async(self, path: str = "/", ctx=None, **_kwargs):
+        del ctx
+        return await asyncio.to_thread(self.ls, path)
+
     def rm(self, path: str, recursive: bool = False, force: bool = True):
         self.files.pop(path, None)
         return {"message": "deleted"}
 
+    async def rm_async(
+        self, path: str, recursive: bool = False, force: bool = True, *, ctx=None
+    ):
+        del ctx
+        return await asyncio.to_thread(self.rm, path, recursive=recursive, force=force)
+
 
 def _set_fake_task_tracker():
-    set_task_tracker(TaskTracker(store=PersistentTaskStore(_FakeAgfs())))
+    set_task_tracker(TaskTracker(store=FileTaskWorkStore(_FakeAgfs())))
 
 
 ROOT_KEY = "root-secret-key-for-testing-only-1234567890abcdef"
@@ -369,6 +420,7 @@ async def test_task_endpoints_require_auth():
     async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
         for url in (
             "/api/v1/tasks",
+            "/api/v1/tasks/summary",
             "/api/v1/tasks/nonexistent-id",
             "/api/v1/tasks/nonexistent-id?include_events=true",
         ):
@@ -992,7 +1044,7 @@ def test_validate_trusted_mode_requires_root_key_on_every_host():
 
 
 async def test_trusted_mode_admin_api_treats_partial_identity_as_target():
-    """Trusted Admin paths treat account/user values as resource targets."""
+    """Trusted Admin paths treat partial headers as targets; control probes preserve or require full tenant identity."""
     request = _make_request(
         "/api/v1/admin/accounts",
         headers={"X-OpenViking-Account": "acme"},
@@ -1005,6 +1057,34 @@ async def test_trusted_mode_admin_api_treats_partial_identity_as_target():
     assert identity.role == Role.ROOT
     assert identity.account_id == "acme"
     assert identity.user_id == "trusted"
+
+    tenant = {
+        "X-OpenViking-Account": "acme",
+        "X-OpenViking-User": "alice",
+        "X-OpenViking-Role": "admin",
+    }
+    for path, hdrs, expected in (
+        ("/api/v1/tasks", {}, (Role.ROOT, "trusted", "trusted")),
+        ("/api/v1/tasks/t1", {}, (Role.ROOT, "trusted", "trusted")),
+        ("/api/v1/pack/download/t1", {}, (Role.ROOT, "trusted", "trusted")),
+        ("/api/v1/tasks/t1", tenant, (Role.ADMIN, "acme", "alice")),
+    ):
+        res = await resolve_identity(
+            _make_request(path, headers=hdrs, auth_mode="trusted"),
+            x_api_key=ROOT_KEY,
+            x_openviking_account=hdrs.get("X-OpenViking-Account"),
+            x_openviking_user=hdrs.get("X-OpenViking-User"),
+        )
+        assert (res.role, res.account_id, res.user_id) == expected
+
+    with pytest.raises(InvalidArgumentError, match="must include"):
+        await resolve_identity(
+            _make_request(
+                "/api/v1/tasks/t1", headers={"X-OpenViking-Account": "acme"}, auth_mode="trusted"
+            ),
+            x_api_key=ROOT_KEY,
+            x_openviking_account="acme",
+        )
 
 
 async def test_trusted_mode_root_key_can_target_account_without_caller_identity():

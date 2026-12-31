@@ -1,3 +1,4 @@
+import { isOvClientError } from '../../client/errors.js';
 import dayjs from 'dayjs';
 import { OV_PATHS } from '../../client/paths.js';
 import type { OvClient, OvRequestOptions } from '../../client/types.js';
@@ -8,6 +9,7 @@ interface StatResult {
   modTime?: string | number;
   mtime?: string | number;
   updateTime?: string | number;
+  expires_at?: string | null;
 }
 
 export function isoTimestamp(value: string | number | undefined) {
@@ -47,8 +49,16 @@ export async function readPreviewStat(
         isoTimestamp(result?.modTime) ??
         isoTimestamp(result?.mtime) ??
         isoTimestamp(result?.updateTime),
+      expiresAt: result?.expires_at,
     };
-  } catch {
+  } catch (error) {
+    // A failed lookup can still fall back to reading the body. Only an explicit
+    // not-found result establishes that the unknown target has disappeared.
+    if (
+      isOvClientError(error) &&
+      (error.code === 'NOT_FOUND' || error.code === 'HTTP_404')
+    )
+      return { missing: true as const };
     return undefined;
   }
 }

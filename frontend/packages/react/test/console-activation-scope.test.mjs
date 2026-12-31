@@ -25,7 +25,7 @@ for (const replacement of ['activation adapter', 'chat scope key']) {
       chatOptions: { activation: first, scopeKey: 'chat-a' },
       conversation: {
         messages: [],
-        composer: false,
+        slots: { composer: false },
         quickInputs: [
           { id: 'a', label: 'First draft', prompt: 'Private draft from A' },
           { id: 'b', label: 'Second draft', prompt: 'New draft from B' },

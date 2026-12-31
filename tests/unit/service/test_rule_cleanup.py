@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from openviking.server.identity import Role
-from openviking.service.rule_cleanup import RuleCleanupScheduler
+from openviking.service.rule.cleanup import RuleCleanupScheduler
 from openviking.storage.viking_fs import VikingFS
 from openviking_cli.utils.config.rules_config import RulesConfig
 from tests.utils.mock_agfs import MockLocalAGFS

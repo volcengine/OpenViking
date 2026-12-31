@@ -3,7 +3,7 @@
 
 """Stable correlation fields for logs emitted by durable queue work."""
 
-from openviking.service.task_work_index import get_task_context
+from openviking.service.task.work_index import get_task_context
 from openviking.telemetry import get_current_telemetry
 
 

@@ -117,6 +117,7 @@ if sys.platform == "win32":
             _stream.reconfigure(encoding="utf-8")
 
 console = Console()
+EVAL_SESSION_DIR_ENV = "VIKINGBOT_EVAL_SESSION_DIR"
 EXIT_COMMANDS = {"exit", "quit", "/exit", "/quit", ":q"}
 _CHAT_PROMPT_MESSAGE = FormattedText([("class:user-label", "You: ")])
 _CHAT_PROMPT_STYLE = PromptStyle.from_dict(
@@ -676,6 +677,13 @@ def gateway(
 
 def prepare_agent_loop(config, bus, session_manager, cron, quiet: bool = False, eval: bool = False):
     sandbox_parent_path = config.sandbox_workspace_path
+    # Per-session local workspaces should expire with the temporary eval session.
+    if (
+        eval
+        and config.sandbox.backend in ("direct", "srt")
+        and config.sandbox.mode == "per-session"
+    ):
+        sandbox_parent_path = session_manager.workspace
     source_workspace_path = get_source_workspace_path()
     sandbox_manager = SandboxManager(config, sandbox_parent_path, source_workspace_path)
     if config.sandbox.backend == "direct":
@@ -707,7 +715,7 @@ def prepare_agent_loop(config, bus, session_manager, cron, quiet: bool = False, 
     agent = AgentLoop(
         bus=bus,
         provider=provider,
-        workspace=config.sandbox_workspace_path,
+        workspace=sandbox_parent_path,
         model=config.agents.model,
         temperature=config.agents.temperature,
         max_iterations=config.agents.max_tool_iterations,
@@ -938,6 +946,25 @@ def prepare_agent_channel(
     return channels
 
 
+def _configure_chat_logging(log_file: Path, logs: bool) -> None:
+    logger.remove()
+    log_file.parent.mkdir(parents=True, exist_ok=True)
+    logger.add(
+        log_file,
+        level="DEBUG",
+        rotation="10 MB",
+        retention="7 days",
+        encoding="utf-8",
+        backtrace=True,
+        diagnose=True,
+    )
+
+    if logs:
+        logger.add(sys.stderr, level="DEBUG")
+    else:
+        logger.add(sys.stderr, level="ERROR")
+
+
 @app.command()
 def chat(
     message: str = typer.Option(None, "--message", "-m", help="Message to send to the agent"),
@@ -979,6 +1006,11 @@ def chat(
     # of the JSON result.
     _redirect_openviking_logs_to_stderr()
 
+    # Reused workers must switch files before config warnings can reach the previous log.
+    configured_log_file = os.environ.get("VIKINGBOT_LOG_FILE")
+    if configured_log_file:
+        _configure_chat_logging(Path(configured_log_file).expanduser(), logs)
+
     bus = MessageBus()
     config = ensure_config(path)
 
@@ -986,32 +1018,14 @@ def chat(
     _warn_deprecated_memory_user(memory_user)
     _init_bot_data(config)
 
-    logger.remove()
-    configured_log_file = os.environ.get("VIKINGBOT_LOG_FILE")
-    log_file = (
-        Path(configured_log_file).expanduser()
-        if configured_log_file
-        else get_data_dir() / "log" / f"vikingbot.debug.{os.getpid()}.log"
-    )
-    log_file.parent.mkdir(parents=True, exist_ok=True)
-    logger.add(
-        log_file,
-        level="DEBUG",
-        rotation="10 MB",
-        retention="7 days",
-        encoding="utf-8",
-        backtrace=True,
-        diagnose=True,
-    )
-
-    if logs:
-        logger.add(sys.stderr, level="DEBUG")
-    else:
-        logger.add(sys.stderr, level="ERROR")
-
-    session_manager = SessionManager(config.bot_data_path)
+    if not configured_log_file:
+        _configure_chat_logging(get_data_dir() / "log" / f"vikingbot.debug.{os.getpid()}.log", logs)
 
     is_single_turn = message is not None
+    # Evaluation workers supply a temporary directory for each question.
+    sessions_dir = os.environ.get(EVAL_SESSION_DIR_ENV) if eval and is_single_turn else None
+    session_manager = SessionManager(Path(sessions_dir) if sessions_dir else config.bot_data_path)
+
     # Use unified default session ID
     if session_id is None:
         session_id = get_or_create_machine_id()
@@ -1068,7 +1082,12 @@ def chat(
 
                 await asyncio.gather(*tasks)
         finally:
-            await agent_loop.close_mcp()
+            try:
+                await agent_loop.close_mcp()
+            finally:
+                # The eval worker outlives this event loop and its SRT subprocess.
+                if sessions_dir and config.sandbox.backend == "srt" and agent_loop.sandbox_manager:
+                    await agent_loop.sandbox_manager.cleanup_all()
 
     try:
         asyncio.run(run())

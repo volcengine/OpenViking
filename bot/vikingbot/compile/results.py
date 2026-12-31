@@ -28,6 +28,8 @@ class Document:
     worker_summary: str = ""
     # SHA-256 of this target read by the producing worker, or None for create-only writes.
     target_sha256: str | None = None
+    # The worker's result.json: carried with its drafts for later stages, never published.
+    manifest: dict | None = None
 
 
 @dataclass

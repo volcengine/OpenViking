@@ -1,0 +1,15 @@
+{
+  "what": "SessionStart context goes out as hookSpecificOutput.additionalContext",
+  "emit": {
+    "event": "session-start",
+    "output": {
+      "context": "BLOCK"
+    }
+  },
+  "expect": {
+    "hookSpecificOutput": {
+      "hookEventName": "SessionStart",
+      "additionalContext": "BLOCK"
+    }
+  }
+}

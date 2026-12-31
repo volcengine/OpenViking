@@ -1,3 +1,6 @@
+const { markWikiBodyEnd } = await import(
+  process.env.OV_UI_TEST_HOOKS + '/wiki-codec.js'
+);
 import {
   act,
   assert,
@@ -110,7 +113,7 @@ test('leaving conflict editing through the tree clears the repair for the next o
     const write = fixture.fetch.calls.find(({ path }) =>
       path.endsWith('/content/write'),
     );
-    assert.equal(write.body.content, 'Ordinary body edit.');
+    assert.equal(write.body.content, markWikiBodyEnd('Ordinary body edit.'));
     assert.equal(write.body.content.includes('"state":"fixed"'), false);
   } finally {
     await fixture.view.unmount();
@@ -149,7 +152,7 @@ test('reordering equal-time equal-text conflicts before editor loading rejects t
     );
     assert.equal(
       write.body.content,
-      'Ordinary edit after a rejected selection.',
+      markWikiBodyEnd('Ordinary edit after a rejected selection.'),
     );
   } finally {
     await fixture.view.unmount();

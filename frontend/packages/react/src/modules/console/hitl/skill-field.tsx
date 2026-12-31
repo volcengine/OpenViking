@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import type { VikingBotInteractionFieldContext } from '../../../components/viking-bot/interaction/field-types.js';
+import type { VikingBotInteractionControlSlotProps } from '../../../components/viking-bot/interaction/field-types.js';
 import type { VikingBotInteractionSingleRequest } from '../../../components/viking-bot/interaction/types.js';
 import { useI18nRevision } from '../../../shared/locale-context.js';
 import { CompilePicker } from './picker.js';
@@ -18,7 +18,7 @@ export function SkillField({
   scope,
   question,
 }: {
-  field: VikingBotInteractionFieldContext<string>;
+  field: VikingBotInteractionControlSlotProps<string>;
   request: Choice;
   scope: CompilePickerScope;
   question: string;

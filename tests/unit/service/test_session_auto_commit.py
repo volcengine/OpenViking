@@ -12,14 +12,14 @@ from types import SimpleNamespace
 
 import pytest
 
-import openviking.service.session_auto_commit as auto_commit_module
-import openviking.service.session_service as session_service_module
+import openviking.service.session.auto_commit as auto_commit_module
+import openviking.service.session.service as session_service_module
 from openviking.server.identity import RequestContext
-from openviking.service.session_auto_commit import (
+from openviking.service.session.auto_commit import (
     SessionAutoCommitScheduler,
     compute_next_check_at,
 )
-from openviking.service.session_service import SessionService
+from openviking.service.session.service import SessionService
 from openviking_cli.session.user_id import UserIdentifier
 from openviking_cli.utils.config.memory_config import SessionAutoCommitConfig
 
@@ -92,6 +92,16 @@ class _FakeVikingFS:
         ):
             return list(self._tree_entries_by_user.get((parts[1], parts[3]), self._tree_entries))
         raise AssertionError(path)
+
+    async def ls_async(self, path: str, ctx=None, **kwargs):
+        del kwargs
+        return self.ls(path, ctx=ctx)
+
+    async def read_async(
+        self, path: str, offset: int = 0, size: int = -1, stream: bool = False, *, ctx=None
+    ):
+        del offset, size, stream, ctx
+        return self.read(path)
 
     def read(self, path: str):
         with self._read_lock:
@@ -575,7 +585,7 @@ async def test_scheduler_logs_scheduled_count_separately_from_due_candidates(cap
     old_propagate = openviking_logger.propagate
     openviking_logger.propagate = True
     try:
-        with caplog.at_level(logging.INFO, logger="openviking.service.session_auto_commit"):
+        with caplog.at_level(logging.INFO, logger="openviking.service.session.auto_commit"):
             await scheduler._scan_once()
     finally:
         openviking_logger.propagate = old_propagate
@@ -699,7 +709,7 @@ async def test_scheduler_summarizes_invalid_meta_json(caplog):
     old_propagate = openviking_logger.propagate
     openviking_logger.propagate = True
     try:
-        with caplog.at_level(logging.INFO, logger="openviking.service.session_auto_commit"):
+        with caplog.at_level(logging.INFO, logger="openviking.service.session.auto_commit"):
             await scheduler._scan_once()
     finally:
         openviking_logger.propagate = old_propagate
@@ -758,7 +768,7 @@ async def test_scheduler_summarizes_non_missing_session_scan_errors(caplog):
     old_propagate = openviking_logger.propagate
     openviking_logger.propagate = True
     try:
-        with caplog.at_level(logging.INFO, logger="openviking.service.session_auto_commit"):
+        with caplog.at_level(logging.INFO, logger="openviking.service.session.auto_commit"):
             await scheduler._scan_once()
     finally:
         openviking_logger.propagate = old_propagate

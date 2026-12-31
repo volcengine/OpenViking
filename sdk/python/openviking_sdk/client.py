@@ -29,6 +29,7 @@ from typing import (
     TypeVar,
     Union,
     cast,
+    overload,
 )
 from urllib.parse import quote
 
@@ -90,6 +91,7 @@ from .options import (
     UpdateSkillOptions,
     WriteOptions,
 )
+from .read_result import ReadResult
 from .uploads import zip_directory
 
 ERROR_CODE_TO_EXCEPTION = {
@@ -249,8 +251,8 @@ class Session:
             options=options,
         )
 
-    async def delete(self) -> None:
-        await self._client.delete_session(self.session_id)
+    async def delete(self) -> Dict[str, Any]:
+        return await self._client.delete_session(self.session_id)
 
     async def load(self) -> Dict[str, Any]:
         return await self._client.get_session(self.session_id)
@@ -306,8 +308,8 @@ class SyncSession:
     ) -> Dict[str, Any]:
         return self.commit(keep_recent_count=keep_recent_count, options=options)
 
-    def delete(self) -> None:
-        self._client.delete_session(self.session_id)
+    def delete(self) -> Dict[str, Any]:
+        return self._client.delete_session(self.session_id)
 
     def load(self) -> Dict[str, Any]:
         return self._client.get_session(self.session_id)
@@ -1114,9 +1116,13 @@ class AsyncHTTPClient:
         self,
         name: str,
         target_uri: Optional[str] = None,
+        unmount: bool = False,
     ) -> Dict[str, Any]:
+        """Remove a server; unmount=True also removes all associated live context nodes."""
         name_path = self._path_segment(name)
         params = {"target_uri": VikingURI.normalize(target_uri)} if target_uri is not None else None
+        if unmount:
+            params = {**(params or {}), "unmount": "true"}
         if params is None:
             response = await self._request("DELETE", f"/api/v1/mcps/{name_path}")
         else:
@@ -1325,8 +1331,15 @@ class AsyncHTTPClient:
         mcp: Optional[str] = None,
         tool: Optional[str] = None,
         target_uri: Optional[str] = None,
+        *,
+        status: Optional[str] = None,
+        offset: int = 0,
+        limit: int = 100,
     ) -> Dict[str, Any]:
-        params: Dict[str, Any] = {}
+        """List one page of mounts; use next_offset to request the following page."""
+        params: Dict[str, Any] = {"offset": offset, "limit": limit}
+        if status is not None:
+            params["status"] = status
         if mcp is not None:
             params["mcp"] = mcp
         if tool is not None:
@@ -1648,7 +1661,7 @@ class AsyncHTTPClient:
         acl: Optional[Dict[str, Any]] = None,
         as_item: bool = False,
         item_attrs: Optional[Dict[str, str]] = None,
-    ) -> None:
+    ) -> Dict[str, Any]:
         payload = {"uri": VikingURI.normalize(uri)}
         if description is not None:
             payload["description"] = description
@@ -1670,6 +1683,7 @@ class AsyncHTTPClient:
                 "the target URI; an ordinary directory may already have been created.",
                 details={"uri": payload["uri"], "stage": "item_declaration_confirmation"},
             )
+        return result
 
     async def rm(
         self,
@@ -1677,30 +1691,61 @@ class AsyncHTTPClient:
         recursive: bool = False,
         wait: bool = False,
         timeout: Optional[float] = None,  # Deprecated and ignored.
-    ) -> None:
+    ) -> Dict[str, Any]:
+        """Remove a URI and return the server result, including task_id when present."""
         params = {"uri": VikingURI.normalize(uri), "recursive": recursive, "wait": wait}
         response = await self._request("DELETE", "/api/v1/fs", params=params)
-        self._handle_response(response)
+        return self._handle_response(response)
 
-    async def mv(self, from_uri: str, to_uri: str) -> None:
+    async def mv(self, from_uri: str, to_uri: str) -> Dict[str, Any]:
         response = await self._request(
             "POST",
             "/api/v1/fs/mv",
             json={"from_uri": VikingURI.normalize(from_uri), "to_uri": VikingURI.normalize(to_uri)},
         )
-        self._handle_response(response)
+        return self._handle_response(response)
 
-    async def read(self, uri: str, offset: int = 0, limit: int = -1) -> str:
+    @overload
+    async def read(
+        self, uri: str, offset: int = 0, limit: int = -1, *, with_meta: Literal[False] = False
+    ) -> str:
+        pass
+
+    @overload
+    async def read(
+        self, uri: str, offset: int = 0, limit: int = -1, *, with_meta: Literal[True]
+    ) -> ReadResult:
+        pass
+
+    @overload
+    async def read(
+        self, uri: str, offset: int = 0, limit: int = -1, *, with_meta: bool
+    ) -> Union[str, ReadResult]:
+        pass
+
+    async def read(
+        self, uri: str, offset: int = 0, limit: int = -1, *, with_meta: bool = False
+    ) -> Union[str, ReadResult]:
+        """Read text; with_meta=True also returns metadata including timestamp_version."""
+        params = {
+            "uri": VikingURI.normalize_file_reference(uri),
+            "offset": offset,
+            "limit": limit,
+        }
+        if with_meta:
+            params["with_meta"] = True
         response = await self._request(
             "GET",
             "/api/v1/content/read",
-            params={
-                "uri": VikingURI.normalize_file_reference(uri),
-                "offset": offset,
-                "limit": limit,
-            },
+            params=params,
         )
-        return self._handle_response(response)
+        data = self._handle_response_data(response)
+        if with_meta:
+            return ReadResult(
+                content=data["result"],
+                meta=data.get("meta") or {"timestamp_version": None},
+            )
+        return data.get("result")
 
     async def read_raw(self, uri: str, offset: int = 0, limit: int = -1) -> str:
         """Read the exact UTF-8 content stored for a file, including hidden metadata."""
@@ -1728,6 +1773,7 @@ class AsyncHTTPClient:
         return bytes(response.content)
 
     async def abstract(self, uri: str) -> str:
+        """Read a directory's L0 summary or a file's stored index abstract."""
         response = await self._request(
             "GET", "/api/v1/content/abstract", params={"uri": VikingURI.normalize(uri)}
         )
@@ -1792,26 +1838,6 @@ class AsyncHTTPClient:
             "POST",
             "/api/v1/content/batch-write",
             json=payload,
-        )
-        return self._handle_response_data(response).get("result", {})
-
-    async def ensure_directory_index(
-        self,
-        uri: str,
-        fallback_abstract: str,
-        wait: bool = True,
-    ) -> Dict[str, Any]:
-        """Preserve summaries; fallback_abstract seeds L0 only when both are absent.
-        Return readable levels, or a queued task with wait=False.
-        """
-        response = await self._request(
-            "POST",
-            "/api/v1/content/ensure_directory_index",
-            json={
-                "uri": VikingURI.normalize(uri),
-                "fallback_abstract": fallback_abstract,
-                "wait": wait,
-            },
         )
         return self._handle_response_data(response).get("result", {})
 
@@ -2006,21 +2032,33 @@ class AsyncHTTPClient:
         tags: Optional[List[str]] = None,
         include_tags: bool = False,
         level_limit: Optional[int] = None,
+        strict: bool = False,
+        # New output options are keyword-only to preserve positional compatibility.
+        *,
+        files_with_matches: bool = False,
+        extra_fields: Optional[List[str]] = None,
     ) -> Dict[str, Any]:
+        """Search content; each match's size is complete plaintext bytes, or None if unknown."""
         request_json = {
             "uri": self._normalize_target_uri(uri),
             "pattern": pattern,
             "case_insensitive": case_insensitive,
-            "node_limit": node_limit,
         }
-        if level_limit is not None:
-            request_json["level_limit"] = level_limit
         if exclude_uri is not None:
             request_json["exclude_uri"] = VikingURI.normalize(exclude_uri)
         if tags is not None:
             request_json["tags"] = list(tags)
+        if files_with_matches:
+            request_json["files_with_matches"] = True
+        if extra_fields is not None:
+            request_json["extra_fields"] = list(extra_fields)
         if include_tags:
             request_json["include_tags"] = True
+        request_json["node_limit"] = node_limit
+        if level_limit is not None:
+            request_json["level_limit"] = level_limit
+        if strict:
+            request_json["strict"] = True
         response = await self._request("POST", "/api/v1/search/grep", json=request_json)
         return self._handle_response(response)
 
@@ -2113,10 +2151,10 @@ class AsyncHTTPClient:
         )
         return self._handle_response(response)
 
-    async def delete_session(self, session_id: str) -> None:
+    async def delete_session(self, session_id: str) -> Dict[str, Any]:
         session_path = self._path_segment(session_id)
         response = await self._request("DELETE", f"/api/v1/sessions/{session_path}")
-        self._handle_response(response)
+        return self._handle_response(response)
 
     async def get_task(self, task_id: str) -> Optional[Dict[str, Any]]:
         response = await self._request("GET", f"/api/v1/tasks/{task_id}")
@@ -2135,7 +2173,8 @@ class AsyncHTTPClient:
     ) -> Dict[str, Any]:
         """Save a persistent Compile configuration without starting an execution.
 
-        compile_name is unique for the caller within the account and is returned unchanged.
+        compile_name is unique for the caller within the account; spaces become underscores,
+        and the normalized name is returned.
         Scheduling controls belong in options.args; no execution is started.
         """
         if not compile_name:
@@ -2257,10 +2296,14 @@ class AsyncHTTPClient:
             else:
                 sources.append({"path": value})
 
-        payload = {"instruction": instruction, "sources": sources}
+        payload = {
+            "to": "viking://~/memories/rules",
+            "instruction": instruction,
+            "from": sources,
+        }
         response = await self._request(
             "POST",
-            "/api/v1/rules/compile",
+            "/api/v1/compile",
             json=self._compact_request_body(payload),
         )
         return self._handle_response(response)
@@ -2446,7 +2489,11 @@ class AsyncHTTPClient:
         to: str,
         max_part_size: int,
     ) -> str:
-        if isinstance(max_part_size, bool) or not isinstance(max_part_size, int) or max_part_size <= 0:
+        if (
+            isinstance(max_part_size, bool)
+            or not isinstance(max_part_size, int)
+            or max_part_size <= 0
+        ):
             raise ValueError("max_part_size must be a positive integer")
         out_dir = Path(to)
         if out_dir.is_file():
@@ -3304,8 +3351,12 @@ class SyncHTTPClient:
         self,
         name: str,
         target_uri: Optional[str] = None,
+        unmount: bool = False,
     ) -> Dict[str, Any]:
-        return run_async(self._async_client.remove_mcp(name, target_uri=target_uri))
+        """Remove a server; unmount=True also removes all associated live context nodes."""
+        return run_async(
+            self._async_client.remove_mcp(name, target_uri=target_uri, unmount=unmount)
+        )
 
     def list_mcps(self, target_uri: Optional[str] = None) -> Dict[str, Any]:
         return run_async(self._async_client.list_mcps(target_uri=target_uri))
@@ -3422,12 +3473,20 @@ class SyncHTTPClient:
         mcp: Optional[str] = None,
         tool: Optional[str] = None,
         target_uri: Optional[str] = None,
+        *,
+        status: Optional[str] = None,
+        offset: int = 0,
+        limit: int = 100,
     ) -> Dict[str, Any]:
+        """List one page of mounts; use next_offset to request the following page."""
         return run_async(
             self._async_client.list_mcp_mounts(
                 mcp,
                 tool=tool,
                 target_uri=target_uri,
+                status=status,
+                offset=offset,
+                limit=limit,
             )
         )
 
@@ -3656,8 +3715,8 @@ class SyncHTTPClient:
         acl: Optional[Dict[str, Any]] = None,
         as_item: bool = False,
         item_attrs: Optional[Dict[str, str]] = None,
-    ) -> None:
-        run_async(
+    ) -> Dict[str, Any]:
+        return run_async(
             self._async_client.mkdir(
                 uri,
                 description=description,
@@ -3673,14 +3732,38 @@ class SyncHTTPClient:
         recursive: bool = False,
         wait: bool = False,
         timeout: Optional[float] = None,  # Deprecated and ignored.
-    ) -> None:
-        run_async(self._async_client.rm(uri, recursive=recursive, wait=wait))
+    ) -> Dict[str, Any]:
+        """Remove a URI and return the server result, including task_id when present."""
+        return run_async(self._async_client.rm(uri, recursive=recursive, wait=wait))
 
-    def mv(self, from_uri: str, to_uri: str) -> None:
-        run_async(self._async_client.mv(from_uri, to_uri))
+    def mv(self, from_uri: str, to_uri: str) -> Dict[str, Any]:
+        return run_async(self._async_client.mv(from_uri, to_uri))
 
-    def read(self, uri: str, offset: int = 0, limit: int = -1) -> str:
-        return run_async(self._async_client.read(uri, offset=offset, limit=limit))
+    @overload
+    def read(
+        self, uri: str, offset: int = 0, limit: int = -1, *, with_meta: Literal[False] = False
+    ) -> str:
+        pass
+
+    @overload
+    def read(
+        self, uri: str, offset: int = 0, limit: int = -1, *, with_meta: Literal[True]
+    ) -> ReadResult:
+        pass
+
+    @overload
+    def read(
+        self, uri: str, offset: int = 0, limit: int = -1, *, with_meta: bool
+    ) -> Union[str, ReadResult]:
+        pass
+
+    def read(
+        self, uri: str, offset: int = 0, limit: int = -1, *, with_meta: bool = False
+    ) -> Union[str, ReadResult]:
+        """Read text; with_meta=True also returns metadata including timestamp_version."""
+        return run_async(
+            self._async_client.read(uri, offset=offset, limit=limit, with_meta=with_meta)
+        )
 
     def read_raw(self, uri: str, offset: int = 0, limit: int = -1) -> str:
         return run_async(self._async_client.read_raw(uri, offset=offset, limit=limit))
@@ -3689,6 +3772,7 @@ class SyncHTTPClient:
         return run_async(self._async_client.download_bytes(uri))
 
     def abstract(self, uri: str) -> str:
+        """Read a directory's L0 summary or a file's stored index abstract."""
         return run_async(self._async_client.abstract(uri))
 
     def overview(self, uri: str) -> str:
@@ -3728,17 +3812,6 @@ class SyncHTTPClient:
                 wait=wait,
                 options=_normalize_timeout_options(timeout, options),
             )
-        )
-
-    def ensure_directory_index(
-        self,
-        uri: str,
-        fallback_abstract: str,
-        wait: bool = True,
-    ) -> Dict[str, Any]:
-        """Index uri; use fallback_abstract only when both summaries are absent."""
-        return run_async(
-            self._async_client.ensure_directory_index(uri, fallback_abstract, wait=wait)
         )
 
     def set_tags(
@@ -3860,17 +3933,26 @@ class SyncHTTPClient:
         tags: Optional[List[str]] = None,
         include_tags: bool = False,
         level_limit: Optional[int] = None,
+        strict: bool = False,
+        # New output options are keyword-only to preserve positional compatibility.
+        *,
+        files_with_matches: bool = False,
+        extra_fields: Optional[List[str]] = None,
     ) -> Dict[str, Any]:
+        """Search content; each match's size is complete plaintext bytes, or None if unknown."""
         return run_async(
             self._async_client.grep(
                 uri=uri,
                 pattern=pattern,
-                case_insensitive=case_insensitive,
-                node_limit=node_limit,
                 exclude_uri=exclude_uri,
+                case_insensitive=case_insensitive,
                 tags=tags,
+                files_with_matches=files_with_matches,
+                extra_fields=extra_fields,
                 include_tags=include_tags,
+                node_limit=node_limit,
                 level_limit=level_limit,
+                strict=strict,
             )
         )
 
@@ -3920,8 +4002,8 @@ class SyncHTTPClient:
     def get_session_archive(self, session_id: str, archive_id: str) -> Dict[str, Any]:
         return run_async(self._async_client.get_session_archive(session_id, archive_id))
 
-    def delete_session(self, session_id: str) -> None:
-        run_async(self._async_client.delete_session(session_id))
+    def delete_session(self, session_id: str) -> Dict[str, Any]:
+        return run_async(self._async_client.delete_session(session_id))
 
     def get_task(self, task_id: str) -> Optional[Dict[str, Any]]:
         return run_async(self._async_client.get_task(task_id))
@@ -3935,7 +4017,7 @@ class SyncHTTPClient:
         *,
         compile_name: str,
     ) -> Dict[str, Any]:
-        """Save a Compile configuration and return its compile_name without executing it."""
+        """Save a Compile configuration and return its normalized compile_name without executing it."""
         return run_async(
             self._async_client.create_compile_task(
                 from_uris, to, skill, options, compile_name=compile_name

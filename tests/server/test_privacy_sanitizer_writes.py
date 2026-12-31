@@ -234,7 +234,7 @@ async def test_resource_import_follows_matching_scope(service, tmp_path):
     )
     assert result["status"] == "success"
     root_uri = result["root_uri"]
-    stat = await service.viking_fs.stat(root_uri, ctx=ctx, skip_count=True)
+    stat = await service.viking_fs.stat(root_uri, ctx=ctx)
     uris = [root_uri]
     if stat.get("isDir"):
         uris = [

@@ -14,10 +14,12 @@ from collections import defaultdict
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
 from functools import partial
-from typing import TYPE_CHECKING, Any, Awaitable, Callable, Dict, Optional
+from typing import Any, Awaitable, Callable, Dict, Optional
 from uuid import uuid4
 
+from openviking.concurrency import bounded_map
 from openviking.core.context import ContextLevel
+from openviking.core.index_metadata import validate_external_metadata, validate_metadata_mode
 from openviking.core.namespace import (
     classify_uri,
     context_type_for_uri,
@@ -28,6 +30,9 @@ from openviking.core.namespace_policy import (
     NamespaceProcessingMode,
     namespace_policy_for_uri,
 )
+from openviking.core.path_variables import resolve_path_variables
+from openviking.core.uri_validation import validate_request_viking_uri
+from openviking.observability.log_safety import safe_uri_for_log
 from openviking.privacy.sanitizer import PrivacySanitizer
 from openviking.resource.processing_mode import (
     DEFAULT_PROCESSING_MODE,
@@ -35,15 +40,20 @@ from openviking.resource.processing_mode import (
     normalize_processing_mode,
 )
 from openviking.resource.watch_storage import is_watch_task_control_uri
+from openviking.server.error_mapping import map_exception, mapped_error_result
 from openviking.server.identity import RequestContext, Role
-from openviking.service.task_domain import collect_queue_work_errors
-from openviking.service.task_tracker import (
+from openviking.service.task.domain import (
+    collect_queue_work_errors,
+    resolve_queue_status_error_code,
+    task_failure_to_error,
+)
+from openviking.service.task.tracker import (
     TaskStatus,
     get_task_tracker,
     wait_for_enqueued_work,
 )
-from openviking.service.task_tracker_concurrency import run_to_completion
-from openviking.service.task_work_index import (
+from openviking.service.task.tracker_concurrency import run_to_completion
+from openviking.service.task.work_index import (
     bind_task_context,
     get_task_context,
 )
@@ -56,6 +66,7 @@ from openviking.session.memory.utils.resource_refs import (
 )
 from openviking.storage.abstract_overview import (
     AbstractOverviewFormatError,
+    ensure_resource_parent_directories,
     is_abstract_overview_uri,
     prepare_abstract_overview_write,
 )
@@ -108,11 +119,13 @@ from openviking.utils.tags import (
     normalize_search_tags,
 )
 from openviking_cli.exceptions import (
+    AlreadyExistsError,
     ConflictError,
     DeadlineExceededError,
     InvalidArgumentError,
     NotFoundError,
     OpenVikingError,
+    PermissionDeniedError,
 )
 from openviking_cli.utils import VikingURI
 from openviking_cli.utils.logger import get_logger
@@ -133,11 +146,6 @@ _CREATE_ALLOWED_EXTENSIONS = frozenset(
         ".ts",
     }
 )
-
-if TYPE_CHECKING:
-    from openviking.storage.queuefs.semantic_processor import SemanticProcessor
-    from openviking.utils.embedding_utils import EmbeddingWriter
-
 
 # Subtrees directly under a user root that OpenViking manages itself; only
 # memories/, resources/, and plain files may be written under a user root.
@@ -238,19 +246,12 @@ class ContentWriteCoordinator:
         privacy_sanitizer: PrivacySanitizer | None = None,
         commit_content: Callable[..., Awaitable[Any]] | None = None,
         commit_batch: Callable[..., Awaitable[None]] | None = None,
-        semantic_processor: SemanticProcessor | None = None,
     ):
         self._viking_fs = viking_fs
         self._vikingdb = vikingdb
         self._privacy_sanitizer = privacy_sanitizer
         self._content_commit = commit_content
         self._batch_commit = commit_batch
-        self._semantic_processor = semantic_processor
-
-    def _require_semantic_processor(self) -> SemanticProcessor:
-        if self._semantic_processor is None:
-            raise RuntimeError("Synchronous content indexing is not initialized")
-        return self._semantic_processor
 
     async def _commit_content(self, uris: list[str], lease: Any, write) -> Any:
         """Write bytes and managed versions under the lease before refresh."""
@@ -308,9 +309,12 @@ class ContentWriteCoordinator:
         processing_mode: ProcessingMode = DEFAULT_PROCESSING_MODE,
         tags: list[str] | None = None,
         tag_mode: str = "replace",
+        metadata: dict[str, Any] | None = None,
+        metadata_mode: str = "replace",
         acl: AclSpec | Dict[str, Any] | None = None,
         resolve_conflicts: bool = False,
         defer_processing: bool = False,
+        expected_timestamp_version: int | None = None,
     ) -> Dict[str, Any]:
         write = partial(
             self._write,
@@ -322,11 +326,14 @@ class ContentWriteCoordinator:
             processing_mode=processing_mode,
             tags=tags,
             tag_mode=tag_mode,
+            metadata=metadata,
+            metadata_mode=metadata_mode,
             acl=acl,
             resolve_conflicts=resolve_conflicts,
             defer_processing=defer_processing,
+            expected_timestamp_version=expected_timestamp_version,
         )
-        if wait or defer_processing:
+        if defer_processing:
             return await write()
 
         task = None
@@ -401,12 +408,14 @@ class ContentWriteCoordinator:
         *,
         ctx: RequestContext,
     ) -> None:
+        failure_result = mapped_error_result(exc) if isinstance(exc, Exception) else None
         await run_to_completion(
             lambda: get_task_tracker().fail(
                 task_id,
                 str(exc) or type(exc).__name__,
                 account_id=ctx.account_id,
                 user_id=ctx.user.user_id,
+                result=failure_result,
             )
         )
 
@@ -431,15 +440,7 @@ class ContentWriteCoordinator:
         if terminal.status == TaskStatus.FAILED and not (
             accept_failed_result is not None and accept_failed_result(terminal_result)
         ):
-            work_errors = collect_queue_work_errors(terminal_result)
-            details: Dict[str, Any] = {"task_id": task_id}
-            if work_errors:
-                details["errors"] = work_errors
-            raise OpenVikingError(
-                terminal.error or "Task processing failed",
-                code="PROCESSING_ERROR",
-                details=details,
-            )
+            raise task_failure_to_error(terminal, result=terminal_result)
         if terminal.status == TaskStatus.CANCELLED:
             raise OpenVikingError(
                 "Task processing was cancelled",
@@ -539,13 +540,19 @@ class ContentWriteCoordinator:
         processing_mode: ProcessingMode = DEFAULT_PROCESSING_MODE,
         tags: list[str] | None = None,
         tag_mode: str = "replace",
+        metadata: dict[str, Any] | None = None,
+        metadata_mode: str = "replace",
         acl: AclSpec | Dict[str, Any] | None = None,
         resolve_conflicts: bool = False,
         defer_processing: bool = False,
+        expected_timestamp_version: int | None = None,
         root_operation: str = "content_write",
         root_task_factory: Callable[[], Awaitable[Any]] | None = None,
     ) -> Dict[str, Any]:
         self._validate_mode(mode)
+        expected_timestamp_version = self._normalize_timestamp_version(expected_timestamp_version)
+        if mode == "create" and expected_timestamp_version is not None:
+            raise InvalidArgumentError("create cannot be combined with expected_timestamp_version")
         processing_mode = normalize_processing_mode(processing_mode)
         normalized_uri = normalize_storage_target_uri(
             self._validate_uri_path(uri, field_name="uri")
@@ -562,24 +569,32 @@ class ContentWriteCoordinator:
             )
         if tags is not None and not namespace_policy.supports_tags:
             raise InvalidArgumentError(f"tags are not supported for namespace: {normalized_uri}")
+        if (
+            metadata is not None or metadata_mode == "clear"
+        ) and not namespace_policy.supports_tags:
+            raise InvalidArgumentError(f"metadata is not supported for namespace: {normalized_uri}")
         if acl is not None and not namespace_policy.supports_acl:
             raise InvalidArgumentError(f"ACL is not supported for namespace: {normalized_uri}")
+        validate_metadata_mode(metadata_mode)
         content = normalize_account_memory_template_write(normalized_uri, content, mode)
-        ingest_options = IngestOptions.from_search_tags(tags, mode=tag_mode)
+        ingest_options = IngestOptions.from_search_tags(
+            tags, mode=tag_mode, metadata=metadata, metadata_mode=metadata_mode
+        )
         if acl is not None:
             ingest_options = replace(
                 ingest_options,
                 acl_update=await self._viking_fs.prepare_acl_update(normalized_uri, acl, ctx),
             )
+        authorized_ctx = replace(ctx, bypass_acl=True)
         if defer_processing and ingest_options != IngestOptions():
-            raise InvalidArgumentError("defer_processing does not support tags or ACL updates")
+            raise InvalidArgumentError(
+                "defer_processing does not support tags, metadata, or ACL updates"
+            )
         if defer_processing and resolve_conflicts:
             raise InvalidArgumentError("defer_processing does not support resolve_conflicts")
 
-        # ``create`` is an upsert alias for ``replace``: it overwrites an existing
-        # file or materializes a missing one, never conflicting. Normalize it away
-        # so no caller-visible create mode enters the write pipeline;
-        # ``response_mode`` still echoes the request for API stability.
+        # Keep the requested mode for the locked precondition and the response.
+        # Once the target is known to be missing, create uses the normal write path.
         response_mode = mode
         if mode == "create":
             mode = "replace"
@@ -595,9 +610,10 @@ class ContentWriteCoordinator:
                 mode=mode,
                 response_mode=response_mode,
                 context_type=context_type,
-                ctx=ctx,
+                ctx=authorized_ctx,
                 root_operation=root_operation,
                 root_task_factory=root_task_factory,
+                expected_timestamp_version=expected_timestamp_version,
             )
 
         if context_type == "skill":
@@ -607,7 +623,7 @@ class ContentWriteCoordinator:
 
         root_uri = await self._resolve_root_uri(
             normalized_uri,
-            ctx=ctx,
+            ctx=authorized_ctx,
             _allow_not_found=True,
             anchor_to_parent=True,
             validate_storage=False,
@@ -622,10 +638,11 @@ class ContentWriteCoordinator:
                 mode=mode,
                 response_mode=response_mode,
                 context_type=context_type,
-                ctx=ctx,
+                ctx=authorized_ctx,
                 root_operation=root_operation,
                 root_task_factory=root_task_factory,
                 defer_processing=True,
+                expected_timestamp_version=expected_timestamp_version,
             )
 
         if context_type == "memory" and not is_abstract_overview_uri(normalized_uri):
@@ -635,12 +652,13 @@ class ContentWriteCoordinator:
                 content=content,
                 mode=mode,
                 response_mode=response_mode,
-                ctx=ctx,
+                ctx=authorized_ctx,
                 telemetry_id=telemetry_id,
                 refresh_directory=processing_mode != "vectors_only",
                 ingest_options=ingest_options,
                 root_operation=root_operation,
                 root_task_factory=root_task_factory,
+                expected_timestamp_version=expected_timestamp_version,
             )
 
         return await self._write_direct_with_refresh(
@@ -651,13 +669,14 @@ class ContentWriteCoordinator:
             response_mode=response_mode,
             context_type=context_type,
             wait=wait,
-            ctx=ctx,
+            ctx=authorized_ctx,
             telemetry_id=telemetry_id,
             processing_mode=processing_mode,
             ingest_options=ingest_options,
             root_operation=root_operation,
             root_task_factory=root_task_factory,
             resolve_conflicts=resolve_conflicts,
+            expected_timestamp_version=expected_timestamp_version,
         )
 
     async def batch_write(
@@ -741,8 +760,7 @@ class ContentWriteCoordinator:
     ) -> Dict[str, Any]:
         """Write validated files under locks, optionally deferring all index work.
 
-        Each operation follows the same create/replace/append semantics as ``write``;
-        ``upsert`` is available for callers that already hold the desired final tree.
+        Batch create, replace and upsert overwrite or create; use ``if_absent`` for creation only.
         Target files stay locked through refresh while unrelated files remain writable.
         Deferred batches reject index-dependent metadata and release their locks
         before returning. Partial I/O failures preserve earlier successful writes.
@@ -777,9 +795,10 @@ class ContentWriteCoordinator:
                 "batch-write cannot mix FILE_ONLY and INDEXED namespace targets"
             )
         file_only = root_policy.processing_mode is NamespaceProcessingMode.FILE_ONLY
+        authorized_ctx = replace(ctx, bypass_acl=True)
 
         target_paths = [
-            self._viking_fs._uri_to_path(operation["uri"], ctx=ctx)
+            self._viking_fs._uri_to_path(operation["uri"], ctx=authorized_ctx)
             for operation in normalized_operations
         ]
         try:
@@ -799,7 +818,7 @@ class ContentWriteCoordinator:
         file_abstracts: dict[str, str] = {}
         sidecar_directories: dict[str, IngestOptions] = {}
         pending: list[tuple[dict[str, Any], bool, str]] = []
-        conflicts: list[dict[str, str]] = []
+        conflicts: list[dict[str, Any]] = []
         prepared_resources: dict[str, _PreparedInlineResource] = {}
         committed_resource_plans: list[_PreparedInlineResource] = []
         write_error: Exception | None = None
@@ -807,33 +826,37 @@ class ContentWriteCoordinator:
         try:
             for operation in normalized_operations:
                 uri = operation["uri"]
-                stat = await self._safe_stat(uri, ctx=ctx, allow_not_found=True)
+                stat = await self._safe_stat(
+                    uri,
+                    ctx=authorized_ctx,
+                    allow_not_found=True,
+                    refresh=operation["expected_timestamp_version"] is not None,
+                )
                 exists = not stat.get("not_found")
                 if exists and stat.get("isDir") and not skip_conflicts:
                     raise InvalidArgumentError(f"batch-write target must be a file: {uri}")
 
                 requested_mode = operation["mode"]
-                # Batch-write follows the same materialization contract as a
-                # single explicit write: create/replace/upsert all establish
-                # the requested final body, while append only needs the old
-                # body when it already exists.
+                # Batch create, replace and upsert all establish the requested final body.
                 write_mode = "append" if requested_mode == "append" and exists else "replace"
 
-                if is_abstract_overview_uri(uri):
-                    if not exists:
-                        raise InvalidArgumentError(
-                            f"cannot create generated abstract overview directly: {uri}"
-                        )
                 try:
                     if exists and stat.get("isDir"):
                         raise ConflictError(f"Target is a directory: {uri}")
+                    self._check_timestamp_version(
+                        uri, operation["expected_timestamp_version"], stat
+                    )
+                    if is_abstract_overview_uri(uri) and not exists:
+                        raise InvalidArgumentError(
+                            f"cannot create generated abstract overview directly: {uri}"
+                        )
                     if operation["if_absent"] and exists:
                         raise ConflictError(f"Target already exists: {uri}")
                     expected = operation.get("expected_sha256")
                     if expected is not None:
                         if not exists:
                             raise ConflictError(f"Expected content no longer exists: {uri}")
-                        current = await self._viking_fs.read_file_bytes(uri, ctx=ctx)
+                        current = await self._viking_fs.read_file_bytes(uri, ctx=authorized_ctx)
                         if hashlib.sha256(current).hexdigest() != expected:
                             raise ConflictError(f"Content revision changed: {uri}")
                         desired = operation["content"]
@@ -851,7 +874,10 @@ class ContentWriteCoordinator:
                 except ConflictError as exc:
                     if not skip_conflicts:
                         raise
-                    conflicts.append({"uri": uri, "code": exc.code, "message": str(exc)})
+                    conflict: dict[str, Any] = {"uri": uri, "code": exc.code, "message": str(exc)}
+                    if exc.details:
+                        conflict["details"] = exc.details
+                    conflicts.append(conflict)
                     continue
                 pending.append((operation, exists, write_mode))
 
@@ -866,7 +892,7 @@ class ContentWriteCoordinator:
                         and uri.lower().endswith(".md")
                     ):
                         continue
-                    previous_content = await self._viking_fs.read_file(uri, ctx=ctx)
+                    previous_content = await self._viking_fs.read_file(uri, ctx=authorized_ctx)
                     edited = operation["content"]
                     edited_bytes = edited.encode("utf-8") if isinstance(edited, str) else edited
                     (
@@ -882,7 +908,7 @@ class ContentWriteCoordinator:
                     operation["content"] = resolved_bytes.decode("utf-8")
                 prepared_resources = await self._prepare_batch_resource_plans(
                     pending=pending,
-                    ctx=ctx,
+                    ctx=authorized_ctx,
                     lease=lease,
                     processing_mode=processing_mode,
                 )
@@ -895,8 +921,13 @@ class ContentWriteCoordinator:
                         and not is_abstract_overview_uri(operation["uri"])
                         and operation["uri"] not in prepared_resources
                     ],
-                    ctx=ctx,
+                    ctx=authorized_ctx,
                 )
+                new_uris = [op["uri"] for op, existed, _ in pending if not existed]
+                if new_uris:
+                    await ensure_resource_parent_directories(
+                        self._viking_fs, new_uris, ctx=authorized_ctx
+                    )
             try:
                 for operation, existed, write_mode in pending:
                     uri = operation["uri"]
@@ -916,7 +947,7 @@ class ContentWriteCoordinator:
                                 uri,
                                 operation["content"],
                                 mode=write_mode,
-                                ctx=ctx,
+                                ctx=authorized_ctx,
                                 lease_ref=lease,
                                 is_new_file=not existed,
                             )
@@ -925,8 +956,8 @@ class ContentWriteCoordinator:
                             final_content = prepared.final_bytes
                             committed_resource_plans.append(prepared)
                         if not final_content.strip() and operation.get("conflict_tags") is not None:
-                            await self._upsert_uri_tags(
-                                uri=uri, tags=operation["conflict_tags"], mode="append", ctx=ctx
+                            await self._require_tag_store().update_search_tags(
+                                uri, operation["conflict_tags"], mode="append", ctx=authorized_ctx
                             )
                         if (
                             not file_only
@@ -1066,7 +1097,7 @@ class ContentWriteCoordinator:
                         resource_id=normalized_root,
                         result=result,
                         refresh=refresh,
-                        ctx=ctx,
+                        ctx=authorized_ctx,
                         telemetry_id=telemetry_id,
                         lock_handoff=lock_handoff,
                         failure=_failure_payload(write_error) if write_error is not None else None,
@@ -1131,7 +1162,7 @@ class ContentWriteCoordinator:
         ):
             raise InvalidArgumentError("batch-write root must be inside a resource directory")
         await self._viking_fs._ensure_access(root_uri, ctx, action=AclAction.WRITE)
-        stat = await self._safe_stat(root_uri, ctx=ctx)
+        stat = await self._safe_stat(root_uri, ctx=replace(ctx, bypass_acl=True))
         if not stat.get("isDir"):
             raise InvalidArgumentError(
                 f"batch-write root must be an existing directory: {root_uri}"
@@ -1148,7 +1179,7 @@ class ContentWriteCoordinator:
             raise InvalidArgumentError("batch-write operations must not be empty")
 
         context_type = context_type_for_uri(root_uri)
-        normalized: list[dict[str, Any]] = []
+        validated_raw: list[tuple[str, dict[str, Any]]] = []
         seen: set[str] = set()
         for raw in operations:
             if not isinstance(raw, dict):
@@ -1164,7 +1195,14 @@ class ContentWriteCoordinator:
                     f"batch-write target has a different context type: {uri}"
                 )
             self._ensure_content_write_policy(uri)
-            await self._viking_fs._ensure_access(uri, ctx, action=AclAction.WRITE)
+            validated_raw.append((uri, raw))
+
+        await self._viking_fs._ensure_access_many(
+            [uri for uri, _ in validated_raw], ctx, action=AclAction.WRITE
+        )
+
+        normalized: list[dict[str, Any]] = []
+        for uri, raw in validated_raw:
             namespace_policy = namespace_policy_for_uri(uri)
             if (
                 namespace_policy.processing_mode is NamespaceProcessingMode.FILE_ONLY
@@ -1205,6 +1243,9 @@ class ContentWriteCoordinator:
 
             mode = raw.get("mode", "replace")
             expected = raw.get("expected_sha256")
+            expected_timestamp_version = self._normalize_timestamp_version(
+                raw.get("expected_timestamp_version")
+            )
             if expected is not None and (
                 not isinstance(expected, str)
                 or len(expected) != 64
@@ -1218,6 +1259,10 @@ class ContentWriteCoordinator:
             if if_absent and expected is not None:
                 raise InvalidArgumentError(
                     f"batch-write if_absent cannot be combined with expected_sha256: {uri}"
+                )
+            if if_absent and expected_timestamp_version is not None:
+                raise InvalidArgumentError(
+                    f"batch-write if_absent cannot be combined with expected_timestamp_version: {uri}"
                 )
             if if_absent and mode == "append":
                 raise InvalidArgumentError(
@@ -1249,7 +1294,16 @@ class ContentWriteCoordinator:
                 raise InvalidArgumentError(f"tags are not supported for namespace: {uri}")
             tag_mode = raw.get("tag_mode", "replace")
             self._validate_tag_mode(tag_mode)
-            ingest_options = IngestOptions.from_search_tags(tags, mode=tag_mode)
+            metadata = raw.get("metadata")
+            metadata_mode = raw.get("metadata_mode", "replace")
+            validate_metadata_mode(metadata_mode)
+            if (
+                metadata is not None or metadata_mode == "clear"
+            ) and not namespace_policy.supports_tags:
+                raise InvalidArgumentError(f"metadata is not supported for namespace: {uri}")
+            ingest_options = IngestOptions.from_search_tags(
+                tags, mode=tag_mode, metadata=metadata, metadata_mode=metadata_mode
+            )
             if (acl := raw.get("acl")) is not None:
                 if not namespace_policy.supports_acl:
                     raise InvalidArgumentError(f"ACL is not supported for namespace: {uri}")
@@ -1263,6 +1317,7 @@ class ContentWriteCoordinator:
                     "content": content,
                     "mode": mode,
                     "expected_sha256": raw.get("expected_sha256"),
+                    "expected_timestamp_version": expected_timestamp_version,
                     "if_absent": if_absent,
                     "resolve_conflicts": resolve_conflicts,
                     "ingest_options": ingest_options,
@@ -1379,11 +1434,22 @@ class ContentWriteCoordinator:
             if isinstance(status, dict) and (
                 int(status.get("error_count", 0) or 0) > 0 or bool(status.get("errors"))
             ):
+                code = resolve_queue_status_error_code(queue_status, default="INTERNAL")
+                work_errors = collect_queue_work_errors({"queue_status": queue_status})
+                details: Dict[str, Any] = {"queue_status": queue_status}
+                if work_errors:
+                    details["errors"] = work_errors
                 raise OpenVikingError(
                     f"Batch write {name.lower()} refresh failed",
-                    code="INTERNAL",
-                    details={"queue_status": queue_status},
+                    code=code,
+                    details=details,
                 )
+
+    def _require_tag_store(self):
+        store = self._viking_fs._get_vector_store()
+        if not store:
+            raise RuntimeError("Vector store not initialized. Call OpenViking.initialize() first.")
+        return store
 
     async def set_tags(
         self,
@@ -1394,52 +1460,379 @@ class ContentWriteCoordinator:
         recursive: bool = False,
         ctx: RequestContext,
     ) -> Dict[str, Any]:
-        self._validate_tag_mode(mode)
         normalized_uri = self._validate_uri_path(uri, field_name="uri")
-        requested_mode = mode
-        if requested_mode == "clear":
-            normalized_tags = []
-        elif requested_mode == "append":
-            normalized_tags = [normalize_search_tag(tag) for tag in tags]
-        else:
-            normalized_tags = normalize_search_tags(tags, discard_invalid=True)
-        if not namespace_policy_for_uri(normalized_uri).supports_tags:
-            raise InvalidArgumentError(f"tags are not supported for namespace: {normalized_uri}")
-        await self._viking_fs._ensure_access(normalized_uri, ctx, action=AclAction.WRITE)
-        stat = await self._safe_stat(normalized_uri, ctx=ctx)
-        context_type = context_type_for_uri(normalized_uri)
-        root_uri = await self._resolve_root_uri(normalized_uri, ctx=ctx)
-        if requested_mode == "replace" and not normalized_tags:
-            return self._build_tags_result(
-                uri=normalized_uri,
-                updated_uris=[],
-                skipped_count=1,
+        items, _ = await self._apply_set_tags(
+            [(normalized_uri, None)],
+            tags=tags,
+            mode=mode,
+            recursive=recursive,
+            ctx=ctx,
+            strict=True,
+        )
+        return items[0]
+
+    async def batch_set_tags(
+        self,
+        *,
+        uris: list[str],
+        tags: list[str],
+        mode: str = "replace",
+        recursive: bool = False,
+        ctx: RequestContext,
+    ) -> Dict[str, Any]:
+        """Batch-validate and update retrieval tags across 1..50 URIs with per-item error isolation."""
+        if not 1 <= len(uris) <= 50:
+            raise InvalidArgumentError("uris must contain between 1 and 50 items")
+        ordered: dict[str, Exception | None] = {}
+        for raw_uri in uris:
+            try:
+                normalized = validate_safe_viking_uri_path(
+                    validate_request_viking_uri(resolve_path_variables(raw_uri), ctx)
+                )
+                ordered.setdefault(normalized, None)
+            except Exception as exc:
+                ordered.setdefault(raw_uri, exc)
+
+        items_out, failed_out = await self._apply_set_tags(
+            list(ordered.items()),
+            tags=tags,
+            mode=mode,
+            recursive=recursive,
+            ctx=ctx,
+            strict=False,
+        )
+        unexpected = sum(item["error"]["code"] == "INTERNAL" for item in failed_out)
+        if unexpected:
+            logger.error(
+                "Batch tag update encountered internal failures",
+                extra={"total": len(ordered), "failed": unexpected},
+            )
+        return {"items": items_out, "failed": failed_out}
+
+    async def _apply_attr_mutation(
+        self,
+        targets: list[tuple[str, Exception | None]],
+        *,
+        attr_name: str,
+        recursive: bool,
+        is_noop: bool,
+        apply_store: Callable[
+            [
+                Any,
+                Optional[str],
+                Optional[list[int]],
+                Optional[list[tuple[str, Any]]],
+                Optional[Dict[str, Exception]],
+            ],
+            Awaitable[list[Dict[str, Any]]],
+        ],
+        build_ok: Callable[[str, list[str], int, str], Dict[str, Any]],
+        ctx: RequestContext,
+        strict: bool,
+    ) -> tuple[list[Dict[str, Any]], list[Dict[str, Any]]]:
+        outcomes: dict[str, tuple[bool, Dict[str, Any]]] = {}
+
+        def _fail(target_uri: str, exc: Exception) -> None:
+            if strict:
+                raise exc
+            error = map_exception(exc, resource=target_uri)
+            if error is None:
+                logger.debug(
+                    "Batch %s update failed",
+                    attr_name,
+                    extra={
+                        "target_id": safe_uri_for_log(target_uri),
+                        "error_type": type(exc).__name__,
+                    },
+                )
+                error = OpenVikingError(f"{attr_name.capitalize()} update failed", code="INTERNAL")
+            outcomes[target_uri] = (
+                False,
+                {"uri": target_uri, "error": {"code": error.code, "message": error.message}},
+            )
+
+        def _ok(uri: str, updated: list[str], skipped: int, root: str) -> None:
+            outcomes[uri] = (True, build_ok(uri, updated, skipped, root))
+
+        acl_candidates: list[str] = []
+        for target_uri, err in targets:
+            if err is not None:
+                _fail(target_uri, err)
+            elif not namespace_policy_for_uri(target_uri).supports_tags:
+                _fail(
+                    target_uri,
+                    InvalidArgumentError(
+                        f"{attr_name} are not supported for namespace: {target_uri}"
+                        if attr_name == "tags"
+                        else f"{attr_name} is not supported for namespace: {target_uri}"
+                    ),
+                )
+            else:
+                acl_candidates.append(target_uri)
+
+        if acl_candidates:
+            access = await self._viking_fs._can_access_many(
+                acl_candidates, ctx, action=AclAction.WRITE
+            )
+            permitted_uris: list[str] = []
+            for target_uri in acl_candidates:
+                if access.get(target_uri, False):
+                    permitted_uris.append(target_uri)
+                else:
+                    _fail(
+                        target_uri,
+                        PermissionDeniedError(
+                            f"Access denied for {target_uri}: write permission required",
+                            resource=target_uri,
+                        ),
+                    )
+
+            namespace_ctx = replace(ctx, bypass_acl=True)
+            root_stat_cache: dict[str, Dict[str, Any] | asyncio.Task[Dict[str, Any]]] = {}
+
+            async def _preflight(target_uri: str) -> Optional[tuple[str, bool, str]]:
+                try:
+                    await self._viking_fs._ensure_access(
+                        target_uri, namespace_ctx, action=AclAction.WRITE
+                    )
+                    stat = await self._safe_stat(target_uri, ctx=namespace_ctx)
+                    root_stat_cache[target_uri] = stat
+                    root_uri = await self._resolve_root_uri(
+                        target_uri, ctx=namespace_ctx, stat_cache=root_stat_cache
+                    )
+                    return target_uri, bool(stat.get("isDir")), root_uri
+                except Exception as exc:
+                    _fail(target_uri, exc)
+                    return None
+
+            preflight_items = [
+                item
+                for item in await bounded_map(permitted_uris, _preflight, concurrency=8)
+                if item is not None
+            ]
+
+            flat_items: list[tuple[str, bool, str, str, list[int] | None]] = []
+            recursive_items: list[str] = []
+            for item_uri, is_dir, root_uri in preflight_items:
+                if is_noop:
+                    _ok(item_uri, [], 1, item_uri if is_dir else root_uri)
+                elif is_dir and recursive:
+                    recursive_items.append(item_uri)
+                else:
+                    if is_dir:
+                        vec_uri, levels = item_uri.rstrip("/"), [0, 1]
+                    elif item_uri.endswith(("/.abstract.md", "/.overview.md")):
+                        parent = VikingURI(item_uri).parent
+                        vec_uri, levels = (
+                            (
+                                parent.uri.rstrip("/"),
+                                [0 if item_uri.endswith("/.abstract.md") else 1],
+                            )
+                            if parent is not None
+                            else (item_uri, None)
+                        )
+                    else:
+                        vec_uri, levels = item_uri, None
+                    flat_items.append((item_uri, is_dir, root_uri, vec_uri, levels))
+
+            if flat_items:
+                batch_errors: dict[str, Exception] = {}
+                try:
+                    store = self._require_tag_store()
+                    if len(flat_items) == 1:
+                        _, _, _, vec_uri, levels = flat_items[0]
+                        updated_records = await apply_store(store, vec_uri, levels, None, None)
+                    else:
+                        updated_records = await apply_store(
+                            store,
+                            None,
+                            None,
+                            [(vec_uri, levels) for _, _, _, vec_uri, levels in flat_items],
+                            batch_errors,
+                        )
+                except Exception as exc:
+                    for item_uri, _, _, _, _ in flat_items:
+                        _fail(item_uri, exc)
+                else:
+                    records_by_uri: Dict[str, list[Dict[str, Any]]] = defaultdict(list)
+                    for record in updated_records:
+                        if record.get("uri"):
+                            records_by_uri[str(record["uri"])].append(record)
+                    for item_uri, is_dir, root_uri, vec_uri, levels in flat_items:
+                        if vec_uri in batch_errors:
+                            _fail(item_uri, batch_errors[vec_uri])
+                            continue
+                        matched = [
+                            str(r["uri"])
+                            for r in records_by_uri.get(vec_uri, [])
+                            if levels is None or "level" not in r or r.get("level") in levels
+                        ]
+                        _ok(
+                            item_uri,
+                            matched,
+                            0 if matched else 1,
+                            item_uri if is_dir else root_uri,
+                        )
+
+            async def _run_recursive(dir_uri: str) -> None:
+                try:
+                    store = self._require_tag_store()
+                    dir_targets = await self._collect_directory_tag_targets(uri=dir_uri, ctx=ctx)
+                    if not dir_targets:
+                        raise NotFoundError(dir_uri, "semantic file")
+                    await self._viking_fs._ensure_access_many(
+                        [str(t["uri"]) for t in dir_targets], ctx, action=AclAction.WRITE
+                    )
+                    updated_records = await apply_store(
+                        store,
+                        dir_uri.rstrip("/"),
+                        None,
+                        [(str(t["uri"]), t.get("levels")) for t in dir_targets],
+                        None,
+                    )
+                    applied = [str(r["uri"]) for r in updated_records if r.get("uri")]
+                    matched_set = set(applied)
+                    skipped = sum(1 for t in dir_targets if str(t["uri"]) not in matched_set)
+                    _ok(dir_uri, applied, skipped, dir_uri)
+                except Exception as exc:
+                    _fail(dir_uri, exc)
+
+            if recursive_items:
+                await bounded_map(recursive_items, _run_recursive, concurrency=4)
+
+        return (
+            [outcomes[u][1] for u, _ in targets if outcomes[u][0]],
+            [outcomes[u][1] for u, _ in targets if not outcomes[u][0]],
+        )
+
+    async def _apply_set_tags(
+        self,
+        targets: list[tuple[str, Exception | None]],
+        *,
+        tags: list[str],
+        mode: str,
+        recursive: bool,
+        ctx: RequestContext,
+        strict: bool,
+    ) -> tuple[list[Dict[str, Any]], list[Dict[str, Any]]]:
+        try:
+            self._validate_tag_mode(mode)
+            if mode == "clear":
+                normalized_tags, storage_mode = [], "replace"
+            elif mode == "append":
+                normalized_tags, storage_mode = [normalize_search_tag(t) for t in tags], "append"
+            else:
+                normalized_tags, storage_mode = (
+                    normalize_search_tags(tags, discard_invalid=True),
+                    mode,
+                )
+        except Exception as tag_exc:
+            if strict:
+                raise tag_exc
+            failed: list[Dict[str, Any]] = []
+            for target_uri, err in targets:
+                exc = err or tag_exc
+                mapped = map_exception(exc, resource=target_uri) or OpenVikingError(
+                    "Tag update failed", code="INTERNAL"
+                )
+                failed.append(
+                    {"uri": target_uri, "error": {"code": mapped.code, "message": mapped.message}}
+                )
+            return [], failed
+
+        return await self._apply_attr_mutation(
+            targets,
+            attr_name="tags",
+            recursive=recursive,
+            is_noop=(mode == "replace" and not normalized_tags),
+            apply_store=lambda store, uri, levels, batch, _errors: store.update_search_tags(
+                uri,
+                normalized_tags,
+                mode=storage_mode,
+                ctx=ctx,
+                **({"levels": levels} if levels is not None else {}),
+                **({"targets": batch} if batch is not None else {}),
+            ),
+            build_ok=lambda uri, updated, skipped, root: self._build_tags_result(
+                uri=uri,
+                updated_uris=updated,
+                skipped_count=skipped,
                 failed_count=0,
-                root_uri=root_uri,
-                context_type=context_type,
+                root_uri=root,
+                context_type=context_type_for_uri(uri),
                 tags=normalized_tags,
-                mode=requested_mode,
-            )
-        storage_mode = "replace" if requested_mode == "clear" else requested_mode
-        if stat.get("isDir"):
-            result = await self._set_directory_tags(
-                uri=normalized_uri,
-                tags=normalized_tags,
-                mode=storage_mode,
-                recursive=recursive,
-                ctx=ctx,
-            )
+                mode=mode,
+            ),
+            ctx=ctx,
+            strict=strict,
+        )
+
+    async def batch_set_metadata(
+        self,
+        *,
+        uris: list[str],
+        metadata: dict[str, Any] | None,
+        mode: str = "merge",
+        recursive: bool = False,
+        ctx: RequestContext,
+    ) -> Dict[str, Any]:
+        """Validate and update non-indexed external metadata across 1..50 URIs."""
+        if not 1 <= len(uris) <= 50:
+            raise InvalidArgumentError("uris must contain between 1 and 50 items")
+        validate_metadata_mode(mode)
+        if mode == "clear":
+            normalized_metadata: dict[str, Any] = {}
+            storage_mode = "replace"
+            is_noop = False
+        elif metadata is None:
+            normalized_metadata = {}
+            storage_mode = mode
+            is_noop = True
         else:
-            result = await self._set_single_uri_tags(
-                uri=normalized_uri,
-                tags=normalized_tags,
+            normalized_metadata = validate_external_metadata(metadata)
+            storage_mode = mode
+            is_noop = mode == "merge" and not normalized_metadata
+
+        ordered: dict[str, Exception | None] = {}
+        for raw_uri in uris:
+            try:
+                normalized = validate_safe_viking_uri_path(
+                    validate_request_viking_uri(resolve_path_variables(raw_uri), ctx)
+                )
+                ordered.setdefault(normalized, None)
+            except Exception as exc:
+                ordered.setdefault(raw_uri, exc)
+
+        items_out, failed_out = await self._apply_attr_mutation(
+            list(ordered.items()),
+            attr_name="metadata",
+            recursive=recursive,
+            is_noop=is_noop,
+            apply_store=lambda store, uri, levels, batch, errors: store.update_index_metadata(
+                uri,
+                normalized_metadata,
                 mode=storage_mode,
-                recursive=recursive,
                 ctx=ctx,
-            )
-        result["mode"] = requested_mode
-        result["tags"] = normalized_tags
-        return result
+                **({"levels": levels} if levels is not None else {}),
+                **({"targets": batch} if batch is not None else {}),
+                **({"errors_by_uri": errors} if errors is not None else {}),
+            ),
+            build_ok=lambda uri, updated, skipped, root: {
+                "uri": uri,
+                "updated_uris": updated,
+                "root_uri": root,
+                "context_type": context_type_for_uri(uri),
+                "metadata": normalized_metadata,
+                "mode": mode,
+                "success_count": len(updated),
+                "skipped_count": skipped,
+                "failed_count": 0,
+                "metadata_updated": len(updated) > 0,
+            },
+            ctx=ctx,
+            strict=False,
+        )
+        return {"items": items_out, "failed": failed_out}
 
     def _build_write_result(
         self,
@@ -1854,6 +2247,7 @@ class ContentWriteCoordinator:
         root_operation: str = "content_write",
         root_task_factory: Callable[[], Awaitable[Any]] | None = None,
         resolve_conflicts: bool = False,
+        expected_timestamp_version: int | None = None,
     ) -> Dict[str, Any]:
         # ``.abstract.md`` / ``.overview.md`` are generated sidecars whose body is
         # re-embedded in place (no LLM regeneration and no RNFV plan). Keep that
@@ -1871,6 +2265,7 @@ class ContentWriteCoordinator:
                 ingest_options=ingest_options,
                 root_operation=root_operation,
                 root_task_factory=root_task_factory,
+                expected_timestamp_version=expected_timestamp_version,
             )
 
         lock_path = self._viking_fs._uri_to_path(uri, ctx=ctx)
@@ -1886,7 +2281,9 @@ class ContentWriteCoordinator:
         lock_settled = False
         lock_guard = PathLockGuard(self._viking_fs._async_agfs, lease)
         try:
-            target_state = await self._classify_locked_write_target(uri, ctx=ctx)
+            target_state = await self._classify_locked_write_target(
+                uri, response_mode, ctx=ctx, expected_timestamp_version=expected_timestamp_version
+            )
             target_preexisting = target_state.preexisting
             is_new_file = target_state.is_new_file
             previous_content = None
@@ -1931,8 +2328,11 @@ class ContentWriteCoordinator:
                 ctx=ctx,
                 lease=lease,
                 ingest_options=ingest_options,
+                defer_vector_hydration=True,
             )
 
+            if is_new_file:
+                await ensure_resource_parent_directories(self._viking_fs, uri, ctx=ctx)
             await self._commit_content(
                 [uri],
                 lease,
@@ -1945,7 +2345,9 @@ class ContentWriteCoordinator:
             )
             if resolve_conflicts and not final_bytes.strip() and conflict_tags is not None:
                 # Empty bodies can skip vector upserts, leaving stale tags.
-                await self._upsert_uri_tags(uri=uri, tags=conflict_tags, mode="append", ctx=ctx)
+                await self._require_tag_store().update_search_tags(
+                    uri, conflict_tags, mode="append", ctx=ctx
+                )
             has_index_work = bool(
                 prepared.plan.direct_index_actions or prepared.plan.file_refresh is not None
             )
@@ -1955,10 +2357,9 @@ class ContentWriteCoordinator:
                 )
 
             written_bytes = len(final_bytes)
-            work_status = "complete" if root_task_factory is None else "queued"
-            semantic_status = work_status if prepared.plan.file_refresh is not None else "skipped"
+            semantic_status = "queued" if prepared.plan.file_refresh is not None else "skipped"
             vector_status = (
-                work_status
+                "queued"
                 if prepared.plan.direct_index_actions or prepared.plan.file_refresh is not None
                 else "skipped"
             )
@@ -1973,30 +2374,7 @@ class ContentWriteCoordinator:
                 vector_status=vector_status,
             )
             if root_task_factory is None:
-                if has_index_work:
-                    index = self._require_semantic_processor()
-                    if prepared.plan.direct_index_actions:
-                        await enqueue_direct_index_actions(
-                            prepared.plan.direct_index_actions,
-                            ctx=ctx,
-                            acl_update=ingest_options.acl_update,
-                            write_embedding=index.inline_embedding_writer,
-                        )
-                    if refresh_file := prepared.plan.file_refresh:
-                        parent = VikingURI(uri).parent
-                        if parent is None:
-                            raise ValueError(f"File has no parent: {uri}")
-                        await index.refresh_file(
-                            parent.uri,
-                            refresh_file,
-                            created=is_new_file,
-                            options=ingest_options,
-                            ctx=ctx,
-                            lease=lease,
-                        )
-                        await lock_guard.close()
-                        await enqueue_directory_refresh(parent.uri, 1, ctx=ctx)
-                return result
+                raise RuntimeError("Content write root Task was not created")
             refresh = (
                 {
                     "kind": "plan",
@@ -2111,6 +2489,7 @@ class ContentWriteCoordinator:
         ingest_options: IngestOptions | None = None,
         root_operation: str = "content_write",
         root_task_factory: Callable[[], Awaitable[Any]] | None = None,
+        expected_timestamp_version: int | None = None,
     ) -> Dict[str, Any]:
         """Re-embed a manually edited L0/L1 sidecar body without LLM regeneration."""
         lock_path = self._viking_fs._uri_to_path(uri, ctx=ctx)
@@ -2131,7 +2510,9 @@ class ContentWriteCoordinator:
         try:
             # Preserve the public invariant that generated sidecars cannot be
             # materialized, while keeping the state check inside the exact lock.
-            await self._classify_locked_write_target(uri, ctx=ctx)
+            await self._classify_locked_write_target(
+                uri, response_mode, ctx=ctx, expected_timestamp_version=expected_timestamp_version
+            )
             previous_content = await self._viking_fs.read_file(uri, ctx=ctx)
             await self._commit_content(
                 [uri],
@@ -2151,14 +2532,7 @@ class ContentWriteCoordinator:
                 vector_status="queued",
             )
             if root_task_factory is None:
-                indexed = await self._vectorize_abstract_overview(
-                    uri=uri,
-                    ctx=ctx,
-                    ingest_options=ingest_options,
-                    write_embedding=self._require_semantic_processor().inline_embedding_writer,
-                )
-                result["vector_status"] = "complete" if indexed else "skipped"
-                return result
+                raise RuntimeError("Content write root Task was not created")
 
             await root_task_factory()
             root_dispatched = False
@@ -2201,7 +2575,6 @@ class ContentWriteCoordinator:
         uri: str,
         ctx: RequestContext,
         ingest_options: IngestOptions | None = None,
-        write_embedding: EmbeddingWriter | None = None,
     ) -> bool:
         """Re-index a manually edited L0/L1 body without regenerating it."""
 
@@ -2212,7 +2585,6 @@ class ContentWriteCoordinator:
             directory_uri=parent.uri,
             ctx=ctx,
             ingest_options=ingest_options,
-            write_embedding=write_embedding,
         )
         return True
 
@@ -2222,7 +2594,6 @@ class ContentWriteCoordinator:
         directory_uri: str,
         ctx: RequestContext,
         ingest_options: IngestOptions | None = None,
-        write_embedding: EmbeddingWriter | None = None,
     ) -> bool:
         """Re-index the semantic levels that exist for one directory."""
 
@@ -2245,7 +2616,6 @@ class ContentWriteCoordinator:
             context_type=context_type_for_uri(directory_uri),
             ctx=ctx,
             include_abstract=abstract is not None,
-            write_embedding=write_embedding,
             include_overview=overview is not None,
             ingest_options=ingest_options,
         )
@@ -2297,6 +2667,7 @@ class ContentWriteCoordinator:
         root_operation: str = "content_write",
         root_task_factory: Callable[[], Awaitable[Any]] | None = None,
         defer_processing: bool = False,
+        expected_timestamp_version: int | None = None,
     ) -> Dict[str, Any]:
         lock_path = self._viking_fs._uri_to_path(uri, ctx=ctx)
         lock_guard = PathLockGuard(self._viking_fs._async_agfs)
@@ -2314,7 +2685,9 @@ class ContentWriteCoordinator:
             raise
 
         try:
-            target_state = await self._classify_locked_write_target(uri, ctx=ctx)
+            target_state = await self._classify_locked_write_target(
+                uri, response_mode, ctx=ctx, expected_timestamp_version=expected_timestamp_version
+            )
             final_bytes = await self._commit_content(
                 [uri],
                 lease,
@@ -2371,10 +2744,15 @@ class ContentWriteCoordinator:
                 await lock_guard.close()
 
     async def _safe_stat(
-        self, uri: str, *, ctx: RequestContext, allow_not_found: bool = False
+        self,
+        uri: str,
+        *,
+        ctx: RequestContext,
+        allow_not_found: bool = False,
+        refresh: bool = False,
     ) -> Dict[str, Any]:
         try:
-            return await self._viking_fs.stat(uri, ctx=ctx, skip_count=True)
+            return await self._viking_fs.stat_raw(uri, ctx=ctx, refresh=refresh)
         except Exception as exc:
             if self._is_not_found(exc):
                 if allow_not_found:
@@ -2382,25 +2760,61 @@ class ContentWriteCoordinator:
                 if isinstance(exc, NotFoundError):
                     raise
                 raise NotFoundError(uri, "file") from exc
+            if refresh:
+                raise
             raise NotFoundError(uri, "file") from exc
+
+    @staticmethod
+    def _normalize_timestamp_version(value: Any) -> int | None:
+        if value is None:
+            return None
+        if type(value) is not int or value < 0:
+            raise InvalidArgumentError("expected_timestamp_version must be a nonnegative integer")
+        return value
+
+    @staticmethod
+    def _check_timestamp_version(uri: str, expected: int | None, stat: Dict[str, Any]) -> None:
+        if expected is not None and (
+            stat.get("not_found") or stat.get("timestamp_version") != expected
+        ):
+            raise ConflictError(
+                f"Timestamp version changed: {uri}",
+                resource=uri,
+                details={
+                    "conflict_type": "timestamp_version_mismatch",
+                    "expected_timestamp_version": expected,
+                    "actual_timestamp_version": (
+                        None if stat.get("not_found") else stat.get("timestamp_version")
+                    ),
+                },
+            )
 
     async def _classify_locked_write_target(
         self,
         uri: str,
+        requested_mode: str,
         *,
         ctx: RequestContext,
+        expected_timestamp_version: int | None = None,
     ) -> _LockedWriteTarget:
         """Classify a target under its write lease and reject directories or invalid new files."""
-        stat = await self._safe_stat(uri, ctx=ctx, allow_not_found=True)
+        create_only = requested_mode == "create"
+        stat = await self._safe_stat(
+            uri,
+            ctx=ctx,
+            allow_not_found=True,
+            refresh=create_only or expected_timestamp_version is not None,
+        )
         preexisting = not stat.get("not_found")
-        if preexisting:
-            if stat.get("isDir"):
-                raise InvalidArgumentError(
-                    f"write only supports existing files, got directory: {uri}"
-                )
-            return _LockedWriteTarget(True, ({"": FormalEntry(is_dir=False)}, True))
-        if is_abstract_overview_uri(uri):
+        if preexisting and stat.get("isDir"):
+            raise InvalidArgumentError(f"write only supports existing files, got directory: {uri}")
+        self._check_timestamp_version(uri, expected_timestamp_version, stat)
+        if is_abstract_overview_uri(uri) and (create_only or not preexisting):
             raise InvalidArgumentError(f"cannot create generated abstract overview directly: {uri}")
+        if preexisting:
+            if create_only:
+                raise AlreadyExistsError(uri, "file")
+            return _LockedWriteTarget(True, ({"": FormalEntry(is_dir=False)}, True))
         self._validate_create_extension(uri)
         return _LockedWriteTarget(False, ({}, True))
 
@@ -2590,6 +3004,7 @@ class ContentWriteCoordinator:
         ingest_options: IngestOptions | None = None,
         root_operation: str = "content_write",
         root_task_factory: Callable[[], Awaitable[Any]] | None = None,
+        expected_timestamp_version: int | None = None,
     ) -> Dict[str, Any]:
         lock_path = self._viking_fs._uri_to_path(uri, ctx=ctx)
         lock_guard = PathLockGuard(self._viking_fs._async_agfs)
@@ -2607,7 +3022,9 @@ class ContentWriteCoordinator:
             raise
 
         try:
-            target_state = await self._classify_locked_write_target(uri, ctx=ctx)
+            target_state = await self._classify_locked_write_target(
+                uri, response_mode, ctx=ctx, expected_timestamp_version=expected_timestamp_version
+            )
             is_new_file = target_state.is_new_file
             write_kwargs = {
                 "mode": mode,
@@ -2632,22 +3049,7 @@ class ContentWriteCoordinator:
                 overview_status="queued" if refresh_directory else "skipped",
             )
             if root_task_factory is None:
-                index = self._require_semantic_processor()
-                written = await MemoryUpdater.refresh_file_embedding(
-                    viking_fs=self._viking_fs,
-                    vikingdb=self._vikingdb,
-                    uri=uri,
-                    memory_type=MemoryUpdater.memory_type_from_uri(root_uri),
-                    ctx=ctx,
-                    strict=True,
-                    ingest_options=ingest_options,
-                    write_embedding=index.inline_embedding_writer,
-                )
-                result["vector_status"] = "complete" if written else "skipped"
-                if refresh_directory:
-                    await lock_guard.close()
-                    result["overview_status"] = await self._enqueue_memory_overview(root_uri, ctx)
-                return result
+                raise RuntimeError("Content write root Task was not created")
 
             await root_task_factory()
             root_dispatched = False
@@ -2691,118 +3093,9 @@ class ContentWriteCoordinator:
             return False
         return bool(getattr(self._vikingdb, "has_queue_manager", False))
 
-    async def _set_single_uri_tags(
-        self,
-        *,
-        uri: str,
-        tags: list[str],
-        mode: str,
-        recursive: bool,
-        ctx: RequestContext,
-    ) -> Dict[str, Any]:
-        del recursive
-        context_type = context_type_for_uri(uri)
-        root_uri = await self._resolve_root_uri(uri, ctx=ctx)
-        target_uri = uri
-        levels: list[int] | None = None
-        if uri.endswith("/.abstract.md"):
-            parent = VikingURI(uri).parent
-            if parent is not None:
-                target_uri = parent.uri.rstrip("/")
-                levels = [0]
-        elif uri.endswith("/.overview.md"):
-            parent = VikingURI(uri).parent
-            if parent is not None:
-                target_uri = parent.uri.rstrip("/")
-                levels = [1]
-        updated_uris = await self._upsert_uri_tags(
-            uri=target_uri,
-            tags=tags,
-            mode=mode,
-            ctx=ctx,
-            levels=levels,
-        )
-        if not updated_uris:
-            return self._build_tags_result(
-                uri=uri,
-                updated_uris=[],
-                skipped_count=1,
-                failed_count=0,
-                root_uri=root_uri,
-                context_type=context_type,
-                tags=tags,
-                mode=mode,
-            )
-        return self._build_tags_result(
-            uri=uri,
-            updated_uris=updated_uris,
-            skipped_count=0,
-            failed_count=0,
-            root_uri=root_uri,
-            context_type=context_type,
-            tags=tags,
-            mode=mode,
-        )
-
-    async def _set_directory_tags(
-        self,
-        *,
-        uri: str,
-        tags: list[str],
-        mode: str,
-        recursive: bool,
-        ctx: RequestContext,
-    ) -> Dict[str, Any]:
-        updated_targets = await self._collect_directory_tag_targets(
-            uri=uri, recursive=recursive, ctx=ctx
-        )
-
-        if not updated_targets:
-            raise NotFoundError(uri, "semantic file")
-
-        await self._viking_fs._ensure_access_many(
-            [str(target["uri"]) for target in updated_targets],
-            ctx,
-            action=AclAction.WRITE,
-        )
-
-        applied_uris: list[str] = []
-        skipped_count = 0
-        for target in updated_targets:
-            updated_uris = await self._upsert_uri_tags(
-                uri=target["uri"],
-                tags=tags,
-                mode=mode,
-                ctx=ctx,
-                levels=target.get("levels"),
-            )
-            if updated_uris:
-                applied_uris.extend(updated_uris)
-            else:
-                skipped_count += 1
-
-        context_type = context_type_for_uri(uri)
-        return self._build_tags_result(
-            uri=uri,
-            updated_uris=applied_uris,
-            skipped_count=skipped_count,
-            failed_count=0,
-            root_uri=uri,
-            context_type=context_type,
-            tags=tags,
-            mode=mode,
-        )
-
     async def _collect_directory_tag_targets(
-        self,
-        *,
-        uri: str,
-        recursive: bool,
-        ctx: RequestContext,
+        self, *, uri: str, ctx: RequestContext
     ) -> list[dict[str, object]]:
-        if not recursive:
-            return [{"uri": uri.rstrip("/"), "levels": [0, 1]}]
-
         entries = await self._viking_fs.tree(
             uri,
             ctx=ctx,
@@ -2812,7 +3105,7 @@ class ContentWriteCoordinator:
 
         deduped: list[dict[str, object]] = []
         seen: set[str] = set()
-        directory_levels: dict[str, set[int]] = {}
+        directory_levels: dict[str, set[int]] = {uri.rstrip("/"): {0, 1}}
         for entry in entries:
             entry_uri = entry.get("uri", "")
             if not entry_uri or is_watch_task_control_uri(entry_uri):
@@ -2838,32 +3131,6 @@ class ContentWriteCoordinator:
             deduped.append({"uri": directory_uri, "levels": sorted(levels)})
         return deduped
 
-    async def _upsert_uri_tags(
-        self,
-        *,
-        uri: str,
-        tags: list[str],
-        mode: str,
-        ctx: RequestContext,
-        levels: list[int] | None = None,
-    ) -> list[str]:
-        store = self._viking_fs._get_vector_store()
-        if not store:
-            raise RuntimeError("Vector store not initialized. Call OpenViking.initialize() first.")
-        if levels:
-            updated_records = await store.update_search_tags(
-                uri,
-                tags,
-                mode=mode,
-                levels=levels,
-                ctx=ctx,
-            )
-            return [str(record.get("uri")) for record in updated_records if record.get("uri")]
-        updated_records = await store.update_search_tags(uri, tags, mode=mode, ctx=ctx)
-        if not updated_records:
-            return []
-        return [str(record.get("uri")) for record in updated_records if record.get("uri")]
-
     async def _resolve_root_uri(
         self,
         uri: str,
@@ -2872,6 +3139,7 @@ class ContentWriteCoordinator:
         _allow_not_found: bool = False,
         anchor_to_parent: bool = False,
         validate_storage: bool = True,
+        stat_cache: Optional[dict[str, Dict[str, Any] | asyncio.Task[Dict[str, Any]]]] = None,
     ) -> str:
         parsed = VikingURI(uri)
         parts = [part for part in parsed.full_path.split("/") if part]
@@ -2937,7 +3205,17 @@ class ContentWriteCoordinator:
                     root_uri = parent.uri
 
         if validate_storage:
-            stat = await self._safe_stat(root_uri, ctx=ctx, allow_not_found=_allow_not_found)
+            if stat_cache is not None and root_uri in stat_cache:
+                cached = stat_cache[root_uri]
+                stat = cached if isinstance(cached, dict) else await cached
+            elif stat_cache is not None:
+                task = asyncio.create_task(
+                    self._safe_stat(root_uri, ctx=ctx, allow_not_found=_allow_not_found)
+                )
+                stat_cache[root_uri] = task
+                stat = await task
+            else:
+                stat = await self._safe_stat(root_uri, ctx=ctx, allow_not_found=_allow_not_found)
             if stat.get("not_found") or not stat.get("isDir"):
                 parent = VikingURI(uri).parent
                 if parent is None:

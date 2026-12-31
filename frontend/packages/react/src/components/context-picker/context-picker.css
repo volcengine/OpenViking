@@ -58,7 +58,6 @@
 .ov-context-picker__selected-entry > .ov-resource-link {
   min-width: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
 }
 .ov-context-picker__tree-panel {
@@ -88,15 +87,6 @@
 }
 .ov-context-picker .ov-file-tree__body {
   overflow: auto;
-}
-.ov-context-picker__tree-footer {
-  flex-shrink: 0;
-  padding: 4px 0 0;
-  background: var(--ov-ui-color-bg-1, var(--ov-ui-bg-1-default));
-  color: var(--ov-ui-color-text-3, var(--ov-ui-text-3-default));
-  font-size: 12px;
-  line-height: 20px;
-  overflow-wrap: anywhere;
 }
 .ov-context-picker .ov-file-tree__row {
   min-height: 32px;
@@ -182,4 +172,18 @@
 .ov-context-picker__clear.arco-btn:focus-visible {
   outline: none;
   box-shadow: none;
+}
+
+@media (max-width: 480px) {
+  .ov-context-picker .ov-context-picker__content {
+    padding-inline: 12px;
+  }
+  .ov-context-picker .ov-context-picker__selection {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 2px;
+  }
+  .ov-context-picker .ov-context-picker__selected-entry {
+    max-width: 100%;
+  }
 }

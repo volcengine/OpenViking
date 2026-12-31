@@ -14,17 +14,9 @@ import { FileTree } from '@openviking/react/components/file-tree';
 
 import { FilePreview } from '@openviking/react/components/file-preview';
 
-import { FileBrowserActionBar } from '@openviking/react/components/file-browser-action-bar';
-
-import { ScopeSelector } from '@openviking/react/components/scope-switcher';
-
 import { CommandConsole } from '@openviking/react/components/command-console';
 
-import {
-  VikingBot,
-  VikingBotMessageList,
-  VikingBotSessionActions,
-} from '@openviking/react/components/viking-bot';
+import { VikingBot } from '@openviking/react/components/viking-bot';
 
 import { FileBrowser } from '@openviking/react/modules/file-browser';
 
@@ -44,18 +36,18 @@ const cases = [
   [FileTree, { rows: [] }, '暂无文件', 'No files yet'],
   [FilePreview, { tabs: previewTabs }, '该文件为空', 'This file is empty'],
   [
-    FileBrowserActionBar,
-    { onConnectAgent() {}, onImportResources() {} },
-    '导入资源',
-    'Import resources',
-  ],
-  [
-    ScopeSelector,
+    ScopeCascade,
     {
-      kind: 'selectable',
-      identity: { key: 'test' },
-      data: { selectedId: '', options: [] },
-      state: { visible: true, error: true },
+      levels: [
+        {
+          onSelectionChange() {},
+          selectedKey: '',
+          options: [],
+          open: true,
+          onOpenChange() {},
+          state: { error: true },
+        },
+      ],
     },
     '选项加载失败',
     'Unable to load options',
@@ -72,10 +64,9 @@ const cases = [
     'Work directly with your context through the CLI',
   ],
   [VikingBot, { messages: [] }, '欢迎使用 VikingBot', 'Welcome to VikingBot'],
-  [VikingBotMessageList, { messages: [] }, '开始对话', 'Start a conversation'],
   [
-    VikingBotSessionActions,
-    { sessions: { items: [], onNew() {}, onSelect() {} } },
+    VikingBot,
+    { messages: [], sessions: { items: [], onNew() {}, onActiveChange() {} } },
     '新建会话',
     'New session',
   ],
@@ -85,16 +76,11 @@ const cases = [
     '从左侧选中一个文件预览',
     'Select a file on the left to preview it',
   ],
-  [
-    Console,
-    { defaultMode: 'command' },
-    'CLI 直接操作上下文',
-    'Work directly with your context through the CLI',
-  ],
+  [Console, { defaultMode: 'command' }, '命令历史', 'Command history'],
 ];
 
 export {
-  FileBrowserActionBar,
+  FileBrowser,
   FilePreview,
   FileTree,
   OpenVikingProvider,

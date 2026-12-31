@@ -1,11 +1,27 @@
 import { useLayoutEffect, type ReactNode } from 'react';
 
 export interface OpenVikingThemeProviderProps {
+  /** 指定亮色、暗色或跟随系统。Use light, dark or system preference. */
   theme: 'light' | 'dark' | 'system';
+  /** 主题作用范围内的应用内容。Application content. */
   children: ReactNode;
 }
 
-/** Sets the shared UI theme for the document, including overlays mounted under body. */
+/**
+ * 设置文档与浮层主题，无需提供请求配置。
+ * Sets the document theme, including overlays.
+ *
+ * @example
+ * ```tsx
+ * import { OpenVikingThemeProvider } from '@openviking/react/theme'
+ * import { FileTree } from '@openviking/react'
+ * import '@openviking/react/components/file-tree/style.css'
+ *
+ * function Demo() {
+ *   return <OpenVikingThemeProvider theme="system"><FileTree rows={[]} /></OpenVikingThemeProvider>
+ * }
+ * ```
+ */
 export function OpenVikingThemeProvider({
   theme,
   children,

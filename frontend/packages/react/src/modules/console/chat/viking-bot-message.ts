@@ -1,4 +1,8 @@
-import type { VikingBotDraft } from '../../../components/viking-bot/model.js';
+import type {
+  VikingBotDraft,
+  VikingBotMessage,
+} from '../../../components/viking-bot/model.js';
+import type { VikingBotReference } from '../../../components/viking-bot/capabilities.js';
 
 // Match the Console's model prompt across UI languages.
 const instruction =
@@ -41,9 +45,57 @@ export function buildVikingBotMessage(
   return `${referencesPrefix}${[...lines.values()].join('\n')}${queryPrefix}${text}`;
 }
 
-/** Whether a stored message is such a prompt, so it is shown as Markdown like the original. */
+/** Whether a stored message starts with the Console's reference envelope. */
 export function isVikingBotMessage(message: string) {
   return message.startsWith(referencesPrefix);
+}
+
+/** Read only this client's envelope, preserving the query and resource URIs. */
+function userMessage(message: string) {
+  if (!isVikingBotMessage(message)) return undefined;
+  const end = message.indexOf(queryPrefix, referencesPrefix.length);
+  if (end === -1) return undefined;
+  const lines = message.slice(referencesPrefix.length, end).split('\n');
+  const references: VikingBotReference[] = [];
+  for (const line of lines) {
+    const match = /^- (目录|文件)：(`+) (viking:\/\/.+) \2$/.exec(line);
+    const uri = match?.[3];
+    if (
+      !uri ||
+      !isReferenceUri(uri) ||
+      line !== `- ${match[1]}：${formatUri(uri)}`
+    ) {
+      return undefined;
+    }
+    references.push({
+      uri,
+      name: uri.replace(/\/$/, '').split('/').at(-1) ?? uri,
+      type: match[1] === '目录' ? 'directory' : 'file',
+    });
+  }
+  return { query: message.slice(end + queryPrefix.length), references };
+}
+
+/** Presentation only: retain the complete prompt for references and persistence. */
+export function presentVikingBotMessage(
+  message: VikingBotMessage,
+): VikingBotMessage {
+  if (message.role !== 'user' || message.answerSummary) return message;
+  let changed = false;
+  let references = message.references;
+  const parts = message.parts.map((part) => {
+    if (part.type !== 'text') return part;
+    const parsed = userMessage(part.text);
+    if (!parsed) return part;
+    if (references === undefined) {
+      references = parsed.references;
+      changed = true;
+    }
+    if (part.displayText !== undefined) return part;
+    changed = true;
+    return { ...part, displayText: parsed.query, format: 'plain' as const };
+  });
+  return changed ? { ...message, parts, references } : message;
 }
 
 /** Read only directory references emitted by the Console, before the user's question. */
@@ -53,6 +105,6 @@ export function sourceDirectoryReferences(message: string) {
   if (end === -1) return [];
   const section = message.slice(referencesPrefix.length, end);
   return [...section.matchAll(/^- 目录：(`+) (viking:\/\/[^\r\n]+) \1$/gm)].map(
-    (match) => match[2]!,
+    (match) => match[2],
   );
 }

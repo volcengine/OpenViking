@@ -62,15 +62,15 @@ from openviking.resource.processing_mode import (
     ProcessingMode,
 )
 from openviking.server.identity import RequestContext
-from openviking.service.external_task_service import (
+from openviking.service.external_task.service import (
     ExternalTaskCancellation,
     ExternalTaskError,
     ExternalTaskSnapshot,
     get_external_task_service,
 )
-from openviking.service.task_domain import TaskPatch
-from openviking.service.task_tracker import TaskRecord, TaskStatus, get_task_tracker
-from openviking.service.task_tracker_concurrency import run_to_completion
+from openviking.service.task.domain import TaskPatch
+from openviking.service.task.tracker import TaskRecord, TaskStatus, get_task_tracker
+from openviking.service.task.tracker_concurrency import run_to_completion
 from openviking.storage.acl import AclUpdate
 from openviking.utils.tags import normalize_search_tags
 from openviking_cli.exceptions import InternalError, InvalidArgumentError
@@ -124,14 +124,8 @@ class ConnectorDelegate:
     task_id_prefix = ""
     poll_max_attempts = 3
 
-    def __init__(
-        self,
-        *,
-        viking_fs: Any,
-        resource_memory_link_service: Any = None,
-    ) -> None:
+    def __init__(self, *, viking_fs: Any) -> None:
         self._viking_fs = viking_fs
-        self._resource_memory_link_service = resource_memory_link_service
         self._watch_credential_encryptor: Any = None
 
     _WATCH_AUTH_PROVIDER = WATCH_AUTH_PROVIDER
@@ -305,6 +299,8 @@ class ConnectorDelegate:
         parse_mode: ParseMode = ParseMode.DEFAULT,
         watch_interval: float = 0,
         connector_args: Optional[Dict[str, Any]] = None,
+        metadata: Optional[Dict[str, Any]] = None,
+        metadata_mode: str = "replace",
         kwargs: Optional[Dict[str, Any]] = None,
     ) -> bool:
         """Decide whether a top-level resource path belongs to Connector.
@@ -383,6 +379,8 @@ class ConnectorDelegate:
             parse_mode=parse_mode,
             watch_interval=watch_interval,
             connector_args=connector_args,
+            metadata=metadata,
+            metadata_mode=metadata_mode,
             kwargs=kwargs or {},
             to=to,
             parent=parent,
@@ -416,6 +414,8 @@ class ConnectorDelegate:
         watch_interval: float,
         connector_args: Dict[str, Any],
         kwargs: Dict[str, Any],
+        metadata: Optional[Dict[str, Any]] = None,
+        metadata_mode: str = "replace",
         to: Optional[str] = None,
         parent: Optional[str] = None,
     ) -> List[str]:
@@ -460,6 +460,10 @@ class ConnectorDelegate:
             unsupported.append("directly_upload_media=false")
         if kwargs.get("source_name"):
             unsupported.append("source_name")
+        if metadata is not None:
+            unsupported.append("metadata")
+        if metadata_mode == "clear":
+            unsupported.append("metadata_mode=clear")
         if add_type in CONNECTOR_SUPPORTED_ARGS:
             supported_args = CONNECTOR_SUPPORTED_ARGS.get(
                 add_type, frozenset()
@@ -709,7 +713,8 @@ class ConnectorDelegate:
             submit_kwargs["stream_states"] = connector_states
         payload = {
             "submit": submit_kwargs,
-            "reason": reason,
+            # Workers may read this key directly when finalizing the task.
+            "reason": "",
             "acl_update": (
                 acl_update.model_dump(mode="json", exclude_none=True)
                 if acl_update is not None
@@ -903,11 +908,11 @@ class ConnectorDelegate:
         status = str(info.get("Status") or info.get("status") or "").lower()
         if status in {"pending", "running"}:
             return active(status, stage=f"connector:{status}")
-        if status == "succeeded":
-            result: Dict[str, Any] = {
-                "connector_status": status,
-                "connector_task_key": external_task_id,
-            }
+        result: Dict[str, Any] = {
+            "connector_status": status,
+            "connector_task_key": external_task_id,
+        }
+        if status in {"succeeded", "failed"}:
             states = info.get("StreamStates")
             if states is None:
                 states = info.get("stream_states")
@@ -919,6 +924,7 @@ class ConnectorDelegate:
                         transient=False,
                     )
                 result["connector_states"] = states
+        if status == "succeeded":
             return ExternalTaskSnapshot(
                 status="completed", stage="connector:succeeded", result=result
             )
@@ -930,6 +936,7 @@ class ConnectorDelegate:
             return ExternalTaskSnapshot(
                 status=status,
                 stage=f"connector:{status}",
+                result=result if status == "failed" else None,
                 error_code="CONNECTOR_TASK_FAILED",
                 error_message=f"connector task {status}: {error}",
             )
@@ -956,35 +963,12 @@ class ConnectorDelegate:
             bypass_acl=identity["bypass_acl"],
             api_key=private["api_key"],
         )
-        result = dict(snapshot.result or {})
-        if snapshot.status == "completed":
-            if request["acl_update"] is not None:
-                update = AclUpdate.model_validate(request["acl_update"])
-                await self._viking_fs.set_acl(
-                    update.uri, update.acl.entries, ctx=ctx, acl_mode=update.acl.acl_mode
-                )
-            if request["reason"].strip() and self._resource_memory_link_service is not None:
-                linked = task.meta.get("connector_reason_result")
-                if linked is None:
-                    try:
-                        linked = {
-                            "memory_linking": await self._resource_memory_link_service.on_resource_added(
-                                ctx=ctx,
-                                resource_uri=task.resource_id,
-                                reason=request["reason"],
-                                source_name=None,
-                            )
-                        }
-                    except Exception as exc:
-                        linked = {"warnings": [f"Memory linking failed: {exc}"]}
-                    await get_task_tracker().patch_task(
-                        task.task_id,
-                        TaskPatch(meta={"connector_reason_result": linked}),
-                        account_id=task.account_id,
-                        user_id=task.user_id,
-                    )
-                result.update(linked)
-        return replace(snapshot, result=result)
+        if snapshot.status == "completed" and request["acl_update"] is not None:
+            update = AclUpdate.model_validate(request["acl_update"])
+            await self._viking_fs.set_acl(
+                update.uri, update.acl.entries, ctx=ctx, acl_mode=update.acl.acl_mode
+            )
+        return replace(snapshot, result=dict(snapshot.result or {}))
 
     async def on_cancel(
         self,

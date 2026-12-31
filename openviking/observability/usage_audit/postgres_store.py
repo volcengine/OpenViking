@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import time as monotonic_time
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta, timezone, tzinfo
 from typing import Any, Sequence
@@ -34,6 +35,7 @@ from .projection import normalize_identity, project_events, safe_int
 
 UTC = timezone.utc
 _USAGE_TABLES = ("usage_token_hourly", "usage_retrieval_hourly", "usage_context_write_bucket")
+_TRIM_INTERVAL_SECONDS = 60.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -111,6 +113,8 @@ class PostgresUsageAuditStore:
         self._sql_lease = False
         self._engine: AsyncEngine | None = None
         self._deletion_generation = 0
+        # Per-account throttle: (last_usage_cutoff, last_audit_cutoff, day_ts, audit_rows, count_ts)
+        self._trim_state: dict[str, tuple[str, str, float, int, float]] = {}
 
     async def initialize(self) -> None:
         if self._engine is not None:
@@ -298,10 +302,16 @@ class PostgresUsageAuditStore:
                 if event.deletion_generation >= cutoff:
                     retained.append(event)
             projection = project_events(retained)
-            max_dates: dict[str, str] = {}
+            usage_dates: dict[str, tuple[str, str]] = {}
             for rows in (projection.token_rows, projection.retrieval_rows, projection.context_rows):
                 for key in rows:
-                    max_dates[key[0]] = max(max_dates.get(key[0], ""), key[2])
+                    lo, hi = usage_dates.get(key[0], (key[2], key[2]))
+                    usage_dates[key[0]] = (min(lo, key[2]), max(hi, key[2]))
+            audit_stats: dict[str, tuple[str, str, int]] = {}
+            for row in projection.audit_rows:
+                acct, day = row[1], row[11][:10]
+                lo, hi, cnt = audit_stats.get(acct, (day, day, 0))
+                audit_stats[acct] = (min(lo, day), max(hi, day), cnt + 1)
             updated_at = datetime.now(UTC).isoformat()
             for name, rows, counts in (
                 ("usage_token_hourly", projection.token_rows, ("token_count",)),
@@ -349,49 +359,85 @@ class PostgresUsageAuditStore:
                     insert(table),
                     [dict(zip(columns, row, strict=True)) for row in projection.audit_rows],
                 )
-            await self._trim(conn, max_dates, projection.touched_audit_accounts)
+            next_trim_state = await self._trim(conn, usage_dates, audit_stats)
         # Publish only after commit; queued events keep their original version.
         self._deletion_generation = max(self._deletion_generation, generation)
+        if next_trim_state:
+            if len(self._trim_state) > 4096:
+                self._trim_state.clear()
+            self._trim_state.update(next_trim_state)
 
-    async def _trim(self, conn, max_dates: dict[str, str], audit_accounts: set[str]) -> None:
+    async def _trim(
+        self,
+        conn,
+        usage_dates: dict[str, tuple[str, str]],
+        audit_stats: dict[str, tuple[str, str, int]],
+    ) -> dict[str, tuple[str, str, float, int, float]]:
         # Match SQLite: usage cutoff is anchored to this batch, audit cutoff to
         # the persisted newest timestamp. Zero disables the respective limit.
-        if self._usage_retention_days > 0:
-            for account, newest in max_dates.items():
-                cutoff = (
-                    date.fromisoformat(newest) - timedelta(days=self._usage_retention_days - 1)
-                ).isoformat()
-                for name in _USAGE_TABLES:
-                    table = self._tables[name]
-                    await conn.execute(
-                        delete(table).where(
-                            table.c.account_id == account, table.c.date_utc < cutoff
-                        )
-                    )
+        now = monotonic_time.monotonic()
+        updates: dict[str, tuple[str, str, float, int, float]] = {}
+        count_threshold = max(self._audit_retention_per_account // 10, 1)
         table = self._tables["request_audit"]
-        for account in sorted(audit_accounts):
-            scope = table.c.account_id == account
-            if self._audit_retention_days > 0:
-                newest_at = await conn.scalar(
-                    select(table.c.created_at)
-                    .where(scope)
-                    .order_by(table.c.created_at.desc(), table.c.id.desc())
-                    .limit(1)
-                )
-                newest = newest_at[:10] if newest_at else None
-                if newest:
-                    cutoff = (
-                        date.fromisoformat(newest) - timedelta(days=self._audit_retention_days - 1)
+        for account in sorted(set(usage_dates) | set(audit_stats)):
+            prev_u, prev_a, prev_day_ts, prev_cnt, prev_cnt_ts = self._trim_state.get(
+                account, ("", "", float("-inf"), 0, float("-inf"))
+            )
+            next_u, next_a, next_day_ts = prev_u, prev_a, prev_day_ts
+            next_cnt, next_cnt_ts = prev_cnt, prev_cnt_ts
+            day_stale = now - prev_day_ts >= _TRIM_INTERVAL_SECONDS
+            if self._usage_retention_days > 0 and account in usage_dates:
+                lo, hi = usage_dates[account]
+                cutoff = (
+                    date.fromisoformat(hi) - timedelta(days=self._usage_retention_days - 1)
+                ).isoformat()
+                if day_stale or cutoff != prev_u or lo < prev_u:
+                    for name in _USAGE_TABLES:
+                        usage_table = self._tables[name]
+                        await conn.execute(
+                            delete(usage_table).where(
+                                usage_table.c.account_id == account, usage_table.c.date_utc < cutoff
+                            )
+                        )
+                    next_u, next_day_ts = cutoff, now
+            if account in audit_stats:
+                lo, hi, cnt = audit_stats[account]
+                scope = table.c.account_id == account
+                if self._audit_retention_days > 0:
+                    batch_cutoff = (
+                        date.fromisoformat(hi) - timedelta(days=self._audit_retention_days - 1)
                     ).isoformat()
-                    await conn.execute(delete(table).where(scope, table.c.created_at < cutoff))
-            if self._audit_retention_per_account > 0:
-                keep = (
-                    select(table.c.id)
-                    .where(scope)
-                    .order_by(table.c.id.desc())
-                    .limit(self._audit_retention_per_account)
-                )
-                await conn.execute(delete(table).where(scope, table.c.id.not_in(keep)))
+                    if day_stale or not prev_a or batch_cutoff > prev_a or lo < prev_a:
+                        newest_at = await conn.scalar(
+                            select(table.c.created_at)
+                            .where(scope)
+                            .order_by(table.c.created_at.desc(), table.c.id.desc())
+                            .limit(1)
+                        )
+                        if newest_at:
+                            cutoff = (
+                                date.fromisoformat(newest_at[:10])
+                                - timedelta(days=self._audit_retention_days - 1)
+                            ).isoformat()
+                            await conn.execute(
+                                delete(table).where(scope, table.c.created_at < cutoff)
+                            )
+                            next_a, next_day_ts = cutoff, now
+                if self._audit_retention_per_account > 0:
+                    next_cnt = prev_cnt + cnt
+                    if now - prev_cnt_ts >= _TRIM_INTERVAL_SECONDS or next_cnt >= count_threshold:
+                        cutoff_id = await conn.scalar(
+                            select(table.c.id)
+                            .where(scope)
+                            .order_by(table.c.id.desc())
+                            .offset(self._audit_retention_per_account)
+                            .limit(1)
+                        )
+                        if cutoff_id is not None:
+                            await conn.execute(delete(table).where(scope, table.c.id <= cutoff_id))
+                        next_cnt, next_cnt_ts = 0, now
+            updates[account] = (next_u, next_a, next_day_ts, next_cnt, next_cnt_ts)
+        return updates
 
     async def delete_data(self, *, account_id: str, user_id: str | None = None) -> dict[str, int]:
         async with self._require_engine().begin() as conn:
@@ -429,6 +475,7 @@ class PostgresUsageAuditStore:
                     statement = statement.where(table.c.user_id == user_id)
                 result[name] = (await conn.execute(statement)).rowcount
         self._deletion_generation = max(self._deletion_generation, generation)
+        self._trim_state.pop(account_id, None)
         return result
 
     async def _hourly(

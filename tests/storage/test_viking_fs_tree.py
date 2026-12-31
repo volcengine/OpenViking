@@ -20,6 +20,10 @@ class _DummyAgfs:
         """Return a minimal stat payload for paths assumed to exist in tree tests."""
         return {}
 
+    async def stat_async(self, _path, *, ctx=None):
+        """Return a minimal stat payload for paths assumed to exist in tree tests."""
+        return self.stat(_path, ctx=ctx)
+
 
 class _FixedDatetime(datetime):
     @classmethod
@@ -63,7 +67,7 @@ async def test_stat_queries_lock_status_only_when_requested(monkeypatch, fs):
     result = await fs.stat(
         "viking://resources/example.md",
         ctx=_default_ctx(),
-        include_lock_status=True,
+        extra_fields=("locked",),
     )
 
     assert result["isLocked"] is True
@@ -88,7 +92,11 @@ async def test_stat_returns_l2_vector_count_as_count(monkeypatch, fs):
     monkeypatch.setattr(fs._async_agfs, "stat", stat_path)
     monkeypatch.setattr(fs, "_get_vector_store", lambda: vector_store)
 
-    result = await fs.stat("viking://resources/docs", ctx=_default_ctx())
+    default = await fs.stat("viking://resources/docs", ctx=_default_ctx())
+    assert "count" not in default
+    vector_store.count.assert_not_awaited()
+
+    result = await fs.stat("viking://resources/docs", ctx=_default_ctx(), extra_fields=("count",))
 
     assert result["count"] == 4
     assert "l2_count" not in result

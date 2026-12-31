@@ -133,6 +133,44 @@ fn invalid_policy_never_returns_a_partial_grant() {
 }
 
 #[test]
+fn invalid_policy_messages_identify_the_field_and_value() {
+    for (raw, expected) in [
+        (
+            POLICY.replace("global-access-policy", "abstract-overview"),
+            "invalid policy type: expected \"global-access-policy\", got \"abstract-overview\"",
+        ),
+        (
+            POLICY.replace("type: global-access-policy", "type: 123"),
+            "policy field \"type\" must be a string, got integer",
+        ),
+        (
+            POLICY.replace("schema_version: 1", "schema_version: \"1\""),
+            "policy schema_version must be the integer 1, got \"1\" (string)",
+        ),
+        (
+            POLICY.replace("schema_version: 1", "schema_version: 2"),
+            "unsupported policy schema_version 2: only schema_version 1 is supported",
+        ),
+        (
+            POLICY.replace("default: deny", "default: maybe"),
+            "policy default must be \"allow\" or \"deny\", got \"maybe\"",
+        ),
+        (
+            POLICY.replace("rules:", "extra: true\nrules:"),
+            "policy field \"extra\" is not allowed; allowed fields are type, schema_version, default and rules",
+        ),
+        (
+            "---\ntype: global-access-policy\nschema_version: 1\ndefault: deny\nrules: {}\n---"
+                .to_string(),
+            "policy rules must be a list, got mapping",
+        ),
+    ] {
+        let error = GlobalPolicy::parse(&raw).expect_err("policy should be rejected");
+        assert_eq!(error.to_string(), expected, "raw={raw:?}");
+    }
+}
+
+#[test]
 fn unsupported_version_is_distinct_from_malformed_policy() {
     for version in ["2", "-1"] {
         let error = GlobalPolicy::parse(

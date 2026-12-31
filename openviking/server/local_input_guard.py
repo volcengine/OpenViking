@@ -19,7 +19,7 @@ _REMOTE_SOURCE_PREFIXES = _NETWORK_SOURCE_PREFIXES + _PRIVATE_SOURCE_PREFIXES
 # Shape of temp_file_ids minted by TempUploadStore. Used by MCP add_resource to
 # detect when an agent has passed a tfid as the `path` argument by mistake and
 # give them a hint to use the `temp_file_id` kwarg instead.
-TEMP_FILE_ID_RE = re.compile(r"^(upload_|shared_)[a-zA-Z0-9]+(\.[^/\\]+)?$")
+TEMP_FILE_ID_RE = re.compile(r"^(upload_|shared_)[a-zA-Z0-9_-]+(\.[^/\\]+)?$")
 
 
 def _is_configured_connector_source(source: str) -> bool:
@@ -90,7 +90,7 @@ def _read_upload_meta(meta_path: Path) -> Optional[dict]:
 
     try:
         if meta_path.exists():
-            with open(meta_path, "r") as f:
+            with open(meta_path, "r", encoding="utf-8") as f:
                 return json.load(f)
     except Exception:
         pass

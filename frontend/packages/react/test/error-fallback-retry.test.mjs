@@ -11,7 +11,7 @@ import {
   settle,
 } from './helpers/preview-native-dom.mjs';
 
-const fallback = (reset) =>
+const fallback = ({ reset }) =>
   h('button', { className: 'host-retry', onClick: reset }, 'Retry region');
 
 test('a block-inherited render function retries only its failed preview, retaining selection and request state', async (t) => {
@@ -26,12 +26,12 @@ test('a block-inherited render function retries only its failed preview, retaini
   const view = () =>
     tree(fetch, target, {
       slots: {
-        errorFallback: (reset) => {
+        errorFallback: ({ reset }) => {
           fallbackCalls++;
-          return fallback(reset);
+          return fallback({ reset });
         },
+        footerMeta: Content,
       },
-      previewSlots: { extraActions: h(Content) },
     });
   const host = await mount(view());
   try {
@@ -74,10 +74,13 @@ test('inherited retry functions belong to individual failed regions and preserve
   const host = await mount(
     h(VikingBot, {
       messages: [],
-      slots: { errorFallback: fallback },
-      messageList: h(Content, { region: 'list' }),
-      footer: h(Content, { region: 'footer' }),
-      composer: h('textarea', { 'aria-label': 'Draft', defaultValue: '' }),
+
+      slots: {
+        ...{ errorFallback: fallback },
+        messageList: h(Content, { region: 'list' }),
+        footer: h(Content, { region: 'footer' }),
+        composer: h('textarea', { 'aria-label': 'Draft', defaultValue: '' }),
+      },
     }),
   );
   try {

@@ -70,7 +70,7 @@ def test_histogram_boundary_bucket(registry, render_prometheus):
 
 def test_registry_absolute_values_and_deletion(render_prometheus):
     registry = MetricRegistry(max_series_per_metric=1)
-    labels = {"plugin": "memfs"}
+    labels = {"plugin": "localfs"}
     started = None
     for value in (10, 12, 3, 0):
         registry.set_counter("calls_total", value, labels=labels, label_names=("plugin",))

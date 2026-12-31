@@ -9,7 +9,6 @@ export function useDashboardTab(
     conflictRevision: number;
   },
 ) {
-  const rendered = dashboard && options.renderDashboard?.(dashboard);
   const wikiQuery = useWikiDashboard({
     uri: dashboard?.uri ?? '',
     enabled: dashboard?.kind === 'wiki',
@@ -19,7 +18,6 @@ export function useDashboardTab(
   return dashboard
     ? createDashboardTab(dashboard, {
         ...options,
-        renderDashboard: () => rendered,
         wikiQuery,
       })
     : undefined;

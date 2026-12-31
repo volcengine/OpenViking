@@ -93,6 +93,8 @@ only the contacts relevant to the change.
 | Integration | VikingBot and agent compilation | `bot`, `ov compile` | `@yeshion23333`, `@fujiajie666` |
 | Client | SDKs, CLI, and LangChain | `sdk`, `crates/ov_cli`, `integrations/frameworks/langchain` | `@zhoujh01`, `@t0saki`, `@ehz0ah` |
 | Product | Web Studio | `web-studio` | `@yufeng201`, `@ZaynJarvis` |
+| Product | OpenViking SuperAgent | `superagent` | `@krsish`, `@ZaynJarvis`, `@t0saki` |
+| Product | OpenViking SuperAgent Console | `superagent/packages/console` | `@yufeng201` |
 | Project | Documentation, CI, and plugin releases | `docs`, `.github/workflows` | `@yufeng201`, `@ZaynJarvis` |
 
 For cross-module changes or areas without a clear owner, identify the primary affected
@@ -142,7 +144,7 @@ uv run openviking-server doctor
 ```
 
 Configuration details and provider examples are in the
-[configuration guide](https://docs.openviking.ai/en/guides/01-configuration).
+[configuration guide](https://docs.openviking.ai/en/reference/config/server).
 
 If you modify the RAGFS Rust binding, bundled Rust CLI, or C++ extensions, rebuild
 the native components:
@@ -291,9 +293,10 @@ does not replace author validation or maintainer review.
 
 ## Documentation
 
-Project documentation lives under `docs/en/` and `docs/zh/`. Keep examples runnable,
-use concise language, and update both languages when the changed documentation has a
-corresponding translation.
+Project documentation lives under `docs/en/` and `docs/zh/`. Before adding or editing pages,
+read [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md) for directory ownership, file naming,
+page templates, redirect rules, and local validation commands. Keep examples runnable,
+use concise language, and update both languages together.
 
 ## Community
 

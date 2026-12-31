@@ -11,8 +11,7 @@ export type EventKey =
   OpenVikingAnalyticsEventName extends `openviking_${infer K}` ? K : never;
 export type Params<K extends EventKey> =
   OpenVikingAnalyticsEventMap[`openviking_${K}`];
-export type ShowKey =
-  Extract<EventKey, `${string}_show`> | 'directory_tour_start';
+export type ShowKey = Extract<EventKey, `${string}_show`>;
 
 export function createReporter(
   options: OpenVikingAnalyticsOptions,

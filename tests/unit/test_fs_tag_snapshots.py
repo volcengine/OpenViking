@@ -5,7 +5,7 @@ from unittest.mock import ANY, AsyncMock
 import pytest
 
 from openviking.server.identity import RequestContext, Role
-from openviking.service.fs_service import FSService
+from openviking.service.filesystem.service import FSService
 from openviking.storage.collection_schemas import CollectionSchemas
 from openviking_cli.exceptions import ConflictError, InvalidArgumentError
 from openviking_cli.session.user_id import UserIdentifier
@@ -27,7 +27,7 @@ def snapshot_service():
         log=AsyncMock(return_value=[{"oid": "a" * 40}]),
         show=AsyncMock(return_value=b"restored content"),
         read_file_bytes=AsyncMock(return_value=b"restored content"),
-        stat=AsyncMock(return_value={"isDir": True}),
+        stat_raw=AsyncMock(return_value={"isDir": True}),
         mkdir=AsyncMock(),
     )
     service = FSService(viking_fs=vfs)
@@ -47,9 +47,7 @@ async def test_snapshot_uses_content_lease(snapshot_service):
 
     assert result == b"written"
     write.assert_awaited_once()
-    vfs.commit.assert_awaited_once_with(
-        message="content write", paths=[uri], ctx=ctx, lease_ref=lease
-    )
+    vfs.commit.assert_awaited_once_with(message="content write", paths=[uri], ctx=ctx)
 
 
 async def test_snapshot_failure_is_returned_after_write(snapshot_service):
@@ -117,7 +115,9 @@ async def test_file_restore_rechecks_commit_under_content_lock(
         result = await service.restore_file_version(uri, "f" * 40, "a" * 40, ctx)
         assert result == {"uri": uri, "snapshot_id": "b" * 40, "result": "created"}
         write.assert_awaited_once()
-        assert vfs.commit.await_args.kwargs["lease_ref"] == {"owner": "restore"}
+        vfs.commit.assert_awaited_once_with(
+            message=f"restore {uri} to {'f' * 40}", paths=[uri], ctx=ctx
+        )
     service._directory_has_compile_tag.assert_not_awaited()
 
 
@@ -150,9 +150,9 @@ async def test_ensure_compile_target_preserves_existing_directory(snapshot_servi
     service, vfs, ctx = snapshot_service
     uri = "viking://resources/output"
     if kind == "missing":
-        vfs.stat.side_effect = FileNotFoundError(uri)
+        vfs.stat_raw.side_effect = FileNotFoundError(uri)
     else:
-        vfs.stat.return_value = {"isDir": kind == "directory"}
+        vfs.stat_raw.return_value = {"isDir": kind == "directory"}
     service._enqueue_compile_target_tag = AsyncMock(return_value={"directory_count": 1})
     service.finalize_compile_directories = AsyncMock(side_effect=AssertionError("inline tagging"))
 

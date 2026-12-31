@@ -70,12 +70,16 @@ for (const { language, fileNames, fileType, content, token } of cases) {
           await waitForEditor(view.container),
         );
         const selector = `.ov-file-preview__token--${token}`;
-        for (
-          let attempt = 0;
-          token && attempt < 60 && !editor.contentDOM.querySelector(selector);
-          attempt++
-        )
+        // The grammar chunk can finish after CodeMirror mounts. Wait for the
+        // actual highlighted token, including on a busy parallel test runner.
+        const deadline = Date.now() + 3000;
+        while (
+          token &&
+          !editor.contentDOM.querySelector(selector) &&
+          Date.now() < deadline
+        ) {
           await settle();
+        }
         if (token) {
           assert.ok(
             Prism.languages[language],

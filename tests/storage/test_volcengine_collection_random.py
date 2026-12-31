@@ -4,7 +4,7 @@
 import pytest
 
 from openviking.storage.errors import ConnectionError
-from openviking.storage.vectordb.collection.volcengine_collection import VolcengineCollection
+from openviking.storage.vectordb.collection.vikingdb_collection import VikingDBCollection
 
 
 class _FakeResponse:
@@ -28,9 +28,12 @@ class _FailingDataClient:
 
 
 def test_volcengine_search_by_random_raises_on_non_200_response():
-    collection = object.__new__(VolcengineCollection)
-    collection.project_name = "default"
-    collection.collection_name = "context"
+    collection = VikingDBCollection.from_volcengine(
+        ak="test-ak",
+        sk="test-sk",
+        region="cn-beijing",
+        meta_data={"ProjectName": "default", "CollectionName": "context"},
+    )
     collection.data_client = _FailingDataClient()
 
     with pytest.raises(ConnectionError, match="TooManyRequests"):

@@ -63,20 +63,12 @@ class ServerRuntime:
         self._stack = AsyncExitStack()
         self._mcp_stack = AsyncExitStack()
 
-    def _mount_ttl_routes(self) -> None:
-        if "api" in self.config.roles and self.service.ttl_adapter is not None:
-            from openviking.ttl.internal import router
-
-            self.app.include_router(router)
-
     async def wire(self) -> None:
         """Wire host account capabilities and whole deletion before recovery."""
         await initialize_auth_plugin(self.app, self.service, self.config)
         self.service.wire_runtime(self.app.state.api_key_manager)
-        self.app.state.ttl_adapter = self.service.ttl_adapter
-        self._mount_ttl_routes()
         await self.service.apply_agent_evolution_config()
-        from openviking.service.deletion import setup_deletion
+        from openviking.service.deletion.service import setup_deletion
 
         self.app.state.deletion_service = await setup_deletion(
             service=self.service,
@@ -93,6 +85,7 @@ class ServerRuntime:
         app, service, config, stack = self.app, self.service, self.config, self._stack
         service.configure_runtime(config)
         service.pack_tasks.upload_store = TempUploadStore.build(app.state.config)
+        service.pack_tasks.full_dump_config = app.state.config.pack
         set_service(service)
         await service.initialize()
         if config.with_bot:
@@ -102,11 +95,23 @@ class ServerRuntime:
             init_metrics_from_server_config,
             shutdown_metrics_async,
         )
+        from openviking.observability.task_usage import (
+            register_task_usage_subscriber,
+            unregister_task_usage_subscriber,
+        )
         from openviking.observability.usage_audit import (
             init_usage_audit_from_server_config,
             shutdown_usage_audit,
         )
+        from openviking.telemetry.model_usage import (
+            register_telemetry_model_usage_subscriber,
+            unregister_telemetry_model_usage_subscriber,
+        )
 
+        register_task_usage_subscriber()
+        stack.callback(unregister_task_usage_subscriber)
+        register_telemetry_model_usage_subscriber()
+        stack.callback(unregister_telemetry_model_usage_subscriber)
         stack.push_async_callback(shutdown_metrics_async, app=app)
         if config.observability.metrics.enabled:
             from openviking.metrics.core.runtime import (
@@ -158,6 +163,8 @@ class ServerRuntime:
             stack.push_async_callback(self._mcp_stack.aclose)
         gateway = app.state.gateway_app
         if gateway is not None:
+            if app.state.event_reporter is not None:
+                gateway.state.report_observation = app.state.event_reporter.report
             await stack.enter_async_context(gateway.router.lifespan_context(gateway))
         await self.wire()
         await service.recover()

@@ -9,11 +9,13 @@ from urllib.parse import urljoin, urlparse
 
 import scrapy
 from parsel import Selector
-from scrapy.exceptions import CloseSpider
+from scrapy.exceptions import CloseSpider, IgnoreRequest
+from scrapy.spidermiddlewares.httperror import HttpError
 
 from openviking.parse.accessors.http_accessor import URLType, URLTypeDetector
 from openviking.parse.accessors.web_crawler.config import CrawlConfig
 from openviking.parse.accessors.web_crawler.models import CrawledDownload, CrawledPage
+from openviking.utils.exceptions import error_code_from_http_status
 
 _DOWNLOAD_URL_TYPES = frozenset(
     {
@@ -98,14 +100,14 @@ class OpenVikingWebSpider(scrapy.Spider):
         try:
             self._validate_url(final_url)
         except Exception as exc:
-            self._add_failed(response.url, final_url, depth, str(exc))
+            self._add_failed(response.url, final_url, depth, str(exc), error_code="PERMISSION_DENIED")
             return
 
         if not self._is_html_response(response):
-            self._add_skipped(final_url, depth, "non-html response")
+            self._add_skipped(final_url, depth, "non-html response", error_code="INVALID_ARGUMENT")
             return
         if len(response.body or b"") > self.config.max_html_bytes:
-            self._add_skipped(final_url, depth, "html too large")
+            self._add_skipped(final_url, depth, "html too large", error_code="INVALID_ARGUMENT")
             return
 
         page_html = response.text
@@ -142,7 +144,21 @@ class OpenVikingWebSpider(scrapy.Spider):
     def errback(self, failure):
         request = failure.request
         depth = int(request.meta.get("depth", 0) or 0)
-        self._add_failed(request.url, request.url, depth, failure.getErrorMessage())
+        detail = failure.getErrorMessage()
+        if failure.check(HttpError):
+            status = failure.value.response.status
+            code, detail = error_code_from_http_status(status), f"HTTP {status}"
+        elif failure.check(IgnoreRequest):
+            code = (
+                "PERMISSION_DENIED"
+                if "request_validator" in detail.lower()
+                else "FAILED_PRECONDITION"
+            )
+        elif "timeout" in type(failure.value).__name__.lower():
+            code = "DEADLINE_EXCEEDED"
+        else:
+            code = "UNAVAILABLE"
+        self._add_failed(request.url, request.url, depth, detail, error_code=code)
 
     def _iter_unique_links(self, html: str, base_url: str) -> Iterator[str]:
         try:
@@ -228,12 +244,18 @@ class OpenVikingWebSpider(scrapy.Spider):
         content_type = response.headers.get("content-type", b"").decode("latin1").lower()
         return not content_type or "html" in content_type
 
-    def _add_skipped(self, url: str, depth: int, reason: str) -> None:
+    def _add_skipped(
+        self, url: str, depth: int, reason: str, *, error_code: str | None = None
+    ) -> None:
         self.collector.append(
-            CrawledPage(url=url, final_url=url, depth=depth, status="skipped", error=reason)
+            CrawledPage(
+                url=url, final_url=url, depth=depth, status="skipped", error=reason, error_code=error_code
+            )
         )
 
-    def _add_failed(self, url: str, final_url: str, depth: int, error: str) -> None:
+    def _add_failed(
+        self, url: str, final_url: str, depth: int, error: str, *, error_code: str | None = None
+    ) -> None:
         self.collector.append(
             CrawledPage(
                 url=url,
@@ -241,5 +263,6 @@ class OpenVikingWebSpider(scrapy.Spider):
                 depth=depth,
                 status="failed",
                 error=error,
+                error_code=error_code,
             )
         )

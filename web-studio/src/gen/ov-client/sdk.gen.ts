@@ -2,7 +2,7 @@
 
 import { type Client, formDataBodySerializer, type Options as Options2, type TDataShape } from './client';
 import { client } from './client.gen';
-import type { DeleteAdminAccountByAccountIdData, DeleteAdminAccountByAccountIdErrors, DeleteAdminAccountByAccountIdResponses, DeleteAdminAccountIdUserByUserIdData, DeleteAdminAccountIdUserByUserIdErrors, DeleteAdminAccountIdUserByUserIdResponses, DeleteFsData, DeleteFsErrors, DeleteFsResponses, DeleteResourcesData, DeleteResourcesErrors, DeleteResourcesResponses, DeleteSessionBySessionIdData, DeleteSessionBySessionIdErrors, DeleteSessionBySessionIdResponses, DeleteWebdavResourceByResourcePathData, DeleteWebdavResourceByResourcePathErrors, DeleteWebdavResourceByResourcePathResponses, DeleteWebdavResourcesData, DeleteWebdavResourcesErrors, DeleteWebdavResourcesResponsess, GetAdminAccountIdUsersData, GetAdminAccountIdUsersErrors, GetAdminAccountIdUsersResponses, GetAdminAccountsData, GetAdminAccountsErrors, GetAdminAccountsResponses, GetBotV1HealthData, GetBotV1HealthResponses, GetConsoleAuditData, GetConsoleAuditErrors, GetConsoleAuditResponses, GetConsoleContextCommitsData, GetConsoleContextCommitsErrors, GetConsoleContextCommitsResponses, GetConsoleDashboardSummaryData, GetConsoleDashboardSummaryErrors, GetConsoleDashboardSummaryResponses, GetConsoleTokensData, GetConsoleTokensErrors, GetConsoleTokensResponses, GetContentAbstractData, GetContentAbstractErrors, GetContentAbstractResponses, GetContentDownloadData, GetContentDownloadErrors, GetContentDownloadResponses, GetContentOverviewData, GetContentOverviewErrors, GetContentOverviewResponses, GetContentReadData, GetContentReadErrors, GetContentReadResponses, GetDebugHealthData, GetDebugHealthErrors, GetDebugHealthResponses, GetDebugVectorCountData, GetDebugVectorCountErrors, GetDebugVectorCountResponses, GetDebugVectorScrollData, GetDebugVectorScrollErrors, GetDebugVectorScrollResponses, GetFsLsData, GetFsLsErrors, GetFsLsResponses, GetFsStatData, GetFsStatErrors, GetFsStatResponses, GetFsTreeData, GetFsTreeErrors, GetFsTreeResponses, GetHealthData, GetHealthResponses, GetMetricsData, GetMetricsResponses, GetObserverFilesystemData, GetObserverFilesystemErrors, GetObserverFilesystemResponses, GetObserverLockData, GetObserverLockErrors, GetObserverLockResponses, GetObserverModelsData, GetObserverModelsErrors, GetObserverModelsResponses, GetObserverQueueData, GetObserverQueueErrors, GetObserverQueueResponses, GetObserverRetrievalData, GetObserverRetrievalErrors, GetObserverRetrievalResponses, GetObserverSystemData, GetObserverSystemErrors, GetObserverSystemResponses, GetObserverVikingdbData, GetObserverVikingdbErrors, GetObserverVikingdbResponses, GetPrivacyConfigsByCategoryAndTargetKeyData, GetPrivacyConfigsByCategoryAndTargetKeyErrors, GetPrivacyConfigsByCategoryAndTargetKeyResponses, GetPrivacyConfigsByCategoryData, GetPrivacyConfigsByCategoryErrors, GetPrivacyConfigsByCategoryResponses, GetPrivacyConfigsData, GetPrivacyConfigsErrors, GetPrivacyConfigsResponses, GetPrivacyConfigsVersionByCategoryAndTargetKeyAndVersionData, GetPrivacyConfigsVersionByCategoryAndTargetKeyAndVersionErrors, GetPrivacyConfigsVersionByCategoryAndTargetKeyAndVersionResponses, GetPrivacyConfigsVersionsByCategoryAndTargetKeyData, GetPrivacyConfigsVersionsByCategoryAndTargetKeyErrors, GetPrivacyConfigsVersionsByCategoryAndTargetKeyResponses, GetReadyData, GetReadyResponses, GetSessionBySessionIdData, GetSessionBySessionIdErrors, GetSessionBySessionIdResponses, GetSessionIdArchiveByArchiveIdData, GetSessionIdArchiveByArchiveIdErrors, GetSessionIdArchiveByArchiveIdResponses, GetSessionIdContextData, GetSessionIdContextErrors, GetSessionIdContextResponses, GetSessionsData, GetSessionsErrors, GetSessionsResponses, GetStatsMemoriesData, GetStatsMemoriesErrors, GetStatsMemoriesResponses, GetStatsSessionBySessionIdData, GetStatsSessionBySessionIdErrors, GetStatsSessionBySessionIdResponses, GetSystemStatusData, GetSystemStatusErrors, GetSystemStatusResponses, GetTaskByTaskIdData, GetTaskByTaskIdErrors, GetTaskByTaskIdResponses, GetTasksData, GetTasksErrors, GetTasksResponses, GetWebdavResourceByResourcePathData, GetWebdavResourceByResourcePathErrors, GetWebdavResourceByResourcePathResponses, GetWebdavResourcesData, GetWebdavResourcesErrors, GetWebdavResourcesResponses, HeadWebdavResourceByResourcePathData, HeadWebdavResourceByResourcePathErrors, HeadWebdavResourceByResourcePathResponses, HeadWebdavResourcesData, HeadWebdavResourcesErrors, HeadWebdavResourcesResponses, OptionsWebdavResourceByResourcePathData, OptionsWebdavResourceByResourcePathErrors, OptionsWebdavResourceByResourcePathResponses, OptionsWebdavResourcesData, OptionsWebdavResourcesErrors, OptionsWebdavResourcesResponses, PostAdminAccountIdUserIdKeyData, PostAdminAccountIdUserIdKeyErrors, PostAdminAccountIdUserIdKeyResponses, PostAdminAccountIdUsersData, PostAdminAccountIdUsersErrors, PostAdminAccountIdUsersResponses, PostAdminAccountsData, PostAdminAccountsErrors, PostAdminAccountsResponses, PostBotV1ChatData, PostBotV1ChatErrors, PostBotV1ChatResponses, PostBotV1ChatStreamData, PostBotV1ChatStreamErrors, PostBotV1ChatStreamResponses, PostBotV1FeedbackData, PostBotV1FeedbackErrors, PostBotV1FeedbackResponses, PostContentReindexData, PostContentReindexErrors, PostContentReindexResponses, PostContentWriteData, PostContentWriteErrors, PostContentWriteResponses, PostFsMkdirData, PostFsMkdirErrors, PostFsMkdirResponses, PostFsMvData, PostFsMvErrors, PostFsMvResponses, PostPackBackupData, PostPackBackupErrors, PostPackBackupResponses, PostPackExportData, PostPackExportErrors, PostPackExportResponses, PostPackImportData, PostPackImportErrors, PostPackImportResponses, PostPackRestoreData, PostPackRestoreErrors, PostPackRestoreResponses, PostPrivacyConfigsActivateByCategoryAndTargetKeyData, PostPrivacyConfigsActivateByCategoryAndTargetKeyErrors, PostPrivacyConfigsActivateByCategoryAndTargetKeyResponses, PostPrivacyConfigsByCategoryAndTargetKeyData, PostPrivacyConfigsByCategoryAndTargetKeyErrors, PostPrivacyConfigsByCategoryAndTargetKeyResponses, PostResourcesCpData, PostResourcesCpErrors, PostResourcesCpResponses, PostResourcesData, PostResourcesErrors, PostResourcesResponses, PostResourcesMvData, PostResourcesMvErrors, PostResourcesMvResponses, PostResourcesTempUploadData, PostResourcesTempUploadErrors, PostResourcesTempUploadResponses, PostSearchFindData, PostSearchFindErrors, PostSearchFindResponses, PostSearchGlobData, PostSearchGlobErrors, PostSearchGlobResponses, PostSearchGrepData, PostSearchGrepErrors, PostSearchGrepResponses, PostSearchSearchData, PostSearchSearchErrors, PostSearchSearchResponses, PostSessionIdCommitData, PostSessionIdCommitErrors, PostSessionIdCommitResponses, PostSessionIdMessagesData, PostSessionIdMessagesErrors, PostSessionIdMessagesResponses, PostSessionsData, PostSessionsErrors, PostSessionsResponses, PostSkillsData, PostSkillsErrors, PostSkillsResponses, PostSystemConsistencyData, PostSystemConsistencyErrors, PostSystemConsistencyResponses, PostSystemWaitData, PostSystemWaitErrors, PostSystemWaitResponses, PutAdminAccountIdUserIdRoleData, PutAdminAccountIdUserIdRoleErrors, PutAdminAccountIdUserIdRoleResponses, PutWebdavResourceByResourcePathData, PutWebdavResourceByResourcePathErrors, PutWebdavResourceByResourcePathResponses, PutWebdavResourcesData, PutWebdavResourcesErrors, PutWebdavResourcesResponses } from './types.gen';
+import type { DeleteAclData, DeleteAclErrors, DeleteAclResponses, DeleteAdminAccountByAccountIdData, DeleteAdminAccountByAccountIdErrors, DeleteAdminAccountByAccountIdResponses, DeleteAdminAccountIdGroupByGroupIdData, DeleteAdminAccountIdGroupByGroupIdErrors, DeleteAdminAccountIdGroupByGroupIdResponses, DeleteAdminAccountIdGroupIdMembersData, DeleteAdminAccountIdGroupIdMembersErrors, DeleteAdminAccountIdGroupIdMembersResponses, DeleteAdminAccountIdMemoryTemplatesByMemoryTypeData, DeleteAdminAccountIdMemoryTemplatesByMemoryTypeErrors, DeleteAdminAccountIdMemoryTemplatesByMemoryTypeResponses, DeleteAdminAccountIdUserByUserIdData, DeleteAdminAccountIdUserByUserIdErrors, DeleteAdminAccountIdUserByUserIdResponses, DeleteFsData, DeleteFsErrors, DeleteFsResponses, DeleteMcpsByNameData, DeleteMcpsByNameErrors, DeleteMcpsByNameResponses, DeleteMcpsMountData, DeleteMcpsMountErrors, DeleteMcpsMountResponses, DeletePrivacyConfigsByCategoryAndTargetKeyData, DeletePrivacyConfigsByCategoryAndTargetKeyErrors, DeletePrivacyConfigsByCategoryAndTargetKeyResponses, DeletePrivacyConfigsFieldByCategoryAndTargetKeyData, DeletePrivacyConfigsFieldByCategoryAndTargetKeyErrors, DeletePrivacyConfigsFieldByCategoryAndTargetKeyResponses, DeletePrivacyConfigsSelectorData, DeletePrivacyConfigsSelectorErrors, DeletePrivacyConfigsSelectorResponses, DeleteResourcesData, DeleteResourcesErrors, DeleteResourcesResponses, DeleteSessionBySessionIdData, DeleteSessionBySessionIdErrors, DeleteSessionBySessionIdResponses, DeleteSkillBySkillNameData, DeleteSkillBySkillNameErrors, DeleteSkillBySkillNameResponses, DeleteSnapshotIgnoreData, DeleteSnapshotIgnoreErrors, DeleteSnapshotIgnoreResponses, DeleteUserSettingsAddLocationsData, DeleteUserSettingsAddLocationsErrors, DeleteUserSettingsAddLocationsResponses, DeleteWatchesByTaskIdData, DeleteWatchesByTaskIdErrors, DeleteWatchesByTaskIdResponses, DeleteWatchesData, DeleteWatchesErrors, DeleteWatchesResponses, DeleteWebdavResourceByResourcePathData, DeleteWebdavResourceByResourcePathErrors, DeleteWebdavResourceByResourcePathResponses, DeleteWebdavResourcesData, DeleteWebdavResourcesErrors, DeleteWebdavResourcesResponses, GetAclData, GetAclErrors, GetAclResponses, GetAdminAccountByAccountIdData, GetAdminAccountByAccountIdErrors, GetAdminAccountByAccountIdResponses, GetAdminAccountIdConfigurationData, GetAdminAccountIdConfigurationErrors, GetAdminAccountIdConfigurationResponses, GetAdminAccountIdGroupIdMembersData, GetAdminAccountIdGroupIdMembersErrors, GetAdminAccountIdGroupIdMembersResponses, GetAdminAccountIdGroupsData, GetAdminAccountIdGroupsErrors, GetAdminAccountIdGroupsResponses, GetAdminAccountIdMemoryTemplatesByMemoryTypeData, GetAdminAccountIdMemoryTemplatesByMemoryTypeErrors, GetAdminAccountIdMemoryTemplatesByMemoryTypeResponses, GetAdminAccountIdMemoryTemplatesData, GetAdminAccountIdMemoryTemplatesErrors, GetAdminAccountIdMemoryTemplatesResponses, GetAdminAccountIdSettingsData, GetAdminAccountIdSettingsErrors, GetAdminAccountIdSettingsResponses, GetAdminAccountIdUserByUserIdData, GetAdminAccountIdUserByUserIdErrors, GetAdminAccountIdUserByUserIdResponses, GetAdminAccountIdUserIdFrozenFileData, GetAdminAccountIdUserIdFrozenFileErrors, GetAdminAccountIdUserIdFrozenFileResponses, GetAdminAccountIdUserIdSettingsData, GetAdminAccountIdUserIdSettingsErrors, GetAdminAccountIdUserIdSettingsResponses, GetAdminAccountIdUsersData, GetAdminAccountIdUsersErrors, GetAdminAccountIdUsersResponses, GetAdminAccountsData, GetAdminAccountsErrors, GetAdminAccountsResponses, GetAdminAgentEvolutionData, GetAdminAgentEvolutionErrors, GetAdminAgentEvolutionResponses, GetAdminConfigurationData, GetAdminConfigurationErrors, GetAdminConfigurationResponses, GetAdminMetricInventoryData, GetAdminMetricInventoryErrors, GetAdminMetricInventoryResponses, GetAgentEvolutionExperiencesOutcomesData, GetAgentEvolutionExperiencesOutcomesErrors, GetAgentEvolutionExperiencesOutcomesResponses, GetAgentEvolutionExperiencesTrajectoriesData, GetAgentEvolutionExperiencesTrajectoriesErrors, GetAgentEvolutionExperiencesTrajectoriesResponses, GetBotV1CompileByTaskIdData, GetBotV1CompileByTaskIdErrors, GetBotV1CompileByTaskIdResponses, GetBotV1HealthData, GetBotV1HealthResponses, GetCompileCapabilitiesData, GetCompileCapabilitiesErrors, GetCompileCapabilitiesResponses, GetCompileConfigData, GetCompileConfigErrors, GetCompileConfigResponses, GetCompileConfigsData, GetCompileConfigsErrors, GetCompileConfigsResponses, GetCompileRunsByTaskIdData, GetCompileRunsByTaskIdErrors, GetCompileRunsByTaskIdResponses, GetCompileRunsData, GetCompileRunsErrors, GetCompileRunsOutputsByTaskIdData, GetCompileRunsOutputsByTaskIdErrors, GetCompileRunsOutputsByTaskIdResponses, GetCompileRunsResponses, GetCompileSubmissionsByKeyData, GetCompileSubmissionsByKeyErrors, GetCompileSubmissionsByKeyResponses, GetConsoleAuditData, GetConsoleAuditErrors, GetConsoleAuditResponses, GetConsoleContextCommitsData, GetConsoleContextCommitsErrors, GetConsoleContextCommitsResponses, GetConsoleDashboardSummaryData, GetConsoleDashboardSummaryErrors, GetConsoleDashboardSummaryResponses, GetConsoleTokensData, GetConsoleTokensErrors, GetConsoleTokensResponses, GetContentAbstractData, GetContentAbstractErrors, GetContentAbstractResponses, GetContentDownloadData, GetContentDownloadErrors, GetContentDownloadResponses, GetContentOverviewData, GetContentOverviewErrors, GetContentOverviewResponses, GetContentReadData, GetContentReadErrors, GetContentReadResponses, GetDebugHealthData, GetDebugHealthErrors, GetDebugHealthResponses, GetDebugVectorCountData, GetDebugVectorCountErrors, GetDebugVectorCountResponses, GetDebugVectorScrollData, GetDebugVectorScrollErrors, GetDebugVectorScrollResponses, GetFsAttrsData, GetFsAttrsErrors, GetFsAttrsResponses, GetFsLsData, GetFsLsErrors, GetFsLsResponses, GetFsStatData, GetFsStatErrors, GetFsStatResponses, GetFsTreeData, GetFsTreeErrors, GetFsTreeResponses, GetHealthData, GetHealthResponses, GetMcpsByNameData, GetMcpsByNameErrors, GetMcpsByNameResponses, GetMcpsData, GetMcpsErrors, GetMcpsMountsData, GetMcpsMountsErrors, GetMcpsMountsResponses, GetMcpsResponses, GetMcpsStatusData, GetMcpsStatusErrors, GetMcpsStatusResponses, GetMetricsData, GetMetricsResponses, GetObserverFilesystemData, GetObserverFilesystemErrors, GetObserverFilesystemResponses, GetObserverLockData, GetObserverLockErrors, GetObserverLockResponses, GetObserverModelsData, GetObserverModelsErrors, GetObserverModelsResponses, GetObserverQueueData, GetObserverQueueErrors, GetObserverQueueResponses, GetObserverRetrievalData, GetObserverRetrievalErrors, GetObserverRetrievalResponses, GetObserverSystemData, GetObserverSystemErrors, GetObserverSystemResponses, GetObserverVikingdbData, GetObserverVikingdbErrors, GetObserverVikingdbResponses, GetPackDownloadByTaskIdData, GetPackDownloadByTaskIdErrors, GetPackDownloadByTaskIdResponses, GetPackDownloadManifestByTaskIdData, GetPackDownloadManifestByTaskIdErrors, GetPackDownloadManifestByTaskIdResponses, GetPackDownloadPartByTaskIdAndPartIndexData, GetPackDownloadPartByTaskIdAndPartIndexErrors, GetPackDownloadPartByTaskIdAndPartIndexResponses, GetPrivacyConfigsByCategoryAndTargetKeyData, GetPrivacyConfigsByCategoryAndTargetKeyErrors, GetPrivacyConfigsByCategoryAndTargetKeyResponses, GetPrivacyConfigsByCategoryData, GetPrivacyConfigsByCategoryErrors, GetPrivacyConfigsByCategoryResponses, GetPrivacyConfigsData, GetPrivacyConfigsErrors, GetPrivacyConfigsFieldByCategoryAndTargetKeyData, GetPrivacyConfigsFieldByCategoryAndTargetKeyErrors, GetPrivacyConfigsFieldByCategoryAndTargetKeyResponses, GetPrivacyConfigsFieldsByCategoryAndTargetKeyData, GetPrivacyConfigsFieldsByCategoryAndTargetKeyErrors, GetPrivacyConfigsFieldsByCategoryAndTargetKeyResponses, GetPrivacyConfigsResponses, GetPrivacyConfigsTreeData, GetPrivacyConfigsTreeErrors, GetPrivacyConfigsTreeResponses, GetPrivacyConfigsVersionByCategoryAndTargetKeyAndVersionData, GetPrivacyConfigsVersionByCategoryAndTargetKeyAndVersionErrors, GetPrivacyConfigsVersionByCategoryAndTargetKeyAndVersionResponses, GetPrivacyConfigsVersionsByCategoryAndTargetKeyData, GetPrivacyConfigsVersionsByCategoryAndTargetKeyErrors, GetPrivacyConfigsVersionsByCategoryAndTargetKeyResponses, GetReadyData, GetReadyResponses, GetSessionBySessionIdData, GetSessionBySessionIdErrors, GetSessionBySessionIdResponses, GetSessionIdArchiveByArchiveIdData, GetSessionIdArchiveByArchiveIdErrors, GetSessionIdArchiveByArchiveIdResponses, GetSessionIdContextData, GetSessionIdContextErrors, GetSessionIdContextResponses, GetSessionIdToolResultByToolResultIdData, GetSessionIdToolResultByToolResultIdErrors, GetSessionIdToolResultByToolResultIdResponses, GetSessionIdToolResultIdSearchData, GetSessionIdToolResultIdSearchErrors, GetSessionIdToolResultIdSearchResponses, GetSessionIdToolResultsData, GetSessionIdToolResultsErrors, GetSessionIdToolResultsResponses, GetSessionsData, GetSessionsErrors, GetSessionsResponses, GetSkillBySkillNameData, GetSkillBySkillNameErrors, GetSkillBySkillNameResponses, GetSkillNameAuditData, GetSkillNameAuditErrors, GetSkillNameAuditResponses, GetSkillsData, GetSkillsErrors, GetSkillsResponses, GetSnapshotDiffData, GetSnapshotDiffErrors, GetSnapshotDiffPathsData, GetSnapshotDiffPathsErrors, GetSnapshotDiffPathsResponses, GetSnapshotDiffResponses, GetSnapshotIgnoreData, GetSnapshotIgnoreErrors, GetSnapshotIgnoreResponses, GetSnapshotLogData, GetSnapshotLogErrors, GetSnapshotLogResponses, GetSnapshotShowData, GetSnapshotShowErrors, GetSnapshotShowResponses, GetSnapshotVersionsData, GetSnapshotVersionsErrors, GetSnapshotVersionsResponses, GetStatsMemoriesData, GetStatsMemoriesErrors, GetStatsMemoriesResponses, GetStatsSessionBySessionIdData, GetStatsSessionBySessionIdErrors, GetStatsSessionBySessionIdResponses, GetSystemStatusData, GetSystemStatusErrors, GetSystemStatusResponses, GetTaskByTaskIdData, GetTaskByTaskIdErrors, GetTaskByTaskIdResponses, GetTasksData, GetTasksErrors, GetTasksResponses, GetUserSettingsAddLocationsData, GetUserSettingsAddLocationsErrors, GetUserSettingsAddLocationsResponses, GetWatchesByTaskIdData, GetWatchesByTaskIdErrors, GetWatchesByTaskIdResponses, GetWatchesData, GetWatchesErrors, GetWatchesResponses, GetWebdavResourceByResourcePathData, GetWebdavResourceByResourcePathErrors, GetWebdavResourceByResourcePathResponses, GetWebdavResourcesData, GetWebdavResourcesErrors, GetWebdavResourcesResponses, HeadWebdavResourceByResourcePathData, HeadWebdavResourceByResourcePathErrors, HeadWebdavResourceByResourcePathResponses, HeadWebdavResourcesData, HeadWebdavResourcesErrors, HeadWebdavResourcesResponses, OptionsWebdavResourceByResourcePathData, OptionsWebdavResourceByResourcePathErrors, OptionsWebdavResourceByResourcePathResponses, OptionsWebdavResourcesData, OptionsWebdavResourcesErrors, OptionsWebdavResourcesResponses, PatchAdminAccountIdConfigurationData, PatchAdminAccountIdConfigurationErrors, PatchAdminAccountIdConfigurationResponses, PatchAdminAccountIdSettingsData, PatchAdminAccountIdSettingsErrors, PatchAdminAccountIdSettingsResponses, PatchAdminAccountIdUserIdSettingsData, PatchAdminAccountIdUserIdSettingsErrors, PatchAdminAccountIdUserIdSettingsResponses, PatchAdminConfigurationData, PatchAdminConfigurationErrors, PatchAdminConfigurationResponses, PatchPrivacyConfigsByCategoryAndTargetKeyData, PatchPrivacyConfigsByCategoryAndTargetKeyErrors, PatchPrivacyConfigsByCategoryAndTargetKeyResponses, PatchSessionIdConfigData, PatchSessionIdConfigErrors, PatchSessionIdConfigResponses, PatchUserSettingsAddLocationsData, PatchUserSettingsAddLocationsErrors, PatchUserSettingsAddLocationsResponses, PatchWatchesByTaskIdData, PatchWatchesByTaskIdErrors, PatchWatchesByTaskIdResponses, PatchWatchesData, PatchWatchesErrors, PatchWatchesResponses, PostAclGrantData, PostAclGrantErrors, PostAclGrantResponses, PostAclRevokeData, PostAclRevokeErrors, PostAclRevokeResponses, PostAdminAccountIdGroupsData, PostAdminAccountIdGroupsErrors, PostAdminAccountIdGroupsResponses, PostAdminAccountIdUserIdKeyData, PostAdminAccountIdUserIdKeyErrors, PostAdminAccountIdUserIdKeyResponses, PostAdminAccountIdUsersData, PostAdminAccountIdUsersErrors, PostAdminAccountIdUsersResponses, PostAdminAccountsData, PostAdminAccountsErrors, PostAdminAccountsResponses, PostAdminMigrateData, PostAdminMigrateErrors, PostAdminRestartData, PostAdminRestartErrors, PostAdminRestartResponses, PostBotV1ChatData, PostBotV1ChatErrors, PostBotV1ChatResponses, PostBotV1ChatStreamData, PostBotV1ChatStreamErrors, PostBotV1ChatStreamResponses, PostBotV1CompileCancelByTaskIdData, PostBotV1CompileCancelByTaskIdErrors, PostBotV1CompileCancelByTaskIdResponses, PostBotV1CompileData, PostBotV1CompileErrors, PostBotV1CompileResponses, PostBotV1FeedbackData, PostBotV1FeedbackErrors, PostBotV1FeedbackResponses, PostBotV1SessionIdInterruptData, PostBotV1SessionIdInterruptErrors, PostBotV1SessionIdInterruptResponses, PostBotV1SessionIdSteerData, PostBotV1SessionIdSteerErrors, PostBotV1SessionIdSteerResponses, PostCompileConfigUpdateData, PostCompileConfigUpdateErrors, PostCompileConfigUpdateResponses, PostCompileCreateData, PostCompileCreateErrors, PostCompileCreateResponses, PostCompileData, PostCompileEmbeddingsData, PostCompileEmbeddingsErrors, PostCompileEmbeddingsResponses, PostCompileErrors, PostCompileResponses, PostContentBatchSetTagsData, PostContentBatchSetTagsErrors, PostContentBatchSetTagsResponses, PostContentBatchWriteData, PostContentBatchWriteErrors, PostContentBatchWriteResponses, PostContentEnsureDirectoryIndexData, PostContentEnsureDirectoryIndexErrors, PostContentEnsureDirectoryIndexResponses, PostContentReindexData, PostContentReindexErrors, PostContentReindexResponses, PostContentSetTagsData, PostContentSetTagsErrors, PostContentSetTagsResponses, PostContentWriteData, PostContentWriteErrors, PostContentWriteResponses, PostFsAttrsSetTagsData, PostFsAttrsSetTagsErrors, PostFsAttrsSetTagsResponses, PostFsCpData, PostFsCpErrors, PostFsCpResponses, PostFsMkdirData, PostFsMkdirErrors, PostFsMkdirResponses, PostFsMvData, PostFsMvErrors, PostFsMvResponses, PostMcpsBatchMountData, PostMcpsBatchMountErrors, PostMcpsBatchMountResponses, PostMcpsBatchUnmountData, PostMcpsBatchUnmountErrors, PostMcpsBatchUnmountResponses, PostMcpsData, PostMcpsErrors, PostMcpsFindData, PostMcpsFindErrors, PostMcpsFindResponses, PostMcpsInvokeData, PostMcpsInvokeErrors, PostMcpsInvokeResponses, PostMcpsMountData, PostMcpsMountErrors, PostMcpsMountResponses, PostMcpsResponses, PostMcpsSyncByNameData, PostMcpsSyncByNameErrors, PostMcpsSyncByNameResponses, PostMcpsValidateData, PostMcpsValidateErrors, PostMcpsValidateResponses, PostOpenvikingAssetsPreflightData, PostOpenvikingAssetsPreflightErrors, PostOpenvikingAssetsPreflightResponses, PostOpenvikingAssetsResolveData, PostOpenvikingAssetsResolveErrors, PostOpenvikingAssetsResolveResponses, PostPackBackupData, PostPackBackupErrors, PostPackBackupResponses, PostPackExportData, PostPackExportErrors, PostPackExportResponses, PostPackImportData, PostPackImportErrors, PostPackImportResponses, PostPackRestoreData, PostPackRestoreErrors, PostPackRestoreResponses, PostPrivacyConfigsActivateByCategoryAndTargetKeyData, PostPrivacyConfigsActivateByCategoryAndTargetKeyErrors, PostPrivacyConfigsActivateByCategoryAndTargetKeyResponses, PostPrivacyConfigsByCategoryAndTargetKeyData, PostPrivacyConfigsByCategoryAndTargetKeyErrors, PostPrivacyConfigsByCategoryAndTargetKeyResponses, PostPrivacyConfigsResolveData, PostPrivacyConfigsResolveErrors, PostPrivacyConfigsResolveResponses, PostPrivacyConfigsScanData, PostPrivacyConfigsScanErrors, PostPrivacyConfigsScanResponses, PostPrivacyConfigsSealData, PostPrivacyConfigsSealErrors, PostPrivacyConfigsSealResponses, PostResourcesCpData, PostResourcesCpErrors, PostResourcesCpResponses, PostResourcesData, PostResourcesErrors, PostResourcesMvData, PostResourcesMvErrors, PostResourcesMvResponses, PostResourcesResponses, PostResourcesTempUploadData, PostResourcesTempUploadErrors, PostResourcesTempUploadResponses, PostRulesCompileData, PostRulesCompileErrors, PostRulesCompileResponses, PostRulesSearchData, PostRulesSearchErrors, PostRulesSearchResponses, PostSearchFindData, PostSearchFindErrors, PostSearchFindResponses, PostSearchGlobData, PostSearchGlobErrors, PostSearchGlobResponses, PostSearchGrepData, PostSearchGrepErrors, PostSearchGrepResponses, PostSearchSearchData, PostSearchSearchErrors, PostSearchSearchResponses, PostSessionIdArchiveIdRetryData, PostSessionIdArchiveIdRetryErrors, PostSessionIdArchiveIdRetryResponses, PostSessionIdCommitData, PostSessionIdCommitErrors, PostSessionIdCommitResponses, PostSessionIdMessagesBatchData, PostSessionIdMessagesBatchErrors, PostSessionIdMessagesBatchResponses, PostSessionIdMessagesData, PostSessionIdMessagesErrors, PostSessionIdMessagesResponses, PostSessionsData, PostSessionsErrors, PostSessionsHistoryData, PostSessionsHistoryErrors, PostSessionsHistoryResponses, PostSessionsResponses, PostSkillsData, PostSkillsErrors, PostSkillsFindData, PostSkillsFindErrors, PostSkillsFindResponses, PostSkillsResponses, PostSkillsValidateData, PostSkillsValidateErrors, PostSkillsValidateResponses, PostSnapshotCommitData, PostSnapshotCommitErrors, PostSnapshotCommitResponses, PostSnapshotRestoreData, PostSnapshotRestoreErrors, PostSnapshotRestoreResponses, PostSystemConsistencyData, PostSystemConsistencyErrors, PostSystemConsistencyResponses, PostSystemWaitData, PostSystemWaitErrors, PostSystemWaitResponses, PostTaskIdCancelData, PostTaskIdCancelErrors, PostTaskIdCancelResponses, PostWatchesTriggerByTaskIdData, PostWatchesTriggerByTaskIdErrors, PostWatchesTriggerByTaskIdResponses, PostWatchesTriggerData, PostWatchesTriggerErrors, PostWatchesTriggerResponses, PutAclData, PutAclErrors, PutAclResponses, PutAdminAccountIdGroupIdMembersData, PutAdminAccountIdGroupIdMembersErrors, PutAdminAccountIdGroupIdMembersResponses, PutAdminAccountIdMemoryTemplatesByMemoryTypeData, PutAdminAccountIdMemoryTemplatesByMemoryTypeErrors, PutAdminAccountIdMemoryTemplatesByMemoryTypeResponses, PutAdminAccountIdUserIdFrozenFileData, PutAdminAccountIdUserIdFrozenFileErrors, PutAdminAccountIdUserIdFrozenFileResponses, PutAdminAccountIdUserIdRoleData, PutAdminAccountIdUserIdRoleErrors, PutAdminAccountIdUserIdRoleResponses, PutAdminAgentEvolutionData, PutAdminAgentEvolutionErrors, PutAdminAgentEvolutionResponses, PutSkillBySkillNameData, PutSkillBySkillNameErrors, PutSkillBySkillNameResponses, PutSnapshotIgnoreData, PutSnapshotIgnoreErrors, PutSnapshotIgnoreResponses, PutWebdavResourceByResourcePathData, PutWebdavResourceByResourcePathErrors, PutWebdavResourceByResourcePathResponses, PutWebdavResourcesData, PutWebdavResourcesErrors, PutWebdavResourcesResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -66,7 +66,11 @@ export const getSystemStatus = <ThrowOnError extends boolean = false>(options?: 
 export const postSystemWait = <ThrowOnError extends boolean = false>(options?: Options<PostSystemWaitData, ThrowOnError>) => (options?.client ?? client).post<PostSystemWaitResponses, PostSystemWaitErrors, ThrowOnError>({
     responseType: 'json',
     url: '/api/v1/system/wait',
-    ...options
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options?.headers
+    }
 });
 
 /**
@@ -85,9 +89,107 @@ export const postSystemConsistency = <ThrowOnError extends boolean = false>(opti
 });
 
 /**
+ * Metrics
+ *
+ * Return Prometheus metrics in text exposition format.
+ */
+export const getMetrics = <ThrowOnError extends boolean = false>(options?: Options<GetMetricsData, ThrowOnError>) => (options?.client ?? client).get<GetMetricsResponses, unknown, ThrowOnError>({
+    responseType: 'json',
+    url: '/metrics',
+    ...options
+});
+
+/**
+ * Delete Acl
+ */
+export const deleteAcl = <ThrowOnError extends boolean = false>(options: Options<DeleteAclData, ThrowOnError>) => (options.client ?? client).delete<DeleteAclResponses, DeleteAclErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/acl',
+    ...options
+});
+
+/**
+ * Get Acl
+ */
+export const getAcl = <ThrowOnError extends boolean = false>(options: Options<GetAclData, ThrowOnError>) => (options.client ?? client).get<GetAclResponses, GetAclErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/acl',
+    ...options
+});
+
+/**
+ * Set Acl
+ */
+export const putAcl = <ThrowOnError extends boolean = false>(options: Options<PutAclData, ThrowOnError>) => (options.client ?? client).put<PutAclResponses, PutAclErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/acl',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Grant Acl
+ */
+export const postAclGrant = <ThrowOnError extends boolean = false>(options: Options<PostAclGrantData, ThrowOnError>) => (options.client ?? client).post<PostAclGrantResponses, PostAclGrantErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/acl/grant',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Revoke Acl
+ */
+export const postAclRevoke = <ThrowOnError extends boolean = false>(options: Options<PostAclRevokeData, ThrowOnError>) => (options.client ?? client).post<PostAclRevokeResponses, PostAclRevokeErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/acl/revoke',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Get Agent Evolution Status
+ *
+ * Return the effective Agent Evolution switch for the caller's account.
+ *
+ * @deprecated
+ */
+export const getAdminAgentEvolution = <ThrowOnError extends boolean = false>(options?: Options<GetAdminAgentEvolutionData, ThrowOnError>) => (options?.client ?? client).get<GetAdminAgentEvolutionResponses, GetAdminAgentEvolutionErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/admin/agent-evolution',
+    ...options
+});
+
+/**
+ * Set Agent Evolution Status
+ *
+ * Persist and hot-reload Agent Evolution for the caller's account.
+ *
+ * @deprecated
+ */
+export const putAdminAgentEvolution = <ThrowOnError extends boolean = false>(options: Options<PutAdminAgentEvolutionData, ThrowOnError>) => (options.client ?? client).put<PutAdminAgentEvolutionResponses, PutAdminAgentEvolutionErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/admin/agent-evolution',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
  * List Accounts
  *
- * List all accounts.
+ * List accounts in creation order. `name` supports wildcard (* and ?) matching.
  */
 export const getAdminAccounts = <ThrowOnError extends boolean = false>(options?: Options<GetAdminAccountsData, ThrowOnError>) => (options?.client ?? client).get<GetAdminAccountsResponses, GetAdminAccountsErrors, ThrowOnError>({
     responseType: 'json',
@@ -111,6 +213,17 @@ export const postAdminAccounts = <ThrowOnError extends boolean = false>(options:
 });
 
 /**
+ * Metric Inventory
+ *
+ * Stream metadata only for an offline scan; requires the existing ROOT authentication.
+ */
+export const getAdminMetricInventory = <ThrowOnError extends boolean = false>(options?: Options<GetAdminMetricInventoryData, ThrowOnError>) => (options?.client ?? client).get<GetAdminMetricInventoryResponses, GetAdminMetricInventoryErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/admin/metric-inventory',
+    ...options
+});
+
+/**
  * Delete Account
  *
  * Revoke an account and submit durable cleanup of its data.
@@ -122,9 +235,173 @@ export const deleteAdminAccountByAccountId = <ThrowOnError extends boolean = fal
 });
 
 /**
+ * Get Account
+ *
+ * Return credential-free metadata for one account, or 404 if absent.
+ */
+export const getAdminAccountByAccountId = <ThrowOnError extends boolean = false>(options: Options<GetAdminAccountByAccountIdData, ThrowOnError>) => (options.client ?? client).get<GetAdminAccountByAccountIdResponses, GetAdminAccountByAccountIdErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/admin/accounts/{account_id}',
+    ...options
+});
+
+/**
+ * Migrate Data
+ *
+ * Reserve the ROOT migration endpoint without running a migration.
+ */
+export const postAdminMigrate = <ThrowOnError extends boolean = false>(options?: Options<PostAdminMigrateData, ThrowOnError>) => (options?.client ?? client).post<unknown, PostAdminMigrateErrors, ThrowOnError>({ url: '/api/v1/admin/migrate', ...options });
+
+/**
+ * Get Account Settings
+ *
+ * Return the original effective-switch and override response shape.
+ *
+ * @deprecated
+ */
+export const getAdminAccountIdSettings = <ThrowOnError extends boolean = false>(options: Options<GetAdminAccountIdSettingsData, ThrowOnError>) => (options.client ?? client).get<GetAdminAccountIdSettingsResponses, GetAdminAccountIdSettingsErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/admin/accounts/{account_id}/settings',
+    ...options
+});
+
+/**
+ * Patch Account Settings
+ *
+ * Apply the original account settings semantics through the new manager.
+ *
+ * Missing and null fields are both no-ops. Present objects replace the legacy
+ * section after model validation; notably an empty ACL object means disabled.
+ *
+ * @deprecated
+ */
+export const patchAdminAccountIdSettings = <ThrowOnError extends boolean = false>(options: Options<PatchAdminAccountIdSettingsData, ThrowOnError>) => (options.client ?? client).patch<PatchAdminAccountIdSettingsResponses, PatchAdminAccountIdSettingsErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/admin/accounts/{account_id}/settings',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Get Account Configuration
+ *
+ * Return account settings with the effective Agent Evolution switch.
+ */
+export const getAdminAccountIdConfiguration = <ThrowOnError extends boolean = false>(options: Options<GetAdminAccountIdConfigurationData, ThrowOnError>) => (options.client ?? client).get<GetAdminAccountIdConfigurationResponses, GetAdminAccountIdConfigurationErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/admin/accounts/{account_id}/configuration',
+    ...options
+});
+
+/**
+ * Patch Account Configuration
+ *
+ * Apply a three-state PATCH to the account configuration layer.
+ */
+export const patchAdminAccountIdConfiguration = <ThrowOnError extends boolean = false>(options: Options<PatchAdminAccountIdConfigurationData, ThrowOnError>) => (options.client ?? client).patch<PatchAdminAccountIdConfigurationResponses, PatchAdminAccountIdConfigurationErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/admin/accounts/{account_id}/configuration',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * List Memory Templates
+ *
+ * List full defaults and account overrides for the six editable memory templates.
+ */
+export const getAdminAccountIdMemoryTemplates = <ThrowOnError extends boolean = false>(options: Options<GetAdminAccountIdMemoryTemplatesData, ThrowOnError>) => (options.client ?? client).get<GetAdminAccountIdMemoryTemplatesResponses, GetAdminAccountIdMemoryTemplatesErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/admin/accounts/{account_id}/memory-templates',
+    ...options
+});
+
+/**
+ * Reset Memory Template
+ *
+ * Remove one template override without rewriting existing memories.
+ */
+export const deleteAdminAccountIdMemoryTemplatesByMemoryType = <ThrowOnError extends boolean = false>(options: Options<DeleteAdminAccountIdMemoryTemplatesByMemoryTypeData, ThrowOnError>) => (options.client ?? client).delete<DeleteAdminAccountIdMemoryTemplatesByMemoryTypeResponses, DeleteAdminAccountIdMemoryTemplatesByMemoryTypeErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/admin/accounts/{account_id}/memory-templates/{memory_type}',
+    ...options
+});
+
+/**
+ * Get Memory Template
+ *
+ * Read one template's full defaults and effective account configuration.
+ */
+export const getAdminAccountIdMemoryTemplatesByMemoryType = <ThrowOnError extends boolean = false>(options: Options<GetAdminAccountIdMemoryTemplatesByMemoryTypeData, ThrowOnError>) => (options.client ?? client).get<GetAdminAccountIdMemoryTemplatesByMemoryTypeResponses, GetAdminAccountIdMemoryTemplatesByMemoryTypeErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/admin/accounts/{account_id}/memory-templates/{memory_type}',
+    ...options
+});
+
+/**
+ * Put Memory Template
+ *
+ * Fill omitted values from deployment defaults and publish a complete YAML template.
+ */
+export const putAdminAccountIdMemoryTemplatesByMemoryType = <ThrowOnError extends boolean = false>(options: Options<PutAdminAccountIdMemoryTemplatesByMemoryTypeData, ThrowOnError>) => (options.client ?? client).put<PutAdminAccountIdMemoryTemplatesByMemoryTypeResponses, PutAdminAccountIdMemoryTemplatesByMemoryTypeErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/admin/accounts/{account_id}/memory-templates/{memory_type}',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Get Cluster Configuration
+ *
+ * Return the cluster layer's explicit runtime configuration.
+ */
+export const getAdminConfiguration = <ThrowOnError extends boolean = false>(options?: Options<GetAdminConfigurationData, ThrowOnError>) => (options?.client ?? client).get<GetAdminConfigurationResponses, GetAdminConfigurationErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/admin/configuration',
+    ...options
+});
+
+/**
+ * Patch Cluster Configuration
+ *
+ * Apply a three-state PATCH to the cluster configuration layer.
+ */
+export const patchAdminConfiguration = <ThrowOnError extends boolean = false>(options: Options<PatchAdminConfigurationData, ThrowOnError>) => (options.client ?? client).patch<PatchAdminConfigurationResponses, PatchAdminConfigurationErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/admin/configuration',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Restart Server
+ */
+export const postAdminRestart = <ThrowOnError extends boolean = false>(options: Options<PostAdminRestartData, ThrowOnError>) => (options.client ?? client).post<PostAdminRestartResponses, PostAdminRestartErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/admin/restart',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
  * List Users
  *
- * List all users in an account.
+ * List users in an account, in creation order. `name` supports wildcard (* and ?) matching.
  */
 export const getAdminAccountIdUsers = <ThrowOnError extends boolean = false>(options: Options<GetAdminAccountIdUsersData, ThrowOnError>) => (options.client ?? client).get<GetAdminAccountIdUsersResponses, GetAdminAccountIdUsersErrors, ThrowOnError>({
     responseType: 'json',
@@ -150,7 +427,7 @@ export const postAdminAccountIdUsers = <ThrowOnError extends boolean = false>(op
 /**
  * Remove User
  *
- * Remove a user from an account.
+ * Revoke a user and start durable cleanup of their owned data.
  */
 export const deleteAdminAccountIdUserByUserId = <ThrowOnError extends boolean = false>(options: Options<DeleteAdminAccountIdUserByUserIdData, ThrowOnError>) => (options.client ?? client).delete<DeleteAdminAccountIdUserByUserIdResponses, DeleteAdminAccountIdUserByUserIdErrors, ThrowOnError>({
     responseType: 'json',
@@ -159,9 +436,55 @@ export const deleteAdminAccountIdUserByUserId = <ThrowOnError extends boolean = 
 });
 
 /**
+ * Get User
+ *
+ * Return one user's credential-free membership info, or 404 if absent.
+ *
+ * Deliberately returns only ``user_id`` and ``role``; it never exposes
+ * ``api_key`` or ``key_prefix``.
+ */
+export const getAdminAccountIdUserByUserId = <ThrowOnError extends boolean = false>(options: Options<GetAdminAccountIdUserByUserIdData, ThrowOnError>) => (options.client ?? client).get<GetAdminAccountIdUserByUserIdResponses, GetAdminAccountIdUserByUserIdErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/admin/accounts/{account_id}/users/{user_id}',
+    ...options
+});
+
+/**
+ * Get User Settings
+ *
+ * Return effective User settings and explicit TTL.
+ */
+export const getAdminAccountIdUserIdSettings = <ThrowOnError extends boolean = false>(options: Options<GetAdminAccountIdUserIdSettingsData, ThrowOnError>) => (options.client ?? client).get<GetAdminAccountIdUserIdSettingsResponses, GetAdminAccountIdUserIdSettingsErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/admin/accounts/{account_id}/users/{user_id}/settings',
+    ...options
+});
+
+/**
+ * Patch User Settings
+ *
+ * Patch User settings without restarting.
+ */
+export const patchAdminAccountIdUserIdSettings = <ThrowOnError extends boolean = false>(options: Options<PatchAdminAccountIdUserIdSettingsData, ThrowOnError>) => (options.client ?? client).patch<PatchAdminAccountIdUserIdSettingsResponses, PatchAdminAccountIdUserIdSettingsErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/admin/accounts/{account_id}/users/{user_id}/settings',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
  * Set User Role
  *
- * Change a user's role (ROOT only).
+ * Change an account user's role for identity management operations only.
+ *
+ * ROOT may manage any account; ADMIN may manage only its own account.
+ * Supports USER <-> ADMIN changes, including promotion and demotion.
+ * GLOBAL identities are creation-only and cannot participate in role changes
+ * in either direction.
+ * Role input is case-insensitive; stored and returned roles are lowercase.
  */
 export const putAdminAccountIdUserIdRole = <ThrowOnError extends boolean = false>(options: Options<PutAdminAccountIdUserIdRoleData, ThrowOnError>) => (options.client ?? client).put<PutAdminAccountIdUserIdRoleResponses, PutAdminAccountIdUserIdRoleErrors, ThrowOnError>({
     responseType: 'json',
@@ -181,33 +504,6 @@ export const putAdminAccountIdUserIdRole = <ThrowOnError extends boolean = false
 export const postAdminAccountIdUserIdKey = <ThrowOnError extends boolean = false>(options: Options<PostAdminAccountIdUserIdKeyData, ThrowOnError>) => (options.client ?? client).post<PostAdminAccountIdUserIdKeyResponses, PostAdminAccountIdUserIdKeyErrors, ThrowOnError>({
     responseType: 'json',
     url: '/api/v1/admin/accounts/{account_id}/users/{user_id}/key',
-    ...options
-});
-
-/**
- * Temp Upload
- *
- * Upload a temporary file for add_resource or import_ovpack.
- */
-export const postResourcesTempUpload = <ThrowOnError extends boolean = false>(options: Options<PostResourcesTempUploadData, ThrowOnError>) => (options.client ?? client).post<PostResourcesTempUploadResponses, PostResourcesTempUploadErrors, ThrowOnError>({
-    ...formDataBodySerializer,
-    responseType: 'json',
-    url: '/api/v1/resources/temp_upload',
-    ...options,
-    headers: {
-        'Content-Type': null,
-        ...options.headers
-    }
-});
-
-/**
- * Add Resource
- *
- * Add resource to OpenViking.
- */
-export const postResources = <ThrowOnError extends boolean = false>(options: Options<PostResourcesData, ThrowOnError>) => (options.client ?? client).post<PostResourcesResponses, PostResourcesErrors, ThrowOnError>({
-    responseType: 'json',
-    url: '/api/v1/resources',
     ...options,
     headers: {
         'Content-Type': 'application/json',
@@ -216,14 +512,252 @@ export const postResources = <ThrowOnError extends boolean = false>(options: Opt
 });
 
 /**
- * Delete Resource
+ * Get Frozen File
  *
- * Delete one shared resource without exposing general filesystem deletion.
+ * Inspect only account authorization metadata, never the target file.
  */
-export const deleteResources = <ThrowOnError extends boolean = false>(options: Options<DeleteResourcesData, ThrowOnError>) => (options.client ?? client).delete<DeleteResourcesResponses, DeleteResourcesErrors, ThrowOnError>({
+export const getAdminAccountIdUserIdFrozenFile = <ThrowOnError extends boolean = false>(options: Options<GetAdminAccountIdUserIdFrozenFileData, ThrowOnError>) => (options.client ?? client).get<GetAdminAccountIdUserIdFrozenFileResponses, GetAdminAccountIdUserIdFrozenFileErrors, ThrowOnError>({
     responseType: 'json',
-    url: '/api/v1/resources',
+    url: '/api/v1/admin/accounts/{account_id}/users/{user_id}/frozen-file',
     ...options
+});
+
+/**
+ * Set Frozen File
+ *
+ * Set persistent write protection without obtaining the user's data identity.
+ */
+export const putAdminAccountIdUserIdFrozenFile = <ThrowOnError extends boolean = false>(options: Options<PutAdminAccountIdUserIdFrozenFileData, ThrowOnError>) => (options.client ?? client).put<PutAdminAccountIdUserIdFrozenFileResponses, PutAdminAccountIdUserIdFrozenFileErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/admin/accounts/{account_id}/users/{user_id}/frozen-file',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * List Groups
+ */
+export const getAdminAccountIdGroups = <ThrowOnError extends boolean = false>(options: Options<GetAdminAccountIdGroupsData, ThrowOnError>) => (options.client ?? client).get<GetAdminAccountIdGroupsResponses, GetAdminAccountIdGroupsErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/admin/accounts/{account_id}/groups',
+    ...options
+});
+
+/**
+ * Create Group
+ */
+export const postAdminAccountIdGroups = <ThrowOnError extends boolean = false>(options: Options<PostAdminAccountIdGroupsData, ThrowOnError>) => (options.client ?? client).post<PostAdminAccountIdGroupsResponses, PostAdminAccountIdGroupsErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/admin/accounts/{account_id}/groups',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Delete Group
+ */
+export const deleteAdminAccountIdGroupByGroupId = <ThrowOnError extends boolean = false>(options: Options<DeleteAdminAccountIdGroupByGroupIdData, ThrowOnError>) => (options.client ?? client).delete<DeleteAdminAccountIdGroupByGroupIdResponses, DeleteAdminAccountIdGroupByGroupIdErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/admin/accounts/{account_id}/groups/{group_id}',
+    ...options
+});
+
+/**
+ * Remove Group Members
+ *
+ * Remove users atomically; return whether any membership was removed.
+ */
+export const deleteAdminAccountIdGroupIdMembers = <ThrowOnError extends boolean = false>(options: Options<DeleteAdminAccountIdGroupIdMembersData, ThrowOnError>) => (options.client ?? client).delete<DeleteAdminAccountIdGroupIdMembersResponses, DeleteAdminAccountIdGroupIdMembersErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/admin/accounts/{account_id}/groups/{group_id}/members',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * List Group Members
+ */
+export const getAdminAccountIdGroupIdMembers = <ThrowOnError extends boolean = false>(options: Options<GetAdminAccountIdGroupIdMembersData, ThrowOnError>) => (options.client ?? client).get<GetAdminAccountIdGroupIdMembersResponses, GetAdminAccountIdGroupIdMembersErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/admin/accounts/{account_id}/groups/{group_id}/members',
+    ...options
+});
+
+/**
+ * Add Group Members
+ *
+ * Add one or more users atomically; existing memberships are a no-op.
+ */
+export const putAdminAccountIdGroupIdMembers = <ThrowOnError extends boolean = false>(options: Options<PutAdminAccountIdGroupIdMembersData, ThrowOnError>) => (options.client ?? client).put<PutAdminAccountIdGroupIdMembersResponses, PutAdminAccountIdGroupIdMembersErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/admin/accounts/{account_id}/groups/{group_id}/members',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * List Experience Trajectories
+ *
+ * List trajectories produced by commits that read an Experience.
+ */
+export const getAgentEvolutionExperiencesTrajectories = <ThrowOnError extends boolean = false>(options: Options<GetAgentEvolutionExperiencesTrajectoriesData, ThrowOnError>) => (options.client ?? client).get<GetAgentEvolutionExperiencesTrajectoriesResponses, GetAgentEvolutionExperiencesTrajectoriesErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/agent-evolution/experiences/trajectories',
+    ...options
+});
+
+/**
+ * Get Experience Outcome Distribution
+ *
+ * Count application trajectories by outcome for an Experience.
+ */
+export const getAgentEvolutionExperiencesOutcomes = <ThrowOnError extends boolean = false>(options: Options<GetAgentEvolutionExperiencesOutcomesData, ThrowOnError>) => (options.client ?? client).get<GetAgentEvolutionExperiencesOutcomesResponses, GetAgentEvolutionExperiencesOutcomesErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/agent-evolution/experiences/outcomes',
+    ...options
+});
+
+/**
+ * Create Compile Task
+ *
+ * Create a tagged, account-scoped configuration without running Compile.
+ */
+export const postCompileCreate = <ThrowOnError extends boolean = false>(options: Options<PostCompileCreateData, ThrowOnError>) => (options.client ?? client).post<PostCompileCreateResponses, PostCompileCreateErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/compile/create',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Create Compile
+ *
+ * Queue a saved configuration or a full request with the caller's forwarding identity.
+ */
+export const postCompile = <ThrowOnError extends boolean = false>(options: Options<PostCompileData, ThrowOnError>) => (options.client ?? client).post<PostCompileResponses, PostCompileErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/compile',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Get Compile Config
+ */
+export const getCompileConfig = <ThrowOnError extends boolean = false>(options: Options<GetCompileConfigData, ThrowOnError>) => (options.client ?? client).get<GetCompileConfigResponses, GetCompileConfigErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/compile/config',
+    ...options
+});
+
+/**
+ * Update Compile Config
+ */
+export const postCompileConfigUpdate = <ThrowOnError extends boolean = false>(options: Options<PostCompileConfigUpdateData, ThrowOnError>) => (options.client ?? client).post<PostCompileConfigUpdateResponses, PostCompileConfigUpdateErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/compile/config/update',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * List Compile Configs
+ *
+ * List the caller's configurations, or all configurations in the account for ADMIN.
+ */
+export const getCompileConfigs = <ThrowOnError extends boolean = false>(options?: Options<GetCompileConfigsData, ThrowOnError>) => (options?.client ?? client).get<GetCompileConfigsResponses, GetCompileConfigsErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/compile/configs',
+    ...options
+});
+
+/**
+ * List Compile Runs
+ */
+export const getCompileRuns = <ThrowOnError extends boolean = false>(options: Options<GetCompileRunsData, ThrowOnError>) => (options.client ?? client).get<GetCompileRunsResponses, GetCompileRunsErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/compile/runs',
+    ...options
+});
+
+/**
+ * Get Compile Run
+ *
+ * Read a frozen run without exposing execution credentials or private checkpoints.
+ */
+export const getCompileRunsByTaskId = <ThrowOnError extends boolean = false>(options: Options<GetCompileRunsByTaskIdData, ThrowOnError>) => (options.client ?? client).get<GetCompileRunsByTaskIdResponses, GetCompileRunsByTaskIdErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/compile/runs/{task_id}',
+    ...options
+});
+
+/**
+ * Run Outputs
+ *
+ * Derive a run's changed output files from its frozen snapshots.
+ */
+export const getCompileRunsOutputsByTaskId = <ThrowOnError extends boolean = false>(options: Options<GetCompileRunsOutputsByTaskIdData, ThrowOnError>) => (options.client ?? client).get<GetCompileRunsOutputsByTaskIdResponses, GetCompileRunsOutputsByTaskIdErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/compile/runs/{task_id}/outputs',
+    ...options
+});
+
+/**
+ * Compile Capabilities
+ */
+export const getCompileCapabilities = <ThrowOnError extends boolean = false>(options?: Options<GetCompileCapabilitiesData, ThrowOnError>) => (options?.client ?? client).get<GetCompileCapabilitiesResponses, GetCompileCapabilitiesErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/compile/capabilities',
+    ...options
+});
+
+/**
+ * Get Submission
+ */
+export const getCompileSubmissionsByKey = <ThrowOnError extends boolean = false>(options: Options<GetCompileSubmissionsByKeyData, ThrowOnError>) => (options.client ?? client).get<GetCompileSubmissionsByKeyResponses, GetCompileSubmissionsByKeyErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/compile/submissions/{key}',
+    ...options
+});
+
+/**
+ * Compile Embeddings
+ *
+ * Embed task-local routing candidates without indexing or retaining their content.
+ *
+ * Target validation uses the same tenant identity and ACL checks as file reads.
+ * The configured embedder supplies provider concurrency/rate controls. Only model
+ * identity and vectors cross the Bot/Server boundary; credentials never do.
+ */
+export const postCompileEmbeddings = <ThrowOnError extends boolean = false>(options: Options<PostCompileEmbeddingsData, ThrowOnError>) => (options.client ?? client).post<PostCompileEmbeddingsResponses, PostCompileEmbeddingsErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/compile/embeddings',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
 });
 
 /**
@@ -257,6 +791,76 @@ export const postResourcesMv = <ThrowOnError extends boolean = false>(options: O
 });
 
 /**
+ * Delete Resource
+ *
+ * Delete one shared resource without exposing general filesystem deletion.
+ */
+export const deleteResources = <ThrowOnError extends boolean = false>(options: Options<DeleteResourcesData, ThrowOnError>) => (options.client ?? client).delete<DeleteResourcesResponses, DeleteResourcesErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/resources',
+    ...options
+});
+
+/**
+ * Add Resource
+ *
+ * Add resource to OpenViking.
+ *
+ * Native Watches exclusively own their resolved target among native Watches, even
+ * while paused. Connector Watches may share targets with any Watch; repeating
+ * a source and target creates another independent task. Re-importing never updates
+ * or resumes a Watch: use PATCH /api/v1/watches/{task_id}, or delete it first.
+ * URI lookups return 409 for multiple accessible Watches; address them by task_id.
+ * Connector Watches are visible before the initial import and held by the scheduler
+ * until that import records its result.
+ */
+export const postResources = <ThrowOnError extends boolean = false>(options: Options<PostResourcesData, ThrowOnError>) => (options.client ?? client).post<PostResourcesResponses, PostResourcesErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/resources',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Temp Upload
+ *
+ * Upload a temporary file for add_resource or import_ovpack.
+ *
+ * Two auth layers (see :func:`get_upload_request_context`): with an API key the file is
+ * stored and its ``temp_file_id`` returned (used by the CLI and ``import_ovpack``). With a
+ * signed ``?token=`` — minted by the MCP ``add_resource`` tool for local-file paths — the
+ * server additionally finishes ingestion in-request: it resolves the upload, calls
+ * ``add_resource`` with the token-bound ``to``/``reason``, and returns the final result, so
+ * the agent never needs a second call. Tokens minted by the MCP ``add_skill`` tool install
+ * the upload as skills instead. The ``?token=`` query param is consumed by the auth
+ * dependency.
+ */
+export const postResourcesTempUpload = <ThrowOnError extends boolean = false>(options: Options<PostResourcesTempUploadData, ThrowOnError>) => (options.client ?? client).post<PostResourcesTempUploadResponses, PostResourcesTempUploadErrors, ThrowOnError>({
+    ...formDataBodySerializer,
+    responseType: 'json',
+    url: '/api/v1/resources/temp_upload',
+    ...options,
+    headers: {
+        'Content-Type': null,
+        ...options.headers
+    }
+});
+
+/**
+ * List Skills
+ *
+ * List installed agent skills; ``node_limit`` caps each skill root (0 keeps the default).
+ */
+export const getSkills = <ThrowOnError extends boolean = false>(options?: Options<GetSkillsData, ThrowOnError>) => (options?.client ?? client).get<GetSkillsResponses, GetSkillsErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/skills',
+    ...options
+});
+
+/**
  * Add Skill
  *
  * Add skill to OpenViking.
@@ -272,9 +876,39 @@ export const postSkills = <ThrowOnError extends boolean = false>(options: Option
 });
 
 /**
+ * Compile Rules
+ *
+ * Queue an in-process rule compilation task.
+ */
+export const postRulesCompile = <ThrowOnError extends boolean = false>(options: Options<PostRulesCompileData, ThrowOnError>) => (options.client ?? client).post<PostRulesCompileResponses, PostRulesCompileErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/rules/compile',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Search Rules
+ *
+ * Return complete rules independently judged applicable to the task.
+ */
+export const postRulesSearch = <ThrowOnError extends boolean = false>(options: Options<PostRulesSearchData, ThrowOnError>) => (options.client ?? client).post<PostRulesSearchResponses, PostRulesSearchErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/rules/search',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
  * Ls
  *
- * List directory contents.
+ * List a directory's children or return the file itself.
  */
 export const getFsLs = <ThrowOnError extends boolean = false>(options: Options<GetFsLsData, ThrowOnError>) => (options.client ?? client).get<GetFsLsResponses, GetFsLsErrors, ThrowOnError>({
     responseType: 'json',
@@ -285,7 +919,7 @@ export const getFsLs = <ThrowOnError extends boolean = false>(options: Options<G
 /**
  * Tree
  *
- * Get directory tree.
+ * List directory descendants or return a file as a single-node tree.
  */
 export const getFsTree = <ThrowOnError extends boolean = false>(options: Options<GetFsTreeData, ThrowOnError>) => (options.client ?? client).get<GetFsTreeResponses, GetFsTreeErrors, ThrowOnError>({
     responseType: 'json',
@@ -302,6 +936,32 @@ export const getFsStat = <ThrowOnError extends boolean = false>(options: Options
     responseType: 'json',
     url: '/api/v1/fs/stat',
     ...options
+});
+
+/**
+ * Attrs
+ *
+ * Get logical extended attributes for one URI.
+ */
+export const getFsAttrs = <ThrowOnError extends boolean = false>(options: Options<GetFsAttrsData, ThrowOnError>) => (options.client ?? client).get<GetFsAttrsResponses, GetFsAttrsErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/fs/attrs',
+    ...options
+});
+
+/**
+ * Attrs Set Tags
+ *
+ * Set explicit k=v retrieval tags metadata for a file or directory.
+ */
+export const postFsAttrsSetTags = <ThrowOnError extends boolean = false>(options: Options<PostFsAttrsSetTagsData, ThrowOnError>) => (options.client ?? client).post<PostFsAttrsSetTagsResponses, PostFsAttrsSetTagsErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/fs/attrs/set_tags',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
 });
 
 /**
@@ -331,6 +991,21 @@ export const deleteFs = <ThrowOnError extends boolean = false>(options: Options<
 });
 
 /**
+ * Cp
+ *
+ * Copy a file or directory together with its vector records.
+ */
+export const postFsCp = <ThrowOnError extends boolean = false>(options: Options<PostFsCpData, ThrowOnError>) => (options.client ?? client).post<PostFsCpResponses, PostFsCpErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/fs/cp',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
  * Mv
  *
  * Move resource.
@@ -346,9 +1021,167 @@ export const postFsMv = <ThrowOnError extends boolean = false>(options: Options<
 });
 
 /**
+ * List Mcps
+ */
+export const getMcps = <ThrowOnError extends boolean = false>(options?: Options<GetMcpsData, ThrowOnError>) => (options?.client ?? client).get<GetMcpsResponses, GetMcpsErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/mcps',
+    ...options
+});
+
+/**
+ * Add Mcp
+ */
+export const postMcps = <ThrowOnError extends boolean = false>(options: Options<PostMcpsData, ThrowOnError>) => (options.client ?? client).post<PostMcpsResponses, PostMcpsErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/mcps',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Unmount Mcp Tool
+ */
+export const deleteMcpsMount = <ThrowOnError extends boolean = false>(options: Options<DeleteMcpsMountData, ThrowOnError>) => (options.client ?? client).delete<DeleteMcpsMountResponses, DeleteMcpsMountErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/mcps/mount',
+    ...options
+});
+
+/**
+ * Mount Mcp Tool
+ */
+export const postMcpsMount = <ThrowOnError extends boolean = false>(options: Options<PostMcpsMountData, ThrowOnError>) => (options.client ?? client).post<PostMcpsMountResponses, PostMcpsMountErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/mcps/mount',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Batch Mount Mcp Tools
+ */
+export const postMcpsBatchMount = <ThrowOnError extends boolean = false>(options: Options<PostMcpsBatchMountData, ThrowOnError>) => (options.client ?? client).post<PostMcpsBatchMountResponses, PostMcpsBatchMountErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/mcps/batch-mount',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Batch Unmount Mcp Tools
+ */
+export const postMcpsBatchUnmount = <ThrowOnError extends boolean = false>(options: Options<PostMcpsBatchUnmountData, ThrowOnError>) => (options.client ?? client).post<PostMcpsBatchUnmountResponses, PostMcpsBatchUnmountErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/mcps/batch-unmount',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * List Mcp Mounts
+ */
+export const getMcpsMounts = <ThrowOnError extends boolean = false>(options?: Options<GetMcpsMountsData, ThrowOnError>) => (options?.client ?? client).get<GetMcpsMountsResponses, GetMcpsMountsErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/mcps/mounts',
+    ...options
+});
+
+/**
+ * Remove Mcp
+ */
+export const deleteMcpsByName = <ThrowOnError extends boolean = false>(options: Options<DeleteMcpsByNameData, ThrowOnError>) => (options.client ?? client).delete<DeleteMcpsByNameResponses, DeleteMcpsByNameErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/mcps/{name}',
+    ...options
+});
+
+/**
+ * Show Mcp
+ */
+export const getMcpsByName = <ThrowOnError extends boolean = false>(options: Options<GetMcpsByNameData, ThrowOnError>) => (options.client ?? client).get<GetMcpsByNameResponses, GetMcpsByNameErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/mcps/{name}',
+    ...options
+});
+
+/**
+ * Find Mcp Tools
+ */
+export const postMcpsFind = <ThrowOnError extends boolean = false>(options: Options<PostMcpsFindData, ThrowOnError>) => (options.client ?? client).post<PostMcpsFindResponses, PostMcpsFindErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/mcps/find',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Invoke Mcp Tool
+ */
+export const postMcpsInvoke = <ThrowOnError extends boolean = false>(options: Options<PostMcpsInvokeData, ThrowOnError>) => (options.client ?? client).post<PostMcpsInvokeResponses, PostMcpsInvokeErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/mcps/invoke',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Mcp Status
+ */
+export const getMcpsStatus = <ThrowOnError extends boolean = false>(options: Options<GetMcpsStatusData, ThrowOnError>) => (options.client ?? client).get<GetMcpsStatusResponses, GetMcpsStatusErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/mcps/status',
+    ...options
+});
+
+/**
+ * Validate Mcp
+ */
+export const postMcpsValidate = <ThrowOnError extends boolean = false>(options: Options<PostMcpsValidateData, ThrowOnError>) => (options.client ?? client).post<PostMcpsValidateResponses, PostMcpsValidateErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/mcps/validate',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Sync Mcp
+ */
+export const postMcpsSyncByName = <ThrowOnError extends boolean = false>(options: Options<PostMcpsSyncByNameData, ThrowOnError>) => (options.client ?? client).post<PostMcpsSyncByNameResponses, PostMcpsSyncByNameErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/mcps/{name}/sync',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
  * Read
  *
- * Read file content (L2).
+ * Read file content (L2), including the node definition before live tool results.
  */
 export const getContentRead = <ThrowOnError extends boolean = false>(options: Options<GetContentReadData, ThrowOnError>) => (options.client ?? client).get<GetContentReadResponses, GetContentReadErrors, ThrowOnError>({
     responseType: 'json',
@@ -359,7 +1192,7 @@ export const getContentRead = <ThrowOnError extends boolean = false>(options: Op
 /**
  * Abstract
  *
- * Read L0 abstract.
+ * Read a directory's L0 summary or a file's stored index abstract.
  */
 export const getContentAbstract = <ThrowOnError extends boolean = false>(options: Options<GetContentAbstractData, ThrowOnError>) => (options.client ?? client).get<GetContentAbstractResponses, GetContentAbstractErrors, ThrowOnError>({
     responseType: 'json',
@@ -382,8 +1215,11 @@ export const getContentOverview = <ThrowOnError extends boolean = false>(options
  * Download
  *
  * Download file as raw bytes (for images, binaries, etc.).
+ *
+ * A signed ``?token=`` from the MCP ``download`` tool serves only the URI bound to the
+ * token; any ``uri`` query parameter is ignored on that path.
  */
-export const getContentDownload = <ThrowOnError extends boolean = false>(options: Options<GetContentDownloadData, ThrowOnError>) => (options.client ?? client).get<GetContentDownloadResponses, GetContentDownloadErrors, ThrowOnError>({
+export const getContentDownload = <ThrowOnError extends boolean = false>(options?: Options<GetContentDownloadData, ThrowOnError>) => (options?.client ?? client).get<GetContentDownloadResponses, GetContentDownloadErrors, ThrowOnError>({
     responseType: 'json',
     url: '/api/v1/content/download',
     ...options
@@ -397,6 +1233,66 @@ export const getContentDownload = <ThrowOnError extends boolean = false>(options
 export const postContentWrite = <ThrowOnError extends boolean = false>(options: Options<PostContentWriteData, ThrowOnError>) => (options.client ?? client).post<PostContentWriteResponses, PostContentWriteErrors, ThrowOnError>({
     responseType: 'json',
     url: '/api/v1/content/write',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Batch Write
+ *
+ * Apply file writes and refresh their indexes once after the batch is written.
+ */
+export const postContentBatchWrite = <ThrowOnError extends boolean = false>(options: Options<PostContentBatchWriteData, ThrowOnError>) => (options.client ?? client).post<PostContentBatchWriteResponses, PostContentBatchWriteErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/content/batch-write',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Set Tags
+ *
+ * Set explicit retrieval tags metadata for one file or directory.
+ */
+export const postContentSetTags = <ThrowOnError extends boolean = false>(options: Options<PostContentSetTagsData, ThrowOnError>) => (options.client ?? client).post<PostContentSetTagsResponses, PostContentSetTagsErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/content/set_tags',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Batch Set Tags
+ *
+ * Set explicit retrieval tags metadata for a batch of files or directories.
+ */
+export const postContentBatchSetTags = <ThrowOnError extends boolean = false>(options: Options<PostContentBatchSetTagsData, ThrowOnError>) => (options.client ?? client).post<PostContentBatchSetTagsResponses, PostContentBatchSetTagsErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/content/batch_set_tags',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Ensure Directory Index
+ *
+ * Seed L0 only when both summaries are absent and ensure existing levels are indexed.
+ */
+export const postContentEnsureDirectoryIndex = <ThrowOnError extends boolean = false>(options: Options<PostContentEnsureDirectoryIndexData, ThrowOnError>) => (options.client ?? client).post<PostContentEnsureDirectoryIndexResponses, PostContentEnsureDirectoryIndexErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/content/ensure_directory_index',
     ...options,
     headers: {
         'Content-Type': 'application/json',
@@ -496,7 +1392,7 @@ export const postSearchSearch = <ThrowOnError extends boolean = false>(options: 
 /**
  * Grep
  *
- * Content search with pattern.
+ * Search content; matches include complete file size in bytes, or null if unknown.
  */
 export const postSearchGrep = <ThrowOnError extends boolean = false>(options: Options<PostSearchGrepData, ThrowOnError>) => (options.client ?? client).post<PostSearchGrepResponses, PostSearchGrepErrors, ThrowOnError>({
     responseType: 'json',
@@ -533,11 +1429,87 @@ export const getPrivacyConfigs = <ThrowOnError extends boolean = false>(options?
 });
 
 /**
+ * Scan Privacy Configs
+ */
+export const postPrivacyConfigsScan = <ThrowOnError extends boolean = false>(options: Options<PostPrivacyConfigsScanData, ThrowOnError>) => (options.client ?? client).post<PostPrivacyConfigsScanResponses, PostPrivacyConfigsScanErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/privacy-configs/scan',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Seal Privacy Texts
+ *
+ * Replace the caller's Credential values in texts with references, enrolling on request.
+ */
+export const postPrivacyConfigsSeal = <ThrowOnError extends boolean = false>(options: Options<PostPrivacyConfigsSealData, ThrowOnError>) => (options.client ?? client).post<PostPrivacyConfigsSealResponses, PostPrivacyConfigsSealErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/privacy-configs/seal',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Resolve Privacy Reference
+ */
+export const postPrivacyConfigsResolve = <ThrowOnError extends boolean = false>(options: Options<PostPrivacyConfigsResolveData, ThrowOnError>) => (options.client ?? client).post<PostPrivacyConfigsResolveResponses, PostPrivacyConfigsResolveErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/privacy-configs/resolve',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Delete Privacy Selector
+ */
+export const deletePrivacyConfigsSelector = <ThrowOnError extends boolean = false>(options: Options<DeletePrivacyConfigsSelectorData, ThrowOnError>) => (options.client ?? client).delete<DeletePrivacyConfigsSelectorResponses, DeletePrivacyConfigsSelectorErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/privacy-configs/selector',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * List Privacy Tree
+ *
+ * List the caller's active Privacy targets and field metadata without values.
+ */
+export const getPrivacyConfigsTree = <ThrowOnError extends boolean = false>(options?: Options<GetPrivacyConfigsTreeData, ThrowOnError>) => (options?.client ?? client).get<GetPrivacyConfigsTreeResponses, GetPrivacyConfigsTreeErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/privacy-configs/tree',
+    ...options
+});
+
+/**
  * List Privacy Targets
  */
 export const getPrivacyConfigsByCategory = <ThrowOnError extends boolean = false>(options: Options<GetPrivacyConfigsByCategoryData, ThrowOnError>) => (options.client ?? client).get<GetPrivacyConfigsByCategoryResponses, GetPrivacyConfigsByCategoryErrors, ThrowOnError>({
     responseType: 'json',
     url: '/api/v1/privacy-configs/{category}',
+    ...options
+});
+
+/**
+ * Delete Privacy Config
+ *
+ * Delete a target's current value, metadata, and complete version history.
+ */
+export const deletePrivacyConfigsByCategoryAndTargetKey = <ThrowOnError extends boolean = false>(options: Options<DeletePrivacyConfigsByCategoryAndTargetKeyData, ThrowOnError>) => (options.client ?? client).delete<DeletePrivacyConfigsByCategoryAndTargetKeyResponses, DeletePrivacyConfigsByCategoryAndTargetKeyErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/privacy-configs/{category}/{target_key}',
     ...options
 });
 
@@ -551,6 +1523,21 @@ export const getPrivacyConfigsByCategoryAndTargetKey = <ThrowOnError extends boo
 });
 
 /**
+ * Patch Privacy Config
+ *
+ * Atomically merge fields into current values, creating the target if absent.
+ */
+export const patchPrivacyConfigsByCategoryAndTargetKey = <ThrowOnError extends boolean = false>(options: Options<PatchPrivacyConfigsByCategoryAndTargetKeyData, ThrowOnError>) => (options.client ?? client).patch<PatchPrivacyConfigsByCategoryAndTargetKeyResponses, PatchPrivacyConfigsByCategoryAndTargetKeyErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/privacy-configs/{category}/{target_key}',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
  * Upsert Privacy Config
  */
 export const postPrivacyConfigsByCategoryAndTargetKey = <ThrowOnError extends boolean = false>(options: Options<PostPrivacyConfigsByCategoryAndTargetKeyData, ThrowOnError>) => (options.client ?? client).post<PostPrivacyConfigsByCategoryAndTargetKeyResponses, PostPrivacyConfigsByCategoryAndTargetKeyErrors, ThrowOnError>({
@@ -561,6 +1548,40 @@ export const postPrivacyConfigsByCategoryAndTargetKey = <ThrowOnError extends bo
         'Content-Type': 'application/json',
         ...options.headers
     }
+});
+
+/**
+ * List Privacy Fields
+ *
+ * List active field metadata without returning plaintext values.
+ */
+export const getPrivacyConfigsFieldsByCategoryAndTargetKey = <ThrowOnError extends boolean = false>(options: Options<GetPrivacyConfigsFieldsByCategoryAndTargetKeyData, ThrowOnError>) => (options.client ?? client).get<GetPrivacyConfigsFieldsByCategoryAndTargetKeyResponses, GetPrivacyConfigsFieldsByCategoryAndTargetKeyErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/privacy-configs/{category}/{target_key}/fields',
+    ...options
+});
+
+/**
+ * Delete Privacy Field
+ */
+export const deletePrivacyConfigsFieldByCategoryAndTargetKey = <ThrowOnError extends boolean = false>(options: Options<DeletePrivacyConfigsFieldByCategoryAndTargetKeyData, ThrowOnError>) => (options.client ?? client).delete<DeletePrivacyConfigsFieldByCategoryAndTargetKeyResponses, DeletePrivacyConfigsFieldByCategoryAndTargetKeyErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/privacy-configs/{category}/{target_key}/field',
+    ...options
+});
+
+/**
+ * Get Privacy Field
+ *
+ * Return one active field and its owner-bound reference.
+ *
+ * The safe default omits the value. Callers must opt in with ``reveal=true``
+ * when the plaintext is required for immediate use.
+ */
+export const getPrivacyConfigsFieldByCategoryAndTargetKey = <ThrowOnError extends boolean = false>(options: Options<GetPrivacyConfigsFieldByCategoryAndTargetKeyData, ThrowOnError>) => (options.client ?? client).get<GetPrivacyConfigsFieldByCategoryAndTargetKeyResponses, GetPrivacyConfigsFieldByCategoryAndTargetKeyErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/privacy-configs/{category}/{target_key}/field',
+    ...options
 });
 
 /**
@@ -587,6 +1608,84 @@ export const getPrivacyConfigsVersionByCategoryAndTargetKeyAndVersion = <ThrowOn
 export const postPrivacyConfigsActivateByCategoryAndTargetKey = <ThrowOnError extends boolean = false>(options: Options<PostPrivacyConfigsActivateByCategoryAndTargetKeyData, ThrowOnError>) => (options.client ?? client).post<PostPrivacyConfigsActivateByCategoryAndTargetKeyResponses, PostPrivacyConfigsActivateByCategoryAndTargetKeyErrors, ThrowOnError>({
     responseType: 'json',
     url: '/api/v1/privacy-configs/{category}/{target_key}/activate',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Find Skills
+ *
+ * Find agent skills by semantic search.
+ */
+export const postSkillsFind = <ThrowOnError extends boolean = false>(options: Options<PostSkillsFindData, ThrowOnError>) => (options.client ?? client).post<PostSkillsFindResponses, PostSkillsFindErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/skills/find',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Validate Skill
+ *
+ * Validate a SKILL.md payload using Agent Skills formatting rules.
+ */
+export const postSkillsValidate = <ThrowOnError extends boolean = false>(options: Options<PostSkillsValidateData, ThrowOnError>) => (options.client ?? client).post<PostSkillsValidateResponses, PostSkillsValidateErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/skills/validate',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Get Skill Audit
+ *
+ * Read the persistent ownership record and change timeline, including deletes.
+ */
+export const getSkillNameAudit = <ThrowOnError extends boolean = false>(options: Options<GetSkillNameAuditData, ThrowOnError>) => (options.client ?? client).get<GetSkillNameAuditResponses, GetSkillNameAuditErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/skills/{skill_name}/audit',
+    ...options
+});
+
+/**
+ * Delete Skill
+ *
+ * Remove one installed agent skill.
+ */
+export const deleteSkillBySkillName = <ThrowOnError extends boolean = false>(options: Options<DeleteSkillBySkillNameData, ThrowOnError>) => (options.client ?? client).delete<DeleteSkillBySkillNameResponses, DeleteSkillBySkillNameErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/skills/{skill_name}',
+    ...options
+});
+
+/**
+ * Get Skill
+ *
+ * Read an installed Skill or an explicitly requested system example.
+ */
+export const getSkillBySkillName = <ThrowOnError extends boolean = false>(options: Options<GetSkillBySkillNameData, ThrowOnError>) => (options.client ?? client).get<GetSkillBySkillNameResponses, GetSkillBySkillNameErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/skills/{skill_name}',
+    ...options
+});
+
+/**
+ * Update Skill
+ *
+ * Replace an existing agent skill with new content.
+ */
+export const putSkillBySkillName = <ThrowOnError extends boolean = false>(options: Options<PutSkillBySkillNameData, ThrowOnError>) => (options.client ?? client).put<PutSkillBySkillNameResponses, PutSkillBySkillNameErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/skills/{skill_name}',
     ...options,
     headers: {
         'Content-Type': 'application/json',
@@ -624,6 +1723,24 @@ export const postSessions = <ThrowOnError extends boolean = false>(options?: Opt
 });
 
 /**
+ * Session History
+ *
+ * Read-only lookup over saved session history (archives, live tail, tool outputs).
+ *
+ * Answers exactly as the MCP tool ``session_history``; problems such as a missing or
+ * unknown session or a bad id are answered in ``text``.
+ */
+export const postSessionsHistory = <ThrowOnError extends boolean = false>(options: Options<PostSessionsHistoryData, ThrowOnError>) => (options.client ?? client).post<PostSessionsHistoryResponses, PostSessionsHistoryErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/sessions/history',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
  * Delete Session
  *
  * Delete a session.
@@ -646,6 +1763,58 @@ export const getSessionBySessionId = <ThrowOnError extends boolean = false>(opti
 });
 
 /**
+ * Update Session Config
+ *
+ * Update event-memory default tags or the session's auto-commit policy.
+ *
+ * Takes effect on subsequent message writes, idle scans, and commits. Saving
+ * a policy also checks the existing backlog against its thresholds.
+ * ``auto_commit_policy=null`` disables automatic commits.
+ */
+export const patchSessionIdConfig = <ThrowOnError extends boolean = false>(options: Options<PatchSessionIdConfigData, ThrowOnError>) => (options.client ?? client).patch<PatchSessionIdConfigResponses, PatchSessionIdConfigErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/sessions/{session_id}/config',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * List Tool Results
+ *
+ * List externalized tool results for a session.
+ */
+export const getSessionIdToolResults = <ThrowOnError extends boolean = false>(options: Options<GetSessionIdToolResultsData, ThrowOnError>) => (options.client ?? client).get<GetSessionIdToolResultsResponses, GetSessionIdToolResultsErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/sessions/{session_id}/tool-results',
+    ...options
+});
+
+/**
+ * Read Tool Result
+ *
+ * Read an externalized tool result by Unicode character range.
+ */
+export const getSessionIdToolResultByToolResultId = <ThrowOnError extends boolean = false>(options: Options<GetSessionIdToolResultByToolResultIdData, ThrowOnError>) => (options.client ?? client).get<GetSessionIdToolResultByToolResultIdResponses, GetSessionIdToolResultByToolResultIdErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/sessions/{session_id}/tool-results/{tool_result_id}',
+    ...options
+});
+
+/**
+ * Search Tool Result
+ *
+ * Search within an externalized tool result.
+ */
+export const getSessionIdToolResultIdSearch = <ThrowOnError extends boolean = false>(options: Options<GetSessionIdToolResultIdSearchData, ThrowOnError>) => (options.client ?? client).get<GetSessionIdToolResultIdSearchResponses, GetSessionIdToolResultIdSearchErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/sessions/{session_id}/tool-results/{tool_result_id}/search',
+    ...options
+});
+
+/**
  * Get Session Context
  *
  * Get assembled session context.
@@ -659,12 +1828,25 @@ export const getSessionIdContext = <ThrowOnError extends boolean = false>(option
 /**
  * Get Session Archive
  *
- * Get one completed archive for a session.
+ * Get one archive; failed/pending archives include retry inputs.
  */
 export const getSessionIdArchiveByArchiveId = <ThrowOnError extends boolean = false>(options: Options<GetSessionIdArchiveByArchiveIdData, ThrowOnError>) => (options.client ?? client).get<GetSessionIdArchiveByArchiveIdResponses, GetSessionIdArchiveByArchiveIdErrors, ThrowOnError>({
     responseType: 'json',
     url: '/api/v1/sessions/{session_id}/archives/{archive_id}',
     ...options
+});
+
+/**
+ * Retry Session Archive
+ */
+export const postSessionIdArchiveIdRetry = <ThrowOnError extends boolean = false>(options: Options<PostSessionIdArchiveIdRetryData, ThrowOnError>) => (options.client ?? client).post<PostSessionIdArchiveIdRetryResponses, PostSessionIdArchiveIdRetryErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/sessions/{session_id}/archives/{archive_id}/retry',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
 });
 
 /**
@@ -715,6 +1897,149 @@ export const postSessionIdMessages = <ThrowOnError extends boolean = false>(opti
 });
 
 /**
+ * Batch Add Messages
+ *
+ * Add multiple messages to a session in a single request.
+ *
+ * Accepts a list of messages, each following the same format as AddMessageRequest.
+ * Missing sessions are auto-created on first add.
+ */
+export const postSessionIdMessagesBatch = <ThrowOnError extends boolean = false>(options: Options<PostSessionIdMessagesBatchData, ThrowOnError>) => (options.client ?? client).post<PostSessionIdMessagesBatchResponses, PostSessionIdMessagesBatchErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/sessions/{session_id}/messages/batch',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Commit
+ *
+ * Create a new snapshot of the current workspace state.
+ */
+export const postSnapshotCommit = <ThrowOnError extends boolean = false>(options: Options<PostSnapshotCommitData, ThrowOnError>) => (options.client ?? client).post<PostSnapshotCommitResponses, PostSnapshotCommitErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/snapshot/commit',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Log
+ *
+ * Walk commit history newest-first along parents[0].
+ */
+export const getSnapshotLog = <ThrowOnError extends boolean = false>(options?: Options<GetSnapshotLogData, ThrowOnError>) => (options?.client ?? client).get<GetSnapshotLogResponses, GetSnapshotLogErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/snapshot/log',
+    ...options
+});
+
+/**
+ * Versions
+ *
+ * List a file's native snapshot commits, newest first.
+ */
+export const getSnapshotVersions = <ThrowOnError extends boolean = false>(options: Options<GetSnapshotVersionsData, ThrowOnError>) => (options.client ?? client).get<GetSnapshotVersionsResponses, GetSnapshotVersionsErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/snapshot/versions',
+    ...options
+});
+
+/**
+ * Restore
+ *
+ * Restore a directory or one file's historical content as a forward commit.
+ */
+export const postSnapshotRestore = <ThrowOnError extends boolean = false>(options: Options<PostSnapshotRestoreData, ThrowOnError>) => (options.client ?? client).post<PostSnapshotRestoreResponses, PostSnapshotRestoreErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/snapshot/restore',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Show
+ *
+ * Return commit JSON without ``path``, or file bytes with blob/commit IDs and commit time.
+ *
+ * The file response's X-Snapshot-Time-Seconds is the resolved commit's committer
+ * Unix timestamp, including when raw=false strips memory fields from the body.
+ */
+export const getSnapshotShow = <ThrowOnError extends boolean = false>(options: Options<GetSnapshotShowData, ThrowOnError>) => (options.client ?? client).get<GetSnapshotShowResponses, GetSnapshotShowErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/snapshot/show',
+    ...options
+});
+
+/**
+ * Diff
+ *
+ * Return a unified text diff for one path between two snapshots.
+ */
+export const getSnapshotDiff = <ThrowOnError extends boolean = false>(options: Options<GetSnapshotDiffData, ThrowOnError>) => (options.client ?? client).get<GetSnapshotDiffResponses, GetSnapshotDiffErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/snapshot/diff',
+    ...options
+});
+
+/**
+ * Diff Paths
+ *
+ * List changed source files in URI order; omitted ``from`` means an empty tree.
+ */
+export const getSnapshotDiffPaths = <ThrowOnError extends boolean = false>(options: Options<GetSnapshotDiffPathsData, ThrowOnError>) => (options.client ?? client).get<GetSnapshotDiffPathsResponses, GetSnapshotDiffPathsErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/snapshot/diff-paths',
+    ...options
+});
+
+/**
+ * Delete Ignore
+ *
+ * Delete the account ``.ovgitignore`` control file (missing is success).
+ */
+export const deleteSnapshotIgnore = <ThrowOnError extends boolean = false>(options?: Options<DeleteSnapshotIgnoreData, ThrowOnError>) => (options?.client ?? client).delete<DeleteSnapshotIgnoreResponses, DeleteSnapshotIgnoreErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/snapshot/ignore',
+    ...options
+});
+
+/**
+ * Get Ignore
+ *
+ * Return the account ``.ovgitignore`` content (empty string if absent).
+ */
+export const getSnapshotIgnore = <ThrowOnError extends boolean = false>(options?: Options<GetSnapshotIgnoreData, ThrowOnError>) => (options?.client ?? client).get<GetSnapshotIgnoreResponses, GetSnapshotIgnoreErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/snapshot/ignore',
+    ...options
+});
+
+/**
+ * Set Ignore
+ *
+ * Write the account ``.ovgitignore`` control file.
+ */
+export const putSnapshotIgnore = <ThrowOnError extends boolean = false>(options: Options<PutSnapshotIgnoreData, ThrowOnError>) => (options.client ?? client).put<PutSnapshotIgnoreResponses, PutSnapshotIgnoreErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/snapshot/ignore',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
  * Get Memory Stats
  *
  * Get aggregate memory health statistics.
@@ -742,7 +2067,7 @@ export const getStatsSessionBySessionId = <ThrowOnError extends boolean = false>
 /**
  * Export Ovpack
  *
- * Export context as .ovpack file and stream it to client.
+ * Export context as a single .ovpack stream or multi-part OVPack bundle.
  */
 export const postPackExport = <ThrowOnError extends boolean = false>(options: Options<PostPackExportData, ThrowOnError>) => (options.client ?? client).post<PostPackExportResponses, PostPackExportErrors, ThrowOnError>({
     responseType: 'json',
@@ -757,7 +2082,7 @@ export const postPackExport = <ThrowOnError extends boolean = false>(options: Op
 /**
  * Backup Ovpack
  *
- * Back up all public OpenViking scopes as a restore-only .ovpack file.
+ * Back up the current account as a single .ovpack stream or multi-part OVPack bundle.
  */
 export const postPackBackup = <ThrowOnError extends boolean = false>(options?: Options<PostPackBackupData, ThrowOnError>) => (options?.client ?? client).post<PostPackBackupResponses, PostPackBackupErrors, ThrowOnError>({
     responseType: 'json',
@@ -772,7 +2097,7 @@ export const postPackBackup = <ThrowOnError extends boolean = false>(options?: O
 /**
  * Import Ovpack
  *
- * Import .ovpack file.
+ * Import single .ovpack file or multi-part OVPack bundle.
  */
 export const postPackImport = <ThrowOnError extends boolean = false>(options: Options<PostPackImportData, ThrowOnError>) => (options.client ?? client).post<PostPackImportResponses, PostPackImportErrors, ThrowOnError>({
     responseType: 'json',
@@ -787,7 +2112,7 @@ export const postPackImport = <ThrowOnError extends boolean = false>(options: Op
 /**
  * Restore Ovpack
  *
- * Restore a backup .ovpack file.
+ * Restore single backup .ovpack file or multi-part backup OVPack bundle.
  */
 export const postPackRestore = <ThrowOnError extends boolean = false>(options: Options<PostPackRestoreData, ThrowOnError>) => (options.client ?? client).post<PostPackRestoreResponses, PostPackRestoreErrors, ThrowOnError>({
     responseType: 'json',
@@ -800,9 +2125,36 @@ export const postPackRestore = <ThrowOnError extends boolean = false>(options: O
 });
 
 /**
+ * Download Ovpack
+ */
+export const getPackDownloadByTaskId = <ThrowOnError extends boolean = false>(options: Options<GetPackDownloadByTaskIdData, ThrowOnError>) => (options.client ?? client).get<GetPackDownloadByTaskIdResponses, GetPackDownloadByTaskIdErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/pack/download/{task_id}',
+    ...options
+});
+
+/**
+ * Download Ovpack Manifest
+ */
+export const getPackDownloadManifestByTaskId = <ThrowOnError extends boolean = false>(options: Options<GetPackDownloadManifestByTaskIdData, ThrowOnError>) => (options.client ?? client).get<GetPackDownloadManifestByTaskIdResponses, GetPackDownloadManifestByTaskIdErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/pack/download/{task_id}/manifest',
+    ...options
+});
+
+/**
+ * Download Ovpack Part
+ */
+export const getPackDownloadPartByTaskIdAndPartIndex = <ThrowOnError extends boolean = false>(options: Options<GetPackDownloadPartByTaskIdAndPartIndexData, ThrowOnError>) => (options.client ?? client).get<GetPackDownloadPartByTaskIdAndPartIndexResponses, GetPackDownloadPartByTaskIdAndPartIndexErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/pack/download/{task_id}/parts/{part_index}',
+    ...options
+});
+
+/**
  * Debug Health
  *
- * Quick health check.
+ * Account-scoped health check.
  */
 export const getDebugHealth = <ThrowOnError extends boolean = false>(options?: Options<GetDebugHealthData, ThrowOnError>) => (options?.client ?? client).get<GetDebugHealthResponses, GetDebugHealthErrors, ThrowOnError>({
     responseType: 'json',
@@ -910,14 +2262,33 @@ export const getObserverSystem = <ThrowOnError extends boolean = false>(options?
 });
 
 /**
- * Metrics
+ * Resolve Assets
  *
- * Return Prometheus metrics in text exposition format.
+ * Parse and validate configuration without submitting resources.
  */
-export const getMetrics = <ThrowOnError extends boolean = false>(options?: Options<GetMetricsData, ThrowOnError>) => (options?.client ?? client).get<GetMetricsResponses, unknown, ThrowOnError>({
+export const postOpenvikingAssetsResolve = <ThrowOnError extends boolean = false>(options: Options<PostOpenvikingAssetsResolveData, ThrowOnError>) => (options.client ?? client).post<PostOpenvikingAssetsResolveResponses, PostOpenvikingAssetsResolveErrors, ThrowOnError>({
     responseType: 'json',
-    url: '/metrics',
-    ...options
+    url: '/api/v1/openviking-assets/resolve',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Preflight Asset
+ *
+ * Verify source readability without cloning, importing, or creating a task.
+ */
+export const postOpenvikingAssetsPreflight = <ThrowOnError extends boolean = false>(options: Options<PostOpenvikingAssetsPreflightData, ThrowOnError>) => (options.client ?? client).post<PostOpenvikingAssetsPreflightResponses, PostOpenvikingAssetsPreflightErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/openviking-assets/preflight',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
 });
 
 /**
@@ -932,6 +2303,17 @@ export const getTaskByTaskId = <ThrowOnError extends boolean = false>(options: O
 });
 
 /**
+ * Cancel Task
+ *
+ * Request cooperative cancellation of a background task.
+ */
+export const postTaskIdCancel = <ThrowOnError extends boolean = false>(options: Options<PostTaskIdCancelData, ThrowOnError>) => (options.client ?? client).post<PostTaskIdCancelResponses, PostTaskIdCancelErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/tasks/{task_id}/cancel',
+    ...options
+});
+
+/**
  * List Tasks
  *
  * List background tasks with optional filters.
@@ -939,6 +2321,150 @@ export const getTaskByTaskId = <ThrowOnError extends boolean = false>(options: O
 export const getTasks = <ThrowOnError extends boolean = false>(options?: Options<GetTasksData, ThrowOnError>) => (options?.client ?? client).get<GetTasksResponses, GetTasksErrors, ThrowOnError>({
     responseType: 'json',
     url: '/api/v1/tasks',
+    ...options
+});
+
+/**
+ * Delete Add Locations
+ *
+ * @deprecated
+ */
+export const deleteUserSettingsAddLocations = <ThrowOnError extends boolean = false>(options?: Options<DeleteUserSettingsAddLocationsData, ThrowOnError>) => (options?.client ?? client).delete<DeleteUserSettingsAddLocationsResponses, DeleteUserSettingsAddLocationsErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/user-settings/add-locations',
+    ...options
+});
+
+/**
+ * Get Add Locations
+ *
+ * @deprecated
+ */
+export const getUserSettingsAddLocations = <ThrowOnError extends boolean = false>(options?: Options<GetUserSettingsAddLocationsData, ThrowOnError>) => (options?.client ?? client).get<GetUserSettingsAddLocationsResponses, GetUserSettingsAddLocationsErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/user-settings/add-locations',
+    ...options
+});
+
+/**
+ * Patch Add Locations
+ *
+ * @deprecated
+ */
+export const patchUserSettingsAddLocations = <ThrowOnError extends boolean = false>(options: Options<PatchUserSettingsAddLocationsData, ThrowOnError>) => (options.client ?? client).patch<PatchUserSettingsAddLocationsResponses, PatchUserSettingsAddLocationsErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/user-settings/add-locations',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Delete Watch By Uri
+ *
+ * Delete a watch task by to_uri.
+ */
+export const deleteWatches = <ThrowOnError extends boolean = false>(options: Options<DeleteWatchesData, ThrowOnError>) => (options.client ?? client).delete<DeleteWatchesResponses, DeleteWatchesErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/watches',
+    ...options
+});
+
+/**
+ * List Or Get Watch
+ *
+ * List watch tasks, or look one up by ``to_uri``.
+ *
+ * Without ``to_uri`` returns ``{tasks: [...], total: N}``. With ``to_uri``
+ * returns the single matching task object (404 if missing). When both
+ * ``to_uri`` and ``active_only=true`` are supplied, a paused task at that
+ * URI still 404s — the active-only filter stays consistent in both modes.
+ * With ``limit`` or ``cursor``, lists newest first and adds ``has_more`` and
+ * ``next_cursor``. A cursor without a limit uses a page size of 100.
+ */
+export const getWatches = <ThrowOnError extends boolean = false>(options?: Options<GetWatchesData, ThrowOnError>) => (options?.client ?? client).get<GetWatchesResponses, GetWatchesErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/watches',
+    ...options
+});
+
+/**
+ * Patch Watch By Uri
+ *
+ * Partial update by to_uri (query parameter).
+ */
+export const patchWatches = <ThrowOnError extends boolean = false>(options: Options<PatchWatchesData, ThrowOnError>) => (options.client ?? client).patch<PatchWatchesResponses, PatchWatchesErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/watches',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Delete Watch By Id
+ *
+ * Delete a watch task by ID.
+ */
+export const deleteWatchesByTaskId = <ThrowOnError extends boolean = false>(options: Options<DeleteWatchesByTaskIdData, ThrowOnError>) => (options.client ?? client).delete<DeleteWatchesByTaskIdResponses, DeleteWatchesByTaskIdErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/watches/{task_id}',
+    ...options
+});
+
+/**
+ * Get Watch
+ *
+ * Get a single watch task by ID.
+ */
+export const getWatchesByTaskId = <ThrowOnError extends boolean = false>(options: Options<GetWatchesByTaskIdData, ThrowOnError>) => (options.client ?? client).get<GetWatchesByTaskIdResponses, GetWatchesByTaskIdErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/watches/{task_id}',
+    ...options
+});
+
+/**
+ * Patch Watch By Id
+ *
+ * Partial update by task_id. Fields left null are preserved.
+ */
+export const patchWatchesByTaskId = <ThrowOnError extends boolean = false>(options: Options<PatchWatchesByTaskIdData, ThrowOnError>) => (options.client ?? client).patch<PatchWatchesByTaskIdResponses, PatchWatchesByTaskIdErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/watches/{task_id}',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Trigger Watch By Id
+ *
+ * Submit or reuse the Watch's current ingestion before returning.
+ *
+ * Waits for resource submission, including credential restoration and any
+ * Connector acceptance request. Processing continues in the background; poll
+ * ``GET /watches/{task_id}`` for the recorded execution outcome.
+ */
+export const postWatchesTriggerByTaskId = <ThrowOnError extends boolean = false>(options: Options<PostWatchesTriggerByTaskIdData, ThrowOnError>) => (options.client ?? client).post<PostWatchesTriggerByTaskIdResponses, PostWatchesTriggerByTaskIdErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/watches/{task_id}/trigger',
+    ...options
+});
+
+/**
+ * Trigger Watch By Uri
+ *
+ * Submit or reuse a Watch by to_uri; see the by-id variant for semantics.
+ */
+export const postWatchesTrigger = <ThrowOnError extends boolean = false>(options: Options<PostWatchesTriggerData, ThrowOnError>) => (options.client ?? client).post<PostWatchesTriggerResponses, PostWatchesTriggerErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/watches/trigger',
     ...options
 });
 
@@ -1033,6 +2559,33 @@ export const putWebdavResources = <ThrowOnError extends boolean = false>(options
 });
 
 /**
+ * Create Compile
+ */
+export const postBotV1Compile = <ThrowOnError extends boolean = false>(options?: Options<PostBotV1CompileData, ThrowOnError>) => (options?.client ?? client).post<PostBotV1CompileResponses, PostBotV1CompileErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/bot/v1/compile',
+    ...options
+});
+
+/**
+ * Get Compile
+ */
+export const getBotV1CompileByTaskId = <ThrowOnError extends boolean = false>(options: Options<GetBotV1CompileByTaskIdData, ThrowOnError>) => (options.client ?? client).get<GetBotV1CompileByTaskIdResponses, GetBotV1CompileByTaskIdErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/bot/v1/compile/{task_id}',
+    ...options
+});
+
+/**
+ * Cancel Compile
+ */
+export const postBotV1CompileCancelByTaskId = <ThrowOnError extends boolean = false>(options: Options<PostBotV1CompileCancelByTaskIdData, ThrowOnError>) => (options.client ?? client).post<PostBotV1CompileCancelByTaskIdResponses, PostBotV1CompileCancelByTaskIdErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/bot/v1/compile/{task_id}/cancel',
+    ...options
+});
+
+/**
  * Health Check
  *
  * Health check endpoint for Bot API.
@@ -1067,6 +2620,28 @@ export const postBotV1Chat = <ThrowOnError extends boolean = false>(options?: Op
 export const postBotV1Feedback = <ThrowOnError extends boolean = false>(options?: Options<PostBotV1FeedbackData, ThrowOnError>) => (options?.client ?? client).post<PostBotV1FeedbackResponses, PostBotV1FeedbackErrors, ThrowOnError>({
     responseType: 'json',
     url: '/bot/v1/feedback',
+    ...options
+});
+
+/**
+ * Interrupt Session
+ *
+ * Interrupt an active or queued bot session via the VikingBot gateway.
+ */
+export const postBotV1SessionIdInterrupt = <ThrowOnError extends boolean = false>(options: Options<PostBotV1SessionIdInterruptData, ThrowOnError>) => (options.client ?? client).post<PostBotV1SessionIdInterruptResponses, PostBotV1SessionIdInterruptErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/bot/v1/sessions/{session_id}/interrupt',
+    ...options
+});
+
+/**
+ * Steer Session
+ *
+ * Append user input to an active streaming bot session.
+ */
+export const postBotV1SessionIdSteer = <ThrowOnError extends boolean = false>(options: Options<PostBotV1SessionIdSteerData, ThrowOnError>) => (options.client ?? client).post<PostBotV1SessionIdSteerResponses, PostBotV1SessionIdSteerErrors, ThrowOnError>({
+    responseType: 'json',
+    url: '/bot/v1/sessions/{session_id}/steer',
     ...options
 });
 

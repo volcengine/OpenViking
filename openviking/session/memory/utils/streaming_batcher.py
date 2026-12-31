@@ -13,8 +13,8 @@ from dataclasses import dataclass, field
 from typing import Any, Generic, TypeVar
 
 from openviking.observability.log_safety import short_hash
-from openviking.service.task_tracker_concurrency import run_to_completion
-from openviking.service.task_work_index import detach_task_context
+from openviking.service.task.tracker_concurrency import run_to_completion
+from openviking.service.task.work_index import detach_task_context
 from openviking.telemetry import tracer
 from openviking_cli.utils import get_logger
 

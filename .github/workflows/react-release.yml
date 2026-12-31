@@ -5,6 +5,14 @@ on:
     branches: [main]
     paths:
       - "frontend/packages/react/src/**"
+      - "frontend/packages/react/package.json"
+      - "frontend/packages/react/rslib.config.ts"
+      - "frontend/packages/react/scripts/**"
+      - "frontend/packages/agentic-ui/src/**"
+      - "frontend/packages/agentic-ui/scripts/**"
+      - "frontend/packages/agentic-ui/package.json"
+      - "frontend/packages/agentic-ui/patches/**"
+      - "frontend/packages/agentic-ui/vendor/**"
       - "frontend/packages/icons/**"
       - "frontend/.changeset/react-stable-release.json"
     tags:

@@ -1,0 +1,108 @@
+/*!
+ * Copyright (c) 2026 Bytedance, Inc. and its affiliates.
+ * SPDX-License-Identifier: MIT
+ */
+@import (reference) "../../token.less";
+
+.@{agentic-prefix}-file-viewer-text {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+  background: var(--agentic-file-viewer-surface, var(--color-bg-1));
+  color: var(--agentic-file-viewer-foreground, var(--color-text-1));
+  font-family: @agentic-font-family-mono;
+  font-size: @agentic-file-viewer-text-font-size;
+  line-height: @agentic-file-viewer-text-line-height;
+}
+
+.@{agentic-prefix}-file-viewer-text__scroll {
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+}
+
+.@{agentic-prefix}-file-viewer-text__partial {
+  border-bottom: 1px solid
+    var(--agentic-file-viewer-border, var(--color-border-2));
+  color: var(--agentic-file-viewer-muted, var(--color-text-3));
+  font-family: @agentic-font-family;
+  font-size: @agentic-file-viewer-text__partial-font-size;
+  padding: @agentic-file-viewer-text__partial-padding;
+}
+
+.@{agentic-prefix}-file-viewer-text__lines {
+  min-width: max-content;
+  padding: @agentic-file-viewer-text__lines-padding;
+}
+
+.@{agentic-prefix}-file-viewer-text__line {
+  display: flex;
+  min-width: 0;
+  white-space: pre;
+}
+
+@supports (content-visibility: auto) {
+  .@{agentic-prefix}-file-viewer-text__line {
+    contain-intrinsic-size: 21px;
+    content-visibility: auto;
+  }
+}
+
+.@{agentic-prefix}-file-viewer-text__gutter {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  align-self: flex-start;
+  box-sizing: border-box;
+  color: var(--agentic-file-viewer-muted, var(--color-text-3));
+  flex: 0 0 56px;
+  padding: @agentic-file-viewer-text__gutter-padding;
+  text-align: right;
+  user-select: none;
+  background: var(--agentic-file-viewer-surface, var(--color-bg-1));
+  border-right: 1px solid
+    var(--agentic-file-viewer-border, var(--color-border-2));
+}
+
+.@{agentic-prefix}-file-viewer-text__content {
+  flex: 0 0 auto;
+  min-width: max-content;
+  padding: @agentic-file-viewer-text__content-padding;
+  white-space: pre;
+  word-break: normal;
+}
+
+.@{agentic-prefix}-file-viewer-text[data-wrap="true"]
+  .@{agentic-prefix}-file-viewer-text__lines {
+  min-width: 0;
+}
+
+.@{agentic-prefix}-file-viewer-text[data-wrap="true"]
+  .@{agentic-prefix}-file-viewer-text__content {
+  flex: 1;
+  min-width: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.@{agentic-prefix}-file-viewer-text__hit {
+  background: var(
+    --agentic-file-viewer-search-hit-color,
+    var(--color-border-3)
+  );
+  color: inherit;
+}
+
+.@{agentic-prefix}-file-viewer-text__hit.is-current {
+  background: var(
+    --agentic-file-viewer-search-current-color,
+    rgb(var(--warning-6))
+  );
+  box-shadow: @agentic-file-viewer-shadow-geometry-1
+    var(
+      --agentic-file-viewer-search-current-border-color,
+      rgb(var(--warning-6))
+    );
+}

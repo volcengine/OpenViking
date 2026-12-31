@@ -2,10 +2,10 @@ import { useMemo } from 'react';
 import {
   FileViewerCore,
   type FileViewerCoreProps,
-} from '@ark-design/ui/file-viewer/core';
-import { diff } from '@ark-design/ui/file-viewer/adapters/diff';
-import { markdown } from '@ark-design/ui/file-viewer/adapters/markdown';
-import { code } from '@ark-design/ui/file-viewer/adapters/code';
+} from '@openviking/agentic-ui/file-viewer/core';
+import { diff } from '@openviking/agentic-ui/file-viewer/adapters/diff';
+import { markdown } from '@openviking/agentic-ui/file-viewer/adapters/markdown';
+import { code } from '@openviking/agentic-ui/file-viewer/adapters/code';
 import { fenceMarkdownFrontmatter } from '../../shared/markdown/preview-frontmatter.js';
 import type { Locale } from '../../shared/locale.js';
 import type { DiffLine } from './preview-diff.js';

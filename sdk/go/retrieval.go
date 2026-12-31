@@ -45,6 +45,9 @@ func (c *Client) Find(ctx context.Context, queryText string, opts *FindOptions) 
 	if opts.Tags != nil {
 		payload["tags"] = opts.Tags
 	}
+	if opts.ExtraFields != nil {
+		payload["extra_fields"] = opts.ExtraFields
+	}
 	setAny(payload, "telemetry", opts.Telemetry)
 	if err := mergeExtra(payload, opts.Extra); err != nil {
 		return nil, err
@@ -92,6 +95,9 @@ func (c *Client) Search(ctx context.Context, queryText string, opts *SearchOptio
 	}
 	if opts.Tags != nil {
 		payload["tags"] = opts.Tags
+	}
+	if opts.ExtraFields != nil {
+		payload["extra_fields"] = opts.ExtraFields
 	}
 	setAny(payload, "telemetry", opts.Telemetry)
 	if err := mergeExtra(payload, opts.Extra); err != nil {
@@ -156,11 +162,13 @@ func (c *Client) SearchContext(ctx context.Context, query string, opts *SearchCo
 }
 
 // Grep searches file content by pattern.
+// Matches include size in complete plaintext bytes, or nil when unknown.
 func (c *Client) Grep(ctx context.Context, uri, pattern string, opts *GrepOptions) (map[string]any, error) {
 	return c.grep(ctx, NormalizeURI(uri), pattern, opts)
 }
 
 // GrepMulti searches file content across multiple roots in a single request.
+// Matches include size in complete plaintext bytes, or nil when unknown.
 func (c *Client) GrepMulti(ctx context.Context, uris []string, pattern string, opts *GrepOptions) (map[string]any, error) {
 	return c.grep(ctx, normalizeTarget(uris), pattern, opts)
 }
@@ -185,6 +193,9 @@ func (c *Client) grep(ctx context.Context, uri any, pattern string, opts *GrepOp
 	}
 	if opts.Tags != nil {
 		payload["tags"] = opts.Tags
+	}
+	if opts.ExtraFields != nil {
+		payload["extra_fields"] = opts.ExtraFields
 	}
 	if opts.IncludeTags {
 		payload["include_tags"] = true
@@ -217,6 +228,9 @@ func (c *Client) glob(ctx context.Context, pattern string, uri any, opts *GlobOp
 	}
 	if opts.Tags != nil {
 		payload["tags"] = opts.Tags
+	}
+	if opts.ExtraFields != nil {
+		payload["extra_fields"] = opts.ExtraFields
 	}
 	if opts.IncludeTags {
 		payload["include_tags"] = true

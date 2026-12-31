@@ -7,6 +7,7 @@ from __future__ import annotations
 import hashlib
 import threading
 import time
+import weakref
 from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Generator
@@ -50,6 +51,8 @@ class FeishuTenantTokenCache(ICache):
 
     def __init__(self, backend: ICache | None = None) -> None:
         self._backend = backend if backend is not None else InMemoryFeishuTokenCache()
+        self._refresh_locks = weakref.WeakValueDictionary()
+        self._refresh_locks_guard = threading.Lock()
         self._namespace: ContextVar[str | None] = ContextVar(
             "feishu_tenant_token_namespace",
             default=None,
@@ -62,8 +65,11 @@ class FeishuTenantTokenCache(ICache):
         app_id: str,
         app_secret: str,
         domain: str,
+        auth_identity: str = "",
     ) -> Generator[None, None, None]:
-        material = "\0".join((domain.rstrip("/"), app_id, app_secret)).encode("utf-8")
+        material = "\0".join((domain.rstrip("/"), app_id, app_secret, auth_identity)).encode(
+            "utf-8"
+        )
         token = self._namespace.set(hashlib.sha256(material).hexdigest())
         try:
             yield
@@ -77,6 +83,7 @@ class FeishuTenantTokenCache(ICache):
         app_id: str,
         app_secret: str,
         domain: str,
+        auth_identity: str = "",
     ) -> Generator[None, None, None]:
         """Install this adapter while lark-oapi obtains a tenant token.
 
@@ -91,9 +98,22 @@ class FeishuTenantTokenCache(ICache):
             app_id=app_id,
             app_secret=app_secret,
             domain=domain,
+            auth_identity=auth_identity,
         ):
             with _SDK_TOKEN_MANAGER_LOCK:
                 TokenManager.cache = self
+            yield
+
+    @contextmanager
+    def token_refresh_scope(self) -> Generator[None, None, None]:
+        """Merge concurrent cache misses without serializing business API calls."""
+        namespace = self._namespace.get()
+        with self._refresh_locks_guard:
+            lock = self._refresh_locks.get(namespace)
+            if lock is None:
+                lock = threading.RLock()
+                self._refresh_locks[namespace] = lock
+        with lock:
             yield
 
     def get(self, key: str) -> str | None:

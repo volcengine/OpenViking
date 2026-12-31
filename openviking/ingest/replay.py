@@ -95,6 +95,14 @@ class ConversationReplayClient:
 
     async def message_count(self, ov_session_id: str) -> int:
         info = await self._session_info(ov_session_id)
+        # ``message_count`` only covers live messages: a commit (client, idle
+        # auto-commit or another replay process) moves them out of the session
+        # window and the count drops back even though the append landed.
+        # Prefer the server's monotonic total so crash recovery cannot mistake
+        # an already-landed batch for a missing one and append it again.
+        total = info.get("total_message_count")
+        if isinstance(total, int) and not isinstance(total, bool):
+            return total
         return int(info.get("message_count", 0) or 0)
 
     async def delete(self, ov_session_id: str) -> None:

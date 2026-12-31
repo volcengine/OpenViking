@@ -194,7 +194,7 @@ const builders: Record<
         `model = ${JSON.stringify(model)}`,
         '',
         '[model_providers.openviking]',
-        'name = "OpenViking Gateway"',
+        'name = "OpenViking Context API"',
         `base_url = ${JSON.stringify(`${base}/v1`)}`,
         'wire_api = "responses"',
         `env_key = "${KEY_ENV}"`,
@@ -434,7 +434,6 @@ export const DOCS_SECTIONS = {
   savingStatus: { page: 'requests', id: 'saving-status' },
   // Deployment and operations
   enableGateway: { page: 'operations', id: 'enable-it-in-the-server' },
-  publicService: { page: 'operations', id: 'public-openviking-service' },
   publicAddress: { page: 'operations', id: 'public-address' },
   lostManagementKey: { page: 'operations', id: 'lost-the-management-key' },
   // Troubleshooting

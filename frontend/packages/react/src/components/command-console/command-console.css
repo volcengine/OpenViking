@@ -1329,7 +1329,7 @@
   }
 }
 
-.ov-tooltip.ov-command-console__quick-tooltip {
+.ov-command-console__quick-tooltip .arco-tooltip-content {
   max-width: 280px;
   padding: 10px 12px;
   border: 1px solid var(--ov-ui-color-border-2, #e5e6eb);
@@ -1343,7 +1343,7 @@
     0 10px 24px -8px rgba(15, 23, 42, 0.1);
 }
 
-html.dark .ov-tooltip.ov-command-console__quick-tooltip {
+html.dark .ov-command-console__quick-tooltip .arco-tooltip-content {
   border-color: rgba(255, 255, 255, 0.12);
   background: var(--ov-ui-color-bg-3, #232631);
   color: var(--ov-ui-color-text-1, #f2f3f5);

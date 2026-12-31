@@ -5,6 +5,27 @@ import type { VikingBotChatEvent } from './types.js';
 export function createChatAccumulator(turnId: string) {
   let parts: VikingBotMessagePart[] = [];
   let iteration = 0;
+  const toolIndices = new Map<string, number>();
+  const earlyResults = new Map<
+    string,
+    Extract<VikingBotChatEvent, { type: 'tool-result' }>
+  >();
+  function settleTool(
+    index: number,
+    event: Extract<VikingBotChatEvent, { type: 'tool-result' }>,
+  ) {
+    const part = parts[index];
+    if (part?.type !== 'tool') return;
+    const next: VikingBotMessagePart = {
+      ...part,
+      output: event.output,
+      ...(!event.isError && event.memoryWritten && { memoryWritten: true }),
+      tasks: event.isError ? undefined : (event.tasks ?? part.tasks),
+      status: event.isError ? 'error' : 'completed',
+      completedAt: Date.now(),
+    };
+    parts = parts.map((value, i) => (i === index ? next : value));
+  }
   let group = 0;
   let groupId: string | undefined;
   const reasoningIndices = new Map<string, number>();
@@ -21,7 +42,12 @@ export function createChatAccumulator(turnId: string) {
       const last = parts.at(-1);
       if (event.type === 'iteration') {
         finishReasoning();
-        iteration = event.iteration;
+        if (iteration !== event.iteration) {
+          toolIndices.clear();
+          earlyResults.clear();
+          reasoningIndices.clear();
+          iteration = event.iteration;
+        }
         // Iterations are protocol metadata; continuous activity stays in one block.
       } else if (event.type === 'reasoning') {
         const index = event.id
@@ -57,9 +83,7 @@ export function createChatAccumulator(turnId: string) {
         }
       } else if (event.type === 'tool') {
         finishReasoning();
-        const index = parts.findIndex(
-          (part) => part.type === 'tool' && part.id === event.part.id,
-        );
+        const index = toolIndices.get(event.part.id) ?? -1;
         const previous = parts[index];
         const item = {
           ...event.part,
@@ -78,23 +102,25 @@ export function createChatAccumulator(turnId: string) {
           index < 0
             ? [...parts, item]
             : parts.map((part, offset) =>
-                offset === index ? { ...part, ...item } : part,
+                offset === index && part.type === 'tool'
+                  ? (part.status === 'completed' || part.status === 'error') &&
+                    (item.status === 'running' || item.status === 'pending')
+                    ? { ...item, ...part, input: item.input ?? part.input }
+                    : { ...part, ...item }
+                  : part,
               );
+        const current = index < 0 ? parts.length - 1 : index;
+        toolIndices.set(item.id, current);
+        const early = earlyResults.get(item.id);
+        if (early) {
+          earlyResults.delete(item.id);
+          settleTool(current, early);
+        }
       } else if (event.type === 'tool-result') {
         finishReasoning();
-        parts = parts.map((part) =>
-          part.type === 'tool' && part.id === event.id
-            ? {
-                ...part,
-                output: event.output,
-                ...(!event.isError &&
-                  event.memoryWritten && { memoryWritten: true }),
-                tasks: event.isError ? undefined : event.tasks,
-                status: event.isError ? 'error' : 'completed',
-                completedAt: Date.now(),
-              }
-            : part,
-        );
+        const index = toolIndices.get(event.id);
+        if (index === undefined) earlyResults.set(event.id, event);
+        else settleTool(index, event);
       } else if (event.type === 'text' || event.type === 'complete') {
         finishReasoning();
         groupId = undefined;

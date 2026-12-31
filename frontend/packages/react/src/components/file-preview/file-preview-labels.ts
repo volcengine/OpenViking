@@ -7,7 +7,7 @@ import { useI18nRevision } from '../../shared/locale-context.js';
 import type { FilePreviewLabels } from './types.js';
 import { mergeLabels } from '../../shared/locale.js';
 
-export const DEFAULT_LABELS: Required<FilePreviewLabels> = getBuiltInLabels();
+export const getDefaultLabels = getBuiltInLabels;
 
 export function resolveFilePreviewLabels(
   labels?: FilePreviewLabels,

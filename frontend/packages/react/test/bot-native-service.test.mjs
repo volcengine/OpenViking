@@ -25,7 +25,7 @@ test('native history combines archives and full active JSONL in order, deduplica
     ],
   });
   const client = createOvClient({
-    baseURL: 'https://demo.invalid',
+    baseUrl: 'https://demo.invalid',
     fetch: async (url) => {
       const parsed = new URL(url);
       const path = parsed.pathname;
@@ -69,7 +69,7 @@ test('native history combines archives and full active JSONL in order, deduplica
 test('native draft preserves references and image payload; transient reasoning is not persisted', async () => {
   const calls = [];
   const client = createOvClient({
-    baseURL: 'https://demo.invalid',
+    baseUrl: 'https://demo.invalid',
     fetch: async (url, init) => {
       calls.push({ url, body: JSON.parse(init.body) });
       return url.endsWith('/stream')
@@ -99,7 +99,7 @@ test('native draft preserves references and image payload; transient reasoning i
     new AbortController().signal,
   ))
     assert.equal(event.type, 'complete');
-  // The reference is sent inside the same prompt the bubble shows, not appended raw.
+  // The backend still receives the full envelope while the bubble shows only the query.
   assert.match(
     calls[0].body.message,
     /### 引用资料\n- 文件：` viking:\/\/resources\/demo\.md `/,

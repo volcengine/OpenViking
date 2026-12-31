@@ -9,6 +9,7 @@ from dataclasses import replace
 from functools import partial
 from typing import Any, Dict, List, Literal, Optional, Union
 
+from openviking.core.namespace import may_include_hidden_actor_peers
 from openviking.observability.log_safety import safe_uri_for_log, short_hash
 from openviking.observability.reporting.facts import report_restored_files
 from openviking.pyagfs.exceptions import (
@@ -22,9 +23,9 @@ from openviking.pyagfs.exceptions import (
 from openviking.server.error_mapping import is_not_found_error, map_exception
 from openviking.server.identity import AccessDecision, RequestContext, Role
 from openviking.server.skill_history import reject_generic_skill_mutation
-from openviking.service.task_domain import TaskPatch
-from openviking.service.task_tracker_concurrency import run_to_completion
-from openviking.service.task_work_index import detach_task_context
+from openviking.service.task.domain import TaskPatch
+from openviking.service.task.tracker_concurrency import run_to_completion
+from openviking.service.task.work_index import detach_task_context
 from openviking.storage.acl import AclAction
 from openviking.storage.viking_fs._base import (
     _prepare_snapshot_diff,
@@ -81,41 +82,37 @@ class _SnapshotMixin:
                 resource=".ovgitignore",
             )
 
-    async def _snapshot_scope_uris(
+    def _ensure_snapshot_scope_boundaries(
         self,
         uris: List[str],
         ctx: RequestContext,
-    ) -> List[str]:
-        """Return each requested snapshot scope and all current descendants."""
-        result: List[str] = []
-        acl_enabled = await self._acl_enabled(ctx)
+    ) -> None:
+        """Reject cross-user containers and hidden peer scopes before locking or git access."""
+        if ctx.role == Role.ROOT:
+            return
         for uri in uris:
-            path = self._uri_to_path(uri, ctx=ctx)
-            try:
-                stat = await self._async_agfs.stat(path)
-            except Exception as exc:
-                if not is_not_found_error(exc):
-                    raise
-            else:
-                if isinstance(stat, dict) and stat.get("isDir", False):
-                    entries = await self._async_agfs.tree_directory(
-                        path,
-                        show_hidden=True,
-                        node_limit=None,
-                        level_limit=None,
-                    )
-                    result.extend(
-                        self._path_to_uri(entry["path"], ctx=ctx)
-                        for entry in entries
-                        if self._is_tree_entry_visible(
-                            entry,
-                            path,
-                            ctx,
-                            acl_enabled=acl_enabled,
-                        )
-                    )
-            result.append(uri)
-        return list(dict.fromkeys(result))
+            parts = self._safe_uri_parts(uri)
+            if (
+                not parts
+                or parts == ["user"]
+                or not self._is_accessible(uri, ctx)
+                or may_include_hidden_actor_peers(uri, ctx)
+            ):
+                raise PermissionDeniedError(
+                    f"Access denied for {uri}: read permission required",
+                    resource=uri,
+                )
+
+    async def _ensure_snapshot_scope_access(
+        self,
+        uris: List[str],
+        ctx: RequestContext,
+    ) -> None:
+        """Authorize each requested snapshot scope and check shared ACL descendants."""
+        self._ensure_snapshot_scope_boundaries(uris, ctx)
+        await self._ensure_access_many(uris, ctx, action=AclAction.READ)
+        for uri in uris:
+            await self._ensure_descendant_access(uri, ctx, action=AclAction.READ)
 
     async def _ensure_restore_plan_access(
         self,
@@ -222,7 +219,14 @@ class _SnapshotMixin:
                 f"limit {self._OVGITIGNORE_MAX_BYTES} bytes"
             )
         await self._ensure_parent_dirs(path, ctx=ctx)
-        await self._async_agfs.write(path, data)
+        try:
+            await self._async_agfs.write(path, data)
+        finally:
+            # The backend may fail after a partial write. Never let a cached
+            # ignore file survive any attempted mutation.
+            read_cache = getattr(self, "_read_cache", None)
+            if read_cache is not None:
+                read_cache.invalidate(path)
 
     async def delete_gitignore(self, ctx: Optional[RequestContext] = None) -> None:
         """Delete the account-level .ovgitignore control file. Missing is success."""
@@ -238,6 +242,12 @@ class _SnapshotMixin:
             if mapped is not None:
                 raise mapped from exc
             raise
+        finally:
+            # Missing means the file may have been removed outside this
+            # process; a stale cached copy must not survive that path either.
+            read_cache = getattr(self, "_read_cache", None)
+            if read_cache is not None:
+                read_cache.invalidate(path)
 
     async def commit(
         self,
@@ -248,7 +258,6 @@ class _SnapshotMixin:
         author_name: Optional[str] = None,
         author_email: Optional[str] = None,
         ctx: Optional[RequestContext] = None,
-        lease_ref: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         """Create a git snapshot of the account's tree.
 
@@ -264,7 +273,6 @@ class _SnapshotMixin:
             branch: Branch to advance. Defaults to ``"main"``.
             author_name / author_email: Override the default bot author.
             ctx: Request context (provides ``account_id``).
-            lease_ref: Existing content lease whose ownership the snapshot shares.
 
         Returns:
             Dict with ``result`` (``"created"`` / ``"noop"``) and ``commit_oid``.
@@ -293,70 +301,10 @@ class _SnapshotMixin:
             "author_name": author_name or self._DEFAULT_GIT_AUTHOR_NAME,
             "author_email": author_email or self._DEFAULT_GIT_AUTHOR_EMAIL,
         }
-        if real_ctx.role == Role.ROOT or not paths:
-            return await self._async_agfs.run("git_commit", **kwargs)
-        read_uris = self._snapshot_read_check_uris(paths, real_ctx)
-
-        from openviking.storage.errors import LockAcquisitionError, ResourceBusyError
-
-        # Lock by current state: Tree for a directory, Exact for a file. With
-        # the filesystem PathLock provider a missing target gets no lock: a
-        # Tree token there is stored as `{target}/.path.ovlock`, which creates
-        # the target as a directory, and an Exact sidecar creates a missing
-        # parent chain (#4966). Nothing is read under a missing name; the
-        # commit only records its deletion. If another writer recreates the
-        # name meanwhile the snapshot may miss it or read a partially written
-        # file; the next commit records the final content. Logical-path
-        # providers keep tokens off the filesystem and can lock missing targets.
-        missing_kind = self._snapshot_missing_target_lock_kind()
-        lock_requests: List[Dict[str, str]] = []
-        tree_roots: List[str] = []
-        for path in sorted(
-            {self._uri_to_path(uri, ctx=real_ctx) for uri in paths},
-            key=lambda value: (value.count("/"), value),
-        ):
-            if any(path == root or path.startswith(f"{root.rstrip('/')}/") for root in tree_roots):
-                continue
-            try:
-                stat = await self._async_agfs.stat(path)
-            except Exception as exc:
-                if not is_not_found_error(exc):
-                    raise
-                if missing_kind is not None:
-                    tree_roots.append(path)
-                    lock_requests.append({"path": path, "kind": missing_kind})
-                continue
-            if isinstance(stat, dict) and stat.get("isDir", False):
-                tree_roots.append(path)
-                lock_requests.append({"path": path, "kind": "tree"})
-            else:
-                lock_requests.append({"path": path, "kind": "exact"})
-        lease = None
-        if lock_requests:
-            try:
-                lock_options = {"owner_lease_ref": lease_ref} if lease_ref is not None else {}
-                lease = await self._async_agfs.pathlock_acquire_batch(lock_requests, **lock_options)
-            except LockAcquisitionError as exc:
-                raise ResourceBusyError(
-                    "A snapshot path is being processed",
-                    uri=paths[0],
-                ) from exc
-        try:
-            scope_uris = await self._snapshot_scope_uris(read_uris, real_ctx)
-            await self._ensure_access_many(scope_uris, real_ctx, action=AclAction.READ)
-            return await self._async_agfs.run("git_commit", **kwargs)
-        finally:
-            if lease is not None:
-                await self._async_agfs.pathlock_release(lease)
-
-    def _snapshot_missing_target_lock_kind(self) -> Optional[str]:
-        """Logical-path providers can protect a missing commit target with a Tree lock."""
-        mode = self._async_agfs.pathlock_handle_mode()
-        if mode == "logical_path":
-            return "tree"
-        if mode == "lock_path":
-            return None
-        raise ValueError(f"Unknown PathLock handle mode: {mode!r}")
+        if real_ctx.role != Role.ROOT and paths:
+            read_uris = self._snapshot_read_check_uris(paths, real_ctx)
+            await self._ensure_snapshot_scope_access(read_uris, real_ctx)
+        return await self._async_agfs.run("git_commit", **kwargs)
 
     async def _ensure_delete_plan_access(self, plan: List[dict], ctx: RequestContext) -> None:
         paths = {path for entry in plan for path in entry["changed_paths"]}
@@ -604,9 +552,23 @@ class _SnapshotMixin:
                     ctx=real_ctx,
                 )
             try:
-                result = await self._async_agfs.run(
-                    "git_restore", **kwargs, ctx=self._pathlock_fs_ctx(real_ctx, lease)
-                )
+                try:
+                    result = await self._async_agfs.run(
+                        "git_restore", **kwargs, ctx=self._pathlock_fs_ctx(real_ctx, lease)
+                    )
+                finally:
+                    # git_restore writes directly through AGFS and may leave a
+                    # partial writeback before raising. Invalidate after every
+                    # non-dry-run attempt, including failures.
+                    read_cache = getattr(self, "_read_cache", None)
+                    if read_cache is not None:
+                        if project_dir is None:
+                            # A whole-account restore cannot affect another
+                            # account's cached bodies on this instance.
+                            read_cache.invalidate_prefix(f"/local/{real_ctx.account_id}")
+                        else:
+                            tree_uri = self._tree_path_to_uri(tree_dir or "")
+                            read_cache.invalidate_prefix(self._uri_to_path(tree_uri, ctx=real_ctx))
             except GitRestoreWritebackPartialError as exc:
                 # The ref already advanced — capture the exception and
                 # finish the lock scope cleanly. Reindex scheduling and
@@ -688,7 +650,7 @@ class _SnapshotMixin:
             report_restored_files(written_paths, deleted_paths, self._tree_path_to_uri, real_ctx)
             return None
 
-        from openviking.service.task_tracker import get_task_tracker
+        from openviking.service.task.tracker import get_task_tracker
 
         tracker = get_task_tracker()
         task = await tracker.create(
@@ -938,8 +900,7 @@ class _SnapshotMixin:
                     "Snapshot log requires explicit paths",
                     resource="viking://",
                 )
-            scope_uris = await self._snapshot_scope_uris(paths, real_ctx)
-            await self._ensure_access_many(scope_uris, real_ctx, action=AclAction.READ)
+            await self._ensure_snapshot_scope_access(paths, real_ctx)
         account = real_ctx.account_id
         tree_paths = (
             None if not paths else [self._uri_to_tree_path(path, ctx=real_ctx) for path in paths]
@@ -1074,7 +1035,7 @@ class _SnapshotMixin:
         Failures are logged and never propagate.
         """
         try:
-            from openviking.service.reindex_executor import ReindexExecutor
+            from openviking.service.search.reindex import ReindexExecutor
         except Exception as _log_error:
             logger.info(
                 "ReindexExecutor import failed; skipping rebuild error_type=%s",
@@ -1123,9 +1084,9 @@ class _SnapshotMixin:
         swallowed (and logged) inside :py:meth:`_run_vector_rebuild`, preserving
         the "failures do not block" semantics.
         """
-        from openviking.service.reindex_executor import ReindexExecutor
-        from openviking.service.task_tracker import get_task_tracker
-        from openviking.service.task_work_index import bind_task_context
+        from openviking.service.search.reindex import ReindexExecutor
+        from openviking.service.task.tracker import get_task_tracker
+        from openviking.service.task.work_index import bind_task_context
 
         tracker = get_task_tracker()
         running_work_id = await tracker.register_running_task(

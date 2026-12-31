@@ -19,9 +19,11 @@ from openviking.parse.parsers.directory import DirectoryParser
 from openviking.parse.parsers.html import HTMLParser
 from openviking.parse.parsers.pdf import PDFParser
 from openviking.parse.understanding_api import UnderstandingAPI, UnderstandingAPIError
+from openviking.server.identity import RequestContext, Role
 from openviking.utils.media_processor import UnifiedResourceProcessor
 from openviking.utils.resource_processor import ResourceProcessor
 from openviking_cli.exceptions import InvalidArgumentError
+from openviking_cli.session.user_id import UserIdentifier
 from openviking_cli.utils.config.open_viking_config import ParserApiConfig
 from tests.parse.test_parser_config_wiring import write_text_pdf
 
@@ -589,7 +591,7 @@ async def test_directory_preserves_native_pdf_soft_failure(monkeypatch, tmp_path
     )
     processor._get_media_processor = lambda: SimpleNamespace(process=AsyncMock(return_value=result))
     processor.tree_builder.finalize_from_temp = AsyncMock()
-    ctx = object()
+    ctx = RequestContext(user=UserIdentifier("acct", "alice"), role=Role.USER)
     with (
         patch("openviking.utils.resource_processor.get_viking_fs", return_value=fake_fs),
         patch(

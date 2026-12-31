@@ -1,5 +1,3 @@
-Controlled file and directory selection.
+# ContextPicker
 
-`@openviking/react/components/context-picker` · `@openviking/react/components/context-picker/style.css`
-
-[Documentation](https://volcengine.github.io/OpenViking/ui/en/components/context-picker)
+Internal directory selection for VikingBot, Console and FileBrowser. Use FileTree for an independent tree.

@@ -78,7 +78,7 @@ Account Admin **不只是能看用户列表**，而是有一组本 Account 管�
 网关通过 OpenViking 身份限制 Account、User 范围，同时可以配置独立 Management Key。不能只凭 Root/Admin/User 三个角色决定网关所有按钮的权限。
 
 - 配置了 Management Key 时，网关对象写入还需要通过该管理凭据检查；仅有 Root 或 Account Admin Key 不足以通过此检查。
-- 未配置 Management Key 时，对象写入检查的规则不同，不能断言普通 User 在所有部署中都不能修改网关对象。
+- 未配置 Management Key 时，上游和上下文配置对所有角色（包括 Root）只读，写入返回 403 `management_key_not_configured`；只有本地开发模式（`auth_mode` 为 `dev`）的 OpenViking 例外，无需密钥即可修改。从 OpenViking 导入模型配置遵循同样的规则。
 - 网关日志、Key 列表对 User 按自身过滤，Admin 在本 Account 范围查看。
 - 给其他用户签发网关 Key 时，Admin 仍需要实际有效的目标用户凭据；拥有管理角色不能自动读出其他用户完整 Key。
 - 管理凭据不替代 OpenViking 操作自身的角色与 Account 检查。应分别看 `/gateway/admin/access` 返回的能力及具体接口检查。
@@ -93,7 +93,7 @@ Account Admin **不只是能看用户列表**，而是有一组本 Account 管�
 4. 工作台可见的管理入口不等于已获管理授权；进入后必须校验实际管理 Key 的服务端角色。工作台数据请求不能自动回退到 Root Key。
 5. Account Admin 的其他用户 Key 不能复制为完整凭据，是后端明确限制；Root 场景还需检查当前实际使用的管理 Key、服务端明文可用性及响应字段。
 
-依据：[前端管理能力](../src/features/connection/lib/studio-permissions.ts)、[成员角色编辑](../src/features/admin/users/components/user-role-cell.tsx)、[控制凭据目录验证](../src/features/connection/components/setup-identity-directory.tsx)。
+依据：[前端管理能力](../src/features/connection/lib/studio-permissions.ts)、[成员角色编辑](../src/features/admin/users/page.tsx)、[控制凭据目录验证](../src/features/connection/components/setup-identity-directory.tsx)。
 
 本表先固定权限边界。是否共用管理入口、如何分组、工作台是否增加用户入口，后续再按这些能力和实际用户任务规划。
 

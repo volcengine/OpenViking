@@ -10,9 +10,12 @@ import { JSDOM, ResourceLoader } from 'jsdom';
 export async function withBundledPreview(
   fixture,
   run,
-  search = '',
+  searchOrConfig = '',
   { holdViewer = false } = {},
 ) {
+  const search = typeof searchOrConfig === 'string' ? searchOrConfig : '';
+  const config =
+    searchOrConfig && typeof searchOrConfig === 'object' ? searchOrConfig : {};
   const output = await mkdtemp(join(tmpdir(), 'ov-preview-'));
   let dom;
   try {
@@ -20,12 +23,13 @@ export async function withBundledPreview(
       cwd: fileURLToPath(new URL('../../../..', import.meta.url)),
       rsbuildConfig: {
         mode: 'production',
-        plugins: [pluginReact()],
         performance: { printFileSize: false, buildCache: false },
         source: {
           entry: { index: `./packages/react/test/fixtures/${fixture}.tsx` },
         },
         output: { distPath: { root: output }, cleanDistPath: false },
+        ...config,
+        plugins: [pluginReact(), ...(config.plugins ?? [])],
       },
     });
     await builder.build();
@@ -56,6 +60,7 @@ export async function withBundledPreview(
         window.TextDecoder = TextDecoder;
         window.structuredClone = structuredClone;
         window.Blob = Blob;
+        window.File = File;
         window.Response = Response;
         window.fetch = (input) =>
           Promise.reject(new Error(`Unexpected browser fetch: ${input}`));

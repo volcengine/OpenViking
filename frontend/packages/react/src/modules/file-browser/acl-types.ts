@@ -22,23 +22,16 @@ export interface FileBrowserAclPrincipalPage {
 }
 /** Optional integration where a service has additional permission metadata. */
 export interface FileBrowserAclOptions {
-  /** 禁止授权修改，仍可查看。Prevent mutations while retaining the grant list. */
-  readOnly?: boolean;
+  /** 启用权限管理。仅过滤展示时使用 enabled: false。Set false only in the display-only branch. */
+  enabled?: true;
+  /** 仅过滤显示，不改变服务分页或授权；启用 ACL 时默认 hide。Hide denied rows without changing pagination; defaults to hide when ACL is enabled. */
+  deniedEntries?: 'hide' | 'show';
   /** 宿主确认拥有隐式管理权的用户。User known by the host to have implicit management access. */
   administratorUserId?: string;
   /** 能添加的主体类型，默认两种皆可。Types available for new grants; defaults to both. */
   supportedPrincipalTypes?: readonly ('user' | 'group')[];
   /** 指定只对可编辑或管理成员开放 Wiki 看板的资源。Requires write or manage access to view the Wiki dashboard for matching URIs. */
   wikiDashboardRequiresWrite?: (uri: string) => boolean;
-  /**
-   * 自身有效权限；默认先读 fs/stat.access，缺失时仅探测管理权限。
-   * Own effective level. Defaults to fs/stat.access, then a manage-only ACL probe.
-   * No particular user ID is assumed to be an administrator.
-   */
-  resolvePermission?: (
-    uri: string,
-    context: FileBrowserAclContext,
-  ) => Promise<FileBrowserAclLevel | undefined>;
   /**
    * 可选候选目录；默认调用原生账号用户/用户组接口，不读取密钥。
    * Optional principal directory; defaults to native account APIs without credentials.
@@ -47,8 +40,6 @@ export interface FileBrowserAclOptions {
     query: { type: 'user' | 'group'; keyword: string; page: number },
     context: FileBrowserAclContext,
   ) => Promise<FileBrowserAclPrincipalPage>;
-  /** 保存成功后的通知；失败不触发。Notification after a successful ACL mutation. */
-  onChange?: (report: FileBrowserAclReport) => void;
 }
 
 export interface FileBrowserAclLabels {
@@ -96,6 +87,5 @@ export interface FileBrowserAclLabels {
   stopDescription?: string;
   restoreTitle?: string;
   restoreDescription?: string;
-  restoreRemoved?: string;
   readOnly?: string;
 }

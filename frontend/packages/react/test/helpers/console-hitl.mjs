@@ -1,13 +1,10 @@
-import { act, createElement as h } from 'react';
+import { act, createElement as h, Fragment } from 'react';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { mount, ok, recordingFetch, settle } from './module-dom.mjs';
-import * as publicI18n from '@openviking/react/i18n';
+export { changeHitlLanguage, initHitlI18n } from './console-hitl-i18n.mjs';
 const { VikingBotInteraction } =
   await import('@openviking/react/components/viking-bot/interaction');
-const internalI18n = await import(
-  pathToFileURL(join(process.env.OV_UI_TEST_HOOKS, 'ui-i18n.js'))
-);
 const { useConversation } = await import(
   pathToFileURL(join(process.env.OV_UI_TEST_HOOKS, 'console-conversation.js'))
 );
@@ -15,23 +12,6 @@ const { useConversation } = await import(
 const { OpenVikingProvider } = await import(
   pathToFileURL(join(process.env.OV_UI_TEST_HOOKS, 'provider.js'))
 );
-
-// The conversation hook and the public view come from separate bundles.
-export async function initHitlI18n(language) {
-  await Promise.all([
-    publicI18n.initI18n(language),
-    internalI18n.initI18n(language),
-  ]);
-}
-
-export async function changeHitlLanguage(language) {
-  await act(async () => {
-    await Promise.all([
-      publicI18n.getI18n().changeLanguage(language),
-      internalI18n.getI18n().changeLanguage(language),
-    ]);
-  });
-}
 
 export const card = (card_type, title, payload = {}) => ({
   card_type,
@@ -166,29 +146,30 @@ export async function mountHitl(
       {
         locale: language,
         scopeKey: scope,
-        chatOptions: { service, hitl: hitlOptions, requestOptions },
-        ...(onOpenUri || controlled
-          ? {
-              conversation: {
-                ...(onOpenUri ? { onOpenUri } : {}),
-                ...(controlled ? { messages: [] } : {}),
-              },
-            }
-          : {}),
+        chatOptions: { service, hitl: hitlOptions },
+        onOpenUri,
+        ...(controlled ? { conversation: { messages: [] } } : {}),
       },
       () => {},
     );
-    return props.interaction
-      ? h(VikingBotInteraction, { ...props.interaction, locale: language })
-      : null;
+    const { interaction, feedback } = props;
+    if (!interaction) return feedback;
+    const { request, index, total, onPrevious, ...rest } = interaction;
+    const step = { index, total, onPrevious };
+    return h(
+      Fragment,
+      null,
+      feedback,
+      h(VikingBotInteraction, { ...rest, request: { ...request, step } }),
+    );
   }
+  const providerProps = {
+    ...(fetch ? { fetch, baseUrl: 'https://ov.test' } : {}),
+    ...requestOptions,
+  };
   const render = (props) =>
-    fetch
-      ? h(
-          OpenVikingProvider,
-          { fetch, baseURL: 'https://ov.test' },
-          h(Host, props),
-        )
+    Object.keys(providerProps).length > 0
+      ? h(OpenVikingProvider, providerProps, h(Host, props))
       : h(Host, props);
   const view = await mount(render());
   return {

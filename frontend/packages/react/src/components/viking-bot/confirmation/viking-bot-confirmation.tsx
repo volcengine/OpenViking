@@ -1,22 +1,22 @@
 import { getBuiltInLabels } from './built-in-labels.js';
 import { Button } from '@arco-design/web-react';
 import { useId } from 'react';
-import { useLocale } from '../../../shared/locale-context.js';
-import { type Locale, mergeLabels } from '../../../shared/locale.js';
-import { VikingBotInteraction } from '../interaction/interaction-boundary.js';
+import { mergeLabels } from '../../../shared/locale.js';
+import { InteractionHeader } from '../interaction/interaction-header.js';
+import { resolveInteractionLabels } from '../interaction/labels.js';
+import { ConfirmationValue } from './confirmation-value.js';
 import type {
   VikingBotInteractionProps,
-  VikingBotInteractionRenderContext,
+  VikingBotInteractionContentSlotProps,
 } from '../interaction/types.js';
 import type {
   VikingBotConfirmationLabels,
   VikingBotConfirmationProps,
 } from './types.js';
-import { ConfirmationValue } from './confirmation-value.js';
 
 type ConfirmationFormProps = Pick<
   VikingBotConfirmationProps,
-  'title' | 'rows' | 'onEdit' | 'onConfirm'
+  'title' | 'rows' | 'onEdit' | 'onConfirm' | 'onCancel'
 >;
 
 function ConfirmationForm({
@@ -26,8 +26,9 @@ function ConfirmationForm({
   labels,
   onEdit,
   onConfirm,
+  onCancel,
 }: ConfirmationFormProps & {
-  context: VikingBotInteractionRenderContext;
+  context: VikingBotInteractionContentSlotProps;
   labels: VikingBotConfirmationLabels;
 }) {
   const titleId = useId();
@@ -38,12 +39,16 @@ function ConfirmationForm({
       aria-busy={context.submitting || undefined}
       onSubmit={(event) => {
         event.preventDefault();
-        void context.submit(undefined);
+        if (onConfirm) void context.submit(undefined);
       }}
     >
-      <h3 id={titleId} className="ov-viking-bot__interaction-title">
-        {title ?? labels.title}
-      </h3>
+      <InteractionHeader
+        id={titleId}
+        title={title ?? labels.title}
+        labels={resolveInteractionLabels()}
+        disabled={Boolean(context.disabled)}
+        onCancel={onCancel ? context.cancel : undefined}
+      />
       <dl className="ov-viking-bot__confirmation-values">
         {rows.map((row, index) => (
           <div key={index}>
@@ -83,36 +88,35 @@ function ConfirmationForm({
 export function confirmationInteraction({
   title,
   rows,
-  locale,
   labels: overrides,
   onEdit,
   onConfirm,
+  onCancel,
   ...props
-}: VikingBotConfirmationProps & { locale: Locale }): VikingBotInteractionProps {
+}: VikingBotConfirmationProps): VikingBotInteractionProps {
   const labels = mergeLabels(getBuiltInLabels(), overrides);
   return {
     ...props,
-    locale,
     labels: { title: labels.title, submitFailed: labels.submitFailed },
     onSubmit: onConfirm,
+    onCancel,
     request: {
       kind: 'custom',
-      render: (context) => (
-        <ConfirmationForm
-          {...{ context, title, rows, labels, onEdit, onConfirm }}
-        />
-      ),
+      slots: {
+        content: (context) => (
+          <ConfirmationForm
+            {...{ title, rows, labels, onEdit, onConfirm, onCancel }}
+            context={
+              onConfirm
+                ? context
+                : {
+                    ...context,
+                    disabled: Boolean(props.disabled || props.submitting),
+                  }
+            }
+          />
+        ),
+      },
     },
   };
-}
-
-/** Display explicit configuration rows and report the host's edit/confirm actions. */
-export function VikingBotConfirmation({
-  locale: localeProp,
-  ...props
-}: VikingBotConfirmationProps) {
-  const locale = useLocale(localeProp);
-  return (
-    <VikingBotInteraction {...confirmationInteraction({ ...props, locale })} />
-  );
 }

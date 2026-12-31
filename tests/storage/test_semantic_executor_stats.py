@@ -9,8 +9,8 @@ import pytest
 
 from openviking.core.context import ContextLevel
 from openviking.server.identity import RequestContext, Role
-from openviking.service.task_queue_middleware import TaskWorkQueueMiddleware
-from openviking.service.task_work_index import (
+from openviking.service.task.queue_middleware import TaskWorkQueueMiddleware
+from openviking.service.task.work_index import (
     TaskWorkRejected,
     bind_task_context,
     get_task_context,
@@ -34,6 +34,7 @@ from openviking.telemetry import (
     bind_telemetry,
     get_current_telemetry,
 )
+from openviking.utils import model_aimd
 from openviking_cli.session.user_id import UserIdentifier
 
 
@@ -171,6 +172,43 @@ def _patch_semantic_config(monkeypatch, *, overview_sample_limit=32):
             semantic=SimpleNamespace(overview_sample_limit=overview_sample_limit)
         ),
     )
+
+
+def test_rate_limit_recovery_uses_current_episode_not_historical_success(monkeypatch):
+    from openviking.utils import model_aimd
+
+    now = 1000.0
+    monkeypatch.setattr(model_aimd.time, "monotonic", lambda: now)
+    window = model_aimd.ModelAimd(1)
+    window._last_success_at = 0.0
+    window._limited(0, 0)
+    assert not window.recovery_exhausted(1, now)
+
+
+@pytest.mark.asyncio
+async def test_mixed_credential_rate_limit_retries_in_model_queue(monkeypatch):
+    from openviking.models.model_error import ModelError, ModelErrorKind
+    from openviking.utils.exceptions import AllCredentialsFailedError
+    from openviking.utils.model_aimd import OfflineModelQueue
+
+    monkeypatch.setattr("openviking.utils.model_aimd.MODEL_RATE_LIMIT_COOLDOWN_SECONDS", 0)
+    monkeypatch.setattr("openviking.utils.model_aimd.MODEL_RATE_LIMIT_PROBE_SECONDS", 0)
+    queue = OfflineModelQueue(1)
+    attempts = 0
+
+    async def invoke():
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            rate = ModelError(ModelErrorKind.RATE_LIMIT_ERROR, "429")
+            auth = ModelError(ModelErrorKind.AUTHENTICATION_ERROR, "401")
+            raise AllCredentialsFailedError(
+                [("primary", rate.kind, rate, 0), ("backup", auth.kind, auth, 1)]
+            )
+        return "ok"
+
+    assert await queue.call(invoke) == "ok"
+    assert attempts == 2
 
 
 @pytest.mark.asyncio
@@ -563,6 +601,79 @@ async def test_semantic_executor_skip_vectorization_does_not_schedule_tasks(monk
     )
     assert processor.vectorized_dirs == []
     assert processor.vectorized_files == []
+
+
+@pytest.fixture
+def aimd_queue(monkeypatch):
+    monkeypatch.setattr(model_aimd, "MODEL_RATE_LIMIT_COOLDOWN_SECONDS", 0)
+    monkeypatch.setattr(model_aimd, "MODEL_RATE_LIMIT_PROBE_SECONDS", 0)
+    queue = model_aimd.OfflineModelQueue(8)
+    queue.window._limited(0, 0)
+    yield queue
+    queue.close()
+
+
+async def _full_batch(queue):
+    await asyncio.wait_for(
+        asyncio.gather(*(queue.call(asyncio.sleep, 0) for _ in range(queue.window.limit))),
+        timeout=2,
+    )
+
+
+async def test_growth_requires_saturation_in_each_cycle(aimd_queue):
+    for expected in (4, 5):
+        for _ in range(20):
+            await aimd_queue.call(asyncio.sleep, 0)
+        assert aimd_queue.window.limit == expected
+        await _full_batch(aimd_queue)
+        assert aimd_queue.window.limit == expected + 1
+
+    aimd_queue.window._successes = 1
+    aimd_queue.window._reached_limit = True
+    aimd_queue.configure(2)
+    aimd_queue.configure(8)
+    assert aimd_queue.window.limit == 2
+    assert aimd_queue.window._successes == 0
+    assert not aimd_queue.window._reached_limit
+    for _ in range(10):
+        await aimd_queue.call(asyncio.sleep, 0)
+    assert aimd_queue.window.limit == 2
+
+    aimd_queue.window._successes = 1
+    aimd_queue.window._reached_limit = True
+    aimd_queue.window._limited(aimd_queue.window._epoch, 0)
+    assert aimd_queue.window.limit == 1
+    assert aimd_queue.window._successes == 0
+    assert not aimd_queue.window._reached_limit
+    await aimd_queue.call(asyncio.sleep, 0)
+    assert aimd_queue.window.limit == 2
+
+
+async def test_reserved_and_cancelled_calls_do_not_mark_saturation(aimd_queue):
+    aimd_queue.window._active += 1
+    try:
+        for _ in range(10):
+            await aimd_queue.call(asyncio.sleep, 0)
+        assert aimd_queue.window.limit == 4
+    finally:
+        aimd_queue.window._active -= 1
+    entered = asyncio.Event()
+
+    async def invoke():
+        entered.set()
+        await asyncio.Future()
+
+    task = asyncio.create_task(aimd_queue.call(invoke))
+    try:
+        await asyncio.wait_for(entered.wait(), timeout=2)
+    finally:
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+    assert aimd_queue.active == aimd_queue._inflight == 0
+    assert not aimd_queue._jobs
+    await _full_batch(aimd_queue)
+    assert aimd_queue.window.limit == 5
 
 
 if __name__ == "__main__":

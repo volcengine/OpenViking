@@ -5,8 +5,6 @@ import {
   errorMessage,
 } from '../../shared/feedback/error-notification.js';
 import type { FilePreviewLabels } from './types.js';
-import { LocaleProvider } from '../../shared/locale-context.js';
-import type { Locale } from '../../shared/locale.js';
 import { createContext, useContext, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { FilePreviewAction } from './action-types.js';
@@ -27,11 +25,9 @@ const CommandContext = createContext<{
 export function FilePreviewCommandProvider({
   tab,
   children,
-  locale,
   text,
 }: {
   tab: FilePreviewTab;
-  locale?: Locale;
   text: Required<FilePreviewLabels>;
   children: ReactNode;
 }) {
@@ -87,7 +83,7 @@ export function FilePreviewCommandProvider({
   };
   const state = states.get(scope);
   return (
-    <LocaleProvider locale={locale}>
+    <>
       <CommandContext.Provider
         value={{
           scope,
@@ -108,7 +104,7 @@ export function FilePreviewCommandProvider({
         ) : null}
         {children}
       </CommandContext.Provider>
-    </LocaleProvider>
+    </>
   );
 }
 

@@ -1,3 +1,4 @@
+import { createChatId } from './chat-id.js';
 import { asBotError } from './errors.js';
 
 const storeName = 'leases';
@@ -82,7 +83,7 @@ async function runWithLease<T>(
   run: (claim: ClaimAttempt) => Promise<T>,
 ) {
   const database = await openLockDatabase();
-  const owner = globalThis.crypto.randomUUID();
+  const owner = createChatId();
   let acquired = false;
   let renewal: number | undefined;
   try {

@@ -6,7 +6,7 @@ from contextvars import ContextVar
 
 import pytest
 
-from openviking.service.task_work_index import bind_task_context, get_task_context
+from openviking.service.task.work_index import bind_task_context, get_task_context
 from openviking.session.memory.utils.streaming_batcher import (
     StreamingBatcher,
     StreamingBatcherConfig,

@@ -112,7 +112,10 @@ for (const directory of directories) {
         const timeout = entry.timeout ?? entry.timeoutSec;
         if (typeof timeout !== "number" || host.events[event] === "toolCall" || host.detachEvents?.includes(event)) continue;
         const budget = host.budgets?.[event];
-        assert.ok(budget > 0 && budget <= timeout * 1000 - 3000,
+        // Three seconds, or a third of a timeout too short for that (MiniMax
+        // Code kills SessionEnd handlers at 3 s whatever they ask for).
+        const margin = Math.min(3000, timeout * 1000 / 3);
+        assert.ok(budget > 0 && budget <= timeout * 1000 - margin,
           `${file} ${event}: request budget ${budget}ms, hook timeout ${timeout}s`);
       }
     }

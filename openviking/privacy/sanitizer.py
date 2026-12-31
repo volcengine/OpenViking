@@ -229,6 +229,7 @@ class PrivacySanitizer:
         max_replacements: int | None = None,
         fail_on_match_limit: bool = True,
         settings: ResolvedPrivacyConfig | None = None,
+        lease_ref: dict[str, Any] | None = None,
     ) -> PrivacySanitizationResult:
         """Replace registered values in an explicitly selected document."""
         if (
@@ -248,7 +249,7 @@ class PrivacySanitizer:
         if effective_max_replacements <= 0:
             raise ValueError("max_replacements must be positive")
         scope = self.scope_from_uri(uri, ctx)
-        matcher = await self._matcher(ctx, scope=scope, settings=settings)
+        matcher = await self._matcher(ctx, scope=scope, settings=settings, lease_ref=lease_ref)
         if not matcher.has_values:
             return PrivacySanitizationResult(content=content)
         content_bytes = len(content.encode("utf-8"))
@@ -309,7 +310,13 @@ class PrivacySanitizer:
             ambiguous_references=self._check_ambiguity(matcher, replacements, uri=uri),
         )
 
-    async def settings_for_uri(self, uri: str, ctx: RequestContext) -> ResolvedPrivacyConfig | None:
+    async def settings_for_uri(
+        self,
+        uri: str,
+        ctx: RequestContext,
+        *,
+        user_settings: ResolvedPrivacyConfig | None = None,
+    ) -> ResolvedPrivacyConfig | None:
         """Return settings when automatic matching applies to this content URI."""
         uri = resolve_request_uri(uri, ctx)
         if self._is_privacy_storage_uri(uri, ctx) or PrivacyContent.is_skill_metadata(uri):
@@ -317,7 +324,11 @@ class PrivacySanitizer:
         owner = owner_space_for_uri(uri)
         if owner and owner != ctx.user.user_id:
             return None
-        settings = await self._privacy.get_settings(self._privacy_read_context(ctx))
+        settings = (
+            user_settings
+            if user_settings is not None
+            else await self._privacy.get_settings(self._privacy_read_context(ctx))
+        )
         if settings.mode == "off":
             return None
         if settings.mode != "auto_strict" and self.scope_from_uri(uri, ctx) is None:
@@ -331,6 +342,7 @@ class PrivacySanitizer:
         ctx: RequestContext,
         uri: str,
         settings: ResolvedPrivacyConfig | None = None,
+        lease_ref: dict[str, Any] | None = None,
     ) -> str:
         """Apply automatic matching, keeping input on overflow or structure failure."""
         if not content:
@@ -342,7 +354,12 @@ class PrivacySanitizer:
         reason = "match_limit_exceeded"
         try:
             result = await self.sanitize(
-                content, ctx=ctx, uri=uri, settings=settings, fail_on_match_limit=False
+                content,
+                ctx=ctx,
+                uri=uri,
+                settings=settings,
+                fail_on_match_limit=False,
+                lease_ref=lease_ref,
             )
             if not result.match_limit_exceeded:
                 return result.content
@@ -368,6 +385,7 @@ class PrivacySanitizer:
         settings: ResolvedPrivacyConfig,
         snapshot: UserPrivacyConfigVersion | None = None,
         seal: bool = False,
+        lease_ref: dict[str, Any] | None = None,
     ) -> _PreparedMatcher:
         settings_hash = hashlib.sha256(
             json.dumps(asdict(settings), sort_keys=True).encode("utf-8")
@@ -376,13 +394,14 @@ class PrivacySanitizer:
             # A separate cache entry: the storage paths must keep matching
             # current Credential values only.
             settings_hash += ":seal"
-        cache_key, current = await self._matcher_state(ctx, scope, settings_hash, snapshot)
+        cache_key, current = await self._matcher_state(
+            ctx, scope, settings_hash, snapshot, lease_ref
+        )
         now = self._monotonic_clock()
         cached = self._cache.get(cache_key)
         if cached is not None and now - cached[0] < self._cache_ttl_seconds:
             return cached[1]
         async with self._cache_lock:
-            cache_key, current = await self._matcher_state(ctx, scope, settings_hash, snapshot)
             now = self._monotonic_clock()
             cached = self._cache.get(cache_key)
             if cached is not None and now - cached[0] < self._cache_ttl_seconds:
@@ -430,6 +449,7 @@ class PrivacySanitizer:
         scope: tuple[str, str] | None,
         settings_hash: str,
         snapshot: UserPrivacyConfigVersion | None,
+        lease_ref: dict[str, Any] | None = None,
     ) -> tuple[
         tuple[str, str, str, str, tuple[str, str] | None, int, str],
         UserPrivacyConfigVersion | None,
@@ -445,7 +465,7 @@ class PrivacySanitizer:
                 ctx.user.user_id,
                 # Persisted and shared by workers, so another worker's write
                 # invalidates this cache on the next call; the TTL is a backstop.
-                await self._privacy.credential_revision(ctx),
+                await self._privacy.credential_revision(ctx, owner_lease_ref=lease_ref),
                 settings_hash,
                 scope,
                 current.version if current else 0,

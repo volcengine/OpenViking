@@ -1,5 +1,18 @@
 export { createOvClient } from './client.js';
-export { resolveCompileScheduleWeekday } from './compile-schedule.js';
+export {
+  formatCompileWallClockTime,
+  formatUtcOffsetLabel,
+  getLocalTimezoneOffsetMinutes,
+  getTimezoneOffsetMinutes,
+  localCompileScheduleToUtc,
+  parseCompileWallClockTime,
+  resolveCompileScheduleWeekday,
+  utcCompileScheduleToLocal,
+  zonedCompileScheduleToLocal,
+  type CompileScheduleWeekdayNumber,
+  type CompileWallClockSchedule,
+  type ConvertedCompileWallClock,
+} from './compile-schedule.js';
 export type {
   OpenVikingAnalyticsOptions,
   OpenVikingAnalyticsEvent,
@@ -9,6 +22,8 @@ export type {
 export { OvClientError, isOvClientError } from './errors.js';
 export { OV_PATHS, OV_PATH_BUILDERS, type OvPath } from './paths.js';
 export {
+  isRequestErrorReported,
+  markRequestErrorReported,
   OpenVikingProvider,
   type OpenVikingProviderProps,
 } from './provider.js';

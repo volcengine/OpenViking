@@ -11,7 +11,6 @@ export type {
   VikingBotInteractionTargetRequest,
 } from './directory-picker-types.js';
 import type { ErrorFallback } from '../../../shared/error-boundary/types.js';
-import type { Locale } from '../../../shared/locale.js';
 import type { ReactNode } from 'react';
 import type { VikingBotInteractionFields } from './field-types.js';
 
@@ -67,7 +66,7 @@ export interface VikingBotRepairOption {
 }
 
 /** 自定义问题的渲染上下文。Render context for a custom question. */
-export interface VikingBotInteractionRenderContext {
+export interface VikingBotInteractionContentSlotProps {
   /** Call when a custom input changes to dismiss its submission error. */
   clearError: () => void;
   /** 是否禁用提交。Whether submission is disabled. */
@@ -96,11 +95,11 @@ export type VikingBotInteractionSingleRequest =
       /** 选项。Options. */
       options: readonly VikingBotInteractionOption[];
       /** Initially selected option value, if present among the options. */
-      initialValue?: string;
+      defaultValue?: string;
       /** 自定义答案；提供目录数据时打开选择弹窗，否则使用内联输入。
        * Custom answer; directory data enables a picker, otherwise uses inline input. */
-      allowCustomInput?:
-        | boolean
+      customOption?:
+        | true
         | {
             placeholder?: string;
             /** 外部选择弹窗的受控展示状态。Host picker visibility. */
@@ -116,7 +115,7 @@ export type VikingBotInteractionSingleRequest =
       /** 问题文案。Question copy. */
       question?: ReactNode;
       /** 初始值。Initial value. */
-      initialValue?: string;
+      defaultValue?: string;
       /** 补充说明。Extra description. */
       description?: ReactNode;
       /** 是否多行。Whether the input is multiline. */
@@ -132,7 +131,7 @@ export type VikingBotInteractionSingleRequest =
       /** 时区。Time zone. */
       timezone?: string;
       /** 初始值。Initial value. */
-      initialValue: VikingBotScheduleValue;
+      defaultValue: VikingBotScheduleValue;
     }
   | {
       /** 从候选修复项中选择。Pick one repair candidate. */
@@ -142,7 +141,7 @@ export type VikingBotInteractionSingleRequest =
       /** 候选。Candidates. */
       options: readonly VikingBotRepairOption[];
       /** 初始选中的候选标识。Initially selected candidate key. */
-      initialValue?: string;
+      defaultValue?: string;
     }
   | {
       /** 由宿主渲染。Rendered by the host. */
@@ -150,14 +149,20 @@ export type VikingBotInteractionSingleRequest =
       /** 问题文案。Question copy. */
       question?: ReactNode;
       /** 渲染函数。Renderer. */
-      render: (context: VikingBotInteractionRenderContext) => ReactNode;
+      slots: {
+        content: import('react').ComponentType<VikingBotInteractionContentSlotProps>;
+      };
     };
 
 /** 单题或由组件管理的分步问题。A question or a built-in sequence. */
 export type VikingBotInteractionRequest =
-  | VikingBotInteractionSingleRequest
+  | (VikingBotInteractionSingleRequest & {
+      /** Host-managed progress for a single card, with a zero-based index. */
+      step?: { index: number; total: number; onPrevious?: () => void };
+    })
   | {
       kind: 'steps';
+      step?: never;
       /** 按顺序展示的问题。Questions in display order. */
       steps: readonly [
         VikingBotInteractionSingleRequest,
@@ -199,14 +204,8 @@ export interface VikingBotInteractionLabels extends VikingBotInteractionDirector
   cancel?: string;
   /** 「其他」输入项文案。Label of the "other" input. */
   other?: string;
-  /** 提交成功提示。Shown after a successful submission. */
-  submitted?: string;
   /** 提交失败的通知标题。Title of the submission failure notification. */
   submitFailed?: string;
-  /** 无效选项的校验提示。Validation feedback for invalid options. */
-  invalidAnswer?: string;
-  /** 取消提示。Shown after cancelling. */
-  cancelled?: string;
   /** 步骤进度，接收当前序号与总数。Step progress, given index and total. */
   progress?: (index: number, total: number) => string;
   /** 不启用定时的选项文案。Label of the "no schedule" option. */
@@ -247,23 +246,19 @@ export interface VikingBotInteractionLabels extends VikingBotInteractionDirector
  * The pending-interaction area. The host derives the question from its own
  * stream; this renders the form and its state, and reports the answer.
  */
-export interface VikingBotInteractionProps {
-  /** 当前问题。The current question. */
-  request: VikingBotInteractionRequest;
-  /** 兼容的格式和布局设置；文案跟随 i18next。Formatting and layout only; copy follows i18next. */
-  locale?: Locale;
+export interface InteractionViewProps {
   /**
    * 问题的稳定身份；变化时重置表单状态。省略时按 `request.kind` 与序号判定。
    * Stable identity of the question; changes reset the form state. Defaults to
    * the request kind plus the step index.
    */
   requestKey?: string;
-  /** 附加到根元素的类名。Class name applied to the root element. */
-  className?: string;
-  /** 当前步骤序号，从 0 开始。Current step index, starting at 0. */
-  index?: number;
+  /** 当前问题。The current question. */
+  request: VikingBotInteractionRequest;
   /** 步骤总数。Total number of steps. */
   total?: number;
+  /** 当前步骤序号，从 0 开始。Current step index, starting at 0. */
+  index?: number;
   /** 是否禁用。Whether the form is disabled. */
   disabled?: boolean;
   /** 是否正在提交。Whether a submission is in flight. */
@@ -272,14 +267,25 @@ export interface VikingBotInteractionProps {
   error?: ReactNode;
   /** Field labels, validators and control renderers. */
   fields?: VikingBotInteractionFields;
-  /** 上报答案。Reports an answer. */
+  /** 渲染异常时的替代内容，省略时继承外层或使用内置展示。Render-failure content; inherits or uses the default when omitted. */
+  slots?: { errorFallback?: ErrorFallback };
+  /** 可替换文案，未提供的项使用当前 locale 的内置文案。Replaceable copy; omitted fields follow locale. */
+  labels?: VikingBotInteractionLabels;
+  /** 缺少回调时不能提交最终答案。异步操作返回 Promise，失败可重试。Return a promise for async submission. */
   onSubmit?: (answer: VikingBotInteractionAnswer) => void | Promise<void>;
   /** 放弃本次交互。Abandons this interaction. */
   onCancel?: () => void;
   /** 返回上一张卡片；省略时隐藏「上一步」按钮。Returns to the previous card; omitted hides the button. */
   onPrevious?: () => void;
-  /** 渲染异常时的替代内容，省略时继承外层或使用内置展示。Render-failure content; inherits or uses the default when omitted. */
-  slots?: { errorFallback?: ErrorFallback };
-  /** 可替换文案，未提供的项使用当前 locale 的内置文案。Replaceable copy; omitted fields follow locale. */
-  labels?: VikingBotInteractionLabels;
+  /** 附加到根元素的类名。Class name applied to the root element. */
+  className?: string;
 }
+
+/**
+ * Use request.step for a host-managed card. A built-in sequence owns its progress.
+ * Keep requestKey stable while editing and change it when replacing the question.
+ */
+export type VikingBotInteractionProps = Omit<
+  InteractionViewProps,
+  'index' | 'total' | 'onPrevious'
+>;

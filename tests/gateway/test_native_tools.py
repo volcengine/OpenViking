@@ -8,6 +8,7 @@ import pytest
 from aiohttp import web
 from test_app import enable_tools
 
+from openviking_gateway.diagnostics import KEY
 from openviking_gateway.protocols import SSEDecoder, heartbeat
 from openviking_gateway.tool_loop import RETURNED, HiddenToolLoop
 from openviking_gateway.tool_protocols import ResponseCapture
@@ -1082,6 +1083,26 @@ async def test_anthropic_count_tokens_ignores_session_tool_state_without_client_
     assert not after_real.tools_active and after_real.body["tools"] == []
 
 
+async def test_count_does_not_start_the_session(setup_kernel, credential, policy):
+    kernel, store, _, _ = setup_kernel
+    policy.update(gateway_tools=True, recall=False, capture=False)
+    body = request_body("anthropic", False)
+    header = {"x-openviking-session": "counted-first"}
+    counted = await kernel.prepare(
+        body, "anthropic", header, credential, {"id": "counted"}, policy, counting=True
+    )
+    assert counted.tools_active
+    assert await store.replay.read(counted.scope, counted.session, [""]) == {}
+    # The conversation's first real request, not a count before it, sets what it keeps.
+    real = await kernel.prepare(
+        body, "anthropic", header, credential, {"id": "real"}, {**policy, "max_tokens": 800}
+    )
+    assert real.session == counted.session and real.tools_active
+    assert real.root["upstream_id"] == "real" and real.root["policy"]["max_tokens"] == 800
+    stored = await store.replay.read(real.scope, real.session, [""])
+    assert {kind for kind, _ in stored} >= {"root", "tools"}
+
+
 @pytest.mark.parametrize(
     "extra",
     [{"store": True}, {"previous_response_id": "old"}, {"background": True}, {"conversation": "c"}],
@@ -1608,9 +1629,10 @@ async def test_anthropic_stream_no_argument_tool(running_gateway, arguments, own
         return web.Response(body=b"".join(sse(e) for e in events), content_type="text/event-stream")
 
     app.state.test_backend["handler"] = backend
+    app.state.config.response_diagnostics = True
     response = await client.post(
         "/v1/messages",
-        headers={"Authorization": "Bearer " + key["key"]},
+        headers={"Authorization": "Bearer " + key["key"], "X-OpenViking-Diagnostics": "1"},
         json=request_body("anthropic", True),
     )
     if not owned:
@@ -1621,6 +1643,8 @@ async def test_anthropic_stream_no_argument_tool(running_gateway, arguments, own
     visible = visible_response("anthropic", response, True)
     assert visible["stop_reason"] == "end_turn"
     assert len(requests) == 2
+    [tool] = SSEDecoder.data(SSEDecoder().feed(response.content)[-1])[KEY]["tools"]
+    assert tool["arguments"] == ("{broken" if arguments == "{broken" else {})
     assistant, result = requests[1]["messages"][-2:]
     assert assistant["content"][-1]["input"] == {}
     if arguments == "{broken":
@@ -1793,8 +1817,9 @@ async def test_tool_loop_logs_rounds_read_one_by_one(setup_kernel, credential, p
     ("protocol", "streaming"),
     [("responses", False), ("responses", True), ("chat", True), ("anthropic", True)],
 )
+@pytest.mark.parametrize("asked", [False, True])
 async def test_tool_continuation_transport_failure_has_fixed_detail(
-    running_gateway, protocol, streaming
+    running_gateway, protocol, streaming, asked
 ):
     from test_recall_notice import reply
     from test_upstream_timeout import CHAT, stream_failure
@@ -1817,9 +1842,10 @@ async def test_tool_continuation_transport_failure_has_fixed_detail(
         return await reply(request, protocol, value, streaming)
 
     app.state.test_backend["handler"] = backend
+    app.state.config.response_diagnostics = asked
     response = await client.post(
         path,
-        headers={"Authorization": "Bearer " + key["key"]},
+        headers={"Authorization": "Bearer " + key["key"], "X-OpenViking-Diagnostics": "1"},
         json=request_body(protocol, streaming),
     )
     assert len(calls) == 2
@@ -1830,7 +1856,18 @@ async def test_tool_continuation_transport_failure_has_fixed_detail(
         assert response.status_code == 502
         assert response.json()["reason"] == "upstream_disconnected"
         assert response.json()["detail"] == detail
-        return
-    assert response.status_code == 200
-    kind = "server_error" if protocol == "responses" else "upstream_disconnected"
-    assert stream_failure(protocol, response.content) == (kind, detail)
+        last = response.json()
+    else:
+        assert response.status_code == 200
+        kind = "server_error" if protocol == "responses" else "upstream_disconnected"
+        assert stream_failure(protocol, response.content) == (kind, detail)
+        last = [e for f in SSEDecoder().feed(response.content) if (e := SSEDecoder.data(f))][-1]
+        last = last["response"] if protocol == "responses" else last
+    found = last.get(KEY)
+    assert bool(found) == asked
+    if asked:
+        errors = [c.get("error") for c in found["upstream_calls"]]
+        assert errors == [None, "upstream_disconnected"]
+        [tool] = found["tools"]
+        assert (tool["arguments"], tool["result"]) == ({"query": "blue"}, "")
+        assert found["degradations"] == ["hidden_tool_loop_failed"]

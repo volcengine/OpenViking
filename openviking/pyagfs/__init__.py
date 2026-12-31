@@ -33,13 +33,13 @@ from .exceptions import (
     AGFSPathNotFoundError,
     AGFSPermissionDeniedError,
     AGFSPluginError,
+    AGFSRefTipError,
     AGFSResourceExhaustedError,
     AGFSSerializationError,
     AGFSTimeoutError,
     GitConcurrentCommitError,
     GitRestoreWritebackPartialError,
 )
-from .helpers import cp, download, upload
 from .leader import LeaderCandidate, Leadership
 from .protocols import AGFSSyncClientProtocol
 
@@ -247,6 +247,7 @@ __all__ = [
     "AGFSIsADirectoryError",
     "AGFSDirectoryNotEmptyError",
     "AGFSInvalidOperationError",
+    "AGFSRefTipError",
     "AGFSResourceExhaustedError",
     "AGFSIoError",
     "AGFSConfigError",
@@ -258,7 +259,4 @@ __all__ = [
     "AGFSPluginError",
     "GitConcurrentCommitError",
     "GitRestoreWritebackPartialError",
-    "cp",
-    "upload",
-    "download",
 ]

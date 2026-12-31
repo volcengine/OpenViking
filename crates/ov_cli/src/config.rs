@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use crate::error::{Error, Result};
+use crate::i18n::Language;
 
 const OPENVIKING_CLI_CONFIG_ENV: &str = "OPENVIKING_CLI_CONFIG_FILE";
 pub const DEFAULT_CUSTOM_PORT: &str = "1933";
@@ -195,6 +196,76 @@ fn is_default_profile(value: &bool) -> bool {
     !*value
 }
 
+// Match a whole field only. Never interpolate the JSON text or expand a value twice.
+fn env_reference(value: &str) -> Option<&str> {
+    value.strip_prefix("${")?.strip_suffix('}')
+}
+
+fn is_valid_env_name(name: &str) -> bool {
+    let mut bytes = name.bytes();
+    bytes
+        .next()
+        .is_some_and(|b| b.is_ascii_alphabetic() || b == b'_')
+        && bytes.all(|b| b.is_ascii_alphanumeric() || b == b'_')
+}
+
+fn read_env_reference(field: &str, name: &str) -> Result<String> {
+    if !is_valid_env_name(name) {
+        return Err(Error::Config(match Language::current() {
+            Language::En => format!("Invalid environment variable reference in {field}"),
+            Language::ZhCn => format!("{field} 中的环境变量引用格式无效"),
+        }));
+    }
+    match std::env::var(name) {
+        Ok(value) if !value.trim().is_empty() => Ok(value),
+        _ => Err(Error::Config(match Language::current() {
+            Language::En => format!("Environment variable {name} for {field} is not set or empty"),
+            Language::ZhCn => format!("{field} 引用的环境变量 {name} 未设置或为空"),
+        })),
+    }
+}
+
+fn invalid_env_value(field: &str, name: &str) -> Error {
+    Error::Config(match Language::current() {
+        Language::En => format!("Invalid value in environment variable {name} for {field}"),
+        Language::ZhCn => format!("{field} 引用的环境变量 {name} 格式无效"),
+    })
+}
+
+fn resolve_url_reference(value: &str) -> Result<String> {
+    let Some(name) = env_reference(value) else {
+        return Ok(value.to_owned());
+    };
+    let url = read_env_reference("url", name)?;
+    if !url
+        .split_once("://")
+        .is_some_and(|(_, host)| !host.starts_with('/'))
+        || url.contains(|c: char| c.is_control() || c.is_whitespace() || c == '\\')
+        || !url::Url::parse(&url).is_ok_and(|u| {
+            matches!(u.scheme(), "http" | "https")
+                && u.has_host()
+                && u.username().is_empty()
+                && u.password().is_none()
+                && u.query().is_none()
+                && u.fragment().is_none()
+        })
+    {
+        return Err(invalid_env_value("url", name));
+    }
+    Ok(url)
+}
+
+fn resolve_key_reference(field: &str, value: &str) -> Result<String> {
+    let Some(name) = env_reference(value) else {
+        return Ok(value.to_owned());
+    };
+    let key = read_env_reference(field, name)?;
+    if key.trim() != key || reqwest::header::HeaderValue::from_str(&key).is_err() {
+        return Err(invalid_env_value(field, name));
+    }
+    Ok(key)
+}
+
 impl Default for Config {
     fn default() -> Self {
         Self {
@@ -283,6 +354,31 @@ impl Config {
             .map_err(|e| Error::Config(format!("Failed to parse config file: {}", e)))?;
         config.validate_identity_mode()?;
         Ok(config)
+    }
+
+    pub(crate) fn resolved_url(&self) -> Result<String> {
+        resolve_url_reference(&self.url)
+    }
+
+    pub(crate) fn api_key_env(&self) -> Option<&str> {
+        self.api_key.as_deref().and_then(env_reference)
+    }
+
+    /// Resolve only the request copy. Profile editing and saving must keep the references.
+    pub(crate) fn resolve_connection_env(mut self, sudo: bool) -> Result<Self> {
+        self.url = self.resolved_url()?;
+        if (sudo || self.api_key.is_none())
+            && let Some(key) = &self.root_api_key
+        {
+            self.root_api_key = Some(resolve_key_reference("root_api_key", key)?);
+        }
+        let oidc_fallback = self.auth_mode.as_deref() == Some("oidc") && self.oidc_token.is_none();
+        if (!sudo || oidc_fallback)
+            && let Some(key) = &self.api_key
+        {
+            self.api_key = Some(resolve_key_reference("api_key", key)?);
+        }
+        Ok(self)
     }
 
     pub fn save_default(&self) -> Result<()> {

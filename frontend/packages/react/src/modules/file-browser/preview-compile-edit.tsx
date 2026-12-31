@@ -1,28 +1,29 @@
 import { Input, Button } from '@arco-design/web-react';
-import { resolveCompileScheduleWeekday } from '../../client/compile-schedule.js';
+import { parseCompileWallClockTime } from '../../client/compile-schedule.js';
 import { useMessage } from '../../shared/feedback/use-message.js';
 import { PreviewLoading, PreviewMutationError } from './preview-query-state.js';
 import { useRef, useState } from 'react';
 import { updateCompileConfig } from './preview-native.js';
-import { PreviewCompilePicker } from './preview-compile-picker.js';
-import type { ContextPickerEntry } from '../../components/context-picker/types.js';
+import { PreviewCompileSelection } from './preview-compile-picker.js';
 import { ScopedModal } from '../../shared/feedback/scoped-modal.js';
 
 import { usePreviewMutation } from './use-preview-mutation.js';
-import { displayNameFromUri } from '../../shared/directory-tree/rows.js';
 import {
   type CompileScheduleDraft,
   compileScheduleFields,
+  initialScheduleDraft,
   PreviewCompileSchedule,
 } from './preview-compile-schedule.js';
 import type { CompileField } from './preview-compile-config.js';
 import type {
   CompileConfig,
   PreviewWorkflowProps,
+  RenderCompileSourcePicker,
 } from './preview-workflow-types.js';
 
 export function PreviewCompileEdit({
   initial,
+  compileName,
   field,
   onCancel,
   onSaved,
@@ -30,6 +31,8 @@ export function PreviewCompileEdit({
 }: PreviewWorkflowProps & {
   canWrite: boolean;
   initial: CompileConfig;
+  compileName?: string;
+  renderCompileSourcePicker?: RenderCompileSourcePicker;
   loadingText: string;
   field: CompileField;
   onCancel: () => void;
@@ -37,41 +40,34 @@ export function PreviewCompileEdit({
 }) {
   const { text } = props;
   const [showMessage, toastHolder, clearMessages] = useMessage();
-  const initialSchedule = initial.auto_update ? initial.update_schedule : null;
-  const [schedule, setSchedule] = useState<CompileScheduleDraft>({
-    mode: initialSchedule?.frequency ?? 'none',
-    time: initialSchedule
-      ? `${String(initialSchedule.hour).padStart(2, '0')}:${String(initialSchedule.minute).padStart(2, '0')}`
-      : '',
-    weekday:
-      initialSchedule?.frequency === 'weekly'
-        ? resolveCompileScheduleWeekday(initialSchedule.weekday)
-        : undefined,
-  });
+  const [baselineSchedule] = useState(() => initialScheduleDraft(initial));
+  const [schedule, setSchedule] =
+    useState<CompileScheduleDraft>(baselineSchedule);
   const [invalidWeekday, setInvalidWeekday] = useState(false);
   const [instruction, setInstruction] = useState(initial.instruction ?? '');
-  const [selection, setSelection] = useState<ContextPickerEntry[]>(
-    (field === 'from' ? initial.from : [initial.skill]).map((uri) => ({
-      uri,
-      name: displayNameFromUri(uri),
-      type: 'directory',
-    })),
-  );
   const anchor = useRef<HTMLElement>(null);
   const mutation = usePreviewMutation(props.uri, props.requestOptions);
-  const save = (items = selection) => {
-    if (!props.canWrite) return;
-    const next = {
-      ...initial,
-      ...(field === 'from' ? { from: items.map((item) => item.uri) } : {}),
-      ...(field === 'skill'
-        ? { skill: items[0]!.uri.replace(/\/SKILL\.md$/, '') }
-        : {}),
-      ...(field === 'instruction'
-        ? { instruction: instruction.trim() || null }
-        : {}),
-      ...(field === 'update_schedule' ? compileScheduleFields(schedule) : {}),
-    };
+  const save = async (
+    uris: readonly string[] = [],
+    fallbackSkillUri?: string,
+  ) => {
+    if (!props.canWrite || mutation.pending) return;
+    const next = { ...initial, compile_name: compileName };
+    if (field === 'from') {
+      next.from = [...uris];
+      if (!next.skill.trim() && fallbackSkillUri?.trim()) {
+        next.skill = fallbackSkillUri.trim().replace(/\/SKILL\.md$/, '');
+      }
+    } else if (field === 'skill') {
+      next.skill = (uris[0] ?? '').replace(/\/SKILL\.md$/, '');
+    } else if (field === 'instruction') {
+      next.instruction = instruction.trim() || null;
+    } else {
+      Object.assign(
+        next,
+        compileScheduleFields(schedule, initial, baselineSchedule),
+      );
+    }
     if (!next.from.length || !next.skill.trim()) {
       showMessage('warning', {
         id: 'compile-validation',
@@ -80,7 +76,7 @@ export function PreviewCompileEdit({
       return;
     }
     clearMessages();
-    void mutation.run(
+    await mutation.run(
       (api, options) => updateCompileConfig(api, options, next),
       () => onSaved(next),
       'file_browser_compile_config_save',
@@ -98,9 +94,9 @@ export function PreviewCompileEdit({
     <PreviewMutationError
       error={mutation.error}
       title={text.failureTitle(text.save)}
-      locale={props.locale}
     />
   );
+  const loadingFallback = <PreviewLoading label={props.loadingText} />;
   return (
     <>
       {' '}
@@ -109,7 +105,7 @@ export function PreviewCompileEdit({
         <ScopedModal
           open
           title={title}
-          locale={props.locale}
+
           className="ov-file-browser-workflow ov-compile-config"
           triggerRef={anchor}
           onClose={mutation.pending ? undefined : onCancel}
@@ -118,15 +114,19 @@ export function PreviewCompileEdit({
           <form
             onSubmit={(event) => {
               event.preventDefault();
-              if (
-                field === 'update_schedule' &&
-                schedule.mode === 'weekly' &&
-                !schedule.weekday
-              ) {
-                setInvalidWeekday(true);
-                return;
+              if (field === 'update_schedule') {
+                if (schedule.mode === 'weekly' && !schedule.weekday) {
+                  setInvalidWeekday(true);
+                  return;
+                }
+                if (
+                  schedule.mode !== 'none' &&
+                  !parseCompileWallClockTime(schedule.time)
+                ) {
+                  return;
+                }
               }
-              save();
+              void save();
             }}
           >
             {field === 'instruction' ? (
@@ -177,25 +177,22 @@ export function PreviewCompileEdit({
           </form>
         </ScopedModal>
       ) : (
-        <PreviewCompilePicker
+        <PreviewCompileSelection
           open
-          loadingFallback={<PreviewLoading label={props.loadingText} />}
+          config={initial}
+          compileName={compileName}
+          renderSourcePicker={props.renderCompileSourcePicker}
+          onResetError={mutation.reset}
+          slots={{ loadingFallback }}
           title={title}
-          locale={props.locale}
-          value={selection}
-          multiple={field === 'from'}
           field={field}
           requestOptions={props.requestOptions}
           error={error}
           confirming={mutation.pending}
-          onChange={(items) => {
-            setSelection(items);
-            mutation.reset();
-          }}
           onCancel={onCancel}
-          onConfirm={(items) => save([...items])}
+          onConfirm={save}
         />
-      )}{' '}
+      )}
     </>
   );
 }

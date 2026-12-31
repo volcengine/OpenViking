@@ -389,7 +389,7 @@ async def test_account_reads_and_mutations_cross_loops_after_waiter_cancellation
     async def worker_operations():
         tasks = [
             asyncio.create_task(manager.get_account(acct)),
-            asyncio.create_task(manager.get_user_membership(acct, "alice")),
+            asyncio.create_task(manager.get_user_memberships(acct, ["alice"])),
             asyncio.create_task(manager.register_user(acct, "bob")),
         ]
         await asyncio.sleep(0)
@@ -416,7 +416,7 @@ async def test_account_reads_and_mutations_cross_loops_after_waiter_cancellation
     assert not any(isinstance(result, BaseException) for result in results)
     account, membership, bob_key = results[1]
     assert account["status"] == "active"
-    assert membership == {"user_id": "alice", "role": Role.USER}
+    assert membership == {"alice": {"user_id": "alice", "role": Role.USER}}
     assert (await manager.resolve_identity(bob_key)).user_id == "bob"
     assert {item["user_id"] for item in await _list_users(manager, acct)} == {
         "admin",

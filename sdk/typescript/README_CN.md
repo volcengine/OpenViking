@@ -39,6 +39,8 @@ SDK 与 Python `openviking-sdk`、Go SDK 使用相同的 HTTP API、身份请求
 
 Node.js 中存在的本地文件路径会自动上传，目录会先压缩后上传；其他字符串会作为 URL 或服务端路径发送。
 
+`client.grep(uri, pattern)` 保留每条命中的 `size`，表示解密后完整文件的字节数。大小未知时为 `null`，旧版服务可能省略字段，可据此选择全文或局部读取。
+
 如果只希望入库并生成向量、不走 VLM 语义理解，可以给 `addResource` 传 `processingMode: "vectors_only"`。该模式会写入/同步资源树并向量化当前文件，但不会生成或刷新 `.abstract.md` / `.overview.md`。
 
 ```ts

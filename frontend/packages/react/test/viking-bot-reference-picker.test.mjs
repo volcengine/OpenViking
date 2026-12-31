@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { act, createElement } from 'react';
+import { renderToString } from 'react-dom/server';
 import { mount } from './helpers/module-dom.mjs';
 
 const { ReferencePicker } = await import(
@@ -13,24 +14,44 @@ const { ComposerFooter, resolveVikingBotLabels } = await import(
   pathToFileURL(join(process.env.OV_UI_TEST_HOOKS, 'bot-composer-tools.js'))
 );
 
+test('the reference picker trigger renders under SSR without touching document', () => {
+  const labels = resolveVikingBotLabels();
+  const savedDocument = globalThis.document;
+  const savedHTMLElement = globalThis.HTMLElement;
+  delete globalThis.document;
+  delete globalThis.HTMLElement;
+  try {
+    const html = renderToString(
+      createElement(ComposerFooter, {
+        labels,
+        references: { rows: [], value: [], onChange() {} },
+      }),
+    );
+    assert.match(html, new RegExp(`aria-label="${labels.reference}"`));
+  } finally {
+    globalThis.document = savedDocument;
+    globalThis.HTMLElement = savedHTMLElement;
+  }
+});
+
 test('the enabled reference trigger has one Tab stop on the button', async () => {
-  const locale = 'en-US';
   const labels = resolveVikingBotLabels();
   const render = (disabled) =>
     createElement(ComposerFooter, {
-      locale,
       labels,
       disabled,
-      references: { rows: [], selected: [], onChange() {} },
+      references: { rows: [], value: [], onChange() {} },
     });
   const view = await mount(render(false));
   try {
     const findButton = () =>
       view.container.querySelector(`button[aria-label="${labels.reference}"]`);
-    assert.deepEqual(
-      [...view.container.querySelectorAll('[tabindex="0"]')],
-      [findButton()],
+    const tabStops = view.container.querySelectorAll(
+      'button:not([disabled]), [tabindex]:not([tabindex="-1"])',
     );
+    assert.equal(tabStops.length, 1);
+    assert.equal(tabStops[0], findButton());
+    assert.equal(tabStops[0].tabIndex, 0);
 
     await view.render(render(true));
     const button = findButton();
@@ -58,14 +79,13 @@ for (const [kind, label, handler] of [
       createElement(ReferencePicker, {
         config: {
           rows: [{ kind, id: `${parentId}/${kind}`, parentId, depth: 1 }],
-          selected: [],
+          value: [],
           onChange() {},
           [handler](id) {
             calls.push(id);
             return promise;
           },
         },
-        locale: 'en-US',
         onSelect() {},
       }),
     );

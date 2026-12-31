@@ -164,7 +164,8 @@ describe('layout gates', () => {
     )
     renderLayout()
     expect(await screen.findByText('unavailable.notEnabled.title')).toBeTruthy()
-    expect(screen.getByText(/"enabled":true/)).toBeTruthy()
+    // Local dev mode needs no management key.
+    expect(screen.getByText('{"gateway":{"enabled":true}}')).toBeTruthy()
     expect(screen.queryByText('tabs.overview')).toBeNull()
   })
 
@@ -214,6 +215,27 @@ describe('layout gates', () => {
     expect(screen.getByText('actions.retry')).toBeTruthy()
   })
 
+  it('explains a gateway without a management key instead of offering to unlock', async () => {
+    api.getAccess.mockResolvedValue({
+      managed: false,
+      can_write_objects: false,
+      can_import_vlm: false,
+      can_issue_for_others: true,
+      role: 'admin',
+      account_id: 'acme',
+      user_id: 'admin',
+      warnings: ['management_key_not_configured'],
+    })
+    renderLayout()
+    expect(
+      await screen.findByText('management.notConfiguredTitle'),
+    ).toBeTruthy()
+    expect(screen.getByText(/OPENVIKING_GATEWAY_MANAGEMENT_KEY=/)).toBeTruthy()
+    expect(
+      screen.queryByRole('button', { name: 'management.title' }),
+    ).toBeNull()
+  })
+
   it('shows other failures as an error with retry', async () => {
     api.getAccess.mockRejectedValue(new GatewayError('Network Error'))
     renderLayout()
@@ -224,19 +246,14 @@ describe('layout gates', () => {
 
   it('shows the gateway address and the tabs once the gateway answers', async () => {
     api.getConnectionInfo.mockResolvedValue({
-      base_url: 'https://gw.example.com/gateway',
+      base_url: 'https://gw.example.com/context',
       public_url_configured: true,
     })
     renderLayout()
     expect(
-      await screen.findByText('https://gw.example.com/gateway'),
+      await screen.findByText('https://gw.example.com/context'),
     ).toBeTruthy()
-    expect(
-      screen.getByRole('button', {
-        name: 'beta.label',
-        description: 'beta.hint',
-      }),
-    ).toBeTruthy()
+    expect(screen.getByText('renameNote')).toBeTruthy()
     for (const tab of [
       'overview',
       'upstreams',

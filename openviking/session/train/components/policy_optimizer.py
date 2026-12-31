@@ -30,6 +30,7 @@ from openviking.session.train.domain import (
 from openviking.session.train.interfaces import SemanticGradient
 from openviking.session.train.utils import experience_target_uri, first_uri, safe_int
 from openviking.telemetry import tracer
+from openviking.utils.model_aimd import model_admission_scope
 from openviking_cli.utils import get_logger
 
 logger = get_logger(__name__)
@@ -173,7 +174,8 @@ class PatchMergePolicyOptimizer:
         provider._isolation_handler = isolation_handler
 
         _seed_read_file_contents(provider, policy_set)
-        prefetch_messages = await provider.prefetch()
+        with model_admission_scope():
+            prefetch_messages = await provider.prefetch()
         provider.prefetch = _constant_prefetch(prefetch_messages)
         _log_merge_input(
             target="all",
@@ -192,7 +194,8 @@ class PatchMergePolicyOptimizer:
             max_iterations=1,
             thinking=self.thinking,
         )
-        operations, _ = await orchestrator.run()
+        with model_admission_scope():
+            operations, _ = await orchestrator.run()
         return operations
 
 
@@ -541,13 +544,13 @@ def _operations_to_plan_items(
             before_content=item.before_content,
             after_content=item.after_content,
             source_links_by_target=source_links_by_target,
-            replacement_source_uris=replacement_source_uris_by_target.get(item.target_uri or "", []),
+            replacement_source_uris=replacement_source_uris_by_target.get(
+                item.target_uri or "", []
+            ),
             include_all_sources=upsert_output_count == 1,
         )
         case_uris = {
-            case_uri
-            for key in source_keys
-            for case_uri in case_uris_by_source.get(key, [])
+            case_uri for key in source_keys for case_uri in case_uris_by_source.get(key, [])
         }
         item.links.extend(
             StoredLink(

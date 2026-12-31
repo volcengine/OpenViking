@@ -6,11 +6,6 @@ from openviking_cli.retrieve.types import TypedQuery
 from openviking_cli.session.user_id import UserIdentifier
 
 
-class FailingEmbedder:
-    async def embed_async(self, *_args, **_kwargs):
-        raise AssertionError("keywords search must not call the embedder")
-
-
 class FixedReranker:
     def rerank_batch(self, _query, documents):
         return [0.9] * len(documents)
@@ -46,7 +41,7 @@ def _ctx():
 @pytest.mark.asyncio
 async def test_keywords_quick_search_skips_embedding_and_uses_keyword_recall():
     storage = KeywordStorage()
-    retriever = HierarchicalRetriever(storage=storage, embedder=FailingEmbedder())
+    retriever = HierarchicalRetriever(storage=storage)
 
     result = await retriever.retrieve(
         TypedQuery("OAuth token", None, ""),
@@ -66,7 +61,7 @@ async def test_keywords_quick_search_skips_embedding_and_uses_keyword_recall():
 @pytest.mark.asyncio
 async def test_keywords_thinking_search_uses_global_keyword_recall_and_rerank():
     storage = KeywordStorage()
-    retriever = HierarchicalRetriever(storage=storage, embedder=FailingEmbedder())
+    retriever = HierarchicalRetriever(storage=storage)
     retriever._rerank_client = FixedReranker()
 
     result = await retriever.retrieve(

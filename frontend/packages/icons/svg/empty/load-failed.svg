@@ -1,0 +1,124 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="258" height="140" viewBox="0 0 258 140" fill="none">
+  <g
+    opacity=".36"
+    stroke="var(--ov-ui-color-border-2, var(--ov-ui-border-2-default, #e1e4f2))"
+    stroke-dasharray="2 2"
+    style="
+      mask-image: radial-gradient(
+        ellipse at center,
+        currentColor,
+        transparent 72%
+      );
+    "
+  >
+    <path
+      d="M0 28H258M0 56H258M0 84H258M0 112H258M37 0V140M75 0V140M117 0V140M159 0V140M199 0V140M235 0V140"
+    />
+  </g>
+  <g transform="translate(94.5 35)">
+    <path
+      d="M58.6924 39.1335V21.4727C58.6924 17.0544 55.1106 13.4727 50.6924 13.4727H10.0766C5.65837 13.4727 2.07664 17.0544 2.07664 21.4727V52.1365C2.07664 56.5548 5.65836 60.1365 10.0766 60.1365H49.1086"
+      stroke="currentColor"
+      stroke-width="1.5"
+      stroke-linecap="round"
+    />
+    <line
+      x1="3.18993"
+      y1="25.9425"
+      x2="57.9423"
+      y2="25.9425"
+      stroke="currentColor"
+      stroke-width="1.5"
+      stroke-linecap="round"
+    />
+    <line
+      x1="10.1406"
+      y1="33.3066"
+      x2="20.79"
+      y2="33.3066"
+      stroke="var(--ov-ui-color-empty-art-muted, var(--ov-ui-empty-art-muted-default, rgb(63 63 81 / 30%)))"
+      stroke-width="1.5"
+      stroke-linecap="round"
+    />
+    <line
+      x1="10.1406"
+      y1="47.6455"
+      x2="20.79"
+      y2="47.6455"
+      stroke="var(--ov-ui-color-empty-art-muted, var(--ov-ui-empty-art-muted-default, rgb(63 63 81 / 30%)))"
+      stroke-width="1.5"
+      stroke-linecap="round"
+    />
+    <line
+      x1="10.1406"
+      y1="40.4761"
+      x2="33.7803"
+      y2="40.4761"
+      stroke="var(--ov-ui-color-empty-art-muted, var(--ov-ui-empty-art-muted-default, rgb(63 63 81 / 30%)))"
+      stroke-width="1.5"
+      stroke-linecap="round"
+    />
+    <circle
+      cx="55.8696"
+      cy="50.8042"
+      r="11.2261"
+      stroke="currentColor"
+      stroke-width="1.5"
+      stroke-linecap="round"
+    />
+    <circle
+      cx="10.4639"
+      cy="19.7719"
+      r="1.07324"
+      fill="currentColor"
+      stroke="currentColor"
+      stroke-width="1.5"
+      stroke-linecap="round"
+    />
+    <circle
+      cx="17.3374"
+      cy="19.7719"
+      r="1.07324"
+      fill="currentColor"
+      stroke="currentColor"
+      stroke-width="1.5"
+      stroke-linecap="round"
+    />
+    <line
+      x1="56.0251"
+      y1="44.9054"
+      x2="56.0251"
+      y2="52.5664"
+      stroke="currentColor"
+      stroke-width="1.5"
+      stroke-linecap="round"
+    />
+    <circle
+      cx="56.0535"
+      cy="55.9308"
+      r="0.410645"
+      fill="currentColor"
+      stroke="currentColor"
+      stroke-width="1.5"
+      stroke-linecap="round"
+    />
+    <line
+      x1="62.4044"
+      y1="38.271"
+      x2="63.3825"
+      y2="34.9166"
+      stroke="currentColor"
+      stroke-width="1.5"
+      stroke-linecap="round"
+    />
+    <line
+      x1="64.61"
+      y1="40.208"
+      x2="67.6744"
+      y2="38.5292"
+      stroke="currentColor"
+      stroke-width="1.5"
+      stroke-linecap="round"
+    />
+  </g>
+</svg>

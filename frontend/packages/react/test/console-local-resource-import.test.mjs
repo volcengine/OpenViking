@@ -9,6 +9,10 @@ test('local add-resource opens the host upload page without picking a file or su
   await initI18n('en');
   const calls = [];
   let opened = 0;
+  const originalInputClick = window.HTMLInputElement.prototype.click;
+  window.HTMLInputElement.prototype.click = function () {
+    if (this.type === 'file') assert.fail('Opened the native file picker');
+  };
   const host = await mount(
     async (url, init) => {
       calls.push([new URL(url).pathname, JSON.parse(init.body)]);
@@ -18,10 +22,6 @@ test('local add-resource opens the host upload page without picking a file or su
       commandOptions: {
         onOpenLocalResourceImport: () => {
           opened++;
-        },
-        files: {
-          pickFile: async () => assert.fail('Opened the native file picker'),
-          download: () => {},
         },
       },
     },
@@ -57,6 +57,7 @@ test('local add-resource opens the host upload page without picking a file or su
     ]);
     assert.equal(opened, 2);
   } finally {
+    window.HTMLInputElement.prototype.click = originalInputClick;
     await host.dispose();
   }
 });
@@ -92,7 +93,7 @@ test('the add-resource quick action describes the local upload flow available in
     );
     assert.match(
       await actionTooltip(),
-      /Run the command by itself or with only a local path to open the Local upload page and choose files or folders/,
+      /Running the command directly or passing only a local path opens the "Local Upload" page, where you can select a file or folder/,
     );
     await host.execute('ov help');
     assert.match(

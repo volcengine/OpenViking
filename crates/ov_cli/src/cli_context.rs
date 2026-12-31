@@ -63,6 +63,11 @@ impl CliContext {
         self.verbose.unwrap_or(self.config.verbose)
     }
 
+    pub(crate) fn resolve_connection(mut self) -> crate::error::Result<Self> {
+        self.config = self.config.resolve_connection_env(self.sudo)?;
+        Ok(self)
+    }
+
     pub fn get_client(&self) -> client::HttpClient {
         self.get_client_with_timeout(None)
     }

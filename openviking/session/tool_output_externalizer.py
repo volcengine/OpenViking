@@ -23,6 +23,7 @@ It holds only the filesystem handle, session identity, and request context;
 the externalization config is passed per call so live config edits take effect.
 """
 
+import asyncio
 from typing import Any, Dict, List, Optional
 
 from openviking.message import Message
@@ -185,9 +186,6 @@ class ToolOutputExternalizer:
         self,
         part: ToolPart,
         cfg: ToolOutputExternalizationConfig,
-        *,
-        group_id: str,
-        group_original_chars: int,
     ) -> bool:
         """Rewrite read-back tool output as a source reference, not a new result."""
         if part.tool_name != "openviking_tool_result_read":
@@ -203,13 +201,13 @@ class ToolOutputExternalizer:
             return False
 
         output = part.tool_output or ""
-        preview_chars = max(cfg.min_preview_chars, cfg.preview_chars)
+        digest = sha256_text(output) if output else ""
         preview = make_preview(
             output,
-            preview_chars=preview_chars,
+            preview_chars=max(cfg.min_preview_chars, cfg.preview_chars),
             ref=source_ref,
             tool_name=part.tool_name,
-            sha256=sha256_text(output) if output else "",
+            sha256=digest,
             reason="source_read",
             original_chars=len(output),
             mime_type=part.tool_output_mime_type or "text/plain",
@@ -219,15 +217,12 @@ class ToolOutputExternalizer:
         part.tool_output_truncated = len(output) > len(preview)
         part.tool_output_original_chars = len(output)
         part.tool_output_preview_chars = len(preview)
-        part.tool_output_sha256 = sha256_text(output) if output else ""
+        part.tool_output_sha256 = digest
         part.tool_output_storage_uri = source_ref
         part.tool_output_source_ref = source_ref
         part.tool_output_source_offset = tool_input.get("offset")
         part.tool_output_source_limit = tool_input.get("limit")
-        part.tool_output_group_id = group_id
         part.tool_output_externalized_reason = "source_read"
-        part.tool_output_group_original_chars = group_original_chars
-        part.tool_output_group_budget_chars = cfg.assistant_turn_inline_budget_chars
         return True
 
     async def _externalize_tool_part(
@@ -238,16 +233,17 @@ class ToolOutputExternalizer:
         *,
         preview_chars: int,
         reason: str,
-        group_id: str,
-        group_original_chars: int,
-        synopsis: Optional[ToolResultSynopsis] = None,
+        synopsis: ToolResultSynopsis,
+        digest: str,
     ) -> None:
         store = self.tool_result_store()
         original_output = part.tool_output or ""
         if not store or not original_output:
             return
 
-        digest = sha256_text(original_output)
+        ref = ""
+        render_reason = reason
+        preview_synopsis = synopsis
         try:
             stored = await store.write(
                 content=original_output,
@@ -269,31 +265,21 @@ class ToolOutputExternalizer:
                     "Failed to externalize tool output",
                     details={"tool_id": part.tool_id, "error": error},
                 ) from exc
-            if cfg.failure_mode == "preview_only":
-                part.tool_output = make_preview(
-                    original_output,
-                    preview_chars=preview_chars,
-                    tool_name=part.tool_name,
-                    sha256=digest,
-                    reason=f"{reason}:externalization_failed",
-                    original_chars=len(original_output),
-                    mime_type=part.tool_output_mime_type or "text/plain",
-                )
-                part.tool_output_ref = ""
-                part.tool_output_truncated = True
-                part.tool_output_original_chars = len(original_output)
-                part.tool_output_preview_chars = len(part.tool_output)
-                part.tool_output_sha256 = digest
-                part.tool_output_externalized_reason = reason
-            return
+            if cfg.failure_mode != "preview_only":
+                return
+            render_reason = f"{reason}:externalization_failed"
+        else:
+            ref = stored.storage_uri
+            preview_synopsis = stored.synopsis
+            part.tool_output_storage_uri = ref
+            part.tool_output_mime_type = stored.metadata.get("mime_type", "text/plain")
 
-        ref = stored.storage_uri
         part.tool_output = render_preview_from_synopsis(
-            stored.synopsis,
+            preview_synopsis,
             ref=ref,
             tool_name=part.tool_name,
             sha256=digest,
-            reason=reason,
+            reason=render_reason,
             original_chars=len(original_output),
             preview_chars=min(len(original_output), max(preview_chars, 0)),
         )
@@ -302,12 +288,73 @@ class ToolOutputExternalizer:
         part.tool_output_original_chars = len(original_output)
         part.tool_output_preview_chars = len(part.tool_output)
         part.tool_output_sha256 = digest
-        part.tool_output_storage_uri = ref
-        part.tool_output_mime_type = stored.metadata.get("mime_type", "text/plain")
-        part.tool_output_group_id = group_id
         part.tool_output_externalized_reason = reason
-        part.tool_output_group_original_chars = group_original_chars
-        part.tool_output_group_budget_chars = cfg.assistant_turn_inline_budget_chars
+
+    def _plan_externalization(
+        self,
+        tool_parts: List[tuple[Message, ToolPart]],
+        group_id: str,
+        cfg: ToolOutputExternalizationConfig,
+    ) -> tuple[int, List[tuple[Message, ToolPart, str, ToolResultSynopsis, str]]]:
+        group_original_chars = sum(
+            int(p.tool_output_original_chars)
+            if p.tool_output_ref
+            and p.tool_output_truncated
+            and p.tool_output_original_chars is not None
+            else len(p.tool_output or "")
+            for _, p in tool_parts
+        )
+        candidates: List[int] = []
+        inline_chars = 0
+        for idx, (_msg, part) in enumerate(tool_parts):
+            part.tool_output_group_id = group_id
+            part.tool_output_group_original_chars = group_original_chars
+            part.tool_output_group_budget_chars = cfg.assistant_turn_inline_budget_chars
+            if not (
+                self._rewrite_source_read_tool_output(part, cfg)
+                or (part.tool_output_ref and part.tool_output_truncated)
+            ):
+                candidates.append(idx)
+            inline_chars += len(part.tool_output or "")
+
+        candidates.sort(key=lambda i: len(tool_parts[i][1].tool_output or ""), reverse=True)
+        min_selected = sum(
+            1 for i in candidates if len(tool_parts[i][1].tool_output or "") > cfg.threshold_chars
+        )
+        selected: List[tuple[int, str, ToolResultSynopsis, str]] = []
+
+        for idx in candidates:
+            part = tool_parts[idx][1]
+            content = part.tool_output or ""
+            over_threshold = len(content) > cfg.threshold_chars
+            if not over_threshold and inline_chars < cfg.assistant_turn_inline_budget_chars:
+                break
+            reason = "single_threshold" if over_threshold else "turn_budget"
+            preview_chars = self._effective_preview_chars(cfg, max(min_selected, len(selected) + 1))
+            synopsis = generate_tool_result_synopsis(
+                content,
+                preview_chars=preview_chars,
+                tool_name=part.tool_name,
+                mime_type=part.tool_output_mime_type or "text/plain",
+            )
+            digest = sha256_text(content)
+            rendered = render_preview_from_synopsis(
+                synopsis,
+                ref=f"{self._session_uri}/tool-results/{build_tool_result_id(part.tool_id, digest)}",
+                tool_name=part.tool_name,
+                sha256=digest,
+                reason=reason,
+                original_chars=len(content),
+                preview_chars=min(len(content), max(preview_chars, 0)),
+            )
+            if over_threshold or len(rendered) < len(content):
+                selected.append((idx, reason, synopsis, digest))
+                inline_chars += len(rendered) - len(content)
+
+        selected.sort(key=lambda item: item[0])
+        preview_chars = self._effective_preview_chars(cfg, len(selected))
+        planned = [(tool_parts[i][0], tool_parts[i][1], r, s, d) for i, r, s, d in selected]
+        return preview_chars, planned
 
     async def externalize_group(
         self,
@@ -316,7 +363,6 @@ class ToolOutputExternalizer:
     ) -> None:
         if not cfg.enabled:
             return
-
         tool_parts = [
             (msg, p)
             for msg in messages
@@ -325,120 +371,16 @@ class ToolOutputExternalizer:
         ]
         if not tool_parts:
             return
-
-        group_id = messages[0].id
-        group_original_chars = sum(
-            (
-                int(p.tool_output_original_chars)
-                if p.tool_output_ref
-                and p.tool_output_truncated
-                and p.tool_output_original_chars is not None
-                else len(p.tool_output or "")
-            )
-            for _, p in tool_parts
+        preview_chars, planned = await asyncio.to_thread(
+            self._plan_externalization, tool_parts, messages[0].id, cfg
         )
-        normal_indices: List[int] = []
-        selected: set[int] = set()
-        externalized_preview_cache: Dict[tuple[int, int, str], tuple[ToolResultSynopsis, int]] = {}
-
-        for idx, (_msg, part) in enumerate(tool_parts):
-            part.tool_output_group_id = group_id
-            part.tool_output_group_original_chars = group_original_chars
-            part.tool_output_group_budget_chars = cfg.assistant_turn_inline_budget_chars
-            if self._rewrite_source_read_tool_output(
-                part,
-                cfg,
-                group_id=group_id,
-                group_original_chars=group_original_chars,
-            ):
-                continue
-            if part.tool_output_ref and part.tool_output_truncated:
-                continue
-            normal_indices.append(idx)
-            if len(part.tool_output or "") > cfg.threshold_chars:
-                selected.add(idx)
-
-        def prepared_externalized_preview(
-            idx: int, part: ToolPart, preview_chars: int
-        ) -> tuple[ToolResultSynopsis, int]:
-            content = part.tool_output or ""
-            reason = "single_threshold" if len(content) > cfg.threshold_chars else "turn_budget"
-            cache_key = (idx, preview_chars, reason)
-            cached = externalized_preview_cache.get(cache_key)
-            if cached is not None:
-                return cached
-
-            synopsis = generate_tool_result_synopsis(
-                content,
-                preview_chars=preview_chars,
-                tool_name=part.tool_name,
-                mime_type=part.tool_output_mime_type or "text/plain",
-            )
-            digest = sha256_text(content)
-            ref = f"{self._session_uri}/tool-results/{build_tool_result_id(part.tool_id, digest)}"
-            rendered = render_preview_from_synopsis(
-                synopsis,
-                ref=ref,
-                tool_name=part.tool_name,
-                sha256=digest,
-                reason=reason,
-                original_chars=len(content),
-                preview_chars=min(len(content), max(preview_chars, 0)),
-            )
-            prepared = (synopsis, len(rendered))
-            externalized_preview_cache[cache_key] = prepared
-            return prepared
-
-        def projected_inline_chars(selected_indices: set[int]) -> int:
-            preview_chars = self._effective_preview_chars(cfg, len(selected_indices))
-            total = 0
-            for idx, (_, part) in enumerate(tool_parts):
-                output_len = len(part.tool_output or "")
-                if idx in selected_indices:
-                    _synopsis, rendered_len = prepared_externalized_preview(
-                        idx, part, preview_chars
-                    )
-                    total += rendered_len
-                else:
-                    total += output_len
-            return total
-
-        remaining = sorted(
-            [idx for idx in normal_indices if idx not in selected],
-            key=lambda idx: len(tool_parts[idx][1].tool_output or ""),
-            reverse=True,
-        )
-        while (
-            projected_inline_chars(selected) >= cfg.assistant_turn_inline_budget_chars and remaining
-        ):
-            baseline = projected_inline_chars(selected)
-            chosen_pos = None
-            for pos, idx in enumerate(remaining):
-                candidate = set(selected)
-                candidate.add(idx)
-                if projected_inline_chars(candidate) < baseline:
-                    chosen_pos = pos
-                    break
-            if chosen_pos is None:
-                break
-            selected.add(remaining.pop(chosen_pos))
-
-        preview_chars = self._effective_preview_chars(cfg, len(selected))
-        for idx in sorted(selected):
-            msg, part = tool_parts[idx]
-            reason = (
-                "single_threshold"
-                if len(part.tool_output or "") > cfg.threshold_chars
-                else "turn_budget"
-            )
-            synopsis, _rendered_len = prepared_externalized_preview(idx, part, preview_chars)
+        for msg, part, reason, synopsis, digest in planned:
             await self._externalize_tool_part(
                 msg,
                 part,
                 cfg,
                 preview_chars=preview_chars,
                 reason=reason,
-                group_id=group_id,
-                group_original_chars=group_original_chars,
                 synopsis=synopsis,
+                digest=digest,
             )

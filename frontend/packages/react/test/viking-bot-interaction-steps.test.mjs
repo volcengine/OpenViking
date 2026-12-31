@@ -30,7 +30,7 @@ const request = {
       kind: 'choice',
       question: 'Target',
       options: [{ value: 'wiki', label: 'Wiki' }],
-      allowCustomInput: true,
+      customOption: true,
     },
     { kind: 'text', question: 'Name', multiline: false },
   ],
@@ -159,12 +159,14 @@ test('custom questions can advance and go back while other steps retain drafts',
       request: {
         kind: 'steps',
         steps: [
-          { kind: 'text', initialValue: 'A', multiline: false },
+          { kind: 'text', defaultValue: 'A', multiline: false },
           {
             kind: 'custom',
-            render: (value) => {
-              context = value;
-              return 'Custom question';
+            slots: {
+              content: (value) => {
+                context = value;
+                return 'Custom question';
+              },
             },
           },
         ],

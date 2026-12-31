@@ -3,7 +3,7 @@ import test from 'node:test';
 import { act, createElement } from 'react';
 
 import { mount } from './helpers/module-dom.mjs';
-import { VikingBotSessionActions } from '@openviking/react/components/viking-bot';
+import { VikingBotSessionActions } from './helpers/internal-hooks.mjs';
 import { sizePopup } from './helpers/popup-dom.mjs';
 
 test('session history retains the full trigger geometry and session actions expose a tooltip', async () => {
@@ -12,7 +12,7 @@ test('session history retains the full trigger geometry and session actions expo
       'div',
       { style: { overflowX: 'auto' } },
       createElement(VikingBotSessionActions, {
-        sessions: { items: [], onSelect() {}, onNew() {} },
+        sessions: { items: [], onActiveChange() {}, onNew() {} },
       }),
     ),
   );

@@ -27,15 +27,15 @@ for (const target of ['first', 'second'])
         yield { type: 'complete', text: 'answer' };
       },
     };
-    function Host({ currentId }) {
+    function Host({ activeKey }) {
       view = useConversation(
         {
           chatOptions: { service },
           conversation: {
             sessions: {
               items: [],
-              currentId,
-              onSelect: (id) => selections.push(id),
+              activeKey,
+              onActiveChange: (id) => selections.push(id),
               onNew() {},
             },
           },
@@ -45,7 +45,7 @@ for (const target of ['first', 'second'])
       return null;
     }
     const render = (id) =>
-      createElement(StrictMode, null, createElement(Host, { currentId: id }));
+      createElement(StrictMode, null, createElement(Host, { activeKey: id }));
     const root = createRoot(document.createElement('div'));
     try {
       await act(async () => {
@@ -55,7 +55,7 @@ for (const target of ['first', 'second'])
       const initialLoads = loads.length;
       assert.deepEqual(selections, []);
       await act(async () => {
-        view.sessions.onSelect(target);
+        view.sessions.onActiveChange(target);
         await tick();
       });
       assert.deepEqual(selections, [target]);
@@ -67,7 +67,7 @@ for (const target of ['first', 'second'])
       assert.deepEqual(selections, [target]);
       assert.equal(loads.length, initialLoads + 1);
       await act(async () => {
-        view.sessions.onSelect(target);
+        view.sessions.onActiveChange(target);
         await tick();
       });
       assert.deepEqual(selections, [target, target]);

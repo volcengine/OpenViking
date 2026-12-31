@@ -4,7 +4,7 @@ import { useAnalytics } from './context.js';
 import { observeExposure } from './observe-exposure.js';
 import type { Params, ShowKey } from './reporter.js';
 
-/** Callback refs install observers only on committed DOM, with React 18/19 cleanup. */
+/** Callback refs install observers only on committed DOM, with React 19 cleanup. */
 export function useExposure<K extends ShowKey>(
   key: K,
   identity: unknown = key,
@@ -33,7 +33,7 @@ export function useExposure<K extends ShowKey>(
       if (previous.current.shown) return;
       cleanup.current = observeExposure(element, () => {
         previous.current.shown = true;
-        analytics.emit(key, params ?? (() => ({}) as Params<K>));
+        analytics.emit(key, params ?? (() => ({})));
       });
     },
     [analytics, key, identity, params, active],

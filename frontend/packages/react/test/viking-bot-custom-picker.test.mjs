@@ -19,7 +19,7 @@ test('HITL delegates the custom picker to the host and ignores stale selections'
       request: {
         kind: 'choice',
         options: [],
-        allowCustomInput: {
+        customOption: {
           onOpen: (next) => {
             context = next;
           },
@@ -66,7 +66,7 @@ test('creating a custom directory notifies the host about the confirmed URI', as
       request: {
         kind: 'choice',
         options: [],
-        allowCustomInput: {
+        customOption: {
           directoryPicker: {
             rows: [
               {

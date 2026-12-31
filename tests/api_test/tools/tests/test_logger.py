@@ -182,6 +182,92 @@ def test_safe_log_filter_omits_unknown_fields_and_exception_text():
     assert not hasattr(record, "peer_id") and not hasattr(record, "api_key")
     assert not hasattr(record, "content") and not hasattr(record, "total")
 
+    import errno as errno_module
+    import sys
+
+    try:
+        try:
+            raise PermissionError(errno_module.EACCES, secret)
+        except PermissionError as inner:
+            raise RuntimeError(secret) from inner
+    except RuntimeError:
+        chained_exc_info = sys.exc_info()
+
+    err_record = logging.LogRecord(
+        "openviking.server.app", logging.ERROR, __file__, 1, "startup failed", (), chained_exc_info
+    )
+    _SafeLogRecordFilter().filter(err_record)
+    err_line = CommonLogFormatter().format(err_record)
+    assert 'error_type="RuntimeError"' in err_line
+    assert 'error_cause="PermissionError"' in err_line
+    assert 'error_code="EACCES"' in err_line
+    assert "error_stack=" in err_line
+    assert secret not in err_line
+    assert __file__ not in err_line
+
+    warn_record = logging.LogRecord(
+        "openviking.server.app", logging.WARNING, __file__, 1, "degraded", (), chained_exc_info
+    )
+    _SafeLogRecordFilter().filter(warn_record)
+    assert not hasattr(warn_record, "error_stack")
+
+    traceback_cases = [
+        (
+            "Traceback (most recent call last):\n"
+            f'  File "/host/{secret}/site-packages/starlette/routing.py", line 732, in lifespan\n'
+            f'    raise ConnectionRefusedError("{secret}")\n'
+            f"ConnectionRefusedError: {secret}\n\n"
+            "The above exception was the direct cause of the following exception:\n\n"
+            "Traceback (most recent call last):\n"
+            f'  File "/host/{secret}/openviking/server/runtime.py", line 97, in start\n'
+            f'    raise RuntimeError("{secret}")\n'
+            f"RuntimeError: {secret}\n",
+            "RuntimeError",
+            "ConnectionRefusedError",
+            "openviking/server/runtime.py:97:start",
+        ),
+        (
+            "Traceback (most recent call last):\n"
+            f'  File "/host/{secret}/site-packages/uvicorn/lifespan/on.py", line 86, in main\n'
+            "    await app()\n"
+            f'  File "/host/{secret}/private_entry.py", line 42, in load\n'
+            "    validate()\n"
+            "pydantic_core._pydantic_core.ValidationError: 1 validation error for ServerConfig\n"
+            "root_api_key\n"
+            f"  Field required [input_value={secret}]\n",
+            "ValidationError",
+            None,
+            "uvicorn/lifespan/on.py:86:main->path:",
+        ),
+        (
+            "  + Exception Group Traceback (most recent call last):\n"
+            f'  |   File "/host/{secret}/openviking/server/mcp_endpoint.py", line 8, in run\n'
+            "  | ExceptionGroup: unhandled errors in a TaskGroup (1 sub-exception)\n"
+            "  +-+---------------- 1 ----------------\n"
+            "    | Traceback (most recent call last):\n"
+            f'    |   File "/host/{secret}/openviking/server/runtime.py", line 12, in start\n'
+            f"    | PermissionError: {secret}\n"
+            "    +------------------------------------\n",
+            "PermissionError",
+            "ExceptionGroup",
+            "openviking/server/runtime.py:12:start",
+        ),
+    ]
+    for raw_tb, expected_error_type, expected_cause, expected_stack_prefix in traceback_cases:
+        uvicorn_record = logging.LogRecord(
+            "uvicorn.error", logging.ERROR, __file__, 1, raw_tb, (), None
+        )
+        _SafeLogRecordFilter().filter(uvicorn_record)
+        uvicorn_line = CommonLogFormatter().format(uvicorn_record)
+        assert 'message="asgi runtime failed"' in uvicorn_line
+        assert 'error_code="ASGI_RUNTIME_FAILED"' in uvicorn_line
+        assert f'error_type="{expected_error_type}"' in uvicorn_line
+        if expected_cause is not None:
+            assert f'error_cause="{expected_cause}"' in uvicorn_line
+        assert f'error_stack="{expected_stack_prefix}' in uvicorn_line
+        assert secret not in uvicorn_line
+        assert "/host/" not in uvicorn_line
+
 
 def test_server_root_configuration_is_idempotent_and_sdk_preserves_host(tmp_path):
     import subprocess
@@ -285,7 +371,11 @@ def test_otel_destination_filters_fields_thresholds_and_duplicate_propagation(tm
 
 
 def test_log_field_transformations_omit_private_fields_and_hash_paths():
-    from openviking.observability.log_safety import safe_log_fields, safe_uri_for_log
+    from openviking.observability.log_safety import (
+        safe_frame_path_for_log,
+        safe_log_fields,
+        safe_uri_for_log,
+    )
 
     uri = "viking://user/alice/peers/private-peer/private-content.md"
     safe = safe_log_fields(
@@ -295,12 +385,30 @@ def test_log_field_transformations_omit_private_fields_and_hash_paths():
             "target_id": uri,
             "peer_id": "private-peer",
             "content": "private-content",
+            "error_stack": "openviking/server/app.py:249:lifespan->openviking/server/runtime.py:97:start",
         }
     )
     assert "source_ip" not in safe and "user_agent" not in safe
     assert safe["target_id"].startswith("viking://user/alice/hash/")
     assert safe_uri_for_log(safe["target_id"]) == safe["target_id"]
+    assert safe["error_stack"] == (
+        "openviking/server/app.py:249:lifespan->openviking/server/runtime.py:97:start"
+    )
     assert "private-peer" not in str(safe) and "private-content" not in str(safe)
+    assert (
+        safe_frame_path_for_log("/Users/alice/workspace/OpenViking/openviking/server/app.py")
+        == "openviking/server/app.py"
+    )
+    assert (
+        safe_frame_path_for_log("/app/.venv/lib/python3.13/site-packages/starlette/routing.py")
+        == "starlette/routing.py"
+    )
+    assert (
+        safe_frame_path_for_log("/usr/local/lib/python3.13/asyncio/runners.py")
+        == "asyncio/runners.py"
+    )
+    private_frame = safe_frame_path_for_log("/home/alice/secret_project/run.py")
+    assert private_frame.startswith("path:") and "alice" not in private_frame
 
 
 def test_cpp_public_logging_uses_common_default(tmp_path):

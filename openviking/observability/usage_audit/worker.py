@@ -33,6 +33,9 @@ class UsageAuditWorker:
         self._queue: asyncio.Queue[ObservabilityEvent] | None = None
         self._loop: asyncio.AbstractEventLoop | None = None
         self._task: asyncio.Task | None = None
+        self._wake: asyncio.Event | None = None
+        self._flush_waiters = 0
+        self._pending_batch_len = 0
         self._current_batch: list[ObservabilityEvent] | None = None
         self._closed = False
         self.dropped_count = 0
@@ -44,6 +47,9 @@ class UsageAuditWorker:
             return
         self._loop = asyncio.get_running_loop()
         self._queue = asyncio.Queue(maxsize=self._queue_size)
+        self._wake = asyncio.Event()
+        self._flush_waiters = 0
+        self._pending_batch_len = 0
         self._closed = False
         self._task = asyncio.create_task(self._run(), name="openviking-usage-audit-worker")
 
@@ -75,6 +81,11 @@ class UsageAuditWorker:
             return
         try:
             queue.put_nowait(event)
+            if (
+                self._pending_batch_len + queue.qsize() >= self._batch_size
+                and self._wake is not None
+            ):
+                self._wake.set()
         except asyncio.QueueFull:
             self.dropped_count += 1
 
@@ -82,17 +93,40 @@ class UsageAuditWorker:
         while not self._closed:
             batch: list[ObservabilityEvent] = []
             try:
-                assert self._queue is not None
+                assert self._queue is not None and self._wake is not None
                 event = await asyncio.wait_for(
                     self._queue.get(),
                     timeout=self._flush_interval_seconds,
                 )
                 batch.append(event)
-                while len(batch) < self._batch_size:
-                    try:
-                        batch.append(self._queue.get_nowait())
-                    except asyncio.QueueEmpty:
+                for attempt in range(2):
+                    while len(batch) < self._batch_size:
+                        try:
+                            batch.append(self._queue.get_nowait())
+                        except asyncio.QueueEmpty:
+                            break
+                    if (
+                        attempt == 1
+                        or len(batch) >= self._batch_size
+                        or self._closed
+                        or self._flush_waiters
+                    ):
                         break
+                    self._wake.clear()
+                    self._pending_batch_len = len(batch)
+                    try:
+                        if (
+                            self._pending_batch_len + self._queue.qsize() >= self._batch_size
+                            or self._closed
+                            or self._flush_waiters
+                        ):
+                            continue
+                        with suppress(asyncio.TimeoutError):
+                            await asyncio.wait_for(
+                                self._wake.wait(), timeout=self._flush_interval_seconds
+                            )
+                    finally:
+                        self._pending_batch_len = 0
             except asyncio.TimeoutError:
                 continue
             except asyncio.CancelledError:
@@ -135,11 +169,21 @@ class UsageAuditWorker:
         """Wait until every event already accepted by this worker is handled."""
         if self._queue is None or self._task is None or self._closed:
             raise RuntimeError("Usage/Audit worker is not running")
-        await self._queue.join()
+        self._flush_waiters += 1
+        if self._wake is not None:
+            self._wake.set()
+        try:
+            await self._queue.join()
+        finally:
+            self._flush_waiters -= 1
+            if self._flush_waiters == 0 and not self._closed and self._wake is not None:
+                self._wake.clear()
 
     async def close(self, *, timeout_seconds: float = 3.0) -> None:
         """Stop the worker and flush remaining queued events."""
         self._closed = True
+        if self._wake is not None:
+            self._wake.set()
         task = self._task
         if task is not None:
             try:

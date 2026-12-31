@@ -1,17 +1,10 @@
+import { getStackLabels } from '../../../shared/primitives/notification/built-in-labels.js';
 import { i18next } from '../../../i18n/instance.js';
 import { localizedCopy } from '../../../shared/localized-copy.js';
 
 export const getTaskNoticeCopy = localizedCopy(() => ({
   taskNotice: {
-    moreNotices: i18next.t(
-      'console_task_notice_more_notices',
-      '{count} 个更多通知',
-    ),
-    closeNotification: i18next.t(
-      'console_task_notice_close_notification',
-      '关闭通知',
-    ),
-    collapseAll: i18next.t('console_task_notice_collapse_all', '收起'),
+    ...getStackLabels(),
     runningTitle: i18next.t('console_task_notice_running_title', '任务执行中'),
     completed: i18next.t('console_task_notice_completed', '任务完成'),
     completedHint: i18next.t(
