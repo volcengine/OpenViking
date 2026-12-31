@@ -29,11 +29,13 @@ function methods(models: ModelControl): Record<string, Method> {
   return {
     'session/open': (session, params) => session.open(params.sessionId, modelSelection(params)),
     'session/resume': (session, params) => session.resume(params.sessionId, modelSelection(params)),
+    'session/fork': (session, params) => session.fork(params.sessionId, params.sourceSessionId, modelSelection(params), params.maxBytes),
     'session/steer': (session, params) => session.steer(params.contentBlocks, params.sessionId),
     'session/cancel': (session, params) => session.cancel(params.keepInbox, params.sessionId),
     'session/wait': (session, params) => session.wait(params.sessionId),
     'session/check-inputs': async (session) => ({ delivered: await session.checkInputs() }),
     'session/compact': (session) => session.compact(),
+    'session/transcript': (session, params) => session.transcript(params.maxBytes),
     'superagent/session/model/select': (session, params) => models.selectModel(session.agent(params.sessionId), params),
     'superagent/llm/models': (_session, params) => models.models(params),
     'superagent/llm/model/info': (_session, params) => models.modelInfo(params),

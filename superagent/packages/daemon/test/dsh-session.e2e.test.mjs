@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 // What a DSH session does like every other runtime's: the router's tool budget,
-// task inputs that join a running turn, and what subagents cost. A real dsh against a scripted model.
+// task inputs that join a running turn, a follow-up that starts from a copy of
+// the task it follows, a transcript another runtime can read, and what
+// subagents cost. A real dsh against a scripted model.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -12,6 +14,7 @@ import { closeDshHost, dshHost } from '../src/dsh-host/manager.mjs';
 import { localSocketPath, spawn } from '../src/platform/index.mjs';
 import { RouterToolBudget } from '../src/router-tool-budget.mjs';
 import { WorkerExecutor } from '../src/worker-executor.mjs';
+import { recentTranscript } from '../src/worker-transcript.mjs';
 import { connectDshSession } from './dsh-session-client.mjs';
 import { startFakeProvider } from './fake-provider.mjs';
 import { cleanupLiveDshRoot, hermeticDshEnv, prepareLiveDshRoot, realDshAvailability } from './real-dsh.mjs';
@@ -146,6 +149,44 @@ test('task inputs join the running turn when the daemon says so, and otherwise b
   assert.equal((await start('t2', 'quick work').done).error, null);
   assert.equal(posts().length, 4);
   assert.match(said(posts()[3].body), /\[task input\] a late line/);
+});
+
+test('a task that follows a DSH task starts from a copy of its session, and leaves the original as it was', live, async t => {
+  const { config, start, posts, host } = await fixture(t, { provider: { reply: 'worked' } });
+  const parentId = '11111111-1111-4111-8111-111111111111';
+  const childId = '22222222-2222-4222-8222-222222222222';
+  const parent = await start('t1', 'PARENT_MARKER', { task: { session_id: parentId } }).done;
+  assert.equal(parent.error, null);
+  assert.equal(parent.nativeSession, parentId, 'the task\'s own session id');
+  const fork = { taskId: 't1', runtime: 'dsh', sessionId: parentId };
+  const child = await start('t2', 'CHILD_MARKER', { task: { session_id: childId }, fork }).done;
+  assert.equal(child.error, null);
+  assert.equal(child.nativeSession, childId);
+  assert.match(said(posts().at(-1).body), /PARENT_MARKER.*CHILD_MARKER/);
+  assert.equal(child.usage.outputTokens, parent.usage.outputTokens, 'the copied turns are not this task\'s cost');
+
+  // Both can go on, each in its own session: the copy was released with its
+  // connection, and the host is still the same.
+  const { child: process } = host.host;
+  const again = await start('t2', 'CHILD_AGAIN', { task: { native_session: childId } }).done;
+  assert.equal(again.error, null);
+  assert.match(said(posts().at(-1).body), /PARENT_MARKER.*CHILD_MARKER.*CHILD_AGAIN/);
+  await start('t1', 'PARENT_AGAIN', { task: { native_session: parentId } }).done;
+  assert.doesNotMatch(said(posts().at(-1).body), /CHILD_MARKER/);
+  assert.equal(host.host.child, process);
+
+  // A source that is gone is no reason to fail: the brief carries its summary.
+  const lost = await start('t3', 'ALONE', { task: { session_id: '33333333-3333-4333-8333-333333333333' },
+    fork: { taskId: 't1', runtime: 'dsh', sessionId: 'missing' } }).done;
+  assert.equal(lost.error, null);
+  assert.doesNotMatch(said(posts().at(-1).body), /PARENT_MARKER/);
+
+  // What another runtime would read of it.
+  const { transcriptFile } = new WorkerExecutor({ config, logger });
+  const file = transcriptFile.call({ config }, 'dsh', 't2', childId);
+  assert.ok(file && fs.statSync(file).size > 0);
+  assert.deepEqual(recentTranscript(file, 'dsh'), ['PARENT_MARKER', 'worked', 'CHILD_MARKER', 'worked', 'CHILD_AGAIN', 'worked']
+    .map((text, index) => (index % 2 === 0 ? { role: 'input', text: `${text} (…)` } : { role: 'worker', text })));
 });
 
 test('a session whose data DSH no longer has is lost, so the task starts again from its record', live, async t => {

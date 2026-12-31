@@ -12,11 +12,12 @@ import { ActionClient } from './action-client.ts';
 import type { DshModules } from './dsh-modules.ts';
 import { routerToolDenial } from './guards.ts';
 import { presetId, ROUTER_TOOLS, WORKER_TOOLS } from './presets.ts';
-import { eventUsage, invalid, ProtocolError, requireService, sessionLost, translateEvent } from './protocol.ts';
-import type { HostEvent } from './protocol.ts';
+import { eventUsage, invalid, ProtocolError, requireService, sessionLost, transcriptEntries, translateEvent } from './protocol.ts';
+import type { HostEvent, TranscriptEntry } from './protocol.ts';
 import type { AgentHandle, DshAgent, ModelSelection, SessionEvent, SessionSpec } from './types.ts';
 
 const sessionExists = () => new ProtocolError(-32603, 'Session identity already exists', { code: 'SESSION_EXISTS' });
+const TRANSCRIPT_MAX_BYTES = 2 * 1024 * 1024;
 
 // What a stored session was made for. Only the same owner, tools, directory and
 // policy continue it. `role` names the tools, as in the files written so far.
@@ -132,6 +133,42 @@ export class HostedSession {
         } });
       } catch (error: any) {
         throw error?.name === 'SessionPersistenceNotFoundError' ? sessionLost(error.message) : error;
+      }
+    }, selection);
+  }
+
+  // A new session that starts from a copy of another one's completed turns.
+  // These are the calls SessionController.forkSession makes; it keeps the
+  // child's handle to itself, so a session it forks could not be released, or
+  // resumed later, while this host lives.
+  async fork(id: string, sourceId: string, selection: ModelSelection, maxBytes = Infinity): Promise<void> {
+    const { ctx } = this.host;
+    const unavailable = (why: string) => new ProtocolError(-32603, `session "${sourceId}" ${why}`, { code: 'FORK_UNAVAILABLE' });
+    const source = this.host.binding(sourceId);
+    const own = bindingOf(this.spec);
+    if (source.role !== own.role || source.policy !== own.policy) throw unavailable('has another role or policy');
+    await this.enter(id, async (setup) => {
+      const observed = await requireService(ctx, 'sessionQuery')
+        .observeSession(sourceId, { signal: this.abort.signal, projectionMode: 'none' });
+      try {
+        // A cold read closes an interrupted turn in memory; only what is stored
+        // can be forked.
+        const events: SessionEvent[] = await observed.data.readEvents(0, observed.persistedEventCount ?? observed.cursor + 1);
+        const cut = events.findLast((event) => event.type === 'turn/end');
+        if (!cut) throw unavailable('has no completed turn to fork from');
+        let bytes = 0;
+        for (const event of events) {
+          bytes += Buffer.byteLength(JSON.stringify(event));
+          if (bytes > maxBytes) throw unavailable('is too large to fork');
+        }
+        return await this.bound(id, async () => {
+          const child = await observed.data.fork(id, {
+            at: cut.seq, signal: this.abort.signal, meta: { cwd: this.spec.cwd, agentPreset: presetId(this.spec.preset) },
+          });
+          return ctx.agents.createFromData(child, { agentOptions: selection, setup });
+        });
+      } finally {
+        observed[Symbol.dispose]();
       }
     }, selection);
   }
@@ -305,6 +342,27 @@ export class HostedSession {
     const execution = await requireService(this.host.ctx, 'commands').execute(agent, '/compact', [], this.abort.signal);
     if (!execution) throw new ProtocolError(-32601, 'this session has no /compact command');
     return { ok: execution.result.kind === 'success', message: String(execution.result.text ?? '') };
+  }
+
+  // The last of what was said, oldest first, within `maxBytes`.
+  async transcript(maxBytes = TRANSCRIPT_MAX_BYTES): Promise<{ entries: TranscriptEntry[] }> {
+    const { id } = this.agent();
+    const observed = await requireService(this.host.ctx, 'sessionQuery')
+      .observeSession(id, { signal: this.abort.signal, projectionMode: 'none' });
+    try {
+      const events: SessionEvent[] = await observed.data.readEvents();
+      const entries: TranscriptEntry[] = [];
+      let bytes = 0;
+      for (let index = events.length - 1; index >= 0; index -= 1) {
+        const batch = transcriptEntries(events[index]);
+        bytes += batch.length === 0 ? 0 : Buffer.byteLength(JSON.stringify(batch));
+        if (bytes > Math.min(maxBytes, TRANSCRIPT_MAX_BYTES)) break;
+        entries.push(...batch.reverse());
+      }
+      return { entries: entries.reverse() };
+    } finally {
+      observed[Symbol.dispose]();
+    }
   }
 
   // ---- what DSH reports ------------------------------------------------------

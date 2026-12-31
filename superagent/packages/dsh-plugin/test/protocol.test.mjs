@@ -12,7 +12,7 @@ import {
 import { ModelControl } from '../src/control.ts';
 import { MAX_FRAME_BYTES } from '../src/framer.ts';
 import { pipeMethods, servePipe } from '../src/pipe.ts';
-import { errorFrame, NOT_READY_CODE, PROTOCOL_ID, PROTOCOL_VERSION, translateEvent } from '../src/protocol.ts';
+import { errorFrame, NOT_READY_CODE, PROTOCOL_ID, PROTOCOL_VERSION, transcriptEntries, translateEvent } from '../src/protocol.ts';
 
 // A client of the pipe: ask() answers with the whole reply frame.
 function pipe(t, { services = {}, host = {} } = {}) {
@@ -178,4 +178,14 @@ test('DSH events become the protocol\'s own', () => {
   assert.deepEqual(translate('turn/end', { reason: { kind: 'error', error: { message: 'slow down', code: 'RATE_LIMIT', status: 429 } } }),
     [{ type: 'end', reason: { kind: 'error', message: 'slow down', code: 'RATE_LIMIT', status: 429 } }]);
   assert.deepEqual(translate('something/new', {}), []);
+});
+
+test('a transcript is what was said and done, without what DSH adds or tools answer', () => {
+  const entries = (type, data) => transcriptEntries({ type, seq: 0, data });
+  const content = [{ type: 'text', text: ' hello ' }];
+  assert.deepEqual(entries('user/message', { source: { kind: 'user' }, content }), [{ role: 'input', text: 'hello' }]);
+  assert.deepEqual(entries('user/message', { source: { kind: 'runtime-context' }, content }), []);
+  assert.deepEqual(entries('assistant/message', { message: { content: [{ type: 'reasoning', text: 'hm' }, ...content] } }), [{ role: 'worker', text: 'hello' }]);
+  assert.deepEqual(entries('tool/call', { name: 'bash', arguments: '{"command":"ls"}' }), [{ role: 'tool', name: 'bash', args: { command: 'ls' } }]);
+  assert.deepEqual(entries('tool/result', { message: { content } }), []);
 });

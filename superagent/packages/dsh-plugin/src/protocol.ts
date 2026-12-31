@@ -191,3 +191,19 @@ export function translateEvent(event: SessionEvent): HostEvent[] {
       return [];
   }
 }
+
+export interface TranscriptEntry { role: 'input' | 'worker' | 'tool'; text?: string; name?: string; args?: unknown }
+
+/** What was said in a session, without tool output, reasoning or DSH's own context messages. */
+export function transcriptEntries({ type, data = {} }: SessionEvent): TranscriptEntry[] {
+  if (type === 'user/message') {
+    const text = data.source?.kind === 'user' ? textBlocks(data.content).trim() : '';
+    return text ? [{ role: 'input', text }] : [];
+  }
+  if (type === 'assistant/message') {
+    const text = textBlocks(data.message?.content).trim();
+    return text ? [{ role: 'worker', text }] : [];
+  }
+  if (type === 'tool/call') return [{ role: 'tool', name: data.name, args: parsedInput(data.arguments) }];
+  return [];
+}

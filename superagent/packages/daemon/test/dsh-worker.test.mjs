@@ -12,6 +12,7 @@ import test from 'node:test';
 import { closeDshHost, dshHost } from '../src/dsh-host/manager.mjs';
 import { DSH_HOST_PROTOCOL, DSH_HOST_PROTOCOL_VERSION, DSH_SESSION_METHODS } from '../src/dsh-runtime.mjs';
 import { WORKER_RUNTIMES, WorkerExecutor } from '../src/worker-executor.mjs';
+import { recentTranscript } from '../src/worker-transcript.mjs';
 
 const failure = (message, code) => ({ error: { code: -32603, message, data: { code } } });
 
@@ -35,7 +36,8 @@ function fixture(t, answer = () => undefined) {
         calls.push([method, params]);
         if (params.sessionId) id = params.sessionId;
         const reply = await answer(method, params, { emit, end: () => client.destroy(new Error('disconnected')) })
-          ?? (method === 'session/bind' ? { protocol: DSH_HOST_PROTOCOL, version: DSH_HOST_PROTOCOL_VERSION, methods: DSH_SESSION_METHODS } : {});
+          ?? (method === 'session/bind' ? { protocol: DSH_HOST_PROTOCOL, version: DSH_HOST_PROTOCOL_VERSION, methods: DSH_SESSION_METHODS }
+            : method === 'session/transcript' ? { entries: [{ role: 'input', text: 'do it' }, { role: 'tool', name: 'bash', args: { command: 'ls' } }, { role: 'worker', text: 'done' }] } : {});
         send({ id: request, ...(reply.error ? reply : { result: reply }) });
       }
     });
@@ -58,7 +60,7 @@ const completes = (method, _params, { emit }) => {
   emit('end', { reason: { kind: 'completed' } });
 };
 
-test('a turn opens the task\'s session, reports its last words and all it cost', async (t) => {
+test('a turn opens the task\'s session, reports its last words and all it cost, and keeps what was said', async (t) => {
   const { executor, start, specs, calls, methods, sessions } = fixture(t, completes);
   assert.ok(WORKER_RUNTIMES.includes('dsh'));
   const result = await start().done;
@@ -67,8 +69,13 @@ test('a turn opens the task\'s session, reports its last words and all it cost',
   assert.deepEqual(sessions, ['own-id']);
   assert.equal(specs[0].owner, 'task:t1');
   assert.equal(specs[0].authority, 'token');
-  assert.deepEqual(methods(), ['session/bind', 'session/open', 'session/steer', 'session/wait']);
+  assert.deepEqual(methods(), ['session/bind', 'session/open', 'session/steer', 'session/wait', 'session/transcript']);
   assert.deepEqual(calls[1][1], { sessionId: 'own-id', provider: 'p', model: 'm', reasoningEffort: 'high' });
+  // Read later by another runtime\'s worker, whether or not DSH still runs.
+  const file = executor.transcriptFile('dsh', 't1', 'own-id');
+  assert.deepEqual(recentTranscript(file, 'dsh'), [{ role: 'input', text: 'do it' },
+    { role: 'tool', text: 'bash {"command":"ls"}' }, { role: 'worker', text: 'done' }]);
+  assert.equal(executor.transcriptFile('dsh', 't1', 'another'), null);
   assert.equal(executor.sessionState({ id: 't1', runtime: 'dsh', native_session: 'own-id' }), 'kept');
 });
 
@@ -121,7 +128,7 @@ test('a stop ends the turn in place, then the connection, and nothing it said is
   handle.stop();
   const result = await handle.done;
   assert.deepEqual([result.error, result.text, result.transient], ['stopped', 'half', false]);
-  assert.deepEqual(methods().slice(-2), ['session/check-inputs', 'session/cancel']);
+  assert.deepEqual(methods().slice(-3), ['session/check-inputs', 'session/cancel', 'session/transcript']);
 
   // One that does not answer is let go all the same.
   const deaf = fixture(t, method => (method === 'session/wait' ? new Promise(() => {}) : undefined));

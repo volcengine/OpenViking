@@ -125,8 +125,8 @@ export function dshProfilePatchHash({ dataDir, dshHomeMode = 'isolated', homeDir
 export const DSH_HOST_PROTOCOL = 'superagent-dsh-host';
 export const DSH_HOST_PROTOCOL_VERSION = 3;
 export const DSH_SESSION_METHODS = Object.freeze([
-  'session/open', 'session/resume', 'session/steer', 'session/cancel', 'session/wait',
-  'session/check-inputs',
+  'session/open', 'session/resume', 'session/fork', 'session/steer', 'session/cancel', 'session/wait',
+  'session/check-inputs', 'session/transcript',
   'superagent/llm/models', 'superagent/llm/model/info', 'superagent/session/model/select',
 ]);
 export const DSH_CONTROL_METHODS = Object.freeze([

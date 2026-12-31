@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import fs from 'node:fs';
-import { runDshWorker } from './dsh-worker.mjs';
+import { dshTranscriptFile, runDshWorker } from './dsh-worker.mjs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn as nodeSpawn, spawnDetached } from './platform/index.mjs';
@@ -91,7 +91,8 @@ function jsonLines(stream, onLine) {
 // message, the worker's system prompt names one directory for every task
 // (pi-mcp-extension.mjs). TraeX keeps the copy cached. Codex keys its prompt
 // cache by thread, so a fork there starts with the copied history uncached;
-// resuming a task's own thread (a later turn or round) does not. agy cannot
+// resuming a task's own thread (a later turn or round) does not. DSH copies the
+// completed turns on its host, which measures them there (dsh-worker.mjs). agy cannot
 // fork a conversation: its first turn starts from the brief.
 export const FORK_MAX_BYTES = 4 * 1024 * 1024;
 
@@ -186,7 +187,10 @@ function agyRuleParts(policy) {
 
 // Where a runtime keeps one of a task's sessions, if it is still there.
 export function sessionFile(config, env, runtime, taskId, sessionId) {
-  if (runtime === 'dsh') return null; // DSH owns its persistence layout.
+  if (runtime === 'dsh') {
+    const file = dshTranscriptFile(config.dataDir, taskId, sessionId);
+    return fs.existsSync(file) ? file : null;
+  }
   if (runtime === 'claude') return claudeSessionFile(env, sessionId);
   if (runtime === 'qoder') return qoderSessionFile(config, env, sessionId);
   if (runtime === 'codex') return codexSessionFile(env, sessionId);
@@ -591,7 +595,7 @@ export class WorkerExecutor {
         transient: Boolean(state.error && !stopped && (TRANSIENT.test(state.error) || classifyModelError(failure).retryable)), ...extra });
       if (definition.run) {
         if (stopped) return { text: '', error: 'stopped' };
-        run = definition.run({ config: this.config, logger: this.logger, task, prompt: turnPrompt, authority, model, effort, policy, onSession: notifySession });
+        run = definition.run({ config: this.config, logger: this.logger, task, prompt: turnPrompt, authority, model, effort, policy, fork: compatibleFork, onSession: notifySession });
         if (task.native_session) this.onAgentSession?.(task.runtime, task.native_session);
         const { state, failure, sessionLost } = await run.done;
         return outcome({ ...state, error: stopped ? 'stopped' : state.error }, failure, sessionLost && !stopped ? { sessionLost } : {});

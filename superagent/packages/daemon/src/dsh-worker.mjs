@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import { randomUUID } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import { DSH_MAX_FRAME_BYTES, dshHost } from './dsh-host/manager.mjs';
 import { DSH_DEFAULT_MODEL, DSH_SESSION_METHODS, dshHostSupports, parseDshModel } from './dsh-runtime.mjs';
@@ -12,9 +14,20 @@ import { turnFailure } from './runtime-input.mjs';
 
 // How long a stopped turn may take to say what it had done.
 const STOP_GRACE_MS = 2_000;
+const TRANSCRIPT_TIMEOUT_MS = 5_000;
+// As much of another task's session as a new one starts from (worker-executor.mjs).
+const FORK_MAX_BYTES = 4 * 1024 * 1024;
+
+// What was said in a DSH worker's session, as the host gave it: DSH's own files
+// are DSH's. Written after every turn, so a handover off DSH can read it when
+// DSH is what stopped working.
+export function dshTranscriptFile(dataDir, taskId, sessionId) {
+  return path.join(dataDir, 'workers', taskId, `dsh-${sessionId}.jsonl`);
+}
+
 // One worker turn on the instance's DSH host: a connection of its own, and the
 // task's session on it. Resolves { state, failure, sessionLost }, never rejects.
-export function runDshWorker({ config, logger = null, task, prompt, authority, model, effort, policy, onSession = () => {} }) {
+export function runDshWorker({ config, logger = null, task, prompt, authority, model, effort, policy, fork = null, onSession = () => {} }) {
   const state = { text: '', error: null, nativeSession: null, usage: { outputTokens: 0, reasoningTokens: 0 } };
   const startMs = config.dshStartTimeoutMs || 30_000;
   const selection = { ...parseDshModel(model || DSH_DEFAULT_MODEL), ...(effort ? { reasoningEffort: effort } : {}) };
@@ -65,12 +78,37 @@ export function runDshWorker({ config, logger = null, task, prompt, authority, m
       await peer.request('session/open', { sessionId, ...selection });
       return sessionId;
     };
+    // The first turn of a task that follows a DSH task starts from a copy of
+    // that task's session; the brief carries its summary either way.
+    if (fork?.runtime === 'dsh') {
+      const sessionId = task.session_id || randomUUID();
+      try {
+        await peer.request('session/fork', { sessionId, sourceSessionId: fork.sessionId, maxBytes: FORK_MAX_BYTES, ...selection });
+        return sessionId;
+      } catch (error) {
+        if (peer.closed) throw error;
+        logger?.info?.('dsh_worker_fork_unavailable', { task: task.id, error: safeError(error) });
+        // A copy that failed halfway may have left something under the id.
+        return open(randomUUID());
+      }
+    }
     if (!task.session_id) return open(randomUUID());
     return open(task.session_id).catch((error) => {
       // A first turn that was cut off (a restart) left its session behind.
       if (error.data?.code !== 'SESSION_EXISTS') throw error;
       return open(randomUUID());
     });
+  }
+
+  async function keepTranscript() {
+    if (!state.nativeSession || !peer || peer.closed) return;
+    try {
+      const { entries } = await peer.request('session/transcript', {}, TRANSCRIPT_TIMEOUT_MS);
+      const file = dshTranscriptFile(config.dataDir, task.id, state.nativeSession);
+      fs.writeFileSync(file, entries.map((entry) => `${JSON.stringify(entry)}\n`).join(''), { mode: 0o600 });
+    } catch (error) {
+      logger?.warn?.('dsh_worker_transcript_failed', { task: task.id, error: safeError(error) });
+    }
   }
 
   // The turn is over when the host no longer counts its session: a change of
@@ -104,6 +142,7 @@ export function runDshWorker({ config, logger = null, task, prompt, authority, m
       failure = turnFailure({ status: ending?.status, code: ending?.code ?? error.data?.code });
       sessionLost = Boolean(task.native_session) && error.data?.code === 'SESSION_LOST';
     }
+    await keepTranscript();
     await disconnect();
     return { state, failure, sessionLost };
   })();

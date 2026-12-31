@@ -51,7 +51,8 @@ refs:
 每个实例最多一个 DSH 宿主进程，router 和 worker 各用一条本机 socket 连接（`<dataDir>/dsh.sock`，仅运行账号可读写），一条连接对应一个会话。排队、任务状态、重试和消息投递仍由 SuperAgent 负责。取消任务只结束它自己的会话，连接出错也只影响自己；没有连接时宿主自动退出。
 
 - **Router** 用 `ovsa-router` preset：只读文件、搜索和 shell。`workers` 调度下和其他 runtime 一样受每轮工具次数限制，shell 里不能 sleep。命令超过 30 秒转成后台 job。
-- **Worker** 用 `ovsa-worker` preset：可读写，能派子 agent。命令默认 5 分钟后转成后台 job，单条最长可设 60 分钟。任务运行中追加的要求会直接进入当前轮。子 agent 的用量计入该任务。
+- **Worker** 用 `ovsa-worker` preset：可读写，能派子 agent。命令默认 5 分钟后转成后台 job，单条最长可设 60 分钟。任务运行中追加的要求会直接进入当前轮；接续另一个 DSH 任务时，会从那个会话的副本开始。子 agent 的用量计入该任务。
+- 任务从 DSH 换到其他 runtime 时，新 worker 读 `<dataDir>/workers/<任务>/dsh-<会话>.jsonl`。它每轮结束后更新，DSH 本身不可用时也能读。
 
 宿主插件在 `packages/dsh-plugin`，协议见其中的 `src/protocol.ts`。会话身份、权限和工具范围由 daemon 通过宿主的标准输入登记，换来一次性 token；连接只出示 token，token 不写入文件、参数或环境变量。修改模型设置和密钥只能走标准输入，会话连接没有这些方法。`ovsa dsh model` 会另起一个短时进程加载同一个插件，不会改动正在运行的宿主。
 
