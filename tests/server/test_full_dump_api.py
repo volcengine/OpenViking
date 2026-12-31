@@ -43,7 +43,7 @@ TENANT_HEADERS = {
 def full_dump_manifest(**overrides):
     part = {"size": len(CONTENT), "sha256": hashlib.sha256(CONTENT).hexdigest()}
     return json.dumps(
-        {"kind": "openviking.full-dump", "version": 2, "accounts": [], "files": {PART: part}}
+        {"kind": "openviking.full-dump", "version": 3, "accounts": [], "files": {PART: part}}
         | overrides
     )
 

@@ -103,7 +103,7 @@ async def build_rfv_snapshot(
     the root resolves to an orphan and is deleted during the same reindex.
     """
     root = target_uri.rstrip("/")
-    projection = request_intent.required_vector_fields() | {"abstract", "description"}
+    projection = request_intent.required_vector_fields() | {"abstract", "description", "metadata"}
     if target_uri.rstrip("/").startswith(("viking://user/", "viking://agent/skills/")):
         projection = projection | {"name", "description", "tags"}
 

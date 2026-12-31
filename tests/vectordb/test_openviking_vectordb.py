@@ -178,10 +178,13 @@ class TestOpenVikingVectorDB(unittest.TestCase):
         index = collection.get_index("idx_filters")
         previous_version = index.get_newest_version()
         collection.update(
-            fields=[{"FieldName": "schema_flag", "FieldType": "bool", "DefaultValue": False}]
+            fields=[
+                {"FieldName": "schema_flag", "FieldType": "bool", "DefaultValue": False},
+                {"FieldName": "extra_json", "FieldType": "json"},
+            ]
         )
         collection.update_index(
-            "idx_filters", scalar_index=[*index_meta["ScalarIndex"], "schema_flag"]
+            "idx_filters", scalar_index=[*index_meta["ScalarIndex"], "schema_flag", "extra_json"]
         )
 
         self.assertGreater(index.get_newest_version(), previous_version)
@@ -193,6 +196,35 @@ class TestOpenVikingVectorDB(unittest.TestCase):
             self._search_ids(collection, {"op": "must", "field": "type", "conds": ["image"]}),
             ["second"],
         )
+        self.assertEqual(collection.fetch_data(["first"]).items[0].fields["extra_json"], {})
+        nested_payload = {
+            "owner": "search",
+            "nested": {"empty": {}, "nil": None, "tags": [1, "a", None]},
+        }
+        collection.upsert_data(
+            [
+                {
+                    "id": "first",
+                    "type": "file",
+                    "vector": make_vector(1, 1024),
+                    "extra_json": nested_payload,
+                }
+            ]
+        )
+        self.assertEqual(
+            collection.fetch_data(["first"]).items[0].fields["extra_json"], nested_payload
+        )
+        searched = collection.search_by_vector(
+            "idx_filters",
+            dense_vector=make_vector(1, 1024),
+            limit=1,
+            output_fields=["extra_json"],
+        )
+        self.assertEqual(searched.data[0].fields["extra_json"], nested_payload)
+        collection.upsert_data(
+            [{"id": "first", "type": "file", "vector": make_vector(1, 1024), "extra_json": {}}]
+        )
+        self.assertEqual(collection.fetch_data(["first"]).items[0].fields["extra_json"], {})
 
     def test_offset_collision_after_delete(self):
         """Test for regression of logical offset collision.

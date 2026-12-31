@@ -21,16 +21,16 @@ HTTP contract for configuring gateway upstreams, context profiles (`policies`), 
 
 Send an OpenViking API key in `X-API-Key` or `Authorization: Bearer` (other `Authorization` schemes carry no key, and sending two different keys returns `401 credential_conflict`; identity cached ≤ 30s; local dev runs as root `default/default`; `trusted` mode is unsupported). Every endpoint accepts optional `?account_id=<id>` for root to target another account; admins and users are restricted to their own account.
 
-When a gateway management key is configured, mutating or testing upstreams/policies and importing VLM settings require `X-OpenViking-Gateway-Management-Key` (even for admin/root; a wrong key returns `401 management_key_invalid`). The management key alone works for `/access` and upstream/policy reads and writes (`account_id` defaults to `default`), while issuing keys and reading overview/logs always require an OpenViking identity.
+Changing upstreams and context profiles, testing upstreams, fetching their models, and importing VLM settings require `X-OpenViking-Gateway-Management-Key`, even for admin/root: a missing key returns `403 management_key_required`, a wrong one `401 management_key_invalid`. If the deployment has no [management key](../../agents/gateway/operations.md#gateway-management-key), these calls return `403 management_key_not_configured`; only a local dev-mode OpenViking server allows them without one. The management key alone works for `/access` and upstream/policy reads and writes (`account_id` defaults to `default`), while issuing keys and reading overview/logs always require an OpenViking identity.
 
-| Operation | Without Management Key | With Management Key |
-|---|---|---|
-| Read upstreams & context profiles | Account users | Account users, or management key alone (any account) |
-| Write/delete upstreams & profiles; test/fetch models | Account users | Management key required |
-| Import server VLM settings | Embedded root | Management key required (embedded only) |
-| Issue/read/revoke keys; reset capture | User: self · Admin: account · Root: target account | Same (management key adds no rights) |
-| Read overview & request logs | User: self · Admin/Root: account | Same (OpenViking identity required) |
-| Delete user / account gateway data | User data: Admin or Root · Account data: Root | Same |
+| Operation | Who Can Call |
+|---|---|
+| Read upstreams & context profiles | Account users, or management key alone (any account) |
+| Write/delete upstreams & profiles; test/fetch models | Management key |
+| Import server VLM settings | Management key (embedded only) |
+| Issue/read/revoke keys; reset capture | User: self · Admin: account · Root: target account |
+| Read overview & request logs | User: self · Admin/Root: account |
+| Delete user / account gateway data | User data: Admin or Root · Account data: Root |
 
 ## Access, Overview & Discovery
 
@@ -68,7 +68,7 @@ curl "http://127.0.0.1:1933/context/admin/access" \
 }
 ```
 
-**Response fields**: `managed` (whether a management key is configured), capability booleans (`can_write_objects`, `can_import_vlm`, `can_issue_for_others`), resolved `role` / `account_id` / `user_id`, and `warnings` (includes `"public_openviking_without_management_key"` when a standalone gateway connects to public OpenViking without a management key). Invalid OpenViking keys return `401 openviking_http_401`.
+**Response fields**: `managed` (whether a management key is configured), capability booleans (`can_write_objects`, `can_import_vlm`, `can_issue_for_others`), resolved `role` / `account_id` / `user_id`, and `warnings` (`["management_key_not_configured"]` when no management key is configured and the caller cannot write, otherwise empty). Invalid OpenViking keys return `401 openviking_http_401`.
 **SDK**: HTTP only.
 
 ### Get Usage Overview
@@ -213,7 +213,7 @@ curl "http://127.0.0.1:1933/context/admin/logs?limit=50" \
 ]
 ```
 
-**Response fields**: Metadata groups cover identity/routing (`request_id`, `endpoint`, `kind`, `model`, `stream`, `upstream_id`, `credential_id`, `session`, `protocol`, `peer`, `session_source`), status/failover/errors (`status`, `499` on client abort, `error_reason`, `error_origin`, `error_class`, `upstream_error_code`, `stream_error`, `client_disconnected`, `failover[]`, `degradation`, `degradations`, `revocation_reason`, `bookkeeping_failed`), memory/tools/compaction (`recall_reason`, `recall_count`, `recall_ms`, `replay_hits`, `capture_status`, `capture_reason`, `capture_messages`, `openviking_session`, `tool_skip_reason`, `tool_stop_reason`, `compaction_failed`, `context_tokens`, `context_window`), and usage/timings (`input_tokens` incl. cached/cache-write, `output_tokens`, `first_upstream_*` / `hidden_upstream_*`, `upstream_calls[]`, `read_ms` / `auth_ms` / `route_ms` / `prepare_ms` / `added_ms` / `upstream_ttfb_ms` / `first_chunk_ms` / `total_ms` / `compaction_ms`). `estimated_cost` is computed on read (omitted when no prices exist; `null` if unpriceable). Separately, when `snapshot_interval_seconds > 0`, gateway processes emit periodic `{"event": "snapshot", "schema": 1}` log lines with interval counters and no tenant IDs.
+**Response fields**: Metadata groups cover identity/routing (`request_id`, `endpoint`, `kind`, `model`, `stream`, `upstream_id`, `credential_id`, `session`, `protocol`, `peer`, `session_source`), status/failover/errors (`status`, `499` on client abort, `error_reason`, `error_origin`, `error_class`, `upstream_error_code`, `stream_error`, `client_disconnected`, `failover[]`, `degradation`, `degradations`, `revocation_reason`, `bookkeeping_failed`), memory/tools/compaction (`recall_reason`, `recall_count`, `recall_ms`, `replay_hits`, `context_skip_reason` (why no context was added), `capture_status`, `capture_reason`, `capture_messages`, `openviking_session`, `tool_skip_reason`, `tool_stop_reason`, `tools[]` (one per gateway tool call: `round`, `name`, `outcome` `done` / `failed` / `skipped` / `unknown`, `reason`, `duration_ms`, `result_bytes`), `compaction_failed`, `context_tokens`, `context_window`), and usage/timings (`input_tokens` incl. cached/cache-write, `output_tokens`, `first_upstream_*` / `hidden_upstream_*`, `upstream_calls[]`, `read_ms` / `auth_ms` / `route_ms` / `prepare_ms` / `added_ms` / `upstream_ttfb_ms` / `first_chunk_ms` / `total_ms` / `compaction_ms`). `estimated_cost` is computed on read (omitted when no prices exist; `null` if unpriceable). Separately, when `snapshot_interval_seconds > 0`, gateway processes emit periodic `{"event": "snapshot", "schema": 1}` log lines with interval counters and no tenant IDs.
 **SDK**: HTTP only.
 
 ### Get Client Guides
@@ -389,7 +389,7 @@ curl "http://127.0.0.1:1933/context/admin/upstreams/openai?account_id=team" \
 
 ### Put Upstream
 
-`PUT /context/admin/upstreams/{identifier}` · Auth: `Write access (Management Key when configured)`
+`PUT /context/admin/upstreams/{identifier}` · Auth: `Management Key (or keyless local dev)`
 
 Creates or replaces an upstream under `{identifier}` (unknown fields fail with `422 invalid_configuration`). Omitting `priority` preserves the stored value (`0` for new). `api_key` and `headers` are write-only: while `base_url` is unchanged, blank/omitted credentials are kept (an explicit `headers` object replaces the set, keeping stored values for blank entries); **changing `base_url` clears the stored `api_key` and all header values**.
 
@@ -443,12 +443,12 @@ curl -X PUT "http://127.0.0.1:1933/context/admin/upstreams/openai?account_id=tea
 }
 ```
 
-**Response fields**: Saved editable upstream view (`has_api_key`, `header_names`, `revision`). Errors: `403 management_key_required`, `422 invalid_configuration` (never echoes submitted secrets), `422 upstream_address_blocked` ([upstream addresses](../../agents/gateway/operations.md#upstream-egress)).
+**Response fields**: Saved editable upstream view (`has_api_key`, `header_names`, `revision`). Errors: `403 management_key_required` or `management_key_not_configured`, `422 invalid_configuration` (never echoes submitted secrets), `422 upstream_address_blocked` ([upstream addresses](../../agents/gateway/operations.md#upstream-egress)).
 **SDK**: HTTP only.
 
 ### Delete Upstream
 
-`DELETE /context/admin/upstreams/{identifier}` · Auth: `Write access (Management Key when configured)`
+`DELETE /context/admin/upstreams/{identifier}` · Auth: `Management Key (or keyless local dev)`
 
 Deletes an unused upstream. If any gateway key still references it, deletion fails with `409 in_use` (`key_count`); revoke those keys first or set `enabled: false`.
 
@@ -479,7 +479,7 @@ curl -X DELETE "http://127.0.0.1:1933/context/admin/upstreams/openai?account_id=
 
 ### Test Upstream
 
-`POST /context/admin/upstreams/{identifier}/test` · Auth: `Write access (Management Key when configured)`
+`POST /context/admin/upstreams/{identifier}/test` · Auth: `Management Key (or keyless local dev)`
 
 Runs either a connection probe (`{}`, calling `GET /v1/models`, or `models_url` when set) or a small non-streaming generation check (`{"model": "<name>"}`, resolving aliases and attaching allowed OpenViking tools). Timeout is `min(upstream_timeout_seconds, 60s)`.
 
@@ -517,7 +517,7 @@ curl -X POST "http://127.0.0.1:1933/context/admin/upstreams/openai/test" \
 
 ### Fetch Upstream Models
 
-`POST /context/admin/upstreams/{identifier}/models` · Auth: `Write access (Management Key when configured)`
+`POST /context/admin/upstreams/{identifier}/models` · Auth: `Management Key (or keyless local dev)`
 
 Sends one non-paginated model-list `GET` (`/models` for Chat/Responses; `/v1/models?limit=1000` with default `anthropic-version: 2023-06-01` for Anthropic; `models_url` as given when set; max 1 MiB body, timeout `min(upstream_timeout_seconds, 60s)`) without modifying the saved upstream.
 
@@ -556,7 +556,7 @@ curl -X POST "http://127.0.0.1:1933/context/admin/upstreams/openai/models" \
 
 ### Import Server VLM Settings
 
-`POST /context/admin/upstreams/import-vlm` · Auth: `Management Key (or embedded Root if unset)`
+`POST /context/admin/upstreams/import-vlm` · Auth: `Management Key (or keyless local dev)`
 
 Imports embedded OpenViking Server VLM credentials into the target account as upstreams with fixed IDs `vlm-<credential id>`. Repeat imports refresh server-owned fields (`base_url`, `api_key`, `headers`, `protocol`, `vendor`, `coding_plan`, `append_endpoint_path`, `key_header`) while preserving gateway-edited fields (`name`, `enabled`, `priority`, `models`, `aliases`, `context_windows`, `allow_coding_plan`, `failover`, `prices`, `currency`). `models_url` is reset to `null`.
 
@@ -598,7 +598,7 @@ curl -X POST "http://127.0.0.1:1933/context/admin/upstreams/import-vlm" \
 }
 ```
 
-**Response fields**: `imported`, `needs_confirmation` (Coding Plan upstreams awaiting `allow_coding_plan: true`), and `skipped` (`reason`: `"openai_codex"`, `"litellm_no_api_base"`, `"litellm_unsupported_route"`, `"upstream_address_blocked"`, or `"invalid_configuration"`). Errors: `404 vlm_import_unavailable` on standalone gateways, `403 vlm_import_forbidden` if unauthorized.
+**Response fields**: `imported`, `needs_confirmation` (Coding Plan upstreams awaiting `allow_coding_plan: true`), and `skipped` (`reason`: `"openai_codex"`, `"litellm_no_api_base"`, `"litellm_unsupported_route"`, `"upstream_address_blocked"`, or `"invalid_configuration"`). Errors: `404 vlm_import_unavailable` on standalone gateways, `403 management_key_required` or `management_key_not_configured` without write access.
 **SDK**: HTTP only.
 
 ## Context Profiles
@@ -694,7 +694,7 @@ curl "http://127.0.0.1:1933/context/admin/policies/default" \
 
 ### Put Context Profile
 
-`PUT /context/admin/policies/{identifier}` · Auth: `Write access (Management Key when configured)`
+`PUT /context/admin/policies/{identifier}` · Auth: `Management Key (or keyless local dev)`
 
 Creates or replaces a context profile under `{identifier}` (rejects unknown fields with `422 invalid_configuration`; ignores storage metadata `id` and `revision` if echoed back).
 
@@ -739,12 +739,12 @@ curl -X PUT "http://127.0.0.1:1933/context/admin/policies/strict?account_id=team
 }
 ```
 
-**Response fields**: Saved context profile with incremented `revision`. Errors: `403 management_key_required`, `422 invalid_configuration`.
+**Response fields**: Saved context profile with incremented `revision`. Errors: `403 management_key_required` or `management_key_not_configured`, `422 invalid_configuration`.
 **SDK**: HTTP only.
 
 ### Delete Context Profile
 
-`DELETE /context/admin/policies/{identifier}` · Auth: `Write access (Management Key when configured)`
+`DELETE /context/admin/policies/{identifier}` · Auth: `Management Key (or keyless local dev)`
 
 Deletes an unused context profile. Fails with `409 in_use` (`key_count`) if gateway keys still bind to it.
 
@@ -1085,16 +1085,16 @@ Match on stable top-level `reason`, not English `detail`. Unclassified errors us
 |---|---|---|
 | 400 | `unknown_user`, `unknown_policy`, `unknown_upstream`, `user_required` | Referenced entity missing, or root omitted `user_id` and `openviking_key` |
 | 401 | `management_key_invalid`, `credential_conflict`, `openviking_http_401`, `openviking_identity_missing` | Bad management key, conflicting `X-API-Key` vs `Authorization: Bearer`, or rejected/unmapped OpenViking API key |
-| 403 | `management_key_required`, `trusted_mode_unsupported`, `other_account`, `forbidden`, `root_key_not_allowed`, `vlm_import_forbidden` | Insufficient privilege, cross-account scope violation, or unsupported auth mode |
+| 403 | `management_key_required`, `management_key_not_configured`, `trusted_mode_unsupported`, `other_account`, `forbidden`, `root_key_not_allowed` | Management key missing from the request or the deployment, insufficient privilege, cross-account scope violation, or unsupported auth mode |
 | 404 | `not_found`, `vlm_import_unavailable` | Resource invisible/absent, or standalone VLM import attempted |
 | 409 | `in_use` (`key_count`), `user_key_unreadable` | Object referenced by keys, or hashed user key requires `openviking_key` |
 | 422 | `invalid_configuration` | Invalid body or `base_url` (never echoes submitted secrets) |
 | 422 | `upstream_address_blocked` | `upstream_egress: public` refuses a `base_url` or `models_url` that is not HTTPS or names a non-public IP |
 | 503 | `openviking_unavailable`, `openviking_unreachable`, `openviking_timeout`, `openviking_version_mismatch` (`required_version`) | OpenViking unreachable, timed out, or older than standalone gateway requires |
 
-### Model Route Errors
+### Model Route Errors {#model-route-errors}
 
-Gateway-generated errors on `/context/v1/*`, `/context/api/v3/*`, and `/context/api/compatible/v1/*` return `{"reason": "...", "detail": "...", "request_id": "..."}` (provider errors relay unchanged; WebSocket on Responses returns empty `426`, logged as `websocket_unsupported`).
+Gateway-generated errors on `/context/v1/*`, `/context/api/v3/*`, and `/context/api/compatible/v1/*` return `{"reason": "...", "detail": "...", "request_id": "..."}` (provider errors relay unchanged; WebSocket on Responses returns empty `426`, logged as `websocket_unsupported`). When [diagnostics](../../agents/gateway/connect-clients.md#response-diagnostics) are on for the request, the error body also has `openviking_diagnostics`.
 
 | Origin | HTTP & `reason` |
 |---|---|

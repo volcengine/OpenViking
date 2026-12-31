@@ -5,7 +5,7 @@ You received the whole task: the sources under `from`, the target directory `to`
 ## Plan the pages
 
 1. Read the existing target when it has content: `index.md` and the pages about the subjects of this run. They are the baseline to update.
-2. Describe every source document. Run `python3 <skill_dir>/scripts/plan_pages.py <from...> > sources.json` passing every entry of `from`. The script reads each document's L0 or L1, or the head of its first file, and prints its ID, title, summary and the marker that cites each of its files.
+2. Describe every source document. Run `python3 <skill_dir>/scripts/plan_pages.py <from...> > sources.json` passing every entry of `from`. The script reads each document's L0 or L1, or the head of its first text or image-abstract file, and prints its ID, title, summary and the marker that cites each usable file. Image entries include their file-level VLM abstract; images without one are skipped.
 3. Group every document into a topic cluster. A topic is what a reader looks up: a product, a feature area of a product, or a concept. Documents about the same topic share one cluster; a product with many documents gets one cluster per feature area. Write the clusters to `topics.json`: `[{"topic", "documents": ["<document id>"]}]`.
 
 ## Write the pages

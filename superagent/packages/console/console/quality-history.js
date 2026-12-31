@@ -6,6 +6,7 @@ import { t } from './i18n.js';
 import { historyHref, rangeFields, localDay, workerSelection } from './quality-range.js';
 import { isFeedback, isPriority } from './quality-rules.js';
 import { arkSession, modelSettings } from './quality-settings.js';
+import { formSelect } from './select.js';
 import { contextGroups, contextSource, journeyTrack } from './quality-context.js';
 import { actorName, assessmentStatus, conversationLabel, factLabel, latestResponse, recordedProgress, stamp } from './quality-history-timeline.js';
 
@@ -81,7 +82,7 @@ export function originalDates(study,window,at) {
 
 export function historyView({h,initial,range,time,query,names,client,isCurrent,reviewSelectionHref,
   renderEvidence,loadSamples,onAnchor,actions,embedded=false,onUrlChange=null,onNavigate=null,
-  onStudyChanged=null,onCleanup=null}) {
+  onStudyChanged=null,onCleanup=null,agentName}) {
   const root=h('div',{class:'th-root'});
   const live=()=>root.isConnected && isCurrent();
   const call=(action,props={})=>client({action,...props});
@@ -137,9 +138,9 @@ export function historyView({h,initial,range,time,query,names,client,isCurrent,r
   function candidates(data) {
     const groups=contextGroups(data.messages);
     const names=new Map(groups.map(g=>[g.key,g.label]));
-    const group=h('select',{'aria-label':t("消息来源")},
-      h('option',{value:'all'},t("全部消息")+' · '+n(data.messages.length)),
-      groups.map(g=>h('option',{value:g.key},g.label+' · '+n(g.count))));
+    const group=formSelect({label:t("消息来源"),className:'select-sm',onchange:()=>{limit=30;draw();},options:[
+      ['all',t("全部消息")+' · '+n(data.messages.length)],
+      ...groups.map(g=>[g.key,g.label+' · '+n(g.count)])]});
     const rank=m=>m.seed?0:m.via==='related'?1:2;
     const ordered=[...data.messages].sort((a,b)=>rank(a)-rank(b));
     const list=h('div',{class:'th-records'}), filter=h('input',{type:'search',placeholder:t("查找消息或序号"),'aria-label':t("查找消息或序号")});
@@ -170,7 +171,7 @@ export function historyView({h,initial,range,time,query,names,client,isCurrent,r
       if (shown.length>limit) list.append(button(t("再看 30 条"),()=>{limit+=30;draw();}));
       if (!shown.length) list.append(h('div',{class:'empty'},t("没有符合筛选条件的消息")));
     }
-    filter.oninput=group.onchange=()=>{limit=30;draw();};
+    filter.oninput=()=>{limit=30;draw();};
     draw();
     return h('div',{class:'th-candidates'},h('div',{class:'th-candidate-filters'},group,filter),list);
   }
@@ -408,7 +409,7 @@ export function historyView({h,initial,range,time,query,names,client,isCurrent,r
   function timeline(goal,params,restore,study) {
     const position=focus=>({...params,...focus});
     currentTimeline=journeyTrack({
-      h,goal,query,draft:!params.run,restore,messageSeq:active,reviewSelectionHref,
+      h,goal,query,draft:!params.run,restore,messageSeq:active,reviewSelectionHref,agentName,
       renderEvidence:(input,options)=>reader(params,input,options),
       messageLink:message=>message.seq!==active && h('a',{
         href:historyHref(originalDates(study,initial.window,message.at)??range,{seq:message.seq}),
@@ -508,9 +509,9 @@ export function historyView({h,initial,range,time,query,names,client,isCurrent,r
         const dates=originalDates(item,initial.window,at);
         const preview=historyHref(dates??range,{seq:active,preview:1});
         if (!goal) { saveUrl(params);onAnchor('#/router-review'); }
-        const picker=h('select',{'aria-label':t("切换用户目标"),onchange:e=>show(Number(e.target.value))},
-          item.goals.map((g,pos)=>h('option',{value:pos,selected:i===pos},
-            (pos+1)+' / '+item.goals.length+' · '+g.name+' · '+assessmentStatus(g.assessment.status))));
+        const picker=formSelect({label:t("切换用户目标"),className:'select-sm',value:i,onchange:()=>show(picker.value),
+          options:item.goals.map((g,pos)=>[pos,
+            (pos+1)+' / '+item.goals.length+' · '+g.name+' · '+assessmentStatus(g.assessment.status)])});
         const remove=()=>modal(t("删除这份任务历程？"),h('div',{class:'qa-run-body'},
           h('p',{},t("只删除这次分析的结果。原消息和执行记录会保留。")),
           button(t("确认删除"),async()=>{

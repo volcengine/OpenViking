@@ -62,7 +62,7 @@ bundle 也能在 macOS 和 Windows 上的桌面应用中运行。Desktop 把插�
 2. 运行安装器并选择 **DeepSeek Harness Desktop**（`dsh-desktop`）。在安装命令后加上 `--harness dsh-desktop`，就只安装 Desktop。
 3. 重新打开 Desktop，开始新对话。
 
-安装器需要 Node.js，Desktop 不自带。在 macOS 上，没有 Node.js 18 或更新版本，或找不到 Desktop 的 `dsh` 命令时，安装器会改为打印手动步骤。
+安装器需要 Node.js，Desktop 不自带，[安装器可以代为安装](overview.md#missing-dependencies)。在 macOS 上，仍然没有 Node.js，或找不到 Desktop 的 `dsh` 命令时，安装器会改为打印手动步骤。
 
 ### 手动安装 {#desktop-plugins-page}
 

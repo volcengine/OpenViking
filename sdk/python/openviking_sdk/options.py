@@ -24,6 +24,7 @@ class FindOptions(_ExtraOptions, total=False):
     context_type: Any
     include_provenance: bool
     tags: List[str]
+    extra_fields: List[str]
     since: str
     until: str
     time_field: TimeField

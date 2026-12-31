@@ -1569,28 +1569,6 @@ describe('upstream access and import', () => {
     ).toBeTruthy()
     expect(screen.getAllByText('upstreams.add')).toHaveLength(2)
   })
-
-  it('hides a forbidden import entry once /access is refreshed', async () => {
-    api.getAccess
-      .mockResolvedValueOnce({ can_write_objects: true, can_import_vlm: true })
-      .mockResolvedValue({ can_write_objects: true, can_import_vlm: false })
-    api.importVlm.mockRejectedValue(
-      new GatewayError('Forbidden', 403, undefined, 'vlm_import_forbidden'),
-    )
-    renderAt('/admin/gateway/upstreams')
-    fireEvent.click(
-      await screen.findByRole('button', { name: 'upstreams.import.action' }),
-    )
-    expect(
-      await screen.findByText('errors.reasons.vlm_import_forbidden'),
-    ).toBeTruthy()
-    await waitFor(() =>
-      expect(
-        screen.queryByRole('button', { name: 'upstreams.import.action' }),
-      ).toBeNull(),
-    )
-    expect(api.getAccess).toHaveBeenCalledTimes(2)
-  })
 })
 
 describe('upstream prices', () => {

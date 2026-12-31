@@ -42,10 +42,12 @@ export function GeneratedCredentialDialog() {
 
   const accountId = generatedCredential.accountId || connection.accountId
   const userId = generatedCredential.userId || connection.userId
-  const isCurrentIdentity =
+  // Without a data key, the selected Account and User are only a management scope.
+  const isOwnUser =
+    Boolean(connection.apiKey) &&
     accountId === connection.accountId &&
-    userId === connection.userId &&
-    generatedCredential.apiKey === connection.apiKey
+    userId === connection.userId
+  const isActiveKey = isOwnUser && credential.apiKey === connection.apiKey
 
   async function copyKey(): Promise<void> {
     try {
@@ -68,7 +70,7 @@ export function GeneratedCredentialDialog() {
       })
       await flushCredentialStorage()
       clearGeneratedCredential()
-      await navigate({ to: '/home' })
+      if (!isOwnUser) await navigate({ to: '/home' })
     } catch (error) {
       showErrorToast(error)
     } finally {
@@ -103,30 +105,31 @@ export function GeneratedCredentialDialog() {
         <DialogFooter>
           <Button
             type="button"
-            variant="outline"
+            variant={isOwnUser && !isActiveKey ? 'outline' : 'default'}
             onClick={() => void copyKey()}
           >
             <CopyIcon />
             {t('actions.copy')}
           </Button>
-          {isCurrentIdentity ? (
+          {isActiveKey ? (
             <Badge variant="secondary" className="h-9 gap-1.5 px-3 font-normal">
               <CheckIcon />
               {t('actions.currentIdentity')}
             </Badge>
+          ) : isOwnUser ? (
+            <Button
+              type="button"
+              disabled={isSwitching}
+              onClick={() => void useIdentity()}
+            >
+              {isSwitching ? (
+                <LoaderCircleIcon className="animate-spin" />
+              ) : (
+                <KeyRoundIcon />
+              )}
+              {t('keyResult.useNewKey')}
+            </Button>
           ) : null}
-          <Button
-            type="button"
-            disabled={isSwitching}
-            onClick={() => void useIdentity()}
-          >
-            {isSwitching ? (
-              <LoaderCircleIcon className="animate-spin" />
-            ) : (
-              <KeyRoundIcon />
-            )}
-            {t('appShell:modes.enterWorkbench')}
-          </Button>
           <Button
             type="button"
             variant="ghost"
@@ -136,6 +139,19 @@ export function GeneratedCredentialDialog() {
             {t('keyResult.dismiss')}
           </Button>
         </DialogFooter>
+        {isOwnUser ? null : (
+          <Button
+            type="button"
+            variant="link"
+            size="xs"
+            className="h-auto justify-self-end p-0 text-right font-normal whitespace-normal text-muted-foreground"
+            disabled={isSwitching}
+            onClick={() => void useIdentity()}
+          >
+            {isSwitching ? <LoaderCircleIcon className="animate-spin" /> : null}
+            {t('keyResult.signInAs', { user: userId })}
+          </Button>
+        )}
       </DialogContent>
     </Dialog>
   )

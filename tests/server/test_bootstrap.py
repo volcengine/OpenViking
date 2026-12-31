@@ -55,7 +55,7 @@ def test_main_resolves_cli_host_and_preserves_config_port(
     bootstrap.main()
 
     assert captured == {"host": expected_host, "port": 1933}
-    assert f"OpenViking HTTP Server is running on {expected_host}:1933" in capsys.readouterr().out
+    assert "OpenViking HTTP Server is running on" not in capsys.readouterr().out
 
 
 def test_main_enables_bot_logging_when_with_bot_comes_from_config(monkeypatch):
@@ -302,21 +302,50 @@ def test_configure_default_executor_uses_configured_size(monkeypatch):
     assert created["executor"].__class__ is _Executor
 
 
-def test_restartable_server_drains_uvicorn_before_returning(monkeypatch):
+def test_restartable_server_drains_uvicorn_before_returning(capsys):
+    import asyncio
+    from contextlib import asynccontextmanager
+
     from fastapi import FastAPI
+    from uvicorn.main import STARTUP_FAILURE
 
-    app = FastAPI()
-    server = SimpleNamespace(should_exit=False)
+    @asynccontextmanager
+    async def failing_lifespan(_app):
+        raise RuntimeError("startup failed")
+        yield
 
-    def run():
-        assert app.state.restart_controller.status()["supported"]
-        app.state.restart_controller.request()
-        app.state.restart_controller.stop()
-        assert server.should_exit
+    with pytest.raises(SystemExit) as exc:
+        bootstrap._run_restartable_server(
+            FastAPI(lifespan=failing_lifespan),
+            host="127.0.0.1",
+            port=0,
+            log_config=None,
+        )
+    assert exc.value.code == STARTUP_FAILURE
+    assert "OpenViking HTTP Server is running on" not in capsys.readouterr().out
 
-    server.run = run
-    monkeypatch.setattr(bootstrap.uvicorn, "Server", lambda config: server)
-    assert bootstrap._run_restartable_server(app, host="127.0.0.1", port=1933)
+    banner_during_lifespan: list[str] = []
+
+    @asynccontextmanager
+    async def healthy_lifespan(app):
+        banner_during_lifespan.append(capsys.readouterr().out)
+
+        def trigger_restart():
+            assert app.state.restart_controller.status()["supported"]
+            app.state.restart_controller.request()
+            app.state.restart_controller.stop()
+
+        asyncio.get_running_loop().call_later(0.05, trigger_restart)
+        yield
+
+    assert bootstrap._run_restartable_server(
+        FastAPI(lifespan=healthy_lifespan),
+        host="127.0.0.1",
+        port=0,
+        log_config=None,
+    )
+    assert banner_during_lifespan == [""]
+    assert "OpenViking HTTP Server is running on 127.0.0.1:0" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("app_startup_fails", [False, True])
@@ -461,10 +490,12 @@ def test_restart_recovery_through_real_exec(tmp_path, monkeypatch, failure):
     if failure == "retry_failure":
         assert result.returncode != 0
         assert result.stderr.count("retrying once") == 1
+        assert "OpenViking HTTP Server is running on" not in result.stdout
         assert path.read_bytes() == original
     else:
         assert result.returncode == 0, result.stderr
         assert ("APPLIED" if failure == "success" else "RECOVERED") in result.stdout
+        assert result.stdout.count("OpenViking HTTP Server is running on 127.0.0.1:0") == 1
         assert (path.read_bytes() == original) == (failure != "success")
     assert not backup.exists()
 

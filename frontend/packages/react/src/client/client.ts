@@ -199,7 +199,11 @@ export function createOvClient(options: OvClientOptions = {}): OvClient {
           if (observer) observer.phase = 'business-envelope';
           throw toClientError(response, parseJson(raw) ?? raw);
         }
-        return (await readBlob(response, effective.signal)) as TResult;
+        return (await readBlob(
+          response,
+          effective.signal,
+          spec.maxBlobBytes,
+        )) as TResult;
       }
 
       const { result } = await requestJson<TResult>(spec);

@@ -19,7 +19,8 @@ import type {
 import type { ModelLoadPhase } from "./model-loading";
 import type { ThreeDLoaderExtension } from "./types";
 
-const workerUrl = new URL("./assets/model-worker.js", import.meta.url).href;
+import { loadStepModelInWorker } from "./step-worker-client";
+const meshWorkerUrl = new URL("./assets/model-worker.js", import.meta.url).href;
 
 export const loadMeshModelInWorker = async (
   options: Omit<
@@ -50,6 +51,10 @@ export const loadMeshModelInWorker = async (
     (options.resources?.length ?? 0) > MODEL_LIMITS.textures * 8
   )
     throw modelLimitError();
+  if (options.format === "step") {
+    return loadStepModelInWorker(options);
+  }
+  const workerUrl = meshWorkerUrl;
   const maxFileBytes = options.maxFileBytes ?? MODEL_LIMITS.fileBytes;
   const sourceBytes =
     typeof options.source === "string" ? 0 : options.source.size;

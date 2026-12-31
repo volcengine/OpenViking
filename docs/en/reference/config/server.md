@@ -252,6 +252,8 @@ Other compatible providers (`dashscope`, `minimax`, `cohere`, `litellm`) take `p
 
 ## Storage and Cache (`storage` / `cache`)
 
+Live context mount records use the HTTP Metastore only when `storage.meta_store.provider=http`. With any other provider, or without this setting, the first mount creates `_system/live_context/live_context_nodes.db` in the workspace.
+
 Single-host deployments use `local` file/vector storage with a unified `storage.meta_store` (`sqlite`) covering Account, Task, Watch, and Compile metadata together (when `meta_store` is set, do not configure individual stores separately):
 
 ```json
@@ -286,7 +288,7 @@ Single-host deployments use `local` file/vector storage with a unified `storage.
       <td class="ov-group" rowspan="9"><code>storage.agfs</code></td>
       <td class="ov-key"><code>backend</code></td>
       <td class="ov-def"><code>"local"</code></td>
-      <td><code>"local"</code>, <code>"local_to_nas"</code> (parallel NAS grep), <code>"s3"</code>, <code>"memory"</code></td>
+      <td><code>"local"</code>, <code>"local_to_nas"</code> (parallel NAS grep), <code>"s3"</code></td>
     </tr>
     <tr>
       <td class="ov-key"><code>grep_respect_ignore_files</code></td>

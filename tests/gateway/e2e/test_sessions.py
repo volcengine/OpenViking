@@ -303,7 +303,11 @@ def test_14_tools_and_responses_cross_pods_with_evicted_receipt(harness):
 
 @pytest.mark.standalone
 def test_15_management_updates_and_revocations_propagate(harness):
-    harness.redeploy(config={"management_api": True, "tenancy": "account", "management_key": ""})
+    management_key = "ovgm_" + "e" * 40
+    manager = {"X-OpenViking-Gateway-Management-Key": management_key}
+    harness.redeploy(
+        config={"management_api": True, "tenancy": "account", "management_key": management_key}
+    )
     pods = harness.pods()
     studio = harness.request(pods[0], "GET", "/studio/", key="key-a")
     assert studio.status_code == 200 and "text/html" in studio.headers["content-type"]
@@ -315,7 +319,7 @@ def test_15_management_updates_and_revocations_propagate(harness):
         "models": ["mock"],
     }
     response = harness.request(
-        pods[0], "PUT", ADMIN + "/upstreams/managed", key="key-a", json=upstream
+        pods[0], "PUT", ADMIN + "/upstreams/managed", key="key-a", headers=manager, json=upstream
     )
     assert response.status_code == 200, response.text
     response = harness.request(
@@ -323,6 +327,7 @@ def test_15_management_updates_and_revocations_propagate(harness):
         "PUT",
         ADMIN + "/policies/default",
         key="key-a",
+        headers=manager,
         json={"name": "Default"},
     )
     assert response.status_code == 200, response.text
@@ -343,7 +348,7 @@ def test_15_management_updates_and_revocations_propagate(harness):
     chat(harness, pods[1], "managed-before", [{"role": "user", "content": "before update"}], secret)
     upstream["models"] = ["mock", "mock-tools"]
     response = harness.request(
-        pods[0], "PUT", ADMIN + "/upstreams/managed", key="key-a", json=upstream
+        pods[0], "PUT", ADMIN + "/upstreams/managed", key="key-a", headers=manager, json=upstream
     )
     assert response.status_code == 200, response.text
     time.sleep(2.2)

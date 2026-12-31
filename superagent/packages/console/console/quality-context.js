@@ -4,6 +4,7 @@
 import { t } from './i18n.js';
 import { drawTimeline, messageHref } from './quality-history-timeline.js';
 import { withTask } from './quality-range.js';
+import { formSelect } from './select.js';
 
 // Candidates describe what can be read. Only the reviewed goal's main
 // messages describe what was actually attributed to that goal.
@@ -26,7 +27,7 @@ export function contextGroups(messages) {
 
 // Retain the reader, filters and the selected event when stepping into
 // the raw Router evidence. The reader never receives the model's findings.
-export function journeyTrack({h, goal, draft, query, restore, renderEvidence, reviewSelectionHref,
+export function journeyTrack({h, goal, draft, query, restore, renderEvidence, reviewSelectionHref, agentName,
   href, onPosition, messageLink, messageSeq}) {
   const messages = goal.rows.filter(e => e.type === 'message');
   const bySeq = new Map(messages.map(m => [m.seq,m]));
@@ -35,11 +36,11 @@ export function journeyTrack({h, goal, draft, query, restore, renderEvidence, re
   let eventId, inspected, returnTo;
   const panel = h('section', {class:'th-evidence',hidden:true});
   const reader = h('div', {class:'th-reader'});
-  const switcher = h('select', {'aria-label':t("查看哪条消息的依据"),onchange:() => {
-    const message = bySeq.get(Number(switcher.value));
+  const switcher = formSelect({label:t("查看哪条消息的依据"),className:'select-sm',onchange:() => {
+    const message = bySeq.get(switcher.value);
     if (message) showEvidence(message, message.id);
-  }}, messages.map(m => h('option', {value:m.seq},
-    '#'+m.seq+' · '+(m.text || '').slice(0,48)+(m.text?.length>48?'…':''))));
+  },options:messages.map(m => [m.seq,
+    '#'+m.seq+' · '+(m.text || '').slice(0,48)+(m.text?.length>48?'…':'')])});
   const tab = (label, handler) => h('button',{type:'button',onclick:handler},label);
   const process = tab(t("处理过程"), () => showProcess(true));
   const evidence = tab(t("决策依据"), () => showEvidence(selected, eventId));
@@ -61,7 +62,7 @@ export function journeyTrack({h, goal, draft, query, restore, renderEvidence, re
     onPosition(position(eventId,selected,!panel.hidden),selected ? sourceHref(selected,eventId) : '#/router-review');
   };
   const timeline = drawTimeline({
-    h, goal, draft, messageSeq, messageLink, sourceHref, reveal:() => showProcess(false),
+    h, goal, draft, messageSeq, messageLink, sourceHref, agentName, reveal:() => showProcess(false),
     evidenceHref:(message,focus) => href(position(focus,message,true)),
     inspectDecision:(seq,trigger) => showEvidence(bySeq.get(seq),eventId,trigger),
     focusId:restore && !query.has('evidence') && query.get('focus'), originSeq:Number(query.get('origin')),
@@ -82,7 +83,7 @@ export function journeyTrack({h, goal, draft, query, restore, renderEvidence, re
     returnTo=trigger;
     selected=message;
     eventId=focus;
-    switcher.value=String(message.seq);
+    switcher.value=message.seq;
     track.hidden=true;
     panel.hidden=false;
     if (inspected!==message.seq) {

@@ -405,6 +405,27 @@ curl "http://localhost:1933/api/v1/tasks?task_type=session_commit&status=running
 **Response fields**: Default mode returns an array of task records in `result` (omitting `execution_events`). With `pagination=cursor`, `result` is `{"items": [...], "has_more": boolean, "next_cursor": string | null}`.
 **SDK**: Python `client.list_tasks(task_type=..., status=..., resource_id=..., limit=...)` · TypeScript `client.listTasks(options)` · Go `client.ListTasks(ctx, opts)`
 
+### Summarize task outcomes
+
+`GET /api/v1/tasks/summary` · Authentication required. Uses the task list’s visibility rules and excludes internal tasks. Counts only completed and failed attempts with terminal timestamps in the trailing 24 hours, independently of list limits or grouping.
+
+**Request parameters**:
+
+| Parameter | Location | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- | --- |
+| `task_type` | Query | string | No | — | Filter by task type |
+
+```bash
+curl -H "X-API-Key: $OPENVIKING_API_KEY" \
+  "http://localhost:1933/api/v1/tasks/summary?task_type=session_commit"
+```
+
+The response contains the window bounds (`since`, `until`, Unix seconds), `window_seconds`, `completed`, `failed`, `total`, and `success_rate` as a percentage (or `null` if no eligible attempts).
+
+```json
+{"status":"ok","result":{"window_seconds":86400,"since":1760000000,"until":1760086400,"completed":8,"failed":2,"total":10,"success_rate":80}}
+```
+
 ## Runtime Observer
 
 Point-in-time component snapshots. Every endpoint supports `format=table` (default string) or `format=json` (structured object). Scope for `queue`, `lock`, `retrieval`, and `system` is determined automatically by caller role: `ROOT` inspects runtime-wide status, while non-`ROOT` callers automatically inspect the authenticated account. In Python, `client.observer.*` attributes are properties (no `()`) and issue one HTTP request per access.

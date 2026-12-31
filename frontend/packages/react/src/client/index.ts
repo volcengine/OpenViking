@@ -1,5 +1,18 @@
 export { createOvClient } from './client.js';
-export { resolveCompileScheduleWeekday } from './compile-schedule.js';
+export {
+  formatCompileWallClockTime,
+  formatUtcOffsetLabel,
+  getLocalTimezoneOffsetMinutes,
+  getTimezoneOffsetMinutes,
+  localCompileScheduleToUtc,
+  parseCompileWallClockTime,
+  resolveCompileScheduleWeekday,
+  utcCompileScheduleToLocal,
+  zonedCompileScheduleToLocal,
+  type CompileScheduleWeekdayNumber,
+  type CompileWallClockSchedule,
+  type ConvertedCompileWallClock,
+} from './compile-schedule.js';
 export type {
   OpenVikingAnalyticsOptions,
   OpenVikingAnalyticsEvent,

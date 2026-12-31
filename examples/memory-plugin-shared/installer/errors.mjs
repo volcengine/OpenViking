@@ -26,10 +26,10 @@ export class StepFailure extends Error {
   }
 }
 
-/** Cancel at a prompt: say what stays, then exit 0. A Node.js the Windows launcher installed stays installed. */
+/** Cancel at a prompt: say what stays, then exit 0. A Node.js the launcher installed stays installed. */
 export function cancelRun(ctx) {
   const { t, platform } = ctx;
-  const nodeDir = platform.isWindows && platform.getEnv("OPENVIKING_NODE_SOURCE") ? platform.path.dirname(platform.execPath) : "";
+  const nodeDir = platform.getEnv("OPENVIKING_NODE_SOURCE") ? platform.path.dirname(platform.execPath) : "";
   ctx.info(nodeDir
     ? t(`Cancelled; nothing else was changed (Node.js was installed in ${nodeDir}).`, `已取消，除已安装的 Node.js（${nodeDir}）外未做其他修改。`)
     : t("Cancelled; nothing was changed.", "已取消，未做任何修改。"));

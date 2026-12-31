@@ -25,6 +25,7 @@ template: |
   4. Key visual elements and their relationships
 
   Keep the description clear and detailed, suitable for semantic search and understanding.
+  Output plain text directly, no markdown format.
 
 llm_config:
   temperature: 0.0

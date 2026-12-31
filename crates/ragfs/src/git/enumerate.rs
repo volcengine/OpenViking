@@ -111,9 +111,24 @@ pub async fn collect_under(
     };
     let account_prefix = format!("/local/{}/", account);
 
-    let entries = vfs
+    let entries = match vfs
         .tree_directory(&root, true, None, None, None, None, None, false)
-        .await?;
+        .await
+    {
+        Ok(entries) => entries,
+        Err(crate::core::errors::Error::NotFound(_)) => return Ok(Vec::new()),
+        Err(crate::core::errors::Error::NotADirectory(_)) if !sub_path.is_empty() => {
+            match vfs.stat(&root).await {
+                Ok(info) if !info.is_dir && !prune_path(sub_path) => {
+                    return Ok(vec![(sub_path.to_string(), info)]);
+                }
+                Ok(_) => return Ok(Vec::new()),
+                Err(crate::core::errors::Error::NotFound(_)) => return Ok(Vec::new()),
+                Err(e) => return Err(e.into()),
+            }
+        }
+        Err(e) => return Err(e.into()),
+    };
 
     let mut survivors = Vec::new();
     for entry in entries {

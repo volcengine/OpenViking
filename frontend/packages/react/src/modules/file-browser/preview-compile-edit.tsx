@@ -1,5 +1,5 @@
 import { Input, Button } from '@arco-design/web-react';
-import { resolveCompileScheduleWeekday } from '../../client/compile-schedule.js';
+import { parseCompileWallClockTime } from '../../client/compile-schedule.js';
 import { useMessage } from '../../shared/feedback/use-message.js';
 import { PreviewLoading, PreviewMutationError } from './preview-query-state.js';
 import { useRef, useState } from 'react';
@@ -11,6 +11,7 @@ import { usePreviewMutation } from './use-preview-mutation.js';
 import {
   type CompileScheduleDraft,
   compileScheduleFields,
+  initialScheduleDraft,
   PreviewCompileSchedule,
 } from './preview-compile-schedule.js';
 import type { CompileField } from './preview-compile-config.js';
@@ -39,17 +40,9 @@ export function PreviewCompileEdit({
 }) {
   const { text } = props;
   const [showMessage, toastHolder, clearMessages] = useMessage();
-  const initialSchedule = initial.auto_update ? initial.update_schedule : null;
-  const [schedule, setSchedule] = useState<CompileScheduleDraft>({
-    mode: initialSchedule?.frequency ?? 'none',
-    time: initialSchedule
-      ? `${String(initialSchedule.hour).padStart(2, '0')}:${String(initialSchedule.minute).padStart(2, '0')}`
-      : '',
-    weekday:
-      initialSchedule?.frequency === 'weekly'
-        ? resolveCompileScheduleWeekday(initialSchedule.weekday)
-        : undefined,
-  });
+  const [baselineSchedule] = useState(() => initialScheduleDraft(initial));
+  const [schedule, setSchedule] =
+    useState<CompileScheduleDraft>(baselineSchedule);
   const [invalidWeekday, setInvalidWeekday] = useState(false);
   const [instruction, setInstruction] = useState(initial.instruction ?? '');
   const anchor = useRef<HTMLElement>(null);
@@ -70,7 +63,10 @@ export function PreviewCompileEdit({
     } else if (field === 'instruction') {
       next.instruction = instruction.trim() || null;
     } else {
-      Object.assign(next, compileScheduleFields(schedule));
+      Object.assign(
+        next,
+        compileScheduleFields(schedule, initial, baselineSchedule),
+      );
     }
     if (!next.from.length || !next.skill.trim()) {
       showMessage('warning', {
@@ -118,13 +114,17 @@ export function PreviewCompileEdit({
           <form
             onSubmit={(event) => {
               event.preventDefault();
-              if (
-                field === 'update_schedule' &&
-                schedule.mode === 'weekly' &&
-                !schedule.weekday
-              ) {
-                setInvalidWeekday(true);
-                return;
+              if (field === 'update_schedule') {
+                if (schedule.mode === 'weekly' && !schedule.weekday) {
+                  setInvalidWeekday(true);
+                  return;
+                }
+                if (
+                  schedule.mode !== 'none' &&
+                  !parseCompileWallClockTime(schedule.time)
+                ) {
+                  return;
+                }
               }
               void save();
             }}

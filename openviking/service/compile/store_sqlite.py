@@ -91,10 +91,6 @@ class SQLiteCompileStore(SQLCompileStore):
                     )
                 columns = await connection.execute(text(f"PRAGMA table_info({self._runs.name})"))
                 run_columns = {row[1] for row in columns}
-                if "error_code" not in run_columns:
-                    await connection.execute(
-                        text(f"ALTER TABLE {self._runs.name} ADD COLUMN error_code TEXT")
-                    )
                 if "noop_reason" not in run_columns:
                     await connection.execute(
                         text(f"ALTER TABLE {self._runs.name} ADD COLUMN noop_reason VARCHAR(32)")
