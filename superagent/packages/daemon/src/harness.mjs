@@ -56,6 +56,24 @@ function inputMeta(event, { owner = false, mention = null, delegationDenied = fa
   };
 }
 
+// Only the connector supplies the identity. Retain the daemon's formatting
+// inputs separately from the message and the task/onboarding lines after it.
+function queuedAccess(event, facts, line, options) {
+  if (event.source !== 'lark' || event.chatType !== 'p2p') return {};
+  const { source, chatType, connectorInstance, senderId, senderType } = event;
+  return { directAccess: { ...facts, sender: { source, chatType, connectorInstance, senderId, senderType },
+    lineLength: line.length, options } };
+}
+
+// Older inbox entries contain one formatted line before the daemon hints.
+// Recover display timing only from that header, never access from prompt text.
+function legacyOptions(text, meta) {
+  const header = /^(?:\[Lark edit [^\]]+\] )?\[chat=([^\]]*)\] /.exec(text)?.[1] ?? '';
+  const idle = / idle=(\d+)s(?: undecided=1)?$/.exec(header);
+  return { mention: meta?.mention, undecided: meta?.undecided ?? header.endsWith(' undecided=1'),
+    ...(idle && { idleForMs: Number(idle[1]) * 1000 }) };
+}
+
 // The harness: canonical Connector EVENT -> persistence -> AgentRuntime.submit.
 // Owns validation, filtering, dedupe and ordered admission. Chat capabilities
 // (slash commands, roster warm-up, burst batching) run only on eligible events.
@@ -347,16 +365,15 @@ export class Harness {
     if (event.chatType === 'group' && event.external == null) {
       event = { ...event, external: groupExternal(this.store.db, inbound.seq) };
     }
-    const facts = directInputFacts(this.store, event, owner);
-    const line = formatInboundLine(event, null, {
+    const facts = directInputFacts(this.store, event, owner, this.config.scheduler);
+    const options = {
       ...(idleHint ?? {}),
-      ...facts,
       mention,
-      replyTo,
       // How long only bots have been talking here: the model's cue to stop.
       ...(BOT_SENDERS.has(event.senderType)
         ? { botsSinceHuman: this.store.botsSincePerson(event.scopeKey, inbound.seq) } : {}),
-    });
+    };
+    const line = formatInboundLine(event, null, { ...options, ...facts, replyTo });
     const hint = event.chatId ? this.taskHint?.(event, { owner, seq: inbound.seq }) ?? '' : '';
     const block = context ? scopeContext(this.store, event, inbound.seq, {
       padding: this.contextPadding, batch,
@@ -364,7 +381,7 @@ export class Harness {
       isOwner: (message) => this.isOwner(message), canList: this.canListMessages(event), config: this.config,
     }) : '';
     this.route(eventDeliveryItem(event, inbound.seq, {
-      ...(event.source === 'lark' && event.chatType === 'p2p' && { directAccess: facts }),
+      ...queuedAccess(event, facts, line, options),
       text: [line, hint, block].filter(Boolean).join('\n'),
       ...memory,
     }),
@@ -467,36 +484,36 @@ export class Harness {
   // An accepted line shown again, as redeliverUndecided routes it; a runtime
   // switch hands these to its target itself (AgentRuntime._resumeCut).
   redelivery(row, { seq = null, undecided = true } = {}) {
-    const facts = directInputFacts(this.store, row, this.isOwner(row));
+    const facts = directInputFacts(this.store, row, this.isOwner(row), this.config.scheduler);
     const mention = this.mentionTarget(row);
+    const options = { mention, undecided };
+    const text = formatInboundLine(row, null, { ...facts, ...options, replyTo: resolveReplyTarget(this.store, row) });
     return {
-      item: eventDeliveryItem(row, seq, {
-        ...(row.source === 'lark' && row.chatType === 'p2p' && { directAccess: facts }),
-        text: formatInboundLine(row, null, {
-          ...facts,
-          mention,
-          replyTo: row.messageType === 'card_action' ? { kind: 'me' } : resolveReplyTarget(this.store, row),
-          undecided,
-        }),
-      }),
+      item: eventDeliveryItem(row, seq, { ...queuedAccess(row, facts, text, options), text }),
       meta: { ...inputMeta(row, { ...facts, mention }), undecided },
     };
   }
 
-  // Pending messages can predate a restart or a permission change. Never
-  // infer permissions from the saved prompt or from the sender's words.
+  // Recheck the connector identity and the current switch. Unchanged inputs,
+  // including ordinary owner DMs, need neither an event read nor a new prompt.
   refreshDirectInput(item, meta, row) {
     if (!Number.isSafeInteger(item.seq)) return item;
     const source = meta?.source ?? item.scope?.kind;
     const chatType = meta?.chatType ?? item.chatType;
-    if ((source && source !== 'lark') || (chatType && chatType !== 'p2p')) return item;
+    if ((source && source !== 'lark') || (chatType !== undefined && chatType !== 'p2p')) return item;
+    const before = item.directAccess;
+    if (!before?.sender) row ??= this.store.inboundBySeq(item.seq);
+    const sender = row ?? before?.sender;
+    if (sender?.source !== 'lark' || sender.chatType !== 'p2p') return item;
+    const facts = directInputFacts(this.store, sender, this.isOwner(sender), this.config.scheduler);
+    if (before?.sender && facts.owner === before.owner && !!facts.delegationDenied === !!before.delegationDenied) return item;
+
     row ??= this.store.inboundBySeq(item.seq);
     if (row?.source !== 'lark' || row.chatType !== 'p2p') return item;
-    const facts = directInputFacts(this.store, row, this.isOwner(row));
-    const before = item.directAccess ?? meta;
-    if (before && facts.owner === before.owner && !!facts.delegationDenied === !!before.delegationDenied) return item;
-    const current = this.redelivery(row, { seq: row.seq, undecided: !!meta?.undecided });
-    return { ...item, text: current.item.text, directAccess: facts };
+    const end = before?.lineLength ?? item.text.split('\n', 1)[0].length;
+    const options = before?.options ?? legacyOptions(item.text, meta);
+    const line = formatInboundLine(row, null, { ...facts, ...options, replyTo: resolveReplyTarget(this.store, row) });
+    return { ...item, ...queuedAccess(row, facts, line, options), text: line + item.text.slice(end) };
   }
 
   // A slash command and every later accepted message share one global order.

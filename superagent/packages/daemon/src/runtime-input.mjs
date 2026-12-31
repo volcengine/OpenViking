@@ -181,10 +181,16 @@ export function withTurnSkills(items, options = {}) {
   return composeTurnInput(items, options).text;
 }
 
-export function deliveryItem({ text, seq = null, receiptId, skills = null, preferences, recall, onAttached }) {
+export function deliveryItem({ text, seq = null, receiptId, skills = null, preferences, recall, onAttached,
+  scope, chatType, directAccess }) {
   const item = receiptId === null || receiptId === undefined
     ? { text, seq }
     : { text, seq, receiptId };
+  // The engine normalizes both at submit and when returning unstarted work.
+  // Keep the routing facts the coordinator needs, separate from prompt text.
+  if (scope) item.scope = scope;
+  if (chatType !== undefined) item.chatType = chatType;
+  if (directAccess) item.directAccess = directAccess;
   if (preferences) item.preferences = preferences;
   if (recall) item.recall = recall;
   if (onAttached) item.onAttached = onAttached;
