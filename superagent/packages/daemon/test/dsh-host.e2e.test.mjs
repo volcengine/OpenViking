@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { dshHost, closeDshHost } from '../src/dsh-host/manager.mjs';
 import { WorkerExecutor } from '../src/worker-executor.mjs';
@@ -12,6 +13,7 @@ import { startActionApi, stopActionApi } from '../src/actions/api.mjs';
 import { localSocketPath, spawn, supportsPosixSignals } from '../src/platform/index.mjs';
 import { startFakeProvider } from './fake-provider.mjs';
 import { connectDshSession } from './dsh-session-client.mjs';
+import { dshCommand, sanitizeDshEnv } from '../src/dsh-runtime.mjs';
 import { cleanupLiveDshRoot, hermeticDshEnv, prepareLiveDshRoot, realDshAvailability } from './real-dsh.mjs';
 const available = await realDshAvailability();
 const logger = { debug() {}, info() {}, warn() {}, error() {}, child() { return this; } };
@@ -223,3 +225,49 @@ test('releasing a worker kills its native background shell job', {
   while (alive() && Date.now() < stoppedBy) await new Promise(resolve => setTimeout(resolve, 20));
   assert.equal(alive(), false, 'disposing the native agent must reap its background process');
 });
+
+// Whoever started the host reads why the plugin did not load and ends it. When
+// that process is killed first, nothing but the end of stdin tells the host.
+for (const [why, breakPlugin] of [
+  ['cannot be imported', dir => fs.appendFileSync(path.join(dir, 'src', 'index.ts'), "\nimport 'no-such-package';\n")],
+  ['is not for this DSH', dir => {
+    const file = path.join(dir, 'package.json');
+    const manifest = JSON.parse(fs.readFileSync(file, 'utf8'));
+    fs.writeFileSync(file, JSON.stringify({ ...manifest, engines: { dsh: '>=99.0.0' } }));
+  }],
+]) {
+  test(`a host whose plugin ${why} does not outlive a daemon that was killed`, {
+    skip: !available.ok ? available.reason : !supportsPosixSignals ? 'POSIX process liveness assertion' : false,
+    timeout: 60_000,
+  }, async t => {
+    const root = prepareLiveDshRoot({ prefix: 'dsh-orphan-' });
+    const plugin = path.join(root.root, 'plugin');
+    fs.cpSync(fileURLToPath(new URL('../../dsh-plugin', import.meta.url)), plugin, { recursive: true });
+    breakPlugin(plugin);
+    const { command, args } = dshCommand({ bin: liveDshBin() });
+    args[args.indexOf('--patch') + 1] = path.join(plugin, 'cordis.patch.yml');
+    const log = path.join(root.root, 'stderr.log');
+    const daemon = spawn(process.execPath, ['-e', `
+      const [log, command, ...args] = process.argv.slice(1);
+      const host = require('node:child_process').spawn(command, args, { detached: true, stdio: ['pipe', 'ignore', require('node:fs').openSync(log, 'w')] });
+      host.stdin.write('{"id":1,"method":"superagent/hello"}\\n');
+      process.stdout.write(String(host.pid));
+      setInterval(() => {}, 1000);
+    `, log, command, ...args], {
+      cwd: root.workspace, stdio: ['ignore', 'pipe', 'inherit'],
+      env: sanitizeDshEnv(hermeticDshEnv({ root }), { dataDir: root.dataDir }),
+    });
+    const pid = Number(await new Promise(resolve => daemon.stdout.once('data', resolve)));
+    const alive = () => { try { process.kill(pid, 0); return true; } catch { return false; } };
+    t.after(() => { daemon.kill('SIGKILL'); if (alive()) process.kill(-pid, 'SIGKILL'); cleanupLiveDshRoot(root.root); });
+    const until = async (predicate, ms) => {
+      const deadline = Date.now() + ms;
+      while (!predicate() && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 50));
+      return predicate();
+    };
+    assert.ok(await until(() => /ovsa-host.*(?:failed to import|is incompatible with dsh)/.test(fs.readFileSync(log, 'utf8')), 30_000), fs.readFileSync(log, 'utf8'));
+    assert.ok(alive(), 'the one who started it decides, while it is there');
+    daemon.kill('SIGKILL');
+    assert.ok(await until(() => !alive(), 10_000), 'left behind');
+  });
+}

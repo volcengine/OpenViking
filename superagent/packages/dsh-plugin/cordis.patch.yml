@@ -40,3 +40,6 @@
 - insert:
     - id: ovsa-host
       name: ./src/index.ts
+    # Only of use when the one above did not load.
+    - id: ovsa-stdin-guard
+      name: ./guard/index.ts

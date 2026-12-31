@@ -147,9 +147,15 @@ test('the host runs on the preset profile with the plugin\'s own patch, which le
   assert.equal(row('agent-preset-registry').config.default, 'ovsa-router');
   // A patch entry would make settings.mutate answer SETTINGS_OVERRIDDEN.
   assert.equal(row('llm-pi-ai'), undefined);
-  const [plugin] = rows.find(entry => entry.insert).insert;
+  const [plugin, guard] = rows.find(entry => entry.insert).insert;
   assert.equal(plugin.id, 'ovsa-host');
-  assert.ok(fs.existsSync(path.resolve(path.dirname(args[3]), plugin.name)));
+  const fileOf = entry => path.resolve(path.dirname(args[3]), entry.name);
+  assert.ok(fs.existsSync(fileOf(plugin)));
+  // DSH refuses a plugin by the package it is in. The guard is for when the
+  // host plugin is refused, so it is in a package that asks for no release.
+  assert.equal(guard.id, 'ovsa-stdin-guard');
+  const manifest = JSON.parse(fs.readFileSync(path.join(path.dirname(fileOf(guard)), 'package.json'), 'utf8'));
+  assert.deepEqual([manifest.engines, manifest.peerDependencies], [undefined, undefined]);
 });
 
 const ROUTES = [{ id: 'llm-pi-ai', config: { providers: { mine: { apiKeyEnv: 'MINE' } } } }];
