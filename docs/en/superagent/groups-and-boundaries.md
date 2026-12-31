@@ -50,6 +50,8 @@ Each quiet, unmatched batch makes one small-model call carrying up to the newest
 
 Sign in on the instance host with **Instance settings → Persona & chats**. The editor keeps the current SOUL source. A saved persona loads when the Router is idle. The Router tool limit, group behavior and judge have separate save actions.
 
+In the structured form, keep **Writing style** for short tags. Use **Reply and communication guidelines** for multiline instructions, with optional headings such as `### Direct chats` and `### Group chats`. Saving an empty field removes that section. If the form cannot reproduce the document exactly, the editor opens the **SOUL.md** source for direct editing.
+
 Choose a custom API, a Pi model, or follow the current Router on a supported Pi runtime. An unsupported runtime cannot receive messages for classification. Configuring a judge does not enable smart listening. Choose the smart level separately. Per-chat overrides keep priority.
 
 You can also configure an API under **Other settings → Judge backend** in `ovsa setup` or in `agents[].listenJudge` in `config.json`. This example uses Volcengine Ark System One.

@@ -70,6 +70,10 @@ test('check the complete form in UTF-8 including headings and existing rules at 
   const last = 'a'.repeat(48 * 1024 - Buffer.byteLength(doc));
   assert.deepEqual(editRules(rules, 4, last, form).rules, [...rules, last]);
   assert.ok(editRules(rules, 4, last + 'x', form).error);
+  const replyGuidance = '### 私聊\n直接答复。\n\n### Group chats\nAsk first.';
+  const shorter = last.slice(Buffer.byteLength('\n\n## 回复与沟通策略\n\n' + replyGuidance));
+  assert.deepEqual(editRules(rules, 4, shorter, { ...form, replyGuidance }).rules, [...rules, shorter]);
+  assert.ok(editRules(rules, 4, shorter + 'x', { ...form, replyGuidance }).error);
 });
 
 const initial = { revision: 'r1', sections: { persona: 'pending' }, applied: false, status: 'pending' };

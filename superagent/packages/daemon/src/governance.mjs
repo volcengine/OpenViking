@@ -38,29 +38,41 @@ function read(file, fallback) {
 }
 // Form documents contain persona text only. Reopen arbitrary Markdown in
 // source mode unless the form can reproduce it without losing any bytes.
+const replyHeading = '## 回复与沟通策略';
+
 export function formSoul(v) {
   return ['# ' + v.displayName, '', '## 角色定位', v.role.trim(), '', '## 表达风格', v.styleTags.join(' / '),
+    ...(v.replyGuidance?.trim() ? ['', replyHeading, '', v.replyGuidance] : []),
     '', '## 常驻行为约束 (Standing Rules)', ...v.standingRules.map(rule => '- ' + rule), '',
   ].join('\n');
 }
 
+// A single-line input flattens newlines even when the user never touches it.
+// Keep section boundaries out of fields, but leave subheadings and prose alone.
+function validForm(v) {
+  const block = value => typeof value === 'string' && !/\r|^ {0,3}#{1,2}(?:[ \t]|$)/m.test(value);
+  return block(v.role) && v.role.trim() && v.role.length <= 8192
+    && (v.replyGuidance === undefined || block(v.replyGuidance))
+    && list(v.styleTags, 128) && list(v.standingRules, 4096);
+}
+
 function personaFields(displayName, soulMarkdown) {
-  const raw = { displayName, soulMarkdown, role: '', standingRules: [], styleTags: [], mode: 'markdown' };
+  const raw = { displayName, soulMarkdown, role: '', replyGuidance: '', standingRules: [], styleTags: [], mode: 'markdown' };
   const parts = soulMarkdown.split('\n\n## 表达风格\n');
   const prefix = '# ' + displayName + '\n\n## 角色定位\n';
   if (parts.length !== 2 || !parts[0].startsWith(prefix)) return raw;
-  const [style, rules] = parts[1].split('\n\n## 常驻行为约束 (Standing Rules)\n');
+  const [body, rules] = parts[1].split('\n\n## 常驻行为约束 (Standing Rules)\n');
   if (rules === undefined) return raw;
-  const form = { ...raw, mode: 'form', role: parts[0].slice(prefix.length),
+  const [style, replyGuidance = ''] = body.split('\n\n' + replyHeading + '\n\n');
+  const form = { ...raw, mode: 'form', role: parts[0].slice(prefix.length), replyGuidance,
     styleTags: style ? style.split(' / ') : [],
     standingRules: rules.trimEnd() ? rules.trimEnd().split('\n').map(line => line.slice(2)) : [] };
-  return formSoul(form) === soulMarkdown ? form : raw;
+  return validForm(form) && formSoul(form) === soulMarkdown ? form : raw;
 }
 
 function checkPersona(v) {
   valid(line(v.displayName, 40) && v.displayName === v.displayName.trim() && ['form', 'markdown'].includes(v.mode));
-  if (v.mode === 'form') valid(typeof v.role === 'string' && v.role.trim() && v.role.length <= 8192
-    && list(v.styleTags, 128) && list(v.standingRules, 4096));
+  if (v.mode === 'form') valid(validForm(v));
   const text = v.mode === 'form' ? formSoul(v) : v.soulMarkdown;
   valid(typeof text === 'string' && text.trim() && !text.includes('\0') && bytes(text) <= textLimit);
   return text;
@@ -281,6 +293,8 @@ export class Governance {
     const { displayName, expected } = body;
     this.assertFresh(expected);
     const current = this.view();
+    // Clearing the section requires an explicit empty field from the editor.
+    if (body.mode === 'form' && current.replyGuidance && body.replyGuidance === undefined) fail('invalid_governance');
     if (this.sourceError) fail('soul_unavailable');
     const active = this.uri;
     const source = this.preview?.uri ?? active;

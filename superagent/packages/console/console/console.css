@@ -1701,7 +1701,8 @@ html.kbd-nav .log-list:focus-visible { outline: 2px solid color-mix(in srgb, var
 .gov-identity { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 14px; }
 .gov-identity:has([hidden]) { grid-template-columns: minmax(0, 1fr); }
 .gov-stack, .gov-source, .gov-source label { display: flex; flex-direction: column; flex: 1; min-height: 0; gap: var(--gov-gap); }
-.gov-stack { min-height: 300px; }
+.gov-stack { min-height: min-content; }
+.gov-stack > label { flex: none; }
 .gov-stack > label > textarea { height: 120px; resize: none; }
 .gov-fields .gov-source textarea { flex: 1; min-height: 260px; resize: none; font-family: var(--mono, monospace); line-height: 1.6; }
 .gov-rule-head { flex: none; padding-top: var(--gov-gap); border-top: 1px solid var(--line); }
@@ -1709,7 +1710,7 @@ html.kbd-nav .log-list:focus-visible { outline: 2px solid color-mix(in srgb, var
 .gov-fields .gov-add { color: var(--conv-accent-text); border-color: var(--blue-border); background: var(--blue-bg); font-weight: 550; box-shadow: none; }
 .gov-fields .gov-add:hover { border-color: var(--blue); }
 .gov-rules {
-  min-height: 96px; flex: 1; overflow-y: auto; overscroll-behavior-y: contain;
+  min-height: 96px; flex: 1 1 96px; overflow-y: auto; overscroll-behavior-y: contain;
   scrollbar-gutter: stable; scrollbar-width: thin; scrollbar-color: var(--gov-toggle) transparent;
   margin: calc(-.5 * var(--gov-gap)) -8px 0 0; padding-right: 4px;
 }
@@ -1967,6 +1968,10 @@ nav.instance-settings-tabs a:focus-visible { outline: 2px solid var(--conv-accen
 }
 @media (min-width: 1161px) and (max-width: 1240px) {
   .gov-stack > label > textarea { height: 138px; }
+}
+@media (min-width: 971px) and (max-height: 760px) {
+  /* Share the remaining space between both text areas above the scrollable rules. */
+  .gov-stack > label > textarea { height: clamp(76px, 50vh - 225px, 120px); }
 }
 @media (min-width: 971px) and (max-height: 690px), (min-width: 971px) and (max-width: 1100px) and (max-height: 800px) {
   .gov-policy > section + section { padding-top: 7px; }

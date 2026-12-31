@@ -84,7 +84,15 @@ function editorDialog(title, content, footer, apply, canClose) {
 const ruleLimit = 4096;
 
 // Match the daemon's formSoul serialization when checking the UTF-8 document limit.
-export function editRules(rules, index, text, { displayName, role, styleTags }) {
+function formTooLarge({ displayName, role, styleTags, replyGuidance }, rules) {
+  const soul = ['# ' + displayName, '', '## 角色定位', role, '', '## 表达风格', styleTags.join(' / '),
+    ...(replyGuidance?.trim() ? ['', '## 回复与沟通策略', '', replyGuidance] : []),
+    '', '## 常驻行为约束 (Standing Rules)', ...rules.map(rule => '- ' + rule), '',
+  ].join('\n');
+  return new TextEncoder().encode(soul).length > 48 * 1024;
+}
+
+export function editRules(rules, index, text, form) {
   const lines = text.split(/\r\n?|\n/);
   const batch = [];
   for (const [i, line] of lines.entries()) {
@@ -95,10 +103,7 @@ export function editRules(rules, index, text, { displayName, role, styleTags }) 
   }
   if (!batch.length) return { error: t("请填写规则内容。") };
   const next = rules.slice(0, index).concat(batch, rules.slice(index + 1));
-  const soul = ['# ' + displayName, '', '## 角色定位', role, '', '## 表达风格', styleTags.join(' / '),
-    '', '## 常驻行为约束 (Standing Rules)', ...next.map(rule => '- ' + rule), '',
-  ].join('\n');
-  if (new TextEncoder().encode(soul).length > 48 * 1024) {
+  if (formTooLarge(form, next)) {
     return { error: t("人设全文超过 48 KiB，请缩短内容后重试。") };
   }
   return { rules: next };
@@ -172,18 +177,22 @@ function personaFields(data, changed, modal) {
   const name = input(data.displayName, { required: true, maxlength: 40 });
   const role = area(data.role, 4, { maxlength: 8192 });
   const tags = input(data.styleTags.join('，'), { title: t("用逗号分隔多个标签"), placeholder: t("用逗号分隔多个标签") });
+  const replies = area(data.replyGuidance ?? '', 5, {
+    placeholder: t("可用 ### 私聊、### 群聊分段。留空则省略本节。"),
+  });
   const markdown = area(data.soulMarkdown, 15, { spellcheck: 'false', class: 'mono' });
   // Preserve source bytes on policy-only edits, including CRLF normalized by the textarea.
   const originalText = markdown.value;
   const form = () => ({
     role: role.value.trim(),
+    replyGuidance: replies.value,
     styleTags: tags.value === data.styleTags.join('，') ? data.styleTags : split(tags.value, /[,，\n]/),
   });
-  const rules = ruleEditor(data.standingRules, changed, modal, () => ({
-    displayName: name.value.trim(), ...form(),
-  }));
+  const fields = () => ({ displayName: name.value.trim(), ...form() });
+  const rules = ruleEditor(data.standingRules, changed, modal, fields);
   const tagField = field(t("表达风格"), tags);
-  const structured = h('div', { class: 'gov-stack' }, field(t("角色定位"), role), rules.nodes);
+  const structured = h('div', { class: 'gov-stack' }, field(t("角色定位"), role),
+    field(t("回复与沟通策略"), replies), rules.nodes);
   const raw = h('div', { class: 'gov-source' }, field(t("SOUL.md 原文"), markdown));
   let view = data.mode;
   const formButton = button(t("结构化表单"), () => setMode('form'));
@@ -220,7 +229,19 @@ function personaFields(data, changed, modal) {
       h('div', { class: 'gov-identity' }, field(t("显示名称"), name), tagField), structured, raw, note),
     updateNote,
     confirmMode() {
-      const { discardForm, replaceSource } = plan();
+      const { mode, discardForm, replaceSource } = plan();
+      if (mode === 'form') {
+        const invalid = [role, replies].find(control => /^ {0,3}#{1,2}(?:[ \t]|$)/m.test(control.value));
+        if (invalid || formTooLarge(fields(), rules.values())) {
+          const control = invalid ?? replies;
+          control.setCustomValidity(invalid
+            ? t("小标题请用 ### 或更低级别。要编辑完整章节，请切换到 SOUL.md。")
+            : t("人设全文超过 48 KiB，请缩短内容后重试。"));
+          control.reportValidity();
+          control.setCustomValidity('');
+          return false;
+        }
+      }
       if (discardForm) {
         return window.confirm(t("表单中的人设修改将被丢弃，仍要保存原文吗？"));
       }
@@ -237,7 +258,7 @@ function personaFields(data, changed, modal) {
         }),
       };
     },
-    draft: () => [name.value, role.value, tags.value, rules.values(), markdown.value],
+    draft: () => [name.value, role.value, tags.value, replies.value, rules.values(), markdown.value],
   };
 }
 
