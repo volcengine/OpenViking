@@ -18,7 +18,12 @@ from openviking.core.context import (
     ContextType,
     Vectorize,
 )
-from openviking.core.index_metadata import FileInfo, IndexMetadata, file_size_from_metadata
+from openviking.core.index_metadata import (
+    FileInfo,
+    build_internal_metadata,
+    file_size_from_metadata,
+    merge_index_metadata,
+)
 from openviking.core.namespace import (
     classify_uri,
     content_owner_context_for_uri,
@@ -83,6 +88,7 @@ _REINDEX_INVENTORY_OUTPUT_FIELDS = [
     "owner_user_id",
     "name",
     "description",
+    "metadata",
     "tags",
     "search_tags",
 ]
@@ -1168,21 +1174,28 @@ class ReindexExecutor:
                     source_uri = f"{record.uri.rstrip('/')}/{marker}"
                 source_stat = await _stat_source(source_uri, service.viking_fs, run.ctx)
                 size = FileInfo(size=source_stat.get("size")).size
-            if size is None or size == file_size_from_metadata(record.fields.get("description")):
+            if size is None or size == file_size_from_metadata(record.fields.get("metadata")):
                 continue
-            size_patch = FieldPatch(
-                {"description": IndexMetadata(file_info=FileInfo(size=size)).model_dump_json()},
-            )
+            size_metadata = build_internal_metadata(size=size)
+            size_patch = FieldPatch({"metadata": size_metadata})
             if record_id in direct_actions:
                 action = direct_actions[record_id]
                 patch = action.field_patch
                 assert patch is not None
                 # Coalesce size repair with the planned scalar update: two
                 # concurrent read-modify-write messages can overwrite each other.
+                merged_values = {**patch.values, **size_patch.values}
+                if "metadata" in patch.values:
+                    merged_values["metadata"] = merge_index_metadata(
+                        patch.values["metadata"],
+                        size_metadata,
+                        external_mode="merge",
+                        preserve_nulls=(patch.modes.get("metadata", "merge") == "merge"),
+                    )
                 direct_actions[record_id] = replace(
                     action,
                     field_patch=FieldPatch(
-                        {**patch.values, **size_patch.values},
+                        merged_values,
                         patch.modes,
                         patch.seed_fields,
                     ),
@@ -1243,6 +1256,7 @@ class ReindexExecutor:
                     ctx=owner_ctx,
                     source_contents=dict(snapshot.source_contents),
                     source_metadata=snapshot.source_metadata,
+                    record_actor=False,
                 )
         if plan.semantic_plan is not None:
             await self._enqueue_reindex_semantic_plan(
@@ -1913,6 +1927,7 @@ class ReindexExecutor:
                     file_content=body.encode("utf-8"),
                     write_embedding=self._enqueue_reindex_embedding,
                     viking_fs=viking_fs,
+                    record_actor=False,
                 )
                 if not enqueued:
                     raise OpenVikingError(
@@ -2127,6 +2142,7 @@ class ReindexExecutor:
                             ingest_options=ingest_options,
                             write_embedding=self._enqueue_reindex_embedding,
                             viking_fs=viking_fs,
+                            record_actor=False,
                         )
                     )
                 except (asyncio.CancelledError, LockError):

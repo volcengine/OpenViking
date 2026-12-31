@@ -185,8 +185,8 @@ Writes a UTF-8 text file with optional optimistic CAS (`expected_timestamp_versi
 |---|---|---|---|---|---|
 | `uri` | Body | string | Yes | — | Target file Viking URI |
 | `content` | Body | string | Yes | — | UTF-8 text content |
-| `mode` | Body | string | No | `"replace"` | `"replace"` overwrites or creates; `"append"` appends or creates; `"create"` aliases `"replace"` |
-| `expected_timestamp_version` | Body | integer | No | `null` | Optimistic CAS version (`>= 0`; `0` valid); verified via fresh backend stat under the write lock |
+| `mode` | Body | string | No | `"replace"` | `"replace"` overwrites or creates; `"append"` appends or creates; `"create"` checks under the write lock and returns `409 ALREADY_EXISTS` if the file exists |
+| `expected_timestamp_version` | Body | integer | No | `null` | Optimistic CAS version (`>= 0`; `0` valid); verified via fresh backend stat under the write lock; incompatible with `"create"` |
 | `wait` | Body | boolean | No | `false` | Wait for file summary/vector refresh (eligible parent refresh still runs asynchronously) |
 | `defer_processing` | Body | boolean | No | `false` | Overrides `wait`; commits file (and optional snapshot) without indexing (`"deferred"`; call `reindex()` later) |
 | `processing_mode` | Body | string | No | `"semantic_and_vectors"` | `"semantic_and_vectors"` or `"vectors_only"` (removed `regenerate_semantics`/`revectorize` flags are rejected) |
@@ -201,7 +201,7 @@ Writes a UTF-8 text file with optional optimistic CAS (`expected_timestamp_versi
 **Contract rules**:
 - **CAS (`expected_timestamp_version`)**: Mismatch or missing file returns `409 CONFLICT` with `details: {"conflict_type": "timestamp_version_mismatch", "expected_timestamp_version": ..., "actual_timestamp_version": ...}` (`null` when missing/unavailable) before writing content, snapshots, or tasks. Strings, booleans, floats, and negatives are rejected; directory targets fail with `400 INVALID_ARGUMENT` before CAS.
 - **Targets & extensions**: Missing parent directories auto-create. New files require a text extension (`.md`, `.txt`, `.json`, `.yaml`, `.yml`, `.toml`, `.py`, `.js`, `.ts`). Installed Skills (including `resources/` and `memories/`) must use [Skills API](skills.md). Existing `.abstract.md`/`.overview.md` bodies can be edited (body-only preserves OKF metadata; full OKF must match stored metadata; rebuilds directory L0/L1 vectors only), never created via public API.
-- **Tasks & deferral**: Only `wait=false` with `defer_processing=false` creates a persistent task returning `task_id` (poll `GET /api/v1/tasks/{task_id}`). `defer_processing=true` rejects effective `tags`/`acl` updates and `resolve_conflicts=true`. File-only namespaces (`viking://system/`) report `"skipped"` and do not support `reindex()`. If indexing fails after content commit, saved content remains readable.
+- **Tasks & deferral**: When `defer_processing=false`, single-file writes create a persistent content-write task and run indexing through the background queues (`wait=false` returns `task_id` immediately for polling `GET /api/v1/tasks/{task_id}`; `wait=true` waits for the task to finish and omits `task_id`). `defer_processing=true` takes precedence over `wait`, commits content without creating a task or queuing indexing, and rejects effective `tags`/`acl` updates and `resolve_conflicts=true`. File-only namespaces (`viking://system/`) report `"skipped"` and do not support `reindex()`. If indexing fails after content commit, saved content remains readable.
 
 **Request**
 
@@ -212,7 +212,6 @@ curl -X POST http://localhost:1933/api/v1/content/write \
   -d '{
     "uri": "viking://resources/docs/api.md",
     "content": "# Updated API\n\nFresh content.",
-    "mode": "replace",
     "expected_timestamp_version": 1796601600123,
     "tags": ["team=search", "env=prod"],
     "tag_mode": "replace"

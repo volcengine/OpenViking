@@ -19,7 +19,6 @@ from openviking.observability.log_safety import safe_uri_for_log
 
 if TYPE_CHECKING:
     from openviking.session.memory.memory_isolation_handler import MemoryIsolationHandler
-    from openviking.utils.embedding_utils import EmbeddingWriter
 
 from openviking.core.namespace import context_type_for_uri
 from openviking.message import Message
@@ -835,11 +834,8 @@ class MemoryUpdater:
         ctx: RequestContext,
         strict: bool = False,
         ingest_options=None,
-        write_embedding: EmbeddingWriter | None = None,
     ) -> bool:
-        if not vikingdb or (
-            write_embedding is None and not getattr(vikingdb, "has_queue_manager", False)
-        ):
+        if not vikingdb or not bool(getattr(vikingdb, "has_queue_manager", False)):
             return False
         try:
             from openviking.session.memory.memory_type_registry import get_default_registry
@@ -854,7 +850,6 @@ class MemoryUpdater:
                 uri_memory_type_map={uri: memory_type} if memory_type else {},
                 ingest_options=ingest_options,
                 raise_on_enqueue_failure=True,
-                write_embedding=write_embedding,
             )
             return attempted > 0
         except Exception:
@@ -1100,16 +1095,12 @@ class MemoryUpdater:
         }
         operations.delete_replacements = active_uri_remap
         active_split_replacements = {
-            source_uri: [target for target in targets if target not in failed_upsert_uris]
+            source_uri: list(targets)
             for source_uri, targets in split_replacements.items()
+            if targets and all(target not in failed_upsert_uris for target in targets)
         }
-        active_split_replacements = {
-            source_uri: targets
-            for source_uri, targets in active_split_replacements.items()
-            if targets
-        }
-        # A detected split whose derived files all failed to write must not lose
-        # its source: without any live replacement, deleting it would dangle.
+        # A detected split whose derived files did not all succeed must not lose
+        # its source: migrating partial targets and deleting it would drop facts.
         failed_split_sources = set(split_replacements) - set(active_split_replacements)
         upserted_uris = set(result.written_uris + result.edited_uris)
         upserts_by_case_key: dict[str, set[str]] = {}
@@ -2289,7 +2280,6 @@ class MemoryUpdater:
         search_tags_by_uri: Dict[str, List[str]] = None,
         ingest_options: Any = None,
         raise_on_enqueue_failure: bool = False,
-        write_embedding: EmbeddingWriter | None = None,
     ) -> int:
         """Vectorize written and edited memory files.
 
@@ -2395,7 +2385,21 @@ class MemoryUpdater:
                     from openviking.utils.embedding_utils import _apply_file_info, _stat_source
 
                     source_stat = await _stat_source(uri, viking_fs, ctx)
-                    _apply_file_info(embedding_msg, source_stat.get("size"))
+                    _apply_file_info(
+                        embedding_msg,
+                        source_stat.get("size"),
+                        actor_user_id=ctx.user.user_id if ctx and ctx.user else None,
+                    )
+                    if getattr(ingest_options, "metadata", None) is not None:
+                        from openviking.utils.embedding_utils import _apply_metadata_update
+
+                        _apply_metadata_update(
+                            embedding_msg,
+                            ingest_options.metadata,
+                            external_mode=IngestOptions.vector_search_tag_mode(
+                                ingest_options.metadata_mode
+                            ),
+                        )
                     if getattr(ingest_options, "search_tags", None) is not None:
                         embedding_msg.context_data["search_tags"] = list(ingest_options.search_tags)
                         embedding_msg.context_data["_upsert_options"] = {
@@ -2414,8 +2418,7 @@ class MemoryUpdater:
                                 embedding_msg.context_data["_upsert_options"][
                                     "extracted_memory_type"
                                 ] = memory_type
-                    submit = write_embedding or self._vikingdb.enqueue_embedding_msg
-                    enqueued = await submit(embedding_msg)
+                    enqueued = await self._vikingdb.enqueue_embedding_msg(embedding_msg)
                     if not enqueued:
                         message = f"Failed to enqueue memory for vectorization: {uri}"
                         if raise_on_enqueue_failure:

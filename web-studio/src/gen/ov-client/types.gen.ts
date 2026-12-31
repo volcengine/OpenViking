@@ -940,7 +940,7 @@ export type CreateSessionRequest = {
 /**
  * DailySchedule
  *
- * Run every day at the same Beijing time.
+ * Run every day at the same UTC time.
  */
 export type DailySchedule = {
     /**

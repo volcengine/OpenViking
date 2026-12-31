@@ -62,6 +62,8 @@ export function Workspace({
 
 面板默认进入对话模式；切换到「终端」，输入 `ov ls viking://resources/demo` 或 `ov read viking://resources/demo/notes.md`，点击结果里的资源链接，面板下方会显示 `onOpenUri` 收到的 URI。
 
+运行 `ov overview viking://resources/demo`，点击结果中的链接。终端将相对链接显示为完整的 Viking URI。命令传入文件时，链接以文件所在目录为基准。若无法确定资源类型，相对链接保留原文，绝对链接仍可打开。直接用 `ov read` 读取 `.overview.md` 时，链接以该文件所在目录为基准。
+
 ```tsx file="../../_demos/console-basic.tsx" preview
 
 ```

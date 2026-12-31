@@ -2322,6 +2322,11 @@ async function setupFlow({
     if (!current) agent.scheduler = WORKER_RUNTIMES.includes(state.runtime?.id) ? 'workers' : 'legacy';
     if (emailAccounts.length) agent.emailAccounts = emailAccounts;
     else delete agent.emailAccounts;
+    if (agent.channelNames) {
+      const kept = new Set([...state.connectors, ...state.mail.kept.map(({ id }) => id)]);
+      agent.channelNames = Object.fromEntries(Object.entries(agent.channelNames).filter(([id]) => kept.has(id)));
+      if (!Object.keys(agent.channelNames).length) delete agent.channelNames;
+    }
     if (state.connectors.includes('lark') && state.privacyConsent) agent.privacyConsent = state.privacyConsent;
     else delete agent.privacyConsent;
     return withDefaultTempDir(agent, { OV_SUPERAGENT_TEMP_DIR: env.OV_SUPERAGENT_TEMP_DIR ?? manifest?.env?.OV_SUPERAGENT_TEMP_DIR });

@@ -6,7 +6,7 @@ export const getPreviewWorkflowCopy = localizedCopy(() => ({
   target: i18next.t('file_browser_preview_workflow_target', '目标目录'),
   configurationHint: i18next.t(
     'file_browser_preview_workflow_configuration_hint',
-    '配置修改从后续任务开始生效，不影响正在运行的任务。更新时间按北京时间（UTC+8）执行。',
+    '配置修改从后续任务开始生效，不影响正在运行的任务。定时更新使用 UTC 时间。',
   ),
   selectSources: i18next.t(
     'file_browser_preview_workflow_select_sources',
@@ -98,7 +98,7 @@ export const getPreviewWorkflowCopy = localizedCopy(() => ({
   minute: i18next.t('file_browser_preview_workflow_minute', '分钟'),
   timezone: i18next.t(
     'file_browser_preview_workflow_timezone',
-    '按北京时间（UTC+8）执行，精确到分钟。',
+    '按 UTC 时间执行，精确到分钟。',
   ),
   noSchedule: i18next.t('file_browser_preview_workflow_no_schedule', '不更新'),
   daily: i18next.t('file_browser_preview_workflow_daily', '每日'),
@@ -109,6 +109,6 @@ export const getPreviewWorkflowCopy = localizedCopy(() => ({
         ? weekday.replace(/^星期/, i18next.t('week', '周'))
         : weekday,
     }),
-  time: i18next.t('file_browser_preview_workflow_time', '更新时间'),
+  time: i18next.t('file_browser_preview_workflow_time', '更新时间（UTC）'),
   weekday: i18next.t('file_browser_preview_workflow_weekday', '更新日期'),
 }));

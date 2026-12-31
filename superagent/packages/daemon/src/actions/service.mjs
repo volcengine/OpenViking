@@ -17,7 +17,7 @@ import { normalizeOVUri, OVToolClient } from '../ov-tools.mjs';
 import { opaqueRef, redactSensitive, safeError } from '../logger.mjs';
 import { BOT_SENDERS, externalTag, isoMinute, larkEditNotice, metadataTag, oneLine, plainFacts, readMetadataTag, senderLabel, userIdTag } from '../runtime-input.mjs';
 import { personDirectory, personId } from '../ov-person.mjs';
-import { TimerSchedule, deferredTaskText, timerRecordUri, zonedDateTime } from '../timers.mjs';
+import { TimerSchedule, defaultTimezone, deferredTaskText, timerRecordUri, zonedDateTime } from '../timers.mjs';
 import {
   APPROVAL_SECONDS, approvalCard, approvalMessage, approvalNote, approvalQuestion, approvalStatusText, approvedText,
   parseApprovalReply, settledApprovalCard,
@@ -984,7 +984,7 @@ export class ActionService {
         try { await this.timers.load(); } catch (error) {
           this.logger.warn('timer_unavailable', { tool: name, status: error?.httpStatus ?? error?.storageStatus ?? null, error: safeError(error) });
           throw blocked('timer_unavailable', error?.unsupported
-            ? 'Timer storage requires OpenViking 0.5.4 or later. Upgrade OpenViking to resume timers.'
+            ? 'Conditional timer writes need OpenViking 0.5.9 or later. Upgrade OpenViking or turn off OV_SUPERAGENT_OV_TIMER_CAS.'
             : 'Timer state is temporarily unavailable. Try again after OpenViking recovers.');
         } finally {
           // Recovery can reveal due timers; failure must keep the service polling.
@@ -2646,7 +2646,7 @@ export class ActionService {
 
   getTime() {
     const now = new Date(this.clock());
-    const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const timezone = defaultTimezone();
     const data = {
       now_ms: now.getTime(),
       now: now.toISOString(),
@@ -2696,10 +2696,9 @@ export class ActionService {
       throw blocked('invalid_input', 'max_runs must be a positive integer or null');
     }
     const nowMs = this.clock();
-    const timezone = input.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone;
     let normalized;
     try {
-      normalized = TimerSchedule.normalize(input.schedule, { nowMs, timezone });
+      normalized = TimerSchedule.normalize(input.schedule, { nowMs, timezone: input.timezone });
     } catch (error) {
       throw blocked('invalid_input', error.message);
     }

@@ -269,6 +269,32 @@ test('mailbox health and recent mail use connector instance IDs without creating
   })) });
 });
 
+test('offline secondary channels expose only account display fields, even when a profile is missing', async () => {
+  await withConsole(async ({ get, manifest, dataDir }) => {
+    const config = JSON.parse(fs.readFileSync(manifest, 'utf8'));
+    config.agents[0].connectors = ['lark', 'telegram', 'slack', 'onebot', 'qq', 'dingtalk', 'weixin'];
+    config.agents[0].channelNames = { weixin: 'Personal' };
+    fs.writeFileSync(manifest, JSON.stringify(config));
+    for (const [id, fields, values] of [
+      ['telegram', 'bot_id', "'100'"], ['slack', 'bot_user_id', "'U200'"],
+      ['qq', 'app_id', "'300'"], ['onebot', 'self_id, self_name', "'400', 'Alice'"],
+    ]) {
+      fs.mkdirSync(path.join(dataDir, id));
+      const db = new DatabaseSync(path.join(dataDir, id, 'state.sqlite3'));
+      try {
+        db.exec(`CREATE TABLE account(singleton, token, ${fields});
+          INSERT INTO account VALUES(1, 'private-test-value', ${values})`);
+      } finally { db.close(); }
+    }
+    fs.writeFileSync(path.join(dataDir, 'dingtalk.json'), JSON.stringify({ robotCode: '500', clientSecret: 'private-test-value' }));
+    const { body } = await get('/api/instances/alpha/channels');
+    assert.deepEqual(body.connectors.slice(1).map((item) => item.account), ['100', 'U200', '400', '300', '500', null]);
+    assert.equal(body.connectors.find((item) => item.id === 'onebot').nickname, 'Alice');
+    assert.equal(body.connectors.at(-1).channelName, 'Personal');
+    assert.doesNotMatch(JSON.stringify(body), /private-test-value/);
+  }, { fetchImpl: async () => { throw new Error('offline'); } });
+});
+
 test('Weixin only uses an explicit nickname for display', async () => {
   for (const nickname of [undefined, '   ', '  Example  ']) {
     await withConsole(async ({ get, manifest }) => {
@@ -381,7 +407,7 @@ test('conversation shows held group messages as context only', async () => {
 });
 
 test('console reads an instance\'s status, conversation, tasks, settings, channels and timers from its database', async () => {
-  await withConsole(async ({ get, dataDir, before }) => {
+  await withConsole(async ({ get, dataDir, before, manifest }) => {
     const { body: list } = await get('/api/instances');
     assert.deepEqual(list.instances.map((item) => item.id), ['alpha']);
     assert.equal(list.instances[0].dataDir, undefined, 'paths stay on the server');
@@ -434,7 +460,12 @@ test('console reads an instance\'s status, conversation, tasks, settings, channe
     const { body: session } = await get('/api/instances/alpha/tasks/t1/session');
     assert.equal(session.state, 'none');
 
+    // A pinned executable takes precedence over the bundled Pi, even when missing.
+    const deployment = JSON.parse(fs.readFileSync(manifest, 'utf8'));
+    deployment.env.PI_BIN = path.join(dataDir, 'missing-pi');
+    fs.writeFileSync(manifest, JSON.stringify(deployment));
     const { body: runtime } = await get('/api/instances/alpha/runtime');
+    assert.equal(runtime.runtimes.find(entry => entry.id === 'pi').available, false);
     assert.equal(runtime.router.runtime, 'codex');
     assert.equal(runtime.basics.workspace, path.join('~', 'ws'));
     assert.deepEqual(runtime.basics.soul, { kind: 'default', uri: null });

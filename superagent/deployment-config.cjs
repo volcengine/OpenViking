@@ -42,6 +42,7 @@ const DAEMON_ENV_FIELDS = Object.freeze([
   'OV_SUPERAGENT_IDLE_REACTION_AFTER_MS',
   'OV_SUPERAGENT_TIMER_OCCURRENCE_CHECK_DELAY_MS',
   'OV_SUPERAGENT_TIMER_STORAGE',
+  'OV_SUPERAGENT_OV_TIMER_CAS',
   'OV_SUPERAGENT_COMPACT_TOOLS',
   'OV_SUPERAGENT_RETENTION_MS',
   'OV_SUPERAGENT_TASK_DIR_PRUNE_DAYS',
@@ -154,6 +155,7 @@ const AGENT_FIELDS = Object.freeze([
   'dwsAuthMode',
   'meetingNotes',
   'emailAccounts',
+  'channelNames',
   'privacyConsent',
   'listenJudge',
   'listenJudgeRuntime',
@@ -496,6 +498,19 @@ function parseAgent(value, index, ignored) {
   if (connectors.includes('email') !== (emailAccounts.length > 0)) {
     throw new Error(`${label}.emailAccounts and the email connector must be configured together`);
   }
+  // Display names are local to the console. Only configured connector instances
+  // can have one, and mailbox keys are per account, never the generic 'email'.
+  const channelNames = {};
+  if (value.channelNames !== undefined) {
+    if (!value.channelNames || typeof value.channelNames !== 'object' || Array.isArray(value.channelNames)) {
+      throw new Error(`${label}.channelNames must be an object`);
+    }
+    for (const key of [...connectors.filter((type) => type !== 'email'), ...emailAccounts.map((item) => item.id)]) {
+      if (Object.hasOwn(value.channelNames, key)) {
+        channelNames[key] = manifestString(value.channelNames[key], `${label}.channelNames.${key}`, { maxLength: 40 });
+      }
+    }
+  }
   // The lark-cli profile belongs to the lark connector; other instances have none.
   if (!connectors.includes('lark') && value.profile !== undefined) {
     throw new Error(`${label}.profile is only used by the lark connector`);
@@ -630,6 +645,7 @@ function parseAgent(value, index, ignored) {
     dwsAuthMode,
     meetingNotes: value.meetingNotes ?? false,
     emailAccounts: Object.freeze(emailAccounts),
+    channelNames: Object.freeze(channelNames),
     privacyConsent,
     listenJudge,
   });
@@ -795,6 +811,12 @@ function loadDeploymentManifest(env) {
   } catch {
     throw new Error(`deployment manifest must be valid JSON: ${manifestPath}`);
   }
+  return parseDeploymentManifest(value, manifestPath);
+}
+
+// Offline consoles supply a manifest in memory, with the same validation
+// and defaults as a deployment loaded from disk.
+function parseDeploymentManifest(value, manifestPath = null) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     throw new Error('deployment manifest must be an object');
   }
@@ -1016,6 +1038,7 @@ module.exports = {
   applyDeploymentDaemonEnv,
   deploymentDaemonEnvOverrides,
   loadDeploymentManifest,
+  parseDeploymentManifest,
   listenJudgeUrlProblem,
   loadSecretsFile,
   openVikingAgentEnv,

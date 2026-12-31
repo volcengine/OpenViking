@@ -59,3 +59,56 @@ test('POSIX executable lookup, private directory and links use native filesystem
 });
 // Real process-group termination, including grandchildren after leader exit,
 // remains covered by process-utils.test.mjs rather than a mocked kill assertion.
+
+test('localtime resolves both sides of a zoneinfo link before matching aliases', t => {
+  let target = '/store/db/US/Eastern';
+  t.mock.method(fs, 'realpathSync', file => file === '/etc/localtime' ? target : '/store/db');
+  const read = t.mock.method(fs, 'readFileSync', () => Buffer.from('TZif identical'));
+  assert.equal(posix.localtimeZone(), 'US/Eastern');
+  target = '/store/db/Asia/Shanghai';
+  assert.equal(posix.localtimeZone(), 'Asia/Shanghai');
+  assert.equal(read.mock.callCount(), 0);
+});
+
+test('copied localtime misses expire and changes invalidate the last lookup', t => {
+  let now = 0;
+  let root = '/store/db';
+  let target = '/store/db-old/localtime';
+  let data = 'TZif unknown';
+  let version = 1;
+  let candidate = 'TZif other';
+  let scans = 0;
+  t.mock.method(performance, 'now', () => now);
+  t.mock.method(fs, 'realpathSync', file => file === '/etc/localtime' ? target : root);
+  t.mock.method(fs, 'statSync', () => ({ mtimeMs: version }));
+  t.mock.method(fs, 'existsSync', () => false);
+  t.mock.method(Intl, 'supportedValuesOf', () => ['Asia/Dubai']);
+  t.mock.method(fs, 'readFileSync', file => {
+    if (file === '/etc/localtime') return Buffer.from(data);
+    if (file.endsWith('/Etc/UTC')) scans++;
+    return Buffer.from(file.endsWith('/Asia/Dubai') ? candidate : 'TZif UTC');
+  });
+
+  assert.equal(posix.localtimeZone(), null);
+  assert.equal(scans, 1);
+  now = 900;
+  assert.equal(posix.localtimeZone(), null);
+  assert.equal(scans, 1);
+  now = 1001;
+  assert.equal(posix.localtimeZone(), null);
+  assert.equal(scans, 2);
+  root = '/store/updated';
+  assert.equal(posix.localtimeZone(), null);
+  assert.equal(scans, 3);
+  target = '/etc/localtime';
+  assert.equal(posix.localtimeZone(), null);
+  assert.equal(scans, 4);
+  data = 'TZif replacement';
+  assert.equal(posix.localtimeZone(), null);
+  assert.equal(scans, 5);
+  candidate = data;
+  version++;
+  assert.equal(posix.localtimeZone(), 'Asia/Dubai');
+  candidate = 'TZif different';
+  assert.equal(posix.localtimeZone(), null);
+});

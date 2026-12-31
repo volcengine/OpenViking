@@ -13,6 +13,7 @@ from openviking.observability.events import (
     register_event_subscriber,
     unregister_event_subscriber,
 )
+from openviking.observability.provider_usage import understanding_total_tokens
 
 from .config import load_configuration
 from .file_reporter import FileEventReporter
@@ -46,12 +47,9 @@ def report_understanding_usage(response_id: str, response: dict) -> None:
     subscriber = _reporting_subscriber
     if subscriber is None:
         return
-    usage = response.get("usage")
-    if not isinstance(usage, dict) or usage.get("status") != "complete":
-        return
-    tokens = usage.get("total_tokens")
+    tokens = understanding_total_tokens(response)
     updated_at = response.get("updated_at")
-    if type(tokens) is not int or not 0 <= tokens <= 2**63 - 1:
+    if tokens is None or tokens > 2**63 - 1:
         return
     if type(updated_at) is not int or not 0 < updated_at <= (2**63 - 1) // 1000:
         return

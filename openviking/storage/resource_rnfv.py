@@ -39,8 +39,8 @@ NON_PORTABLE_VECTOR_RECORD_FIELDS = frozenset(
         "acl_inherited_grants",
     }
 )
-_SCALAR_MODES = frozenset({"replace", "append"})
-_SCALAR_FIELDS = frozenset({"search_tags"})
+_SCALAR_MODES = frozenset({"replace", "append", "merge"})
+_SCALAR_FIELDS = frozenset({"search_tags", "metadata"})
 
 # Parser and formal-tree entries use the same compact shape. They are defined
 # beside RNFV rather than a legacy planner so every update path shares them.
@@ -110,25 +110,34 @@ class RequestIntent:
         scalar_target_levels: frozenset[int] | None = None,
     ) -> "RequestIntent":
         options = IngestOptions.from_value(ingest_options)
-        scalar_intents: tuple[ScalarIntent, ...] = ()
+        mode = getattr(processing_mode, "value", processing_mode)
+        default_levels = scalar_target_levels or (
+            frozenset({2}) if str(mode) == "vectors_only" else frozenset({0, 1, 2})
+        )
+        intents: list[ScalarIntent] = []
         if options.search_tags is not None:
-            mode = getattr(processing_mode, "value", processing_mode)
-            scalar_intents = (
+            intents.append(
                 ScalarIntent(
                     field="search_tags",
                     mode=IngestOptions.vector_search_tag_mode(options.search_tag_mode),
                     value=tuple(options.search_tags),
-                    target_levels=scalar_target_levels
-                    or (frozenset({2}) if str(mode) == "vectors_only" else frozenset({0, 1, 2})),
-                ),
+                    target_levels=default_levels,
+                )
             )
-        else:
-            mode = getattr(processing_mode, "value", processing_mode)
+        if options.metadata is not None:
+            intents.append(
+                ScalarIntent(
+                    field="metadata",
+                    mode=IngestOptions.vector_search_tag_mode(options.metadata_mode),
+                    value=dict(options.metadata),
+                    target_levels=default_levels,
+                )
+            )
         return cls(
             target_uri=target_uri.rstrip("/"),
             processing_mode=str(mode),
             vectorize=bool(vectorize),
-            scalar_intents=scalar_intents,
+            scalar_intents=tuple(intents),
             force=force,
         )
 

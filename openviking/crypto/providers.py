@@ -244,7 +244,7 @@ class LocalFileProvider(BaseProvider):
         assert self.key_file is not None
         if self.key_file.exists():
             # Read existing key
-            with open(self.key_file, "r") as f:
+            with open(self.key_file, "r", encoding="utf-8") as f:
                 hex_key = f.read().strip()
             try:
                 root_key = bytes.fromhex(hex_key)
@@ -264,7 +264,7 @@ class LocalFileProvider(BaseProvider):
             # Ensure parent directory exists
             self.key_file.parent.mkdir(parents=True, exist_ok=True)
             # Write file with permissions 0600
-            with open(self.key_file, "w") as f:
+            with open(self.key_file, "w", encoding="utf-8") as f:
                 f.write(root_key.hex())
             # Set file permissions
             os.chmod(self.key_file, 0o600)

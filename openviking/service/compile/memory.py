@@ -358,7 +358,6 @@ class MemoryCompileRunner:
                 [target],
                 f"memory compile {task_id} {phase}",
                 ctx,
-                wait_busy=False,
             )
             if oid is None:
                 logger.info(

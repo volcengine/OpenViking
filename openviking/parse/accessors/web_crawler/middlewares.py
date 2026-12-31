@@ -8,6 +8,12 @@ from urllib.parse import urlparse
 from urllib.request import proxy_bypass_environment
 
 from scrapy.exceptions import IgnoreRequest
+from twisted.internet import threads
+from twisted.internet.address import IPv4Address, IPv6Address
+from twisted.internet.interfaces import IHostnameResolver, IHostResolution
+from zope.interface import implementer
+
+from openviking.utils.network_guard import resolve_public_remote_addresses
 
 _PARSER_PROXY_MANAGED = "_openviking_parser_proxy_managed"
 
@@ -66,9 +72,10 @@ class ParserNetworkProxyMiddleware:
         if parsed.scheme not in {"http", "https"} or not parsed.hostname:
             return None
         if not any(_proxy_value(environment, scheme) for scheme in ("http", "https", "all")):
-            # No parser proxy was supplied.  Leave Scrapy's normal
-            # HttpProxyMiddleware behavior unchanged for deployments that do
-            # not install the adapter.
+            # When SSRF validation is active without an adapter proxy, opt out
+            # of Scrapy's HttpProxyMiddleware env proxy lookup (mirrors httpx trust_env=False).
+            if getattr(spider.config, "request_validator", None) is not None:
+                request.meta["proxy"] = None
             return None
         request.meta[_PARSER_PROXY_MANAGED] = True
         if _bypasses_proxy(environment, parsed.hostname, parsed.port):
@@ -80,3 +87,71 @@ class ParserNetworkProxyMiddleware:
         proxy = _proxy_value(environment, parsed.scheme) or _proxy_value(environment, "all")
         request.meta["proxy"] = proxy
         return None
+
+
+@implementer(IHostnameResolver)
+class PinnedPublicTwistedResolver:
+    """Twisted name resolver that validates and pins remote IPs on every lookup."""
+
+    def __init__(self, reactor, allowed_proxy_hosts: frozenset[str] = frozenset()) -> None:
+        self.reactor = reactor
+        self.original_name_resolver = reactor.nameResolver
+        self.allowed_proxy_hosts = allowed_proxy_hosts
+
+    @classmethod
+    def from_crawler(cls, crawler, reactor):
+        hosts = crawler.settings.getlist("OPENVIKING_ALLOWED_PROXY_HOSTS", [])
+        return cls(reactor, frozenset(h.rstrip(".").lower() for h in hosts if h))
+
+    def install_on_reactor(self) -> None:
+        self.original_name_resolver = self.reactor.installNameResolver(self)
+
+    def resolveHostName(
+        self,
+        resolutionReceiver,
+        hostName: str | bytes,
+        portNumber: int = 0,
+        addressTypes=None,
+        transportSemantics: str = "TCP",
+    ):
+        host_text = hostName.decode("ascii") if isinstance(hostName, bytes) else hostName
+        if host_text.strip().strip("[]").rstrip(".").lower() in self.allowed_proxy_hosts:
+            return self.original_name_resolver.resolveHostName(
+                resolutionReceiver, hostName, portNumber, addressTypes, transportSemantics
+            )
+
+        cancelled = False
+
+        @implementer(IHostResolution)
+        class _Resolution:
+            name = host_text
+
+            def cancel(self) -> None:
+                nonlocal cancelled
+                cancelled = True
+
+        resolution = _Resolution()
+        resolutionReceiver.resolutionBegan(resolution)
+        allowed_types = tuple(addressTypes) if addressTypes else (IPv4Address, IPv6Address)
+
+        def _deliver(addresses: list[str]) -> None:
+            if cancelled:
+                return
+            for addr in addresses:
+                address = (
+                    IPv6Address(transportSemantics, addr, portNumber)
+                    if ":" in addr
+                    else IPv4Address(transportSemantics, addr, portNumber)
+                )
+                if isinstance(address, allowed_types):
+                    resolutionReceiver.addressResolved(address)
+
+        d = threads.deferToThreadPool(
+            self.reactor,
+            self.reactor.getThreadPool(),
+            resolve_public_remote_addresses,
+            host_text,
+        )
+        d.addCallbacks(_deliver, lambda _failure: None)
+        d.addBoth(lambda _ignored: resolutionReceiver.resolutionComplete())
+        return resolution

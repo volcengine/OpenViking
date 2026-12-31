@@ -26,7 +26,7 @@ export const getCompileArgsHelpCopy = localizedCopy(() => ({
         token: 'update_schedule',
         description: i18next.t(
           'console_compile_args_help_options_3_description',
-          '使用北京时间的定时计划。auto_update 为 true 时必填。',
+          '使用 UTC 时间的定时计划。auto_update 为 true 时必填。',
         ),
       },
       {

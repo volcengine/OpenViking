@@ -16,6 +16,7 @@ import { defaultDshSkillRoots, dshSkillRootChoices } from './dsh-config.mjs';
 import { qoderConfigDirEnv, qoderDefaultCli } from './qoder-runtime.mjs';
 import { loadUsableWorkerProfiles } from './worker-profiles.mjs';
 import { RUNTIME_IDS } from './runtime-catalog.mjs';
+import { runtimeOverrides } from './runtime-env.mjs';
 
 // A deployment manifest may name its storage directories with POSIX paths even
 // when setup reads it on Windows. Only those manifest settings keep POSIX
@@ -294,7 +295,9 @@ export function getConfig() {
   if (pathsOverlap(workspace, dataDir)) {
     throw new Error('OV_SUPERAGENT_WORKSPACE must not overlap OV_SUPERAGENT_DATA_DIR');
   }
-  const qoderSite = enumEnv('OV_SUPERAGENT_QODER_SITE', 'cn', ['cn', 'global']);
+  const overrides = runtimeOverrides(process.env);
+  const qoderSite = overrides.qoderSite || 'cn';
+  if (!['cn', 'global'].includes(qoderSite)) throw new Error('OV_SUPERAGENT_QODER_SITE must be one of: cn, global');
   const dshHomeMode = enumEnv('OV_SUPERAGENT_DSH_HOME_MODE', 'isolated', ['isolated', 'shared']);
   const dshSkillRoots = jsonStringArrayEnv('OV_SUPERAGENT_DSH_SKILL_ROOTS', defaultDshSkillRoots(dshHomeMode));
   const allowedDshSkillRoots = new Set(dshSkillRootChoices(dshHomeMode));
@@ -347,6 +350,7 @@ export function getConfig() {
     agentName: process.env.OV_SUPERAGENT_AGENT_NAME || process.env.OV_SUPERAGENT_INSTANCE_ID || 'Agent',
     instanceId: process.env.OV_SUPERAGENT_INSTANCE_ID || 'default',
     timerStorage: enumEnv('OV_SUPERAGENT_TIMER_STORAGE', 'ov', ['ov', 'sqlite']),
+    ovTimerCas: boolEnv('OV_SUPERAGENT_OV_TIMER_CAS', false),
     compactTools: boolEnv('OV_SUPERAGENT_COMPACT_TOOLS', true),
     upgradeTarget: process.env.OV_SUPERAGENT_UPGRADE_TARGET || process.env.OV_SUPERAGENT_INSTANCE_ID || '',
     channel,
@@ -367,16 +371,16 @@ export function getConfig() {
       min: 5_000,
       max: 120_000,
     }),
-    codexBin: process.env.CODEX_BIN || 'codex',
-    traexBin: process.env.TRAEX_BIN || process.env.TRAECLI_BIN || traexCommand(),
-    claudeBin: process.env.CLAUDE_BIN || 'claude',
-    piBin: process.env.PI_BIN || managedPiBin(),
-    opencodeBin: process.env.OPENCODE_BIN || 'opencode',
-    agyBin: process.env.AGY_BIN || 'agy',
-    copilotBin: process.env.COPILOT_BIN || 'copilot',
-    droidBin: process.env.DROID_BIN || 'droid',
-    deerflowBin: process.env.DEERFLOW_BIN || 'deerflow',
-    deerflowPython: process.env.DEERFLOW_PYTHON || '',
+    codexBin: overrides.codexBin || 'codex',
+    traexBin: overrides.traexBin || traexCommand(),
+    claudeBin: overrides.claudeBin || 'claude',
+    piBin: overrides.piBin || managedPiBin(),
+    opencodeBin: overrides.opencodeBin || 'opencode',
+    agyBin: overrides.agyBin || 'agy',
+    copilotBin: overrides.copilotBin || 'copilot',
+    droidBin: overrides.droidBin || 'droid',
+    deerflowBin: overrides.deerflowBin || 'deerflow',
+    deerflowPython: overrides.deerflowPython || '',
     deerflowConfig: process.env.DEERFLOW_CONFIG || process.env.DEER_FLOW_CONFIG_PATH || '',
     deerflowExtensionsConfig: process.env.DEERFLOW_EXTENSIONS_CONFIG || process.env.DEER_FLOW_EXTENSIONS_CONFIG_PATH || '',
     initialModel: process.env.OV_SUPERAGENT_MODEL || '',
@@ -393,7 +397,7 @@ export function getConfig() {
     ),
     // Qoder CN by default (the package and the CLI are separate for Global);
     // qoderConfigDir pins the CLI's config home.
-    qoderBin: process.env.QODER_BIN || process.env.QODERCLI_PATH || qoderDefaultCli({ qoderSite }),
+    qoderBin: overrides.qoderBin || qoderDefaultCli({ qoderSite }),
     qoderMcpConfig: process.env.OV_SUPERAGENT_QODER_MCP_CONFIG || '',
     qoderSite,
     qoderConfigDir: process.env[qoderConfigDirEnv({ qoderSite })] || '',
@@ -405,7 +409,7 @@ export function getConfig() {
     ),
     deerflowEffort: enumEnv('OV_SUPERAGENT_DEERFLOW_EFFORT', '', ['', 'minimal', 'low', 'medium', 'high']),
     deerflowSubagents: boolEnv('OV_SUPERAGENT_DEERFLOW_SUBAGENTS', false),
-    dshBin: process.env.DSH_BIN || 'dsh',
+    dshBin: overrides.dshBin || 'dsh',
     dshVersion: process.env.OV_SUPERAGENT_DSH_VERSION || null,
     dshHomeMode,
     dshSkillRoots: Object.freeze([...dshSkillRoots]),

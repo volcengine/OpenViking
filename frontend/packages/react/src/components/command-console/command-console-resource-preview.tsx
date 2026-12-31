@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import type { CommandConsoleResourcePreviewContent } from './types.js';
 import {
   CommandConsoleUriLink,
@@ -12,6 +13,37 @@ export interface CommandConsoleResourcePreviewProps {
   onOpenUri?: (uri: string) => void;
   onCopy?: (text: string) => void;
   labels: ResolvedCommandConsoleLabels;
+}
+
+function previewText(
+  content: CommandConsoleResourcePreviewContent,
+  onOpenUri?: (uri: string) => void,
+) {
+  const parts: ReactNode[] = [];
+  let cursor = 0;
+  const literal = (end: number) => {
+    if (end > cursor)
+      parts.push(
+        <CommandConsoleUriText
+          key={cursor}
+          text={content.content.slice(cursor, end)}
+          mode="literal"
+          onOpenUri={onOpenUri}
+        />,
+      );
+  };
+  for (const { start, end, uri, suffix } of content.resourceLinks ?? []) {
+    literal(start);
+    parts.push(
+      <CommandConsoleUriLink key={start} uri={uri} onOpenUri={onOpenUri}>
+        {uri}
+        {suffix}
+      </CommandConsoleUriLink>,
+    );
+    cursor = end;
+  }
+  literal(content.content.length);
+  return parts;
 }
 
 /** 单个资源正文预览。A single resource body preview. */
@@ -64,11 +96,7 @@ export function CommandConsoleResourcePreview({
           />
         ) : (
           <pre className="ov-command-console__preview-content">
-            <CommandConsoleUriText
-              text={content.content}
-              mode="literal"
-              onOpenUri={onOpenUri}
-            />
+            {previewText(content, onOpenUri)}
           </pre>
         )}
       </div>

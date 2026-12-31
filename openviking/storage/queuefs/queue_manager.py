@@ -239,7 +239,6 @@ class QueueManager:
 
         # Semantic Queue
         semantic_processor = SemanticProcessor(
-            write_embedding=embedding_handler.write_embedding,
             max_concurrent_llm=self._max_concurrent_semantic,
             embedding_worker_stopped=self._embedding_worker_stopped.is_set,
             vlm_resolver=self._vlm_resolver,

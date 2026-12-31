@@ -20,7 +20,9 @@ import orjson
 from .config import ClientRules
 
 NORMALIZATION_VERSION = "v1"
-PACKAGED_RULES = json.loads(files("openviking_gateway").joinpath("client-rules.json").read_text())
+PACKAGED_RULES = json.loads(
+    files("openviking_gateway").joinpath("client-rules.json").read_text(encoding="utf-8")
+)
 # re.I tries a pattern at every offset; plain ASCII patterns (no escapes, sets or flags),
 # lowercased, get re's literal search instead, the same match unless the text has one of
 # the only letters where lower() and re.I differ against ASCII (checked in the tests).
@@ -617,3 +619,15 @@ class SSEDecoder:
             return value if isinstance(value, dict) else None
         except ValueError:
             return None
+
+
+def reframe(frame, value):
+    """``frame`` with its data replaced by ``value``; its other lines stay."""
+    lines, data = [], b"data: " + orjson.dumps(value)
+    for line in frame.rstrip(b"\r\n").split(b"\n"):
+        if not line.startswith(b"data:"):
+            lines.append(line)
+        elif data:
+            lines.append(data)
+            data = b""
+    return b"\n".join(lines) + b"\n\n"

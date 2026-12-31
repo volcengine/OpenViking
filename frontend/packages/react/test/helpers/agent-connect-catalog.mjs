@@ -19,7 +19,7 @@ const guide = (id, label) => ({
 export function agentConnectCatalog(lang) {
   return {
     version: 1,
-    installerCommand: `curl -fsSL https://openviking.ai/install | bash -s -- --yes --lang ${lang} --harness {{harness}},cli --url {{baseUrl}} --api-key {{apiKey}}`,
+    installerCommand: `curl -fsSL https://openviking.ai/install | bash -s -- --yes --with-dependencies --lang ${lang} --harness {{harness}},cli --url {{baseUrl}} --api-key {{apiKey}}`,
     labels: {
       installerInstructions: 'Install for {{name}}:\n\n{{command}}',
       enterpriseInstallerInstructions: 'Install for your team:\n\n{{command}}',

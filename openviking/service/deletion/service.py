@@ -472,6 +472,9 @@ class DeletionService:
             else:
                 await run_to_completion(lambda: self._delete_user_storage(ctx, task_id))
 
+            await run_to_completion(
+                lambda: self._service.mcps.delete_mount_records(ctx, user_id=user_id)
+            )
             compile_service = getattr(self._service, "compile", None)
             lifecycle = getattr(compile_service, "lifecycle", None)
             if lifecycle is not None and user_id is not None:

@@ -45,6 +45,7 @@ CREATE TABLE `ov_tasks_works` (
     error TEXT NULL,
     errors JSON NULL,
     context_count INT NOT NULL DEFAULT 0,
+    token_usage JSON NULL,
     enqueued_at DOUBLE NOT NULL,
     started_at DOUBLE NULL,
     finished_at DOUBLE NULL,

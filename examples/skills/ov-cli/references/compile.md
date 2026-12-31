@@ -25,7 +25,7 @@ Check `ov task status "$task_id"` before retrying. Each accepted submission crea
 ov compile create --compile-name "$name" --from "$source" --to "$target" --skill "$skill"
 ```
 
-Reuse the returned `compile_name` for later commands. To schedule a daily run at 10:00 Beijing time on creation, add `--args '{"auto_update":true,"update_schedule":{"frequency":"daily","hour":10,"minute":0}}'`. Confirm ambiguous time zones. Scheduling requires an enabled server scheduler.
+Reuse the returned `compile_name` for later commands. To schedule a daily run at 10:00 UTC on creation, add `--args '{"auto_update":true,"update_schedule":{"frequency":"daily","hour":10,"minute":0}}'`. Confirm ambiguous time zones and convert local times and weekdays to UTC. Scheduling requires an enabled server scheduler.
 
 For an existing job, change only the requested fields. Use `ov compile update "$name" --instruction "$text"` to change the instruction. To set the same schedule:
 
@@ -33,8 +33,9 @@ For an existing job, change only the requested fields. Use `ov compile update "$
 ov compile update "$name" --auto-update true \
   --update-schedule '{"frequency":"daily","hour":10,"minute":0}'
 ```
+For hourly schedules, use `{"frequency":"hourly","interval_hours":5,"minute":15}` instead (1–23 hours, optional `minute`).
 
-Use `--auto-update false` to pause. A new `--from` replaces all sources, changing `--to` resets the incremental baseline, and `--args` replaces supplied top-level keys. To remove a saved key shown in `args`, use `--unset-arg <key>`. On a revision conflict, reread the configuration and review intervening changes before retrying. Check the saved configuration after updating. Neither saving nor updating submits an immediate run.
+Use `--auto-update false` to pause. To resume, pass both `--auto-update true` and `--update-schedule` with a UTC schedule. A new `--from` replaces all sources, changing `--to` resets the incremental baseline, and `--args` replaces supplied top-level keys. To remove a saved key shown in `args`, use `--unset-arg <key>`. On a revision conflict, reread the configuration and review intervening changes before retrying. Check the saved configuration after updating. Neither saving nor updating submits an immediate run.
 
 ## Run and verify a saved job
 

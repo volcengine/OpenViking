@@ -160,6 +160,8 @@ class VLMEventDataSource(EventMetricDataSource):
         source_type: str | None = None,
         cost_bearer: str | None = None,
         provider_usage: dict | None = None,
+        prompt_cached_tokens: int | None = None,
+        completion_reasoning_tokens: int = 0,
     ) -> None:
         """
         Emit one VLM call event with model identity, latency, token usage, error code, and account context.
@@ -179,6 +181,12 @@ class VLMEventDataSource(EventMetricDataSource):
                 "account_id": None if account_id is None else str(account_id),
                 "source_type": source_type,
                 "cost_bearer": cost_bearer,
+                "completion_reasoning_tokens": completion_reasoning_tokens,
+                **(
+                    {"prompt_cached_tokens": prompt_cached_tokens}
+                    if prompt_cached_tokens is not None
+                    else {}
+                ),
                 **({"provider_usage": provider_usage} if provider_usage else {}),
             },
         )

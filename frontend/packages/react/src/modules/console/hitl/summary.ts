@@ -100,8 +100,7 @@ function answerRows(
                 schedule.time,
               )
             : labels.daily(schedule.time);
-        if (text(schedule.timezone) && schedule.timezone !== 'Asia/Shanghai')
-          result += ` (${schedule.timezone})`;
+        if (text(schedule.timezone)) result += ` (${schedule.timezone})`;
       }
     }
     rows.push({ label, value: result || labels.empty });

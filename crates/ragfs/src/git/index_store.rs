@@ -68,15 +68,10 @@ pub struct CommitIndex {
     pub parent_oid: ObjectId,
     /// Account-relative path → cached `(size, mtime_ns, oid)`.
     pub entries: HashMap<String, IndexEntry>,
-    /// Wall-clock time (ns since epoch) the index file was written, as
-    /// observed from the backend's own metadata at `load()` time. `None` for
-    /// freshly-built (not-yet-persisted) indexes and when the backend cannot
-    /// report a modification time. Used for the racy-clean guard: a cache
-    /// entry whose `mtime_ns >= saved_at_ns` may have been modified within the
-    /// same clock tick as the last commit and is forced down the slow path.
-    /// Not part of the on-disk wire format — it is derived from the file's own
-    /// timestamp on load.
+    /// Index write time (ns since epoch) derived on `load()` from backend metadata.
     pub saved_at_ns: Option<i128>,
+    /// Monotonic elapsed duration (ns) of the commit that produced this index.
+    pub commit_duration_ns: u64,
 }
 
 /// Error type returned by [`IndexStore`] operations. All error variants are
@@ -148,6 +143,8 @@ const INDEX_FORMAT_VERSION: u32 = 1;
 struct WireIndex {
     version: u32,
     parent_oid: String,
+    #[serde(default)]
+    commit_duration_ns: u64,
     entries: Vec<WireEntry>,
 }
 
@@ -176,6 +173,7 @@ pub fn encode_index(index: &CommitIndex) -> Result<Vec<u8>, IndexStoreError> {
     let wire = WireIndex {
         version: INDEX_FORMAT_VERSION,
         parent_oid: index.parent_oid.to_hex().to_string(),
+        commit_duration_ns: index.commit_duration_ns,
         entries,
     };
     serde_json::to_vec(&wire).map_err(|e| IndexStoreError::Decode(e.to_string()))
@@ -215,6 +213,7 @@ pub fn decode_index(bytes: &[u8]) -> Result<Option<CommitIndex>, IndexStoreError
         // racy-clean guard populate `saved_at_ns` from the backing file's own
         // mtime after a successful decode.
         saved_at_ns: None,
+        commit_duration_ns: wire.commit_duration_ns,
     }))
 }
 
@@ -251,6 +250,7 @@ mod tests {
             parent_oid: oid_from_byte(0xCC),
             entries,
             saved_at_ns: None,
+            commit_duration_ns: 1_500_000_000,
         };
         let bytes = encode_index(&idx).unwrap();
         let decoded = decode_index(&bytes).unwrap().unwrap();

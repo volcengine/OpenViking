@@ -20,7 +20,6 @@ import { LazyFilePreview } from '#legacy/features/workbench/resources/components
 import { useListNavigation } from '#legacy/features/workbench/resources/hooks/use-list-navigation'
 import {
   useVikingFsList,
-  useVikingFsStat,
   useVikingFsTree,
 } from '#legacy/features/workbench/resources/hooks/viking-fm'
 import {
@@ -30,6 +29,7 @@ import {
   resourceEntryAbstractForDisplay,
   retrievalItemsToEntries,
 } from '#legacy/features/workbench/resources/lib/find-search'
+import type { ResourceSearchEntry } from '#legacy/features/workbench/resources/lib/find-search'
 import {
   parentUri as getParentUri,
   normalizeDirUri,
@@ -212,27 +212,6 @@ export function FindPalette({
   } = useListNavigation(visibleEntries.length)
   const activeEntry =
     activeIndex >= 0 ? (visibleEntries[activeIndex] ?? null) : null
-
-  // Preview stat only for search / idle file cursor. dirBrowse renders its own
-  // preview inside DirBrowser. Debounced so arrow-scanning doesn't storm stat.
-  const statTargetUri =
-    mode.kind !== 'dirBrowse' && activeEntry && !activeEntry.isDir
-      ? activeEntry.uri
-      : undefined
-  const debouncedStatUri = useDebouncedValue(statTargetUri, 150)
-  const statQuery = useVikingFsStat(debouncedStatUri)
-  const previewEntry = useMemo(() => {
-    if (!activeEntry) return null
-    if (statQuery.data && debouncedStatUri === activeEntry.uri) {
-      return {
-        ...activeEntry,
-        size: statQuery.data.size,
-        sizeBytes: statQuery.data.sizeBytes,
-        modTime: statQuery.data.modTime,
-      }
-    }
-    return activeEntry
-  }, [activeEntry, statQuery.data, debouncedStatUri])
 
   const focusInput = useCallback(() => {
     requestAnimationFrame(() => {
@@ -633,7 +612,7 @@ export function FindPalette({
               {showPreview && (
                 <div className="animate-palette-preview flex h-full w-[32rem] flex-col overflow-hidden">
                   <LazyFilePreview
-                    file={previewEntry}
+                    file={activeEntry}
                     onClose={() => setIndex(-1)}
                     onNavigate={(uri) => {
                       onNavigate(uri)
@@ -716,7 +695,7 @@ function DirResultList({
   onOpenDir,
 }: {
   className?: string
-  items: VikingFsEntry[]
+  items: ResourceSearchEntry[]
   activeIndex: number
   onActiveChange: (index: number) => void
   onSelect: (entry: VikingFsEntry) => void
@@ -737,6 +716,7 @@ function DirResultList({
       {items.map((entry, i) => {
         const { name, parent } = displayName(entry.uri)
         const abstract = resourceEntryAbstractForDisplay(entry)
+        const detail = entry.score?.toFixed(2) ?? entry.size
         const isActive = i === activeIndex
         const EntryIcon = entry.isDir ? FolderIcon : FileIcon
 
@@ -775,9 +755,9 @@ function DirResultList({
                 </div>
               </div>
             </button>
-            {entry.size && (
+            {detail && (
               <span className="shrink-0 text-xs tabular-nums text-muted-foreground/60">
-                {entry.size}
+                {detail}
               </span>
             )}
             <button
