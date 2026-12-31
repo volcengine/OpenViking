@@ -15,26 +15,31 @@ import {
   formatCompileWallClockTime,
   formatUtcOffsetLabel,
   localCompileScheduleToUtc,
+  utcCompileScheduleToLocal,
 } from '@openviking/react/client';
 
 const { summarizeMessages } = await import(
   pathToFileURL(join(process.env.OV_UI_TEST_HOOKS, 'console-hitl-summary.js'))
 );
 
+const customScheduleCards = (extra) => ({
+  compile_schedule: {
+    createRequest: ({ title }) => ({
+      kind: 'schedule',
+      question: title,
+      ...extra,
+    }),
+  },
+});
+
 test('custom schedule cards created by host createRequest keep their declared timezone without browser conversion', async () => {
   await initHitlI18n('en');
   const view = await mountHitl([card('compile_schedule', 'Schedule')], {
     hitl: {
-      cards: {
-        compile_schedule: {
-          createRequest: ({ title }) => ({
-            kind: 'schedule',
-            question: title,
-            timezone: 'UTC',
-            defaultValue: { mode: 'weekly', weekday: 1, time: '02:15' },
-          }),
-        },
-      },
+      cards: customScheduleCards({
+        timezone: 'UTC',
+        defaultValue: { mode: 'weekly', weekday: 1, time: '02:15' },
+      }),
     },
   });
   try {
@@ -65,15 +70,9 @@ test('custom schedule cards without timezone keep raw weekday and time in histor
   await initHitlI18n('zh');
   const view = await mountHitl([card('compile_schedule', '定时')], {
     hitl: {
-      cards: {
-        compile_schedule: {
-          createRequest: ({ title }) => ({
-            kind: 'schedule',
-            question: title,
-            defaultValue: { mode: 'weekly', weekday: 7, time: '22:15' },
-          }),
-        },
-      },
+      cards: customScheduleCards({
+        defaultValue: { mode: 'weekly', weekday: 7, time: '22:15' },
+      }),
     },
   });
   try {
@@ -118,6 +117,45 @@ test('history summaries without the original tool card keep raw weekday and time
   assert.deepEqual(summarized[0].answerSummary, [
     { label: '定时', value: '每周日 22:15' },
   ]);
+});
+
+test('configureCard returning {} restores built-in schedule summary localization over global createRequest', async () => {
+  await initHitlI18n('zh');
+  const initial = {
+    frequency: 'weekly',
+    weekday: 'sunday',
+    time: '22:15',
+    timezone: 'UTC',
+  };
+  const view = await mountHitl(
+    [card('compile_schedule', '定时', { initial_value: initial })],
+    {
+      hitl: {
+        cards: customScheduleCards({ timezone: 'UTC' }),
+        configureCard: () => ({}),
+      },
+    },
+  );
+  try {
+    await view.start();
+    await settle();
+    await submit(view);
+    await settle();
+    const local = utcCompileScheduleToLocal({
+      frequency: 'weekly',
+      weekday: 7,
+      hour: 22,
+      minute: 15,
+    });
+    const day = ['一', '二', '三', '四', '五', '六', '日'][local.weekday - 1];
+    const summary = view.props.messages.find((m) => m.answerSummary);
+    assert.deepEqual(summary.answerSummary[0], {
+      label: '定时',
+      value: `每周${day} ${formatCompileWallClockTime(local.hour, local.minute)} (${formatUtcOffsetLabel()})`,
+    });
+  } finally {
+    await view.unmount();
+  }
 });
 
 test('switching a schedule card without initial_value from disabled to daily displays a visible timezone label', async () => {

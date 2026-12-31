@@ -99,8 +99,9 @@ function answerRows(
         );
         if (schedule.frequency === 'weekly' && day < 0) return;
         const isCustomCard = Boolean(
-          card?.options?.createRequest ??
-          options?.cards?.[answer.card_type]?.createRequest,
+          card
+            ? card.options?.createRequest
+            : options?.cards?.[answer.card_type]?.createRequest,
         );
         const explicitTimezone = text(schedule.timezone)
           ? schedule.timezone
