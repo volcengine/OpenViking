@@ -3,6 +3,7 @@
 
 import { h } from './dom.js';
 import { t } from './i18n.js';
+import { formSelect } from './select.js';
 
 const button = (text, onclick, attrs = {}) => h('button', { type: 'button', class: 'btn small', onclick, ...attrs }, text);
 const field = (title, control) => h('label', {}, title, control);
@@ -281,8 +282,8 @@ function judgeDialog(data, client, modal, refresh, smartSelected, { runtimeIcon,
     runtimeGroup.append(control);
     return [id, control];
   });
-  const modelChoice = h('select', { required: true });
-  const effort = h('select', {});
+  const modelChoice = formSelect({ label: t("判定模型"), options: [], value: '', placeholder: t("选择已有模型") });
+  const effort = formSelect({ label: t("推理强度"), options: [['', t("模型默认")]] });
   const pair = h('div', { class: 'gov-judge-pair' }, field(t("判定模型"), modelChoice), field(t("推理强度"), effort));
   const independent = h('div', { class: 'gov-judge-fields' }, runtimeRow, pair);
   const selections = new Map();
@@ -293,8 +294,8 @@ function judgeDialog(data, client, modal, refresh, smartSelected, { runtimeIcon,
     const choice = catalog.find(entry => entry.id === modelChoice.value);
     const stored = selections.get(runtime);
     const selected = stored?.model === modelChoice.value ? stored.effort : '';
-    effort.replaceChildren(h('option', { value: '' }, t("模型默认")),
-      ...(choice?.efforts ?? []).map(level => h('option', { value: level, selected: level === selected }, level)));
+    const efforts = choice?.efforts ?? [];
+    effort.setOptions([['', t("模型默认")], ...efforts.map(level => [level, level])], efforts.includes(selected) ? selected : '');
     effort.disabled = !choice?.efforts?.length;
   };
   async function loadModels() {
@@ -318,9 +319,7 @@ function judgeDialog(data, client, modal, refresh, smartSelected, { runtimeIcon,
     loading = false;
     catalog = byRuntime.get(id) ?? [];
     const chosen = selections.get(id)?.model;
-    modelChoice.replaceChildren(h('option', { value: '', disabled: true, selected: true }, t("选择已有模型")),
-      ...catalog.map(entry => h('option', { value: entry.id }, entry.id)));
-    if (catalog.some(entry => entry.id === chosen)) modelChoice.value = chosen;
+    modelChoice.setOptions(catalog.map(entry => [entry.id, entry.id]), catalog.some(entry => entry.id === chosen) ? chosen : '');
     fillEfforts();
     update();
   }
@@ -328,10 +327,9 @@ function judgeDialog(data, client, modal, refresh, smartSelected, { runtimeIcon,
   const runtimeNotice = t("启用后将独立判定，不调用工具。判定会使用对应 Runtime 的模型额度。保存设置不会开启旁听。");
   const dataNotice = t("判定内容可能包括群消息、近期上下文、群名、称呼、人设摘要和进行中的任务标题。");
   const notice = h('p', { class: 'gov-judge-notice' });
-  const provider = h('select', { required: true },
-    h('option', { value: '', disabled: true, selected: savedMode !== 'api' }, t("选择判定接口")),
-    options.providers.map(item => h('option', { value: item.api, selected: item.api === current?.api },
-      ({ systemone: 'System One', decisions: 'OpenAI Decisions', chat: t("OpenAI 兼容 Chat") })[item.api])));
+  const provider = formSelect({ label: t("判定接口"), placeholder: t("选择判定接口"), value: savedMode === 'api' ? current.api : '',
+    options: options.providers.map(item => [item.api,
+      ({ systemone: 'System One', decisions: 'OpenAI Decisions', chat: t("OpenAI 兼容 Chat") })[item.api]]) });
   const model = input(savedMode === 'api' ? current.model : '', { required: true, maxlength: 128, autocomplete: 'off', placeholder: t("填写模型或接入点 ID") });
   const url = input(current?.baseUrl ?? '', { type: 'url', required: true, maxlength: 2048, spellcheck: false, autocomplete: 'off' });
   const key = input('', { type: 'password', autocomplete: 'new-password', maxlength: 4096 });
@@ -439,7 +437,7 @@ function judgeDialog(data, client, modal, refresh, smartSelected, { runtimeIcon,
         threshold.setCustomValidity(t("阈值必须大于 0 且不超过 1。"));
       }
       if (key.value && !/^[\x21-\x7e]+$/.test(key.value)) key.setCustomValidity(t("请检查密钥是否包含空格或换行。"));
-      for (const field of [provider, model, url, threshold, key]) if (!field.reportValidity()) return;
+      for (const field of [model, url, threshold, key]) if (!field.reportValidity()) return;
     }
     const judge = removing ? null : mode === 'router' ? { source: 'router' }
       : mode === 'independent' ? { source: runtime, model: modelChoice.value, ...(effort.value ? { effort: effort.value } : {}) }
@@ -451,7 +449,7 @@ function judgeDialog(data, client, modal, refresh, smartSelected, { runtimeIcon,
     pending = true;
     warning.textContent = '';
     save.textContent = t("正在保存…");
-    for (const control of dialog.querySelectorAll('button, input, select')) control.disabled = true;
+    for (const control of dialog.querySelectorAll('button, input')) control.disabled = true;
     try {
       const fresh = await client.saveGovernance({
         action: 'listen_judge', expected: data.revision, judgeRevision: options.revision, judge,
@@ -466,7 +464,7 @@ function judgeDialog(data, client, modal, refresh, smartSelected, { runtimeIcon,
     } catch (error) {
       pending = false;
       if (!dialog.open) return;
-      for (const control of dialog.querySelectorAll('button, input, select')) control.disabled = false;
+      for (const control of dialog.querySelectorAll('button, input')) control.disabled = false;
       save.textContent = t("保存判定模型");
       update();
       warning.textContent = ({
