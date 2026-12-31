@@ -29,7 +29,7 @@ export class TelegramClient {
       const identity = await this.api.inspect();
       if (identity.botId !== this.account.botId) throw new Error('Telegram bot identity changed; authorize again');
       this.state.prune(Date.now() - this.config.retentionMs);
-      return { version: TELEGRAM_VERSION, owner: { id: this.account.ownerId, target: { chat_id: this.account.chatId } } };
+      return { version: TELEGRAM_VERSION, nickname: `@${identity.username}`, owner: { id: this.account.ownerId, target: { chat_id: this.account.chatId } } };
     } catch (error) { this.state.release(); throw error; }
   }
 

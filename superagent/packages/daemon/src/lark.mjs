@@ -243,6 +243,7 @@ export class LarkClient {
       version: `${version.stdout}\n${version.stderr}`.trim().split(/\r?\n/).at(-1),
       owner: await this.owner(prefix),
       self: await this.self(prefix),
+      ...(this.selfName && { nickname: this.selfName }),
     };
   }
 

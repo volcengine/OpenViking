@@ -62,8 +62,10 @@ function readSync(reader) {
 }
 
 function readAttached(reader) {
+  const hasConnector = reader.all('PRAGMA table_info(connector_events)').some(({ name }) => name === 'connector_instance');
   const rows = reader.all(`
-    SELECT a.id, a.inbound_seq, a.detail_json, a.occurred_at_ms, e.chat_id, e.chat_type, e.source
+    SELECT a.id, a.inbound_seq, a.detail_json, a.occurred_at_ms, e.chat_id, e.chat_type, e.source,
+           ${hasConnector ? 'e.connector_instance' : 'NULL'} AS connector
     FROM activities a LEFT JOIN connector_events e ON e.seq = a.inbound_seq
     WHERE a.kind = 'memory.attached' ORDER BY a.id DESC LIMIT ?`, ATTACHED_ROWS);
   const names = new Map(reader.all('SELECT chat_id, chat_type, name FROM chat_sources').map((row) => [row.chat_id, row]));
@@ -76,6 +78,7 @@ function readAttached(reader) {
       at: row.occurred_at_ms,
       from: typeof detail.from === 'string' ? detail.from : null,
       source: row.source ?? null,
+      ...(row.connector && { connector: row.connector }),
       chatType: row.chat_type ?? chat?.chat_type ?? null,
       chatName: chat?.name ?? null,
       ownerFiles: Number(detail.ownerFiles) || 0,

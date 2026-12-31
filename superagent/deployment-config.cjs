@@ -155,6 +155,7 @@ const AGENT_FIELDS = Object.freeze([
   'dwsAuthMode',
   'meetingNotes',
   'emailAccounts',
+  'channelNames',
   'privacyConsent',
   'listenJudge',
 ]);
@@ -496,6 +497,19 @@ function parseAgent(value, index, ignored) {
   if (connectors.includes('email') !== (emailAccounts.length > 0)) {
     throw new Error(`${label}.emailAccounts and the email connector must be configured together`);
   }
+  // Display names are local to the console. Only configured connector instances
+  // can have one, and mailbox keys are per account, never the generic 'email'.
+  const channelNames = {};
+  if (value.channelNames !== undefined) {
+    if (!value.channelNames || typeof value.channelNames !== 'object' || Array.isArray(value.channelNames)) {
+      throw new Error(`${label}.channelNames must be an object`);
+    }
+    for (const key of [...connectors.filter((type) => type !== 'email'), ...emailAccounts.map((item) => item.id)]) {
+      if (Object.hasOwn(value.channelNames, key)) {
+        channelNames[key] = manifestString(value.channelNames[key], `${label}.channelNames.${key}`, { maxLength: 40 });
+      }
+    }
+  }
   // The lark-cli profile belongs to the lark connector; other instances have none.
   if (!connectors.includes('lark') && value.profile !== undefined) {
     throw new Error(`${label}.profile is only used by the lark connector`);
@@ -627,6 +641,7 @@ function parseAgent(value, index, ignored) {
     dwsAuthMode,
     meetingNotes: value.meetingNotes ?? false,
     emailAccounts: Object.freeze(emailAccounts),
+    channelNames: Object.freeze(channelNames),
     privacyConsent,
     listenJudge,
   });
