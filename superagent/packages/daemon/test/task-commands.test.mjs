@@ -12,6 +12,8 @@ import { TaskManager } from '../src/tasks.mjs';
 import { MessageInbox } from '../src/inbox.mjs';
 import { executeTasksCommand, executeWorkerCommand, refreshesCard, taskStatusLine } from '../src/task-commands.mjs';
 import { executeCommand, helpText, parseCommand } from '../src/commands.mjs';
+import { Store } from '../src/store.mjs';
+import { allowsDirectDelegation, directDelegation } from '../src/lark-delegation.mjs';
 import { WorkerSettings } from '../src/worker-settings.mjs';
 
 const settle = () => new Promise((resolve) => setImmediate(resolve));
@@ -350,6 +352,62 @@ describe('/tasks in a group', () => {
 
   it('says so when the instance has no worker scheduler', async (t) => {
     assert.match((await ask(null, GROUP)).text, /^这个实例没有启用后台任务。$/);
+  });
+});
+
+describe('/worker delegation', () => {
+  const dm = { ...OWNER_DM, source: 'lark', connectorInstance: 'lark-work' };
+  const accounts = { isOwner: (event) => event.connectorInstance === 'lark-work' && connectors.isOwner(event) };
+  function setupCommand(t) {
+    const store = new Store(':memory:', {});
+    t.after(() => store.close());
+    const settings = new WorkerSettings({ store });
+    const run = (arg = '', event = dm, tasks = {}) => executeWorkerCommand(parseCommand('/worker delegation ' + arg),
+      { event, connectors: accounts, tasks, settings, snapshot: () => assert.fail('unexpected model probe') });
+    return { store, run };
+  }
+
+  it('shows and changes the instance policy used for each direct request', async (t) => {
+    const { store, run } = setupCommand(t);
+    const allowed = () => allowsDirectDelegation(store, accounts, { ...dm, senderId: 'other' });
+    assert.match((await run()).text, /默认/);
+    assert.equal(directDelegation(store).revision, 'initial');
+    assert.equal(allowed(), true);
+    assert.match((await run('owner')).text, /仅实例所有者/);
+    assert.equal(allowed(), false);
+    const saved = directDelegation(store);
+    assert.match((await run()).text, /仅实例所有者/);
+    await run('owner');
+    assert.deepEqual(directDelegation(store), saved);
+    assert.equal((await run('default')).ok, true);
+    assert.equal(allowed(), true);
+    assert.match(helpText({}), /\/worker delegation/);
+    assert.doesNotMatch(helpText({}, { publicView: true }), /delegation/);
+  });
+
+  it('requires a verified Lark owner in a direct chat and exact arguments', async (t) => {
+    const { store, run } = setupCommand(t);
+    for (const change of [{ source: 'slack' }, { chatType: 'group' }, { senderType: 'bot' },
+      { senderId: 'other' }, { connectorInstance: 'lark-other' }]) {
+      assert.equal((await run('', { ...dm, ...change })).ok, false);
+      assert.equal((await run('owner', { ...dm, ...change })).ok, false);
+    }
+    assert.equal((await run('owner', dm, null)).ok, false);
+    assert.equal((await run('owner default')).ok, false);
+    assert.equal((await run('on')).ok, false);
+    assert.equal(directDelegation(store).revision, 'initial');
+  });
+
+  it('keeps damaged settings restricted until explicitly repaired', async (t) => {
+    const { store, run } = setupCommand(t);
+    store.setSetting('lark_direct_delegation', '{');
+    assert.match((await run()).text, /损坏/);
+    assert.equal((await run('default')).ok, false);
+    assert.equal(store.getSetting('lark_direct_delegation'), '{');
+    assert.equal(directDelegation(store).ownerOnly, true);
+    assert.equal((await run('owner')).ok, true);
+    assert.notEqual(directDelegation(store).revision, 'invalid');
+    assert.equal(directDelegation(store).ownerOnly, true);
   });
 });
 

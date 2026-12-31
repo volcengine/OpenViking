@@ -674,7 +674,6 @@ export class PersonalAgentDaemon {
         let consoleRouter;
         try {
           consoleRouter = createConsoleRouter({
-            store: this.store,
             config: this.config,
             runtime: this.agentRuntime,
             available: () => this.runtimesAvailableHere(),

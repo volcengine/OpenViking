@@ -747,10 +747,16 @@ A pending reminder may manage its own follow-up and write its occurrence record.
 
 ## Task delegation in Lark direct messages
 
-To restrict private delegation, use the authenticated Console API. Read
-`GET /api/instances/:id/channels/lark/delegation` and POST `{"ownerOnly":true,"expected":"<revision>"}`
-to the same endpoint with the returned revision. A stale edit returns 409.
-Set `ownerOnly` to false to restore the default. Existing settings survive upgrades.
+With the workers scheduler enabled, the verified owner of the receiving Lark
+account can use these commands in a direct message to the bot:
+
+- `/worker delegation` shows the current setting without changing it.
+- `/worker delegation owner` restricts delegation to verified owners.
+- `/worker delegation default` removes this restriction.
+
+The setting applies to all Lark accounts on this instance and persists across
+restarts. It defaults to unrestricted. If the stored setting is damaged, the
+restriction stays in effect. Use `/worker delegation owner` to repair it.
 
 When enabled, only the owner verified by the receiving Lark account can
 create, update or reopen Worker tasks in direct messages. This also covers

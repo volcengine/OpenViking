@@ -155,6 +155,7 @@ function helpContent(snapshot, publicView) {
       ['后台任务与 Skills · 仅限 owner 私聊', [
         ['/skills', '查看已安装的 OpenViking Skills'],
         ['/worker', '打开 Worker 设置卡片；/worker slots <n> [reserved <m>] 设置全范围槽位'],
+        ['/worker delegation [owner | default]', '查看飞书私聊委派权限，或设为仅实例所有者、恢复默认（限飞书私聊）'],
         ['/tasks [编号 | stop 编号]', '查看或停止后台任务'],
         ['/task <编号>', '查看后台任务详情'],
       ]],

@@ -10,7 +10,8 @@ export function directDelegation(store) {
   if (raw === null) return { ownerOnly: false, revision: 'initial' };
   let value;
   try { value = JSON.parse(raw); } catch { /* A damaged value must not open access. */ }
-  if (typeof value?.ownerOnly !== 'boolean' || typeof value.revision !== 'string' || !value.revision) {
+  if (typeof value?.ownerOnly !== 'boolean' || typeof value.revision !== 'string' || !value.revision.trim()
+    || value.revision === 'invalid' || value.revision === 'initial') {
     return { ownerOnly: true, revision: 'invalid' };
   }
   return { ownerOnly: value.ownerOnly, revision: value.revision };

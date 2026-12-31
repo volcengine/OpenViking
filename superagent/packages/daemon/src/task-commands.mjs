@@ -15,6 +15,7 @@
 
 import { formatBytes } from './task-dirs.mjs';
 import { TONE, cardText, commandCard, commandSummary, factLines, factStrip, heading, markdown, md, note } from './command-cards.mjs';
+import { directDelegation, updateDirectDelegation } from './lark-delegation.mjs';
 import { workerCard, workerOverview } from './worker-card.mjs';
 import { applyWorkerSetting } from './worker-settings-actions.mjs';
 
@@ -475,6 +476,23 @@ function detail(tasks, taskId, now, { chatId = null } = {}) {
   return { ok: true, text: detailText(task, parts), card: detailCard(task, parts, now, { live: tasks.isLive(task), publicView: chatId !== null }) };
 }
 
+function workerDelegation(mode, store) {
+  if (mode && mode !== 'owner' && mode !== 'default') {
+    return { ok: false, text: '用法：/worker delegation [owner | default]' };
+  }
+  const current = directDelegation(store);
+  if (current.revision === 'invalid' && mode !== 'owner') {
+    return { ok: false, text: '飞书私聊委派设置损坏，当前仅允许实例所有者委派。请用 /worker delegation owner 修复。' };
+  }
+  const ownerOnly = mode ? mode === 'owner' : current.ownerOnly;
+  if (mode && (ownerOnly !== current.ownerOnly || current.revision === 'invalid')) {
+    const result = updateDirectDelegation(store, { ownerOnly, expected: current.revision });
+    if (result.status !== 200) return { ok: false, text: '权限已变更，请用 /worker delegation 重新查看。' };
+  }
+  const scope = ownerOnly ? '仅实例所有者可委派' : '默认，不限实例所有者';
+  return { ok: true, text: `本实例的飞书私聊任务委派：${scope}。不影响群聊。` };
+}
+
 // /worker slots <n> [reserved <m>]: the text path to the full 1–64 / 0–64
 // range the card's short dropdowns do not list; `default` clears an override.
 async function workerSlotsText(arg, { tasks, settings }) {
@@ -497,6 +515,12 @@ async function workerSlotsText(arg, { tasks, settings }) {
 export async function executeWorkerCommand(command, { event, connectors, tasks, settings, snapshot = null, availability = null, defaults = null }) {
   if (event?.chatType !== 'p2p' || event.senderType !== 'user' || !connectors.isOwner(event)) {
     return { ok: false, text: '仅限已绑定的 owner 在私聊中使用 /worker。' };
+  }
+  const delegation = /^delegation(?:\s+([\s\S]*))?$/i.exec(command.arg);
+  if (delegation) {
+    if (event.source !== 'lark' || !event.senderId) return { ok: false, text: '请在飞书私聊中使用 /worker delegation。' };
+    if (!tasks || !settings) return { ok: false, text: '这个实例没有启用 workers 调度。' };
+    return workerDelegation(delegation[1]?.toLowerCase(), settings.store);
   }
   if (command.arg) return workerSlotsText(command.arg, { tasks, settings });
   if (!tasks || !settings) {
