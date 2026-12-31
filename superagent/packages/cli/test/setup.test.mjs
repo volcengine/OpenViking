@@ -1471,7 +1471,7 @@ test('QQ verification cannot go back after Slack has already bound in the same s
   const driving = h.drive([
     ['要做什么', DOWN, '\r'], ['放弃修改', DOWN, DOWN, DOWN, '\r'],
     ['接入哪些 IM', ' ', DOWN, DOWN, DOWN, DOWN, ' ', DOWN, ' ', RIGHT],
-    ['放弃修改', DOWN, DOWN, DOWN, DOWN, DOWN, '\r'],
+    ['放弃修改', DOWN, DOWN, DOWN, DOWN, DOWN, DOWN, '\r'],
   ]);
   assert.equal(await setupCommand(h.options), 0);
   await driving;
@@ -1523,7 +1523,7 @@ test('back during Telegram verification cancels polling and returns an existing 
   const driving = h.drive([
     ['要做什么', DOWN, '\r'], ['放弃修改', DOWN, DOWN, DOWN, '\r'],
     ['接入哪些 IM', DOWN, DOWN, DOWN, ' ', RIGHT],
-    ['放弃修改', DOWN, DOWN, DOWN, DOWN, DOWN, '\r'],
+    ['放弃修改', DOWN, DOWN, DOWN, DOWN, DOWN, DOWN, '\r'],
     ['Telegram Bot token', '123456:abcdefghijklmnopqrstuvwxyz_TEST', '\r'], ['点 Start', LEFT],
     ['放弃修改', '\x03'],
   ]);
