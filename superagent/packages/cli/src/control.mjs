@@ -31,7 +31,6 @@ import { JOB_ID, followJob, prepareConsole, runConsoleJob } from './console-clie
 import { ignoredFieldsNotice, imList, loadInstances, migratedFieldsNotice } from './instances.mjs';
 import { manifestPath } from './manifest.mjs';
 import { t } from './i18n.mjs';
-import { consentShown } from './privacy-consent.mjs';
 import { padEnd, spinner, styler } from './ui.mjs';
 
 // start / stop / restart / status / logs run the release already installed
@@ -447,9 +446,6 @@ export async function statusCommand(options = {}) {
   const processes = new Map((await pm2Processes(context)).map((processInfo) => [processInfo?.name, processInfo]));
   const deployment = loadInstances(context.env);
   const ims = new Map((deployment?.agents ?? []).map((agent) => [`superagent-${agent.id}`, imList(agent.connectors)]));
-  // What each Feishu/Lark instance's owner allowed at setup.
-  const consents = new Map((deployment?.agents ?? []).filter((agent) => agent.connectors.includes('lark'))
-    .map((agent) => [`superagent-${agent.id}`, consentShown(agent.larkMessageAccess)]));
   const s = styler(context.stdout, context.env);
   const width = Math.max(...apps.map(({ app }) => app.length));
   for (const spec of apps) {
@@ -504,7 +500,6 @@ export async function statusCommand(options = {}) {
       }
       if (env.pm_err_log_path) detail.push(t(`日志 ${env.pm_err_log_path}`, `log ${env.pm_err_log_path}`));
     }
-    if (consents.has(app)) detail.push(t(`隐私授权：${consents.get(app)}`, `privacy consent: ${consents.get(app)}`));
     for (const line of detail) context.stdout.write(`  ${' '.repeat(width)}  ${s.gray(line)}\n`);
   }
   const notice = ignoredFieldsNotice(deployment?.ignoredFields, deployment?.manifestPath);

@@ -344,15 +344,6 @@ describe('configuration safety', { concurrency: false }, () => {
     assert.throws(() => getConfig(), /OV_SUPERAGENT_OV_SKILL_RECALL must be a boolean/);
     setEnv('OV_SUPERAGENT_OV_SKILL_RECALL', undefined);
   });
-  it('reads Lark messages with the owner\'s visibility unless the instance keeps to the bot\'s chats', () => {
-    setEnv('OV_SUPERAGENT_LARK_MESSAGE_ACCESS', undefined);
-    assert.equal(getConfig().larkMessageAccess, 'owner');
-    setEnv('OV_SUPERAGENT_LARK_MESSAGE_ACCESS', 'bot');
-    assert.equal(getConfig().larkMessageAccess, 'bot');
-    setEnv('OV_SUPERAGENT_LARK_MESSAGE_ACCESS', 'everyone');
-    assert.throws(() => getConfig(), /OV_SUPERAGENT_LARK_MESSAGE_ACCESS must be one of: owner, bot/);
-    setEnv('OV_SUPERAGENT_LARK_MESSAGE_ACCESS', undefined);
-  });
   it('knows a bot-only owner only by a well-formed open_id', () => {
     setEnv('OV_SUPERAGENT_LARK_OWNER_OPEN_ID', undefined);
     assert.equal(getConfig().larkOwnerOpenId, null);

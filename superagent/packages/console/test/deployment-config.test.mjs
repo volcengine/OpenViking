@@ -897,36 +897,15 @@ test('mid-task updates are off unless the instance turns them on, always pinned 
   });
 });
 
-test('Lark message access is the owner\'s unless an instance keeps to the bot\'s chats, and only a Lark instance has it', () => {
+test('what earlier releases kept of the owner\'s answer loads, and takes nothing away', () => {
   const manifest = validManifest();
-  manifest.agents[1].larkMessageAccess = 'bot';
-  manifest.agents[2].channel = 'weixin';
-  manifest.agents[2].connectors = ['weixin'];
-  delete manifest.agents[2].profile;
+  Object.assign(manifest.agents[1], { larkMessageAccess: 'bot', meetingNotes: true,
+    privacyConsent: { version: 1, acceptedAt: '2026-12-02T08:00:00.000Z', capabilities: ['ownerDocs', 'ownerCalendar'] } });
   withManifest(manifest, (manifestPath) => {
-    const env = { OV_SUPERAGENT_CONFIG: manifestPath, OV_SUPERAGENT_LARK_MESSAGE_ACCESS: 'bot' };
-    const deployment = loadDeploymentManifest(env);
-    assert.equal(selectDeploymentAgent(deployment, 'alpha').larkMessageAccess, 'owner');
-    applyDeploymentAgentEnv(env, deployment, 'alpha');
-    assert.equal(env.OV_SUPERAGENT_LARK_MESSAGE_ACCESS, 'owner');
-    applyDeploymentAgentEnv(env, deployment, 'beta');
-    assert.equal(env.OV_SUPERAGENT_LARK_MESSAGE_ACCESS, 'bot');
-    applyDeploymentAgentEnv(env, deployment, 'gamma');
-    assert.equal(selectDeploymentAgent(deployment, 'gamma').larkMessageAccess, null);
-    assert.equal(env.OV_SUPERAGENT_LARK_MESSAGE_ACCESS, undefined);
-  });
-  const wrong = validManifest();
-  wrong.agents[0].larkMessageAccess = 'everyone';
-  withManifest(wrong, (manifestPath) => {
-    assert.throws(() => loadDeploymentManifest({ OV_SUPERAGENT_CONFIG: manifestPath }), /agents\[0\]\.larkMessageAccess must be owner or bot/);
-  });
-  const elsewhere = validManifest();
-  elsewhere.agents[2].channel = 'weixin';
-  elsewhere.agents[2].connectors = ['weixin'];
-  delete elsewhere.agents[2].profile;
-  elsewhere.agents[2].larkMessageAccess = 'bot';
-  withManifest(elsewhere, (manifestPath) => {
-    assert.throws(() => loadDeploymentManifest({ OV_SUPERAGENT_CONFIG: manifestPath }), /agents\[2\]\.larkMessageAccess is only used by the lark connector/);
+    const deployment = loadDeploymentManifest({ OV_SUPERAGENT_CONFIG: manifestPath });
+    const beta = selectDeploymentAgent(deployment, 'beta');
+    assert.deepEqual([beta.meetingNotes, 'larkMessageAccess' in beta, 'privacyConsent' in beta], [true, false, false]);
+    assert.deepEqual(deployment.ignoredFields, []);
   });
 });
 
@@ -960,7 +939,7 @@ test('the voice-message trade-offs are chosen per Lark instance and pinned in it
 
 test('a bot-only instance\'s owner is pinned in its daemon env, and never leaks into another instance', () => {
   const manifest = validManifest();
-  Object.assign(manifest.agents[1], { larkMessageAccess: 'bot', larkOwnerOpenId: 'ou_owner12345678' });
+  Object.assign(manifest.agents[1], { larkOwnerOpenId: 'ou_owner12345678' });
   withManifest(manifest, (manifestPath) => {
     const env = { OV_SUPERAGENT_CONFIG: manifestPath, OV_SUPERAGENT_LARK_OWNER_OPEN_ID: 'ou_stale12345678' };
     const deployment = loadDeploymentManifest(env);
@@ -980,17 +959,6 @@ test('a bot-only instance\'s owner is pinned in its daemon env, and never leaks 
   delete elsewhere.agents[2].profile;
   withManifest(elsewhere, (manifestPath) => {
     assert.throws(() => loadDeploymentManifest({ OV_SUPERAGENT_CONFIG: manifestPath }), /agents\[2\]\.larkOwnerOpenId is only used by the lark connector/);
-  });
-});
-
-test('an owner who agreed to a part, as earlier releases asked, comes to the bot\'s own access', () => {
-  const manifest = validManifest();
-  const consent = (capabilities) => ({ version: 1, acceptedAt: '2026-12-02T08:00:00.000Z', capabilities });
-  manifest.agents[0].privacyConsent = consent(['ownerMessages', 'ownerDocs', 'ownerCalendar']);
-  manifest.agents[1].privacyConsent = consent(['ownerDocs', 'ownerCalendar']);
-  withManifest(manifest, (manifestPath) => {
-    const deployment = loadDeploymentManifest({ OV_SUPERAGENT_CONFIG: manifestPath });
-    assert.deepEqual(['alpha', 'beta'].map((id) => selectDeploymentAgent(deployment, id).larkMessageAccess), ['owner', 'bot']);
   });
 });
 
@@ -1022,13 +990,6 @@ test('meeting notes are opt-in for one Feishu/Lark instance at most, and always 
   broken.agents[0].meetingNotes = 'yes';
   withManifest(broken, (manifestPath) => {
     assert.throws(() => loadDeploymentManifest({ OV_SUPERAGENT_CONFIG: manifestPath }), /agents\[0\]\.meetingNotes must be a boolean/);
-  });
-  // Meeting notes are read as the owner, which a bot-only instance cannot.
-  const botOnly = validManifest();
-  Object.assign(botOnly.agents[1], { larkMessageAccess: 'bot', meetingNotes: true });
-  withManifest(botOnly, (manifestPath) => {
-    assert.throws(() => loadDeploymentManifest({ OV_SUPERAGENT_CONFIG: manifestPath }),
-      /agents\[1\]\.meetingNotes needs the owner's user access, which larkMessageAccess bot does not have/);
   });
 });
 

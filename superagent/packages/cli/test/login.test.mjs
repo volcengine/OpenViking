@@ -191,6 +191,7 @@ fs.appendFileSync(path.join(here, 'calls.log'), JSON.stringify(args) + '\\n');
 const updated = fs.existsSync(path.join(here, 'updated'));
 const pending = fs.existsSync(path.join(here, 'pending'));
 const scopes = updated ? ${JSON.stringify({ tenant, user })} : ${JSON.stringify(few)};
+if (fs.existsSync(path.join(here, 'botonly'))) scopes.user = [];
 const out = (value) => process.stdout.write(JSON.stringify(value));
 const at = args.indexOf('api');
 if (at >= 0) {
@@ -208,7 +209,8 @@ if (at >= 0) {
 } else if (args.includes('--no-wait')) {
   out({ verification_uri_complete: 'https://accounts.feishu.cn/oauth?code=1', device_code: 'dc' });
 } else if (args.includes('status')) {
-  out({ identities: { user: { openId: 'ou_owner' } } });
+  const reads = fs.existsSync(path.join(here, 'reads')) && fs.readFileSync(path.join(here, 'calls.log'), 'utf8').includes('--no-wait');
+  out({ identities: { user: { openId: 'ou_owner', scope: reads ? 'search:message' : '' } } });
 }
 ` });
   const calls = () => fs.readFileSync(path.join(dir, 'calls.log'), 'utf8').trim().split('\n').map((line) => JSON.parse(line));
@@ -269,11 +271,19 @@ test('Feishu login asks for what the owner agreed to, on the app\'s page and in 
   assert.equal(login[login.indexOf('--scope') + 1], scopes.user.join(' '));
 });
 
+test('Feishu login that lets the instance read messages as its owner restarts it', async (t) => {
+  const m = machine(t, (home) => [agent(home, 'haha')], { answers: ['n'] });
+  m.options.env.LARK_CLI_BIN = fakeLarkCli(m.home).bin;
+  fs.writeFileSync(path.join(m.home, 'reads'), '');
+  assert.equal(await loginCommand(['lark'], m.options), 0);
+  assert.deepEqual(m.calls, [['restart', 'haha']]);
+});
+
 test('Feishu login for a bot-only app never starts user authorization', async (t) => {
-  const m = machine(t, (home) => [agent(home, 'haha', { larkMessageAccess: 'bot' })], { answers: ['n'] });
+  const m = machine(t, (home) => [agent(home, 'haha')], { answers: ['n'] });
   const lark = fakeLarkCli(m.home);
-  // The app has everything, the owner's message scopes too.
-  fs.writeFileSync(path.join(m.home, 'updated'), '');
+  // The app has none of the owner's scopes.
+  fs.writeFileSync(path.join(m.home, 'botonly'), '');
   m.options.env.LARK_CLI_BIN = lark.bin;
   assert.equal(await loginCommand(['lark'], m.options), 0);
   const login = lark.calls().find((args) => args.includes('--no-wait'));

@@ -68,8 +68,8 @@ It also subscribes to events for messages, recalls, reactions, document comments
 | --- | --- |
 | Add or remove single permissions | The Feishu developer console: `https://open.feishu.cn/app/<App ID>/auth`, or `open.larksuite.com` for Lark. Setup prints your link at the end |
 | Make an added permission work | One your organization reviews works after [a version is published and an administrator approves it](https://open.feishu.cn/document/server-docs/application-scope/introduction). For one that acts as you, run `ovsa login lark` once more |
-| Go from Agree to Do not agree | `ovsa setup`, the instance, Privacy consent under Other settings. Saving removes your Feishu login from this machine |
-| Go from Do not agree to Agree | The same place. Saving opens the Feishu pages that add the permissions and have you authorize them |
+| Go from Agree to Do not agree | `ovsa setup`, the instance, Feishu/Lark app: pick the bot again and do not agree. Saving removes your Feishu login from this machine |
+| Go from Do not agree to Agree | The same place, and agree. Saving opens the Feishu pages that add the permissions and have you authorize them |
 | Keep it out of your chats for good | Go to Do not agree, or give the instance a new bot in `ovsa setup` |
 
 - Setup does not report a permission you removed in the developer console as missing; `ovsa login lark` lists it and offers to add it back.

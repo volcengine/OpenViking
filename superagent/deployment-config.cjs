@@ -128,7 +128,6 @@ const AGENT_FIELDS = Object.freeze([
   'connectors',
   'externalConnectors',
   'profile',
-  'larkMessageAccess',
   'larkOwnerOpenId',
   'larkVoiceExactDuration',
   'larkVoiceFileFallback',
@@ -156,21 +155,16 @@ const AGENT_FIELDS = Object.freeze([
   'meetingNotes',
   'emailAccounts',
   'channelNames',
-  'privacyConsent',
   'listenJudge',
   'listenJudgeRuntime',
+  // Retired, and read by nothing: what the owner answered at setup. What an
+  // instance may do is what Feishu/Lark has granted (lark-access.mjs).
+  'larkMessageAccess',
+  'privacyConsent',
 ]);
 // The roles shipped with the release (packages/daemon/agent/roles/<name>.md),
 // which setup can seed the instance's soul in OpenViking with.
 const ROLE_PRESETS = Object.freeze(['colleague', 'qa']);
-// agents[].larkMessageAccess: `owner` adds the owner's user access to the
-// bot's; `bot` has no user access, only what is shared with the app and the
-// chats the bot has joined.
-const LARK_MESSAGE_ACCESS = Object.freeze(['owner', 'bot']);
-// TODO(2027-03-31): Remove no later than this date. Setup used to save the
-// answer by part, as agents[].privacyConsent.capabilities. One without all of
-// these is `bot`: an answer is never widened without asking.
-const PRIVACY_PARTS = Object.freeze(['ownerMessages', 'ownerDocs', 'ownerCalendar']);
 
 // agents[].soulUri: where the instance's soul is kept (a viking:// address or an
 // absolute local file path). Setup pins it for each instance; manifests made
@@ -502,14 +496,6 @@ function parseAgent(value, index, ignored) {
   if (!connectors.includes('lark') && value.profile !== undefined) {
     throw new Error(`${label}.profile is only used by the lark connector`);
   }
-  // Whether the bot also has the owner's user access (the default) or only its
-  // own. Chosen when the app is connected; the permissions it asks for follow it.
-  if (!connectors.includes('lark') && value.larkMessageAccess !== undefined) {
-    throw new Error(`${label}.larkMessageAccess is only used by the lark connector`);
-  }
-  if (value.larkMessageAccess !== undefined && !LARK_MESSAGE_ACCESS.includes(value.larkMessageAccess)) {
-    throw new Error(`${label}.larkMessageAccess must be ${LARK_MESSAGE_ACCESS.join(' or ')}`);
-  }
   // The owner of a bot-only bot, which has no user login to tell them by.
   if (!connectors.includes('lark') && value.larkOwnerOpenId !== undefined) {
     throw new Error(`${label}.larkOwnerOpenId is only used by the lark connector`);
@@ -557,11 +543,6 @@ function parseAgent(value, index, ignored) {
   if (value.meetingNotes && !connectors.includes('lark')) {
     throw new Error(`${label}.meetingNotes requires the lark connector`);
   }
-  // Meeting notes are read as the owner; a bot-only instance has no user access.
-  if (value.meetingNotes && value.larkMessageAccess === 'bot') {
-    throw new Error(`${label}.meetingNotes needs the owner's user access, which larkMessageAccess bot does not have`);
-  }
-  const larkMessageAccess = connectors.includes('lark') ? larkAccess(value) : null;
   const localJudge = value.listenJudgeRuntime;
   if (value.listenJudge != null && localJudge != null) throw new Error('Ambiguous listen judge source');
   const listenJudge = localJudge != null ? parseRuntimeJudge(localJudge)
@@ -597,7 +578,6 @@ function parseAgent(value, index, ignored) {
     connectors: Object.freeze(connectors),
     externalConnectors: Object.freeze(externalConnectors),
     profile: connectors.includes('lark') ? manifestString(value.profile, `${label}.profile`) : null,
-    larkMessageAccess,
     larkOwnerOpenId: connectors.includes('lark') ? value.larkOwnerOpenId ?? null : null,
     larkVoiceExactDuration: connectors.includes('lark') ? value.larkVoiceExactDuration ?? false : null,
     larkVoiceFileFallback: connectors.includes('lark') ? value.larkVoiceFileFallback ?? false : null,
@@ -630,7 +610,7 @@ function parseAgent(value, index, ignored) {
     dshHomeMode,
     dshSkillRoots: Object.freeze([...dshSkillRoots]),
     dwsAuthMode,
-    meetingNotes: Boolean(value.meetingNotes) && larkMessageAccess === 'owner',
+    meetingNotes: Boolean(value.meetingNotes),
     emailAccounts: Object.freeze(emailAccounts),
     channelNames: Object.freeze(channelNames),
     listenJudge,
@@ -690,13 +670,6 @@ function manifestListenJudge(value, label, ignored) {
   return Object.freeze({
     api: value.api, model, baseUrl, threshold: value.threshold ?? LISTEN_JUDGE_THRESHOLD, apiKeyEnv, ...(body ? { body } : {}),
   });
-}
-
-// Whether the owner lets the instance act as them, from its manifest entry.
-function larkAccess(agent) {
-  const parts = agent.privacyConsent?.capabilities;
-  if (Array.isArray(parts) && PRIVACY_PARTS.some((part) => !parts.includes(part))) return 'bot';
-  return agent.larkMessageAccess ?? 'owner';
 }
 
 function manifestEmailAccounts(value, label, ignored) {
@@ -925,11 +898,9 @@ function applyDeploymentAgentEnv(env, deployment, requestedId) {
   if (agent.profile) {
     env.OV_SUPERAGENT_LARK_PROFILE = agent.profile;
     env.LARKSUITE_CLI_PROFILE = agent.profile;
-    env.OV_SUPERAGENT_LARK_MESSAGE_ACCESS = agent.larkMessageAccess;
   } else {
     delete env.OV_SUPERAGENT_LARK_PROFILE;
     delete env.LARKSUITE_CLI_PROFILE;
-    delete env.OV_SUPERAGENT_LARK_MESSAGE_ACCESS;
   }
   // Set or removed, so another instance's owner never leaks in.
   if (agent.larkOwnerOpenId) env.OV_SUPERAGENT_LARK_OWNER_OPEN_ID = agent.larkOwnerOpenId;
@@ -994,7 +965,6 @@ module.exports = {
   LISTEN_JUDGE_APIS,
   parseRuntimeJudge,
   LISTEN_JUDGE_KEY_ENV,
-  larkAccess,
   RESERVED_INSTANCE_IDS,
   ROLE_PRESETS,
   SCHEDULERS,

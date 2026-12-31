@@ -415,29 +415,29 @@ The basic messaging path requires:
 
 ### Message access
 
-Whether an instance may search and read Feishu messages as you follows from the [privacy consent](#privacy-consent), and is saved as `agents[].larkMessageAccess`.
+Whether an instance searches and reads Feishu messages as you follows from what Feishu has granted: at each start it checks whether your login in its lark-cli profile carries `search:message`. Nothing about it is saved in the manifest. A login that cannot be read at that moment counts as having it.
 
-- **You agreed** (`owner`): your authorization covers `search:message`, `im:message:readonly`, `im:message.group_msg:get_as_user`, and `im:message.p2p_msg:get_as_user`. `messages(action="search")` defaults to your identity (pass `as: "bot"` to restrict search to chats the bot has joined); history can use `as: "user"`, including your direct chats and groups the bot has not joined.
-- **You did not** (`bot`): search and history run as the bot and return only its joined groups and its own direct chats. No user scope is requested, there is no authorization page, and the app requests bot `search:message` instead.
+- **It does**: a full authorization covers `search:message`, `im:message:readonly`, `im:message.group_msg:get_as_user`, and `im:message.p2p_msg:get_as_user`. `messages(action="search")` defaults to your identity (pass `as: "bot"` to restrict search to chats the bot has joined); history can use `as: "user"`, including your direct chats and groups the bot has not joined.
+- **It does not**: search and history run as the bot and return only its joined groups and its own direct chats. An app made for the bot alone requests bot `search:message` for that.
 
 On Feishu, `messages(action="chat")` and `messages(action="search")` accept `start`, `end` or both. Include the time zone and keep the same range when paging through chat history. Each result shows its time in UTC, to the minute. Chat history lists only top-level messages and leaves out replies inside threads, even replies sent within the range. In a busy topic group, a range can come back empty. To read everything said in a chat during a period, pass only the chat and range to `messages(action="search")`, with no keyword. For example, pass `{"action":"search","chat_id":"oc_example","start":"2026-12-01T09:00:00+08:00","end":"2026-12-01T12:00:00+08:00"}` to read a morning's messages, thread replies included. To search by author, copy the full `sender_id` from a message into `messages(action="search")`. You can combine it with a keyword, chat and time range, or use it alone. Thread history supports pagination only.
 
-Feishu retains previous app grants. Disabling user scopes later blocks history but may leave user-identity search available. The choice therefore comes before the app exists, and the app asks for no more than was chosen. To keep an app that was allowed to read your messages out of them, stop agreeing, which removes your login, or give the instance a new bot.
+Feishu retains previous app grants. Disabling user scopes later blocks history but may leave user-identity search available. The question therefore comes before the app exists, and the app asks for no more than was chosen. To keep an app that was allowed to read your messages out of them, pick the bot again in setup without agreeing, which removes your login, or give the instance a new bot.
 
 ### Privacy consent
 
 Before a new Feishu bot is made or an existing one connected, setup and the console say what the bot sees and changes as you, that it goes to the model and into your OpenViking, and who else may hear of it, and ask whether you agree. No answer is preselected, and nothing opens in Feishu before there is one. [Feishu permissions](https://docs.openviking.ai/en/superagent/lark-permissions) says what each group of permissions is for.
 
-| Answer | `larkMessageAccess` | Scopes requested |
-| --- | --- | --- |
-| Agree | `owner` | all of `permission.json` |
-| Do not agree (not for a typed App ID) | `bot` | bot scopes only, with bot `search:message` |
+| Answer | Scopes requested |
+| --- | --- |
+| Agree | all of `permission.json` |
+| Do not agree (not for a typed App ID) | bot scopes only, with bot `search:message` |
 
 Either answer is followed by where to edit single permissions: the app's page in the developer console.
 
-The answer is changed under **Other settings → Privacy consent**. Saving an instance that now agrees opens the page that adds the scopes and the one that authorizes them; giving up on either changes nothing. Saving one that no longer agrees removes your lark-cli login from the instance's profile, and keeps your `open_id` as `agents[].larkOwnerOpenId`, which the login used to tell.
+The answer decides what the pages ask for and is not saved. To answer otherwise, open **Feishu/Lark app** in `setup` and pick the bot again: agreeing opens the page that adds the scopes and the one that authorizes them; not agreeing removes your lark-cli login from the instance's profile, and keeps your `open_id` as `agents[].larkOwnerOpenId`, which the login used to tell.
 
-`agents[].larkMessageAccess` is all that is saved of the answer; without it an instance is `owner`. `status` shows each instance's consent. Nobody is asked again: what is switched on stays on until you change it in `setup`. Earlier releases saved the answer by part in `agents[].privacyConsent`: one that lacks a part counts as `bot` until you agree again, and the field is removed when the instance is next saved.
+An upgrade changes nothing: an instance keeps every permission its app and your login have. `agents[].larkMessageAccess` and `agents[].privacyConsent` from earlier releases are not read, and are removed when the instance is next saved.
 
 Document comments additionally require long-connection `drive.notice.comment_add_v1` (included by setup) and sharing the document with the bot. `docs:document.comment:*` scopes are in `permission.json`.
 

@@ -528,10 +528,7 @@ export function createInstanceCreator({
         }
         if (channelType === 'lark') {
           agent.profile = bound?.profile || `superagent-${id}`;
-          if (validatedChannel.access === 'bot') {
-            agent.larkMessageAccess = 'bot';
-            if (bound?.ownerOpenId) agent.larkOwnerOpenId = bound.ownerOpenId;
-          }
+          if (validatedChannel.access === 'bot' && bound?.ownerOpenId) agent.larkOwnerOpenId = bound.ownerOpenId;
           if (meetingNotes) agent.meetingNotes = true;
         }
         return withDefaultTempDir({ ...agent, port }, {

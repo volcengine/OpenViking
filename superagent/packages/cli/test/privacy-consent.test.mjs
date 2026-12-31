@@ -75,11 +75,6 @@ test('← is how to leave without an answer, and comes back to whoever asked', a
   await assert.rejects(askConsent(keyed('\x1b[D').prompter), GoBack);
 });
 
-test('asked again, it starts on the answer the instance has', async () => {
-  setLanguage('zh');
-  for (const access of ['owner', 'bot']) assert.equal(await askConsent(asked(['']).prompter, { answer: access }), access);
-});
-
 test('either answer says where its permissions are edited later', () => {
   setLanguage('zh');
   assert.equal(consentLater('owner'), '可在飞书开放平台修改权限');

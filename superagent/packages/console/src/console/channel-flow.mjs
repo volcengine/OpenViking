@@ -1064,13 +1064,9 @@ export function createChannelFlows({
           else setChannelName(current, type, name);
           if (type === 'lark') {
             current.profile = bound.profile || profile;
-            if (validated.access === 'bot') {
-              current.larkMessageAccess = 'bot';
-              if (bound.ownerOpenId) current.larkOwnerOpenId = bound.ownerOpenId;
-            } else {
-              delete current.larkMessageAccess;
-              delete current.larkOwnerOpenId;
-            }
+            if (validated.access === 'bot' && bound.ownerOpenId) current.larkOwnerOpenId = bound.ownerOpenId;
+            else delete current.larkOwnerOpenId;
+            delete current.larkMessageAccess;
             delete current.privacyConsent;
           }
         });

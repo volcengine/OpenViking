@@ -3,13 +3,12 @@
 
 import { LANGUAGES, language, setLanguage, t } from './i18n.mjs';
 
-// Whether the owner of a Feishu/Lark instance lets it act as them, which is all
-// that is kept of the answer (agents[].larkMessageAccess). `owner`: it reads and
-// changes what they can. `bot`: it has the bot's own access and no login of
-// theirs. Asked once for a new app, before either of its pages opens, and again
-// when the owner opens it in setup. A single permission is added or taken off
-// in the developer console, which is what the owner is told once they have
-// answered (consentLater).
+// Whether the owner lets the Feishu/Lark app about to be connected act as them.
+// It decides what its pages ask for: `owner` for what they can read and change
+// too, `bot` for the bot's own access. The answer is not kept: what an instance
+// may do afterwards is what Feishu/Lark has granted its app and their login. A
+// single permission is added or taken off in the developer console, which is
+// what the owner is told once they have answered (consentLater).
 
 // Which permissions are asked for, and what each group of them is for, is a page
 // of the docs: the terminal says what decides the answer, and links there.
@@ -65,16 +64,13 @@ export function consentPage() {
 // The access an answer comes to. Null for one that is not on offer.
 export const consentTo = (value, about) => consentChoices(about).find((choice) => choice.value === value && !choice.disabled)?.access ?? null;
 
-// The notice, then the question. No row starts out chosen the first time, so
-// Enter alone agrees to nothing; `answer` is the access an instance has already.
-// ← (GoBack) is left to the caller. Resolves with the access.
-export async function askConsent(prompter, { answer = null, typed = false } = {}) {
+// The notice, then the question. No row starts out chosen, so Enter alone
+// agrees to nothing. ← (GoBack) is left to the caller. Resolves with the access.
+export async function askConsent(prompter, { typed = false } = {}) {
   const { title, rows } = consentNotice();
   prompter.notice(title, rows);
-  const choices = consentChoices({ typed });
-  const at = choices.findIndex(({ access, disabled }) => access === answer && !disabled);
-  return consentTo(await prompter.select(t('同意它用你的身份读写飞书吗', 'Let it read and write Feishu/Lark as you?'), choices, {
-    initial: at < 0 ? null : at, label: t('隐私授权', 'Privacy consent'),
+  return consentTo(await prompter.select(t('同意它用你的身份读写飞书吗', 'Let it read and write Feishu/Lark as you?'), consentChoices({ typed }), {
+    initial: null, label: t('隐私授权', 'Privacy consent'),
     footer: t(`权限说明 ${consentUrl()}`, `Permissions ${consentUrl()}`),
   }), { typed });
 }

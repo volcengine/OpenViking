@@ -90,7 +90,7 @@ function agentName(config) {
   return (config.agentName ?? process.env.OV_SUPERAGENT_AGENT_NAME ?? process.env.OV_SUPERAGENT_INSTANCE_ID ?? '').trim() || 'the bot';
 }
 
-// Whose visibility reads and searches use (agents[].larkMessageAccess): the
+// Whose visibility reads and searches use (config.larkMessageAccess): the
 // owner's by default; `bot` keeps them inside the chats the bot has joined.
 // The owner's wording is the policy as it was before the choice existed.
 const READ_IDENTITY = {

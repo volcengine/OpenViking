@@ -68,8 +68,8 @@ description: "OpenViking SuperAgent 向飞书申请哪些权限，每一块用�
 | --- | --- |
 | 加减某几项权限 | 在飞书开放平台编辑：`https://open.feishu.cn/app/<App ID>/auth`，Lark 国际版是 `open.larksuite.com`。setup 结束时会列出你的链接 |
 | 让新加的权限生效 | 企业要审核的，[发布版本并由管理员通过](https://open.feishu.cn/document/server-docs/application-scope/introduction)后生效。加的是用你身份的，再运行一次 `ovsa login lark` |
-| 从同意改成不同意 | `ovsa setup` 选这个实例，改“其他设置”里的“隐私授权”。保存时删掉这台机器上你的飞书登录 |
-| 从不同意改成同意 | 同一个地方。保存时打开飞书页面，加上权限，再由你授权 |
+| 从同意改成不同意 | `ovsa setup` 选这个实例，在“飞书应用”里重新选一次机器人，选不同意。保存时删掉这台机器上你的飞书登录 |
+| 从不同意改成同意 | 同一个地方，选同意。保存时打开飞书页面，加上权限，再由你授权 |
 | 不让它再碰你的聊天 | 改成不同意，或者在 `ovsa setup` 里给它换一个新的机器人 |
 
 - 在开放平台上去掉的权限，setup 不会提示缺失；`ovsa login lark` 会列出来，并问你要不要补上。

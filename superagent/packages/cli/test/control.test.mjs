@@ -260,23 +260,6 @@ test('status lists every app with its pm2 state and readiness', async (t) => {
   else assert.match(f.output(), /superagent-console\s+未启动/);
 });
 
-test('status shows what each Feishu/Lark owner allowed', async (t) => {
-  const f = fixture(t, ['superagent-alpha']);
-  const home = f.options.env.HOME;
-  const agent = (id, port, extra) => ({ id, displayName: id, channel: 'lark', connectors: ['lark'], profile: `superagent-${id}`, port, model: 'codex',
-    dataDir: path.join(home, 'data', id), workspace: path.join(home, 'workspace', id), ovConfig: path.join(home, `${id}.json`), ...extra });
-  fs.writeFileSync(path.join(home, '.ov-superagent', 'config.json'), JSON.stringify({
-    version: 1, defaultInstance: 'alpha', env: {},
-    agents: [
-      agent('alpha', 3738, { privacyConsent: { version: 1, acceptedAt: '2026-12-01T00:00:00.000Z', capabilities: ['ownerDocs', 'linkAutoGrant'] } }),
-      agent('beta', 3739),
-    ],
-  }));
-  await statusCommand(f.options);
-  assert.match(f.output(), /superagent-alpha[^\n]+\n\s+隐私授权：不同意\n/);
-  assert.match(f.output(), /superagent-beta[^\n]+\n\s+隐私授权：同意\n/);
-});
-
 test('status names the manifest settings this version ignores', async (t) => {
   const f = fixture(t);
   const home = f.options.env.HOME;

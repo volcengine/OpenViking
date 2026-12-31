@@ -208,7 +208,7 @@ test('once it is connected, the page links to where the permissions of that app 
   assert.equal(permissionsLine(h, { instanceId: 'work' }), null, 'nothing for another channel');
 });
 
-test('Feishu/Lark added to an instance is given what was agreed to, and that is what its pages ask for', async (t) => {
+test('Feishu/Lark added to an instance: its pages ask for what was agreed to, and the answer is not kept', async (t) => {
   for (const { consent, access } of [{ consent: 'agree' }, { consent: 'decline', access: 'bot' }]) {
     const ctx = makeTempEnv(t);
     const { manifest } = writeTestManifest(ctx);
@@ -257,7 +257,7 @@ if (args.includes('status')) process.stdout.write(JSON.stringify({ identities: {
     const logins = fs.readFileSync(log, 'utf8').trim().split('\n').map((line) => JSON.parse(line)).filter((args) => args.includes('--no-wait'));
     assert.deepEqual(logins.map((args) => args[args.indexOf('--scope') + 1]), scopes.user.length ? [scopes.user.join(' ')] : []);
     const [saved] = JSON.parse(fs.readFileSync(ctx.configPath, 'utf8')).agents;
-    assert.deepEqual([saved.connectors, saved.larkMessageAccess], [['weixin', 'lark'], access]);
+    assert.deepEqual([saved.connectors, saved.larkMessageAccess, saved.larkOwnerOpenId], [['weixin', 'lark'], undefined, access === 'bot' ? 'ou_1' : undefined]);
   }
 });
 
@@ -1074,13 +1074,13 @@ test('a new instance uses the soul that is there, writes one where there is none
   }
 });
 
-test('a new instance made through Feishu/Lark keeps what was agreed to, and goes by the name its page was confirmed with', async (t) => {
+test('a new instance made through Feishu/Lark asks for what was agreed to, and goes by the name its page was confirmed with', async (t) => {
   for (const { consent, soul = '', written, appName, named, agent: kept } of [
     { consent: 'agree', written: 'colleague', appName: 'Ada', named: 'Ada', agent: {} },
     // It keeps the soul that is there, which makes it a Q&A assistant.
     { consent: 'agree', soul: rolePresetText('qa'), appName: 'Ada', named: 'Ada', agent: {} },
     // With only its own access it is a Q&A assistant.
-    { consent: 'decline', written: 'qa', appName: null, named: 'Work', agent: { larkMessageAccess: 'bot', larkOwnerOpenId: 'ou_1' } },
+    { consent: 'decline', written: 'qa', appName: null, named: 'Work', agent: { larkOwnerOpenId: 'ou_1' } },
   ]) {
     const ctx = makeTempEnv(t);
     const jobs = createFakeJobs();
@@ -1119,8 +1119,8 @@ test('a new instance made through Feishu/Lark keeps what was agreed to, and goes
     assert.deepEqual([flow.state, flow.result.displayName], ['done', named]);
     const [agent] = JSON.parse(fs.readFileSync(ctx.configPath, 'utf8')).agents;
     assert.deepEqual([agent.displayName, agent.profile, agent.larkMessageAccess, agent.larkOwnerOpenId],
-      [named, 'superagent-work', kept.larkMessageAccess, kept.larkOwnerOpenId]);
-    assert.deepEqual(asked, [kept.larkMessageAccess ?? 'owner'], 'the app asks for that much');
+      [named, 'superagent-work', undefined, kept.larkOwnerOpenId]);
+    assert.deepEqual(asked, [consent === 'agree' ? 'owner' : 'bot'], 'the app asks for that much');
     assert.deepEqual(souls, written ? [rolePresetText(written)] : []);
     const listens = !written || written === 'qa' ? 'all' : 'mention';
     assert.deepEqual(JSON.parse(fs.readFileSync(path.join(agent.dataDir, 'listen.json'), 'utf8')), { '*': listens });
