@@ -1186,6 +1186,7 @@ class ResourceProcessor:
             local_artifact_doc_rel = ""
             incremental_noop = False
             context_update_plan = None
+            context_update_plan_data = None
             semantic_source = self._semantic_source_metadata(
                 path=path,
                 prepared_resource=prepared_resource,
@@ -1272,6 +1273,7 @@ class ResourceProcessor:
                         item_attrs=item_attrs,
                     )
                     incremental_noop = target_preexisting and context_update_plan.is_noop()
+                    context_update_plan_data = await asyncio.to_thread(context_update_plan.to_dict)
                     temp_uri = root_uri
                     source_committed = True
                 except BaseException:
@@ -1330,9 +1332,7 @@ class ResourceProcessor:
                 "acl_update": ingest_options.acl_update.model_dump(mode="json")
                 if ingest_options.acl_update
                 else None,
-                "context_update_plan": (
-                    context_update_plan.to_dict() if context_update_plan is not None else None
-                ),
+                "context_update_plan": context_update_plan_data,
                 "semantic_source": semantic_source,
             }
             if defer_post_processing:
@@ -1400,38 +1400,6 @@ class ResourceProcessor:
             )
         semantic_source = prepared.get("semantic_source")
         context_update_plan_data = prepared.get("context_update_plan")
-        context_update_plan = None
-        if context_update_plan_data is not None:
-            from openviking.storage.context_update_plan import ContextUpdatePlan
-
-            context_update_plan = ContextUpdatePlan.from_dict(context_update_plan_data)
-            semantic_plan = (
-                context_update_plan.semantic_plan.to_dict()
-                if context_update_plan.semantic_plan is not None
-                else None
-            )
-            direct_index_actions = context_update_plan.direct_index_actions
-        else:
-            semantic_plan = None
-            direct_index_actions = ()
-        uses_context_update_plan = context_update_plan_data is not None
-        should_summarize = (
-            not root_is_file
-            and not vectors_only
-            and (summarize or build_index)
-            and (not uses_context_update_plan or semantic_plan is not None)
-        )
-        if context_update_plan is not None:
-            file_refresh = context_update_plan.file_refresh
-        elif root_is_file and source_committed and not vectors_only and (summarize or build_index):
-            from openviking.storage.context_update_plan import FileRefreshIntent
-
-            file_refresh = FileRefreshIntent(
-                root_uri, (prepared.get("file_md5s") or {}).get(root_uri)
-            )
-        else:
-            file_refresh = None
-        should_refresh_file_parent = file_refresh is not None and not vectors_only
         result: Dict[str, Any] = {"status": "success", "root_uri": root_uri}
         if prepared.get("import_complete") is False:
             result.update(
@@ -1461,6 +1429,36 @@ class ResourceProcessor:
         derived_enqueue_started_at = time.perf_counter()
         derived_enqueue_status = "ok"
         try:
+            context_update_plan = None
+            if context_update_plan_data is not None:
+                from openviking.storage.context_update_plan import ContextUpdatePlan
+
+                context_update_plan = await asyncio.to_thread(
+                    ContextUpdatePlan.from_dict, context_update_plan_data
+                )
+                semantic_plan = context_update_plan.semantic_plan
+                direct_index_actions = context_update_plan.direct_index_actions
+            else:
+                semantic_plan = None
+                direct_index_actions = ()
+            uses_context_update_plan = context_update_plan_data is not None
+            should_summarize = (
+                not root_is_file
+                and not vectors_only
+                and (summarize or build_index)
+                and (not uses_context_update_plan or semantic_plan is not None)
+            )
+            if context_update_plan is not None:
+                file_refresh = context_update_plan.file_refresh
+            elif root_is_file and source_committed and not vectors_only and (summarize or build_index):
+                from openviking.storage.context_update_plan import FileRefreshIntent
+
+                file_refresh = FileRefreshIntent(
+                    root_uri, (prepared.get("file_md5s") or {}).get(root_uri)
+                )
+            else:
+                file_refresh = None
+            should_refresh_file_parent = file_refresh is not None and not vectors_only
             with get_current_telemetry().measure("resource.derived_enqueue"):
                 if prepared.get("incremental_noop") and not direct_index_actions:
                     if ingest_options.acl_update:

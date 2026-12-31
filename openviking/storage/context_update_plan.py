@@ -4,7 +4,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
+from copy import copy
 from dataclasses import asdict, dataclass, field
 from enum import Enum
 from pathlib import PurePosixPath
@@ -499,7 +501,9 @@ class ContextUpdatePlan:
         )
 
     def to_dict(self) -> dict[str, Any]:
-        data = asdict(self)
+        snapshot = copy(self)
+        object.__setattr__(snapshot, "semantic_plan", None)
+        data = asdict(snapshot)
         if self.semantic_plan is not None:
             data["semantic_plan"] = self.semantic_plan.to_dict()
         return data
@@ -706,8 +710,8 @@ async def hydrate_context_plan_records(
     request = request or RequestIntent("", "semantic_and_vectors")
     if not request.vectorize:
         inventory = {}
-    active, membership_changed, retained = _semantic_closure(
-        diff, new_kinds, repair_indexes=repair_indexes
+    active, membership_changed, retained = await asyncio.to_thread(
+        _semantic_closure, diff, new_kinds, repair_indexes=repair_indexes
     )
     result = dict(inventory)
     summary_hydrated_ids: set[str] = set()
@@ -1274,7 +1278,8 @@ async def build_context_update_plan_from_snapshot(
             snapshot.request.vectorize and snapshot.request.processing_mode != "vectors_only"
         ),
     )
-    plan = build_context_update_plan(
+    plan = await asyncio.to_thread(
+        build_context_update_plan,
         root_uri=snapshot.request.target_uri,
         context_type=context_type,
         request=snapshot.request,

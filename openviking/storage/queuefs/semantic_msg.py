@@ -3,6 +3,7 @@
 """SemanticMsg: Semantic extraction queue message dataclass."""
 
 import json
+from copy import copy
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Sequence
@@ -183,7 +184,9 @@ class SemanticMsg:
 
     def to_dict(self) -> Dict[str, Any]:
         """Convert object to dictionary."""
-        data = asdict(self)
+        snapshot = copy(self)
+        snapshot.plan = None
+        data = asdict(snapshot)
         data["ingest_options"] = self.ingest_options.to_dict()
         data["file_ingest_options"] = {
             uri: options.to_dict() for uri, options in self.file_ingest_options.items()

@@ -516,14 +516,13 @@ class SemanticProcessor(DequeueHandlerBase):
         lock: Optional[Dict[str, Any]] = None,
     ) -> ProcessResult:
         """Process dequeued SemanticMsg, recursively process all subdirectories."""
-        import json
-
         if not data:
             return ProcessResult.success()
         try:
             if "data" in data and isinstance(data["data"], str):
-                data = json.loads(data["data"])
-            msg = SemanticMsg.from_dict(data)
+                msg = await asyncio.to_thread(SemanticMsg.from_json, data["data"])
+            else:
+                msg = await asyncio.to_thread(SemanticMsg.from_dict, data)
         except Exception as exc:
             logger.error("Invalid semantic message: %s", type(exc).__name__)
             return ProcessResult.failed(str(exc))
