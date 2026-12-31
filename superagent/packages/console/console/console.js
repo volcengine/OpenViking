@@ -206,13 +206,13 @@ function logo(runtime, size = '') {
 
 function rememberChannels(connectors) {
   const instance = state.instances.find((item) => item.id === state.instance);
-  if (instance && connectors) instance.identities = connectors.filter((item) => !item.primary);
+  if (instance && connectors) instance.identities = connectors;
 }
 
 function sourceLabel(id) {
   if (!id) return '';
   const instance = state.instances.find((item) => item.id === state.instance);
-  const item = instance?.identities?.find((channel) => channel.id === id);
+  const item = instance?.identities?.find((channel) => channel.id === id && !channel.primary);
   return item ? channelIdentity(item).label : channelLabel(id);
 }
 
@@ -222,20 +222,32 @@ function reviewChannelLabel(source, connector) {
 }
 
 // The name people see on the bot: its nickname on that platform, otherwise the instance's own name.
-function agentName(connector) {
+// A text node, so a nickname that arrives after the page was drawn can replace the fallback in place.
+function agentName(connector, format = (name) => name) {
   const instance = state.instances.find((item) => item.id === state.instance);
   const id = connector || instance?.channel;
-  const nickname = channelType(id) === 'lark' ? larkCache.getProfile(larkCacheKey())?.bot?.name
-    : instance?.identities?.find((item) => item.id === id)?.nickname;
-  return nickname || instance?.displayName || state.instance;
+  const cacheKey = larkCacheKey();
+  const text = () => format(instance?.identities?.find((item) => item.id === id)?.nickname
+    || (channelType(id) === 'lark' && larkCache.getProfile(cacheKey)?.bot?.name)
+    || instance?.displayName || state.instance);
+  const node = document.createTextNode(text());
+  agentNameReads.get(cacheKey)?.waiting?.push(() => { node.data = text(); });
+  return node;
 }
 
-// Conversations name the bot, so give its profile a moment to load. The instance name stands in if it is late.
-async function loadAgentName() {
+// Reads the nicknames in the background. A failed read is not repeated for a minute.
+const agentNameReads = new Map(); // source/instance -> { at, waiting }
+function loadAgentNames() {
+  const instance = state.instances.find((item) => item.id === state.instance);
   const cacheKey = larkCacheKey();
-  const connectors = state.instances.find((item) => item.id === state.instance)?.connectors;
-  if (!sourceAllows('channels') || larkCache.getProfile(cacheKey) || connectors && !connectors.some((id) => channelType(id) === 'lark')) return;
-  await waitBriefly(api().lark().then((profile) => { larkCache.setProfile(cacheKey, profile); }));
+  if (!instance || instance.identities || !sourceAllows('channels')
+    || Date.now() - agentNameReads.get(cacheKey)?.at < 60_000) return;
+  const read = { at: Date.now(), waiting: [] };
+  agentNameReads.set(cacheKey, read);
+  api().channels().then(({ connectors }) => {
+    instance.identities ??= connectors;
+    for (const update of read.waiting) update();
+  }).catch(() => {}).finally(() => { read.waiting = null; });
 }
 
 function runtimeIcon(runtime) {
@@ -4430,11 +4442,7 @@ async function render() {
       if (seq !== state.seq) return;
       rememberChannels(channels?.connectors);
     }
-    // These two name the bot on the page itself. The others only do so in a drawer opened later.
-    if (['router-review', 'task-history'].includes(state.page)) {
-      await loadAgentName();
-      if (seq !== state.seq) return;
-    } else if (['activity', 'quality', 'tasks'].includes(state.page)) void loadAgentName();
+    if (['router-review', 'task-history', 'activity', 'quality', 'tasks'].includes(state.page)) loadAgentNames();
     await renderer(seq);
     if (oldTab && seq === state.seq && document.activeElement === document.body) {
       const current = main.querySelector('.instance-settings-tabs [aria-current="page"]');

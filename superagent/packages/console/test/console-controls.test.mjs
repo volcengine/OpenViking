@@ -18,5 +18,5 @@ test('pages use the console select, one disclosure marker and the real agent nam
   }
   const css = await readFile(new URL('console.css', root), 'utf8');
   assert.match(css, /:where\(summary\)::before \{\s*content: url\(/);
-  assert.match(css, /:lang\(zh\) \{ text-autospace: normal;/);
+  assert.match(css, /^:root:lang\(zh\) \{ text-autospace: normal;/m, 'set on the root, so code, logs and inputs can opt out');
 });

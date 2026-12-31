@@ -236,7 +236,10 @@ export function suggestField(input, label) {
     input.focus();
   } });
   const trigger = pick.querySelector('.select-trigger');
-  trigger.addEventListener('click', () => pick.setOptions(values.map((name) => [name, name]), input.value), true);
+  // Both ways to open the menu, a click and an arrow key, first take the current suggestions.
+  for (const type of ['click', 'keydown']) {
+    trigger.addEventListener(type, () => pick.setOptions(values.map((name) => [name, name]), input.value), true);
+  }
   input.addEventListener('keydown', (event) => {
     if (event.key !== 'ArrowDown' || !values.length) return;
     event.preventDefault();

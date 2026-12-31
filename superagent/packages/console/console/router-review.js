@@ -1474,7 +1474,7 @@ export function routerReviewView({
       },
       h('div', { class: 'conv-silent-left' },
         h('span', { class: 'conv-silent-dot', 'aria-hidden': 'true' }),
-        h('strong', {}, t("{0} 保持沉默", agentName(scope?.connector))),
+        h('strong', {}, agentName(scope?.connector, (name) => t("{0} 保持沉默", name))),
         h('span', { class: 'conv-silent-sep' }, '·'),
         h('span', {}, summary.count > 1 ? t("未回复本组 {0} 条消息", summary.count) : t("未回复"))),
       h('div', { class: 'conv-agent-actions' },

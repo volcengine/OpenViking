@@ -414,7 +414,6 @@ function drawFindings({h,summary,actions,checks,byId,go,verdicts,sources}) {
 }
 
 export function drawTimeline({h,goal,sourceHref,evidenceHref,inspectDecision,messageLink,reveal,draft,messageSeq,focusId,originSeq,onPosition,agentName}) {
-  const agentLabel=agentName();
   const checks=new Map((goal.checks ?? []).map(c=>[c.id,c]));
   const byId=new Map(goal.rows.map(e=>[e.id,e]));
   const receipts=callReceipts(goal.rows);
@@ -614,7 +613,7 @@ export function drawTimeline({h,goal,sourceHref,evidenceHref,inspectDecision,mes
         h('div',{class:'th-clock'},eventTime(h,e),
           isMessage && h('span',{class:layout.value==='person'?'th-actor':'th-card-identity'},(e.sender || actorName(e.actor))),
           isMessage && (layout.value==='person' || byThread) && h('span',{class:layout.value==='room'?'th-actor':'th-chat'},threadLabel(e)),
-          !isMessage && h('span',{class:'th-actor'},workerEvents.has(e.type) && e.task ? 'Worker' : agentLabel),
+          !isMessage && h('span',{class:'th-actor'},workerEvents.has(e.type) && e.task ? 'Worker' : agentName()),
           signal && h('span',{class:'th-signal '+signal.tone},feedbackLabel(signal.tone)),
           !isMessage && eventRecords(e)),
         h('div',{class:'qa-flex th-meta'},
@@ -653,7 +652,7 @@ export function drawTimeline({h,goal,sourceHref,evidenceHref,inspectDecision,mes
     elements.clear();
     const shown=goal.rows.filter(e=>(!e.background || bg.checked || draft && visibleInPreview(e)) &&
       (!e.details || more.checked || repeated.has(e.id)));
-    const {lanes,bands}=processLanes(shown,layout.value,agentLabel);
+    const {lanes,bands}=processLanes(shown,layout.value,agentName());
     const header=lane=>h('th',{scope:'col',class:'th-column '+lane.kind,'data-lane':lane.id},
       h('span',{class:'th-lane-dot','aria-hidden':'true'}),h('span',{},lane.label));
     const body=bands.map((band,i)=>{

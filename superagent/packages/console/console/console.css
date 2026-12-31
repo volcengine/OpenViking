@@ -143,7 +143,7 @@ button { font: inherit; color: inherit; }
 /* Text setting, for the whole console. Browsers without a property keep their default. */
 :where(h1, h2, h3, h4) { text-wrap: balance; }
 :where(p, li, dd, small) { text-wrap: pretty; }
-:lang(zh) { text-autospace: normal; text-spacing-trim: trim-start; }
+:root:lang(zh) { text-autospace: normal; text-spacing-trim: trim-start; }
 :where(code, pre, kbd, samp, input, textarea, .mono, .mono-line, .log-list) { text-autospace: no-autospace; text-spacing-trim: space-all; }
 
 /* Every <details> has the same chevron. A summary that ends in its own icon opts out below. */
