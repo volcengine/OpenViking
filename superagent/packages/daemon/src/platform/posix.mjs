@@ -93,3 +93,43 @@ export function describeProcess(pid) {
     return error.status === 1 && !String(error.stdout ?? '').trim() ? { state: 'gone' } : { state: 'unreadable' };
   }
 }
+
+// A copied /etc/localtime has no name. Match the complete TZif rules, not
+// today's offset. Keep one result and retry misses even if an in-place
+// zoneinfo update didn't change the root directory's timestamps.
+const LOCALTIME_MISS_MS = 1000;
+let lastLocaltime;
+export function localtimeZone() {
+  const cached = lastLocaltime;
+  lastLocaltime = undefined;
+  try {
+    const root = fs.realpathSync('/usr/share/zoneinfo') + '/';
+    const target = fs.realpathSync('/etc/localtime');
+    if (target.startsWith(root)) return target.slice(root.length);
+    const data = fs.readFileSync('/etc/localtime');
+    if (data.toString('ascii', 0, 4) !== 'TZif') return null;
+    const { dev, ino, mtimeMs, ctimeMs } = fs.statSync(root);
+    const version = [dev, ino, mtimeMs, ctimeMs].join(':');
+    const matches = zone => {
+      try {
+        return data.equals(fs.readFileSync(root + zone));
+      } catch { return false; } // ICU and the installed zoneinfo may differ.
+    };
+    if (cached?.root === root && cached.target === target && cached.version === version && cached.data.equals(data)
+      && (cached.zone ? matches(cached.zone) : performance.now() < cached.retryAt)) {
+      lastLocaltime = cached;
+      return cached.zone;
+    }
+    // supportedValuesOf omits UTC and the fixed offsets under Etc.
+    const zones = ['Etc/UTC', ...Intl.supportedValuesOf('timeZone')];
+    if (fs.existsSync(root + 'Etc')) {
+      for (const name of fs.readdirSync(root + 'Etc')) zones.push('Etc/' + name);
+    }
+    const zone = zones.find(matches) ?? null;
+    // Do not retain an arbitrarily large unrecognized file.
+    if (data.length <= 64 * 1024) {
+      lastLocaltime = { root, target, version, data, zone, retryAt: performance.now() + LOCALTIME_MISS_MS };
+    }
+    return zone;
+  } catch { return null; } // Missing or unreadable system zone.
+}

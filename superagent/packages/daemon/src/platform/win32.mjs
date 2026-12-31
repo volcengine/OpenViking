@@ -168,6 +168,7 @@ execFile[promisify.custom] = (command, args, options = {}) => {
 
 export const spawnDetached = false;
 export const processOptions = Object.freeze({ windowsHide: true });
+export function localtimeZone() { return null; }
 export function homeDir(env = process.env) { return env.HOME || env.USERPROFILE; }
 export function binName(name) { return name + '.exe'; }
 export function expandHome(value, home) { return value === '~' ? home : /^~[\\/]/.test(value) ? path.join(home, value.slice(2)) : value; }
