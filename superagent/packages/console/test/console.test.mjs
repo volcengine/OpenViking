@@ -1642,7 +1642,7 @@ test('scheduler edits reserve the restart job and compare the latest manifest se
   }, { jobs, apiKey: 'console-test-key' });
 });
 
-async function withWorkerConsole(callback, { routerRuntime = 'codex', jobs, live = [], onWorkerChange } = {}) {
+async function withWorkerConsole(callback, { routerRuntime = 'codex', jobs, live = [], onWorkerChange, record } = {}) {
   const apiKey = crypto.randomUUID();
   const headers = { authorization: 'Bearer ' + apiKey };
   const base = '/api/instances/alpha';
@@ -1657,7 +1657,7 @@ async function withWorkerConsole(callback, { routerRuntime = 'codex', jobs, live
     } });
     const tasks = { pump() {}, overview: () => ({ live }) };
     const daemon = await startHttpApi({ config, logger, store: {}, consoleRouter: createConsoleRouter({
-      config, tasks, workerSettings, onWorkerChange, logger, ready: () => true, runtime: { snapshot: async () => snapshot },
+      config, tasks, workerSettings, onWorkerChange, record, logger, ready: () => true, runtime: { snapshot: async () => snapshot },
       available: () => ({ codex: { available: true } }),
     }) });
     try {
@@ -1683,6 +1683,8 @@ async function withWorkerConsole(callback, { routerRuntime = 'codex', jobs, live
 }
 
 test('worker editor shares card settings and updates live profiles across the authenticated HTTP boundary', async () => {
+  let profileChecks = 0;
+  const recorded = [];
   await withWorkerConsole(async ({ config, read, save, workerSettings }) => {
     const state = await read('/worker');
     const changes = { expected: state.revision, runtime: '', model: '', effort: 'medium', slots: 4,
@@ -1690,6 +1692,7 @@ test('worker editor shares card settings and updates live profiles across the au
     assert.equal((await save('/worker', { ...changes, slots: 0 })).status, 400);
     assert.equal((await save('/worker', { ...changes, model: state.router.model })).status, 400);
     assert.equal((await save('/worker', changes)).status, 200);
+    assert.equal(profileChecks, 1);
     assert.equal(workerSettings.modelFor('codex').effort, 'medium');
     assert.deepEqual(workerSettings.slotOverrides(), { slots: 4, reservedSlots: 0 });
     assert.equal(workerSettings.taskChoice(), false);
@@ -1706,6 +1709,8 @@ test('worker editor shares card settings and updates live profiles across the au
     assert.equal(saved.body.fallback, 'off');
     assert.deepEqual(workerSettings.slotOverrides(), { slots: 16, reservedSlots: 5 });
     assert.equal((await save('/worker', limits)).status, 409);
+    assert.equal(profileChecks, 1, 'saving only slots must not recheck every profile');
+    assert.deepEqual(recorded, ['worker defaults', 'worker defaults']);
     const path = '/worker-profiles';
     const profile = { id: 'review', description: 'Review', runtime: 'codex', instructions: 'A'.repeat(4050) };
     const write = async (profiles) => save(path, { profiles, expected: (await read(path)).revision });
@@ -1713,6 +1718,7 @@ test('worker editor shares card settings and updates live profiles across the au
     assert.equal(Object.hasOwn(rawAgent(), 'workerProfiles'), false);
     assert.equal((await write([profile])).status, 200);
     assert.equal(config.workerProfiles[0].id, 'review');
+    assert.equal(profileChecks, 2);
     assert.equal((await write([{ ...profile, enabled: false }])).status, 200);
     assert.equal(config.workerProfiles[0].enabled, false);
     assert.equal((await write([])).status, 200);
@@ -1720,7 +1726,7 @@ test('worker editor shares card settings and updates live profiles across the au
     assert.equal(Object.hasOwn(rawAgent(), 'workerProfiles'), false);
     assert.equal((await write([profile])).status, 200);
     assert.deepEqual(rawAgent().workerProfiles, [profile]);
-  });
+  }, { onWorkerChange: () => { profileChecks++; }, record: command => recorded.push(command) });
 });
 
 test('the console requires a fixed runtime for new profiles, even when disabled', async () => {

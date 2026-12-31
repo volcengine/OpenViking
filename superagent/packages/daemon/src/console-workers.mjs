@@ -58,7 +58,7 @@ export async function initialWorker({ config, settings, tasks, generation, local
   return { defaults: state, runtime: target, models };
 }
 
-async function saveDefaults(settings, tasks, body, generation, modelsFor) {
+async function saveDefaults(settings, tasks, body, generation, modelsFor, slotsOnly) {
   const { runtime, model, effort, fallback, slots, reservedSlots, taskChoice, reset } = body;
   const state = defaults(settings, generation);
   if (state.revision !== body.expected) return failure('router_settings_changed');
@@ -80,7 +80,7 @@ async function saveDefaults(settings, tasks, body, generation, modelsFor) {
   }
 
   // A limits-only edit must not select a model or rewrite unrelated settings.
-  if (Object.keys(body).every(key => ['action', 'expected', 'slots', 'reservedSlots'].includes(key))) return commit();
+  if (slotsOnly) return commit();
   const target = runtime || state.router.runtime;
   const supported = isWorkerRuntime(target);
   if ((runtime !== '' && !isWorkerRuntime(runtime)) || (!supported && (model !== '' || effort !== ''))
@@ -187,11 +187,14 @@ export async function consoleWorkers({ config, settings, tasks, generation, body
   }
   if (!['profiles', 'defaults'].includes(body?.action)) return failure('invalid_body', 400);
   if (body.action === 'profiles' && !config.manifestPath) return failure('router_config_not_saved');
+  // Capacity changes wake the queue, but cannot change which profiles are usable.
+  const slotsOnly = body.action === 'defaults'
+    && Object.keys(body).every(key => ['action', 'expected', 'slots', 'reservedSlots'].includes(key));
   const result = body.action === 'profiles'
     ? await serializeFileEdit(config.manifestPath, () => saveWorkerProfiles(config, tasks, body, settings.preferred()))
-    : await saveDefaults(settings, tasks, body, generation, modelsFor);
+    : await saveDefaults(settings, tasks, body, generation, modelsFor, slotsOnly);
   if (result.status === 200) {
-    changed?.();
+    if (!slotsOnly) changed?.();
     record?.('worker ' + body.action, true);
   }
   return result;
