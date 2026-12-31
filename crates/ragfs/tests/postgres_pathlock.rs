@@ -1,7 +1,7 @@
 //! Run explicitly against a disposable PostgreSQL database:
 //! OV_TEST_PG_DSN='host=127.0.0.1 port=... user=... dbname=postgres sslmode=disable'
-//! cargo test -p ragfs --features postgres --test postgres_pathlock -- --ignored
-#![cfg(feature = "postgres")]
+//! cargo test -p ragfs --features "postgres test-utils" --test postgres_pathlock -- --ignored
+#![cfg(all(feature = "postgres", feature = "test-utils"))]
 
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};

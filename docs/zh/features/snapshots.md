@@ -116,7 +116,7 @@ Python SDK 对应方法为 `client.snapshot.set_gitignore(content=...)`、`get_g
 
 ## 存储后端、垃圾回收与路径日志索引
 
-`git.backend` 支持 `local` 或 `s3`，未显式配置时**自动继承 `storage.agfs.backend`**（`memory` 映射为 `local`）。修改 `git` 配置后需重启 OpenViking 服务。
+`git.backend` 支持 `local` 或 `s3`，未显式配置时**自动继承 `storage.agfs.backend`**。修改 `git` 配置后需重启 OpenViking 服务。
 
 ### 本地与 S3 对象存储
 

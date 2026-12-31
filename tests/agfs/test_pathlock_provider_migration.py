@@ -61,7 +61,7 @@ async def main():
     ]
     await client.ensure_parent_dirs_async("/local/migration/resources/tree/a.md", ctx=ctx)
     await client.write_async("/local/migration/resources/信贷.md", b"before", ctx=ctx)
-    lease = client.pathlock_acquire_batch(ctx, requests, 0.0, None)
+    lease = await client.pathlock_acquire_batch_async(ctx, requests, 0.0, None)
     handoff = client.pathlock_to_handoff(ctx, lease)
     client.pathlock_handoff(ctx, lease)
     Path(sys.argv[2]).write_text(json.dumps(handoff))

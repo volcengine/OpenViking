@@ -155,24 +155,6 @@ impl RAGFSBindingClient {
         self.spawn_asyncio_future(py, fut)
     }
 
-    /// Create a new empty file.
-    #[pyo3(signature = (path, ctx=None))]
-    fn create(
-        &self,
-        py: Python<'_>,
-        path: String,
-        ctx: Option<HashMap<String, String>>,
-    ) -> PyResult<HashMap<String, String>> {
-        let fs_ctx = build_fs_context(ctx);
-        let top = self.top.clone();
-        self.run_scoped(py, fs_ctx, move || async move { top.create(&path).await })
-            .map_err(to_py_err)?;
-
-        let mut m = HashMap::new();
-        m.insert("message".to_string(), "created".to_string());
-        Ok(m)
-    }
-
     /// Create a directory on Tokio without blocking a Python worker thread.
     #[pyo3(signature = (path, mode="755", ctx=None))]
     fn mkdir_async<'py>(
@@ -256,57 +238,6 @@ impl RAGFSBindingClient {
         )
     }
 
-    /// Change file permissions.
-    #[pyo3(signature = (path, mode, ctx=None))]
-    fn chmod(
-        &self,
-        py: Python<'_>,
-        path: String,
-        mode: u32,
-        ctx: Option<HashMap<String, String>>,
-    ) -> PyResult<HashMap<String, String>> {
-        let fs_ctx = build_fs_context(ctx);
-        let top = self.top.clone();
-        self.run_scoped(
-            py,
-            fs_ctx,
-            move || async move { top.chmod(&path, mode).await },
-        )
-        .map_err(to_py_err)?;
-
-        let mut m = HashMap::new();
-        m.insert("message".to_string(), "chmod ok".to_string());
-        Ok(m)
-    }
-
-    /// Touch a file (create if not exists, or update timestamp).
-    #[pyo3(signature = (path, ctx=None))]
-    fn touch(
-        &self,
-        py: Python<'_>,
-        path: String,
-        ctx: Option<HashMap<String, String>>,
-    ) -> PyResult<HashMap<String, String>> {
-        let fs_ctx = build_fs_context(ctx);
-        let top = self.top.clone();
-        self.run_scoped(py, fs_ctx, move || async move {
-            // Try create; if already exists, write empty to update mtime
-            match top.create(&path).await {
-                Ok(_) => Ok(()),
-                Err(_) => {
-                    let existing = top.read(&path, 0, 0).await?;
-                    top.write(&path, &existing, 0, WriteFlag::Create).await?;
-                    Ok(())
-                }
-            }
-        })
-        .map_err(to_py_err)?;
-
-        let mut m = HashMap::new();
-        m.insert("message".to_string(), "touched".to_string());
-        Ok(m)
-    }
-
     /// List all mounted plugins.
     fn mounts(&self, py: Python<'_>) -> PyResult<Vec<HashMap<String, String>>> {
         let mountable = self.mountable.clone();
@@ -331,7 +262,7 @@ impl RAGFSBindingClient {
     /// Mount a plugin dynamically.
     ///
     /// Args:
-    ///     fstype: Filesystem type (e.g., "memfs", "sqlfs", "kvfs", "queuefs")
+    ///     fstype: Filesystem type (e.g., "localfs", "s3fs", "queuefs")
     ///     path: Mount path
     ///     config: Plugin configuration as dict. For multi-write, include:
     ///         - "backups": nested dict matching BackendsConfig schema
@@ -386,10 +317,7 @@ impl RAGFSBindingClient {
     fn list_plugins(&self) -> PyResult<Vec<String>> {
         // Return names of built-in plugins
         let mut plugins = vec![
-            "memfs".to_string(),
-            "kvfs".to_string(),
             "queuefs".to_string(),
-            "sqlfs".to_string(),
             "localfs".to_string(),
             "serverinfofs".to_string(),
         ];
@@ -684,14 +612,5 @@ impl RAGFSBindingClient {
                 .await
             }),
         )
-    }
-
-    /// Calculate file digest (not yet implemented in ragfs).
-    #[pyo3(signature = (path, algorithm="xxh3"))]
-    fn digest(&self, path: String, algorithm: &str) -> PyResult<HashMap<String, String>> {
-        let _ = (path, algorithm);
-        Err(PyRuntimeError::new_err(
-            "digest not yet implemented in ragfs-python",
-        ))
     }
 }

@@ -786,21 +786,6 @@ class AsyncAGFSClient:
             lambda: self._client.pathlock_release_async(resolved_ctx, owned_lease_ref)
         )
 
-    async def pathlock_release_selected(
-        self,
-        owned_lease_ref: Dict[str, Any],
-        lock_paths: list[str],
-        *,
-        fs_ctx: Dict[str, str] | None = None,
-    ) -> None:
-        """Release selected lock paths from an owned lease."""
-        await self.run(
-            "pathlock_release_selected",
-            _fs_ctx_or_default("/", fs_ctx),
-            owned_lease_ref,
-            lock_paths,
-        )
-
     async def pathlock_to_handoff(
         self,
         owned_lease_ref: Dict[str, Any],

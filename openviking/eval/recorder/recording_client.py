@@ -8,7 +8,7 @@ Wraps an AGFS binding client to record all IO operations for later playback.
 
 import time
 from datetime import datetime
-from typing import Any, Dict, Iterator, List, Optional, Union
+from typing import Any, Dict, List, Optional
 
 from openviking.eval.recorder import IOType
 from openviking.eval.recorder.async_writer import AsyncRecordWriter
@@ -131,10 +131,6 @@ class RecordingAGFSClient:
         """Read file with recording."""
         return self._wrap_operation("read", path, offset, size, stream)
 
-    def write(self, path: str, data: Union[bytes, Iterator[bytes]], max_retries: int = 3) -> str:
-        """Write file with recording."""
-        return self._wrap_operation("write", path, data, max_retries)
-
     def ls(self, path: str = "/") -> List[Dict[str, Any]]:
         """List directory with recording."""
         return self._wrap_operation("ls", path)
@@ -142,49 +138,6 @@ class RecordingAGFSClient:
     def stat(self, path: str) -> Dict[str, Any]:
         """Get file info with recording."""
         return self._wrap_operation("stat", path)
-
-    def mkdir(self, path: str, mode: str = "755") -> Dict[str, Any]:
-        """Create directory with recording."""
-        return self._wrap_operation("mkdir", path, mode)
-
-    def rm(self, path: str, recursive: bool = False) -> Dict[str, Any]:
-        """Delete with recording."""
-        return self._wrap_operation("rm", path, recursive)
-
-    def mv(self, old_path: str, new_path: str) -> Dict[str, Any]:
-        """Move with recording."""
-        return self._wrap_operation("mv", old_path, new_path)
-
-    def grep(
-        self,
-        path: str,
-        pattern: str,
-        recursive: bool = False,
-        case_insensitive: bool = False,
-        stream: bool = False,
-    ) -> Any:
-        """Grep with recording."""
-        return self._wrap_operation("grep", path, pattern, recursive, case_insensitive, stream)
-
-    def cat(self, path: str, offset: int = 0, size: int = -1, stream: bool = False) -> Any:
-        """Cat file with recording."""
-        return self._wrap_operation("cat", path, offset, size, stream)
-
-    def chmod(self, path: str, mode: int) -> Dict[str, Any]:
-        """Chmod with recording."""
-        return self._wrap_operation("chmod", path, mode)
-
-    def touch(self, path: str) -> Dict[str, Any]:
-        """Touch with recording."""
-        return self._wrap_operation("touch", path)
-
-    def digest(self, path: str, algorithm: str = "xxh3") -> Dict[str, Any]:
-        """Digest with recording."""
-        return self._wrap_operation("digest", path, algorithm)
-
-    def create(self, path: str) -> Dict[str, Any]:
-        """Create file with recording."""
-        return self._wrap_operation("create", path)
 
     def health(self) -> Dict[str, Any]:
         """Health check with recording."""
