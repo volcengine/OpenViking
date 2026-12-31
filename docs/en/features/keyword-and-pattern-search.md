@@ -88,7 +88,7 @@ ov glob "**/*.md" -u viking://resources/docs \
   -f uri,size,mtime,tags
 ```
 
-- Returns a list of URI strings by default; passing `--tags`, `include_tags`, or `-f/--fields` (`name,uri,path,type,size,mode,mtime,locked,id,tags`) switches matches to structured objects containing the requested fields.
+- Returns a list of URI strings by default; passing `--tags` or `-f/--fields` / `extra_fields` (`name,uri,path,type,size,mode,mtime,locked,id,tags,metadata`) switches matches to structured objects containing the requested fields.
 
 ## Related Documentation
 

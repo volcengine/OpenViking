@@ -137,6 +137,7 @@ curl "http://localhost:1933/api/v1/fs/ls?uri=viking://" -H "Authorization: Beare
 | GET | `/api/v1/fs/tree` | 获取目录树 |
 | GET | `/api/v1/fs/stat` | 获取资源状态 |
 | GET | `/api/v1/fs/attrs` | 获取逻辑扩展属性 |
+| PATCH | `/api/v1/fs/attrs/metadata` | 更新非索引外部元数据（单条或批量） |
 | POST | `/api/v1/fs/attrs/set_tags` | 设置检索标签（兼容别名） |
 | POST | `/api/v1/fs/mkdir` | 创建目录 |
 | DELETE | `/api/v1/fs` | 删除资源 |
@@ -319,6 +320,7 @@ curl "http://localhost:1933/api/v1/fs/ls?uri=viking://" -H "Authorization: Beare
 | GET | `/api/v1/tasks/{task_id}` | 获取后台任务 |
 | POST | `/api/v1/tasks/{task_id}/cancel` | 取消后台任务 |
 | GET | `/api/v1/tasks` | 列出后台任务 |
+| GET | `/api/v1/tasks/summary` | 汇总近 24 小时任务结果 |
 | GET | `/api/v1/observer/queue` | 队列状态 |
 | GET | `/api/v1/observer/vikingdb` | VikingDB 状态 |
 | GET | `/api/v1/observer/models` | 模型状态 |
@@ -330,7 +332,7 @@ curl "http://localhost:1933/api/v1/fs/ls?uri=viking://" -H "Authorization: Beare
 
 ### [网关管理](gateway.md)
 
-内嵌网关复用服务端端口，独立网关使用自身端口。OpenViking API Key 决定账号作用域；若配置了网关管理密钥，修改上游与上下文配置时还需携带该密钥。
+内嵌网关复用服务端端口，独立网关使用自身端口。OpenViking API Key 决定账号作用域；修改上游与上下文配置须携带网关管理密钥，未设密钥的本地 dev 模式除外。
 
 | 方法 | 路径 | 说明 |
 |---|---|---|

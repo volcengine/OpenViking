@@ -44,23 +44,5 @@ export const pdfAssets = [
 ];
 
 export const threeDAssets = [
-  ["occt-import-js/dist/occt-import-js.wasm", "occt-import-js.wasm"],
-  ["occt-import-js/dist/occt-import-js.js", "occt-import-js.js"],
   ["image-dimensions/license", "licenses/image-dimensions-MIT.txt"],
-  [
-    "@file-viewer/geometry-engine/dist/vendor/license.occt-import-js.txt",
-    "licenses/occt-import-js-LGPL-2.1.txt",
-  ],
-  [
-    "@file-viewer/geometry-engine/dist/vendor/license.occt.txt",
-    "licenses/OCCT-LGPL-2.1.txt",
-  ],
-  [
-    "@file-viewer/geometry-engine/dist/vendor/OCCT_LGPL_EXCEPTION.txt",
-    "licenses/OCCT_LGPL_EXCEPTION.txt",
-  ],
-  [
-    "@file-viewer/geometry-engine/dist/vendor/occt.NOTICE.txt",
-    "licenses/occt.NOTICE.txt",
-  ],
 ];

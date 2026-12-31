@@ -14,7 +14,7 @@ import { workerSlotValues } from '../../../daemon/src/worker-slots.mjs';
 import { runtimeOverrides } from '../../../daemon/src/runtime-env.mjs';
 
 const require = createRequire(import.meta.url);
-const { loadDeploymentManifest, resolveDeploymentManifestPath } = require('../../../../deployment-config.cjs');
+const { loadDeploymentManifest, parseDeploymentManifest, resolveDeploymentManifestPath } = require('../../../../deployment-config.cjs');
 
 const HEALTH_TIMEOUT_MS = 2_000;
 
@@ -30,12 +30,11 @@ export function parseJson(text, fallback = null) {
 // `?, ?, ?` for an IN (...) list.
 export const marks = (values) => values.map(() => '?').join(',');
 
-// The instances in the deployment manifest, in its order. Read on every call:
-// setup can add or remove one while the console runs. A machine whose last
-// instance was removed has no manifest, and no instances.
-export function listInstances(env = process.env) {
-  if (!fs.existsSync(resolveDeploymentManifestPath(env))) return [];
-  const deployment = loadDeploymentManifest(env);
+// Reload live deployments on every call since setup can add or remove
+// instances. An offline archive supplies its fixed manifest in memory.
+export function listInstances(env = process.env, manifest = null) {
+  if (!manifest && !fs.existsSync(resolveDeploymentManifestPath(env))) return [];
+  const deployment = manifest ? parseDeploymentManifest(manifest) : loadDeploymentManifest(env);
   const runtimeConfig = runtimeOverrides(env, deployment.env);
   const workerDefaults = workerSlotValues(
     env.OV_SUPERAGENT_WORKER_SLOTS ?? deployment.env.OV_SUPERAGENT_WORKER_SLOTS,
@@ -56,6 +55,7 @@ export function listInstances(env = process.env) {
     workspace: agent.workspace,
     soulUri: agent.soulUri ?? null,
     emailAccounts: agent.emailAccounts ?? [],
+    channelNames: agent.channelNames,
     privacyConsent: agent.privacyConsent ?? null,
     isDefault: agent.id === deployment.defaultInstance,
     runtimeConfig, workerDefaults,
@@ -86,12 +86,32 @@ export class InstanceUnavailable extends Error {
   }
 }
 
-// One read-only connection for the length of one request. The daemon keeps the
-// file in WAL mode, so a reader sees the last committed state and never blocks
-// its writer.
+// A frozen archive reuses the same schema and prepared queries for the
+// server lifetime. Limit retained statements because IN lists vary by page.
+export function createArchiveReader(db) {
+  const reader = new Reader(db, 64);
+  for (const { name } of reader.all("SELECT name FROM sqlite_temp_master WHERE type='index'")) {
+    reader.indexes.set(name, true);
+  }
+  if (reader.indexes.has('connector_events_catalog')) reader.reviewPrefix = 'temp.review_';
+  if (reader.indexes.has('review_activities_inbound')) reader.activityIndex = 'temp.review_activities';
+  reader.tables.set('activity_batch_members', true);
+  return reader;
+}
+
+// Live reads use a fresh connection. Archive reads share a read-only
+// connection but each synchronous request owns its own snapshot.
 export function withDatabase(agent, read) {
   const file = path.join(agent.dataDir, 'superagent.sqlite3');
   if (!fs.existsSync(file)) throw new InstanceUnavailable('database_missing');
+  if (agent.archiveReader) {
+    const reader = agent.archiveReader;
+    try {
+      return read(reader);
+    } finally {
+      if (reader.db.isTransaction) reader.db.exec('ROLLBACK');
+    }
+  }
   let db;
   try {
     db = new DatabaseSync(file, { readOnly: true });
@@ -109,16 +129,22 @@ export function withDatabase(agent, read) {
 }
 
 class Reader {
-  constructor(db) {
+  constructor(db, statementLimit = Infinity) {
     this.db = db;
     this.tables = new Map();
+    this.indexes = new Map();
+    this.reviewPrefix = '';
+    this.activityIndex = 'activities';
+    this.statementLimit = statementLimit;
     this.statements = new Map();
   }
 
-  // Reuse repeated queries within this read only. Large quality scans can
-  // build thousands of episodes before withDatabase closes the connection.
+  // Cache compiled SQL only. Every call still reads the requested rows.
   statement(sql) {
-    if (!this.statements.has(sql)) this.statements.set(sql,this.db.prepare(sql));
+    if (!this.statements.has(sql)) {
+      if (this.statements.size >= this.statementLimit) this.statements.delete(this.statements.keys().next().value);
+      this.statements.set(sql, this.db.prepare(sql));
+    }
     return this.statements.get(sql);
   }
 
@@ -130,6 +156,13 @@ class Reader {
       this.tables.set(table, this.get("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", table) !== null);
     }
     return this.tables.get(table);
+  }
+
+  hasIndex(name) {
+    if (!this.indexes.has(name)) {
+      this.indexes.set(name, this.get("SELECT 1 FROM sqlite_master WHERE type='index' AND name=?", name) !== null);
+    }
+    return this.indexes.get(name);
   }
 
   all(sql, ...params) {

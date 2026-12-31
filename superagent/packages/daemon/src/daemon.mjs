@@ -7,6 +7,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { Store } from './store.mjs';
 import { ProcessRegistry } from './process-utils.mjs';
+import { Governance } from './governance.mjs';
 import { AgentRuntime } from './agent-runtime.mjs';
 import { Harness } from './harness.mjs';
 import { MessageInbox } from './inbox.mjs';
@@ -48,7 +49,7 @@ import { LarkMessageEdits } from './lark-message-edits.mjs';
 import { ListenFile, seedDefaultLevel } from './listen-config.mjs';
 import { migrateDingTalkPolicy, migrateOneBotPolicy } from './policy-migration.mjs';
 import { Listen } from './listen.mjs';
-import { createJudge } from './listen-judge.mjs';
+import { activeJudge } from './runtime-judge.mjs';
 import { OWNER_NOTICE_DIR, OwnerNoticeInbox } from './owner-notices.mjs';
 import { IdleLivenessExtension } from './extensions/idle-liveness.mjs';
 import { isProgressOnlyTurn, TaskProgress } from './extensions/task-progress.mjs';
@@ -60,6 +61,7 @@ import { loadSoul, rolePrompt } from './conversation-policy.mjs';
 import { TimerConnector, TimerRepository } from './timers.mjs';
 import { Onboarding } from './onboarding.mjs';
 import { OVTimerRepository } from './ov-timers.mjs';
+import { serializeFileEdit } from './file-replace.mjs';
 import { updateRuntimePreference } from './runtime-preference.mjs';
 import {
   MeetingPlugin,
@@ -252,6 +254,7 @@ export class PersonalAgentDaemon {
       const ovReachable = await this.checkOpenViking(ovClient);
       // The soul, before any runtime assembles its policy; an OV that is down
       // gets one try, so startup does not wait on it.
+      if (this.config.instanceId && this.config.manifestPath) this.governance = new Governance(this);
       await loadSoul(this.config, ovClient, { logger: this.logger, attempts: ovReachable ? 3 : 1 });
       this.timers = this.config.timerStorage === 'sqlite'
         ? new TimerRepository(this.store.db)
@@ -427,13 +430,14 @@ export class PersonalAgentDaemon {
         onAgentSession: ({ runtime, sessionId }) => this.agentInformation.track(runtime, 'primary', sessionId),
         onAgentUsage: ({ runtime, usage }) => this.agentInformation.record(runtime, 'primary', usage),
         onRuntimeSelected: (runtime) => this.failurePolicy?.onRuntimeSelected(runtime),
-        refreshPolicy: (config, { keepLastOnError = false } = {}) => loadSoul(config, ovClient, {
-          logger: this.logger, keepLastOnError, ...(keepLastOnError ? { attempts: 1 } : {}),
-        }),
+        refreshPolicy: (config, { keepLastOnError = false } = {}) => {
+          const options = { logger: this.logger, keepLastOnError, ...(keepLastOnError ? { attempts: 1 } : {}) };
+          return this.governance ? this.governance.load(config, ovClient, options) : loadSoul(config, ovClient, options);
+        },
         // What a /runtime switch cut off, still undecided, goes on in the runtime that stays.
         resumeInterrupted: (cut) => this.decisionPolicy?.resumeInterrupted(cut) ?? null,
         persistRuntimePreference: this.config.manifestPath && this.config.instanceId
-          ? (runtime) => updateRuntimePreference(this.config, runtime)
+          ? (runtime) => serializeFileEdit(this.config.manifestPath, () => updateRuntimePreference(this.config, runtime))
           : null,
       });
       this.failurePolicy = new FailurePolicy({
@@ -545,12 +549,7 @@ export class PersonalAgentDaemon {
           agentName: this.config.agentName,
           mentionsOwner: (event) => this.connectors.mentionsOwner(event),
           release: (scope) => this.harness.release(scope),
-          judge: this.config.listenJudge ? {
-            ask: createJudge(this.config.listenJudge),
-            threshold: this.config.listenJudge.threshold,
-            api: this.config.listenJudge.api,
-            model: this.config.listenJudge.model,
-          } : null,
+          judge: activeJudge(this, this.config.listenJudge),
           profile: (event) => this.judgeProfile(event),
           isOwner: (event) => this.connectors.isOwner(event),
           tellOwner: (key, text) => this.actions.tellOwner('listen-judge', [key], text),
@@ -694,6 +693,7 @@ export class PersonalAgentDaemon {
             tasks: this.tasks,
             workerSettings: this.workerSettings,
             onWorkerChange: checkProfiles,
+            governance: this.governance,
           });
         } catch (error) {
           this.logger.warn('console_router_control_unavailable', { error: safeError(error) });
@@ -709,6 +709,7 @@ export class PersonalAgentDaemon {
           }),
         });
       }
+      this.governance?.start();
       await this.connectors.startSubscription(
         (event) => this.harness.handleConnectorEvent(event),
         (status) => this.handleConnectorStatus(status),
@@ -825,9 +826,10 @@ export class PersonalAgentDaemon {
         ? { ok: false, text: '只有已认证的 owner 可以重置会话或修改 Runtime、模型和推理档位。' }
         : await executeCommand(command, this.agentRuntime, {
         publicView,
-        primary: (parsed) => executePrimaryCommand(parsed, {
-          event, config: this.config, connectors: this.connectors,
-        }),
+        primary: (parsed) => {
+          const apply = () => executePrimaryCommand(parsed, { event, config: this.config, connectors: this.connectors });
+          return this.config.manifestPath ? serializeFileEdit(this.config.manifestPath, apply) : apply();
+        },
         tasks: (parsed) => executeTasksCommand(parsed, { event, connectors: this.connectors, tasks: this.tasks, publicView }),
         worker: async (parsed) => {
           if (!this.tasks || !this.workerSettings) {

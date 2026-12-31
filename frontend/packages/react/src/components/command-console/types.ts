@@ -213,6 +213,13 @@ export interface CommandConsoleResourcePreviewContent {
    * Variant discriminator, always `resource-preview`.
    */
   variant: 'resource-preview';
+  /** 正文内已解析的资源链接，使用左闭右开的字符范围。Resolved resource targets at [start, end) offsets in content. */
+  resourceLinks?: readonly {
+    start: number;
+    end: number;
+    uri: string;
+    suffix?: string;
+  }[];
   /**
    * 资源标题。
    * Resource title.

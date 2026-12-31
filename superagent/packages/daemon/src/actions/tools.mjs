@@ -167,7 +167,7 @@ function schema(properties, required = []) {
 // older field names valid, but show the canonical forms in the examples.
 const TIMER_TIMEZONE = {
   type: 'string', minLength: 1, maxLength: 100,
-  description: 'IANA time zone, e.g. Asia/Shanghai, for daily and weekly times and for a run_at or anchor_at without an offset. Defaults to the instance time zone.',
+  description: 'IANA time zone (e.g. Asia/Shanghai) or fixed UTC offset (e.g. +08:00) for daily and weekly times and for a run_at or anchor_at without an offset. Defaults to the instance time zone.',
 };
 // The strings TimerSchedule.normalize reads: the offset is optional, and a
 // time without one is local to the schedule time zone.
@@ -736,7 +736,7 @@ export const TOOLS = [
     workerShared: true,
     timer: true,
     title: 'Get daemon time',
-    description: 'Return the daemon time as now (UTC), now_ms (Unix milliseconds), local_time (ISO 8601 with the current UTC offset), and timezone (IANA zone). Use before creating relative timers. The offset may differ on another date: give a timer local time without an offset, which it reads in its time zone.',
+    description: 'Return the daemon time as now (UTC), now_ms (Unix milliseconds), local_time (ISO 8601 with the current UTC offset), and timezone (IANA zone or fixed UTC offset). Use before creating relative timers. The offset may differ on another date: give a timer local time without an offset, which it reads in its time zone.',
     inputSchema: schema({}),
     annotations: READ,
   },

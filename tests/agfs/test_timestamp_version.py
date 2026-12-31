@@ -13,8 +13,8 @@ async def test_local_binding_exposes_milliseconds_and_opt_in_read(tmp_path, ragf
     try:
         client.mount("localfs", "/local", {"local_dir": str(tmp_path)})
         path = "/local/account/resources/file.md"
-        client.ensure_parent_dirs(path)
-        client.write(path, b"first\nsecond\n")
+        await client.ensure_parent_dirs_async(path)
+        await client.write_async(path, b"first\nsecond\n")
         disk_path = tmp_path / "account/resources/file.md"
         timestamp_ns = 1_700_000_000_123_456_789
         os.utime(disk_path, ns=(timestamp_ns, timestamp_ns))

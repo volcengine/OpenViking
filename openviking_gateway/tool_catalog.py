@@ -74,7 +74,7 @@ def tool_block_reason(body, protocol, upstream, restores_reasoning=True):
     the reasoning the gateway would otherwise restore.
     """
     adapter = tool_protocol(protocol)
-    if not adapter.enhanced_supported(body):
+    if adapter.context_block_reason(body):
         return "tools_require_full_history"
     if not upstream.get("allow_gateway_tools", True):
         return "upstream_tools_disabled"

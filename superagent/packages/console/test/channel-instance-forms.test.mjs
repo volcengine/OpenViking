@@ -158,7 +158,8 @@ test('add-channel API gates writes on apiKey and adds sync channels (dingtalk + 
 
   // Writable server
   const apiKey = 'test-secret-key';
-  const srv = await createConsoleServer({ env: ctx.env, host: '127.0.0.1', port: 0, apiKey, channelFlows, jobs });
+  const srv = await createConsoleServer({ env: ctx.env, host: '127.0.0.1', port: 0, apiKey, channelFlows, jobs,
+    fetchImpl: async () => { throw new Error('offline'); } });
   t.after(() => srv.close());
   const client = createConsoleClient({ baseUrl: srv.url.replace(/\/$/, ''), apiKey });
   const inst = client.instance('primary');
@@ -181,6 +182,7 @@ test('add-channel API gates writes on apiKey and adds sync channels (dingtalk + 
   const dtRes = await inst.addChannel({
     revision: catalog.revision,
     channelType: 'dingtalk',
+    channelName: 'Team',
     payload: { clientId: 'ding-key', clientSecret: 'ding-sec' },
   });
   assert.equal(dtRes.saved, true);
@@ -207,6 +209,7 @@ test('add-channel API gates writes on apiKey and adds sync channels (dingtalk + 
   const em1 = await inst.addChannel({
     revision: catalog2.revision,
     channelType: 'email',
+    channelName: '  Work  ',
     payload: { address: 'first@gmail.com', password: 'aaaa bbbb cccc dddd' },
   });
   assert.equal(em1.saved, true);
@@ -224,6 +227,54 @@ test('add-channel API gates writes on apiKey and adds sync channels (dingtalk + 
   const savedManifest = JSON.parse(fs.readFileSync(ctx.configPath, 'utf8'));
   assert.deepEqual(savedManifest.agents[0].connectors, ['lark', 'dingtalk', 'email']);
   assert.equal(savedManifest.agents[0].emailAccounts.length, 2);
+
+  const third = await inst.addChannel({
+    channelType: 'email', channelName: 'Work',
+    payload: { address: 'other@gmail.com', password: 'aaaa bbbb cccc dddd' },
+  });
+  const beforeJobs = jobs.started.length;
+  const { connectors, revision } = await inst.channels();
+  assert.equal(connectors.find((item) => item.id === 'dingtalk').channelName, 'Team');
+  const first = connectors.find((item) => item.id === em1.connectorId);
+  assert.equal(first.channelName, 'Work');
+  assert.equal(first.account, 'first@gmail.com');
+  assert.equal(connectors.find((item) => item.id === third.connectorId).account, 'other@gmail.com');
+  assert.doesNotMatch(JSON.stringify(connectors), /aaaa|authcode123/);
+  const rename = { revision, connectorId: em1.connectorId, channelName: 'Personal' };
+  await assert.rejects(roClient.instance('primary').renameChannel(rename), (error) => error.status === 403);
+  for (const connectorId of ['lark', 'email', 'missing', '__proto__']) {
+    await assert.rejects(inst.renameChannel({ ...rename, connectorId }), (error) => error.status === 400);
+  }
+  for (const channelName of ['a'.repeat(41), 'a\nb', 12]) {
+    await assert.rejects(inst.renameChannel({ ...rename, channelName }), (error) => error.status === 400);
+  }
+  await inst.renameChannel(rename);
+  await assert.rejects(inst.renameChannel(rename), (error) => error.code === 'manifest_conflict');
+  const changed = await inst.channels();
+  assert.equal(changed.connectors.find((item) => item.id === em1.connectorId).channelName, 'Personal');
+  assert.equal(changed.connectors.find((item) => item.id === third.connectorId).channelName, 'Work');
+  await inst.renameChannel({ ...rename, revision: changed.revision, channelName: '  ' });
+  const { instances } = await client.instances();
+  assert.doesNotMatch(JSON.stringify(instances), /gmail\.com|Personal/);
+  const identity = (await inst.channels()).connectors.find((item) => item.id === em1.connectorId);
+  assert.equal(identity.channelName, undefined);
+  assert.equal(identity.account, first.account);
+  assert.equal(jobs.started.length, beforeJobs);
+});
+
+test('Weixin can be named during binding without changing the primary channel or allowing a second binding', async (t) => {
+  const ctx = makeTempEnv(t);
+  writeTestManifest(ctx);
+  const flows = createChannelFlows({ env: ctx.env, jobs: createFakeJobs(),
+    drivers: { bindWeixin: async () => ({ firstMessageHint: true }) } });
+  const agent = { id: 'primary', channel: 'lark', connectors: ['lark'], displayName: 'Vika', dataDir: ctx.home };
+  const request = { channelType: 'weixin', channelName: 'Work WeChat', payload: {} };
+  const flow = await flows.startAddChannelFlow(agent, request);
+  assert.equal(flow.state, 'done');
+  const [saved] = JSON.parse(fs.readFileSync(ctx.configPath, 'utf8')).agents;
+  assert.equal(saved.channel, 'lark');
+  assert.deepEqual(saved.channelNames, { weixin: 'Work WeChat' });
+  await assert.rejects(flows.startAddChannelFlow(saved, request), (error) => error.code === 'channel_already_connected');
 });
 
 test('interactive add-channel flow supports QR, input request, version polling, busy lock, cancel, and commit', async (t) => {

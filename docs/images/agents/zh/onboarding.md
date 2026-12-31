@@ -84,7 +84,7 @@
 - **还没有任何连接，用户也没给安装命令**：先确认他要连接的服务；BytePlus 按上一条。其他服务请他提供服务地址和他自己的 API key（火山引擎：在 OpenViking 控制台的用户管理 → API Key 里），然后运行下面的命令，`<值>` 取[附录 A](#附录-a各宿主说明)的 `--harness` 列，再从步骤 1 开始。`cli` 一定要带上。
 
   ```bash
-  curl -fsSL https://openviking.ai/install | bash -s -- --yes --lang zh --harness <值>,cli --url <服务地址> --api-key <用户的 key>
+  curl -fsSL https://openviking.ai/install | bash -s -- --yes --with-dependencies --lang zh --harness <值>,cli --url <服务地址> --api-key <用户的 key>
   ```
 
 - **用户只想追加导入历史或保存资料**：只做步骤 3。

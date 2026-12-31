@@ -1329,8 +1329,9 @@ async def test_add_resource_processor_collects_stats_without_registered_telemetr
     final_result = task_tracker.complete.await_args_list[-1].args[1]
     assert final_result["root_uri"] == final_uri
     assert final_result["context_count"] == context_count
-    assert final_result["usage"]["tokens"]["embedding"]["total"] == 21
-    assert final_result["usage"]["tokens"]["llm"] == {
+    tokens = final_result["telemetry"]["summary"]["tokens"]
+    assert tokens["embedding"]["total"] == 21
+    assert tokens["llm"] == {
         "input": 13,
         "output": 5,
         "total": 18,

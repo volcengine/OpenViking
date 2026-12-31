@@ -32,6 +32,8 @@ try {
           source: {
             entry: {
               monitoring: './test/fixtures/monitoring.tsx',
+              'preview-links': './src/modules/file-browser/preview-links.ts',
+              'overview-links': './src/shared/markdown/overview-links.ts',
               'wiki-codec': './src/modules/file-browser/wiki-metadata-codec.ts',
               'tree-info': './test/fixtures/tree-info.ts',
               'error-boundary':

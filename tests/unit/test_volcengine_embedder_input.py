@@ -87,9 +87,7 @@ async def test_hybrid_embedder_routes_media_to_dense_and_text_to_sparse(mock_asy
 
 @patch("openviking.models.embedder.volcengine_embedders.volcenginesdkarkruntime.Ark")
 @patch("openviking.models.embedder.volcengine_embedders.time.perf_counter")
-def test_dense_embedder_passes_local_provider_duration_to_metrics(
-    mock_perf_counter, mock_ark, monkeypatch
-):
+def test_dense_embedder_passes_local_provider_duration_to_metrics(mock_perf_counter, mock_ark):
     """Embedding call duration must come from this SDK request, not shared embedder state."""
     response = SimpleNamespace(
         usage=SimpleNamespace(prompt_tokens=3, total_tokens=3),
@@ -98,9 +96,6 @@ def test_dense_embedder_passes_local_provider_duration_to_metrics(
     client = MagicMock()
     client.embeddings.create.return_value = response
     mock_ark.return_value = client
-    monkeypatch.setattr(
-        "openviking.models.embedder.volcengine_embedders.get_current_telemetry", MagicMock()
-    )
     mock_perf_counter.side_effect = [100.0, 100.25]
 
     embedder = VolcengineDenseEmbedder(

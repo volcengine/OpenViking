@@ -167,12 +167,13 @@ export function createChannelAddPage({
       catalog,
       backHref: '#/channels',
       backLabel: t("取消"),
-      onStart: async ({ channelType, payload, setPrimary }) => {
+      onStart: async ({ channelType, payload, setPrimary, channelName }) => {
         const meta = catalog.channels.find((item) => item.id === channelType);
         if (meta?.sync) {
           const syncResult = await instanceApi.addChannel({
             revision: catalog.revision,
             channelType,
+            channelName,
             payload,
           });
           return { syncResult };
@@ -180,6 +181,7 @@ export function createChannelAddPage({
         const flow = await instanceApi.startChannelFlow({
           revision: catalog.revision,
           channelType,
+          channelName,
           setPrimary,
           payload,
         });

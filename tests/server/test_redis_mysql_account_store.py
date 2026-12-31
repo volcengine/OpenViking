@@ -61,7 +61,7 @@ async def backend(tmp_path, request):
     stores: list[AccountStore] = []
     cache_client = create_agfs_client(
         RagfsBindingConfig(
-            agfs=AGFSConfig(path=str(tmp_path), backend="memory"),
+            agfs=AGFSConfig(path=str(tmp_path), backend="local"),
             cache=CacheConfig(
                 instances={
                     "default": {"provider": "redis", "params": {"endpoints": [endpoint]}},

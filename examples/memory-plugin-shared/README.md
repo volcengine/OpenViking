@@ -4,7 +4,7 @@ This directory holds the memory-plugin installer, the sync script, release tooli
 
 ## Contents
 
-- `install.sh`: the installer for every harness on macOS and Linux, a launcher for `installer/`: it finds Node.js and runs the engine beside it, or downloads `installer.zip` when there is none (piped from curl). Its header comment lists the hosts it contacts and the files it writes; `--help` lists every option and environment variable.
+- `install.sh`: the installer for every harness on macOS and Linux, a launcher for `installer/`: it makes sure Node.js 18 or later is available (offering to install it, see [Missing Dependencies](../../docs/en/agents/overview.md#missing-dependencies)), then runs the engine beside it, or downloads `installer.zip` when there is none (piped from curl). Its header comment lists the hosts it contacts and the files it writes; `--help` lists every option and environment variable.
 - `bootstrap.sh`: served at `https://openviking.ai/install` and `https://openviking.net/install`; downloads `install.sh` and runs it with the arguments it was given.
 - `install.ps1`: the Windows entry (Beta), served at `https://docs.openviking.ai/dl/memory-plugin-shared/install.ps1` and the same path on `docs.openviking.net`. It makes sure Node.js 22 or later is available (offering to install it), downloads `installer.zip` and runs `installer/install.mjs` with the arguments it was given. Its header lists what it does and the environment variables it reads.
 - `bootstrap.ps1`: the PowerShell twin of `bootstrap.sh`, served at `https://openviking.ai/install.ps1` and `https://openviking.net/install.ps1`; downloads `install.ps1` and runs it in the same session with the arguments it was given.

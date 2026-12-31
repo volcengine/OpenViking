@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
+import { serializeFileEdit } from './file-replace.mjs';
 import { updateManifest } from './deployment-manifest.mjs';
 import { isWorkerRuntime } from './worker-settings.mjs';
 import { validSlotCount } from './worker-slots.mjs';
@@ -185,8 +186,9 @@ export async function consoleWorkers({ config, settings, tasks, generation, body
     return ok({ models: models ?? [] });
   }
   if (!['profiles', 'defaults'].includes(body?.action)) return failure('invalid_body', 400);
+  if (body.action === 'profiles' && !config.manifestPath) return failure('router_config_not_saved');
   const result = body.action === 'profiles'
-    ? saveWorkerProfiles(config, tasks, body, settings.preferred())
+    ? await serializeFileEdit(config.manifestPath, () => saveWorkerProfiles(config, tasks, body, settings.preferred()))
     : await saveDefaults(settings, tasks, body, generation, modelsFor);
   if (result.status === 200) {
     changed?.();

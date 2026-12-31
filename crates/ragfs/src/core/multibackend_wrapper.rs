@@ -747,6 +747,24 @@ impl FileSystem for MultiWriteWrappedFS {
         Ok(written)
     }
 
+    async fn write_owned(
+        &self,
+        path: &str,
+        data: bytes::Bytes,
+        offset: u64,
+        flags: WriteFlag,
+    ) -> Result<u64> {
+        let event = self.pending_event(path, SegmentEventType::Write, None)?;
+        let written = self
+            .inner
+            .primary
+            .backend
+            .write_owned(path, data, offset, flags)
+            .await?;
+        self.submit_event(event);
+        Ok(written)
+    }
+
     /// List one directory directly from the primary backend.
     async fn read_dir(
         &self,

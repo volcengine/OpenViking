@@ -104,34 +104,68 @@ test("a turn end sends only the turns past the cursor and hands the threshold co
     assert.deepEqual(sentTexts(), ["first question", "first answer"]);
     assert.equal(calls("/messages/batch")[0].body.messages[0].turn_id, "0");
 
-    // The policy goes up once, every field named.
-    assert.deepEqual(calls(`PATCH ${SESSION}/config`)[0].body.auto_commit_policy, {
-      pending_token_threshold: 50000,
-      message_count_threshold: 0,
-      idle_timeout_seconds: 1800,
-      keep_recent_count: 0,
-      min_commit_interval_seconds: 0,
+    // The session is created with the policy, every field named, before its first message.
+    assert.deepEqual(calls("POST /api/v1/sessions")[0].body, {
+      session_id: "ft-s1",
+      auto_commit_policy: {
+        pending_token_threshold: 50000,
+        message_count_threshold: 0,
+        idle_timeout_seconds: 1800,
+        keep_recent_count: 0,
+        min_commit_interval_seconds: 0,
+      },
     });
 
     say("user", "second question");
     await run("stop");
     await run("stop");
     assert.deepEqual(sentTexts().slice(2), ["second question"]);
-    assert.deepEqual(seen.map((entry) => entry.call.split("/").at(-1)), ["batch", "config", "batch"]);
+    assert.deepEqual(seen.map((entry) => entry.call.split("/").at(-1)), ["sessions", "batch", "batch"]);
   }, { env: { OPENVIKING_COMMIT_TOKEN_THRESHOLD: "50000" } });
+});
+
+test("a server that hangs on the policy still gets the message within the event's budget", async (t) => {
+  await withFlow(t, { "POST /api/v1/sessions": () => () => {} }, async ({ run, say, sentTexts }) => {
+    say("user", "one");
+    await run("stop");
+    assert.deepEqual(sentTexts(), ["one"]);
+  }, { as: { ...host, budgets: { stop: 4000 } } });
+});
+
+test("a session that exists gets the policy before the next message, and again after a change of connection", async (t) => {
+  await withFlow(t, { "POST /api/v1/sessions": 409 }, async ({ run, say, seen }) => {
+    const steps = () => seen.splice(0).map((entry) => entry.call.split("/").at(-1));
+    say("user", "one");
+    await run("stop");
+    assert.equal(seen[1].body.auto_commit_policy.idle_timeout_seconds, 1800);
+    assert.deepEqual(steps(), ["sessions", "config", "batch"]);
+    say("assistant", "two");
+    await run("stop");
+    assert.deepEqual(steps(), ["batch"]);
+
+    process.env.OPENVIKING_API_KEY = "another-user";
+    say("user", "three");
+    await run("stop");
+    say("assistant", "four");
+    await run("stop");
+    assert.deepEqual(steps(), ["sessions", "config", "batch", "batch"]);
+  });
 });
 
 test("a policy the server did not take is offered again with the next turn", async (t) => {
   let status = 503;
-  await withFlow(t, { [`PATCH ${SESSION}/config`]: () => status }, async ({ run, say, calls }) => {
+  await withFlow(t, { "POST /api/v1/sessions": () => status }, async ({ run, say, calls, sentTexts }) => {
     say("user", "one");
     await run("stop");
+    // The message does not wait for the policy.
+    assert.deepEqual(sentTexts(), ["one"]);
     status = undefined;
     say("assistant", "two");
     await run("stop");
     say("user", "three");
     await run("stop");
-    assert.equal(calls("/config").length, 2);
+    assert.equal(calls("POST /api/v1/sessions").length, 2);
+    assert.equal(calls("/config").length, 0);
     assert.equal(calls("/commit").length, 0);
   });
 });

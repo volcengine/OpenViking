@@ -199,14 +199,7 @@ impl RAGFSBindingClient {
                 "version".to_string(),
                 "ragfs-python".into_pyobject(py)?.into_any().unbind(),
             );
-            let mut features = vec![
-                "memfs",
-                "kvfs",
-                "queuefs",
-                "sqlfs",
-                "localfs",
-                "serverinfofs",
-            ];
+            let mut features = vec!["queuefs", "localfs", "serverinfofs"];
             #[cfg(feature = "s3")]
             features.push("s3fs");
             m.insert(

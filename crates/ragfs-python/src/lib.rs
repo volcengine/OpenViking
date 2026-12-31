@@ -6,7 +6,8 @@
 
 use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::{PyBytes, PyDict, PyList, PyType};
+use pyo3::sync::GILOnceCell;
+use pyo3::types::{PyBytes, PyDict, PyList, PyString, PyType};
 use pyo3::wrap_pyfunction;
 use cache_runtime_handle::PyCacheRuntimeHandle;
 use std::collections::HashMap;
@@ -44,6 +45,7 @@ mod privacy;
 mod privacy_extractor;
 
 include!("binding/convert.rs");
+include!("binding/bytes_input.rs");
 include!("binding/client.rs");
 
 /// Python module definition

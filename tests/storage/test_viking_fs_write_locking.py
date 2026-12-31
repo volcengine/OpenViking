@@ -88,16 +88,30 @@ class _FakeAGFS:
         """Pretend parent directories already exist."""
         return None
 
+    async def ensure_parent_dirs_async(self, path, mode="755", *, ctx=None):
+        del mode
+        self.ensure_parent_dirs(path, ctx=ctx)
+        return {"message": "parent directories ensured"}
+
     def write(self, path, data, ctx=None):
         """Record writes and simulate a successful backend write."""
         self.storage[path] = data
         return path
+
+    async def write_async(self, path, data, max_retries=3, *, ctx=None):
+        del max_retries
+        self.write(path, data, ctx=ctx)
+        return f"Written {len(data)} bytes"
 
     def read(self, path, ctx=None):
         """Return stored data or raise FileNotFoundError when missing."""
         if path not in self.storage:
             raise FileNotFoundError(path)
         return self.storage[path]
+
+    async def read_async(self, path, offset=0, size=-1, stream=False, *, ctx=None):
+        del offset, size, stream
+        return self.read(path, ctx=ctx)
 
 
 class _AsyncAppendAGFS:
@@ -125,6 +139,18 @@ class _AsyncAppendAGFS:
         """Record writes with propagated fs_ctx."""
         self.events.append(("write", path, data, fs_ctx))
         return len(data)
+
+
+class _AsyncNativeAppendAGFS:
+    """Async AGFS stub that records native append calls."""
+
+    def __init__(self):
+        self.calls = []
+
+    async def append(self, path, data, *, fs_ctx=None, auto_pathlock=True):
+        """Record the native append without touching storage."""
+        self.calls.append((path, bytes(data), fs_ctx, auto_pathlock))
+        return f"Appended {len(data)} bytes"
 
 
 class _AsyncMoveAGFS:
@@ -322,6 +348,49 @@ async def test_append_file_surfaces_lock_conflict_as_conflict(monkeypatch):
     assert mapped.code == "CONFLICT"
     assert mapped.details["conflict_type"] == "path_busy"
     assert mapped.details["retryable"] is True
+
+
+@pytest.mark.asyncio
+async def test_append_file_bytes_uses_native_append_with_outer_lease(monkeypatch):
+    """append_file_bytes must reuse the held lease and never read/rewrite history."""
+    fake = _AsyncNativeAppendAGFS()
+    fs = VikingFS(agfs=_FakeAGFS())
+    fs._async_agfs = fake  # type: ignore[assignment]
+    ensure_parent_dirs = AsyncMock()
+
+    monkeypatch.setattr(fs, "_ensure_parent_dirs", ensure_parent_dirs)
+    monkeypatch.setattr(fs, "_ensure_access", AsyncMock())
+    monkeypatch.setattr(
+        fs,
+        "_uri_to_path",
+        lambda _uri, **_kwargs: "/local/default/resources/a.md",
+    )
+    monkeypatch.setattr(fs, "_ctx_or_default", lambda _ctx=None: _default_ctx())
+    monkeypatch.setattr(fs, "_notify_post_write", AsyncMock())
+    from openviking.storage.viking_fs import _ops as viking_ops
+
+    exists_before = AsyncMock()
+    monkeypatch.setattr(viking_ops, "file_exists_before", exists_before)
+
+    lease = {"lease_ref": "outer-ref"}
+    await fs.append_file_bytes(
+        "viking://a.md",
+        b"new-jsonl\n",
+        ctx=_default_ctx(),
+        lease_ref=lease,
+        auto_pathlock=False,
+    )
+
+    ensure_parent_dirs.assert_not_awaited()
+    exists_before.assert_not_awaited()
+    assert fake.calls == [
+        (
+            "/local/default/resources/a.md",
+            b"new-jsonl\n",
+            {"account_id": "default", "lease_ref": "outer-ref"},
+            False,
+        )
+    ]
 
 
 @pytest.mark.asyncio

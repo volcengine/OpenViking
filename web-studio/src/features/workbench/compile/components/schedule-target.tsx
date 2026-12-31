@@ -35,7 +35,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
-const SCHEDULE_TIME_ZONE = 'Asia/Shanghai'
+const SCHEDULE_TIME_ZONE = 'UTC'
 type ConfigPage = Awaited<ReturnType<typeof fetchCompileConfigs>>
 
 export function CompileScheduleTarget({

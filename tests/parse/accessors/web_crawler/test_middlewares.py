@@ -13,8 +13,11 @@ from scrapy.settings import Settings
 from openviking.parse.accessors.web_crawler.config import CrawlConfig
 from openviking.parse.accessors.web_crawler.middlewares import (
     ParserNetworkProxyMiddleware,
+    PinnedPublicTwistedResolver,
     RequestValidatorMiddleware,
 )
+from openviking.parse.accessors.web_crawler.web_crawler import _build_settings
+from openviking.utils.network_guard import ensure_public_remote_target
 
 
 class TestParserRequestRouting:
@@ -73,3 +76,54 @@ class TestParserRequestRouting:
             "https://example.com/final",
             "http://93.184.216.34/article",
         ]
+
+        # Without adapter proxies, active request validation blocks env proxy pickup
+        # and installs PinnedPublicTwistedResolver to pin DNS on connect.
+        direct_spider = SimpleNamespace(
+            config=CrawlConfig(request_validator=ensure_public_remote_target), network_env={}
+        )
+        with patch.dict("os.environ", {"HTTP_PROXY": "http://env-proxy:8080"}, clear=True):
+            req = Request("http://example.com/direct")
+            routing.process_request(req, direct_spider)
+            HttpProxyMiddleware().process_request(req, direct_spider)
+            assert req.meta["proxy"] is None
+
+        settings = _build_settings(direct_spider.config, environment)
+        resolver_key = "TWISTED_DNS_RESOLVER" if "TWISTED_DNS_RESOLVER" in settings else "DNS_RESOLVER"
+        assert settings[resolver_key].endswith(".PinnedPublicTwistedResolver")
+        assert settings.getlist("OPENVIKING_ALLOWED_PROXY_HOSTS") == [
+            "http-proxy.example",
+            "https-proxy.example",
+        ]
+
+        delegated: list[str] = []
+        orig = SimpleNamespace(resolveHostName=lambda r, h, *_a: delegated.append(h))
+        reactor = SimpleNamespace(nameResolver=orig, getThreadPool=lambda: None)
+        resolver = PinnedPublicTwistedResolver.from_crawler(
+            SimpleNamespace(settings=settings), reactor
+        )
+        resolver.resolveHostName(SimpleNamespace(), "http-proxy.example", 8118)
+        assert delegated == ["http-proxy.example"]
+
+        from twisted.internet import defer
+
+        dns_seq = iter([{"93.184.216.34"}, {"169.254.169.254"}])
+        with (
+            patch(
+                "openviking.parse.accessors.web_crawler.middlewares.threads.deferToThreadPool",
+                lambda _r, _p, fn, *args: defer.execute(fn, *args),
+            ),
+            patch(
+                "openviking.utils.network_guard._resolve_host_addresses",
+                lambda _h: next(dns_seq),
+            ),
+        ):
+            for expected_ips in (["93.184.216.34"], []):
+                got, done = [], []
+                rcv = SimpleNamespace(
+                    resolutionBegan=lambda _res: None,
+                    addressResolved=lambda addr, out=got: out.append(addr.host),
+                    resolutionComplete=lambda out=done: out.append(True),
+                )
+                resolver.resolveHostName(rcv, "rebind.example.com", 80)
+                assert done == [True] and got == expected_ips

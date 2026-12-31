@@ -16,6 +16,7 @@ export const CONSOLE_TASK_STOP = /^\/api\/console\/tasks\/(t\d{1,6})\/stop$/;
 export const CONSOLE_ROUTER_HEADER = 'x-superagent-router-token';
 export const CONSOLE_ROUTER_TOKEN = 'console-router.token';
 export const CONSOLE_WORKER_PATH = '/api/console/worker';
+export const CONSOLE_GOVERNANCE_PATH = '/api/console/governance';
 const COMMANDS = new Set(['runtime', 'model', 'effort']);
 
 async function readRequest(request, limit = 4096) {
@@ -30,7 +31,7 @@ async function readRequest(request, limit = 4096) {
   try { return parseUniqueJson(Buffer.concat(chunks).toString('utf8')); } catch { return null; }
 }
 
-export function createConsoleRouter({ config, runtime, available, ready, record, logger, tasks = null, workerSettings, onWorkerChange }) {
+export function createConsoleRouter({ config, runtime, available, ready, record, logger, tasks = null, workerSettings, onWorkerChange, governance }) {
   const token = randomBytes(32);
   const generation = randomUUID();
   const file = path.join(config.dataDir, CONSOLE_ROUTER_TOKEN);
@@ -77,6 +78,17 @@ export function createConsoleRouter({ config, runtime, available, ready, record,
       if (!['GET', 'POST'].includes(request.method)) return { status: 405, body: { error: 'method_not_allowed' } };
       const body = request.method === 'POST' ? await readRequest(request, 64 * 1024) : undefined;
       return consoleWorkers({ config, settings: workerSettings, tasks, generation, body, available: discover, changed: onWorkerChange, record });
+    }
+    if (pathname === CONSOLE_GOVERNANCE_PATH) {
+      if (!governance) return { status: 503, body: { error: 'governance_unavailable' } };
+      if (request.method === 'GET') {
+        if (url?.searchParams?.get('view') !== 'status') return governance.handle();
+        // Poll only the live snapshot. Explicit reloads still read the source.
+        const { revision, sections, status, applied } = governance.view();
+        return { status: 200, body: { revision, sections, status, applied } };
+      }
+      if (request.method !== 'POST') return { status: 405, body: { error: 'method_not_allowed' } };
+      return governance.handle(await readRequest(request, 64 * 1024));
     }
     const stopTaskId = CONSOLE_TASK_STOP.exec(pathname)?.[1] ?? null;
     if (stopTaskId) {
