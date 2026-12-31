@@ -183,7 +183,7 @@ test('a soul that is in OpenViking already is the role, and nothing is written o
   }
 
   // Earlier releases wrote the name into it: the same assistant comes back under its name.
-  for (const [name, id] of [['Vika', 'vika'], ['小维', 'bob']]) {
+  for (const [name, id] of [['Vika', 'vika'], ['小维', 'xiaowei']]) {
     const named = harness(t, [''], { ov: OWN_KEY, soulText: rolePresetText('colleague').replaceAll('{{AGENT_NAME}}', name) });
     assert.equal(await setupCommand(named.options), 0);
     assert.deepEqual(named.manifest().agents.map((one) => [one.id, one.displayName]), [[id, name]]);
@@ -2227,7 +2227,7 @@ test('agreeing for the app an instance has adds what it lacks on one page and au
 
 test('agreeing that is given up on either page leaves the instance as it was, saying why', async () => {
   const refused = keptApp({ has: larkScopes('bot') });
-  const declined = async () => { throw Object.assign(new Error('declined'), { code: 'access_denied', description: 'declined' }); };
+  const declined = () => Promise.reject({ code: 'access_denied', description: 'declined' });
   for (const answer of ['y', 'n']) {
     await assert.rejects(syncLarkApp({ agent: refused.agent, prompter: pipePrompter([answer]).prompter, larkCli: refused.larkCli, register: declined }),
       (error) => error.name === 'GoBack' && error.notice === '没有保存：飞书应用还没有用你的身份读写的权限');

@@ -207,6 +207,8 @@ if (at >= 0) {
   }
 } else if (args.includes('--no-wait')) {
   out({ verification_uri_complete: 'https://accounts.feishu.cn/oauth?code=1', device_code: 'dc' });
+} else if (args.includes('status')) {
+  out({ identities: { user: { openId: 'ou_owner' } } });
 }
 ` });
   const calls = () => fs.readFileSync(path.join(dir, 'calls.log'), 'utf8').trim().split('\n').map((line) => JSON.parse(line));

@@ -120,7 +120,7 @@ function harness(t, { runtimes, detectDsh, script = [], answers = [], onAsk = ()
       dsh: async (args) => dsh.probe(args),
     },
     newer: async () => null,
-    suggest: () => ({ id: 'primary', displayName: 'OpenViking SuperAgent' }),
+    suggest: () => ({ id: 'primary', displayName: 'Primary' }),
     dshModels: { validate: dsh.validate },
     configureOV: async ({ preferredConfigPath, detect, ...rest }) => {
       const detected = await detect({ ...rest, configPath: preferredConfigPath });
@@ -279,7 +279,7 @@ test('editing an instance that already has DSH routes probes its own home and do
   const script = [
     { match: /What to do/, answer: (choices) => choices.find((choice) => choice.value?.id === 'primary').value },
     {
-      match: /Change OpenViking SuperAgent \(primary\)/,
+      match: /Change Primary/,
       answer: (choices) => {
         menuCalls += 1;
         // First the "Agent runtime" row, then give up on the changes.
@@ -316,7 +316,7 @@ test('an existing DSH instance can change skill roots directly', async (t) => {
   let menuCalls = 0;
   const script = [
     { match: /What to do/, answer: (choices) => choices.find(choice => choice.value?.id === 'primary').value },
-    { match: /Change OpenViking SuperAgent \(primary\)/, answer: (choices) => {
+    { match: /Change Primary/, answer: (choices) => {
       menuCalls += 1;
       return menuCalls === 1
         ? choices.find(choice => choice.label.trim() === 'DSH configuration & skills').value
@@ -349,7 +349,7 @@ test('editing a legacy shared profile migrates to an independent home without co
   let menuCalls = 0;
   const script = [
     { match: /What to do/, answer: (choices) => choices.find(choice => choice.value?.id === 'primary').value },
-    { match: /Change OpenViking SuperAgent \(primary\)/, answer: (choices) => {
+    { match: /Change Primary/, answer: (choices) => {
       menuCalls += 1;
       return menuCalls === 1
         ? choices.find(choice => choice.label.trim() === 'DSH configuration & skills').value
@@ -385,7 +385,7 @@ test('declining shared profile migration keeps its model, roots and home', async
   let menuCalls = 0;
   const script = [
     { match: /What to do/, answer: (choices) => choices.find(choice => choice.value?.id === 'primary').value },
-    { match: /Change OpenViking SuperAgent \(primary\)/, answer: (choices) => {
+    { match: /Change Primary/, answer: (choices) => {
       menuCalls += 1;
       return menuCalls === 1
         ? choices.find(choice => choice.label.trim() === 'DSH configuration & skills').value
@@ -422,7 +422,7 @@ test('declining migration after reselecting DSH restores the original runtime ch
   let menuCalls = 0;
   const script = [
     { match: /What to do/, answer: (choices) => choices.find(choice => choice.value?.id === 'primary').value },
-    { match: /Change OpenViking SuperAgent \(primary\)/, answer: (choices) => {
+    { match: /Change Primary/, answer: (choices) => {
       menuCalls += 1;
       return menuCalls === 1
         ? choices.find(choice => choice.label.trim() === 'Agent runtime').value
@@ -463,7 +463,7 @@ test('saving an instance whose own home serves a route replaces the bare dsh ali
   const script = [
     { match: /What to do/, answer: (choices) => choices.find((choice) => choice.value?.id === 'primary').value },
     {
-      match: /Change OpenViking SuperAgent \(primary\)/,
+      match: /Change Primary/,
       answer: (choices) => {
         menuCalls += 1;
         // Rename it (a change to save), then save.

@@ -18,7 +18,7 @@ for (const lang of ['zh', 'en']) {
     t.after(() => setLanguage('zh'));
     setLanguage(lang);
     const page = fs.readFileSync(path.join(docs, `${new URL(consentUrl()).pathname}.md`), 'utf8');
-    const [agreed, assistant, alone] = [larkScopes(), larkScopes('owner', ['ownerDocs', 'ownerCalendar']), larkScopes('bot')];
+    const [agreed, alone] = [larkScopes(), larkScopes('bot')];
 
     // The full list: the permissions to act as the owner, then the bot's own.
     const lists = [...page.matchAll(/<details>\n<summary><b>(.*?)<\/b><\/summary>\n([\s\S]*?)<\/details>/g)];
@@ -36,6 +36,6 @@ for (const lang of ['zh', 'en']) {
     // The table of the answers: how many of each kind an answer asks for.
     const rows = page.split('\n').filter((line) => /^\| (同意|不同意|Agree|Do not agree)[^|]*\| \d/.test(line));
     assert.deepEqual(rows.map((row) => row.split('|').slice(2, 4).map((cell) => Number(cell.match(/\d+/)?.[0] ?? 0))),
-      [agreed, assistant, alone].map(({ tenant, user }) => [tenant.length, user.length]));
+      [agreed, alone].map(({ tenant, user }) => [tenant.length, user.length]));
   });
 }
