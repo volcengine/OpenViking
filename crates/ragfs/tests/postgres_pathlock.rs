@@ -89,6 +89,29 @@ async fn cleanup(provider: &PostgresPathLockProvider, paths: &[&str]) {
     }
 }
 
+async fn hold_path_locks(
+    scoped: String,
+    locks: Vec<String>,
+) -> (std::sync::mpsc::Sender<()>, tokio::task::JoinHandle<()>) {
+    let (ready_tx, ready_rx) = tokio::sync::oneshot::channel();
+    let (release_tx, release_rx) = std::sync::mpsc::channel();
+    let blocker = tokio::task::spawn_blocking(move || {
+        let dsn = std::env::var("OV_TEST_PG_DSN").unwrap();
+        let mut admin = postgres::Client::connect(&dsn, postgres::NoTls).unwrap();
+        let mut tx = admin.transaction().unwrap();
+        tx.query_one(
+            "SELECT public.ov_pathlock_lock_paths($1, $2)",
+            &[&scoped, &locks],
+        )
+        .unwrap();
+        ready_tx.send(()).unwrap();
+        release_rx.recv_timeout(Duration::from_secs(15)).unwrap();
+        tx.commit().unwrap();
+    });
+    ready_rx.await.unwrap();
+    (release_tx, blocker)
+}
+
 async fn database_now() -> u128 {
     tokio::task::spawn_blocking(|| {
         let dsn = std::env::var("OV_TEST_PG_DSN").unwrap();
@@ -907,23 +930,8 @@ async fn configured_stacks_share_postgres_locks_without_cache() {
 async fn database_contention_returns_busy_and_recovers() {
     let ns = namespace();
     let p = provider(&ns).await;
-    let dsn = std::env::var("OV_TEST_PG_DSN").unwrap();
     let scoped = scoped_namespace(&ns, "/busy");
-    let (ready_tx, ready_rx) = tokio::sync::oneshot::channel();
-    let (release_tx, release_rx) = std::sync::mpsc::channel();
-    let blocker = tokio::task::spawn_blocking(move || {
-        let mut admin = postgres::Client::connect(&dsn, postgres::NoTls).unwrap();
-        let mut tx = admin.transaction().unwrap();
-        tx.query_one(
-            "SELECT public.ov_pathlock_lock_paths($1, ARRAY['P/busy'])",
-            &[&scoped],
-        )
-        .unwrap();
-        ready_tx.send(()).unwrap();
-        release_rx.recv_timeout(Duration::from_secs(15)).unwrap();
-        tx.commit().unwrap();
-    });
-    ready_rx.await.unwrap();
+    let (release_tx, blocker) = hold_path_locks(scoped, vec!["P/busy".into()]).await;
     let result = acquire(&p, "/busy", PathLockKind::Exact, "owner", "h").await;
     release_tx.send(()).unwrap();
     blocker.await.unwrap();
@@ -1235,29 +1243,17 @@ async fn tree_locks_do_not_block_unrelated_paths_in_same_account() {
     let p = provider(&ns).await;
     let tree_root = "/local/acct-a/user/u1/memories";
     let scoped = scoped_namespace(&ns, tree_root);
-    let locks: Vec<String> = vec![
-        "S/local/acct-a".into(),
-        "S/local/acct-a/user".into(),
-        "S/local/acct-a/user/u1".into(),
-        "X/local/acct-a/user/u1/memories".into(),
-        "P/local/acct-a/user/u1/memories".into(),
-    ];
-    let (ready_tx, ready_rx) = tokio::sync::oneshot::channel();
-    let (release_tx, release_rx) = std::sync::mpsc::channel();
-    let blocker = tokio::task::spawn_blocking(move || {
-        let dsn = std::env::var("OV_TEST_PG_DSN").unwrap();
-        let mut admin = postgres::Client::connect(&dsn, postgres::NoTls).unwrap();
-        let mut tx = admin.transaction().unwrap();
-        tx.query_one(
-            "SELECT public.ov_pathlock_lock_paths($1, $2)",
-            &[&scoped, &locks],
-        )
-        .unwrap();
-        ready_tx.send(()).unwrap();
-        release_rx.recv_timeout(Duration::from_secs(15)).unwrap();
-        tx.commit().unwrap();
-    });
-    ready_rx.await.unwrap();
+    let (release_tx, blocker) = hold_path_locks(
+        scoped,
+        vec![
+            "S/local/acct-a".into(),
+            "S/local/acct-a/user".into(),
+            "S/local/acct-a/user/u1".into(),
+            "X/local/acct-a/user/u1/memories".into(),
+            "P/local/acct-a/user/u1/memories".into(),
+        ],
+    )
+    .await;
     // A different branch in the same account is not blocked by the Tree lock.
     acquire(
         &p,
@@ -1319,29 +1315,17 @@ async fn exact_locks_only_serialize_same_path_within_account_scope() {
     let p = provider(&ns).await;
     let first = "/local/acct-a/user/u1/memories/a.md";
     let scoped = scoped_namespace(&ns, first);
-    let locks: Vec<String> = vec![
-        "S/local/acct-a".into(),
-        "S/local/acct-a/user".into(),
-        "S/local/acct-a/user/u1".into(),
-        "S/local/acct-a/user/u1/memories".into(),
-        "P/local/acct-a/user/u1/memories/a.md".into(),
-    ];
-    let (ready_tx, ready_rx) = tokio::sync::oneshot::channel();
-    let (release_tx, release_rx) = std::sync::mpsc::channel();
-    let blocker = tokio::task::spawn_blocking(move || {
-        let dsn = std::env::var("OV_TEST_PG_DSN").unwrap();
-        let mut admin = postgres::Client::connect(&dsn, postgres::NoTls).unwrap();
-        let mut tx = admin.transaction().unwrap();
-        tx.query_one(
-            "SELECT public.ov_pathlock_lock_paths($1, $2)",
-            &[&scoped, &locks],
-        )
-        .unwrap();
-        ready_tx.send(()).unwrap();
-        release_rx.recv_timeout(Duration::from_secs(15)).unwrap();
-        tx.commit().unwrap();
-    });
-    ready_rx.await.unwrap();
+    let (release_tx, blocker) = hold_path_locks(
+        scoped,
+        vec![
+            "S/local/acct-a".into(),
+            "S/local/acct-a/user".into(),
+            "S/local/acct-a/user/u1".into(),
+            "S/local/acct-a/user/u1/memories".into(),
+            "P/local/acct-a/user/u1/memories/a.md".into(),
+        ],
+    )
+    .await;
     // Same account and user, different path: compatible shared ancestor locks.
     acquire(
         &p,
