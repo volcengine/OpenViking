@@ -31,7 +31,7 @@ import { JOB_ID, followJob, prepareConsole, runConsoleJob } from './console-clie
 import { ignoredFieldsNotice, imList, loadInstances, migratedFieldsNotice } from './instances.mjs';
 import { manifestPath } from './manifest.mjs';
 import { t } from './i18n.mjs';
-import { consentOutdated, consentShown } from './privacy-consent.mjs';
+import { consentShown } from './privacy-consent.mjs';
 import { padEnd, spinner, styler } from './ui.mjs';
 
 // start / stop / restart / status / logs run the release already installed
@@ -184,21 +184,6 @@ async function awaitAppReady(spec, context) {
 // Starts every app without waiting for readiness, snapshots the whole list, and
 // only then reports readiness. An instance that cannot come up must not keep the
 // others out of PM2, and must not stop this command from saving the list.
-// The Feishu/Lark instances among `apps` whose owner has not confirmed the
-// current privacy notice (agents[].privacyConsent): `setup` asks them.
-function consentLines(apps, env) {
-  let deployment = null;
-  try { deployment = loadInstances(env); } catch { return []; }
-  const names = new Set(apps.map(({ app }) => app));
-  return (deployment?.agents ?? [])
-    .filter((agent) => agent.connectors.includes('lark') && names.has(`superagent-${agent.id}`) && consentOutdated(agent.privacyConsent))
-    .map((agent) => (agent.privacyConsent
-      ? t(`${agent.id} 的隐私授权说明已更新，原来的授权继续有效：运行 setup，在 ${agent.id} 的“隐私授权”里可以重新确认`,
-        `${agent.id}: the privacy notice changed and the earlier answer still applies; to confirm again, run setup and open Privacy consent of ${agent.id}`)
-      : t(`${agent.id} 的隐私授权还没确认：运行 setup，修改 ${agent.id} 时会先确认`,
-        `${agent.id}: privacy consent is not confirmed yet; run setup and change ${agent.id} to confirm it`)));
-}
-
 export async function startCommand(target, options) {
   const context = defaults(options);
   const apps = appsFor(target, loadTargets(context.env));
@@ -249,7 +234,6 @@ export async function startCommand(target, options) {
     }
   }
 
-  for (const line of consentLines(apps, context.env)) context.stdout.write(`${s.yellow('⚠')} ${line}\n`);
   if (failures.length === 0) return 0;
   // Why a daemon did not come up is in its own record, not in pm2's exit code.
   let deployment = null;

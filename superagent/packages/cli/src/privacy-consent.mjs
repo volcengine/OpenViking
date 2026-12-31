@@ -117,15 +117,9 @@ export async function askConsent(prompter, { answer = null, now, ...about } = {}
   }), { ...about, now });
 }
 
-// Whether the recorded consent is missing or for an older disclaimer.
-export function consentOutdated(consent) {
-  return !consent || consent.version !== PRIVACY_CONSENT_VERSION;
-}
-
 export function consentShown(consent, { botOnly = false } = {}) {
   if (!consent) return t('未确认', 'not confirmed');
   const without = PARTS().filter(({ value }) => !consent.capabilities.includes(value)).map(({ label }) => label);
-  const shown = consentAnswer(consent, { botOnly }) === 'decline' ? t('不同意', 'not agreed')
+  return consentAnswer(consent, { botOnly }) === 'decline' ? t('不同意', 'not agreed')
     : without.length ? t(`同意，不含${list(without)}`, `agreed, except ${list(without)}`) : t('同意', 'agreed');
-  return consentOutdated(consent) ? t(`${shown}（说明已更新，需要重新确认）`, `${shown} (the notice changed; confirm again)`) : shown;
 }

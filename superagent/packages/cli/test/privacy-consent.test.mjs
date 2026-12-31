@@ -8,7 +8,7 @@ import { setLanguage } from '../src/i18n.mjs';
 import { stripAnsi } from '../src/ui.mjs';
 import { GoBack, Prompter } from '../src/prompt.mjs';
 import {
-  PRIVACY_CONSENT_VERSION, askConsent, consentAnswer, consentChoices, consentLater, consentNotice, consentOutdated, consentPage, consentShown, consentTo,
+  PRIVACY_CONSENT_VERSION, askConsent, consentAnswer, consentChoices, consentLater, consentNotice, consentPage, consentShown, consentTo,
 } from '../src/privacy-consent.mjs';
 
 const NOW = () => new Date('2026-12-02T08:00:00.000Z');
@@ -119,15 +119,12 @@ test('the page of the console has all of it in each language', () => {
   assert.equal(consentLater('owner'), zh.choices[0].later, 'and leaves the language as it was');
 });
 
-test('consent to an older notice, or none, is outdated and says so', () => {
+test('consent is shown by what it covers, not by its version', () => {
   setLanguage('zh');
-  assert.equal(consentOutdated(null), true);
-  assert.equal(consentOutdated({ version: PRIVACY_CONSENT_VERSION - 1, capabilities: [] }), true);
-  assert.equal(consentOutdated(given([])), false);
   assert.equal(consentShown(null), '未确认');
   assert.equal(consentShown(given(ALL)), '同意');
   assert.equal(consentShown(given(['ownerDocs'])), '同意，不含日历和通讯录、聊天和邮箱');
   assert.equal(consentShown(given([])), '不同意');
   assert.equal(consentShown(given(ALL), { botOnly: true }), '不同意');
-  assert.equal(consentShown({ version: 0, capabilities: ALL }), '同意（说明已更新，需要重新确认）');
+  assert.equal(consentShown({ version: 2, capabilities: ALL }), '同意');
 });

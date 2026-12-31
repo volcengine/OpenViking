@@ -438,7 +438,7 @@ Either answer is followed by where to edit single permissions: the app's page in
 
 The answer is changed under **Other settings → Privacy consent**. Saving an instance that now agrees opens the page that adds the scopes and the one that authorizes them; giving up on either changes nothing. Saving one that no longer agrees removes your lark-cli login from the instance's profile, and keeps your `open_id` as `agents[].larkOwnerOpenId`, which the login used to tell.
 
-Saved as `agents[].privacyConsent = { version, acceptedAt, capabilities }`. A config that has only some of the capabilities still works: without `ownerDocs` or `ownerCalendar` the prompt tells the agent to run `lark-cli` for those only `--as bot`, and without `ownerMessages` the daemon reads messages as the bot. An instance without it behaves as before; `status` shows each instance's consent, `start` warns when it is missing or for an older notice, and the next `setup` change of that instance asks first.
+Saved as `agents[].privacyConsent = { version, acceptedAt, capabilities }`. A config that has only some of the capabilities still works: without `ownerDocs` or `ownerCalendar` the prompt tells the agent to run `lark-cli` for those only `--as bot`, and without `ownerMessages` the daemon reads messages as the bot. An instance without it behaves as before; `status` shows each instance's consent. Nobody is asked again: what is switched on stays on until you change it in `setup`.
 
 Document comments additionally require long-connection `drive.notice.comment_add_v1` (included by setup) and sharing the document with the bot. `docs:document.comment:*` scopes are in `permission.json`.
 

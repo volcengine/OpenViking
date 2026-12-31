@@ -58,7 +58,7 @@ import { connectQQ } from './qq.mjs';
 import { connectSlack } from './slack.mjs';
 import { connectOneBot, groupDefault, policyPath } from './onebot.mjs';
 import { connectDingTalk } from './dingtalk.mjs';
-import { askConsent, consentAnswer, consentLater, consentOutdated, consentShown } from './privacy-consent.mjs';
+import { askConsent, consentAnswer, consentLater, consentShown } from './privacy-consent.mjs';
 
 // `ovsa setup`: add, change or remove an instance. A new instance is asked only
 // what cannot be found out or decided for it: which OpenViking keeps its
@@ -980,16 +980,15 @@ async function askSwitches(ctx, state) {
 }
 
 // Whether the owner agrees, asked again for a Feishu/Lark instance, about the
-// app it is about to have. The answer it has already changes nothing, unless it
-// was to an older notice.
+// app it is about to have. The answer it has already changes nothing.
 async function askLarkConsent(ctx, state) {
   const role = await roleOf(ctx, state);
   const previous = larkAnswer(state);
   const { consent } = previous;
-  const had = consentOutdated(consent) ? null : consentAnswer(consent, { role, botOnly: larkBotOnly(state) });
+  const had = consentAnswer(consent, { role, botOnly: larkBotOnly(state) });
   const answer = await ctx.agree(ctx.prompter, {
     role, runtime: runtimeName(state), meetings: state.switches.meetingNotes, typed: state.larkApp?.source === 'manual', answer: had });
-  const same = consent && previous.access === answer.access && consent.version === answer.consent.version
+  const same = consent && previous.access === answer.access
     && consent.capabilities.length === answer.consent.capabilities.length
     && consent.capabilities.every((capability) => answer.consent.capabilities.includes(capability));
   if (!same) {
@@ -2602,17 +2601,6 @@ async function setupFlow({
   for (;;) {
     prompter.navigable = prompter.tty;
     if (current) {
-      // A Feishu/Lark instance without consent is asked before anything else is
-      // changed; ← there goes back to 要做什么, as ← on the list of settings
-      // does. Consent to an older notice stands until 隐私授权 is opened.
-      if (state.connectors.includes('lark') && !larkAnswer(state).consent && !page.consented) {
-        page.consented = true;
-        try {
-          await askLarkConsent(ctx, state);
-        } catch (error) {
-          throw error instanceof GoBack ? new StartOver() : error;
-        }
-      }
       const describe = () => describeChanges(current, build(), mailPlan(state), homeDir, state);
       if (!await editInstance(ctx, state, { describe, check: () => problem(build()), before: original, page })) return 0;
       out(`\n${t(`将修改 ${instanceName(current)}：`, `Changing ${instanceName(current)}:`)}\n${describe().map((change) => `  ${change}\n`).join('')}`);

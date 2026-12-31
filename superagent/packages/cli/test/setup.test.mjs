@@ -1207,22 +1207,15 @@ test('an invalid listen.json is named and nothing is saved', async (t) => {
   assert.deepEqual(h.manifest().agents, [before]);
 });
 
-test('a Feishu instance that never answered is asked first; 其他设置 can change the answer later', async (t) => {
-  //                    change  agree  save
-  const h = harness(t, ['2',    '1',   '10']);
-  const before = existing(h, { privacyConsent: undefined });
-  h.options.agree = askConsent;
-  h.options.connect.larkAgree = async () => assert.fail('it was given everything: nothing to ask Feishu for');
-  assert.equal(await setupCommand(h.options), 0);
-  const [saved] = h.manifest().agents;
-  assert.equal(saved.privacyConsent.version, PRIVACY_CONSENT_VERSION);
-  assert.ok(!Number.isNaN(Date.parse(saved.privacyConsent.acceptedAt)), 'when it was agreed to is kept');
-  assert.deepEqual(saved.privacyConsent.capabilities, CONSENT.capabilities);
-  assert.deepEqual({ ...saved, privacyConsent: undefined }, { ...before, privacyConsent: undefined });
-  assert.doesNotMatch(h.written(), /── 隐私授权 ──/);
-  assert.match(h.written(), /隐私授权：同意\n/, 'the change list says what was answered');
+test('changing an instance never asks about access again, whatever is on record; 其他设置 can change the answer', async (t) => {
+  for (const privacyConsent of [undefined, CONSENT, { ...CONSENT, version: 2 }, WITHOUT_CHATS]) {
+    const h = harness(t, ['2', '1', 'Renamed', '10']);
+    const before = existing(h, { privacyConsent });
+    h.options.agree = async () => assert.fail('what is switched on stays on');
+    assert.equal(await setupCommand(h.options), 0);
+    assert.deepEqual(h.manifest().agents, [JSON.parse(JSON.stringify({ ...before, displayName: 'Renamed' }))]);
+  }
 
-  // Answered for this notice, it is not asked again; 其他设置 opens it.
   //                       change  other  access  do not agree  done  save
   const later = harness(t, ['2',   '9',  '5',    '2',          '6',  '10']);
   const was = existing(later, { meetingNotes: true });
@@ -1269,36 +1262,6 @@ test('confirming an existing Q&A role removes owner chats even when both answers
   unchanged.options.agree = askConsent;
   assert.equal(await setupCommand(unchanged.options), 0);
   assert.deepEqual([unchanged.manifest().agents, unchanged.calls], [[before], []]);
-});
-
-test('v1 consent stands while other settings change; opened in 其他设置 it takes a fresh choice, replaced only on save', async (t) => {
-  const old = { ...CONSENT, version: 1 };
-  const renamed = harness(t, ['2', '1', 'Renamed', '10']);
-  const kept = existing(renamed, { privacyConsent: old });
-  renamed.options.agree = async () => assert.fail('a name has nothing to do with the notice');
-  assert.equal(await setupCommand(renamed.options), 0);
-  assert.deepEqual(renamed.manifest().agents, [{ ...kept, displayName: 'Renamed' }]);
-  for (const [choice, action] of [['1', '10'], ['2', '10'], ['2', '11']]) {
-    const review = harness(t, ['2', '9', '5', '', choice, '6', action], { soulText: rolePresetText('colleague') });
-    const before = existing(review, { privacyConsent: old });
-    review.options.agree = askConsent;
-    review.options.connect.larkAgree = async () => assert.fail('the version alone does not require new scopes');
-    review.options.connect.larkDecline = async () => {
-      review.calls.push(['decline']);
-      return { ownerOpenId: 'ou_kept' };
-    };
-    assert.equal(await setupCommand(review.options), 0);
-    assert.match(review.written(), /还没选：输入一个编号/);
-    if (action === '11') {
-      assert.deepEqual([review.manifest().agents, review.calls], [[before], []]);
-      continue;
-    }
-    const [saved] = review.manifest().agents;
-    assert.equal(saved.privacyConsent.version, 2);
-    assert.deepEqual(saved.privacyConsent.capabilities, choice === '1' ? CONSENT.capabilities : []);
-    assert.equal(saved.larkMessageAccess ?? 'owner', choice === '1' ? 'owner' : 'bot');
-    assert.deepEqual(review.calls, [...(choice === '2' ? [['decline']] : []), ['restart', 'asd']]);
-  }
 });
 
 test('a role file from before the soul moved to OpenViking still loads, and is dropped on save', async (t) => {
@@ -1571,22 +1534,6 @@ test('a new instance\'s OV menu is a step like the others: ← leaves it, ← co
   assert.deepEqual(fs.readdirSync(path.join(h.home, '.ov-superagent', 'ov')), ['bob.json']);
   assert.deepEqual(JSON.parse(fs.readFileSync(fresh.ovConfig, 'utf8')), { url: 'https://first.example', api_key: 'one' });
   assert.equal(fs.readFileSync(savedOVConfigPath(h.home), 'utf8'), saved, 'the CLI config is found anyway; nothing to save');
-});
-
-test('← on the consent asked before changing an instance goes back to 要做什么, not out of setup', async (t) => {
-  const h = terminalHarness(t);
-  const before = existing(h, { privacyConsent: undefined });
-  h.options.agree = askConsent;
-  const driving = h.drive([
-    ['要做什么', DOWN, '\r'],
-    ['同意它用你的身份读写飞书吗', LEFT],
-    // Back where the instance was chosen; nothing was changed or saved.
-    ['要做什么', '\x03'],
-  ]);
-  await assert.rejects(setupCommand(h.options), { name: 'PromptAborted' });
-  await driving;
-  assert.deepEqual(h.manifest().agents, [JSON.parse(JSON.stringify(before))], 'nothing saved, the consent still unasked');
-  assert.deepEqual(h.calls, []);
 });
 
 test('in the change list, ← leaves a setting as it was; ← on the list goes back to 要做什么', async (t) => {
@@ -1959,13 +1906,12 @@ test('an answer stays with the app it was asked about, however the app is change
   const [agent] = changed.manifest().agents;
   assert.deepEqual([agent.larkMessageAccess, agent.larkOwnerOpenId, agent.privacyConsent.capabilities], ['bot', 'ou_owner', []]);
 
-  // So does the answer of an instance that had none on record.
+  // An instance with no answer on record keeps none when it keeps its app.
   const first = harness(t, ['2', '5', '2', '5', '1', '10']);
   const none = existing(first, { privacyConsent: undefined });
-  const firstAnswers = [AGREED, DECLINED];
-  first.options.agree = async () => firstAnswers.shift();
+  first.options.agree = async () => DECLINED;
   assert.equal(await setupCommand(first.options), 0);
-  assert.deepEqual(first.manifest().agents, [{ ...none, privacyConsent: CONSENT }]);
+  assert.deepEqual(first.manifest().agents, [JSON.parse(JSON.stringify(none))]);
 
   // Agreeing for another app is not for the one it has, also when Feishu was left out in between.
   //                        change  飞书应用  pick  IMs  weixin  IMs  both   keep  save

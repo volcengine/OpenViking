@@ -168,11 +168,10 @@ const ROLE_PRESETS = Object.freeze(['colleague', 'qa']);
 // chats the bot has joined.
 const LARK_MESSAGE_ACCESS = Object.freeze(['owner', 'bot']);
 // agents[].privacyConsent: what the owner agreed to at setup, after reading
-// what each capability exposes. `version` is the disclaimer they read; a newer
-// PRIVACY_CONSENT_VERSION makes setup (and start) ask again. `capabilities`
-// are the ones switched on, from PRIVACY_CAPABILITIES. An instance without it
+// what each capability exposes. `version` is the format of this record; nobody
+// is asked again because of it. `capabilities` are the ones switched on, from PRIVACY_CAPABILITIES. An instance without it
 // predates the question and keeps the behaviour it always had.
-const PRIVACY_CONSENT_VERSION = 2;
+const PRIVACY_CONSENT_VERSION = 1;
 const PRIVACY_CAPABILITIES = Object.freeze([
   // Search and read chat history with the owner's identity (search_messages,
   // as: "user"); off, reads stay in the chats the bot has joined.
