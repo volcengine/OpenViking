@@ -97,6 +97,21 @@ bundle 也能在 macOS 和 Windows 上的桌面应用中运行。Desktop 把插�
 
 召回、捕获、提交、离线重试等与其他集成共用：见 [集成能力参考](plugin-development.md)。
 
+## 凭据密封 {#seal-secrets}
+
+开启 `sealSecrets` 后，插件会在注入的上下文与工具结果中，把 OpenViking 服务端已知的秘密替换为 <code v-pre>{{ov_privacy:…}}</code> 引用。默认关闭，需要 OpenViking 服务端 0.5.7 或更新版本，在本地机器运行。
+
+| 设置 | 环境变量 | 默认值 | 作用 |
+|------|----------|--------|------|
+| `sealSecrets` | `OPENVIKING_SEAL_SECRETS` | `false` | 开启密封 |
+| `enrollToolSecrets` | `OPENVIKING_ENROLL_TOOL_SECRETS` | `false` | 同时把工具输出中新发现的秘密存入服务端 |
+
+可在 `ovcli.conf`（`plugin.dsh` 下）或环境变量中设置，新会话生效；Desktop 应用修改环境变量后需重启 Desktop。
+
+- **密封范围：** 工具结果与注入的召回上下文（会话开始指引与每次提问前的召回）。工具结果中的新秘密仅在开启 `enrollToolSecrets` 时写入服务端。
+- **无法密封时**（服务端低于 0.5.7、不可达或密封调用失败）：工具结果不展示给模型而替换为截留提示，当轮召回上下文不注入。会话隐私策略为 `off` 时不做密封。
+- **不覆盖：** 不改写工具调用参数。OpenViking 工具可直接理解引用；其他工具请按插件提示使用 `ov privacy run` 配合引用执行。
+
 ## 升级与卸载
 
 重新运行安装命令即可升级。卸载：
