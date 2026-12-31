@@ -1,3 +1,8 @@
+import {
+  formatCompileWallClockTime,
+  formatUtcOffsetLabel,
+  zonedCompileScheduleToLocal,
+} from '../../../client/compile-schedule.js';
 import type { VikingBotMessage } from '../../../components/viking-bot/model.js';
 import { resolveInteractionLabels } from '../../../components/viking-bot/interaction/labels.js';
 import type { Locale } from '../../../shared/locale.js';
@@ -93,14 +98,36 @@ function answerRows(
           schedule.weekday as (typeof weekdays)[number],
         );
         if (schedule.frequency === 'weekly' && day < 0) return;
+        const [hour, minute] = schedule.time.split(':').map(Number);
+        const sourceTimezone = text(schedule.timezone)
+          ? schedule.timezone
+          : 'UTC';
+        const local = zonedCompileScheduleToLocal(
+          {
+            frequency: schedule.frequency as 'daily' | 'weekly',
+            hour,
+            minute,
+            ...(schedule.frequency === 'weekly' ? { weekday: day + 1 } : {}),
+          },
+          sourceTimezone,
+        );
+        const displayTime = local
+          ? formatCompileWallClockTime(local.hour, local.minute)
+          : schedule.time;
+        const displayDay = local?.weekday ? local.weekday - 1 : day;
         result =
           schedule.frequency === 'weekly'
             ? labels.weekly(
-                interaction.weekdays[day] ?? String(schedule.weekday),
-                schedule.time,
+                interaction.weekdays[displayDay] ?? String(schedule.weekday),
+                displayTime,
               )
-            : labels.daily(schedule.time);
-        if (text(schedule.timezone)) result += ` (${schedule.timezone})`;
+            : labels.daily(displayTime);
+        const displayTimezone = local
+          ? formatUtcOffsetLabel()
+          : text(schedule.timezone)
+            ? schedule.timezone
+            : undefined;
+        if (displayTimezone) result += ` (${displayTimezone})`;
       }
     }
     rows.push({ label, value: result || labels.empty });
