@@ -98,10 +98,19 @@ function answerRows(
           schedule.weekday as (typeof weekdays)[number],
         );
         if (schedule.frequency === 'weekly' && day < 0) return;
+        const isCustomCard = Boolean(
+          card?.options?.createRequest ??
+          options?.cards?.[answer.card_type]?.createRequest,
+        );
         const explicitTimezone = text(schedule.timezone)
           ? schedule.timezone
           : undefined;
-        const local = !card?.options?.createRequest
+        const sourceTimezone = isCustomCard
+          ? undefined
+          : card
+            ? (explicitTimezone ?? 'UTC')
+            : explicitTimezone;
+        const local = sourceTimezone
           ? zonedCompileScheduleToLocal(
               {
                 frequency: schedule.frequency as 'daily' | 'weekly',
@@ -111,7 +120,7 @@ function answerRows(
                   ? { weekday: day + 1 }
                   : {}),
               },
-              explicitTimezone ?? 'UTC',
+              sourceTimezone,
             )
           : undefined;
         const displayTime = local

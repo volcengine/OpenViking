@@ -1,3 +1,5 @@
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import {
   assert,
   card,
@@ -14,6 +16,10 @@ import {
   formatUtcOffsetLabel,
   localCompileScheduleToUtc,
 } from '@openviking/react/client';
+
+const { summarizeMessages } = await import(
+  pathToFileURL(join(process.env.OV_UI_TEST_HOOKS, 'console-hitl-summary.js'))
+);
 
 test('custom schedule cards created by host createRequest keep their declared timezone without browser conversion', async () => {
   await initHitlI18n('en');
@@ -89,6 +95,29 @@ test('custom schedule cards without timezone keep raw weekday and time in histor
   } finally {
     await view.unmount();
   }
+});
+
+test('history summaries without the original tool card keep raw weekday and time when timezone is omitted', async () => {
+  await initHitlI18n('zh');
+  const raw = JSON.stringify({
+    type: 'request_user_input_response',
+    schema_version: '1.0',
+    tool_call_id: 'call-missing-card',
+    answers: [
+      {
+        card_type: 'compile_schedule',
+        title: '定时',
+        value: { frequency: 'weekly', weekday: 'sunday', time: '22:15' },
+      },
+    ],
+  });
+  const messages = [
+    { id: 'user-1', role: 'user', parts: [{ type: 'text', text: raw }] },
+  ];
+  const summarized = summarizeMessages(messages, 'zh-CN');
+  assert.deepEqual(summarized[0].answerSummary, [
+    { label: '定时', value: '每周日 22:15' },
+  ]);
 });
 
 test('switching a schedule card without initial_value from disabled to daily displays a visible timezone label', async () => {
