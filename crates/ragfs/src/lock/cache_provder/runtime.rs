@@ -1,41 +1,26 @@
 use super::*;
+use crate::lock::scope::{scope_for_path, validate_tree_scope, LockScope};
 
 impl RedisPathLockProvider {
     /// Return the Redis HASH key responsible for one logical path.
     pub(super) fn tokens_key_for_path(&self, path: &str) -> PathLockResult<String> {
         validate_normalized_logical_path(path)?;
-        let suffix = if path == "/" || path == "/local" {
-            "global".to_string()
-        } else {
-            let scope = path
-                .strip_prefix("/local/")
-                .and_then(|path| path.split('/').next())
-                .filter(|scope| !scope.is_empty())
-                .ok_or_else(|| {
-                    PathLockError::InvalidRequest(format!(
-                        "cache PathLock path must be '/' or below '/local': {path}"
-                    ))
-                })?;
-            match scope {
-                "_system" => "scope:_system".to_string(),
-                account => format!("scope:account:{account}"),
-            }
-        };
+        let scope = scope_for_path(path);
+        if scope == LockScope::Default {
+            return Err(PathLockError::InvalidRequest(format!(
+                "cache PathLock path must be '/' or below '/local': {path}"
+            )));
+        }
         Ok(format!(
-            "{{{}}}:ov:pathlock:{suffix}:tokens",
-            self.service_name
+            "{{{}}}:ov:pathlock:{}:tokens",
+            self.service_name,
+            scope.key_suffix()
         ))
     }
 
     /// Reject Tree roots whose descendants span multiple Redis HASHes.
     pub(super) fn validate_lock_scope(path: &str, kind: PathLockKind) -> PathLockResult<()> {
-        if kind == PathLockKind::Tree && (path == "/" || path == "/local") {
-            return Err(PathLockError::InvalidRequest(format!(
-                "cache PathLock Tree lock at '{path}' spans multiple scopes; \
-                 use '/local/<account>' or '/local/_system' as the Tree root"
-            )));
-        }
-        Ok(())
+        validate_tree_scope("cache", path, kind)
     }
 
     /// Return the shared Redis HASH key for one same-scope path batch.

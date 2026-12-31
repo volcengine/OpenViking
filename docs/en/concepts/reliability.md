@@ -35,7 +35,7 @@ In OpenViking, the filesystem (RAGFS) is the source of truth and the vector data
 | --- | --- | --- |
 | `filesystem` *(default)* | Parent sidecar `.exact.ovlock.<name>.<hash>` | Dual-reads legacy `.path.ovlock` for compatibility; parent sidecar survives recursive target deletion until formal release. Do not mix incompatible protocol versions on the same backend. |
 | `sqlite` | Local SQLite DB | Coordinates multiple processes on the **same host's local disk only** (EFS/NFS/SMB unsupported). |
-| `postgres` | Shared PostgreSQL primary | Uses transactional namespace advisory locks and the primary's clock; independent of Redis/cache and does not move business files or QueueFS into PostgreSQL. |
+| `postgres` | Shared PostgreSQL primary | Uses transactional advisory locks per `service_name` + path scope (`global`, `_system`, `account:{account}`, `default`), with single-statement PL/pgSQL hot-path functions and a connection pool; serializes within one account and isolates accounts; rejects `TREE` locks at `/` or `/local` and cross-scope batches; uses the primary's clock, is independent of Redis/cache, and does not move business files or QueueFS into PostgreSQL. |
 | `cache` | Redis HASH + Lua scripts | Keys scoped by `{service_name}` cluster hash tag (`global`, `_system`, `account:{account}`). Rejects `TREE` locks at `/` or `/local` and cross-scope batches. |
 | `memory` | In-process only | Suitable for single-process testing only. |
 

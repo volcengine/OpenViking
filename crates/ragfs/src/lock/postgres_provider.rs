@@ -1,6 +1,9 @@
 //! Cross-process PathLock storage using the same holder protocol as SQLite.
 //!
-//! Every operation takes one transaction-scoped advisory lock per namespace.
+//! Hot-path operations run as single-statement PL/pgSQL functions inside one
+//! transaction-scoped advisory lock per coordination scope. The scope is derived
+//! from the logical path (account, system, global, or default) and combined with
+//! the configured service name to form the storage namespace.
 //! This protects absent paths and subtree predicates, not just existing rows.
 //! All cooperating writers must use this provider and the same primary database.
 
@@ -11,42 +14,85 @@ use std::time::Duration;
 use async_trait::async_trait;
 use postgres::{Client, Config, IsolationLevel, Transaction};
 use postgres_native_tls::MakeTlsConnector;
+use serde_json::json;
 
 use super::codec::LockTokenCodec;
 use super::path::validate_normalized_logical_path as validate_path;
+#[cfg(test)]
+use super::provider::acquire_holder_records;
 use super::provider::{
-    acquire_holder_records, descendant_bounds, mutate_holder_record, AtomicAcquisitionResult,
-    HolderStore, PathLockHandleMode, PathLockProvider,
+    descendant_bounds, AcquisitionChange, AtomicAcquisition, AtomicAcquisitionResult, HolderStore,
+    PathLockHandleMode, PathLockProvider,
 };
-use super::types::{LockToken, PathLockError, PathLockKind, PathLockRequest, PathLockResult};
+use super::scope::{ancestors_within_scope, scope_for_path, validate_tree_scope, LockScope};
+use super::types::{
+    HandoffRecoveryReason, LockHolder, LockToken, PathLockError, PathLockKind, PathLockRequest,
+    PathLockResult,
+};
 
-/// Credentials are held in the private connection configuration, never Debug/log output.
+/// Credentials are held in the private pool configuration, never Debug/log output.
 pub struct PostgresPathLockProvider {
-    connection: Arc<Mutex<Option<Client>>>,
-    config: Config,
+    pool: Arc<PostgresPool>,
     namespace: String,
     lock_expire_ns: u128,
 }
 
-impl Drop for PostgresPathLockProvider {
+struct PostgresPool {
+    config: Config,
+    idle: Mutex<Vec<Client>>,
+    permits: Arc<tokio::sync::Semaphore>,
+}
+
+impl PostgresPool {
+    fn new(config: Config, initial: Client) -> Self {
+        Self {
+            config,
+            idle: Mutex::new(vec![initial]),
+            permits: Arc::new(tokio::sync::Semaphore::new(POOL_SIZE)),
+        }
+    }
+}
+
+impl Drop for PostgresPool {
     fn drop(&mut self) {
-        // postgres::Client also drives its private runtime during Drop. Move the
-        // entire Arc, rather than cloning it, so the last reference cannot be
-        // destroyed on the async caller after this method returns. In-flight
-        // operations already own their references on blocking workers.
-        let connection = std::mem::replace(&mut self.connection, Arc::new(Mutex::new(None)));
-        std::thread::spawn(move || drop(connection));
+        // postgres::Client drives its private runtime during Drop. Move idle
+        // connections to a plain thread so the async caller never drives it.
+        let idle = match self.idle.lock() {
+            Ok(mut idle) => std::mem::take(&mut *idle),
+            Err(_) => Vec::new(),
+        };
+        std::thread::spawn(move || drop(idle));
     }
 }
 
 // Bound network establishment and PostgreSQL waits independently of logical lock wait.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
+const POOL_SIZE: usize = 4;
+const PROTOCOL_MARKER: &str = "ov-pathlock-protocol:2";
+/// Applied once per pooled connection; every statement inherits these bounds.
+const SESSION_SETTINGS: &str = "SET statement_timeout = '5s'; SET lock_timeout = '1s';
+     SET synchronous_commit = on";
+/// Transaction-local variant kept for schema setup helpers and tests.
 const SET_TIMEOUTS: &str = "SET LOCAL statement_timeout = '5s'; SET LOCAL lock_timeout = '1s';
      SET LOCAL synchronous_commit = on";
 
-// Index only bounded values. Full namespace/path equality remains authoritative,
-// and the namespace advisory lock serializes insert-or-update even on hash collisions.
-// Keep migration transactional: existing leases must survive changing the primary key.
+/// Function signatures, return types, and volatility expected in the schema.
+const PROTOCOL_FUNCTIONS: &[(&str, &str, &str)] = &[
+    ("ov_pathlock_parse(text)", "jsonb", "i"),
+    ("ov_pathlock_live_kind(jsonb,numeric)", "text", "i"),
+    ("ov_pathlock_encode_v2(text,jsonb)", "text", "i"),
+    (
+        "ov_pathlock_acquire(text,jsonb,text,text,text,text,text)",
+        "jsonb",
+        "v",
+    ),
+    (
+        "ov_pathlock_mutate(text,text[],text,text,text,text,boolean)",
+        "jsonb",
+        "v",
+    ),
+];
+
 const INITIALIZE_SCHEMA: &str = r#"
 DO $prefix$
 BEGIN
@@ -99,6 +145,470 @@ CREATE INDEX IF NOT EXISTS ov_pathlock_expiry
     ON public.ov_pathlock_tokens(md5(namespace),time_ns);
 CREATE INDEX IF NOT EXISTS ov_pathlock_subtree_prefix_2048
     ON public.ov_pathlock_tokens(md5(namespace),public.path_prefix_2048(path));
+
+
+-- helpers
+CREATE OR REPLACE FUNCTION public.ov_pathlock_parse(p_token text)
+RETURNS jsonb
+LANGUAGE plpgsql
+IMMUTABLE STRICT PARALLEL SAFE
+AS $pathlock$
+-- ov-pathlock-protocol:2
+DECLARE
+    v_body text;
+    v_owner text;
+    v_refs text;
+    v_item text;
+    v_id text;
+    v_kind text;
+    v_time_text text;
+    v_time numeric;
+    v_holders jsonb := '[]'::jsonb;
+    v_max_time numeric;
+    v_type text;
+BEGIN
+    IF pg_catalog.left(p_token, 3) = 'v2|' THEN
+        v_body := pg_catalog.substr(p_token, 4);
+        v_owner := pg_catalog.split_part(v_body, '|', 1);
+        v_refs := pg_catalog.split_part(v_body, '|', 2);
+        IF v_owner = '' OR v_refs = '' OR pg_catalog.split_part(v_body, '|', 3) <> '' THEN
+            RAISE EXCEPTION 'invalid PostgreSQL PathLock token';
+        END IF;
+        FOREACH v_item IN ARRAY pg_catalog.string_to_array(v_refs, ',') LOOP
+            v_id := pg_catalog.split_part(v_item, ':', 1);
+            v_kind := pg_catalog.split_part(v_item, ':', 2);
+            v_time_text := pg_catalog.split_part(v_item, ':', 3);
+            IF v_id = '' OR v_kind NOT IN ('E', 'T') OR v_time_text = ''
+               OR pg_catalog.split_part(v_item, ':', 4) <> ''
+               OR v_time_text !~ '^[0-9]+$' THEN
+                RAISE EXCEPTION 'invalid PostgreSQL PathLock token';
+            END IF;
+            v_time := v_time_text::numeric;
+            v_holders := v_holders || pg_catalog.jsonb_build_array(
+                pg_catalog.jsonb_build_object('id', v_id, 'kind', v_kind, 'time', v_time));
+        END LOOP;
+        SELECT pg_catalog.max((elem->>'time')::numeric),
+               CASE WHEN pg_catalog.bool_or(elem->>'kind' = 'T') THEN 'T' ELSE 'E' END
+          INTO v_max_time, v_type
+          FROM pg_catalog.jsonb_array_elements(v_holders) AS h(elem);
+        RETURN pg_catalog.jsonb_build_object(
+            'owner', v_owner, 'time', v_max_time, 'type', v_type, 'holders', v_holders);
+    END IF;
+    v_owner := pg_catalog.split_part(p_token, ':', 1);
+    v_time_text := pg_catalog.split_part(p_token, ':', 2);
+    v_type := pg_catalog.split_part(p_token, ':', 3);
+    IF v_owner = '' OR v_time_text = '' OR v_time_text !~ '^[0-9]+$'
+       OR v_type NOT IN ('E', 'T') OR pg_catalog.split_part(p_token, ':', 4) <> '' THEN
+        RAISE EXCEPTION 'invalid PostgreSQL PathLock token';
+    END IF;
+    RETURN pg_catalog.jsonb_build_object(
+        'owner', v_owner, 'time', v_time_text::numeric, 'type', v_type, 'holders', '[]'::jsonb);
+END;
+$pathlock$;
+
+CREATE OR REPLACE FUNCTION public.ov_pathlock_live_kind(p_parsed jsonb, p_stale numeric)
+RETURNS text
+LANGUAGE plpgsql
+IMMUTABLE STRICT PARALLEL SAFE
+AS $pathlock$
+-- ov-pathlock-protocol:2
+DECLARE
+    v_holders jsonb := p_parsed->'holders';
+    v_kind text;
+BEGIN
+    IF pg_catalog.jsonb_array_length(v_holders) = 0 THEN
+        IF (p_parsed->>'time')::numeric >= p_stale THEN
+            RETURN p_parsed->>'type';
+        END IF;
+        RETURN NULL;
+    END IF;
+    SELECT CASE WHEN pg_catalog.bool_or(elem->>'kind' = 'T') THEN 'T' ELSE 'E' END
+      INTO v_kind
+      FROM pg_catalog.jsonb_array_elements(v_holders) AS h(elem)
+     WHERE (elem->>'time')::numeric >= p_stale
+    HAVING pg_catalog.count(*) > 0;
+    RETURN v_kind;
+END;
+$pathlock$;
+
+CREATE OR REPLACE FUNCTION public.ov_pathlock_encode_v2(p_owner text, p_holders jsonb)
+RETURNS text
+LANGUAGE plpgsql
+IMMUTABLE STRICT PARALLEL SAFE
+AS $pathlock$
+-- ov-pathlock-protocol:2
+DECLARE
+    v_refs text;
+BEGIN
+    SELECT pg_catalog.string_agg(
+               (elem->>'id') || ':' || (elem->>'kind') || ':' || (elem->>'time'),
+               ',' ORDER BY (elem->>'id') COLLATE "C")
+      INTO v_refs
+      FROM pg_catalog.jsonb_array_elements(p_holders) AS h(elem);
+    RETURN 'v2|' || p_owner || '|' || v_refs;
+END;
+$pathlock$;
+
+CREATE OR REPLACE FUNCTION public.ov_pathlock_acquire(
+    p_namespace text,
+    p_requests jsonb,
+    p_owner text,
+    p_holder text,
+    p_now text,
+    p_stale text,
+    p_source text
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+AS $pathlock$
+-- ov-pathlock-protocol:2
+DECLARE
+    v_db_now numeric;
+    v_stale numeric;
+    v_stale_text text;
+    v_req jsonb;
+    v_path text;
+    v_kind text;
+    v_token_text text;
+    v_parsed jsonb;
+    v_source_kind text;
+    v_row record;
+    v_desc record;
+    v_lower text;
+    v_upper text;
+    v_previous_text text;
+    v_previous jsonb;
+    v_holders jsonb;
+    v_new_holders jsonb;
+    v_replacement_text text;
+    v_replacement_time numeric;
+    v_acquisitions jsonb := '[]'::jsonb;
+    v_stale_removed bigint := 0;
+    v_count bigint;
+BEGIN
+    PERFORM pg_catalog.pg_advisory_xact_lock(187003452, pg_catalog.hashtext(p_namespace));
+    v_db_now := pg_catalog.floor(EXTRACT(EPOCH FROM pg_catalog.clock_timestamp()) * 1000000000);
+    v_stale := GREATEST(
+        0::numeric,
+        v_db_now - GREATEST(0::numeric, p_now::numeric - p_stale::numeric));
+    v_stale_text := pg_catalog.lpad(pg_catalog.trim_scale(v_stale)::text, 39, '0');
+
+    IF p_source IS NOT NULL THEN
+        FOR v_req IN SELECT elem FROM pg_catalog.jsonb_array_elements(p_requests) AS t(elem) LOOP
+            v_path := v_req->>'path';
+            v_kind := v_req->>'kind';
+            SELECT token INTO v_token_text
+              FROM public.ov_pathlock_tokens AS t
+             WHERE md5(t.namespace) = md5(p_namespace) AND t.namespace = p_namespace
+               AND md5(t.path) = md5(v_path) AND t.path = v_path;
+            IF NOT FOUND THEN
+                RETURN pg_catalog.jsonb_build_object('status', 'handoff_recovery');
+            END IF;
+            v_parsed := public.ov_pathlock_parse(v_token_text);
+            IF v_parsed->>'owner' <> p_owner THEN
+                RETURN pg_catalog.jsonb_build_object('status', 'handoff_recovery');
+            END IF;
+            SELECT elem->>'kind' INTO v_source_kind
+              FROM pg_catalog.jsonb_array_elements(v_parsed->'holders') AS h(elem)
+             WHERE elem->>'id' = p_source AND (elem->>'time')::numeric >= v_stale
+             LIMIT 1;
+            IF NOT FOUND THEN
+                RETURN pg_catalog.jsonb_build_object('status', 'handoff_recovery');
+            END IF;
+            IF v_source_kind <> v_kind THEN
+                RETURN pg_catalog.jsonb_build_object(
+                    'status', 'invalid_request',
+                    'message', 'handoff kind does not match holder');
+            END IF;
+        END LOOP;
+    END IF;
+
+    FOR v_req IN SELECT elem FROM pg_catalog.jsonb_array_elements(p_requests) AS t(elem) LOOP
+        v_path := v_req->>'path';
+        v_kind := v_req->>'kind';
+        SELECT token INTO v_token_text
+          FROM public.ov_pathlock_tokens AS t
+         WHERE md5(t.namespace) = md5(p_namespace) AND t.namespace = p_namespace
+           AND md5(t.path) = md5(v_path) AND t.path = v_path;
+        IF FOUND THEN
+            v_parsed := public.ov_pathlock_parse(v_token_text);
+            IF v_parsed->>'owner' <> p_owner
+               AND public.ov_pathlock_live_kind(v_parsed, v_stale) IS NOT NULL THEN
+                RETURN pg_catalog.jsonb_build_object(
+                    'status', 'conflict',
+                    'lock_path', v_path,
+                    'owner', v_parsed->>'owner',
+                    'kind', v_parsed->>'type');
+            END IF;
+        END IF;
+        FOR v_row IN
+            SELECT t.path, t.token
+              FROM pg_catalog.jsonb_array_elements_text(v_req->'ancestors')
+                   WITH ORDINALITY AS a(ancestor, ord)
+              JOIN public.ov_pathlock_tokens AS t
+                ON md5(t.namespace) = md5(p_namespace)
+               AND t.namespace = p_namespace
+               AND md5(t.path) = md5(a.ancestor)
+               AND t.path = a.ancestor
+             ORDER BY a.ord
+        LOOP
+            v_parsed := public.ov_pathlock_parse(v_row.token);
+            IF v_parsed->>'owner' <> p_owner
+               AND public.ov_pathlock_live_kind(v_parsed, v_stale) = 'T' THEN
+                RETURN pg_catalog.jsonb_build_object(
+                    'status', 'conflict',
+                    'lock_path', v_row.path,
+                    'owner', v_parsed->>'owner',
+                    'kind', v_parsed->>'type');
+            END IF;
+        END LOOP;
+        IF v_kind = 'T' THEN
+            IF v_path = '/' THEN
+                v_lower := '/';
+                v_upper := '0';
+            ELSE
+                v_lower := v_path || '/';
+                v_upper := v_path || '0';
+            END IF;
+            SELECT t.path, t.token INTO v_desc
+              FROM public.ov_pathlock_tokens AS t
+             WHERE md5(t.namespace) = md5(p_namespace)
+               AND t.namespace = p_namespace
+               AND public.path_prefix_2048(t.path) >= public.path_prefix_2048(v_lower)
+               AND public.path_prefix_2048(t.path) <= public.path_prefix_2048(v_upper)
+               AND t.path >= v_lower COLLATE "C"
+               AND t.path < v_upper COLLATE "C"
+               AND t.path <> v_path
+               AND t.owner <> p_owner
+               AND t.time_ns >= v_stale_text
+             LIMIT 1;
+            IF FOUND THEN
+                v_parsed := public.ov_pathlock_parse(v_desc.token);
+                RETURN pg_catalog.jsonb_build_object(
+                    'status', 'conflict',
+                    'lock_path', v_desc.path,
+                    'owner', v_parsed->>'owner',
+                    'kind', v_parsed->>'type');
+            END IF;
+        END IF;
+    END LOOP;
+
+    FOR v_req IN SELECT elem FROM pg_catalog.jsonb_array_elements(p_requests) AS t(elem) LOOP
+        v_path := v_req->>'path';
+        v_kind := v_req->>'kind';
+        IF v_kind = 'T' THEN
+            IF v_path = '/' THEN
+                v_lower := '/';
+                v_upper := '0';
+            ELSE
+                v_lower := v_path || '/';
+                v_upper := v_path || '0';
+            END IF;
+            DELETE FROM public.ov_pathlock_tokens AS t
+             WHERE md5(t.namespace) = md5(p_namespace)
+               AND t.namespace = p_namespace
+               AND t.owner <> p_owner
+               AND t.time_ns < v_stale_text
+               AND ((md5(t.path) = md5(v_path) AND t.path = v_path)
+                    OR (public.path_prefix_2048(t.path) >= public.path_prefix_2048(v_lower)
+                        AND public.path_prefix_2048(t.path) <= public.path_prefix_2048(v_upper)
+                        AND t.path >= v_lower COLLATE "C"
+                        AND t.path < v_upper COLLATE "C"
+                        AND t.path <> v_path));
+            GET DIAGNOSTICS v_count = ROW_COUNT;
+            v_stale_removed := v_stale_removed + v_count;
+        ELSE
+            DELETE FROM public.ov_pathlock_tokens AS t
+             WHERE md5(t.namespace) = md5(p_namespace)
+               AND t.namespace = p_namespace
+               AND md5(t.path) = md5(v_path)
+               AND t.path = v_path
+               AND t.owner <> p_owner
+               AND t.time_ns < v_stale_text;
+            GET DIAGNOSTICS v_count = ROW_COUNT;
+            v_stale_removed := v_stale_removed + v_count;
+        END IF;
+        FOR v_row IN
+            SELECT a.ancestor
+              FROM pg_catalog.jsonb_array_elements_text(v_req->'ancestors')
+                   WITH ORDINALITY AS a(ancestor, ord)
+             ORDER BY a.ord
+        LOOP
+            DELETE FROM public.ov_pathlock_tokens AS t
+             WHERE md5(t.namespace) = md5(p_namespace)
+               AND t.namespace = p_namespace
+               AND md5(t.path) = md5(v_row.ancestor)
+               AND t.path = v_row.ancestor
+               AND t.owner <> p_owner
+               AND t.time_ns < v_stale_text;
+            GET DIAGNOSTICS v_count = ROW_COUNT;
+            v_stale_removed := v_stale_removed + v_count;
+        END LOOP;
+        v_previous_text := NULL;
+        SELECT token INTO v_previous_text
+          FROM public.ov_pathlock_tokens AS t
+         WHERE md5(t.namespace) = md5(p_namespace)
+           AND t.namespace = p_namespace
+           AND md5(t.path) = md5(v_path)
+           AND t.path = v_path;
+        IF FOUND THEN
+            v_previous := public.ov_pathlock_parse(v_previous_text);
+            IF v_previous->>'owner' = p_owner THEN
+                v_holders := v_previous->'holders';
+                IF pg_catalog.jsonb_array_length(v_holders) = 0
+                   AND (v_previous->>'time')::numeric >= v_stale THEN
+                    v_holders := v_holders || pg_catalog.jsonb_build_array(
+                        pg_catalog.jsonb_build_object(
+                            'id', 'legacy',
+                            'kind', v_previous->>'type',
+                            'time', (v_previous->>'time')::numeric));
+                END IF;
+                SELECT COALESCE(pg_catalog.jsonb_agg(elem ORDER BY (elem->>'id') COLLATE "C"), '[]'::jsonb)
+                  INTO v_new_holders
+                  FROM pg_catalog.jsonb_array_elements(v_holders) AS h(elem)
+                 WHERE (elem->>'time')::numeric >= v_stale
+                   AND (p_source IS NULL OR elem->>'id' <> p_source);
+                v_new_holders := v_new_holders || pg_catalog.jsonb_build_array(
+                    pg_catalog.jsonb_build_object('id', p_holder, 'kind', v_kind, 'time', v_db_now));
+            ELSE
+                v_new_holders := pg_catalog.jsonb_build_array(
+                    pg_catalog.jsonb_build_object('id', p_holder, 'kind', v_kind, 'time', v_db_now));
+            END IF;
+        ELSE
+            v_previous_text := NULL;
+            v_new_holders := pg_catalog.jsonb_build_array(
+                pg_catalog.jsonb_build_object('id', p_holder, 'kind', v_kind, 'time', v_db_now));
+        END IF;
+        SELECT pg_catalog.max((elem->>'time')::numeric) INTO v_replacement_time
+          FROM pg_catalog.jsonb_array_elements(v_new_holders) AS h(elem);
+        v_replacement_text := public.ov_pathlock_encode_v2(p_owner, v_new_holders);
+        UPDATE public.ov_pathlock_tokens AS t
+           SET owner = p_owner,
+               time_ns = pg_catalog.lpad(pg_catalog.trim_scale(v_replacement_time)::text, 39, '0'),
+               token = v_replacement_text
+         WHERE md5(t.namespace) = md5(p_namespace)
+           AND t.namespace = p_namespace
+           AND md5(t.path) = md5(v_path)
+           AND t.path = v_path;
+        IF NOT FOUND THEN
+            INSERT INTO public.ov_pathlock_tokens(namespace, path, owner, time_ns, token)
+            VALUES (p_namespace, v_path, p_owner,
+                    pg_catalog.lpad(pg_catalog.trim_scale(v_replacement_time)::text, 39, '0'),
+                    v_replacement_text);
+        END IF;
+        v_acquisitions := v_acquisitions || pg_catalog.jsonb_build_array(
+            pg_catalog.jsonb_build_object(
+                'path', v_path,
+                'previous', v_previous_text,
+                'replacement', v_replacement_text));
+    END LOOP;
+
+    RETURN pg_catalog.jsonb_build_object(
+        'status', 'ok',
+        'stale_removed', v_stale_removed,
+        'acquisitions', v_acquisitions);
+END;
+$pathlock$;
+
+CREATE OR REPLACE FUNCTION public.ov_pathlock_mutate(
+    p_namespace text,
+    p_paths text[],
+    p_owner text,
+    p_holder text,
+    p_now text,
+    p_stale text,
+    p_release boolean
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+AS $pathlock$
+-- ov-pathlock-protocol:2
+DECLARE
+    v_db_now numeric;
+    v_stale numeric;
+    v_path text;
+    v_token_text text;
+    v_parsed jsonb;
+    v_holder jsonb;
+    v_new_holders jsonb;
+    v_new_time numeric;
+    v_new_token text;
+    v_results jsonb := '[]'::jsonb;
+    v_changed boolean;
+BEGIN
+    PERFORM pg_catalog.pg_advisory_xact_lock(187003452, pg_catalog.hashtext(p_namespace));
+    v_db_now := pg_catalog.floor(EXTRACT(EPOCH FROM pg_catalog.clock_timestamp()) * 1000000000);
+    v_stale := GREATEST(
+        0::numeric,
+        v_db_now - GREATEST(0::numeric, p_now::numeric - p_stale::numeric));
+    IF p_paths IS NULL OR pg_catalog.array_length(p_paths, 1) IS NULL THEN
+        RETURN v_results;
+    END IF;
+    FOREACH v_path IN ARRAY p_paths LOOP
+        v_changed := false;
+        v_holder := NULL;
+        SELECT token INTO v_token_text
+          FROM public.ov_pathlock_tokens AS t
+         WHERE md5(t.namespace) = md5(p_namespace)
+           AND t.namespace = p_namespace
+           AND md5(t.path) = md5(v_path)
+           AND t.path = v_path;
+        IF FOUND THEN
+            v_parsed := public.ov_pathlock_parse(v_token_text);
+            IF v_parsed->>'owner' = p_owner THEN
+                SELECT elem INTO v_holder
+                  FROM pg_catalog.jsonb_array_elements(v_parsed->'holders') AS h(elem)
+                 WHERE elem->>'id' = p_holder
+                 LIMIT 1;
+                IF v_holder IS NOT NULL
+                   AND (p_release OR (v_holder->>'time')::numeric >= v_stale) THEN
+                    IF p_release THEN
+                        SELECT COALESCE(pg_catalog.jsonb_agg(elem ORDER BY (elem->>'id') COLLATE "C"), '[]'::jsonb)
+                          INTO v_new_holders
+                          FROM pg_catalog.jsonb_array_elements(v_parsed->'holders') AS h(elem)
+                         WHERE elem->>'id' <> p_holder
+                           AND (elem->>'time')::numeric >= v_stale;
+                    ELSE
+                        SELECT COALESCE(pg_catalog.jsonb_agg(
+                                   CASE WHEN elem->>'id' = p_holder THEN
+                                       pg_catalog.jsonb_build_object(
+                                           'id', elem->>'id', 'kind', elem->>'kind', 'time', v_db_now)
+                                   ELSE elem END
+                                   ORDER BY (elem->>'id') COLLATE "C"), '[]'::jsonb)
+                          INTO v_new_holders
+                          FROM pg_catalog.jsonb_array_elements(v_parsed->'holders') AS h(elem)
+                         WHERE elem->>'id' = p_holder
+                            OR (elem->>'time')::numeric >= v_stale;
+                    END IF;
+                    IF pg_catalog.jsonb_array_length(v_new_holders) = 0 THEN
+                        DELETE FROM public.ov_pathlock_tokens AS t
+                         WHERE md5(t.namespace) = md5(p_namespace)
+                           AND t.namespace = p_namespace
+                           AND md5(t.path) = md5(v_path)
+                           AND t.path = v_path;
+                    ELSE
+                        SELECT pg_catalog.max((elem->>'time')::numeric) INTO v_new_time
+                          FROM pg_catalog.jsonb_array_elements(v_new_holders) AS h(elem);
+                        v_new_token := public.ov_pathlock_encode_v2(p_owner, v_new_holders);
+                        UPDATE public.ov_pathlock_tokens AS t
+                           SET owner = p_owner,
+                               time_ns = pg_catalog.lpad(
+                                   pg_catalog.trim_scale(v_new_time)::text, 39, '0'),
+                               token = v_new_token
+                         WHERE md5(t.namespace) = md5(p_namespace)
+                           AND t.namespace = p_namespace
+                           AND md5(t.path) = md5(v_path)
+                           AND t.path = v_path;
+                    END IF;
+                    v_changed := true;
+                END IF;
+            END IF;
+        END IF;
+        v_results := v_results || pg_catalog.jsonb_build_array(v_changed);
+    END LOOP;
+    RETURN v_results;
+END;
+$pathlock$;
 "#;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -265,6 +775,38 @@ fn inspect_schema(tx: &mut Transaction<'_>) -> PathLockResult<SchemaState> {
             needs_initialization = true;
         }
     }
+
+    for &(signature, return_type, volatility) in PROTOCOL_FUNCTIONS {
+        let name = format!("public.{signature}");
+        let return_type = return_type.to_string();
+        let marker = format!("%{PROTOCOL_MARKER}%");
+        let function = tx
+            .query_opt(
+                "SELECT p.prorettype::regtype::text, l.lanname::text,
+                        p.provolatile::text, p.prosecdef, p.proconfig IS NULL,
+                        p.prosrc LIKE $2
+                 FROM pg_catalog.pg_proc p
+                 JOIN pg_catalog.pg_language l ON l.oid=p.prolang
+                 WHERE p.oid=pg_catalog.to_regprocedure($1)",
+                &[&name, &marker],
+            )
+            .map_err(db_error)?;
+        match function {
+            Some(function) => {
+                if function.get::<_, String>(0) != return_type
+                    || function.get::<_, String>(1) != "plpgsql"
+                    || function.get::<_, String>(2) != volatility
+                    || function.get::<_, bool>(3)
+                    || !function.get::<_, bool>(4)
+                    || !function.get::<_, bool>(5)
+                {
+                    return Err(incompatible_schema());
+                }
+            }
+            None => needs_initialization = true,
+        }
+    }
+
     Ok(if needs_initialization {
         SchemaState::NeedsInitialization
     } else {
@@ -297,6 +839,39 @@ fn initialize_schema(tx: &mut Transaction<'_>) -> PathLockResult<()> {
     Ok(())
 }
 
+/// Move pre-scope rows (namespace == service name) to their scoped namespaces.
+fn backfill_scoped_namespace(tx: &mut Transaction<'_>, namespace: &str) -> PathLockResult<()> {
+    loop {
+        let updated = tx
+            .execute(
+                "WITH batch AS (
+                     SELECT id FROM public.ov_pathlock_tokens
+                      WHERE md5(namespace)=md5($1) AND namespace=$1
+                      LIMIT 1000
+                 )
+                 UPDATE public.ov_pathlock_tokens AS t
+                    SET namespace = $1 || pg_catalog.chr(31) || CASE
+                        WHEN t.path IN ('/', '/local') THEN 'global'
+                        WHEN t.path LIKE '/local/%'
+                             AND pg_catalog.split_part(t.path, '/', 3) = '_system'
+                            THEN 'scope:_system'
+                        WHEN t.path LIKE '/local/%'
+                             AND pg_catalog.split_part(t.path, '/', 3) <> ''
+                            THEN 'scope:account:' || pg_catalog.split_part(t.path, '/', 3)
+                        ELSE 'default'
+                    END
+                   FROM batch
+                  WHERE t.id = batch.id",
+                &[&namespace],
+            )
+            .map_err(db_error)?;
+        if updated == 0 {
+            break;
+        }
+    }
+    Ok(())
+}
+
 fn db_error(error: postgres::Error) -> PathLockError {
     // Do not expose server messages: they can contain SQL parameters or credentials.
     if error
@@ -319,7 +894,11 @@ fn connect(config: &Config) -> PathLockResult<Client> {
     let tls = native_tls::TlsConnector::builder()
         .build()
         .map_err(|_| PathLockError::Io("PostgreSQL TLS initialization failed".into()))?;
-    config.connect(MakeTlsConnector::new(tls)).map_err(db_error)
+    let mut client = config
+        .connect(MakeTlsConnector::new(tls))
+        .map_err(db_error)?;
+    client.batch_execute(SESSION_SETTINGS).map_err(db_error)?;
+    Ok(client)
 }
 
 fn timestamp(time: u128) -> String {
@@ -555,6 +1134,93 @@ impl HolderStore for TxStore<'_, '_> {
     }
 }
 
+#[derive(serde::Deserialize)]
+struct AcquireResponse {
+    status: String,
+    #[serde(default)]
+    stale_removed: usize,
+    #[serde(default)]
+    acquisitions: Vec<AcquireAcquisition>,
+    lock_path: Option<String>,
+    owner: Option<String>,
+    kind: Option<String>,
+    message: Option<String>,
+}
+
+#[derive(serde::Deserialize)]
+struct AcquireAcquisition {
+    path: String,
+    previous: Option<String>,
+    replacement: String,
+}
+
+fn parse_acquire_response(text: &str) -> PathLockResult<AtomicAcquisitionResult> {
+    let invalid = || PathLockError::Internal("invalid PostgreSQL PathLock acquire result".into());
+    let decode = |text: &str| {
+        LockTokenCodec::decode(text)
+            .map_err(|_| PathLockError::Internal("invalid PostgreSQL PathLock token".into()))
+    };
+    let response: AcquireResponse = serde_json::from_str(text).map_err(|_| invalid())?;
+    match response.status.as_str() {
+        "ok" => {
+            let acquisitions = response
+                .acquisitions
+                .into_iter()
+                .map(|item| {
+                    let replacement = decode(&item.replacement)?;
+                    let change = match item.previous.as_deref() {
+                        Some(previous) => AcquisitionChange::Upgraded {
+                            previous: decode(previous)?,
+                            replacement,
+                        },
+                        None => AcquisitionChange::Created { replacement },
+                    };
+                    Ok(AtomicAcquisition {
+                        handle: item.path,
+                        change,
+                    })
+                })
+                .collect::<PathLockResult<Vec<_>>>()?;
+            Ok(AtomicAcquisitionResult {
+                acquisitions,
+                stale_tokens_removed: response.stale_removed,
+            })
+        }
+        "conflict" => Err(PathLockError::Conflict {
+            lock_path: response.lock_path.ok_or_else(invalid)?,
+            owner: response.owner.ok_or_else(invalid)?,
+            kind: response
+                .kind
+                .as_deref()
+                .and_then(|kind| kind.chars().next())
+                .and_then(PathLockKind::from_code)
+                .ok_or_else(invalid)?,
+        }),
+        "handoff_recovery" => Err(PathLockError::HandoffRecoveryRequired {
+            reason: HandoffRecoveryReason::TokenUnavailable,
+        }),
+        "invalid_request" => Err(PathLockError::InvalidRequest(
+            response
+                .message
+                .unwrap_or_else(|| "invalid PostgreSQL PathLock request".into()),
+        )),
+        _ => Err(invalid()),
+    }
+}
+
+fn map_refresh_error(error: &PathLockError) -> PathLockError {
+    match error {
+        PathLockError::Busy {
+            lock_path,
+            operation,
+        } => PathLockError::Busy {
+            lock_path: lock_path.clone(),
+            operation: operation.clone(),
+        },
+        _ => PathLockError::Io(error.to_string()),
+    }
+}
+
 impl PostgresPathLockProvider {
     /// Resolve credentials once from an environment variable.
     /// Use sslmode=require for remote databases; native TLS verifies the hostname
@@ -563,6 +1229,12 @@ impl PostgresPathLockProvider {
         if variable.trim().is_empty() || namespace.trim().is_empty() {
             return Err(PathLockError::InvalidRequest(
                 "PostgreSQL PathLock requires postgres_dsn_env and service_name".into(),
+            ));
+        }
+        if namespace.contains('\x1f') {
+            return Err(PathLockError::InvalidRequest(
+                "PostgreSQL PathLock service_name must not contain the reserved scope separator"
+                    .into(),
             ));
         }
         let lock_expire_ns = Duration::try_from_secs_f64(expire_secs)
@@ -593,38 +1265,87 @@ impl PostgresPathLockProvider {
             .isolation_level(IsolationLevel::ReadCommitted)
             .start()
             .map_err(db_error)?;
-        tx.batch_execute(SET_TIMEOUTS).map_err(db_error)?;
         // A separate, global initialization lock serializes concurrent CREATE TABLE.
         tx.query_one("SELECT pg_advisory_xact_lock(187003451, 0)", &[])
             .map_err(db_error)?;
         initialize_schema(&mut tx)?;
+        backfill_scoped_namespace(&mut tx, namespace)?;
         tx.commit().map_err(db_error)?;
         Ok(Self {
-            connection: Arc::new(Mutex::new(Some(client))),
-            config,
+            pool: Arc::new(PostgresPool::new(config, client)),
             namespace: namespace.to_owned(),
             lock_expire_ns,
         })
     }
 
-    async fn run<T, F>(&self, operation: F) -> PathLockResult<T>
+    fn scoped_namespace(&self, scope: &LockScope) -> String {
+        format!("{}\x1f{}", self.namespace, scope.key_suffix())
+    }
+
+    fn resolve_scope(&self, path: &str) -> PathLockResult<LockScope> {
+        validate_path(path)?;
+        Ok(scope_for_path(path))
+    }
+
+    fn resolve_path_namespace(&self, path: &str) -> PathLockResult<String> {
+        let scope = self.resolve_scope(path)?;
+        Ok(self.scoped_namespace(&scope))
+    }
+
+    async fn with_pool_client<T, F>(&self, operation: F) -> PathLockResult<T>
+    where
+        T: Send + 'static,
+        F: FnOnce(&mut Client) -> (PathLockResult<T>, bool) + Send + 'static,
+    {
+        let pool = self.pool.clone();
+        let permit =
+            pool.permits.clone().acquire_owned().await.map_err(|_| {
+                PathLockError::Internal("PostgreSQL connection pool is closed".into())
+            })?;
+        tokio::task::spawn_blocking(move || {
+            let _permit = permit;
+            let mut client = {
+                let mut idle = pool.idle.lock().map_err(|_| {
+                    PathLockError::Internal("PostgreSQL connection pool mutex poisoned".into())
+                })?;
+                idle.pop()
+            };
+            if client.as_ref().is_none_or(Client::is_closed) {
+                client = Some(connect(&pool.config)?);
+            }
+            let mut client = client.expect("pooled connection available");
+            let (result, reuse) = operation(&mut client);
+            let healthy = reuse && !client.is_closed();
+            if healthy {
+                if let Ok(mut idle) = pool.idle.lock() {
+                    idle.push(client);
+                }
+            }
+            result
+        })
+        .await
+        .map_err(|_| PathLockError::Internal("PostgreSQL worker failed".into()))?
+    }
+
+    async fn run_autocommit<T, F>(&self, operation: F) -> PathLockResult<T>
+    where
+        T: Send + 'static,
+        F: FnOnce(&mut Client) -> PathLockResult<T> + Send + 'static,
+    {
+        self.with_pool_client(move |client| {
+            let result = operation(client);
+            let reuse = autocommit_reuse(&result);
+            (result, reuse)
+        })
+        .await
+    }
+
+    async fn run_scoped<T, F>(&self, scoped_namespace: String, operation: F) -> PathLockResult<T>
     where
         T: Send + 'static,
         F: FnOnce(&mut TxStore<'_, '_>) -> PathLockResult<T> + Send + 'static,
     {
-        let connection = self.connection.clone();
-        let config = self.config.clone();
-        let namespace = self.namespace.clone();
-        tokio::task::spawn_blocking(move || {
-            let mut connection = connection.lock().map_err(|_| {
-                PathLockError::Internal("PostgreSQL connection mutex poisoned".into())
-            })?;
-            if connection.as_ref().is_none_or(Client::is_closed) {
-                *connection = Some(connect(&config)?);
-            }
-            let client = connection.as_mut().unwrap();
-            // Never replay an operation after a connection/commit failure. Its outcome
-            // may be unknown; only a subsequent, separate operation may reconnect.
+        self.with_pool_client(move |client| {
             let mut reuse_connection = false;
             let result = (|| {
                 // Obtain a fresh snapshot after waiting for the advisory lock,
@@ -634,16 +1355,14 @@ impl PostgresPathLockProvider {
                     .isolation_level(IsolationLevel::ReadCommitted)
                     .start()
                     .map_err(db_error)?;
-                tx.batch_execute(SET_TIMEOUTS).map_err(db_error)?;
-                // Collisions only serialize unrelated namespaces; rows stay separate.
                 tx.query_one(
                     "SELECT pg_advisory_xact_lock(187003452, hashtext($1))",
-                    &[&namespace],
+                    &[&scoped_namespace],
                 )
                 .map_err(db_error)?;
                 let result = operation(&mut TxStore {
                     tx: &mut tx,
-                    namespace: &namespace,
+                    namespace: &scoped_namespace,
                     reads: HashMap::new(),
                     #[cfg(test)]
                     read_queries: 0,
@@ -664,47 +1383,69 @@ impl PostgresPathLockProvider {
                     }
                 }
             })();
-            // SQL/setup, commit and rollback failures remain conservative:
-            // discard, without replaying the operation.
-            if !reuse_connection || client.is_closed() {
-                *connection = None;
-            }
-            result
+            (result, reuse_connection)
         })
         .await
-        .map_err(|_| PathLockError::Internal("PostgreSQL worker failed".into()))?
     }
 
-    async fn mutate_many(
+    #[cfg(test)]
+    async fn run<T, F>(&self, operation: F) -> PathLockResult<T>
+    where
+        T: Send + 'static,
+        F: FnOnce(&mut TxStore<'_, '_>) -> PathLockResult<T> + Send + 'static,
+    {
+        let namespace = self.scoped_namespace(&LockScope::Default);
+        self.run_scoped(namespace, operation).await
+    }
+
+    #[cfg(test)]
+    fn idle_connections(&self) -> usize {
+        self.pool.idle.lock().map(|idle| idle.len()).unwrap_or(0)
+    }
+
+    async fn mutate_paths(
         &self,
+        scoped_namespace: String,
         paths: Vec<String>,
         owner: String,
         holder: String,
-        now: u128,
-        stale: u128,
+        now: String,
+        stale: String,
         release: bool,
     ) -> PathLockResult<Vec<bool>> {
-        self.run(move |store| {
-            let (now, stale) = clock(store.tx, now, stale)?;
-            let mut changed = Vec::with_capacity(paths.len());
-            for path in paths {
-                validate_path(&path)?;
-                let next = store.get(&path)?.and_then(|current| {
-                    mutate_holder_record(&current, &owner, &holder, now, stale, release)
-                });
-                match &next {
-                    Some(value) if value.holders.is_empty() => {
-                        store.delete(&path)?;
-                    }
-                    Some(value) => store.put(&path, value)?,
-                    None => {}
-                }
-                changed.push(next.is_some());
-            }
-            Ok(changed)
+        self.run_autocommit(move |client| {
+            let row = client
+                .query_one(
+                    "SELECT public.ov_pathlock_mutate($1, $2, $3, $4, $5, $6, $7)::text",
+                    &[
+                        &scoped_namespace,
+                        &paths,
+                        &owner,
+                        &holder,
+                        &now,
+                        &stale,
+                        &release,
+                    ],
+                )
+                .map_err(db_error)?;
+            let text: String = row.get(0);
+            serde_json::from_str(&text).map_err(|_| {
+                PathLockError::Internal("invalid PostgreSQL PathLock mutate result".into())
+            })
         })
         .await
     }
+}
+
+fn autocommit_reuse<T>(result: &PathLockResult<T>) -> bool {
+    matches!(
+        result,
+        Ok(_)
+            | Err(PathLockError::Busy { .. })
+            | Err(PathLockError::Conflict { .. })
+            | Err(PathLockError::HandoffRecoveryRequired { .. })
+            | Err(PathLockError::InvalidRequest(_))
+    )
 }
 
 #[async_trait]
@@ -714,20 +1455,14 @@ impl PathLockProvider for PostgresPathLockProvider {
         path: &str,
         owner: &str,
         holder: &str,
-        restored: super::types::LockHolder,
+        restored: LockHolder,
         _stale_before: u128,
     ) -> PathLockResult<()> {
-        validate_path(path)?;
-        let (path, owner, holder, restored) = (
-            path.to_owned(),
-            owner.to_owned(),
-            holder.to_owned(),
-            restored,
-        );
+        let scoped_namespace = self.resolve_path_namespace(path)?;
         let lock_expire_ns = self.lock_expire_ns;
-        self.run(move |store| {
-            // The manager's stale threshold uses its local clock. Use the
-            // configured duration and database clock for rollback as well.
+        let (path, owner, holder) = (path.to_owned(), owner.to_owned(), holder.to_owned());
+        self.run_scoped(scoped_namespace, move |store| {
+            // Use the configured duration and database clock for rollback.
             let (_, stale) = clock(store.tx, lock_expire_ns, 0)?;
             let Some(mut value) = store.get(&path)? else {
                 return Ok(());
@@ -768,36 +1503,64 @@ impl PathLockProvider for PostgresPathLockProvider {
         stale: u128,
         source: Option<&str>,
     ) -> PathLockResult<AtomicAcquisitionResult> {
-        let requests = requests.to_vec();
+        if requests.is_empty()
+            || !LockTokenCodec::valid_id(owner)
+            || !LockTokenCodec::valid_id(holder)
+        {
+            return Err(PathLockError::InvalidRequest(
+                "invalid holder acquisition".into(),
+            ));
+        }
+        let mut scope: Option<LockScope> = None;
+        let mut request_values = Vec::with_capacity(requests.len());
+        for request in requests {
+            validate_path(&request.path)?;
+            validate_tree_scope("postgres", &request.path, request.kind)?;
+            let current = scope_for_path(&request.path);
+            if let Some(existing) = &scope {
+                if existing.key_suffix() != current.key_suffix() {
+                    return Err(PathLockError::InvalidRequest(
+                        "postgres PathLock batch paths must belong to one scope".into(),
+                    ));
+                }
+            } else {
+                scope = Some(current);
+            }
+            request_values.push(json!({
+                "path": request.path,
+                "kind": request.kind.to_code().to_string(),
+                "ancestors": ancestors_within_scope(&request.path),
+            }));
+        }
+        let scope = scope.expect("nonempty requests");
+        let scoped_namespace = self.scoped_namespace(&scope);
+        let requests_json = serde_json::to_string(&request_values).map_err(|_| {
+            PathLockError::Internal("failed to encode PostgreSQL PathLock requests".into())
+        })?;
         let (owner, holder, source) = (
             owner.to_owned(),
             holder.to_owned(),
             source.map(str::to_owned),
         );
-        self.run(move |store| {
-            let (now, stale) = clock(store.tx, now, stale)?;
-            // Bulk expiry runs before any cached reads in this transaction.
-            let cleaned = store
-                .tx
-                .execute(
-                    "DELETE FROM public.ov_pathlock_tokens WHERE id IN (
-                 SELECT id FROM public.ov_pathlock_tokens
-                 WHERE md5(namespace)=md5($1) AND namespace=$1
-                 AND time_ns<$2 AND owner<>$3 LIMIT 256)",
-                    &[&store.namespace, &timestamp(stale), &owner],
+        let now = timestamp(now);
+        let stale = timestamp(stale);
+        self.run_autocommit(move |client| {
+            let row = client
+                .query_one(
+                    "SELECT public.ov_pathlock_acquire($1, $2::text::jsonb, $3, $4, $5, $6, $7)::text",
+                    &[
+                        &scoped_namespace,
+                        &requests_json,
+                        &owner,
+                        &holder,
+                        &now,
+                        &stale,
+                        &source,
+                    ],
                 )
                 .map_err(db_error)?;
-            let mut result = acquire_holder_records(
-                store,
-                &requests,
-                &owner,
-                &holder,
-                now,
-                stale,
-                source.as_deref(),
-            )?;
-            result.stale_tokens_removed += cleaned as usize;
-            Ok(result)
+            let text: String = row.get(0);
+            parse_acquire_response(&text)
         })
         .await
     }
@@ -811,16 +1574,19 @@ impl PathLockProvider for PostgresPathLockProvider {
         stale: u128,
         release: bool,
     ) -> PathLockResult<bool> {
-        self.mutate_many(
-            vec![path.into()],
-            owner.into(),
-            holder.into(),
-            now,
-            stale,
-            release,
-        )
-        .await
-        .map(|changed| changed[0])
+        let scoped_namespace = self.resolve_path_namespace(path)?;
+        let changed = self
+            .mutate_paths(
+                scoped_namespace,
+                vec![path.to_owned()],
+                owner.to_owned(),
+                holder.to_owned(),
+                timestamp(now),
+                timestamp(stale),
+                release,
+            )
+            .await?;
+        Ok(changed.first().copied().unwrap_or(false))
     }
 
     async fn refresh_holders(
@@ -831,47 +1597,92 @@ impl PathLockProvider for PostgresPathLockProvider {
         now: u128,
         stale: u128,
     ) -> Vec<PathLockResult<bool>> {
-        match self
-            .mutate_many(
-                paths.to_vec(),
-                owner.into(),
-                holder.into(),
-                now,
-                stale,
-                false,
-            )
-            .await
-        {
-            Ok(changed) => changed.into_iter().map(Ok).collect(),
-            Err(error) => paths
-                .iter()
-                .map(|_| {
-                    Err(match &error {
-                        PathLockError::Busy {
-                            lock_path,
-                            operation,
-                        } => PathLockError::Busy {
-                            lock_path: lock_path.clone(),
-                            operation: operation.clone(),
-                        },
-                        _ => PathLockError::Io(error.to_string()),
-                    })
-                })
-                .collect(),
+        if paths.is_empty() {
+            return Vec::new();
         }
+        let mut groups: std::collections::BTreeMap<String, Vec<(usize, String)>> =
+            std::collections::BTreeMap::new();
+        for (index, path) in paths.iter().enumerate() {
+            match self.resolve_path_namespace(path) {
+                Ok(namespace) => groups
+                    .entry(namespace)
+                    .or_default()
+                    .push((index, path.clone())),
+                Err(error) => {
+                    return paths
+                        .iter()
+                        .map(|_| Err(map_refresh_error(&error)))
+                        .collect();
+                }
+            }
+        }
+        let mut results: Vec<Option<PathLockResult<bool>>> =
+            (0..paths.len()).map(|_| None).collect();
+        let now = timestamp(now);
+        let stale = timestamp(stale);
+        for (namespace, entries) in groups {
+            let group_paths: Vec<String> = entries.iter().map(|(_, path)| path.clone()).collect();
+            let indices: Vec<usize> = entries.iter().map(|(index, _)| *index).collect();
+            match self
+                .mutate_paths(
+                    namespace,
+                    group_paths,
+                    owner.to_owned(),
+                    holder.to_owned(),
+                    now.clone(),
+                    stale.clone(),
+                    false,
+                )
+                .await
+            {
+                Ok(changed) => {
+                    for (index, value) in indices.into_iter().zip(changed.into_iter()) {
+                        results[index] = Some(Ok(value));
+                    }
+                }
+                Err(error) => {
+                    for index in indices {
+                        results[index] = Some(Err(map_refresh_error(&error)));
+                    }
+                }
+            }
+        }
+        results
+            .into_iter()
+            .map(|result| {
+                result.unwrap_or_else(|| {
+                    Err(PathLockError::Internal(
+                        "missing PostgreSQL PathLock refresh result".into(),
+                    ))
+                })
+            })
+            .collect()
     }
 
     async fn read_token(&self, path: &str) -> PathLockResult<Option<LockToken>> {
-        validate_path(path)?;
+        let scoped_namespace = self.resolve_path_namespace(path)?;
         let path = path.to_owned();
-        self.run(move |store| store.get(&path)).await
+        self.run_autocommit(move |client| {
+            let row = client
+                .query_opt(
+                    "SELECT token FROM public.ov_pathlock_tokens
+                     WHERE md5(namespace)=md5($1) AND namespace=$1
+                     AND md5(path)=md5($2) AND path=$2",
+                    &[&scoped_namespace, &path],
+                )
+                .map_err(db_error)?;
+            row.as_ref().map(token).transpose()
+        })
+        .await
     }
 
     async fn try_create_token(&self, path: &str, value: &LockToken) -> PathLockResult<()> {
         validate_path(path)?;
         validate_owner(&value.owner_id)?;
+        validate_tree_scope("postgres", path, value.lock_type)?;
+        let scoped_namespace = self.resolve_path_namespace(path)?;
         let (path, mut value) = (path.to_owned(), value.clone());
-        self.run(move |store| {
+        self.run_scoped(scoped_namespace, move |store| {
             if let Some(existing) = store.get(&path)? {
                 return Err(PathLockError::Conflict {
                     lock_path: path.clone(),
@@ -894,9 +1705,11 @@ impl PathLockProvider for PostgresPathLockProvider {
     ) -> PathLockResult<bool> {
         validate_path(path)?;
         validate_owner(&replacement.owner_id)?;
+        validate_tree_scope("postgres", path, replacement.lock_type)?;
+        let scoped_namespace = self.resolve_path_namespace(path)?;
         let (path, expected, mut replacement) =
             (path.to_owned(), expected.clone(), replacement.clone());
-        self.run(move |store| {
+        self.run_scoped(scoped_namespace, move |store| {
             let matched = store.get(&path)?.as_ref() == Some(&expected);
             if matched {
                 // Compare the caller's original snapshot before rebasing writes.
@@ -915,8 +1728,9 @@ impl PathLockProvider for PostgresPathLockProvider {
         expected: &LockToken,
     ) -> PathLockResult<bool> {
         validate_path(path)?;
+        let scoped_namespace = self.resolve_path_namespace(path)?;
         let (path, expected) = (path.to_owned(), expected.clone());
-        self.run(move |store| {
+        self.run_scoped(scoped_namespace, move |store| {
             let matched = store.get(&path)?.as_ref() == Some(&expected);
             if matched {
                 store.delete(&path)?;
@@ -928,8 +1742,9 @@ impl PathLockProvider for PostgresPathLockProvider {
 
     async fn refresh_token(&self, path: &str, owner: &str, time: u128) -> PathLockResult<bool> {
         validate_path(path)?;
+        let scoped_namespace = self.resolve_path_namespace(path)?;
         let (path, owner) = (path.to_owned(), owner.to_owned());
-        self.run(move |store| {
+        self.run_scoped(scoped_namespace, move |store| {
             let Some(mut value) = store.get(&path)? else {
                 return Ok(false);
             };
@@ -946,8 +1761,9 @@ impl PathLockProvider for PostgresPathLockProvider {
 
     async fn remove_token(&self, path: &str, owner: &str, _force: bool) -> PathLockResult<bool> {
         validate_path(path)?;
+        let scoped_namespace = self.resolve_path_namespace(path)?;
         let (path, owner) = (path.to_owned(), owner.to_owned());
-        self.run(move |store| match store.get(&path)? {
+        self.run_scoped(scoped_namespace, move |store| match store.get(&path)? {
             Some(value) if value.owner_id == owner && value.holders.is_empty() => {
                 store.delete(&path)
             }
@@ -957,22 +1773,21 @@ impl PathLockProvider for PostgresPathLockProvider {
     }
 
     async fn scan_descendant_locks(&self, root: &str) -> PathLockResult<Vec<String>> {
-        validate_path(root)?;
+        let scoped_namespace = self.resolve_path_namespace(root)?;
+        let (lower, upper) = descendant_bounds(root);
         let root = root.to_owned();
-        self.run(move |store| {
-            let (lower, upper) = descendant_bounds(&root);
-            store
-                .tx
+        self.run_autocommit(move |client| {
+            let rows = client
                 .query(
                     "SELECT path FROM public.ov_pathlock_tokens
-                 WHERE md5(namespace)=md5($1) AND namespace=$1
-                 AND public.path_prefix_2048(path)>=public.path_prefix_2048($2)
-                 AND public.path_prefix_2048(path)<=public.path_prefix_2048($3)
-                 AND path>=$2 AND path<$3 AND path<>$4",
-                    &[&store.namespace, &lower, &upper, &root],
+                     WHERE md5(namespace)=md5($1) AND namespace=$1
+                     AND public.path_prefix_2048(path)>=public.path_prefix_2048($2)
+                     AND public.path_prefix_2048(path)<=public.path_prefix_2048($3)
+                     AND path>=$2 AND path<$3 AND path<>$4",
+                    &[&scoped_namespace, &lower, &upper, &root],
                 )
-                .map(|rows| rows.into_iter().map(|row| row.get(0)).collect())
-                .map_err(db_error)
+                .map_err(db_error)?;
+            Ok(rows.into_iter().map(|row| row.get(0)).collect())
         })
         .await
     }
@@ -984,33 +1799,57 @@ impl PathLockProvider for PostgresPathLockProvider {
         stale: u128,
         ignore_stale: bool,
     ) -> PathLockResult<Option<bool>> {
-        validate_path(path)?;
+        let scope = self.resolve_scope(path)?;
+        let scoped_namespace = self.scoped_namespace(&scope);
+        let mut candidates = vec![path.to_owned()];
+        candidates.extend(ancestors_within_scope(path));
         let path = path.to_owned();
-        self.run(move |store| {
-            let (_, stale) = clock(store.tx, now, stale)?;
-            let mut current = Some(path.as_str());
-            while let Some(ancestor) = current {
-                if let Some(value) = store.get(ancestor)? {
+        self.run_autocommit(move |client| {
+            let rows = client
+                .query(
+                    "SELECT (SELECT pg_catalog.floor(
+                                EXTRACT(EPOCH FROM pg_catalog.clock_timestamp()) * 1000000000
+                            )::text) AS db_now,
+                            w.path, t.token
+                     FROM pg_catalog.unnest($2::text[]) AS w(path)
+                     LEFT JOIN public.ov_pathlock_tokens AS t
+                       ON pg_catalog.md5(t.namespace)=pg_catalog.md5($1) AND t.namespace=$1
+                      AND pg_catalog.md5(t.path)=pg_catalog.md5(w.path) AND t.path=w.path",
+                    &[&scoped_namespace, &candidates],
+                )
+                .map_err(db_error)?;
+            let mut db_now: Option<u128> = None;
+            let mut tokens = HashMap::new();
+            for row in rows {
+                if db_now.is_none() {
+                    let raw: String = row.get("db_now");
+                    db_now =
+                        Some(raw.parse::<u128>().map_err(|_| {
+                            PathLockError::Internal("invalid PostgreSQL clock".into())
+                        })?);
+                }
+                if let Some(token_text) = row.get::<_, Option<String>>("token") {
+                    let token_path: String = row.get("path");
+                    let value = LockTokenCodec::decode(&token_text).map_err(|_| {
+                        PathLockError::Internal("invalid PostgreSQL PathLock token".into())
+                    })?;
+                    tokens.insert(token_path, value);
+                }
+            }
+            let db_now =
+                db_now.ok_or_else(|| PathLockError::Internal("missing PostgreSQL clock".into()))?;
+            let rebased_stale = db_now.saturating_sub(now.saturating_sub(stale));
+            for ancestor in &candidates {
+                if let Some(value) = tokens.get(ancestor) {
                     let kind = if ignore_stale {
-                        value.live_kind(stale)
+                        value.live_kind(rebased_stale)
                     } else {
                         Some(value.lock_type)
                     };
-                    if kind.is_some() && (ancestor == path || kind == Some(PathLockKind::Tree)) {
+                    if kind.is_some() && (ancestor == &path || kind == Some(PathLockKind::Tree)) {
                         return Ok(Some(true));
                     }
                 }
-                current = if ancestor == "/" {
-                    None
-                } else {
-                    Some(ancestor.rsplit_once('/').map_or("/", |(parent, _)| {
-                        if parent.is_empty() {
-                            "/"
-                        } else {
-                            parent
-                        }
-                    }))
-                };
             }
             Ok(Some(false))
         })
@@ -1380,7 +2219,7 @@ mod connection_tests {
             .run(|store| store.tx.batch_execute("SELECT 1/0").map_err(db_error))
             .await;
         assert!(matches!(result, Err(PathLockError::Io(_))));
-        assert!(provider.connection.lock().unwrap().is_none());
+        assert_eq!(provider.idle_connections(), 0);
         let second_pid = backend_pid(&provider).await;
         assert_ne!(second_pid, first_pid);
 
@@ -1407,7 +2246,7 @@ mod connection_tests {
             })
             .await;
         assert!(matches!(result, Err(PathLockError::Io(_))));
-        assert!(provider.connection.lock().unwrap().is_none());
+        assert_eq!(provider.idle_connections(), 0);
         assert_ne!(backend_pid(&provider).await, second_pid);
     }
 
@@ -1436,7 +2275,7 @@ mod connection_tests {
             .await;
         assert!(matches!(result, Err(PathLockError::Io(_))));
         assert_eq!(calls.load(Ordering::SeqCst), 1);
-        assert!(provider.connection.lock().unwrap().is_none());
+        assert_eq!(provider.idle_connections(), 0);
         assert_ne!(backend_pid(&provider).await, pid);
         assert_eq!(calls.load(Ordering::SeqCst), 1);
     }
@@ -1468,6 +2307,9 @@ mod schema_tests {
                         pg_has_role(c.relowner,'USAGE'),
                         has_table_privilege(c.oid,'SELECT,INSERT,UPDATE,DELETE'),
                         has_function_privilege('public.path_prefix_2048(text)','EXECUTE')
+                        AND has_function_privilege(
+                            'public.ov_pathlock_acquire(text,jsonb,text,text,text,text,text)',
+                            'EXECUTE')
                  FROM pg_catalog.pg_class c
                  WHERE c.oid='public.ov_pathlock_tokens'::regclass",
                 &[],
@@ -1578,6 +2420,15 @@ mod schema_tests {
             (
                 "CREATE OR REPLACE FUNCTION public.path_prefix_2048(text) RETURNS bytea
                  LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE AS 'SELECT convert_to($1, ''UTF8'')'",
+                "Incompatible",
+            ),
+            (
+                "DROP FUNCTION public.ov_pathlock_acquire(text,jsonb,text,text,text,text,text)",
+                "migration",
+            ),
+            (
+                "CREATE OR REPLACE FUNCTION public.ov_pathlock_parse(p_token text) RETURNS jsonb
+                 LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE AS 'SELECT ''{}''::jsonb'",
                 "Incompatible",
             ),
         ] {
