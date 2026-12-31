@@ -73,7 +73,7 @@ export const getAdapterFileType = (
 ): FileViewerFileType => {
   const explicit =
     source && isSupportedFileSource(source)
-      ? source.fileType?.toLowerCase()
+      ? source.fileType?.trim().toLowerCase()
       : undefined;
   const aliases: Record<string, FileViewerFileType> = {
     docx: "word",

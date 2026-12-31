@@ -44,7 +44,7 @@ use crate::cache_runtime::CacheRuntime;
 /// Information about a mounted filesystem
 #[derive(Clone)]
 struct MountInfo {
-    /// The mount path (e.g., "/memfs")
+    /// The mount path (e.g., "/localfs")
     path: String,
 
     /// The filesystem instance (wrapped with statistics)
@@ -109,7 +109,8 @@ impl MountableFS {
     /// semantics (`replace(temp, final)`). Keep this gate at the wrapper
     /// creation entrypoint so unsupported backends fail fast before mounting.
     fn supports_encrypted_publish(plugin_name: &str) -> bool {
-        matches!(plugin_name, "localfs" | "s3fs" | "memfs")
+        matches!(plugin_name, "localfs" | "s3fs")
+            || (cfg!(any(test, feature = "test-utils")) && plugin_name == "memfs")
     }
 
     /// Return the raw backend for one mounted path when raw access is supported.

@@ -2,6 +2,11 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import {
+  formatCompileWallClockTime,
+  formatUtcOffsetLabel,
+  utcCompileScheduleToLocal,
+} from '@openviking/react/client';
 const load = (name) =>
   import(pathToFileURL(join(process.env.OV_UI_TEST_HOOKS, `${name}.js`)));
 const { readGroup, pendingGroup, isInputTool } = await load(
@@ -162,7 +167,24 @@ test('history summaries preserve wire text, resolve original option labels, and 
   assert.equal(messages[1].answerSummary, undefined);
   assert.equal(result[1].parts[0].text, original);
   assert.equal(result[1].answerSummary[0].value, 'Knowledge base');
-  assert.match(result[1].answerSummary[1].value, /Wed.*12:27 \(UTC\)/);
+  const expectedLocal = utcCompileScheduleToLocal({
+    frequency: 'weekly',
+    weekday: 3,
+    hour: 12,
+    minute: 27,
+  });
+  const expectedDays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  const expectedDay = expectedDays[(expectedLocal.weekday ?? 1) - 1];
+  const expectedTime = formatCompileWallClockTime(
+    expectedLocal.hour,
+    expectedLocal.minute,
+  );
+  assert.match(
+    result[1].answerSummary[1].value,
+    new RegExp(
+      `${expectedDay}.*${expectedTime} \\(${formatUtcOffsetLabel().replace('+', '\\+')}\\)`,
+    ),
+  );
   for (const text of [
     'ordinary text',
     '{"type":"request_user_input_response"}',

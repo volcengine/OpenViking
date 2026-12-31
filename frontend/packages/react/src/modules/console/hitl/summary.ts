@@ -1,3 +1,9 @@
+import {
+  formatCompileWallClockTime,
+  formatUtcOffsetLabel,
+  parseCompileWallClockTime,
+  zonedCompileScheduleToLocal,
+} from '../../../client/compile-schedule.js';
 import type { VikingBotMessage } from '../../../components/viking-bot/model.js';
 import { resolveInteractionLabels } from '../../../components/viking-bot/interaction/labels.js';
 import type { Locale } from '../../../shared/locale.js';
@@ -84,23 +90,55 @@ function answerRows(
         return;
       if (schedule.frequency === 'disabled') result = interaction.scheduleNone;
       else {
-        if (
-          typeof schedule.time !== 'string' ||
-          !/^([01]\d|2[0-3]):[0-5]\d$/.test(schedule.time)
-        )
-          return;
+        const rawTime = schedule.time;
+        if (typeof rawTime !== 'string') return;
+        const parsedTime = parseCompileWallClockTime(rawTime);
+        if (!parsedTime) return;
         const day = weekdays.indexOf(
           schedule.weekday as (typeof weekdays)[number],
         );
         if (schedule.frequency === 'weekly' && day < 0) return;
+        const isCustomCard = Boolean(
+          card
+            ? card.options?.createRequest
+            : options?.cards?.[answer.card_type]?.createRequest,
+        );
+        const explicitTimezone = text(schedule.timezone)
+          ? schedule.timezone
+          : undefined;
+        const sourceTimezone = isCustomCard
+          ? undefined
+          : card
+            ? (explicitTimezone ?? 'UTC')
+            : explicitTimezone;
+        const local = sourceTimezone
+          ? zonedCompileScheduleToLocal(
+              {
+                frequency: schedule.frequency as 'daily' | 'weekly',
+                hour: parsedTime.hour,
+                minute: parsedTime.minute,
+                ...(schedule.frequency === 'weekly'
+                  ? { weekday: day + 1 }
+                  : {}),
+              },
+              sourceTimezone,
+            )
+          : undefined;
+        const displayTime = local
+          ? formatCompileWallClockTime(local.hour, local.minute)
+          : rawTime;
+        const displayDay = local?.weekday ? local.weekday - 1 : day;
         result =
           schedule.frequency === 'weekly'
             ? labels.weekly(
-                interaction.weekdays[day] ?? String(schedule.weekday),
-                schedule.time,
+                interaction.weekdays[displayDay] ?? String(schedule.weekday),
+                displayTime,
               )
-            : labels.daily(schedule.time);
-        if (text(schedule.timezone)) result += ` (${schedule.timezone})`;
+            : labels.daily(displayTime);
+        const displayTimezone = local
+          ? formatUtcOffsetLabel()
+          : explicitTimezone;
+        if (displayTimezone) result += ` (${displayTimezone})`;
       }
     }
     rows.push({ label, value: result || labels.empty });
