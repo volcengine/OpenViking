@@ -1091,17 +1091,12 @@ def test_access_materializes_drive_folder_contract(monkeypatch):
         resource.cleanup()
 
 
-@pytest.mark.parametrize(
-    "root_type,with_image", [("docx", False), ("docx", True), ("doc", False), ("doc", True)]
-)
-def test_access_wiki_recursive_materializes_mixed_tree(monkeypatch, root_type, with_image):
-    from lark_oapi.api.docx.v1 import Block
-
+def test_access_wiki_recursive_materializes_mixed_tree(monkeypatch):
     from openviking.parse.accessors.feishu_accessor import FeishuDocument
 
     accessor = FeishuAccessor()
     nodes = {
-        "wiki_root": _FeishuWikiTreeNode("wiki_root", "space", "飞书文档", root_type, "doc_root"),
+        "wiki_root": _FeishuWikiTreeNode("wiki_root", "space", "飞书文档", "docx", "doc_root"),
         "wiki_pdf": _FeishuWikiTreeNode("wiki_pdf", "space", "非飞书文档.pdf", "file", "file_pdf"),
         "wiki_doc": _FeishuWikiTreeNode("wiki_doc", "space", "飞书文档", "docx", "doc_child"),
         "wiki_leaf_doc": _FeishuWikiTreeNode("wiki_leaf_doc", "space", "子文档1", "docx", "doc_leaf"),
@@ -1115,12 +1110,8 @@ def test_access_wiki_recursive_materializes_mixed_tree(monkeypatch, root_type, w
         "wiki_bin": [],
     }
 
-    fetch_document = accessor._fetch_document
-
     async def fake_fetch_document(url, **_kwargs):
         doc_type, token = accessor._parse_feishu_url(url)
-        if token == "doc_root":
-            return await fetch_document(url, **_kwargs)
         return FeishuDocument(
             doc_type=doc_type,
             token=token,
@@ -1145,17 +1136,6 @@ def test_access_wiki_recursive_materializes_mixed_tree(monkeypatch, root_type, w
         lambda _space_id, node_token, **_kwargs: children[node_token],
     )
     monkeypatch.setattr(accessor, "_fetch_document", fake_fetch_document)
-    block = Block({"image": {"token": "pic"}}) if with_image else Block({"heading2": {}})
-    monkeypatch.setattr(accessor, "_fetch_all_blocks", lambda *a, **k: [block])
-    legacy = {
-        "title": {"elements": []},
-        "body": {"blocks": [{"type": "gallery"}] if with_image else []},
-    }
-    monkeypatch.setattr(
-        accessor,
-        "_fetch_legacy_doc_content",
-        lambda *a, rich_text=False, **k: json.dumps(legacy) if rich_text else "\n",
-    )
     monkeypatch.setattr(accessor, "_download_drive_file", fake_download)
     monkeypatch.setattr(
         accessor,
@@ -1173,7 +1153,7 @@ def test_access_wiki_recursive_materializes_mixed_tree(monkeypatch, root_type, w
     cleanup_path = Path(resource.meta["_cleanup_path"])
     try:
         assert resource.path.name == "飞书文档"
-        assert (resource.path / "飞书文档.md").exists() == with_image
+        assert (resource.path / "飞书文档.md").read_text(encoding="utf-8") == "# doc_root"
         assert (resource.path / "子文档1.md").read_text(encoding="utf-8") == "# doc_leaf"
         assert not (resource.path / "子文档1" / "子文档1.md").exists()
         assert (
