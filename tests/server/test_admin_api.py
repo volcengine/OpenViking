@@ -107,8 +107,16 @@ class _FakeAGFS:
     def mv(self, old_path, new_path, **_kwargs):
         self._files[new_path] = self._files.pop(old_path)
 
+    async def mv_async(self, old_path, new_path, *, ctx=None):
+        del ctx
+        return self.mv(old_path, new_path)
+
     def rm(self, path, **_kwargs):
         self._files.pop(path, None)
+
+    async def rm_async(self, path, recursive=False, force=True, *, ctx=None):
+        del recursive, force, ctx
+        return self.rm(path)
 
     def mkdir(self, path, **_kwargs):
         self._dirs.add(path)

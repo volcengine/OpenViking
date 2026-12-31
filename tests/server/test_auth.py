@@ -110,9 +110,19 @@ class _FakeAgfs:
             if file_path.startswith(prefix + "/") and "/" not in file_path[len(prefix) + 1 :]
         ]
 
+    async def ls_async(self, path: str = "/", ctx=None, **_kwargs):
+        del ctx
+        return await asyncio.to_thread(self.ls, path)
+
     def rm(self, path: str, recursive: bool = False, force: bool = True):
         self.files.pop(path, None)
         return {"message": "deleted"}
+
+    async def rm_async(
+        self, path: str, recursive: bool = False, force: bool = True, *, ctx=None
+    ):
+        del ctx
+        return await asyncio.to_thread(self.rm, path, recursive=recursive, force=force)
 
 
 def _set_fake_task_tracker():

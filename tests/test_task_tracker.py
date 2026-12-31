@@ -188,6 +188,15 @@ class _FakeAgfs:
                     }
         return list(children.values())
 
+    async def ls_async(self, path: str = "/", ctx=None, **options):
+        del ctx, options
+        return await asyncio.to_thread(self.ls, path)
+
+    async def rm_async(
+        self, path: str, recursive: bool = False, force: bool = False, *, ctx=None
+    ):
+        return await asyncio.to_thread(self.rm, path, recursive, force, ctx=ctx)
+
     def rm(
         self,
         path: str,

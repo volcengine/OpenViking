@@ -813,6 +813,275 @@ impl RAGFSBindingClient {
         })
     }
 
+    /// List directory contents on Tokio without blocking a Python worker thread.
+    #[pyo3(signature = (path, ctx=None, *, offset=0, limit=None, sort_by=None, sort_order=None))]
+    fn ls_async<'py>(
+        &self,
+        py: Python<'py>,
+        path: String,
+        ctx: Option<HashMap<String, String>>,
+        offset: i64,
+        limit: Option<i64>,
+        sort_by: Option<&str>,
+        sort_order: Option<&str>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let fs_ctx = build_fs_context(ctx);
+        let top = self.top.clone();
+        let offset = parse_listing_offset(offset)?;
+        let limit = parse_listing_limit(limit)?;
+        let sort_by = parse_list_sort_by(sort_by)?;
+        let sort_order = parse_sort_order(sort_order)?;
+        self.spawn_asyncio_future(
+            py,
+            FS_CTX.scope(fs_ctx, async move {
+                top.read_dir(&path, Some(offset), limit, sort_by, sort_order)
+                    .await
+            }),
+        )
+    }
+
+    /// Remove a file or directory on Tokio without blocking a Python worker thread.
+    #[pyo3(signature = (path, recursive=false, force=true, ctx=None))]
+    fn rm_async<'py>(
+        &self,
+        py: Python<'py>,
+        path: String,
+        recursive: bool,
+        force: bool,
+        ctx: Option<HashMap<String, String>>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let _ = force;
+        let fs_ctx = build_fs_context(ctx);
+        let top = self.top.clone();
+        self.spawn_asyncio_future(
+            py,
+            FS_CTX.scope(fs_ctx, async move {
+                if recursive {
+                    top.remove_all(&path).await?;
+                } else {
+                    top.remove(&path).await?;
+                }
+                let mut result = HashMap::new();
+                result.insert("message".to_string(), "deleted".to_string());
+                Ok::<_, ragfs::core::Error>(result)
+            }),
+        )
+    }
+
+    /// Rename/move a file or directory on Tokio without blocking a Python worker thread.
+    #[pyo3(signature = (old_path, new_path, ctx=None))]
+    fn mv_async<'py>(
+        &self,
+        py: Python<'py>,
+        old_path: String,
+        new_path: String,
+        ctx: Option<HashMap<String, String>>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let fs_ctx = build_fs_context(ctx);
+        let top = self.top.clone();
+        self.spawn_asyncio_future(
+            py,
+            FS_CTX.scope(fs_ctx, async move {
+                top.rename(&old_path, &new_path).await?;
+                let mut result = HashMap::new();
+                result.insert("message".to_string(), "renamed".to_string());
+                Ok::<_, ragfs::core::Error>(result)
+            }),
+        )
+    }
+
+    /// Attempt a same-mount copy on Tokio without blocking a Python worker thread.
+    #[pyo3(signature = (src_path, dst_path, ctx=None))]
+    fn copy_within_mount_async<'py>(
+        &self,
+        py: Python<'py>,
+        src_path: String,
+        dst_path: String,
+        ctx: Option<HashMap<String, String>>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let fs_ctx = build_fs_context(ctx);
+        let mountable = self.mountable.clone();
+        self.spawn_asyncio_future(
+            py,
+            FS_CTX.scope(fs_ctx, async move {
+                let performed = mountable.copy_within_mount(&src_path, &dst_path).await?;
+                let mut result = HashMap::new();
+                result.insert("performed".to_string(), performed);
+                Ok::<_, ragfs::core::Error>(result)
+            }),
+        )
+    }
+
+    /// Run grep on Tokio without blocking a Python worker thread.
+    #[pyo3(signature = (path, pattern, recursive=false, case_insensitive=false, stream=false, node_limit=None, exclude_path=None, level_limit=None, ctx=None, before_context=0, after_context=0, max_threads=None, files_with_matches=false))]
+    #[allow(clippy::too_many_arguments)]
+    fn grep_async<'py>(
+        &self,
+        py: Python<'py>,
+        path: String,
+        pattern: String,
+        recursive: bool,
+        case_insensitive: bool,
+        stream: bool,
+        node_limit: Option<i32>,
+        exclude_path: Option<String>,
+        level_limit: Option<i32>,
+        ctx: Option<HashMap<String, String>>,
+        before_context: i32,
+        after_context: i32,
+        max_threads: Option<i32>,
+        files_with_matches: bool,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        if stream {
+            return Err(PyRuntimeError::new_err(
+                "Streaming not supported in binding mode",
+            ));
+        }
+
+        let fs_ctx = build_fs_context(ctx);
+        let top = self.top.clone();
+        let limit = node_limit.map(|n| if n < 0 { 0 } else { n as usize });
+        let level_limit_usize = level_limit.map(|n| if n < 0 { 0 } else { n as usize });
+        let before_context = before_context.max(0) as usize;
+        let after_context = after_context.max(0) as usize;
+        let max_threads = max_threads.map(|n| if n < 0 { 0 } else { n as usize });
+        self.spawn_asyncio_future(
+            py,
+            FS_CTX.scope(fs_ctx, async move {
+                top.grep(
+                    &path,
+                    &pattern,
+                    GrepOptions {
+                        recursive,
+                        case_insensitive,
+                        exclude_path: exclude_path.as_deref(),
+                        files_with_matches,
+                        before_context,
+                        after_context,
+                        node_limit: limit,
+                        level_limit: level_limit_usize,
+                        max_threads,
+                        content_callbacks: &[],
+                    },
+                )
+                .await
+            }),
+        )
+    }
+
+    /// Search a list of files on Tokio without blocking a Python worker thread.
+    #[pyo3(signature = (paths, pattern, case_insensitive=false, node_limit=None, ctx=None, before_context=0, after_context=0, max_threads=None, files_with_matches=false))]
+    #[allow(clippy::too_many_arguments)]
+    fn grep_files_async<'py>(
+        &self,
+        py: Python<'py>,
+        paths: Vec<String>,
+        pattern: String,
+        case_insensitive: bool,
+        node_limit: Option<i32>,
+        ctx: Option<HashMap<String, String>>,
+        before_context: i32,
+        after_context: i32,
+        max_threads: Option<i32>,
+        files_with_matches: bool,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let fs_ctx = build_fs_context(ctx);
+        let mountable = self.mountable.clone();
+        self.spawn_asyncio_future(
+            py,
+            FS_CTX.scope(fs_ctx, async move {
+                mountable
+                    .grep_files(
+                        &paths,
+                        &pattern,
+                        GrepOptions {
+                            case_insensitive,
+                            node_limit: node_limit.map(|n| n.max(0) as usize),
+                            before_context: before_context.max(0) as usize,
+                            after_context: after_context.max(0) as usize,
+                            max_threads: max_threads.map(|n| n.max(0) as usize),
+                            files_with_matches,
+                            ..GrepOptions::default()
+                        },
+                    )
+                    .await
+            }),
+        )
+    }
+
+    /// Recursively traverse a directory tree on Tokio without blocking a Python worker thread.
+    #[pyo3(signature = (path, show_hidden=false, node_limit=None, level_limit=None, ctx=None, *, offset=0, sort_by=None, sort_order=None, directories_only=false))]
+    fn tree_directory_async<'py>(
+        &self,
+        py: Python<'py>,
+        path: String,
+        show_hidden: bool,
+        node_limit: Option<i32>,
+        level_limit: Option<i32>,
+        ctx: Option<HashMap<String, String>>,
+        offset: i64,
+        sort_by: Option<&str>,
+        sort_order: Option<&str>,
+        directories_only: bool,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let fs_ctx = build_fs_context(ctx);
+        let top = self.top.clone();
+        let limit = node_limit.map(|n| if n < 0 { 0 } else { n as usize });
+        let level_limit_usize = level_limit.map(|n| if n < 0 { 0 } else { n as usize });
+        let offset = parse_listing_offset(offset)?;
+        let sort_by = parse_list_sort_by(sort_by)?;
+        let sort_order = parse_sort_order(sort_order)?;
+        self.spawn_asyncio_future(
+            py,
+            FS_CTX.scope(fs_ctx, async move {
+                top.tree_directory(
+                    &path,
+                    show_hidden,
+                    limit,
+                    level_limit_usize,
+                    Some(offset),
+                    sort_by,
+                    sort_order,
+                    directories_only,
+                )
+                .await
+            }),
+        )
+    }
+
+    /// Return one page of flat glob results without blocking a Python worker thread.
+    #[pyo3(signature = (path, pattern, show_hidden=false, page_size=None, level_limit=None, continuation_token=None, ctx=None))]
+    fn glob_directory_async<'py>(
+        &self,
+        py: Python<'py>,
+        path: String,
+        pattern: String,
+        show_hidden: bool,
+        page_size: Option<i32>,
+        level_limit: Option<i32>,
+        continuation_token: Option<String>,
+        ctx: Option<HashMap<String, String>>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let fs_ctx = build_fs_context(ctx);
+        let top = self.top.clone();
+        let page_size = page_size.map(|n| if n < 0 { 0 } else { n as usize });
+        let level_limit_usize = level_limit.map(|n| if n < 0 { 0 } else { n as usize });
+        self.spawn_asyncio_future(
+            py,
+            FS_CTX.scope(fs_ctx, async move {
+                top.glob_directory(
+                    &path,
+                    &pattern,
+                    show_hidden,
+                    page_size,
+                    level_limit_usize,
+                    continuation_token,
+                )
+                .await
+            }),
+        )
+    }
+
     /// Calculate file digest (not yet implemented in ragfs).
     #[pyo3(signature = (path, algorithm="xxh3"))]
     fn digest(&self, path: String, algorithm: &str) -> PyResult<HashMap<String, String>> {
@@ -821,5 +1090,4 @@ impl RAGFSBindingClient {
             "digest not yet implemented in ragfs-python",
         ))
     }
-
 }

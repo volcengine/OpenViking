@@ -28,10 +28,19 @@ async def test_async_agfs_client_hides_threadpool(backend, monkeypatch):
             del max_retries, ctx
             return await asyncio.to_thread(self.write, path, data)
 
+        async def stat_async(self, path, *, ctx=None):
+            del path, ctx
+            return {"isDir": False}
+
+        async def ensure_parent_dirs_async(self, path, mode="755", *, ctx=None):
+            del path, mode, ctx
+            return {"message": "parent directories ensured"}
+
+        async def cat_async(self, path, offset=0, size=-1, stream=False, *, ctx=None):
+            del path, offset, size, stream, ctx
+            return b"data"
+
     writer = Writer()
-    monkeypatch.setattr(
-        "openviking.pyagfs.helpers.cp", lambda client, src, dst, **_: client.write(dst, b"data")
-    )
     operation = asyncio.create_task(
         AsyncAGFSClient(writer).cp("/local/account/source", "/local/account/file")
         if backend == "agfs_cp"

@@ -352,6 +352,78 @@ class AGFSSyncClientProtocol(Protocol):
     ) -> Awaitable[Dict[str, Any]]:
         """Return AGFS metadata without blocking a Python worker thread."""
 
+    def ls_async(
+        self,
+        path: str = "/",
+        ctx: Dict[str, str] | None = None,
+        *,
+        offset: int = 0,
+        limit: int | None = None,
+        sort_by: str | None = None,
+        sort_order: str = "asc",
+    ) -> Awaitable[list[Dict[str, Any]]]:
+        """List a sorted directory range without blocking a Python worker thread."""
+
+    def rm_async(
+        self,
+        path: str,
+        recursive: bool = False,
+        force: bool = True,
+        ctx: Dict[str, str] | None = None,
+    ) -> Awaitable[Dict[str, Any]]:
+        """Remove a file or directory without blocking a Python worker thread."""
+
+    def mv_async(
+        self,
+        old_path: str,
+        new_path: str,
+        ctx: Dict[str, str] | None = None,
+    ) -> Awaitable[Dict[str, Any]]:
+        """Move or rename a path without blocking a Python worker thread."""
+
+    def copy_within_mount_async(
+        self,
+        src_path: str,
+        dst_path: str,
+        ctx: Dict[str, str] | None = None,
+    ) -> Awaitable[Dict[str, Any]]:
+        """Attempt a same-mount verbatim copy without blocking a Python worker thread."""
+
+    def grep_async(self, **kwargs: Any) -> Awaitable[Dict[str, Any]]:
+        """Run grep without blocking a Python worker thread."""
+
+    def grep_files_async(
+        self, paths: list[str], **kwargs: Any
+    ) -> Awaitable[Dict[str, Any]]:
+        """Search a list of files without blocking a Python worker thread."""
+
+    def tree_directory_async(
+        self,
+        path: str,
+        show_hidden: bool = False,
+        node_limit: int | None = None,
+        level_limit: int | None = None,
+        ctx: Dict[str, str] | None = None,
+        *,
+        offset: int = 0,
+        sort_by: str | None = None,
+        sort_order: str = "asc",
+        directories_only: bool = False,
+    ) -> Awaitable[list[Dict[str, Any]]]:
+        """Return a sorted range from a directory tree without blocking a Python worker thread."""
+
+    def glob_directory_async(
+        self,
+        path: str,
+        pattern: str,
+        show_hidden: bool = False,
+        page_size: int | None = None,
+        level_limit: int | None = None,
+        continuation_token: str | None = None,
+        ctx: Dict[str, str] | None = None,
+    ) -> Awaitable[Dict[str, Any]]:
+        """Return one page of flat glob matches without blocking a Python worker thread."""
+
     def pathlock_handle_mode(self) -> Literal["lock_path", "logical_path"]:
         """Return the actual runtime provider's lease handle representation."""
 
