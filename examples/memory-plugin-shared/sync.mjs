@@ -81,7 +81,9 @@ export const DATA_TARGETS = [
 // frontmatter would break every skill loader. `committed` means what it means
 // for TARGETS. agent-plugins keeps its own hook-free openviking-memory, and
 // OpenClaw its own operator skill in that one's place.
-export const SKILLS_DIR = join(ROOT, "examples", "skills");
+// Plugin bundles keep their existing English skill IDs and content; translated
+// examples are installed explicitly rather than copied alongside those IDs.
+export const SKILLS_DIR = join(ROOT, "examples", "skills", "en");
 const HOOK_HOST_SKILLS = ["openviking-memory", "openviking-skills", "ov-experience-memory", "openviking-rule-search", "ov-memory-doctor"];
 const SKILL_DIRS = [
   { dir: "examples/agent-hook-plugin/skills", skills: HOOK_HOST_SKILLS, committed: true },

@@ -217,7 +217,7 @@ examples/memory-plugin-shared/   # installer/（由 install.sh 与 install.ps1 �
 ```
 
 - **凭据与 MCP 对齐**：编码宿主统一经 `credentials.mjs` 的 `resolveConnection()` 解析连接、经 `buildOvHeaders()` 构造请求头（仅发送 `Authorization: Bearer`；仅在 `sendIdentityHeaders` 为真时发租户头）。OpenClaw 与 Hermes 使用宿主管理的 HTTP MCP 连接，magpie 在加载时将服务端工具列表桥接为 Magpie 工具；stdio MCP 宿主统一使用 `servers/mcp-proxy.mjs`，须导出 `readProxyConfig(env)`、经 `toMcpProxyConfig()` 转换、放行 `MCP_PROXY_ENV_VARS`（或用 `forwardConnectionEnv()` 透传），并在 `mcp-hook-parity.test.mjs` 登记。工作区宿主通常保持 Hook 与 MCP 身份一致；对话对象类宿主须明确说明工具身份与采集、召回身份的差异。工作区文件禁止写入 URL 与密钥（由 `workspace-config.mjs` 强制拦截），安装器禁止把明文密钥写入 `.mcp.json`。常驻代理通过 `resolveMcpActorPeerId()` 解析 peer。
-- **URI 防护、技能与诊断**：复用 `scripts/uri-guard.mjs`（`isSkillUri()` 将技能写入引导至 `add_skill`）。共享技能仅修改 `examples/skills/`，再经 `sync.mjs` 的 `SKILL_TARGETS` 分发。宿主 doctor 基于 `doctor-core.mjs` 的 `runDoctor(hostSpec)` 实现，默认禁止打印 API Key 或完整对话记录。
+- **URI 防护、技能与诊断**：复用 `scripts/uri-guard.mjs`（`isSkillUri()` 将技能写入引导至 `add_skill`）。插件打包 `examples/skills/en/` 中的英文技能，经 `sync.mjs` 的 `SKILL_TARGETS` 分发；修改技能时也应更新 `examples/skills/zh/` 中的对应译本。宿主 doctor 基于 `doctor-core.mjs` 的 `runDoctor(hostSpec)` 实现，默认禁止打印 API Key 或完整对话记录。
 
 ## 新增宿主、测试与发布
 

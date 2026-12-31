@@ -19,17 +19,15 @@ import {
   PopoverTrigger,
 } from '#legacy/shared/ui/popover'
 
-const INSTALL_COMMAND =
-  'npx skills add https://github.com/volcengine/OpenViking/tree/main/examples/skills/ov-experience-memory'
-
 export function ExperienceSetupGuide() {
   const [expanded, setExpanded] = useState(false)
   const { t, i18n } = useTranslation('agentExperiencePage')
   const docsLanguage = i18n.language.startsWith('zh') ? 'zh' : 'en'
+  const installCommand = `npx skills add https://github.com/volcengine/OpenViking/tree/main/examples/skills/${docsLanguage}/ov-experience-memory`
 
   async function copyCommand() {
     try {
-      await copyTextToClipboard(INSTALL_COMMAND)
+      await copyTextToClipboard(installCommand)
       toast.success(t('setup.copied'))
     } catch {
       toast.error(t('setup.copyFailed'))
@@ -103,7 +101,7 @@ export function ExperienceSetupGuide() {
                   <PopoverTitle>{t('setup.install')}</PopoverTitle>
                   <PopoverDescription>{t('setup.hint')}</PopoverDescription>
                   <pre className="rounded-lg border bg-muted/50 p-4 text-xs leading-6 whitespace-pre-wrap break-all select-text">
-                    <code>{INSTALL_COMMAND}</code>
+                    <code>{installCommand}</code>
                   </pre>
                   <Button
                     variant="ghost"

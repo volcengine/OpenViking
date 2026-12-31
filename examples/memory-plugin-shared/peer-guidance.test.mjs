@@ -37,12 +37,12 @@ function walk(dir, match, out = []) {
   return out;
 }
 
-const REFERENCES = ["examples/skills/ov-memory-doctor/reference.md"];
-
 test("every surface that teaches the peer file quotes the same snippet", () => {
   const carriers = [
-    "examples/skills/openviking-memory/SKILL.md",
-    ...REFERENCES,
+    ...["en", "zh"].flatMap((lang) => [
+      `examples/skills/${lang}/openviking-memory/SKILL.md`,
+      `examples/skills/${lang}/ov-memory-doctor/reference.md`,
+    ]),
     "docs/en/reference/config/client.md",
     "docs/zh/reference/config/client.md",
     "docs/en/agents/claude-code.md",
@@ -59,7 +59,6 @@ test("no document still promises the working directory, or a command that does n
     ...walk(join(ROOT, "docs"), (p) => p.endsWith(".md")),
     ...walk(join(ROOT, "examples"), (p) => /README(_CN)?\.md$/.test(p)),
     ...walk(join(ROOT, "examples", "skills"), (p) => p.endsWith(".md")),
-    ...REFERENCES.map((rel) => join(ROOT, rel)),
     join(ROOT, "examples/schemas/workspace-config-v1.json"),
     join(ROOT, "examples/workspace-config.example.json"),
     // The shared library ships to eight plugins; a comment naming a command
