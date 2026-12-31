@@ -2,10 +2,14 @@
 # SPDX-License-Identifier: AGPL-3.0
 """Use the context index to enumerate resource subtrees."""
 
+import asyncio
+from contextlib import nullcontext
 from typing import TYPE_CHECKING, Any, Optional
 
+from openviking.concurrency import AsyncSemaphore
 from openviking.core.namespace import uri_parts
 from openviking.server.identity import RequestContext
+from openviking.service.task.tracker_concurrency import run_to_completion
 from openviking.storage.expr import And, Eq, PathScope
 from openviking.storage.internal_names import is_storage_internal_name
 from openviking_cli.utils.logger import get_logger
@@ -17,6 +21,9 @@ logger = get_logger(__name__)
 
 # Safety bound for one depth-limited indexed subtree scan.
 _MAX_INDEXED_TREE_RECORDS = 40_000
+# Admission is based on raw records, not the number of visible nodes requested.
+_LARGE_INDEXED_TREE_RECORDS = 1_000
+_LARGE_TREE_SLOT = AsyncSemaphore(1)
 
 
 async def read_indexed_tree(
@@ -56,22 +63,29 @@ async def read_indexed_tree(
         if not backend.supports_indexed_tree:
             return None
         scope = And([Eq("account_id", ctx.account_id), PathScope("uri", root, depth=level_limit)])
-        async with backend.operation():
-            expected = await backend.strict_count(filter=scope)
-            if not 0 < expected <= _MAX_INDEXED_TREE_RECORDS:
-                return None
-            # Read the bounded subtree in a single scalar query. Its time order
-            # has no bearing on the presentation order of the resulting tree.
-            records = await backend.strict_query(
-                filter=scope,
-                limit=expected,
-                order_by="updated_at",
-                output_fields=["id", "uri", "level", "account_id"],
+        expected = await backend.strict_count(filter=scope)
+        if not 0 < expected <= _MAX_INDEXED_TREE_RECORDS:
+            return None
+        # Queue large scans before fetching rows, without pinning a retiring backend.
+        slot = _LARGE_TREE_SLOT if expected >= _LARGE_INDEXED_TREE_RECORDS else nullcontext()
+        async with slot:
+            async with backend.operation():
+                records = await backend.strict_query(
+                    filter=scope,
+                    limit=expected,
+                    order_by="updated_at",
+                    output_fields=["id", "uri", "level", "account_id"],
+                )
+                # A full page cannot distinguish an exact fit from growth after the first count.
+                if len(records) != expected or await backend.strict_count(filter=scope) != expected:
+                    return None
+            # Cancellation cannot stop a running thread: retain the slot until it actually exits.
+            candidates = await run_to_completion(
+                lambda: asyncio.to_thread(
+                    _to_tree_candidates, fs, root, level_limit, directories_only, records, ctx
+                )
             )
-            # A full page cannot distinguish an exact fit from growth after the first count.
-            if len(records) != expected or await backend.strict_count(filter=scope) != expected:
-                return None
-        return _to_tree_candidates(fs, root, level_limit, directories_only, records, ctx) or None
+            return candidates or None
     except Exception as exc:
         logger.info("Viking tree lookup failed, using AGFS: %s", type(exc).__name__)
         return None

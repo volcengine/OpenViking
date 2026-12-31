@@ -1,6 +1,8 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
 
+import asyncio
+import threading
 from datetime import datetime, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -13,6 +15,7 @@ from openviking.storage import viking_fs as viking_fs_module
 from openviking.storage.acl import AclAction, AclLevel
 from openviking.storage.expr import And, Eq, PathScope
 from openviking.storage.viking_fs import VikingFS
+from openviking.storage.viking_fs import _tree as tree_module
 from openviking.storage.viking_fs._tree import read_indexed_tree
 from openviking_cli.session.user_id import UserIdentifier
 
@@ -920,8 +923,6 @@ async def test_indexed_tree_stat_error_is_not_retried(indexed_tree, error):
 
 @pytest.mark.asyncio
 async def test_indexed_tree_uses_internal_record_bound(indexed_tree, monkeypatch):
-    import openviking.storage.viking_fs._tree as tree_module
-
     monkeypatch.setattr(tree_module, "_MAX_INDEXED_TREE_RECORDS", 4)
 
     page = await indexed_tree.service.tree(indexed_tree.root, indexed_tree.ctx)
@@ -929,3 +930,67 @@ async def test_indexed_tree_uses_internal_record_bound(indexed_tree, monkeypatch
     assert [entry["rel_path"] for entry in page.entries] == ["empty"]
     indexed_tree.backend.strict_query.assert_not_awaited()
     indexed_tree.disk_page.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_indexed_tree_small_build_runs_off_loop_without_large_slot(indexed_tree, monkeypatch):
+    case = indexed_tree
+    build = tree_module._to_tree_candidates
+    worker_ids = []
+
+    def record_thread(*args):
+        worker_ids.append(threading.get_ident())
+        return build(*args)
+
+    monkeypatch.setattr(tree_module, "_to_tree_candidates", record_thread)
+    async with tree_module._LARGE_TREE_SLOT:
+        page = await asyncio.wait_for(case.service.tree(case.root, case.ctx, node_limit=1), 5)
+
+    assert len(worker_ids) == 1 and worker_ids[0] != threading.get_ident()
+    assert [e["rel_path"] for e in page.entries] == ["empty"]
+    assert page.has_more
+    case.disk_page.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_indexed_tree_cancelled_build_holds_slot_before_next_query(indexed_tree, monkeypatch):
+    case = indexed_tree
+    # Exercise large-scan admission with the real page fixture, including the lookahead node.
+    monkeypatch.setattr(tree_module, "_LARGE_INDEXED_TREE_RECORDS", len(case.records))
+    loop = asyncio.get_running_loop()
+    building, counted = asyncio.Event(), asyncio.Event()
+    finish = threading.Event()
+    build = tree_module._to_tree_candidates
+
+    def pause_build(*args):
+        loop.call_soon_threadsafe(building.set)
+        assert finish.wait(5)
+        return build(*args)
+
+    def count(**kwargs):
+        counted.set()
+        return len(case.records)
+
+    monkeypatch.setattr(tree_module, "_to_tree_candidates", pause_build)
+    first = asyncio.create_task(case.service.tree(case.root, case.ctx, node_limit=1))
+    tasks = [first]
+    try:
+        await asyncio.wait_for(building.wait(), 5)
+        first.cancel()
+        case.backend.strict_count.side_effect = count
+        second = asyncio.create_task(case.service.tree(case.root, case.ctx, node_limit=1))
+        tasks.append(second)
+        await asyncio.wait_for(counted.wait(), 5)
+        # The loop served the second request's count while the first worker was still busy.
+        assert not first.done()
+        case.backend.strict_query.assert_awaited_once()
+    finally:
+        finish.set()
+        await asyncio.wait_for(asyncio.gather(*tasks, return_exceptions=True), 5)
+
+    assert first.cancelled()
+    page = second.result()
+    assert [e["rel_path"] for e in page.entries] == ["empty"]
+    assert page.has_more
+    assert case.backend.strict_query.await_count == 2
+    case.disk_page.assert_not_awaited()
