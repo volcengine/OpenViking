@@ -974,6 +974,23 @@ describe('the workers scheduler', () => {
     assert.doesNotMatch(assembleConversationPolicy({ ...base, scheduler: 'inbox' }), /^## Workers$/m);
   });
 
+  it('carries onboarding as prompt only, with its todo file in OpenViking, where there are workers and OpenViking', () => {
+    const config = { ...base, scheduler: 'workers', openVikingConfigPath: '/ov.json' };
+    const text = assembleConversationPolicy(config);
+    assert.equal(text.match(/^## Onboarding$/gm)?.length, 1);
+    assert.ok(text.indexOf('## Onboarding') < text.indexOf('## Role\n'));
+    const section = text.slice(text.indexOf('## Onboarding'), text.indexOf('\n## ', text.indexOf('## Onboarding') + 1));
+    assert.match(section, /viking:\/\/~\/resources\/onboarding\/todo\.md/);
+    assert.match(section, /task\(action="create"\)/);
+    assert.doesNotMatch(section, /\{\{/);
+    // The task notes it spells out fit task_create's limit.
+    for (const [, note] of section.matchAll(/as its note: "([^"]+)"/g)) assert.ok(note.length <= 400, note);
+    for (const other of [{ ...config, scheduler: 'inbox' }, { ...config, openVikingConfigPath: null }]) {
+      assert.doesNotMatch(assembleConversationPolicy(other), /^## Onboarding$/m);
+    }
+    assert.doesNotMatch(assembleWorkerPolicy(config), /^## Onboarding$/m);
+  });
+
   it('gives a worker its own policy: the task, no deliveries, a report, and fixed execution rules', () => {
     const text = assembleWorkerPolicy({ ...base, scheduler: 'workers' });
     assert.match(text, /^## Worker\n\nYou are a worker for Tester\./);

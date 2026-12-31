@@ -28,7 +28,6 @@ import { capabilities } from '../../daemon/src/capabilities.mjs';
 import { Store } from '../../daemon/src/store.mjs';
 import { OVConnection, readOVConfig } from '../../daemon/src/ov-connection.mjs';
 import { OV_SWITCH_FILE } from '../../daemon/src/ov-session-context.mjs';
-import { ONBOARDING_SEED_FILE } from '../../daemon/src/onboarding.mjs';
 import { askConsent } from '../src/privacy-consent.mjs';
 
 // What an owner's answer comes to.
@@ -108,7 +107,6 @@ function harness(t, answers, { ov = { configPath: null, url: 'http://127.0.0.1:1
 }
 
 const CONNECTED = /Bob.*已连接飞书.*回复/;
-const onboardingRole = (agent) => JSON.parse(fs.readFileSync(path.join(agent.dataDir, ONBOARDING_SEED_FILE), 'utf8')).role;
 
 test('a first setup asks one thing once OpenViking is connected, which chat app, and decides the rest', async (t) => {
   const ovSource = path.join(os.tmpdir(), `superagent-ov-source-${process.pid}.conf`);
@@ -152,7 +150,6 @@ test('a first setup asks one thing once OpenViking is connected, which chat app,
   // The empty soul is seeded with the role, the name left for the daemon to fill in.
   const soul = { configPath: manifest.agents[0].ovConfig, uri: OV_SOUL_URI };
   assert.deepEqual(h.souls, [['read', { config: { url: 'https://ov.example', api_key: 'k' }, uri: OV_SOUL_URI }], ['write', { ...soul, content: rolePresetText('colleague') }]]);
-  assert.equal(onboardingRole(manifest.agents[0]), 'colleague');
   assert.ok(fs.statSync(manifest.agents[0].workspace).isDirectory());
   // An AI colleague is woken in groups when addressed.
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(manifest.agents[0].dataDir, 'listen.json'), 'utf8')), { '*': 'mention' });
@@ -163,13 +160,11 @@ test('a first setup asks one thing once OpenViking is connected, which chat app,
 });
 
 test('a soul that is in OpenViking already is the role, and nothing is written over it', async (t) => {
-  // Written by the owner: an AI colleague, as far as defaults go, and no preset
-  // onboarding could swap for the other one.
+  // Written by the owner: an AI colleague, as far as defaults go.
   const own = harness(t, [''], { ov: OWN_KEY, soulText: 'Hand-written soul.' });
   assert.equal(await setupCommand(own.options), 0);
   assert.deepEqual(own.souls.map(([kind]) => kind), ['read']);
   assert.equal(own.manifest().agents[0].displayName, 'Bob');
-  assert.equal(onboardingRole(own.manifest().agents[0]), null);
 
   // The Q&A assistant of another machine: it answers in groups unasked, and
   // stores nobody's meeting notes.
@@ -179,7 +174,7 @@ test('a soul that is in OpenViking already is the role, and nothing is written o
     assert.equal(await setupCommand(qa.options), 0);
     assert.deepEqual(qa.souls.map(([kind]) => kind), ['read']);
     const [agent] = qa.manifest().agents;
-    assert.deepEqual([agent.displayName, agent.meetingNotes, onboardingRole(agent)], ['Bob', false, 'qa']);
+    assert.deepEqual([agent.displayName, agent.meetingNotes], ['Bob', false]);
     assert.deepEqual(JSON.parse(fs.readFileSync(path.join(agent.dataDir, 'listen.json'), 'utf8')), { '*': 'all' });
   }
 
@@ -209,7 +204,7 @@ test('a new instance uses the SOUL.md that is there; without one its role follow
     h.options.agree = async () => agreed;
     assert.equal(await setupCommand(h.options), 0);
     const [, agent] = h.manifest().agents;
-    assert.deepEqual([agent.id, agent.soulUri, onboardingRole(agent)], ['bob', OV_SOUL_URI, role]);
+    assert.deepEqual([agent.id, agent.soulUri], ['bob', OV_SOUL_URI]);
     assert.deepEqual(h.souls.filter(([kind]) => kind === 'write').map(([, input]) => [input.uri, input.content]),
       soulText ? [] : [[OV_SOUL_URI, rolePresetText(role)]]);
     assert.deepEqual(JSON.parse(fs.readFileSync(path.join(agent.dataDir, 'listen.json'), 'utf8')), { '*': listens });
@@ -1897,23 +1892,16 @@ test('a bot that waits for an administrator’s approval is not waited for', asy
   assert.ok(!h.calls.some(([kind]) => kind === 'greet'), 'it cannot write to anyone yet');
 });
 
-test('setup checks connectivity once and leaves each onboarding question to the first conversation', async (t) => {
-  for (const [opens, { soulText = '', agree = null, env = {} }] of [
-    ['scan', { agree: AGREED }],
-    ['tour', { agree: DECLINED }],
-    ['qa', { soulText: rolePresetText('qa'), agree: AGREED }],
-    ['none', { env: { OV_SUPERAGENT_ONBOARDING: 'off' } }],
-  ]) {
+test('setup checks connectivity once, whatever the role, and leaves onboarding to the agent', async (t) => {
+  for (const soulText of ['', rolePresetText('qa')]) {
     const h = harness(t, ['1', ''], { soulText });
     existing(h, {});
-    fs.writeFileSync(path.join(h.home, '.ov-superagent', 'config.json'), JSON.stringify({ ...h.manifest(), env }));
     h.options.allocate = async () => 3739;
-    if (agree) h.options.agree = async () => agree;
     assert.equal(await setupCommand(h.options), 0);
     const greetings = h.calls.filter(([kind]) => kind === 'greet');
-    assert.deepEqual(greetings.map(([, user]) => user), ['ou_owner'], opens);
-    assert.match(greetings[0][2], opens === 'none' ? /我是 Bob/ : CONNECTED);
-    assert.equal(onboardingRole(h.manifest().agents.at(-1)), ['qa', 'tour'].includes(opens) ? 'qa' : 'colleague');
+    assert.deepEqual(greetings.map(([, user]) => user), ['ou_owner']);
+    assert.match(greetings[0][2], CONNECTED);
+    assert.ok(!fs.existsSync(path.join(h.manifest().agents.at(-1).dataDir, 'onboarding.json')));
   }
 });
 

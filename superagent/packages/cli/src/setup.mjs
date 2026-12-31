@@ -37,7 +37,6 @@ import {
 import { resolveRuntimeModelTarget } from '../../daemon/src/runtime-catalog.mjs';
 import { WORKER_RUNTIMES } from '../../daemon/src/worker-executor.mjs';
 import { ListenFile, parseListenConfig, updateListenFile } from '../../daemon/src/listen-config.mjs';
-import { onboardingApplies, writeOnboardingSeed } from '../../daemon/src/onboarding.mjs';
 import { seededSoul, soulRole } from './soul.mjs';
 import {
   DSH_HOME_SHARED, defaultDshSkillRoots, dshHomePath, dshSkillDirectories, dshSkillRootChoices,
@@ -1744,15 +1743,13 @@ async function confirmReceiving({ prompter, listener, greeted, name, id, cli, ma
   return false;
 }
 
-export function greeting({ name, newInstance, primary, onboarding = false }) {
-  if (onboarding) {
+export function greeting({ name, newInstance, primary }) {
+  if (newInstance) {
     return t(`「${name}」已连接飞书。请回复「你好」，确认消息能双向收发。`,
       `${name} is connected to Feishu/Lark. Reply "Hi" to check that messages work both ways.`);
   }
-  const hello = newInstance
-    ? t(`你好，我是 ${name}，已经在你的电脑上跑起来了。直接给我发消息就行。`, `Hi, I'm ${name}, now running on your computer. Just message me here.`)
-    : t(`你好，我是 ${name}，现在也能在飞书里找到我了。`, `Hi, I'm ${name}; you can reach me here too now.`);
-  return primary && !newInstance
+  const hello = t(`你好，我是 ${name}，现在也能在飞书里找到我了。`, `Hi, I'm ${name}; you can reach me here too now.`);
+  return primary
     ? `${hello}${t('以后我主动找你的消息（比如新邮件提醒）会发到这里。', ' When I need to reach you on my own (new-mail alerts, say), it will be here.')}` : hello;
 }
 
@@ -2197,8 +2194,7 @@ async function setupFlow({
       const soul = shared ? await readSoul({ config: sourceConfig(ov) }) : '';
       state.newSoul = soul !== null && !soul.trim();
       state.soulText = null;
-      state.presetRole = state.newSoul ? ROLE_PRESETS[0] : soulRole(soul);
-      state.persona = state.presetRole ?? ROLE_PRESETS[0];
+      state.persona = (state.newSoul ? null : soulRole(soul)) ?? ROLE_PRESETS[0];
       // The assistant this soul was written for comes back under its own name.
       const { name } = seededSoul(soul);
       if (!state.id || taken.includes(state.id) || (name && name !== state.displayName)) Object.assign(state, suggest(manifest, { taken, name }));
@@ -2229,8 +2225,8 @@ async function setupFlow({
     if (state.soulText && ov.identity?.mode !== 'key') {
       const soul = await readSoul({ configPath: state.ovConfig });
       if (soul === null || soul.trim()) {
-        Object.assign(state, { soulText: null, presetRole: soulRole(soul) });
-        state.persona = state.presetRole ?? ROLE_PRESETS[0];
+        state.soulText = null;
+        state.persona = soulRole(soul) ?? ROLE_PRESETS[0];
         followRole();
       }
     }
@@ -2400,7 +2396,6 @@ async function setupFlow({
     if (state.larkApp) note(ctx, consentLater(state.larkApp.access));
     if (state.newSoul) {
       state.persona = larkBotOnly(state) ? 'qa' : 'colleague';
-      state.presetRole = state.persona;
       state.soulText = rolePresetText(state.persona);
     }
     followRole();
@@ -2580,9 +2575,6 @@ async function setupFlow({
   }
   writeManifest(configPath, manifestWith(agent), { expected: manifest });
   if (current && agent.ovConfig !== current.ovConfig) saveOVSwitch(state.dataDir, state.ovSwitch);
-  // What the onboarding goes by (daemon onboarding.mjs): the role only when
-  // the soul is one of the presets.
-  if (!current) writeOnboardingSeed(state.dataDir, { role: state.presetRole });
   pendingOV.delete(agent.ovConfig);
   registrations?.keep(agent.ovConfig);
   if (ov && agent.ovConfig !== current?.ovConfig) saveOVConnection(ov, { env, homeDir });
@@ -2658,10 +2650,6 @@ async function setupFlow({
     return 1;
   }
 
-  const onboarding = !current && state.channel === 'lark' && onboardingApplies({
-    channel: agent.channel, scheduler: agent.scheduler, openVikingConfigPath: agent.ovConfig,
-    onboarding: manifest?.env?.OV_SUPERAGENT_ONBOARDING,
-  });
   let received = false;
   let greeted = false;
   if (lark?.awaiting) {
@@ -2669,7 +2657,7 @@ async function setupFlow({
       `${state.displayName} waits for an administrator of your organization to approve it; then you can chat with it on Feishu/Lark`));
   } else if (lark) {
     const listener = prompter.tty ? await listen({ port, fetchImpl }) : null;
-    const text = greeting({ name: state.displayName, newInstance: !current, primary: state.channel === 'lark', onboarding });
+    const text = greeting({ name: state.displayName, newInstance: !current, primary: state.channel === 'lark' });
     await connect.greet({ larkCliBin, profile: lark.profile, userId: lark.ownerOpenId, text }).then(
       () => { greeted = true; },
       (error) => prompter.warn(t(`飞书打招呼的消息没发出去：${error.message}`, `The hello on Feishu/Lark did not go out: ${error.message}`)),

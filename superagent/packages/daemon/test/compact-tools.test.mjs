@@ -13,7 +13,6 @@ import { LEGACY_CONSOLIDATED_TOOLS, TOOLS, toolDefinition } from '../src/actions
 import { assembleConversationPolicy, assembleWorkerPolicy } from '../src/conversation-policy.mjs';
 import { normalizeEvent } from '../src/event.mjs';
 import { MessageInbox } from '../src/inbox.mjs';
-import { Onboarding } from '../src/onboarding.mjs';
 import { localSocketPath } from '../src/platform/index.mjs';
 import { sanitizeRuntimeEnv } from '../src/runtime/child-env.mjs';
 import { RouterToolBudget } from '../src/router-tool-budget.mjs';
@@ -649,59 +648,6 @@ describe('MCP compact tools (Groups 2/3/4, OV_SUPERAGENT_COMPACT_TOOLS=1)', () =
     }
   });
 
-  it('onboarding scanNote rewrites scan guides in compact mode without mutating legacy mode', (t) => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ov-compact-onboard-'));
-    const stores = [];
-    t.after(() => {
-      for (const store of stores) store.close();
-      fs.rmSync(dir, { recursive: true, force: true });
-    });
-    stores.push(new Store(path.join(dir, 'store.db')));
-
-    for (const [role, expectedFile] of [
-      ['colleague', 'onboarding-scan.compact.md'],
-      ['qa', 'onboarding-qa-scan.compact.md'],
-    ]) {
-      const subDir = path.join(dir, role);
-      fs.mkdirSync(subDir, { recursive: true });
-      const subStore = new Store(path.join(subDir, 'store.db'));
-      stores.push(subStore);
-      fs.writeFileSync(path.join(subDir, 'onboarding.json'), JSON.stringify({ role }));
-      const onboarding = new Onboarding({
-        store: subStore,
-        config: { dataDir: subDir, compactTools: true, channel: 'lark', scheduler: 'workers', openVikingConfigPath: '/tmp/ov.conf' },
-      });
-      onboarding.init();
-      const note = onboarding.scanNote('重点看项目 A', { subject: 'OpenViking' });
-      const expectedPath = path.join(subDir, expectedFile);
-      assert.ok(note.includes(expectedPath), `scanNote should point to rendered compact guide: ${note}`);
-      const guideText = fs.readFileSync(expectedPath, 'utf8');
-      assert.deepEqual(guideText.match(LEGACY_RE) ?? [], [], `${expectedFile} must have zero legacy tool names`);
-      assert.match(guideText, /messages\(action="chat"\)/);
-      assert.match(guideText, /messages\(action="search"\)/);
-    }
-
-    // Legacy mode renders the legacy tool names into its own instance-local copy with zero unresolved placeholders.
-    const legacyDir = path.join(dir, 'legacy');
-    fs.mkdirSync(legacyDir, { recursive: true });
-    const legacyStore = new Store(path.join(legacyDir, 'store.db'));
-    stores.push(legacyStore);
-    fs.writeFileSync(path.join(legacyDir, 'onboarding.json'), JSON.stringify({ role: 'colleague' }));
-    const legacy = new Onboarding({
-      store: legacyStore,
-      config: { dataDir: legacyDir, compactTools: false, channel: 'lark', scheduler: 'workers', openVikingConfigPath: '/tmp/ov.conf' },
-    });
-    legacy.init();
-    const legacyNote = legacy.scanNote('');
-    const legacyPath = path.join(legacyDir, 'onboarding-scan.legacy.md');
-    assert.ok(legacyNote.includes(legacyPath), legacyNote);
-    const legacyText = fs.readFileSync(legacyPath, 'utf8');
-    assert.doesNotMatch(legacyText, /\{\{TOOL_/);
-    assert.match(legacyText, /\blist_chats\b/);
-    assert.match(legacyText, /\blist_chat_messages\b/);
-    assert.match(legacyText, /\bsearch_messages\b/);
-  });
-
   it('pruned chats/messages trim removed actions from top-level descriptions and properties', (t) => {
     // Lark only: chats has only ["list"], so "members" and chat_id must be pruned.
     const larkOnly = setup(t, { compactTools: true, connectors: ['lark'] });
@@ -829,7 +775,7 @@ describe('MCP compact tools (Groups 2/3/4, OV_SUPERAGENT_COMPACT_TOOLS=1)', () =
       /as is not allowed for timer action="list"/,
     );
 
-    // Full TOOLS catalog sweep (including conditional tools like listen_set, onboarding_*).
+    // Full TOOLS catalog sweep (including conditional tools like listen_set).
     for (const tool of TOOLS) {
       if (tool.compact === 'legacy') continue;
       // A dropped field is in the schema (a runtime that checks it lets the call through) and never one the action takes.

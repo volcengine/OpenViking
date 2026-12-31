@@ -657,8 +657,6 @@ test('new-instance API preflight, check-ov, cancel cleanup, and atomic commit + 
   const listenDoc = JSON.parse(fs.readFileSync(path.join(workDataDir, 'listen.json'), 'utf8'));
   assert.equal(listenDoc['*'], 'mention');
   assert.deepEqual(soulsWritten, [], 'the soul that is there is left as it is');
-  // The daemon's first start goes by the role (onboarding.mjs): none for a soul of the owner's own.
-  assert.equal(JSON.parse(fs.readFileSync(path.join(workDataDir, 'onboarding.json'), 'utf8')).role, null);
   const finalManifest = JSON.parse(fs.readFileSync(ctx.configPath, 'utf8'));
   assert.equal(finalManifest.agents.length, 2);
   assert.equal(finalManifest.agents[1].id, 'work');
@@ -1017,12 +1015,12 @@ test('new-instance OV check: runs as the key it was given; a user of its own is 
 
 test('a new instance uses the soul that is there, writes one where there is none, and leaves one it cannot read alone', async (t) => {
   const soulThere = `${rolePresetText('colleague').replaceAll('{{AGENT_NAME}}', 'Vika')}Answer in rhyme.\n`;
-  for (const { read, refused, content, role } of [
-    { read: async () => soulThere, content: null, role: 'colleague' },
+  for (const { read, refused, content } of [
+    { read: async () => soulThere, content: null },
     // WeChat has no question about its access: an AI colleague.
-    { read: async () => '', content: rolePresetText('colleague'), role: 'colleague' },
-    { read: async () => '', refused: true, content: rolePresetText('colleague'), role: 'colleague' },
-    { read: async () => { throw new Error('HTTP 503'); }, content: null, role: null },
+    { read: async () => '', content: rolePresetText('colleague') },
+    { read: async () => '', refused: true, content: rolePresetText('colleague') },
+    { read: async () => { throw new Error('HTTP 503'); }, content: null },
   ]) {
     const ctx = makeTempEnv(t);
     const { ovConfig } = writeTestManifest(ctx);
@@ -1062,7 +1060,6 @@ test('a new instance uses the soul that is there, writes one where there is none
     const [, agent] = JSON.parse(fs.readFileSync(ctx.configPath, 'utf8')).agents;
     assert.equal(agent.soulUri, OV_SOUL_URI);
     assert.deepEqual(JSON.parse(fs.readFileSync(path.join(agent.dataDir, 'listen.json'), 'utf8')), { '*': 'mention' });
-    assert.equal(JSON.parse(fs.readFileSync(path.join(agent.dataDir, 'onboarding.json'), 'utf8')).role, role);
   }
 });
 

@@ -678,8 +678,8 @@ export class AgentRuntime {
         }
       }
       if (request.kind === 'reload-soul') {
-        // The soul changed under a running instance (onboarding wrote the Q&A
-        // subject into it). Only an idle runtime takes it, checked before
+        // The soul changed under a running instance (governance.mjs).
+        // Only an idle runtime takes it, checked before
         // anything is awaited: a live turn would lose its authority while the
         // session is replaced, so the caller waits (whenIdle) and asks again
         // on `busy`. From here admission stays closed. A soul that reads the

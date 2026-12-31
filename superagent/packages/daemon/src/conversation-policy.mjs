@@ -395,6 +395,13 @@ function workersSection(config = {}) {
   return config.scheduler === 'workers' ? renderPrompt(config, 'workers.md') : '';
 }
 
+// Getting to know the owner of a new instance (agent/onboarding.md). It is all
+// prompt: where it stands is a todo file in OpenViking that the router reads
+// and writes itself, and its reading is a task.
+function onboardingSection(config = {}) {
+  return config.scheduler === 'workers' && config.openVikingConfigPath ? renderPrompt(config, 'onboarding.md') : '';
+}
+
 // TraeX's internal gateway can reject a turn with no final answer as an
 // empty stream, even after a successful tool delivery or task report.
 function runtimeCompletionSection(runtime) {
@@ -520,6 +527,7 @@ export function assembleConversationPolicy(config = {}, { runtime = null, logger
     EXPLICIT_SILENCE_PROMPT,
     inboxSection(config),
     workersSection(config),
+    onboardingSection(config),
     runtimeCompletionSection(runtime),
     renderPrompt(config, 'concepts.md'),
     roleSection(config),

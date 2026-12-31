@@ -4,13 +4,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { rolePresetText } from '../../daemon/src/conversation-policy.mjs';
-import { soulWithSubject } from '../../daemon/src/onboarding.mjs';
 import { seededSoul, soulRole } from '../src/soul.mjs';
 
 test('the role of a soul is told for the shipped ones, edited or not, and for none of the owner\'s own', () => {
   const [qa, colleague] = ['qa', 'colleague'].map((role) => rolePresetText(role));
-  assert.deepEqual([qa, soulWithSubject(qa, 'OpenViking'), colleague, soulWithSubject('# Mine\nBrief.', 'OpenViking'), '# Mine\nBrief.', '', null].map(soulRole),
-    ['qa', 'qa', 'colleague', 'qa', null, null, null]);
+  assert.deepEqual([qa, `${qa}\n## What you support\nOpenViking\n`, colleague, '# Mine\nBrief.', '', null].map(soulRole),
+    ['qa', 'qa', 'colleague', null, null, null]);
 });
 
 test('a name written into a shipped soul is found', () => {
