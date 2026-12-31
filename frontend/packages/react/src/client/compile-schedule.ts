@@ -1,3 +1,10 @@
+import dayjs from 'dayjs';
+import timezone from 'dayjs/plugin/timezone.js';
+import utc from 'dayjs/plugin/utc.js';
+
+dayjs.extend(utc);
+dayjs.extend(timezone);
+
 /** ISO weekday numbering: Monday=1 through Sunday=7. */
 export type CompileScheduleWeekdayNumber = 1 | 2 | 3 | 4 | 5 | 6 | 7;
 
@@ -40,36 +47,10 @@ export function getTimezoneOffsetMinutes(
     return 0;
   }
   try {
-    const parts = new Intl.DateTimeFormat('en-US', {
-      timeZone: trimmed,
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
-      hourCycle: 'h23',
-    }).formatToParts(date);
-    const read = (type: Intl.DateTimeFormatPartTypes) =>
-      Number(parts.find((item) => item.type === type)?.value);
-    const year = read('year');
-    const month = read('month');
-    const day = read('day');
-    const rawHour = read('hour');
-    const hour = rawHour === 24 ? 0 : rawHour;
-    const minute = read('minute');
-    const second = read('second');
-    if (
-      [year, month, day, hour, minute, second].some(
-        (value) => !Number.isFinite(value),
-      )
-    ) {
-      return undefined;
-    }
-    const zonedUtcMs = Date.UTC(year, month - 1, day, hour, minute, second);
-    const instantSecMs = Math.floor(date.getTime() / 1000) * 1000;
-    const offset = Math.round((instantSecMs - zonedUtcMs) / 60000);
-    return offset === 0 ? 0 : offset;
+    // dayjs#utcOffset() returns minutes east of UTC (zone - UTC); negate for UTC - zone.
+    const eastOffset = dayjs(date).tz(trimmed).utcOffset();
+    if (!Number.isFinite(eastOffset)) return undefined;
+    return eastOffset === 0 ? 0 : -eastOffset;
   } catch {
     return undefined;
   }

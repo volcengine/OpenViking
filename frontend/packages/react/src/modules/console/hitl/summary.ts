@@ -1,6 +1,7 @@
 import {
   formatCompileWallClockTime,
   formatUtcOffsetLabel,
+  parseCompileWallClockTime,
   zonedCompileScheduleToLocal,
 } from '../../../client/compile-schedule.js';
 import type { VikingBotMessage } from '../../../components/viking-bot/model.js';
@@ -89,31 +90,29 @@ function answerRows(
         return;
       if (schedule.frequency === 'disabled') result = interaction.scheduleNone;
       else {
-        if (
-          typeof schedule.time !== 'string' ||
-          !/^([01]\d|2[0-3]):[0-5]\d$/.test(schedule.time)
-        )
-          return;
+        const rawTime = schedule.time;
+        if (typeof rawTime !== 'string') return;
+        const parsedTime = parseCompileWallClockTime(rawTime);
+        if (!parsedTime) return;
         const day = weekdays.indexOf(
           schedule.weekday as (typeof weekdays)[number],
         );
         if (schedule.frequency === 'weekly' && day < 0) return;
-        const [hour, minute] = schedule.time.split(':').map(Number);
         const sourceTimezone = text(schedule.timezone)
           ? schedule.timezone
           : 'UTC';
         const local = zonedCompileScheduleToLocal(
           {
             frequency: schedule.frequency as 'daily' | 'weekly',
-            hour,
-            minute,
+            hour: parsedTime.hour,
+            minute: parsedTime.minute,
             ...(schedule.frequency === 'weekly' ? { weekday: day + 1 } : {}),
           },
           sourceTimezone,
         );
         const displayTime = local
           ? formatCompileWallClockTime(local.hour, local.minute)
-          : schedule.time;
+          : rawTime;
         const displayDay = local?.weekday ? local.weekday - 1 : day;
         result =
           schedule.frequency === 'weekly'

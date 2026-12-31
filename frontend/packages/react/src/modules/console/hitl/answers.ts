@@ -87,6 +87,17 @@ function wireValue(card: HitlCard, answer: VikingBotInteractionAnswer) {
   if (card.options?.serialize) return card.options.serialize(answer, card);
   if (answer.kind === 'schedule') {
     if (answer.value.mode === 'none') return { frequency: 'disabled' };
+    if (card.cardType !== 'compile_schedule' || card.options?.createRequest) {
+      return {
+        frequency: answer.value.mode,
+        time: answer.value.time,
+        timezone:
+          card.request.kind === 'schedule' ? card.request.timezone : undefined,
+        ...(answer.value.mode === 'weekly'
+          ? { weekday: weekdays[answer.value.weekday - 1] }
+          : {}),
+      };
+    }
     if (
       card.request.kind === 'schedule' &&
       isSameSchedule(answer.value, card.request.defaultValue)

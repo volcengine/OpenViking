@@ -2,6 +2,7 @@ import {
   formatCompileWallClockTime,
   formatUtcOffsetLabel,
   getTimezoneOffsetMinutes,
+  parseCompileWallClockTime,
   zonedCompileScheduleToLocal,
 } from '../../../client/compile-schedule.js';
 import type {
@@ -105,12 +106,11 @@ export function builtinRequest(
     getTimezoneOffsetMinutes(sourceTimezone) === undefined
   )
     return;
-  if (
-    initial.frequency !== 'disabled' &&
-    (typeof initial.time !== 'string' ||
-      !/^([01]\d|2[0-3]):[0-5]\d$/.test(initial.time))
-  )
-    return;
+  const parsedTime =
+    typeof initial.time === 'string'
+      ? parseCompileWallClockTime(initial.time)
+      : undefined;
+  if (initial.frequency !== 'disabled' && !parsedTime) return;
   const weekday =
     weekdays.indexOf(initial.weekday as (typeof weekdays)[number]) + 1;
   if (initial.frequency === 'weekly' && !weekday) return;
@@ -118,12 +118,11 @@ export function builtinRequest(
   if (initial.frequency === 'disabled') {
     defaultValue = { mode: 'none' };
   } else {
-    const [hour, minute] = (initial.time as string).split(':').map(Number);
     const local = zonedCompileScheduleToLocal(
       {
         frequency: initial.frequency as 'daily' | 'weekly',
-        hour,
-        minute,
+        hour: parsedTime!.hour,
+        minute: parsedTime!.minute,
         ...(initial.frequency === 'weekly' ? { weekday } : {}),
       },
       sourceTimezone,
