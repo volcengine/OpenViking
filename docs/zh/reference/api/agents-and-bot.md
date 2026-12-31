@@ -37,6 +37,7 @@ OpenViking 负责 Compile 配置、快照、回滚恢复与任务生命周期管
 | `to` | Body | string | 是 | `—` | 可写且与 `from` 不重叠的输出目录 URI |
 | `skill` | Body | string | 是 | `—` | 可读 Skill 目录或 `SKILL.md` URI |
 | `instruction` | Body | string \| null | 否 | `null` | 补充提示指令（`null` 使用 Skill 默认行为） |
+| `exclude` | Body | string[] | 否 | `[]` | 要跳过的源文件匹配模式，相对每个 `from` 根目录；省略或 `[]` 表示不过滤。以 `/` 结尾按路径前缀匹配；不含 `/` 时按名称 fnmatch；含 `/` 或 `**` 时匹配相对路径（`**` 可跨目录） |
 | `args` | Body | object | 否 | `null` | Runtime 参数；`owner_user_id` 仅 GLOBAL 可用（普通用户报 `403`）；`auto_update` / `update_schedule`（`frequency`：`"daily"`\|`"weekly"`\|`"hourly"`，`Asia/Shanghai`，`hourly` 必填 `interval_hours` 1–23，可选 `weekday` 1–7、`hour` 0–23、`minute` 0–59）需开启 `compile_api.scheduler_enabled=true` 与 Redis CacheRuntime |
 
 **请求示例**
@@ -189,7 +190,7 @@ curl "http://localhost:1933/api/v1/compile/config?compile_name=research-summary"
 
 **增量基线**
 
-- 编辑或切换 Skill、修改 `instruction` 或 `args.model_name` 均保留增量基线。
+- 编辑或切换 Skill、修改 `instruction`、`exclude` 或 `args.model_name` 均保留增量基线。
 - 修改输出目录 `to` 会清空增量基线，下次执行全量编译。新旧 `to` 不可互为祖先或后代。
 - 如需按新配置重新处理全部来源，按名称运行时传入 `args.is_full_mode=true`。
 
@@ -203,6 +204,7 @@ curl "http://localhost:1933/api/v1/compile/config?compile_name=research-summary"
 | `auto_update` | Body | boolean | 是 | `—` | 顶层定时自动更新开关 |
 | `to` | Body | string \| null | 否 | 原 `to` | 新输出目录（省略或 `null` 保留原值） |
 | `instruction` | Body | string \| null | 否 | `null` | 替换已保存指令 |
+| `exclude` | Body | string[] \| null | 否 | 原 `exclude` | 替换已保存的排除模式（省略或 `null` 保留原值，`[]` 清空） |
 | `args` | Body | object \| null | 否 | `null` | Runtime 参数（勿放 `auto_update`/`update_schedule`；子树未变时保留已加密私有字段） |
 | `update_schedule` | Body | object \| null | 否 | 原计划 | 顶层定时计划（`frequency`，`hourly` 必填 `interval_hours`，可选 `weekday`、`hour`、`minute`） |
 | `expected_revision` | Body | string \| null | 否 | `null` | 传入配置的 `revision` 用于并发冲突校验；若执行输入或调度配置已变更则返回 `409` 且不修改原配置（省略则跳过校验） |

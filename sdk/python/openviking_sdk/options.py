@@ -156,6 +156,7 @@ class MCPToolMount(_RequiredMCPToolMount, total=False):
 
 class CompileOptions(_ExtraOptions, total=False):
     instruction: str
+    exclude: List[str]
     args: Dict[str, Any]
 
 

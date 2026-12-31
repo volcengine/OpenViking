@@ -1275,6 +1275,24 @@ async def test_scheduled_execution_shares_entry_times_and_failed_slots(service, 
     scheduler._expiry.unregister.assert_awaited_with(scheduled_identity)
 
 
+async def test_configuration_update_keeps_omitted_exclude(service, app, monkeypatch):
+    ctx, _ = await prepare(service, app, monkeypatch)
+    await service.compile.create_compile_task(
+        CompileCreateRequest.model_validate({**SAVED_INPUTS, "exclude": ["drafts/"]}), ctx=ctx
+    )
+    task = await service.compile.create(
+        CompileRequest(compile_name=SAVED_INPUTS["compile_name"]), ctx=ctx, connection={}
+    )
+    assert task.meta["request"]["exclude"] == ["drafts/"]
+
+    async def update(**extra):
+        body = CompileConfigUpdate.model_validate({**SAVED_INPUTS, "auto_update": False, **extra})
+        return (await service.compile.update_config(body, ctx))["exclude"]
+
+    assert await update() == ["drafts/"]
+    assert await update(exclude=[]) == []
+
+
 async def test_configuration_update_preserves_times_and_retry_payload(service, app, monkeypatch):
     ctx, _ = await prepare(service, app, monkeypatch)
     store = service.compile.lifecycle.store

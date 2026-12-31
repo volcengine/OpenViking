@@ -37,6 +37,7 @@ Saves a named Compile configuration (and optional schedule) and creates `to` if 
 | `to` | Body | string | Yes | `—` | Writable output directory URI disjoint from `from` |
 | `skill` | Body | string | Yes | `—` | Readable Skill directory or `SKILL.md` URI |
 | `instruction` | Body | string \| null | No | `null` | Extra prompt instructions (`null` uses Skill default) |
+| `exclude` | Body | string[] | No | `[]` | Patterns for sources to skip, relative to each `from` root; omitted or `[]` keeps all files. A trailing `/` matches a path prefix, a pattern without `/` matches names with fnmatch, and a pattern with `/` or `**` matches the relative path (`**` spans directories) |
 | `args` | Body | object | No | `null` | Runtime args; `owner_user_id` is GLOBAL-only (`403` for users); `auto_update` / `update_schedule` (`frequency`: `"daily"`\|`"weekly"`\|`"hourly"`, `Asia/Shanghai`, `interval_hours` 1–23 required for `hourly`, optional `weekday` 1–7, `hour` 0–23, `minute` 0–59) require `compile_api.scheduler_enabled=true` and Redis CacheRuntime |
 
 **Request**
@@ -189,7 +190,7 @@ Replaces mutable settings for an existing configuration without starting a run o
 
 **Incremental baseline**
 
-- Editing or switching Skills, changing `instruction`, or changing `args.model_name` preserves the incremental baseline.
+- Editing or switching Skills, changing `instruction` or `exclude`, or changing `args.model_name` preserves the incremental baseline.
 - Changing the output directory `to` clears the incremental baseline, so the next run is a full compile. The new directory cannot be an ancestor or descendant of the previous directory.
 - To reprocess all sources with the updated configuration, pass `args.is_full_mode=true` when running by name.
 
@@ -203,6 +204,7 @@ Replaces mutable settings for an existing configuration without starting a run o
 | `auto_update` | Body | boolean | Yes | `—` | Top-level automatic schedule toggle |
 | `to` | Body | string \| null | No | Saved `to` | New output directory (`null`/omitted preserves saved `to`) |
 | `instruction` | Body | string \| null | No | `null` | Replaces saved instructions |
+| `exclude` | Body | string[] \| null | No | Saved `exclude` | Replaces saved exclude patterns (`null`/omitted preserves them, `[]` clears them) |
 | `args` | Body | object \| null | No | `null` | Runtime args (must not include `auto_update`/`update_schedule`; redacted private subtrees persist unless that subtree changes) |
 | `update_schedule` | Body | object \| null | No | Saved schedule | Top-level schedule (`frequency`, `interval_hours` required for `hourly`, optional `weekday`, `hour`, `minute`) |
 | `expected_revision` | Body | string \| null | No | `null` | Pass saved `revision` for optimistic concurrency control; returns `409` without modifying if execution inputs or scheduling settings changed (omitting skips the check) |
