@@ -97,20 +97,130 @@ class Connector:
             raise RuntimeError("Feishu did not confirm the message")
         return {"message_id": str(sent), "chat_id": chat}
 
+    @staticmethod
+    def _visible(raw, chat):
+        # A topic id must never grant access to a different chat.
+        return (str(raw.get("chatId") or raw.get("channelId") or "") == chat
+                and str(raw.get("channelId") or chat) == chat
+                and raw.get("isVisible") is not False and raw.get("isVisibleV2") is not False
+                and not raw.get("isNoTraceRemoved"))
+
+    @staticmethod
+    def _decode(raw, root):
+        from larkx.proto import decoders
+        typ = decoders.enum_to_int(raw.get("type"))
+        text, data = decoders.decode_message_content(typ, raw.get("content", b""))
+        return {"msg_id": str(raw["id"]), "from_id": str(raw.get("fromId") or ""),
+                "msg_type_name": decoders.MSG_TYPE_NAMES.get(typ, str(typ)),
+                "content": text, "content_data": data, "thread_id": root}
+
+    @staticmethod
+    def _text(msg):
+        # The old rich-text decoder iterates a protobuf map in arbitrary
+        # order. Prefer the rendered text and preserve labelled hyperlinks.
+        if msg["msg_type_name"] not in ("TEXT", "POST"):
+            return msg["content"]
+        data = msg.get("content_data") or {}
+        rich = data.get("richText") or {}
+        inner = (rich.get("innerText") or "").strip()
+        text = "\n".join(s for s in (data.get("title"), inner) if s) if inner else msg["content"]
+        anchors = rich.get("anchorIds") or []
+        if anchors:
+            from google.protobuf.message import DecodeError
+            from larkx.proto.gateway import resolve_type
+            anchor_type = resolve_type("entities.RichTextElement.AnchorProperty")
+            elements = (rich.get("elements") or {}).get("dictionary") or {}
+            for key in anchors[:32]:
+                try:
+                    link = anchor_type.FromString(elements[key]["property"]).href
+                except (KeyError, TypeError, ValueError, DecodeError):
+                    continue
+                if (link.startswith(("https://", "http://")) and len(link) <= 2048
+                        and not any(c.isspace() for c in link)):
+                    if link not in text:
+                        text += "\n" + link
+                    elif inner:
+                        # A paragraph break after a URL can disappear in innerText.
+                        prefix, _, suffix = text.partition(link)
+                        if suffix and ord(suffix[0]) >= 0x3000:
+                            text = prefix + link + "\n" + suffix
+        return text
+
+    def _page(self, chat, rows):
+        names = {}
+        messages = []
+        for m in rows:
+            uid = str(m["from_id"])
+            if uid not in names:
+                names[uid] = self.client.get_user_name(uid, chat) or uid
+            row = {"message_id": str(m["msg_id"]), "chat_id": chat,
+                   "msg_type": m["msg_type_name"].lower(),
+                   "sender": {"id": uid, "name": names[uid]}, "content": self._text(m)}
+            if m.get("thread_id"):
+                row["thread_id"] = m["thread_id"]
+            messages.append(row)
+        return {"has_more": False, "messages": messages}
+
+    def _roots(self, chat, roots):
+        result = self.client.api("messages.PullMessagesByIdsRequest", {"messageIds": roots}) or {}
+        return {str(m["id"]): m for m in (result.get("messages") or {}).values()
+                if str(m.get("id")) in roots and self._visible(m, chat)
+                and str(m.get("rootId") or "0") in ("0", str(m["id"]))}
+
+    def thread_history(self, args):
+        target = str(args["thread_id"])
+        routes = self.routes.copy()
+        scope = {(c, r) for mid, (c, r) in routes.items() if r and target in (mid, r)}
+        if len(scope) != 1:
+            raise ValueError("only topics the signed-in person called the agent from can be read")
+        chat, root = scope.pop()
+        limit = max(1, min(50, int(args.get("limit") or 20)))
+        first = self._roots(chat, [root]).get(root)
+        if not first:
+            return self._page(chat, [])
+        rows = [self._decode(first, root)]
+        if limit == 1:
+            return self._page(chat, rows)
+        tid = str(first.get("threadId") or root)
+        result = self.client.api("thread.PullThreadsByIDsRequest", {
+            "threadIds": [tid], "lastMessageCount": limit - 1,
+        }) or {}
+        topic = (result.get("threads") or {}).get(tid) or {}
+        if not topic:
+            return self._page(chat, rows)
+        if (str(topic.get("channelId")) != chat or str(topic.get("rootMessageId")) != root
+                or str(topic.get("id")) != tid or topic.get("isVisible") is False):
+            raise ValueError("topic does not match the original chat")
+        group = (result.get("threadMessages") or {}).get(tid) or {}
+        recent = {}
+        for m in group.get("lastMessages") or []:
+            if (m.get("id") and str(m["id"]) != root and self._visible(m, chat)
+                    and str(m.get("rootId")) == root and str(m.get("threadId")) == tid):
+                recent[str(m["id"])] = m
+        ordered = sorted(recent.values(), key=lambda m: int(m.get("threadPosition") or 0))
+        rows.extend(self._decode(m, root) for m in ordered[-(limit-1):])
+        return self._page(chat, rows)
+
     def history(self, args):
-        chat, limit = args["chat_id"], int(args.get("limit") or 20)
-        if chat not in {c for c, _ in self.routes.values()}:
+        chat = args["chat_id"]
+        limit = max(1, min(50, int(args.get("limit") or 20)))
+        scopes = [r for c, r in self.routes.copy().values() if c == chat]
+        if not scopes:
             raise ValueError("only a chat the signed-in person called the agent from can be read")
-        last = int((self.client.get_chat_info(chat) or {}).get("lastMessagePosition") or 0)
+        info = self.client.get_chat_info(chat) or {}
+        last = int(info.get("lastMessagePosition") or 0)
+        if not last or info.get("chatMode") in (2, 3) or info.get("type") == 3:
+            # Thread groups have no ordinary positions. Never send an empty
+            # position request. List only roots linked to owner invocations.
+            roots = list(dict.fromkeys(r for r in reversed(scopes) if r))[:limit]
+            first = self._roots(chat, roots) if roots else {}
+            return self._page(chat, [self._decode(first[r], r) for r in roots if r in first])
         found = self.client.pull_history(chat, range(max(1, last - limit + 1), last + 1))
-        names = {u: self.client.get_user_name(u, chat) for u in {str(m["from_id"]) for m in found}}
-        return {"has_more": False, "messages": [{
-            "message_id": str(m["msg_id"]), "chat_id": chat, "msg_type": m["msg_type_name"].lower(),
-            "sender": {"id": str(m["from_id"]), "name": names[str(m["from_id"])]}, "content": m["content"],
-        } for m in reversed(found)]}
+        return self._page(chat, reversed(found))
 
     def action(self, name, args):
-        handler = {"message.reply": self.reply, "chat.messages": self.history}.get(name)
+        handler = {"message.reply": self.reply, "chat.messages": self.history,
+                   "thread.messages": self.thread_history}.get(name)
         if handler is None:
             raise ValueError(f"unsupported action: {name}")
         return handler(args)
@@ -132,9 +242,9 @@ class Connector:
 
 
 MANIFEST = {
-    "protocol_version": "0.2", "name": NAME, "version": "larkagentx-97ad48e", "capabilities": ["events", "actions"],
+    "protocol_version": "0.2", "name": NAME, "version": "larkagentx-97ad48e-topics.1", "capabilities": ["events", "actions"],
     "actions": {"message.reply": {"content": ["markdown"], "thread": True, "max_text_chars": MAX_CHARS}},
-    "queries": ["chat.messages"], "auth_schema": {}, "config_schema": {},
+    "queries": ["chat.messages", "thread.messages"], "auth_schema": {}, "config_schema": {},
 }
 
 

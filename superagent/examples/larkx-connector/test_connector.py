@@ -1,6 +1,6 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
-"""Offline: a fake client, and a stand-in for the one LarkAgentX class the connector reads."""
+"""Offline connector tests with a fake client and minimal message types."""
 import asyncio
 import io
 import json
@@ -45,8 +45,18 @@ def message(text, sender="1", at=None, **fields):
 
 class ConnectorTest(unittest.TestCase):
     def setUp(self):
-        fake = {"larkx": types.ModuleType("larkx"), "larkx.proto": types.ModuleType("larkx.proto"),
-                "larkx.proto.proto_pb2": types.SimpleNamespace(AtProperty=AtProperty)}
+        proto = types.ModuleType("larkx.proto")
+        proto.decoders = types.SimpleNamespace(
+            enum_to_int=int, MSG_TYPE_NAMES={4: "TEXT"},
+            decode_message_content=lambda typ, raw: (raw.decode(), {}),
+        )
+        anchor = types.SimpleNamespace(FromString=lambda raw: types.SimpleNamespace(href=raw.decode()))
+        fake = {
+            "larkx": types.ModuleType("larkx"), "larkx.proto": proto,
+            "larkx.proto.proto_pb2": types.SimpleNamespace(AtProperty=AtProperty),
+            "larkx.proto.gateway": types.SimpleNamespace(resolve_type=lambda name: anchor),
+            "google.protobuf.message": types.SimpleNamespace(DecodeError=ValueError),
+        }
         self.enterContext(mock.patch.dict(sys.modules, fake))
         self.out = io.StringIO()
         self.enterContext(mock.patch.object(connector, "OUT", self.out))
@@ -96,6 +106,109 @@ class ConnectorTest(unittest.TestCase):
         page = self.c.action("chat.messages", {"chat_id": "c1", "limit": 2})
         self.assertEqual([m["content"] for m in page["messages"]], ["line 3", "line 2"])
         self.assertEqual(page["messages"][0]["sender"], {"id": "2", "name": "user 2"})
+
+    def open_topic(self):
+        self.receive(message("/agent check", msg_id="call", anchor="conversation", root_id="root"))
+        self.client.get_chat_info = mock.Mock(return_value={"chatMode": 3, "lastThreadPosition": 33})
+        self.client.pull_history = mock.Mock(side_effect=AssertionError("no ordinary positions"))
+        self.root = self.item("root", -1)
+        self.thread = {"id": "conversation", "channelId": "c1", "rootMessageId": "root", "isVisible": True}
+        self.replies = [self.item("late", 8), self.item("early", 3), self.item("late", 8)]
+        self.client.api = mock.Mock(side_effect=self.read_api)
+
+    def item(self, key, position, **fields):
+        row = {"id": key, "fromId": "2", "chatId": "c1", "channelId": "c1", "type": 4, "content": key.encode(),
+               "threadId": "conversation", "threadPosition": position}
+        if position >= 0:
+            row["rootId"] = "root"
+        return {**row, **fields}
+
+    def read_api(self, method, args):
+        if method == "messages.PullMessagesByIdsRequest":
+            self.assertEqual(args, {"messageIds": ["root"]})
+            return {"messages": {"root": self.root}}
+        self.assertEqual(method, "thread.PullThreadsByIDsRequest")
+        self.assertEqual(args["threadIds"], ["conversation"])
+        self.assertLessEqual(args["lastMessageCount"], 49)
+        return {"threads": {"conversation": self.thread},
+                "threadMessages": {"conversation": {"lastMessages": self.replies}}}
+
+    def thread_ids(self, target="root", limit=20):
+        page = self.c.action("thread.messages", {"thread_id": target, "limit": limit})
+        return [m["message_id"] for m in page["messages"]]
+
+    def test_topic_chat_uses_called_roots_without_empty_positions(self):
+        self.open_topic()
+        self.receive(message("/agent again", msg_id="call2", anchor="conversation", root_id="root"))
+        page = self.c.action("chat.messages", {"chat_id": "c1"})
+        self.assertEqual([(m["message_id"], m["thread_id"]) for m in page["messages"]], [("root", "root")])
+        self.client.pull_history.assert_not_called()
+        self.client.api.assert_called_once()
+
+    def test_empty_chat_makes_no_position_request(self):
+        self.receive(message("/agent here"))
+        self.client.get_chat_info = mock.Mock(return_value={})
+        self.client.pull_history = mock.Mock(side_effect=AssertionError("empty positions"))
+        self.assertEqual(self.c.history({"chat_id": "c1"})["messages"], [])
+
+    def test_only_called_topics_can_be_read_and_restart_resets_scope(self):
+        self.open_topic()
+        with self.assertRaises(ValueError):
+            self.thread_ids("foreign")
+        with self.assertRaises(ValueError):
+            self.thread_ids("conversation")  # the public scope is the root or the call, never an arbitrary topic id
+        fresh = connector.Connector(self.client)
+        with self.assertRaises(ValueError):
+            fresh.action("thread.messages", {"thread_id": "root"})
+        self.client.api.assert_not_called()
+
+    def test_thread_keeps_root_and_recent_replies_in_order(self):
+        self.open_topic()
+        self.assertEqual(self.thread_ids(), ["root", "early", "late"])
+        self.assertEqual(self.thread_ids("call", 2), ["root", "late"])
+        self.assertEqual(self.thread_ids(limit=1), ["root"])
+        self.assertEqual(self.client.sent, [])
+
+    def test_thread_caps_overlong_response(self):
+        self.open_topic()
+        self.replies = [self.item(str(i), i) for i in range(70)]
+        self.assertEqual(self.thread_ids(limit=100), ["root"] + [str(i) for i in range(21, 70)])
+
+    def test_thread_excludes_foreign_hidden_and_removed_replies(self):
+        self.open_topic()
+        self.replies = [self.item("keep", 0)]
+        for i, fields in enumerate([{"channelId": "c2"}, {"chatId": "c2"}, {"rootId": "elsewhere"},
+                                    {"threadId": "other"}, {"isVisible": False}, {"isVisibleV2": False},
+                                    {"isNoTraceRemoved": True}]):
+            self.replies.append(self.item(f"drop{i}", i + 1, **fields))
+        self.assertEqual(self.thread_ids(), ["root", "keep"])
+
+    def test_foreign_or_hidden_root_is_not_expanded(self):
+        self.open_topic()
+        for change in ({"chatId": "c2"}, {"isVisible": False}, {"rootId": "another"}):
+            self.root = self.item("root", -1, **change)
+            self.assertEqual(self.thread_ids(), [])
+        self.assertTrue(all(call.args[0] == "messages.PullMessagesByIdsRequest"
+                            for call in self.client.api.call_args_list))
+
+    def test_mismatched_topic_rejected(self):
+        self.open_topic()
+        self.thread["channelId"] = "c2"
+        with self.assertRaises(ValueError):
+            self.thread_ids()
+
+    def test_rendered_order_and_labeled_links(self):
+        rich = {"innerText": "See PR 7", "anchorIds": ["a", "b"],
+                "elements": {"dictionary": {"a": {"property": b"https://example.org/pr/7"},
+                                             "b": {"property": b"file:///private"}}}}
+        msg = {"msg_type_name": "POST", "content_data": {"richText": rich}, "content": "7 See"}
+        self.assertEqual(self.c._text(msg), "See PR 7\nhttps://example.org/pr/7")
+        rich["innerText"] = "See https://example.org/pr/7说明"
+        self.assertEqual(self.c._text(msg), "See https://example.org/pr/7\n说明")
+
+    def test_history_does_not_add_delivery_actions(self):
+        self.assertEqual(set(connector.MANIFEST["queries"]), {"chat.messages", "thread.messages"})
+        self.assertEqual(set(connector.MANIFEST["actions"]), {"message.reply"})
 
 
 if __name__ == "__main__":
