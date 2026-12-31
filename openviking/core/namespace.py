@@ -225,14 +225,11 @@ def _resolve_buckets_uri(parts: list[str]) -> ResolvedNamespace:
 
 
 def is_item_bucket_namespace_uri(uri: str) -> bool:
-    """Return whether uri is under the shared or per-user UUID Item bucket namespace."""
-    try:
-        parts = uri_parts(uri)
-    except ValueError:
-        return False
-    if parts[:2] == ["buckets", "items"]:
-        return True
-    return len(parts) >= 4 and parts[:2] == ["buckets", "user"] and parts[3] == "items"
+    """Return whether uri belongs to the Item bucket kind."""
+    from openviking.core.buckets import classify_bucket_uri
+
+    ref = classify_bucket_uri(uri)
+    return ref is not None and ref.kind == "items"
 
 
 def _is_buckets_accessible(uri: str, ctx: RequestContext) -> bool:

@@ -10,12 +10,11 @@ from contextlib import contextmanager
 from dataclasses import replace
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Union
 
+from openviking.core.buckets import BucketUri, parse_bucket_uri
 from openviking.core.context import ContextLevel
 from openviking.core.item_search import (
-    ItemBucketUri,
     bucket_uris_from_root,
     item_bucket_root,
-    parse_item_bucket_uri,
 )
 from openviking.core.namespace import (
     BUCKET_ROOT_URIS,
@@ -368,7 +367,7 @@ class _AccessMixin:
                 valid.append(uri)
 
         remaining: List[str] = []
-        bucket_files: Dict[str, ItemBucketUri] = {}
+        bucket_files: Dict[str, BucketUri] = {}
         for uri in valid:
             if is_system_uri(uri):
                 result[uri] = next(
@@ -379,7 +378,7 @@ class _AccessMixin:
                     ),
                     None,
                 )
-            elif (bucket_ref := parse_item_bucket_uri(uri)) is not None:
+            elif (bucket_ref := parse_bucket_uri(uri)) is not None and bucket_ref.kind == "items":
                 # Bucket files have no ACL of their own; resolve them at the end
                 # through their current Item root declaration and ACL.
                 result[uri] = None
@@ -415,7 +414,7 @@ class _AccessMixin:
 
     async def _authorize_item_bucket_files(
         self,
-        bucket_files: Mapping[str, ItemBucketUri],
+        bucket_files: Mapping[str, BucketUri],
         ctx: RequestContext,
         result: Dict[str, AclLevel | None],
     ) -> None:
@@ -448,13 +447,18 @@ class _AccessMixin:
             await asyncio.gather(
                 *(
                     _resolve_item_root(item_uuid)
-                    for item_uuid in {ref.item_uuid for ref in bucket_files.values()}
+                    for item_uuid in {
+                        ref.bucket_id for ref in bucket_files.values() if ref.bucket_id is not None
+                    }
                 )
             )
         )
         validated: Dict[str, str] = {}
         for uri, ref in bucket_files.items():
-            record = resolved.get(ref.item_uuid)
+            item_uuid = ref.bucket_id
+            if item_uuid is None:
+                continue
+            record = resolved.get(item_uuid)
             if not record:
                 continue
             root_uri = record.get("uri")
@@ -463,13 +467,13 @@ class _AccessMixin:
                 not isinstance(root_uri, str)
                 or not isinstance(ids, list)
                 or not ids
-                or ids[0] != ref.item_uuid
+                or ids[0] != item_uuid
             ):
                 continue
-            expected_bucket_root = item_bucket_root(root_uri, ref.item_uuid)
+            expected_bucket_root = item_bucket_root(root_uri, item_uuid)
             if expected_bucket_root is None or expected_bucket_root != ref.bucket_root:
                 continue
-            if ref.kind == "shared":
+            if ref.scope == "shared":
                 if not root_uri.startswith("viking://resources/"):
                     continue
             else:
@@ -483,7 +487,7 @@ class _AccessMixin:
                     root_uri, ctx
                 ):
                     continue
-            if uri not in bucket_uris_from_root(record, ref.item_uuid):
+            if uri not in bucket_uris_from_root(record, item_uuid):
                 continue
             validated[uri] = root_uri
         if not validated:

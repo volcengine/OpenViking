@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from openviking.core.buckets import bucket_file_uri, bucket_root_uri, parse_bucket_uri
 from openviking.core.index_metadata import deserialize_index_metadata
 from openviking.core.item_search import (
     bucket_uris_description,
@@ -17,7 +18,6 @@ from openviking.core.item_search import (
     item_extra_info_from_root,
     original_bucket_uri,
     original_bucket_uri_from_root,
-    parse_item_bucket_uri,
 )
 from openviking.core.namespace import is_accessible, is_item_bucket_namespace_uri
 from openviking.parse.accessors.base import LocalResource, SourceType
@@ -66,23 +66,64 @@ def test_item_bucket_path_helpers_cover_shared_and_private_scopes():
     with pytest.raises(ValueError):
         item_bucket_file_uri("viking://resources/books/mathbook", "uuid-1", "C:notes.pdf")
 
-    shared = parse_item_bucket_uri("viking://buckets/items/uuid-1/mathbook.pdf")
+    shared = parse_bucket_uri("viking://buckets/items/uuid-1/mathbook.pdf")
     assert shared is not None
-    assert (shared.kind, shared.item_uuid, shared.relative_path) == (
+    assert (shared.kind, shared.scope, shared.bucket_id, shared.relative_path) == (
+        "items",
         "shared",
         "uuid-1",
         "mathbook.pdf",
     )
-    private = parse_item_bucket_uri("viking://buckets/user/alice/items/uuid-1/a/b.pdf")
+    private = parse_bucket_uri("viking://buckets/user/alice/items/uuid-1/a/b.pdf")
     assert private is not None
-    assert (private.kind, private.owner_user_id, private.relative_path) == (
+    assert (
+        private.kind,
+        private.scope,
+        private.owner_user_id,
+        private.bucket_id,
+        private.relative_path,
+    ) == ("items", "private", "alice", "uuid-1", "a/b.pdf")
+    assert parse_bucket_uri("viking://buckets/items") is None
+    assert parse_bucket_uri("viking://resources/books/mathbook") is None
+    assert parse_bucket_uri("viking://buckets/items/uuid-1/file?x") is None
+
+
+def test_generic_bucket_uri_parsing_covers_non_item_buckets():
+    temp = parse_bucket_uri("viking://buckets/temp/alice/2026/12/21/up-1/content")
+    assert temp is not None
+    assert (
+        temp.kind,
+        temp.scope,
+        temp.owner_user_id,
+        temp.bucket_id,
+        temp.bucket_root,
+        temp.relative_path,
+    ) == (
+        "temp",
         "private",
         "alice",
-        "a/b.pdf",
+        None,
+        "viking://buckets/temp/alice",
+        "2026/12/21/up-1/content",
     )
-    assert parse_item_bucket_uri("viking://buckets/items") is None
-    assert parse_item_bucket_uri("viking://resources/books/mathbook") is None
-    assert parse_item_bucket_uri("viking://buckets/items/uuid-1/file?x") is None
+
+    memory = parse_bucket_uri("viking://buckets/user/alice/memory/2026/12/21/a.png")
+    assert memory is not None
+    assert (
+        memory.kind,
+        memory.scope,
+        memory.owner_user_id,
+        memory.bucket_id,
+        memory.bucket_root,
+    ) == ("memory", "private", "alice", None, "viking://buckets/user/alice/memory")
+
+    assert bucket_root_uri("temp", owner_user_id="alice") == "viking://buckets/temp/alice"
+    assert bucket_root_uri("items", owner_user_id="alice", bucket_id="uuid-1") == (
+        "viking://buckets/user/alice/items/uuid-1"
+    )
+    assert bucket_file_uri("viking://buckets/user/alice/items/uuid-1", "a/b.pdf") == (
+        "viking://buckets/user/alice/items/uuid-1/a/b.pdf"
+    )
 
 
 def test_bucket_manifest_filters_invalid_entries_and_projects_extra_info():

@@ -14,12 +14,12 @@ from functools import lru_cache
 from typing import Any, Dict, List, Literal, Optional, Sequence, Union
 
 from openviking.concurrency import FILE_TASK_CONCURRENCY, bounded_map
+from openviking.core.buckets import parse_bucket_uri
 from openviking.core.context import ContextLevel
 from openviking.core.index_metadata import deserialize_index_metadata, extract_entry_metadata
 from openviking.core.item_search import (
     bucket_uris_from_root,
     item_bucket_root,
-    parse_item_bucket_uri,
 )
 from openviking.core.namespace import (
     is_hidden_by_actor_peer_view,
@@ -563,7 +563,8 @@ class _OpsMixin:
         Bucket files are not writable through the public filesystem API; callers
         must have already authorized the Item root and validated the exact URI.
         """
-        if parse_item_bucket_uri(uri) is None:
+        ref = parse_bucket_uri(uri)
+        if ref is None or ref.kind != "items":
             raise InvalidArgumentError(f"Not an Item bucket file URI: {uri}")
         real_ctx = self._ctx_or_default(ctx)
         path = self._uri_to_path(uri, ctx=real_ctx)
@@ -588,7 +589,8 @@ class _OpsMixin:
         ignore_missing: bool = True,
     ) -> None:
         """Internal trusted delete for one exact Item bucket file."""
-        if parse_item_bucket_uri(uri) is None:
+        ref = parse_bucket_uri(uri)
+        if ref is None or ref.kind != "items":
             raise InvalidArgumentError(f"Not an Item bucket file URI: {uri}")
         try:
             await self.remove_files(uri, recursive=False, ctx=ctx, lease_ref=lease_ref)
@@ -1127,17 +1129,23 @@ class _OpsMixin:
                     "An Item with a registered original must move to a resource directory"
                 )
             for uri in bucket_uris:
-                ref = parse_item_bucket_uri(uri)
-                if ref is None or ref.item_uuid != item_uuid or ref.bucket_root != expected_root:
+                ref = parse_bucket_uri(uri)
+                if (
+                    ref is None
+                    or ref.kind != "items"
+                    or ref.bucket_id != item_uuid
+                    or ref.bucket_root != expected_root
+                ):
                     raise InvalidArgumentError(
                         "Cannot move an Item with a registered original across shared/private "
                         "or owner scopes"
                     )
             if original_uri is not None:
-                ref = parse_item_bucket_uri(original_uri) if isinstance(original_uri, str) else None
+                ref = parse_bucket_uri(original_uri) if isinstance(original_uri, str) else None
                 if (
                     ref is None
-                    or ref.item_uuid != item_uuid
+                    or ref.kind != "items"
+                    or ref.bucket_id != item_uuid
                     or ref.bucket_root != expected_root
                     or original_uri not in bucket_uris
                 ):

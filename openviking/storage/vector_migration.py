@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
+from openviking.core.buckets import parse_bucket_uri
 from openviking.core.index_metadata import (
     FILE_INFO_KEY,
     FileInfo,
@@ -14,10 +15,7 @@ from openviking.core.index_metadata import (
     merge_index_metadata,
     read_record_metadata,
 )
-from openviking.core.item_search import (
-    item_bucket_root,
-    parse_item_bucket_uri,
-)
+from openviking.core.item_search import item_bucket_root
 from openviking.core.namespace import (
     context_type_for_uri,
     owner_fields_for_uri,
@@ -84,16 +82,22 @@ def _rewrite_item_bucket_manifest(
             if expected_root is None:
                 raise ValueError("Item with bucket files must move to a resource directory")
             for uri in bucket_uris:
-                ref = parse_item_bucket_uri(uri) if isinstance(uri, str) else None
-                if ref is None or ref.item_uuid != item_uuid or ref.bucket_root != expected_root:
+                ref = parse_bucket_uri(uri) if isinstance(uri, str) else None
+                if (
+                    ref is None
+                    or ref.kind != "items"
+                    or ref.bucket_id != item_uuid
+                    or ref.bucket_root != expected_root
+                ):
                     raise ValueError(
                         "Cannot move an Item with bucket files across shared/private or owner scopes"
                     )
             if original_uri is not None:
-                ref = parse_item_bucket_uri(original_uri) if isinstance(original_uri, str) else None
+                ref = parse_bucket_uri(original_uri) if isinstance(original_uri, str) else None
                 if (
                     ref is None
-                    or ref.item_uuid != item_uuid
+                    or ref.kind != "items"
+                    or ref.bucket_id != item_uuid
                     or ref.bucket_root != expected_root
                     or original_uri not in bucket_uris
                 ):
