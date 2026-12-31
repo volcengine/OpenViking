@@ -21,9 +21,13 @@ export function toFileSource(
   source: FilePreviewSource,
 ): FileSource | undefined {
   const { content, file, url, fileName } = source;
-  const step = isStep(fileName, file?.type);
-  if (step && typeof content === 'string') return undefined;
-  const fileType = step ? 'step' : source.fileType;
+  const explicitType = source.fileType?.trim();
+  const explicitLower = explicitType?.toLowerCase();
+  const inferredStep = !explicitLower && isStep(fileName, file?.type);
+  const isStepTarget =
+    inferredStep || explicitLower === 'step' || explicitLower === 'stp';
+  if (isStepTarget && typeof content === 'string') return undefined;
+  const fileType = explicitType || (inferredStep ? 'step' : undefined);
 
   if (typeof content === 'string') {
     return {

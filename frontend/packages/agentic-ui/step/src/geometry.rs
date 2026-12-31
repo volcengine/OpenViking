@@ -559,21 +559,40 @@ impl File {
                 let at = |t: f64| f.o + f.x * (r * t.cosh()) + f.y * (b * t.sinh());
                 let t0 = (f.local(p).1 / b).asinh();
                 let t1 = (f.local(q).1 / b).asinh();
-                if (at(t0) - p).norm() > tol || (at(t1) - q).norm() > tol {
+                let d0 = (at(t0) - p).norm();
+                let d1 = (at(t1) - q).norm();
+                if !d0.is_finite()
+                    || !d1.is_finite()
+                    || d0 > tol
+                    || d1 > tol
+                    || (t1 - t0).abs() < 1e-12
+                {
                     return Err(Invalid);
                 }
-                let n = ((t1 - t0).abs() / 0.04).ceil().max(4.) as usize;
-                if n > 1024 {
-                    return Err(Limit);
+                let n0 = ((t1 - t0).abs() / 0.25).ceil().clamp(4., 64.) as usize;
+                let mut stack = Vec::with_capacity(n0);
+                for i in (0..n0).rev() {
+                    let l = t0 + (t1 - t0) * (i as f64) / (n0 as f64);
+                    let r_t = t0 + (t1 - t0) * ((i + 1) as f64) / (n0 as f64);
+                    let x = if i == 0 { p } else { at(l) };
+                    let y = if i + 1 == n0 { q } else { at(r_t) };
+                    stack.push((l, r_t, x, y, 0u8));
                 }
-                for i in 0..n {
-                    let t = t0 + (t1 - t0) * (i as f64) / (n as f64);
-                    let dt = (t1 - t0) / n as f64;
-                    if (at(t + dt * 0.5) - (at(t) + at(t + dt)) * 0.5).norm() > tol {
+                while let Some((l, r_t, x, y, depth)) = stack.pop() {
+                    if depth > 14 || out.len() > 1024 {
                         return Err(Limit);
                     }
-                    if i > 0 {
-                        out.push(at(t))
+                    let m = (l + r_t) * 0.5;
+                    let z = at(m);
+                    let dev = (z - (x + y) * 0.5).norm();
+                    if !dev.is_finite() {
+                        return Err(Limit);
+                    }
+                    if dev > tol * 0.45 {
+                        stack.push((m, r_t, z, y, depth + 1));
+                        stack.push((l, m, x, z, depth + 1));
+                    } else if (x - *out.last().unwrap()).norm() > 1e-12 {
+                        out.push(x);
                     }
                 }
             }

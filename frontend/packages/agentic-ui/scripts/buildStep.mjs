@@ -1,5 +1,6 @@
-// Explicit source-host build. The default component and npm builds never
-// invoke Cargo or resolve the optional worker asset.
+// Build the embedded STEP Rust/WASM Web Worker into the tracked prebuilt
+// directory so downstream hosts (web-studio, commercial web, Electron) consume
+// it transparently through agentic-ui without requiring a Rust toolchain.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFileSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -9,9 +10,9 @@ import { buildModelWorker } from './buildModelWorker.mjs';
 
 const root = fileURLToPath(new URL('../step/', import.meta.url));
 const target = path.join(root, 'target');
-const web = path.join(target, 'web');
-const output = path.join(web, 'ov-cad.js');
-mkdirSync(web, { recursive: true });
+const prebuilt = path.join(root, 'prebuilt');
+const output = path.join(prebuilt, 'ov-cad.js');
+mkdirSync(prebuilt, { recursive: true });
 rmSync(output, { force: true });
 execFileSync(
   'cargo',
@@ -39,7 +40,7 @@ const module = new WebAssembly.Module(bytes);
 if (WebAssembly.Module.imports(module).length)
   throw new Error('Unexpected STEP host imports');
 const digest = createHash('sha256').update(bytes).digest('hex');
-await buildModelWorker(web, {
+await buildModelWorker(prebuilt, {
   entry: 'worker/step.ts',
   name: 'ov-cad',
   define: {
@@ -48,7 +49,7 @@ await buildModelWorker(web, {
   },
 });
 writeFileSync(
-  path.join(web, 'manifest.json'),
+  path.join(prebuilt, 'manifest.json'),
   JSON.stringify(
     {
       abi: 2,

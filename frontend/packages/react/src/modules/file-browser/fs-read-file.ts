@@ -1,5 +1,4 @@
 import {
-  getStepWorker,
   isStep,
   STEP_BYTES,
 } from '@openviking/agentic-ui/file-viewer/adapters/step';
@@ -68,7 +67,6 @@ export async function readFile(
       operations: { openParent },
       source: { fileName: name, path: uri },
     };
-    if (!getStepWorker()) return { tab: unsupported };
     try {
       const file = await client.request<Blob>({
         method: 'GET',

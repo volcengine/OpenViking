@@ -19,7 +19,7 @@ import type {
 import type { ModelLoadPhase } from "./model-loading";
 import type { ThreeDLoaderExtension } from "./types";
 
-import { getStepWorker, STEP_BYTES } from "../file-viewer/adapters/step";
+import { loadStepModelInWorker } from "./step-worker-client";
 const meshWorkerUrl = new URL("./assets/model-worker.js", import.meta.url).href;
 
 export const loadMeshModelInWorker = async (
@@ -51,11 +51,11 @@ export const loadMeshModelInWorker = async (
     (options.resources?.length ?? 0) > MODEL_LIMITS.textures * 8
   )
     throw modelLimitError();
-  const step = options.format === "step";
-  const workerUrl = step ? getStepWorker() : meshWorkerUrl;
-  if (!workerUrl) throw workerUnavailableError();
-  const cap = options.maxFileBytes ?? MODEL_LIMITS.fileBytes;
-  const maxFileBytes = step ? Math.min(STEP_BYTES, cap === false ? STEP_BYTES : cap) : cap;
+  if (options.format === "step") {
+    return loadStepModelInWorker(options);
+  }
+  const workerUrl = meshWorkerUrl;
+  const maxFileBytes = options.maxFileBytes ?? MODEL_LIMITS.fileBytes;
   const sourceBytes =
     typeof options.source === "string" ? 0 : options.source.size;
   if (
@@ -140,7 +140,7 @@ export const loadMeshModelInWorker = async (
       options.signal?.addEventListener("abort", abort, { once: true });
       const timer = setTimeout(
         () => reject(new Error("3D model parsing timed out.")),
-        step ? 45_000 : 120_000,
+        120_000,
       );
       const done = () => {
         clearTimeout(timer);
@@ -155,10 +155,10 @@ export const loadMeshModelInWorker = async (
         source,
         maxFileBytes,
         format: options.format,
-        resources: step ? [] : options.resources ?? [],
+        resources: options.resources ?? [],
         resourcePolicy: options.resourcePolicy ?? "allow-external",
         geometry: options.geometry ?? {},
-        workerLoaderUrl: step ? undefined : workerLoaderUrl,
+        workerLoaderUrl,
       } satisfies ModelWorkerRequest);
     });
   } finally {

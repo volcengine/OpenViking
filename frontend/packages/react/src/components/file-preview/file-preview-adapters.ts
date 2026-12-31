@@ -34,19 +34,19 @@ export type DirectoryLinkMode = 'resources' | 'anchors';
  * 图片是内容式 Adapter，音视频是引用式 Adapter；底座会按 Adapter 声明的读取
  * 方式自动转换 `source`，宿主只需给出内容、文件或链接，不用区分。
  *
- * 默认不打包 CAD 和 3D 引擎。只有显式启用的源码宿主能解析 STEP。
+ * STEP 3D 预览由 agentic-ui 内部预构建 Worker 懒加载提供，宿主零配置开箱即用。
  *
  * 本模块会静态引入底座，因此只能被懒加载的正文模块引用，不能进入包的顶层
  * 导入链，减少控制台首屏加载体积。
  *
- * The formats the component ships: text, documents, images and media. The image
- * adapter reads content while the media adapter reads a reference; the base
+ * The formats the component ships: text, documents, images, media and lazy STEP 3D.
+ * The image adapter reads content while the media adapter reads a reference; the base
  * converts `source` according to the adapter's declared mode, so the host only
- * supplies content, a file or a URL. Only opted-in source hosts provide the STEP engine.
- * The public build retains a download fallback. This module statically
- * imports the base, so only the lazily loaded body may reference it: the base
- * pulls in browser-only packages, and a top-level import would break server
- * rendering.
+ * supplies content, a file or a URL. STEP 3D preview is built in via agentic-ui's
+ * internal prebuilt worker and loaded lazily only when a STEP file is opened.
+ * This module statically imports the base, so only the lazily loaded body may
+ * reference it: the base pulls in browser-only packages, and a top-level import
+ * would break server rendering.
  */
 export function createFilePreviewAdapterList({
   onLinkClick,

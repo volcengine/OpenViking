@@ -24,7 +24,8 @@ const classifyError = (error: unknown) => {
     typeof error === "object" &&
     "downloadReason" in error &&
     (error.downloadReason === "3d-worker-unavailable" ||
-      error.downloadReason === "3d-security-limit")
+      error.downloadReason === "3d-security-limit" ||
+      error.downloadReason === "webgl-unavailable")
   )
     return error.downloadReason;
   const message = error instanceof Error ? error.message : String(error);

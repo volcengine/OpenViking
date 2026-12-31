@@ -12,6 +12,8 @@ import {
   type Object3D,
 } from "three";
 
+export const STEP_BYTES = 24 * 1024 * 1024;
+
 // 文件字节数不能代表解码后的规模；限制传输、CPU 分配和单次 GPU 上传。
 export const MODEL_LIMITS = {
   fileBytes: 80 * 1024 * 1024,

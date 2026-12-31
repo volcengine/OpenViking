@@ -949,3 +949,129 @@ ENDSEC;END-ISO-10303-21;",
         mesh_area(&mpch)
     );
 }
+
+#[test]
+fn pr_review_regressions_scale_invariant_closed_spline_and_adaptive_hyperbola() {
+    // 1) PR comment PRRT_kwDOQz3Mys7KwJEz:
+    //    Closed B-spline half-loop trim must produce identical geometry under
+    //    knot domain [0, 1] and tiny knot domain [0, 1e-5].
+    let half_loop_for = |span: f64| {
+        let k1 = 0.25 * span;
+        let k2 = 0.5 * span;
+        let k3 = 0.75 * span;
+        format!(
+            "{HEADER}
+#1=PRODUCT_DEFINITION('','',#2,#3);#2=PRODUCT_DEFINITION_FORMATION('','',#4);
+#3=PRODUCT_DEFINITION_CONTEXT('',#5,'design');#4=PRODUCT('tiny_bs','',$,(#6));
+#5=APPLICATION_CONTEXT('');#6=PRODUCT_CONTEXT('',#5,'');
+#7=PRODUCT_DEFINITION_SHAPE('','',#1);#8=SHAPE_DEFINITION_REPRESENTATION(#7,#9);
+#9=MANIFOLD_SURFACE_SHAPE_REPRESENTATION('',(#10),#11);
+#10=SHELL_BASED_SURFACE_MODEL('',(#12));
+{UNITS_MM_RAD}
+#12=OPEN_SHELL('',(#30));
+#20=CARTESIAN_POINT('',(0.,0.,0.));#21=DIRECTION('',(0.,0.,1.));#22=DIRECTION('',(1.,0.,0.));
+#25=AXIS2_PLACEMENT_3D('',#20,#21,#22);#26=PLANE('',#25);
+#40=CARTESIAN_POINT('',(1.,-1.,0.));#41=CARTESIAN_POINT('',(1.,1.,0.));
+#42=CARTESIAN_POINT('',(-1.,1.,0.));#43=CARTESIAN_POINT('',(-1.,-1.,0.));
+#44=B_SPLINE_CURVE_WITH_KNOTS('',1,(#40,#41,#42,#43,#40),.UNSPECIFIED.,.T.,.F.,(2,1,1,1,2),(0.,{k1:.12},{k2:.12},{k3:.12},{span:.12}),.UNSPECIFIED.);
+#45=TRIMMED_CURVE('',#44,(PARAMETER_VALUE(0.)),(PARAMETER_VALUE({k2:.12})),.T.,.PARAMETER.);
+#46=POLYLINE('',(#42,#40));
+#31=VERTEX_POINT('',#40);#32=VERTEX_POINT('',#42);
+#33=EDGE_CURVE('',#31,#32,#45,.T.);#34=EDGE_CURVE('',#32,#31,#46,.T.);
+#35=ORIENTED_EDGE('',*,*,#33,.T.);#36=ORIENTED_EDGE('',*,*,#34,.T.);
+#37=EDGE_LOOP('',(#35,#36));#38=FACE_OUTER_BOUND('',#37,.T.);
+#30=ADVANCED_FACE('',(#38),#26,.T.);
+ENDSEC;END-ISO-10303-21;"
+        )
+    };
+    let m_unit = parse(half_loop_for(1.0).as_bytes()).unwrap();
+    let m_tiny = parse(half_loop_for(1e-5).as_bytes()).unwrap();
+    let area_unit = mesh_area(&m_unit);
+    let area_tiny = mesh_area(&m_tiny);
+    // Half of 2x2 square = triangle area 2.0; both domains must match identically.
+    assert!(
+        (area_unit - 2.0).abs() < 1e-2 && (area_tiny - area_unit).abs() < 1e-6,
+        "unit={area_unit}, tiny={area_tiny}"
+    );
+    let min_x = |m: &ov_step_preview::Mesh| {
+        m.positions
+            .iter()
+            .map(|p| p[0] as f64)
+            .fold(f64::INFINITY, f64::min)
+    };
+    assert!((min_x(&m_tiny) - min_x(&m_unit)).abs() < 1e-5);
+
+    // Closed B-spline full-period parameter span with non-coincident endpoints must fail Invalid.
+    let bad_full = half_loop_for(1.0).replace(
+        "PARAMETER_VALUE(0.500000000000)",
+        "PARAMETER_VALUE(1.000000000000),#42",
+    );
+    assert_eq!(parse(bad_full.as_bytes()).err(), Some(Error::Invalid));
+
+    // Tiny-domain [0, 1e-5] closed B_SPLINE_SURFACE half-period RECTANGULAR_TRIMMED_SURFACE:
+    // Half of perimeter 8 * height 5 = area 20 (must NOT treat 5e-6 as full period 1e-5!).
+    let tiny_surf = format!(
+        "{HEADER}
+#1=PRODUCT_DEFINITION('','',#2,#3);#2=PRODUCT_DEFINITION_FORMATION('','',#4);
+#3=PRODUCT_DEFINITION_CONTEXT('',#5,'design');#4=PRODUCT('tsurf','',$,(#6));
+#5=APPLICATION_CONTEXT('');#6=PRODUCT_CONTEXT('',#5,'');
+#7=PRODUCT_DEFINITION_SHAPE('','',#1);#8=SHAPE_DEFINITION_REPRESENTATION(#7,#9);
+#9=GEOMETRICALLY_BOUNDED_SURFACE_SHAPE_REPRESENTATION('',(#40),#11);
+{UNITS_MM_RAD}
+#20=CARTESIAN_POINT('',(1.,-1.,0.));#21=CARTESIAN_POINT('',(1.,-1.,5.));
+#22=CARTESIAN_POINT('',(1.,1.,0.));#23=CARTESIAN_POINT('',(1.,1.,5.));
+#24=CARTESIAN_POINT('',(-1.,1.,0.));#25=CARTESIAN_POINT('',(-1.,1.,5.));
+#26=CARTESIAN_POINT('',(-1.,-1.,0.));#27=CARTESIAN_POINT('',(-1.,-1.,5.));
+#30=B_SPLINE_SURFACE_WITH_KNOTS('',1,1,((#20,#21),(#22,#23),(#24,#25),(#26,#27),(#20,#21)),.UNSPECIFIED.,.T.,.F.,.F.,(2,1,1,1,2),(2,2),(0.,0.0000025,0.000005,0.0000075,0.00001),(0.,5.),.UNSPECIFIED.);
+#40=RECTANGULAR_TRIMMED_SURFACE('',#30,0.,0.000005,0.,5.,.T.,.T.);
+ENDSEC;END-ISO-10303-21;"
+    );
+    let mts = parse(tiny_surf.as_bytes()).unwrap();
+    assert!(
+        (mesh_area(&mts) - 20.0).abs() < 0.2,
+        "expected half closed spline surface area 20, got {}",
+        mesh_area(&mts)
+    );
+
+    // 2) PR comment PRRT_kwDOQz3Mys7KwJE6:
+    //    Large-scale HYPERBOLA (semi-axes r=200, b=100, t in [0, 1]) must adaptively subdivide
+    //    within the 1024-segment budget instead of failing Limit after fixed step check.
+    let x1 = 200. * 1.0f64.cosh();
+    let y1 = 100. * 1.0f64.sinh();
+    let big_hyp = format!(
+        "{HEADER}
+#1=PRODUCT_DEFINITION('','',#2,#3);#2=PRODUCT_DEFINITION_FORMATION('','',#4);
+#3=PRODUCT_DEFINITION_CONTEXT('',#5,'design');#4=PRODUCT('hyp','',$,(#6));
+#5=APPLICATION_CONTEXT('');#6=PRODUCT_CONTEXT('',#5,'');
+#7=PRODUCT_DEFINITION_SHAPE('','',#1);#8=SHAPE_DEFINITION_REPRESENTATION(#7,#9);
+#9=MANIFOLD_SURFACE_SHAPE_REPRESENTATION('',(#10),#11);
+#10=SHELL_BASED_SURFACE_MODEL('',(#12));
+{UNITS_MM_RAD}
+#12=OPEN_SHELL('',(#30));
+#20=CARTESIAN_POINT('',(0.,0.,0.));#21=DIRECTION('',(0.,0.,1.));#22=DIRECTION('',(1.,0.,0.));
+#25=AXIS2_PLACEMENT_3D('',#20,#21,#22);#26=PLANE('',#25);
+#27=HYPERBOLA('',#25,200.,100.);
+#40=CARTESIAN_POINT('',(200.,0.,0.));
+#41=CARTESIAN_POINT('',({x1:.12},{y1:.12},0.));
+#42=CARTESIAN_POINT('',(200.,{y1:.12},0.));
+#43=POLYLINE('',(#41,#42,#40));
+#31=VERTEX_POINT('',#40);#32=VERTEX_POINT('',#41);
+#33=EDGE_CURVE('',#31,#32,#27,.T.);#34=EDGE_CURVE('',#32,#31,#43,.T.);
+#35=ORIENTED_EDGE('',*,*,#33,.T.);#36=ORIENTED_EDGE('',*,*,#34,.T.);
+#37=EDGE_LOOP('',(#35,#36));#38=FACE_OUTER_BOUND('',#37,.T.);
+#30=ADVANCED_FACE('',(#38),#26,.T.);
+ENDSEC;END-ISO-10303-21;"
+    );
+    let mhyp = parse(big_hyp.as_bytes()).unwrap();
+    // Exact area between hyperbola x=200*cosh(t), y=100*sinh(t) (t in [0,1]) and x=200, y=y1:
+    // Integral_0^1 (200*cosh(t) - 200) * 100*cosh(t) dt = 10000 * (t + sinh(2t)/2) - 20000*sinh(t)
+    //Wait: polygon goes (200,0) -> hyperbola -> (x1,y1) -> (200,y1) -> (200,0), area =
+    // integral_0^y1 (x(y) - 200) dy = 200*100 * integral_0^1 (cosh^2(t) - cosh(t)) dt
+    // = 20000 * (0.5*1 + 0.25*sinh(2) - sinh(1)).
+    let expected_hyp = 20000. * (0.5 + 0.25 * 2.0f64.sinh() - 1.0f64.sinh());
+    assert!(
+        (mesh_area(&mhyp) / expected_hyp - 1.).abs() < 0.01,
+        "expected large hyperbola area {expected_hyp:.2}, got {:.2}",
+        mesh_area(&mhyp)
+    );
+}

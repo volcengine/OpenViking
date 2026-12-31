@@ -1,13 +1,20 @@
 # STEP part and assembly preview
 
-This is an opt-in source build of the Agentic UI viewer. The Cargo workspace is
-local to this directory and has no third-party crates. Nothing is published to
-crates.io or npm. The normal React build does not import this entry.
+This is the internal Rust/WASM STEP preview kernel of Agentic UI. The Cargo
+workspace is local to this directory and has no third-party crates. Nothing is
+published to crates.io or as a standalone npm package.
+
+The compiled single-file worker (`prebuilt/ov-cad.js`, with embedded WASM) and
+its digest manifest (`prebuilt/manifest.json`) are committed in this directory
+so downstream hosts (`@openviking/react`, `web-studio`, commercial builds)
+consume STEP preview transparently without requiring a Rust toolchain or any
+explicit registration call.
 
 ## Build and verify
 
-Use the frontend workspace's locked dependencies, a recent stable Rust toolchain
-(1.88 or newer) and its wasm32-unknown-unknown target. In this directory:
+When modifying Rust sources under `step/src/`, use the frontend workspace's
+locked dependencies, a recent stable Rust toolchain (1.88 or newer) and its
+`wasm32-unknown-unknown` target:
 
 ```sh
 cargo test --locked -j 2 -- --test-threads=2
@@ -15,24 +22,16 @@ cargo clippy --locked --all-targets -- -D warnings
 cargo run --locked -j 2 --example inspect -- /path/to/part.step
 ```
 
-In the parent agentic-ui directory run `npm run build` for the full source
-viewer's assets and `npm run test:step` to compile and exercise the actual
-single-file worker. Use `npm run build:step` for just the STEP build. The build
-emits a classic worker with embedded WASM and a manifest under target/web.
-Do not commit these artifacts. The host must bundle the URL as an asset,
-preserve the generated worker bytes and serve it from a trusted location.
-Check the manifest against the delivered worker, including clean and cached
-builds. The module checks its embedded payload before instantiation.
+In the parent `agentic-ui` directory run `npm run build:step` to rebuild and
+refresh `step/prebuilt/ov-cad.js` and `step/prebuilt/manifest.json`, and
+`npm run test:step` to exercise the single-file worker and viewer upload tests.
+The worker verifies its embedded WASM payload digest before instantiation.
 
-In a browser application built from this workspace, import `enableStepPreview`
-from this directory's `enable.ts` and call it once before mounting FileViewer
-or FilePreview. The host must resolve the same source instance of Agentic UI
-for registration and rendering. Include the host's usual theme and Arco
-styles. Importing a copy alongside a prebuilt npm library will not enable
-STEP inside the library. Do not pass data-controlled script URLs.
+Downstream hosts do not import anything from `step/` directly: `FileViewer` and
+`FilePreview` route `.step`/`.stp` files to the built-in STEP adapter lazily
+(unless the caller explicitly overrides `fileType`, such as `fileType: 'text'`).
 Use a secure context with WebAssembly, Web Workers, Web Crypto and WebGL.
 Check worker loading and the content security policy in the actual host.
-The byte check alone does not authenticate executable code.
 
 ### Inspect a local corpus
 
@@ -138,13 +137,11 @@ licensing, attribution and host packaging before distribution or reuse.
 
 ## Host example
 
-For an application entry under `frontend/src` that uses the source build:
+Hosts render STEP files through `FilePreview` (or `FileViewer`) directly with no
+extra setup or STEP-specific import:
 
 ```tsx
-import { enableStepPreview } from '../packages/agentic-ui/step/enable';
-import { FilePreview } from '../packages/react/src/components/file-preview';
-
-enableStepPreview();
+import { FilePreview } from '@openviking/react/components/file-preview';
 
 export function Part({ file }: { file: File }) {
   const source = { fileName: file.name, file };

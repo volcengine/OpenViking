@@ -1,6 +1,7 @@
 // Offline diagnostics. No CAD kernel, on-disk cache, or preview-time integration.
 import { createHash } from 'node:crypto';
 import {
+  existsSync,
   readFileSync,
   readSync,
   openSync,
@@ -39,16 +40,25 @@ function check(ok, message) {
   if (!ok) throw new Error(message);
 }
 export function loadKernel() {
-  const manifest = JSON.parse(read('./target/web/manifest.json'));
-  const wasm = read(
-    './target/wasm32-unknown-unknown/release/ov_step_preview.wasm',
-  );
+  const manifest = JSON.parse(read('./prebuilt/manifest.json'));
+  const worker = read('./prebuilt/ov-cad.js');
   check(
-    manifest.abi === 2 &&
-      hash(wasm) === manifest.wasmSha256 &&
-      hash(read('./target/web/ov-cad.js')) === manifest.workerSha256,
-    'Mismatched build artifacts',
+    manifest.abi === 2 && hash(worker) === manifest.workerSha256,
+    'Mismatched prebuilt STEP worker artifact',
   );
+  const targetWasm = new URL(
+    './target/wasm32-unknown-unknown/release/ov_step_preview.wasm',
+    import.meta.url,
+  );
+  let wasm;
+  if (existsSync(targetWasm)) {
+    wasm = readFileSync(targetWasm);
+  } else {
+    const match = /"(AGFzbQ[A-Za-z0-9+/=]+)"/.exec(worker.toString('utf8'));
+    check(Boolean(match), 'Missing embedded WASM payload in prebuilt worker');
+    wasm = Buffer.from(match[1], 'base64');
+  }
+  check(hash(wasm) === manifest.wasmSha256, 'Mismatched WASM digest');
   const kernel = new WebAssembly.Module(wasm);
   builds.set(kernel, manifest.wasmSha256);
   return kernel;

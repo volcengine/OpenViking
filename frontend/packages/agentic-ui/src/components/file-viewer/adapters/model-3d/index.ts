@@ -10,7 +10,7 @@ import {
   MIB,
   type AdapterFileSizeOptions,
 } from "../../core/gate";
-import { getStepWorker, isStep, STEP_BYTES } from "../step";
+import { isStep, STEP_BYTES } from "../step";
 import { defineAdapter } from "../../core/defineAdapter";
 import { isStepHeader, sniff3D } from "./sniff";
 
@@ -57,7 +57,6 @@ export const model3d = defineAdapter<Model3DAdapterOptions, Prepared3DModel>(
       assess: async (content, ctx) => {
         const step = isStep(ctx.fileName, ctx.mimeType) || /^ste?p$/.test(ctx.fileType);
         if (!step) return fileSizePolicy.assess(content, ctx);
-        if (!getStepWorker()) return { mode: "download", reason: "unsupported" };
         const { hardBytes, softBytes } = fileSizePolicy.resolve(ctx);
         const hard = typeof hardBytes === "number" ? Math.min(hardBytes, STEP_BYTES) : STEP_BYTES;
         if (ctx.size !== undefined && ctx.size > hard)
@@ -110,7 +109,7 @@ export const model3d = defineAdapter<Model3DAdapterOptions, Prepared3DModel>(
 
         const format = detectFormat(head, meta.fileName);
         if ((format === "step" || isStep(meta.fileName, meta.mimeType)) &&
-          (format !== "step" || !getStepWorker() || blob.size > STEP_BYTES ||
+          (format !== "step" || blob.size > STEP_BYTES ||
            !isStepHeader(head))) {
           throw Object.assign(new Error("Invalid STEP source"), {
             downloadReason: "corrupt-or-unsupported-3d",

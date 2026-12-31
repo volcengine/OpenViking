@@ -29,7 +29,7 @@ test('each published stylesheet is compiled CSS with scoped editor nodes', () =>
       name,
     );
     assert.ok(style.trim().length && !invalid.test(style), name);
-    assert.ok(!/ark-agentic-file-viewer-(?:cad|3d)\b/.test(style), name);
+    assert.ok(!/ark-agentic-file-viewer-cad\b/.test(style), name);
     assert.ok(
       (style.match(/--ov-ui-tour-shadow-default\s*:/g) ?? []).length <= 1,
       name,
@@ -82,9 +82,24 @@ test('activation is self-contained and chat does not bundle the document viewer'
       .includes('ark-agentic-file-viewer-pdf'),
   );
   assert.ok(
+    !css
+      .get('modules/console/style.css')
+      .includes('ark-agentic-file-viewer-3d'),
+  );
+  assert.ok(
     css
       .get('components/file-preview/style.css')
       .includes('ark-agentic-file-viewer-pdf'),
+  );
+  assert.ok(
+    css
+      .get('components/file-preview/style.css')
+      .includes('ark-agentic-file-viewer-3d'),
+  );
+  assert.ok(
+    css
+      .get('modules/file-browser/style.css')
+      .includes('ark-agentic-file-viewer-3d'),
   );
 });
 

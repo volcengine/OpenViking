@@ -1,8 +1,8 @@
 import { build, type Kernel } from './step-mesh';
-import { STEP_BYTES } from '../../file-viewer/adapters/step';
 import { prepareModel } from '../model-geometry';
 import {
   modelLimitError,
+  STEP_BYTES,
   validateModel,
   workerUnavailableError,
 } from '../model-limits';

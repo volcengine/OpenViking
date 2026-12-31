@@ -42,9 +42,17 @@ export const text = defineAdapter<TextAdapterOptions>((options = {}) => {
     };
     return {
       assess: async (content, ctx) => {
-        if (isStep(ctx.fileName, ctx.mimeType)) return { mode: "download", reason: "unsupported" };
+        const explicitText =
+          content.source.fileType?.trim().toLowerCase() === "text";
+        if (!explicitText && isStep(ctx.fileName, ctx.mimeType)) {
+          return { mode: "download", reason: "unsupported" };
+        }
         const admission = await fileSizePolicy.assess(content, ctx);
-        if (admission.mode !== "download" && !ctx.fileName?.split("/").pop()?.includes(".")) {
+        if (
+          !explicitText &&
+          admission.mode !== "download" &&
+          !ctx.fileName?.split("/").pop()?.includes(".")
+        ) {
           const head = admission.mode === "full"
             ? await (await content.getBlob()).slice(0, 512).arrayBuffer()
             : await content.getHeadBytes(512);

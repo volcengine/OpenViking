@@ -343,13 +343,20 @@ fn sample_trimmed_curve(
                 let span = if let (Some(t1), Some(t2)) = (par1, par2) {
                     let delta = (t2 - t1).abs();
                     let raw_span = c.raw_span();
-                    if delta < 1e-12 {
+                    if !raw_span.is_finite() || raw_span <= 0. {
                         return Err(Invalid);
                     }
-                    if delta > raw_span + 1e-4 {
+                    let norm_delta = delta / raw_span;
+                    if norm_delta < 1e-12 {
+                        return Err(Invalid);
+                    }
+                    if norm_delta > 1.0 + 1e-4 {
                         return Err(Unsupported);
                     }
-                    if (delta - raw_span).abs() <= 1e-4 {
+                    if (norm_delta - 1.0).abs() <= 1e-4 {
+                        if (p1 - p2).norm() > tol {
+                            return Err(Invalid);
+                        }
                         1.0
                     } else {
                         let s = ((u2 - u1) * sign).rem_euclid(1.0);

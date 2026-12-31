@@ -363,21 +363,24 @@ pub fn sample_offset_curve_3d_trimmed(
     let (a, b) = if let Some(per) = curve.period() {
         let sign = if same { 1. } else { -1. };
         let span = if let (Some(r1), Some(r2), Some(rper)) = (par1, par2, curve.raw_period(angle)) {
-            let delta = (r2 - r1).abs();
-            if delta < 1e-12 {
+            if !rper.is_finite() || rper <= 0. {
                 return Err(Invalid);
             }
-            if delta > rper + 1e-4 {
+            let norm = (r2 - r1).abs() / rper;
+            if norm < 1e-12 {
+                return Err(Invalid);
+            }
+            if norm > 1.0 + 1e-4 {
                 return Err(Unsupported);
             }
-            if (delta - rper).abs() <= 1e-4 {
+            if (norm - 1.0).abs() <= 1e-4 {
                 if (p - q).norm() > tol {
                     return Err(Invalid);
                 }
                 per
             } else {
                 let s = ((t1_raw - t0) * sign).rem_euclid(per);
-                if s < 1e-12 {
+                if s < 1e-12 * per {
                     return Err(Invalid);
                 }
                 s
@@ -386,7 +389,7 @@ pub fn sample_offset_curve_3d_trimmed(
             per
         } else {
             let s = ((t1_raw - t0) * sign).rem_euclid(per);
-            if s < 1e-12 {
+            if s < 1e-12 * per {
                 return Err(Invalid);
             }
             s
@@ -1042,7 +1045,13 @@ impl Chart {
                 // ISO 10303-42: (name, basis_surface, u1, u2, v1, v2, usense, vsense)
                 let a = f.args(k, "RECTANGULAR_TRIMMED_SURFACE", 8)?;
                 let (u1, u2, v1, v2) = (number(a[2])?, number(a[3])?, number(a[4])?, number(a[5])?);
-                if (u2 - u1).abs() < 1e-12 || (v2 - v1).abs() < 1e-12 {
+                if !u1.is_finite()
+                    || !u2.is_finite()
+                    || !v1.is_finite()
+                    || !v2.is_finite()
+                    || u1 == u2
+                    || v1 == v2
+                {
                     return Err(Invalid);
                 }
                 let usense = flag(a[6])?;
@@ -1810,15 +1819,22 @@ fn convert_domain_pair(
         let sign = if sense { 1. } else { -1. };
         let raw_diff = (raw2 - raw1).abs();
         if let Some(rper) = raw_period {
-            if raw_diff > rper + 1e-4 {
+            if !rper.is_finite() || rper <= 0. {
+                return Err(Invalid);
+            }
+            let norm = raw_diff / rper;
+            if norm < 1e-12 {
+                return Err(Invalid);
+            }
+            if norm > 1.0 + 1e-4 {
                 return Err(Unsupported);
             }
-            if (raw_diff - rper).abs() <= 1e-4 {
+            if (norm - 1.0).abs() <= 1e-4 {
                 return Ok((a, a + sign * per));
             }
         }
         let span = ((b - a) * sign).rem_euclid(per);
-        if span < 1e-9 {
+        if span < 1e-9 * per {
             return Err(Invalid);
         }
         Ok((a, a + sign * span))

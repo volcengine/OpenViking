@@ -29,6 +29,7 @@
     "./error-card": "./src/components/error-card/index.ts",
     "./file-viewer": "./src/components/file-viewer/index.ts",
     "./file-viewer/style/common.less": "./src/components/file-viewer/style/common.less",
+    "./file-viewer/style/adapters/model-3d/model-3d-viewer.less": "./src/components/file-viewer/style/adapters/model-3d/model-3d-viewer.less",
     "./file-viewer/style/markdown.less": "./src/components/file-viewer/style/markdown.less",
     "./file-viewer/style/diff.less": "./src/components/file-viewer/style/diff.less",
     "./file-viewer/core": "./src/components/file-viewer/core/public.ts",

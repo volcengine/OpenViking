@@ -7,7 +7,7 @@ const source = readFileSync(
   new URL('./cylinder.step', import.meta.url),
   'utf8',
 );
-const entry = new URL('../target/web/ov-cad.js', import.meta.url);
+const entry = new URL('../prebuilt/ov-cad.js', import.meta.url);
 
 // Exercise the exact single-file worker and the structured clone transfer,
 // including its inlined WASM. No server, network or browser globals required.
