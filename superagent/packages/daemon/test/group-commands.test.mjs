@@ -28,6 +28,32 @@ it('sends the same status card and text in a group and a direct chat', async () 
   assert.match(JSON.stringify(group.card), /model-a/);
 });
 
+it('rejects /runtime in groups without probing installed runtimes but still probes in direct chat', async () => {
+  let probes = 0;
+  const query = (line, chatType, owner) => PersonalAgentDaemon.prototype.runCommand.call({
+    ...daemon,
+    connectors: { isOwner: () => owner },
+    agentRuntime: { snapshot: async () => ({ ...snapshot, models: [{ id: snapshot.model }] }) },
+    routerSaved: () => ({}),
+    async runtimesAvailableHere() {
+      probes += 1;
+      return { codex: { available: false } };
+    },
+  }, parseCommand(line), { chatType, senderType: 'user' }, null, line);
+
+  for (const [line, owner] of [['/runtime', false], ['/runtime', true], ['/runtime codex', true]]) {
+    const refused = await query(line, 'group', owner);
+    assert.equal(refused.ok, false);
+    assert.match(refused.text, /私聊/);
+  }
+  assert.equal(probes, 0);
+
+  const direct = await query('/runtime', 'p2p', true);
+  assert.equal(direct.ok, true);
+  assert.equal(probes, 1);
+  assert.doesNotMatch(direct.text, /codex/);
+});
+
 it('removes /workers from both command menus', async () => {
   for (const chatType of ['group', 'p2p']) {
     assert.equal(parseCommand('/workers').name, null);

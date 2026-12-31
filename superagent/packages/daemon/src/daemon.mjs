@@ -820,7 +820,7 @@ export class PersonalAgentDaemon {
       const denied = changesRuntime && !owner;
       const workerOverview = command.name === 'worker' && !command.arg && owner && event.chatType === 'p2p'
         && this.tasks && this.workerSettings;
-      const availability = (command.name === 'runtime' && !denied) || workerOverview
+      const availability = (command.name === 'runtime' && !publicView && !denied) || workerOverview
         ? await this.runtimesAvailableHere() : null;
       outcome = denied
         ? { ok: false, text: '只有已认证的 owner 可以重置会话或修改 Runtime、模型和推理档位。' }
