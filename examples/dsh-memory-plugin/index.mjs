@@ -11,6 +11,7 @@ import {
   isOvWriteTool,
 } from "./policy.mjs";
 import { runStage } from "./shared/flow/index.mjs";
+import { pruneRetainedProfile, replaceResumedProfile } from "./resume-profile.mjs";
 import { mountOpenVikingSkills } from "./skills.mjs";
 import { createUriGuards } from "./uri-guard.mjs";
 
@@ -149,7 +150,7 @@ export function apply(ctx, input = {}) {
   // Called synchronously from the listeners: the flow's session lock keeps
   // calls for one session in the order they were made.
   const inFlight = new Map();
-  const run = (event, session, extra = {}) => {
+  const run = (event, session, extra = {}, outcome) => {
     const mode = policyFor(session);
     if (mode === "off") return Promise.resolve({});
     if (mode === "read-only" && WRITE_EVENTS.has(event)) return Promise.resolve({});
@@ -160,7 +161,7 @@ export function apply(ctx, input = {}) {
       ? { ...baseCfg, autoCapture: false, syncTurns: false }
       : baseCfg;
     const payload = { session_id: session?.id, cwd, subagent: session?.header?.origin === "subagent", ...extra };
-    const pending = runStage(host, event, payload, { cfg: effectiveCfg }).catch(error => {
+    const pending = runStage(host, event, payload, { cfg: effectiveCfg, outcome }).catch(error => {
       log(`${event} ${error instanceof Error ? error.message : String(error)}`);
       return {};
     });
@@ -176,6 +177,7 @@ export function apply(ctx, input = {}) {
   // DSH 0.1.5 and earlier emit `agent/created` without `source`.
   let unsupported = false;
   const started = new WeakSet();
+  const retainedProfiles = new WeakMap();
   // The listener must resolve to undefined: any other value bails the serial
   // dispatch and skips the listeners registered after this one. AgentLoop holds
   // queued input until it settles.
@@ -192,10 +194,12 @@ export function apply(ctx, input = {}) {
     agent.ctx.effect(() => () => end(agent.session), "openvikingMemory.endSession()");
     if (policyFor(agent.session) === "off") return undefined;
     await untilAborted((async () => {
-      const output = await run("agent/created", agent.session, { resumed: source, idle: agent.status === "idle" });
-      const message = host.emit("agent/created", output);
-      if (message && !signal?.aborted && agent.status === "idle" && policyFor(agent.session) !== "off") {
-        agent.inject(message);
+      const outcome = {};
+      const output = await run("agent/created", agent.session, { resumed: source, idle: agent.status === "idle" }, outcome);
+      const message = host.emit("agent/created", output, { resumed: source });
+      if (!signal?.aborted && agent.status === "idle" && policyFor(agent.session) !== "off") {
+        if (outcome.retainedProfileHash) retainedProfiles.set(agent, outcome.retainedProfileHash);
+        if (message) agent.inject(message);
       }
     })(), signal);
     return undefined;
@@ -210,15 +214,23 @@ export function apply(ctx, input = {}) {
       const cleaned = decision.messages.filter(m => !isOvInjectedMessage(m));
       return cleaned.length !== decision.messages.length ? { ...decision, messages: cleaned } : decision;
     }
+    const canDeliver = () => !signal.aborted && policyFor(agent.session) !== "off";
     const prompt = promptText(decision.messages);
-    if (!prompt) return decision;
-    const output = await run("agent/pre-step", agent.session, { prompt, agent, signal });
-    const message = host.emit("agent/pre-step", output);
+    const output = prompt ? await run("agent/pre-step", agent.session, { prompt, agent, signal }) : {};
+    let messages = decision.messages;
+    const retainedHash = retainedProfiles.get(agent);
+    if (retainedHash && canDeliver() && await pruneRetainedProfile(agent.session, retainedHash, canDeliver, log)) {
+      retainedProfiles.delete(agent);
+    }
+    if (canDeliver()) messages = await replaceResumedProfile(agent.session, messages, canDeliver, log);
+    if (policyFor(agent.session) === "off") {
+      return { ...decision, messages: messages.filter(m => !isOvInjectedMessage(m)) };
+    }
+    const message = !signal.aborted && host.emit("agent/pre-step", output);
     // Keep the rest of the decision: goal-round-driver marks its entries with
     // `startsRequestSeries`, and rebuilding the object would drop that flag.
-    return message && !signal.aborted && policyFor(agent.session) !== "off"
-      ? { ...decision, messages: [...decision.messages, message] }
-      : decision;
+    if (message) messages = [...messages, message];
+    return messages === decision.messages ? decision : { ...decision, messages };
   }, { prepend: true });
 
   ctx.on("session/event", (session, event) => {

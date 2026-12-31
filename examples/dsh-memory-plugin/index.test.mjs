@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { apply } from "./index.mjs";
+import { pluginMessage } from "./host.mjs";
 
 const INPUT = { endpoint: "http://127.0.0.1:1933", workspacePeer: false };
 const message = text => ({ role: "user", content: [{ type: "text", text }], source: { kind: "user" } });
@@ -125,6 +126,109 @@ test("an older DSH gets one unsupported line and nothing else", async t => {
   assert.deepEqual(requests, []);
   assert.equal(handlers.has("agent/session-start"), false);
 });
+
+test("a resumed profile supersedes only visible OpenViking startup blocks", async t => {
+  const { handlers } = setup(t, { autoRecall: false, syncTurns: false });
+  const agent = agentFor("resume");
+  const { session } = agent;
+  const start = body => `<openviking-context source="session-start">\n${body}\n</openviking-context>`;
+  const profile = '<user-profile uri="viking://user/default/memories/profile.md">\nOld preference\n</user-profile>';
+  const memories = "<available-memories>\nold-index\n</available-memories>";
+  const skills = "<available-skills>3 OpenViking skills</available-skills>";
+  const archive = "<session-archive>\n  <archive-overview>Keep this.</archive-overview>\n</session-archive>";
+  const pointer = '<openviking-context source="session-history">\nLook here.\n</openviking-context>';
+  const instructions = text => pluginMessage(text, { form: "instructions" });
+  const mixed = instructions(start([profile, memories, skills, archive].join("\n")) + "\n\n" + pointer);
+  const history = [
+    instructions(start(profile)), // fork-inherited
+    instructions(start(profile)), // already compacted
+    mixed, instructions(start(skills)), instructions(start(memories) + "\n\n" + pointer),
+    instructions(start(archive)), message(start(profile)),
+    { ...mixed, source: { ...mixed.source, kind: "plugin:other" } },
+    pluginMessage(start(profile), { form: "recall" }),
+    instructions(start("<unknown>leave intact</unknown>")),
+    instructions(start(profile.replace("Old preference", "<session-archive>ambiguous</session-archive>"))),
+  ];
+  const writes = [];
+  Object.assign(session, {
+    seq: history.length, surface: { nodes: history.map((_, i) => i).filter(i => i !== 1) },
+    isOwnSeq: seq => seq !== 0,
+    readEvents: async seq => [{ type: "user/message", data: history[seq] }],
+    deriveEventMessage: event => event.data,
+    append: (type, data, intent) => writes.push({ type, data, ...intent }),
+  });
+  await handlers.get("agent/created")({ agent, source: "resume" });
+  assert.equal(writes.length, 0);
+  const [fresh] = agent.injected;
+  const prompt = message("make a report");
+  const step = (decision, signal = new AbortController().signal) =>
+    handlers.get("agent/pre-step")({ agent, signal }, async () => decision);
+  const decision = messages => ({ kind: "enter", messages, startsRequestSeries: true });
+  const archiveOnly = { ...fresh, content: instructions(start(archive)).content };
+  await step(decision([archiveOnly, prompt]));
+  await step({ kind: "reject" });
+  await step(decision([fresh, prompt]), AbortSignal.abort());
+  assert.deepEqual(writes, []);
+  const result = await step(decision([mixed, fresh, prompt]));
+  assert.ok(result.startsRequestSeries);
+  assert.deepEqual(result.messages[1], prompt);
+  assert.equal(result.messages.length, 2);
+  assert.equal(result.messages[0].content[0].text, start(archive) + "\n\n" + pointer);
+  assert.deepEqual(writes[0], { type: "user/message", data: fresh, surfaceOp: "append" });
+  for (const [i, seq] of [2, 3, 4].entries()) {
+    assert.deepEqual(writes[i + 1].surfaceOp, { op: "replace", startSeq: seq, endSeq: seq });
+    assert.deepEqual(writes[i + 1].sourceEventSeqs, [seq]);
+  }
+  assert.deepEqual(writes.slice(1).map(w => w.data.content[0].text), [
+    start(archive) + "\n\n" + pointer, "A later OpenViking session-start message supersedes this profile.", pointer,
+  ]);
+
+  // The host can restore an inbox claim after its profile was already written.
+  history.push(fresh);
+  session.surface.nodes = [history.length - 1];
+  const replayed = await step(decision([fresh]));
+  assert.equal(writes.length, 4);
+  assert.deepEqual(replayed.messages.map(m => m.source.form), ["notice"]);
+});
+
+for (const matches of [true, false]) {
+  test(`unchanged resume checks the last visible profile once (matches: ${matches})`, async t => {
+    const { handlers } = setup(t, { autoRecall: false, syncTurns: false, resumeArchiveInject: false });
+    t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+    const first = agentFor("legacy");
+    const created = handlers.get("agent/created");
+    await created({ agent: first, source: "startup" });
+    const current = first.injected[0].content[0].text;
+    const old = current.replace("User likes blue.", "User likes orange.");
+    const archive = "<session-archive>\n  <archive-overview>Keep.</archive-overview>\n</session-archive>";
+    const archived = old.replace("</openviking-context>", archive + "\n</openviking-context>");
+    const history = [archived, current, old, matches ? current : old].map(text => pluginMessage(text, { form: "instructions" }));
+    const agent = agentFor("legacy");
+    const writes = [];
+    let reads = 0;
+    Object.assign(agent.session, {
+      seq: history.length, surface: { nodes: history.map((_, i) => i) }, isOwnSeq: () => true,
+      readEvents: async seq => { reads++; return [{ type: "user/message", data: history[seq] }]; },
+      deriveEventMessage: event => event.data,
+      append: (_type, data, intent) => writes.push({ data, ...intent }),
+    });
+    t.mock.timers.tick(2100);
+    await created({ agent, source: "resume" });
+    assert.deepEqual(agent.injected, []);
+    const step = (decision, signal = new AbortController().signal) =>
+      handlers.get("agent/pre-step")({ agent, signal }, async () => decision);
+    const enter = { kind: "enter", messages: [message("continue")] };
+    await step({ kind: "reject" });
+    await step(enter, AbortSignal.abort());
+    assert.equal(reads, 0);
+    assert.equal(await step(enter), enter);
+    assert.deepEqual(writes.map(w => w.surfaceOp), matches
+      ? [0, 1, 2].map(seq => ({ op: "replace", startSeq: seq, endSeq: seq })) : []);
+    if (matches) assert.ok(writes[0].data.content[0].text.includes(archive));
+    await step(enter);
+    assert.equal(reads, history.length);
+  });
+}
 
 test("skipSubagentSessions leaves subagents alone", async t => {
   const { handlers, requests } = setup(t, { skipSubagentSessions: true });
