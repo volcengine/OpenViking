@@ -12,7 +12,7 @@ import {
   type Object3D,
 } from "three";
 
-export const STEP_BYTES = 24 * 1024 * 1024;
+export { STEP_BYTES } from "../file-viewer/adapters/step/detect";
 
 // 文件字节数不能代表解码后的规模；限制传输、CPU 分配和单次 GPU 上传。
 export const MODEL_LIMITS = {

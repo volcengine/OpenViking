@@ -4,30 +4,26 @@ import type {
   ContentRendererProps,
   Prepared3DModel,
 } from "../../core/types";
-import type { FileSource } from "../../types";
-import { STEP_BYTES } from "../../../three-d-file-viewer/model-limits";
 import { isStepHeader } from "../model-3d/sniff";
+import {
+  isStep,
+  STEP_BYTES,
+  STEP_EXTENSIONS,
+  STEP_MIME_TYPES,
+  stepSource,
+} from "./detect";
 
-export { STEP_BYTES };
-const extensions = ["step", "stp"];
-const mimeTypes = ["model/step", "application/step", "application/x-step"];
-export const isStep = (name?: string, mime?: string) =>
-  /\.ste?p$/i.test(name ?? "") ||
-  mimeTypes.includes(mime?.split(";")[0]?.trim().toLowerCase() ?? "");
-
-export function stepSource(source: FileSource): FileSource {
-  // Explicit fileType hint always takes precedence over extension and MIME.
-  if (source.fileType?.trim()) return source;
-  const file = source.kind === "file" ? source.file : undefined;
-  if (!isStep(source.name ?? file?.name, file?.type)) return source;
-  return { ...source, fileType: "step" };
-}
+export { isStep, STEP_BYTES, stepSource };
 
 /** Built-in lazy STEP 3D preview adapter backed by the internal prebuilt worker. */
 export const stepAdapter: Adapter<Prepared3DModel> = () => ({
   name: "step",
   mode: "content-based",
-  match: { extensions, fileTypes: ["step", "stp"], mimeTypes },
+  match: {
+    extensions: STEP_EXTENSIONS,
+    fileTypes: ["step", "stp"],
+    mimeTypes: STEP_MIME_TYPES,
+  },
   readLimits: { maxMainBytes: STEP_BYTES },
   assess: async (content, ctx) => {
     if (ctx.size !== undefined && ctx.size > STEP_BYTES) {

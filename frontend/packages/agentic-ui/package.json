@@ -34,6 +34,7 @@
     "./file-viewer/style/diff.less": "./src/components/file-viewer/style/diff.less",
     "./file-viewer/core": "./src/components/file-viewer/core/public.ts",
     "./file-viewer/adapters": "./src/components/file-viewer/adapters/index.ts",
+    "./file-viewer/adapters/step/detect": "./src/components/file-viewer/adapters/step/detect.ts",
     "./file-viewer/adapters/*": "./src/components/file-viewer/adapters/*/index.ts",
     "./markdown-renderer": "./src/components/markdown-renderer/index.ts",
     "./markdown-renderer/full": "./src/components/markdown-renderer/src/full/index.tsx",

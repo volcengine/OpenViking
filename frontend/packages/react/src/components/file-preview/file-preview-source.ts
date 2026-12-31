@@ -1,5 +1,5 @@
 import type { FilePreviewDirectoryTab, FilePreviewFileTab } from './types.js';
-import { isStep } from '@openviking/agentic-ui/file-viewer/adapters/step';
+import { isStep } from '@openviking/agentic-ui/file-viewer/adapters/step/detect';
 import type { FileSource } from '@openviking/agentic-ui/file-viewer';
 
 import type { FilePreviewSource } from './types.js';

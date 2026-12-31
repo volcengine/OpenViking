@@ -1,7 +1,7 @@
 import {
   isStep,
   STEP_BYTES,
-} from '@openviking/agentic-ui/file-viewer/adapters/step';
+} from '@openviking/agentic-ui/file-viewer/adapters/step/detect';
 import { isOvClientError } from '../../client/errors.js';
 import { OV_PATHS } from '../../client/paths.js';
 import type { OvClient, OvRequestOptions } from '../../client/types.js';
