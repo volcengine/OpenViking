@@ -672,29 +672,38 @@ impl FileSystem for S3FileSystem {
             WriteFlag::Append => {
                 // S3 objects are immutable; append is read-modify-write with
                 // ETag-guarded writes so concurrent writers cannot lose bytes.
+                // Normal callers are serialized by PathLock; short bounded
+                // backoff only handles writers that bypass that lock.
                 const MAX_APPEND_ATTEMPTS: usize = 8;
-                let mut appended = false;
-                for _ in 0..MAX_APPEND_ATTEMPTS {
-                    let Some((current, etag)) = self.client.get_object_with_etag(&key).await?
-                    else {
-                        return Err(Error::NotFound(normalized.clone()));
-                    };
-                    let mut combined = Vec::with_capacity(current.len() + data.len());
-                    combined.extend_from_slice(&current);
-                    combined.extend_from_slice(&data);
-                    if self
-                        .client
-                        .put_object_if_match(&key, bytes::Bytes::from(combined), &etag)
-                        .await?
-                    {
-                        appended = true;
-                        break;
+                let append_result: Result<()> = async {
+                    for attempt in 0..MAX_APPEND_ATTEMPTS {
+                        let Some((current, etag)) = self.client.get_object_with_etag(&key).await?
+                        else {
+                            return Err(Error::NotFound(normalized.clone()));
+                        };
+                        let mut combined = Vec::with_capacity(current.len() + data.len());
+                        combined.extend_from_slice(&current);
+                        combined.extend_from_slice(&data);
+                        if self
+                            .client
+                            .put_object_if_match(&key, bytes::Bytes::from(combined), &etag)
+                            .await?
+                        {
+                            return Ok(());
+                        }
+                        if attempt + 1 < MAX_APPEND_ATTEMPTS {
+                            let delay_ms = 5u64 << attempt.min(4);
+                            tokio::time::sleep(std::time::Duration::from_millis(delay_ms)).await;
+                        }
                     }
-                }
-                if !appended {
-                    return Err(Error::would_block(format!(
+                    Err(Error::would_block(format!(
                         "S3 append contention for {key}"
-                    )));
+                    )))
+                }
+                .await;
+                if let Err(error) = append_result {
+                    self.invalidate_created_path(&normalized).await;
+                    return Err(error);
                 }
             }
             _ => {
@@ -2570,6 +2579,22 @@ mod tests {
                             b"<Error><Code>NoSuchKey</Code></Error>".to_vec(),
                         ),
                     }
+                } else if method == "HEAD" {
+                    match objects.get(&key) {
+                        Some((stored, etag)) => (
+                            "200 OK".to_string(),
+                            vec![
+                                ("Content-Length".to_string(), stored.len().to_string()),
+                                ("ETag".to_string(), etag.clone()),
+                            ],
+                            Vec::new(),
+                        ),
+                        None => (
+                            "404 Not Found".to_string(),
+                            vec![("Content-Length".to_string(), "0".to_string())],
+                            Vec::new(),
+                        ),
+                    }
                 } else if method == "PUT" {
                     let if_match = headers.get("if-match").cloned();
                     let simulate_conflict =
@@ -2669,12 +2694,14 @@ mod tests {
                 .unwrap(),
             5
         );
+        assert_eq!(fs.stat("/file").await.unwrap().size, 5);
         assert_eq!(
             fs.write("/file", b" world", 0, WriteFlag::Append)
                 .await
                 .unwrap(),
             6
         );
+        assert_eq!(fs.stat("/file").await.unwrap().size, 11);
         assert_eq!(fs.read("/file", 0, 0).await.unwrap(), b"hello world");
         assert!(matches!(
             fs.write("/missing", b"data", 0, WriteFlag::Append).await,

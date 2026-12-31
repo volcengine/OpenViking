@@ -14,7 +14,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from openviking.pyagfs.exceptions import AGFSNotFoundError
+from openviking.pyagfs.exceptions import AGFSNotFoundError, AGFSNotSupportedError
 from openviking.storage import viking_fs
 from openviking.storage.errors import HandoffRecoveryRequired, LockAcquisitionError
 from openviking.storage.pathlock_recovery import adopt_or_reacquire
@@ -90,6 +90,17 @@ class TestVikingFSBindingLocal:
 
         with pytest.raises(AGFSNotFoundError, match="not found"):
             await client.append(f"{base}/missing.txt", b"x")
+
+    async def test_append_async_rejects_reserved_global_policy_path(
+        self, viking_fs_binding_instance
+    ):
+        binding = viking_fs_binding_instance._async_agfs._client
+        with pytest.raises(AGFSNotSupportedError, match="GLOBAL_POLICY.md"):
+            await binding.append_async(
+                "/local/default/user/alice/GLOBAL_POLICY.md",
+                b"fragment",
+                ctx={"account_id": "default"},
+            )
 
     async def test_write_async_zero_copy_lifetime_and_mutable_snapshot(
         self, viking_fs_binding_instance

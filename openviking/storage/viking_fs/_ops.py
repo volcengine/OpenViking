@@ -2968,6 +2968,8 @@ class _OpsMixin:
         The file must already exist; the backend append returns NotFound when it
         does not. The optional `lease_ref` reuses an already-held PathLock lease;
         without one, automatic path locking applies according to `auto_pathlock`.
+        Errors from the underlying AGFS append propagate unchanged, matching
+        `write_file_bytes`.
         """
         if not isinstance(content, (bytes, bytearray, memoryview)):
             raise TypeError("append_file_bytes content must be bytes-like")

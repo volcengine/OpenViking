@@ -161,6 +161,10 @@ impl RAGFSBindingClient {
     /// buffers are copied at call time. Backends without native append support
     /// (such as S3FS) implement this as read-modify-write internally.
     ///
+    /// Registered write hooks receive only the appended fragment. Appending to
+    /// the reserved `GLOBAL_POLICY.md` path is rejected because that hook
+    /// validates a complete policy document.
+    ///
     /// Args:
     ///     path: File path
     ///     data: File content as bytes-like object.
@@ -173,6 +177,11 @@ impl RAGFSBindingClient {
         data: &Bound<'_, PyAny>,
         ctx: Option<HashMap<String, String>>,
     ) -> PyResult<Bound<'py, PyAny>> {
+        if ragfs::global_policy::is_user_policy_file_path(&path) {
+            return Err(to_py_err(ragfs::core::Error::NotSupported(
+                "append to reserved GLOBAL_POLICY.md is not supported; use write_async with the complete policy document".to_string(),
+            )));
+        }
         let data = extract_write_bytes(data)?;
         self.write_hooks
             .check(&path, data.as_ref())
