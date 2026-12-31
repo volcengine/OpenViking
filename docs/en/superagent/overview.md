@@ -29,7 +29,7 @@ Trace a typical request in an engineering group: Alice sends `@bot can you check
 
 1. **Connectors receive**: Each channel runs in an isolated subprocess that translates Feishu, Slack, WeChat, email, and other events into a single uniform format. One channel reconnecting does not disrupt the others.
 2. **Core checks and records**: The Core daemon verifies sender identity and conversation type, deduplicates and logs every input, applies the group's wake rules, syncs the conversation asynchronously into OpenViking, and attaches owner and sender preferences before calling the model.
-3. **Router decides**: The foreground global Router processes inputs in order. Quick questions get answered immediately; checking out a branch and reading CI logs goes to a background task while the Router posts a short acknowledgment and stays free for other chats.
+3. **Router decides**: The global Router handles inputs in order and answers simple questions directly. For a CI investigation, it hands off branch checkout, log review and tests to a background task so it can respond to other chats. It skips routine acknowledgments by default. If the wait warrants it, the Router may add a temporary `OnIt` reaction on supported channels.
 4. **Workers execute in isolation**: A background Worker works in its own task directory and CLI session, returning a structured summary, draft, and artifact paths back to the Router.
 5. **Core delivers through one outlet**: Only the Router can message people; Workers have no outbound send tools. Every reply passes through Core's ActionService for authorization, pre-send freshness verification, and duplicate-send protection.
 
