@@ -49,6 +49,7 @@ export function listInstances(env = process.env, manifest = null) {
     workspace: agent.workspace,
     soulUri: agent.soulUri ?? null,
     emailAccounts: agent.emailAccounts ?? [],
+    channelNames: agent.channelNames,
     privacyConsent: agent.privacyConsent ?? null,
     isDefault: agent.id === deployment.defaultInstance,
     runtimeConfig,

@@ -50,6 +50,7 @@ impl GitService {
             author_name,
             author_email,
         } = req;
+        let commit_started = std::time::Instant::now();
         let ref_name = format!("refs/heads/{branch}");
 
         // Load ignore matcher and initialize counters.
@@ -371,21 +372,25 @@ impl GitService {
             }
         };
 
-        // 3b. Seed the new index. For partial commits (paths=Some), unlisted
-        //     paths in the previous index must be preserved verbatim — they
-        //     were not enumerated this round, so the cache should keep them.
-        //     For full enumeration (paths=None), start empty: only paths seen
-        //     this commit end up in the new index.
+        const RACY_GRANULARITY_MARGIN_NS: i128 = 1_000_000_000;
+        let index_saved_at_ns: Option<i128> = prev_index.as_ref().and_then(|idx| {
+            idx.saved_at_ns.map(|saved| {
+                saved
+                    .saturating_sub(i128::from(idx.commit_duration_ns))
+                    .saturating_sub(RACY_GRANULARITY_MARGIN_NS)
+            })
+        });
+
         let mut new_index_entries: HashMap<String, IndexEntry> =
             match (self.index_store.is_some(), &paths, &prev_index) {
-                (true, Some(_), Some(idx)) => idx.entries.clone(),
-                (true, _, _) => HashMap::new(),
+                (true, Some(_), Some(idx)) => idx
+                    .entries
+                    .iter()
+                    .filter(|(_, e)| index_saved_at_ns.is_some_and(|safe| e.mtime_ns < safe))
+                    .map(|(k, v)| (k.clone(), v.clone()))
+                    .collect(),
                 _ => HashMap::new(),
             };
-        // For partial commits we still need to drop entries for any explicitly
-        // listed path before we re-fill it — otherwise a deleted path that
-        // was in the old index would linger. Directory entries clean by
-        // prefix; file/NotFound entries clean by exact key.
         if paths.is_some() {
             for key in &cleanup_exact {
                 new_index_entries.remove(key);
@@ -396,17 +401,11 @@ impl GitService {
             }
         }
 
-        // Filter index seed for ignored paths
         if self.index_store.is_some() {
             new_index_entries.retain(|path, _| should_track_path(path, &ignore_matcher));
         }
 
-        // 4. For each candidate: detect delete vs upsert. Reuse `FileInfo`
-        //    collected during enumeration to skip redundant VFS stats, and
-        //    pipeline slow-path blob reads/hashes/writes with bounded
-        //    concurrency (16) while preserving deterministic tree order.
         let writer = self.write_store();
-        let index_saved_at_ns: Option<i128> = prev_index.as_ref().and_then(|idx| idx.saved_at_ns);
 
         struct ResolvedCandidate {
             rel_path: String,
@@ -475,75 +474,120 @@ impl GitService {
                     });
                 }
                 None => {
-                    if prev_entry.is_some() {
-                        editor
-                            .remove(self.object_store.as_ref(), &account, &rel_path)
-                            .await?;
-                        changed += 1;
-                        if collect_snapshot_log_paths {
-                            actual_changed_paths.push(rel_path.clone());
-                        }
-                    }
-                    if self.index_store.is_some() {
-                        new_index_entries.remove(&rel_path);
-                    }
+                    planned.push(ResolvedCandidate {
+                        rel_path,
+                        stat: None,
+                        prev_entry,
+                        oid: None,
+                    });
                 }
             }
         }
 
         if !slow_indices.is_empty() {
-            let slow_jobs: Vec<(usize, String, Option<ObjectId>)> = slow_indices
+            let slow_jobs: Vec<(usize, String, Option<u64>, Option<ObjectId>)> = slow_indices
                 .into_iter()
                 .map(|idx| {
                     let item = &planned[idx];
                     (
                         idx,
                         item.rel_path.clone(),
+                        item.stat.map(|(size, _)| size),
                         item.prev_entry.as_ref().map(|(o, _)| *o),
                     )
                 })
                 .collect();
             let blob_exists_precheck = self.blob_exists_precheck;
-            let slow_results: Vec<Result<(usize, ObjectId), GitError>> = stream::iter(slow_jobs)
-                .map(|(idx, rel_path, prev_oid)| {
-                    let vfs = self.vfs.clone();
-                    let writer = writer.clone();
-                    let account = account.clone();
-                    async move {
-                        let abs = format!("/local/{}/{}", account, rel_path);
-                        let bytes = vfs.read(&abs, 0, 0).await?;
-                        let oid = gix_object::compute_hash(
-                            gix_hash::Kind::Sha1,
-                            gix_object::Kind::Blob,
-                            &bytes,
-                        );
-                        let unchanged = prev_oid == Some(oid);
-                        if !unchanged
-                            && !(blob_exists_precheck && writer.exists(&account, &oid).await?)
-                        {
-                            crate::git::util::put_hashed_object(
-                                writer.as_ref(),
-                                &account,
+            let slow_results: Vec<Result<(usize, Option<(ObjectId, bool)>), GitError>> =
+                stream::iter(slow_jobs)
+                    .map(|(idx, rel_path, expected_size, prev_oid)| {
+                        let vfs = self.vfs.clone();
+                        let writer = writer.clone();
+                        let account = account.clone();
+                        async move {
+                            let abs = format!("/local/{}/{}", account, rel_path);
+                            let mut bytes = Vec::new();
+                            let mut cache_stat = true;
+                            for attempt in 0..2 {
+                                bytes = match vfs.read(&abs, 0, 0).await {
+                                    Ok(bytes) => bytes,
+                                    Err(
+                                        crate::core::errors::Error::NotFound(_)
+                                        | crate::core::errors::Error::IsADirectory(_)
+                                        | crate::core::errors::Error::NotADirectory(_),
+                                    ) => return Ok((idx, None)),
+                                    Err(crate::core::errors::Error::Plugin(msg))
+                                        if msg.starts_with("is a directory:") =>
+                                    {
+                                        return Ok((idx, None));
+                                    }
+                                    Err(e) => return Err(e.into()),
+                                };
+                                if attempt == 0
+                                    && bytes.is_empty()
+                                    && expected_size.is_some_and(|size| size > 0)
+                                {
+                                    cache_stat = false;
+                                    continue;
+                                }
+                                break;
+                            }
+                            let oid = gix_object::compute_hash(
+                                gix_hash::Kind::Sha1,
                                 gix_object::Kind::Blob,
-                                oid,
                                 &bytes,
-                            )
-                            .await?;
+                            );
+                            let unchanged = prev_oid == Some(oid);
+                            if !unchanged
+                                && !(blob_exists_precheck && writer.exists(&account, &oid).await?)
+                            {
+                                crate::git::util::put_hashed_object(
+                                    writer.as_ref(),
+                                    &account,
+                                    gix_object::Kind::Blob,
+                                    oid,
+                                    &bytes,
+                                )
+                                .await?;
+                            }
+                            Ok((idx, Some((oid, cache_stat))))
                         }
-                        Ok((idx, oid))
-                    }
-                })
-                .buffered(16)
-                .collect()
-                .await;
+                    })
+                    .buffered(16)
+                    .collect()
+                    .await;
             for res in slow_results {
-                let (idx, oid) = res?;
-                planned[idx].oid = Some(oid);
+                match res? {
+                    (idx, Some((oid, cache_stat))) => {
+                        planned[idx].oid = Some(oid);
+                        if !cache_stat {
+                            planned[idx].stat = None;
+                        }
+                    }
+                    (idx, None) => {
+                        planned[idx].oid = None;
+                        planned[idx].stat = None;
+                    }
+                }
             }
         }
 
         for item in planned {
-            let oid = item.oid.expect("planned candidate oid must be resolved");
+            let Some(oid) = item.oid else {
+                if item.prev_entry.is_some() {
+                    editor
+                        .remove(self.object_store.as_ref(), &account, &item.rel_path)
+                        .await?;
+                    changed += 1;
+                    if collect_snapshot_log_paths {
+                        actual_changed_paths.push(item.rel_path.clone());
+                    }
+                }
+                if self.index_store.is_some() {
+                    new_index_entries.remove(&item.rel_path);
+                }
+                continue;
+            };
             let prev_was_tree = item
                 .prev_entry
                 .as_ref()
@@ -602,6 +646,10 @@ impl GitService {
                     entries: new_index_entries,
                     // Stamped from the backing file's mtime on the next load.
                     saved_at_ns: None,
+                    commit_duration_ns: commit_started
+                        .elapsed()
+                        .as_nanos()
+                        .min(u64::MAX as u128) as u64,
                 };
                 if let Err(e) = store.save(&account, &branch, &new_index).await {
                     warn!("commit index save failed for {account}/{branch}: {e}");
@@ -676,6 +724,10 @@ impl GitService {
                 entries: new_index_entries,
                 // Stamped from the backing file's mtime on the next load.
                 saved_at_ns: None,
+                commit_duration_ns: commit_started
+                    .elapsed()
+                    .as_nanos()
+                    .min(u64::MAX as u128) as u64,
             };
             if let Err(e) = store.save(&account, &branch, &new_index).await {
                 warn!("commit index save failed for {account}/{branch}: {e}");

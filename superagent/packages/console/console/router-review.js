@@ -1858,7 +1858,7 @@ export function routerReviewView({
     const peer = scopes.find((item) => item.peerName)?.peerName ?? chat.peerName ?? discoveredPeerNames.get(key);
     if (peer) return t("与 {0} 的私聊", peer);
     const source = chat.source ?? channels.get(chat.connector) ?? chat.connector;
-    const ch = channelLabel(source, chat.connector).split(' · ')[0];
+    const ch = channelLabel(source, chat.connector);
     const base = chat.chatType === 'group' ? t("{0}群聊", ch)
       : chat.chatType === 'p2p' ? t("{0}私聊", ch)
         : chat.chatType === 'doc_comment' ? t("云文档评论")
@@ -2044,7 +2044,7 @@ export function routerReviewView({
         title: `${title} (${rep.chat})`,
         onclick: () => chooseScope(scopes[0]),
       },
-      makeAvatar(title, { chatType: rep.chatType, peerName: peer, channelSource: source, seed: rep.chat, size: 'md' }),
+      makeAvatar(title, { chatType: rep.chatType, peerName: peer, channelSource: rep.connector || source, seed: rep.chat, size: 'md' }),
       h('div', { class: 'conv-dir-body' },
         h('div', { class: 'conv-dir-top' },
           h('strong', { class: 'conv-dir-name' }, title),

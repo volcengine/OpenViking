@@ -47,22 +47,26 @@ async def test_filesystem_process_exit_then_immediate_redis_recovery(tmp_path, h
     started = time.monotonic()
     # The producer is a separate process; no old heartbeat or writer survives.
     source = """
-import json, sys
+import asyncio, json, sys
 from pathlib import Path
 from openviking.utils.agfs_utils import RagfsBindingConfig, create_agfs_client
 from openviking_cli.utils.config.agfs_config import AGFSConfig
-client = create_agfs_client(RagfsBindingConfig(agfs=AGFSConfig(path=sys.argv[1], backend="local")))
-ctx = {"account_id": "migration"}
-requests = [
-    {"path": "/local/migration/resources/tree", "kind": "tree"},
-    {"path": "/local/migration/resources/信贷.md", "kind": "exact"},
-]
-client.ensure_parent_dirs("/local/migration/resources/tree/a.md", ctx=ctx)
-client.write("/local/migration/resources/信贷.md", b"before", ctx=ctx)
-lease = client.pathlock_acquire_batch(ctx, requests, 0.0, None)
-handoff = client.pathlock_to_handoff(ctx, lease)
-client.pathlock_handoff(ctx, lease)
-Path(sys.argv[2]).write_text(json.dumps(handoff))
+
+async def main():
+    client = create_agfs_client(RagfsBindingConfig(agfs=AGFSConfig(path=sys.argv[1], backend="local")))
+    ctx = {"account_id": "migration"}
+    requests = [
+        {"path": "/local/migration/resources/tree", "kind": "tree"},
+        {"path": "/local/migration/resources/信贷.md", "kind": "exact"},
+    ]
+    await client.ensure_parent_dirs_async("/local/migration/resources/tree/a.md", ctx=ctx)
+    await client.write_async("/local/migration/resources/信贷.md", b"before", ctx=ctx)
+    lease = client.pathlock_acquire_batch(ctx, requests, 0.0, None)
+    handoff = client.pathlock_to_handoff(ctx, lease)
+    client.pathlock_handoff(ctx, lease)
+    Path(sys.argv[2]).write_text(json.dumps(handoff))
+
+asyncio.run(main())
 """
     handoff_file = tmp_path / "handoff.json"
     completed = subprocess.run(

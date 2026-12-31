@@ -49,6 +49,9 @@ class _MemoryAGFS:
         entries = [self._entry(f"{prefix}{name}") for name in sorted(names)]
         return entries[offset : offset + limit if limit is not None else None]
 
+    async def ls_async(self, path, ctx=None, **options):
+        return self.ls(path, ctx=ctx, **options)
+
     def tree_directory(
         self,
         path,
@@ -108,10 +111,25 @@ class _MemoryAGFS:
         self.write(path, data, ctx=ctx)
         return f"Written {len(data)} bytes"
 
+    async def tree_directory_async(
+        self, path, show_hidden=False, node_limit=None, level_limit=None, ctx=None, **options
+    ):
+        return self.tree_directory(
+            path,
+            show_hidden=show_hidden,
+            node_limit=node_limit,
+            level_limit=level_limit,
+            ctx=ctx,
+        )
+
     def rm(self, path, recursive=False, ctx=None):
         self.removed.append(path)
         self.files.pop(path, None)
         return {}
+
+    async def rm_async(self, path, recursive=False, force=True, *, ctx=None):
+        del force
+        return self.rm(path, recursive=recursive, ctx=ctx)
 
     def grep(self, **kwargs):
         return {
@@ -129,6 +147,9 @@ class _MemoryAGFS:
             ],
             "files_scanned": 2,
         }
+
+    async def grep_async(self, **kwargs):
+        return self.grep(**kwargs)
 
     def _entry(self, path):
         is_dir = path in self.dirs

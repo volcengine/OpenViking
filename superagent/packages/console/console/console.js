@@ -29,8 +29,8 @@ import { AVATAR_DECODE_WAIT_MS, AVATAR_WAIT_MS, createAvatarCache, waitBriefly }
 
 import { ConsoleError, createConsoleClient } from './client.js';
 import { h } from './dom.js';
-import { CHANNEL_BRAND, CHANNEL_LABELS, channelCardHead, channelLabel, channelLogo, channelType, stateChip } from './channel-card.js';
-import { settingsChannels } from './settings-channels.js';
+import { CHANNEL_BRAND, CHANNEL_LABELS, channelCardHead, channelDirectory, channelIdentity, channelLabel, channelLogo, channelType, stateChip } from './channel-card.js';
+import { prioritizeChannels, secondaryChannels, settingsChannels } from './settings-channels.js';
 import { workerProfilePanel } from './worker-profiles.js';
 import { createServiceControl } from './service.js';
 import { createSetupPage } from './setup.js';
@@ -201,9 +201,21 @@ function logo(runtime, size = '') {
     : runtimeLabel(runtime).slice(0, 1));
 }
 
+function rememberChannels(connectors) {
+  const instance = state.instances.find((item) => item.id === state.instance);
+  if (instance && connectors) instance.identities = connectors.filter((item) => !item.primary);
+}
+
+function sourceLabel(id) {
+  if (!id) return '';
+  const instance = state.instances.find((item) => item.id === state.instance);
+  const item = instance?.identities?.find((channel) => channel.id === id);
+  return item ? channelIdentity(item).label : channelLabel(id);
+}
+
 function reviewChannelLabel(source, connector) {
-  if (!connector || !source || source === channelType(connector)) return channelLabel(connector || source || '');
-  return (CHANNEL_LABELS[source] ?? source) + ' · ' + connector;
+  if (!connector || !source || source === connector || source === channelType(connector)) return sourceLabel(connector || source);
+  return (CHANNEL_LABELS[source] ?? source) + ' · ' + sourceLabel(connector);
 }
 
 function runtimeIcon(runtime) {
@@ -451,6 +463,7 @@ async function renderStatus(seq) {
     stale = error;
   }
   if (seq !== state.seq) return;
+  if (!stale) rememberChannels(data.connectors);
   const [iconKind, title, text, tone] = ROUTER_STATE[data.routerState] ?? ROUTER_STATE.idle;
   const heroText = data.queued > 0 ? t("{0} · {1} 条消息排队", text, data.queued) : text;
   const connected = data.connectors.filter((item) => item.state === 'connected').length;
@@ -571,22 +584,26 @@ async function renderStatus(seq) {
           h('a', { class: 'link num', href: '#/channels' }, t("{0} / {1} 已连接 ›", connected, data.connectors.length))),
         h('div', { class: 'overview-card-body' },
           data.connectors.length ? h('div', { class: 'overview-channels-box' },
-            data.connectors.map((item) => {
+            prioritizeChannels(data.connectors).slice(0, 4).map((item) => {
               const [statusLabel, statusTone] = channelStatusMeta(item);
+              const identity = channelIdentity(item);
               const sub = item.retryAt ? t("下次重试 {0}", time(item.retryAt))
-                : item.account ? item.account
-                  : item.primary ? t("主渠道 · {0}", channelLabel(item.id)) : t("附加渠道 · {0}", channelLabel(item.id));
+                : !item.primary ? identity.details || identity.platform
+                : item.id !== 'weixin' && item.account ? item.account
+                  : t("主渠道 · {0}", channelLabel(item.id));
               return h('a', { class: 'overview-ch-row', href: `#/channels/${encodeURIComponent(item.id)}` },
                 channelLogo(item.id, 'sm'),
                 h('div', { class: 'overview-ch-main' },
                   h('div', { class: 'overview-ch-title' },
-                    h('span', {}, channelLabel(item.id)),
+                    h('span', { title: item.primary ? channelLabel(item.id) : identity.label }, item.primary ? channelLabel(item.id) : identity.name),
                     item.primary ? h('span', { class: 'chip' }, t("主渠道")) : null),
                   h('div', { class: 'overview-ch-sub' }, sub)),
                 h('span', { class: `overview-ch-status ${statusTone}` },
                   h('span', { class: `dot ${statusTone === 'muted' ? '' : statusTone}`.trim() }),
                   statusLabel));
-            })) : h('div', { class: 'empty' }, t("还没有配置消息渠道。"))),
+            }),
+            data.connectors.length > 4 ? h('a', { class: 'overview-all', href: '#/channels' },
+              t("查看全部 {0} 个渠道 ›", data.connectors.length)) : null) : h('div', { class: 'empty' }, t("还没有配置消息渠道。"))),
         h('div', { class: 'panel-foot panel-foot-split' },
           h('span', {}, data.connectors.length && connected === data.connectors.length ? t("所有渠道连接正常") : t("{0} / {1} 已连接", connected, data.connectors.length)),
           h('span', { class: 'num' }, t("上次同步 {0}", clock(data.generatedAt)))))),
@@ -1000,7 +1017,7 @@ function sessionDivider(round, rounds, current) {
 
 // A round's chat as [name, kind]: a group by its name, else what it is.
 function chatTitle(round) {
-  const channel = CHANNEL_LABELS[round.source] ?? round.source ?? '';
+  const channel = sourceLabel(round.connector || round.source);
   if (round.sourceType === 'p2p') return [t("{0}私聊", channel), ''];
   if (round.sourceName) return [round.sourceName, t("{0}群聊", channel)];
   if (round.sourceType === 'group') return [t("{0}群聊", channel), ''];
@@ -2472,7 +2489,11 @@ async function renderSettings(seq) {
   const workerBase = statusData?.worker ?? data.worker;
   const basics = data.basics;
   const unread = h('span', { class: 'muted' }, t("暂无数据"));
-  const { primary, others } = settingsChannels(data, statusData);
+  const channelData = statusData ?? await client.channels().catch(() => null);
+  if (seq !== state.seq) return;
+  rememberChannels(channelData?.connectors);
+  const { primary, others } = settingsChannels(data, channelData);
+  const secondary = secondaryChannels(others);
   const conn = ov.status === 'fulfilled' ? OV_CONNECTION[ov.value.state] ?? [t("未知"), '', ''] : null;
   const soul = { openviking: t("Soul 存于 OpenViking"), file: t("Soul 存于本地文件"), default: t("默认 Soul") }[basics.soul.kind];
   const card = (title, link, ...rows) => h('section', { class: 'panel settings-card' },
@@ -2554,10 +2575,7 @@ async function renderSettings(seq) {
     kvRow(t("主渠道"), h('span', { class: 'inline-value' },
       channelInline(data.channel, CHANNEL_LABELS[data.channel] ?? data.channel),
       primary?.state ? connectorChip(primary) : unread)),
-    ...others.map((item, index) =>
-      kvRow(index === 0 ? t("其他渠道") : '', h('span', { class: 'inline-value' },
-        channelInline(channelType(item.id), channelLabel(item.id)),
-        item.state ? connectorChip(item) : null))));
+    secondary?.section);
 
   show(
     pageHead(t("实例设置"), [], h('a', { class: 'btn', href: '#/setup' }, t("修改实例")), { badge: `${basics.displayName} · ${basics.id}` }),
@@ -2578,6 +2596,10 @@ async function renderSettings(seq) {
       runtimeList,
       h('div', { class: 'panel-foot' }, t("“可启动”只说明本机找得到程序或配置，不代表已登录。"))),
     h('div', { class: 'muted foot-note' }, t("点“修改实例”或在终端运行 "), h('span', { class: 'mono' }, 'ovsa setup'), t(" 修改实例配置。")));
+  if (secondary) {
+    secondary.draw();
+    state.cleanup = secondary.dispose;
+  }
 }
 
 // ---------------------------------------------------------------- Channels
@@ -2595,9 +2617,48 @@ function chatsBySource(chats, source) {
   return chats.filter((chat) => (chat.source ?? 'lark') === source);
 }
 
+function editChannelButton(item, data) {
+  if (item.primary || !data.writable) return null;
+  const identity = channelIdentity(item);
+  const button = h('button', { class: 'link channel-rename', type: 'button', 'aria-haspopup': 'dialog',
+    'aria-label': `${t("编辑名称")} · ${identity.label}`, onclick: edit }, t("编辑名称"));
+  function edit() {
+    const client = api();
+    const input = h('input', { class: 'setup-input', maxlength: 40, autocomplete: 'off',
+      'aria-label': t("渠道名称（可选）"), value: item.channelName ?? '', placeholder: t("留空使用自动名称") });
+    const submit = h('button', { class: 'btn primary', type: 'submit' }, t("保存名称"));
+    const feedback = h('div', { class: 'form-error', role: 'alert' });
+    const form = h('form', { class: 'section router-change', onsubmit: save },
+      h('div', { class: 'muted' }, [...new Set([identity.platform, identity.label])].join(' · ')),
+      h('label', { class: 'form-field' }, t("渠道名称（可选）"), input),
+      h('p', { class: 'muted' }, item.id === 'weixin' ? t("微信不提供个人昵称。留空时显示“微信”。") : t("清空名称可恢复默认显示。修改名称不会影响收发消息。")),
+      h('div', { class: 'router-change-actions' }, submit, h('button', { class: 'btn', type: 'button', onclick: closeDrawer }, t("取消"))),
+      feedback);
+    openDrawer(t("编辑渠道名称"), form, button, 'medium');
+    input.select();
+    async function save(event) {
+      event.preventDefault();
+      if (submit.disabled) return;
+      submit.disabled = true;
+      try {
+        await client.renameChannel({ connectorId: item.id, revision: data.revision, channelName: input.value });
+        if (!form.isConnected) return;
+        closeDrawer();
+        await render();
+      } catch (error) {
+        submit.disabled = false;
+        feedback.textContent = error.code === 'manifest_conflict' ? t("渠道配置已更改，请刷新后重试。")
+          : error.fieldErrors?.channelName ? t("渠道名称最多 40 个字符，不能包含控制字符。") : errorText(error);
+      }
+    }
+  }
+  return button;
+}
+
 async function renderChannelList(seq) {
   const cacheKey = larkCacheKey();
-  const knownConnectors = state.instances.find((entry) => entry.id === state.instance)?.connectors;
+  const instance = state.instances.find((entry) => entry.id === state.instance);
+  const knownConnectors = instance?.connectors;
   const mayHaveLark = !Array.isArray(knownConnectors) || knownConnectors.some((id) => channelType(id) === 'lark');
   const startLarkRead = () => {
     const p = api().lark().then((profile) => {
@@ -2612,6 +2673,7 @@ async function renderChannelList(seq) {
   if (seq !== state.seq) return;
   if (channels.status === 'rejected') throw channels.reason;
   const data = channels.value;
+  rememberChannels(data.connectors);
   const hasLark = data.connectors.some((item) => channelType(item.id) === 'lark');
   let lark = hasLark ? larkCache.getProfile(cacheKey) : null;
   let larkSettled = !hasLark;
@@ -2634,28 +2696,31 @@ async function renderChannelList(seq) {
   const sources = chats.status === 'fulfilled' ? chats.value.sources ?? {} : null;
   const connected = data.connectors.filter((item) => item.state === 'connected').length;
   const stat = (label, value) => h('div', { class: 'ch-stat' }, h('small', {}, label), h('span', { class: 'num' }, value ?? '—'));
-  const heads = new Map();
+  const view = instance ? (instance.channelView ??= {}) : {};
+  const directory = channelDirectory(data.connectors, view, (item) => {
+    const stats = sources?.[item.id];
+    const head = h('div', { class: 'channel-card-head' },
+      ...channelCardHead(item, data.displayName, channelType(item.id) === 'lark' ? lark : null, avatarImg));
+    return h('article', { class: `channel-card ${item.primary ? 'primary' : ''}` },
+      head,
+      item.retryAt ? h('div', { class: 'muted small-line' }, t("下次重试 {0}", time(item.retryAt))) : null,
+      h('div', { class: 'ch-stats' },
+        stat(t("群聊"), sources ? stats?.groups ?? 0 : null), stat(t("私聊"), sources ? stats?.direct ?? 0 : null),
+        stats?.documents ? stat(t("文档评论"), stats.documents) : null,
+        stat(t("近 7 天消息"), sources ? stats?.week ?? 0 : null)),
+      h('div', { class: 'channel-card-foot' },
+        h('span', { class: 'muted' }, stats?.lastAt ? t("最近活跃 {0}", time(stats.lastAt)) : t("还没有消息记录")),
+        editChannelButton(item, data),
+        h('a', { class: 'link channel-open', href: `#/channels/${encodeURIComponent(item.id)}`,
+          'aria-label': `${t("查看会话 ›")} · ${sourceLabel(item.id)}` }, t("查看会话 ›"))));
+  });
+  directory.render(lark);
   show(
     pageHead(t("消息渠道"), [instanceName(), t("{0} 个渠道", data.connectors.length), t("{0} 个已连接", connected)],
       h('a', { class: 'btn primary', href: '#/channels/new' }, svgIcon(ICON_PLUS, 'btn-icon'), t("添加渠道"))),
     data.reachable && !data.failure ? null : h('div', { class: 'banner bad' }, t("实例的 /health 读不到，下面的连接状态无法确认。")),
     chats.status === 'rejected' ? h('div', { class: 'banner warn' }, t("会话统计读取失败：{0}", errorText(chats.reason))) : null,
-    h('div', { class: 'channel-grid' }, data.connectors.map((item) => {
-      const stats = sources?.[item.id];
-      const head = h('div', { class: 'channel-card-head' },
-        ...channelCardHead(item, data.displayName, channelType(item.id) === 'lark' ? lark : null, avatarImg));
-      heads.set(item.id, head);
-      return h('a', { class: `channel-card ${item.primary ? 'primary' : ''}`, href: `#/channels/${encodeURIComponent(item.id)}` },
-        head,
-        item.retryAt ? h('div', { class: 'muted small-line' }, t("下次重试 {0}", time(item.retryAt))) : null,
-        h('div', { class: 'ch-stats' },
-          stat(t("群聊"), sources ? stats?.groups ?? 0 : null), stat(t("私聊"), sources ? stats?.direct ?? 0 : null),
-          stats?.documents ? stat(t("文档评论"), stats.documents) : null,
-          stat(t("近 7 天消息"), sources ? stats?.week ?? 0 : null)),
-        h('div', { class: 'channel-card-foot' },
-          h('span', { class: 'muted' }, stats?.lastAt ? t("最近活跃 {0}", time(stats.lastAt)) : t("还没有消息记录")),
-          h('span', { class: 'link' }, t("查看会话 ›"))));
-    })),
+    directory.elements,
     h('div', { class: 'muted foot-note' }, t("会话和消息数来自实例本地记录，只含机器人收到和发出的消息。")));
   if (!hasLark || larkSettled) return;
   let fresh = null;
@@ -2665,10 +2730,8 @@ async function renderChannelList(seq) {
     await waitBriefly(preloadAvatar(null), AVATAR_DECODE_WAIT_MS);
     if (seq !== state.seq) return;
   }
-  for (const item of data.connectors) {
-    if (channelType(item.id) !== 'lark') continue;
-    heads.get(item.id)?.replaceChildren(...channelCardHead(item, data.displayName, fresh, avatarImg));
-  }
+  lark = fresh;
+  directory.render(lark);
 }
 
 const CHAT_TYPES = localized(() => ({ group: t("群聊"), p2p: t("私聊"), doc_comment: t("文档评论") }));
@@ -2701,7 +2764,8 @@ async function renderChannel(seq, source) {
   if (seq !== state.seq) return;
   if (channels.status === 'rejected') throw channels.reason;
   const connector = channels.value.connectors.find((item) => item.id === source);
-  const label = channelLabel(source);
+  rememberChannels(channels.value.connectors);
+  const label = sourceLabel(source);
   if (!connector) {
     show(pageHead(label, [instanceName()], h('a', { class: 'btn', href: '#/channels' }, t("‹ 全部渠道"))),
       h('div', { class: 'note-box' }, t("这个实例没有配置这个渠道。")));
@@ -2773,16 +2837,17 @@ async function renderChannel(seq, source) {
 
   function drawProfile() {
     const bot = lark?.bot;
-    const name = bot?.name ?? channels.value.displayName;
+    const name = connector.primary ? bot?.name ?? channels.value.displayName : channelIdentity(connector, bot).label;
     const initial = (name || 'S').slice(0, 1);
     const larkProblem = lark && !lark.error && lark.chats?.state && lark.chats.state !== 'ok' ? LARK_READ[lark.chats.state] ?? LARK_READ.failed : lark?.error ? errorText(lark.error) : null;
     profile.replaceChildren(h('section', { class: 'panel profile-strip' },
       h('div', { class: 'profile-avatar' }, source === 'lark' && bot?.avatar ? avatarImg(null, initial) : channelLogo(source, 'md')),
       h('div', { class: 'grow' },
-        h('div', { class: 'muted small-line' }, source === 'lark' ? t("飞书机器人") : t("{0} 账号", label)),
-        h('div', { class: 'profile-name' }, source === 'lark' ? name : label),
+        h('div', { class: 'muted small-line' }, source === 'lark' ? t("飞书机器人") : t("{0} 账号", channelIdentity(connector).platform)),
+        h('div', { class: 'profile-name' }, connector.primary && !isLark ? label : name),
         h('div', { class: 'profile-tags' }, stateChip(connector), connector.primary ? h('span', { class: 'chip info' }, t("主渠道")) : null,
           connector.retryAt ? h('span', { class: 'muted' }, t("下次重试 {0}", time(connector.retryAt))) : null)),
+      editChannelButton(connector, channels.value),
       source === 'lark' ? h('a', { class: 'btn small', href: 'https://open.feishu.cn/app', target: '_blank', rel: 'noreferrer noopener' }, t("在飞书管理名称和图标 ↗")) : null),
     ...(larkProblem ? [h('div', { class: 'banner warn', style: 'margin-top:12px' }, t("飞书群列表：{0}", larkProblem))] : []));
   }
@@ -2860,7 +2925,7 @@ async function renderChat(seq, source, chatId, before = null, previous = []) {
   const data = await api().chat(chatId, { before });
   if (seq !== state.seq) return;
   const messages = [...data.messages, ...previous];
-  const label = CHANNEL_LABELS[source] ?? source;
+  const label = sourceLabel(source);
   const name = chatName(data);
   const thread = h('div', { class: 'thread' });
   if (data.nextBefore) {
@@ -2938,7 +3003,7 @@ const RECALL_STATE = localized(() => ({
 const MEMORY_CHAT = localized(() => ({ p2p: t("私聊"), group: t("群聊"), doc_comment: t("文档评论") }));
 
 function memoryChat(row) {
-  return row.chatName || MEMORY_CHAT[row.chatType] || CHANNEL_LABELS[row.source] || row.source || t("未知会话");
+  return row.chatName || MEMORY_CHAT[row.chatType] || sourceLabel(row.connector || row.source) || t("未知会话");
 }
 
 function memoryRecallChip(row) {
@@ -2992,7 +3057,7 @@ function openMemoryRecord(row, button) {
   const canLocate = row.seq != null;
   openDrawer(t("消息记忆详情"), h('div', {},
     h('div', { class: 'drawer-title' }, h('h3', {}, row.from ? `${row.from} · ${memoryChat(row)}` : memoryChat(row)),
-      h('div', { class: 'muted' }, [time(row.at, { date: true }), CHANNEL_LABELS[row.source] || row.source].filter(Boolean).join(' · '))),
+      h('div', { class: 'muted' }, [time(row.at, { date: true }), sourceLabel(row.connector || row.source)].filter(Boolean).join(' · '))),
     h('div', { class: 'section' }, h('h4', {}, t("本条消息附带的偏好文件")),
       kv(t("实例所有者的偏好"), preferenceFileCount(row.ownerFiles)), kv(t("消息发送者的偏好"), preferenceFileCount(row.senderFiles))),
     h('div', { class: 'section' }, h('h4', {}, t("自动召回")), memoryRecallChip(row),
@@ -3094,7 +3159,7 @@ function memoryRecordTable(records) {
     tbody.replaceChildren(...filtered.map((row) => h('tr', {},
       h('td', { class: 'memory-record-source' },
         h('strong', {}, row.from || t("未知发送者")), ' ', h('span', { class: 'muted num' }, time(row.at)),
-        h('small', { class: 'muted' }, [...new Set([CHANNEL_LABELS[row.source] || row.source, MEMORY_CHAT[row.chatType], memoryChat(row)].filter(Boolean))].join(' · '))),
+        h('small', { class: 'muted' }, [...new Set([sourceLabel(row.connector || row.source), MEMORY_CHAT[row.chatType], memoryChat(row)].filter(Boolean))].join(' · '))),
       h('td', {}, t("实例所有者的偏好 · {0}", preferenceFileCount(row.ownerFiles)), h('small', { class: 'muted' }, t("消息发送者的偏好 · {0}", preferenceFileCount(row.senderFiles)))),
       h('td', {}, memoryRecallChip(row)),
       h('td', {}, h('button', { class: 'memory-link', type: 'button', 'aria-haspopup': 'dialog',
@@ -3308,13 +3373,13 @@ async function renderTimers(seq) {
 function deliveryText(delivery) {
   if (delivery.mode !== 'chat') return t("Owner 私聊");
   const name = delivery.chatName ?? (delivery.chatType === 'p2p' ? t("私聊") : t("未命名会话"));
-  return `${CHANNEL_LABELS[delivery.source] ?? delivery.source ?? ''} · ${name}`;
+  return `${sourceLabel(delivery.source)} · ${name}`;
 }
 
 function deliveryBadge(delivery) {
   if (delivery.mode !== 'chat') return h('span', { class: 'chip' }, t("Owner 私聊"));
   const name = delivery.chatName ?? (delivery.chatType === 'p2p' ? t("私聊") : t("未命名会话"));
-  return channelInline(delivery.source, `${CHANNEL_LABELS[delivery.source] ?? delivery.source ?? ''} · ${name}`);
+  return channelInline(delivery.source, `${sourceLabel(delivery.source)} · ${name}`);
 }
 
 function openTimer(timer, row) {
@@ -3521,8 +3586,9 @@ function stepView(step, openKeys) {
 
 function chatLabel(chat) {
   if (!chat) return 'Router';
-  if (chat.name) return chat.name;
-  return { p2p: t("私聊"), group: t("群聊"), timer: t("定时任务") }[chat.type] ?? t("会话");
+  const name = chat.name || { p2p: t("私聊"), group: t("群聊"), timer: t("定时任务") }[chat.type] || t("会话");
+  const channel = sourceLabel(chat.source);
+  return channel && channel !== channelLabel(chat.source) ? `${channel} · ${name}` : name;
 }
 
 function turnView(turn, openKeys, { focus = false, defaultOpen = false } = {}) {
@@ -3627,7 +3693,7 @@ function looseView(item, openKeys) {
   return h('div', { class: `trace-loose ${warn ? 'issue' : ''} ${ignored ? 'ignored' : ''} ${delivered ? 'delivered' : ''}`.trim(), 'data-timeline-key': item.key },
     h('span', { class: 'when num' }, time(row.at)),
     h('span', { class: `trace-tag ${warn ? 'warn' : tone}` }, label),
-    h('b', {}, row.kind === 'message.received' ? chatLabel({ name: row.sourceName, type: row.sourceType }) : reaction ? t("表情已过滤") : EVENT_TITLE[row.kind] ?? row.title),
+    h('b', {}, row.kind === 'message.received' ? chatLabel({ source: row.source, name: row.sourceName, type: row.sourceType }) : reaction ? t("表情已过滤") : EVENT_TITLE[row.kind] ?? row.title),
     row.kind.startsWith('message.') && !reaction && journeyHref(row.inboundSeq,row.at) ?
       h('div',{class:'trace-text trace-incoming'},
         linkMessageBody(longText(row.summary || row.kind,220,3),row.inboundSeq,row.at),
@@ -4298,6 +4364,15 @@ async function render() {
   if (!main.firstChild || main.dataset.page !== view) loading(title);
   main.dataset.page = view;
   try {
+    // Deep links can skip the overview. Read only this instance's accounts.
+    const usesLabels = ['activity', 'router-review', 'task-history', 'timers', 'openviking'].includes(state.page)
+      || (state.page === 'channels' && state.path[1]);
+    const instance = state.instances.find((item) => item.id === state.instance);
+    if (usesLabels && !sourceState.id && instance?.connectors?.length > 1 && !instance.identities) {
+      const channels = await api().channels().catch(() => null);
+      if (seq !== state.seq) return;
+      rememberChannels(channels?.connectors);
+    }
     await renderer(seq);
   } catch (error) {
     if (seq !== state.seq) return;
@@ -4326,6 +4401,10 @@ function route() {
   if (settingsDialog.open) settingsDialog.close();
   if (page === 'runtime') { location.replace('#/settings'); return; }
   if (page === 'conversation') { location.replace(conversationHref(messageSeqFromPath(rest[0]))); return; }
+  if (page === 'channels' && !rest.length && state.page !== 'channels') {
+    const instance = state.instances.find((item) => item.id === state.instance);
+    if (instance) delete instance.channelView;
+  }
   state.page = PAGES[page] ? page : 'status';
   state.path = state.page === page ? rest.map((part) => { try { return decodeURIComponent(part); } catch { return ''; } }).filter(Boolean) : [];
   if (!sourceAllows(state.page) ||

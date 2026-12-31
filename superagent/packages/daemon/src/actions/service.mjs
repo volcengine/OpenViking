@@ -18,7 +18,7 @@ import { normalizeOVUri, OVToolClient } from '../ov-tools.mjs';
 import { opaqueRef, redactSensitive, safeError } from '../logger.mjs';
 import { BOT_SENDERS, externalTag, isoMinute, larkEditNotice, metadataTag, oneLine, plainFacts, readMetadataTag, senderLabel, userIdTag } from '../runtime-input.mjs';
 import { personDirectory, personId } from '../ov-person.mjs';
-import { TimerSchedule, deferredTaskText, timerRecordUri, zonedDateTime } from '../timers.mjs';
+import { TimerSchedule, defaultTimezone, deferredTaskText, timerRecordUri, zonedDateTime } from '../timers.mjs';
 import {
   APPROVAL_SECONDS, approvalCard, approvalMessage, approvalNote, approvalQuestion, approvalStatusText, approvedText,
   parseApprovalReply, settledApprovalCard,
@@ -2652,7 +2652,7 @@ export class ActionService {
 
   getTime() {
     const now = new Date(this.clock());
-    const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const timezone = defaultTimezone();
     const data = {
       now_ms: now.getTime(),
       now: now.toISOString(),
@@ -2702,10 +2702,9 @@ export class ActionService {
       throw blocked('invalid_input', 'max_runs must be a positive integer or null');
     }
     const nowMs = this.clock();
-    const timezone = input.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone;
     let normalized;
     try {
-      normalized = TimerSchedule.normalize(input.schedule, { nowMs, timezone });
+      normalized = TimerSchedule.normalize(input.schedule, { nowMs, timezone: input.timezone });
     } catch (error) {
       throw blocked('invalid_input', error.message);
     }

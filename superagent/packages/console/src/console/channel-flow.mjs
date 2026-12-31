@@ -49,6 +49,25 @@ export function manifestRevision(value) {
   return createHash('sha256').update(JSON.stringify(value)).digest('hex');
 }
 
+export function channelRevision(agent) {
+  return manifestRevision([agent.id, agent.dataDir, agent.channel, agent.connectors, agent.emailAccounts, agent.channelNames]);
+}
+
+function channelName(value) {
+  if (typeof value !== 'string' || value.trim().length > 40 || /[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/.test(value)) {
+    throw new FlowError(400, 'validation_failed', { fieldErrors: { channelName: 'invalid_channel_name' } });
+  }
+  return value.trim();
+}
+
+function setChannelName(agent, id, name) {
+  if (name) (agent.channelNames ??= {})[id] = name;
+  else if (agent.channelNames) {
+    delete agent.channelNames[id];
+    if (!Object.keys(agent.channelNames).length) delete agent.channelNames;
+  }
+}
+
 export function qrRows(url) {
   return qrMatrix(url).map((row) => row.map((dark) => (dark ? '1' : '0')).join(''));
 }
@@ -735,10 +754,29 @@ export function createChannelFlows({
     };
   }
 
+  function renameChannel(agent, body) {
+    assertNotBusy();
+    const name = channelName(body?.channelName);
+    const id = body.connectorId;
+    updateManifest(resolveDeploymentManifestPath(env), (value, deployment) => {
+      const index = deployment.agents.findIndex((item) => item.id === agent.id);
+      const current = deployment.agents[index];
+      if (!current) throw new FlowError(404, 'instance_not_found');
+      if (body.revision !== channelRevision(current)) throw new FlowError(409, 'manifest_conflict');
+      if (id === current.channel || id === 'email' ||
+          (!current.connectors.includes(id) && !current.emailAccounts.some((mailbox) => mailbox.id === id))) {
+        throw new FlowError(400, 'invalid_channel');
+      }
+      setChannelName(value.agents[index], id, name);
+    });
+    return { saved: true, connectorId: id, channelName: name };
+  }
+
   async function addSyncChannel(agent, body) {
     assertNotBusy();
     if (!body || typeof body !== 'object' || Array.isArray(body)) throw new FlowError(400, 'invalid_body');
     const type = trimString(body.channelType);
+    const name = channelName(body.channelName ?? '');
     if (type !== 'dingtalk' && type !== 'email') throw new FlowError(400, 'async_channel_required');
 
     const { path: configPath, value: manifest } = readManifest(env);
@@ -772,6 +810,7 @@ export function createChannelFlows({
           const list = Array.isArray(current.connectors) ? [...current.connectors] : [current.channel || 'lark'];
           if (list.includes('dingtalk')) throw new FlowError(409, 'channel_already_connected');
           list.push('dingtalk');
+          setChannelName(current, type, name);
           current.connectors = list;
         });
       });
@@ -817,6 +856,7 @@ export function createChannelFlows({
             current.connectors = list;
             accounts.push({ id: mailboxId, config: accountPath });
             current.emailAccounts = accounts;
+            setChannelName(current, mailboxId, name);
           });
           return allocatedId;
         } catch (error) {
@@ -999,6 +1039,7 @@ export function createChannelFlows({
     assertNotBusy();
     if (!body || typeof body !== 'object' || Array.isArray(body)) throw new FlowError(400, 'invalid_body');
     const type = trimString(body.channelType);
+    const name = channelName(body.channelName ?? '');
     if (type === 'dingtalk' || type === 'email') throw new FlowError(400, 'sync_channel_required');
 
     const { path: configPath, value: manifest } = readManifest(env);
@@ -1032,6 +1073,7 @@ export function createChannelFlows({
           if (!list.includes(type)) list.push(type);
           current.connectors = list;
           if (setPrimary) current.channel = type;
+          else setChannelName(current, type, name);
           if (type === 'lark') {
             current.profile = bound.profile || profile;
             if (validated.access === 'bot') {
@@ -1100,6 +1142,7 @@ export function createChannelFlows({
   return {
     readCatalog,
     addSyncChannel,
+    renameChannel,
     startAddChannelFlow,
     startBindingFlow,
     readFlow,

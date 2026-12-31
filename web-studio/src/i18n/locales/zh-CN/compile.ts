@@ -1,7 +1,7 @@
 export default {
   schedule: {
     listDescription:
-      '直接开启、关闭自动更新，或调整执行时间。计划统一使用北京时间（Asia/Shanghai）。',
+      '开启、关闭自动更新或调整执行时间。所有计划均使用 UTC 时间。',
     autoUpdate: '自动更新',
     adjust: '调整时间',
     setUp: '设置时间',
@@ -45,7 +45,7 @@ export default {
     time: '执行时间',
     hour: '小时',
     minute: '分钟',
-    timezone: '北京时间（Asia/Shanghai）',
+    timezone: '协调世界时（UTC）',
     weekdays: {
       1: '周一',
       2: '周二',

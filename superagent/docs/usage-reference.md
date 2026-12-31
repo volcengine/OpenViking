@@ -43,6 +43,12 @@ Use the pinned command in [install.md](../install.md), then `ovsa setup` to conn
 
 Channel setup and supported behavior follow. [Attachments and cards](#attachments-and-cards) are described separately.
 
+In a writable console, use **Channels** to give any secondary channel a local name when adding it or choose **Edit name** on its card. Clear the field to restore the automatic label. The console shows the full mailbox address or available bot identity alongside the name. WeChat does not supply the personal nickname through this connection, so it defaults to WeChat. Only one WeChat binding is supported per instance.
+
+Instance settings preview three secondary channels, prioritizing those without a confirmed connection. Expand the list to see the remaining accounts. When more than six channels are configured, the Channels page supports search by name, platform or account, a **Needs attention** filter, and six cards per page.
+
+Names are stored in the instance's optional `channelNames` map in `config.json`, keyed by connector instance ID (for example, `email-gmail` or `weixin`). Renaming does not restart the instance or change the account, routing or history.
+
 ### WeChat direct messages
 
 Add a WeChat instance to `config.json`. `channel` is the compatibility field; `connectors` selects processes started by Core. `profile` belongs to Feishu's lark-cli and must be omitted for WeChat-only instances. `ovConfig` is required; `ovAutoRecall` defaults to `false`.

@@ -37,7 +37,7 @@ OpenViking 负责 Compile 配置、快照、回滚恢复与任务生命周期管
 | `to` | Body | string | 是 | `—` | 可写且与 `from` 不重叠的输出目录 URI |
 | `skill` | Body | string | 是 | `—` | 可读 Skill 目录或 `SKILL.md` URI |
 | `instruction` | Body | string \| null | 否 | `null` | 补充提示指令（`null` 使用 Skill 默认行为） |
-| `args` | Body | object | 否 | `null` | Runtime 参数；`owner_user_id` 仅 GLOBAL 可用（普通用户报 `403`）；`auto_update` / `update_schedule`（`frequency`：`"daily"`\|`"weekly"`\|`"hourly"`，`Asia/Shanghai`，`hourly` 必填 `interval_hours` 1–23，可选 `weekday` 1–7、`hour` 0–23、`minute` 0–59）需开启 `compile_api.scheduler_enabled=true` 与 Redis CacheRuntime |
+| `args` | Body | object | 否 | `null` | Runtime 参数；`owner_user_id` 仅 GLOBAL 可用（普通用户报 `403`）；`auto_update` / `update_schedule`（`frequency`：`"daily"`\|`"weekly"`\|`"hourly"`，时间和星期均按 UTC 计算，`hourly` 必填 `interval_hours` 1–23，可选 `weekday` 1–7、`hour` 0–23、`minute` 0–59）需开启 `compile_api.scheduler_enabled=true` 与 Redis CacheRuntime |
 
 **请求示例**
 
@@ -69,7 +69,7 @@ curl -X POST http://localhost:1933/api/v1/compile/create \
 }
 ```
 
-**返回字段**：返回 `200 OK` 及规范化后的 `result.compile_name`。调度字段与 Runtime `args` 分开存储。`daily` / `weekly` 仅传 `frequency` 时服务端分配 `00:00`–`03:59`（`Asia/Shanghai`）内的固定时段。`hourly` 通过 `interval_hours`（1–23）指定小时间隔，省略 `minute` 时服务端随机分配一个固定分钟（0–59）。
+**返回字段**：返回 `200 OK` 及规范化后的 `result.compile_name`。调度字段与 Runtime `args` 分开存储。`daily` / `weekly` 仅传 `frequency` 时，服务端会在 UTC `00:00`–`03:59` 内分配一个固定的触发时间。`hourly` 通过 `interval_hours`（1–23）指定小时间隔，省略 `minute` 时服务端随机分配一个固定分钟（0–59）。
 **SDK**：Python `client.create_compile_task(from_uris, to, skill, compile_name=..., options=...)` · TypeScript `client.createCompileTask(input)` · Go `client.CreateCompileTask(ctx, compileName, input)`
 
 ### 触发 Compile 运行
@@ -173,12 +173,12 @@ curl "http://localhost:1933/api/v1/compile/config?compile_name=research-summary"
     "last_task_id": "cmp_0123456789abcdef",
     "last_task_status": "completed",
     "last_triggered_slot": null,
-    "next_triggered_slot": "2026-08-02T10:00+08:00"
+    "next_triggered_slot": "2026-08-02T10:00:00+00:00"
   }
 }
 ```
 
-**返回字段**：`task_first_create_time` 创建后不变；`last_run_time` 记录最近一次受理运行时间；`last_task_id` 和 `last_task_status` 分别记录最近一次受理的任务 ID 和运行状态（取值为 `queued` / `running` / `committing` / `completed` / `failed` / `cancelled`，尚未运行或存量配置未记录时，对应字段返回 `null`）；`last_triggered_slot` / `next_triggered_slot` 仅用于定时调度（停用时 `next_triggered_slot` 为 `null`）。配置不存在返回 `404 NOT_FOUND`。
+**返回字段**：`task_first_create_time` 创建后不变；`last_run_time` 记录最近一次受理运行时间；`last_task_id` 和 `last_task_status` 分别记录最近一次受理的任务 ID 和运行状态（取值为 `queued` / `running` / `committing` / `completed` / `failed` / `cancelled`，尚未运行或存量配置未记录时，对应字段返回 `null`）；`last_triggered_slot` / `next_triggered_slot` 分别表示上次和下次计划触发时间，均以 UTC 返回（停用时 `next_triggered_slot` 为 `null`）。配置不存在返回 `404 NOT_FOUND`。
 **SDK**：仅 HTTP。
 
 ### 更新 Compile 配置
@@ -204,7 +204,7 @@ curl "http://localhost:1933/api/v1/compile/config?compile_name=research-summary"
 | `to` | Body | string \| null | 否 | 原 `to` | 新输出目录（省略或 `null` 保留原值） |
 | `instruction` | Body | string \| null | 否 | `null` | 替换已保存指令 |
 | `args` | Body | object \| null | 否 | `null` | Runtime 参数（勿放 `auto_update`/`update_schedule`；子树未变时保留已加密私有字段） |
-| `update_schedule` | Body | object \| null | 否 | 原计划 | 顶层定时计划（`frequency`，`hourly` 必填 `interval_hours`，可选 `weekday`、`hour`、`minute`） |
+| `update_schedule` | Body | object \| null | 重新开启自动更新时必填 | 原计划 | 顶层定时计划，按 UTC 计算（`frequency`，`hourly` 必填 `interval_hours`，可选 `weekday`、`hour`、`minute`） |
 | `expected_revision` | Body | string \| null | 否 | `null` | 传入配置的 `revision` 用于并发冲突校验；若执行输入或调度配置已变更则返回 `409` 且不修改原配置（省略则跳过校验） |
 | `updated_by` | Body | string \| null | 否 | 调用方 `user_id` | 变更操作人 ID（≤ 255 Unicode 字符） |
 
@@ -300,7 +300,7 @@ curl "http://localhost:1933/api/v1/compile/configs?scope=user&limit=20" \
         "last_task_id": "cmp_0123456789abcdef",
         "last_task_status": "completed",
         "last_triggered_slot": null,
-        "next_triggered_slot": "2026-08-02T10:00+08:00",
+        "next_triggered_slot": "2026-08-02T10:00:00+00:00",
         "owner_user_id": "alice",
         "executor_user_id": "alice",
         "updated_by": "alice"

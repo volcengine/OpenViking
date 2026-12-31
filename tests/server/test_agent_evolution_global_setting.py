@@ -52,6 +52,9 @@ class _FakeAGFS:
         self.files[new_path] = self.files.pop(old_path)
         return {}
 
+    async def mv_async(self, old_path, new_path, *, ctx=None):
+        return self.mv(old_path, new_path, ctx=ctx)
+
     def ensure_parent_dirs(self, path, ctx=None):
         del path
         del ctx
@@ -65,6 +68,10 @@ class _FakeAGFS:
         del ctx
         self.files.pop(path, None)
         return {}
+
+    async def rm_async(self, path, recursive=False, force=True, *, ctx=None):
+        del recursive, force
+        return self.rm(path, ctx=ctx)
 
     async def pathlock_acquire_batch_async(self, *args):
         return {"lease_ref": "test-lease"}

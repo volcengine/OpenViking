@@ -6,7 +6,6 @@ from typing import Any
 import pytest
 
 from openviking.pyagfs.async_client import AsyncAGFSClient
-from openviking.pyagfs.helpers import cp
 from openviking.storage.errors import InvalidPathLockRequestError
 
 
@@ -55,6 +54,33 @@ class _RecordingClient:
 
     async def stat_async(self, path, *, ctx=None):
         return self.stat(path, ctx=ctx)
+
+    async def ls_async(self, path, ctx=None, **options):
+        return self.ls(path, ctx=ctx, **options)
+
+    async def rm_async(self, path, recursive=False, force=True, *, ctx=None):
+        self.calls.append(("rm", path, ctx))
+        return {"message": "deleted"}
+
+    async def mv_async(self, old_path, new_path, *, ctx=None):
+        self.calls.append(("mv", old_path, ctx))
+        return {"message": "renamed"}
+
+    async def grep_async(self, **kwargs):
+        self.calls.append(("grep", kwargs.get("path", ""), kwargs.get("ctx")))
+        return {"matches": [], "count": 0}
+
+    async def grep_files_async(self, paths, **kwargs):
+        self.calls.append(("grep_files", paths, kwargs.get("ctx")))
+        return {"matches": [], "count": 0, "files_scanned": len(paths)}
+
+    async def tree_directory_async(self, path, ctx=None, **options):
+        self.calls.append(("tree_directory", path, ctx))
+        return []
+
+    async def glob_directory_async(self, path, pattern, ctx=None, **options):
+        self.calls.append(("glob_directory", path, ctx))
+        return {"entries": [], "next_token": None}
 
 
 @pytest.mark.asyncio
@@ -160,38 +186,13 @@ async def test_async_client_types_native_invalid_pathlock_handoff() -> None:
     assert isinstance(exc_info.value.__cause__, ValueError)
 
 
-def test_cp_rejects_cross_account_raw_copy() -> None:
-    class _CpClient:
-        """Minimal cp client; methods must not be called after account guard fails."""
-
-        def stat(self, path: str) -> dict[str, Any]:
-            """Fail if cp checks storage before validating account boundaries."""
-            raise AssertionError(f"unexpected stat call: {path}")
-
-    with pytest.raises(ValueError, match="cross-account"):
-        cp(_CpClient(), "/local/a/data/file.txt", "/local/b/data/file.txt")
-
-
-def test_cp_rejects_cross_encryption_domain_raw_copy() -> None:
-    class _CpClient:
-        """Minimal cp client; methods must not be called after account guard fails."""
-
-        def stat(self, path: str) -> dict[str, Any]:
-            """Fail if cp checks storage before validating account boundaries."""
-            raise AssertionError(f"unexpected stat call: {path}")
-
-    with pytest.raises(ValueError, match="cross-account"):
-        cp(_CpClient(), "/local/a/data/file.txt", "/mem/data/file.txt")
-
-
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("options", "supports_fast_copy", "supports_streaming", "expected_io"),
+    ("options", "supports_fast_copy", "expected_io"),
     [
-        pytest.param({}, True, True, ["read chunks", "write chunks"], id="default-streaming"),
+        pytest.param({}, False, ["read buffer", "write buffer"], id="native-copy"),
         pytest.param(
             {"allow_same_mount_fast_path": True},
-            True,
             True,
             ["raw copy"],
             id="raw-copy-opt-in",
@@ -199,21 +200,13 @@ def test_cp_rejects_cross_encryption_domain_raw_copy() -> None:
         pytest.param(
             {"allow_same_mount_fast_path": True},
             False,
-            True,
-            ["raw copy", "read chunks", "write chunks"],
+            ["raw copy", "read buffer", "write buffer"],
             id="raw-copy-declined",
-        ),
-        pytest.param(
-            {},
-            True,
-            False,
-            ["read chunks", "read buffer", "write buffer"],
-            id="binding-without-streaming",
         ),
     ],
 )
 async def test_async_cp_copies_bytes_using_the_supported_io(
-    options, supports_fast_copy, supports_streaming, expected_io
+    options, supports_fast_copy, expected_io
 ) -> None:
     source = "/local/acct/data/source.bin"
     target = "/local/acct/data/target.bin"
@@ -224,36 +217,45 @@ async def test_async_cp_copies_bytes_using_the_supported_io(
     metadata_reads = []
 
     class Client:
-        def stat(self, path, *, ctx=None):
+        def _fail(self, name):
+            raise AssertionError(f"sync {name} must not run for native cp")
+
+        def stat(self, *args, **kwargs):
+            self._fail("stat")
+
+        def cat(self, *args, **kwargs):
+            self._fail("cat")
+
+        def write(self, *args, **kwargs):
+            self._fail("write")
+
+        async def stat_async(self, path, *, ctx=None):
             assert ctx == fs_ctx
             metadata_reads.append(path)
             return {"isDir": path == "/local/acct/data"}
 
-        def copy_within_mount(self, src, dst, *, ctx=None):
+        async def ensure_parent_dirs_async(self, path, mode="755", *, ctx=None):
+            assert ctx == fs_ctx
+            assert path == target
+            return {"message": "parent directories ensured"}
+
+        async def copy_within_mount_async(self, src, dst, *, ctx=None):
             assert ctx == fs_ctx
             operations.append("raw copy")
             if supports_fast_copy:
                 files[dst] = files[src]
             return {"performed": supports_fast_copy}
 
-        def cat(self, path, *, stream=False, ctx=None):
+        async def cat_async(self, path, offset=0, size=-1, stream=False, *, ctx=None):
             assert ctx == fs_ctx
-            if stream:
-                operations.append("read chunks")
-                if not supports_streaming:
-                    raise RuntimeError("Streaming not supported in binding mode")
-                return iter((files[path][:5], files[path][5:]))
+            assert not stream
             operations.append("read buffer")
             return files[path]
 
-        def write(self, path, data, *, ctx=None):
+        async def write_async(self, path, data, max_retries=3, *, ctx=None):
             assert ctx == fs_ctx
-            if isinstance(data, bytes):
-                operations.append("write buffer")
-                files[path] = data
-            else:
-                operations.append("write chunks")
-                files[path] = b"".join(data)
+            operations.append("write buffer")
+            files[path] = data
             return path
 
     agfs = AsyncAGFSClient(Client())
@@ -268,8 +270,62 @@ async def test_async_cp_copies_bytes_using_the_supported_io(
         metadata_reads.clear()
         await agfs._copy_file(source, target, fs_ctx=fs_ctx)
         assert files[target] == payload
-        assert operations == expected_io
+        assert operations == ["read buffer", "write buffer"]
         assert not metadata_reads
+
+
+@pytest.mark.asyncio
+async def test_async_cp_directory_prepares_parent_once() -> None:
+    source = "/local/acct/src"
+    target = "/local/acct/dst"
+    sub_source = f"{source}/sub"
+    sub_target = f"{target}/sub"
+    fs_ctx = {"account_id": "acct"}
+    dirs = {source, sub_source}
+    files = {f"{source}/a.txt": b"a", f"{sub_source}/b.txt": b"b"}
+    children = {
+        source: [{"name": "sub", "isDir": True}, {"name": "a.txt", "isDir": False}],
+        sub_source: [{"name": "b.txt", "isDir": False}],
+    }
+    ensure_calls = []
+    mkdir_calls = []
+
+    class Client:
+        async def stat_async(self, path, *, ctx=None):
+            assert ctx == fs_ctx
+            return {"isDir": path in dirs}
+
+        async def ensure_parent_dirs_async(self, path, mode="755", *, ctx=None):
+            assert ctx == fs_ctx
+            ensure_calls.append(path)
+            return {"message": "parent directories ensured"}
+
+        async def mkdir_async(self, path, mode="755", *, ctx=None):
+            assert ctx == fs_ctx
+            mkdir_calls.append(path)
+            dirs.add(path)
+            return {"message": "created"}
+
+        async def ls_async(self, path, ctx=None, **kwargs):
+            assert ctx == fs_ctx
+            return children[path]
+
+        async def cat_async(self, path, offset=0, size=-1, stream=False, *, ctx=None):
+            assert ctx == fs_ctx
+            return files[path]
+
+        async def write_async(self, path, data, max_retries=3, *, ctx=None):
+            assert ctx == fs_ctx
+            files[path] = data
+            return path
+
+    agfs = AsyncAGFSClient(Client())
+    await agfs.cp(source, target, recursive=True, fs_ctx=fs_ctx)
+
+    assert ensure_calls == [target]
+    assert mkdir_calls == [target, sub_target]
+    assert files[target + "/a.txt"] == b"a"
+    assert files[sub_target + "/b.txt"] == b"b"
 
 
 @pytest.mark.asyncio
@@ -344,6 +400,150 @@ async def test_data_plane_methods_prefer_native_async_bindings() -> None:
         ),
         ("mkdir", ("/local/acct/data", "700"), {"account_id": "acct"}),
         ("ensure_parent_dirs", (path, "755"), {"account_id": "acct"}),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_listing_and_search_methods_prefer_native_async_bindings() -> None:
+    calls: list[tuple[str, Any]] = []
+
+    class Client:
+        def _sync(self, name):
+            raise AssertionError(f"sync {name} must not run when async binding exists")
+
+        async def ls_async(self, path, ctx=None, **options):
+            calls.append(("ls", (path, ctx, options)))
+            return []
+
+        async def rm_async(self, path, recursive=False, force=True, *, ctx=None):
+            calls.append(("rm", (path, recursive, force, ctx)))
+            return {"message": "deleted"}
+
+        async def mv_async(self, old_path, new_path, *, ctx=None):
+            calls.append(("mv", (old_path, new_path, ctx)))
+            return {"message": "renamed"}
+
+        async def stat_async(self, path, *, ctx=None):
+            calls.append(("stat", (path, ctx)))
+            return {"isDir": False}
+
+        async def ensure_parent_dirs_async(self, path, mode="755", *, ctx=None):
+            calls.append(("ensure_parent_dirs", (path, ctx)))
+            return {"message": "parent directories ensured"}
+
+        async def copy_within_mount_async(self, src, dst, *, ctx=None):
+            calls.append(("copy_within_mount", (src, dst, ctx)))
+            return {"performed": True}
+
+        async def grep_async(self, **kwargs):
+            calls.append(("grep", kwargs))
+            return {"matches": [], "count": 0}
+
+        async def grep_files_async(self, paths, **kwargs):
+            calls.append(("grep_files", (paths, kwargs)))
+            return {"matches": [], "count": 0, "files_scanned": len(paths)}
+
+        async def tree_directory_async(self, path, ctx=None, **options):
+            calls.append(("tree_directory", (path, ctx, options)))
+            return []
+
+        async def glob_directory_async(self, path, pattern, ctx=None, **options):
+            calls.append(("glob_directory", (path, pattern, ctx, options)))
+            return {"entries": [], "next_token": None}
+
+        def ls(self, *args, **kwargs):
+            self._sync("ls")
+
+        def rm(self, *args, **kwargs):
+            self._sync("rm")
+
+        def mv(self, *args, **kwargs):
+            self._sync("mv")
+
+        def grep(self, *args, **kwargs):
+            self._sync("grep")
+
+        def grep_files(self, *args, **kwargs):
+            self._sync("grep_files")
+
+        def tree_directory(self, *args, **kwargs):
+            self._sync("tree_directory")
+
+        def glob_directory(self, *args, **kwargs):
+            self._sync("glob_directory")
+
+    agfs = AsyncAGFSClient(Client())
+    acct = {"account_id": "acct"}
+    assert await agfs.ls("/local/acct/data", offset=2, limit=3, sort_by="name") == []
+    assert await agfs.rm("/local/acct/data/f", recursive=True, force=False) == {"message": "deleted"}
+    assert await agfs.mv("/local/acct/a", "/local/acct/b") == {"message": "renamed"}
+    assert await agfs.grep(path="/local/acct/data", pattern="needle") == {"matches": [], "count": 0}
+    assert await agfs.grep_files(["/local/acct/data/a", "/local/acct/data/b"], pattern="x") == {
+        "matches": [],
+        "count": 0,
+        "files_scanned": 2,
+    }
+    assert await agfs.tree_directory("/local/acct/data", offset=1, sort_by="name") == []
+    assert await agfs.glob_directory("/local/acct/data", "*.md", page_size=10) == {
+        "entries": [],
+        "next_token": None,
+    }
+    await agfs.cp("/local/acct/a", "/local/acct/b", allow_same_mount_fast_path=True)
+
+    assert calls == [
+        (
+            "ls",
+            (
+                "/local/acct/data",
+                acct,
+                {"offset": 2, "limit": 3, "sort_by": "name", "sort_order": "asc"},
+            ),
+        ),
+        ("rm", ("/local/acct/data/f", True, False, acct)),
+        ("mv", ("/local/acct/a", "/local/acct/b", acct)),
+        (
+            "grep",
+            {"path": "/local/acct/data", "pattern": "needle", "ctx": {"account_id": "acct"}},
+        ),
+        (
+            "grep_files",
+            (
+                ["/local/acct/data/a", "/local/acct/data/b"],
+                {"pattern": "x", "ctx": {"account_id": "acct"}},
+            ),
+        ),
+        (
+            "tree_directory",
+            (
+                "/local/acct/data",
+                acct,
+                {
+                    "show_hidden": False,
+                    "node_limit": None,
+                    "level_limit": None,
+                    "offset": 1,
+                    "sort_by": "name",
+                    "sort_order": "asc",
+                },
+            ),
+        ),
+        (
+            "glob_directory",
+            (
+                "/local/acct/data",
+                "*.md",
+                acct,
+                {
+                    "show_hidden": False,
+                    "page_size": 10,
+                    "level_limit": None,
+                    "continuation_token": None,
+                },
+            ),
+        ),
+        ("stat", ("/local/acct/a", acct)),
+        ("ensure_parent_dirs", ("/local/acct/b", acct)),
+        ("copy_within_mount", ("/local/acct/a", "/local/acct/b", acct)),
     ]
 
 

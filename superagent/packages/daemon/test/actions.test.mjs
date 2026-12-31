@@ -71,7 +71,7 @@ function setup(t, { ids = ['lark'], run = null, roster = null, liveness = null, 
     logger: { debug() {}, info: record('info'), warn: record('warn'), error: record('error'), child() { return this; } },
   });
   if (beforeFinalFreshnessCheck) beforeFreshnessCheck(service, beforeFinalFreshnessCheck);
-  t.after(() => { store.close(); fs.rmSync(directory, { recursive: true, force: true }); });
+  t.after(() => { store.close(); fs.rmSync(directory, { recursive: true, force: true, maxRetries: 3 }); });
   const call = (tool, input, authority = TOKEN) => service.call(tool, input, { authority });
   const inbound = (fields) => {
     const row = store.ingest(chatEvent({ chatType: 'group', ...fields })).inbound;

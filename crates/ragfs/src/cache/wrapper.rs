@@ -480,12 +480,33 @@ impl CachedFileSystem {
 
     /// Schedule asynchronous invalidation for one changed path.
     fn spawn_path_invalidation(&self, path: &str) {
+        self.spawn_invalidation(path, false);
+    }
+
+    /// Schedule invalidation after one or more ancestor directories may have
+    /// been created. In addition to the normal path invalidation, every
+    /// ancestor directory's read_dir bucket must be cleared so new children
+    /// become visible to cached listings.
+    fn spawn_parent_dirs_invalidation(&self, path: &str) {
+        self.spawn_invalidation(path, true);
+    }
+
+    fn spawn_invalidation(&self, path: &str, include_ancestor_read_dirs: bool) {
         if is_encryption_temp_path(path) {
             return;
         }
         self.note_query_index_change();
         let mut keys = Vec::new();
         self.collect_path_change_buckets(path, &mut keys);
+        if include_ancestor_read_dirs {
+            let normalized = normalize_path(path);
+            let parent = parent_path(&normalized);
+            for scope in ancestor_scopes(&parent) {
+                if scope != parent {
+                    keys.push(query_bucket_key(&self.service_name, &scope, "read_dir"));
+                }
+            }
+        }
         self.spawn_bucket_invalidation(keys, path);
     }
 
@@ -661,6 +682,27 @@ impl FileSystem for CachedFileSystem {
     async fn mkdir(&self, path: &str, mode: u32) -> Result<()> {
         self.backend.mkdir(path, mode).await?;
         self.spawn_path_invalidation(path);
+        Ok(())
+    }
+
+    async fn ensure_parent_dirs(&self, path: &str, mode: u32) -> Result<()> {
+        let normalized = normalize_path(path);
+        if normalized == "/" {
+            return Ok(());
+        }
+        if is_internal_cache_path(&normalized) {
+            return self.backend.ensure_parent_dirs(path, mode).await;
+        }
+        let parent = parent_path(&normalized);
+        if parent == "/" {
+            return Ok(());
+        }
+        // Fast path: an already cached parent stat avoids touching the backend.
+        if self.stat(&parent).await.is_ok() {
+            return Ok(());
+        }
+        self.backend.ensure_parent_dirs(path, mode).await?;
+        self.spawn_parent_dirs_invalidation(path);
         Ok(())
     }
 
