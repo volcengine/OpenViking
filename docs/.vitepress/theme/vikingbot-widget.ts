@@ -1,6 +1,8 @@
 /**
  * Loads the shared VikingBot embed widget for the docs site.
  *
+ * Not mounted for now: the chat backend is offline.
+ *
  * There is no docs-owned trigger any more: the widget renders its own bottom
  * entry pill and right-edge toggle, the same as on the marketing site and the
  * blog, and pushes the VitePress layout aside via the rail contract read in

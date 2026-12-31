@@ -381,9 +381,10 @@ class EmbedderBase(ABC):
 
             root_context = get_root_observability_context()
 
+            facts = provider_facts(self, response, requested_model=model_name)
             EmbeddingEventDataSource.record_call(
                 provider=str(provider),
-                provider_usage=provider_facts(self, response),
+                provider_usage=facts,
                 model_name=str(model_name),
                 duration_seconds=self._resolve_metrics_duration_seconds(duration_seconds),
                 prompt_tokens=prompt_tokens,

@@ -255,6 +255,24 @@ def get_media_base_uri(media_type: str) -> str:
     return f"viking://resources/{media_dir}/{date_str}"
 
 
+IMAGE_SUMMARY_FAILED_PLACEHOLDER = "Image summary generation failed"
+SVG_IMAGE_UNSUPPORTED_PLACEHOLDER = "SVG image (format not supported by VLM)"
+UNSUPPORTED_IMAGE_FORMAT_PREFIX = "Unsupported image format:"
+IMAGE_ABSTRACT_PLACEHOLDERS = frozenset(
+    {IMAGE_SUMMARY_FAILED_PLACEHOLDER, SVG_IMAGE_UNSUPPORTED_PLACEHOLDER}
+)
+
+
+def is_degraded_image_summary(text: str) -> bool:
+    """Return whether an image summary is empty or a known VLM degradation placeholder."""
+    summary = text.strip()
+    return (
+        not summary
+        or summary in IMAGE_ABSTRACT_PLACEHOLDERS
+        or summary.startswith(UNSUPPORTED_IMAGE_FORMAT_PREFIX)
+    )
+
+
 async def generate_image_summary(
     image_uri: str,
     original_filename: str,
@@ -294,7 +312,7 @@ async def generate_image_summary(
                 "SVG unsupported; skipping VLM analysis target=%s degraded=true",
                 safe_uri_for_log(image_uri),
             )
-            return {"name": file_name, "summary": "SVG image (format not supported by VLM)"}
+            return {"name": file_name, "summary": SVG_IMAGE_UNSUPPORTED_PLACEHOLDER}
 
         logger.debug("Generating image summary target=%s", safe_uri_for_log(image_uri))
 
@@ -322,7 +340,7 @@ async def generate_image_summary(
                     "Image model input preparation failed; using default summary error_type=%s degraded=true",
                     type(e).__name__,
                 )
-                return {"name": file_name, "summary": "Image summary generation failed"}
+                return {"name": file_name, "summary": IMAGE_SUMMARY_FAILED_PLACEHOLDER}
             response = await vlm.get_vision_completion_async(
                 prompt=prompt,
                 images=[model_image],
@@ -338,7 +356,7 @@ async def generate_image_summary(
                 safe_uri_for_log(image_uri),
                 type(e).__name__,
             )
-            return {"name": file_name, "summary": f"Unsupported image format: {str(e)}"}
+            return {"name": file_name, "summary": f"{UNSUPPORTED_IMAGE_FORMAT_PREFIX} {str(e)}"}
         raise
     except Exception as e:
         if raise_semantic_model_errors.get() and explicit_model_error_kind(e) is None:
@@ -350,7 +368,7 @@ async def generate_image_summary(
             "Image summary generation failed; using default summary error_type=%s degraded=true",
             type(e).__name__,
         )
-        return {"name": file_name, "summary": "Image summary generation failed"}
+        return {"name": file_name, "summary": IMAGE_SUMMARY_FAILED_PLACEHOLDER}
 
 
 async def generate_audio_summary(

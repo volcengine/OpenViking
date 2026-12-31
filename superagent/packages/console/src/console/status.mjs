@@ -218,7 +218,7 @@ export async function readStatus(agent, { fetchImpl = globalThis.fetch } = {}) {
 // Instance settings: what this instance is (name, workspace, where its soul
 // lives), the router's runtime, what else can start on this machine, and
 // what workers and scheduling use.
-export function readRuntime(agent, { env = process.env, availability = runtimeAvailability({}, { env }) } = {}) {
+export function readRuntime(agent, { env = process.env, availability = runtimeAvailability(agent.runtimeConfig, { env }) } = {}) {
   return withDatabase(agent, (reader) => {
     const router = routerSettings(reader);
     const worker = agent.scheduler === 'workers' ? workerSettings(reader, router) : null;

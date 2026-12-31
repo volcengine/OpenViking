@@ -12,7 +12,6 @@ from openviking_gateway.app import create_app
 from openviking_gateway.cli import load_config
 from openviking_gateway.client import VikingError
 from openviking_gateway.config import (
-    PUBLIC_OPENVIKING_URLS,
     EmbeddedGatewayConfig,
     GatewayConfig,
     StandaloneGatewayConfig,
@@ -291,7 +290,7 @@ def test_init_writes_and_rewrites_gateway_conf(monkeypatch):
     monkeypatch.setattr(cli, "probe", probe)
     monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
     # Bad URL, unreachable URL (retry), reachable URL, host, default port, management key.
-    answer(monkeypatch, "ftp://ov", "http://down.test", "y", "https://OV.test/", "0.0.0.0", "", "y")
+    answer(monkeypatch, "ftp://ov", "http://down.test", "y", "https://OV.test/", "0.0.0.0", "", "")
     assert cli.init(path) == 0
     saved = json.loads(path.read_text())
     assert path.stat().st_mode & 0o777 == 0o600
@@ -357,10 +356,8 @@ def test_main_loads_root_key_before_workers_start(monkeypatch):
 
 
 def test_public_url_normalization():
-    config = StandaloneGatewayConfig(
-        openviking_url="https://API.VIKINGDB.CN-BEIJING.VOLCES.COM/openviking/"
-    )
-    assert config.openviking_url in PUBLIC_OPENVIKING_URLS
+    config = StandaloneGatewayConfig(openviking_url="https://OV.EXAMPLE.COM/openviking/")
+    assert config.openviking_url == "https://ov.example.com/openviking"
     ipv6 = StandaloneGatewayConfig(openviking_url="http://[::1]:1933/")
     assert ipv6.openviking_url == "http://[::1]:1933"
     with pytest.raises(ValidationError):

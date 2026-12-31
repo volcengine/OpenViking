@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { collectArgv, isServerUrl, parseArgs } from "./args.mjs";
+import { collectArgv, isServerUrl, parseArgs, usage } from "./args.mjs";
 import { UNSET } from "./catalog.mjs";
 import { main } from "./install.mjs";
 import { createPlatform } from "./platform.mjs";
@@ -20,6 +20,23 @@ test("the launcher's env equivalents are flags on win32 only; a flag or an expli
   assert.equal(parseArgs(["--url", "http://flag"], win(env)).options.url, "http://flag");
   assert.equal(parseArgs(["--api-key", ""], win(env)).options.apiKey, "");
   assert.equal(parseArgs([], win({ openviking_harness: "trae" })).options.harness, "trae", "Windows env names are case-insensitive");
+});
+
+test("--with-dependencies and its earlier name --install-node are accepted everywhere; --help lists the new name only", () => {
+  for (const platform of [linux(), win()]) {
+    for (const name of ["--with-dependencies", "--install-node"]) {
+      const { options } = parseArgs(["--yes", name], platform);
+      assert.deepEqual([options.yes, options.withDependencies], [true, true], name);
+    }
+    assert.equal(parseArgs(["--yes"], platform).options.withDependencies, false);
+    const text = usage({ isWindows: platform.isWindows });
+    assert.match(text, /^ {2}--with-dependencies$/mu);
+    assert.match(text, /^ {2}OPENVIKING_WITH_DEPENDENCIES /mu);
+    assert.doesNotMatch(text, /install-node|INSTALL_NODE/u);
+  }
+  for (const name of ["OPENVIKING_WITH_DEPENDENCIES", "OPENVIKING_INSTALL_NODE"]) {
+    assert.equal(parseArgs([], win({ [name]: "1" })).options.withDependencies, true, name);
+  }
 });
 
 test("the launcher's JSON argv keeps empty strings and quotes", () => {

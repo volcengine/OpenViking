@@ -88,11 +88,10 @@ const common = {
       'OpenViking 的管理员和 Root 也需要网关管理密钥才能修改。如果这台服务是你部署的，密钥在 ov.conf 的 gateway.management_key 里。',
     shared:
       '你正在修改本账号所有用户共用的配置，保存后立即对使用它的密钥生效。',
-    publicTitle: '这台网关对所有 OpenViking 商业版用户开放',
-    publicDescription:
-      '它连接的是公共 OpenViking 服务，又没有设置网关管理密钥，所以任何持有商业版 API 密钥的人都能登录这台网关、用它转发模型请求，还能修改自己账号下的上游。如果这台网关只给你自己或团队使用，请设置网关管理密钥，然后重启网关。',
+    notConfiguredTitle: '这台网关没有设置管理密钥',
+    notConfiguredDescription:
+      '上游和上下文配置目前只读。部署这台网关的人设置网关管理密钥并重启后，才能修改。可以设在 ov.conf 的 gateway.management_key、gateway.conf 的 management_key，或这个环境变量里：',
     generate: '可以用这条命令生成密钥：',
-    dismiss: '关闭提示',
   },
   unavailable: {
     notEnabled: {
@@ -116,6 +115,8 @@ const common = {
     },
     fixLabel: '需要修改的配置',
     terminal: '终端',
+    managementKey:
+      '修改上游和上下文配置需要网关管理密钥。已经设置过的请继续使用，没有的话可以用 `openssl rand -base64 32` 生成。',
     environment: '环境变量',
     enable: {
       description: 'Studio 可以直接开启：把设置写入 ov.conf，然后重启服务。',
@@ -127,9 +128,8 @@ const common = {
         'Studio 会在 ov.conf 中写入 gateway.enabled: true，然后重启服务。重启期间请求会中断几秒。',
       confirmManualRestart:
         'Studio 会在 ov.conf 中写入 gateway.enabled: true。重启服务后网关才会开启。',
-      protect: '只有持有网关管理密钥的人才能修改上游和上下文配置',
-      protectHint:
-        'Studio 会生成密钥，写入 ov.conf 的 gateway.management_key，保存后只显示一次。',
+      confirmKey:
+        '修改上游和上下文配置需要网关管理密钥。如果 ov.conf 里已有 gateway.management_key，会保持不变；否则 Studio 会生成一个并写入，保存后只显示一次。',
       checking: '正在读取 ov.conf…',
       saving: '正在保存 ov.conf…',
       restarting: '正在保存 ov.conf 并重启服务…',
@@ -138,6 +138,7 @@ const common = {
       readOnly:
         '这台服务的 ov.conf 是只读的（例如由 Helm ConfigMap 挂载），Studio 改不了它。请在部署配置中开启网关，然后重启服务：',
       helm: 'Helm values',
+      helmSecret: '<包含 management-key 的 Secret>',
       stillOff:
         '服务已重启，但网关仍未开启。请检查 OPENVIKING_GATEWAY_ENABLED 是否设成了 false 之类的值，它会覆盖 ov.conf。',
       rolledBack:
@@ -162,9 +163,10 @@ const common = {
     reasons: {
       management_key_required:
         '上游和上下文配置由网关管理员统一提供，输入网关管理密钥后才能修改。',
+      management_key_not_configured:
+        '这台网关没有设置管理密钥，上游和上下文配置只读。请联系部署网关的人设置密钥并重启网关。',
       management_key_invalid:
         '网关管理密钥不正确，请用当前的密钥重新解锁。解锁对话框的“在哪里找？”列出了它的存放位置。',
-      vlm_import_forbidden: '你没有导入 OpenViking 模型配置的权限。',
       vlm_import_unavailable:
         '这台网关不在 OpenViking 服务内运行，读不到服务端的模型配置，请手动添加上游。',
       in_use_one: '仍有 {{count}} 个密钥在使用它。',

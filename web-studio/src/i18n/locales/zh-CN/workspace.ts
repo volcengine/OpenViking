@@ -496,6 +496,14 @@ const workspace = {
   },
   tasksPage: {
     backToWorkbench: '返回工作台',
+    summary: {
+      successRate: '近 24 小时任务成功率',
+      loading: '正在加载统计...',
+      loadFailed: '任务统计加载失败',
+      counts: '成功 {{completed}} 次 / 失败 {{failed}} 次',
+      listEntries: '列表条目数',
+      listHint: '筛选、折叠后的条目；最多取最近 200 条任务',
+    },
     labels: {
       timing: '耗时',
       totalDuration: '总耗时',
@@ -1577,6 +1585,9 @@ const workspace = {
       keyRegenerated: 'API 密钥已重新生成',
       roleUpdated: '{{user}} 的角色已修改为 {{role}}',
       userCreated: '用户已创建',
+      userDeletionUnconfirmed:
+        '无法确认 {{user}} 是否已删除，请刷新用户列表查看结果。',
+      userDeleting: '{{user}} 已停用，后台正在清理相关数据',
       userRemoved: '{{user}} 已删除',
     },
   },

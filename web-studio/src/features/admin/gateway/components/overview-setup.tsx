@@ -160,7 +160,7 @@ type QuickIssued = {
  */
 export function OverviewSetup() {
   const { t } = useTranslation('gateway')
-  const { connection, access, readOnly, invalidate } = useGateway()
+  const { connection, access, readOnly, canUnlock, invalidate } = useGateway()
   const { isGatewayHost } = useAppConnection()
   const upstreams = useUpstreams()
   const profiles = useProfiles()
@@ -376,7 +376,9 @@ export function OverviewSetup() {
             {done[0] ? (
               viewButton('/admin/gateway/upstreams')
             ) : readOnly ? (
-              <ManagementUnlockButton />
+              canUnlock ? (
+                <ManagementUnlockButton />
+              ) : null
             ) : (
               <>
                 {access?.can_import_vlm ? (
@@ -452,7 +454,9 @@ export function OverviewSetup() {
             {done[1] ? (
               viewButton('/admin/gateway/profiles')
             ) : readOnly ? (
-              <ManagementUnlockButton />
+              canUnlock ? (
+                <ManagementUnlockButton />
+              ) : null
             ) : (
               <>
                 <RecommendedProfileButton

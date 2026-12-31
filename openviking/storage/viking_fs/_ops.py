@@ -14,6 +14,7 @@ from typing import Any, Dict, List, Literal, Optional, Sequence, Union
 
 from openviking.concurrency import FILE_TASK_CONCURRENCY, bounded_map
 from openviking.core.context import ContextLevel
+from openviking.core.index_metadata import extract_entry_metadata
 from openviking.core.namespace import (
     is_hidden_by_actor_peer_view,
     is_protected_container_root,
@@ -132,6 +133,8 @@ _REMOTE_GLOB_LOCAL_COMPUTED_FIELDS = {
     "count",
     "isLocked",
     "locked",
+    "tags",
+    "metadata",
 }
 _GLOB_SPECIAL_CHARS = set("*?[{")
 
@@ -539,7 +542,13 @@ class _OpsMixin:
         """Copy a file or directory, optionally including semantic state."""
         old_uri = self._normalize_transfer_uri(old_uri)
         new_uri = self._normalize_transfer_uri(new_uri)
-        await self._ensure_copy_source_access(old_uri, recursive=recursive, ctx=ctx)
+        allow_shared_resources_root = self._check_shared_resources_root_copy(old_uri, new_uri, ctx)
+        await self._ensure_copy_source_access(
+            old_uri,
+            recursive=recursive,
+            ctx=ctx,
+            allow_shared_resources_root=allow_shared_resources_root,
+        )
         await self._ensure_destination_access(new_uri, ctx)
         copy_ctx = replace(self._ctx_or_default(ctx), bypass_acl=True)
         await self._ensure_access(new_uri, copy_ctx, action=AclAction.WRITE)
@@ -595,7 +604,12 @@ class _OpsMixin:
                 await self._ensure_descendant_access(old_uri, ctx, action=AclAction.READ)
             with observe_copy_targets() as observed_targets:
                 manifest = await self._prepare_transfer_entries(
-                    old_uri, new_uri, is_dir=is_dir, move=False, ctx=ctx
+                    old_uri,
+                    new_uri,
+                    is_dir=is_dir,
+                    move=False,
+                    ctx=ctx,
+                    allow_shared_resources_root=allow_shared_resources_root,
                 )
             prepared_vectors = None
             if maintain_vectors:
@@ -604,7 +618,11 @@ class _OpsMixin:
                     new_uri,
                     recursive=is_dir,
                     ctx=copy_ctx,
-                    **self._dir_vector_transfer_kwargs(manifest, is_dir),
+                    **self._dir_vector_transfer_kwargs(
+                        manifest,
+                        is_dir,
+                        preserve_merged_summaries=True,
+                    ),
                 )
             files_created = await self._copy_agfs_entry(
                 old_path,
@@ -615,6 +633,7 @@ class _OpsMixin:
                 ctx=copy_ctx,
                 lease_ref=lease,
                 copy_semantic_sidecars=copy_semantic_sidecars,
+                preserve_merged_summaries=True,
                 manifest=manifest,
             )
             vector_result = None
@@ -624,17 +643,12 @@ class _OpsMixin:
                         prepared_vectors,
                         ctx=copy_ctx,
                     )
-                except Exception:
-                    try:
-                        await self._cleanup_transfer_target(
-                            new_path, is_dir=is_dir, ctx=copy_ctx, lease_ref=lease
-                        )
-                    except Exception as _log_error:
-                        logger.info(
-                            "Failed to clean copy target %s error_type=%s",
-                            safe_uri_for_log(str(new_uri)),
-                            type(_log_error).__name__,
-                        )
+                except Exception as exc:
+                    logger.info(
+                        "Copy vector update failed; leaving target as-is %s error_type=%s",
+                        safe_uri_for_log(str(new_uri)),
+                        type(exc).__name__,
+                    )
                     raise
             result: Dict[str, Any] = {
                 "operation_id": operation_id,
@@ -645,6 +659,8 @@ class _OpsMixin:
                 "phase": "completed",
                 "files_created": files_created,
             }
+            if manifest and manifest[0].is_dir and manifest[0].target_exists:
+                result["_merged_target_uri"] = manifest[0].target_uri.rstrip("/")
             if vector_result is not None:
                 result["vectors"] = {
                     "scanned": vector_result.scanned,
@@ -693,7 +709,10 @@ class _OpsMixin:
 
     @staticmethod
     def _dir_vector_transfer_kwargs(
-        manifest: tuple[_TransferEntry, ...], is_dir: bool
+        manifest: tuple[_TransferEntry, ...],
+        is_dir: bool,
+        *,
+        preserve_merged_summaries: bool = False,
     ) -> Dict[str, Any]:
         if not is_dir:
             return {}
@@ -702,13 +721,21 @@ class _OpsMixin:
             for e in manifest
             if e.is_dir or e.source_path.rsplit("/", 1)[-1] not in ABSTRACT_OVERVIEW_FILENAMES
         ]
-        return {
+        kwargs: Dict[str, Any] = {
             "source_uris": [e.source_uri for e in vector_entries],
             "source_expected_levels": {
                 e.source_uri: {0, 1} if e.is_dir else {2} for e in vector_entries
             },
             "target_exists": manifest[0].target_exists if manifest else True,
         }
+        merged_target_uris = (
+            [e.target_uri.rstrip("/") for e in manifest if e.is_dir and e.target_exists]
+            if preserve_merged_summaries
+            else []
+        )
+        if merged_target_uris:
+            kwargs["preserve_target_summary_uris"] = merged_target_uris
+        return kwargs
 
     async def _prepare_transfer_entries(
         self,
@@ -718,6 +745,7 @@ class _OpsMixin:
         is_dir: bool,
         move: bool,
         ctx: Optional[RequestContext],
+        allow_shared_resources_root: bool = False,
     ) -> tuple[_TransferEntry, ...]:
         """Validate all affected entries under the lease before the first content write."""
         entries: List[_TransferEntry] = []
@@ -749,7 +777,10 @@ class _OpsMixin:
                     acl_uris[AclAction.MANAGE].append(source)
             if not move or source != old_uri:
                 await self._ensure_copy_source_access(
-                    source, recursive=directory, ctx=namespace_ctx
+                    source,
+                    recursive=directory,
+                    ctx=namespace_ctx,
+                    allow_shared_resources_root=allow_shared_resources_root,
                 )
                 if acl_uris:
                     acl_uris[AclAction.READ].append(source)
@@ -789,8 +820,15 @@ class _OpsMixin:
                     name = entry.get("name", "")
                     if not name or name in (".", ".."):
                         continue
+                    child_source = f"{source.rstrip('/')}/{name}"
+                    # Watch control state is shared-root internal state; storage
+                    # metadata must never be copied. Direct copies remain guarded.
+                    if not move and (
+                        is_watch_task_control_uri(child_source) or is_storage_internal_name(name)
+                    ):
+                        continue
                     await visit(
-                        f"{source.rstrip('/')}/{name}",
+                        child_source,
                         f"{target.rstrip('/')}/{name}",
                         bool(entry.get("isDir", False)),
                         is_root=False,
@@ -803,17 +841,38 @@ class _OpsMixin:
                 await self._ensure_access_many(uris, real_ctx, action=action)
         return tuple(entries)
 
+    def _check_shared_resources_root_copy(
+        self,
+        old_uri: str,
+        new_uri: str,
+        ctx: Optional[RequestContext],
+    ) -> bool:
+        """Allow non-ROOT cp of the shared resources root into own user resources."""
+        real_ctx = self._ctx_or_default(ctx)
+        if real_ctx.role == Role.ROOT or uri_parts(old_uri) != ["resources"]:
+            return False
+        if self._safe_uri_parts(new_uri)[:3] == ["user", real_ctx.user.user_id, "resources"]:
+            return True
+        allowed_target = f"viking://user/{real_ctx.user.user_id}/resources/"
+        raise PermissionDeniedError(
+            "Copying the viking://resources/ container root requires target under "
+            f"{allowed_target}",
+            resource=old_uri,
+        )
+
     async def _ensure_copy_source_access(
         self,
         uri: str,
         *,
         recursive: bool,
         ctx: Optional[RequestContext],
+        allow_shared_resources_root: bool = False,
     ) -> None:
         """Require a copy source to stay inside the caller's visible data view."""
         await self._ensure_access(uri, ctx)
         real_ctx = self._ctx_or_default(ctx)
         canonical_uri = uri
+        canonical_parts = uri_parts(canonical_uri)
         if is_watch_task_control_uri(canonical_uri):
             raise PermissionDeniedError(
                 "Copying watch-task control state is not allowed",
@@ -827,7 +886,11 @@ class _OpsMixin:
                 "Copy source may include hidden peer data",
                 resource=canonical_uri,
             )
-        if real_ctx.role != Role.ROOT and is_protected_container_root(uri_parts(canonical_uri)):
+        if (
+            real_ctx.role != Role.ROOT
+            and is_protected_container_root(canonical_parts)
+            and not (allow_shared_resources_root and canonical_parts == ["resources"])
+        ):
             raise PermissionDeniedError(
                 "Copying a namespace container root requires root access",
                 resource=canonical_uri,
@@ -893,6 +956,7 @@ class _OpsMixin:
         ctx: Optional[RequestContext],
         lease_ref: Dict[str, Any],
         copy_semantic_sidecars: bool = True,
+        preserve_merged_summaries: bool = False,
         manifest: tuple[_TransferEntry, ...],
     ) -> int:
         if is_dir:
@@ -904,6 +968,7 @@ class _OpsMixin:
                 ctx=ctx,
                 lease_ref=lease_ref,
                 copy_semantic_sidecars=copy_semantic_sidecars,
+                preserve_merged_summaries=preserve_merged_summaries,
                 manifest=manifest,
             )
 
@@ -928,6 +993,37 @@ class _OpsMixin:
             recursive=is_dir,
             fs_ctx=self._pathlock_fs_ctx(ctx, lease_ref),
         )
+
+    async def _cleanup_new_transfer_targets(
+        self,
+        *,
+        new_path: str,
+        manifest: tuple[_TransferEntry, ...],
+        ctx: Optional[RequestContext],
+        lease_ref: Dict[str, Any] | None,
+        operation: str,
+    ) -> None:
+        """Remove only entries created by this transfer, preserving existing targets."""
+        existing_dirs = {e.target_path for e in manifest if e.is_dir and e.target_exists}
+        for entry in manifest:
+            if entry.target_exists:
+                continue
+            if (
+                entry.target_path != new_path
+                and self._transfer_parent_path(entry.target_path) not in existing_dirs
+            ):
+                continue
+            try:
+                await self._cleanup_transfer_target(
+                    entry.target_path, is_dir=entry.is_dir, ctx=ctx, lease_ref=lease_ref
+                )
+            except Exception as cleanup_error:
+                logger.info(
+                    "Failed to clean %s target %s error_type=%s",
+                    operation,
+                    safe_uri_for_log(str(entry.target_uri)),
+                    type(cleanup_error).__name__,
+                )
 
     async def mv(
         self,
@@ -1073,27 +1169,13 @@ class _OpsMixin:
                 elif vector_mode != "none":
                     raise ValueError(f"unsupported move vector mode: {vector_mode}")
             except Exception:
-                # A merge may have copied into an existing tree. Delete only the
-                # roots of new subtrees, never a pre-existing destination.
-                existing_dirs = {e.target_path for e in manifest if e.is_dir and e.target_exists}
-                for entry in manifest:
-                    if entry.target_exists:
-                        continue
-                    if (
-                        entry.target_path != new_path
-                        and self._transfer_parent_path(entry.target_path) not in existing_dirs
-                    ):
-                        continue
-                    try:
-                        await self._cleanup_transfer_target(
-                            entry.target_path, is_dir=entry.is_dir, ctx=ctx, lease_ref=lease
-                        )
-                    except Exception as cleanup_error:
-                        logger.info(
-                            "Failed to clean move target %s error_type=%s",
-                            safe_uri_for_log(entry.target_uri),
-                            type(cleanup_error).__name__,
-                        )
+                await self._cleanup_new_transfer_targets(
+                    new_path=new_path,
+                    manifest=manifest,
+                    ctx=ctx,
+                    lease_ref=lease,
+                    operation="move",
+                )
                 raise
 
             # Old mv semantics: source deletion is the last step, with no copy-back on failure.
@@ -1184,6 +1266,7 @@ class _OpsMixin:
         transfer_source_uri: str | None = None,
         transfer_target_uri: str | None = None,
         copy_semantic_sidecars: bool = True,
+        preserve_merged_summaries: bool = False,
         *,
         manifest: tuple[_TransferEntry, ...],
     ) -> int:
@@ -1209,6 +1292,12 @@ class _OpsMixin:
         for entry in manifest:
             name = entry.source_path.rsplit("/", 1)[-1]
             if not entry.is_dir:
+                if (
+                    preserve_merged_summaries
+                    and name in ABSTRACT_OVERVIEW_FILENAMES
+                    and entry.target_exists
+                ):
+                    continue
                 if copy_semantic_sidecars or name not in ABSTRACT_OVERVIEW_FILENAMES:
                     file_jobs.append(entry)
                 continue
@@ -1492,6 +1581,7 @@ class _OpsMixin:
         *,
         ctx: RequestContext,
         include_tags: bool = True,
+        include_metadata: bool = False,
         recursive: bool = False,
         directories_only: bool = False,
         show_all_hidden: bool = False,
@@ -1542,9 +1632,11 @@ class _OpsMixin:
             if root_is_dir
             else Eq("uri", normalized_root)
         )
-        output_fields = ["uri", "level", "search_tags"] + (
-            ["abstract"] if collect_file_abstracts is not None else []
-        )
+        output_fields = ["uri", "level", "search_tags"]
+        if include_metadata:
+            output_fields.extend(["metadata", "description"])
+        if collect_file_abstracts is not None:
+            output_fields.append("abstract")
         records_by_uri: Dict[str, List[Dict[str, Any]]] = {}
         abstract_projected = collect_file_abstracts is not None
         cursor: Optional[str] = None
@@ -1574,7 +1666,9 @@ class _OpsMixin:
 
         required_tags = set(normalized_tags)
         pat_parts = _normalize_glob_path(pattern).split("/") if pattern is not None else None
-        candidates: List[tuple[str, str, List[str], List[str], Optional[str]]] = []
+        candidates: List[
+            tuple[str, str, List[str], List[str], Optional[str], Dict[str, Any], Dict[str, Any]]
+        ] = []
         for candidate_uri, uri_records in records_by_uri.items():
             if root_is_dir:
                 if candidate_uri == normalized_root or not candidate_uri.startswith(root_prefix):
@@ -1613,7 +1707,15 @@ class _OpsMixin:
                 not dir_match and not show_all_hidden and name.startswith(".")
             ):
                 continue
-            candidates.append((candidate_uri, rel_path, dir_tags, file_tags, file_abs))
+            dir_meta = extract_entry_metadata(uri_records, is_dir=True) if include_metadata else {}
+            file_meta = (
+                extract_entry_metadata(uri_records, is_dir=False)
+                if include_metadata and not directories_only
+                else {}
+            )
+            candidates.append(
+                (candidate_uri, rel_path, dir_tags, file_tags, file_abs, dir_meta, file_meta)
+            )
 
         if not candidates:
             return [], False
@@ -1623,9 +1725,11 @@ class _OpsMixin:
             return [], False
 
         async def _hydrate(
-            item: tuple[str, str, List[str], List[str], Optional[str]],
+            item: tuple[
+                str, str, List[str], List[str], Optional[str], Dict[str, Any], Dict[str, Any]
+            ],
         ) -> Optional[Dict[str, Any]]:
-            candidate_uri, rel_path, dir_tags, file_tags, file_abs = item
+            candidate_uri, rel_path, dir_tags, file_tags, file_abs, dir_meta, file_meta = item
             if not root_is_dir and candidate_uri == normalized_root:
                 raw_stat = root_stat
             else:
@@ -1658,6 +1762,8 @@ class _OpsMixin:
                 entry["rel_path"] = rel_path
             if include_tags:
                 entry["tags"] = entry_tags
+            if include_metadata:
+                entry["metadata"] = dir_meta if is_dir else file_meta
             if abstract_projected and not is_dir and collect_file_abstracts is not None:
                 collect_file_abstracts[candidate_uri] = file_abs or ""
             return entry
@@ -1718,6 +1824,7 @@ class _OpsMixin:
         *,
         validated_path: Optional[str] = None,
         include_tags: bool = False,
+        include_metadata: bool = False,
     ) -> Dict:
         """File pattern matching, supports **/*.md recursive.
 
@@ -1734,7 +1841,8 @@ class _OpsMixin:
             ctx, path = await self._validate_glob_scope(uri, ctx)
         return_entries = extra_fields is not None
         aug_fields = list(extra_fields) if extra_fields else []
-        project_tags = include_tags or bool(tag_filter)
+        project_tags = include_tags or bool(tag_filter) or "tags" in aug_fields
+        project_metadata = include_metadata or "metadata" in aug_fields
 
         if not force_fs:
             remote_result = await self._try_glob_vikingdb(
@@ -1745,6 +1853,7 @@ class _OpsMixin:
                 extra_fields=aug_fields,
                 tag_filter=tag_filter,
                 include_tags=project_tags,
+                include_metadata=project_metadata,
                 ctx=ctx,
             )
             if remote_result is not None:
@@ -1764,6 +1873,7 @@ class _OpsMixin:
                         required_tags,
                         ctx=ctx,
                         include_tags=project_tags,
+                        include_metadata=project_metadata,
                         recursive=True,
                         node_limit=node_limit,
                         pattern=pattern,
@@ -1880,6 +1990,7 @@ class _OpsMixin:
         extra_fields: List[str],
         tag_filter: Optional[Dict[str, Any]],
         include_tags: bool = False,
+        include_metadata: bool = False,
         ctx: RequestContext,
     ) -> Optional[Dict[str, Any]]:
         if not await self._should_use_vikingdb_glob(
@@ -1922,6 +2033,7 @@ class _OpsMixin:
                     extra_fields,
                     return_entries=return_entries,
                     include_tags=include_tags,
+                    include_metadata=include_metadata,
                 ),
                 advance=advance,
                 ctx=ctx,
@@ -1935,6 +2047,7 @@ class _OpsMixin:
             root_uri=uri,
             ctx=ctx,
             include_tags=include_tags,
+            include_metadata=include_metadata,
         )
         entries.sort(key=lambda entry: _rel_path_sort_key(str(entry.get("uri", "")), uri))
         # search_by_random already enforced _tenant_filter (including acl_filter);
@@ -2053,6 +2166,7 @@ class _OpsMixin:
         *,
         return_entries: bool,
         include_tags: bool = False,
+        include_metadata: bool = False,
     ) -> List[str]:
         fields = list(_REMOTE_GLOB_OUTPUT_FIELDS)
         if return_entries:
@@ -2061,6 +2175,10 @@ class _OpsMixin:
                     fields.append(field)
         if include_tags and "search_tags" not in fields:
             fields.append("search_tags")
+        if include_metadata:
+            for field in ("metadata", "description"):
+                if field not in fields:
+                    fields.append(field)
         local_only = _REMOTE_GLOB_LOCAL_STAT_FIELDS | _REMOTE_GLOB_LOCAL_COMPUTED_FIELDS
         for field in extra_fields:
             if field in local_only or field in fields:
@@ -2084,23 +2202,23 @@ class _OpsMixin:
         root_uri: str,
         ctx: RequestContext,
         include_tags: bool = False,
+        include_metadata: bool = False,
     ) -> List[Dict[str, Any]]:
-        seen: set[str] = set()
-        entries: List[Dict[str, Any]] = []
+        records_by_uri: Dict[str, List[Dict[str, Any]]] = {}
         for record in records:
             if not isinstance(record, dict):
                 continue
-            entry_uri = record.get("uri")
-            if not isinstance(entry_uri, str) or not entry_uri:
+            raw_uri = record.get("uri")
+            if not isinstance(raw_uri, str) or not raw_uri:
                 continue
-            entry_uri = _normalize_uri_for_glob(entry_uri)
-            if entry_uri in seen:
-                continue
-            seen.add(entry_uri)
+            records_by_uri.setdefault(_normalize_uri_for_glob(raw_uri), []).append(record)
 
-            level = record.get("level")
-            is_dir = level != 2 if level is not None else bool(record.get("isDir", False))
-            name = record.get("name") or entry_uri.rstrip("/").rsplit("/", 1)[-1]
+        entries: List[Dict[str, Any]] = []
+        for entry_uri, uri_records in records_by_uri.items():
+            primary = next((r for r in uri_records if r.get("level") == 0), uri_records[0])
+            level = primary.get("level")
+            is_dir = level != 2 if level is not None else bool(primary.get("isDir", False))
+            name = primary.get("name") or entry_uri.rstrip("/").rsplit("/", 1)[-1]
             if not self._is_remote_glob_uri_visible(
                 entry_uri,
                 str(name),
@@ -2112,14 +2230,16 @@ class _OpsMixin:
             if not self._is_accessible(entry_uri, ctx):
                 continue
 
-            entry = dict(record)
+            entry = dict(primary)
             entry["uri"] = entry_uri
             entry["name"] = entry.get("name") or name
             entry["isDir"] = bool(is_dir)
-            if include_tags and "search_tags" in record:
-                entry["tags"] = normalize_search_tags(
-                    record.get("search_tags"), discard_invalid=True
-                )
+            if include_tags:
+                entry["tags"] = extract_entry_tags(uri_records, is_dir=is_dir)[0]
+                entry.pop("search_tags", None)
+            if include_metadata:
+                entry["metadata"] = extract_entry_metadata(uri_records, is_dir=is_dir)
+                entry.pop("description", None)
             entries.append(entry)
         return entries
 
@@ -2390,8 +2510,10 @@ class _OpsMixin:
                 if recursive:
                     item["rel_path"] = entry.get("rel_path", "")
             item["access"] = entry["access"]
-            if "tags" in entry and entry.get("access") != "container":
+            if "tags" in entry and entry.get("access") not in {"denied", "container"}:
                 item["tags"] = entry["tags"]
+            if "metadata" in entry and entry.get("access") not in {"denied", "container"}:
+                item["metadata"] = entry["metadata"]
             result.append(item)
 
         visible_entries = [entry for entry in result if entry.get("access") != "denied"]

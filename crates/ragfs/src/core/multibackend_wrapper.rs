@@ -418,6 +418,10 @@ impl MultiWriteWrappedFS {
         self.inner.primary.raw_backend.clone()
     }
 
+    pub(crate) fn primary_grep_backend(&self) -> &dyn FileSystem {
+        self.inner.primary.backend.as_ref()
+    }
+
     /// Return whether the primary encryption wrapper owns PathLock acquisition.
     pub(crate) fn encryption_handles_pathlock(&self) -> bool {
         let any = self.inner.primary.backend.as_ref() as &dyn std::any::Any;
@@ -738,6 +742,24 @@ impl FileSystem for MultiWriteWrappedFS {
             .primary
             .backend
             .write(path, data, offset, flags)
+            .await?;
+        self.submit_event(event);
+        Ok(written)
+    }
+
+    async fn write_owned(
+        &self,
+        path: &str,
+        data: bytes::Bytes,
+        offset: u64,
+        flags: WriteFlag,
+    ) -> Result<u64> {
+        let event = self.pending_event(path, SegmentEventType::Write, None)?;
+        let written = self
+            .inner
+            .primary
+            .backend
+            .write_owned(path, data, offset, flags)
             .await?;
         self.submit_event(event);
         Ok(written)

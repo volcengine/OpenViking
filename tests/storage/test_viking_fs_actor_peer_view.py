@@ -49,6 +49,9 @@ class _MemoryAGFS:
         entries = [self._entry(f"{prefix}{name}") for name in sorted(names)]
         return entries[offset : offset + limit if limit is not None else None]
 
+    async def ls_async(self, path, ctx=None, **options):
+        return self.ls(path, ctx=ctx, **options)
+
     def tree_directory(
         self,
         path,
@@ -87,19 +90,46 @@ class _MemoryAGFS:
             return self._entry(path)
         raise FileNotFoundError(path)
 
+    async def stat_async(self, path, *, ctx=None):
+        return self.stat(path, ctx=ctx)
+
     def read(self, path, *args, ctx=None):
         if path not in self.files:
             raise FileNotFoundError(path)
         return self.files[path]
 
+    async def read_async(self, path, offset=0, size=-1, stream=False, *, ctx=None):
+        del offset, size, stream
+        return self.read(path, ctx=ctx)
+
     def write(self, path, data, ctx=None):
         self.files[path] = data if isinstance(data, bytes) else data.encode("utf-8")
         self.writes.append(path)
+
+    async def write_async(self, path, data, max_retries=3, *, ctx=None):
+        del max_retries
+        self.write(path, data, ctx=ctx)
+        return f"Written {len(data)} bytes"
+
+    async def tree_directory_async(
+        self, path, show_hidden=False, node_limit=None, level_limit=None, ctx=None, **options
+    ):
+        return self.tree_directory(
+            path,
+            show_hidden=show_hidden,
+            node_limit=node_limit,
+            level_limit=level_limit,
+            ctx=ctx,
+        )
 
     def rm(self, path, recursive=False, ctx=None):
         self.removed.append(path)
         self.files.pop(path, None)
         return {}
+
+    async def rm_async(self, path, recursive=False, force=True, *, ctx=None):
+        del force
+        return self.rm(path, recursive=recursive, ctx=ctx)
 
     def grep(self, **kwargs):
         return {
@@ -117,6 +147,9 @@ class _MemoryAGFS:
             ],
             "files_scanned": 2,
         }
+
+    async def grep_async(self, **kwargs):
+        return self.grep(**kwargs)
 
     def _entry(self, path):
         is_dir = path in self.dirs
