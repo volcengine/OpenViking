@@ -942,7 +942,7 @@ class DirectoryParser(BaseParser):
                 )
             finally:
                 await source_store.cleanup(source_ref)
-            if not merged:
+            if not merged and not sub_result.meta.get("title_only"):
                 raise ValueError(no_content_error)
             return
 
@@ -964,7 +964,11 @@ class DirectoryParser(BaseParser):
                 )
             raise
         if not merged:
-            raise ValueError(no_content_error)
+            if not sub_result.meta.get("title_only"):
+                raise ValueError(no_content_error)
+            title_only_dir = sub_result.meta.get("title_only_dir")
+            if title_only_dir:
+                await viking_fs.mkdir(f"{dest.rstrip('/')}/{title_only_dir}", exist_ok=True)
 
     @staticmethod
     async def _process_single_file(

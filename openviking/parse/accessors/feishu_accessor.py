@@ -1023,6 +1023,10 @@ class FeishuAccessor(DataAccessor):
             scope = "/".join(value for value in (table_id, view_id) if value)
             doc_title = f"{title} ({scope})" if scope else title
 
+        # 空正文文档仍保留标题，交给通用解析规则生成空目录。
+        if not markdown.strip() and doc_title:
+            markdown = f"# {doc_title}\n"
+
         meta["original_url"] = url
         if table_id:
             meta["feishu_table_id"] = table_id

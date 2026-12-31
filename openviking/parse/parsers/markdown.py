@@ -68,6 +68,24 @@ _MD_TARGET_RE = re.compile(
 )
 # Extensions whose targets become directories on ingest (see _rewrite_single_link).
 _MD_DIR_EXTS = {".md", ".markdown", ".mdown", ".mkd"}
+_TITLE_ONLY_MAX_CHARS = 4096
+_TITLE_ONLY_PATTERN = re.compile(r"#{1,6}[ \t][^\r\n]*|[^\r\n]+\r?\n {0,3}(?:=+|-+)")
+
+
+def _extract_title_only(content: str) -> Optional[str]:
+    """Return the sole heading text when a Markdown document has no body."""
+    if len(content) > _TITLE_ONLY_MAX_CHARS:
+        return None
+    source = content.removeprefix("\ufeff")
+    # 用完整原文识别标题，保留缩进以排除代码块。
+    if not _TITLE_ONLY_PATTERN.fullmatch(source.strip()):
+        return None
+    from markdown_it import MarkdownIt
+
+    tokens = MarkdownIt("commonmark").disable("inline").parse(source)
+    if len(tokens) == 3 and tokens[0].type == "heading_open" and tokens[1].content:
+        return tokens[1].content
+    return None
 
 
 def _iter_markdown_link_targets(
@@ -458,6 +476,7 @@ class MarkdownParser(BaseParser):
         if self.extract_frontmatter:
             content = stripped_content
 
+        title_only = _extract_title_only(stripped_content)
         explicit_name = kwargs.get("resource_name")
         if not explicit_name and kwargs.get("source_name"):
             explicit_name = _smart_stem(kwargs["source_name"])
@@ -475,14 +494,15 @@ class MarkdownParser(BaseParser):
         # Preserve code source filenames as the temp document directory.
         source_name = kwargs.get("source_name")
         root_name = source_name if source_name and supports_code_skeleton(source_name) else doc_name
+        flatten_single_output = bool(kwargs.get("flatten_single_output", False)) and not title_only
         root_dir = (
             temp_uri
-            if kwargs.get("flatten_single_output", False)
+            if flatten_single_output
             else f"{temp_uri}/{self._sanitize_for_path(root_name)}"
         )
 
         # Find all headings
-        headings = self._find_headings(content)
+        headings = [] if title_only else self._find_headings(content)
 
         # The temp dir is the first thing materialized on apply. A flattened
         # document uses the temp dir itself as its root, which _build_structure
@@ -498,7 +518,11 @@ class MarkdownParser(BaseParser):
             source_path,
             doc_name,
             split_content=kwargs.get("split_content", True),
+            title_only=bool(title_only),
         )
+        if title_only:
+            meta["title_only"] = True
+            meta["title_only_dir"] = doc_name
 
         return _Layout(
             temp_uri=temp_uri,
@@ -1340,6 +1364,8 @@ class MarkdownParser(BaseParser):
                 uri = op.uri
                 rel = uri[len(root) :].lstrip("/") if uri.startswith(root) else uri
                 out[rel] = op.content
+            if not out and layout.meta.get("title_only"):
+                out[f"{layout.doc_name}/"] = ""
             return out
         except Exception as exc:
             logger.info(
@@ -1388,6 +1414,7 @@ class MarkdownParser(BaseParser):
         source_path: Optional[str] = None,
         doc_name: Optional[str] = None,
         split_content: bool = True,
+        title_only: bool = False,
     ) -> None:
         """
         Plan the document's directory/file layout into ``ops`` (no VikingFS writes).
@@ -1413,6 +1440,10 @@ class MarkdownParser(BaseParser):
 
         # Create root directory
         ops.append(_LayoutOp("mkdir", root_dir))
+
+        # 只有标题没有正文：只保留目录，不写文档文件。
+        if title_only:
+            return
 
         # Get document name
         doc_name = doc_name or self._sanitize_for_path(
