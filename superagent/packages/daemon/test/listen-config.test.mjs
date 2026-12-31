@@ -4,11 +4,12 @@
 import { removeTempDir } from './safe-rm.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { registerHooks } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import {
-  keywordMatch, LISTEN_LEVELS, ListenFile, nameMatch, parseListenConfig, seedDefaultLevel, updateListenFile,
+  keywordMatch, LISTEN_LEVELS, ListenFile, nameMatch, parseListenConfig, seedDefaultLevel, updateListenFile, updateListenFileAsync,
 } from '../src/listen-config.mjs';
 
 function tempDir(t) {
@@ -151,6 +152,92 @@ test('updateListenFile edits under the lock, keeps the hand-written shape and va
   assert.throws(() => updateListenFile(file, () => {}), /duplicate JSON key/, 'an invalid file is not edited');
   assert.deepEqual(fs.readdirSync(path.dirname(file)).sort(), ['listen.json'], 'no temp or lock file is left behind');
 });
+
+// The facade selects the host once at import. Load one isolated copy with
+// the other adapter, leaving the host's filesystem and lock untouched.
+async function otherPlatformUpdater() {
+  const url = new URL('../src/listen-config.mjs?other-platform', import.meta.url);
+  const adapter = process.platform === 'win32' ? 'posix' : 'win32';
+  const hooks = registerHooks({
+    resolve(specifier, context, nextResolve) {
+      if (context.parentURL === url.href && specifier === './file-replace.mjs') {
+        return nextResolve('./file-replace.mjs?other-platform', context);
+      }
+      if (context.parentURL?.endsWith('file-replace.mjs?other-platform') && specifier === './platform/index.mjs') {
+        return nextResolve(`./platform/${adapter}.mjs`, context);
+      }
+      return nextResolve(specifier, context);
+    },
+  });
+  try { return (await import(url)).updateListenFileAsync; }
+  finally { hooks.deregister(); }
+}
+const otherUpdate = await otherPlatformUpdater();
+
+function replacement(t, { platform = 'win32', code = 'EPERM', failures = 1, initial = '{}', edit } = {}) {
+  const file = path.join(tempDir(t), 'listen.json');
+  if (initial !== null) fs.writeFileSync(file, initial);
+  const rename = fs.renameSync;
+  const state = { attempts: 0, mutations: 0 };
+  t.mock.method(fs, 'renameSync', (source, target) => {
+    if (target !== file) return rename(source, target);
+    assert.ok(fs.existsSync(`${file}.lock`));
+    if (++state.attempts > failures) return rename(source, target);
+    edit?.(source, target, state.attempts);
+    throw Object.assign(new Error('replacement failed'), { code });
+  });
+  const update = (platform === 'win32') === (process.platform === 'win32') ? updateListenFileAsync : otherUpdate;
+  const save = () => update(file, value => {
+    state.mutations += 1;
+    value['*'] = 'mention';
+  });
+  return { file, save, state };
+}
+
+for (const initial of [null, '{}']) {
+  test(`updateListenFile retries a transient Windows EPERM when ${initial ? 'replacing' : 'creating'} a file`, async t => {
+    const { file, save, state } = replacement(t, { initial, failures: 2 });
+    assert.equal((await save()).default, 'mention');
+    assert.deepEqual(state, { attempts: 3, mutations: 1 });
+    assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { '*': 'mention' });
+    assert.deepEqual(fs.readdirSync(path.dirname(file)), ['listen.json']);
+  });
+}
+
+for (const [platform, code, attempts] of [['win32', 'EPERM', 4], ['win32', 'EACCES', 1], ['win32', 'EBUSY', 1], ['linux', 'EPERM', 1]]) {
+  test(`updateListenFile surfaces persistent ${platform} ${code} after ${attempts} attempt(s)`, async t => {
+    const { file, save, state } = replacement(t, { platform, code, failures: Infinity });
+    const started = performance.now();
+    let yielded = false;
+    setImmediate(() => { yielded = true; });
+    await assert.rejects(save, { code, message: 'replacement failed' });
+    if (attempts > 1) {
+      assert.ok(yielded);
+      assert.ok(performance.now() - started >= 65);
+    }
+    assert.deepEqual(state, { attempts, mutations: 1 });
+    assert.equal(fs.readFileSync(file, 'utf8'), '{}');
+    assert.deepEqual(fs.readdirSync(path.dirname(file)), ['listen.json']);
+  });
+}
+
+for (const [reason, initial, edit, expected] of [
+  ['target edited', '{}', (_, target) => fs.writeFileSync(target, '{ }'), '{ }'],
+  ['target created', null, (_, target) => fs.writeFileSync(target, '{}'), '{}'],
+  ['target deleted', '{}', (_, target) => fs.unlinkSync(target), null],
+  ['temporary edited', '{}', source => fs.appendFileSync(source, ' '), '{}'],
+  ['temporary deleted', '{}', source => fs.unlinkSync(source), '{}'],
+]) {
+  test(`updateListenFile checks both files again on a later retry: ${reason}`, async t => {
+    const { file, save, state } = replacement(t, {
+      initial, failures: 2, edit: (source, target, attempt) => { if (attempt === 2) edit(source, target); },
+    });
+    await assert.rejects(save, /changed during replacement/);
+    assert.deepEqual(state, { attempts: 2, mutations: 1 });
+    assert.deepEqual(fs.readdirSync(path.dirname(file)), expected === null ? [] : ['listen.json']);
+    if (expected !== null) assert.equal(fs.readFileSync(file, 'utf8'), expected);
+  });
+}
 
 // TODO(2027-03-01): Remove no later than this date, with seedDefaultLevel.
 test('seedDefaultLevel writes "*": "mention" only when the file has no "*"', (t) => {

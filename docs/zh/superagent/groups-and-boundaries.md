@@ -48,7 +48,11 @@ description: "说明 OpenViking SuperAgent 在群聊中的两步决策机制：�
 
 每次安静且无其他信号的批次会触发一次轻量模型调用，输入包含本批消息（最多最新 50 条）、前 10 条上下文、Agent 与主人名称、角色设定首段、进行中任务标题及本群 `focus`。
 
-启用 `smart` 前需先配置判定后端（在 `ovsa setup` 的“其他设置 → 判定后端”选择，或在 `config.json` 的 `agents[].listenJudge` 中填写），未配置前无法选用 `smart`。推荐先使用火山方舟 System One：
+登录管理台，打开 **实例设置 → 人设与群聊**。也可从 **记忆** 页进入人设编辑器。人设保留当前 SOUL 来源，保存后在 Router 空闲时加载。Router 工具预算、群聊行为和判定模型可分别保存。
+
+判定模型可以使用自定义 API、单独的 Pi 模型，或在支持的 Pi 运行环境中跟随 Router。无法确认支持的后端不会收到待判定消息。配置判定模型不会开启旁听，启用时请单独选择智能旁听档位。已有的单群档位优先。
+
+也可通过 `ovsa setup` 的“其他设置 → 判定后端”或 `config.json` 的 `agents[].listenJudge` 配置 API。例如，使用火山方舟 System One 时可以填写以下配置。
 
 ```json
 {

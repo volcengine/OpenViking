@@ -33,7 +33,7 @@ import { RouterToolBudget } from '../router-tool-budget.mjs';
 import { getRuntimeDefinition, staticModelEntries } from '../runtime-catalog.mjs';
 import { sanitizeMemberName } from '../roster.mjs';
 import { listedModel, workerModelProblem } from '../worker-profiles.mjs';
-import { updateListenFile } from '../listen-config.mjs';
+import { updateListenFileAsync } from '../listen-config.mjs';
 
 const NO_ACTION = 'No action was taken.';
 // Replies to bot messages in one chat/thread with no person writing there,
@@ -1753,8 +1753,16 @@ export class ActionService {
         `Delivery blocked: the ${connector} connector is temporarily unavailable and reconnects on its own. ${NO_ACTION}`);
     }
     const spec = this.actionSpec(connector, action, scope.chatId) ?? {};
+    // The first parts of a final report also carry interim. Only a pending
+    // report for this audience qualifies, never a task ID by itself.
+    const finalOnly = metadata.interim && this.config.groupPreferences?.hideIntermediateToolNoise
+      && this.manifest(connector)?.name === 'lark'
+      && (fence ? fence.chat_type === 'group' : this.store.inboundBySeq(inboundSeq)?.chatType === 'group');
     const reportIds = caller.taskIds?.length && this.tasks && (action === 'message.send' || action === 'message.reply')
-      ? this.tasks.checkReportDelivery(caller.taskIds, (caller.covers ?? []).map((row) => row.seq), scope) : [];
+      ? this.tasks.checkReportDelivery(caller.taskIds, (caller.covers ?? []).map((row) => row.seq), scope, finalOnly) : [];
+    if (finalOnly && !reportIds.length) {
+      throw blocked('intermediate_output_disabled', 'Only final results are enabled in this group. Skip progress; do not resend it as a final reply.');
+    }
     // A new inbound changes the freshness fence, but not an identical report part.
     if (metadata.interim && reportIds.length) {
       key = actionKey('report-part', reportIds, connector, scope.convKey, action, input);
@@ -2982,7 +2990,7 @@ export class ActionService {
   // What wakes the agent in a group (listen.json). Only the owner may change
   // it, by the connector's authenticated identity as with openviking_remember;
   // the file is the only record and the gate reads it again on its next line.
-  listenSet(input, caller) {
+  async listenSet(input, caller) {
     const row = this.resolveDecision(input, caller, 'Not changed');
     const event = normalizeEvent(JSON.parse(row.event_json));
     if (!this.isOwnerEvent(event)) {
@@ -3014,7 +3022,7 @@ export class ActionService {
       else target[key] = value;
     };
     try {
-      updateListenFile(this.listen.path, (value) => {
+      await updateListenFileAsync(this.listen.path, (value) => {
         if (all) {
           set(value, '*', input.level);
           set(value, 'keywords', input.keywords);
@@ -3031,7 +3039,7 @@ export class ActionService {
         if (keys.length === 0) delete chats[chatId];
         else chats[chatId] = keys.length === 1 && entry.level ? entry.level : entry;
         value.chats = chats;
-      }, { judge: this.listen.judge });
+      }, this.listen);
     } catch (error) {
       throw blocked('invalid_listen', `Not changed: ${error.message}. ${NO_ACTION}`);
     }

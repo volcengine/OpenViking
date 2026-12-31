@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
+import { replaceFile } from './file-replace.mjs';
 import { InstanceLock } from './lock.mjs';
 
 const require = createRequire(import.meta.url);
@@ -72,4 +73,37 @@ export function updateManifest(filePath, edit) {
     edit(value, deployment);
     if (JSON.stringify(value) !== before) save(filePath, value);
   });
+}
+
+// A judge key and its manifest edit share the manifest lock. Verify the
+// manifest again after an asynchronous key update, before creating a backup.
+export async function updateJudgeManifest(filePath, edit) {
+  const lock = new InstanceLock(filePath + '.lock');
+  lock.acquire();
+  let rollback;
+  try {
+    const original = fs.readFileSync(filePath);
+    const deployment = loadDeploymentManifest({ OV_SUPERAGENT_CONFIG: filePath, HOME: os.homedir() });
+    const value = JSON.parse(original.toString('utf8'));
+    const before = JSON.stringify(value);
+    const check = () => {
+      if (!original.equals(fs.readFileSync(filePath))) throw new Error('judge_changed');
+    };
+    rollback = await edit(value, deployment);
+    check();
+    if (JSON.stringify(value) === before) return;
+    const temporary = stage(filePath, value);
+    try {
+      fs.copyFileSync(filePath, filePath + '.bak');
+      check();
+      await replaceFile(temporary, filePath, { conflict: 'judge_changed' });
+    } finally {
+      fs.rmSync(temporary, { force: true });
+    }
+  } catch (error) {
+    if (rollback) await rollback();
+    throw error;
+  } finally {
+    lock.release();
+  }
 }
