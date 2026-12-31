@@ -1,11 +1,12 @@
 name: Plugin npm Release
 
 # Publishes DSH, OpenCode and the Hermes Node bridge on matching pushes to
-# main. Magpie requires a manual dispatch with the version to publish.
+# main. A manual dispatch with a Magpie version publishes only Magpie.
 
 on:
   push:
     branches: [main]
+    # A workflow-only edit must not trigger unrelated npm publications.
     paths:
       - "examples/dsh-memory-plugin/**"
       - "examples/opencode-plugin/**"
@@ -13,12 +14,11 @@ on:
       - "examples/agent-hook-plugin/lib/**"
       - "examples/memory-plugin-shared/lib/**"
       - "examples/memory-plugin-shared/sync.mjs"
-      - ".github/workflows/plugin-npm-release.yml"
       - ".github/scripts/opencode-release-version*.mjs"
   workflow_dispatch:
     inputs:
       magpie_version:
-        description: "Magpie package version to publish (leave blank to skip)"
+        description: "Magpie-only release version (leave blank to publish the other plugins)"
         type: string
         required: false
 
@@ -35,16 +35,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Only explicit Magpie releases should enter its concurrency group.
+        # Keep manual Magpie publication isolated from the automatic packages.
         # OpenCode has no lockfile, so use npm install for that package.
         include: >-
-          ${{ fromJSON(format('[{0},{1},{2}{3}]',
-            '{"package":"@openviking/dsh-memory-plugin","directory":"examples/dsh-memory-plugin","install":"npm ci"}',
-            '{"package":"@openviking/opencode-plugin","directory":"examples/opencode-plugin","install":"npm install"}',
-            '{"package":"@openviking/hermes-plugin","directory":"examples/hermes-plugin/node","install":"npm install --ignore-scripts"}',
-            (github.event_name == 'workflow_dispatch' && inputs.magpie_version != '')
-              && ',{"package":"@openviking/magpie-plugin","directory":"examples/magpie-memory-plugin","install":"npm install --ignore-scripts"}'
-              || '')) }}
+          ${{ fromJSON((github.event_name == 'workflow_dispatch' && inputs.magpie_version != '')
+            && '[{"package":"@openviking/magpie-plugin","directory":"examples/magpie-memory-plugin","install":"npm install --ignore-scripts"}]'
+            || format('[{0},{1},{2}]',
+              '{"package":"@openviking/dsh-memory-plugin","directory":"examples/dsh-memory-plugin","install":"npm ci"}',
+              '{"package":"@openviking/opencode-plugin","directory":"examples/opencode-plugin","install":"npm install"}',
+              '{"package":"@openviking/hermes-plugin","directory":"examples/hermes-plugin/node","install":"npm install --ignore-scripts"}')) }}
     concurrency:
       group: plugin-npm-release-${{ matrix.directory }}
       cancel-in-progress: false
