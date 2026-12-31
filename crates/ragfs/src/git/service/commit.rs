@@ -372,21 +372,25 @@ impl GitService {
             }
         };
 
-        // 3b. Seed the new index. For partial commits (paths=Some), unlisted
-        //     paths in the previous index must be preserved verbatim — they
-        //     were not enumerated this round, so the cache should keep them.
-        //     For full enumeration (paths=None), start empty: only paths seen
-        //     this commit end up in the new index.
+        const RACY_GRANULARITY_MARGIN_NS: i128 = 1_000_000_000;
+        let index_saved_at_ns: Option<i128> = prev_index.as_ref().and_then(|idx| {
+            idx.saved_at_ns.map(|saved| {
+                saved
+                    .saturating_sub(i128::from(idx.commit_duration_ns))
+                    .saturating_sub(RACY_GRANULARITY_MARGIN_NS)
+            })
+        });
+
         let mut new_index_entries: HashMap<String, IndexEntry> =
             match (self.index_store.is_some(), &paths, &prev_index) {
-                (true, Some(_), Some(idx)) => idx.entries.clone(),
-                (true, _, _) => HashMap::new(),
+                (true, Some(_), Some(idx)) => idx
+                    .entries
+                    .iter()
+                    .filter(|(_, e)| index_saved_at_ns.is_some_and(|safe| e.mtime_ns < safe))
+                    .map(|(k, v)| (k.clone(), v.clone()))
+                    .collect(),
                 _ => HashMap::new(),
             };
-        // For partial commits we still need to drop entries for any explicitly
-        // listed path before we re-fill it — otherwise a deleted path that
-        // was in the old index would linger. Directory entries clean by
-        // prefix; file/NotFound entries clean by exact key.
         if paths.is_some() {
             for key in &cleanup_exact {
                 new_index_entries.remove(key);
@@ -397,24 +401,11 @@ impl GitService {
             }
         }
 
-        // Filter index seed for ignored paths
         if self.index_store.is_some() {
             new_index_entries.retain(|path, _| should_track_path(path, &ignore_matcher));
         }
 
-        // 4. For each candidate: detect delete vs upsert. Reuse `FileInfo`
-        //    collected during enumeration to skip redundant VFS stats, and
-        //    pipeline slow-path blob reads/hashes/writes with bounded
-        //    concurrency (16) while preserving deterministic tree order.
-        const RACY_GRANULARITY_MARGIN_NS: i128 = 1_000_000_000;
         let writer = self.write_store();
-        let index_saved_at_ns: Option<i128> = prev_index.as_ref().and_then(|idx| {
-            idx.saved_at_ns.map(|saved| {
-                saved
-                    .saturating_sub(i128::from(idx.commit_duration_ns))
-                    .saturating_sub(RACY_GRANULARITY_MARGIN_NS)
-            })
-        });
 
         struct ResolvedCandidate {
             rel_path: String,

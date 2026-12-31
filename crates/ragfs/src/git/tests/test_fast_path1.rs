@@ -291,8 +291,15 @@
         idx.save("acct", "main", &loaded).await.unwrap();
 
         vfs.put("a.md", b"v3", in_window);
+        vfs.put("other.md", b"ok", 1_000_000_000_000_000_000);
+        let _ = svc
+            .commit(req("acct", "main", Some(vec!["other.md".into()])))
+            .await
+            .unwrap();
         assert!(matches!(
-            svc.commit(req("acct", "main", None)).await.unwrap(),
+            svc.commit(req("acct", "main", Some(vec!["a.md".into()])))
+                .await
+                .unwrap(),
             CommitResponse::Created { changed: 1, .. }
         ));
         assert!(matches!(svc.show(show()).await.unwrap(), ShowResponse::Blob { bytes, .. } if &bytes[..] == b"v3"));
@@ -414,33 +421,20 @@
 
     #[tokio::test]
     async fn partial_paths_preserves_uncovered_entries() {
-        // First commit covers a + b.
-        // Second commit lists ONLY [a]; b is never enumerated. The new
-        // index must still contain b's entry so a future full-enum commit
-        // can still hit the cache for b.
         let (_dir, vfs, idx, svc) = make_service_with_index("acct");
         vfs.put("a.md", b"a", 1_000_000_000_000_000_000);
-        vfs.put("b.md", b"b", 2_000_000_000_000_000_000);
+        vfs.put("b.md", b"b", 1_100_000_000_000_000_000);
         let _ = svc.commit(req("acct", "main", None)).await.unwrap();
 
-        // Touch a (mtime change) — partial commit on a.md alone.
-        vfs.put("a.md", b"a", 3_000_000_000_000_000_000);
+        vfs.put("a.md", b"a", 1_200_000_000_000_000_000);
         let _ = svc
             .commit(req("acct", "main", Some(vec!["a.md".into()])))
             .await
             .unwrap();
 
         let saved = idx.load("acct", "main").await.unwrap().unwrap();
-        let a = saved
-            .entries
-            .get("a.md")
-            .expect("a.md must be in the index");
-        let b = saved.entries.get("b.md").expect(
-            "b.md was uncovered by paths=[a.md] but must be preserved \
-             from the previous index",
-        );
-        assert_eq!(a.mtime_ns, 3_000_000_000_000_000_000);
-        assert_eq!(b.mtime_ns, 2_000_000_000_000_000_000);
+        assert_eq!(saved.entries["a.md"].mtime_ns, 1_200_000_000_000_000_000);
+        assert_eq!(saved.entries["b.md"].mtime_ns, 1_100_000_000_000_000_000);
     }
 
     #[tokio::test]
@@ -487,7 +481,14 @@
         std::fs::create_dir_all(acct_root.join("other")).unwrap();
         std::fs::write(acct_root.join("docs/a.md"), b"AA").unwrap();
         std::fs::write(acct_root.join("docs/b.md"), b"BB").unwrap();
-        std::fs::write(acct_root.join("other/c.md"), b"CC").unwrap();
+        let other = acct_root.join("other/c.md");
+        std::fs::write(&other, b"CC").unwrap();
+        std::fs::File::options()
+            .write(true)
+            .open(&other)
+            .unwrap()
+            .set_modified(SystemTime::now() - Duration::from_secs(10))
+            .unwrap();
 
         let vfs: Arc<dyn FileSystem> =
             Arc::new(LocalFileSystem::new(work_dir.path().to_str().unwrap()).unwrap());
