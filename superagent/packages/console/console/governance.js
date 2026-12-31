@@ -430,7 +430,10 @@ function judgeDialog(data, client, modal, refresh, smartSelected, { runtimeIcon,
   const initial = snapshot();
   const edited = () => snapshot() !== initial || !!key.value;
   let pending = false;
-  const save = button(t("保存判定模型"), () => submit(false), { class: 'btn primary', disabled: true });
+  const saveLabel = h('span', {}, t("保存判定模型"));
+  const save = button(saveLabel, () => submit(false), {
+    class: 'btn primary gov-judge-save', 'data-label': saveLabel.textContent, disabled: true,
+  });
   const remove = current && button(t("移除配置"), () => submit(true), { class: 'btn gov-remove' });
   const dialog = editorDialog(t("静默旁听判定模型"), panel, remove, save,
     reason => !pending && (reason === 'cancel' || !edited() || window.confirm(t("放弃本次编辑吗？"))));
@@ -526,7 +529,7 @@ function judgeDialog(data, client, modal, refresh, smartSelected, { runtimeIcon,
       };
     pending = true;
     warning.textContent = '';
-    save.textContent = t("正在保存…");
+    saveLabel.textContent = t("正在保存…");
     for (const control of dialog.querySelectorAll('button, input, select')) control.disabled = true;
     try {
       const fresh = await client.saveGovernance({
@@ -543,7 +546,7 @@ function judgeDialog(data, client, modal, refresh, smartSelected, { runtimeIcon,
       pending = false;
       if (!dialog.open) return;
       for (const control of dialog.querySelectorAll('button, input, select')) control.disabled = false;
-      save.textContent = t("保存判定模型");
+      saveLabel.textContent = t("保存判定模型");
       update();
       warning.textContent = ({
         judge_router_unavailable: t("当前 Router 无法用于隔离判定，请选择可用的独立模型或自定义 API。"),
@@ -682,6 +685,13 @@ export function createGovernancePage({ client, errorText, runtimeUI }) {
     let unsubscribe = () => {};
     let focusRead = 0;
     const message = h('div', { class: 'gov-message', role: 'status' });
+    const judgeToast = h('div', { class: 'console-toast gov-judge-toast', role: 'status', 'aria-atomic': 'true' });
+    let judgeTimer;
+    function clearJudgeToast() {
+      clearTimeout(judgeTimer);
+      judgeToast.classList.remove('show');
+      judgeToast.replaceChildren();
+    }
     const draft = h('span', { class: 'gov-draft', hidden: true }, t("有未保存的修改"));
     const reload = button([icon('reload'), t("重新读取")], async () => {
       if (dirty && !window.confirm(t("重新读取将放弃当前草稿，继续吗？"))) return;
@@ -697,6 +707,7 @@ export function createGovernancePage({ client, errorText, runtimeUI }) {
       }
     });
     function modal(node, edited) {
+      clearJudgeToast();
       focusRead++;
       dialog = node;
       dialogChanged = edited;
@@ -717,11 +728,14 @@ export function createGovernancePage({ client, errorText, runtimeUI }) {
     const buttons = Object.fromEntries(Object.keys(labels).map(id =>
       [id, button(labels[id], () => submit(id), { class: 'btn primary small', 'data-save': id, disabled: true })]));
     const policy = policyFields(data, client, modal, (text, fresh) => {
-      if (!conflict) message.textContent = text;
-      if (fresh) {
-        status(fresh);
-        watch();
-      }
+      status(fresh);
+      watch();
+      if (conflict || fresh.sections.judge === 'error') return;
+      // Keep model confirmations out of the editor flow and preserve page-level warnings.
+      clearJudgeToast();
+      judgeToast.replaceChildren(h('span', { class: 'dot ok' }), text);
+      judgeToast.classList.add('show');
+      judgeTimer = setTimeout(clearJudgeToast, 3500);
     }, runtimeUI);
     policy.judge.firstElementChild.after(badges.judge);
     for (const id of Object.keys(policy.values)) {
@@ -768,6 +782,7 @@ export function createGovernancePage({ client, errorText, runtimeUI }) {
       changed();
     }
     function showConflict() {
+      clearJudgeToast();
       unsubscribe();
       conflict = true;
       message.textContent = t("其他窗口已修改配置。请先复制要保留的内容，再重新读取。");
@@ -832,7 +847,7 @@ export function createGovernancePage({ client, errorText, runtimeUI }) {
       }
     }
     actions.replaceChildren(draft, reload);
-    slot.replaceChildren(message, fields);
+    slot.replaceChildren(message, fields, judgeToast);
     status(data);
     watch();
     async function refreshOnFocus() {
@@ -863,6 +878,7 @@ export function createGovernancePage({ client, errorText, runtimeUI }) {
     };
     stop = () => {
       stopped = true;
+      clearJudgeToast();
       unsubscribe();
       window.removeEventListener('focus', refreshOnFocus);
     };

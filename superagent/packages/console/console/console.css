@@ -1664,6 +1664,8 @@ html.kbd-nav .log-list:focus-visible { outline: 2px solid color-mix(in srgb, var
 .gov-editor [hidden], .gov-dialog [hidden] { display: none !important; }
 .gov-message { font-size: var(--type-label); padding: 7px 20px; background: var(--conv-list); border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
 .gov-message:empty { display: none; }
+.console-toast.gov-judge-toast { max-width: calc(100% - 48px); overflow-wrap: anywhere; }
+.console-toast.gov-judge-toast:empty { padding: 0; border: 0; }
 .gov-layout {
   --gov-gap: clamp(14px, 1.9vh, 22px);
   --gov-inset: clamp(18px, 1.65vw, 32px);
@@ -1757,6 +1759,10 @@ html.kbd-nav .log-list:focus-visible { outline: 2px solid color-mix(in srgb, var
 .gov-icon-btn:enabled:hover { background: var(--hover); color: var(--text); }
 .gov-fields .btn.gov-judge { height: 30px; padding-inline: 11px; color: var(--conv-accent-text); border-color: var(--blue-border); background: var(--blue-bg); box-shadow: none; }
 .gov-fields .gov-judge:hover { border-color: var(--blue); }
+/* Reserve the translated label width while saving, including when the footer wraps. */
+.gov-judge-save { display: inline-grid; text-align: center; }
+.gov-judge-save > span, .gov-judge-save::before { grid-area: 1 / 1; }
+.gov-judge-save::before { content: attr(data-label); visibility: hidden; }
 .gov-dialog.gov-judge-dialog { width: min(560px, calc(100vw - 30px)); }
 .gov-judge-body { min-height: 0; display: grid; gap: 13px; overflow-y: auto; padding: 4px; scrollbar-width: thin; }
 .gov-judge-body label { display: grid; gap: 5px; font-weight: 550; font-size: var(--type-label); }
