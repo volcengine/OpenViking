@@ -1123,6 +1123,11 @@
           "title": "Request Log Sink",
           "type": "string"
         },
+        "response_diagnostics": {
+          "default": false,
+          "title": "Response Diagnostics",
+          "type": "boolean"
+        },
         "response_ttl_seconds": {
           "default": 2592000,
           "minimum": 60,

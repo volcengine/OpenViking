@@ -494,6 +494,14 @@ impl S3FileSystem {
 
         Ok(final_result)
     }
+
+    async fn invalidate_created_path(&self, normalized: &str) {
+        self.dir_cache.invalidate_parent(normalized).await;
+        self.stat_cache.invalidate(normalized).await;
+        self.stat_cache
+            .invalidate_negative_ancestors(normalized)
+            .await;
+    }
 }
 
 #[async_trait]
@@ -504,6 +512,7 @@ impl FileSystem for S3FileSystem {
 
         // Check if already exists
         if self.client.head_object(&key).await?.is_some() {
+            self.invalidate_created_path(&normalized).await;
             return Err(Error::already_exists(&normalized));
         }
 
@@ -511,8 +520,7 @@ impl FileSystem for S3FileSystem {
         self.client.put_object(&key, Vec::new()).await?;
 
         // Invalidate caches
-        self.dir_cache.invalidate_parent(&normalized).await;
-        self.stat_cache.invalidate(&normalized).await;
+        self.invalidate_created_path(&normalized).await;
 
         Ok(())
     }
@@ -522,6 +530,7 @@ impl FileSystem for S3FileSystem {
 
         // Check if already exists
         if self.client.directory_exists(&normalized).await? {
+            self.invalidate_created_path(&normalized).await;
             return Err(Error::already_exists(&normalized));
         }
 
@@ -529,8 +538,7 @@ impl FileSystem for S3FileSystem {
         self.client.create_directory_marker(&normalized).await?;
 
         // Invalidate caches
-        self.dir_cache.invalidate_parent(&normalized).await;
-        self.stat_cache.invalidate(&normalized).await;
+        self.invalidate_created_path(&normalized).await;
 
         Ok(())
     }
@@ -642,9 +650,16 @@ impl FileSystem for S3FileSystem {
 
         match flags {
             WriteFlag::CreateNew => {
-                self.client
+                if let Err(err) = self
+                    .client
                     .put_object_create_new(&key, data.to_vec())
-                    .await?;
+                    .await
+                {
+                    if matches!(err, Error::AlreadyExists(_)) {
+                        self.invalidate_created_path(&normalized).await;
+                    }
+                    return Err(err);
+                }
             }
             _ => {
                 // S3 always replaces the full object for non-exclusive writes.
@@ -653,8 +668,7 @@ impl FileSystem for S3FileSystem {
         }
 
         // Invalidate caches
-        self.dir_cache.invalidate_parent(&normalized).await;
-        self.stat_cache.invalidate(&normalized).await;
+        self.invalidate_created_path(&normalized).await;
 
         Ok(data.len() as u64)
     }
@@ -678,8 +692,7 @@ impl FileSystem for S3FileSystem {
             .put_object_if_match(&key, new_data.to_vec(), &etag)
             .await?;
         if changed {
-            self.dir_cache.invalidate_parent(&normalized).await;
-            self.stat_cache.invalidate(&normalized).await;
+            self.invalidate_created_path(&normalized).await;
         }
         Ok(changed)
     }
@@ -863,9 +876,8 @@ impl FileSystem for S3FileSystem {
                 self.client.delete_object(&old_key).await?;
 
                 self.dir_cache.invalidate_parent(&old_normalized).await;
-                self.dir_cache.invalidate_parent(&new_normalized).await;
                 self.stat_cache.invalidate(&old_normalized).await;
-                self.stat_cache.invalidate(&new_normalized).await;
+                self.invalidate_created_path(&new_normalized).await;
 
                 return Ok(());
             }
@@ -906,6 +918,9 @@ impl FileSystem for S3FileSystem {
             self.dir_cache.invalidate_parent(&new_normalized).await;
             self.stat_cache.invalidate_prefix(&old_normalized).await;
             self.stat_cache.invalidate_prefix(&new_normalized).await;
+            self.stat_cache
+                .invalidate_negative_ancestors(&new_normalized)
+                .await;
 
             return Ok(());
         }
@@ -938,9 +953,8 @@ impl FileSystem for S3FileSystem {
         self.client.delete_object(&src_key).await?;
 
         self.dir_cache.invalidate_parent(&src_normalized).await;
-        self.dir_cache.invalidate_parent(&dst_normalized).await;
         self.stat_cache.invalidate(&src_normalized).await;
-        self.stat_cache.invalidate(&dst_normalized).await;
+        self.invalidate_created_path(&dst_normalized).await;
 
         Ok(())
     }
@@ -1558,7 +1572,7 @@ mod tests {
         let requests = Arc::new(AtomicUsize::new(0));
         let recorded = requests.clone();
         tokio::spawn(async move {
-            let objects = [
+            let mut objects: Vec<(String, String)> = [
                 ("prefix/", "root marker"),
                 ("prefix/file", "abcdef"),
                 ("prefix/empty", ""),
@@ -1570,7 +1584,10 @@ mod tests {
                 ("paged/first.txt", "first\n"),
                 ("paged/second.txt", "second\n"),
                 ("scoped/allowed/visible.txt", "hit\n"),
-            ];
+            ]
+            .into_iter()
+            .map(|(k, v)| (k.into(), v.into()))
+            .collect();
             loop {
                 let (mut stream, _) = listener.accept().await.unwrap();
                 let mut bytes = Vec::new();
@@ -1589,7 +1606,10 @@ mod tests {
                 recorded.fetch_add(1, Ordering::SeqCst);
                 let url = url::Url::parse(&format!("http://localhost{target}")).unwrap();
                 let key = url.path().strip_prefix("/test-bucket/").unwrap_or("");
-                let (mut status, mut body) = if let Some((_, prefix)) =
+                let (mut status, mut body) = if method == "PUT" {
+                    objects.push((key.to_string(), String::new()));
+                    ("200 OK", String::new())
+                } else if let Some((_, prefix)) =
                     url.query_pairs().find(|(name, _)| name == "prefix")
                 {
                     let delimiter = url.query_pairs().find(|(name, _)| name == "delimiter");
@@ -1631,8 +1651,8 @@ mod tests {
                         "403 Forbidden",
                         "<Error><Code>AccessDenied</Code></Error>".into(),
                     )
-                } else if let Some((_, content)) = objects.iter().find(|(name, _)| *name == key) {
-                    ("200 OK", content.to_string())
+                } else if let Some((_, content)) = objects.iter().find(|(name, _)| name == key) {
+                    ("200 OK", content.clone())
                 } else {
                     (
                         "404 Not Found",
@@ -2034,6 +2054,17 @@ mod tests {
         assert!(stat_cache.get("/parent/child/file.txt").await.is_none());
         assert!(dir_cache.get("/unrelated").await.is_some());
         assert!(stat_cache.get("/unrelated/file.txt").await.is_some());
+
+        // Same-pod write and cross-pod mkdir AlreadyExists must evict stale negative stat cache.
+        let (fs, _) = read_fixture("prefix").await;
+        assert!(matches!(fs.stat("/history/a1").await, Err(Error::NotFound(_))));
+        fs.write("/history/a1/msg", b"", 0, WriteFlag::Create).await.unwrap();
+        assert!(fs.stat("/history/a1").await.unwrap().is_dir);
+
+        assert!(matches!(fs.stat("/history/a2").await, Err(Error::NotFound(_))));
+        fs.client.put_object(&fs.client.build_key("/history/a2/msg"), Vec::new()).await.unwrap();
+        assert!(matches!(fs.mkdir("/history/a2", 0o755).await, Err(Error::AlreadyExists(_))));
+        assert!(fs.stat("/history/a2").await.unwrap().is_dir);
     }
 
     #[test]

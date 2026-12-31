@@ -895,7 +895,11 @@ test("without Node.js, a Mac with Desktop is told how to install from its Plugin
   const result = spawnSync("bash", [script, "--harness", "dsh-desktop", "--lang", "en", "--yes"], {
     cwd: home,
     encoding: "utf8",
-    env: { ...process.env, HOME: home, PATH: `${bin}:${process.env.PATH}`, OPENVIKING_HOME: join(home, ".openviking") },
+    env: {
+      ...process.env, HOME: home, PATH: `${bin}:${process.env.PATH}`, OPENVIKING_HOME: join(home, ".openviking"),
+      // Nothing there, so the test needs no network.
+      OPENVIKING_NODE_DIST: `file://${home}/dist`,
+    },
     timeout: 30_000,
   });
 

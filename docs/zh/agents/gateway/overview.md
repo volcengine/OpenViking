@@ -25,7 +25,7 @@ OpenViking 上下文 API 是一个模型 API 代理：把客户端的 Base URL �
 | **上游** | 模型服务地址与凭据，单上游固定一种协议（[配置上游](studio-management.md#upstreams)）。 |
 | **上下文配置** | 命名的召回、保存、压缩、工具与封存策略（[上下文配置](studio-management.md#context-profiles)）。 |
 | **网关密钥（`ovgw_…`）** | 绑定 1 位 OpenViking 用户 + 1 份配置 + 一组上游（[网关密钥](studio-management.md#gateway-keys)）。 |
-| **网关管理密钥（`ovgm_…`）** | 可选部署级密钥，控制上游与配置的修改权限（[管理密钥](operations.md#gateway-management-key)）。 |
+| **网关管理密钥（`ovgm_…`）** | 部署级密钥，修改上游与配置时必须提供（[管理密钥](operations.md#gateway-management-key)）。 |
 | **OpenViking 工具** | 网关在回复中代执行的 `openviking_*` 工具（[内置工具](connect-clients.md#openviking-tools)）。 |
 
 ## 架构与单轮处理流程 {#how-it-works}
@@ -85,9 +85,9 @@ OpenViking 上下文 API 是一个模型 API 代理：把客户端的 Base URL �
 
 ### 远程服务（API Key 模式） {#remote-server}
 
-1. `openviking-server init` 选远程绑定并开启网关（限制普通用户改上游则生成 `ovgm_…` 管理密钥），重启服务。
+1. `openviking-server init` 选远程绑定并开启网关，复制生成的 `ovgm_…` 管理密钥，重启服务。
 2. 用 OpenViking API Key 登录 `https://ov.example.com/studio/` → **上下文 API**。
-3. 依次在**上游**添加并测试模型端点 → **上下文配置**点推荐创建 → **密钥**签发 `ovgw_…` 密钥。
+3. 点**输入网关管理密钥**并粘贴 → 在**上游**添加并测试模型端点 → **上下文配置**点推荐创建 → **密钥**签发 `ovgw_…` 密钥。
 
 ### 发送测试请求并验证记忆 {#verify-memory}
 

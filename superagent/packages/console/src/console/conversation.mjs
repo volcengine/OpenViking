@@ -26,7 +26,7 @@ const BATCH_SEQ_SLACK = 200;
 // the batch's last seq and names all of them in inboundSeqs.
 function rowSeqs(row, detail) {
   if (TURN_KINDS.has(row.kind) && Array.isArray(detail.inboundSeqs) && detail.inboundSeqs.length) {
-    return detail.inboundSeqs.map(Number).filter(Number.isFinite);
+    return [...new Set(detail.inboundSeqs.filter(seq => Number.isSafeInteger(seq) && seq > 0))];
   }
   return row.inbound_seq == null ? [] : [row.inbound_seq];
 }
@@ -49,17 +49,22 @@ export function readConversation(agent, { before = null, limit = 30 } = {}) {
     const page = messages.slice(0, limit).reverse();
     const seqs = page.map((row) => row.inbound_seq).filter((seq) => seq != null);
     const wanted = new Set(seqs);
-    const minSeq = seqs.length ? Math.min(...seqs) : 0;
-    const maxSeq = seqs.length ? Math.max(...seqs) : 0;
+    // Older databases only have the primary seq. On migrated ones a batch
+    // may span any gap (including a busy chat between two queued inputs).
+    const indexed = reader.has('activity_batch_members');
+    const predicate = indexed
+      ? `id IN (SELECT id FROM ${reader.activityIndex} WHERE inbound_seq IN (${marks(seqs)})
+          UNION ALL SELECT activity_id FROM activity_batch_members WHERE inbound_seq IN (${marks(seqs)}))`
+      : 'inbound_seq BETWEEN ? AND ?';
     const related = seqs.length ? reader.all(`
       SELECT id, kind, title, summary, status, outbox_id, detail_json, occurred_at_ms, inbound_seq
-      FROM activities WHERE inbound_seq BETWEEN ? AND ? AND kind != 'message.received'
-      ORDER BY id`, minSeq, maxSeq + BATCH_SEQ_SLACK) : [];
+      FROM activities WHERE ${predicate} AND kind != 'message.received'
+      ORDER BY id`, ...(indexed ? [...seqs, ...seqs] : [Math.min(...seqs), Math.max(...seqs) + BATCH_SEQ_SLACK])) : [];
     const outboxIds = related.map((row) => row.outbox_id).filter((id) => id != null);
     const outbox = new Map(reader.all(`SELECT id, action, payload_json FROM outbox WHERE id IN (${marks(outboxIds)})`, ...outboxIds)
       .map((row) => [row.id, row]));
     const senders = senderNames(reader, page);
-    const details = new Map(related.map((row) => [row.id, parseJson(row.detail_json, {})]));
+    const details = new Map(related.map((row) => [row.id, parseJson(row.detail_json, {}) ?? {}]));
     const taskIds = [...new Set(related.filter((row) => row.kind === 'task.created' || row.kind === 'task.reopened')
       .map((row) => details.get(row.id).task).filter((id) => typeof id === 'string'))];
     const tasks = new Map(taskIds.length
@@ -70,12 +75,12 @@ export function readConversation(agent, { before = null, limit = 30 } = {}) {
     const bySeq = new Map();
     const batchOf = new Map();
     for (const row of related) {
-      const covered = rowSeqs(row, details.get(row.id)).filter((seq) => wanted.has(seq));
+      const batch = rowSeqs(row, details.get(row.id));
+      const covered = batch.filter((seq) => wanted.has(seq));
       for (const seq of covered) {
         if (!bySeq.has(seq)) bySeq.set(seq, []);
         bySeq.get(seq).push(row);
         if (TURN_KINDS.has(row.kind) && row.kind !== 'agent.turn_completed' && !batchOf.has(seq)) {
-          const batch = rowSeqs(row, details.get(row.id));
           if (batch.length > 1) batchOf.set(seq, `seq:${Math.max(...batch)}`);
         }
       }

@@ -199,6 +199,21 @@ class TaskWorkStore(Protocol):
         statuses: Optional[Collection[str]] = None,
     ) -> List[TaskRecord]: ...
 
+    async def count_task_outcomes(
+        self,
+        *,
+        since: float,
+        until: float,
+        owner: tuple[str, str] | None,
+        task_type: str | None,
+        exclude_task_types: Collection[str],
+    ) -> tuple[int, int]:
+        """Return completed and failed counts for the inclusive update-time window.
+
+        Exclude internal tasks. A missing owner means the ROOT summary scope.
+        """
+        ...
+
     async def list_durable(
         self, account_id: str, *, task_type: Optional[str] = None
     ) -> List[TaskRecord]:
@@ -316,6 +331,7 @@ class TaskWorkStore(Protocol):
         context_count_delta: int,
         account_id: str,
         user_id: str,
+        token_usage: Optional[list[dict]] = None,
     ) -> StoreOperationResult: ...
 
     async def requeue_work(

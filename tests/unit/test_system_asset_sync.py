@@ -41,25 +41,50 @@ class _FakeAGFS:
         assert self.held
         self.held = False
 
+    async def pathlock_release_async(self, ctx, lease):
+        self.pathlock_release(ctx, lease)
+
     def ensure_parent_dirs(self, path, ctx=None):
         self.directories.update(str(parent) for parent in PurePosixPath(path).parents)
 
+    async def ensure_parent_dirs_async(self, path, mode="755", *, ctx=None):
+        del mode
+        self.ensure_parent_dirs(path, ctx=ctx)
+        return {"message": "parent directories ensured"}
+
     def mkdir(self, path, ctx=None):
         self.directories.add(path)
+
+    async def mkdir_async(self, path, mode="755", *, ctx=None):
+        del mode
+        self.mkdir(path, ctx=ctx)
+        return {"message": "created"}
 
     def read(self, path, ctx=None):
         if path not in self.files:
             raise FileNotFoundError(path)
         return self.files[path]
 
+    async def read_async(self, path, offset=0, size=-1, stream=False, *, ctx=None):
+        del offset, size, stream
+        return self.read(path, ctx=ctx)
+
     def stat(self, path, ctx=None):
         return {"size": len(self.read(path)), "isDir": False}
+
+    async def stat_async(self, path, *, ctx=None):
+        return self.stat(path, ctx=ctx)
 
     def write(self, path, content, ctx=None):
         assert self.held or ctx.get("lease_ref") == "account-init"
         assert ctx.get("disable_auto_pathlock") == "true" or ctx.get("lease_ref") == "account-init"
         self.files[path] = content
         self.writes.append(path)
+
+    async def write_async(self, path, content, max_retries=3, *, ctx=None):
+        del max_retries
+        self.write(path, content, ctx=ctx)
+        return f"Written {len(content)} bytes"
 
 
 @pytest.mark.asyncio

@@ -55,7 +55,7 @@ ov compile update research-summary --auto-update true
 - **增量基线**：首次执行全量编译，后续成功运行推进手动与定时共享的增量基线；定时计划可通过 `ov compile update --update-schedule` 或 `/api/v1/compile/create` 的 `args` 配置。
 - **命名规则**：`compile_name` 必填、区分大小写、在同一账号的当前用户内唯一，支持汉字、ASCII 字母、数字、`_` 和 `-`（纯 ASCII 最长 64 字符，含汉字最长 32 字符，首字符不能为 `-`）。创建配置时，`compile_name` 中的空格会转换为下划线（`_`）并返回规范化后的名称，同时准备并标记输出目录但不立即执行编译。直接传 `--from/--to/--skill` 的一次性写法已弃用，仍执行单次全量编译。
 - **并发修改保护**：`ov compile update` 自动携带 `revision`（`expected_revision`），防止并发修改互相覆盖。
-- **图片来源限制**：送给模型的临时图长边上限 2,048 px、内联大小上限 3.75 MiB（大图按需缩放/压缩，引用仍指原 URI）；下载预检上限 20 MiB，超过 2,400 万像素的图片在解码前拒绝。
+- **图片来源处理**：图片源在编译阶段直接复用入库索引生成的 VLM 摘要（引用仍指向原始图片 URI）；缺少索引、摘要为空或生成失败、格式不受支持以及位于 `FILE_ONLY` 命名空间的图片会被跳过并记录到任务告警。
 - **Studio 与幂等重试**：Web Studio 提供 `/compile`、`/compile/new` 与 `/compile/tasks/<task_id>`。列表游标由进程内密钥签名（重启失效，跨副本不可复用）。HTTP 重试复用相同 `Idempotency-Key` 与参数（参数变化返回 `409`；完成/取消记录保留 24 小时，失败记录保留 7 天）。更换 Compile 存储后端或调整 `bot.compile.worker_concurrency` 见[服务端配置](../reference/config/server.md)。
 
 ## 管线如何执行 Skill

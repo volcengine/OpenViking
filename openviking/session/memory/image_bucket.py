@@ -24,10 +24,7 @@ from openviking.parse.network import (
 from openviking.utils.image_input import MAX_IMAGE_INPUT_DOWNLOAD_BYTES
 from openviking.utils.image_search import is_data_image_uri, is_http_url, is_viking_uri
 from openviking.utils.multimodal import detect_image_format_or_none
-from openviking.utils.network_guard import (
-    build_httpx_request_validation_hooks,
-    ensure_public_remote_target,
-)
+from openviking.utils.network_guard import ensure_public_remote_target
 from openviking.utils.time_utils import parse_iso_datetime
 
 if TYPE_CHECKING:
@@ -143,13 +140,11 @@ def _decode_data_image_uri(url: str) -> bytes:
 
 
 async def _download_http_image(url: str) -> bytes:
-    await asyncio.to_thread(ensure_public_remote_target, url)
     client = create_parser_httpx_client(
         ParserNetworkContext(ParserNetworkOperation.HTTP_RESOURCE, url),
+        request_validator=ensure_public_remote_target,
         timeout=_HTTP_TIMEOUT_SECONDS,
         follow_redirects=True,
-        event_hooks=build_httpx_request_validation_hooks(ensure_public_remote_target),
-        trust_env=False,
     )
     async with client:
         async with client.stream("GET", url) as response:

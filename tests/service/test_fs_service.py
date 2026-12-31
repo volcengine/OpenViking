@@ -476,7 +476,9 @@ async def test_write_forwards_tags_and_tag_mode_to_content_coordinator(
             seen.update(kwargs)
             return {"uri": kwargs["uri"]}
 
-    monkeypatch.setattr("openviking.service.filesystem.service.ContentWriteCoordinator", FakeCoordinator)
+    monkeypatch.setattr(
+        "openviking.service.filesystem.service.ContentWriteCoordinator", FakeCoordinator
+    )
     service = FSService(viking_fs=object())
 
     await service.write(
@@ -676,70 +678,57 @@ async def test_grep_projects_tags_for_each_match(request_context):
         {"uri": "viking://resources/b.md", "line": 2, "content": "needle"},
     ]
     viking_fs = SimpleNamespace(grep=AsyncMock(return_value={"matches": matches, "count": 2}))
+    noop_db = SimpleNamespace(filter=AsyncMock(side_effect=AssertionError("unexpected db filter")))
+    assert (
+        await FSService(viking_fs=viking_fs, vikingdb=noop_db).grep(
+            "viking://resources", "needle", ctx=request_context
+        )
+    )["matches"] == matches
+    denied = [{"uri": "viking://resources/a.md", "isDir": False, "access": "denied"}]
+    assert (
+        await FSService(viking_fs=viking_fs, vikingdb=noop_db)._attach_tags(
+            denied, request_context, include_tags=True, include_metadata=True
+        )
+        == denied
+    )
 
-    filter_calls = 0
-
-    class FakeVikingDB:
-        async def filter(self, **_kwargs):
-            nonlocal filter_calls
-            filter_calls += 1
-            return [
+    db = SimpleNamespace(
+        filter=AsyncMock(
+            return_value=[
                 {
                     "uri": "viking://resources/a.md",
                     "level": 2,
                     "search_tags": ["team=search", "env=prod"],
+                    "metadata": {"doc_id": "g1"},
+                    "description": '{"file_info":{"size":12}}',
                 },
-                {
-                    "uri": "viking://resources/b.md",
-                    "level": 2,
-                    "search_tags": [],
-                },
+                {"uri": "viking://resources/b.md", "level": 2, "search_tags": []},
             ]
-
-    service = FSService(viking_fs=viking_fs, vikingdb=FakeVikingDB())
-    result = await service.grep(
+        )
+    )
+    result = await FSService(viking_fs=viking_fs, vikingdb=db).grep(
         ["viking://resources/team-a", "viking://resources/team-b"],
         "needle",
         ctx=request_context,
-        include_tags=True,
+        extra_fields=["tags", "metadata"],
     )
-
-    viking_fs.grep.assert_awaited_once()
-    assert viking_fs.grep.await_args.args[0] == [
-        "viking://resources/team-a",
-        "viking://resources/team-b",
-    ]
-    assert filter_calls == 1
+    db.filter.assert_awaited_once()
     assert result["matches"] == [
         {
             "uri": "viking://resources/a.md",
             "line": 1,
             "content": "needle",
             "tags": ["team=search", "env=prod"],
+            "metadata": {"doc_id": "g1", "__file_info": {"size": 12}},
         },
         {
             "uri": "viking://resources/b.md",
             "line": 2,
             "content": "needle",
             "tags": [],
+            "metadata": {},
         },
     ]
-
-
-@pytest.mark.asyncio
-async def test_grep_skips_tag_projection_without_tags_or_include_tags(request_context):
-    matches = [{"uri": "viking://resources/a.md", "line": 1, "content": "needle"}]
-    viking_fs = SimpleNamespace(grep=AsyncMock(return_value={"matches": matches, "count": 1}))
-
-    class FakeVikingDB:
-        async def filter(self, **_kwargs):
-            raise AssertionError("plain grep should not load tags")
-
-    service = FSService(viking_fs=viking_fs, vikingdb=FakeVikingDB())
-
-    result = await service.grep("viking://resources", "needle", ctx=request_context)
-
-    assert result["matches"] == matches
 
 
 @pytest.mark.asyncio
@@ -858,7 +847,10 @@ async def test_listing_loads_file_abstracts_after_filtering_and_pagination(
         get_l2_abstracts_by_uris=lookup,
         scroll=AsyncMock(side_effect=scroll_tags),
     )
-    viking_fs = VikingFS(agfs=SimpleNamespace(stat=fake_stat), vector_store=store)
+    viking_fs = VikingFS(
+        agfs=SimpleNamespace(stat=fake_stat, stat_async=AsyncMock(side_effect=fake_stat)),
+        vector_store=store,
+    )
     monkeypatch.setattr(viking_fs, "_ensure_access", AsyncMock())
     monkeypatch.setattr(viking_fs, "_ls_original", fetch)
     monkeypatch.setattr(viking_fs, "_tree_original", fetch)
@@ -1076,13 +1068,15 @@ async def test_tagged_grep_reuses_tags_returned_by_viking_fs(request_context):
 @pytest.mark.asyncio
 async def test_ls_filters_and_paginates_before_reading_summaries(request_context, monkeypatch):
     ls_original = AsyncMock(side_effect=AssertionError("tagged ls should query vector index first"))
+
+    def stat_result(path, **_kw):
+        return {
+            "name": path.rsplit("/", 1)[-1],
+            "isDir": not path.endswith(".md"),
+        }
+
     viking_fs = VikingFS(
-        agfs=SimpleNamespace(
-            stat=lambda path, **_kw: {
-                "name": path.rsplit("/", 1)[-1],
-                "isDir": not path.endswith(".md"),
-            }
-        )
+        agfs=SimpleNamespace(stat=stat_result, stat_async=AsyncMock(side_effect=stat_result))
     )
     monkeypatch.setattr(viking_fs, "_ensure_access", AsyncMock())
     monkeypatch.setattr(viking_fs, "_ls_original", ls_original)
@@ -1153,10 +1147,12 @@ async def test_tree_projects_directory_tags_before_pagination_and_summaries(
     request_context, monkeypatch
 ):
     directory = {"uri": "viking://resources/docs", "isDir": True}
+
+    def stat_result(path, **_kw):
+        return {"name": path.rsplit("/", 1)[-1], "isDir": True}
+
     viking_fs = VikingFS(
-        agfs=SimpleNamespace(
-            stat=lambda path, **_kw: {"name": path.rsplit("/", 1)[-1], "isDir": True}
-        )
+        agfs=SimpleNamespace(stat=stat_result, stat_async=AsyncMock(side_effect=stat_result))
     )
     tree_mock = AsyncMock(side_effect=AssertionError("tagged tree should query vector index first"))
     monkeypatch.setattr(viking_fs, "tree", tree_mock)

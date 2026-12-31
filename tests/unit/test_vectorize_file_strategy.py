@@ -7,7 +7,7 @@ import pytest
 from PIL import Image
 
 from openviking.core.context import ResourceContentType
-from openviking.core.index_metadata import FileInfo, IndexMetadata, file_size_from_metadata
+from openviking.core.index_metadata import file_size_from_metadata
 from openviking.parse.parsers.media.utils import (
     MPEG_TS_PACKET_SIZE,
     MPEG_TS_PROBE_BYTES,
@@ -1353,51 +1353,36 @@ async def test_planned_merge_does_not_copy_context_into_patch_seed(monkeypatch, 
     assert msg.context_data["abstract"] == "large summary"
     values, modes = {"search_tags": ["scope=new"]}, {"search_tags": "append"}
     if stat_available:
-        values["description"] = IndexMetadata(
-            file_info=FileInfo(size=len(fs.content))
-        ).model_dump_json()
+        values["metadata"] = {
+            "__file_info": {"size": 4, "created_by": "default", "updated_by": "default"}
+        }
         assert fs.stat_calls == 1
-        assert file_size_from_metadata(values["description"]) == len(fs.content)
+        assert file_size_from_metadata(values["metadata"]) == len(fs.content)
     else:
-        assert msg.context_data["_preserve_file_size"] is True
+        values["metadata"] = {"__file_info": {"created_by": "default", "updated_by": "default"}}
+        assert msg.context_data["_preserve_index_metadata"] is True
         fs.stat_raw.assert_awaited_once()
+    assert "metadata" not in msg.context_data
     assert "description" not in msg.context_data
     assert msg.field_patch == FieldPatch(values, modes)
-
-
-def test_semantic_processor_uses_merge_for_unplanned_vectorization():
-    import inspect
-
-    from openviking.storage.queuefs.semantic_processor import SemanticProcessor
-
-    assert (
-        inspect.signature(SemanticProcessor._vectorize_single_file).parameters["action"].default
-        == "merge"
-    )
-
-
-@pytest.mark.asyncio
-async def test_full_upsert_carries_existing_record_id_as_internal_override(monkeypatch):
-    queue = DummyQueue()
-    monkeypatch.setattr(embedding_utils, "get_queue_manager", lambda: DummyQueueManager(queue))
-    monkeypatch.setattr(embedding_utils, "get_viking_fs", lambda: DummyFS("body"))
-    monkeypatch.setattr(
-        embedding_utils,
-        "get_openviking_config",
-        lambda: types.SimpleNamespace(
-            embedding=types.SimpleNamespace(text_source="summary_only", max_input_tokens=1000)
-        ),
-    )
-
-    await embedding_utils.vectorize_file(
-        file_path="viking://resources/repo/a.py",
-        summary_dict={"name": "a.py", "summary": "summary"},
-        parent_uri="viking://resources/repo",
-        ctx=DummyReq(),
-        scalar_override={"_record_id": "id-from-vector-db"},
-        action="upsert",
-    )
-
-    msg = queue.items[0]
-    assert msg.context_data["_upsert_record_id"] == "id-from-vector-db"
-    assert "_record_id" not in msg.context_data
+    if stat_available:
+        # OVPack recompute passes archive metadata via scalar_override on default MERGE.
+        queue.items.clear()
+        await embedding_utils.vectorize_file(
+            file_path="viking://resources/repo/a.py",
+            summary_dict={"name": "a.py", "summary": "large summary"},
+            parent_uri="viking://resources/repo",
+            ctx=DummyReq(),
+            scalar_override={
+                "_record_id": "id-from-vector-db",
+                "metadata": {"doc_id": "ovp", "__source": {"kind": "git"}},
+            },
+        )
+        recompute_msg = queue.items[0]
+        assert recompute_msg.context_data["_upsert_record_id"] == "id-from-vector-db"
+        assert "_record_id" not in recompute_msg.context_data
+        assert recompute_msg.field_patch.values["metadata"] == {
+            "__file_info": {"size": 4, "created_by": "default", "updated_by": "default"},
+            "__source": {"kind": "git"},
+            "doc_id": "ovp",
+        }

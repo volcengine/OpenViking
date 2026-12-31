@@ -306,12 +306,20 @@ for (const shell of SHELLS.length ? SHELLS : [{ name: "PowerShell" }]) {
       assert.equal(result.code, 1, result.stdout + result.stderr);
       assert.match(result.stderr, /OpenViking needs Node\.js 22 or newer\./u);
       assert.match(result.stdout, /winget install OpenJS\.NodeJS\.LTS/u);
-      assert.match(result.stdout, /--install-node/u);
+      assert.match(result.stdout, /same command again with --with-dependencies added/u);
+      assert.match(result.stdout, /Node\.js LTS zip from https:\/\/nodejs\.org\/dist .*OpenViking.node/u, "what that installs, and where");
+      assert.doesNotMatch(result.stdout, /install-node|INSTALL_NODE/u);
+
+      // The value of --api-key is not a flag.
+      const value = await run(shell.file, fileArgs(["--yes", "--lang", "en", "--api-key", "--with-dependencies"]), { env });
+      assert.equal(value.code, 1, value.stdout + value.stderr);
+      assert.match(value.stdout, /Two ways to get Node\.js/u);
 
       // As install.sh answers it before looking for Node.js.
       const help = await run(shell.file, fileArgs(["-h", "--yes", "--lang", "en"]), { env });
       assert.equal(help.code, 0, help.stdout + help.stderr);
       assert.match(help.stdout, /The full option list comes from the installer/u);
+      assert.match(help.stdout, /OPENVIKING_WITH_DEPENDENCIES/u);
       assert.ok(!existsSync(path.join(box.home, "AppData", "Local", "OpenViking")), "nothing installed");
     } finally {
       box.cleanup();
@@ -439,7 +447,7 @@ async function setUserPath(shell, type, value) {
 const sameDir = (a, b) => a.replace(/[\\/]+$/u, "").toLowerCase() === b.replace(/[\\/]+$/u, "").toLowerCase();
 
 for (const shell of SHELLS.length ? SHELLS : [{ name: "PowerShell" }]) {
-  test(`${shell.name}: with --install-node it installs Node.js from the zip site and runs the engine with it`, { skip: WINDOWS_ONLY }, async () => {
+  test(`${shell.name}: with --with-dependencies it installs Node.js from the zip site and runs the engine with it`, { skip: WINDOWS_ONLY }, async () => {
     const box = sandbox({ withNode: false });
     // The user PATH in HKCU, saved and put back with its value kind: the zip path writes it.
     const saved = await readUserPath(shell, box.root);
@@ -448,7 +456,7 @@ for (const shell of SHELLS.length ? SHELLS : [{ name: "PowerShell" }]) {
         // An entry naming a variable, which must stay unexpanded (REG_EXPAND_SZ).
         await setUserPath(shell, "ExpandString", `${SEED_ENTRY};${saved.value}`);
         const env = envWith(box.env, { OPENVIKING_DOWNLOAD_BASE: `${base}/dl`, OPENVIKING_NODE_DIST: `${base}/node` });
-        const result = await run(shell.file, fileArgs(["--yes", "--install-node", "--lang", "en"]), { env });
+        const result = await run(shell.file, fileArgs(["--yes", "--with-dependencies", "--lang", "en"]), { env });
         assert.equal(result.code, 0, result.stdout + result.stderr);
         const installed = path.join(box.home, "AppData", "Local", "OpenViking", "node", "node.exe");
         assert.ok(existsSync(installed), "node.exe in %LOCALAPPDATA%\\OpenViking\\node");
@@ -479,19 +487,29 @@ for (const shell of SHELLS.length ? SHELLS : [{ name: "PowerShell" }]) {
   });
 
   // Runs on POSIX too: the checksum refusal comes before anything Windows-only.
-  test(`${shell.name}: a Node.js zip that fails its checksum is not installed`, { skip: NO_SHELL }, async () => {
+  test(`${shell.name}: a Node.js zip that fails its checksum is not installed, asked for by either name of the flag or variable`, { skip: NO_SHELL }, async () => {
     const box = sandbox({ withNode: false });
     try {
       await withServer(nodeSite({ corrupt: true }), async (base) => {
         const env = envWith(box.env, {
-          OPENVIKING_NODE_DIST: `${base}/node`, OPENVIKING_INSTALL_NODE: "1", OPENVIKING_LANG: "en",
+          OPENVIKING_NODE_DIST: `${base}/node`, OPENVIKING_LANG: "en",
           // Read only when the registry is not there to say (POSIX).
           ...(IS_WINDOWS ? {} : { PROCESSOR_ARCHITECTURE: process.arch === "arm64" ? "ARM64" : "AMD64" }),
         });
-        const result = await run(shell.file, fileArgs(["--yes"]), { env });
-        assert.equal(result.code, 1, result.stdout + result.stderr);
-        assert.match(result.stderr, /SHA-256/u);
-        assert.ok(!existsSync(path.join(box.home, "AppData", "Local", "OpenViking", "node")), "nothing installed");
+        const ways = [
+          [["--with-dependencies"], {}], [[], { OPENVIKING_WITH_DEPENDENCIES: "1" }],
+          // The earlier names, in commands already published.
+          [["--install-node"], {}], [[], { OPENVIKING_INSTALL_NODE: "1" }],
+        ];
+        for (const [args, vars] of ways) {
+          const result = await run(shell.file, fileArgs(["--yes", ...args]), { env: envWith(env, vars) });
+          assert.equal(result.code, 1, result.stdout + result.stderr);
+          assert.match(result.stderr, /SHA-256/u);
+          // The flag did not help, so an agent is not told to try it again.
+          assert.match(result.stdout, /winget install OpenJS\.NodeJS\.LTS/u);
+          assert.doesNotMatch(result.stdout + result.stderr, /with-dependencies|WITH_DEPENDENCIES/u);
+          assert.ok(!existsSync(path.join(box.home, "AppData", "Local", "OpenViking", "node")), "nothing installed");
+        }
       });
     } finally {
       box.cleanup();

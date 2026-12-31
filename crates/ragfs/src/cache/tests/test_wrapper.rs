@@ -180,6 +180,56 @@ async fn query_cache_hits_and_invalidates_after_write() {
     assert_eq!(cached.metrics().snapshot().query_misses, 2);
 }
 
+/// Creating nested parent directories must invalidate every ancestor read_dir bucket.
+#[tokio::test]
+async fn ensure_parent_dirs_invalidates_ancestor_read_dir_cache() {
+    let backend = MemFileSystem::new();
+    backend.mkdir("/acct", 0o755).await.unwrap();
+    let provider = Arc::new(MemoryMockProvider::new());
+    let runtime = CacheRuntime::memory_with_provider(Arc::clone(&provider));
+    let cached = CachedFileSystem::with_runtime(Box::new(backend), runtime, SERVICE_NAME);
+
+    assert!(cached
+        .read_dir("/acct", None, None, None, None)
+        .await
+        .unwrap()
+        .is_empty());
+    assert!(cached
+        .read_dir("/acct", None, None, None, None)
+        .await
+        .unwrap()
+        .is_empty());
+
+    cached
+        .ensure_parent_dirs("/acct/new_dir/sub/file.txt", 0o755)
+        .await
+        .unwrap();
+
+    let mut names = Vec::new();
+    for _ in 0..50 {
+        names = sorted_names(
+            cached
+                .read_dir("/acct", None, None, None, None)
+                .await
+                .unwrap(),
+        );
+        if names == vec!["new_dir"] {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert_eq!(names, vec!["new_dir"]);
+    assert_eq!(
+        sorted_names(
+            cached
+                .read_dir("/acct/new_dir", None, None, None, None)
+                .await
+                .unwrap()
+        ),
+        vec!["sub"]
+    );
+}
+
 /// Verifies invalidation prevents an older backend result from restoring stale cache data.
 #[tokio::test]
 async fn invalidation_rejects_an_older_query_fill() {

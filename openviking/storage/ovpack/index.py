@@ -31,6 +31,7 @@ PORTABLE_VECTOR_SCALAR_FIELDS = [
     "level",
     "name",
     "description",
+    "metadata",
     "tags",
     "abstract",
     "md5",
