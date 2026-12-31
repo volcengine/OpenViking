@@ -428,7 +428,7 @@ Single-host deployments use `local` file/vector storage with a unified `storage.
   </thead>
   <tbody>
     <tr>
-      <td class="ov-group" rowspan="4">Bind &amp; Roles</td>
+      <td class="ov-group" rowspan="5">Bind &amp; Roles</td>
       <td class="ov-key"><code>host</code> / <code>port</code></td>
       <td class="ov-def"><code>127.0.0.1:1933</code></td>
       <td>HTTP bind address and port</td>
@@ -447,6 +447,11 @@ Single-host deployments use `local` file/vector storage with a unified `storage.
       <td class="ov-key"><code>executor_threads</code> / <code>timeout_keep_alive</code></td>
       <td class="ov-def"><code>64</code> / <code>5s</code></td>
       <td>asyncio thread pool cap; idle keep-alive (set above upstream LB idle timeout)</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>timeout_graceful_shutdown</code></td>
+      <td class="ov-def"><code>30s</code></td>
+      <td>Shutdown wait for in-flight requests before they are cancelled (bounded admin restart with an open streaming response; <code>0</code> waits indefinitely)</td>
     </tr>
     <tr>
       <td class="ov-group" rowspan="4">Auth &amp; Public URL</td>

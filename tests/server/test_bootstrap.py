@@ -348,6 +348,173 @@ def test_restartable_server_drains_uvicorn_before_returning(capsys):
     assert "OpenViking HTTP Server is running on 127.0.0.1:0" in capsys.readouterr().out
 
 
+def test_restart_completes_when_a_streaming_response_stays_open(monkeypatch):
+    """An admin restart must not hang on an open streaming response (#10184).
+
+    A streamable-HTTP MCP session or SSE subscriber holds its response open
+    indefinitely, so an unbounded graceful shutdown never finishes and the
+    process never re-execs. With a server-configured graceful timeout the
+    CLI returns from the server and reaches the re-exec step.
+    """
+    import asyncio
+    import socket
+    import threading
+    import time
+    from contextlib import asynccontextmanager
+
+    from fastapi import FastAPI
+    from fastapi.responses import StreamingResponse
+
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+
+    stream_open = threading.Event()
+
+    def trigger_restart():
+        assert stream_open.wait(10)
+        app.state.restart_controller.request()
+        app.state.restart_controller.stop()
+
+    @asynccontextmanager
+    async def lifespan(_application):
+        threading.Thread(target=trigger_restart, daemon=True).start()
+        yield
+
+    app = FastAPI(lifespan=lifespan)
+
+    @app.get("/stream")
+    async def stream():
+        async def events():
+            yield b"data: hello\n\n"
+            stream_open.set()
+            await asyncio.Event().wait()
+
+        return StreamingResponse(events(), media_type="text/event-stream")
+
+    def hold_stream_open():
+        # Connect once the server is listening, then read until the server
+        # closes the connection; a real client never hangs up on its own.
+        deadline = time.monotonic() + 10
+        conn = None
+        while time.monotonic() < deadline:
+            try:
+                conn = socket.create_connection(("127.0.0.1", port), timeout=15)
+                break
+            except OSError:
+                time.sleep(0.05)
+        if conn is None:
+            return
+        try:
+            conn.sendall(b"GET /stream HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+            while conn.recv(4096):
+                pass
+        except OSError:
+            pass
+        finally:
+            conn.close()
+
+    # Only the graceful timeout is set explicitly; everything else comes from
+    # the server configuration as the CLI would use it.
+    config = ServerConfig(host="127.0.0.1", port=port, timeout_graceful_shutdown=1)
+    exec_called = threading.Event()
+
+    monkeypatch.setattr(bootstrap, "load_server_config", lambda path: config)
+    monkeypatch.setattr(bootstrap, "create_app", lambda *a, **kw: app)
+    monkeypatch.setattr(bootstrap, "configure_uvicorn_logging", lambda: None)
+    monkeypatch.setattr(
+        OpenVikingConfigSingleton, "initialize", classmethod(lambda cls, **kw: None)
+    )
+    monkeypatch.setattr(
+        "openviking_cli.utils.ollama.detect_ollama_in_config", lambda c: (False, "", 0)
+    )
+    monkeypatch.setattr(
+        bootstrap,
+        "validate_server_config",
+        lambda cfg: None,
+    )
+    monkeypatch.setattr(
+        "openviking.server.auth.health_check.run_startup_health_check_or_exit",
+        lambda cfg: None,
+    )
+    monkeypatch.setattr(bootstrap, "_abort_if_port_in_use", lambda *a: None)
+    monkeypatch.setattr(bootstrap.os, "execv", lambda *a: exec_called.set())
+    import sys
+
+    monkeypatch.setattr(sys, "argv", ["openviking-server", "--port", str(port)])
+    monkeypatch.setattr(bootstrap, "resolve_config_path", lambda *a: Path("/tmp/ov.conf"))
+
+    from openviking.server.restart import RestartRecovery
+
+    monkeypatch.delenv("OPENVIKING_RESTART_RECOVERY", raising=False)
+    monkeypatch.delenv("OPENVIKING_RESTART_ROLLED_BACK", raising=False)
+    recovery = RestartRecovery()
+
+    def run_cli():
+        bootstrap._main(recovery)
+
+    server_thread = threading.Thread(target=run_cli, daemon=True)
+    client_thread = threading.Thread(target=hold_stream_open, daemon=True)
+    client_thread.start()
+    server_thread.start()
+    server_thread.join(timeout=15)
+    assert not server_thread.is_alive(), "restart hung on an open streaming response"
+    assert exec_called.is_set(), "restart never reached the re-exec step"
+    client_thread.join(timeout=5)
+
+
+@pytest.mark.parametrize(
+    ("workers", "configured", "expected"), [(1, 7, 7), (2, 7, 7), (1, 0, None)]
+)
+def test_main_passes_graceful_shutdown_timeout_to_uvicorn(
+    monkeypatch, workers, configured, expected
+):
+    """Server config timeout reaches uvicorn in both single- and multi-worker mode."""
+    config = ServerConfig(
+        host="127.0.0.1",
+        port=1933,
+        workers=workers,
+        timeout_graceful_shutdown=configured,
+    )
+    captured: dict[str, object] = {}
+
+    monkeypatch.setattr(bootstrap, "load_server_config", lambda path: config)
+    monkeypatch.setattr(bootstrap, "create_app", lambda *a, **kw: "app")
+    monkeypatch.setattr(bootstrap, "configure_uvicorn_logging", lambda: None)
+    monkeypatch.setattr(bootstrap, "_abort_if_port_in_use", lambda *a: None)
+    monkeypatch.setattr(
+        OpenVikingConfigSingleton, "initialize", classmethod(lambda cls, **kw: None)
+    )
+    monkeypatch.setattr(
+        "openviking_cli.utils.ollama.detect_ollama_in_config", lambda c: (False, "", 0)
+    )
+    monkeypatch.setattr(
+        bootstrap, "_run_restartable_server", lambda app, **kw: captured.update(kw) or False
+    )
+    monkeypatch.setattr(bootstrap.uvicorn, "run", lambda app, **kw: captured.update(kw))
+    monkeypatch.setattr(
+        "openviking.server.auth.health_check.run_startup_health_check_or_exit",
+        lambda cfg: None,
+    )
+    import sys
+
+    # Multi-worker mode stashes its launch config in WORKER_* env vars; do not
+    # let those leak into other tests.
+    for env_name in (
+        app_module.WORKER_HOST_ENV,
+        app_module.WORKER_PORT_ENV,
+        app_module.WORKER_WITH_BOT_ENV,
+        app_module.WORKER_BOT_API_URL_ENV,
+        app_module.WORKER_ROLES_ENV,
+    ):
+        monkeypatch.delenv(env_name, raising=False)
+
+    monkeypatch.setattr(sys, "argv", ["openviking-server", "--workers", str(workers)])
+    bootstrap._main(SimpleNamespace(pending=None, rolled_back=False))
+
+    assert captured["timeout_graceful_shutdown"] == expected
+
+
 @pytest.mark.parametrize("app_startup_fails", [False, True])
 def test_main_restart_cleans_up_managed_children_and_preserves_launch_command(
     monkeypatch, app_startup_fails

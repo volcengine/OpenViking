@@ -5,6 +5,7 @@
         "port": 1933,
         "executor_threads": 64,
         "timeout_keep_alive": 5,
+        "timeout_graceful_shutdown": 30,
         "root_api_key": null,
         "cors_origins": ["*"],
         "agent_evolution": {

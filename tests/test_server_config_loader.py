@@ -59,6 +59,7 @@ def test_load_server_config_preserves_supported_fields(tmp_path):
                     "enable_task_history_cleanup": False,
                     "executor_threads": 48,
                     "timeout_keep_alive": 120,
+                    "timeout_graceful_shutdown": 45,
                     "auth_mode": "trusted",
                     "with_bot": True,
                     "bot_api_url": "http://localhost:19999",
@@ -78,6 +79,7 @@ def test_load_server_config_preserves_supported_fields(tmp_path):
     assert config.enable_task_history_cleanup is False
     assert config.executor_threads == 48
     assert config.timeout_keep_alive == 120
+    assert config.timeout_graceful_shutdown == 45
     assert config.auth_mode == "trusted"
     assert config.with_bot is True
     assert config.bot_api_url == "http://localhost:19999"
@@ -93,6 +95,7 @@ def test_load_server_config_defaults(tmp_path):
 
     assert config.enable_task_history_cleanup is True
     assert config.timeout_keep_alive == 5
+    assert config.timeout_graceful_shutdown == 30
     assert config.executor_threads == 64
 
 
@@ -105,6 +108,27 @@ def test_load_server_config_rejects_negative_default_executor_size(tmp_path):
         match=r"server\.executor_threads",
     ):
         load_server_config(str(config_path))
+
+
+def test_load_server_config_rejects_negative_graceful_shutdown_timeout(tmp_path):
+    config_path = tmp_path / "ov.conf"
+    config_path.write_text(json.dumps({"server": {"timeout_graceful_shutdown": -1}}))
+
+    with pytest.raises(
+        ValueError,
+        match=r"server\.timeout_graceful_shutdown",
+    ):
+        load_server_config(str(config_path))
+
+
+def test_load_server_config_accepts_zero_graceful_shutdown_timeout(tmp_path):
+    # Zero keeps uvicorn's unbounded wait (the pre-existing behavior).
+    config_path = tmp_path / "ov.conf"
+    config_path.write_text(json.dumps({"server": {"timeout_graceful_shutdown": 0}}))
+
+    config = load_server_config(str(config_path))
+
+    assert config.timeout_graceful_shutdown == 0
 
 
 def test_load_bot_gateway_token_reads_token_from_bot_gateway_section(tmp_path):

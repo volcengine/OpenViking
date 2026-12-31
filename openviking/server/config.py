@@ -477,6 +477,19 @@ class ServerConfig(BaseModel):
     # connections the client still believes are reusable, causing sporadic
     # connection-reset / EOF errors.
     timeout_keep_alive: int = 5
+    # Seconds a graceful shutdown waits for in-flight requests to finish before
+    # they are cancelled and the process exits. A long-lived streaming response
+    # (such as an MCP streamable-HTTP session) never ends on its own, so an
+    # unbounded wait would leave an admin restart hanging forever after the
+    # listening socket closes. Zero disables the limit and waits indefinitely.
+    timeout_graceful_shutdown: Optional[int] = Field(
+        default=30,
+        ge=0,
+        description=(
+            "Seconds to wait for in-flight requests during shutdown before they "
+            "are cancelled. Zero disables the limit."
+        ),
+    )
     auth_mode: Optional[str] = None  # If None, auto-detect based on root_api_key
     root_api_key: Optional[str] = None
     # OIDC/LDAP authentication configuration
