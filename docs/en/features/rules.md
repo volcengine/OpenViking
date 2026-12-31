@@ -181,8 +181,8 @@ Expected verification outcome on the demo:
 
 - **VikingBot**: Includes the built-in `openviking_rule_search` tool (Beta) on demand once connected to OpenViking (see [VikingBot](../agents/vikingbot.md)).
 - **Other agents**: Combine the HTTP API or Python HTTP SDK with the companion Skills (copy each directory into your agent's Skills folder):
-  - [add-rules](https://github.com/volcengine/OpenViking/tree/main/examples/skills/add-rules) — prepare sources, compile, and inspect results.
-  - [openviking-rule-search](https://github.com/volcengine/OpenViking/tree/main/examples/skills/openviking-rule-search) — build `task_context`, recall, and check rules.
+  - [add-rules](https://github.com/volcengine/OpenViking/tree/main/examples/skills/en/add-rules) — prepare sources, compile, and inspect results.
+  - [openviking-rule-search](https://github.com/volcengine/OpenViking/tree/main/examples/skills/en/openviking-rule-search) — build `task_context`, recall, and check rules.
 
 ## Related Documentation
 

@@ -3,7 +3,7 @@ name: literature-library
 description: 整理论文、图书、标准与行业报告。未指定库时自动匹配已有专题库；都不合适时结合相关兴趣建议新库，确认后才建。随后查重、用 ov add-resource
   补原文并记录出处。
 metadata:
-  version: 3.2.3
+  version: 3.2.4
 ---
 
 # 建立和更新专题文献库
