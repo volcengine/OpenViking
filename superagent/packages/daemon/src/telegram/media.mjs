@@ -6,7 +6,7 @@ import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { DOCUMENT_BYTES, PHOTO_BYTES, DOWNLOAD_BYTES, integer } from './api.mjs';
 
-export function filePayload(content, chatId, quote = null) {
+export function filePayload(content, chatId, quote = null, threadId = null) {
   const fd = fs.openSync(content.path, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
   let bytes;
   try {
@@ -22,6 +22,7 @@ export function filePayload(content, chatId, quote = null) {
   const body = new FormData();
   body.set('chat_id', chatId);
   body.set(type, new Blob([bytes], { type: mime ?? 'application/octet-stream' }), name);
+  if (threadId) body.set('message_thread_id', String(threadId));
   if (quote) body.set('reply_parameters', JSON.stringify({ message_id: quote }));
   return { method: type === 'photo' ? 'sendPhoto' : 'sendDocument', body };
 }

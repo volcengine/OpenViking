@@ -15,6 +15,8 @@ import { loginTelegram } from '../src/telegram/auth.mjs';
 import { normalizeUpdate, localMessageId } from '../src/telegram/events.mjs';
 import { TelegramClient } from '../src/telegram/client.mjs';
 import { downloadFile, filePayload } from '../src/telegram/media.mjs';
+import { parsePolicy } from '../src/telegram/policy.mjs';
+import { mentionTarget } from '../src/runtime-input.mjs';
 import { getConnectorManifest } from '../src/connectors/catalog.mjs';
 import { ConnectorProcess } from '../src/connectors/process.mjs';
 import { ProcessRegistry } from '../src/process-utils.mjs';
@@ -163,6 +165,118 @@ test('normalizes stable events, quotes and attachments; excludes strangers, grou
     assert.equal(normalizeUpdate(update, account), null);
   }
   assert.equal(normalizeUpdate(incoming(13), { ...account, activatedAt: Date.now() + 60_000 }), null);
+});
+
+const GROUP = '-1001234567890';
+const groupLine = (id, text, extra = {}) => incoming(id, text, {
+  chat: { id: Number(GROUP), type: 'supergroup', title: 'Team' },
+  from: { id: 42, is_bot: false, first_name: 'Ada', last_name: 'L' }, ...extra,
+});
+const connected = { groups: new Set([GROUP]), username: 'superagent_test_bot' };
+
+test('connected group lines keep their real sender, and mentions come from entities only', () => {
+  const read = (update) => normalizeUpdate(update, account, 'telegram', connected)?.envelope;
+  const target = (update) => mentionTarget(read(update).message.mentions, account.botId);
+  assert.equal(normalizeUpdate(groupLine(1, 'hi'), account), null, 'groups are off unless connected');
+  assert.equal(read(groupLine(1, 'hi', { chat: { id: -5, type: 'group' } })), undefined);
+  const plain = read(groupLine(2, 'see superagent_test_bot@example.com'));
+  assert.deepEqual(plain.conversation, { id: GROUP, type: 'group', tenant_id: account.botId, thread_id: null });
+  assert.deepEqual(plain.actor, { id: '42', type: 'user', name: 'Ada L' });
+  assert.deepEqual(plain.message.mentions, []);
+  assert.equal(read(groupLine(3, 'mine', { from: { id: Number(account.ownerId), is_bot: false, first_name: 'O' } })).actor.id, account.ownerId);
+  // Entity offsets count UTF-16 units, as an emoji before the mention shows.
+  assert.equal(target(groupLine(4, '🙂 @SuperAgent_Test_Bot hi', { entities: [{ type: 'mention', offset: 3, length: 20 }] })), 'me');
+  assert.equal(target(groupLine(5, '/help@superagent_test_bot', { entities: [{ type: 'bot_command', offset: 0, length: 25 }] })), 'me');
+  assert.equal(target(groupLine(6, '@bob hi', { entities: [{ type: 'mention', offset: 0, length: 4 }] })), 'other');
+  assert.equal(target(groupLine(7, 'Bob hi', { entities: [{ type: 'text_mention', offset: 0, length: 3, user: { id: 7, first_name: 'Bob' } }] })), 'other');
+  assert.equal(target(groupLine(8, '', { text: undefined, caption: '@superagent_test_bot', caption_entities: [{ type: 'mention', offset: 0, length: 20 }],
+    photo: [{ file_id: 'img', file_size: 3 }] })), 'me');
+  assert.equal(read(groupLine(9, 'beep', { from: { id: 9, is_bot: true } })), undefined, 'other bots are ignored');
+  const admin = read(groupLine(10, 'as the group', { from: { id: 1087968824, is_bot: true }, sender_chat: { id: Number(GROUP), title: 'Team' } }));
+  assert.deepEqual(admin.actor, { id: GROUP, type: 'user', name: 'Team' });
+  assert.equal(read(groupLine(11, '/start secret')), undefined);
+});
+
+test('group quotes and forum topics keep their target', () => {
+  const read = (extra) => normalizeUpdate(groupLine(20, 'x', extra), account, 'telegram', connected).envelope;
+  const chat = { id: Number(GROUP) };
+  const quote = read({ reply_to_message: { message_id: 5, chat, from: { id: Number(account.botId) } } });
+  assert.equal(quote.message.parent_id, `tg:${account.botId}:${GROUP}:5`);
+  assert.equal(quote.data.addressed, true);
+  assert.equal(read({ reply_to_message: { message_id: 6, chat, from: { id: 7 } } }).data.addressed, undefined);
+  // The bot opened this topic. A line in it is not a quote of the bot.
+  const topic = read({ is_topic_message: true, message_thread_id: 5, reply_to_message: { message_id: 5, chat, from: { id: Number(account.botId) } } });
+  assert.equal(topic.conversation.thread_id, '5');
+  assert.equal(topic.message.parent_id, null);
+  assert.equal(topic.data.addressed, undefined);
+});
+
+test('group policy refuses typos and has no wildcard', () => {
+  assert.deepEqual([...parsePolicy(`{"groups":{"${GROUP}":"on","-5":"off"}}`).groups], [GROUP]);
+  for (const text of ['{', '[]', '{"group":{}}', '{"groups":[]}', '{"groups":{"*":"on"}}', '{"groups":{"5":"on"}}',
+    '{"groups":{"-5":"ambient"}}', '{"groups":{"-5":"on","-5":"off"}}']) assert.throws(() => parsePolicy(text), /Telegram policy/);
+});
+
+test('the policy file connects and disconnects a group for receiving, replies and media without a restart', async (t) => {
+  const seen = [], sent = [], logs = [];
+  const batches = [];
+  let wake = () => {};
+  const push = (...updates) => { batches.push(updates); wake(); };
+  const c = await client(t, async (method, body, init) => {
+    if (method !== 'getUpdates') { sent.push(body); return response({ message_id: 90, chat: { id: Number(body.chat_id) } }); }
+    if (!batches.length) await Promise.race([new Promise((resolve) => { wake = resolve; }), pending(init.signal)]);
+    return response(batches.shift());
+  });
+  c.logger = { ...logger, info: (name, fields) => logs.push([name, fields.chatId]), warn: (name, fields) => logs.push([name, fields?.newChatId]) };
+  c.policy.logger = c.logger;
+  const write = (text) => fs.writeFileSync(c.policy.path, text);
+  const until = async (done) => { for (let i = 0; i < 200 && !done(); i += 1) await delay(5); assert.ok(done()); };
+  c.startSubscription((line) => seen.push(JSON.parse(line)), () => assert.fail('unexpected exit'));
+
+  push(groupLine(1, 'too early'), groupLine(2, 'again'));
+  await until(() => c.account.offset === 3);
+  assert.deepEqual(seen, []);
+  assert.deepEqual(logs, [['telegram_group_not_connected', GROUP]]);
+  await assert.rejects(c.sendMessage({ chat_id: GROUP, content: { type: 'markdown', text: 'x' } }), /connected groups/);
+
+  write(`{"groups":{"${GROUP}":"on"}}`);
+  push(groupLine(3, 'hello', { is_topic_message: true, message_thread_id: 77 }),
+    groupLine(4, '', { text: undefined, migrate_to_chat_id: -100999 }));
+  await until(() => c.account.offset === 5);
+  assert.deepEqual(seen.map((event) => event.content.text), ['hello']);
+  assert.deepEqual(logs.at(-1), ['telegram_group_migrated', '-100999']);
+  const reply = { message_id: seen[0].message.id, content: { type: 'markdown', text: 'answer' }, reply_in_thread: true };
+  assert.deepEqual(await c.replyMessage(reply), { message_id: `tg:${account.botId}:${GROUP}:90`, chat_id: GROUP, thread_id: '77' });
+  assert.equal(sent[0].message_thread_id, 77);
+  assert.equal(sent[0].reply_parameters.message_id, 3);
+
+  write('{"groups":');
+  push(groupLine(5, 'half-saved edit'));
+  await until(() => seen.length === 2);
+  assert.ok(logs.some(([name]) => name === 'telegram_policy_invalid'));
+
+  write('{"groups":{}}');
+  push(groupLine(6, 'gone'));
+  await until(() => c.account.offset === 7);
+  assert.equal(seen.length, 2);
+  c.state.recordRoute('photo', 8, GROUP, { id: 'img', kind: 'image' });
+  await assert.rejects(c.replyMessage(reply), /connected groups/);
+  await assert.rejects(c.getMedia({ message_id: 'photo' }), /No Telegram media/);
+  assert.equal(sent.length, 1);
+});
+
+test('an invalid group policy stops the check, and an older database gains the topic column', async (t) => {
+  const { dir, state } = fixture(t);
+  state.saveAccount(account);
+  state.db.exec('ALTER TABLE routes DROP COLUMN thread_id');
+  state.db.prepare('INSERT INTO routes VALUES (?, ?, ?, ?, ?)').run('old', 4, account.chatId, null, Date.now());
+  fs.writeFileSync(path.join(state.directory, 'config.json'), '{"groups":{"team":"on"}}');
+  const c = new TelegramClient({ dataDir: dir, retentionMs: 86400_000 }, null, logger, { fetchImpl: provider(() => assert.fail()) });
+  t.after(() => c.stop());
+  assert.deepEqual(c.state.route('old'), { nativeId: 4, chatId: account.chatId, threadId: null, media: null });
+  await assert.rejects(c.preflight(), /negative chat id/);
+  fs.rmSync(c.policy.path);
+  assert.deepEqual((await c.preflight()).self, { id: account.botId });
 });
 
 test('resumes pairing backlog, checkpoints all update kinds, and pause keeps sends available', async (t) => {

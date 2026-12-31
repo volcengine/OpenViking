@@ -100,7 +100,7 @@ QQ can be the primary channel for notifications and numbered email approvals, su
 
 A QQ-only instance uses `"channel": "qq"`, `"connectors": ["qq"]`, and no `profile`; mixed instances are supported. Codex, TraeX, Claude, Pi, DSH, OpenCode, Antigravity, Copilot, Droid and Qoder are available. AppSecret, owner OpenID, and reply routes live in `<dataDir>/qq/state.sqlite3` (0600, parent 0700), not manifest/logs. Media lives in `<dataDir>/qq/media` with retention cleanup. Bind one local receiver and one instance per bot. WebSocket Resume is attempted within the same process; complete recovery of messages during process downtime is not guaranteed. Common ACK/outbox behavior is unchanged.
 
-### Telegram direct messages
+### Telegram
 
 The official [Telegram Bot API](https://core.telegram.org/bots/api) uses long polling without public webhooks. OpenViking SuperAgent must reach `api.telegram.org` over HTTPS, and you need Telegram on your phone or desktop.
 
@@ -109,13 +109,31 @@ The official [Telegram Bot API](https://core.telegram.org/bots/api) uses long po
 3. Paste the token into hidden input, open the generated link or QR code, and click **Start** in the bot's direct chat within three minutes.
 4. After startup, send tasks. `ovsa login telegram [instance]` changes tokens or binding, pausing the instance during verification and retaining old credentials until success.
 
-Only the account completing the current random binding link can trigger the agent; other accounts, groups, and old binding commands are ignored. Ordinary bot direct chats are not end-to-end encrypted. Use one bot per instance with no competing poller. Existing webhooks cause refusal rather than automatic deletion of another service's configuration.
+Only the account completing the current random binding link becomes the owner and can use the direct chat; other accounts' direct chats and old binding commands are ignored. Groups are ignored until you [connect them](#telegram-groups). Ordinary bot direct chats are not end-to-end encrypted. Use one bot per instance with no competing poller. Existing webhooks cause refusal rather than automatic deletion of another service's configuration.
 
-Text, images, files, quoted replies, primary notifications, and numbered email approvals are supported. Plain text is limited to 4,096 characters. Workspace files retain Core's **20 MiB** limit; JPEG/PNG files up to **10 MB** are sent as photos, larger ones as files. Incoming media downloads on demand, limited to **20 MB** by the hosted Bot API. Groups, voice transcription, video, button cards, reactions, and chat-history search are unsupported.
+Text, images, files, quoted replies, primary notifications, and numbered email approvals are supported. Plain text is limited to 4,096 characters. Workspace files retain Core's **20 MiB** limit; JPEG/PNG files up to **10 MB** are sent as photos, larger ones as files. Incoming media downloads on demand, limited to **20 MB** by the hosted Bot API. Voice transcription, video, button cards, reactions, and chat-history search are unsupported.
 
 A Telegram-only instance uses `"channel": "telegram"`, `"connectors": ["telegram"]`, and no `profile`. A mixed example is `"connectors": ["lark", "telegram", "email"]`, with `profile` required for Feishu. Codex, TraeX, Claude, Pi, DSH, OpenCode, Antigravity, Copilot, Droid and Qoder are supported.
 
 Tokens, owner/chat IDs, receive cursors, and reply routes live in `<dataDir>/telegram/state.sqlite3` (0600, parent 0700), not manifest/logs. Media lives in `<dataDir>/telegram/media` and expires under retention. Telegram retains pending updates for at most 24 hours. Reception uses protocol 0.2 stdout delivery/cursors without an additional Core durable ACK guarantee. Sending retries only explicit `429 retry_after` responses within limits; uncertain network outcomes are not automatically resent.
+
+#### Telegram groups
+
+Groups are off by default, and you connect each one by its ID:
+
+1. In BotFather, keep **Allow Groups** on. With **Group Privacy** on, Telegram gives the bot only commands, @mentions, and replies to it. To let it follow the whole conversation, turn Group Privacy off and then remove the bot from the group and add it again, or make it a group admin.
+2. Add the bot to the group and send `@your_bot hello`. The bot does not answer yet. The instance log shows `telegram_group_not_connected` with the group's `chatId`.
+3. Name the group in `<dataDir>/telegram/config.json`. The change applies without a restart:
+
+```json
+{ "groups": { "-1001234567890": "on" } }
+```
+
+`"off"`, or removing the entry, disconnects the group. There is no `"*"`, because anyone can add a bot to a group. An unknown key or invalid ID is an error: at startup the connector does not start, and later the last valid file stays in use (`telegram_policy_invalid` in the log).
+
+How closely the agent listens is set per group as on every channel, with the levels in [What wakes the agent in groups](#what-wakes-the-agent-in-groups): `mention` for @mentions, replies, and `/command@your_bot`, or `smart` or `all` to follow the conversation. Those two need Group Privacy off or an admin bot.
+
+In a group, only your own account counts as the owner; everyone else is a group member under the usual group rules. Messages from other bots are ignored. In a forum, each topic is a separate thread and replies stay in it. The Bot API has no history, so the agent knows only messages that arrive after it is connected. When Telegram turns a group into a supergroup, its ID changes: the log shows `telegram_group_migrated` with the new ID to connect.
 
 ### Slack
 

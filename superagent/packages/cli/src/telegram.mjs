@@ -17,6 +17,7 @@ function explain(error) {
   if (error.name === 'TimeoutError') return t('绑定超时，请重新打开本次绑定链接并点击 Start。', 'Binding timed out; open the link again and tap Start.');
   if (/active webhook/.test(error.message)) return t('这个 Bot 已配置 Webhook。请使用独立 Bot，或先在原服务中移除 Webhook。', 'This bot has a webhook. Use a bot of its own, or remove the webhook in the other service first.');
   if (/already in use/.test(error.message)) return t('这个实例正在接收 Telegram 消息，请先停止实例再重新授权。', 'This instance is receiving Telegram messages; stop it before authorizing again.');
+  if (error.message.startsWith('Telegram policy')) return t(`Telegram 群配置有误：${error.message}`, `The Telegram group settings are invalid: ${error.message}`);
   if (error.message === 'Invalid Telegram bot token') return t('Bot token 格式不正确，请完整复制，不要包含空格。', 'That bot token is malformed; copy all of it, without spaces.');
   return t('Telegram 连接失败，请检查网络和 Bot token 后重试。', 'Could not connect to Telegram; check the network and the bot token, then try again.');
 }

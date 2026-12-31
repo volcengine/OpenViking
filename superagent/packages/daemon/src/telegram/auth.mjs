@@ -5,6 +5,7 @@ import { randomBytes } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { TelegramApi, integer } from './api.mjs';
 import { normalizeUpdate, privateSender } from './events.mjs';
+import { PolicyFile } from './policy.mjs';
 
 export async function loginTelegram({ state, token, fetchImpl = globalThis.fetch,
   signal = AbortSignal.timeout(180_000), onChallenge = () => {}, instance = 'telegram' }) {
@@ -14,6 +15,7 @@ export async function loginTelegram({ state, token, fetchImpl = globalThis.fetch
     const { botId, username } = await api.inspect(signal);
     const existing = state.account();
     const sameBot = existing?.botId === botId;
+    const { groups } = new PolicyFile(state.directory).current();
     let offset = sameBot ? existing.offset : 0;
     const nonce = randomBytes(24).toString('base64url');
     const startedAt = Math.floor(Date.now() / 1000) * 1000;
@@ -25,7 +27,7 @@ export async function loginTelegram({ state, token, fetchImpl = globalThis.fetch
       let handshake;
       for (const update of batch) {
         if (sameBot) {
-          const event = normalizeUpdate(update, existing, instance);
+          const event = normalizeUpdate(update, existing, instance, { groups, username });
           if (event) state.stage(botId, update.update_id, event);
         }
         const message = update.message;

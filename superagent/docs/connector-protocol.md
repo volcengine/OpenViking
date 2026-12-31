@@ -38,7 +38,8 @@ The Core starts a Connector and calls these operations in order:
    mailbox reports none. It may also name the bot itself: `self: { id }`,
    where `id` is how the bot appears in an inbound event's `message.mentions`
    (Lark: the app's bot `open_id` from `/open-apis/bot/v3/info`; OneBot: the
-   account's QQ number; Slack: the bot user id). The Core then marks each chat
+   account's QQ number; Slack: the bot user id; Telegram: the bot id from
+   `getMe`). The Core then marks each chat
    input whose mentions include anyone with `mention=me|other|mixed` by id,
    never by display name, and a group line with `mention=me` wakes the agent at
    once (see [What wakes the agent in groups](usage-reference.md#what-wakes-the-agent-in-groups)). `self.id` identifies the inbound mention target. Connectors choose the
@@ -421,8 +422,8 @@ Results report the delivered `message_id` and, where known, `chat_id`,
 
 | Operation | Lark | Weixin | Telegram | Slack | QQ | OneBot | Email |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `message.send` | markdown, file, file key, card; mentions; idempotent; to a chat or the owner | markdown (plain text), file | markdown (plain text), file; verified owner only | markdown (as mrkdwn), file; mentions; to a channel the bot is in, or a DM | plain text, file; verified owner, proactive quota | markdown (plain text), file; mentions by name or QQ number in groups; to a connected group or private chat | — |
-| `message.reply` | as `message.send`, plus threads; to a document comment: plain text, not retried | markdown (plain text), file | as `message.send`, with quoted reply | as `message.send`, into the target's thread | plain text, file; passive quota, quote when indexed | as `message.send`, with quoted reply | markdown (plain text); owner approval on the primary IM |
+| `message.send` | markdown, file, file key, card; mentions; idempotent; to a chat or the owner | markdown (plain text), file | markdown (plain text), file; verified owner or a connected group | markdown (as mrkdwn), file; mentions; to a channel the bot is in, or a DM | plain text, file; verified owner, proactive quota | markdown (plain text), file; mentions by name or QQ number in groups; to a connected group or private chat | — |
+| `message.reply` | as `message.send`, plus threads; to a document comment: plain text, not retried | markdown (plain text), file | as `message.send`, with quoted reply, into the target's forum topic | as `message.send`, into the target's thread | plain text, file; passive quota, quote when indexed | as `message.send`, with quoted reply | markdown (plain text); owner approval on the primary IM |
 | `message.react`, `message.retract` | yes | — | — | yes | — | group reactions where the implementation has them; retract own messages | — |
 | `message.media` (query) | download by image/file key | downloaded inbound media | lazy download by message ID | lazy download by message ID and file ID | lazy download by message ID | lazy download by message ID, partial results with a notice; forwarded chats as text plus their attachments | — |
 | `chat.list`, `chat.messages`, `thread.messages` (queries) | yes | — | — | bot identity, cursor pagination | — | connected groups and reachable private chats; history with cursor; no threads | — |
@@ -489,8 +490,8 @@ Telegram uses the official hosted [Bot API](https://core.telegram.org/bots/api),
 with a dedicated BotFather token per instance and `getUpdates` long polling.
 `getMe` verifies the bot, not the owner. Pairing requires a fresh private
 `/start <nonce>` from a random, three-minute deep link. Both the sender ID and
-private chat ID are pinned; groups, other senders and all Start commands are
-excluded from runtime input. `check` also refuses existing webhooks without
+private chat ID are pinned; other private chats, groups that are not connected
+and all Start commands are excluded from runtime input. `check` also refuses existing webhooks without
 deleting them. A local SQLite PID lease prevents setup and the worker from
 polling the same instance simultaneously; Telegram 409 conflicts fail the worker.
 
@@ -508,6 +509,22 @@ the old credentials and staged events. On restart those events are emitted
 with stable IDs for Core deduplication. This staging is specific to pairing;
 it does not add a Core durable ACK or exactly-once guarantee. Telegram retains
 unreceived updates for at most 24 hours.
+
+`<dataDir>/telegram/config.json` names the connected groups:
+`{ "groups": { "-1001234567890": "on" } }`. It is read again when it changes; a
+changed file that does not parse keeps the last good policy. A missing file, a
+group that is not named and one that is `"off"` are not connected: their lines
+are dropped, and sends, replies and media downloads there are refused. A group
+line carries the real sender as `actor` (the owner only by their user ID), so
+`owner=1` never comes from the group. Lines of other bots are dropped. An
+anonymous admin or linked channel is the `sender_chat`, not the placeholder
+account in `from`. Mentions come from `mention`, `text_mention` and
+`bot_command` entities, never from a text search. Telegram gives no user ID for
+`@username`, so another person's mention has the ID `@<username>`. A quote of the
+bot's own message also sets `data.addressed`. A forum topic is
+`conversation.thread_id`, and a reply passes it as `message_thread_id`. When a
+group becomes a supergroup its ID changes; the worker logs both IDs, and the
+owner connects the new one.
 
 Text is literal plain text, at most 4096 characters. JPEG/PNG files up to 10 MB
 use `sendPhoto`; larger images use `sendDocument`. The provider document limit

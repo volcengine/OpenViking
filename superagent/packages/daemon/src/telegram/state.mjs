@@ -38,6 +38,10 @@ export class TelegramState {
         singleton INTEGER PRIMARY KEY CHECK(singleton = 1), pid INTEGER NOT NULL, lease TEXT NOT NULL
       );
     `);
+    // Added with group topics; an older database does not have it.
+    if (!this.db.prepare('PRAGMA table_info(routes)').all().some((column) => column.name === 'thread_id')) {
+      this.db.exec('ALTER TABLE routes ADD COLUMN thread_id INTEGER');
+    }
     this.lease = null;
   }
 
@@ -90,15 +94,16 @@ export class TelegramState {
     this.db.prepare('UPDATE account SET offset = ? WHERE singleton = 1').run(integer(offset, 'offset'));
   }
 
-  recordRoute(id, nativeId, chatId, media = null) {
-    this.db.prepare(`INSERT INTO routes VALUES (?, ?, ?, ?, ?)
+  recordRoute(id, nativeId, chatId, media = null, threadId = null) {
+    this.db.prepare(`INSERT INTO routes (id, native_id, chat_id, media_json, saved_at, thread_id) VALUES (?, ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET saved_at = excluded.saved_at`)
-      .run(id, nativeId, chatId, media ? JSON.stringify(media) : null, Date.now());
+      .run(id, nativeId, chatId, media ? JSON.stringify(media) : null, Date.now(), threadId);
   }
 
   route(id) {
     const row = this.db.prepare('SELECT * FROM routes WHERE id = ?').get(id);
     return row ? { nativeId: Number(row.native_id), chatId: row.chat_id,
+      threadId: row.thread_id === null ? null : Number(row.thread_id),
       media: row.media_json ? JSON.parse(row.media_json) : null } : null;
   }
 
