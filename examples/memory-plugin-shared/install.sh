@@ -136,7 +136,8 @@
 # examples/memory-plugin-shared/install.sh at that commit, with only the
 # INSTALLER_VERSION line changed; installer.zip holds that commit's
 # examples/memory-plugin-shared/installer/ and lib/install/ and
-# examples/agent-hook-plugin/lib/atomic-write.mjs and cli-launch.mjs (tests left out) under
+# examples/agent-hook-plugin/lib/atomic-write.mjs, cli-launch.mjs and
+# managed-services.mjs (tests left out) under
 # openviking-installer/, plus the marker file and installer/version.mjs, both
 # naming the version. For the commit at the end of INSTALLER_VERSION:
 #   diff <(curl -fsSL https://docs.openviking.net/dl/memory-plugin-shared/install.sh) \

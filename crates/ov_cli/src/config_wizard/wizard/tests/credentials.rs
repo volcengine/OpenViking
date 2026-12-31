@@ -36,16 +36,6 @@ fn connection_menu_groups_managed_services_and_keeps_custom() {
 fn provider_helper_copy_is_minimal_and_custom_is_clear() {
     let cloud = openviking_service_api_key_helper_lines(OPENVIKING_SERVICE_URL);
     let byteplus = openviking_service_api_key_helper_lines(BYTEPLUS_SERVICE_URL);
-    assert!(
-        byteplus
-            .iter()
-            .any(|line| line.contains(BYTEPLUS_SERVICE_URL))
-    );
-    assert!(
-        byteplus
-            .iter()
-            .all(|line| !line.contains("console.volcengine.com"))
-    );
     let local_custom = custom_api_key_helper_lines(true);
     let remote_custom = custom_api_key_helper_lines(false);
     let local_custom_plain: Vec<String> =
@@ -57,11 +47,25 @@ fn provider_helper_copy_is_minimal_and_custom_is_clear() {
         provider_labels(Language::En)[0],
         "OpenViking Managed Service"
     );
-    assert!(cloud.iter().any(|line| line.contains("Get your API key:")));
-    assert!(cloud.iter().any(|line| {
-        line.contains("Go to User Management → API Key to view and copy your key.")
-    }));
-    assert!(!cloud.iter().any(|line| line.contains("Server URL")));
+    for (lines, console_url) in [
+        (
+            cloud,
+            "https://console.volcengine.com/vikingdb/openviking/region:openviking+cn-beijing",
+        ),
+        (
+            byteplus,
+            "https://console.byteplus.com/vikingdb/openviking/region:openviking+ap-southeast-1",
+        ),
+    ] {
+        let plain: Vec<String> = lines.iter().map(|line| strip_ansi(line)).collect();
+        assert_eq!(
+            plain,
+            [
+                format!("Get your API key: {console_url}"),
+                "Go to User Management → API Key to view and copy your key.".to_string(),
+            ]
+        );
+    }
     assert!(
         local_custom
             .iter()

@@ -38,7 +38,10 @@ import {
 import { ovClient } from '#legacy/shared/api/ov-client/index'
 import { OpenVikingMark } from '#legacy/shared/components/openviking-mark'
 import { PLAIN_INPUT_PROPS } from '#legacy/shared/lib/form-input'
-import { resolveConfiguredServiceProvider } from '#legacy/shared/lib/studio-service'
+import {
+  isHostedProvider,
+  resolveConfiguredServiceProvider,
+} from '#legacy/shared/lib/studio-service'
 import { cn } from '#legacy/shared/lib/utils'
 import { Button } from '#legacy/shared/ui/button'
 import {
@@ -372,11 +375,11 @@ export function AccountSwitcher({
       : currentService
   const selected = groups.get(selectedKey)!
   const titleFor = (c: ConnectionProfile['connection']) =>
-    c.serviceSelection === 'volcengine'
-      ? t('provider.hosted')
+    isHostedProvider(c.serviceSelection)
+      ? t(`provider.${c.serviceSelection}`)
       : serviceHost(c.baseUrl)
   const identityFor = (c: ConnectionProfile['connection']) =>
-    c.serviceSelection === 'volcengine'
+    isHostedProvider(c.serviceSelection)
       ? formatHostedIdentity(c.accountId, c.userId) || t('unset')
       : `${c.accountId}/${c.userId}`
   const visibleGroups = [...groups].filter(([, group]) =>
@@ -497,10 +500,11 @@ export function AccountSwitcher({
               </div>
               <div className="max-h-72 flex-1 overflow-y-auto px-1.5 pb-2">
                 {visibleGroups.map(([key, group]) => {
-                  const Icon =
-                    group.connection.serviceSelection === 'volcengine'
-                      ? CloudIcon
-                      : ServerIcon
+                  const Icon = isHostedProvider(
+                    group.connection.serviceSelection,
+                  )
+                    ? CloudIcon
+                    : ServerIcon
                   return (
                     <button
                       key={key}

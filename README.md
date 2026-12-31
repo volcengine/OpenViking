@@ -171,7 +171,7 @@ The same OpenViking service, run for you by Volcengine. The first 50 files are f
 <details>
 <summary><strong>Use OpenViking Service (hosted by BytePlus)</strong></summary>
 
-[BytePlus](https://openviking.ai/byteplus?utm_source=github&utm_medium=referral&utm_campaign=readme) hosts OpenViking in Asia Pacific (Johor). Enter your instance's API key in the setup wizard. The BytePlus option sets the service URL automatically. See the [BytePlus setup guide](https://docs.openviking.ai/en/operate/deployment/cloud-providers?utm_source=github&utm_medium=referral&utm_campaign=readme) for CLI and agent setup.
+[BytePlus](https://openviking.ai/byteplus?utm_source=github&utm_medium=referral&utm_campaign=readme) hosts OpenViking in Asia Pacific (Johor). Create an API key in the [BytePlus console](https://console.byteplus.com/vikingdb/openviking/region:openviking+ap-southeast-1?utm_source=github&utm_medium=referral&utm_campaign=readme) under User Management → API Key, then enter it in the setup wizard. The BytePlus option sets the service URL automatically. For manual setup, use `https://api.vikingdb.ap-southeast-1.bytepluses.com/openviking`. See the [BytePlus setup guide](https://docs.openviking.ai/en/operate/deployment/cloud-providers?utm_source=github&utm_medium=referral&utm_campaign=readme#byteplus) for CLI and agent setup.
 
 </details>
 
@@ -221,7 +221,7 @@ Before you send it, replace `<SERVER_URL>` with your server's address and `<API_
 <details>
 <summary><strong>Install it yourself</strong></summary>
 
-Run the installer, then pick the tools and a server. Choose **OpenViking Managed Service**, then **BytePlus** or **Volcengine**, for a managed instance. Use **Self-hosted / local** for a server on this machine or **Custom URL** for another server. Older installers use **Custom URL** for BytePlus. If auth is on, enter a user key, not the root key.
+Run the installer, then pick the tools and a server. Choose **OpenViking Managed Service**, then **Volcengine** or **BytePlus**, for a managed instance. Use **Self-hosted / local** for a server on this machine or **Custom URL** for another server. Older installers use **Custom URL** for BytePlus. If auth is on, enter a user key, not the root key.
 
 ```bash
 curl -fsSL https://openviking.ai/install | bash

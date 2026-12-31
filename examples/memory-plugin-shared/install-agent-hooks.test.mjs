@@ -602,6 +602,12 @@ test("combined hook-host install preserves unrelated hooks and is idempotent", (
     const traeCnMcp = process.platform === "darwin"
       ? join(home, "Library", "Application Support", "Trae CN", "User", "mcp.json")
       : join(home, ".trae-cn", "mcp.json");
+    const traeMcp = process.platform === "darwin"
+      ? join(home, "Library", "Application Support", "Trae", "User", "mcp.json")
+      : join(home, ".trae", "mcp.json");
+    writeJson(traeMcp, { mcpServers: {
+      "ov-mcp-server": { url: "https://api.vikingdb.ap-southeast-1.bytepluses.com/openviking/mcp" },
+    } });
     writeJson(traeCnMcp, { mcpServers: {
       "ov-mcp-server": { url: "https://api.vikingdb.cn-beijing.volces.com/openviking/mcp" },
       "third-party": { url: "http://127.0.0.1:3000/mcp" },
@@ -724,11 +730,9 @@ test("combined hook-host install preserves unrelated hooks and is idempotent", (
       assert.equal(guarded.status, 0, `${client}: ${guarded.stderr}`);
       assert.match(guarded.stdout, /deny/, `${client}: ${guarded.stderr}`);
     }
-    const traeMcp = process.platform === "darwin"
-      ? join(home, "Library", "Application Support", "Trae", "User", "mcp.json")
-      : join(home, ".trae", "mcp.json");
     assert.ok(JSON.parse(readFileSync(traeMcp, "utf8")).mcpServers.openviking);
     assert.equal(JSON.parse(readFileSync(traeMcp, "utf8")).mcpServers.openviking.env.OPENVIKING_HOOK_SOURCE, "trae");
+    assert.equal("ov-mcp-server" in JSON.parse(readFileSync(traeMcp, "utf8")).mcpServers, false);
     const traeCnServers = JSON.parse(readFileSync(traeCnMcp, "utf8")).mcpServers;
     assert.ok(traeCnServers.openviking);
     assert.equal(traeCnServers.openviking.env.OPENVIKING_HOOK_SOURCE, "trae-cn");

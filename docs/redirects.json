@@ -154,7 +154,7 @@
   "guides/24-live-context-arrangement": "features/live-context",
   "guides/25-pgvector": "operate/storage/vector-backends",
   "guides/26-pgvector-directory-filtering": "operate/storage/vector-backends",
-  "guides/27-byteplus-setup": "operate/deployment/cloud-providers",
+  "guides/27-byteplus-setup": "operate/deployment/cloud-providers#byteplus",
   "guides/28-byteplus-vikingdb": "operate/storage/vector-backends",
   "guides/ovpack-backup-runbook": "operate/storage/backup-and-restore",
   "guides/working-memory-default-off": "features/memory-and-sessions",

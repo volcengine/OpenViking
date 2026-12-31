@@ -18,6 +18,7 @@ import {
   useSessionListByRecency,
 } from '#legacy/features/workbench/sessions/lib/use-sessions'
 import { normalizeOvClientError } from '#legacy/shared/api/ov-client/index'
+import { isHostedProvider } from '#legacy/shared/lib/studio-service'
 import { cn } from '#legacy/shared/lib/utils'
 import {
   AlertDialog,
@@ -108,7 +109,7 @@ export function ThreadList({ activeSessionId, className }: ThreadListProps) {
       <div className="flex h-16 shrink-0 items-center justify-between border-b border-border/70 px-4">
         <div className="min-w-0">
           <h1 className="text-sm font-semibold text-foreground">
-            {provider === 'volcengine'
+            {isHostedProvider(provider)
               ? t('studio:sessionRecords')
               : t('threadList.title')}
           </h1>

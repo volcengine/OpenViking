@@ -15,7 +15,7 @@ description: "为 Claude Code 添加跨项目、跨会话（session）的持久�
 连接托管实例时，选择 **OpenViking 托管服务**，再选择服务商：
 
 - **Volcengine**：输入服务 API Key，安装器会提供服务地址。
-- **BytePlus**：输入 API Key。详见 [BytePlus 接入指南](../operate/deployment/cloud-providers.md)。
+- **BytePlus**：输入 API Key。详见 [BytePlus 接入指南](../operate/deployment/cloud-providers.md#byteplus)。
 
 旧版安装器连接 BytePlus 时使用**自定义 URL**。
 

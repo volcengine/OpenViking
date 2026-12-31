@@ -23,6 +23,7 @@ import {
 } from '#/features/workbench/sessions/lib/use-sessions'
 import { requestStudioModule } from '#/shared/api/module-request'
 import { copyTextToClipboard } from '#/shared/lib/clipboard'
+import { isHostedProvider } from '#/shared/lib/studio-service'
 import styles from './thread.module.css'
 
 const PixelBlast = lazy(() => import('#/shared/ui/pixel-blast'))
@@ -61,7 +62,7 @@ function SessionThread({
   const title = getTitle(sessionId)
   const persistedId = draft ? undefined : sessionId
   const { data: session } = useSession(canChat ? persistedId : undefined)
-  const hostedHistoryId = provider === 'volcengine' ? persistedId : undefined
+  const hostedHistoryId = isHostedProvider(provider) ? persistedId : undefined
   const hostedHistory = useSessionMessages(hostedHistoryId)
   useDefaultConversationTitles(
     scope,

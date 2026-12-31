@@ -16,10 +16,9 @@ use crate::{
     },
     config::{Config, DEFAULT_CUSTOM_URL},
     config_wizard::{
-        ApiKeyRole, ConfigKind, ConfigStore, OPENVIKING_SERVICE_URL, configs_equivalent,
-        custom_allows_empty_api_key, custom_requires_api_key, normalize_custom_url,
-        validate_account_id_value, validate_candidate_config_with_role, validate_config_name,
-        validate_user_id_value,
+        ApiKeyRole, ConfigKind, ConfigStore, configs_equivalent, custom_allows_empty_api_key,
+        custom_requires_api_key, normalize_custom_url, validate_account_id_value,
+        validate_candidate_config_with_role, validate_config_name, validate_user_id_value,
     },
     error::Error,
     output::OutputFormat,
@@ -329,7 +328,7 @@ async fn add_ov_service(
     validate_optional_actor_peer_id(args.actor_peer_id.as_deref())?;
 
     let config = Config {
-        url: OPENVIKING_SERVICE_URL.to_string(),
+        url: args.provider.service_url().to_string(),
         api_key: Some(api_key),
         root_api_key: None,
         account: args.account,
@@ -970,7 +969,7 @@ fn path_string(path: impl Into<PathBuf>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config_wizard::ConfigStore;
+    use crate::config_wizard::{ConfigStore, ManagedProvider};
     use std::time::{SystemTime, UNIX_EPOCH};
     use tokio::{
         io::{AsyncReadExt, AsyncWriteExt},
@@ -1093,7 +1092,7 @@ mod tests {
         let dir = unique_dir("json-kind");
         fs::create_dir_all(&dir).expect("dir should exist");
         let store = ConfigStore::for_config_dir(dir);
-        let config = sample_config(OPENVIKING_SERVICE_URL, Some("key"));
+        let config = sample_config(ManagedProvider::Volcengine.service_url(), Some("key"));
 
         let result = add_edit_result(
             &store,

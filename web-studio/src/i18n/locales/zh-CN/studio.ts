@@ -173,6 +173,7 @@ const studio = {
   providers: {
     opensource: '开源服务',
     volcengine: '火山托管',
+    byteplus: 'BytePlus',
     unknown: '服务类型待确认',
     checking: '正在检测连接…',
   },
@@ -216,7 +217,7 @@ const studio = {
     managementRequired: {
       title: '需要独立管理授权',
       description:
-        '开源管理功能需要管理连接与对应权限。火山管理功能需要独立管理后端。',
+        '开源管理功能需要管理连接与对应权限。托管服务的管理功能需要独立管理后端。',
     },
     unknownProvider: {
       title: '请确认服务类型',

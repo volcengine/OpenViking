@@ -108,6 +108,7 @@ import {
   normalizeFilesystemResourceUri,
   readStoredNumber,
 } from '#/features/workbench/filesystem/lib/utils'
+import { isHostedProvider } from '#/shared/lib/studio-service'
 
 const routeApi = getRouteApi('/filesystem')
 
@@ -115,7 +116,7 @@ export function FilesystemRoute() {
   const { t } = useTranslation(['filesystem', 'resources', 'tasksPage'])
   const { provider } = useStudioService()
   const canUseLocalTools = provider === 'opensource'
-  const canUseCliPanel = canUseLocalTools || provider === 'volcengine'
+  const canUseCliPanel = canUseLocalTools || isHostedProvider(provider)
   const { identityScopeKey } = useAppConnection()
   const queryClient = useQueryClient()
   const search = routeApi.useSearch()
@@ -141,7 +142,7 @@ export function FilesystemRoute() {
   const refreshPending = useRef(false)
   const [refreshKey, setRefreshKey] = useState(0)
   const [activePanel, setActivePanel] = useState<FilesystemPanel>(
-    provider === 'volcengine' ? 'terminal' : (search.panel ?? 'agent'),
+    isHostedProvider(provider) ? 'terminal' : (search.panel ?? 'agent'),
   )
   const [actionPanelOpen, setActionPanelOpen] = useState(false)
   const isCompactLayout = useIsCompactFilesystemLayout()
@@ -315,7 +316,7 @@ export function FilesystemRoute() {
   }, [search.file, search.uri])
 
   useEffect(() => {
-    if (provider === 'volcengine') {
+    if (isHostedProvider(provider)) {
       setActivePanel('terminal')
       setRightCollapsed(false)
     } else {
@@ -429,7 +430,7 @@ export function FilesystemRoute() {
 
   const handlePanelChange = useCallback(
     (panel: FilesystemPanel) => {
-      if (provider === 'volcengine' && panel !== 'terminal') return
+      if (isHostedProvider(provider) && panel !== 'terminal') return
       setActivePanel(panel)
       syncSearch({ panel })
     },

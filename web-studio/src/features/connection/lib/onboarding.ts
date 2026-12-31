@@ -32,6 +32,8 @@ import {
   normalizeOvClientError,
 } from '#/shared/api/ov-client/index'
 import { createRandomUuid } from '#/shared/lib/browser-crypto'
+import type { HostedProvider } from '#/shared/lib/studio-service'
+import { isHostedProvider } from '#/shared/lib/studio-service'
 
 export const SETUP_STORAGE_KEY = 'ov_studio_setup'
 export const WORKSPACE_SESSION_KEY = 'ov_studio_workspace_selected'
@@ -76,8 +78,10 @@ export class StudioSetupRequestError extends Error {
   }
 }
 
-export const CLOUD_SETUP_URL =
-  'https://api.vikingdb.cn-beijing.volces.com/openviking'
+export const HOSTED_SETUP_URLS: Record<HostedProvider, string> = {
+  volcengine: 'https://api.vikingdb.cn-beijing.volces.com/openviking',
+  byteplus: 'https://api.vikingdb.ap-southeast-1.bytepluses.com/openviking',
+}
 
 function hasConnection(value: unknown, completed = false): boolean {
   if (!value || typeof value !== 'object') return false
@@ -122,19 +126,24 @@ export function savedSetupConnections(): Array<{
       'profiles' in saved &&
       Array.isArray(saved.profiles)
     )
-      return saved.profiles.filter(
-        (
-          profile,
-        ): profile is {
-          id: string
-          name: string
-          connection: ConnectionDraft
-        } =>
-          profile &&
-          typeof profile.id === 'string' &&
-          typeof profile.name === 'string' &&
-          hasConnection(profile.connection, true),
-      )
+      return saved.profiles
+        .filter(
+          (
+            profile,
+          ): profile is {
+            id: string
+            name: string
+            connection: ConnectionDraft
+          } =>
+            profile &&
+            typeof profile.id === 'string' &&
+            typeof profile.name === 'string' &&
+            hasConnection(profile.connection, true),
+        )
+        .map((profile) => ({
+          ...profile,
+          connection: normalizeProfileConnection(profile.connection),
+        }))
     const legacy: unknown = JSON.parse(
       readCredentialStorage('ov_console_connection') || 'null',
     )
@@ -177,7 +186,7 @@ export async function verifyStudioSetup(
   })
   if (!isValidConnectionUrl(connection.baseUrl))
     throw new Error(i18n.t('studio:errors.invalidServerUrl'))
-  if (connection.serviceSelection === 'volcengine') connection.adminApiKey = ''
+  if (isHostedProvider(connection.serviceSelection)) connection.adminApiKey = ''
   const initialCredential: 'control' | 'data' = connection.apiKey
     ? 'data'
     : 'control'
@@ -277,7 +286,7 @@ export async function verifyStudioSetup(
     !(connection.serviceSelection === 'opensource' && connection.adminApiKey)
   )
     throw new StudioSetupError('keyRequired')
-  if (connection.serviceSelection === 'volcengine') {
+  if (isHostedProvider(connection.serviceSelection)) {
     connection.accountId = ''
     connection.userId = ''
   }
@@ -382,7 +391,7 @@ export async function verifyStudioSetup(
 export function studioSetupDestination(
   connection: ConnectionDraft,
 ): '/filesystem' | '/admin' | '/home' {
-  if (connection.serviceSelection === 'volcengine') return '/filesystem'
+  if (isHostedProvider(connection.serviceSelection)) return '/filesystem'
   return resolveStudioEntry({
     connection,
     provider: 'opensource',

@@ -815,7 +815,8 @@ const workspace = {
     },
     serverAccountsTitle: 'Accounts',
     provider: {
-      hosted: 'VolcEngine Hosted',
+      volcengine: 'Volcengine',
+      byteplus: 'BytePlus',
       opensource: 'Open source',
     },
     hosted: {

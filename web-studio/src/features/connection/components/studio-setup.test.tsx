@@ -443,12 +443,12 @@ it('keeps the user in setup on verification failure', async () => {
 })
 it('displays the hosted endpoint without offering an editable address', async () => {
   render(<StudioSetup onComplete={vi.fn()} />)
-  fireEvent.click(screen.getByLabelText('hostedService'))
+  fireEvent.click(screen.getByLabelText('hostedService.volcengine'))
   const endpoint = 'https://api.vikingdb.cn-beijing.volces.com/openviking'
   expect(screen.getByText(endpoint)).toBeTruthy()
   expect(screen.queryByRole('textbox', { name: 'hostedEndpoint' })).toBeNull()
-  expect(screen.getAllByRole('radio')).toHaveLength(2)
-  expect(screen.getByLabelText('hostedService')).toBeTruthy()
+  expect(screen.getAllByRole('radio')).toHaveLength(3)
+  expect(screen.getByLabelText('hostedService.volcengine')).toBeTruthy()
   expect(screen.getByText(endpoint)).toBeTruthy()
   fireEvent.change(screen.getByLabelText('keyLabel'), {
     target: { value: 'hosted-key' },
@@ -469,7 +469,7 @@ it('keeps each workspace draft isolated when switching providers', () => {
   const key = () => screen.getByLabelText<HTMLInputElement>('keyLabel')
   fireEvent.change(url(), { target: { value: 'http://oss.test' } })
   fireEvent.change(key(), { target: { value: 'synthetic-oss' } })
-  fireEvent.click(screen.getByLabelText('hostedService'))
+  fireEvent.click(screen.getByLabelText('hostedService.volcengine'))
   expect(screen.getByLabelText('hostedEndpoint').textContent).toBe(
     'https://api.vikingdb.cn-beijing.volces.com/openviking',
   )
@@ -479,11 +479,51 @@ it('keeps each workspace draft isolated when switching providers', () => {
   fireEvent.click(screen.getByLabelText('privateDeployment'))
   expect(url().value).toBe('http://oss.test')
   expect(key().value).toBe('synthetic-oss')
-  fireEvent.click(screen.getByLabelText('hostedService'))
+  fireEvent.click(screen.getByLabelText('hostedService.volcengine'))
   expect(screen.getByLabelText('hostedEndpoint').textContent).toBe(
     'https://api.vikingdb.cn-beijing.volces.com/openviking',
   )
   expect(key().value).toBe('synthetic-cloud')
+  fireEvent.click(screen.getByLabelText('hostedService.byteplus'))
+  expect(screen.getByLabelText('hostedEndpoint').textContent).toBe(
+    'https://api.vikingdb.ap-southeast-1.bytepluses.com/openviking',
+  )
+  expect(key().value).toBe('')
+  fireEvent.click(screen.getByLabelText('hostedService.volcengine'))
+  expect(screen.getByLabelText('hostedEndpoint').textContent).toBe(
+    'https://api.vikingdb.cn-beijing.volces.com/openviking',
+  )
+  expect(key().value).toBe('synthetic-cloud')
+})
+
+it('opens a BytePlus connection saved as open source as BytePlus', () => {
+  const baseUrl =
+    'https://api.vikingdb.ap-southeast-1.bytepluses.com/openviking'
+  localStorage.setItem(
+    'ov_console_connection_profiles',
+    JSON.stringify({
+      activeId: 'saved',
+      profiles: [
+        {
+          id: 'saved',
+          name: 'Saved',
+          connection: {
+            serviceSelection: 'opensource',
+            baseUrl,
+            apiKey: 'saved-key',
+            adminApiKey: '',
+            accountId: 'default',
+            userId: 'default',
+          },
+        },
+      ],
+    }),
+  )
+  render(<StudioSetup onComplete={vi.fn()} />)
+  expect(
+    screen.getByLabelText<HTMLInputElement>('hostedService.byteplus').checked,
+  ).toBe(true)
+  expect(screen.getByLabelText('hostedEndpoint').textContent).toBe(baseUrl)
 })
 
 it('uses the bundled brand asset for embedded deployments', () => {
@@ -704,7 +744,7 @@ it('prefers live detectedMode over stale saved draft.authMode when a server swit
 
 it('moves focus to the API key when selecting the hosted service', () => {
   render(<StudioSetup onComplete={vi.fn()} />)
-  fireEvent.click(screen.getByLabelText('hostedService'))
+  fireEvent.click(screen.getByLabelText('hostedService.volcengine'))
   expect(screen.getByLabelText('keyLabel')).toBe(document.activeElement)
   expect(screen.queryByLabelText('settings:fields.baseUrl')).toBeNull()
   expect(

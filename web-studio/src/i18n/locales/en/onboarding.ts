@@ -21,7 +21,7 @@ export default {
   unsupportedOidcMode:
     'This server uses OIDC authentication. Web Studio currently supports api_key, trusted, and dev modes only.',
   privateDeployment: 'Self-hosted',
-  hostedService: 'Volcengine',
+  hostedService: { volcengine: 'Volcengine', byteplus: 'BytePlus' },
   addressPlaceholder: 'e.g. http://your-server:1933',
   keyPlaceholder: 'Enter your OpenViking personal API key',
   connectAndEnter: 'Connect and enter',

@@ -10,8 +10,8 @@ Availability summary:
 | Tool | Server requirement | Managed cloud service |
 |---|---|---|
 | `rm`, `mv` | Current open-source server | Check the registered tools. Older deployments may only offer `forget` for deletion |
-| `tree` | ≥ 0.4.14 | after the cloud rolls to 0.4.14 |
-| `write`, `edit` | ≥ 0.4.14 | after the cloud rolls to 0.4.14 |
+| `tree` | ≥ 0.4.14 | Check the registered tools |
+| `write`, `edit` | ≥ 0.4.14 | Check the registered tools |
 | `list_watches`, `cancel_watch` | Legacy deployments only, if registered | not exposed |
 
 ## `tree(uri, level_limit?)`

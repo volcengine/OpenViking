@@ -60,7 +60,7 @@ OpenViking SuperAgent（命令 `ovsa`）是 OpenViking 面向团队协作场景�
 
 安装前先准备好三样东西：
 
-- **一个可访问的 OpenViking 服务**：本地或远端均可，`ovsa setup` 会自动检测本机已有配置（如 `~/.openviking/ovcli.conf`）。尚未部署的话，先按 [快速开始](../getting-started/quickstart.md) 搭建，或使用火山引擎托管的 OpenViking。
+- **一个可访问的 OpenViking 服务**：本地或远端均可，`ovsa setup` 会自动检测本机已有配置（如 `~/.openviking/ovcli.conf`）。尚未部署的话，先按 [快速开始](../getting-started/quickstart.md) 搭建，或使用[火山引擎或 BytePlus 托管的 OpenViking](../operate/deployment/cloud-providers.md)。
 - **至少一个已登录的 Runtime**：例如已登录的 Claude Code 或 Codex。本机暂未安装其他编程 Agent 时，也可以直接使用随安装包附带的 Pi 配置模型。
 - **一个聊天账号或机器人凭证**：飞书需要手机号注册账号或企业账号；其他渠道按 `ovsa setup` 引导准备凭证。
 

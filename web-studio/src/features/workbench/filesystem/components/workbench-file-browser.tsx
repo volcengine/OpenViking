@@ -10,7 +10,10 @@ import type { RefObject } from 'react'
 
 import { useAppConnection } from '#/features/connection/hooks/use-app-connection'
 import { requestStudioModule } from '#/shared/api/module-request'
-import { resolveConfiguredServiceProvider } from '#/shared/lib/studio-service'
+import {
+  isHostedProvider,
+  resolveConfiguredServiceProvider,
+} from '#/shared/lib/studio-service'
 import styles from '../workbench.module.css'
 
 export function WorkbenchFileBrowser({
@@ -27,10 +30,12 @@ export function WorkbenchFileBrowser({
 }) {
   const { connection, serverMode } = useAppConnection()
   const showAgentConnect =
-    resolveConfiguredServiceProvider(
-      connection.baseUrl,
-      connection.serviceSelection,
-    ) === 'volcengine' || serverMode === 'api_key'
+    isHostedProvider(
+      resolveConfiguredServiceProvider(
+        connection.baseUrl,
+        connection.serviceSelection,
+      ),
+    ) || serverMode === 'api_key'
   const request = useCallback<typeof fetch>(
     async (input, init) => {
       const response = await requestStudioModule(input, init)

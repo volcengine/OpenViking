@@ -15,9 +15,9 @@ description: 用一条提示词将主流编程 Agent 一键接入 OpenViking，�
 
 ## 一条提示词接入 Agent
 
-使用 **BytePlus** 托管服务请按[云服务接入指南](../operate/deployment/cloud-providers.md)操作，或在交互式安装器中选择 **OpenViking 托管服务 → BytePlus**。下方提示词默认指向火山引擎地址；自建服务请将 `--url` 改为你的服务地址，并使用 User Key（Root Key 不能读写记忆；本地无鉴权服务传 `--api-key ''`）。
+下方提示词默认指向火山引擎地址。使用 **BytePlus** 托管服务请将 `--url` 改为 `https://api.vikingdb.ap-southeast-1.bytepluses.com/openviking`（手动接入见[云服务接入指南](../operate/deployment/cloud-providers.md#byteplus)）；自建服务请将 `--url` 改为你的服务地址，并使用 User Key（Root Key 不能读写记忆；本地无鉴权服务传 `--api-key ''`）。
 
-先在标题栏选择**个人版**（个人独立使用）或**团队版**（多人共用同一 OpenViking 账号下的共享目录），发送前把 `<API_KEY>` 替换为你的密钥。个人版与团队管理员可在[火山引擎 OpenViking 控制台](https://console.volcengine.com/vikingdb/openviking/region:openviking+cn-beijing?utm_source=opensource_docs&utm_medium=referral&utm_campaign=getting-started_07-agent-onboarding)的**用户管理 → API Key** 获取，团队成员从团队工作台获取。
+先在标题栏选择**个人版**（个人独立使用）或**团队版**（多人共用同一 OpenViking 账号下的共享目录），发送前把 `<API_KEY>` 替换为你的密钥。个人版与团队管理员可在[火山引擎 OpenViking 控制台](https://console.volcengine.com/vikingdb/openviking/region:openviking+cn-beijing?utm_source=opensource_docs&utm_medium=referral&utm_campaign=getting-started_07-agent-onboarding)的**用户管理 → API Key** 获取，团队成员从团队工作台获取。BytePlus 用户在 [BytePlus OpenViking 控制台](https://console.byteplus.com/vikingdb/openviking/region:openviking+ap-southeast-1?utm_source=opensource_docs&utm_medium=referral&utm_campaign=getting-started_07-agent-onboarding)的同一路径获取。
 
 <AgentPrompt editions="个人版|团队版" ids="personal|team">
 

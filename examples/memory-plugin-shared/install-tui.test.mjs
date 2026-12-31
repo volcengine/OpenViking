@@ -8,8 +8,8 @@ import { PassThrough } from "node:stream";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { resolveConnection } from "../agent-hook-plugin/lib/credentials.mjs";
+import { MANAGED_SERVICES } from "../agent-hook-plugin/lib/managed-services.mjs";
 import { defaultOptions, splitCsv, splitHarnesses } from "./installer/args.mjs";
-import { SERVICE_URLS } from "./installer/catalog.mjs";
 import { createContext } from "./installer/context.mjs";
 import { detectHarness, resolveHarnessPaths } from "./installer/detect.mjs";
 import { InstallerExit, StepFailure } from "./installer/errors.mjs";
@@ -214,7 +214,7 @@ test("trae-cli is the public harness and resolves to the Codex plugin internally
 
 test("keeping the stored API key leaves the wizard on its feet", async (t) => {
   const { ctx } = coreContext(t, { menu: [1, 0], input: "\n" });
-  const wiz = await promptConnection(ctx, SERVICE_URLS.volcengine, "stored-key");
+  const wiz = await promptConnection(ctx, MANAGED_SERVICES.volcengine.url, "stored-key");
 
   assert.equal(
     `${wiz.url}|${wiz.key}`,
@@ -923,16 +923,17 @@ test("the TUI menu lists every fixed harness once, ending with the CLI", (t) => 
 
 
 const managedProviders = [
-  ["Volcengine", 0, "https://api.vikingdb.cn-beijing.volces.com/openviking"],
-  ["BytePlus", 1, "https://api.vikingdb.ap-southeast-1.bytepluses.com/openviking"],
+  ["Volcengine", 0, "https://api.vikingdb.cn-beijing.volces.com/openviking", "https://console.volcengine.com/vikingdb/openviking/region:openviking+cn-beijing"],
+  ["BytePlus", 1, "https://api.vikingdb.ap-southeast-1.bytepluses.com/openviking", "https://console.byteplus.com/vikingdb/openviking/region:openviking+ap-southeast-1"],
 ];
 
-for (const [provider, index, url] of managedProviders) {
+for (const [provider, index, url, consoleUrl] of managedProviders) {
   test(`${provider} uses its fixed URL and needs a key for that URL`, async (t) => {
     const { ctx, stdout, stderr } = coreContext(t, { menu: [1, index], input: "   \n-\nreplacement-key\n" });
     const wiz = await promptConnection(ctx, "https://previous.example/openviking", "old-key");
     assert.equal(stderr().match(/API key is required/g)?.length, 2);
     assert.equal(`connection:${wiz.url}|${wiz.key}`, `connection:${url}|replacement-key`);
+    assert.ok(stdout().includes(consoleUrl), stdout());
     assert.doesNotMatch(stdout(), /Enter = keep|service URL:/i);
   });
 
@@ -953,7 +954,7 @@ for (const [provider, index, url] of managedProviders) {
 
 test("Custom URL remains editable without reusing a key from another server", async (t) => {
   const { ctx, stdout } = coreContext(t, { menu: () => 2, input: "https://other.example/openviking\nreplacement-key\n" });
-  const wiz = await promptConnection(ctx, SERVICE_URLS.byteplus, "old-byteplus-key");
+  const wiz = await promptConnection(ctx, MANAGED_SERVICES.byteplus.url, "old-byteplus-key");
   assert.match(`connection:${wiz.url}|${wiz.key}`, /connection:https:\/\/other.example\/openviking\|replacement-key/);
   assert.doesNotMatch(stdout(), /Enter = keep/);
 });

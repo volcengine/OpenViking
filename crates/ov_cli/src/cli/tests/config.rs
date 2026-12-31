@@ -1,4 +1,5 @@
 use crate::cli::{Cli, Commands, ConfigAddTarget, ConfigCommands};
+use crate::config_wizard::ManagedProvider;
 use clap::Parser;
 
 #[test]
@@ -130,6 +131,7 @@ fn config_agent_commands_parse_without_secret_value_flags() {
     assert_eq!(ov_service.name.as_deref(), Some("prod"));
     assert!(ov_service.api_key_stdin);
     assert!(ov_service.activate);
+    assert_eq!(ov_service.provider, ManagedProvider::Volcengine);
 
     let add_custom = Cli::try_parse_from([
         "ov",

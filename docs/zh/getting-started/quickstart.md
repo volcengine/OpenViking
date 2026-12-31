@@ -61,7 +61,7 @@ uv python install 3.13
 
 ### BytePlus 云服务
 
-准备 BytePlus OpenViking 实例的 API Key（见[云服务接入指南](../operate/deployment/cloud-providers.md)），以及一个能执行本机终端命令的 Agent。
+在 [BytePlus OpenViking 控制台](https://console.byteplus.com/vikingdb/openviking/region:openviking+ap-southeast-1)创建实例并获取 API Key（见[云服务接入指南](../operate/deployment/cloud-providers.md#byteplus)），再准备一个能执行本机终端命令的 Agent。
 
 ### 本地服务
 

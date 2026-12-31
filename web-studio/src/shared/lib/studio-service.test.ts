@@ -21,6 +21,8 @@ describe('service and permission boundaries', () => {
     'http://203.0.113.1:1933',
     'https://custom.company.example/openviking',
     'https://api.vikingdb.cn-beijing.volces.com.evil.example/openviking',
+    'https://api.vikingdb.ap-southeast-1.bytepluses.com.evil.example/openviking',
+    'https://ark.ap-southeast.bytepluses.com/api/v3',
   ])(
     'defaults non-hosted deployment %s to open source with header authentication',
     (url) => {
@@ -54,23 +56,14 @@ describe('service and permission boundaries', () => {
     ).toBe('opensource')
     expect(identifyServiceProvider('http://localhost:1933')).toBe('opensource')
   })
-  it('requires an explicit, exact HTTPS binding for BytePlus', () => {
-    const trusted = 'https://byteplus.example/openviking'
-    expect(identifyServiceProvider(trusted)).toBe('opensource')
-    expect(identifyServiceProvider(`${trusted}/`, trusted)).toBe('byteplus')
-    for (const url of [
-      'https://byteplus.example.invalid/openviking',
-      'https://byteplus.example/other',
-      'https://byteplus.example:8443/openviking',
-      'http://byteplus.example/openviking',
-      `${trusted}?query=value`,
-      `${trusted}#fragment`,
-      `${trusted}?`,
-      `${trusted}#`,
-    ]) {
-      expect(identifyServiceProvider(url, trusted)).not.toBe('byteplus')
-    }
-    expect(identifyServiceProvider(trusted, 'not a URL')).toBe('opensource')
+  it('recognizes the official BytePlus URL and uses bearer authentication', () => {
+    const url = 'https://api.vikingdb.ap-southeast-1.bytepluses.com/openviking'
+    expect(identifyServiceProvider(url)).toBe('byteplus')
+    expect(resolveConfiguredServiceProvider(url, 'opensource')).toBe('byteplus')
+    expect(resolveApiKeyAuth(url)).toBe('bearer')
+    expect(resolveApiKeyAuth('https://proxy.example/ov', 'byteplus')).toBe(
+      'bearer',
+    )
   })
   it.each(['volcengine', 'byteplus', 'unknown'] as const)(
     'never maps %s admin/root data identity into native management',
@@ -113,6 +106,15 @@ describe('service and permission boundaries', () => {
 
 describe('hosted feature visibility', () => {
   const monitoring = featureForPath('/watches')!
+  it('gates BytePlus features like the other hosted service', () => {
+    expect(isStudioFeatureVisible('byteplus', monitoring, 'supported')).toBe(
+      true,
+    )
+    expect(isStudioFeatureVisible('byteplus', monitoring)).toBe(false)
+    expect(
+      isStudioFeatureVisible('byteplus', featureForPath('/admin/users')!),
+    ).toBe(false)
+  })
   it.each([undefined, 'unknown', 'unavailable', 'forbidden'] as const)(
     'hides an extension while its capability is %s',
     (state) => {

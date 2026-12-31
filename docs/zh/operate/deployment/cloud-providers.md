@@ -22,12 +22,19 @@ curl -fsSL https://openviking.ai/install | bash
 
 安装器会更新共享的 `~/.openviking/ovcli.conf`，重启 Agent 前可用 `ov config show` 核对当前生效地址。
 
-### BytePlus 托管 OpenViking（全球 / 亚太柔佛）
+### BytePlus 托管 OpenViking（全球 / 亚太柔佛） {#byteplus}
 
-[BytePlus](https://openviking.ai/byteplus?utm_source=opensource_docs&utm_medium=referral&utm_campaign=guides_27-byteplus-setup) 在亚太（柔佛）提供托管服务，客户端只需准备 BytePlus 实例的 OpenViking API Key（勿混用火山引擎密钥）：
+[BytePlus](https://openviking.ai/byteplus?utm_source=opensource_docs&utm_medium=referral&utm_campaign=guides_27-byteplus-setup) 在亚太（柔佛）提供托管服务：
 
-- **默认服务地址**：`https://api.vikingdb.ap-southeast-1.bytepluses.com/openviking`（在 `ov config` 或安装器中选择 **OpenViking 托管服务** → **BytePlus** 自动填入；旧版客户端选**自定义**手填该地址）。
-- CLI 与编码 Agent 的连接步骤同上，只需将托管服务选为 **BytePlus** 并输入实例 API Key。
+1. 在 [BytePlus OpenViking 控制台](https://console.byteplus.com/vikingdb/openviking/region:openviking+ap-southeast-1?utm_source=opensource_docs&utm_medium=referral&utm_campaign=guides_27-byteplus-setup)创建实例，并在**用户管理 → API Key** 创建 **OpenViking API Key**（与火山引擎的密钥不通用）。
+2. **连接 `ov` CLI**：按 [CLI 入门](../../getting-started/cli.md) 安装 `ov`，运行 `ov config` 新增连接并选择 **OpenViking 托管服务** → **BytePlus**，保留向导端点、填写 API Key 并设为当前生效配置，随后执行 `ov health` 确认连通。
+3. **连接编码 Agent**：Hermes 用户见 [Agent 框架集成](../../agents/overview.md)；其他受支持 Agent 运行通用安装器，选择 **OpenViking 托管服务** → **BytePlus** 并填入 API Key（Windows 上改为在 PowerShell 中运行 `irm https://openviking.ai/install.ps1 | iex`）：
+
+```bash
+curl -fsSL https://openviking.ai/install | bash
+```
+
+默认服务地址为 `https://api.vikingdb.ap-southeast-1.bytepluses.com/openviking`，选择 **BytePlus** 时自动填入；旧版客户端没有该选项，请选择**自定义**（安装器中为**自定义 URL**）并手填该地址。
 
 ## 火山方舟模型接入（自建服务）
 

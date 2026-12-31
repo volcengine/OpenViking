@@ -6,7 +6,10 @@ import {
 } from '#/features/connection/lib/credential-storage'
 import type { ConnectionDraft } from '#/features/connection/lib/types'
 import { createRandomUuid } from '#/shared/lib/browser-crypto'
-import { resolveConfiguredServiceProvider } from '#/shared/lib/studio-service'
+import {
+  isHostedProvider,
+  resolveConfiguredServiceProvider,
+} from '#/shared/lib/studio-service'
 
 export const PROFILES_STORAGE_KEY = 'ov_console_connection_profiles'
 
@@ -39,7 +42,9 @@ function isConnectionProfile(value: unknown): value is ConnectionProfile {
     ['accountId', 'userId', 'apiKey', 'adminApiKey', 'baseUrl'].every(
       (key) => typeof fields[key] === 'string',
     ) &&
-    ['opensource', 'volcengine'].includes(fields.serviceSelection as string)
+    ['opensource', 'volcengine', 'byteplus'].includes(
+      fields.serviceSelection as string,
+    )
   )
 }
 
@@ -57,7 +62,8 @@ function isSavedDataIdentity(value: unknown): value is SavedDataIdentity {
     (entry.serviceSelection === undefined ||
       entry.serviceSelection === 'auto' ||
       entry.serviceSelection === 'opensource' ||
-      entry.serviceSelection === 'volcengine') &&
+      entry.serviceSelection === 'volcengine' ||
+      entry.serviceSelection === 'byteplus') &&
     typeof entry.baseUrl === 'string' &&
     isValidConnectionUrl(entry.baseUrl) &&
     ['baseUrl', 'accountId', 'userId', 'apiKey'].every(
@@ -173,7 +179,7 @@ export function normalizeProfileConnection(
   )
   return {
     ...connection,
-    serviceSelection: provider === 'volcengine' ? 'volcengine' : 'opensource',
+    serviceSelection: isHostedProvider(provider) ? provider : 'opensource',
   }
 }
 

@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import {
-  HOSTED_OV_URL, LOCAL_OV_URL, OVRegistrationError, OVRegistrations, canRegisterUser, detectOpenViking, instanceOvConfig, instanceUserName,
+  HOSTED_OV_SERVICES, LOCAL_OV_URL, OVRegistrationError, OVRegistrations, canRegisterUser, detectOpenViking, instanceOvConfig, instanceUserName,
   isHostedOV, requestNamesUser, writeInstanceOvConfig,
 } from '../src/ov.mjs';
 import { detectCopilot, detectDroid, detectRuntimes, which } from '../src/runtimes.mjs';
@@ -713,17 +713,19 @@ test('OpenViking: a user created during setup is reused on the way back, in its 
   ]);
 });
 
-test('OpenViking: the hosted service is known by its address in any region, and an administrator key there cannot create users', () => {
-  for (const url of [HOSTED_OV_URL, 'https://api.vikingdb.cn-shanghai.volces.com/openviking/', 'HTTPS://API.VIKINGDB.CN-BEIJING.VOLCES.COM']) {
+test('OpenViking: a hosted service is known by its address in any region, and an administrator key there cannot create users', () => {
+  for (const url of [...HOSTED_OV_SERVICES.map((service) => service.url), 'https://api.vikingdb.cn-shanghai.volces.com/openviking/', 'HTTPS://API.VIKINGDB.AP-SOUTHEAST-1.BYTEPLUSES.COM']) {
     assert.equal(isHostedOV(url), true, url);
   }
-  for (const url of ['https://ov.example', 'https://volces.com.example', LOCAL_OV_URL, '', undefined, 'not a url']) {
+  for (const url of ['https://ov.example', 'https://volces.com.example', 'https://bytepluses.com.example', LOCAL_OV_URL, '', undefined, 'not a url']) {
     assert.equal(isHostedOV(url), false, String(url));
   }
   const admin = { role: 'admin', account: 'team', user: 'boss' };
   assert.equal(canRegisterUser({ ...admin, url: 'https://ov.example' }), true);
-  assert.equal(canRegisterUser({ ...admin, url: HOSTED_OV_URL }), false);
-  assert.equal(canRegisterUser(admin, { url: HOSTED_OV_URL }), false, 'the config tells when the check did not');
+  for (const { url } of HOSTED_OV_SERVICES) {
+    assert.equal(canRegisterUser({ ...admin, url }), false);
+    assert.equal(canRegisterUser(admin, { url }), false, 'the config tells when the check did not');
+  }
   assert.equal(canRegisterUser({ ...admin, role: 'user', url: 'https://ov.example' }), false);
   assert.equal(canRegisterUser({ ...admin, account: null, url: 'https://ov.example' }), false);
 });

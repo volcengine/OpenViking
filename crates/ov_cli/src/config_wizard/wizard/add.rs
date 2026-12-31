@@ -21,18 +21,12 @@ use super::prompts::{
     InputValueLabel, LiveRegion, PromptResult, print_cancelled, prompt_select, prompt_text,
 };
 use crate::config_wizard::store::{
-    ApiKeyRole, BYTEPLUS_SERVICE_URL, ConfigDraft, ConfigKind, ConfigStore, IdentityField,
-    OPENVIKING_SERVICE_URL, custom_allows_empty_api_key,
+    ApiKeyRole, ConfigDraft, ConfigKind, ConfigStore, IdentityField, ManagedProvider,
+    custom_allows_empty_api_key,
 };
 use crate::error::Result;
 use crate::i18n::{Language, copy};
 use crate::theme;
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum ManagedProvider {
-    Volcengine,
-    BytePlus,
-}
 
 pub(super) async fn run_add_config(store: &ConfigStore, ui: &mut LiveRegion) -> Result<bool> {
     enum Stage {
@@ -119,11 +113,7 @@ pub(super) async fn run_add_config(store: &ConfigStore, ui: &mut LiveRegion) -> 
                         };
                         managed_provider = Some(provider);
                         kind = ConfigKind::OpenVikingService;
-                        url = match provider {
-                            ManagedProvider::Volcengine => OPENVIKING_SERVICE_URL,
-                            ManagedProvider::BytePlus => BYTEPLUS_SERVICE_URL,
-                        }
-                        .to_string();
+                        url = provider.service_url().to_string();
                         name = None;
                         api_key = None;
                         root_api_key = None;

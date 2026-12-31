@@ -13,10 +13,6 @@ export const UNSET = "__OPENVIKING_UNSET__";
 export const DEFAULT_DOWNLOAD_BASES = ["https://docs.openviking.net/dl", "https://docs.openviking.ai/dl"];
 export const DEFAULT_INSTALL_SITE = "https://openviking.ai";
 export const DEFAULT_SERVER_URL = "http://127.0.0.1:1933";
-export const SERVICE_URLS = Object.freeze({
-  volcengine: "https://api.vikingdb.cn-beijing.volces.com/openviking",
-  byteplus: "https://api.vikingdb.ap-southeast-1.bytepluses.com/openviking",
-});
 export const HOST_SKILLS = Object.freeze([
   "openviking-memory", "openviking-skills", "ov-experience-memory", "openviking-rule-search", "ov-memory-doctor",
 ]);

@@ -171,7 +171,7 @@ uv tool install openviking --upgrade && openviking-server init
 <details>
 <summary><strong>OpenViking Service を使う（BytePlus がホスト）</strong></summary>
 
-[BytePlus](https://openviking.ai/byteplus?utm_source=github&utm_medium=referral&utm_campaign=readme) はアジア太平洋（ジョホール）で OpenViking をホストしています。セットアップウィザードでインスタンスの API キーを入力します。BytePlus を選ぶと、サービス URL は自動で設定されます。CLI とエージェントの設定は [BytePlus セットアップガイド（英語）](https://docs.openviking.ai/en/operate/deployment/cloud-providers?utm_source=github&utm_medium=referral&utm_campaign=readme)を参照してください。
+[BytePlus](https://openviking.ai/byteplus?utm_source=github&utm_medium=referral&utm_campaign=readme) はアジア太平洋（ジョホール）で OpenViking をホストしています。[BytePlus コンソール](https://console.byteplus.com/vikingdb/openviking/region:openviking+ap-southeast-1?utm_source=github&utm_medium=referral&utm_campaign=readme)の「User Management → API Key」で API キーを作成し、セットアップウィザードで入力します。BytePlus を選ぶと、サービス URL は自動で設定されます。手動で設定する場合は `https://api.vikingdb.ap-southeast-1.bytepluses.com/openviking` を使います。CLI とエージェントの設定は [BytePlus セットアップガイド（英語）](https://docs.openviking.ai/en/operate/deployment/cloud-providers?utm_source=github&utm_medium=referral&utm_campaign=readme#byteplus)を参照してください。
 
 </details>
 
@@ -221,7 +221,7 @@ API キーは、私がそのサーバーで自分用に作成した user key で
 <details>
 <summary><strong>自分でターミナルでインストール</strong></summary>
 
-インストーラーを実行し、ツールとサーバーを選びます。マネージドインスタンスでは「OpenViking Managed Service」、次に「BytePlus」または「Volcengine」を選びます。このマシン上のサーバーは「Self-hosted / local」、その他のサーバーは「Custom URL」を選びます。旧版インストーラーで BytePlus に接続する場合は「Custom URL」を使います。認証が有効なら、root key ではなく user key を入力してください。
+インストーラーを実行し、ツールとサーバーを選びます。マネージドインスタンスでは「OpenViking Managed Service」、次に「Volcengine」または「BytePlus」を選びます。このマシン上のサーバーは「Self-hosted / local」、その他のサーバーは「Custom URL」を選びます。旧版インストーラーで BytePlus に接続する場合は「Custom URL」を使います。認証が有効なら、root key ではなく user key を入力してください。
 
 ```bash
 curl -fsSL https://openviking.ai/install | bash

@@ -14,8 +14,8 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync, chmod
 import { dirname } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { loadCredentialFiles } from "./credentials.mjs";
+import { MANAGED_SERVICES } from "./managed-services.mjs";
 
-const CLOUD_URL = "https://api.vikingdb.cn-beijing.volces.com/openviking";
 const LOCAL_URL = "http://127.0.0.1:1933";
 
 function maskSecret(value) {
@@ -59,28 +59,44 @@ export async function runSetupWizard({
 
     const defaultUrl = current.url || LOCAL_URL;
     say("Where do you connect to OpenViking?");
-    say(`  1) Self-hosted / local        [${LOCAL_URL}]`);
-    say(`  2) Volcengine OpenViking Cloud [${CLOUD_URL}]`);
-    say(`  3) Custom URL / keep current   [${defaultUrl}]`);
-    const mode = (await rl.question("Choice [1/2/3, default 3]: ")).trim();
+    const { volcengine, byteplus } = MANAGED_SERVICES;
+    say(`  1) Self-hosted / local                     [${LOCAL_URL}]`);
+    say(`  2) OpenViking Managed Service (${volcengine.label}) [${volcengine.url}]`);
+    say(`  3) OpenViking Managed Service (${byteplus.label})   [${byteplus.url}]`);
+    say(`  4) Custom URL / keep current               [${defaultUrl}]`);
+    const mode = (await rl.question("Choice [1/2/3/4, default 4]: ")).trim();
+    const service = { 2: volcengine, 3: byteplus }[mode];
     let url = defaultUrl;
     if (mode === "1") {
       url = LOCAL_URL;
-    } else if (mode === "2") {
-      url = CLOUD_URL;
+    } else if (service) {
+      url = service.url;
     } else {
       const answer = (await rl.question(`Server URL [${defaultUrl}]: `)).trim();
       if (answer) url = answer;
     }
 
-    const keyPrompt = current.api_key
-      ? `API key [enter = keep ${maskSecret(current.api_key)}, '-' = clear]: `
-      : "API key (leave empty for unauthenticated local mode): ";
-    const keyAnswer = await rl.question(keyPrompt);
     let apiKey = current.api_key || "";
-    if (keyAnswer === "-") apiKey = "";
-    else if (keyAnswer.trim()) apiKey = keyAnswer.trim();
-    else if (!current.api_key) apiKey = "";
+    if (service) {
+      // A key issued by another server is not valid here.
+      const savedKey = String(current.url || "").replace(/\/+$/, "") === url ? apiKey : "";
+      say("Get an API key in the OpenViking console, under User Management → API Key:");
+      say(`  ${service.consoleUrl}`);
+      const keyPrompt = savedKey ? `API key [enter = keep ${maskSecret(savedKey)}]: ` : "API key: ";
+      for (;;) {
+        const keyAnswer = (await rl.question(keyPrompt)).trim();
+        apiKey = keyAnswer === "-" ? "" : keyAnswer || savedKey;
+        if (apiKey) break;
+        say("An API key is required for the OpenViking Managed Service.");
+      }
+    } else {
+      const keyPrompt = apiKey
+        ? `API key [enter = keep ${maskSecret(apiKey)}, '-' = clear]: `
+        : "API key (leave empty for unauthenticated local mode): ";
+      const keyAnswer = (await rl.question(keyPrompt)).trim();
+      if (keyAnswer === "-") apiKey = "";
+      else if (keyAnswer) apiKey = keyAnswer;
+    }
 
     const next = { ...current, url, api_key: apiKey };
 

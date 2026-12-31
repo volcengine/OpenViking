@@ -2,7 +2,7 @@ mod store;
 mod wizard;
 
 pub(crate) use store::{
-    ApiKeyRole, ConfigKind, ConfigStore, OPENVIKING_SERVICE_URL, configs_equivalent,
+    ApiKeyRole, ConfigKind, ConfigStore, ManagedProvider, configs_equivalent,
     custom_allows_empty_api_key, custom_requires_api_key, normalize_custom_url,
     validate_account_id_value, validate_candidate_config_with_role, validate_config_name,
     validate_user_id_value,

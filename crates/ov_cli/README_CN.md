@@ -55,9 +55,13 @@ ov language zh-CN
 脚本和 Agent 场景建议使用确定性的配置命令，并通过 stdin 或已有环境变量传递密钥：
 
 ```bash
-# OpenViking Service
+# 火山引擎的 OpenViking Service（默认服务商）
 printf '%s' "$OPENVIKING_API_KEY" | \
   ov config add ov-service --name prod --api-key-stdin --activate -o json
+
+# BytePlus 的 OpenViking Service
+printf '%s' "$OPENVIKING_API_KEY" | \
+  ov config add ov-service --provider byteplus --name byteplus --api-key-stdin --activate -o json
 
 # 本地无鉴权自定义服务
 ov config add custom --name local --url http://127.0.0.1:1933 --activate -o json

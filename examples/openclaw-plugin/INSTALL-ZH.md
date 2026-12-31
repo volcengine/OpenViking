@@ -59,6 +59,8 @@ openclaw --version
 
 ## 火山 OpenViking Service 一键接入
 
+本节的 `scripts/install.sh` 从中国内地的 TOS 桶下载插件，适用于火山引擎服务。BytePlus 用户请看 [接入 BytePlus OpenViking 托管服务](#接入-byteplus-openviking-托管服务)。
+
 如果你使用的是火山控制台创建的 OpenViking Service 库，不需要启动本地 `openviking-server`。从控制台复制 OpenViking Service 的 server url、API Key，并按需配置 peer 标识：
 
 ```bash
@@ -112,6 +114,20 @@ bash output/install.sh --source tarball --tarball output/openviking.tgz --json
 - 触发 `/compact` 或等待 commit 后，`User/memories` 出现长期记忆。
 - 如果配置了 `peer_role=assistant`，数据面 recall/search 会携带对应 `X-OpenViking-Actor-Peer`，session message 仍用 body `peer_id` 做消息归因。
 - 通过手动 `/add-resource` 导入文档、URL 或目录后，`Resources` 下出现对应知识，并可做目录递归检索。Agent 可见的 `add_resource` 工具默认禁用，只有显式设置 `enableAddResourceTool=true` 后才暴露。
+
+## 接入 BytePlus OpenViking 托管服务
+
+不需要启动本地 `openviking-server`。在 [BytePlus 控制台](https://console.byteplus.com/vikingdb/openviking/region:openviking+ap-southeast-1) 的「用户管理 → API Key」创建 API Key，然后安装并配置插件：
+
+```bash
+openclaw plugins install clawhub:@openviking/openclaw-plugin
+openclaw openviking setup --base-url https://api.vikingdb.ap-southeast-1.bytepluses.com/openviking --api-key <API_KEY>
+openclaw gateway restart
+```
+
+火山引擎与 BytePlus 的 API Key 不能互换。
+
+然后继续[验证](#4-验证)。
 
 ## 启动 OpenViking Server
 

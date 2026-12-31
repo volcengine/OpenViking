@@ -11,7 +11,7 @@ description: 选择部署路径、核对部署前检查单，并通过 Python、
 | 部署目标 | 推荐方式 | 入口 |
 | --- | --- | --- |
 | 本机体验 | Python / CLI | [快速开始](../../getting-started/quickstart.md) |
-| 云托管服务 | [火山引擎托管 OpenViking](https://www.volcengine.com/product/openviking-service?utm_source=opensource_docs&utm_medium=referral&utm_campaign=guides_00-overview) / [BytePlus](cloud-providers.md) | [开通云服务](../../getting-started/quickstart.md#开通或启动服务) → [CLI 入门](../../getting-started/cli.md) |
+| 云托管服务 | [火山引擎托管 OpenViking](https://www.volcengine.com/product/openviking-service?utm_source=opensource_docs&utm_medium=referral&utm_campaign=guides_00-overview) / [BytePlus](cloud-providers.md#byteplus) | [开通云服务](../../getting-started/quickstart.md#开通或启动服务) → [CLI 入门](../../getting-started/cli.md) |
 | 自建共享服务 | Python / systemd / Docker / 开源 Helm | 本页 → [身份认证](../security/authentication.md) → [加密与反代](../security/encryption-and-proxy.md) |
 | 企业私有化 | Kubernetes + Operator + `ovadmin` | [企业私有化部署](private-deployment.md) |
 

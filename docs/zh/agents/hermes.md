@@ -31,7 +31,7 @@ hermes
   Volcengine 使用固定的服务地址和
   [托管服务](https://www.volcengine.com/product/openviking-service?utm_source=opensource_docs&utm_medium=referral&utm_campaign=agent-integrations_05-hermes)的 API Key。
   BytePlus 用户输入 OpenViking API Key。
-  详见 [BytePlus 接入指南](../operate/deployment/cloud-providers.md)。
+  详见 [BytePlus 接入指南](../operate/deployment/cloud-providers.md#byteplus)。
 - **Custom** 使用服务地址和凭据连接 OpenViking，也可以复用已保存的 `ovcli.conf`。
 - **Quick Local** 安装本地服务和 embedding 模型，复用受支持的 Hermes LLM 抽取上下文。
   LLM 仍可使用远程 API。

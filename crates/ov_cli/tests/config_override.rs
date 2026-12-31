@@ -182,6 +182,43 @@ fn invalid_override_and_env_references_are_rejected() {
 }
 
 #[test]
+fn add_ov_service_uses_the_selected_provider_url() {
+    const VOLCENGINE_URL: &str = "https://api.vikingdb.cn-beijing.volces.com/openviking";
+    const BYTEPLUS_URL: &str = "https://api.vikingdb.ap-southeast-1.bytepluses.com/openviking";
+
+    let dir = tempfile::tempdir().unwrap();
+    seed(dir.path(), "ovcli.conf", "http://default.invalid");
+    // Re-adding an identical saved config returns before any network validation.
+    for (name, url) in [("volcengine", VOLCENGINE_URL), ("byteplus", BYTEPLUS_URL)] {
+        fs::write(
+            dir.path().join(format!("ovcli.conf.{name}")),
+            json!({"url": url, "api_key": "test-key"}).to_string(),
+        )
+        .unwrap();
+    }
+
+    for (name, provider, url) in [
+        ("volcengine", None, VOLCENGINE_URL),
+        ("volcengine", Some("volcengine"), VOLCENGINE_URL),
+        ("byteplus", Some("byteplus"), BYTEPLUS_URL),
+    ] {
+        let mut args = vec!["config", "add", "ov-service", "--name", name];
+        args.extend(["--api-key-env", "OV_TEST_KEY", "-o", "json"]);
+        if let Some(provider) = provider {
+            args.extend(["--provider", provider]);
+        }
+        let result = command(dir.path(), "ovcli.conf")
+            .env("OV_TEST_KEY", "test-key")
+            .args(&args)
+            .output()
+            .unwrap();
+        assert!(result.status.success(), "{result:?}");
+        let data: Value = serde_json::from_slice(&result.stdout).unwrap();
+        assert_eq!(data["result"]["url"], url, "{data}");
+    }
+}
+
+#[test]
 fn connected_status_uses_the_selected_config_and_command_identity() {
     use std::collections::HashMap;
     use std::io::{BufRead, BufReader, Write};

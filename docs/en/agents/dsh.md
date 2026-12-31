@@ -17,7 +17,7 @@ Requirements: DSH 0.1.7-rc.2 or later, and [pnpm](https://pnpm.io/installation) 
 For a managed connection, select **OpenViking Managed Service**, then:
 
 - **Volcengine:** enter your service API key. The installer supplies the URL.
-- **BytePlus:** enter your API key. See [BytePlus setup](../operate/deployment/cloud-providers.md).
+- **BytePlus:** enter your API key. See [BytePlus setup](../operate/deployment/cloud-providers.md#byteplus).
 
 ::: code-group
 

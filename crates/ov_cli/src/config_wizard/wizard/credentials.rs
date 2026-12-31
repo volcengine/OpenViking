@@ -12,8 +12,10 @@ use crate::i18n::{Language, copy};
 use crate::theme;
 use colored::Colorize;
 
-const OPENVIKING_SERVICE_API_KEY_URL: &str =
+const VOLCENGINE_API_KEY_URL: &str =
     "https://console.volcengine.com/vikingdb/openviking/region:openviking+cn-beijing";
+const BYTEPLUS_API_KEY_URL: &str =
+    "https://console.byteplus.com/vikingdb/openviking/region:openviking+ap-southeast-1";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum IdentityMode {
@@ -495,22 +497,16 @@ pub(super) fn root_key_used_for_normal_commands(config: &Config) -> bool {
 
 pub(super) fn openviking_service_api_key_helper_lines(url: &str) -> Vec<String> {
     let language = Language::current();
-    if url.trim_end_matches('/') == BYTEPLUS_SERVICE_URL {
-        return vec![
-            theme::muted(format!("{}: {url}", copy(language, "Server", "服务器"))).to_string(),
-            theme::muted(copy(
-                language,
-                "Enter your BytePlus OpenViking API key.",
-                "请输入 BytePlus OpenViking API Key。",
-            ))
-            .to_string(),
-        ];
-    }
+    let api_key_url = if url.trim_end_matches('/') == BYTEPLUS_SERVICE_URL {
+        BYTEPLUS_API_KEY_URL
+    } else {
+        VOLCENGINE_API_KEY_URL
+    };
     vec![
         format!(
             "{} {}",
             theme::muted(copy(language, "Get your API key:", "获取 API Key：")),
-            OPENVIKING_SERVICE_API_KEY_URL
+            api_key_url
         ),
         theme::muted(copy(
             language,

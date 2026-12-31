@@ -1331,6 +1331,10 @@ const COMMAND_HELP_SPECS: &[CommandHelpSpec] = &[
                 label: "ov config add ov-service --api-key-env OV_KEY -o json",
                 description: "Read the API key from an environment variable and print JSON.",
             },
+            HelpItem {
+                label: "ov config add ov-service --provider byteplus --api-key-env OV_KEY --activate",
+                description: "Use the BytePlus service instead of Volcengine.",
+            },
         ],
         next_steps: &[
             HelpItem {
@@ -2077,9 +2081,7 @@ fn localized_command_purpose(spec: &CommandHelpSpec, language: Language) -> &str
         ["config", "switch"] => "切换到已保存的 CLI 配置。",
         ["config", "list"] => "列出已保存的 CLI 配置，并标记当前配置。",
         ["config", "add"] => "不打开交互式向导，创建已保存的 CLI 配置。",
-        ["config", "add", "ov-service"] => {
-            "不打开交互式向导，创建 OpenViking 服务（火山引擎云）配置。"
-        }
+        ["config", "add", "ov-service"] => "不打开交互式向导，创建 OpenViking 服务配置。",
         ["config", "add", "custom"] => "不打开交互式向导，创建自定义配置。",
         ["config", "edit"] => "不打开交互式向导，编辑已保存的 CLI 配置。",
         ["config", "delete"] => "不打开交互式向导，删除已保存的 CLI 配置。",
@@ -2121,7 +2123,7 @@ fn localized_help_item_description<'a>(
         "add" => "不打开提示，添加 OpenViking 服务或自定义配置。",
         "edit" => "不打开提示，编辑已保存配置。",
         "delete" => "不打开提示，删除已保存配置。",
-        "ov-service" => "使用固定的 OpenViking 服务（火山引擎云）地址。",
+        "ov-service" => "使用固定的 OpenViking 服务地址。",
         "custom" => "使用本地或远程自定义地址。",
         "ov --help" => "查看所有命令。",
         "ov health" => "快速健康检查。",
@@ -2132,6 +2134,9 @@ fn localized_help_item_description<'a>(
         "ov config list -o json" => "以 JSON 返回已保存配置，便于自动化。",
         "ov config add --help" => "创建新的已保存配置。",
         "ov config add ov-service --help" => "查看 OpenViking 服务配置专用参数。",
+        "ov config add ov-service --provider byteplus --api-key-env OV_KEY --activate" => {
+            "使用 BytePlus 服务，而不是火山引擎服务。"
+        }
         "ov config add custom --help" => "查看自定义配置专用参数。",
         "ov config switch <name>" => "激活已保存的配置。",
         "ov language" => "打开语言选择器。",
@@ -3237,6 +3242,7 @@ mod tests {
         assert!(cloud.contains("ov config add ov-service"));
         assert!(cloud.contains("--api-key-stdin"));
         assert!(cloud.contains("--api-key-env <env>"));
+        assert!(cloud.contains("--provider <volcengine|byteplus>"));
 
         let custom = strip_ansi(
             &render_command_help_request(&os_args(&["ov", "config", "add", "custom", "--help"]))

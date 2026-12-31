@@ -11,23 +11,49 @@ import { OVConnection, OVUnavailableError, readOVConfig } from '../../daemon/src
 // to another identity when that config is missing, invalid, or unavailable.
 
 export const LOCAL_OV_URL = 'http://127.0.0.1:1933';
-// Volcengine's hosted OpenViking Service, the address `ov config` uses for it.
-export const HOSTED_OV_URL = 'https://api.vikingdb.cn-beijing.volces.com/openviking';
-// Where the hosted service is opened and its API keys are made.
-export const HOSTED_OV_CONSOLE_URL = 'https://console.volcengine.com/vikingdb/openviking/';
+// The hosted OpenViking services, in the order menus show them: the address
+// `ov config` uses for each, and the console where it is opened and its users
+// and API keys are made. A key works only with the service that made it.
+export const HOSTED_OV_SERVICES = Object.freeze([
+  Object.freeze({
+    id: 'volcengine',
+    get name() { return t('火山引擎', 'Volcengine'); },
+    url: 'https://api.vikingdb.cn-beijing.volces.com/openviking',
+    consoleUrl: 'https://console.volcengine.com/vikingdb/openviking/region:openviking+cn-beijing',
+    hostSuffix: '.volces.com',
+  }),
+  Object.freeze({
+    id: 'byteplus',
+    name: 'BytePlus',
+    url: 'https://api.vikingdb.ap-southeast-1.bytepluses.com/openviking',
+    consoleUrl: 'https://console.byteplus.com/vikingdb/openviking/region:openviking+ap-southeast-1',
+    hostSuffix: '.bytepluses.com',
+  }),
+]);
+
+// The service offered first in the language of this run.
+export function defaultHostedOV() {
+  const id = t('volcengine', 'byteplus');
+  return HOSTED_OV_SERVICES.find((service) => service.id === id);
+}
 
 export const savedOVConfigPath = (homeDir = os.homedir()) => path.join(homeDir, '.ov-superagent', 'ov-connection.json');
 
-// Whether an address is Volcengine's hosted service, in any region, however
-// it was reached (the hosted row, a typed address, a file or the OV CLI's
-// config). Its users are made in its console: its admin API refuses even an
+// The hosted service an address belongs to, in any region, however it was
+// reached (the hosted row, a typed address, a file or the OV CLI's config), or
+// null. Its users are made in its console: its admin API refuses even an
 // administrator's key, so setup cannot make one there.
-export function isHostedOV(url) {
+export function hostedOV(url) {
   try {
-    return new URL(url).hostname.toLowerCase().endsWith('.volces.com');
+    const { hostname } = new URL(url);
+    return HOSTED_OV_SERVICES.find(({ hostSuffix }) => hostname.endsWith(hostSuffix)) ?? null;
   } catch {
-    return false;
+    return null;
   }
+}
+
+export function isHostedOV(url) {
+  return hostedOV(url) !== null;
 }
 
 // Whether setup can make the instance a user of its own with this key: an

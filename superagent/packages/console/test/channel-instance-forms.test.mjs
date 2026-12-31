@@ -766,7 +766,7 @@ test('concurrent new-instance creation rejects overlapping starts with busy and 
   assert.equal(fs.readdirSync(ctx.superagentHome).some((f) => f.startsWith('.staging-')), false);
 });
 
-test('new-instance OV check: the hosted service offers no user creation and says how to make one in its console; a refused creation is reported', async (t) => {
+test('new-instance OV check: a hosted service offers no user creation and says how to make one in its console; a refused creation is reported', async (t) => {
   const ctx = makeTempEnv(t);
   writeTestManifest(ctx);
   const jobs = createFakeJobs();
@@ -792,12 +792,19 @@ test('new-instance OV check: the hosted service offers no user creation and says
   });
   const pre = await creator.preflight({ writable: true });
 
-  const hosted = await creator.checkOv({ mode: 'hosted', apiKey: 'owner-key', instanceId: 'work' });
-  assert.deepEqual(hosted.identityChoices, [{ mode: 'key', user: 'alice', admin: true }]);
-  assert.equal(hosted.hostedUserHint, true);
-  const assistant = await creator.checkOv({ mode: 'hosted', apiKey: 'assistant-key', instanceId: 'work' });
+  assert.deepEqual(pre.hostedOvServices.map(({ id }) => id), ['volcengine', 'byteplus']);
+  await assert.rejects(() => creator.checkOv({ mode: 'hosted', apiKey: 'owner-key', instanceId: 'work' }), (e) => e.status === 400 && e.code === 'invalid_body');
+
+  const hosted = await creator.checkOv({ mode: 'hosted', provider: 'volcengine', apiKey: 'owner-key', instanceId: 'work' });
+  for (const { id, url } of pre.hostedOvServices) {
+    const checked = await creator.checkOv({ mode: 'hosted', provider: id, apiKey: 'owner-key', instanceId: 'work' });
+    assert.equal(checked.url, url);
+    assert.deepEqual(checked.identityChoices, [{ mode: 'key', user: 'alice', admin: true }]);
+    assert.equal(checked.hostedUserHint, id, 'names the console that makes the user');
+  }
+  const assistant = await creator.checkOv({ mode: 'hosted', provider: 'byteplus', apiKey: 'assistant-key', instanceId: 'work' });
   assert.deepEqual(assistant.identityChoices, [{ mode: 'key', user: 'alice-assistant', admin: false }]);
-  assert.equal(assistant.hostedUserHint, false, 'a key of its own needs no advice');
+  assert.equal(assistant.hostedUserHint, null, 'a key of its own needs no advice');
 
   const payload = (ovToken) => ({
     revision: pre.revision, id: 'work', displayName: 'Work', workspace: path.join(ctx.home, 'superagent-workspace', 'work'),
@@ -810,7 +817,7 @@ test('new-instance OV check: the hosted service offers no user creation and says
   // A self-hosted administrator key may still be refused: reported, nothing left behind.
   const own = await creator.checkOv({ mode: 'manual', url: 'https://ov.example', apiKey: 'admin-key', instanceId: 'work' });
   assert.equal(own.identityChoices[0].mode, 'register');
-  assert.equal(own.hostedUserHint, false);
+  assert.equal(own.hostedUserHint, null);
   await assert.rejects(() => creator.startCreateFlow(payload(own.ovToken)),
     (e) => e.status === 502 && e.code === 'ov_register_failed' && /HTTP 403/.test(e.details?.message));
   assert.deepEqual(posts, ['https://ov.example/api/v1/admin/accounts/acct/users']);

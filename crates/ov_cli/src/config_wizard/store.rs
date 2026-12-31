@@ -4,6 +4,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use clap::ValueEnum;
 use serde_json::Value;
 use url::Url;
 
@@ -16,6 +17,22 @@ use crate::{
 pub const OPENVIKING_SERVICE_URL: &str = "https://api.vikingdb.cn-beijing.volces.com/openviking";
 
 pub(super) const BYTEPLUS_SERVICE_URL: &str = "https://api.vikingdb.ap-southeast-1.bytepluses.com/openviking";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+#[value(rename_all = "lower")]
+pub(crate) enum ManagedProvider {
+    Volcengine,
+    BytePlus,
+}
+
+impl ManagedProvider {
+    pub(crate) fn service_url(self) -> &'static str {
+        match self {
+            Self::Volcengine => OPENVIKING_SERVICE_URL,
+            Self::BytePlus => BYTEPLUS_SERVICE_URL,
+        }
+    }
+}
 
 fn managed_service_url(url: &str) -> Option<&str> {
     match url.trim_end_matches('/') {

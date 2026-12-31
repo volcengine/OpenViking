@@ -16,6 +16,7 @@ import {
   waitFor,
   within,
 } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import * as React from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
@@ -235,6 +236,27 @@ it('preserves a saved hosted proxy address when editing its name', () => {
     name: 'Renamed',
   })
   expect(verify).not.toHaveBeenCalled()
+})
+
+it('fills in the BytePlus address when the service type is changed to BytePlus', async () => {
+  const profile = hosted('cloud', 'team', 'alice')
+  connectionState.profiles = [profile]
+  render(React.createElement(ConnectionProfilesList, { editorId: profile.id }))
+  const user = userEvent.setup()
+  await user.click(screen.getByRole('combobox'))
+  await user.click(
+    await screen.findByRole('option', { name: 'providers.byteplus' }),
+  )
+  const address = screen.getByLabelText<HTMLInputElement>(
+    'profiles.fields.baseUrl',
+  )
+  expect(address.value).toBe(
+    'https://api.vikingdb.ap-southeast-1.bytepluses.com/openviking',
+  )
+  expect(address.readOnly).toBe(true)
+  expect(
+    screen.getByLabelText<HTMLInputElement>('profiles.fields.apiKey').value,
+  ).toBe('')
 })
 
 function selectDirectoryUser() {

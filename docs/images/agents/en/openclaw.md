@@ -45,7 +45,7 @@
 
      Status: Configured
      mode:      remote
-     baseUrl:   `https://api.vikingdb.cn-beijing.volces.com/openviking`
+     baseUrl:   `{{OPENVIKING_BASE_URL}}`
      apiKey:    set
      peer_role: none
      accountId: not set

@@ -10,6 +10,7 @@ const WEBSITE_ORIGINS = new Set([
   'https://openviking.ai', 'https://www.openviking.ai',
   'https://openviking.net', 'https://www.openviking.net'
 ])
+const CONSOLE_ORIGINS = new Set(['https://console.volcengine.com', 'https://console.byteplus.com'])
 
 export function readUtm(href: string): Utm | undefined {
   try {
@@ -55,7 +56,7 @@ function isConversionTarget(url: URL): boolean {
   if (url.origin === 'https://www.volcengine.com') {
     return /^\/product\/openviking-service\/?$/.test(url.pathname)
   }
-  if (url.origin === 'https://console.volcengine.com') {
+  if (CONSOLE_ORIGINS.has(url.origin)) {
     return /^\/vikingdb\/openviking(?:\/|$)/.test(url.pathname)
   }
   return WEBSITE_ORIGINS.has(url.origin) && /^\/(?:enterprise\/?|byteplus\/?)?$/.test(url.pathname)

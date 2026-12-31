@@ -61,7 +61,7 @@ Complete one path below, then continue to [Connect the CLI](#connect-the-cli).
 
 ### BytePlus Managed Service
 
-Have your BytePlus OpenViking instance API key ready (see [Cloud Providers Guide](../operate/deployment/cloud-providers.md)) and an agent capable of running terminal commands.
+Create an instance and get its API key in the [BytePlus OpenViking console](https://console.byteplus.com/vikingdb/openviking/region:openviking+ap-southeast-1) (see the [Cloud Providers Guide](../operate/deployment/cloud-providers.md#byteplus)), and have an agent that can run terminal commands ready.
 
 ### Local Service
 

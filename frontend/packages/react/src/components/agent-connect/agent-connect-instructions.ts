@@ -9,6 +9,9 @@ import { getInstallerCommand } from './agent-connect-installer.js';
 
 export const DEFAULT_BASE_URL =
   'https://api.vikingdb.cn-beijing.volces.com/openviking';
+export const BYTEPLUS_BASE_URL =
+  'https://api.vikingdb.ap-southeast-1.bytepluses.com/openviking';
+const MANAGED_BASE_URLS = [DEFAULT_BASE_URL, BYTEPLUS_BASE_URL];
 
 /** 使用回调替换，密钥中的 $& 等字符也保持原值；不递归替换注入值。 */
 export function getAgentConnectInstructions(
@@ -58,7 +61,8 @@ export function getAgentConnectInstructions(
   }
   const guide = content.guides.find((item) => item.id === guideId);
   let template = guide?.markdown ?? content.markdown;
-  if (id === 'hermes' && baseUrl.replace(/\/+$/, '') !== DEFAULT_BASE_URL) {
+  const pathBaseUrl = baseUrl.replace(/\/+$/, '');
+  if (id === 'hermes' && !MANAGED_BASE_URLS.includes(pathBaseUrl)) {
     // 自定义连接不要求开通云服务；保留后续 profile 与插件操作步骤。
     template = template.replace(
       /^[\s\S]*?(?=^## )/m,
@@ -85,7 +89,6 @@ export function getAgentConnectInstructions(
     template +=
       '\n\nBase URL: {{OPENVIKING_BASE_URL}}\n\nAPI Key:\n\n{{OPENVIKING_API_KEY_BLOCK}}';
   }
-  const pathBaseUrl = baseUrl.replace(/\/+$/, '');
   // 只解析占位符；真实密钥不参与 Markdown 或 HTML 解析。
   let keyToken = 'OV_API_KEY_TOKEN';
   while (

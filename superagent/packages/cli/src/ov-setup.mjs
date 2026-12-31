@@ -9,8 +9,8 @@ import { isLocalSoul } from '../../daemon/src/conversation-policy.mjs';
 import { OVConnection, readOVConfig } from '../../daemon/src/ov-connection.mjs';
 import { availableInstanceOvConfig } from './manifest.mjs';
 import {
-  HOSTED_OV_CONSOLE_URL, HOSTED_OV_URL, LOCAL_OV_URL, PEER_FIELDS, canRegisterUser, detectOpenViking, instanceOvConfig, instanceUserName,
-  isHostedOV, requestNamesUser, savedOVConfigPath, writeInstanceOvConfig,
+  HOSTED_OV_SERVICES, LOCAL_OV_URL, PEER_FIELDS, canRegisterUser, defaultHostedOV, detectOpenViking, hostedOV, instanceOvConfig,
+  instanceUserName, isHostedOV, requestNamesUser, savedOVConfigPath, writeInstanceOvConfig,
 } from './ov.mjs';
 import { GoBack, PromptAborted } from './prompt.mjs';
 import { t } from './i18n.mjs';
@@ -163,16 +163,20 @@ async function manualConfig(prompter, previous = {}) {
   return config;
 }
 
-// The hosted service has one address and takes identity from the key alone.
+// Each hosted service has one address and takes identity from the key alone.
 async function hostedConfig(prompter, previous = {}) {
-  const config = previous.url === HOSTED_OV_URL ? { ...previous } : { url: HOSTED_OV_URL };
+  const service = await prompter.select(t('云服务商', 'Cloud provider'), HOSTED_OV_SERVICES.map((value) => ({
+    label: value.name, hint: value.id === 'volcengine' ? t('低至 0.01 元/小时', 'from ¥0.01/hour') : '', value,
+  })), { initial: HOSTED_OV_SERVICES.indexOf(hostedOV(previous.url) ?? defaultHostedOV()) });
+  const config = previous.url === service.url ? { ...previous } : { url: service.url };
   for (const key of ['api_key', 'account', 'user', 'agent']) delete config[key];
-  const keep = previous.url === HOSTED_OV_URL && previous.api_key
+  const keep = previous.url === service.url && previous.api_key
     && await prompter.select(t('API Key', 'API key'), [
       { label: t('保留已配置的密钥', 'Keep the configured key'), value: true },
       { label: t('输入 API Key', 'Enter an API key'), value: false },
     ]);
   if (!keep) {
+    prompter.info(t(`${service.name} OpenViking 控制台：${service.consoleUrl}`, `OpenViking console on ${service.name}: ${service.consoleUrl}`));
     prompter.info(t('想让助手的记忆和你自己的分开：先在 OpenViking 控制台 → 用户管理 给助手新建一个用户，这里填它的 API Key。',
       'To keep the assistant’s memory apart from yours, first create a user for it in the OpenViking console → User management, and enter that user’s API key here.'));
   }
@@ -182,13 +186,14 @@ async function hostedConfig(prompter, previous = {}) {
   return config;
 }
 
-// The hosted service makes users only in its console. The owner who wants the
+// A hosted service makes users only in its console. The owner who wants the
 // assistant apart is told how, and the connection is tried again with the key
 // of the user made there, everything else about it kept.
 async function hostedUserKey(prompter, config) {
-  prompter.info(t('火山版不能在 setup 里新建用户，请先在控制台建好：', 'Volcengine’s service cannot create users from setup; create one in its console first:'));
+  const { name, consoleUrl } = hostedOV(config.url);
+  prompter.info(t(`${name} OpenViking 托管服务不能在 setup 里新建用户，请先在控制台建好：`, `${name}’s service cannot create users from setup; create one in its console first:`));
   for (const line of [
-    t(`1. 打开 ${HOSTED_OV_CONSOLE_URL}`, `1. Open ${HOSTED_OV_CONSOLE_URL}`),
+    t(`1. 打开 ${consoleUrl}`, `1. Open ${consoleUrl}`),
     t('2. 用户管理 → 新建用户，给助手用', '2. User management → create a user for the assistant'),
     t('3. 复制这个用户的 API Key，粘贴到下面', '3. Copy that user’s API key and paste it below'),
   ]) prompter.write(`    ${line}\n`);
@@ -236,14 +241,15 @@ function holderOf(taken, { url, apiKey, user }) {
 // another instance or the owner's CLI logs in with would share that memory,
 // which only the owner can choose; an administrator's key can instead create a
 // user of the instance's own, the administrator's key itself not kept. On the
-// hosted service, which makes users only in its console, an administrator's
+// hosted services, which make users only in their console, an administrator's
 // key is the owner's own: the owner is told how to make the assistant a user
 // there instead ('console'). Null goes back to the connection menu.
 async function chooseIdentity(prompter, { result, config, taken, instanceId }) {
   if (requestNamesUser(result.authMode, config)) return { mode: 'instance' };
   const holder = holderOf(taken, { url: result.url || config.url, apiKey: config.api_key, user: result.user });
   const canRegister = canRegisterUser(result, config);
-  const inConsole = isHostedOV(result.url || config.url) && (result.role === 'admin' || Boolean(holder));
+  const service = hostedOV(result.url || config.url);
+  const inConsole = Boolean(service) && (result.role === 'admin' || Boolean(holder));
   if (!holder && !canRegister && !inConsole) return { mode: 'key' };
   const user = result.user ?? t('这把 Key 的用户', 'the key’s user');
   const created = instanceUserName(result.user, instanceId || UNNAMED());
@@ -262,7 +268,7 @@ async function chooseIdentity(prompter, { result, config, taken, instanceId }) {
         value: 'key' },
     ...(inConsole ? [{
       label: t('给助手单独建一个用户', 'Give the assistant a user of its own'),
-      hint: t('火山版需先在控制台建好，再填它的 API Key', 'On Volcengine, create it in the console first, then enter its API key'),
+      hint: t(`需先在 OpenViking 控制台（${service.name}）建好，再填它的 API Key`, `On ${service.name}, create it in the console first, then enter its API key`),
       value: 'console',
     }] : []),
     { label: t('换一个连接或 Key', 'Choose another connection or key'), value: 'back' },
@@ -298,8 +304,9 @@ export async function configureOpenViking({
     const rows = { manual: candidates.length, hosted: candidates.length + 1, file: candidates.length + 2 };
     const before = rows[previous?.via] ?? candidates.findIndex(({ label }) => label === previous?.via);
     const ready = candidates.findIndex(({ usable }) => usable);
-    // Where to get the hosted service, unless this machine is on it already.
-    const onHosted = [draft?.url, ...candidates.map(({ url }) => url)].includes(HOSTED_OV_URL);
+    // Where to get a hosted service, unless this machine is on one already.
+    const onHosted = [draft?.url, ...candidates.map(({ url }) => url)].some(isHostedOV);
+    const suggested = defaultHostedOV();
     const choice = again ? 'again' : await prompter.select(t('选择 OpenViking 连接', 'Choose an OpenViking connection'), [
       ...candidates.map((candidate) => ({ label: candidate.label,
         hint: describe(candidate, { preferredConfigPath, instanceId, taken }), value: candidate })),
@@ -307,8 +314,8 @@ export async function configureOpenViking({
       // this is the one elsewhere (another port or machine).
       { label: t('手动填写／修改地址和凭据', 'Enter or edit the address and credentials'),
         hint: t('装过开源版 OpenViking：填它的地址和端口', 'Installed the open-source OpenViking? Enter its address and port'), value: 'manual' },
-      { label: t('火山引擎 OpenViking 托管服务', 'OpenViking Service on Volcengine'),
-        hint: t('推荐 · 接入简单 · 低至 0.01 元/小时', 'Recommended · easy setup · from ¥0.01/hour'), value: 'hosted' },
+      { label: t('OpenViking 托管服务', 'OpenViking Managed Service'),
+        hint: t('推荐 · 接入简单 · 火山引擎或 BytePlus', 'Recommended · easy setup · Volcengine or BytePlus'), value: 'hosted' },
       { label: t('指定 OV 配置文件', 'Choose an OV configuration file'), value: 'file' },
       { label: t('重新检测', 'Detect again'), value: 'retry' },
       { label: leaveTo ?? t('退出', 'Exit'), value: 'exit' },
@@ -316,7 +323,7 @@ export async function configureOpenViking({
       back: canGoBack,
       // Nothing usable found: the recommended hosted service is where the cursor starts.
       initial: [before, ready].find((index) => index >= 0) ?? rows.hosted,
-      footer: onHosted ? '' : t(`开通 OpenViking 火山版：${HOSTED_OV_CONSOLE_URL}`, `Get OpenViking on Volcengine: ${HOSTED_OV_CONSOLE_URL}`),
+      footer: onHosted ? '' : t(`在${suggested.name}开通 OpenViking：${suggested.consoleUrl}`, `Get OpenViking on ${suggested.name}: ${suggested.consoleUrl}`),
     });
     if (choice === 'exit') throw leaveTo ? new GoBack() : new PromptAborted();
     if (choice === 'retry') { candidates = await discoverOpenViking(options); continue; }
@@ -358,7 +365,7 @@ export async function configureOpenViking({
       if (!identity) continue;
       if (identity.mode === 'console') {
         // Back in the menu, the row that offers this key again.
-        again = { config: await hostedUserKey(prompter, config), via: config.url === HOSTED_OV_URL ? 'hosted' : 'manual' };
+        again = { config: await hostedUserKey(prompter, config), via: config.url === hostedOV(config.url).url ? 'hosted' : 'manual' };
         continue;
       }
       return { ...result, configPath, config: keyIdentity(structuredClone(config), result), via, identity };

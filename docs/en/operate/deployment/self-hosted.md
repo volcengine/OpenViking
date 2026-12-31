@@ -11,7 +11,7 @@ If you already have a service URL and API key, start with [CLI Setup](../../gett
 | Goal | Option | Start Here |
 | --- | --- | --- |
 | Local trial | Python / CLI | [Quickstart](../../getting-started/quickstart.md) |
-| Managed cloud | [Volcengine OpenViking](https://www.volcengine.com/product/openviking-service?utm_source=opensource_docs&utm_medium=referral&utm_campaign=guides_00-overview) / [BytePlus](cloud-providers.md) | [Quickstart](../../getting-started/quickstart.md#set-up-the-service) → [CLI Setup](../../getting-started/cli.md) |
+| Managed cloud | [Volcengine OpenViking](https://www.volcengine.com/product/openviking-service?utm_source=opensource_docs&utm_medium=referral&utm_campaign=guides_00-overview) / [BytePlus](cloud-providers.md#byteplus) | [Quickstart](../../getting-started/quickstart.md#set-up-the-service) → [CLI Setup](../../getting-started/cli.md) |
 | Self-hosted team server | Python, systemd, Docker, or open-source Helm | This page → [Authentication](../security/authentication.md) → [Encryption & Proxy](../security/encryption-and-proxy.md) |
 | Enterprise private delivery | Kubernetes + Operator + `ovadmin` | [Enterprise Private Deployment](private-deployment.md) |
 

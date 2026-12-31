@@ -13,7 +13,7 @@ Prerequisites: Node.js 18+ (22+ on Windows), and Qoder CLI with `qodercli` on `P
 For a managed connection, select **OpenViking Managed Service**, then:
 
 - **Volcengine:** enter your service API key. The installer supplies the URL.
-- **BytePlus:** enter your API key. See [BytePlus setup](../operate/deployment/cloud-providers.md).
+- **BytePlus:** enter your API key. See [BytePlus setup](../operate/deployment/cloud-providers.md#byteplus).
 
 Older installers use **Custom URL** for BytePlus.
 

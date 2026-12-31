@@ -1,5 +1,8 @@
 import type { ServiceSelection } from '#/shared/lib/studio-service'
-import { resolveConfiguredServiceProvider } from '#/shared/lib/studio-service'
+import {
+  isHostedProvider,
+  resolveConfiguredServiceProvider,
+} from '#/shared/lib/studio-service'
 
 export type ApiKeyAuth = 'header' | 'bearer'
 
@@ -7,7 +10,7 @@ export function resolveApiKeyAuth(
   baseUrl: string,
   selection: ServiceSelection = 'auto',
 ): ApiKeyAuth {
-  return resolveConfiguredServiceProvider(baseUrl, selection) === 'volcengine'
+  return isHostedProvider(resolveConfiguredServiceProvider(baseUrl, selection))
     ? 'bearer'
     : 'header'
 }
