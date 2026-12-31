@@ -554,3 +554,21 @@ class TestGitignoreHandling:
         assert "keep.txt" in rel_paths
         assert "generated/skip.txt" not in rel_paths
         assert any("generated (gitignore)" in s for s in result.skipped)
+
+    def test_nested_directory_pattern_matches_at_any_depth(self, tmp_path: Path, registry: ParserRegistry) -> None:
+        # `build/` in src/.gitignore is a directory pattern, not anchored:
+        # git ignores src/build and src/sub/build alike.
+        (tmp_path / "src").mkdir()
+        (tmp_path / "src" / ".gitignore").write_text("build/\n", encoding="utf-8")
+        (tmp_path / "src" / "build").mkdir()
+        (tmp_path / "src" / "build" / "a.txt").write_text("no", encoding="utf-8")
+        (tmp_path / "src" / "sub" / "build").mkdir(parents=True)
+        (tmp_path / "src" / "sub" / "build" / "b.txt").write_text("no", encoding="utf-8")
+        (tmp_path / "src" / "keep.txt").write_text("ok", encoding="utf-8")
+
+        result = scan_directory(tmp_path, registry=registry, strict=False)
+        rel_paths = [f.rel_path for f in result.processable + result.unsupported]
+
+        assert "src/keep.txt" in rel_paths
+        assert "src/build/a.txt" not in rel_paths
+        assert "src/sub/build/b.txt" not in rel_paths
