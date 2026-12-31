@@ -167,22 +167,10 @@ const ROLE_PRESETS = Object.freeze(['colleague', 'qa']);
 // bot's; `bot` has no user access, only what is shared with the app and the
 // chats the bot has joined.
 const LARK_MESSAGE_ACCESS = Object.freeze(['owner', 'bot']);
-// agents[].privacyConsent: what the owner agreed to at setup, after reading
-// what each capability exposes. `version` is the format of this record; nobody
-// is asked again because of it. `capabilities` are the ones switched on, from PRIVACY_CAPABILITIES. An instance without it
-// predates the question and keeps the behaviour it always had.
-const PRIVACY_CONSENT_VERSION = 1;
-const PRIVACY_CAPABILITIES = Object.freeze([
-  // Search and read chat history with the owner's identity (search_messages,
-  // as: "user"); off, reads stay in the chats the bot has joined.
-  'ownerMessages',
-  // Read and search documents, wiki and Base with the owner's identity.
-  'ownerDocs',
-  // Read the owner's calendar and look people up as the owner.
-  'ownerCalendar',
-  // Give a group read access to a document when posting its link there.
-  'linkAutoGrant',
-]);
+// TODO(2027-03-31): Remove no later than this date. Setup used to save the
+// answer by part, as agents[].privacyConsent.capabilities. One without all of
+// these is `bot`: an answer is never widened without asking.
+const PRIVACY_PARTS = Object.freeze(['ownerMessages', 'ownerDocs', 'ownerCalendar']);
 
 // agents[].soulUri: where the instance's soul is kept (a viking:// address or an
 // absolute local file path). Setup pins it for each instance; manifests made
@@ -573,7 +561,7 @@ function parseAgent(value, index, ignored) {
   if (value.meetingNotes && value.larkMessageAccess === 'bot') {
     throw new Error(`${label}.meetingNotes needs the owner's user access, which larkMessageAccess bot does not have`);
   }
-  const privacyConsent = manifestPrivacyConsent(value.privacyConsent, `${label}.privacyConsent`, ignored);
+  const larkMessageAccess = connectors.includes('lark') ? larkAccess(value) : null;
   const localJudge = value.listenJudgeRuntime;
   if (value.listenJudge != null && localJudge != null) throw new Error('Ambiguous listen judge source');
   const listenJudge = localJudge != null ? parseRuntimeJudge(localJudge)
@@ -609,7 +597,7 @@ function parseAgent(value, index, ignored) {
     connectors: Object.freeze(connectors),
     externalConnectors: Object.freeze(externalConnectors),
     profile: connectors.includes('lark') ? manifestString(value.profile, `${label}.profile`) : null,
-    larkMessageAccess: connectors.includes('lark') ? value.larkMessageAccess ?? 'owner' : null,
+    larkMessageAccess,
     larkOwnerOpenId: connectors.includes('lark') ? value.larkOwnerOpenId ?? null : null,
     larkVoiceExactDuration: connectors.includes('lark') ? value.larkVoiceExactDuration ?? false : null,
     larkVoiceFileFallback: connectors.includes('lark') ? value.larkVoiceFileFallback ?? false : null,
@@ -642,10 +630,9 @@ function parseAgent(value, index, ignored) {
     dshHomeMode,
     dshSkillRoots: Object.freeze([...dshSkillRoots]),
     dwsAuthMode,
-    meetingNotes: value.meetingNotes ?? false,
+    meetingNotes: Boolean(value.meetingNotes) && larkMessageAccess === 'owner',
     emailAccounts: Object.freeze(emailAccounts),
     channelNames: Object.freeze(channelNames),
-    privacyConsent,
     listenJudge,
   });
 }
@@ -705,22 +692,12 @@ function manifestListenJudge(value, label, ignored) {
   });
 }
 
-function manifestPrivacyConsent(value, label, ignored) {
-  if (value === undefined || value === null) return null;
-  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error(`${label} must be an object`);
-  ignoreUnknownFields(value, ['version', 'acceptedAt', 'capabilities'], `${label}.`, ignored);
-  if (!Number.isInteger(value.version) || value.version < 1) throw new Error(`${label}.version must be a positive integer`);
-  if (typeof value.acceptedAt !== 'string' || Number.isNaN(Date.parse(value.acceptedAt))) {
-    throw new Error(`${label}.acceptedAt must be an ISO date`);
-  }
-  if (!Array.isArray(value.capabilities)
-    || value.capabilities.some((entry) => !PRIVACY_CAPABILITIES.includes(entry))
-    || new Set(value.capabilities).size !== value.capabilities.length) {
-    throw new Error(`${label}.capabilities must contain unique values from ${PRIVACY_CAPABILITIES.join(', ')}`);
-  }
-  return Object.freeze({ version: value.version, acceptedAt: value.acceptedAt, capabilities: Object.freeze([...value.capabilities]) });
+// Whether the owner lets the instance act as them, from its manifest entry.
+function larkAccess(agent) {
+  const parts = agent.privacyConsent?.capabilities;
+  if (Array.isArray(parts) && PRIVACY_PARTS.some((part) => !parts.includes(part))) return 'bot';
+  return agent.larkMessageAccess ?? 'owner';
 }
-
 
 function manifestEmailAccounts(value, label, ignored) {
   if (value === undefined || value === null) return [];
@@ -975,9 +952,6 @@ function applyDeploymentAgentEnv(env, deployment, requestedId) {
   env.OV_SUPERAGENT_TASK_WORKER_CHOICE = agent.taskWorkerChoice ? 'true' : 'false';
   env.OV_SUPERAGENT_TASK_PROGRESS_ENABLED = agent.taskProgress ? 'true' : 'false';
   env.OV_SUPERAGENT_MEETING_NOTES = agent.meetingNotes ? 'true' : 'false';
-  // Set or removed, so another instance's consent never leaks in.
-  if (agent.privacyConsent) env.OV_SUPERAGENT_PRIVACY_CONSENT_JSON = JSON.stringify(agent.privacyConsent.capabilities);
-  else delete env.OV_SUPERAGENT_PRIVACY_CONSENT_JSON;
   if (agent.dshVersion) {
     env.DSH_BIN = managedDshBin(agent.dshVersion, env);
     env.OV_SUPERAGENT_DSH_VERSION = agent.dshVersion;
@@ -1020,8 +994,7 @@ module.exports = {
   LISTEN_JUDGE_APIS,
   parseRuntimeJudge,
   LISTEN_JUDGE_KEY_ENV,
-  PRIVACY_CAPABILITIES,
-  PRIVACY_CONSENT_VERSION,
+  larkAccess,
   RESERVED_INSTANCE_IDS,
   ROLE_PRESETS,
   SCHEDULERS,

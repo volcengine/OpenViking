@@ -1,8 +1,6 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
-import fs from 'node:fs';
-import path from 'node:path';
 import { registerApp } from '@larksuiteoapi/node-sdk';
 import { MEETING_EVENT_TYPES } from '../../daemon/src/meeting/events.mjs';
 
@@ -188,62 +186,32 @@ export function missingScopes(scopes, granted) {
   };
 }
 
+// Scopes Feishu/Lark is known not to offer: its console takes them for unknown
+// or disabled, whatever the app. They are asked for all the same, should that
+// change, but nobody is told they are missing.
+const NOT_OFFERED = Object.freeze(['docs:secure_label:write_only', 'mail:user_mailbox.mail_contact:write', 'mail:user_mailbox:readonly']);
+
 // What the app lacks of the request: scopes per token type, the events
 // (null when the online version could not be read) and the card callback,
 // which counts only on the long connection.
 export function missingConfig(scopes, inspected) {
   const { type, items } = inspected.callbacks;
+  const { tenant, user } = missingScopes(scopes, inspected.granted);
+  const offered = (scope) => !NOT_OFFERED.includes(scope);
   return {
-    scopes: missingScopes(scopes, inspected.granted),
+    scopes: { tenant: tenant.filter(offered), user: user.filter(offered) },
     events: inspected.events ? EVENTS.filter((event) => !inspected.events.includes(event)) : null,
     callbacks: CALLBACKS.filter((callback) => type !== 'websocket' || !items.includes(callback)),
   };
 }
 
-export const lackCount = (missing) => missing.scopes.tenant.length + missing.scopes.user.length + (missing.events?.length ?? 0) + missing.callbacks.length;
-
 export function lacksAny(missing) {
-  return lackCount(missing) > 0;
+  return missing.scopes.tenant.length + missing.scopes.user.length + (missing.events?.length ?? 0) + missing.callbacks.length > 0;
 }
 
 // Whether the bot gets no messages until an administrator approves its version.
 export function awaitsApproval(inspected, missing) {
   return !inspected.online || (inspected.pendingReview && Boolean(missing.events?.includes(MESSAGE_EVENT)));
-}
-
-// What the app's last confirmed page asked for, or what setup checked an app typed
-// in for, is kept beside the instance, and what it lacks of that is no longer
-// reported as something to complete: it was said once. A
-// permission can be missing for two reasons, and asking again helps with
-// neither: the page leaves out, without a word, every scope the platform or the
-// organization's policy does not offer the app, and the owner may since have
-// taken one off in the developer console, as setup tells them they can. What a
-// version awaiting an administrator brings is there once it is approved. Events
-// and callbacks count only when the page did not bring them, and the message
-// event never does: every bot can have it, and is of no use without.
-const askedFile = (dataDir) => path.join(dataDir, 'lark-app.json');
-
-// `missing` (missingConfig): what the app lacked then.
-export function saveAsked(dataDir, { appId, scopes, missing }) {
-  fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
-  const asked = { scopes, events: missing.events?.filter((event) => event !== MESSAGE_EVENT) ?? null, callbacks: missing.callbacks };
-  fs.writeFileSync(askedFile(dataDir), `${JSON.stringify({ appId, asked }, null, 2)}\n`, { mode: 0o600 });
-}
-
-// `missing` (missingConfig) without what the app was asked for before.
-export function withoutAsked(missing, { dataDir, appId }) {
-  let known = null;
-  try {
-    const saved = JSON.parse(fs.readFileSync(askedFile(dataDir), 'utf8'));
-    if (saved.appId === appId) known = saved.asked;
-  } catch { /* None kept. */ }
-  if (!known) return missing;
-  const left = (items, gone) => items && items.filter((item) => !gone?.includes(item));
-  return {
-    scopes: { tenant: left(missing.scopes.tenant, known.scopes?.tenant), user: left(missing.scopes.user, known.scopes?.user) },
-    events: left(missing.events, known.events),
-    callbacks: left(missing.callbacks, known.callbacks),
-  };
 }
 
 // The user scopes to ask the owner for: those the app has, when it has any.

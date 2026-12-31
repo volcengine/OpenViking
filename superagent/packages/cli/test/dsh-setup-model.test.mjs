@@ -129,7 +129,11 @@ function harness(t, { runtimes, detectDsh, script = [], answers = [], onAsk = ()
     connect: {
       qq: async ({ plan }) => { calls.push(['qq', plan.dataDir]); },
       telegram: async ({ plan }) => { calls.push(['telegram', plan.dataDir]); },
-      lark: async ({ plan, profile }) => { calls.push(['lark', plan.id, profile]); return { profile, ownerOpenId: 'ou_owner' }; },
+      lark: async ({ plan, profile: own, resolveProfile }) => {
+        const profile = resolveProfile ? await resolveProfile(null, []) : own;
+        calls.push(['lark', plan.id, profile]);
+        return { profile, ownerOpenId: 'ou_owner' };
+      },
       weixin: async ({ plan }) => { calls.push(['weixin', plan.dataDir]); },
       greet: async (message) => { calls.push(['greet', message.userId]); },
     },

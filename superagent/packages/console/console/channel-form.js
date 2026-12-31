@@ -371,7 +371,7 @@ export function createChannelForm({
   // What the consent says and the two answers, one of which an app typed in does
   // not have: only the owner's login ties it to them (cli/src/privacy-consent.mjs).
   function larkConsent() {
-    const { choices, typedChoices, ...notice } = catalog.consent[catalog.role === 'qa' ? 'qa' : 'any'][language];
+    const { choices, typedChoices, ...notice } = catalog.consent[language];
     return { ...notice, choices: formState.lark.source === 'manual' ? typedChoices : choices };
   }
 

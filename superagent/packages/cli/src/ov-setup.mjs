@@ -25,7 +25,8 @@ function address(value) {
   } catch { return t('地址未配置', 'no address configured'); }
 }
 
-function sourceConfig(detected) {
+// The connection `configureOpenViking` chose, or detection found.
+export function sourceConfig(detected) {
   return detected.config ?? (detected.configPath ? readOVConfig(detected.configPath) : { url: detected.url });
 }
 
@@ -37,7 +38,7 @@ const canonical = (value) => (Array.isArray(value) ? value.map(canonical)
 // Older OV releases let memory extraction update soul.md. An absent or
 // unfamiliar version cannot prove that behavior, so it never blocks setup or
 // produces a speculative warning.
-function hasLegacySoulExtraction(version) {
+export function hasLegacySoulExtraction(version) {
   if (typeof version !== 'string') return false;
   const match = version.trim().match(/^v?(\d+)\.(\d+)(?:\.(\d+))?/);
   if (!match) return false;
@@ -146,7 +147,7 @@ export async function knownInstances(detected, { fetchImpl = globalThis.fetch } 
 }
 
 // Who of `taken` already logs in as this identity on that server, if anyone.
-function holderOf(taken, { url, apiKey, user }) {
+export function holderOf(taken, { url, apiKey, user }) {
   return taken.find((other) => address(other.url) === address(url)
     && (Boolean(apiKey && other.apiKey === apiKey) || Boolean(user && other.user === user))) ?? null;
 }
@@ -413,12 +414,13 @@ export function saveOVConnection(detected, { env = process.env, homeDir = env.HO
 }
 
 // The instance's soul in OpenViking, read and written with the instance's own
-// identity (its ovConfig). A missing soul reads as empty; a release that
+// identity (its ovConfig), or read with a connection that has no file yet
+// (`config`). A missing soul reads as empty; a release that
 // refuses `replace` on a missing file (404) gets `create`. The write does not
 // wait for indexing: the file is readable at once, while a file at the user
 // root (viking://~/SOUL.md) makes OV summarize the whole root first, which
 // takes longer than the request timeout.
-export async function readOVSoul({ configPath, uri, fetchImpl = globalThis.fetch }) {
+export async function readOVSoul({ configPath, config = null, uri, fetchImpl = globalThis.fetch }) {
   if (isLocalSoul(uri)) {
     try {
       return fs.readFileSync(uri, 'utf8');
@@ -427,7 +429,7 @@ export async function readOVSoul({ configPath, uri, fetchImpl = globalThis.fetch
       throw error;
     }
   }
-  const connection = new OVConnection(readOVConfig(configPath), { fetch: fetchImpl });
+  const connection = new OVConnection(config ?? readOVConfig(configPath), { fetch: fetchImpl });
   try {
     const { result } = await connection.json(`/api/v1/content/read?uri=${encodeURIComponent(uri)}&offset=0&limit=-1&raw=true`);
     return String(result ?? '');

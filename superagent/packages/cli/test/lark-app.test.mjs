@@ -7,8 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import {
-  CALLBACKS, EVENTS, LarkCredentialsError, LarkPolicyError, MESSAGE_EVENT, grantedUserScopes, inspectApp, lacksAny, missingConfig, missingScopes, permissionsUrl, saveAsked,
-  scanApp, withoutAsked,
+  CALLBACKS, EVENTS, LarkCredentialsError, LarkPolicyError, MESSAGE_EVENT, grantedUserScopes, inspectApp, lacksAny, missingConfig, missingScopes, permissionsUrl, scanApp,
 } from '../src/lark-app.mjs';
 
 const SCOPES = { tenant: ['im:message:send_as_bot', 'im:message.group_msg'], user: ['search:message'] };
@@ -156,24 +155,10 @@ test('the owner is asked only for user scopes the app has, unless it has none of
   assert.deepEqual(grantedUserScopes(scopes, null), scopes.user, 'unread, every scope is asked for');
 });
 
-test('a permission the app was asked for is not reported as missing again, whether it never came or its owner took it off; a new one is', (t) => {
-  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'superagent-asked-'));
-  t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
-  const lacks = (tenant, user, events = [], callbacks = []) => ({ scopes: { tenant, user }, events, callbacks });
-  const known = { dataDir, appId: 'cli_a' };
-  const before = lacks(['im:message'], ['mail:send']);
-  assert.deepEqual(withoutAsked(before, known), before, 'nothing kept yet');
-
-  // The page brought all but the mail scope and two events.
-  saveAsked(dataDir, { appId: 'cli_a', scopes: { tenant: ['im:message', 'im:chat'], user: ['mail:send', 'docs:read'] },
-    missing: lacks([], ['mail:send'], [MESSAGE_EVENT, 'im.message.recalled_v1']) });
-  assert.equal(lacksAny(withoutAsked(lacks([], ['mail:send'], ['im.message.recalled_v1']), known)), false);
-  // Later its owner takes two off, and a release asks for one more.
-  assert.deepEqual(withoutAsked(lacks(['im:chat'], ['docs:read', 'mail:send', 'vc:new']), known).scopes, { tenant: [], user: ['vc:new'] });
-  // An event the page did bring is reported when it is gone, and the message event always.
-  assert.deepEqual(withoutAsked(lacks([], [], [MESSAGE_EVENT, 'im.message.recalled_v1', EVENTS.at(-1)]), known).events, [MESSAGE_EVENT, EVENTS.at(-1)]);
-  // Another app starts over.
-  assert.deepEqual(withoutAsked(before, { dataDir, appId: 'cli_b' }), before);
+test('a permission Feishu is known not to offer is asked for but never reported as missing', () => {
+  const inspected = { granted: [], events: EVENTS, callbacks: { type: 'websocket', items: CALLBACKS } };
+  const missing = missingConfig({ tenant: [], user: ['mail:user_mailbox:readonly', 'search:message'] }, inspected);
+  assert.deepEqual(missing.scopes, { tenant: [], user: ['search:message'] });
 });
 
 test('the permissions of an app are edited in the developer console of its own platform', () => {

@@ -4,8 +4,7 @@ how working with it goes, a piece of work running in the background while it
 keeps talking, then how to use it. The daemon adds it to the owner's lines in
 their direct chat, and to task reports that answer there, while onboarding is
 open: until onboarding_finish, or a day without a word from the owner. It never
-enters the system prompt. The line with {{CHAT_READING}} stays only where the
-owner could let it read their chats (not on a bot-only instance).
+enters the system prompt.
 {{RUNTIME_TIP}} is onboarding.mjs runtimeTip for this instance. The opening
 lines are also setup's hello (cli/src/setup.mjs greeting()): keep the two the
 same. -->
@@ -24,7 +23,6 @@ How the messages look: a list reads far better than a paragraph here. A message 
    - **有人@你**：在我所在的群里，有人@你的消息我也会帮你看：能答的我先答，要你拿主意的私下跟你说。
    - **交活给我**：像刚才这样直接说；要花时间的活我在后台做，做完来找你，/tasks 看进度。
    - **命令**：/help 看所有命令。
-   - **更了解你**：想让我读你的聊天记录、主动了解你在忙什么，可以在 ovsa setup 的「其他设置 → 隐私授权」里打开「以你的身份读聊天记录」。{{CHAT_READING}}
    Then call `onboarding_finish` with their latest line as `decision_id`.
 
 When they move on to something else before step 4, handle that as usual: the demonstration still ends with step 4 when its report comes back. When they say they do not want it, call `onboarding_finish` with their line as `decision_id`. After a day without a word from them the daemon ends onboarding itself.

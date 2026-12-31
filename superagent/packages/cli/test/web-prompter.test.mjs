@@ -12,7 +12,6 @@ import { showPage, showScan } from '../src/qr.mjs';
 import { foundRuntimes } from '../src/runtimes.mjs';
 import { setupCommand } from '../src/setup.mjs';
 import { WebPrompter } from '../src/web-prompter.mjs';
-import { PRIVACY_CONSENT_VERSION } from '../src/privacy-consent.mjs';
 
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 
@@ -219,8 +218,8 @@ test('a first instance through the web prompter: the CLI flow asks, the page ans
   assert.equal(code, 0);
   assert.deepEqual(seen, ['在哪里和它聊天', '同意它用你的身份读写飞书吗']);
   const manifest = JSON.parse(fs.readFileSync(path.join(home, '.ov-superagent', 'config.json'), 'utf8'));
-  assert.deepEqual([manifest.agents[0].id, manifest.agents[0].displayName, manifest.agents[0].connectors, manifest.agents[0].privacyConsent.version],
-    ['xiaowei', '小维', ['lark'], PRIVACY_CONSENT_VERSION]);
+  assert.deepEqual([manifest.agents[0].id, manifest.agents[0].displayName, manifest.agents[0].connectors, manifest.agents[0].larkMessageAccess],
+    ['xiaowei', '小维', ['lark'], undefined]);
   assert.deepEqual(calls, [['lark', 'bob', ['创建飞书机器人 Bob', true, '在页面上点创建']], ['start', 'xiaowei'], ...(capabilities.console ? [['start', 'console']] : []), ['greet', 'ou_owner']]);
   const record = prompter.view().entries;
   assert.equal(record.some((entry) => entry.kind === 'section'), false);

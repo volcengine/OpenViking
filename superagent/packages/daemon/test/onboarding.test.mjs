@@ -42,7 +42,6 @@ describe('onboarding', () => {
   it('applies to a new Lark instance with workers and OpenViking, whatever it may read', () => {
     assert.equal(onboardingApplies(CONFIG), true);
     assert.equal(onboardingApplies({ ...CONFIG, larkMessageAccess: 'bot' }), true);
-    assert.equal(onboardingApplies({ ...CONFIG, privacyConsent: ['ownerDocs'] }), true);
     assert.equal(onboardingApplies({ ...CONFIG, channel: 'weixin' }), false);
     assert.equal(onboardingApplies({ ...CONFIG, channel: 'weixin', onboarding: 'on' }), true);
     assert.equal(onboardingApplies({ ...CONFIG, onboarding: 'off' }), false);
@@ -71,18 +70,15 @@ describe('onboarding', () => {
 
   it('goes the way the seeded role and the owner\'s chat consent say, decided at the first start', (t) => {
     // role × may it read the owner's chats as them.
-    const noChats = { ...CONFIG, privacyConsent: ['ownerDocs'] };
     const botOnly = { ...CONFIG, larkMessageAccess: 'bot' };
     for (const [role, config, variant] of [
       ['colleague', CONFIG, 'colleague-scan'],
-      ['colleague', noChats, 'colleague-tour'],
       ['colleague', botOnly, 'colleague-tour'],
       ['qa', CONFIG, 'qa'],
-      ['qa', noChats, 'qa'],
       ['qa', botOnly, 'qa'],
       // A kept soul, or an instance setup left nothing for, is a colleague's.
       [null, CONFIG, 'colleague-scan'],
-      [undefined, noChats, 'colleague-tour'],
+      [undefined, botOnly, 'colleague-tour'],
     ]) {
       assert.equal(onboardingVariant(config, role ?? null), variant, `${role} ${JSON.stringify(config)}`);
       const { directory, onboarding } = setup(t, { config, role });
@@ -104,18 +100,18 @@ describe('onboarding', () => {
   });
 
   it('shows a colleague that does not read chats how it works, with no reading to start', async (t) => {
-    const { onboarding, advance } = setup(t, { role: 'colleague', config: { ...CONFIG, privacyConsent: ['ownerDocs'] } });
+    const { onboarding, advance } = setup(t, { role: 'colleague', config: { ...CONFIG, larkMessageAccess: 'bot' } });
     onboarding.init();
     assert.equal(onboarding.reads(), false);
     const hint = onboarding.hint(ownerLine(), { owner: true, seq: 3 });
     assert.match(hint, /^\[daemon onboarding\] Getting to know the owner is still open on this instance\. Follow this guide/);
     assert.ok(hint.includes('我能一边在后台帮你干活，一边接着陪你聊'), 'the opening lines');
     assert.match(hint, /`task\(action="create"\)`/);
-    assert.match(hint, /\*\*更了解你\*\*：.*「其他设置 → 隐私授权」/, 'how to let it read their chats');
+    assert.ok(hint.includes('**拉我进群**'));
     assert.match(hint, /\*\*有人@你\*\*：在我所在的群里，有人@你的消息我也会帮你看/, 'what it does with a group line that @mentions the owner');
     assert.ok(hint.includes(`"${runtimeTip()}"`), 'how to choose what it runs on; no task\'s own choice where the instance turns it off');
     assert.ok(hint.includes('/runtime are fine'), 'the command is not a product term to leave out');
-    const choosing = setup(t, { role: 'colleague', config: { ...CONFIG, privacyConsent: ['ownerDocs'], taskWorkerChoice: true } });
+    const choosing = setup(t, { role: 'colleague', config: { ...CONFIG, larkMessageAccess: 'bot', taskWorkerChoice: true } });
     choosing.onboarding.init();
     assert.ok(choosing.onboarding.hint(ownerLine(), { owner: true }).includes(`"${runtimeTip({ taskChoice: true })}"`), 'no example until one is found');
     // The example names what runs here (ActionService.workerChoiceExample), found once.
@@ -123,19 +119,12 @@ describe('onboarding', () => {
     assert.equal(await choosing.onboarding.findExample(async () => 'claude+opus'), 'codex+gpt-6.3-astra');
     assert.ok(choosing.onboarding.hint(ownerLine(), { owner: true })
       .includes(`"${runtimeTip({ taskChoice: true, example: 'codex+gpt-6.3-astra' })}"`));
-    const failing = setup(t, { role: 'colleague', config: { ...CONFIG, privacyConsent: ['ownerDocs'], taskWorkerChoice: true } });
+    const failing = setup(t, { role: 'colleague', config: { ...CONFIG, larkMessageAccess: 'bot', taskWorkerChoice: true } });
     failing.onboarding.init();
     assert.equal(await failing.onboarding.findExample(async () => { throw new Error('no catalogue'); }), '');
     assert.ok(!hint.includes('{{') && !hint.includes('<!--'));
     advance(ONBOARDING_SCAN_WAIT_MS);
     assert.equal(onboarding.dueScan(), null, 'nothing starts by itself');
-    // On a bot-only instance there is no reading of their chats to offer.
-    const botOnly = setup(t, { role: 'colleague', config: { ...CONFIG, larkMessageAccess: 'bot' } });
-    botOnly.onboarding.init();
-    const bot = botOnly.onboarding.hint(ownerLine(), { owner: true });
-    assert.ok(bot.includes('**拉我进群**'));
-    assert.ok(bot.includes('**有人@你**'), 'the owner is known on a bot-only instance too');
-    assert.ok(!bot.includes('更了解你'));
   });
 
   it('asks a Q&A assistant what it answers for, and reads chats on it only where the owner allowed', (t) => {
@@ -159,10 +148,10 @@ describe('onboarding', () => {
     assert.equal(long.length, 400);
     assert.ok(long.endsWith('长…'));
 
-    const docsOnly = setup(t, { role: 'qa', config: { ...CONFIG, privacyConsent: ['ownerDocs'] } });
-    docsOnly.onboarding.init();
-    assert.ok(docsOnly.onboarding.hint(ownerLine(), { owner: true }).includes('and no chat messages: they did not let you read their chats at setup'));
-    assert.match(docsOnly.onboarding.scanNote('', { subject: 'X' }), /Chats: not allowed; documents only\.$/);
+    const botOnly = setup(t, { role: 'qa', config: { ...CONFIG, larkMessageAccess: 'bot' } });
+    botOnly.onboarding.init();
+    assert.ok(botOnly.onboarding.hint(ownerLine(), { owner: true }).includes('and no chat messages: they did not let you read their chats at setup'));
+    assert.match(botOnly.onboarding.scanNote('', { subject: 'X' }), /Chats: not allowed; documents only\.$/);
   });
 
   it('keeps the subject in the soul between its markers, as one clean line', async (t) => {

@@ -118,7 +118,7 @@ export async function loginCommand([connector, requested, ...extra], {
   if (!bin) throw new Error(t('找不到 lark-cli：这个安装不完整，重新运行安装脚本', 'lark-cli is missing: this install is incomplete, run the installer again'));
   const larkCli = new LarkCli(bin);
   const scopes = instanceScopes(agent);
-  const { inspected } = await completeLarkApp({ agent, prompter, larkCli, scopes, register: connect.register });
+  const inspected = await completeLarkApp({ agent, prompter, larkCli, scopes, register: connect.register });
   await reauthorizeOwner({ agent, prompter, larkCli, scopes, inspected });
   return 0;
 }

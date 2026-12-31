@@ -16,18 +16,18 @@ import { bundledLarkCli } from '../../daemon/src/lark-cli-bin.mjs';
 import { managedPiBin } from '../../daemon/src/pi-runtime.mjs';
 import { LEGACY_OV_SOUL_URI, OV_SOUL_URI, rolePresetText } from '../../daemon/src/conversation-policy.mjs';
 import { LarkCli } from './lark-cli.mjs';
-import { instancePinyin } from './instance-pinyin.mjs';
+import { larkDisplayName, placeInstance } from './new-instance.mjs';
 import {
-  COMMENT_EVENT, LarkCredentialsError, LarkPolicyError, LarkRegistrationError, MEETING_EVENTS, MESSAGE_EVENT, awaitsApproval, grantedUserScopes, inspectApp, lackCount,
-  lacksAny, missingConfig, missingScopes, permissionsUrl, readApp, saveAsked, scanApp, tenantToken, withoutAsked,
+  COMMENT_EVENT, LarkCredentialsError, LarkPolicyError, LarkRegistrationError, MEETING_EVENTS, MESSAGE_EVENT, awaitsApproval, grantedUserScopes, inspectApp,
+  lacksAny, missingConfig, missingScopes, permissionsUrl, readApp, scanApp, tenantToken,
 } from './lark-app.mjs';
 import {
-  ROLE_PRESETS, WEB_PORT, allocatePort, availableInstanceOvConfig, dataLeftBehind, detectionEnv, instanceIdProblem, readManifest, suggestInstance, validateManifest, superagentCommand,
+  ROLE_PRESETS, WEB_PORT, allocatePort, dataLeftBehind, detectionEnv, instanceIdProblem, readManifest, suggestInstance, validateManifest, superagentCommand,
   superagentHome, withChangedInstance, withDefaultTempDir, withInstance, writeManifest,
 } from './manifest.mjs';
 import { readOVConfig } from '../../daemon/src/ov-connection.mjs';
-import { OVRegistrationError, OVRegistrations, detectOpenViking, instanceOvConfig, ovMemoryPage, requestNamesUser, writeInstanceOvConfig } from './ov.mjs';
-import { configureOpenViking, knownInstances, prepareInstanceOpenViking, readOVSoul, saveOVConnection, takenIdentities, writeOVSoul } from './ov-setup.mjs';
+import { OVRegistrationError, OVRegistrations, detectOpenViking, instanceOvConfig, ovMemoryPage, writeInstanceOvConfig } from './ov.mjs';
+import { configureOpenViking, knownInstances, prepareInstanceOpenViking, readOVSoul, saveOVConnection, sourceConfig, takenIdentities, writeOVSoul } from './ov-setup.mjs';
 import { askOVSwitch, ovSwitchCost, saveOVSwitch } from './ov-switch.mjs';
 import { RUNTIME_LABELS, detectDsh, foundRuntimes, searchRuntimes, which } from './runtimes.mjs';
 import { belowMinimum, newerVersion } from './runtime-update.mjs';
@@ -58,7 +58,7 @@ import { connectQQ } from './qq.mjs';
 import { connectSlack } from './slack.mjs';
 import { connectOneBot, groupDefault, policyPath } from './onebot.mjs';
 import { connectDingTalk } from './dingtalk.mjs';
-import { askConsent, consentAnswer, consentLater, consentShown, consentUrl } from './privacy-consent.mjs';
+import { askConsent, consentLater, consentShown, consentUrl } from './privacy-consent.mjs';
 
 // `ovsa setup`: add, change or remove an instance. A new instance is asked only
 // what cannot be found out or decided for it: which OpenViking keeps its
@@ -72,7 +72,7 @@ import { askConsent, consentAnswer, consentLater, consentShown, consentUrl } fro
 // `ovsa login` only renews.
 
 const PERMISSIONS = new URL('../../../permission.json', import.meta.url);
-const { LISTEN_JUDGE_APIS, LISTEN_JUDGE_KEY_ENV, listenJudgeUrlProblem, loadSecretsFile } = createRequire(import.meta.url)('../../../deployment-config.cjs');
+const { LISTEN_JUDGE_APIS, LISTEN_JUDGE_KEY_ENV, larkAccess, listenJudgeUrlProblem, loadSecretsFile } = createRequire(import.meta.url)('../../../deployment-config.cjs');
 
 // A home directory may contain spaces; a command shown for copy/paste must
 // quote its path. superagentCommand returns the bare name when bin is on PATH.
@@ -92,27 +92,16 @@ function shortenHome(value, homeDir) {
   return value.startsWith(`${homeDir}${path.sep}`) ? path.join('~', path.relative(homeDir, value)) : value;
 }
 
-// The user scopes that reach the owner's own chats and mail. Once the owner has
-// granted them to an app, Feishu/Lark keeps them for it: taking them off the
-// app later stops history reads but not search.
-const ofChatsAndMail = (scope) => scope === 'search:message' || /^(im|mail):/.test(scope);
-
 // What the app and the owner's login ask for, and no more than the owner agreed
-// to: `bot` (larkMessageAccess) asks for no user scopes at all, and
-// `capabilities` (privacyConsent) without ownerMessages for none of their chats
-// and mail. Both search as the bot instead, which covers only the chats the bot
-// has joined.
-export function larkScopes(access = 'owner', capabilities = null) {
+// to: `bot` (larkMessageAccess) asks for no user scopes at all, and searches as
+// the bot instead, which covers only the chats the bot has joined.
+export function larkScopes(access = 'owner') {
   const { scopes } = JSON.parse(fs.readFileSync(PERMISSIONS, 'utf8'));
-  if (access !== 'bot' && (capabilities?.includes('ownerMessages') ?? true)) return { tenant: scopes.tenant, user: scopes.user };
-  return {
-    tenant: [...scopes.tenant, 'search:message'],
-    user: access === 'bot' ? [] : scopes.user.filter((scope) => !ofChatsAndMail(scope)),
-  };
+  return access === 'bot' ? { tenant: [...scopes.tenant, 'search:message'], user: [] } : { tenant: scopes.tenant, user: scopes.user };
 }
 
 // The same for an instance, by what its owner agreed to.
-export const instanceScopes = (agent) => larkScopes(agent.larkMessageAccess, agent.privacyConsent?.capabilities);
+export const instanceScopes = (agent) => larkScopes(larkAccess(agent));
 
 const imChoices = () => [
   { label: IM_LABELS.lark, value: 'lark', hint: larkAccountNote() },
@@ -154,8 +143,6 @@ const larkSources = () => [
     hint: t('非管理员可用，需在开放平台补齐配置', 'for non-admins, finish setup in the developer console') },
 ];
 
-const larkAccessShown = (access) => (access === 'bot' ? t('仅机器人权限', 'bot only') : null);
-
 // How the instance gets its Feishu/Lark app: `keep` the one it has, or one
 // of larkSources. None without Feishu.
 function larkSource(state, current) {
@@ -167,35 +154,23 @@ function larkSource(state, current) {
 // The app as the settings list and the summaries show it; `needs` is what
 // the current app lacks of this release (larkNeeds), when it lacks anything.
 function larkAppShown(state, current, needs = null) {
-  const access = larkAccessShown(state.larkApp?.access);
-  return access ? t(`${larkAppSource(state, current, needs)}（${access}）`, `${larkAppSource(state, current, needs)} (${access})`)
-    : larkAppSource(state, current, needs);
+  const source = larkAppSource(state, current, needs);
+  return state.larkApp?.access === 'bot' ? t(`${source}（仅机器人权限）`, `${source} (bot only)`) : source;
 }
 
 function larkAppSource(state, current, needs) {
   const source = larkSource(state, current);
   if (source === 'manual' && state.larkApp?.app) return t(`应用 ${state.larkApp.app.appId}`, `the app ${state.larkApp.app.appId}`);
-  if (source === 'keep' && state.larkRepair) {
-    return t(`现在的应用，保存时补齐缺的 ${needs.count} 项`, `the current app; saving adds the ${needs.count} missing`);
-  }
-  if (source === 'keep') return needs ? t(`现在的应用（缺 ${needs.count} 项：${needsShown(needs)}）`, `the current app (${needs.count} missing: ${needsShown(needs)})`) : t('现在的应用', 'the current app');
+  if (source === 'keep' && state.larkRepair) return t(`现在的应用，保存时补齐${needsShown(needs)}`, `the current app; saving adds ${needsShown(needs)}`);
+  if (source === 'keep') return needs ? t(`现在的应用（缺${needsShown(needs)}）`, `the current app (lacks ${needsShown(needs)})`) : t('现在的应用', 'the current app');
   return larkSources().find(({ value }) => value === source)?.label ?? t('没有接', 'none');
 }
 
 // What larkNeeds found missing, in a few words.
-function needsShown({ missing, login }) {
-  const scopes = missing.scopes.tenant.length + missing.scopes.user.length;
-  return list([
-    ...(scopes ? [t(`${scopes} 个权限`, `${scopes} ${scopes === 1 ? 'permission' : 'permissions'}`)] : []),
-    ...(missing.events?.includes(MESSAGE_EVENT) ? [t('接收消息事件', 'the message event')] : []),
-    ...(missing.events?.includes(COMMENT_EVENT) ? [t('文档评论事件', 'the document comment event')] : []),
-    ...(missing.events?.some((event) => MEETING_EVENTS.includes(event)) ? [t('会议事件', 'the meeting events')] : []),
-    ...(missing.events?.some((event) => ![MESSAGE_EVENT, COMMENT_EVENT, ...MEETING_EVENTS].includes(event))
-      ? [t('撤回和表情回复事件', 'the recall and reaction events')] : []),
-    ...(missing.callbacks.length ? [t('卡片回调', 'the card callback')] : []),
-    ...(login.length ? [t('你的授权', 'your authorization')] : []),
-  ]);
-}
+const needsShown = ({ message, login }) => list([
+  ...(message ? [t('接收消息事件', 'the message event')] : []),
+  ...(login ? [t('你的授权', 'your authorization')] : []),
+]);
 
 // An app made elsewhere may already be someone's receiver. Picking one changes
 // it, on the platform's confirm page: the page adds what it lacks and
@@ -241,17 +216,13 @@ const policyRefusal = (appId, error, { made = false, typed = false } = {}) => t(
 const ims = (state) => state.connectors.filter((connector) => connector !== 'email');
 const primaryIms = (state) => ims(state).filter((connector) => connector !== 'dingtalk');
 
-// What an instance's Feishu/Lark set-up needs, said as what to do: the app
-// lacks scopes, events or callbacks (its owner or an administrator adds them on
-// a page), or only the owner's login is short of what the app has.
-function larkNeedsHint(needs) {
-  return lacksAny(needs.missing) ? t('飞书应用缺权限，进去补齐', 'the Feishu/Lark app lacks permissions; open to complete it')
-    : t('飞书需重新授权', 'Feishu/Lark needs authorizing again');
-}
+// The same in the first menu, said as what it comes to.
+const larkNeedsHint = ({ message }) => (message ? t('飞书收不到消息，进去补齐', 'Feishu/Lark messages do not arrive; open to fix it')
+  : t('飞书需重新授权', 'Feishu/Lark needs authorizing again'));
 
-// Which instance to change, or a new one. An instance whose Feishu/Lark app
-// lacks what this release needs says so, apart from its IMs; its 飞书应用
-// setting completes it. `lacking` (a promise, checkLarkApps) asks Feishu/Lark,
+// Which instance to change, or a new one. An instance that Feishu/Lark sends no
+// messages, or that needs its owner to authorize it again, says so, apart from
+// its IMs; its 飞书应用 setting puts that right. `lacking` (a promise, checkLarkApps) asks Feishu/Lark,
 // so the menu does not wait for it.
 async function chooseTarget(prompter, manifest, lacking) {
   const agents = manifest?.agents ?? [];
@@ -344,7 +315,7 @@ function initialState({ current, runtime }) {
     dataDir: current?.dataDir ?? null,
     displayName: current?.displayName ?? null,
     // A new instance's role, and the text to write as its soul when OpenViking
-    // has none (settleOV, askAgreement).
+    // has none (chooseOV, askAgreement).
     persona: ROLE_PRESETS[0],
     soulText: null,
     memoryPage: null,
@@ -370,11 +341,11 @@ function initialState({ current, runtime }) {
     // saves to secrets.env with the instance ({ name, value }).
     judge: savedJudge(current),
     judgeKey: null,
-    // Another Feishu/Lark app chosen for it: { source, app, access, consent }.
+    // Another Feishu/Lark app chosen for it: { source, app, access }.
     larkApp: null,
-    // What the owner answered for the app it has (privacy-consent.mjs), and who
+    // The access its owner gave the app it has (privacy-consent.mjs), and who
     // they are, which only the manifest knows when they have not agreed.
-    larkKept: { access: current?.larkMessageAccess ?? 'owner', consent: current?.privacyConsent ?? null },
+    larkKept: current ? larkAccess(current) : 'owner',
     larkOwnerOpenId: current?.larkOwnerOpenId ?? null,
     mail: { kept: current ? mailboxesOf(current) : [], added: [], updated: new Map(), removed: [] },
   };
@@ -392,37 +363,6 @@ function mailPlan(state) {
     added: state.mail.added.map(addressOf),
     updated: [...state.mail.updated.values()].map(addressOf),
   };
-}
-
-function larkDisplayName(value) {
-  const name = typeof value === 'string' ? value.trim() : '';
-  return name.length <= 40 && !/\p{Cc}/u.test(name) ? name : '';
-}
-
-function newInstancePaths(id, env, homeDir) {
-  return { id, dataDir: path.join(superagentHome(env), 'data', id), workspace: path.join(homeDir, 'superagent-workspace', id) };
-}
-
-function newLarkInstance({ name, fallback, agents, taken, profiles, pendingOV, env, homeDir }) {
-  const slug = instancePinyin(name.normalize('NFKC')).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
-  const base = !slug ? fallback : /^[a-z]/.test(slug) ? slug : `bot-${slug}`;
-  const used = new Set([...taken, ...agents.map((agent) => agent.displayName ?? agent.id)].map((value) => value.toLowerCase()));
-  const logins = new Set([...profiles.map(({ name }) => name), ...agents.map(({ profile }) => profile)]
-    .filter(Boolean).map((value) => value.toLowerCase()));
-  const reserved = new Set(agents.flatMap(({ dataDir, workspace, ovConfig }) => [dataDir, workspace, ovConfig])
-    .filter(Boolean).map((file) => path.resolve(file).toLowerCase()));
-  for (let index = 1; index <= 10000; index += 1) {
-    const suffix = index === 1 ? '' : `-${index}`;
-    const id = base.slice(0, 32 - suffix.length).replace(/-+$/, '') + suffix;
-    if (instanceIdProblem(id, { agents }) || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/.test(id)
-      || used.has(id) || logins.has(`superagent-${id}`)) continue;
-    const paths = newInstancePaths(id, env, homeDir);
-    const target = path.join(superagentHome(env), 'ov', `${id}.json`);
-    if ([paths.dataDir, paths.workspace, target].some((file) => reserved.has(file.toLowerCase())
-      || (!pendingOV.has(file) && fs.lstatSync(file, { throwIfNoEntry: false })))) continue;
-    return { paths, target };
-  }
-  throw new Error(t('找不到可用的实例标识，换个机器人名字再试', 'No free instance ID. Try another bot name.'));
 }
 
 async function askName({ prompter, current }, state) {
@@ -447,14 +387,6 @@ async function askWorkspace({ prompter, env, homeDir }, state) {
       return null;
     },
   }), homeDir));
-}
-
-// The role its soul gives it; null for a new instance, for a soul of the
-// owner's own, and for one that cannot be read.
-async function roleOf({ prompter, soul, current }, state) {
-  if (!current) return null;
-  const read = async () => soulRole(await soul.read({ configPath: state.ovConfig, uri: current.soulUri ?? LEGACY_OV_SOUL_URI }));
-  return ready(prompter, read().catch(() => null), t('读取它的角色', 'Reading its role'));
 }
 
 // The agents on this machine: the ones that can run first, then the others with
@@ -618,9 +550,9 @@ async function askLarkApp(ctx, state) {
   const connected = Boolean(current && connectorsOf(current).includes('lark'));
   const needs = connected ? ctx.larkNeeds : null;
   const choices = [
-    ...(needs ? [{ value: 'repair', label: t(`补齐缺的 ${needs.count} 项`, `Add the ${needs.count} missing`),
-      hint: t(`${needsShown(needs)}；保存时打开飞书页面确认，你要是这个应用的所有者或管理员`,
-        `${needsShown(needs)}; confirmed on a Feishu/Lark page on saving, by an owner or administrator of the app`) }] : []),
+    ...(needs ? [{ value: 'repair', label: t(`补齐${needsShown(needs)}`, `Add ${needsShown(needs)}`),
+      hint: needs.message ? t('保存时打开飞书页面确认，你要是这个应用的所有者或管理员', 'confirmed on a Feishu/Lark page on saving, by an owner or administrator of the app')
+        : t('保存时打开飞书页面确认', 'confirmed on a Feishu/Lark page on saving') }] : []),
     ...(connected ? [{ value: 'keep', label: t('不换，用现在的应用', 'Keep the current app') }] : []),
     ...larkSources(),
   ];
@@ -637,9 +569,7 @@ async function askLarkApp(ctx, state) {
     try {
       const typed = source === 'manual';
       const app = typed ? await enterApp(ctx, { previous: state.larkApp?.app }) : null;
-      const role = await roleOf(ctx, state);
-      const { access, consent } = await ctx.agree(prompter, { role, runtime: runtimeName(state), meetings: state.switches.meetingNotes, typed });
-      state.larkApp = { source, ...(app ? { app } : {}), access, consent };
+      state.larkApp = { source, ...(app ? { app } : {}), access: await ctx.agree(prompter, { typed }) };
       break;
     } catch (error) {
       if (!(error instanceof GoBack)) throw error;
@@ -827,13 +757,13 @@ async function askJudge({ prompter, env }, state) {
   return null;
 }
 
-// What the owner answered for the Feishu/Lark app it is about to have: another
+// The access its owner gives the Feishu/Lark app it is about to have: another
 // one was asked about on its own, so giving that up leaves what goes for the one
 // it has.
-const larkAnswer = (state) => state.larkApp ?? state.larkKept;
+const larkAnswer = (state) => state.larkApp?.access ?? state.larkKept;
 
 // Whether the owner has not agreed: the bot has no access as them.
-const larkBotOnly = (state) => state.connectors.includes('lark') && larkAnswer(state).access === 'bot';
+const larkBotOnly = (state) => state.connectors.includes('lark') && larkAnswer(state) === 'bot';
 
 // A new AI colleague on Feishu/Lark stores the owner's meeting notes, unless
 // another instance here already does; a Q&A bot, which serves other people,
@@ -943,7 +873,7 @@ async function askSwitches(ctx, state) {
         { label: padEnd(listen.label, labelWidth), hint: `${listenLabel(state.listen)} · ${listen.hint}`, value: 'listen' },
         ...(state.judge ? [{ label: padEnd(judge.label, labelWidth), hint: `${judgeShown(state.judge)} · ${judge.hint}`, value: 'judge' }] : []),
         ...(lark ? [{ label: padEnd(t('隐私授权', 'Privacy consent'), labelWidth),
-          hint: `${consentShown(larkAnswer(state).consent, { botOnly: larkBotOnly(state) })} · ${t('要不要让它用你的身份', 'whether it may act as you')}`, value: 'lark' }] : []),
+          hint: `${consentShown(larkAnswer(state))} · ${t('要不要让它用你的身份', 'whether it may act as you')}`, value: 'lark' }] : []),
         { label: t('完成', 'Done'), value: 'done' },
       ], { initial: cursor, label: t('其他设置', 'Other settings') });
       if (choice === 'done') return;
@@ -980,42 +910,26 @@ async function askSwitches(ctx, state) {
 }
 
 // Whether the owner agrees, asked again for a Feishu/Lark instance, about the
-// app it is about to have. The answer it has already changes nothing.
+// app it is about to have.
 async function askLarkConsent(ctx, state) {
-  const role = await roleOf(ctx, state);
-  const previous = larkAnswer(state);
-  const { consent } = previous;
-  const had = consentAnswer(consent, { role, botOnly: larkBotOnly(state) });
-  const answer = await ctx.agree(ctx.prompter, {
-    role, runtime: runtimeName(state), meetings: state.switches.meetingNotes, typed: state.larkApp?.source === 'manual', answer: had });
-  const same = consent && previous.access === answer.access
-    && consent.capabilities.length === answer.consent.capabilities.length
-    && consent.capabilities.every((capability) => answer.consent.capabilities.includes(capability));
-  if (!same) {
-    if (state.larkApp) state.larkApp = { ...state.larkApp, ...answer };
-    else state.larkKept = answer;
-  }
+  const access = await ctx.agree(ctx.prompter, { typed: state.larkApp?.source === 'manual', answer: larkAnswer(state) });
+  if (state.larkApp) state.larkApp = { ...state.larkApp, access };
+  else state.larkKept = access;
   afterConsent(ctx, state);
 }
 
 // What comes with either answer: where its permissions are edited later, and no
 // meeting notes for a bot that cannot read them.
 function afterConsent(ctx, state) {
-  note(ctx, consentLater(larkAnswer(state).access));
+  note(ctx, consentLater(larkAnswer(state)));
   if (larkBotOnly(state) && state.switches.meetingNotes) {
     state.switches.meetingNotes = false;
     note(ctx, t('会议纪要要用你的身份读，会议纪要入库随之关掉', 'Meeting notes are read as you, so they are switched off'));
   }
 }
 
-// What another answer about the app the instance keeps takes: `agree` permissions
-// that the app or the owner's login may be without, `decline` that login gone.
-function consentChange(state, current) {
-  if (larkSource(state, current) !== 'keep') return null;
-  if (larkBotOnly(state)) return current.larkMessageAccess === 'bot' ? null : 'decline';
-  const had = instanceScopes(current).user;
-  return larkScopes('owner', larkAnswer(state).consent?.capabilities).user.some((scope) => !had.includes(scope)) ? 'agree' : null;
-}
+// Whether the owner answered otherwise about the app the instance keeps.
+const consentChanged = (state, current) => larkSource(state, current) === 'keep' && larkAnswer(state) !== larkAccess(current);
 
 const SETTINGS = [
   { key: 'displayName', label: () => t('机器人名字', 'Bot name'), ask: askName, shown: (state) => state.displayName },
@@ -1198,8 +1112,6 @@ const larkPages = {
     todo: t('在页面上选好并确认', 'Pick one on the page and confirm') }),
   update: ({ appId }) => ({ title: t(`给飞书应用 ${appId} 补上缺的权限和事件`, `Add what the Feishu/Lark app ${appId} lacks`),
     todo: t('在页面上确认', 'Confirm on the page') }),
-  agree: ({ appId }) => ({ title: t(`给飞书应用 ${appId} 加上用你的身份读写的权限`, `Let the Feishu/Lark app ${appId} ask to read and write as you`),
-    todo: t('在页面上确认', 'Confirm on the page') }),
   authorize: ({ name }) => ({ title: t(`授权 ${name} 用你的身份读写飞书`, `Let ${name} read and write Feishu/Lark as you`),
     todo: t('在页面上点授权', 'Click Authorize on the page'), label: t('等你在页面上授权', 'Waiting for you to authorize it') }),
 };
@@ -1216,9 +1128,9 @@ const larkPageKey = (mode, scopes) => {
 // app `appId`. canGoBack: ← while the page waits stops the registration
 // (nothing changes before it is confirmed) and rejects with GoBack. m switches
 // to typing the App ID and Secret of an app; while an update waits, s skips it
-// and resolves with null. `says`: which of larkPages describes it.
+// and resolves with null.
 export async function registerApp({
-  plan, prompter, scopes, debug, register = null, canGoBack = false, mode = 'create', says = mode, appId = null, fetchImpl = globalThis.fetch, env = process.env,
+  plan, prompter, scopes, debug, register = null, canGoBack = false, mode = 'create', appId = null, fetchImpl = globalThis.fetch, env = process.env,
 }) {
   const controller = new AbortController();
   let page = null;
@@ -1237,7 +1149,7 @@ export async function registerApp({
     onQRCode: ({ url }) => {
       page?.stop();
       page = showPage(prompter, {
-        url, env, ...larkPages[says]({ name: plan.displayName, appId }), ...larkPageKey(mode, scopes),
+        url, env, ...larkPages[mode]({ name: plan.displayName, appId }), ...larkPageKey(mode, scopes),
         onBack: canGoBack ? () => wantBack() : null,
       });
       page.pressed.then((pressed) => { if (pressed) wantManual(); });
@@ -1329,8 +1241,7 @@ function scopeFeatures(scopes) {
 }
 
 // How an app stands that a page has just been confirmed for. What it still
-// lacks is not asked for at every setup (saveAsked), and is said once, by what
-// it is for. While a version awaits an administrator that is
+// lacks is said here, by what it is for, and not at every setup. While a version awaits an administrator that is
 // all there is to say: the approval brings what Feishu/Lark offers.
 function reportConfirmed(prompter, inspected, missing) {
   if (awaitsApproval(inspected, missing)) {
@@ -1469,18 +1380,47 @@ export async function endOwnerLogin({ larkCli, profile }) {
   return Boolean(had?.length);
 }
 
+// The owner's login in a profile, brought in line with what they agreed to: for
+// a bot with only its own access it is removed, else they authorize the scopes
+// the app has that it lacks, or all of them again (`renew`). `owner`: whose the
+// app was as far as was known. Resolves with whose it is.
+async function alignOwnerLogin({ prompter, larkCli, profile, scopes, inspected, owner = null, renew = false, name, env }) {
+  if (scopes.user.length === 0) {
+    const ownerOpenId = owner ?? await larkCli.userOpenId({ profile }).catch(() => null);
+    // The login is all that told whose the bot is, so it is not removed unread.
+    if (!ownerOpenId) {
+      throw new GoBack(t(`读不到 ${profile} 现在的飞书登录，认不出谁是主人。先运行 ovsa login lark 授权一次，再回来改`,
+        `The current login of ${profile} cannot be read, so nothing tells who the owner is. Run ovsa login lark once, then come back`));
+    }
+    if (await endOwnerLogin({ larkCli, profile })) {
+      prompter.success(t('你的飞书登录已删除，它只剩机器人自己的权限', 'Your Feishu/Lark login is removed; only the bot\'s own access is left'));
+    }
+    return ownerOpenId;
+  }
+  const wanted = grantedUserScopes(scopes, inspected);
+  const login = renew ? null : await larkCli.userScopes({ profile }).catch(() => null);
+  if (!login || wanted.some((scope) => !login.includes(scope))) await authorizeOwner({ prompter, larkCli, profile, scopes: wanted, name, env });
+  const ownerOpenId = await larkCli.userOpenId({ profile });
+  if (!ownerOpenId) throw new Error(t('授权完成了，但读不到是哪个账号', 'It was authorized, but not by an account that can be read'));
+  if (owner && ownerOpenId !== owner) {
+    prompter.warn(t('授权的不是原来的飞书账号，机器人把授权的这个当作主人',
+      'Another Feishu/Lark account authorized it; the bot takes that one as its owner'));
+  }
+  return ownerOpenId;
+}
+
 // The app from `source`: a page, or `app` typed in with the questions. It is
 // checked against what OpenViking SuperAgent needs and written to the
 // lark-cli profile. Both ask for what the owner agreed to (larkScopes): the owner
 // then authorizes as a user (the second page); bot-only uses the identity from
 // the first page and asks for no user authorization. Resolves with { profile,
-// ownerOpenId, appId, brand, name, awaiting, asked? }, name being the app's own,
-// when it could be read. `heading`: null inside a section.
+// ownerOpenId, appId, brand, name, awaiting }, name being the app's own, when it
+// could be read. `heading`: null inside a section.
 export async function connectLark({
-  plan, prompter, larkCli, fetchImpl, profile: initialProfile, resolveProfile, source = 'create', app: typed = null, access = 'owner', capabilities = null, others = [],
+  plan, prompter, larkCli, fetchImpl, profile: initialProfile, resolveProfile, source = 'create', app: typed = null, access = 'owner', others = [],
   debug = false, canGoBack = false, register = null, heading = IM_LABELS.lark, env = process.env, settleMs = SETTLE_MS,
 }) {
-  const scopes = larkScopes(access, capabilities);
+  const scopes = larkScopes(access);
   if (heading) prompter.section(heading);
   // Only the first page can be gone back from: once it is confirmed the app exists.
   const app = typed ?? await appFromPage({ plan, prompter, scopes, debug, canGoBack, mode: source, fetchImpl, register, env });
@@ -1512,65 +1452,41 @@ export async function connectLark({
   if (inspected?.callbacks.type === 'webhook') throw new GoBack(webhookRefusal());
   if (!made) await confirmUnshared({ prompter, larkCli, appId: app.appId, others });
   const missing = inspected && missingConfig(scopes, inspected);
-  // For the caller to keep with the instance: what the owner was told of (saveAsked),
-  // and whether the bot has to wait for an administrator's approval.
+  // `awaiting`: the bot has to wait for an administrator's approval.
   const about = { appId: app.appId, brand: app.brand, name: inspected?.botName ?? inspected?.name ?? null, awaiting: Boolean(inspected && awaitsApproval(inspected, missing)) };
   const profile = resolveProfile ? await resolveProfile(about.name, await larkCli.profiles()) : initialProfile;
-  if (missing) about.asked = { appId: app.appId, scopes, missing };
   if (manual) reportTyped(prompter, scopes, inspected);
   else if (missing) reportConfirmed(prompter, inspected, missing);
-  if (scopes.user.length === 0) {
-    // Skipping a new OAuth flow is not enough when setup reuses a profile:
-    // remove its saved login while the old app credentials are still
-    // configured, and once more when it points at the new app, whose login
-    // lark-cli may find. Do not report bot-only if this fails.
-    const had = await endOwnerLogin({ larkCli, profile });
-    await larkCli.configureProfile({ profile, ...app });
-    if (await endOwnerLogin({ larkCli, profile }) || had) {
-      prompter.success(t(`已删除 ${profile} 本地保存的用户登录`, `Removed the saved user login from ${profile}`));
-    }
-    prompter.success(t('飞书已接好（仅机器人权限）', 'Feishu/Lark is connected (bot only)'));
-    return { profile, ownerOpenId: app.ownerOpenId, ...about };
-  }
+  // A profile used before may have a login. It goes while the old app is still
+  // configured, and lark-cli may find one for the new app too (alignOwnerLogin).
+  if (scopes.user.length === 0) await endOwnerLogin({ larkCli, profile });
   await larkCli.configureProfile({ profile, ...app });
-  await authorizeOwner({ prompter, larkCli, profile, scopes: grantedUserScopes(scopes, inspected), name: inspected?.botName ?? plan.displayName, env });
-  const ownerOpenId = await larkCli.userOpenId({ profile });
-  if (!ownerOpenId) throw new Error('lark-cli authorization finished without a user identity');
-  if (app.ownerOpenId && ownerOpenId !== app.ownerOpenId) {
-    prompter.warn(t('两个页面确认的不是同一个飞书账号，机器人把授权的那个当作主人',
-      'The two pages were confirmed by different Feishu/Lark accounts; the bot takes the one that authorized it as its owner'));
-  }
-  prompter.success(t('飞书已接好', 'Feishu/Lark is connected'));
+  const ownerOpenId = await alignOwnerLogin({
+    prompter, larkCli, profile, scopes, inspected, owner: app.ownerOpenId, renew: true, name: inspected?.botName ?? plan.displayName, env });
+  prompter.success(scopes.user.length ? t('飞书已接好', 'Feishu/Lark is connected') : t('飞书已接好（仅机器人权限）', 'Feishu/Lark is connected (bot only)'));
   return { profile, ownerOpenId, ...about };
 }
 
 // The app as its bot reads it, through the instance's profile.
 const readInstanceApp = (larkCli, agent) => readApp((pathname, query) => larkCli.get({ profile: agent.profile, pathname, query }));
 
-// The user scopes the app has that the owner's login does not carry yet: a
-// release that asks for more needs the owner to authorize again. None when
-// the login cannot be read (`ovsa login lark` is for that).
-async function loginLacks(larkCli, agent, scopes, inspected) {
-  const granted = await larkCli.userScopes({ profile: agent.profile }).catch(() => null);
-  if (!granted || !inspected) return [];
-  return grantedUserScopes(scopes, inspected).filter((scope) => !granted.includes(scope));
-}
-
-// What a Feishu/Lark instance lacks of what this release asks for: the
-// app's scopes, events and card callback, and the owner's login. What it was
-// asked for before is left out (withoutAsked). Rejects when the app cannot be
-// read.
+// What stops a Feishu/Lark instance, for setup's menu to point out: the app gets
+// no messages, or the owner's login is short of what the app has, as after a
+// release that asks for more. Anything else an app lacks was said when it was
+// connected, and `ovsa login lark` names it. A login that cannot be read counts
+// as none short. Rejects when the app cannot be read.
 export async function larkNeeds({ agent, larkCli, scopes = instanceScopes(agent) }) {
   const inspected = await readInstanceApp(larkCli, agent);
-  const missing = withoutAsked(missingConfig(scopes, inspected), { dataDir: agent.dataDir, appId: inspected.appId });
-  const login = await loginLacks(larkCli, agent, scopes, inspected);
-  return { inspected, missing, login, count: lackCount(missing) + (login.length ? 1 : 0) };
+  const login = scopes.user.length ? await larkCli.userScopes({ profile: agent.profile }).catch(() => null) : null;
+  return {
+    message: Boolean(missingConfig(scopes, inspected).events?.includes(MESSAGE_EVENT)),
+    login: Boolean(login && grantedUserScopes(scopes, inspected).some((scope) => !login.includes(scope))),
+  };
 }
 
 // The app checked against what OpenViking SuperAgent needs; one `update` page adds what it
-// lacks, showing the change for the owner to confirm. Resolves with
-// { inspected, updated }: what was read last (null when the app's settings
-// cannot be read) and whether the platform confirmed a change.
+// lacks, showing the change for the owner to confirm. Resolves with what was
+// read last, null when the app's settings cannot be read.
 export async function completeLarkApp({
   agent, prompter, larkCli, scopes = instanceScopes(agent), register = null, env = process.env, settleMs = SETTLE_MS,
 }) {
@@ -1581,138 +1497,68 @@ export async function completeLarkApp({
     spinning.succeed(t(`应用 ${inspected.appId} 已读取`, `Read the app ${inspected.appId}`));
   } catch (error) {
     spinning.warn(t(`读不到应用的配置，跳过核对：${error.message}`, `The app's settings could not be read, so they are not checked: ${error.message}`));
-    return { inspected: null, updated: false };
+    return null;
   }
-  const missing = reportApp(prompter, scopes, inspected);
-  if (!lacksAny(missing)) return { inspected, updated: false };
+  if (!lacksAny(reportApp(prompter, scopes, inspected))) return inspected;
   // The confirm page withdraws a version under review before publishing its
-  // own, and the approval starts over: not by default. Neither is asking again
-  // for what the platform does not offer or the owner has taken off.
-  const asked = !lacksAny(withoutAsked(missing, { dataDir: agent.dataDir, appId: inspected.appId }));
+  // own, and the approval starts over: not by default.
   if (inspected.pendingReview) {
     prompter.warn(t('应用有一个版本正在审核：补齐时飞书会先撤回它再提交新版本，审批要重新排队',
       'A version of the app is under review: adding what is missing withdraws it first and submits a new one, so the approval starts over'));
-  } else if (asked) {
-    prompter.info(t('这些之前申请过：飞书没有开放，或者后来在开放平台上去掉了。确实要用再补',
-      'These were asked for before: Feishu/Lark does not offer them, or they were taken off in the developer console since. Add them only if you need them'));
   }
   if (!await prompter.confirm(t('打开飞书页面补上缺的？要你是这个应用的所有者或管理员', 'Open a Feishu/Lark page to add what is missing? You need to own or administer the app'),
-    !inspected.pendingReview && !asked)) {
-    return { inspected, updated: false };
-  }
-  let updated;
+    !inspected.pendingReview)) return inspected;
   try {
-    updated = await registerApp({ plan: agent, prompter, scopes, mode: 'update', appId: inspected.appId, env, ...(register ? { register } : {}) });
+    if (!await registerApp({ plan: agent, prompter, scopes, mode: 'update', appId: inspected.appId, env, ...(register ? { register } : {}) })) {
+      prompter.info(t('跳过了，应用没有改动', 'Skipped; the app is unchanged'));
+      return inspected;
+    }
   } catch (error) {
     if (!(error instanceof LarkRegistrationError)) throw error;
     prompter.warn(t(`应用没有更新（${error.code}）：${error.message}`, `The app was not updated (${error.code}): ${error.message}`));
-    return { inspected, updated: false };
+    return inspected;
   }
-  if (!updated) {
-    prompter.info(t('跳过了，应用没有改动', 'Skipped; the app is unchanged'));
-    return { inspected, updated: false };
-  }
-  return { inspected: await afterUpdate({ agent, prompter, larkCli, scopes, settleMs }) ?? inspected, updated: true };
-}
-
-// The app once its `update` page is confirmed, null when it cannot be read.
-async function afterUpdate({ agent, prompter, larkCli, scopes, settleMs }) {
-  const inspected = await step(prompter, t('飞书已确认，再核对一次', 'Confirmed; checking once more'),
+  const updated = await step(prompter, t('飞书已确认，再核对一次', 'Confirmed; checking once more'),
     () => readSettled(() => readInstanceApp(larkCli, agent), scopes, settleMs).catch(() => null), t('飞书已确认', 'Feishu/Lark confirmed it'));
-  if (!inspected) return null;
-  const missing = missingConfig(scopes, inspected);
-  saveAsked(agent.dataDir, { appId: inspected.appId, scopes, missing });
-  if (lacksAny(missing)) reportConfirmed(prompter, inspected, missing);
+  if (!updated) return inspected;
+  const missing = missingConfig(scopes, updated);
+  if (lacksAny(missing)) reportConfirmed(prompter, updated, missing);
   else prompter.success(t('权限和事件都齐了', 'It has every permission and event it needs'));
-  return inspected;
+  return updated;
 }
 
 // The owner authorizes OpenViking SuperAgent as a user again, for the user scopes
 // the app has.
 export async function reauthorizeOwner({ agent, prompter, larkCli, scopes = instanceScopes(agent), inspected = null, env = process.env }) {
   if (scopes.user.length === 0) return;
-  await authorizeOwner({ prompter, larkCli, profile: agent.profile, scopes: grantedUserScopes(scopes, inspected), name: agent.displayName, env });
+  await alignOwnerLogin({ prompter, larkCli, profile: agent.profile, scopes, inspected, renew: true, name: agent.displayName, env });
   prompter.success(t(`${agent.displayName} 已重新授权，运行中的实例会自动用上`, `${agent.displayName} is authorized again; the running instance picks it up by itself`));
 }
 
-// After an upgrade: the app gets what it lacks on one page, then the owner
-// authorizes again if their login lacks scopes the app now has. Resolves with
-// whether the app changed.
-export async function updateLarkApp({ agent, prompter, larkCli, scopes = instanceScopes(agent), register = null, env = process.env }) {
-  const { inspected, updated } = await completeLarkApp({ agent, prompter, larkCli, scopes, register, env });
-  const lacking = await loginLacks(larkCli, agent, scopes, inspected);
-  if (lacking.length) {
-    prompter.info(t(`你给 ${agent.displayName} 的授权还缺 ${lacking.length} 个权限（${list(scopeFeatures(lacking))}），再授权一次`,
-      `Your authorization of ${agent.displayName} lacks ${lacking.length} ${lacking.length === 1 ? 'permission' : 'permissions'} (${list(scopeFeatures(lacking))}); authorize it once more`));
-    await reauthorizeOwner({ agent, prompter, larkCli, scopes, inspected, env });
-  }
-  return updated;
-}
-
-// The owner agrees, for the app the instance has: a page adds the permissions it
-// was made without, and theirs authorizes it. Until both are done nothing has
-// changed, so giving up on either goes back to the settings with the reason.
-// `owner`: whose the instance was as far as the manifest knew.
-export async function agreeLarkApp({ agent, owner = null, prompter, larkCli, register = null, env = process.env, settleMs = SETTLE_MS }) {
+// The app an instance keeps, brought in line with what this release needs and
+// its owner agreed to (instanceScopes): a page adds what the app lacks, then
+// their login follows. Completing an app, agreeing and no longer agreeing are
+// all this. `owner`: whose it was, when the manifest says. Resolves with
+// { ownerOpenId }; giving up is GoBack, with nothing changed that matters.
+export async function syncLarkApp({ agent, owner = null, prompter, larkCli, register = null, env = process.env, settleMs = SETTLE_MS }) {
   const scopes = instanceScopes(agent);
-  const { profile } = agent;
-  const stays = (why) => new GoBack(t(`隐私授权没有改成同意：${why}`, `Privacy consent was not changed to agreed: ${why}`));
-  let inspected;
-  try {
-    inspected = await step(prompter, t('核对应用的权限', 'Checking the app\'s permissions'), () => readInstanceApp(larkCli, agent), null);
-    if (withoutAsked(missingConfig(scopes, inspected), { dataDir: agent.dataDir, appId: inspected.appId }).scopes.user.length) {
-      const confirmed = await registerApp({
-        plan: agent, prompter, scopes, mode: 'update', says: 'agree', appId: inspected.appId, env, ...(register ? { register } : {}) });
-      if (!confirmed) throw stays(t('跳过了飞书页面', 'the Feishu/Lark page was skipped'));
-      inspected = await afterUpdate({ agent, prompter, larkCli, scopes, settleMs }) ?? inspected;
-    }
-    const wanted = grantedUserScopes(scopes, inspected);
-    const login = await larkCli.userScopes({ profile }).catch(() => null);
-    if (wanted.some((scope) => !login?.includes(scope))) await authorizeOwner({ prompter, larkCli, profile, scopes: wanted, name: agent.displayName, env });
-  } catch (error) {
-    if (error instanceof GoBack) throw error;
-    throw stays(error instanceof LarkRegistrationError ? registrationProblem(error) : error.message);
+  const inspected = await completeLarkApp({ agent, prompter, larkCli, scopes, register, env, settleMs });
+  if (scopes.user.length && inspected && missingScopes(scopes, inspected.granted).user.length === scopes.user.length) {
+    throw new GoBack(t('没有保存：飞书应用还没有用你的身份读写的权限', 'Not saved: the Feishu/Lark app has no permission yet to read and write as you'));
   }
-  const ownerOpenId = await larkCli.userOpenId({ profile });
-  if (!ownerOpenId) throw stays(t('授权完成了，但读不到是哪个账号', 'it was authorized, but not by an account that can be read'));
-  if (owner && ownerOpenId !== owner) {
-    prompter.warn(t('授权的不是原来的主人，机器人现在把授权的这个账号当作主人', 'Someone else than its owner authorized it; the bot takes that account as its owner now'));
-  }
-  prompter.success(t('隐私授权已改成同意', 'Privacy consent is now agreed'));
-}
-
-// The owner no longer agrees, for the app the instance has: their login is all
-// that lets it act as them, so it is removed here, before the manifest says so.
-// It also told whose the instance is, which the manifest has to keep from then
-// on: { ownerOpenId }.
-export async function declineLarkApp({ agent, prompter, larkCli }) {
-  const { profile } = agent;
-  const ownerOpenId = await larkCli.userOpenId({ profile }).catch(() => null);
-  if (!ownerOpenId) {
-    throw new GoBack(t(`隐私授权没有改：读不到你现在的飞书登录，认不出谁是主人。先运行 ovsa login lark ${agent.id} 授权一次，再回来改`,
-      `Privacy consent was not changed: your current login cannot be read, so nothing tells who the owner is. Run ovsa login lark ${agent.id} once, then come back`));
-  }
-  await endOwnerLogin({ larkCli, profile });
-  prompter.success(t('你的飞书登录已删除，它只剩机器人自己的权限', 'Your Feishu/Lark login is removed; only the bot\'s own access is left'));
-  // Searching as itself is a permission the app was made without.
-  const inspected = await readInstanceApp(larkCli, agent).catch(() => null);
-  if (inspected && missingScopes(larkScopes('bot'), inspected.granted).tenant.includes('search:message')) {
-    prompter.info(t(`它还不能用自己的身份搜消息，要用就运行 ovsa login lark ${agent.id} 补上这个权限`,
-      `It cannot search messages as itself yet; ovsa login lark ${agent.id} adds that permission`));
-  }
-  return { ownerOpenId };
+  return { ownerOpenId: await alignOwnerLogin({ prompter, larkCli, profile: agent.profile, scopes, inspected, owner, name: agent.displayName, env }) };
 }
 
 // Every Feishu/Lark instance checked at once, for setup's first menu and the
-// instance's 飞书应用 setting: the ones that lack something this release asks for. An app that cannot be
-// read is left out.
+// instance's 飞书应用 setting: the ones larkNeeds finds something for. An app that
+// cannot be read is left out.
 export async function checkLarkApps({ env, manifest }) {
   const agents = (manifest?.agents ?? []).filter((agent) => connectorsOf(agent).includes('lark') && agent.profile);
   const bin = agents.length ? env.LARK_CLI_BIN || manifest.env?.LARK_CLI_BIN || resolveLarkCli(env) : null;
   if (!bin) return [];
   const larkCli = new LarkCli(bin);
   const checked = await Promise.all(agents.map((agent) => larkNeeds({ agent, larkCli }).then(
-    (needs) => (needs.count ? { agent, ...needs } : null), () => null)));
+    (needs) => (needs.message || needs.login ? { agent, ...needs } : null), () => null)));
   return checked.filter(Boolean);
 }
 
@@ -2280,6 +2126,7 @@ async function setupFlow({
       ? (await ready(prompter, memo.lacking, t('核对飞书应用', 'Checking the Feishu/Lark app'))).find((needs) => needs.agent.id === current.id) ?? null : null,
   };
   const state = initialState({ current, runtime: current ? savedRuntime(current) : null });
+  if (larkBotOnly(state)) state.switches.meetingNotes = false;
   if (state.runtime?.id === 'dsh') state.runtime = runtimeOf(current, await ctx.runtimes());
   const port = current ? current.port : await allocate(manifest);
   // The connection this run chose (a new instance's, or a changed one), kept
@@ -2324,7 +2171,9 @@ async function setupFlow({
     }
   };
   const checkOV = async () => {
-    const checked = await detect.openViking({ env, homeDir, fetchImpl, configPath: state.ovConfig });
+    // A new instance has no config of its own until it is made.
+    const made = current || pendingOV.has(state.ovConfig);
+    const checked = await detect.openViking({ env, homeDir, fetchImpl, ...(made ? { configPath: state.ovConfig } : { config: sourceConfig(ov) }) });
     if (!checked?.usable) {
       throw new Error(t(`OpenViking (${state.id}) 不可用：${checked?.reason ?? '检查失败'}。请恢复服务后再接入 IM。`,
         `OpenViking (${state.id}) is unavailable: ${checked?.reason ?? 'check failed'}. Restore the service before connecting IMs.`));
@@ -2332,79 +2181,75 @@ async function setupFlow({
     return checked;
   };
   ctx.checkOV = checkOV;
-  // The new instance's own OpenViking config, for its name and this connection;
-  // going back to change the connection writes it again.
-  let prepared = null;
-  const prepareOV = async ({ reuse = null, target = null } = {}) => {
-    if (prepared?.id !== state.id || prepared?.ov !== ov || (target && target !== state.ovConfig)) {
+  // Names in use elsewhere: an instance on another machine may live with the
+  // same OpenViking user, and a removed one leaves its data on this one.
+  let taken = [];
+  // The soul of this OpenViking user, which is used as it is; '' for none. One
+  // that cannot be read may be there, so it counts as there and is left alone.
+  const readSoul = async (from) => {
+    try {
+      return await ctx.soul.read({ ...from, uri: OV_SOUL_URI });
+    } catch (error) {
+      prompter.warn(t(`读不到 OpenViking 里的角色设定，先不改它：${error.message}`, `Could not read the role in OpenViking, so it is left as it is: ${error.message}`));
+      return null;
+    }
+  };
+  // Where the instance would live under a name; nothing is made there yet.
+  const place = (displayName, profiles) => Object.assign(state,
+    placeInstance({ name: displayName, fallback: state.id, agents: ctx.agents, taken, profiles, env, homeDir }), { displayName });
+  const chooseOV = async () => {
+    ov = await configureOV({ prompter, env, homeDir, fetchImpl, detect: detect.openViking, title: null,
+      canGoBack: others, previous: ov, taken: takenIdentities({ agents: manifest?.agents ?? [], homeDir }), instanceId: state.id });
+    state.memoryPage = ovMemoryPage(ov.config?.url ?? ov.url, { fetchImpl });
+    await ready(prompter, (async () => {
+      // Under an API key the instance is whoever the key logs in as, whose soul
+      // may be there; anywhere else it gets a user named after it.
+      const shared = ov.identity?.mode === 'key';
+      taken = [...dataLeftBehind(env), ...(shared ? await knownInstances(ov, { fetchImpl }) : [])];
+      const soul = shared ? await readSoul({ config: sourceConfig(ov) }) : '';
+      state.newSoul = soul !== null && !soul.trim();
+      state.soulText = null;
+      state.presetRole = state.newSoul ? ROLE_PRESETS[0] : soulRole(soul);
+      state.persona = state.presetRole ?? ROLE_PRESETS[0];
+      // The assistant this soul was written for comes back under its own name.
+      const { name } = seededSoul(soul);
+      if (!state.id || taken.includes(state.id) || (name && name !== state.displayName)) Object.assign(state, suggest(manifest, { taken, name }));
+      place(state.displayName);
+    })(), t('准备它的记忆', 'Preparing its memory'));
+  };
+  // What a new instance's role decides. Meeting notes are read as the owner.
+  const followRole = () => {
+    state.switches.meetingNotes = !larkBotOnly(state) && defaultMeetingNotes(state, state.persona, ctx.agents);
+    state.listen = newListenLevel(state.persona);
+  };
+  // The new instance itself: its place and its OpenViking config, by the name it
+  // turns out to have. After ← from an IM's code it is there already, unless
+  // the name or the connection is another by then. Resolves with it as the
+  // manifest will hold it.
+  let created = null;
+  const createInstance = async (displayName, profiles) => {
+    if (created?.ov !== ov || created.displayName !== displayName) {
       for (const file of pendingOV) fs.rmSync(file, { force: true });
       pendingOV.clear();
-      state.ovConfig = target ?? availableInstanceOvConfig(env, state.id, new Set(manifest?.agents.map(({ ovConfig }) => ovConfig)));
-      const config = reuse ?? await instanceOvConfig({ detected: ov, instanceId: state.id, fetchImpl, registrations });
-      writeInstanceOvConfig({ config, target: state.ovConfig, exclusive: true });
+      place(displayName, profiles);
+      writeInstanceOvConfig({ config: await instanceOvConfig({ detected: ov, instanceId: state.id, fetchImpl }), target: state.ovConfig, exclusive: true });
       pendingOV.add(state.ovConfig);
-      prepared = { id: state.id, ov };
+      created = { ov, displayName };
     }
     await checkOV();
-  };
-  const nameInstance = (options) => {
-    const { id, displayName } = suggest(manifest, options);
-    Object.assign(state, newInstancePaths(id, env, homeDir), { displayName });
-  };
-  let taken = [];
-  // Whether OpenViking has no soul yet, so that this instance writes one.
-  let newSoul = false;
-  // What a new instance is in this OpenViking follows from the connection
-  // without a question: its name, its own config, and its role when a soul is
-  // there already, which is used as it is.
-  const settleOV = async () => {
-    // Names in use elsewhere: an instance on another machine may live with the
-    // same OpenViking user, and a removed one leaves its data on this one.
-    taken = [...dataLeftBehind(env), ...(ov.identity?.mode === 'key' ? await knownInstances(ov, { fetchImpl }) : [])];
-    if (!state.id || taken.includes(state.id)) nameInstance({ taken });
-    for (let left = 3; ; left -= 1) {
-      try {
-        await prepareOV();
-        break;
-      } catch (error) {
-        // OpenViking has a user of that name already: another name will do.
-        if (!(error instanceof OVRegistrationError && error.taken && left > 0)) throw error;
-        taken.push(state.id);
-        nameInstance({ taken });
+    // A user named after the instance may have been there already, soul and all.
+    if (state.soulText && ov.identity?.mode !== 'key') {
+      const soul = await readSoul({ configPath: state.ovConfig });
+      if (soul === null || soul.trim()) {
+        Object.assign(state, { soulText: null, presetRole: soulRole(soul) });
+        state.persona = state.presetRole ?? ROLE_PRESETS[0];
+        followRole();
       }
     }
-    let kept = null;
-    try {
-      const text = await ctx.soul.read({ configPath: state.ovConfig, uri: OV_SOUL_URI });
-      if (text.trim()) kept = { text, ...seededSoul(text), role: soulRole(text) };
-    } catch (error) {
-      kept = {};
-      prompter.warn(t(`读不到 OpenViking 里的角色设定，先不改它：${error.message}`, `Could not read the role in OpenViking, so it is left as it is: ${error.message}`));
-    }
-    state.persona = kept?.role ?? ROLE_PRESETS[0];
-    state.presetRole = kept ? kept.role ?? null : state.persona;
-    newSoul = !kept;
-    state.soulText = null;
-    // The assistant this soul was written for comes back under its own name.
-    if (kept?.name && kept.name !== state.displayName && !manifest?.agents.some(({ displayName }) => displayName === kept.name)) {
-      nameInstance({ taken, name: kept.name });
-      await prepareOV();
-    }
-  };
-  const chooseOV = async () => {
-    for (;;) {
-      ov = await configureOV({ prompter, env, homeDir, fetchImpl, detect: detect.openViking, title: null,
-        canGoBack: others, previous: ov, taken: takenIdentities({ agents: manifest?.agents ?? [], homeDir }), instanceId: state.id });
-      state.memoryPage = ovMemoryPage(ov.config?.url ?? ov.url, { fetchImpl });
-      try {
-        await ready(prompter, settleOV(), t('准备它的记忆', 'Preparing its memory'));
-        return;
-      } catch (error) {
-        // A user OV would not make sends the owner back to the connections.
-        if (!(error instanceof OVRegistrationError)) throw error;
-        warnRegistration(prompter, error);
-      }
-    }
+    const made = build();
+    const wrong = problem(made);
+    if (wrong) throw new Error(wrong);
+    return made;
   };
 
   // The agent that does the work is the first one that can run, and is not
@@ -2480,6 +2325,8 @@ async function setupFlow({
     else delete agent.profile;
     if (larkBotOnly(state)) agent.larkMessageAccess = 'bot';
     else delete agent.larkMessageAccess;
+    // Retired: the answer by part (larkAccess).
+    delete agent.privacyConsent;
     // A bot-only bot has no user login to tell its owner by: it keeps who
     // confirmed the new app's page, or whose login the app had.
     if (larkBotOnly(state) && state.larkOwnerOpenId) agent.larkOwnerOpenId = state.larkOwnerOpenId;
@@ -2513,9 +2360,6 @@ async function setupFlow({
       agent.channelNames = Object.fromEntries(Object.entries(agent.channelNames).filter(([id]) => kept.has(id)));
       if (!Object.keys(agent.channelNames).length) delete agent.channelNames;
     }
-    const consent = state.connectors.includes('lark') ? larkAnswer(state).consent : null;
-    if (consent) agent.privacyConsent = consent;
-    else delete agent.privacyConsent;
     return withDefaultTempDir(agent, { OV_SUPERAGENT_TEMP_DIR: env.OV_SUPERAGENT_TEMP_DIR ?? manifest?.env?.OV_SUPERAGENT_TEMP_DIR });
   };
   // The IMs this run connects: the new ones, and Feishu again for another app.
@@ -2550,19 +2394,14 @@ async function setupFlow({
   // colleague acts as the owner, and a bot with only its own access is a Q&A
   // assistant.
   const askAgreement = async () => {
-    if (newSoul) state.persona = 'colleague';
-    const meetings = defaultMeetingNotes(state, state.persona, ctx.agents);
-    const agreed = state.channel === 'lark' ? await agree(prompter, { role: state.persona, runtime: runtimeName(state), meetings }) : null;
-    state.larkApp = agreed ? { source: 'create', ...agreed } : null;
-    if (agreed) note(ctx, consentLater(agreed.access));
-    if (newSoul) {
-      if (larkBotOnly(state)) state.persona = 'qa';
+    state.larkApp = state.channel === 'lark' ? { source: 'create', access: await agree(prompter) } : null;
+    if (state.larkApp) note(ctx, consentLater(state.larkApp.access));
+    if (state.newSoul) {
+      state.persona = larkBotOnly(state) ? 'qa' : 'colleague';
       state.presetRole = state.persona;
       state.soulText = rolePresetText(state.persona);
     }
-    // Meeting notes are read as the owner.
-    state.switches.meetingNotes = meetings && !larkBotOnly(state);
-    state.listen = newListenLevel(state.persona);
+    followRole();
     const wrong = problem(build());
     if (wrong) throw new Error(wrong);
   };
@@ -2580,29 +2419,6 @@ async function setupFlow({
   let agent;
   let plan;
   let lark = null;
-  const resolveNewProfile = async (value, profiles = []) => {
-    const displayName = larkDisplayName(value) || state.displayName;
-    const { paths, target } = newLarkInstance({
-      name: displayName, fallback: state.id, agents: ctx.agents, taken, profiles, pendingOV, env, homeDir,
-    });
-    if (paths.id !== state.id || target !== state.ovConfig) {
-      const config = readOVConfig(state.ovConfig);
-      const newUser = paths.id !== state.id && ov.identity?.mode !== 'register' && requestNamesUser(ov.authMode, config);
-      Object.assign(state, paths);
-      await prepareOV({ reuse: newUser ? null : config, target });
-      if (newUser && state.soulText) {
-        // One that cannot be read may be there already, so it is left alone.
-        const existing = await ctx.soul.read({ configPath: state.ovConfig, uri: OV_SOUL_URI }).catch(() => null);
-        if (existing === null || existing.trim()) state.soulText = null;
-      }
-    }
-    state.displayName = displayName;
-    Object.assign(plan, { id: state.id, dataDir: state.dataDir, displayName });
-    const next = build();
-    const wrong = problem(next);
-    if (wrong) throw new Error(wrong);
-    return next.profile;
-  };
   // The questions, then the pages to confirm and the codes to scan. ← while one
   // of those waits comes back to the questions; its pending OV config can still
   // be removed. Once it is confirmed (an app made, an account bound) it cannot.
@@ -2624,13 +2440,14 @@ async function setupFlow({
     }
     prompter.navigable = false;
     newIms = toConnect();
-    const change = current ? consentChange(state, current) : null;
+    // The app it keeps is completed, or gets another answer.
+    const sync = Boolean(current) && larkSource(state, current) === 'keep' && (state.larkRepair || consentChanged(state, current));
 
     // The release's own lark-cli, unless the manifest or environment pins another.
     larkCliBin = state.connectors.includes('lark')
       ? (env.LARK_CLI_BIN || manifest?.env?.LARK_CLI_BIN || resolveLarkCli(env))
       : null;
-    if ((newIms.includes('lark') || change) && !larkCliBin) {
+    if ((newIms.includes('lark') || sync) && !larkCliBin) {
       out(t('\n找不到 lark-cli：这个安装不完整，重新运行安装脚本。\n', '\nlark-cli is missing: this install is incomplete, run the installer again.\n'));
       return 1;
     }
@@ -2640,27 +2457,34 @@ async function setupFlow({
     // first page or bot token, using the actual instance identity.
     if (newIms.length) await checkOV();
     // A code to scan needs the whole screen; the boat comes back afterwards.
-    if (newIms.length || change) live?.release();
+    if (newIms.length || sync) live?.release();
     try {
       let bound = false;
-      // Another answer about the app the instance keeps, first: giving up on its
-      // pages goes back to the settings with nothing else done.
-      if (change) {
-        const larkCli = new LarkCli(larkCliBin);
-        const done = change === 'agree'
-          ? await (connect.larkAgree ?? agreeLarkApp)({ agent, owner: current.larkOwnerOpenId, prompter, larkCli, register: connect.register, env })
-          : await (connect.larkDecline ?? declineLarkApp)({ agent: current, prompter, larkCli });
+      // The app the instance keeps, first: giving up on its pages goes back to
+      // the settings with nothing else done.
+      if (sync) {
+        const { ownerOpenId } = await (connect.larkSync ?? syncLarkApp)({
+          agent, owner: current.larkOwnerOpenId ?? null, prompter, larkCli: new LarkCli(larkCliBin), register: connect.register, env,
+        }).catch((error) => {
+          throw error instanceof GoBack ? error : new GoBack(t(`飞书应用没有改好：${error.message}`, `The Feishu/Lark app was not changed: ${error.message}`));
+        });
         bound = true;
-        state.larkOwnerOpenId = done?.ownerOpenId ?? null;
+        state.larkOwnerOpenId = ownerOpenId;
         agent = build();
       }
+      // A new instance is made now, or once Feishu's page has its bot's name.
+      const create = async (name, profiles) => {
+        agent = await createInstance(larkDisplayName(name) || state.displayName, profiles);
+        Object.assign(plan, { id: state.id, displayName: state.displayName, dataDir: state.dataDir });
+        return agent.profile;
+      };
+      if (!current && !newIms.includes('lark')) await create();
       const about = () => ({ plan, prompter, canGoBack: prompter.tty && !bound, ...(current ? {} : { heading: null }) });
       lark = newIms.includes('lark')
         ? await connect.lark({
           ...about(), larkCli: new LarkCli(larkCliBin), fetchImpl, profile: agent.profile, debug: Boolean(env.OV_SUPERAGENT_DEBUG),
-          resolveProfile: current ? undefined : resolveNewProfile,
+          resolveProfile: current ? undefined : create,
           source: larkSource(state, current), app: state.larkApp?.app ?? null, access: state.larkApp?.access ?? 'owner',
-          capabilities: agent.privacyConsent?.capabilities ?? null,
           others: (manifest?.agents ?? []).filter((other) => other.id !== state.id && other.profile),
         })
         : null;
@@ -2700,12 +2524,6 @@ async function setupFlow({
         if (error.notice) prompter.warn(error.notice);
       }
     }
-  }
-  // The app the instance keeps gets what it lacks (a page) before the
-  // instance restarts, so it starts with it.
-  if (current && !newIms.includes('lark') && state.larkRepair) {
-    live?.release();
-    await (connect.larkApp ?? updateLarkApp)({ agent, prompter, larkCli: new LarkCli(larkCliBin), register: connect.register });
   }
   live?.resume();
   const id = state.id;
@@ -2759,7 +2577,6 @@ async function setupFlow({
     }
   }
   writeManifest(configPath, manifestWith(agent), { expected: manifest });
-  if (lark?.asked) saveAsked(state.dataDir, lark.asked);
   if (current && agent.ovConfig !== current.ovConfig) saveOVSwitch(state.dataDir, state.ovSwitch);
   // What the onboarding goes by (daemon onboarding.mjs): the role only when
   // the soul is one of the presets.
@@ -2911,10 +2728,10 @@ function memoryLogin({ ov, user, file }) {
   return ov.identity?.mode === 'instance' ? named : null;
 }
 
-// What the owner has to do for its Feishu/Lark app: the page that makes, picks
-// or completes one, and the one that authorizes it as them.
+// What the owner has to do for another Feishu/Lark app: the page that makes or
+// picks one, and the one that authorizes it as them.
 function larkWork(state, before) {
-  const pages = (larkSource(state, before) === 'manual' ? 0 : 1) + (larkBotOnly(state) || state.larkRepair ? 0 : 1);
+  const pages = (larkSource(state, before) === 'manual' ? 0 : 1) + (larkBotOnly(state) ? 0 : 1);
   return pages > 1 ? t('在浏览器里确认两次', 'confirm twice in your browser') : t('在浏览器里确认一次', 'confirm once in your browser');
 }
 
@@ -2974,15 +2791,15 @@ function describeChanges(before, after, mailboxes, homeDir, state) {
     if (was.includes(im) && !after.connectors.includes(im)) changes.push(t(`不再接${IM_LABELS[im]}`, `Disconnect ${IM_LABELS[im]}`));
   }
   if (state.larkRepair && larkSource(state, before) === 'keep') {
-    changes.push(t(`补齐飞书应用缺的权限和事件（${larkWork(state, before)}）`, `Complete the Feishu/Lark app (${larkWork(state, before)})`));
+    changes.push(t('补齐飞书应用和你的授权（在浏览器里确认）', 'Complete the Feishu/Lark app and your authorization (confirmed in your browser)'));
   }
   if (was.includes('lark') && !['keep', null].includes(larkSource(state, before))) {
     changes.push(t(`换飞书应用：${larkAppShown(state, before)}（${larkWork(state, before)}）`, `Another Feishu/Lark app: ${larkAppShown(state, before)} (${larkWork(state, before)})`));
   }
-  if (after.privacyConsent && JSON.stringify(before.privacyConsent ?? null) !== JSON.stringify(after.privacyConsent)) {
-    const shown = consentShown(after.privacyConsent, { botOnly: larkBotOnly(state) });
-    const takes = { agree: t('（在飞书页面上确认）', ' (confirmed on Feishu/Lark pages)'), decline: t('（删除你的飞书登录）', ' (removes your Feishu/Lark login)') };
-    changes.push(t(`隐私授权：${shown}`, `Privacy consent: ${shown}`) + (takes[consentChange(state, before)] ?? ''));
+  if (after.connectors.includes('lark') && (larkSource(state, before) !== 'keep' || consentChanged(state, before))) {
+    const takes = !consentChanged(state, before) ? '' : larkBotOnly(state) ? t('（删除你的飞书登录）', ' (removes your Feishu/Lark login)')
+      : t('（在飞书页面上确认）', ' (confirmed on Feishu/Lark pages)');
+    changes.push(t(`隐私授权：${consentShown(larkAnswer(state))}`, `Privacy consent: ${consentShown(larkAnswer(state))}`) + takes);
   }
   if ((before.channel ?? was[0]) !== after.channel) {
     changes.push(`${t('主渠道：', 'Primary channel: ')}${imLabel(before.channel ?? was[0])} → ${imLabel(after.channel)}`);

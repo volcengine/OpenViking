@@ -2221,7 +2221,7 @@ export default {
   "和 {0} 共用一份记忆": "shares one memory with {0}",
   "你用这个 Key 也能看到它的记忆": "you see its memory with the same key",
   "记忆和你的分开": "its memory apart from yours",
-  "命令和目录里用它，比如 ovsa restart {0}。": "Used in commands and folders, as in ovsa restart {0}.",
+  "命令和目录里用它，比如 ovsa restart {0}。不改的话，跟着机器人最后的名字定。": "Used in commands and folders, as in ovsa restart {0}. Left alone, it follows the name the bot ends up with.",
   "Agent 在这里读写文件。": "Where the agent reads and writes files.",
   "它叫什么": "What to call it",
   "群里 @ 它用的名字，新建的飞书应用也叫这个。": "The name to @mention it by in groups; a new Feishu/Lark app is named so too.",

@@ -251,8 +251,7 @@ test('Feishu login without the update asks the owner only for the user scopes th
 });
 
 test('Feishu login asks for what the owner agreed to, on the app\'s page and in their own login', async (t) => {
-  const capabilities = ['ownerDocs', 'ownerCalendar'];
-  const m = machine(t, (home) => [agent(home, 'haha', { privacyConsent: { version: 1, acceptedAt: '2026-12-01T00:00:00.000Z', capabilities } })], { answers: ['y'] });
+  const m = machine(t, (home) => [agent(home, 'haha')], { answers: ['y'] });
   const lark = fakeLarkCli(m.home);
   m.options.env.LARK_CLI_BIN = lark.bin;
   let asked;
@@ -262,7 +261,7 @@ test('Feishu login asks for what the owner agreed to, on the app\'s page and in 
     return { client_id: 'cli_old', client_secret: 's', user_info: { open_id: 'ou_owner' } };
   };
   assert.equal(await loginCommand(['lark'], m.options), 0);
-  const scopes = larkScopes('owner', capabilities);
+  const scopes = larkScopes();
   assert.deepEqual(asked, scopes);
   const login = lark.calls().find((args) => args.includes('--no-wait'));
   assert.equal(login[login.indexOf('--scope') + 1], scopes.user.join(' '));

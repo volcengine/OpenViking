@@ -12,7 +12,6 @@ When you connect Feishu, `ovsa setup` asks whether you let it read and write Fei
 | Your answer | Permissions of the bot itself | Permissions to act as you |
 | --- | --- | --- |
 | Agree | 110 | 133 |
-| Agree, for a Q&A assistant | 111 | 114, without chats and mail, because anyone in its groups can ask it |
 | Do not agree | 111 | None |
 
 The extra one is the bot's own `search:message`: where it may not search messages as you, it searches only the chats it can see itself.
@@ -73,7 +72,7 @@ It also subscribes to events for messages, recalls, reactions, document comments
 | Go from Do not agree to Agree | The same place. Saving opens the Feishu pages that add the permissions and have you authorize them |
 | Keep it out of your chats for good | Go to Do not agree, or give the instance a new bot in `ovsa setup` |
 
-- Setup does not ask again for a permission you removed in the developer console.
+- Setup does not report a permission you removed in the developer console as missing; `ovsa login lark` lists it and offers to add it back.
 - Removing the chat permissions in the developer console is not enough. Feishu keeps the authorization you gave: history stops, but searching messages by keyword may go on.
 - You can add permissions that are not listed here. The bot can use its own right away; `ovsa login lark` does not ask for those that act as you.
 

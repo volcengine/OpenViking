@@ -46,7 +46,11 @@ function harness(t, answers, { ov = { configPath: null, url: 'http://127.0.0.1:1
     connect: {
       qq: async ({ plan }) => { calls.push(['qq', plan.dataDir]); },
       telegram: async ({ plan }) => { calls.push(['telegram', plan.dataDir]); },
-      lark: async ({ plan, profile }) => { calls.push(['lark', plan.id, profile]); return { profile, ownerOpenId: 'ou_owner' }; },
+      lark: async ({ plan, profile: own, resolveProfile }) => {
+        const profile = resolveProfile ? await resolveProfile(null, []) : own;
+        calls.push(['lark', plan.id, profile]);
+        return { profile, ownerOpenId: 'ou_owner' };
+      },
       weixin: async ({ plan }) => { calls.push(['weixin', plan.dataDir]); },
       email: async () => {
         calls.push(['email']);
@@ -85,5 +89,5 @@ test('DSH pins its binary like every other runtime and probes with the manifest 
     'workspace-dsh', 'project-agents', 'data-dsh', 'data-agents',
   ], 'the two host skill roots stay unchecked in isolated mode');
   assert.equal(probeEnv.DSH_BIN, undefined, 'nothing is pinned yet on the first run');
-  assert.deepEqual(manifest.agents[0].privacyConsent.capabilities, ['ownerMessages', 'ownerDocs', 'ownerCalendar']);
+  assert.equal(manifest.agents[0].larkMessageAccess, undefined);
 });

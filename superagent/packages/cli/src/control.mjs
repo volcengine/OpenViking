@@ -449,7 +449,7 @@ export async function statusCommand(options = {}) {
   const ims = new Map((deployment?.agents ?? []).map((agent) => [`superagent-${agent.id}`, imList(agent.connectors)]));
   // What each Feishu/Lark instance's owner allowed at setup.
   const consents = new Map((deployment?.agents ?? []).filter((agent) => agent.connectors.includes('lark'))
-    .map((agent) => [`superagent-${agent.id}`, consentShown(agent.privacyConsent, { botOnly: agent.larkMessageAccess === 'bot' })]));
+    .map((agent) => [`superagent-${agent.id}`, consentShown(agent.larkMessageAccess)]));
   const s = styler(context.stdout, context.env);
   const width = Math.max(...apps.map(({ app }) => app.length));
   for (const spec of apps) {

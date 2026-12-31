@@ -20,7 +20,6 @@ const test = (name, ...rest) => {
 const require = createRequire(import.meta.url);
 const {
   applyDeploymentAgentEnv,
-  PRIVACY_CONSENT_VERSION,
   deploymentDaemonEnvOverrides,
   applyDeploymentDaemonEnv,
   loadDeploymentManifest,
@@ -984,29 +983,15 @@ test('a bot-only instance\'s owner is pinned in its daemon env, and never leaks 
   });
 });
 
-test('the owner\'s privacy consent is validated, and pinned in the daemon env only for the instance that has it', () => {
+test('an owner who agreed to a part, as earlier releases asked, comes to the bot\'s own access', () => {
   const manifest = validManifest();
-  manifest.agents[1].privacyConsent = { version: PRIVACY_CONSENT_VERSION, acceptedAt: '2026-12-02T08:00:00.000Z', capabilities: ['ownerDocs'] };
+  const consent = (capabilities) => ({ version: 1, acceptedAt: '2026-12-02T08:00:00.000Z', capabilities });
+  manifest.agents[0].privacyConsent = consent(['ownerMessages', 'ownerDocs', 'ownerCalendar']);
+  manifest.agents[1].privacyConsent = consent(['ownerDocs', 'ownerCalendar']);
   withManifest(manifest, (manifestPath) => {
-    const env = { OV_SUPERAGENT_CONFIG: manifestPath, OV_SUPERAGENT_PRIVACY_CONSENT_JSON: '["ownerMessages"]' };
-    const deployment = loadDeploymentManifest(env);
-    assert.deepEqual(selectDeploymentAgent(deployment, 'beta').privacyConsent.capabilities, ['ownerDocs']);
-    applyDeploymentAgentEnv(env, deployment, 'beta');
-    assert.equal(env.OV_SUPERAGENT_PRIVACY_CONSENT_JSON, '["ownerDocs"]');
-    applyDeploymentAgentEnv(env, deployment, 'alpha');
-    assert.equal(env.OV_SUPERAGENT_PRIVACY_CONSENT_JSON, undefined, 'another instance\'s consent never leaks in');
+    const deployment = loadDeploymentManifest({ OV_SUPERAGENT_CONFIG: manifestPath });
+    assert.deepEqual(['alpha', 'beta'].map((id) => selectDeploymentAgent(deployment, id).larkMessageAccess), ['owner', 'bot']);
   });
-  for (const [consent, error] of [
-    [{ version: 1, acceptedAt: '2026-12-02T08:00:00.000Z', capabilities: ['everything'] }, /privacyConsent\.capabilities must contain unique values/],
-    [{ version: 0, acceptedAt: '2026-12-02T08:00:00.000Z', capabilities: [] }, /privacyConsent\.version must be a positive integer/],
-    [{ version: 1, acceptedAt: 'yesterday', capabilities: [] }, /privacyConsent\.acceptedAt must be an ISO date/],
-  ]) {
-    const wrong = validManifest();
-    wrong.agents[1].privacyConsent = consent;
-    withManifest(wrong, (manifestPath) => {
-      assert.throws(() => loadDeploymentManifest({ OV_SUPERAGENT_CONFIG: manifestPath }), error);
-    });
-  }
 });
 
 test('meeting notes are opt-in for one Feishu/Lark instance at most, and always pinned in the daemon env', () => {

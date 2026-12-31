@@ -577,7 +577,7 @@ export function createInstanceNewPage({
               ? (choice.sharedWith ? t("和 {0} 共用一份记忆", choice.sharedWith) : t("你用这个 Key 也能看到它的记忆"))
               : t("记忆和你的分开"))))))) : null,
       h('div', { class: 'form-grid-2' },
-        field(errors, 'id', t("实例 ID"), idInput, { hint: t("命令和目录里用它，比如 ovsa restart {0}。", preflight.suggestedId) }),
+        field(errors, 'id', t("实例 ID"), idInput, { hint: t("命令和目录里用它，比如 ovsa restart {0}。不改的话，跟着机器人最后的名字定。", preflight.suggestedId) }),
         field(errors, 'workspace', t("工作目录"), workspaceInput, { hint: t("Agent 在这里读写文件。") }))));
 
     return h('form', {
@@ -653,8 +653,6 @@ export function createInstanceNewPage({
     const catalogForCreate = {
       channels: preflight.channels ?? [],
       consent: preflight.consent,
-      // A Q&A assistant, by the soul found in step 1, is offered less.
-      role: draft.identityMode === 'key' ? draft.ovVerified?.soulRole ?? null : null,
       slack: preflight.slack,
       mailboxes: [],
       onebot: { savedUrl: '' },
@@ -681,9 +679,10 @@ export function createInstanceNewPage({
       onStart: async ({ channelType, payload }) => {
         const flow = await client.newInstance.startFlow({
           revision: preflight.revision,
-          id: draft.id.trim(),
+          // Left alone, both follow the name the bot ends up with.
+          id: draft.idEdited ? draft.id.trim() : undefined,
           displayName: draft.displayName.trim(),
-          workspace: draft.workspace.trim(),
+          workspace: draft.workspaceEdited ? draft.workspace.trim() : undefined,
           ovToken: draft.ovVerified?.ovToken,
           identityMode: draft.identityMode,
           runtimeId: draft.runtimeId,
