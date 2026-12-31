@@ -713,3 +713,87 @@ test('a restart drops what the router had not taken up and keeps the request\'s 
   assert.equal(s.store.db.prepare('SELECT COUNT(*) AS n FROM inbox_pending').get().n, 0);
   assert.equal(s.round(id).progress_sent, 1);
 });
+
+function reply(s, taskIds, fields) {
+  return s.call('reply_message', { source: 'lark', message_id: s.accepted.messageId, reply_in_thread: true,
+    decision_id: s.accepted.eventId, ...(taskIds && { task_ids: taskIds }), ...fields });
+}
+
+test('a private acknowledgement coalesces siblings without consuming a report or a progress slot', async t => {
+  const s = setup(t, { slots: 1, eventFields: { chatId: 'oc_dm', chatType: 'p2p', threadId: null } });
+  const a = await s.start({ title: 'First' });
+  // Recreate two persisted tasks from one inbound without requiring a new router API.
+  const b = s.tasks.create({ rows: [s.store.eventByMessageId(s.accepted.messageId, 'lark')], title: 'Second' }).id;
+  const ack = id => reply(s, null, { markdown: 'Received ' + id, interim: true, acknowledge_task: id, reply_in_thread: false });
+  await assert.rejects(reply(s, [a], { markdown: 'Ready', interim: true, acknowledge_task: a,
+    reply_in_thread: false }), { code: 'invalid_input' });
+  await assert.rejects(reply(s, null, { markdown: 'Ready', acknowledge_task: a,
+    reply_in_thread: false }), { code: 'invalid_input' });
+  await ack(b);
+  await assert.rejects(ack(a), { code: 'acknowledgement_unavailable' });
+  assert.equal(s.round(b).progress_sent, 0);
+  await s.report({ state: 'done', draft: 'First' });
+  s.turns[0].finish({ text: '' });
+  await settle();
+  await assert.rejects(ack(a), { code: 'acknowledgement_unavailable' });
+  assert.equal(s.tasks.delivery(s.tasks.get(a)).state, 'offered');
+  assert.equal(s.replies().length, 1);
+});
+
+test('acknowledgements exclude group work, private reports, stale targets and final-only configurations', async t => {
+  for (const fields of [{}, { chatId: 'oc_dm', chatType: 'p2p', threadId: null }]) {
+    const s = setup(t, { eventFields: fields });
+    const id = await s.start({ report_to_owner: fields.chatType === 'p2p' });
+    await assert.rejects(reply(s, null, { markdown: 'Received', interim: true, acknowledge_task: id }),
+      { code: 'acknowledgement_unavailable' });
+    assert.equal(s.replies().length, 0);
+  }
+  const dm = setup(t, { eventFields: { chatId: 'oc_dm', chatType: 'p2p', threadId: null } });
+  const id = await dm.start();
+  const other = dm.store.ingest(chatEvent({ messageId: 'om_other', eventId: 'evt-other',
+    chatId: 'oc_dm', chatType: 'p2p', threadId: null })).inbound;
+  await assert.rejects(dm.call('reply_message', { source: 'lark', message_id: other.messageId,
+    decision_id: other.eventId, markdown: 'Wrong target', interim: true, acknowledge_task: id }),
+    { code: 'acknowledgement_unavailable' });
+  assert.equal(dm.replies().length, 0);
+  const off = setup(t, { enabled: false });
+  assert.equal(off.service.tools().find(t => t.name === 'reply_message').inputSchema.properties.acknowledge_task, undefined);
+});
+
+test('a receipt cannot use a stale root decision after the request moves into a thread', async t => {
+  const s = setup(t, { eventFields: { chatId: 'oc_dm', chatType: 'p2p', threadId: null } });
+  const id = await s.start();
+  const thread = s.store.ingest(chatEvent({ eventId: 'evt-follow', messageId: 'om_in_topic',
+    chatType: 'p2p', chatId: 'oc_dm', threadId: 'omt_topic', threadRootId: s.accepted.messageId })).inbound;
+  s.tasks.candidatesFor(thread);
+  assert.equal(s.round(id).origin_thread, 'omt_topic');
+  await assert.rejects(reply(s, null, { markdown: 'Received', interim: true, acknowledge_task: id }),
+    { code: 'acknowledgement_unavailable' });
+  assert.equal(s.replies().length, 0);
+});
+
+test('a receipt on an originally threaded request stays in its thread', async t => {
+  const s = setup(t, { eventFields: { chatId: 'oc_dm', chatType: 'p2p' } });
+  const id = await s.start();
+  const fields = { markdown: 'Received', interim: true, acknowledge_task: id };
+  await assert.rejects(reply(s, null, { ...fields, reply_in_thread: false }), { code: 'acknowledgement_unavailable' });
+  await reply(s, null, fields);
+  assert.equal(s.replies().length, 1);
+  assert.equal(s.replies()[0].input.reply_in_thread, true);
+});
+
+test('a worker hand-back revokes the reopened request receipt before the turn ends', async t => {
+  const dm = { chatId: 'oc_dm', chatType: 'p2p', threadId: null };
+  const s = setup(t, { eventFields: dm });
+  const id = await s.start();
+  await s.report({ state: 'done', draft: 'First result' });
+  s.turns[0].finish({ text: '' });
+  await settle();
+  const next = s.store.ingest(chatEvent({ ...dm, eventId: 'evt-reopen', messageId: 'om_reopen' })).inbound;
+  await s.call('task', { action: 'route', task_id: id, role: 'owner', trigger_ids: [next.eventId] });
+  assert.equal(s.tasks.acknowledgementOrigin(id)?.seq, next.seq);
+  await s.call('task_handback', { trigger_ids: [next.eventId], reason: 'Separate work' }, s.turns.at(-1).authority);
+  await assert.rejects(reply(s, null, { decision_id: next.eventId, message_id: next.messageId, reply_in_thread: false,
+    interim: true, markdown: 'On it', acknowledge_task: id }), { code: 'acknowledgement_unavailable' });
+  assert.equal(s.replies().length, 0);
+});

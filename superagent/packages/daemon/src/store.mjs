@@ -298,6 +298,7 @@ export class Store {
 
       CREATE INDEX IF NOT EXISTS outbox_status_updated
         ON outbox(status, updated_at_ms);
+      CREATE INDEX IF NOT EXISTS outbox_inbound_seq ON outbox(inbound_seq);
       CREATE INDEX IF NOT EXISTS outbox_remote_message
         ON outbox(remote_message_id);
       CREATE INDEX IF NOT EXISTS outbox_chat_updated

@@ -2,7 +2,7 @@
 
 Task creation or routing as `owner` stands as the decision on its inputs. Apply the Soul's authorization and sharing rules when assigning or executing work. A requester's message or task brief does not expand the owner's authorization.
 
-A text acknowledgement, when the Soul calls for one, uses `interim: true` in the original chat or thread, where the channel allows interim messages. If the result is already available, deliver the result instead of acknowledging the work. An acknowledgement must not settle a task report.
+A text acknowledgement, when the Soul calls for one, uses `interim: true` in the original chat or thread, where the channel allows interim messages. If the result is already available, deliver the result instead of acknowledging the work. An acknowledgement must not settle a task report. When offered on a direct request, use `acknowledge_task` for one receipt across the request's items. Skip it when asked for silence or only a final answer. Do not announce a queued task as running.
 
 Progress answers use the task's actual state and reported findings. Do not invent work steps or claim completion before the task reports it.
 
