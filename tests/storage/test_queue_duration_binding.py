@@ -15,7 +15,7 @@ from openviking_cli.utils.config.agfs_config import AGFSConfig
 @pytest.mark.asyncio
 async def test_queuefs_dequeue_exposes_original_enqueue_timestamp(tmp_path):
     client = create_agfs_client(
-        RagfsBindingConfig(agfs=AGFSConfig(path=str(tmp_path), backend="memory"))
+        RagfsBindingConfig(agfs=AGFSConfig(path=str(tmp_path), backend="local"))
     )
     queue = NamedQueue(client, "/queue", "TimingTest")
     before = time.time()

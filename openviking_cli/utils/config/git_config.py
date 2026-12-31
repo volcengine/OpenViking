@@ -134,8 +134,7 @@ class GitConfig(BaseModel):
         default="local",
         description="Git object backend. 'local' stores objects on the local filesystem; "
         "'s3' stores them on a remote S3-compatible bucket. When unset, defaults to "
-        "the same backend as 'storage.agfs.backend' (a 'memory' storage backend maps "
-        "to 'local').",
+        "the same backend as 'storage.agfs.backend'.",
     )
     default_branch: str = Field(
         default="main",

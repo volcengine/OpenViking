@@ -588,7 +588,6 @@ def _map_backend_to_plugin_name(backend: str) -> str:
         "local": "localfs",
         "local_to_nas": "localfs",
         "s3": "s3fs",
-        "memory": "memfs",
     }
     return mapping.get(backend, backend)
 

@@ -331,7 +331,7 @@ impl RAGFSBindingClient {
     /// Mount a plugin dynamically.
     ///
     /// Args:
-    ///     fstype: Filesystem type (e.g., "memfs", "sqlfs", "kvfs", "queuefs")
+    ///     fstype: Filesystem type (e.g., "localfs", "s3fs", "queuefs")
     ///     path: Mount path
     ///     config: Plugin configuration as dict. For multi-write, include:
     ///         - "backups": nested dict matching BackendsConfig schema
@@ -386,10 +386,7 @@ impl RAGFSBindingClient {
     fn list_plugins(&self) -> PyResult<Vec<String>> {
         // Return names of built-in plugins
         let mut plugins = vec![
-            "memfs".to_string(),
-            "kvfs".to_string(),
             "queuefs".to_string(),
-            "sqlfs".to_string(),
             "localfs".to_string(),
             "serverinfofs".to_string(),
         ];

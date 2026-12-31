@@ -793,7 +793,7 @@ def test_generate_plugin_config_ignores_redirects_with_backups(tmp_path):
     config = AGFSConfig(
         path=str(tmp_path),
         backend="local",
-        backups={"items": [{"name": "mem-backup", "backend": "memory"}]},
+        backups={"items": [{"name": "mem-backup", "backend": "local"}]},
         redirects=redirects,
     )
 
@@ -811,7 +811,7 @@ def test_generate_plugin_config_passes_multiwrite_encryption_flag(tmp_path):
             "items": [
                 {
                     "name": "mem-backup",
-                    "backend": "memory",
+                    "backend": "local",
                 }
             ]
         },
@@ -833,7 +833,7 @@ def test_generate_plugin_config_preserves_v2_backups_without_sync_type(tmp_path)
             "initial_partitions": 32,
             "checkpoint_interval_secs": 120,
             "provider": "filesystem",
-            "items": [{"name": "mem-backup", "backend": "memory"}],
+            "items": [{"name": "mem-backup", "backend": "local"}],
         },
     )
 
@@ -865,13 +865,13 @@ def test_agfs_config_accepts_supported_v2_backup_providers(provider):
         ({"checkpoint_interval_secs": 59, "items": []}, "checkpoint_interval_secs"),
         ({"provider": "memory", "items": []}, "provider"),
         ({"provider": "redis", "items": []}, "provider"),
-        ({"items": [{"name": " ", "backend": "memory"}]}, "name"),
-        ({"items": [{"name": "primary", "backend": "memory"}]}, "primary"),
+        ({"items": [{"name": " ", "backend": "local"}]}, "name"),
+        ({"items": [{"name": "primary", "backend": "local"}]}, "primary"),
         (
             {
                 "items": [
-                    {"name": "backup-a", "backend": "memory"},
-                    {"name": "backup-a", "backend": "memory"},
+                    {"name": "backup-a", "backend": "local"},
+                    {"name": "backup-a", "backend": "local"},
                 ]
             },
             "unique",
@@ -1236,7 +1236,7 @@ def test_sqlite_pathlock_default_requires_workspace_and_leaves_other_providers_a
 def test_create_agfs_client_uses_single_binding_config_object(monkeypatch, tmp_path):
     agfs_config = AGFSConfig(
         path=str(tmp_path),
-        backend="memory",
+        backend="local",
         cachefs={"backend": "cache"},
     )
 
@@ -1255,7 +1255,7 @@ def test_create_agfs_client_uses_single_binding_config_object(monkeypatch, tmp_p
     assert isinstance(client, _FakeBindingClient)
     assert client.config["service_name"] == "runtime-cache"
     assert client.config["cache"]["enabled"] is True
-    assert any(call[0] == "memfs" for call in client.mount_calls)
+    assert any(call[0] == "localfs" for call in client.mount_calls)
 
 
 def test_create_agfs_client_passes_resolved_ov_conf_path(monkeypatch, tmp_path):
@@ -1271,7 +1271,7 @@ def test_create_agfs_client_passes_resolved_ov_conf_path(monkeypatch, tmp_path):
         lambda: (FakeRAGFSBindingClient, None),
     )
 
-    config = RagfsBindingConfig(agfs=AGFSConfig(path=str(tmp_path), backend="memory"))
+    config = RagfsBindingConfig(agfs=AGFSConfig(path=str(tmp_path), backend="local"))
     client = create_agfs_client(config)
 
     assert isinstance(client, FakeRAGFSBindingClient)

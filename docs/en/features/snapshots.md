@@ -116,7 +116,7 @@ In Python, use `client.snapshot.set_gitignore(content=...)`, `get_gitignore()`, 
 
 ## Storage Backends, GC, and Path-Filtered Log Index
 
-`git.backend` accepts `local` or `s3` and **inherits `storage.agfs.backend`** when omitted (`memory` maps to `local`). Restart the OpenViking service after editing `git` configuration.
+`git.backend` accepts `local` or `s3` and **inherits `storage.agfs.backend`** when omitted. Restart the OpenViking service after editing `git` configuration.
 
 ### Local vs S3 object storage
 

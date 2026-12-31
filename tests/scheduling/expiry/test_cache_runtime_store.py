@@ -309,7 +309,7 @@ async def test_store_uses_runtime_for_namespace_paging_and_owner_lease():
 def _native_redis_client(tmp_path, redis_url):
     return create_agfs_client(
         RagfsBindingConfig(
-            agfs=AGFSConfig(path=str(tmp_path), backend="memory"),
+            agfs=AGFSConfig(path=str(tmp_path), backend="local"),
             cache=CacheConfig(
                 instances={
                     "default": {"provider": "redis", "params": {"endpoints": [redis_url]}},

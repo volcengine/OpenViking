@@ -517,8 +517,7 @@ class OpenVikingConfig(BaseModel):
     def _inherit_git_defaults_from_agfs(cls, data: Any) -> Any:
         """Let the `git` section inherit unset defaults from `storage.agfs`.
 
-        - `git.backend` defaults to `storage.agfs.backend` (a 'memory' storage
-          backend maps to 'local') when not set explicitly.
+        - `git.backend` defaults to `storage.agfs.backend` when not set explicitly.
         - When the effective git backend is 's3', the `git.s3` fields
           bucket/region/endpoint/access_key/secret_key default to the matching
           `storage.agfs.s3` values when not set explicitly and the source value
@@ -544,8 +543,6 @@ class OpenVikingConfig(BaseModel):
 
         if "backend" not in git:
             agfs_backend = agfs.get("backend", "local")
-            if agfs_backend == "memory":
-                agfs_backend = "local"
             if agfs_backend in ("local", "s3"):
                 git["backend"] = agfs_backend
 

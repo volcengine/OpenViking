@@ -33,9 +33,9 @@ use crate::lock::{
 
 #[cfg(feature = "s3")]
 use crate::plugins::S3FSPlugin;
-use crate::plugins::{
-    KVFSPlugin, LocalFSPlugin, MemFSPlugin, QueueFSPlugin, SQLFSPlugin, ServerInfoFSPlugin,
-};
+#[cfg(any(test, feature = "test-utils"))]
+use crate::plugins::MemFSPlugin;
+use crate::plugins::{LocalFSPlugin, QueueFSPlugin, ServerInfoFSPlugin};
 
 /// Sectioned binding configuration (mirrors the ov.conf sectioned layout).
 ///
@@ -412,11 +412,10 @@ async fn register_builtin_plugins_with_runtimes(
     fs: &MountableFS,
     runtimes: HashMap<String, Arc<CacheRuntime>>,
 ) {
+    #[cfg(any(test, feature = "test-utils"))]
     fs.register_plugin(MemFSPlugin).await;
-    fs.register_plugin(KVFSPlugin).await;
     fs.register_plugin(QueueFSPlugin::with_cache_runtimes(runtimes))
         .await;
-    fs.register_plugin(SQLFSPlugin::new()).await;
     fs.register_plugin(LocalFSPlugin::new()).await;
     fs.register_plugin(ServerInfoFSPlugin::new()).await;
     #[cfg(feature = "s3")]
@@ -425,10 +424,9 @@ async fn register_builtin_plugins_with_runtimes(
 
 #[cfg(not(feature = "cache"))]
 async fn register_builtin_plugins_without_runtime(fs: &MountableFS) {
+    #[cfg(any(test, feature = "test-utils"))]
     fs.register_plugin(MemFSPlugin).await;
-    fs.register_plugin(KVFSPlugin).await;
     fs.register_plugin(QueueFSPlugin::new()).await;
-    fs.register_plugin(SQLFSPlugin::new()).await;
     fs.register_plugin(LocalFSPlugin::new()).await;
     fs.register_plugin(ServerInfoFSPlugin::new()).await;
     #[cfg(feature = "s3")]
