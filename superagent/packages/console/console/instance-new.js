@@ -289,8 +289,9 @@ export function createInstanceNewPage({
 
   // Why a server does not let the instance in yet. Nothing for one that only
   // needs a field the form did not show before.
-  function ovProblem({ needs, refused, place, httpStatus }) {
+  function ovProblem({ needs, refused, rootKey, place, httpStatus }) {
     const at = placeName(place);
+    if (rootKey) return t("这是 Root Key，不能读写记忆。请到控制台的「用户管理」复制普通用户的 API Key。");
     if (needs === 'key') return refused ? t("{0} 没有接受这个 API Key（HTTP {1}），重新贴一次。", at, httpStatus ?? '-') : '';
     if (needs === 'identity') return refused ? t("{0} 没有接受这组 Account 和 User（HTTP {1}）。", at, httpStatus ?? '-') : '';
     if (!httpStatus) return t("连不上 {0}，确认它在运行，并且这台机器能访问。", at);

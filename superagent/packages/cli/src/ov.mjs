@@ -110,12 +110,11 @@ async function refusedData(connection) {
 }
 
 // What an unusable connection lacks, for setup to ask for just that:
-// 'key' (none, or one the server refuses), 'identity' (Trusted mode without an
-// Account and User), 'user' (a Root key, which can only make users), 'server'
+// 'key' (none, one the server refuses, or a Root key, which reads and writes no
+// memory), 'identity' (Trusted mode without an Account and User), 'server'
 // (nothing answers there) or 'other' (something answers, but not as OpenViking).
 export function ovMissing(result) {
   if (result?.usable) return null;
-  if (result?.authMode === 'api_key' && result.role === 'root') return isHostedOV(result.url) ? 'key' : 'user';
   if (result?.authMode === 'trusted' && result.httpStatus === 400) return 'identity';
   if ([401, 403].includes(result?.httpStatus)) return 'key';
   return result?.httpStatus ? 'other' : 'server';
@@ -142,8 +141,8 @@ export async function detectOpenViking({ env = process.env, homeDir = os.homedir
     if (health.auth_mode === 'api_key' && health.role === 'root' && await refusedData(connection)) {
       return { configPath: selected, url: connection.url, usable: false, user: null, account: health.account_id ?? 'default',
         role: 'root', version: health.version ?? null, authMode: 'api_key', httpStatus: 403,
-        reason: t('这是 Root Key，只能管理用户，不能读写记忆；请换成普通用户或管理员的 API Key',
-          'this is a Root key: it manages users and cannot read or write memory; use a user’s or an administrator’s API key') };
+        reason: t('这是 Root Key，只能管理用户，不能读写记忆；请到控制台的「用户管理」复制普通用户的 API Key',
+          'this is a Root key: it manages users and cannot read or write memory; copy a regular user’s API key under User management in the console') };
     }
     // Under an API key the configured user is not who the server sees. A
     // server that knows the caller says its account and role on /health.

@@ -422,30 +422,26 @@ test('the key of the owner\'s own OpenViking CLI is used without a remark; a Tru
   assert.doesNotMatch(h.text(), /share one memory/);
 });
 
-test('a Root key, which reads and writes no memory, makes the assistant a user and is not kept', async (t) => {
-  const calls = [];
+test('a Root key, which reads and writes no memory, is refused by name, and a user\'s key is asked for instead', async (t) => {
+  const posts = [];
   const fetchImpl = async (url, init) => {
-    calls.push({ url, method: init.method, body: init.body && JSON.parse(init.body) });
+    if (init.method === 'POST') posts.push(url);
     const key = init.headers['X-API-Key'];
     if (!url.startsWith(remote)) throw new Error('offline');
+    const root = key === 'root-key';
     if (url.endsWith('/health')) {
       if (!key) return Response.json({ status: 'ok', auth_mode: 'api_key' });
-      return Response.json({ status: 'ok', auth_mode: 'api_key', account_id: 'default', user_id: key === 'root-key' ? 'default' : 'bob', role: key === 'root-key' ? 'root' : 'user' });
+      return Response.json({ status: 'ok', auth_mode: 'api_key', account_id: 'default', user_id: root ? 'default' : 'bob', role: root ? 'root' : 'user' });
     }
     if (!key) return Response.json({ status: 'error' }, { status: 401 });
-    if (url.endsWith('/users')) return Response.json({ status: 'ok', result: { user_key: 'bob-key' } });
-    if (url.includes('/content/read')) return Response.json({ status: 'error', error: { code: 'PERMISSION_DENIED' } }, { status: key === 'root-key' ? 403 : 404 });
-    return Response.json({ status: 'ok', result: { user: key === 'root-key' ? 'default' : 'bob' } });
+    if (url.includes('/content/read')) return Response.json({ status: 'error', error: { code: 'PERMISSION_DENIED' } }, { status: root ? 403 : 404 });
+    return Response.json({ status: 'ok', result: { user: root ? 'default' : 'bob' } });
   };
-  const h = fixture(t, ['3', remote, 'root-key']);
+  const h = fixture(t, ['3', remote, 'root-key', 'bob-key']);
   const detected = await configureOpenViking({ ...h.options, instanceId: 'bob', fetchImpl });
-  assert.match(h.text(), /This is a Root key, which reads and writes no memory/);
-  assert.deepEqual(detected.identity, { mode: 'register' });
-  assert.equal(saveOVConnection(detected, h.options), null, 'the Root key is not left for the next instance');
-  const prepared = await prepareInstanceOpenViking({ ...h.options, agent: { id: 'bob' }, detected, pending: new Set(), fetchImpl });
-  assert.deepEqual(JSON.parse(fs.readFileSync(prepared, 'utf8')), { url: remote, api_key: 'bob-key', user: 'bob' });
-  assert.deepEqual(calls.filter(({ url }) => url.includes('/admin/')), [
-    { url: `${remote}/api/v1/admin/accounts/default/users`, method: 'POST', body: { user_id: 'bob', role: 'user' } }]);
+  assert.match(h.text(), /this is a Root key: [^\n]*copy a regular user’s API key/);
+  assert.deepEqual([detected.identity, detected.config.api_key], [{ mode: 'key' }, 'bob-key']);
+  assert.deepEqual(posts, [], 'no user is made with it');
   assert.doesNotMatch(h.text(), /root-key|bob-key/);
 
   // Saved in a config it is reported as what it is, not as a working connection.

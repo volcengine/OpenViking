@@ -319,13 +319,14 @@ export function createInstanceCreator({
 
     result ??= await detectors.openViking({ env, homeDir, fetchImpl, config });
     const missing = ovMissing(result);
-    if (missing && missing !== 'user') {
+    if (missing) {
       return {
         usable: false,
         place: placeOf(result?.url || config.url),
         needs: missing,
         // Whether what it lacks was sent and turned down, not just absent.
         refused: missing === 'key' ? Boolean(config.api_key) : missing === 'identity' && Boolean(config.account && config.user),
+        rootKey: result?.role === 'root',
         httpStatus: result?.httpStatus ?? null,
       };
     }
@@ -336,13 +337,12 @@ export function createInstanceCreator({
 
     const namesUser = requestNamesUser(result.authMode, normalizedConfig);
     const holder = holderOf(taken, { url: result.url || normalizedConfig.url, apiKey: normalizedConfig.api_key, user: result.user });
-    // The key as it is, unless a user of the instance's own is asked for. A
-    // Root key reads and writes no memory, so it can only make one.
-    const canRegister = missing === 'user' || (!namesUser && canRegisterUser(result, normalizedConfig));
+    // The key as it is, unless a user of the instance's own is asked for.
+    const canRegister = !namesUser && canRegisterUser(result, normalizedConfig);
     const identityChoices = [];
     if (namesUser) identityChoices.push({ mode: 'instance' });
     else {
-      if (missing !== 'user') identityChoices.push({ mode: 'key', user: result.user ?? null, sharedWith: holder?.instance ?? null });
+      identityChoices.push({ mode: 'key', user: result.user ?? null, sharedWith: holder?.instance ?? null });
       if (canRegister) identityChoices.push({ mode: 'register' });
     }
 
@@ -365,7 +365,7 @@ export function createInstanceCreator({
 
     // Another machine's instance of this id on this OpenViking user would run
     // the same timers, so a name that was only suggested gives way to a free one.
-    const known = missing || namesUser ? [] : await knownInstances({ config: normalizedConfig }, { fetchImpl });
+    const known = namesUser ? [] : await knownInstances({ config: normalizedConfig }, { fetchImpl });
     const { id: freeId, displayName: freeName } = known.includes(trimString(body.instanceId))
       ? suggestInstance(manifest, { taken: [...known, ...dataLeftBehind(env)] }) : {};
 

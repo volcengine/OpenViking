@@ -303,6 +303,18 @@ test('runtimes: the search starts every check at once, and the preferred one is 
   assert.equal(all[1].version, '2.1.355');
 });
 
+test('runtimes: a Claude Code below what the daemon runs is listed as not available, with its update command', async (t) => {
+  const bin = tempDir(t, 'superagent-old-claude-');
+  fs.writeFileSync(path.join(bin, 'claude'), '#!/bin/sh\n', { mode: 0o755 });
+  for (const [version, available] of [['2.1.258', false], ['2.1.259', true]]) {
+    const runtimes = await detectRuntimes({ env: { PATH: bin }, piBin: '/managed/pi.js', execFileImpl: async (command, args) => ({
+      stdout: !command.endsWith('claude') ? '' : args[0] === '--version' ? `${version} (Claude Code)\n` : '{"loggedIn":true}' }) });
+    const claude = runtimes.find(({ id }) => id === 'claude');
+    assert.equal(claude.available, available);
+    if (!available) assert.match(claude.note, /2\.1\.258.*claude update/);
+  }
+});
+
 test('runtimes: a Pi with no model points the user at ovsa pi', async () => {
   const runtimes = await detectRuntimes({
     env: { PATH: '' }, piBin: '/managed/pi.js',

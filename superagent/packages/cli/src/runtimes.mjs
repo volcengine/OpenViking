@@ -29,7 +29,7 @@ import {
   resolveDeerflowPython,
 } from '../../daemon/src/deerflow-runtime.mjs';
 import { t } from './i18n.mjs';
-import { cliVersion } from './runtime-update.mjs';
+import { belowMinimum, cliVersion } from './runtime-update.mjs';
 import { probeAcp, probeAgyAcp, probeAppServer, probeCopilotHeadless, probeDroidJsonRpc, probeDsh } from './runtime-probe.mjs';
 
 // Setup only checks the agent runtimes; installing and logging in to them is
@@ -285,7 +285,11 @@ export function searchRuntimes({
       }
       return unready;
     },
-    async all() { return (await Promise.all(answers)).filter(Boolean); },
+    // best() leaves one below the daemon's minimum to setup, which names it.
+    async all() {
+      return (await Promise.all(answers)).filter(Boolean).map((runtime) => (belowMinimum(runtime)
+        ? { ...runtime, available: false, note: t(`${runtime.version} 太旧，跑不了，更新用 ${runtime.id} update`, `${runtime.version} is too old to run; update it with ${runtime.id} update`) } : runtime));
+    },
   };
 }
 

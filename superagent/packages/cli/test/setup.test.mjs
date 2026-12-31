@@ -1271,10 +1271,15 @@ test('confirming an existing Q&A role removes owner chats even when both answers
   assert.deepEqual([unchanged.manifest().agents, unchanged.calls], [[before], []]);
 });
 
-test('v1 consent requires a fresh choice and is replaced only on save', async (t) => {
+test('v1 consent stands while other settings change; opened in 其他设置 it takes a fresh choice, replaced only on save', async (t) => {
   const old = { ...CONSENT, version: 1 };
+  const renamed = harness(t, ['2', '1', 'Renamed', '10']);
+  const kept = existing(renamed, { privacyConsent: old });
+  renamed.options.agree = async () => assert.fail('a name has nothing to do with the notice');
+  assert.equal(await setupCommand(renamed.options), 0);
+  assert.deepEqual(renamed.manifest().agents, [{ ...kept, displayName: 'Renamed' }]);
   for (const [choice, action] of [['1', '10'], ['2', '10'], ['2', '11']]) {
-    const review = harness(t, ['2', '', choice, action], { soulText: rolePresetText('colleague') });
+    const review = harness(t, ['2', '9', '5', '', choice, '6', action], { soulText: rolePresetText('colleague') });
     const before = existing(review, { privacyConsent: old });
     review.options.agree = askConsent;
     review.options.connect.larkAgree = async () => assert.fail('the version alone does not require new scopes');

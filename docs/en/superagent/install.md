@@ -86,7 +86,7 @@ What it does not ask, and the defaults:
 | Role | The `SOUL.md` your OpenViking has already. Without one it follows the third answer: an AI colleague if you agree, a Q&A assistant if you do not; on other channels an AI colleague | Edit [`SOUL.md`](./memory.md#soul), or ask it to in your direct chat |
 | Workspace | `~/superagent-workspace/<instance>` | `ovsa setup` |
 | Runtime and model | The first that works: Codex, then Claude Code, then the others | Send `/runtime` in your direct chat; it stays with the new one, restarts included |
-| Identity in OpenViking | Whoever the API key belongs to, so opening OpenViking with the same key shows its memory. With a Root key, a user is created for it; that user's key is the `api_key` in `~/.ov-superagent/ov/<instance>.json`, which setup says at the end | `ovsa setup`; an administrator's key can make it a user of its own |
+| Identity in OpenViking | Whoever the API key belongs to, so opening OpenViking with the same key shows its memory. Root keys are not supported; use a regular user's API key | `ovsa setup`; an administrator's key can make it a user of its own |
 
 Setup details for Slack, WeChat, QQ, OneBot, Telegram, DingTalk, and email are in [Chat channels](./channels.md).
 

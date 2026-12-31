@@ -2186,6 +2186,7 @@ export default {
   "读不了这个文件，确认路径和 JSON 格式。": "Cannot read that file. Check its path and that it is JSON.",
   "名字与运行时": "Name & runtime",
   "火山引擎 OpenViking": "OpenViking on Volcengine",
+  "这是 Root Key，不能读写记忆。请到控制台的「用户管理」复制普通用户的 API Key。": "This is a Root key, which cannot read or write memory. Copy a regular user’s API key under User management in the console.",
   "{0} 没有接受这个 API Key（HTTP {1}），重新贴一次。": "{0} did not accept this API key (HTTP {1}). Paste it again.",
   "{0} 没有接受这组 Account 和 User（HTTP {1}）。": "{0} did not accept this Account and User (HTTP {1}).",
   "连不上 {0}，确认它在运行，并且这台机器能访问。": "Cannot reach {0}. Check that it is running and that this machine can get to it.",

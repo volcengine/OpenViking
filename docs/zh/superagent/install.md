@@ -86,7 +86,7 @@ ovsa setup
 | 角色 | OpenViking 里已有 `SOUL.md` 就用它，没有就按第 3 问来：同意是 AI 同事，不同意是答疑助手；其他渠道是 AI 同事 | 改 [`SOUL.md`](./memory.md#soul)，或者在私聊里让它改 |
 | 工作目录 | `~/superagent-workspace/<实例名>` | `ovsa setup` |
 | Runtime 和模型 | 第一个能用的，先看 Codex，再看 Claude Code | 私聊里发 `/runtime`，换了就一直用新的，重启也不变 |
-| OpenViking 里的身份 | 你给的 API Key 属于谁就是谁，所以用同一个 Key 打开 OpenViking 就能看到它的记忆。给的是 Root Key 就新建一个用户，它的 Key 存在 `~/.ov-superagent/ov/<实例>.json` 的 `api_key` 里，setup 结束时会告诉你 | `ovsa setup`，管理员 Key 可以给它单独新建用户 |
+| OpenViking 里的身份 | 你给的 API Key 属于谁就是谁，所以用同一个 Key 打开 OpenViking 就能看到它的记忆。不支持 Root Key，要用普通用户的 API Key | `ovsa setup`，管理员 Key 可以给它单独新建用户 |
 
 其余渠道（Slack、微信、QQ、OneBot、Telegram、钉钉、邮件）的接入方式见 [聊天渠道](./channels.md)。
 

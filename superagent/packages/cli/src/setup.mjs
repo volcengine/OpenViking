@@ -2584,8 +2584,9 @@ async function setupFlow({
       Object.assign(state, paths);
       await prepareOV({ reuse: newUser ? null : config, target });
       if (newUser && state.soulText) {
-        const existing = await ctx.soul.read({ configPath: state.ovConfig, uri: OV_SOUL_URI });
-        if (existing.trim()) state.soulText = null;
+        // One that cannot be read may be there already, so it is left alone.
+        const existing = await ctx.soul.read({ configPath: state.ovConfig, uri: OV_SOUL_URI }).catch(() => null);
+        if (existing === null || existing.trim()) state.soulText = null;
       }
     }
     state.displayName = displayName;
@@ -2601,10 +2602,10 @@ async function setupFlow({
   for (;;) {
     prompter.navigable = prompter.tty;
     if (current) {
-      // A Feishu/Lark instance without consent, or with consent to an older
-      // notice, is asked before anything else is changed; ← there goes back
-      // to 要做什么, as ← on the list of settings does.
-      if (state.connectors.includes('lark') && consentOutdated(larkAnswer(state).consent) && !page.consented) {
+      // A Feishu/Lark instance without consent is asked before anything else is
+      // changed; ← there goes back to 要做什么, as ← on the list of settings
+      // does. Consent to an older notice stands until 隐私授权 is opened.
+      if (state.connectors.includes('lark') && !larkAnswer(state).consent && !page.consented) {
         page.consented = true;
         try {
           await askLarkConsent(ctx, state);

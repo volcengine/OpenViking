@@ -192,8 +192,11 @@ function consentLines(apps, env) {
   const names = new Set(apps.map(({ app }) => app));
   return (deployment?.agents ?? [])
     .filter((agent) => agent.connectors.includes('lark') && names.has(`superagent-${agent.id}`) && consentOutdated(agent.privacyConsent))
-    .map((agent) => t(`${agent.id} 的隐私授权${agent.privacyConsent ? '说明已更新' : '还没确认'}：运行 setup，修改 ${agent.id} 时会先确认`,
-      `${agent.id}: ${agent.privacyConsent ? 'the privacy notice changed' : 'privacy consent is not confirmed yet'}; run setup and change ${agent.id} to confirm it`));
+    .map((agent) => (agent.privacyConsent
+      ? t(`${agent.id} 的隐私授权说明已更新，原来的授权继续有效：运行 setup，在 ${agent.id} 的“隐私授权”里可以重新确认`,
+        `${agent.id}: the privacy notice changed and the earlier answer still applies; to confirm again, run setup and open Privacy consent of ${agent.id}`)
+      : t(`${agent.id} 的隐私授权还没确认：运行 setup，修改 ${agent.id} 时会先确认`,
+        `${agent.id}: privacy consent is not confirmed yet; run setup and change ${agent.id} to confirm it`)));
 }
 
 export async function startCommand(target, options) {

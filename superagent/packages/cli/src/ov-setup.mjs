@@ -154,17 +154,11 @@ function holderOf(taken, { url, apiKey, user }) {
 // Who the instance is in OV. Where requests name the user, each instance gets
 // its own (instanceOvConfig). Under an API key the instance is whoever the key
 // logs in as: the key the owner gave also opens that memory for them in
-// OpenViking itself, which the key of a user made here would not. Two cases
-// make a user of the instance's own: a Root key, which reads and writes no
-// memory itself, and an administrator's key when the owner, changing an
-// instance, asks for one; neither key is kept then.
+// OpenViking itself, which the key of a user made here would not. Only an
+// administrator's key makes a user of the instance's own, when the owner,
+// changing an instance, asks for one; that key is not kept then.
 async function chooseIdentity({ prompter, instanceId, changing }, { result, config }) {
   if (requestNamesUser(result.authMode, config)) return { mode: 'instance' };
-  if (ovMissing(result) === 'user') {
-    prompter.info(t('这是 Root Key，读写不了记忆，会用它给助手新建一个用户。新用户的 Key 存在这台机器上，设置完会告诉你在哪',
-      'This is a Root key, which reads and writes no memory: it is used to create a user for the assistant. That user’s key is kept on this machine; setup says where at the end'));
-    return { mode: 'register' };
-  }
   if (!changing || !canRegisterUser(result, config)) return { mode: 'key' };
   return { mode: await prompter.select(t('用谁的身份', 'Which identity to use'), [
     { label: t(`直接用 ${result.user}`, `${result.user}, the key’s own user`),
@@ -216,11 +210,12 @@ async function connect(ctx, start, known = null) {
     result ??= await check(ctx, config);
     const missing = ovMissing(result);
     const place = ovPlace(config.url);
-    if (!missing || missing === 'user') return { config, result };
+    if (!missing) return { config, result };
     if (missing === 'key') {
       if (config.api_key) {
-        prompter.warn(t(`${place} 没有接受这个 API Key（HTTP ${result.httpStatus}），重新贴一次`,
-          `${place} did not accept this API key (HTTP ${result.httpStatus}); paste it again`));
+        prompter.warn(result.role === 'root' ? result.reason
+          : t(`${place} 没有接受这个 API Key（HTTP ${result.httpStatus}），重新贴一次`,
+            `${place} did not accept this API key (HTTP ${result.httpStatus}); paste it again`));
       }
       config = { ...config, api_key: await askKey(prompter) };
     } else if (missing === 'identity') {
@@ -302,9 +297,7 @@ export function connectionRows(candidates, typed = null) {
     if (here.some((row) => missing || (!row.missing && (!row.user || !candidate.user || row.user === candidate.user)))) continue;
     rows.push({ ...candidate, missing });
   }
-  // A Root key is enough: it makes the assistant a user.
-  const works = (row) => !row.missing || row.missing === 'user';
-  return rows.some(works) ? rows.filter((row) => works(row) || row.current) : rows;
+  return rows.some((row) => !row.missing) ? rows.filter((row) => !row.missing || row.current) : rows;
 }
 
 function rowLabel(row) {
@@ -351,7 +344,7 @@ export async function configureOpenViking({
     }
     const rows = connectionRows(candidates, previous && !previous.configPath ? previous : null);
     const before = rows.findIndex((row) => previous && (row.typed || (row.configPath && row.configPath === previous.configPath)));
-    const ready = rows.findIndex((row) => !row.missing || row.missing === 'user');
+    const ready = rows.findIndex((row) => !row.missing);
     const mark = prompter.mark();
     const choice = await prompter.select(t('助手的记忆存在哪个 OpenViking', 'Which OpenViking keeps the assistant’s memory'), [
       ...rows.map((row) => ({ label: rowLabel(row), hint: rowHint(row), value: row })),
