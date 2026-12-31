@@ -2503,6 +2503,7 @@ class _OpsMixin:
         }
         visible = None
         if use_indexed_tree:
+            real_ctx = self._ctx_or_default(ctx)
             indexed = await read_indexed_tree(
                 self,
                 uri,
@@ -2512,7 +2513,7 @@ class _OpsMixin:
                 sort_by=sort_by,
                 sort_order=sort_order,
                 directories_only=directories_only,
-                ctx=self._ctx_or_default(ctx),
+                ctx=real_ctx,
             )
             if indexed is not None:
                 visible = [
@@ -2521,8 +2522,8 @@ class _OpsMixin:
                         uri, indexed_entries=indexed, **walk_kwargs
                     )
                 ]
-                if not await self._hydrate_indexed_tree(visible):
-                    logger.info("Indexed tree node missing or type changed, using AGFS")
+                if not await self._hydrate_indexed_tree(visible, real_ctx):
+                    logger.info("Indexed tree metadata unavailable or node stale, using AGFS")
                     visible = None
         if visible is None:
             visible = [item async for item in self._iter_visible_tree_entries(uri, **walk_kwargs)]
@@ -2557,20 +2558,45 @@ class _OpsMixin:
             result.append(new_entry)
         return result
 
-    async def _hydrate_indexed_tree(self, entries: List[tuple[Dict[str, Any], str]]) -> bool:
-        """Return False for stale indexed nodes; propagate storage and permission failures."""
+    async def _hydrate_indexed_tree(
+        self, entries: List[tuple[Dict[str, Any], str]], ctx: RequestContext
+    ) -> bool:
+        """Use indexed snapshots; stat only page entries that have no complete snapshot."""
+        permitted = [(entry, uri) for entry, uri in entries if entry.get("access") != "denied"]
+        if not permitted:
+            return True
+        store = self._get_vector_store()
+        if store is None:
+            return False
+        nodes = {uri: entry["info"]["isDir"] for entry, uri in permitted}
+        stats = await store.get_indexed_tree_stats(nodes, ctx=ctx)
+        missing = []
+        for entry, uri in permitted:
+            if uri in stats:
+                entry["info"].update(stats[uri])
+            else:
+                missing.append(entry)
 
-        async def hydrate(entry: Dict[str, Any]) -> bool:
+        if not missing:
+            return True
+        stale = False
+
+        async def hydrate(entry: Dict[str, Any]) -> None:
+            nonlocal stale
+            # An in-flight stat may still fail; don't start new ones after a known miss.
+            if stale:
+                return
             try:
                 info = await self._async_agfs.stat(entry["path"])
             except (FileNotFoundError, AGFSNotFoundError):
-                return False
+                info = None
             except AGFSHTTPError as exc:
-                if exc.status_code == 404:
-                    return False
-                raise
-            if info["isDir"] is not entry["info"]["isDir"]:
-                return False
+                if exc.status_code != 404:
+                    raise
+                info = None
+            if info is None or info["isDir"] is not entry["info"]["isDir"]:
+                stale = True
+                return
             entry["info"] = {
                 "name": entry["info"]["name"],
                 "isDir": info["isDir"],
@@ -2578,14 +2604,9 @@ class _OpsMixin:
                 "mode": info["mode"],
                 "modTime": info["modTime"],
             }
-            return True
 
-        hydrated = await bounded_map(
-            [entry for entry, _ in entries if entry.get("access") != "denied"],
-            hydrate,
-            concurrency=FILE_TASK_CONCURRENCY,
-        )
-        return all(hydrated)
+        await bounded_map(missing, hydrate, concurrency=FILE_TASK_CONCURRENCY)
+        return not stale
 
     # ========== Parent Directory Creation ==========
 

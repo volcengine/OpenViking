@@ -7,7 +7,12 @@ import pytest
 from PIL import Image
 
 from openviking.core.context import ResourceContentType
-from openviking.core.index_metadata import FileInfo, IndexMetadata, file_size_from_metadata
+from openviking.core.index_metadata import (
+    FileInfo,
+    IndexMetadata,
+    deserialize_index_metadata,
+    file_size_from_metadata,
+)
 from openviking.parse.parsers.media.utils import (
     MPEG_TS_PACKET_SIZE,
     MPEG_TS_PROBE_BYTES,
@@ -571,6 +576,57 @@ async def test_vectorize_file_append_does_not_read_existing_tags(monkeypatch):
 
     assert queue.items[0].context_data["search_tags"] == ["env=prod", "team=search"]
     assert queue.items[0].context_data["_upsert_options"] == {"search_tag_mode": "append"}
+
+
+@pytest.mark.asyncio
+async def test_resource_tree_snapshot_uses_physical_node_not_sidecar(monkeypatch):
+    queue = DummyQueue()
+    fs = DummyFS("contents")
+    root = "viking://resources/demo"
+    file = root + "/a.md"
+    directory_stat = {"size": 4096, "mode": 493, "modTime": "2026-01-01T12:34:56Z", "isDir": True}
+    file_stat = dict(directory_stat, size=8, mode=420, isDir=False)
+    raw_stats = {
+        root: directory_stat,
+        file: file_stat,
+        root + "/.abstract.md": {"size": 11},
+        root + "/.overview.md": {"size": 22},
+    }
+    fs.stat_raw = AsyncMock(side_effect=lambda uri, **kwargs: raw_stats[uri])
+    monkeypatch.setattr(embedding_utils, "get_queue_manager", lambda: DummyQueueManager(queue))
+    monkeypatch.setattr(
+        embedding_utils,
+        "get_openviking_config",
+        lambda: types.SimpleNamespace(
+            embedding=types.SimpleNamespace(text_source="content_only", max_input_tokens=1000)
+        ),
+    )
+    ctx = DummyReq()
+    await embedding_utils.vectorize_directory_meta(
+        uri=root, abstract="abstract", overview="overview", ctx=ctx, viking_fs=fs
+    )
+    await embedding_utils.vectorize_file(
+        file_path=file,
+        summary_dict={"name": "a.md", "summary": "file"},
+        parent_uri=root,
+        action="upsert",
+        ctx=ctx,
+        viking_fs=fs,
+    )
+    assert len(queue.items) == 3
+    for msg, size, snapshot in zip(
+        queue.items, [11, 22, 8], [directory_stat, directory_stat, file_stat], strict=True
+    ):
+        fields = msg.field_patch.values if msg.field_patch else msg.context_data
+        metadata = deserialize_index_metadata(fields["description"])
+        assert metadata == {"file_info": {"size": size}, "tree_stat": snapshot}
+    # Directory timestamps and snapshot share one stat; L2 shares its existing source stat.
+    assert [call.args[0] for call in fs.stat_raw.await_args_list] == [
+        root,
+        root + "/.abstract.md",
+        root + "/.overview.md",
+        file,
+    ]
 
 
 @pytest.mark.asyncio

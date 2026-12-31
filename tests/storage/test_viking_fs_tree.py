@@ -2,8 +2,10 @@
 # SPDX-License-Identifier: AGPL-3.0
 
 import asyncio
+import json
 import threading
 from datetime import datetime, timezone
+from functools import partial
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -13,10 +15,11 @@ from openviking.pyagfs.exceptions import AGFSHTTPError, AGFSNotFoundError
 from openviking.server.identity import RequestContext, Role
 from openviking.storage import viking_fs as viking_fs_module
 from openviking.storage.acl import AclAction, AclLevel
-from openviking.storage.expr import And, Eq, PathScope
+from openviking.storage.expr import And, Eq, Or, PathScope
 from openviking.storage.viking_fs import VikingFS
 from openviking.storage.viking_fs import _tree as tree_module
 from openviking.storage.viking_fs._tree import read_indexed_tree
+from openviking.storage.viking_vector_index_backend import VikingVectorIndexBackend
 from openviking_cli.session.user_id import UserIdentifier
 
 
@@ -722,7 +725,10 @@ def indexed_tree(monkeypatch, fs):
         strict_query=AsyncMock(return_value=records),
     )
     monkeypatch.setattr(fs, "tree_config", TreeConfig(engine="auto"))
-    store = SimpleNamespace(get_account_backend=AsyncMock(return_value=backend))
+    store = SimpleNamespace(
+        get_account_backend=AsyncMock(return_value=backend),
+        get_indexed_tree_stats=AsyncMock(return_value={}),
+    )
     monkeypatch.setattr(fs, "_get_vector_store", lambda: store)
     monkeypatch.setattr(fs, "_ensure_traversable", AsyncMock())
     physical = {
@@ -763,6 +769,159 @@ async def test_indexed_tree_uses_tree_order_and_paginates_nodes(indexed_tree):
     assert case.backend.strict_query.await_args.kwargs["filter"] == And(
         [Eq("account_id", case.ctx.account_id), PathScope("uri", case.root, depth=1)]
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("total", "limit"), [(100, 20), (150, 120)])
+async def test_indexed_tree_batches_only_visible_page_and_lookahead(indexed_tree, fs, total, limit):
+    case = indexed_tree
+    files = [dict(case.records[1], uri=f"{case.root}/{i:03}.md", id=str(i)) for i in range(total)]
+    case.backend.strict_query.return_value = [case.records[0], *files]
+    case.backend.strict_count.return_value = total + 1
+    batches = []
+
+    # Exercise the real metadata reader. Reverse the results to distinguish indexed
+    # record order from the page order, and omit any physical entries for these files.
+    async def query(*, filter, limit, output_fields, **kwargs):
+        requested = [item.value for item in filter.conds[1].conds]
+        assert filter == And(
+            [Eq("account_id", case.ctx.account_id), Or([Eq("uri", u) for u in requested])]
+        )
+        batches.append(requested)
+        assert limit == len(requested) <= 100
+        assert set(output_fields) == {"uri", "level", "account_id", "description"}
+        return [
+            dict(
+                row,
+                description=json.dumps(
+                    {
+                        "tree_stat": {
+                            "size": int(row["id"]),
+                            "mode": 420,
+                            "modTime": "2026-01-02T03:04:05Z",
+                            "isDir": False,
+                        }
+                    }
+                ),
+            )
+            for row in reversed(files)
+            if row["uri"] in requested
+        ]
+
+    metadata = AsyncMock(side_effect=query)
+    manager = SimpleNamespace(
+        get_account_backend=AsyncMock(return_value=SimpleNamespace(strict_query=metadata))
+    )
+    case.store.get_indexed_tree_stats = partial(
+        VikingVectorIndexBackend.get_indexed_tree_stats, manager
+    )
+    page = await case.service.tree(
+        case.root, case.ctx, node_limit=limit, offset=10, output="original"
+    )
+    assert page.has_more
+    assert [(item["uri"], item["size"]) for item in page.entries] == [
+        (row["uri"], int(row["id"])) for row in files[10 : 10 + limit]
+    ]
+    assert [uri for batch in batches for uri in batch] == [
+        row["uri"] for row in files[10 : 11 + limit]
+    ]
+    assert metadata.await_count == (limit + 100) // 100
+    manager.get_account_backend.assert_awaited_once_with(case.ctx.account_id)
+    assert case.backend.strict_query.await_args.kwargs["output_fields"] == [
+        "id",
+        "uri",
+        "level",
+        "account_id",
+    ]
+    case.stat.assert_awaited_once_with(fs._uri_to_path(case.root, ctx=case.ctx), bypass_cache=False)
+    case.disk_page.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_indexed_tree_stats_use_complete_directory_snapshot_and_stat_only_misses(
+    indexed_tree, fs
+):
+    case = indexed_tree
+    file, directory = case.records[1:3]
+    directory_stat = {"size": 4096, "mode": 493, "modTime": "2026-01-03T00:00:00Z", "isDir": True}
+    file_stat = dict(directory_stat, size=999, isDir=False)
+
+    def row(base, snapshot, **changes):
+        return dict(base, description=json.dumps({"tree_stat": snapshot}), **changes)
+
+    # Complete L1 is usable without an L0 snapshot; neither sidecar size nor
+    # a foreign/wrong-type/invalid/legacy record may supply physical file metadata.
+    rows = [
+        dict(case.records[3], description='{"file_info":{"size":12}}'),
+        row(directory, directory_stat),
+        row(file, file_stat, account_id="other"),
+        row(file, file_stat, level=0),
+        row(file, dict(file_stat, modTime="not a timestamp")),
+        row(file, dict(file_stat, mode=None)),
+        dict(file, description='{"file_info":{"size":999}}', updated_at="2026-01-03T00:00:00Z"),
+    ]
+    manager = SimpleNamespace(
+        get_account_backend=AsyncMock(
+            return_value=SimpleNamespace(strict_query=AsyncMock(return_value=rows))
+        )
+    )
+    case.store.get_indexed_tree_stats = partial(
+        VikingVectorIndexBackend.get_indexed_tree_stats, manager
+    )
+    page = await case.service.tree(case.root, case.ctx, output="original")
+    assert [(e["rel_path"], e["size"]) for e in page.entries] == [("empty", 4096), ("README.md", 0)]
+    assert page.entries[0]["mode"] == 493
+    assert page.entries[0]["modTime"] == directory_stat["modTime"]
+    assert [c.args[0] for c in case.stat.await_args_list] == [
+        fs._uri_to_path(uri, ctx=case.ctx) for uri in (case.root, file["uri"])
+    ]
+    case.disk_page.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_indexed_tree_stale_first_legacy_node_stops_remaining_stats(indexed_tree, fs):
+    case = indexed_tree
+    files = [dict(case.records[1], uri=f"{case.root}/{i:04}.md", id=str(i)) for i in range(1001)]
+    case.backend.strict_count.return_value = len(files) + 1
+    case.backend.strict_query.return_value = [case.records[0], *files]
+    stat = case.stat.side_effect
+
+    def stale_first(path, **kwargs):
+        if path.endswith("0000.md"):
+            raise FileNotFoundError(path)
+        return stat(path, **kwargs)
+
+    case.stat.side_effect = stale_first
+    await case.service.tree(case.root, case.ctx, node_limit=1000)
+    case.disk_page.assert_awaited_once()
+    assert [c.args[0] for c in case.stat.await_args_list if c.args[0].endswith(".md")] == [
+        fs._uri_to_path(files[0]["uri"], ctx=case.ctx)
+    ]
+
+
+@pytest.mark.asyncio
+async def test_indexed_tree_metadata_lookup_error_does_not_launch_stat_fanout(indexed_tree):
+    case = indexed_tree
+    case.store.get_indexed_tree_stats.side_effect = TimeoutError("metadata unavailable")
+    with pytest.raises(TimeoutError, match="metadata unavailable"):
+        await case.service.tree(case.root, case.ctx)
+    assert case.stat.await_count == 1  # root only
+    case.disk_page.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_indexed_tree_never_hydrates_denied_entries(indexed_tree, fs, monkeypatch):
+    case = indexed_tree
+    directory, file = (case.root + suffix for suffix in ("/empty", "/README.md"))
+    monkeypatch.setattr(fs, "_acl_enabled", AsyncMock(return_value=True))
+    monkeypatch.setattr(
+        fs, "_permissions_many", AsyncMock(return_value={directory: None, file: AclLevel.READ})
+    )
+    page = await case.service.tree(case.root, case.ctx, output="original")
+    case.store.get_indexed_tree_stats.assert_awaited_once_with({file: False}, ctx=case.ctx)
+    assert page.entries[0]["access"] == "denied"
+    assert "size" not in page.entries[0]
+    assert not any(call.args[0].endswith("/empty") for call in case.stat.await_args_list)
 
 
 @pytest.mark.asyncio

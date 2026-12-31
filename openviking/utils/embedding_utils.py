@@ -7,6 +7,7 @@ Common logic for creating Context objects and enqueuing them to EmbeddingQueue.
 """
 
 import asyncio
+import json
 import os
 from collections.abc import Awaitable, Callable
 from datetime import datetime, timezone
@@ -23,7 +24,7 @@ from openviking.core.context import (
     ResourceContentType,
     Vectorize,
 )
-from openviking.core.index_metadata import FileInfo, IndexMetadata, merge_index_metadata
+from openviking.core.index_metadata import FileInfo, merge_index_metadata, tree_node_stat
 from openviking.core.namespace import (
     context_type_for_uri,
     is_session_uri,
@@ -153,14 +154,22 @@ async def _stat_source(uri: str, viking_fs: Any, ctx: RequestContext | None) -> 
         return {}
 
 
-def _apply_file_info(embedding_msg, size: Any) -> None:
+def _apply_file_info(embedding_msg, size: Any, *, node_stat: dict | None = None) -> None:
     if not embedding_msg:
         return
     file_info = FileInfo(size=size)
+    metadata = {}
     if file_info.size is None:
         embedding_msg.context_data["_preserve_file_size"] = True
+    else:
+        metadata["file_info"] = file_info.model_dump()
+    if node_stat and embedding_msg.context_data["uri"].startswith("viking://resources/"):
+        snapshot = tree_node_stat(node_stat, is_dir=embedding_msg.context_data["level"] in (0, 1))
+        if snapshot is not None:
+            metadata["tree_stat"] = snapshot
+    if not metadata:
         return
-    description = IndexMetadata(file_info=file_info).model_dump_json()
+    description = json.dumps(metadata, separators=(",", ":"))
     if getattr(embedding_msg, "action", None) is IndexAction.MERGE:
         patch = embedding_msg.field_patch
         embedding_msg.payload.field_patch = FieldPatch(
@@ -531,7 +540,10 @@ async def vectorize_directory_meta(
         parent_uri = VikingURI(uri).parent.uri
         owner_space = owner_space_for_uri(uri)
 
-        created_at, updated_at = await _resolve_context_timestamps(uri, ctx, viking_fs=viking_fs)
+        directory_stat = await _stat_source(uri, viking_fs, ctx)
+        created_at, updated_at = await _resolve_context_timestamps(
+            uri, ctx, viking_fs=viking_fs, stat_result=directory_stat
+        )
         # Cap the abstract scalar below the bytes_row 65535-byte limit. #2774
         # added this for the memory path; the resource indexing paths (here and
         # index_resource, which feeds this function) were missed, so an
@@ -574,7 +586,8 @@ async def vectorize_directory_meta(
             _apply_ingest_options(msg, ingest_options)
             marker = ".abstract.md" if level_int == 0 else ".overview.md"
             source_stat = await _stat_source(f"{uri.rstrip('/')}/{marker}", viking_fs, ctx)
-            _apply_file_info(msg, source_stat.get("size"))
+            # file_info describes the sidecar; tree_stat describes the directory itself.
+            _apply_file_info(msg, source_stat.get("size"), node_stat=directory_stat)
             if not msg:
                 continue
             if level is ContextLevel.ABSTRACT:
@@ -865,7 +878,7 @@ async def vectorize_file(
         ):
             embedding_msg.context_data["_message_is_full_content"] = True
         _apply_planned_field_patch(embedding_msg, field_patch)
-        _apply_file_info(embedding_msg, source_stat.get("size"))
+        _apply_file_info(embedding_msg, source_stat.get("size"), node_stat=source_stat)
         enqueued = await submit(embedding_msg)
         if not enqueued:
             return False

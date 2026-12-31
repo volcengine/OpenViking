@@ -30,6 +30,7 @@ from typing import (
 )
 
 from openviking.concurrency import FILE_TASK_CONCURRENCY, bounded_map
+from openviking.core.index_metadata import deserialize_index_metadata, tree_node_stat
 from openviking.core.item_search import ITEM_ROOT_FIELDS
 from openviking.core.namespace import (
     resolve_uri,
@@ -2649,6 +2650,45 @@ class VikingVectorIndexBackend:
             limit=limit,
             output_fields=LOOKUP_OUTPUT_FIELDS,
         )
+
+    async def get_indexed_tree_stats(
+        self, nodes: dict[str, bool], *, ctx: RequestContext
+    ) -> dict[str, dict[str, Any]]:
+        """Read physical stat snapshots for a visible tree page (URI -> expected isDir)."""
+        if not nodes:
+            return {}
+        backend = await self.get_account_backend(ctx.account_id)
+        stats = {}
+        uris = list(nodes)
+        batch_size = 100
+        for start in range(0, len(uris), batch_size):
+            chunk = {uri: nodes[uri] for uri in uris[start : start + batch_size]}
+            # Eq on a path compiles with depth zero. A directory can have both L0 and L1.
+            records = await backend.strict_query(
+                filter=And([Eq("account_id", ctx.account_id), Or([Eq("uri", u) for u in chunk])]),
+                limit=len(chunk) + sum(chunk.values()),
+                order_by="updated_at",
+                order_desc=True,
+                output_fields=["uri", "level", "account_id", "description"],
+            )
+            for record in records:
+                uri, level = record.get("uri"), record.get("level")
+                is_dir = chunk.get(uri) if isinstance(uri, str) else None
+                if (
+                    record.get("account_id") != ctx.account_id
+                    or is_dir is None
+                    or uri in stats
+                    or type(level) is not int
+                    or level not in (0, 1, 2)
+                    or (level != 2) != is_dir
+                ):
+                    continue
+                # Prefer the newest complete snapshot; updated_at is NOT the node mtime.
+                meta = deserialize_index_metadata(record.get("description"))
+                stat = tree_node_stat(meta.get("tree_stat"), is_dir=is_dir)
+                if stat is not None:
+                    stats[uri] = stat
+        return stats
 
     async def get_l2_abstracts_by_uris(
         self,
