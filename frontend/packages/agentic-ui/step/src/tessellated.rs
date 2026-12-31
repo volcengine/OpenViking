@@ -31,14 +31,20 @@ pub fn applies(file: &File) -> bool {
         "ADVANCED_BREP_SHAPE_REPRESENTATION",
         "MANIFOLD_SURFACE_SHAPE_REPRESENTATION",
         "CSG_SHAPE_REPRESENTATION",
+        "CURVE_SWEPT_SOLID_SHAPE_REPRESENTATION",
         "MANIFOLD_SOLID_BREP",
         "BREP_WITH_VOIDS",
         "SHELL_BASED_SURFACE_MODEL",
         "FACE_BASED_SURFACE_MODEL",
         "CSG_SOLID",
+        "EXTRUDED_AREA_SOLID",
+        "REVOLVED_AREA_SOLID",
+        "EXTRUDED_FACE_SOLID",
+        "REVOLVED_FACE_SOLID",
     ]
     .iter()
-    .any(|name| file.ids(name).next().is_some());
+    .any(|name| file.ids(name).next().is_some())
+        || crate::representation::has_non_auxiliary_gbsr(file).unwrap_or(false);
 
     if file.ids("FACETED_BREP").next().is_some() || file.ids(FACETED).next().is_some() {
         return true;
@@ -156,7 +162,7 @@ fn tessellate(
     k: Id,
     mesh: &mut Mesh,
     scale: f64,
-    pools: &mut BTreeMap<Id, Vec<V>>,
+    pools: &mut BTreeMap<(Id, u64), Vec<V>>,
     paint: Option<Paint>,
     budget: &mut Budget,
     max_indices: usize,
@@ -172,7 +178,8 @@ fn tessellate(
     let index = 4 + usize::from(link);
     let a = fields(file, k, kind, index + 2 + usize::from(complex))?;
     let coord = id(a[1])?;
-    if let std::collections::btree_map::Entry::Vacant(slot) = pools.entry(coord) {
+    let pool_key = (coord, scale.to_bits());
+    if let std::collections::btree_map::Entry::Vacant(slot) = pools.entry(pool_key) {
         let args = fields(file, coord, "COORDINATES_LIST", 3)?;
         let mut pool = triples(args[2])?;
         budget.spend(pool.len() * 8)?;
@@ -184,7 +191,7 @@ fn tessellate(
         }
         slot.insert(pool);
     }
-    let points = &pools[&coord];
+    let points = &pools[&pool_key];
     let n = positive(a[2])?;
     let map = if matches!(a[index], "$" | "()") {
         if n > points.len() {
@@ -426,14 +433,20 @@ fn select(file: &File) -> Result<(Vec<Id>, f64)> {
         "SHELL_BASED_SURFACE_MODEL",
         "FACE_BASED_SURFACE_MODEL",
         "CSG_SOLID",
+        "EXTRUDED_AREA_SOLID",
+        "REVOLVED_AREA_SOLID",
+        "EXTRUDED_FACE_SOLID",
+        "REVOLVED_FACE_SOLID",
         "ADVANCED_BREP_SHAPE_REPRESENTATION",
         "MANIFOLD_SURFACE_SHAPE_REPRESENTATION",
         "CSG_SHAPE_REPRESENTATION",
+        "CURVE_SWEPT_SOLID_SHAPE_REPRESENTATION",
         "CONTEXT_DEPENDENT_SHAPE_REPRESENTATION",
         "ITEM_DEFINED_TRANSFORMATION",
     ]
     .iter()
     .any(|name| file.ids(name).next().is_some())
+        || crate::representation::has_non_auxiliary_gbsr(file)?
         || file
             .entities()
             .any(|(_, body)| body.contains("REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION("))
@@ -591,7 +604,7 @@ fn mesh_body_into(
     colors: &BTreeMap<Id, Appearance>,
     has_transparency: bool,
     has_materials: bool,
-    pools: &mut BTreeMap<Id, Vec<V>>,
+    pools: &mut BTreeMap<(Id, u64), Vec<V>>,
     visited: &mut BTreeSet<Id>,
     budget: &mut Budget,
     max_indices: usize,
@@ -682,10 +695,7 @@ fn has_tess_assembly(file: &File) -> Result<bool> {
     if file.ids(OCC).next().is_some()
         || file.ids(CONTEXT).next().is_some()
         || file.ids(ITEM).next().is_some()
-        || file
-            .ids("CARTESIAN_TRANSFORMATION_OPERATOR_3D")
-            .next()
-            .is_some()
+        || file.has_transform_operator_3d()?
         || file.ids(OVERRIDE).next().is_some()
         || file
             .entities()
@@ -715,12 +725,18 @@ fn build_assembly(file: &File) -> Result<Mesh> {
         "SHELL_BASED_SURFACE_MODEL",
         "FACE_BASED_SURFACE_MODEL",
         "CSG_SOLID",
+        "EXTRUDED_AREA_SOLID",
+        "REVOLVED_AREA_SOLID",
+        "EXTRUDED_FACE_SOLID",
+        "REVOLVED_FACE_SOLID",
         "ADVANCED_BREP_SHAPE_REPRESENTATION",
         "MANIFOLD_SURFACE_SHAPE_REPRESENTATION",
         "CSG_SHAPE_REPRESENTATION",
+        "CURVE_SWEPT_SOLID_SHAPE_REPRESENTATION",
     ]
     .iter()
     .any(|name| file.ids(name).next().is_some())
+        || crate::representation::has_non_auxiliary_gbsr(file)?
         || (faceted && file.ids(TESS).next().is_some())
     {
         return Err(Unsupported);
@@ -736,6 +752,8 @@ fn build_assembly(file: &File) -> Result<Mesh> {
 
     struct TNode {
         product: Option<Id>,
+        scale: f64,
+        angle: f64,
         axes: BTreeSet<Id>,
         parts: Vec<Id>,
         mapped_items: Vec<Id>,
@@ -744,7 +762,6 @@ fn build_assembly(file: &File) -> Result<Mesh> {
 
     let parse_node = |rep: Id,
                       pd: Option<Id>,
-                      scale_opt: &mut Option<f64>,
                       found: &mut BTreeSet<Id>,
                       covered_faces: &mut BTreeSet<Id>|
      -> Result<TNode> {
@@ -756,21 +773,27 @@ fn build_assembly(file: &File) -> Result<Mesh> {
             _ => return Err(Unsupported),
         }
         let shape = fields(file, rep, kind, 3)?;
-        let s = file.scale(id(shape[2])?)?;
-        if scale_opt.replace(s).is_some_and(|prev| prev != s) {
-            return Err(Unsupported);
-        }
+        let ctx = id(shape[2])?;
+        let s = file.scale(ctx)?;
+        let ang = file.angle_scale(ctx)?;
         let mut node = TNode {
             product: pd,
+            scale: s,
+            angle: ang,
             axes: BTreeSet::new(),
             parts: Vec::new(),
             mapped_items: Vec::new(),
             children: Vec::new(),
         };
         for item in refs(shape[1])? {
-            match file.kind(item)? {
-                "AXIS2_PLACEMENT_3D" | "CARTESIAN_TRANSFORMATION_OPERATOR_3D"
-                    if node.axes.insert(item) => {}
+            let ik = file.kind(item)?;
+            if ik == "AXIS2_PLACEMENT_3D" || file.is_transform_operator_3d(item)? {
+                if !node.axes.insert(item) {
+                    return Err(Unsupported);
+                }
+                continue;
+            }
+            match ik {
                 "MAPPED_ITEM" => {
                     if node.mapped_items.contains(&item) {
                         return Err(Invalid);
@@ -816,7 +839,6 @@ fn build_assembly(file: &File) -> Result<Mesh> {
     let mut aux_reps = BTreeSet::new();
     let mut found = BTreeSet::new();
     let mut covered_faces = BTreeSet::new();
-    let mut scale_opt = None;
 
     for sdr in file.ids("SHAPE_DEFINITION_REPRESENTATION") {
         let a = file.args(sdr, "SHAPE_DEFINITION_REPRESENTATION", 2)?;
@@ -849,7 +871,11 @@ fn build_assembly(file: &File) -> Result<Mesh> {
             continue;
         }
         file.args(pd, "PRODUCT_DEFINITION", 4)?;
-        if file.kind(rep)? == TESS && is_auxiliary_coord_tess_rep(file, rep)? {
+        let rk = file.kind(rep)?;
+        if (rk == TESS && is_auxiliary_coord_tess_rep(file, rep)?)
+            || (rk == crate::representation::GBSR
+                && crate::representation::gbsr_is_auxiliary(file, rep)?)
+        {
             aux_reps.insert(rep);
             continue;
         }
@@ -859,13 +885,7 @@ fn build_assembly(file: &File) -> Result<Mesh> {
         if matches!(file.kind(rep)?, TESS | FACETED) {
             linked.insert(rep);
         }
-        let node = parse_node(
-            rep,
-            Some(pd),
-            &mut scale_opt,
-            &mut found,
-            &mut covered_faces,
-        )?;
+        let node = parse_node(rep, Some(pd), &mut found, &mut covered_faces)?;
         nodes.insert(rep, node);
     }
 
@@ -885,6 +905,18 @@ fn build_assembly(file: &File) -> Result<Mesh> {
         let (owner, rep) = match (ka, kb) {
             (SHAPE, k) if k == target_kind => (a_id, b_id),
             (k, SHAPE) if k == target_kind => (b_id, a_id),
+            (SHAPE, crate::representation::GBSR)
+                if crate::representation::gbsr_is_auxiliary(file, b_id)? =>
+            {
+                aux_reps.insert(b_id);
+                continue;
+            }
+            (crate::representation::GBSR, SHAPE)
+                if crate::representation::gbsr_is_auxiliary(file, a_id)? =>
+            {
+                aux_reps.insert(a_id);
+                continue;
+            }
             _ => return Err(Unsupported),
         };
         if !seen_link_reps.insert(rep) {
@@ -902,8 +934,15 @@ fn build_assembly(file: &File) -> Result<Mesh> {
     let mut queue: Vec<Id> = nodes.keys().copied().collect();
     let mut expanded_mi = BTreeSet::new();
     while let Some(nid) = queue.pop() {
+        let (owner_scale, owner_angle) = (nodes[&nid].scale, nodes[&nid].angle);
         if let Some(children) = link_pairs.remove(&nid) {
             for rep in children {
+                let rep_shape = fields(file, rep, file.kind(rep)?, 3)?;
+                let rep_ctx = id(rep_shape[2])?;
+                if file.scale(rep_ctx)? != owner_scale || file.angle_scale(rep_ctx)? != owner_angle
+                {
+                    return Err(Unsupported);
+                }
                 if all_mapped_targets.contains(&rep) {
                     if nodes.get(&rep).is_some_and(|n| n.product.is_some()) {
                         return Err(Invalid);
@@ -911,8 +950,7 @@ fn build_assembly(file: &File) -> Result<Mesh> {
                     mapped_reps.insert(rep);
                     if let std::collections::btree_map::Entry::Vacant(e) = nodes.entry(rep) {
                         linked.insert(rep);
-                        let child_node =
-                            parse_node(rep, None, &mut scale_opt, &mut found, &mut covered_faces)?;
+                        let child_node = parse_node(rep, None, &mut found, &mut covered_faces)?;
                         e.insert(child_node);
                         queue.push(rep);
                     }
@@ -925,8 +963,7 @@ fn build_assembly(file: &File) -> Result<Mesh> {
                     if !linked.insert(rep) {
                         return Err(Invalid);
                     }
-                    let sub =
-                        parse_node(rep, None, &mut scale_opt, &mut found, &mut covered_faces)?;
+                    let sub = parse_node(rep, None, &mut found, &mut covered_faces)?;
                     let owner_node = nodes.get_mut(&nid).unwrap();
                     owner_node.parts.extend(sub.parts);
                     for mi in sub.mapped_items {
@@ -951,7 +988,7 @@ fn build_assembly(file: &File) -> Result<Mesh> {
                 if matches!(file.kind(child)?, TESS | FACETED) {
                     linked.insert(child);
                 }
-                let node = parse_node(child, None, &mut scale_opt, &mut found, &mut covered_faces)?;
+                let node = parse_node(child, None, &mut found, &mut covered_faces)?;
                 e.insert(node);
                 queue.push(child);
             }
@@ -1009,7 +1046,6 @@ fn build_assembly(file: &File) -> Result<Mesh> {
         return Err(Incomplete);
     }
 
-    let scale = scale_opt.ok_or(Incomplete)?;
     let n_occ = file.ids(OCC).count();
     if n_occ > 2048 || nodes.len() > 2048 || found.len() > 512 {
         return Err(Limit);
@@ -1041,6 +1077,7 @@ fn build_assembly(file: &File) -> Result<Mesh> {
         let m = file.args(t, ITEM, 4)?;
         let (src, dst) = (id(m[2])?, id(m[3])?);
         let c = nodes.get(&child).ok_or(Incomplete)?;
+        let child_scale = c.scale;
         if c.product != Some(id(u[4])?)
             || !seen_occ.insert(usage)
             || !seen_tf.insert(t)
@@ -1050,13 +1087,14 @@ fn build_assembly(file: &File) -> Result<Mesh> {
         }
         sources.entry(child).or_default().insert(src);
         let p = nodes.get_mut(&parent).ok_or(Incomplete)?;
+        let parent_scale = p.scale;
         if p.product != Some(id(u[3])?) || !p.axes.remove(&dst) {
             return Err(Invalid);
         }
         let pose = file
             .transform(dst)?
-            .scaled_origin(scale)
-            .compose(file.transform(src)?.scaled_origin(scale).inverse()?);
+            .scaled_origin(parent_scale)
+            .compose(file.transform(src)?.scaled_origin(child_scale).inverse()?);
         let link_fills = occ_colors.remove(&link).unwrap_or_default();
         p.children.push((child, pose, link_fills));
         nauo_pairs.insert((parent, child));
@@ -1067,22 +1105,24 @@ fn build_assembly(file: &File) -> Result<Mesh> {
     let mut mapped_dsts = BTreeMap::<Id, BTreeSet<Id>>::new();
     let node_keys: Vec<Id> = nodes.keys().copied().collect();
     for parent in node_keys {
+        let parent_scale = nodes[&parent].scale;
         let mis = nodes[&parent].mapped_items.clone();
         for mi in mis {
             geom_mapped_items.insert(mi);
             let a = file.args(mi, "MAPPED_ITEM", 3)?;
             let map = file.args(id(a[1])?, "REPRESENTATION_MAP", 2)?;
             let (src, child, dst) = (id(map[0])?, id(map[1])?, id(a[2])?);
-            if !nodes.contains_key(&child) {
+            let Some(child_node) = nodes.get(&child) else {
                 return Err(Incomplete);
-            }
+            };
+            let child_scale = child_node.scale;
             if nauo_pairs.contains(&(parent, child)) {
                 return Err(Unsupported);
             }
             let pose = file
                 .transform(dst)?
-                .scaled_origin(scale)
-                .compose(file.transform(src)?.scaled_origin(scale).inverse()?);
+                .scaled_origin(parent_scale)
+                .compose(file.transform(src)?.scaled_origin(child_scale).inverse()?);
             mapped_dsts.entry(parent).or_default().insert(dst);
             nodes
                 .get_mut(&parent)
@@ -1197,11 +1237,18 @@ fn build_assembly(file: &File) -> Result<Mesh> {
     let mut budget = Budget(16_000_000);
     let mut proto_ranges = BTreeMap::new();
     let mut proto_open = BTreeMap::new();
+    let mut body_scales = BTreeMap::new();
+    for node in nodes.values() {
+        for &p in &node.parts {
+            body_scales.insert(p, node.scale);
+        }
+    }
     for &body in &found {
+        let body_scale = *body_scales.get(&body).ok_or(Incomplete)?;
         let (range, open) = mesh_body_into(
             file,
             body,
-            scale,
+            body_scale,
             &colors,
             has_transparency,
             has_materials,

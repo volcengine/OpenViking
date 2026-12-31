@@ -8,6 +8,8 @@ type Basis = (usize, [f64; MAX_DEGREE + 1]);
 struct Axis {
     degree: usize,
     knots: Vec<f64>,
+    raw_start: f64,
+    raw_end: f64,
 }
 fn numbers(s: &str) -> Result<Vec<f64>> {
     list(s)?.into_iter().map(number).collect()
@@ -44,7 +46,12 @@ impl Axis {
             return Err(Invalid);
         }
         let knots = raw.into_iter().map(|v| (v - start) / span).collect();
-        Ok(Self { degree, knots })
+        Ok(Self {
+            degree,
+            knots,
+            raw_start: start,
+            raw_end: end,
+        })
     }
     fn new(degree: &str, mult: &str, values: &str, n: usize) -> Result<Self> {
         let degree = degree.parse::<usize>().map_err(|_| Invalid)?;
@@ -59,24 +66,29 @@ impl Axis {
         if !(1..=MAX_DEGREE).contains(&degree) || n <= degree || n > 2048 {
             return Err(Unsupported);
         }
+        // ISO 10303-42 quasi_uniform_knots: distinct knot values 0, 1, ..., n - degree.
         let spans = n - degree;
         let mut mult = vec![degree + 1];
         let mut values = vec![0.];
         for i in 1..spans {
             mult.push(1);
-            values.push(i as f64 / spans as f64);
+            values.push(i as f64);
         }
         mult.push(degree + 1);
-        values.push(1.);
+        values.push(spans as f64);
         Self::from_knots(degree, &mult, &values, n)
     }
     fn uniform(degree: usize, n: usize) -> Result<Self> {
         if !(1..=MAX_DEGREE).contains(&degree) || n <= degree || n > 2048 {
             return Err(Unsupported);
         }
+        // ISO 10303-42 §4.4.49: uniform knot sequence starts at -degree so the
+        // active domain [knots[degree], knots[n]] is [0, n - degree].
         let total = n + degree + 1;
         let mult = vec![1; total];
-        let values: Vec<f64> = (0..total).map(|i| i as f64).collect();
+        let values: Vec<f64> = (0..total)
+            .map(|i| (i as isize - degree as isize) as f64)
+            .collect();
         Self::from_knots(degree, &mult, &values, n)
     }
     fn bezier(degree: usize, n: usize) -> Result<Self> {
@@ -84,6 +96,17 @@ impl Axis {
             return Err(Unsupported);
         }
         Self::from_knots(degree, &[degree + 1, degree + 1], &[0., 1.], n)
+    }
+    fn raw_to_unit(&self, raw_t: f64) -> Result<f64> {
+        if !raw_t.is_finite() {
+            return Err(Invalid);
+        }
+        let span = self.raw_end - self.raw_start;
+        let tol = 1e-6 * span.max(1.);
+        if raw_t < self.raw_start - tol || raw_t > self.raw_end + tol {
+            return Err(Invalid);
+        }
+        Ok(((raw_t - self.raw_start) / span).clamp(0., 1.))
     }
     fn domain_knots(&self) -> &[f64] {
         let n = self.knots.len() - self.degree - 1;
@@ -239,6 +262,86 @@ impl Curve {
     }
     pub fn domain_knots(&self) -> &[f64] {
         self.axis.domain_knots()
+    }
+    pub fn raw_to_unit(&self, raw_t: f64) -> Result<f64> {
+        self.axis.raw_to_unit(raw_t)
+    }
+    pub fn raw_to_unit_unbounded(&self, raw_t: f64) -> Result<f64> {
+        if !raw_t.is_finite() {
+            return Err(Invalid);
+        }
+        let span = self.axis.raw_end - self.axis.raw_start;
+        Ok((raw_t - self.axis.raw_start) / span)
+    }
+    pub fn raw_span(&self) -> f64 {
+        self.axis.raw_end - self.axis.raw_start
+    }
+    /// Sample directly over an internal parameter interval `[t0, t1]` (supports
+    /// reverse direction `t1 < t0`, seam-crossing intervals and full periodic wraps
+    /// when `self.closed` is true).
+    pub fn sample_param_range(&self, t0: f64, t1: f64, tol: f64) -> Result<Vec<V>> {
+        if (t1 - t0).abs() < 1e-12 {
+            return Err(Invalid);
+        }
+        let reverse = t1 < t0;
+        let (a, b) = if reverse { (t1, t0) } else { (t0, t1) };
+        let mut spans = vec![a];
+        if self.closed {
+            // Seed uniform pieces AND periodic copies of domain_knots so closed curves
+            // never miss smooth mid-chords, sharp C^0 corners, or narrow local features.
+            let n = ((b - a) * 8.).ceil().max(4.) as usize;
+            for i in 1..n {
+                spans.push(a + (b - a) * (i as f64 / n as f64));
+            }
+            let k_lo = a.floor() as i64;
+            let k_hi = b.ceil() as i64;
+            for k in k_lo..=k_hi {
+                for &kv in self.axis.domain_knots() {
+                    let t = k as f64 + kv;
+                    if t > a + 1e-12 && t < b - 1e-12 {
+                        spans.push(t);
+                    }
+                }
+            }
+            spans.sort_by(f64::total_cmp);
+            spans.dedup_by(|x, y| (*x - *y).abs() <= 1e-12);
+        } else {
+            for &kv in self.axis.domain_knots() {
+                if kv > a + 1e-12 && kv < b - 1e-12 {
+                    spans.push(kv);
+                }
+            }
+        }
+        spans.push(b);
+        let mut points = vec![self.at(a)];
+        for pair in spans.windows(2) {
+            if pair[0] == pair[1] {
+                continue;
+            }
+            let mut stack = vec![(pair[0], pair[1], self.at(pair[0]), self.at(pair[1]), 0u8)];
+            while let Some((l, r, x, y, depth)) = stack.pop() {
+                if depth > 14 || points.len() > 4096 {
+                    return Err(Limit);
+                }
+                if [0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875]
+                    .iter()
+                    .any(|&t| {
+                        (self.at(l + (r - l) * t) - (x * (1. - t) + y * t)).norm() > tol * 0.45
+                    })
+                {
+                    let m = (l + r) * 0.5;
+                    let z = self.at(m);
+                    stack.push((m, r, z, y, depth + 1));
+                    stack.push((l, m, x, z, depth + 1));
+                } else {
+                    points.push(y);
+                }
+            }
+        }
+        if reverse {
+            points.reverse();
+        }
+        Ok(points)
     }
     fn wrap_t(&self, t: f64) -> f64 {
         if self.closed {
@@ -513,6 +616,30 @@ impl Spline {
         }
         Ok(s)
     }
+    pub fn u_raw_to_unit(&self, raw_u: f64) -> Result<f64> {
+        self.u.raw_to_unit(raw_u)
+    }
+    pub fn v_raw_to_unit(&self, raw_v: f64) -> Result<f64> {
+        self.v.raw_to_unit(raw_v)
+    }
+    pub fn u_raw_to_unit_unbounded(&self, raw_u: f64) -> Result<f64> {
+        if !raw_u.is_finite() {
+            return Err(Invalid);
+        }
+        Ok((raw_u - self.u.raw_start) / (self.u.raw_end - self.u.raw_start))
+    }
+    pub fn v_raw_to_unit_unbounded(&self, raw_v: f64) -> Result<f64> {
+        if !raw_v.is_finite() {
+            return Err(Invalid);
+        }
+        Ok((raw_v - self.v.raw_start) / (self.v.raw_end - self.v.raw_start))
+    }
+    pub fn u_raw_span(&self) -> f64 {
+        self.u.raw_end - self.u.raw_start
+    }
+    pub fn v_raw_span(&self) -> f64 {
+        self.v.raw_end - self.v.raw_start
+    }
     // Direct fan from a collapsed pole boundary of a single-span ruled (degree-1)
     // B-spline surface (such as a conical B-spline patch whose apex row is constant).
     pub fn ruled_apex(&self) -> Option<V> {
@@ -706,10 +833,14 @@ mod tests {
             u: Axis {
                 degree: 1,
                 knots: vec![0., 0., 0.35, 1., 1.],
+                raw_start: 0.,
+                raw_end: 1.,
             },
             v: Axis {
                 degree: 2,
                 knots: vec![0., 0., 0., 1., 1., 1.],
+                raw_start: 0.,
+                raw_end: 1.,
             },
             rows: (0..3)
                 .map(|i| {
@@ -749,6 +880,8 @@ mod tests {
         let axis = || Axis {
             degree: 2,
             knots: vec![0., 0., 0., 1., 1., 1.],
+            raw_start: 0.,
+            raw_end: 1.,
         };
         let mut rows = Vec::new();
         for i in 0..3 {

@@ -2,6 +2,7 @@
 mod assembly;
 mod band;
 mod csg;
+mod curve;
 mod diagonal;
 mod geometry;
 mod part21;
@@ -12,6 +13,7 @@ mod seam;
 mod shell;
 mod spline;
 mod style;
+mod swept;
 mod tessellated;
 mod trim;
 mod units;
@@ -61,15 +63,26 @@ struct Edge {
     paired: bool,
 }
 impl File {
-    fn edge(&self, k: Id, scale: f64, refine_circles: bool) -> Result<Edge> {
+    fn edge(&self, k: Id, scale: f64, angle: f64, refine_circles: bool) -> Result<Edge> {
         let args = self.args(k, "EDGE_CURVE", 5)?;
         let (a, b) = (id(args[1])?, id(args[2])?);
         let (curve, seam) = self.curve(id(args[3])?)?;
         let (p, q) = (self.vertex(a)?, self.vertex(b)?);
+        let same = flag(args[4])?;
         let points = if seam {
             vec![p, q]
+        } else if matches!(
+            self.kind(curve)?,
+            "POLYLINE"
+                | "TRIMMED_CURVE"
+                | "COMPOSITE_CURVE"
+                | "COMPOSITE_CURVE_ON_SURFACE"
+                | "BOUNDARY_CURVE"
+                | "OUTER_BOUNDARY_CURVE"
+        ) {
+            curve::sample_edge_curve(self, curve, p, q, same, scale, angle, 0.025 / scale)?
         } else {
-            self.sample_edge(curve, p, q, flag(args[4])?, scale, refine_circles)?
+            self.sample_edge(curve, p, q, same, scale, refine_circles)?
         };
         Ok(Edge {
             a,
@@ -110,7 +123,7 @@ impl Builder<'_> {
             let edge = match self.edges.entry(key) {
                 std::collections::btree_map::Entry::Occupied(v) => v.into_mut(),
                 std::collections::btree_map::Entry::Vacant(v) => {
-                    v.insert(file.edge(key, self.scale, self.refine_circles)?)
+                    v.insert(file.edge(key, self.scale, self.angle, self.refine_circles)?)
                 }
             };
             let current = self.mesh.faces;
@@ -557,10 +570,7 @@ pub fn parse(bytes: &[u8]) -> Result<Mesh> {
         .is_some()
         || file.ids("SHAPE_REPRESENTATION").nth(1).is_some()
         || representation::has_geometry_mapped_item(&file)?
-        || file
-            .ids("CARTESIAN_TRANSFORMATION_OPERATOR_3D")
-            .next()
-            .is_some();
+        || file.has_transform_operator_3d()?;
     let mut mesh = if tessellated::applies(&file) {
         tessellated::build(&file)?
     } else if let Some(mesh) = representation::standalone(&file)? {

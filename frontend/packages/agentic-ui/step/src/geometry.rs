@@ -254,43 +254,182 @@ impl File {
             z,
         })
     }
+    pub fn is_transform_operator_3d(&self, k: Id) -> Result<bool> {
+        let kind = self.kind(k)?;
+        if kind == "CARTESIAN_TRANSFORMATION_OPERATOR_3D" {
+            return Ok(true);
+        }
+        if !kind.is_empty() {
+            return Ok(false);
+        }
+        let raw = self.raw(k)?;
+        if !raw.contains("CARTESIAN_TRANSFORMATION_OPERATOR_3D(") {
+            return Ok(false);
+        }
+        let parts = complex_parts(raw)?;
+        let (mut has_base, mut has_3d, mut has_fdt, mut has_gri, mut has_ri) =
+            (false, false, false, false, false);
+        for (name, args_raw) in parts {
+            match name {
+                "CARTESIAN_TRANSFORMATION_OPERATOR" => {
+                    if has_base || list(args_raw)?.len() != 4 {
+                        return Err(Invalid);
+                    }
+                    has_base = true;
+                }
+                "CARTESIAN_TRANSFORMATION_OPERATOR_3D" => {
+                    if has_3d || list(args_raw)?.len() != 1 {
+                        return Err(Invalid);
+                    }
+                    has_3d = true;
+                }
+                "FUNCTIONALLY_DEFINED_TRANSFORMATION" => {
+                    if has_fdt || list(args_raw)?.len() != 2 {
+                        return Err(Invalid);
+                    }
+                    has_fdt = true;
+                }
+                "GEOMETRIC_REPRESENTATION_ITEM" => {
+                    if has_gri || args_raw != "()" {
+                        return Err(Invalid);
+                    }
+                    has_gri = true;
+                }
+                "REPRESENTATION_ITEM" => {
+                    if has_ri || list(args_raw)?.len() != 1 {
+                        return Err(Invalid);
+                    }
+                    has_ri = true;
+                }
+                _ => return Err(Unsupported),
+            }
+        }
+        if !(has_base && has_3d) {
+            return Err(Invalid);
+        }
+        Ok(true)
+    }
+    pub fn has_transform_operator_3d(&self) -> Result<bool> {
+        if self
+            .ids("CARTESIAN_TRANSFORMATION_OPERATOR_3D")
+            .next()
+            .is_some()
+        {
+            return Ok(true);
+        }
+        for k in self.ids("") {
+            if self.is_transform_operator_3d(k)? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+    fn build_cto3d(
+        &self,
+        axis1: &str,
+        axis2: &str,
+        origin: &str,
+        scale_arg: &str,
+        axis3: &str,
+    ) -> Result<Transform> {
+        let o = self.vector(id(origin)?, "CARTESIAN_POINT")?;
+        let s = if scale_arg == "$" {
+            1.
+        } else {
+            positive(scale_arg)?
+        };
+        // Follow ISO 10303-42 base_axis(3, axis1, axis2, axis3) derivation order:
+        // when axis3 is omitted ($), derive u3 from axis1/axis2 if axis1 is parallel to +Z.
+        let a1_opt = if axis1 == "$" {
+            None
+        } else {
+            Some(self.vector(id(axis1)?, "DIRECTION")?.unit()?)
+        };
+        let a2_opt = if axis2 == "$" {
+            None
+        } else {
+            Some(self.vector(id(axis2)?, "DIRECTION")?.unit()?)
+        };
+        let u3 = if axis3 != "$" {
+            self.vector(id(axis3)?, "DIRECTION")?.unit()?
+        } else if let (Some(d1), Some(d2)) = (a1_opt, a2_opt) {
+            d1.cross(d2).unit()?
+        } else if let Some(d1) = a1_opt {
+            let guide = if d1.2.abs() > 1. - 1e-12 {
+                V(1., 0., 0.)
+            } else {
+                V(0., 0., 1.)
+            };
+            (guide - d1 * guide.dot(d1)).unit()?
+        } else if let Some(d2) = a2_opt {
+            let guide = if d2.2.abs() > 1. - 1e-12 {
+                V(1., 0., 0.)
+            } else {
+                V(0., 0., 1.)
+            };
+            (guide - d2 * guide.dot(d2)).unit()?
+        } else {
+            V(0., 0., 1.)
+        };
+        // Derive orthonormal (u1, u2) orthogonal to u3 per ISO 10303-42 base_axis:
+        // when axis1 is omitted ($) and axis2 is given, derive u2 first then u1 = u2 x u3
+        // so axis2 parallel to default +X/+Y does not falsely collide.
+        let (u1, u2) = match (a1_opt, a2_opt) {
+            (None, Some(d2)) => {
+                let u2 = (d2 - u3 * d2.dot(u3)).unit()?;
+                let u1 = u2.cross(u3).unit()?;
+                (u1, u2)
+            }
+            (Some(d1), a2) => {
+                let u1 = (d1 - u3 * d1.dot(u3)).unit()?;
+                let u2 = match a2 {
+                    Some(d2) => (d2 - u3 * d2.dot(u3) - u1 * d2.dot(u1)).unit()?,
+                    None => u3.cross(u1).unit()?,
+                };
+                (u1, u2)
+            }
+            (None, None) => {
+                let d1 = if u3.0.abs() > 1. - 1e-12 {
+                    V(0., 1., 0.)
+                } else {
+                    V(1., 0., 0.)
+                };
+                let u1 = (d1 - u3 * d1.dot(u3)).unit()?;
+                let u2 = u3.cross(u1).unit()?;
+                (u1, u2)
+            }
+        };
+        Ok(Transform {
+            o,
+            x: u1 * s,
+            y: u2 * s,
+            z: u3 * s,
+        })
+    }
     pub fn transform(&self, k: Id) -> Result<Transform> {
         match self.kind(k)? {
             "AXIS2_PLACEMENT_3D" => Ok(Transform::from_frame(self.frame(k)?)),
             "CARTESIAN_TRANSFORMATION_OPERATOR_3D" => {
                 // ISO 10303-42: (name, description, axis1, axis2, local_origin, scale, axis3)
                 let a = self.args(k, "CARTESIAN_TRANSFORMATION_OPERATOR_3D", 7)?;
-                let o = self.vector(id(a[4])?, "CARTESIAN_POINT")?;
-                let s = if a[5] == "$" { 1. } else { positive(a[5])? };
-                let u3 = if a[6] == "$" {
-                    V(0., 0., 1.)
-                } else {
-                    self.vector(id(a[6])?, "DIRECTION")?.unit()?
-                };
-                // base_axis / first_proj_axis
-                let d1 = if a[2] == "$" {
-                    if u3.0.abs() > 1. - 1e-12 {
-                        V(0., 1., 0.)
-                    } else {
-                        V(1., 0., 0.)
+                self.build_cto3d(a[2], a[3], a[4], a[5], a[6])
+            }
+            "" if self.is_transform_operator_3d(k)? => {
+                let parts = complex_parts(self.raw(k)?)?;
+                let mut base = None;
+                let mut axis3 = None;
+                for (name, args_raw) in parts {
+                    match name {
+                        "CARTESIAN_TRANSFORMATION_OPERATOR" => base = Some(list(args_raw)?),
+                        "CARTESIAN_TRANSFORMATION_OPERATOR_3D" => {
+                            axis3 = Some(list(args_raw)?[0]);
+                        }
+                        _ => {}
                     }
-                } else {
-                    self.vector(id(a[2])?, "DIRECTION")?.unit()?
-                };
-                let u1 = (d1 - u3 * d1.dot(u3)).unit()?;
-                // second_proj_axis preserves left-handed mirror when axis2 opposes u3 x u1.
-                let u2 = if a[3] == "$" {
-                    u3.cross(u1).unit()?
-                } else {
-                    let d2 = self.vector(id(a[3])?, "DIRECTION")?.unit()?;
-                    (d2 - u3 * d2.dot(u3) - u1 * d2.dot(u1)).unit()?
-                };
-                Ok(Transform {
-                    o,
-                    x: u1 * s,
-                    y: u2 * s,
-                    z: u3 * s,
-                })
+                }
+                let b = base.ok_or(Invalid)?;
+                let a3 = axis3.ok_or(Invalid)?;
+                self.build_cto3d(b[0], b[1], b[2], b[3], a3)
             }
             _ => Err(Unsupported),
         }
@@ -330,14 +469,22 @@ impl File {
     }
     // A cut on a periodic surface has no free boundary. The two uses of
     // that same edge are paired in topology before a full band is meshed.
-    pub fn curve(&self, k: Id) -> Result<(Id, bool)> {
-        match self.kind(k)? {
-            name @ ("SURFACE_CURVE" | "SEAM_CURVE") => {
-                let a = self.args(k, name, 4)?;
-                Ok((id(a[1])?, name == "SEAM_CURVE"))
+    pub fn curve(&self, mut k: Id) -> Result<(Id, bool)> {
+        let mut seam = false;
+        for _ in 0..4 {
+            match self.kind(k)? {
+                name @ ("SURFACE_CURVE" | "SEAM_CURVE" | "INTERSECTION_CURVE") => {
+                    let a = self.args(k, name, 4)?;
+                    if name == "INTERSECTION_CURVE" && list(a[2])?.len() != 2 {
+                        return Err(Invalid);
+                    }
+                    seam |= name == "SEAM_CURVE";
+                    k = id(a[1])?;
+                }
+                _ => return Ok((k, seam)),
             }
-            _ => Ok((k, false)),
         }
+        Err(Unsupported)
     }
     pub fn sample(&self, k: Id, p: V, q: V, same: bool, scale: f64) -> Result<Vec<V>> {
         self.sample_edge(k, p, q, same, scale, false)

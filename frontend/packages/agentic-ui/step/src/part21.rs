@@ -72,6 +72,64 @@ pub fn refs(s: &str) -> Result<Vec<Id>> {
     list(s)?.into_iter().map(id).collect()
 }
 
+/// Split a Part 21 complex entity instance `(NAME1(...) NAME2(...) ...)` into
+/// `(name, "(...)")` component pairs with balanced parentheses.
+pub fn complex_parts(raw: &str) -> Result<Vec<(&str, &str)>> {
+    let inner = raw
+        .strip_prefix('(')
+        .and_then(|s| s.strip_suffix(')'))
+        .ok_or(Invalid)?;
+    let bytes = inner.as_bytes();
+    let mut parts = Vec::new();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        if i >= bytes.len() {
+            break;
+        }
+        let name_start = i;
+        while i < bytes.len() && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_') {
+            i += 1;
+        }
+        if i == name_start || i >= bytes.len() || bytes[i] != b'(' {
+            return Err(Invalid);
+        }
+        let name = &inner[name_start..i];
+        let args_start = i;
+        let mut depth = 0i32;
+        while i < bytes.len() {
+            match bytes[i] {
+                b'(' => depth += 1,
+                b')' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        i += 1;
+                        break;
+                    }
+                }
+                _ => {}
+            }
+            if !(0..=64).contains(&depth) {
+                return Err(Limit);
+            }
+            i += 1;
+        }
+        if depth != 0 {
+            return Err(Invalid);
+        }
+        parts.push((name, &inner[args_start..i]));
+        if parts.len() > 64 {
+            return Err(Limit);
+        }
+    }
+    if parts.is_empty() {
+        return Err(Invalid);
+    }
+    Ok(parts)
+}
+
 const MAX_RECORD: usize = 262144;
 
 fn hex(it: &mut impl Iterator<Item = u8>, n: usize) -> Result<u32> {
@@ -461,6 +519,8 @@ impl File {
                 "CLOSED_SHELL"
                     | "OPEN_SHELL"
                     | "CONNECTED_FACE_SET"
+                    | "POLYLINE"
+                    | "POLY_LOOP"
                     | "B_SPLINE_CURVE_WITH_KNOTS"
                     | "B_SPLINE_SURFACE_WITH_KNOTS"
             )
@@ -553,12 +613,21 @@ impl File {
                         | "SHELL_BASED_SURFACE_MODEL"
                         | "FACE_BASED_SURFACE_MODEL"
                         | "MANIFOLD_SURFACE_SHAPE_REPRESENTATION"
+                        | "GEOMETRICALLY_BOUNDED_SURFACE_SHAPE_REPRESENTATION"
                         | "CSG_SOLID"
                         | "CSG_SHAPE_REPRESENTATION"
+                        | "CURVE_SWEPT_SOLID_SHAPE_REPRESENTATION"
+                        | "EXTRUDED_AREA_SOLID"
+                        | "REVOLVED_AREA_SOLID"
+                        | "EXTRUDED_FACE_SOLID"
+                        | "REVOLVED_FACE_SOLID"
                         | "CARTESIAN_TRANSFORMATION_OPERATOR_3D"
                         | "MAPPED_ITEM"
                 )
             {
+                continue;
+            }
+            if nested && kind.is_empty() && self.is_transform_operator_3d(k)? {
                 continue;
             }
             if (kind.ends_with("SHAPE_REPRESENTATION")

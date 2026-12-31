@@ -95,6 +95,27 @@ impl File {
                 .and_modify(|slot| *slot = None)
                 .or_insert(Some(csg_id));
         }
+        let mut swept_inner_to_solid: BTreeMap<Id, Option<Id>> = BTreeMap::new();
+        for kind in [
+            "EXTRUDED_AREA_SOLID",
+            "REVOLVED_AREA_SOLID",
+            "EXTRUDED_FACE_SOLID",
+            "REVOLVED_FACE_SOLID",
+        ] {
+            for sid in self.ids(kind) {
+                let inner = id(self.args(sid, kind, 4)?[1])?;
+                swept_inner_to_solid
+                    .entry(inner)
+                    .and_modify(|slot| *slot = None)
+                    .or_insert(Some(sid));
+            }
+        }
+        let mut gs_surfs: std::collections::BTreeSet<Id> = std::collections::BTreeSet::new();
+        for gs_id in self.ids("GEOMETRIC_SET") {
+            if let Ok(surfs) = crate::representation::geometric_set_surfaces(self, gs_id) {
+                gs_surfs.extend(surfs);
+            }
+        }
         for (n, i) in self.ids(OVERRIDE).enumerate() {
             if n >= 2048 {
                 return Err(Limit);
@@ -130,6 +151,11 @@ impl File {
                 | "SHELL_BASED_SURFACE_MODEL"
                 | "FACE_BASED_SURFACE_MODEL"
                 | "CSG_SOLID"
+                | "EXTRUDED_AREA_SOLID"
+                | "REVOLVED_AREA_SOLID"
+                | "EXTRUDED_FACE_SOLID"
+                | "REVOLVED_FACE_SOLID"
+                | "GEOMETRIC_SET"
                 | "FACETED_BREP"
                 | "TESSELLATED_SOLID"
                 | "TESSELLATED_SHELL"
@@ -146,11 +172,22 @@ impl File {
                         .ok_or(Unsupported)?;
                     OverrideTarget::Part(solid_id)
                 }
-                "ADVANCED_FACE"
-                | "FACE"
-                | "FACE_SURFACE"
-                | "TRIANGULATED_FACE"
-                | "COMPLEX_TRIANGULATED_FACE" => OverrideTarget::Face(target_id),
+                "CURVE_BOUNDED_SURFACE" | "RECTANGULAR_TRIMMED_SURFACE" | "OFFSET_SURFACE" => {
+                    match swept_inner_to_solid.get(&target_id) {
+                        Some(Some(solid_id)) => OverrideTarget::Part(*solid_id),
+                        Some(None) => return Err(Unsupported),
+                        None if gs_surfs.contains(&target_id) => OverrideTarget::Face(target_id),
+                        None => OverrideTarget::Part(target_id),
+                    }
+                }
+                "ADVANCED_FACE" | "FACE_SURFACE" => match swept_inner_to_solid.get(&target_id) {
+                    Some(Some(solid_id)) => OverrideTarget::Part(*solid_id),
+                    Some(None) => return Err(Unsupported),
+                    None => OverrideTarget::Face(target_id),
+                },
+                "FACE" | "TRIANGULATED_FACE" | "COMPLEX_TRIANGULATED_FACE" => {
+                    OverrideTarget::Face(target_id)
+                }
                 _ => return Err(Unsupported),
             };
             let appearance = self.fill(style)?.ok_or(Unsupported)?;
@@ -344,6 +381,14 @@ impl File {
                     | "SHELL_BASED_SURFACE_MODEL"
                     | "FACE_BASED_SURFACE_MODEL"
                     | "CSG_SOLID"
+                    | "EXTRUDED_AREA_SOLID"
+                    | "REVOLVED_AREA_SOLID"
+                    | "EXTRUDED_FACE_SOLID"
+                    | "REVOLVED_FACE_SOLID"
+                    | "GEOMETRIC_SET"
+                    | "CURVE_BOUNDED_SURFACE"
+                    | "RECTANGULAR_TRIMMED_SURFACE"
+                    | "OFFSET_SURFACE"
                     | "BLOCK"
                     | "SPHERE"
                     | "RIGHT_CIRCULAR_CYLINDER"

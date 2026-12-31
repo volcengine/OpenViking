@@ -12,22 +12,25 @@ struct Edge {
     count: u8,
     owner: Id,
 }
-fn edge(f: &File, key: Id, scale: f64) -> Result<Edge> {
-    let args = f.args(key, "EDGE_CURVE", 5)?;
-    let (a, b, k, same) = (
-        id(args[1])?,
-        id(args[2])?,
-        f.curve(id(args[3])?)?.0,
-        flag(args[4])?,
-    );
-    let (p, q) = (f.vertex(a)?, f.vertex(b)?);
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn sample_curve_for_edge(
+    f: &File,
+    k: Id,
+    a: Id,
+    b: Id,
+    p: V,
+    q: V,
+    same: bool,
+    scale: f64,
+    angle: f64,
+) -> Result<Vec<V>> {
     let tol = 0.025 / scale;
-    let points = match f.kind(k)? {
+    match f.kind(k)? {
         "B_SPLINE_CURVE_WITH_KNOTS"
         | "QUASI_UNIFORM_CURVE"
         | "UNIFORM_CURVE"
         | "BEZIER_CURVE"
-        | "" => spline::sample(f, k, p, q, same, tol)?,
+        | "" => spline::sample(f, k, p, q, same, tol),
         "CIRCLE" | "ELLIPSE" => {
             let circle = f.kind(k)? == "CIRCLE";
             let c = f.args(k, f.kind(k)?, if circle { 3 } else { 4 })?;
@@ -37,14 +40,14 @@ fn edge(f: &File, key: Id, scale: f64) -> Result<Edge> {
             if r <= 0. || s <= 0. {
                 return Err(Invalid);
             }
-            let angle = |v: V| {
+            let angle_at = |v: V| {
                 let l = frame.local(v);
                 (l.1 / s).atan2(l.0 / r)
             };
             let at = |t: f64| frame.o + frame.x * (r * t.cos()) + frame.y * (s * t.sin());
             let sign = if same { 1. } else { -1. };
-            let start = angle(p);
-            let end = angle(q);
+            let start = angle_at(p);
+            let end = angle_at(q);
             if (p - at(start)).norm() > tol || (q - at(end)).norm() > tol {
                 return Err(Invalid);
             }
@@ -63,11 +66,30 @@ fn edge(f: &File, key: Id, scale: f64) -> Result<Edge> {
                 v.push(at(start + sign * span * (j as f64 / n as f64)))
             }
             v.push(q);
-            v
+            Ok(v)
         }
-        "OFFSET_CURVE_3D" => patch::sample_offset_curve_3d(f, k, p, q, same, tol)?,
-        _ => f.sample(k, p, q, same, scale)?,
-    };
+        "OFFSET_CURVE_3D" => patch::sample_offset_curve_3d(f, k, p, q, same, tol),
+        "POLYLINE"
+        | "TRIMMED_CURVE"
+        | "COMPOSITE_CURVE"
+        | "COMPOSITE_CURVE_ON_SURFACE"
+        | "BOUNDARY_CURVE"
+        | "OUTER_BOUNDARY_CURVE" => {
+            crate::curve::sample_edge_curve(f, k, p, q, same, scale, angle, tol)
+        }
+        _ => f.sample(k, p, q, same, scale),
+    }
+}
+fn edge(f: &File, key: Id, scale: f64, angle: f64) -> Result<Edge> {
+    let args = f.args(key, "EDGE_CURVE", 5)?;
+    let (a, b, k, same) = (
+        id(args[1])?,
+        id(args[2])?,
+        f.curve(id(args[3])?)?.0,
+        flag(args[4])?,
+    );
+    let (p, q) = (f.vertex(a)?, f.vertex(b)?);
+    let points = sample_curve_for_edge(f, k, a, b, p, q, same, scale, angle)?;
     Ok(Edge {
         a,
         b,
@@ -141,7 +163,7 @@ impl Body<'_> {
                 let e = match edges.entry(index) {
                     std::collections::btree_map::Entry::Occupied(i) => i.into_mut(),
                     std::collections::btree_map::Entry::Vacant(i) => {
-                        i.insert(edge(self.f, index, self.scale)?)
+                        i.insert(edge(self.f, index, self.scale, self.angle)?)
                     }
                 };
                 if e.count >= 2 {
@@ -417,6 +439,114 @@ impl Body<'_> {
         }
         Ok(())
     }
+    fn bounded_surface(&mut self, surf_id: Id, default_app: Appearance) -> Result<()> {
+        let app = self.colors.get(&surf_id).copied().unwrap_or(default_app);
+        let tol = 0.025 / self.scale;
+        let (basis_id, rings, has_outer) = match self.f.kind(surf_id)? {
+            "CURVE_BOUNDED_SURFACE" => {
+                let a = self.f.args(surf_id, "CURVE_BOUNDED_SURFACE", 4)?;
+                let basis = id(a[1])?;
+                let implicit_outer = flag(a[3])?;
+                let bounds = if a[2] == "()" {
+                    Vec::new()
+                } else {
+                    refs(a[2])?
+                };
+                if bounds.len() > 64 || (!implicit_outer && bounds.is_empty()) {
+                    return Err(Unsupported);
+                }
+                let mut rings = Vec::new();
+                let mut outer_count = 0usize;
+                let mut implicit_is_band = false;
+                if implicit_outer {
+                    let outer_rings = patch::sample_bounded_surface_outer(
+                        self.f, basis, self.scale, self.angle, true,
+                    )?;
+                    implicit_is_band = outer_rings.len() > 1;
+                    rings.extend(outer_rings);
+                }
+                for b_id in bounds {
+                    let bk = self.f.kind(b_id)?;
+                    if !matches!(bk, "BOUNDARY_CURVE" | "OUTER_BOUNDARY_CURVE") {
+                        return Err(Unsupported);
+                    }
+                    if bk == "OUTER_BOUNDARY_CURVE" {
+                        if implicit_outer {
+                            return Err(Invalid);
+                        }
+                        outer_count += 1;
+                        if outer_count > 1 {
+                            return Err(Invalid);
+                        }
+                    }
+                    let ring = crate::curve::sample_closed_loop(
+                        self.f, b_id, self.scale, self.angle, tol,
+                    )?;
+                    if bk == "OUTER_BOUNDARY_CURVE" {
+                        rings.insert(0, ring);
+                    } else {
+                        rings.push(ring);
+                    }
+                }
+                (
+                    basis,
+                    rings,
+                    (implicit_outer && !implicit_is_band) || outer_count == 1,
+                )
+            }
+            "RECTANGULAR_TRIMMED_SURFACE" | "OFFSET_SURFACE" => {
+                let rings = patch::sample_bounded_surface_outer(
+                    self.f, surf_id, self.scale, self.angle, false,
+                )?;
+                let has_outer = rings.len() == 1;
+                (surf_id, rings, has_outer)
+            }
+            _ => return Err(Unsupported),
+        };
+        let mut m = patch::mesh_unoriented(
+            self.f,
+            basis_id,
+            rings,
+            has_outer,
+            self.scale,
+            &mut self.budget,
+            self.angle,
+        )?;
+        let out = &mut self.mesh;
+        let v_start = out.positions.len();
+        let i_start = out.indices.len();
+        if v_start + m.vertices.len() > 1_000_000 || i_start + m.triangles.len() * 3 > 3_000_000 {
+            return Err(Limit);
+        }
+        for v in &m.vertices {
+            out.positions.push((v.p * self.scale).position()?);
+            out.normals.push(v.normal.array());
+            out.colours.push(app.rgb);
+            if self.has_transparency {
+                out.opacities.push(app.opacity);
+            }
+            if self.has_materials {
+                out.materials.push([app.roughness, app.metalness]);
+            }
+        }
+        repair_collinear(out, v_start, &mut m.triangles)?;
+        let mut emitted = 0usize;
+        for [x, y, z] in m.triangles {
+            let t = [x, y, z].map(|j| (j + v_start) as u32);
+            let [i, j, k] = t.map(|q| out.point(q));
+            if (j - i).cross(k - i).norm() < 1e-15 {
+                continue;
+            }
+            out.indices.extend(t);
+            emitted += 1;
+        }
+        if emitted == 0 {
+            return Err(Incomplete);
+        }
+        out.faces += 1;
+        out.record_face(surf_id, v_start, i_start);
+        Ok(())
+    }
     fn part(&mut self, k: Id) -> Result<()> {
         let appearance = self.colors.get(&k).copied().unwrap_or_default();
         match self.f.kind(k)? {
@@ -464,6 +594,38 @@ impl Body<'_> {
                 )?;
                 Ok(())
             }
+            "EXTRUDED_AREA_SOLID"
+            | "REVOLVED_AREA_SOLID"
+            | "EXTRUDED_FACE_SOLID"
+            | "REVOLVED_FACE_SOLID" => {
+                crate::swept::build_solid(
+                    self.f,
+                    k,
+                    self.scale,
+                    self.angle,
+                    &self.colors,
+                    true,
+                    self.has_transparency,
+                    self.has_materials,
+                    &mut self.faces,
+                    &mut self.budget,
+                    self.mesh,
+                )?;
+                Ok(())
+            }
+            "CURVE_BOUNDED_SURFACE" | "RECTANGULAR_TRIMMED_SURFACE" | "OFFSET_SURFACE" => {
+                self.bounded_surface(k, appearance)
+            }
+            "GEOMETRIC_SET" => {
+                let surfaces = crate::representation::geometric_set_surfaces(self.f, k)?;
+                if surfaces.is_empty() {
+                    return Err(Incomplete);
+                }
+                for surf in surfaces {
+                    self.bounded_surface(surf, appearance)?;
+                }
+                Ok(())
+            }
             _ => Err(Unsupported),
         }
     }
@@ -475,6 +637,15 @@ pub fn build(
     angle: f64,
     mesh: &mut Mesh,
 ) -> Result<BTreeMap<Id, [usize; 4]>> {
+    let part_units = parts.into_iter().map(|id| (id, (scale, angle))).collect();
+    build_with_units(f, part_units, mesh)
+}
+
+pub fn build_with_units(
+    f: &File,
+    part_units: BTreeMap<Id, (f64, f64)>,
+    mesh: &mut Mesh,
+) -> Result<BTreeMap<Id, [usize; 4]>> {
     let colors = f.colours()?;
     let has_transparency = colors.values().any(|a| a.opacity < 1.);
     let has_materials = colors.values().any(|a| a.has_custom_material());
@@ -482,8 +653,8 @@ pub fn build(
         adjacent: BTreeMap::new(),
         samples: Budget(1000000),
         f,
-        scale,
-        angle,
+        scale: 1.,
+        angle: 1.,
         mesh,
         colors,
         has_transparency,
@@ -493,7 +664,9 @@ pub fn build(
         shells: BTreeSet::new(),
     };
     let mut ranges = BTreeMap::new();
-    for k in parts {
+    for (k, (scale, angle)) in part_units {
+        body.scale = scale;
+        body.angle = angle;
         let v = body.mesh.positions.len();
         let i = body.mesh.indices.len();
         body.part(k)?;
@@ -551,8 +724,20 @@ pub fn build(
                     mark_shell(sh, &mut aux_shells, &mut aux_faces)?;
                 }
             }
-            "CSG_SOLID" if !ranges.contains_key(&item) => {
+            "CSG_SOLID"
+            | "EXTRUDED_AREA_SOLID"
+            | "REVOLVED_AREA_SOLID"
+            | "EXTRUDED_FACE_SOLID"
+            | "REVOLVED_FACE_SOLID"
+                if !ranges.contains_key(&item) =>
+            {
                 aux_parts.insert(item);
+                if matches!(f.kind(item)?, "EXTRUDED_FACE_SOLID" | "REVOLVED_FACE_SOLID") {
+                    let face_id = id(f.args(item, f.kind(item)?, 4)?[1])?;
+                    if f.kind(face_id)? == "ADVANCED_FACE" && !body.faces.contains(&face_id) {
+                        aux_faces.insert(face_id);
+                    }
+                }
             }
             "OPEN_SHELL" | "CLOSED_SHELL" | "CONNECTED_FACE_SET" => {
                 mark_shell(item, &mut aux_shells, &mut aux_faces)?;
@@ -599,6 +784,8 @@ pub fn build(
                     | "ADVANCED_BREP_SHAPE_REPRESENTATION"
                     | "MANIFOLD_SURFACE_SHAPE_REPRESENTATION"
                     | "CSG_SHAPE_REPRESENTATION"
+                    | "CURVE_SWEPT_SOLID_SHAPE_REPRESENTATION"
+                    | "GEOMETRICALLY_BOUNDED_SURFACE_SHAPE_REPRESENTATION"
             ) {
                 for item in refs(f.args(rep, rk, 3)?[1])? {
                     mark_aux_item(item)?;
@@ -606,22 +793,31 @@ pub fn build(
             }
         }
     }
+    const COUNTED_PARTS: [&str; 9] = [
+        "MANIFOLD_SOLID_BREP",
+        "BREP_WITH_VOIDS",
+        "SHELL_BASED_SURFACE_MODEL",
+        "FACE_BASED_SURFACE_MODEL",
+        "CSG_SOLID",
+        "EXTRUDED_AREA_SOLID",
+        "REVOLVED_AREA_SOLID",
+        "EXTRUDED_FACE_SOLID",
+        "REVOLVED_FACE_SOLID",
+    ];
+    let counted_rendered = ranges
+        .keys()
+        .filter(|&&k| f.kind(k).is_ok_and(|kind| COUNTED_PARTS.contains(&kind)))
+        .count();
     if body.faces.len() + aux_faces.len() != f.ids("ADVANCED_FACE").count()
         || body.shells.len() + aux_shells.len()
             != f.ids("CLOSED_SHELL").count()
                 + f.ids("OPEN_SHELL").count()
                 + f.ids("CONNECTED_FACE_SET").count()
-        || ranges.len() + aux_parts.len()
-            != [
-                "MANIFOLD_SOLID_BREP",
-                "BREP_WITH_VOIDS",
-                "SHELL_BASED_SURFACE_MODEL",
-                "FACE_BASED_SURFACE_MODEL",
-                "CSG_SOLID",
-            ]
-            .iter()
-            .map(|k| f.ids(k).count())
-            .sum::<usize>()
+        || counted_rendered + aux_parts.len()
+            != COUNTED_PARTS
+                .iter()
+                .map(|k| f.ids(k).count())
+                .sum::<usize>()
     {
         return Err(Incomplete);
     }
@@ -630,7 +826,7 @@ pub fn build(
 
 // If f32 rounding puts a middle vertex on a neighbouring diagonal,
 // split the adjacent triangle there. Never drop a nonzero boundary.
-fn repair_collinear(mesh: &Mesh, base: usize, tris: &mut [[usize; 3]]) -> Result<()> {
+pub(crate) fn repair_collinear(mesh: &Mesh, base: usize, tris: &mut [[usize; 3]]) -> Result<()> {
     let point = |i: usize| mesh.point((base + i) as u32);
     let mut attempts = 0;
     for i in 0..tris.len() {

@@ -15,6 +15,7 @@ enum ProfileCurve {
     Line {
         origin: V,
         dir: V,
+        mag: f64,
     },
     Circle {
         frame: Frame,
@@ -56,7 +57,11 @@ impl ProfileCurve {
                 let origin = f.vector(id(a[1])?, "CARTESIAN_POINT")?;
                 let vec = f.args(id(a[2])?, "VECTOR", 3)?;
                 let dir = f.vector(id(vec[1])?, "DIRECTION")?.unit()?;
-                Ok(Self::Line { origin, dir })
+                let mag = number(vec[2])?;
+                if !mag.is_finite() || mag <= 0. {
+                    return Err(Invalid);
+                }
+                Ok(Self::Line { origin, dir, mag })
             }
             "CIRCLE" => {
                 let a = f.args(k, "CIRCLE", 3)?;
@@ -132,7 +137,7 @@ impl ProfileCurve {
     }
     fn at_checked(&self, v: f64) -> Result<V> {
         match self {
-            Self::Line { origin, dir } => Ok(*origin + *dir * v),
+            Self::Line { origin, dir, mag } => Ok(*origin + *dir * (*mag * v)),
             Self::Circle { frame, r } => Ok(frame.at(v, *r, 0.)),
             Self::Ellipse { frame, rx, ry } => {
                 Ok(frame.o + frame.x * (*rx * v.cos()) + frame.y * (*ry * v.sin()))
@@ -162,7 +167,7 @@ impl ProfileCurve {
     }
     fn tangent_checked(&self, v: f64) -> Result<V> {
         match self {
-            Self::Line { dir, .. } => Ok(*dir),
+            Self::Line { dir, mag, .. } => Ok(*dir * *mag),
             Self::Circle { frame, r } => Ok((frame.y * v.cos() - frame.x * v.sin()) * *r),
             Self::Ellipse { frame, rx, ry } => {
                 Ok(frame.y * (*ry * v.cos()) - frame.x * (*rx * v.sin()))
@@ -222,7 +227,7 @@ impl ProfileCurve {
     }
     fn seed_param(&self, p: V) -> Result<Vec<f64>> {
         match self {
-            Self::Line { origin, dir } => Ok(vec![(p - *origin).dot(*dir)]),
+            Self::Line { origin, dir, mag } => Ok(vec![(p - *origin).dot(*dir) / *mag]),
             Self::Circle { frame, .. } => Ok(vec![frame.local(p).angle()]),
             Self::Ellipse { frame, rx, ry } => {
                 let l = frame.local(p);
@@ -299,31 +304,104 @@ impl ProfileCurve {
             Err(Invalid)
         }
     }
+    fn raw_param_to_internal(&self, raw_t: f64, angle: f64) -> Result<f64> {
+        match self {
+            Self::Circle { .. } | Self::Ellipse { .. } => Ok(raw_t * angle),
+            Self::Spline(c) if c.closed => c.raw_to_unit_unbounded(raw_t),
+            Self::Spline(c) => c.raw_to_unit(raw_t),
+            Self::Offset { base, .. } => base.raw_param_to_internal(raw_t, angle),
+            _ => Ok(raw_t),
+        }
+    }
+    fn raw_period(&self, angle: f64) -> Option<f64> {
+        match self {
+            Self::Circle { .. } | Self::Ellipse { .. } => Some(TAU / angle),
+            Self::Spline(c) if c.closed => Some(c.raw_span()),
+            Self::Offset { base, .. } => base.raw_period(angle),
+            _ => None,
+        }
+    }
+}
+
+pub fn eval_offset_curve_3d_param(f: &File, k: Id, raw_t: f64, angle: f64) -> Result<V> {
+    let c = ProfileCurve::read(f, k)?;
+    let t = c.raw_param_to_internal(raw_t, angle)?;
+    c.at_checked(t)
 }
 
 pub fn sample_offset_curve_3d(f: &File, k: Id, p: V, q: V, same: bool, tol: f64) -> Result<Vec<V>> {
+    sample_offset_curve_3d_trimmed(f, k, p, q, None, None, same, tol, 1., false)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn sample_offset_curve_3d_trimmed(
+    f: &File,
+    k: Id,
+    p: V,
+    q: V,
+    par1: Option<f64>,
+    par2: Option<f64>,
+    same: bool,
+    tol: f64,
+    angle: f64,
+    enforce_nonperiodic_sense: bool,
+) -> Result<Vec<V>> {
     let curve = ProfileCurve::read(f, k)?;
-    let t0 = curve.project_param(p, tol)?;
-    let t1_raw = curve.project_param(q, tol)?;
+    let t0 = if let Some(r1) = par1 {
+        curve.raw_param_to_internal(r1, angle)?
+    } else {
+        curve.project_param(p, tol)?
+    };
+    let t1_raw = if let Some(r2) = par2 {
+        curve.raw_param_to_internal(r2, angle)?
+    } else {
+        curve.project_param(q, tol)?
+    };
     // Verify non-degenerate offset tangent at endpoints (self-intersection guard).
     curve.tangent_checked(t0)?;
     curve.tangent_checked(t1_raw)?;
     let (a, b) = if let Some(per) = curve.period() {
         let sign = if same { 1. } else { -1. };
-        let span = if (p - q).norm() < 1e-9 {
+        let span = if let (Some(r1), Some(r2), Some(rper)) = (par1, par2, curve.raw_period(angle)) {
+            let delta = (r2 - r1).abs();
+            if delta < 1e-12 {
+                return Err(Invalid);
+            }
+            if delta > rper + 1e-4 {
+                return Err(Unsupported);
+            }
+            if (delta - rper).abs() <= 1e-4 {
+                if (p - q).norm() > tol {
+                    return Err(Invalid);
+                }
+                per
+            } else {
+                let s = ((t1_raw - t0) * sign).rem_euclid(per);
+                if s < 1e-12 {
+                    return Err(Invalid);
+                }
+                s
+            }
+        } else if (p - q).norm() <= tol * 0.25 {
             per
         } else {
-            ((t1_raw - t0) * sign).rem_euclid(per)
+            let s = ((t1_raw - t0) * sign).rem_euclid(per);
+            if s < 1e-12 {
+                return Err(Invalid);
+            }
+            s
         };
-        if span < 1e-12 {
-            return Err(Invalid);
-        }
         (t0, t0 + sign * span)
-    } else if curve.is_bounded_unit() && (p - q).norm() < 1e-9 {
+    } else if curve.is_bounded_unit()
+        && (p - q).norm() <= tol
+        && ((par1.is_none() && par2.is_none())
+            || (same && t0 <= 1e-6 && t1_raw >= 1. - 1e-6)
+            || (!same && t1_raw <= 1e-6 && t0 >= 1. - 1e-6))
+    {
         // Non-periodic closed B-spline offset (e.g. closed_curve = .U./.F.) with coincident endpoints.
         let p0 = curve.at_checked(0.)?;
         let p1 = curve.at_checked(1.)?;
-        if (p0 - p).norm() <= tol && (p1 - p).norm() <= tol {
+        if (p0 - p).norm() <= tol && (p1 - q).norm() <= tol {
             curve.tangent_checked(0.)?;
             curve.tangent_checked(1.)?;
             if same {
@@ -335,7 +413,11 @@ pub fn sample_offset_curve_3d(f: &File, k: Id, p: V, q: V, same: bool, tol: f64)
             return Err(Invalid);
         }
     } else {
-        if (t1_raw - t0).abs() < 1e-12 {
+        if enforce_nonperiodic_sense {
+            if (same && t1_raw <= t0 + 1e-12) || (!same && t0 <= t1_raw + 1e-12) {
+                return Err(Invalid);
+            }
+        } else if (t1_raw - t0).abs() < 1e-12 {
             return Err(Invalid);
         }
         (t0, t1_raw)
@@ -483,10 +565,10 @@ impl Revolution {
         let lp = self.frame.local(p);
         let (pr, pz) = (lp.radius(), lp.2);
         let v = match &self.curve {
-            ProfileCurve::Line { origin, dir } => {
+            ProfileCurve::Line { origin, dir, mag } => {
                 // Parameterise line in local frame: l(v) = o0 + d0 * v.
                 let o0 = self.frame.local(*origin);
-                let d0 = self.frame.local(self.frame.o + *dir);
+                let d0 = self.frame.local(self.frame.o + *dir * *mag);
                 if d0.2.abs() <= 1e-9 {
                     let dr = d0.0 * d0.0 + d0.1 * d0.1;
                     if dr > 1e-18 {
@@ -659,8 +741,8 @@ impl Extrusion {
     fn project_raw(&self, p: V) -> Result<(f64, f64)> {
         let d = self.axis_dir;
         let u = match &self.curve {
-            ProfileCurve::Line { origin, dir } => {
-                // Solve min ||origin + dir * u + d * w - p||^2 via 2x2 normal equations.
+            ProfileCurve::Line { origin, dir, mag } => {
+                // Solve min ||origin + (dir * mag) * u + d * w - p||^2 via 2x2 normal equations.
                 let r = p - *origin;
                 let a = dir.dot(*dir);
                 let b = dir.dot(d);
@@ -669,7 +751,7 @@ impl Extrusion {
                 if det.abs() < 1e-18 {
                     return Err(Invalid);
                 }
-                (c * r.dot(*dir) - b * r.dot(d)) / det
+                ((c * r.dot(*dir) - b * r.dot(d)) / det) / *mag
             }
             ProfileCurve::Circle { frame, .. }
             | ProfileCurve::Ellipse { frame, .. }
@@ -1714,6 +1796,456 @@ pub struct Bounds {
 }
 type UvSample = (V, [Id; 2], f64, f64);
 
+fn convert_domain_pair(
+    raw1: f64,
+    raw2: f64,
+    sense: bool,
+    period: Option<f64>,
+    map_val: impl Fn(f64) -> Result<f64>,
+    raw_period: Option<f64>,
+) -> Result<(f64, f64)> {
+    let a = map_val(raw1)?;
+    let b = map_val(raw2)?;
+    if let Some(per) = period {
+        let sign = if sense { 1. } else { -1. };
+        let raw_diff = (raw2 - raw1).abs();
+        if let Some(rper) = raw_period {
+            if raw_diff > rper + 1e-4 {
+                return Err(Unsupported);
+            }
+            if (raw_diff - rper).abs() <= 1e-4 {
+                return Ok((a, a + sign * per));
+            }
+        }
+        let span = ((b - a) * sign).rem_euclid(per);
+        if span < 1e-9 {
+            return Err(Invalid);
+        }
+        Ok((a, a + sign * span))
+    } else {
+        // Non-periodic parameter: ISO 10303-42 WR1/WR2 requires sense == (raw1 < raw2).
+        if sense != (raw1 < raw2) || (b - a).abs() < 1e-12 {
+            return Err(Invalid);
+        }
+        Ok((a, b))
+    }
+}
+
+fn sample_iso_edge(
+    chart: &Chart,
+    p0: (f64, f64),
+    p1: (f64, f64),
+    min_segs: usize,
+    tol: f64,
+    out: &mut Vec<V>,
+) -> Result<()> {
+    let n = min_segs.max(2);
+    let mut stack = Vec::new();
+    for i in (0..n).rev() {
+        let t0 = i as f64 / n as f64;
+        let t1 = (i + 1) as f64 / n as f64;
+        let uv0 = (p0.0 + (p1.0 - p0.0) * t0, p0.1 + (p1.1 - p0.1) * t0);
+        let uv1 = (p0.0 + (p1.0 - p0.0) * t1, p0.1 + (p1.1 - p0.1) * t1);
+        stack.push((
+            uv0,
+            uv1,
+            chart.at(uv0.0, uv0.1),
+            chart.at(uv1.0, uv1.1),
+            0u8,
+        ));
+    }
+    while let Some((uv0, uv1, a, b, depth)) = stack.pop() {
+        if depth > 12 || out.len() > 2048 {
+            return Err(Limit);
+        }
+        let uvm = ((uv0.0 + uv1.0) * 0.5, (uv0.1 + uv1.1) * 0.5);
+        let m = chart.at(uvm.0, uvm.1);
+        if (m - (a + b) * 0.5).norm() > tol * 0.5 {
+            stack.push((uvm, uv1, m, b, depth + 1));
+            stack.push((uv0, uvm, a, m, depth + 1));
+        } else if out.last().is_none_or(|&prev| (prev - a).norm() > 1e-9) {
+            out.push(a);
+        }
+    }
+    Ok(())
+}
+
+/// Unwrap nested `OFFSET_SURFACE` / `RECTANGULAR_TRIMMED_SURFACE` around a
+/// `CONICAL_SURFACE`, returning `(orig_r0, tan_semi_angle, total_eff_offset, flip)`.
+fn cone_effective_offset(
+    file: &File,
+    key: Id,
+    angle: f64,
+    depth: u8,
+) -> Result<Option<(f64, f64, f64, bool)>> {
+    if depth > 8 {
+        return Err(Unsupported);
+    }
+    match file.kind(key)? {
+        "CONICAL_SURFACE" => {
+            let a = file.args(key, "CONICAL_SURFACE", 4)?;
+            let r0 = number(a[2])?;
+            let semi = number(a[3])? * angle;
+            if !r0.is_finite() || r0 < 0. || !semi.is_finite() || semi.abs() >= PI * 0.5 {
+                return Err(Invalid);
+            }
+            Ok(Some((r0, semi.tan(), 0., false)))
+        }
+        "RECTANGULAR_TRIMMED_SURFACE" => {
+            let a = file.args(key, "RECTANGULAR_TRIMMED_SURFACE", 8)?;
+            let inner = cone_effective_offset(file, id(a[1])?, angle, depth + 1)?;
+            let usense = flag(a[6])?;
+            let vsense = flag(a[7])?;
+            Ok(inner.map(|(r0, t, d, flip)| (r0, t, d, flip ^ (usense != vsense))))
+        }
+        "OFFSET_SURFACE" => {
+            let a = file.args(key, "OFFSET_SURFACE", 4)?;
+            let inner = cone_effective_offset(file, id(a[1])?, angle, depth + 1)?;
+            let dist = number(a[2])?;
+            if !dist.is_finite() {
+                return Err(Invalid);
+            }
+            Ok(inner.map(|(r0, t, d, flip)| {
+                let eff = if flip { -dist } else { dist };
+                (r0, t, d + eff, flip)
+            }))
+        }
+        _ => Ok(None),
+    }
+}
+
+/// Sample the closed outer boundary ring(s) of a bounded surface:
+/// - `RECTANGULAR_TRIMMED_SURFACE` (single level, non-nested)
+/// - `OFFSET_SURFACE` wrapping a `RECTANGULAR_TRIMMED_SURFACE`
+/// - Non-periodic `B_SPLINE_SURFACE_*` natural `[0,1]x[0,1]` domain (when `allow_natural_spline`)
+///
+/// Full-period bands (full U with non-full V, or full V with non-full U) emit two
+/// independent boundary loops so `patch::mesh` uses its seamless periodic-band path
+/// rather than a zero-width doubled seam.
+pub fn sample_bounded_surface_outer(
+    file: &File,
+    key: Id,
+    scale: f64,
+    angle: f64,
+    allow_natural_spline: bool,
+) -> Result<Vec<Vec<V>>> {
+    let tol = 0.025 / scale;
+    let (chart, _) = Chart::read(file, key, angle)?;
+    let (u_range, v_range) = match file.kind(key)? {
+        "RECTANGULAR_TRIMMED_SURFACE" | "OFFSET_SURFACE" => {
+            let rts_id = if file.kind(key)? == "OFFSET_SURFACE" {
+                let oa = file.args(key, "OFFSET_SURFACE", 4)?;
+                let inner = id(oa[1])?;
+                if file.kind(inner)? != "RECTANGULAR_TRIMMED_SURFACE" {
+                    return Err(Unsupported);
+                }
+                inner
+            } else {
+                key
+            };
+            let a = file.args(rts_id, "RECTANGULAR_TRIMMED_SURFACE", 8)?;
+            let basis_id = id(a[1])?;
+            if file.kind(basis_id)? == "RECTANGULAR_TRIMMED_SURFACE" {
+                return Err(Unsupported);
+            }
+            let (u1, u2, v1, v2) = (number(a[2])?, number(a[3])?, number(a[4])?, number(a[5])?);
+            let usense = flag(a[6])?;
+            let vsense = flag(a[7])?;
+            let (base_chart, _) = Chart::read(file, basis_id, angle)?;
+            let cone_info = cone_effective_offset(file, key, angle, 0)?;
+            let (pu, pv) = base_chart.periods();
+            let ur = match &base_chart {
+                Chart::Analytic(Surface {
+                    form: Form::Plane, ..
+                }) => convert_domain_pair(u1, u2, usense, None, Ok, None)?,
+                Chart::Analytic(_) | Chart::Sphere(..) | Chart::Revolution(_) => {
+                    convert_domain_pair(u1, u2, usense, pu, |t| Ok(t * angle), Some(TAU / angle))?
+                }
+                Chart::Spline(s) => convert_domain_pair(
+                    u1,
+                    u2,
+                    usense,
+                    pu,
+                    |t| {
+                        if s.u_closed {
+                            s.u_raw_to_unit_unbounded(t)
+                        } else {
+                            s.u_raw_to_unit(t)
+                        }
+                    },
+                    pu.map(|_| s.u_raw_span()),
+                )?,
+                Chart::Extrusion(e) => convert_domain_pair(
+                    u1,
+                    u2,
+                    usense,
+                    pu,
+                    |t| e.curve.raw_param_to_internal(t, angle),
+                    e.curve.raw_period(angle),
+                )?,
+                Chart::Offset(_) => return Err(Unsupported),
+            };
+            let vr = match &base_chart {
+                Chart::Analytic(Surface {
+                    form: Form::Torus(..),
+                    ..
+                })
+                | Chart::Sphere(..) => convert_domain_pair(
+                    v1,
+                    v2,
+                    vsense,
+                    pv,
+                    |t| Ok(t * angle),
+                    pv.map(|_| TAU / angle),
+                )?,
+                Chart::Analytic(Surface {
+                    form: Form::Cone(..),
+                    ..
+                }) => {
+                    // ISO 10303-42 §4.4.87: CONICAL_SURFACE v is slant distance along generator;
+                    // axial height z = v * cos(semi_angle). When offset by eff_d along outward
+                    // normal (cos_a * r_hat - sin_a * z_hat), z' = z - eff_d * sin_a and
+                    // r' = orig_r0 + t * z + eff_d * cos_a.
+                    let (orig_r0, t, total_eff_d, _) = cone_info.ok_or(Invalid)?;
+                    let cos_a = 1. / (1. + t * t).sqrt();
+                    let sin_a = t * cos_a;
+                    let base_z =
+                        convert_domain_pair(v1, v2, vsense, None, |v| Ok(v * cos_a), None)?;
+                    // Reject domains whose base or offset cone reaches or crosses the apex (r <= 0).
+                    if orig_r0 + t * base_z.0 <= 1e-6
+                        || orig_r0 + t * base_z.1 <= 1e-6
+                        || orig_r0 + t * base_z.0 + total_eff_d * cos_a <= 1e-6
+                        || orig_r0 + t * base_z.1 + total_eff_d * cos_a <= 1e-6
+                    {
+                        return Err(Unsupported);
+                    }
+                    (
+                        base_z.0 - total_eff_d * sin_a,
+                        base_z.1 - total_eff_d * sin_a,
+                    )
+                }
+                Chart::Analytic(_) | Chart::Extrusion(_) => {
+                    convert_domain_pair(v1, v2, vsense, None, Ok, None)?
+                }
+                Chart::Spline(s) => convert_domain_pair(
+                    v1,
+                    v2,
+                    vsense,
+                    pv,
+                    |t| {
+                        if s.v_closed {
+                            s.v_raw_to_unit_unbounded(t)
+                        } else {
+                            s.v_raw_to_unit(t)
+                        }
+                    },
+                    pv.map(|_| s.v_raw_span()),
+                )?,
+                Chart::Revolution(r) => convert_domain_pair(
+                    v1,
+                    v2,
+                    vsense,
+                    pv,
+                    |t| r.curve.raw_param_to_internal(t, angle),
+                    r.curve.raw_period(angle),
+                )?,
+                Chart::Offset(_) => return Err(Unsupported),
+            };
+            if let Chart::Sphere(..) = &base_chart {
+                if vr.0.abs() >= PI * 0.5 - 1e-4 || vr.1.abs() >= PI * 0.5 - 1e-4 {
+                    return Err(Unsupported);
+                }
+            }
+            (ur, vr)
+        }
+        _ if allow_natural_spline => match &chart {
+            Chart::Spline(s) if !s.u_closed && !s.v_closed => ((0., 1.), (0., 1.)),
+            _ => return Err(Unsupported),
+        },
+        _ => return Err(Unsupported),
+    };
+    let (pu, pv) = chart.periods();
+    let u_min = if pu.is_some() { 16 } else { 4 };
+    let v_min = if pv.is_some() { 16 } else { 4 };
+    let full_u = pu.is_some_and(|p| ((u_range.1 - u_range.0).abs() - p).abs() <= 1e-4);
+    let full_v = pv.is_some_and(|p| ((v_range.1 - v_range.0).abs() - p).abs() <= 1e-4);
+    if full_u && full_v {
+        return Err(Unsupported);
+    }
+    let finish_ring = |mut r: Vec<V>| -> Result<Vec<V>> {
+        if r.len() > 1 && (r[0] - *r.last().unwrap()).norm() < 1e-9 {
+            r.pop();
+        }
+        if r.len() < 3 {
+            return Err(Invalid);
+        }
+        Ok(r)
+    };
+    if full_u {
+        let mut r0 = Vec::new();
+        sample_iso_edge(
+            &chart,
+            (u_range.0, v_range.0),
+            (u_range.1, v_range.0),
+            u_min,
+            tol,
+            &mut r0,
+        )?;
+        let mut r1 = Vec::new();
+        sample_iso_edge(
+            &chart,
+            (u_range.1, v_range.1),
+            (u_range.0, v_range.1),
+            u_min,
+            tol,
+            &mut r1,
+        )?;
+        return Ok(vec![finish_ring(r0)?, finish_ring(r1)?]);
+    }
+    if full_v {
+        let mut r0 = Vec::new();
+        sample_iso_edge(
+            &chart,
+            (u_range.0, v_range.0),
+            (u_range.0, v_range.1),
+            v_min,
+            tol,
+            &mut r0,
+        )?;
+        let mut r1 = Vec::new();
+        sample_iso_edge(
+            &chart,
+            (u_range.1, v_range.1),
+            (u_range.1, v_range.0),
+            v_min,
+            tol,
+            &mut r1,
+        )?;
+        return Ok(vec![finish_ring(r0)?, finish_ring(r1)?]);
+    }
+    let mut ring = Vec::new();
+    sample_iso_edge(
+        &chart,
+        (u_range.0, v_range.0),
+        (u_range.1, v_range.0),
+        u_min,
+        tol,
+        &mut ring,
+    )?;
+    sample_iso_edge(
+        &chart,
+        (u_range.1, v_range.0),
+        (u_range.1, v_range.1),
+        v_min,
+        tol,
+        &mut ring,
+    )?;
+    sample_iso_edge(
+        &chart,
+        (u_range.1, v_range.1),
+        (u_range.0, v_range.1),
+        u_min,
+        tol,
+        &mut ring,
+    )?;
+    sample_iso_edge(
+        &chart,
+        (u_range.0, v_range.1),
+        (u_range.0, v_range.0),
+        v_min,
+        tol,
+        &mut ring,
+    )?;
+    Ok(vec![finish_ring(ring)?])
+}
+
+/// Mesh an unoriented bounded surface (`CURVE_BOUNDED_SURFACE` or standalone
+/// `RECTANGULAR_TRIMMED_SURFACE`), normalizing triangle winding to match the
+/// surface's effective normal (including `RECTANGULAR_TRIMMED_SURFACE` sense flip).
+pub fn mesh_unoriented(
+    file: &File,
+    key: Id,
+    raw_rings: Vec<Vec<V>>,
+    has_outer: bool,
+    scale: f64,
+    budget: &mut Budget,
+    angle: f64,
+) -> Result<Patch> {
+    let (chart, flip) = Chart::read(file, key, angle)?;
+    let mut outward = true;
+    if raw_rings.len() == 1 {
+        if let Chart::Sphere(f, _r) = chart {
+            // Pick the smaller spherical cap automatically when boundary has no orientation flag.
+            let ring = &raw_rings[0];
+            let mut mean = V::default();
+            for &p in ring {
+                mean = mean + (p - f.o);
+            }
+            if let Ok(axis) = mean.unit() {
+                let mut area_sign = 0.;
+                for i in 0..ring.len() {
+                    let a = ring[i] - f.o;
+                    let b = ring[(i + 1) % ring.len()] - f.o;
+                    area_sign += a.cross(b).dot(axis);
+                }
+                outward = (area_sign >= 0.) ^ flip;
+            }
+        }
+    }
+    let rings: Vec<Vec<(V, [Id; 2])>> = raw_rings
+        .into_iter()
+        .enumerate()
+        .map(|(ri, r)| {
+            let n = r.len();
+            r.into_iter()
+                .enumerate()
+                .map(|(ei, p)| {
+                    let prev = ((ei + n - 1) % n) as Id;
+                    let next = ei as Id;
+                    let base = (ri as Id + 1) * 10_000;
+                    (p, [base + prev, base + next])
+                })
+                .collect()
+        })
+        .collect();
+    let mut patch = mesh(
+        file,
+        key,
+        Bounds {
+            rings,
+            poles: Vec::new(),
+            has_outer,
+            outward,
+        },
+        scale,
+        budget,
+        angle,
+    )?;
+    let mut signed = 0.;
+    for &[a, b, c] in &patch.triangles {
+        let (pa, pb, pc) = (patch.vertices[a], patch.vertices[b], patch.vertices[c]);
+        signed += (pb.p - pa.p)
+            .cross(pc.p - pa.p)
+            .dot(pa.normal + pb.normal + pc.normal);
+    }
+    if signed.abs() <= 1e-15 {
+        return Err(Invalid);
+    }
+    if signed < 0. {
+        for tri in &mut patch.triangles {
+            tri.swap(1, 2);
+        }
+    }
+    for &[a, b, c] in &patch.triangles {
+        let (pa, pb, pc) = (patch.vertices[a], patch.vertices[b], patch.vertices[c]);
+        let cross = (pb.p - pa.p).cross(pc.p - pa.p);
+        if cross.norm() > 1e-15 && cross.dot(pa.normal + pb.normal + pc.normal) <= 0. {
+            return Err(Invalid);
+        }
+    }
+    Ok(patch)
+}
+
 pub fn mesh(
     file: &File,
     key: Id,
@@ -1773,75 +2305,101 @@ pub fn mesh(
             }
         }
     }
-    // Centre a spherical cap on the equator to avoid the pole singularity.
+    // Centre a spherical cap on the equator to avoid the pole singularity,
+    // except when the boundary already forms a full-revolution band around the
+    // original polar axis (which meshes directly via the seamless periodic-band path).
     if let Chart::Sphere(f, r) = &mut chart {
+        let max_polar_for = |z: V| {
+            rings
+                .iter()
+                .flatten()
+                .map(|&(p, _)| ((p - f.o).dot(z) / *r).abs())
+                .fold(0.0f64, f64::max)
+        };
+        let is_polar_band = rings.len() >= 2 && max_polar_for(f.z) < 0.9995 && {
+            let (mut pos, mut neg) = (0usize, 0usize);
+            for ring in &rings {
+                if ring.len() < 3 {
+                    continue;
+                }
+                let mut prev = f.local(ring[0].0).angle();
+                let first = prev;
+                for &(p, _) in &ring[1..] {
+                    prev = lift_period(f.local(p).angle(), prev, TAU);
+                }
+                let total = lift_period(first, prev, TAU) - first;
+                if (total.abs() - TAU).abs() < 0.2 {
+                    if total > 0. {
+                        pos += 1;
+                    } else {
+                        neg += 1;
+                    }
+                }
+            }
+            pos == 1 && neg == 1
+        };
         let sum = rings[0]
             .iter()
             .fold(V::default(), |v, &(p, _)| v + (p - f.o));
-        if let Ok(centre) = sum.unit() {
-            let max_polar_for = |z: V| {
-                rings
+        if !is_polar_band {
+            if let Ok(centre) = sum.unit() {
+                let mut applied = false;
+                if rings[0]
                     .iter()
-                    .flatten()
-                    .map(|&(p, _)| ((p - f.o).dot(z) / *r).abs())
-                    .fold(0.0f64, f64::max)
-            };
-            let mut applied = false;
-            if rings[0]
-                .iter()
-                .all(|&(p, _)| (p - f.o).dot(centre) > *r * 0.01)
-            {
-                let axis = if centre.2.abs() > 0.8 {
-                    V(1., 0., 0.)
-                } else {
-                    V(0., 0., 1.)
-                };
-                let y = axis.cross(centre).unit()?;
-                let z = centre.cross(y);
-                if max_polar_for(z) < 0.75 {
-                    f.x = centre;
-                    f.y = y;
-                    f.z = z;
-                    applied = true;
-                }
-            }
-            if !applied {
-                // Fallback when the default axis puts a boundary corner near a
-                // pole or when the spherical rim crosses the equator: pick a
-                // pole axis with minimum polar latitude across all rim points.
-                let candidates = [
-                    V(1., 0., 0.),
-                    V(0., 1., 0.),
-                    V(0., 0., 1.),
-                    V(1., 1., 0.),
-                    V(1., -1., 0.),
-                    V(0., 1., 1.),
-                    V(1., 0., 1.),
-                ];
-                let mut best = None;
-                let mut best_max = 1.0f64;
-                for axis in candidates {
-                    let Ok(y) = axis.cross(centre).unit() else {
-                        continue;
+                    .all(|&(p, _)| (p - f.o).dot(centre) > *r * 0.01)
+                {
+                    let axis = if centre.2.abs() > 0.8 {
+                        V(1., 0., 0.)
+                    } else {
+                        V(0., 0., 1.)
                     };
+                    let y = axis.cross(centre).unit()?;
                     let z = centre.cross(y);
-                    let max_polar = max_polar_for(z);
-                    if max_polar < best_max {
-                        best_max = max_polar;
-                        best = Some((y, z));
+                    if max_polar_for(z) < 0.75 {
+                        f.x = centre;
+                        f.y = y;
+                        f.z = z;
+                        applied = true;
                     }
                 }
-                if best_max < 0.985 {
-                    if let Some((y, z)) = best {
-                        let min_front = rings
-                            .iter()
-                            .flatten()
-                            .map(|&(p, _)| (p - f.o).dot(centre) / *r)
-                            .fold(f64::INFINITY, f64::min);
-                        if min_front > -0.95 {
-                            f.x = centre;
-                            f.y = y;
-                            f.z = z;
+                if !applied {
+                    // Fallback when the default axis puts a boundary corner near a
+                    // pole or when the spherical rim crosses the equator: pick a
+                    // pole axis with minimum polar latitude across all rim points.
+                    let candidates = [
+                        V(1., 0., 0.),
+                        V(0., 1., 0.),
+                        V(0., 0., 1.),
+                        V(1., 1., 0.),
+                        V(1., -1., 0.),
+                        V(0., 1., 1.),
+                        V(1., 0., 1.),
+                    ];
+                    let mut best = None;
+                    let mut best_max = 1.0f64;
+                    for axis in candidates {
+                        let Ok(y) = axis.cross(centre).unit() else {
+                            continue;
+                        };
+                        let z = centre.cross(y);
+                        let max_polar = max_polar_for(z);
+                        if max_polar < best_max {
+                            best_max = max_polar;
+                            best = Some((y, z));
+                        }
+                    }
+                    if best_max < 0.985 {
+                        if let Some((y, z)) = best {
+                            let min_front = rings
+                                .iter()
+                                .flatten()
+                                .map(|&(p, _)| (p - f.o).dot(centre) / *r)
+                                .fold(f64::INFINITY, f64::min);
+                            if min_front > -0.95 {
+                                f.x = centre;
+                                f.y = y;
+                                f.z = z;
+                            }
                         }
                     }
                 }

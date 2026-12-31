@@ -82,16 +82,35 @@ fn rejects_quantisation_distortion_before_triangles_collapse() {
 }
 
 #[test]
-fn rejects_mixed_units_and_excess_occurrences() {
+fn converts_cross_product_mixed_units_and_rejects_excess_occurrences() {
     let context = concat!(
         "DATA;#201=(GEOMETRIC_REPRESENTATION_CONTEXT(3) ",
         "GLOBAL_UNIT_ASSIGNED_CONTEXT((#202,#5)) REPRESENTATION_CONTEXT('',''));",
         "#202=(LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT(.CENTI.,.METRE.));"
     );
+    // Parent assembly #100 is in cm (10 mm) while child part #1 stays in mm (1 mm).
+    // Child local origin (10,0,0) mm mapped to parent (30,0,4) cm = (300,0,40) mm and (0,0,50) cm = (0,0,500) mm.
     let mixed = fixture()
         .replace("#101,#102),#3", "#101,#102),#201")
         .replace("DATA;", context);
-    assert!(parse(mixed.as_bytes()).is_err());
+    let m = parse(mixed.as_bytes()).unwrap();
+    assert_eq!(m.instances.len(), 2);
+    assert_eq!(m.instances[0][..4], m.instances[1][..4]);
+    let [first, second] = m.instances[..] else {
+        unreachable!()
+    };
+    // Occurrence 1: src #12 (0,0,10) mm -> dst #101 (300,0,40) mm with R(x->z, y->-y, z->x):
+    // o = (300,0,40) - R*(0,0,10) = (300,0,40) - (10,0,0) = (290,0,40) mm.
+    assert!((first[13] - 290.).abs() < 1e-3);
+    assert!(first[14].abs() < 1e-3);
+    assert!((first[15] - 40.).abs() < 1e-3);
+    // Occurrence 2: src #12 (0,0,10) mm -> dst #102 (0,0,500) mm with identity rotation -> (0, 0, 490) mm.
+    assert!(second[13].abs() < 1e-3);
+    assert!(second[14].abs() < 1e-3);
+    assert!((second[15] - 490.).abs() < 1e-3);
+    // Child prototype volume remains 40*PI mm^3 (1x mm scale).
+    assert!((m.volume / (40. * std::f64::consts::PI) - 1.).abs() < 0.01);
+
     let extras = (300..555)
         .map(|i| format!("#{i}=NEXT_ASSEMBLY_USAGE_OCCURRENCE('3','','',#105,#106,$);"))
         .collect::<String>();

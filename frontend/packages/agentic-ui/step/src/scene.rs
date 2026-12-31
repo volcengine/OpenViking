@@ -1,10 +1,12 @@
 //! Traverse occurrence paths, including nodes with both geometry and children,
-//! geometric MAPPED_ITEM instances (rigid, scaled, or mirrored), and per-face /
+//! geometric MAPPED_ITEM instances (rigid, scaled, or mirrored), cross-product
+//! multi-unit assemblies, GBSR bounded surfaces, swept solids, and per-face /
 //! per-part appearance overrides via zero-orphan prototype baking.
 use crate::{
     assembly::{product, relation},
     geometry::*,
     part21::*,
+    representation::{gbsr_content, gbsr_is_auxiliary, is_surface_only_part, GBSR},
     shell,
     style::{Appearance, OccurrenceFill, OverrideTarget, OVERRIDE},
     trim::Budget,
@@ -18,12 +20,13 @@ const LINK: &str = "SHAPE_REPRESENTATION_RELATIONSHIP";
 const BREP: &str = "ADVANCED_BREP_SHAPE_REPRESENTATION";
 const SURFACES: &str = "MANIFOLD_SURFACE_SHAPE_REPRESENTATION";
 const CSG_REP: &str = "CSG_SHAPE_REPRESENTATION";
+const SWEPT_REP: &str = "CURVE_SWEPT_SOLID_SHAPE_REPRESENTATION";
 const OCC: &str = "NEXT_ASSEMBLY_USAGE_OCCURRENCE";
 const CONTEXT: &str = "CONTEXT_DEPENDENT_SHAPE_REPRESENTATION";
 const ITEM: &str = "ITEM_DEFINED_TRANSFORMATION";
 
 fn is_direct_geom_rep(kind: &str) -> bool {
-    matches!(kind, BREP | SURFACES | CSG_REP)
+    matches!(kind, BREP | SURFACES | CSG_REP | SWEPT_REP | GBSR)
 }
 
 fn is_supported_part(kind: &str) -> bool {
@@ -34,11 +37,17 @@ fn is_supported_part(kind: &str) -> bool {
             | "SHELL_BASED_SURFACE_MODEL"
             | "FACE_BASED_SURFACE_MODEL"
             | "CSG_SOLID"
+            | "EXTRUDED_AREA_SOLID"
+            | "REVOLVED_AREA_SOLID"
+            | "EXTRUDED_FACE_SOLID"
+            | "REVOLVED_FACE_SOLID"
     )
 }
 
 struct Node {
     product: Option<Id>,
+    scale: f64,
+    angle: f64,
     axes: BTreeSet<Id>,
     parts: Vec<Id>,
     mapped_items: Vec<Id>,
@@ -49,8 +58,6 @@ fn parse_rep_node(
     f: &File,
     rep: Id,
     product_id: Option<Id>,
-    scale: f64,
-    angle: f64,
     linked: &mut BTreeSet<Id>,
 ) -> Result<Node> {
     let kind = f.kind(rep)?;
@@ -62,35 +69,59 @@ fn parse_rep_node(
         linked.insert(rep);
     }
     let shape = f.args(rep, kind, 3)?;
-    if f.scale(id(shape[2])?)? != scale || f.angle_scale(id(shape[2])?)? != angle {
-        return Err(Unsupported);
+    let ctx = id(shape[2])?;
+    let scale = f.scale(ctx)?;
+    let angle = f.angle_scale(ctx)?;
+    if kind == GBSR {
+        let c = gbsr_content(f, rep)?;
+        return Ok(Node {
+            product: product_id,
+            scale,
+            angle,
+            axes: c.axes,
+            parts: c.parts,
+            mapped_items: c.mapped_items,
+            children: vec![],
+        });
     }
     let mut node = Node {
         product: product_id,
+        scale,
+        angle,
         axes: BTreeSet::new(),
         parts: vec![],
         mapped_items: vec![],
         children: vec![],
     };
     for k in refs(shape[1])? {
-        match f.kind(k)? {
-            "AXIS2_PLACEMENT_3D" | "CARTESIAN_TRANSFORMATION_OPERATOR_3D"
-                if node.axes.insert(k) => {}
+        let ik = f.kind(k)?;
+        if ik == "AXIS2_PLACEMENT_3D" || f.is_transform_operator_3d(k)? {
+            if !node.axes.insert(k) {
+                return Err(Unsupported);
+            }
+            continue;
+        }
+        match ik {
             "MAPPED_ITEM" => {
                 if node.mapped_items.contains(&k) {
                     return Err(Invalid);
                 }
                 node.mapped_items.push(k);
             }
-            "SHELL_BASED_SURFACE_MODEL" | "FACE_BASED_SURFACE_MODEL" => node.parts.push(k),
+            "SHELL_BASED_SURFACE_MODEL"
+            | "FACE_BASED_SURFACE_MODEL"
+            | "CSG_SOLID"
+            | "EXTRUDED_AREA_SOLID"
+            | "REVOLVED_AREA_SOLID"
+            | "EXTRUDED_FACE_SOLID"
+            | "REVOLVED_FACE_SOLID" => node.parts.push(k),
             "COMPOSITE_TEXT_WITH_EXTENT"
             | "LEADER_DIRECTED_CALLOUT"
             | "TEXT_LITERAL_WITH_EXTENT"
             | "GEOMETRIC_CURVE_SET"
             | "COMPOSITE_TEXT"
             | "TEXT_LITERAL" => {}
-            "MANIFOLD_SOLID_BREP" | "BREP_WITH_VOIDS" | "CSG_SOLID" if direct => node.parts.push(k),
-            "CSG_SOLID" => node.parts.push(k),
+            "MANIFOLD_SOLID_BREP" | "BREP_WITH_VOIDS" if direct => node.parts.push(k),
             _ => return Err(Unsupported),
         }
     }
@@ -100,7 +131,7 @@ fn parse_rep_node(
     Ok(node)
 }
 
-fn nodes(f: &File, scale: f64, angle: f64) -> Result<(BTreeMap<Id, Node>, BTreeSet<Id>)> {
+fn nodes(f: &File) -> Result<(BTreeMap<Id, Node>, BTreeSet<Id>)> {
     let mut nodes = BTreeMap::new();
     let mut products = BTreeSet::new();
     let mut linked = BTreeSet::new();
@@ -138,10 +169,18 @@ fn nodes(f: &File, scale: f64, angle: f64) -> Result<(BTreeMap<Id, Node>, BTreeS
             continue;
         }
         f.args(pd, "PRODUCT_DEFINITION", 4)?;
+        let rk = f.kind(rep)?;
+        if (rk == GBSR && gbsr_is_auxiliary(f, rep)?)
+            || (rk == "TESSELLATED_SHAPE_REPRESENTATION"
+                && crate::tessellated::is_auxiliary_coord_tess_rep(f, rep)?)
+        {
+            aux_reps.insert(rep);
+            continue;
+        }
         if !products.insert(pd) || nodes.contains_key(&rep) {
             return Err(Unsupported);
         }
-        let node = parse_rep_node(f, rep, Some(pd), scale, angle, &mut linked)?;
+        let node = parse_rep_node(f, rep, Some(pd), &mut linked)?;
         nodes.insert(rep, node);
     }
 
@@ -168,7 +207,7 @@ fn nodes(f: &File, scale: f64, angle: f64) -> Result<(BTreeMap<Id, Node>, BTreeS
         if !seen_link_reps.insert(rep) {
             return Err(Invalid);
         }
-        if aux_reps.contains(&owner) {
+        if aux_reps.contains(&owner) || (rk == GBSR && gbsr_is_auxiliary(f, rep)?) {
             aux_reps.insert(rep);
             continue;
         }
@@ -180,19 +219,24 @@ fn nodes(f: &File, scale: f64, angle: f64) -> Result<(BTreeMap<Id, Node>, BTreeS
     let mut queue: Vec<Id> = nodes.keys().copied().collect();
     let mut expanded_mapped = BTreeSet::new();
     while let Some(nid) = queue.pop() {
+        let (owner_scale, owner_angle) = (nodes[&nid].scale, nodes[&nid].angle);
         if let Some(children) = link_pairs.remove(&nid) {
             for (rep, rk) in children {
+                let rep_shape = f.args(rep, rk, 3)?;
+                let rep_ctx = id(rep_shape[2])?;
+                let (rep_scale, rep_angle) = (f.scale(rep_ctx)?, f.angle_scale(rep_ctx)?);
+                // Same-product LINK must always agree on length and angle units
+                // (prevents ambiguous mixed contexts within one product).
+                if rep_scale != owner_scale || rep_angle != owner_angle {
+                    return Err(Unsupported);
+                }
                 if all_mapped_targets.contains(&rep) {
-                    // Reject re-attaching a direct representation that already owns a
-                    // standalone PRODUCT_DEFINITION SDR (would bypass duplicate LINK checks).
                     if nodes.get(&rep).is_some_and(|n| n.product.is_some()) {
                         return Err(Invalid);
                     }
-                    // Shared between LINK and MAPPED_ITEM: keep as standalone node
-                    // and attach via an identity child edge to prevent duplicate parts.
                     mapped_reps.insert(rep);
                     if let std::collections::btree_map::Entry::Vacant(e) = nodes.entry(rep) {
-                        let child_node = parse_rep_node(f, rep, None, scale, angle, &mut linked)?;
+                        let child_node = parse_rep_node(f, rep, None, &mut linked)?;
                         e.insert(child_node);
                         queue.push(rep);
                     }
@@ -201,17 +245,29 @@ fn nodes(f: &File, scale: f64, angle: f64) -> Result<(BTreeMap<Id, Node>, BTreeS
                         Transform::identity(),
                         Vec::new(),
                     ));
+                } else if rk == GBSR {
+                    let c = gbsr_content(f, rep)?;
+                    if !linked.insert(rep) {
+                        return Err(Invalid);
+                    }
+                    let target_node = nodes.get_mut(&nid).unwrap();
+                    target_node.parts.extend(c.parts);
+                    for mi in c.mapped_items {
+                        if target_node.mapped_items.contains(&mi) {
+                            return Err(Invalid);
+                        }
+                        target_node.mapped_items.push(mi);
+                    }
                 } else {
-                    let b = f.args(rep, rk, 3)?;
                     let mut parts = Vec::new();
                     let mut mapped = Vec::new();
-                    for p in refs(b[1])? {
-                        match f.kind(p)? {
-                            "AXIS2_PLACEMENT_3D"
-                            | "CARTESIAN_TRANSFORMATION_OPERATOR_3D"
-                            | "GEOMETRIC_CURVE_SET"
-                            | "COMPOSITE_TEXT"
-                            | "TEXT_LITERAL" => {}
+                    for p in refs(rep_shape[1])? {
+                        let pk = f.kind(p)?;
+                        if pk == "AXIS2_PLACEMENT_3D" || f.is_transform_operator_3d(p)? {
+                            continue;
+                        }
+                        match pk {
+                            "GEOMETRIC_CURVE_SET" | "COMPOSITE_TEXT" | "TEXT_LITERAL" => {}
                             "MAPPED_ITEM" => {
                                 if mapped.contains(&p) {
                                     return Err(Invalid);
@@ -222,11 +278,7 @@ fn nodes(f: &File, scale: f64, angle: f64) -> Result<(BTreeMap<Id, Node>, BTreeS
                             _ => return Err(Unsupported),
                         }
                     }
-                    if !linked.insert(rep)
-                        || (parts.is_empty() && mapped.is_empty())
-                        || f.scale(id(b[2])?)? != scale
-                        || f.angle_scale(id(b[2])?)? != angle
-                    {
+                    if !linked.insert(rep) || (parts.is_empty() && mapped.is_empty()) {
                         return Err(Invalid);
                     }
                     let target_node = nodes.get_mut(&nid).unwrap();
@@ -250,7 +302,7 @@ fn nodes(f: &File, scale: f64, angle: f64) -> Result<(BTreeMap<Id, Node>, BTreeS
             let target_rep = id(map[1])?;
             mapped_reps.insert(target_rep);
             if let std::collections::btree_map::Entry::Vacant(e) = nodes.entry(target_rep) {
-                let child_node = parse_rep_node(f, target_rep, None, scale, angle, &mut linked)?;
+                let child_node = parse_rep_node(f, target_rep, None, &mut linked)?;
                 e.insert(child_node);
                 queue.push(target_rep);
             }
@@ -291,11 +343,17 @@ fn nodes(f: &File, scale: f64, angle: f64) -> Result<(BTreeMap<Id, Node>, BTreeS
         .filter(|&&k| f.kind(k).is_ok_and(is_direct_geom_rep))
         .count();
     let aux_shape = aux_reps.iter().filter(|&&k| f.kind(k) == Ok(SHAPE)).count();
-    let expected_direct: usize = [BREP, SURFACES, CSG_REP]
+    let mut unlinked_aux_gbsr = 0usize;
+    for k in f.ids(GBSR) {
+        if !linked.contains(&k) && !aux_reps.contains(&k) && gbsr_is_auxiliary(f, k)? {
+            unlinked_aux_gbsr += 1;
+        }
+    }
+    let expected_direct: usize = [BREP, SURFACES, CSG_REP, SWEPT_REP, GBSR]
         .iter()
         .map(|k| f.ids(k).count())
         .sum::<usize>()
-        .saturating_sub(aux_direct);
+        .saturating_sub(aux_direct + unlinked_aux_gbsr);
     let sdr_shape_count = nodes
         .iter()
         .filter(|(&k, _)| f.kind(k) == Ok(SHAPE))
@@ -309,12 +367,7 @@ fn nodes(f: &File, scale: f64, angle: f64) -> Result<(BTreeMap<Id, Node>, BTreeS
     Ok((nodes, mapped_reps))
 }
 
-fn graph(
-    f: &File,
-    nodes: &mut BTreeMap<Id, Node>,
-    mapped_reps: &BTreeSet<Id>,
-    scale: f64,
-) -> Result<Id> {
+fn graph(f: &File, nodes: &mut BTreeMap<Id, Node>, mapped_reps: &BTreeSet<Id>) -> Result<Id> {
     let n = f.ids(OCC).count();
     if n > 2048 || nodes.len() > 2048 {
         return Err(Limit);
@@ -350,6 +403,7 @@ fn graph(
         let m = f.args(t, ITEM, 4)?;
         let (src, dst) = (id(m[2])?, id(m[3])?);
         let c = nodes.get(&child).ok_or(Incomplete)?;
+        let child_scale = c.scale;
         if c.product != Some(id(u[4])?)
             || !seen.insert(usage)
             || !transforms.insert(t)
@@ -359,13 +413,14 @@ fn graph(
         }
         sources.entry(child).or_default().insert(src);
         let p = nodes.get_mut(&parent).ok_or(Incomplete)?;
+        let parent_scale = p.scale;
         if p.product != Some(id(u[3])?) || !p.axes.remove(&dst) {
             return Err(Invalid);
         }
         let pose = f
             .transform(dst)?
-            .scaled_origin(scale)
-            .compose(f.transform(src)?.scaled_origin(scale).inverse()?);
+            .scaled_origin(parent_scale)
+            .compose(f.transform(src)?.scaled_origin(child_scale).inverse()?);
         let link_fills = colors.remove(&link).unwrap_or_default();
         p.children.push((child, pose, link_fills));
         nauo_pairs.insert((parent, child));
@@ -377,6 +432,7 @@ fn graph(
     let mut mapped_dsts = BTreeMap::<Id, BTreeSet<Id>>::new();
     let node_keys: Vec<Id> = nodes.keys().copied().collect();
     for parent in node_keys {
+        let parent_scale = nodes[&parent].scale;
         let items = nodes[&parent].mapped_items.clone();
         for mi in items {
             geom_mapped_items.insert(mi);
@@ -385,17 +441,18 @@ fn graph(
             let src = id(map[0])?;
             let child = id(map[1])?;
             let dst = id(a[2])?;
-            if !nodes.contains_key(&child) {
+            let Some(child_node) = nodes.get(&child) else {
                 return Err(Incomplete);
-            }
+            };
+            let child_scale = child_node.scale;
             // Reject duplicate NAUO + MAPPED_ITEM edge between the same pair.
             if nauo_pairs.contains(&(parent, child)) {
                 return Err(Unsupported);
             }
             let pose = f
                 .transform(dst)?
-                .scaled_origin(scale)
-                .compose(f.transform(src)?.scaled_origin(scale).inverse()?);
+                .scaled_origin(parent_scale)
+                .compose(f.transform(src)?.scaled_origin(child_scale).inverse()?);
             mapped_dsts.entry(parent).or_default().insert(dst);
             nodes
                 .get_mut(&parent)
@@ -483,43 +540,27 @@ pub fn build(f: &File) -> Result<Mesh> {
     {
         return Err(Limit);
     }
-    let mut context = None;
-    for sdr in f.ids("SHAPE_DEFINITION_REPRESENTATION") {
-        let binding = f.args(sdr, "SHAPE_DEFINITION_REPRESENTATION", 2)?;
-        let def = id(binding[0])?;
-        if f.kind(def)? == "PRODUCT_DEFINITION_SHAPE"
-            && f.kind(id(f.args(def, "PRODUCT_DEFINITION_SHAPE", 3)?[2])?)? == "PRODUCT_DEFINITION"
-        {
-            let rep = id(binding[1])?;
-            let kind = f.kind(rep)?;
-            if !matches!(kind, SHAPE | BREP | SURFACES | CSG_REP) {
-                return Err(Unsupported);
-            }
-            context = Some(id(f.args(rep, kind, 3)?[2])?);
-            break;
-        }
+    let (mut nodes, mapped_reps) = nodes(f)?;
+    if nodes.is_empty() {
+        return Err(Incomplete);
     }
-    let context = context.ok_or(Incomplete)?;
-    let scale = f.scale(context)?;
-    let angle = f.angle_scale(context)?;
-    let (mut nodes, mapped_reps) = nodes(f, scale, angle)?;
-    let root = graph(f, &mut nodes, &mapped_reps, scale)?;
-    let mut parts = BTreeSet::new();
+    let root = graph(f, &mut nodes, &mapped_reps)?;
+    let mut part_units = BTreeMap::new();
     for node in nodes.values() {
         for &p in &node.parts {
-            if !parts.insert(p) {
+            if part_units.insert(p, (node.scale, node.angle)).is_some() {
                 return Err(Invalid);
             }
         }
     }
-    if parts.len() > 512 || f.ids("ADVANCED_FACE").count() > 16384 {
+    if part_units.len() > 512 || f.ids("ADVANCED_FACE").count() > 16384 {
         return Err(Limit);
     }
 
-    // Build all unique prototypes into a temporary pool; commit into `out` on
-    // demand so non-rigid or overridden instances never leave orphan segments.
+    // Build all unique prototypes into a temporary pool using each node's own units;
+    // commit into `out` on demand so non-rigid or overridden instances never leave orphans.
     let mut proto = Mesh::default();
-    let proto_ranges = shell::build(f, parts, scale, angle, &mut proto)?;
+    let proto_ranges = shell::build_with_units(f, part_units, &mut proto)?;
     let mut part_faces: BTreeMap<Id, BTreeSet<Id>> = BTreeMap::new();
     for (&pid, &[_, _, pi, pm]) in &proto_ranges {
         let fset = proto
@@ -569,10 +610,7 @@ pub fn build(f: &File) -> Result<Mesh> {
             let [_, n, _, m] = pr;
             vertices.spend(n)?;
             triangles.spend(m / 3)?;
-            let surface = matches!(
-                f.kind(p)?,
-                "SHELL_BASED_SURFACE_MODEL" | "FACE_BASED_SURFACE_MODEL"
-            );
+            let surface = is_surface_only_part(f, p)?;
             let mut whole_override: Option<Appearance> = None;
             let mut face_overrides: BTreeMap<Id, Appearance> = BTreeMap::new();
             let pf = &part_faces[&p];

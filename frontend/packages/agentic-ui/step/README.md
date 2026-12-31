@@ -76,22 +76,31 @@ seconds. Host and GPU memory are separate. These limits are preview safeguards.
   triangle limit retry once at the original resolution within the same work
   budget. Sampling targets do not guarantee surface accuracy.
 - The nested path follows product links, shape representation relationships,
-  context-dependent placements, geometric `MAPPED_ITEM` instances, and
-  `CARTESIAN_TRANSFORMATION_OPERATOR_3D` scaling/mirroring (baking non-rigid
-  instances with corrected normals and winding while sharing rigid buffers).
+  context-dependent placements, cross-product multi-unit contexts, geometric
+  `MAPPED_ITEM` instances, and `CARTESIAN_TRANSFORMATION_OPERATOR_3D`
+  (single-entity and Part 21 complex-entity forms) scaling/mirroring (baking
+  non-rigid instances with corrected normals and winding while sharing rigid
+  buffers).
   It visits the geometry on parent nodes as well as on leaves. Empty coordinate
-  frames and camera-only tessellated coordinate representations carry no mesh.
+  frames, camera-only tessellated coordinate representations, and pure sketch
+  `GEOMETRICALLY_BOUNDED_SURFACE_SHAPE_REPRESENTATION` sets carry no mesh.
   It accepts explicit open surface models (`SHELL_BASED_SURFACE_MODEL`,
-  `FACE_BASED_SURFACE_MODEL`), closed bodies with internal voids, single-primitive
-  `CSG_SOLID` (`BLOCK`, `SPHERE`, `RIGHT_CIRCULAR_CYLINDER`, `RIGHT_CIRCULAR_CONE`,
-  `TORUS`), `FACETED_BREP` and AP242 tessellated assemblies, `FACE_BOUND`-only
-  and multi-outer-bound loops, `VERTEX_LOOP` poles, implicit conical/spherical
-  caps, seamless periodic bands, `PARABOLA`, `OFFSET_CURVE_3D`,
-  `SURFACE_OF_REVOLUTION`, `SURFACE_OF_LINEAR_EXTRUSION`,
-  `RECTANGULAR_TRIMMED_SURFACE`, `OFFSET_SURFACE`, and polynomial or rational
-  B-splines (clamped, unclamped/periodic, Bezier, uniform and quasi-uniform,
-  with `LOGICAL` `.U.` flags and sub-arc trimming). Boundaries use 3D curves
-  and numerical projection. Adaptive sampling is approximate.
+  `FACE_BASED_SURFACE_MODEL`, `GEOMETRICALLY_BOUNDED_SURFACE_SHAPE_REPRESENTATION`
+  with `CURVE_BOUNDED_SURFACE` / `RECTANGULAR_TRIMMED_SURFACE` / `GEOMETRIC_SET`),
+  closed bodies with internal voids, single-primitive `CSG_SOLID` (`BLOCK`,
+  `SPHERE`, `RIGHT_CIRCULAR_CYLINDER`, `RIGHT_CIRCULAR_CONE`, `TORUS`),
+  procedural swept solids (`EXTRUDED_AREA_SOLID`, `REVOLVED_AREA_SOLID`,
+  `EXTRUDED_FACE_SOLID`, `REVOLVED_FACE_SOLID`, including
+  `CURVE_SWEPT_SOLID_SHAPE_REPRESENTATION`), `FACETED_BREP` and AP242
+  tessellated assemblies, `FACE_BOUND`-only and multi-outer-bound loops,
+  `VERTEX_LOOP` poles, implicit conical/spherical caps, seamless periodic bands,
+  `PARABOLA`, `POLYLINE`, `TRIMMED_CURVE`, `COMPOSITE_CURVE*`,
+  `INTERSECTION_CURVE`, `OFFSET_CURVE_3D`, `SURFACE_OF_REVOLUTION`,
+  `SURFACE_OF_LINEAR_EXTRUSION`, `RECTANGULAR_TRIMMED_SURFACE`,
+  `OFFSET_SURFACE`, and polynomial or rational B-splines (clamped,
+  unclamped/periodic, Bezier, uniform and quasi-uniform, with `LOGICAL` `.U.`
+  flags and sub-arc trimming). Boundaries use 3D curves and numerical
+  projection. Adaptive sampling is approximate.
 - Nested graphs are bounded by 2,048 definitions and links of each supported
   kind, 32 levels below the root, 4,096 expanded links, 512 rendered instances,
   and 16,384 unique faces. Stored geometry is capped at one million vertices
