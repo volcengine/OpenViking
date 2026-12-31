@@ -53,7 +53,7 @@ User messages from chat platforms carry `<platform>.<sender>` as their peer; ass
 
 The server commits at **20,000 pending tokens** by default and according to its idle policy. The plugin also commits at session end and before compression; reset, branch, and resume transitions end the old session and start the new one. Idle commits require `memory.session_auto_commit.enabled=true` on the server. Captured context becomes available for recall after extraction finishes.
 
-Retryable writes go to a profile-specific offline queue under `$HERMES_HOME/openviking/`. Delivery is at least once; a lost acknowledgement can cause duplicates when a write is retried. Cron, subagent, and flush contexts can recall, but skip automatic capture, commits, and native context mirroring. Their MCP tools remain available, including write tools; these explicit calls are separate from automatic capture.
+Retryable writes go to a profile-specific offline queue under `$HERMES_HOME/openviking/`. Delivery is at least once; a lost acknowledgement can cause duplicates when a write is retried. Cron, subagent, and flush contexts can recall by default and skip automatic capture, commits, and native context mirroring. Set `memory.openviking.cron_recall: false` to skip automatic prompt recall for scheduled jobs only. Their MCP tools remain available, including write tools; these explicit calls are separate from automatic capture.
 
 ## Tools
 
