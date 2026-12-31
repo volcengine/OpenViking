@@ -86,10 +86,7 @@ client.close()
 
 A partial commit inherits the branch's previous snapshot outside the requested scope. To record a deletion, include the deleted URI or a covering parent directory in `paths` — omitting the URI leaves the old version in the snapshot.
 
-For non-ROOT explicit-path commits, locking follows the runtime PathLock provider:
-- **Existing file / directory**: acquires an `Exact` or `Tree` lock.
-- **Missing path**: Filesystem PathLock skips locking (to avoid creating directories for lock files), while logical-path providers (Redis, SQLite, PostgreSQL, memory) acquire a `Tree` lock without creating business directories.
-- Snapshots are not a globally atomic view of arbitrary concurrent I/O — finish writes in the target scope before committing. See [Reliability and Transactions](../concepts/reliability.md) and [Server Configuration](../reference/config/server.md).
+`commit` does not acquire a PathLock on business directories or files (concurrent commits coordinate via Git ref CAS), so snapshotting never blocks writes such as `ov write`; only `restore` acquires a lock while writing files back. Snapshots are not a globally atomic view of arbitrary concurrent I/O — finish writes in the target scope before committing. See [Reliability and Transactions](../concepts/reliability.md) and [Server Configuration](../reference/config/server.md).
 
 ### Forward-commit restore
 

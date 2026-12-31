@@ -1,13 +1,6 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
-"""Committing a deleted path must not recreate it (#4966).
-
-Non-ROOT commits took a Tree lock on every explicit path. For a deleted
-file the lock resolver materialized ``example.md/`` as a directory to hold
-the token, and the deletion was then committed as a noop. Missing targets
-now get no lock on the filesystem provider (Tree on logical-path providers);
-existing files get Exact, directories Tree.
-"""
+"""Snapshot commits stay lock-free and never recreate deleted paths (#4966)."""
 
 import os
 import uuid
@@ -19,7 +12,6 @@ from openviking.pyagfs import get_binding_client
 from openviking.pyagfs.exceptions import AGFSNotFoundError
 from openviking.server.identity import RequestContext, Role
 from openviking.service.filesystem.service import FSService
-from openviking.storage.errors import LockAcquisitionError
 from openviking.storage.viking_fs import VikingFS
 from openviking_cli.session.user_id import UserIdentifier
 
@@ -117,7 +109,7 @@ async def test_commit_deleted_directory_stays_absent(snapshot_env):
 
 
 @pytest.mark.asyncio
-async def test_commit_lock_kinds_follow_target_state(snapshot_env, monkeypatch):
+async def test_commit_does_not_acquire_pathlock(snapshot_env, monkeypatch):
     vfs, _fs_root = snapshot_env
     ctx = _ctx(Role.USER)
     base = "viking://user/alice/memories/experiences"
@@ -125,27 +117,24 @@ async def test_commit_lock_kinds_follow_target_state(snapshot_env, monkeypatch):
     await vfs.write_file(f"{base}/file.md", "f", ctx=ctx)
     await vfs.commit(message="seed", paths=[base], ctx=ctx)
 
-    seen = []
-    acquire = vfs._async_agfs.pathlock_acquire_batch
+    called = False
 
-    async def recording_acquire(requests, *args, **kwargs):
-        seen.append(sorted((r["path"].rsplit("/", 1)[1], r["kind"]) for r in requests))
-        return await acquire(requests, *args, **kwargs)
+    async def fail_acquire(*args, **kwargs):
+        nonlocal called
+        called = True
+        raise AssertionError("snapshot commit must not acquire PathLock")
 
-    monkeypatch.setattr(vfs._async_agfs, "pathlock_acquire_batch", recording_acquire)
+    monkeypatch.setattr(vfs._async_agfs, "pathlock_acquire_batch", fail_acquire)
     targets = [f"{base}/dir", f"{base}/file.md", f"{base}/missing.md"]
 
-    await vfs.commit(message="lock by runtime capability", paths=targets, ctx=ctx)
-    expected = [("dir", "tree"), ("file.md", "exact")]
-    if vfs.agfs.pathlock_handle_mode() == "logical_path":
-        expected.append(("missing.md", "tree"))
-    assert seen[-1] == expected
+    await vfs.commit(message="unlocked commit", paths=targets, ctx=ctx)
+    assert not called
     assert not (_fs_root / "test/user/alice/memories/experiences/missing.md").exists()
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("snapshot_binding_config", ["memory", "sqlite", "postgres"], indirect=True)
-async def test_missing_target_tree_lock_blocks_recreation(
+async def test_commit_does_not_block_concurrent_writer_lock(
     snapshot_env, snapshot_binding_config, monkeypatch
 ):
     vfs, fs_root = snapshot_env
@@ -160,31 +149,24 @@ async def test_missing_target_tree_lock_blocks_recreation(
         peer = VikingFS(agfs=client)._async_agfs
 
     ctx = _ctx(Role.USER)
-    uri = "viking://user/alice/memories/experiences/deleted.md"
-    path = "/local/test/user/alice/memories/experiences/deleted.md"
-    target = fs_root / "test/user/alice/memories/experiences/deleted.md"
-    await vfs.write_file(uri, "old content", ctx=ctx)
-    await vfs.commit(message="seed", paths=[uri], ctx=ctx)
-    await vfs.rm(uri, ctx=ctx)
+    uri = "viking://user/alice/memories/experiences/topic"
+    child_uri = f"{uri}/note.md"
+    child_path = "/local/test/user/alice/memories/experiences/topic/note.md"
+    await vfs.write_file(child_uri, "old content", ctx=ctx)
     run = vfs._async_agfs.run
     checked = False
 
-    async def check_coverage(method, *args, **kwargs):
+    async def check_unblocked(method, *args, **kwargs):
         nonlocal checked
         if method == "git_commit":
-            assert not target.exists()
-            for conflicting_path in (path, f"{path}/child.md"):
-                with pytest.raises(LockAcquisitionError):
-                    await peer.pathlock_acquire_exact(conflicting_path)
+            lease = await peer.pathlock_acquire_exact(child_path)
+            await peer.pathlock_release(lease)
             checked = True
         return await run(method, *args, **kwargs)
 
-    monkeypatch.setattr(vfs._async_agfs, "run", check_coverage)
-    result = await vfs.commit(message="record deletion", paths=[uri], ctx=ctx)
+    monkeypatch.setattr(vfs._async_agfs, "run", check_unblocked)
+    result = await vfs.commit(message="commit dir", paths=[uri], ctx=ctx)
     assert checked and result["result"] == "created"
-    assert not target.exists()
-    lease = await peer.pathlock_acquire_exact(path)
-    await peer.pathlock_release(lease)
 
 
 async def test_global_snapshot_shows_only_shared_changes(snapshot_env):

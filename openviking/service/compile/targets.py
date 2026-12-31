@@ -150,7 +150,6 @@ CompileName = Annotated[
 _COMPILE_NAME = TypeAdapter(CompileName)
 HISTORY_RETENTION_SECONDS = 30 * 24 * 3600
 GIT_RETRIES = 3
-SNAPSHOT_BUSY_SECONDS = 30.0
 TERMINAL = frozenset({"completed", "failed", "cancelled"})
 _NULL_OID = "0" * 40
 _RESULT_KEYS = {"added": "created", "modified": "updated", "deleted": "deleted"}
@@ -1634,14 +1633,12 @@ class CompileLifecycle:
         await self._save_run(task, run)
         if meta["start_snapshot"] is None:
             paths = [request["to"], *request["from"]] if compile_name else [request["to"]]
-            async with self._locked_output(request["to"], ctx) as lease:
+            async with self._locked_output(request["to"], ctx):
                 meta["start_snapshot"] = await commit_snapshot(
                     self._fs,
                     paths,
                     f"compile {task.task_id} start",
                     ctx,
-                    wait_busy=False,
-                    lease_ref=lease,
                 )
             if not meta["start_snapshot"]:
                 raise FailedPreconditionError("Compile start snapshot is unavailable")
@@ -1922,7 +1919,7 @@ class CompileLifecycle:
                 run["status"] = "committing"
                 await self._save_run(task, run)
                 if meta["finish_snapshot"] is None:
-                    async with self._locked_output(target, ctx) as lease:
+                    async with self._locked_output(target, ctx):
                         if await get_task_tracker().is_cancellation_requested(
                             task.task_id, account_id=task.account_id, user_id=task.user_id
                         ):
@@ -1935,8 +1932,6 @@ class CompileLifecycle:
                                 [target],
                                 f"compile {task.task_id} finish",
                                 ctx,
-                                wait_busy=False,
-                                lease_ref=lease,
                             )
                         if snapshot.status == "completed":
                             if not meta["finish_snapshot"]:
@@ -2192,8 +2187,6 @@ class CompileLifecycle:
                     [to],
                     f"compile {task.task_id} rollback point",
                     ctx,
-                    lease_ref=lease,
-                    wait_busy=False,
                 )
                 if not head:
                     raise FailedPreconditionError("Compile rollback snapshot is unavailable")
@@ -2235,13 +2228,8 @@ class CompileLifecycle:
         paths: List[str],
         message: str,
         ctx: RequestContext,
-        *,
-        lease_ref: Optional[Dict[str, Any]] = None,
-        wait_busy: bool = True,
     ) -> Optional[str]:
-        return await commit_snapshot(
-            self._fs, paths, message, ctx, lease_ref=lease_ref, wait_busy=wait_busy
-        )
+        return await commit_snapshot(self._fs, paths, message, ctx)
 
 
 async def retry_git(action: Any) -> Any:
@@ -2260,29 +2248,12 @@ async def commit_snapshot(
     paths: List[str],
     message: str,
     ctx: RequestContext,
-    *,
-    lease_ref: Optional[Dict[str, Any]] = None,
-    wait_busy: bool = True,
 ) -> Optional[str]:
-    """Return the snapshot oid, or None when Git cannot provide a snapshot.
-
-    Busy paths wait up to ``SNAPSHOT_BUSY_SECONDS`` unless ``wait_busy=False``
-    lets the caller defer work through its queue.
-    """
-    deadline = time.monotonic() + SNAPSHOT_BUSY_SECONDS
-    kwargs = {"lease_ref": lease_ref} if lease_ref is not None else {}
-    while True:
-        try:
-            result = await retry_git(
-                lambda: viking_fs.commit(message=message, paths=paths, ctx=ctx, **kwargs)
-            )
-            break
-        except AGFSNotSupportedError:
-            return None
-        except ResourceBusyError:
-            if not wait_busy or time.monotonic() >= deadline:
-                raise
-            await asyncio.sleep(0.2)
+    """Return the snapshot oid, or None when Git cannot provide a snapshot."""
+    try:
+        result = await retry_git(lambda: viking_fs.commit(message=message, paths=paths, ctx=ctx))
+    except AGFSNotSupportedError:
+        return None
     oid = result.get("commit_oid")
     return None if not oid or oid == _NULL_OID else oid
 

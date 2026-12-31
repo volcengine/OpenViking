@@ -86,10 +86,7 @@ client.close()
 
 局部提交沿用分支上一次快照作为基础，范围外文件保持原版本。删除文件后，必须在下次 `paths` 中包含被删除 URI 或其父目录——从 `paths` 中省去该 URI 会漏记删除。
 
-非 ROOT 的显式路径提交按运行时 PathLock 提供方（Provider）选择锁模式：
-- **现存文件 / 目录**：申请 `Exact` 或 `Tree` 锁。
-- **缺失路径**：Filesystem PathLock 跳过该目标加锁（避免为存锁文件而创建业务目录），逻辑路径提供方（Redis / SQLite / PostgreSQL / memory）申请 `Tree` 锁。
-- 快照并非任意并发 I/O 的全局原子视图——如需内容一致的快照检查点，先完成目标范围内的写入再提交。详见[可靠性与事务](../concepts/reliability.md)及[服务端配置](../reference/config/server.md)。
+`commit` 本身不给业务目录或文件加 PathLock（仅通过底层 Git ref CAS 协调并发提交），因此提交快照期间不会阻塞 `ov write` 等写入操作；只有 `restore` 写回业务文件时会持有目标目录锁。快照并非任意并发 I/O 的全局原子视图——如需内容一致的快照检查点，先完成目标范围内的写入再提交。详见[可靠性与事务](../concepts/reliability.md)及[服务端配置](../reference/config/server.md)。
 
 ### 正向提交恢复（Forward-Commit Restore）
 
