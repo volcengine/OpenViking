@@ -89,6 +89,26 @@ class MockLocalAGFS:
         limit = kwargs.get("limit")
         return res[offset:] if limit is None else res[offset : offset + limit]
 
+    async def ls_async(
+        self,
+        path="/",
+        ctx=None,
+        *,
+        offset=0,
+        limit=None,
+        sort_by=None,
+        sort_order="asc",
+    ):
+        return await asyncio.to_thread(
+            self.ls,
+            path,
+            ctx=ctx,
+            offset=offset,
+            limit=limit,
+            sort_by=sort_by,
+            sort_order=sort_order,
+        )
+
     def glob_directory(
         self,
         path,
@@ -163,6 +183,27 @@ class MockLocalAGFS:
         del offset, size, stream
         return await asyncio.to_thread(self.cat, path, ctx=ctx)
 
+    async def glob_directory_async(
+        self,
+        path,
+        pattern,
+        show_hidden=False,
+        page_size=None,
+        level_limit=None,
+        continuation_token=None,
+        ctx=None,
+    ):
+        return await asyncio.to_thread(
+            self.glob_directory,
+            path,
+            pattern,
+            show_hidden=show_hidden,
+            page_size=page_size,
+            level_limit=level_limit,
+            continuation_token=continuation_token,
+            ctx=ctx,
+        )
+
     def rm(self, path, recursive=False, ctx=None):
         p = self._resolve(path)
         if p.exists():
@@ -174,6 +215,11 @@ class MockLocalAGFS:
             else:
                 p.unlink()
 
+    async def rm_async(self, path, recursive=False, force=True, *, ctx=None):
+        del force
+        await asyncio.to_thread(self.rm, path, recursive=recursive, ctx=ctx)
+        return {"message": "deleted"}
+
     def delete_temp(self, path, ctx=None):
         self.rm(path, recursive=True, ctx=ctx)
 
@@ -182,6 +228,14 @@ class MockLocalAGFS:
         d = self._resolve(dst)
         d.parent.mkdir(parents=True, exist_ok=True)
         shutil.move(str(s), str(d))
+
+    async def mv_async(self, old_path, new_path, *, ctx=None):
+        await asyncio.to_thread(self.mv, old_path, new_path, ctx=ctx)
+        return {"message": "renamed"}
+
+    async def copy_within_mount_async(self, src_path, dst_path, *, ctx=None):
+        del src_path, dst_path, ctx
+        return {"performed": False}
 
     def stat(self, path, ctx=None):
         p = self._resolve(path)

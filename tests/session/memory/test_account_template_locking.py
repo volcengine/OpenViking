@@ -87,6 +87,10 @@ class LockingAGFS:
         assert old_path in held and new_path in held
         self.files[new_path] = self.files.pop(old_path)
 
+    async def mv_async(self, old_path, new_path, *, ctx=None):
+        await asyncio.to_thread(self.mv, old_path, new_path, ctx=ctx)
+        return {"message": "renamed"}
+
     def ensure_parent_dirs(self, path, **kwargs):
         pass
 
@@ -97,6 +101,11 @@ class LockingAGFS:
     def rm(self, path, *, ctx):
         assert path in self.leases[ctx["lease_ref"]]["paths"]
         self.files.pop(path, None)
+
+    async def rm_async(self, path, recursive=False, force=True, *, ctx=None):
+        del recursive, force
+        await asyncio.to_thread(self.rm, path, ctx=ctx)
+        return {"message": "deleted"}
 
 
 @pytest.mark.parametrize("workers", [1, 2])

@@ -125,6 +125,59 @@ impl AsyncConvert for ragfs::core::FileInfo {
     }
 }
 
+impl AsyncConvert for Vec<FileInfo> {
+    fn convert(self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        let list = PyList::empty(py);
+        for entry in &self {
+            list.append(file_info_to_py_dict(py, entry)?)?;
+        }
+        Ok(list.into())
+    }
+}
+
+impl AsyncConvert for Vec<TreeEntry> {
+    fn convert(self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        let list = PyList::empty(py);
+        for entry in &self {
+            list.append(tree_entry_to_py_dict(py, entry)?)?;
+        }
+        Ok(list.into())
+    }
+}
+
+impl AsyncConvert for GrepResult {
+    fn convert(self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        Ok(grep_result_to_py_dict(py, &self)?.into())
+    }
+}
+
+impl AsyncConvert for ragfs::core::GrepFilesResult {
+    fn convert(self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        let dict = grep_result_to_py_dict(py, &self.result)?;
+        dict.bind(py)
+            .set_item("files_scanned", self.files_scanned)?;
+        Ok(dict.into())
+    }
+}
+
+impl AsyncConvert for GlobPage {
+    fn convert(self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        let value =
+            serde_json::to_value(&self).map_err(|err| PyRuntimeError::new_err(err.to_string()))?;
+        serde_json_to_py(py, &value)
+    }
+}
+
+impl AsyncConvert for HashMap<String, bool> {
+    fn convert(self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        let dict = PyDict::new(py);
+        for (key, value) in self {
+            dict.set_item(key, value)?;
+        }
+        Ok(dict.into())
+    }
+}
+
 fn finish_asyncio_future<T: AsyncConvert>(
     py: Python<'_>,
     event_loop: &Py<PyAny>,

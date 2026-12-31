@@ -90,6 +90,10 @@ class InMemoryAGFS:
                     entries[child] = {"name": child, "isDir": "/" in relative}
             return [entries[name] for name in sorted(entries)]
 
+    async def ls_async(self, path: str = "/", ctx=None, *, offset=0, limit=None, sort_by=None, sort_order="asc"):
+        del offset, limit, sort_by, sort_order
+        return await asyncio.to_thread(self.ls, path, ctx=ctx)
+
     def rm(self, path: str, recursive=False, force=True, ctx=None) -> dict:
         del force, ctx
         with self._guard:
@@ -102,6 +106,11 @@ class InMemoryAGFS:
                 del self._files[name]
                 self._modified_at.pop(name, None)
         return {}
+
+    async def rm_async(
+        self, path: str, recursive: bool = False, force: bool = True, *, ctx=None
+    ) -> dict:
+        return await asyncio.to_thread(self.rm, path, recursive=recursive, force=force, ctx=ctx)
 
     async def pathlock_acquire_batch_async(
         self,
