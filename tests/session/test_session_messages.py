@@ -134,13 +134,17 @@ class TestAddMessage:
         append_spy = AsyncMock(wraps=fs.append_file_bytes)
         read_spy = AsyncMock(wraps=fs.read_file)
         write_spy = AsyncMock(wraps=fs.write_file)
+        stat_spy = AsyncMock(wraps=fs.stat_raw)
         monkeypatch.setattr(fs, "append_file_bytes", append_spy)
         monkeypatch.setattr(fs, "read_file", read_spy)
         monkeypatch.setattr(fs, "write_file", write_spy)
+        monkeypatch.setattr(fs, "stat_raw", stat_spy)
 
         await session.add_message_async("assistant", [TextPart("second")])
 
         assert append_spy.await_count == 1
+        assert stat_spy.await_count == 1
+        assert stat_spy.await_args.kwargs.get("refresh") is True
         assert not [
             call for call in read_spy.await_args_list if "messages.jsonl" in str(call)
         ]
@@ -230,3 +234,29 @@ class TestAddMessage:
         fresh = client(session_id=session.session_id)
         await fresh.load()
         assert [m.content for m in fresh.messages] == ["first", "second"]
+
+    async def test_unloaded_session_fast_path_loads_history_for_context(self, session, client):
+        await session.add_message_async("user", [TextPart("history")])
+        unloaded = client(session_id=session.session_id)
+        await unloaded.add_message_async("user", [TextPart("tail")])
+
+        assert unloaded._loaded is False
+        assert [m.content for m in unloaded.messages] == ["tail"]
+
+        context = await unloaded.get_session_context()
+        assert [message["parts"][0]["text"] for message in context["messages"]] == [
+            "history",
+            "tail",
+        ]
+        assert [m.content for m in unloaded.messages] == ["history", "tail"]
+
+    async def test_empty_add_messages_loads_existing_history(self, session, client):
+        await session.add_message_async("user", [TextPart("history")])
+        unloaded = client(session_id=session.session_id)
+
+        await unloaded.add_messages_async([])
+
+        assert unloaded._loaded is True
+        assert [m.content for m in unloaded.messages] == ["history"]
+        expected_pending = sum(int(m.estimated_tokens or 0) for m in unloaded.messages)
+        assert unloaded.meta.pending_tokens == expected_pending

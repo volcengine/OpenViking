@@ -922,7 +922,12 @@ class Session:
 
     @property
     def messages(self) -> List[Message]:
-        """Get message list."""
+        """Get currently loaded messages.
+
+        Call load() before reading when this handle may not have loaded the
+        persisted history yet; fast-path writes on an unloaded session only
+        retain the newly appended tail here.
+        """
         return self._messages
 
     @property
@@ -938,7 +943,12 @@ class Session:
         )
 
     def _supports_native_append(self) -> bool:
-        """Return whether this session can persist appends without encryption."""
+        """Return whether this session can persist appends without encryption.
+
+        S3FS implements append as an ETag-guarded whole-object read-modify-write,
+        so the fast path still avoids Python-side full-history parse/rewrite but
+        does not remove backend O(history-size) I/O on S3FS.
+        """
         viking_fs = self._viking_fs
         if viking_fs is None or not callable(getattr(viking_fs, "append_file_bytes", None)):
             return False
@@ -958,6 +968,10 @@ class Session:
             and int(self._meta.retained_message_token_budget or 0) > 0
         ):
             return False
+        # A non-empty session reporting zero pending tokens indicates metadata
+        # drift; force the authoritative reload path to rebuild counters.
+        if int(self._meta.message_count or 0) > 0 and int(self._meta.pending_tokens or 0) <= 0:
+            return False
         return True
 
     async def _live_messages_size(self) -> Optional[int]:
@@ -966,7 +980,9 @@ class Session:
         if not callable(stat_raw):
             return None
         try:
-            info = await stat_raw(f"{self._session_uri}/messages.jsonl", ctx=self.ctx)
+            info = await stat_raw(
+                f"{self._session_uri}/messages.jsonl", ctx=self.ctx, refresh=True
+            )
         except Exception as exc:
             if _is_storage_not_found(exc):
                 return None
@@ -1075,7 +1091,7 @@ class Session:
         """
         if not messages:
             if self._viking_fs:
-                await self.load_meta_only()
+                await self.load()
             return
         if not self._viking_fs:
             await self._apply_appended_messages_to_state(messages)
@@ -3357,6 +3373,8 @@ class Session:
         """Get assembled session context with the latest summary archive and merged messages."""
         if token_budget < 0:
             raise ValueError("token_budget must be greater than or equal to 0")
+        if self._viking_fs is not None and not self._loaded:
+            await self.load()
 
         context = await self._collect_session_context_components()
         latest_archive = context["latest_archive"]

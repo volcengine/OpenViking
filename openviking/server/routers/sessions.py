@@ -434,6 +434,7 @@ async def get_session(
     result["pending_tokens"] = int(session.meta.pending_tokens or 0)
     result["auto_commit_policy"] = service.sessions.effective_auto_commit_policy(session)
     result.pop("event_search_tags", None)
+    result.pop("live_messages_bytes", None)
     result["memory_extraction_config"] = service.sessions.effective_memory_extraction_config(
         session
     )
