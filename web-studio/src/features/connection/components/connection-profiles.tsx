@@ -459,10 +459,19 @@ export function ConnectionProfilesList({ editorId }: { editorId?: string }) {
                         (field === 'accountId' || field === 'userId')
                       ),
                   ).map((key) => {
+                    const isConnectionKey =
+                      draft.connection.serviceSelection === 'opensource' &&
+                      (key === 'apiKey' || key === 'adminApiKey')
                     return (
                       <Field key={key} className="gap-2">
                         <FieldLabel htmlFor={`profile-${key}`}>
-                          {t(`profiles.fields.${key}`)}
+                          {isConnectionKey
+                            ? t(
+                                key === 'apiKey'
+                                  ? 'onboarding:keyLabel'
+                                  : 'settings:fields.rootApiKey',
+                              )
+                            : t(`profiles.fields.${key}`)}
                         </FieldLabel>
                         <Input
                           id={`profile-${key}`}
@@ -489,9 +498,13 @@ export function ConnectionProfilesList({ editorId }: { editorId?: string }) {
                           }
                           {...PLAIN_INPUT_PROPS}
                         />
-                        {key === 'adminApiKey' ? (
+                        {isConnectionKey ? (
                           <p className="text-xs text-muted-foreground">
-                            {t('profiles.managementHint')}
+                            {t(
+                              key === 'apiKey'
+                                ? 'onboarding:keyHelp'
+                                : 'onboarding:verifyDirectoryHint',
+                            )}
                           </p>
                         ) : null}
                       </Field>

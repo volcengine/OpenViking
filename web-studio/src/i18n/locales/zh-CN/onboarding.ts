@@ -4,8 +4,7 @@ export default {
   hideAddress: '隐藏服务地址',
   productName: 'OpenViking',
   connectTitle: '连接 OpenViking',
-  connectDescription:
-    '用 API Key 连接 OpenViking，可使用火山服务或你自己部署的服务',
+  connectDescription: '使用 API 密钥连接火山服务或你自己部署的 OpenViking。',
   connectDescriptionDev: '开发模式无需 API Key，可直接连接本地服务进入工作台。',
   connectDescriptionTrusted:
     '可信模式使用服务端 Root API Key 连接，并按所选空间与用户身份访问数据。',
@@ -22,7 +21,7 @@ export default {
   privateDeployment: '私有化部署',
   hostedService: '火山服务',
   addressPlaceholder: '如：http://your-server:1933',
-  keyPlaceholder: '请输入你的 OpenViking 个人 API Key',
+  keyPlaceholder: '请输入 OpenViking API 密钥',
   connectAndEnter: '连接并进入',
   teamTagline: '让每位成员的 Agent 都能接上团队进度',
   showKey: '显示 API Key',
@@ -35,7 +34,7 @@ export default {
   rootSetupCreate: '创建使用身份',
   rootSetupExisting: '配置已有 User Key',
   verifyDirectoryHint:
-    '可选。需要额外的管理权限时填写。Account Admin 管理本 Account，Root 管理服务与所有 Account。',
+    '日常访问可留空。仅在需要额外管理权限时填写。账号管理员可管理所属账号，Root 可管理服务和所有账号。',
   loadDirectory: '加载 Account 和 User',
   directoryHint: '使用 Root 或 Admin API Key 浏览可选身份。',
   directoryControlRequired:
@@ -93,9 +92,9 @@ export default {
   healthRequestFailed: '检查服务健康状态时失败：',
   dataRequestFailed: '检查记忆访问权限时失败：',
   enter: '进入 Studio',
-  keyLabel: 'API Key',
+  keyLabel: '连接 API 密钥',
   keyHelp:
-    '可填写 User、Account Admin 或 Root Key，验证后自动识别权限和身份。开发模式无需填写。',
+    '查看个人数据，请填写用户或账号管理员密钥。Root 密钥可用于管理服务，不能直接访问用户数据。验证后会自动识别身份和角色。',
   hostedKeyHelp: '填写火山服务的用户 API Key，以访问当前用户的记忆。',
   advanced: '开源高级连接配置（选填）',
   loadUsers: '读取此账号的用户',

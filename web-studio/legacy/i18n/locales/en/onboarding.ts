@@ -6,7 +6,7 @@ export default {
   rootSetupCreate: 'Create a workbench identity',
   rootSetupExisting: 'Configure an existing User key',
   verifyDirectoryHint:
-    'Optional. Add a separate management credential. Account Admin manages its Account; Root manages the service and all Accounts.',
+    'Leave this blank unless you need extra management permissions. Account Admins can manage their own account. Root can manage the service and all accounts.',
   loadDirectory: 'Load Accounts & Users',
   directoryHint: 'Use a Root or Admin API Key to browse identities.',
   directoryControlRequired:
@@ -73,8 +73,8 @@ export default {
   dataRequestFailed: 'Memory access check failed:',
   enter: 'Enter Studio',
   keyHelp:
-    'Enter a User, Account Admin or Root key. Verification identifies its permissions and identity automatically. Development mode needs no key.',
-  keyLabel: 'API Key',
+    'Use a User or Account Admin key to access your data. A Root key lets you manage the service but cannot access user data directly. Studio verifies your identity and role. Development mode needs no key.',
+  keyLabel: 'Connection API key',
   hostedKeyHelp: 'Enter your Volcengine User API Key to access your memories.',
   advanced: 'Advanced open-source connection (optional)',
   loadUsers: 'Load users in this account',

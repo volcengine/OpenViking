@@ -259,7 +259,7 @@ it.each([
   'rejects a key for $accountId/$userId and then saves a matching key',
   async (identity) => {
     const expected = selectDirectoryUser()
-    const key = screen.getByLabelText('profiles.fields.apiKey')
+    const key = screen.getByLabelText('onboarding:keyLabel')
     expect((key as HTMLInputElement).value).toBe('')
     verify.mockResolvedValueOnce({ ...expected.connection, ...identity })
     fireEvent.change(key, { target: { value: 'alice-key' } })
@@ -297,7 +297,7 @@ it.each(['edit', 'cancel'])(
           resolve = done
         }),
     )
-    fireEvent.change(screen.getByLabelText('profiles.fields.apiKey'), {
+    fireEvent.change(screen.getByLabelText('onboarding:keyLabel'), {
       target: { value: 'bob-key' },
     })
     fireEvent.click(screen.getByRole('button', { name: 'profiles.save' }))
@@ -318,7 +318,7 @@ it.each(['edit', 'cancel'])(
 it('retains the draft and redacts keys when verification fails', async () => {
   selectDirectoryUser()
   verify.mockRejectedValue(new Error('Denied bob-key using root-key'))
-  fireEvent.change(screen.getByLabelText('profiles.fields.apiKey'), {
+  fireEvent.change(screen.getByLabelText('onboarding:keyLabel'), {
     target: { value: 'bob-key' },
   })
   fireEvent.click(screen.getByRole('button', { name: 'profiles.save' }))
@@ -347,7 +347,8 @@ it('verifies a new connection before saving and activating it inside the connect
   fireEvent.change(screen.getByLabelText('profiles.fields.baseUrl'), {
     target: { value: connection.baseUrl },
   })
-  fireEvent.change(screen.getByLabelText('profiles.fields.apiKey'), {
+  expect(screen.getByText('onboarding:keyHelp')).toBeTruthy()
+  fireEvent.change(screen.getByLabelText('onboarding:keyLabel'), {
     target: { value: 'root-key' },
   })
   fireEvent.click(screen.getByRole('button', { name: 'profiles.saveActivate' }))
@@ -392,7 +393,7 @@ it('keeps a verified request status and redacted details in the profile editor',
     { ...expected.connection, apiKey: 'bob-key' },
   )
   verify.mockRejectedValueOnce(error)
-  fireEvent.change(screen.getByLabelText('profiles.fields.apiKey'), {
+  fireEvent.change(screen.getByLabelText('onboarding:keyLabel'), {
     target: { value: 'bob-key' },
   })
   fireEvent.click(screen.getByRole('button', { name: 'profiles.save' }))

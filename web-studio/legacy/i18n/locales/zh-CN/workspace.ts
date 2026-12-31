@@ -1396,7 +1396,7 @@ const workspace = {
       apiKey: 'API 密钥',
       baseUrl: '服务地址',
       dataApiKey: '用户 API 密钥',
-      rootApiKey: 'Root 或管理员 API 密钥',
+      rootApiKey: '管理 API 密钥（可选）',
       userApiKey: '用户 API 密钥',
       role: '角色',
       user: '用户',
