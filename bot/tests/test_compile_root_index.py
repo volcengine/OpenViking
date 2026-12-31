@@ -712,52 +712,33 @@ def test_worker_prompt_prefix_caching_and_parallel_writes(tmp_path):
 
 
 def test_parse_inline_files_and_truncation():
-    """parse_inline_files extracts complete blocks (including quote/delimiter variants) and rejects truncation."""
+    """parse_inline_files strictly parses <<<FILE relative/path.md>>> blocks and rejects truncation."""
     import pytest
     from vikingbot.compile.pipeline_agent import parse_inline_files
     from vikingbot.compile.renderer import validate_relative_file_path
 
     reply = (
         "Here are the files:\n"
-        '<<<FILE path="topics/alpha.md">>>\n'
+        "<<<FILE topics/alpha.md>>>\n"
         "# Alpha\n\nBody.\n"
         "<<<END_FILE>>>\n"
-        "<<<FILE path='./topics/beta.md'>>>\n"
+        "<<<FILE ./topics/beta.md>>>\n"
         "# Beta\n"
         "<<<END_FILE>>>\n"
-        '<<<FILE path="analysis/missing-quote.md>>>\n'
-        "# Missing Quote\n"
-        "<<<END_FILE>>>\n"
-        "<<<FILE path open-questions.md>>>\n"
-        "# Open Questions\n"
-        "<<<END_FILE>>>\n"
-        '<<<FILE path path="analysis/dup-path.md">>>>\n'
-        "# Dup Path\n"
-        "<<<END_FILE>>>\n"
-        "<<<FILE path>method/angle.md>>\n"
-        "# Angle\n"
-        "<<<END_FILE>>>\n"
-        '<<<FILE_PATH path="result.json">>>>\n'
+        "<<<FILE result.json>>>\n"
         '{"skipped": []}\n'
         "<<<END_FILE>>>\n"
-        "===== FILE concept/mirrored.md =====\n"
-        "# Mirrored\n"
-        "===== END FILE =====\n"
     )
     files, complete = parse_inline_files(reply)
     assert complete is True
-    assert set(files.keys()) == {
-        "topics/alpha.md",
-        "topics/beta.md",
-        "analysis/missing-quote.md",
-        "open-questions.md",
-        "analysis/dup-path.md",
-        "method/angle.md",
-        "result.json",
-        "concept/mirrored.md",
-    }
+    assert set(files.keys()) == {"topics/alpha.md", "topics/beta.md", "result.json"}
     assert "# Alpha" in files["topics/alpha.md"]
-    assert "# Mirrored" in files["concept/mirrored.md"]
+
+    # Ambiguous space-bearing headers are rejected cleanly rather than creating bad dirs.
+    assert parse_inline_files("<<<FILE PATH analysis/foo.md>>>\n# Foo\n<<<END_FILE>>>\n") == (
+        {},
+        False,
+    )
 
     # validate_relative_file_path must reject quotes and angle brackets.
     with pytest.raises(ValueError):
@@ -765,10 +746,10 @@ def test_parse_inline_files_and_truncation():
 
     # Truncated second block must be marked incomplete so caller falls back to MA.
     truncated = (
-        '<<<FILE path="topics/alpha.md">>>\n'
+        "<<<FILE topics/alpha.md>>>\n"
         "# Alpha\n"
         "<<<END_FILE>>>\n"
-        '<<<FILE path="topics/beta.md">>>\n'
+        "<<<FILE topics/beta.md>>>\n"
         "# Beta partial..."
     )
     files2, complete2 = parse_inline_files(truncated)
@@ -856,7 +837,7 @@ def test_single_shot_delivery_success_and_ma_fallback():
         jobs_ok.append(job)
         return SimpleNamespace(
             text=(
-                '<<<FILE path="topics/foo.md">>>\n'
+                "<<<FILE topics/foo.md>>>\n"
                 "---\n"
                 "type: topic\n"
                 'title: "Foo"\n'

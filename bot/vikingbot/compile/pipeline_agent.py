@@ -463,27 +463,16 @@ async def existing_targets(runtime, assignment, files) -> dict[str, str]:
     return revisions
 
 
-_INLINE_FILE_OPEN = re.compile(
-    r"^[ \t]*(?:<<<FILE(?:_PATH)?(?:\s+path)*\s*(?:=|:|>|\s)\s*([^\r\n>]+?)\s*>{1,4}|"
-    r"=====\s*FILE\s+([^\r\n=]+?)\s*=====)[ \t]*$",
-    re.MULTILINE,
-)
+_INLINE_FILE_OPEN = re.compile(r"^<<<FILE\s+([^\s>]+)\s*>>>[ \t]*$", re.MULTILINE)
 _INLINE_FILE_BLOCK = re.compile(
-    r"^[ \t]*(?:<<<FILE(?:_PATH)?(?:\s+path)*\s*(?:=|:|>|\s)\s*([^\r\n>]+?)\s*>{1,4}[ \t]*\r?\n"
-    r"(.*?)"
-    r"^[ \t]*<<<END_FILE>>>[ \t]*$|"
-    r"=====\s*FILE\s+([^\r\n=]+?)\s*=====[ \t]*\r?\n"
-    r"(.*?)"
-    r"^[ \t]*=====\s*END\s+FILE\s*=====[ \t]*$)",
+    r"^<<<FILE\s+([^\s>]+)\s*>>>[ \t]*\r?\n(.*?)^<<<END_FILE>>>[ \t]*$",
     re.MULTILINE | re.DOTALL,
 )
 
 
 def parse_inline_files(text: str) -> tuple[dict[str, str], bool]:
-    """Parse delimited file blocks from a single-shot reply.
+    """Parse ``<<<FILE relative/path.md>>> ... <<<END_FILE>>>`` blocks from a single-shot reply.
 
-    Supports ``<<<FILE path="...">>> ... <<<END_FILE>>>`` (including minor spacing, quote,
-    ``FILE_PATH``, or ``>``..``>>>>`` variations) and ``===== FILE path ===== ... ===== END FILE =====``.
     Returns ``(files, complete)`` where ``complete`` is False when an opened block has no
     matching closing delimiter (for example due to output truncation).
     """
@@ -496,15 +485,12 @@ def parse_inline_files(text: str) -> tuple[dict[str, str], bool]:
     match_count = 0
     for match in _INLINE_FILE_BLOCK.finditer(text):
         match_count += 1
-        raw_path = (match.group(1) or match.group(3) or "").strip().strip("\"'` ")
+        raw_path = match.group(1).strip()
         while raw_path.startswith("./"):
             raw_path = raw_path[2:]
-        if raw_path.startswith("path "):
-            raw_path = raw_path[5:].strip().strip("\"'` ")
         if not raw_path:
             return {}, False
-        content = match.group(2) if match.group(1) is not None else match.group(4)
-        parsed[raw_path] = content
+        parsed[raw_path] = match.group(2)
     return parsed, bool(parsed) and match_count == open_count
 
 
@@ -554,12 +540,13 @@ async def _try_single_shot(
         "IMPORTANT: You have NO shell or file tools in this step. Do NOT call tools, "
         "run shell commands, or output tool-call prose. Output EVERY deliverable file "
         "directly in this single response using this exact delimiter format:\n"
-        '<<<FILE path="relative/path.md">>>\n'
+        "<<<FILE relative/path.md>>>\n"
         "<complete file content>\n"
         "<<<END_FILE>>>\n"
         "Rules:\n"
-        '- Every file MUST start with <<<FILE path="...">>> on its own line and end with '
-        "<<<END_FILE>>> on its own line.\n"
+        "- Every file MUST start with <<<FILE relative/path.md>>> on its own line (the path "
+        "directly after <<<FILE with a single space, no quotes or key=value attributes) and "
+        "end with <<<END_FILE>>> on its own line.\n"
         "- Paths must be relative to the publication destination (never prefix with to/).\n"
         "- Output only .md files and the optional result.json at the root.\n"
         "- Include every required file in full without truncating or omitting facts."
@@ -570,7 +557,7 @@ async def _try_single_shot(
             "role": "user",
             "content": (
                 "Process assignment.json and output every deliverable file directly using "
-                '<<<FILE path="relative/path.md">>> ... <<<END_FILE>>> blocks (no tool calls). '
+                "<<<FILE relative/path.md>>> ... <<<END_FILE>>> blocks (no tool calls). "
                 f"The current time is {runtime.timestamp}."
             ),
         },
