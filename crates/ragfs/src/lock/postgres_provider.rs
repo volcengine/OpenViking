@@ -10,7 +10,7 @@
 //! predicates, not just existing rows. All cooperating writers must use this
 //! provider and the same primary database.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -21,10 +21,8 @@ use serde_json::json;
 
 use super::codec::LockTokenCodec;
 use super::path::validate_normalized_logical_path as validate_path;
-#[cfg(test)]
-use super::provider::acquire_holder_records;
 use super::provider::{
-    descendant_bounds, AcquisitionChange, AtomicAcquisition, AtomicAcquisitionResult, HolderStore,
+    descendant_bounds, AcquisitionChange, AtomicAcquisition, AtomicAcquisitionResult,
     PathLockHandleMode, PathLockProvider,
 };
 use super::scope::{ancestors_within_scope, scope_for_path, validate_tree_scope, LockScope};
@@ -71,11 +69,12 @@ impl Drop for PostgresPool {
 // Bound network establishment and PostgreSQL waits independently of logical lock wait.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const POOL_SIZE: usize = 4;
-const PROTOCOL_MARKER: &str = "ov-pathlock-protocol:3";
+const PROTOCOL_MARKER: &str = "ov-pathlock-protocol:4";
 /// Applied once per pooled connection; every statement inherits these bounds.
 const SESSION_SETTINGS: &str = "SET statement_timeout = '5s'; SET lock_timeout = '1s';
      SET synchronous_commit = on";
 /// Transaction-local variant kept for schema setup helpers and tests.
+#[cfg(test)]
 const SET_TIMEOUTS: &str = "SET LOCAL statement_timeout = '5s'; SET LOCAL lock_timeout = '1s';
      SET LOCAL synchronous_commit = on";
 
@@ -101,6 +100,8 @@ const PROTOCOL_FUNCTIONS: &[(&str, &str, &str)] = &[
 enum PostgresLockMode {
     Exact,
     Tree,
+    AcquireExact,
+    AcquireTree,
     Release,
 }
 
@@ -111,28 +112,46 @@ impl PostgresLockMode {
             PathLockKind::Tree => Self::Tree,
         }
     }
+
+    fn acquire(kind: PathLockKind) -> Self {
+        match kind {
+            PathLockKind::Exact => Self::AcquireExact,
+            PathLockKind::Tree => Self::AcquireTree,
+        }
+    }
 }
 
-/// Build advisory lock entries in the global order every caller must follow:
-/// node locks sorted by path, then point locks sorted by path. Same-path
-/// exclusive requests upgrade shared node locks instead of duplicating them.
+/// Build advisory lock entries: node locks (S/X) sorted by path, then point
+/// locks (s/P) sorted by path. Same-path exclusive requests upgrade shared
+/// entries instead of duplicating them. ov_pathlock_lock_paths re-sorts and
+/// deduplicates by the actual advisory key so hash collisions stay deadlock-free.
 fn build_lock_entries<'a>(
     entries: impl IntoIterator<Item = (&'a str, PostgresLockMode)>,
 ) -> Vec<String> {
     let mut nodes: BTreeMap<String, bool> = BTreeMap::new();
-    let mut points: BTreeSet<String> = BTreeSet::new();
+    let mut points: BTreeMap<String, bool> = BTreeMap::new();
     for (path, mode) in entries {
-        points.insert(path.to_owned());
+        points
+            .entry(path.to_owned())
+            .and_modify(|exclusive| *exclusive = true)
+            .or_insert(true);
         if matches!(mode, PostgresLockMode::Release) {
             continue;
         }
-        if matches!(mode, PostgresLockMode::Tree) {
+        if matches!(mode, PostgresLockMode::Tree | PostgresLockMode::AcquireTree) {
             nodes
                 .entry(path.to_owned())
                 .and_modify(|exclusive| *exclusive = true)
                 .or_insert(true);
         }
+        let ancestor_points = matches!(
+            mode,
+            PostgresLockMode::AcquireExact | PostgresLockMode::AcquireTree
+        );
         for ancestor in ancestors_within_scope(path) {
+            if ancestor_points {
+                points.entry(ancestor.clone()).or_insert(false);
+            }
             nodes.entry(ancestor).or_insert(false);
         }
     }
@@ -140,10 +159,35 @@ fn build_lock_entries<'a>(
     for (path, exclusive) in nodes {
         locks.push(format!("{}{}", if exclusive { 'X' } else { 'S' }, path));
     }
-    for path in points {
-        locks.push(format!("P{path}"));
+    for (path, exclusive) in points {
+        locks.push(format!("{}{}", if exclusive { 'P' } else { 's' }, path));
     }
     locks
+}
+
+// Bound advisory locks per refresh transaction under the default lock budget.
+const REFRESH_LOCK_BUDGET: usize = 48;
+
+fn chunk_refresh_entries(entries: Vec<(usize, String)>) -> Vec<Vec<(usize, String)>> {
+    let mut chunks = Vec::new();
+    let mut current: Vec<(usize, String)> = Vec::new();
+    for entry in entries {
+        current.push(entry);
+        let locks = build_lock_entries(
+            current
+                .iter()
+                .map(|(_, path)| (path.as_str(), PostgresLockMode::Tree)),
+        );
+        if locks.len() > REFRESH_LOCK_BUDGET && current.len() > 1 {
+            let last = current.pop().expect("refresh chunk is nonempty");
+            chunks.push(std::mem::take(&mut current));
+            current.push(last);
+        }
+    }
+    if !current.is_empty() {
+        chunks.push(current);
+    }
+    chunks
 }
 
 const INITIALIZE_SCHEMA: &str = r#"
@@ -206,7 +250,7 @@ RETURNS jsonb
 LANGUAGE plpgsql
 IMMUTABLE STRICT PARALLEL SAFE
 AS $pathlock$
--- ov-pathlock-protocol:3
+-- ov-pathlock-protocol:4
 DECLARE
     v_body text;
     v_owner text;
@@ -264,7 +308,7 @@ RETURNS text
 LANGUAGE plpgsql
 IMMUTABLE STRICT PARALLEL SAFE
 AS $pathlock$
--- ov-pathlock-protocol:3
+-- ov-pathlock-protocol:4
 DECLARE
     v_holders jsonb := p_parsed->'holders';
     v_kind text;
@@ -289,7 +333,7 @@ RETURNS text
 LANGUAGE plpgsql
 IMMUTABLE STRICT PARALLEL SAFE
 AS $pathlock$
--- ov-pathlock-protocol:3
+-- ov-pathlock-protocol:4
 DECLARE
     v_refs text;
 BEGIN
@@ -309,27 +353,41 @@ CREATE OR REPLACE FUNCTION public.ov_pathlock_lock_paths(
 RETURNS void
 LANGUAGE plpgsql
 AS $pathlock$
--- ov-pathlock-protocol:3
+-- ov-pathlock-protocol:4
 DECLARE
     v_entry text;
-    v_path text;
+    v_lock record;
 BEGIN
-    IF p_locks IS NULL THEN
+    IF p_locks IS NULL OR pg_catalog.array_length(p_locks, 1) IS NULL THEN
         RETURN;
     END IF;
     FOREACH v_entry IN ARRAY p_locks LOOP
-        v_path := p_namespace || pg_catalog.chr(31) || pg_catalog.substr(v_entry, 2);
-        IF pg_catalog.left(v_entry, 1) = 'S' THEN
-            PERFORM pg_catalog.pg_advisory_xact_lock_shared(
-                187003453, pg_catalog.hashtext(v_path));
-        ELSIF pg_catalog.left(v_entry, 1) = 'X' THEN
-            PERFORM pg_catalog.pg_advisory_xact_lock(
-                187003453, pg_catalog.hashtext(v_path));
-        ELSIF pg_catalog.left(v_entry, 1) = 'P' THEN
-            PERFORM pg_catalog.pg_advisory_xact_lock(
-                187003454, pg_catalog.hashtext(v_path));
-        ELSE
+        IF pg_catalog.left(v_entry, 1) NOT IN ('S', 'X', 's', 'P') THEN
             RAISE EXCEPTION 'invalid PostgreSQL PathLock lock entry';
+        END IF;
+    END LOOP;
+    -- Sort and deduplicate by the actual advisory key so hash collisions cannot
+    -- invert lock order or trigger a shared-to-exclusive upgrade deadlock.
+    FOR v_lock IN
+        SELECT l.classid, l.objid, pg_catalog.bool_or(l.exclusive) AS exclusive
+          FROM (
+              SELECT CASE
+                         WHEN pg_catalog.left(e.entry, 1) IN ('s', 'P') THEN 187003454
+                         ELSE 187003453
+                     END AS classid,
+                     pg_catalog.hashtext(
+                         p_namespace || pg_catalog.chr(31) || pg_catalog.substr(e.entry, 2)
+                     ) AS objid,
+                     pg_catalog.left(e.entry, 1) IN ('X', 'P') AS exclusive
+                FROM pg_catalog.unnest(p_locks) AS e(entry)
+          ) AS l
+         GROUP BY l.classid, l.objid
+         ORDER BY l.classid, l.objid
+    LOOP
+        IF v_lock.exclusive THEN
+            PERFORM pg_catalog.pg_advisory_xact_lock(v_lock.classid, v_lock.objid);
+        ELSE
+            PERFORM pg_catalog.pg_advisory_xact_lock_shared(v_lock.classid, v_lock.objid);
         END IF;
     END LOOP;
 END;
@@ -348,7 +406,7 @@ CREATE OR REPLACE FUNCTION public.ov_pathlock_acquire(
 RETURNS jsonb
 LANGUAGE plpgsql
 AS $pathlock$
--- ov-pathlock-protocol:3
+-- ov-pathlock-protocol:4
 DECLARE
     v_db_now numeric;
     v_stale numeric;
@@ -372,6 +430,10 @@ DECLARE
     v_acquisitions jsonb := '[]'::jsonb;
     v_stale_removed bigint := 0;
     v_count bigint;
+    v_req_index integer := 0;
+    v_ancestor_kind text;
+    v_ancestor_stale text[];
+    v_stale_ancestors jsonb := '{}'::jsonb;
 BEGIN
     PERFORM public.ov_pathlock_lock_paths(p_namespace, p_locks);
     v_db_now := pg_catalog.floor(EXTRACT(EPOCH FROM pg_catalog.clock_timestamp()) * 1000000000);
@@ -411,6 +473,8 @@ BEGIN
     END IF;
 
     FOR v_req IN SELECT elem FROM pg_catalog.jsonb_array_elements(p_requests) AS t(elem) LOOP
+        v_req_index := v_req_index + 1;
+        v_ancestor_stale := '{}';
         v_path := v_req->>'path';
         v_kind := v_req->>'kind';
         SELECT token INTO v_token_text
@@ -440,15 +504,21 @@ BEGIN
              ORDER BY a.ord
         LOOP
             v_parsed := public.ov_pathlock_parse(v_row.token);
-            IF v_parsed->>'owner' <> p_owner
-               AND public.ov_pathlock_live_kind(v_parsed, v_stale) = 'T' THEN
-                RETURN pg_catalog.jsonb_build_object(
-                    'status', 'conflict',
-                    'lock_path', v_row.path,
-                    'owner', v_parsed->>'owner',
-                    'kind', v_parsed->>'type');
+            v_ancestor_kind := public.ov_pathlock_live_kind(v_parsed, v_stale);
+            IF v_parsed->>'owner' <> p_owner THEN
+                IF v_ancestor_kind IS NULL THEN
+                    v_ancestor_stale := pg_catalog.array_append(v_ancestor_stale, v_row.path);
+                ELSIF v_ancestor_kind = 'T' THEN
+                    RETURN pg_catalog.jsonb_build_object(
+                        'status', 'conflict',
+                        'lock_path', v_row.path,
+                        'owner', v_parsed->>'owner',
+                        'kind', v_parsed->>'type');
+                END IF;
             END IF;
         END LOOP;
+        v_stale_ancestors := v_stale_ancestors || pg_catalog.jsonb_build_object(
+            v_req_index::text, pg_catalog.to_jsonb(v_ancestor_stale));
         IF v_kind = 'T' THEN
             IF v_path = '/' THEN
                 v_lower := '/';
@@ -480,7 +550,9 @@ BEGIN
         END IF;
     END LOOP;
 
+    v_req_index := 0;
     FOR v_req IN SELECT elem FROM pg_catalog.jsonb_array_elements(p_requests) AS t(elem) LOOP
+        v_req_index := v_req_index + 1;
         v_path := v_req->>'path';
         v_kind := v_req->>'kind';
         IF v_kind = 'T' THEN
@@ -515,22 +587,22 @@ BEGIN
             GET DIAGNOSTICS v_count = ROW_COUNT;
             v_stale_removed := v_stale_removed + v_count;
         END IF;
-        FOR v_row IN
-            SELECT a.ancestor
-              FROM pg_catalog.jsonb_array_elements_text(v_req->'ancestors')
-                   WITH ORDINALITY AS a(ancestor, ord)
-             ORDER BY a.ord
-        LOOP
-            DELETE FROM public.ov_pathlock_tokens AS t
-             WHERE md5(t.namespace) = md5(p_namespace)
-               AND t.namespace = p_namespace
-               AND md5(t.path) = md5(v_row.ancestor)
-               AND t.path = v_row.ancestor
-               AND t.owner <> p_owner
-               AND t.time_ns < v_stale_text;
-            GET DIAGNOSTICS v_count = ROW_COUNT;
-            v_stale_removed := v_stale_removed + v_count;
-        END LOOP;
+        IF pg_catalog.jsonb_array_length(v_stale_ancestors->(v_req_index::text)) > 0 THEN
+            FOR v_row IN
+                SELECT pg_catalog.jsonb_array_elements_text(
+                    v_stale_ancestors->(v_req_index::text)) AS path
+            LOOP
+                DELETE FROM public.ov_pathlock_tokens AS t
+                 WHERE md5(t.namespace) = md5(p_namespace)
+                   AND t.namespace = p_namespace
+                   AND md5(t.path) = md5(v_row.path)
+                   AND t.path = v_row.path
+                   AND t.owner <> p_owner
+                   AND t.time_ns < v_stale_text;
+                GET DIAGNOSTICS v_count = ROW_COUNT;
+                v_stale_removed := v_stale_removed + v_count;
+            END LOOP;
+        END IF;
         v_previous_text := NULL;
         SELECT token INTO v_previous_text
           FROM public.ov_pathlock_tokens AS t
@@ -610,7 +682,7 @@ CREATE OR REPLACE FUNCTION public.ov_pathlock_mutate(
 RETURNS jsonb
 LANGUAGE plpgsql
 AS $pathlock$
--- ov-pathlock-protocol:3
+-- ov-pathlock-protocol:4
 DECLARE
     v_db_now numeric;
     v_stale numeric;
@@ -964,7 +1036,7 @@ fn db_error(error: postgres::Error) -> PathLockError {
     // Do not expose server messages: they can contain SQL parameters or credentials.
     if error
         .code()
-        .is_some_and(|code| matches!(code.code(), "55P03" | "57014" | "40P01" | "40001"))
+        .is_some_and(|code| matches!(code.code(), "55P03" | "57014" | "40P01" | "40001" | "53200"))
     {
         PathLockError::Busy {
             lock_path: "postgres".into(),
@@ -1049,36 +1121,11 @@ fn normalize_token_time(value: &mut LockToken, previous: Option<&LockToken>, db_
 struct TxStore<'a, 'b> {
     tx: &'a mut Transaction<'b>,
     namespace: &'a str,
-    // The namespace gate protects both existing and absent paths. Keep this
-    // cache inside the transaction, and synchronize it after successful writes.
-    reads: HashMap<String, Option<LockToken>>,
-    #[cfg(test)]
-    read_queries: usize,
 }
 
 impl TxStore<'_, '_> {
-    fn delete(&mut self, path: &str) -> PathLockResult<bool> {
-        let count = self
-            .tx
-            .execute(
-                "DELETE FROM public.ov_pathlock_tokens
-                 WHERE md5(namespace)=md5($1) AND namespace=$1
-                 AND md5(path)=md5($2) AND path=$2",
-                &[&self.namespace, &path],
-            )
-            .map_err(db_error)?;
-        self.reads.insert(path.into(), None);
-        Ok(count == 1)
-    }
-}
-
-impl HolderStore for TxStore<'_, '_> {
     fn get(&mut self, path: &str) -> PathLockResult<Option<LockToken>> {
-        if let Some(value) = self.reads.get(path) {
-            return Ok(value.clone());
-        }
-        let value = self
-            .tx
+        self.tx
             .query_opt(
                 "SELECT token FROM public.ov_pathlock_tokens
                  WHERE md5(namespace)=md5($1) AND namespace=$1
@@ -1088,18 +1135,13 @@ impl HolderStore for TxStore<'_, '_> {
             .map_err(db_error)?
             .as_ref()
             .map(token)
-            .transpose()?;
-        #[cfg(test)]
-        {
-            self.read_queries += 1;
-        }
-        self.reads.insert(path.into(), value.clone());
-        Ok(value)
+            .transpose()
     }
 
     fn put(&mut self, path: &str, value: &LockToken) -> PathLockResult<()> {
-        // Every caller holds the namespace gate. A non-unique hash index allows
-        // colliding paths to coexist; never use a hash as an ON CONFLICT identity.
+        // Every caller holds the relevant path locks. A non-unique hash index
+        // allows colliding paths to coexist; never use a hash as an ON CONFLICT
+        // identity.
         let updated = self
             .tx
             .execute(
@@ -1130,95 +1172,20 @@ impl HolderStore for TxStore<'_, '_> {
                 )
                 .map_err(db_error)?;
         }
-        self.reads.insert(path.into(), Some(value.clone()));
         Ok(())
     }
 
-    fn remove_stale(
-        &mut self,
-        path: &str,
-        subtree: bool,
-        owner: &str,
-        stale: u128,
-    ) -> PathLockResult<usize> {
-        if !subtree {
-            let count = self
-                .tx
-                .execute(
-                    "DELETE FROM public.ov_pathlock_tokens
-                     WHERE md5(namespace)=md5($1) AND namespace=$1
-                     AND md5(path)=md5($2) AND path=$2 AND owner<>$3 AND time_ns<$4",
-                    &[&self.namespace, &path, &owner, &timestamp(stale)],
-                )
-                .map_err(db_error)?;
-            if count > 0 {
-                self.reads.insert(path.into(), None);
-            }
-            return Ok(count as usize);
-        }
-        let (lower, upper) = descendant_bounds(path);
+    fn delete(&mut self, path: &str) -> PathLockResult<bool> {
         let count = self
             .tx
             .execute(
                 "DELETE FROM public.ov_pathlock_tokens
-             WHERE md5(namespace)=md5($1) AND namespace=$1 AND owner<>$2
-             AND time_ns<$3 AND (
-                 (md5(path)=md5($4) AND path=$4) OR
-                 ($5 AND public.path_prefix_2048(path)>=public.path_prefix_2048($6)
-                     AND public.path_prefix_2048(path)<=public.path_prefix_2048($7)
-                     AND path>=$6 AND path<$7 AND path<>$4))",
-                &[
-                    &self.namespace,
-                    &owner,
-                    &timestamp(stale),
-                    &path,
-                    &subtree,
-                    &lower,
-                    &upper,
-                ],
+                 WHERE md5(namespace)=md5($1) AND namespace=$1
+                 AND md5(path)=md5($2) AND path=$2",
+                &[&self.namespace, &path],
             )
             .map_err(db_error)?;
-        if count > 0 {
-            // Some rows survive the owner/expiry predicate. Re-read affected
-            // entries rather than treating the entire subtree as absent.
-            self.reads.retain(|cached, _| {
-                cached != path
-                    && !(cached.as_str() >= lower.as_str() && cached.as_str() < upper.as_str())
-            });
-        }
-        // A no-op cleanup must retain shared-ancestor and negative reads.
-        Ok(count as usize)
-    }
-
-    fn live_descendant(
-        &mut self,
-        root: &str,
-        owner: &str,
-        stale: u128,
-    ) -> PathLockResult<Option<(String, LockToken)>> {
-        let (lower, upper) = descendant_bounds(root);
-        // Prefix truncation can make both bounds equal. The coarse upper
-        // comparison must be inclusive; full C-collated paths resolve ties.
-        self.tx
-            .query_opt(
-                "SELECT path,token FROM public.ov_pathlock_tokens
-             WHERE md5(namespace)=md5($1) AND namespace=$1
-             AND public.path_prefix_2048(path)>=public.path_prefix_2048($2)
-             AND public.path_prefix_2048(path)<=public.path_prefix_2048($3)
-             AND path>=$2 AND path<$3 AND path<>$4
-             AND owner<>$5 AND time_ns>=$6 LIMIT 1",
-                &[
-                    &self.namespace,
-                    &lower,
-                    &upper,
-                    &root,
-                    &owner,
-                    &timestamp(stale),
-                ],
-            )
-            .map_err(db_error)?
-            .map(|row| Ok((row.get("path"), token(&row)?)))
-            .transpose()
+        Ok(count == 1)
     }
 }
 
@@ -1458,9 +1425,6 @@ impl PostgresPathLockProvider {
                 let result = operation(&mut TxStore {
                     tx: &mut tx,
                     namespace: &scoped_namespace,
-                    reads: HashMap::new(),
-                    #[cfg(test)]
-                    read_queries: 0,
                 });
                 match result {
                     Ok(value) => {
@@ -1622,7 +1586,7 @@ impl PathLockProvider for PostgresPathLockProvider {
             validate_tree_scope("postgres", &request.path, request.kind)?;
             lock_entries.push((
                 request.path.clone(),
-                PostgresLockMode::from_kind(request.kind),
+                PostgresLockMode::acquire(request.kind),
             ));
             let current = scope_for_path(&request.path);
             if let Some(existing) = &scope {
@@ -1735,28 +1699,30 @@ impl PathLockProvider for PostgresPathLockProvider {
         let now = timestamp(now);
         let stale = timestamp(stale);
         for (namespace, entries) in groups {
-            let group_paths: Vec<String> = entries.iter().map(|(_, path)| path.clone()).collect();
-            let indices: Vec<usize> = entries.iter().map(|(index, _)| *index).collect();
-            match self
-                .mutate_paths(
-                    namespace,
-                    group_paths,
-                    owner.to_owned(),
-                    holder.to_owned(),
-                    now.clone(),
-                    stale.clone(),
-                    false,
-                )
-                .await
-            {
-                Ok(changed) => {
-                    for (index, value) in indices.into_iter().zip(changed.into_iter()) {
-                        results[index] = Some(Ok(value));
+            for chunk in chunk_refresh_entries(entries) {
+                let group_paths: Vec<String> = chunk.iter().map(|(_, path)| path.clone()).collect();
+                let indices: Vec<usize> = chunk.iter().map(|(index, _)| *index).collect();
+                match self
+                    .mutate_paths(
+                        namespace.clone(),
+                        group_paths,
+                        owner.to_owned(),
+                        holder.to_owned(),
+                        now.clone(),
+                        stale.clone(),
+                        false,
+                    )
+                    .await
+                {
+                    Ok(changed) => {
+                        for (index, value) in indices.into_iter().zip(changed.into_iter()) {
+                            results[index] = Some(Ok(value));
+                        }
                     }
-                }
-                Err(error) => {
-                    for index in indices {
-                        results[index] = Some(Err(map_refresh_error(&error)));
+                    Err(error) => {
+                        for index in indices {
+                            results[index] = Some(Err(map_refresh_error(&error)));
+                        }
                     }
                 }
             }
@@ -2030,11 +1996,59 @@ mod lock_entry_tests {
                 "P/local/acct-a/user/u1/memories",
             ]
         );
+        assert_eq!(
+            build_lock_entries([("/local/acct-a/user/u1", PostgresLockMode::AcquireTree)]),
+            [
+                "S/local/acct-a",
+                "S/local/acct-a/user",
+                "X/local/acct-a/user/u1",
+                "s/local/acct-a",
+                "s/local/acct-a/user",
+                "P/local/acct-a/user/u1",
+            ]
+        );
+        assert_eq!(
+            build_lock_entries([(
+                "/local/acct-a/user/u1/memories/a.md",
+                PostgresLockMode::AcquireExact,
+            )]),
+            [
+                "S/local/acct-a",
+                "S/local/acct-a/user",
+                "S/local/acct-a/user/u1",
+                "S/local/acct-a/user/u1/memories",
+                "s/local/acct-a",
+                "s/local/acct-a/user",
+                "s/local/acct-a/user/u1",
+                "s/local/acct-a/user/u1/memories",
+                "P/local/acct-a/user/u1/memories/a.md",
+            ]
+        );
+    }
+
+    #[test]
+    fn refresh_chunks_respect_lock_budget_and_order() {
+        let entries: Vec<(usize, String)> = (0..40)
+            .map(|index| (index, format!("/local/acct-a/user/u1/file-{index:02}.md")))
+            .collect();
+        let chunks = chunk_refresh_entries(entries);
+        assert!(chunks.len() > 1);
+        assert!(chunks.iter().all(|chunk| {
+            build_lock_entries(
+                chunk
+                    .iter()
+                    .map(|(_, path)| (path.as_str(), PostgresLockMode::Tree)),
+            )
+            .len()
+                <= REFRESH_LOCK_BUDGET
+        }));
+        let flat: Vec<usize> = chunks.iter().flatten().map(|(index, _)| *index).collect();
+        assert_eq!(flat, (0..40).collect::<Vec<_>>());
     }
 }
 
 #[cfg(test)]
-mod cache_tests {
+mod tx_tests {
     use super::*;
 
     async fn provider(namespace: &str) -> PostgresPathLockProvider {
@@ -2052,91 +2066,7 @@ mod cache_tests {
 
     #[tokio::test]
     #[ignore = "requires OV_TEST_PG_DSN"]
-    async fn cached_reads_observe_insert_update_delete_and_return_independent_snapshots() {
-        let p = provider(&format!("cache-test-{}", uuid::Uuid::new_v4())).await;
-        p.run(|store| {
-            assert!(store.get("/a")?.is_none());
-            assert!(store.get("/a")?.is_none());
-            assert_eq!(store.read_queries, 1, "negative reads issue one SELECT");
-            let original = value("owner", 100);
-            store.put("/a", &original)?;
-            let mut snapshot = store.get("/a")?.unwrap();
-            snapshot.owner_id = "changed-locally".into();
-            assert_eq!(store.get("/a")?, Some(original));
-            let replacement = value("new-owner", 200);
-            store.put("/a", &replacement)?;
-            assert_eq!(store.get("/a")?, Some(replacement.clone()));
-            let persisted = store
-                .tx
-                .query_one(
-                    "SELECT token FROM public.ov_pathlock_tokens WHERE namespace=$1 AND path='/a'",
-                    &[&store.namespace],
-                )
-                .map_err(db_error)?;
-            assert_eq!(token(&persisted)?, replacement);
-            assert!(store.delete("/a")?);
-            assert!(store.get("/a")?.is_none());
-            assert!(!store.delete("/a")?);
-            assert_eq!(store.read_queries, 1);
-            Ok(())
-        })
-        .await
-        .unwrap();
-        assert!(p.read_token("/a").await.unwrap().is_none());
-    }
-
-    #[tokio::test]
-    #[ignore = "requires OV_TEST_PG_DSN"]
-    async fn stale_cleanup_invalidates_only_affected_paths_and_preserves_survivors() {
-        let p = provider(&format!("cache-test-{}", uuid::Uuid::new_v4())).await;
-        p.run(|store| {
-            for (path, owner, time) in [
-                ("/a", "other", 10),
-                ("/a/stale", "other", 10),
-                ("/a/live", "other", 200),
-                ("/a/owned", "owner", 10),
-                ("/ab", "other", 10),
-                ("/outside", "other", 10),
-            ] {
-                store.put(path, &value(owner, time))?;
-            }
-            assert!(store.get("/a/missing")?.is_none());
-            let reads = store.read_queries;
-            assert_eq!(store.remove_stale("/a/live", false, "owner", 100)?, 0);
-            assert_eq!(store.remove_stale("/a/missing", false, "owner", 100)?, 0);
-            assert!(store.get("/a/live")?.is_some());
-            assert!(store.get("/a/missing")?.is_none());
-            assert_eq!(store.read_queries, reads, "no-op cleanup preserves reads");
-            assert_eq!(store.remove_stale("/outside", false, "owner", 100)?, 1);
-            assert!(store.get("/outside")?.is_none());
-            assert_eq!(store.remove_stale("/a", true, "owner", 100)?, 2);
-            assert!(store.get("/a")?.is_none());
-            assert!(store.get("/a/stale")?.is_none());
-            assert_eq!(store.get("/a/live")?, Some(value("other", 200)));
-            assert_eq!(store.get("/a/owned")?, Some(value("owner", 10)));
-            let reads = store.read_queries;
-            assert!(store.get("/ab")?.is_some());
-            assert!(store.get("/outside")?.is_none());
-            assert_eq!(store.read_queries, reads, "prefix sibling stays cached");
-            // Root bounds also cover every descendant, including Unicode.
-            store.put("/中文/stale", &value("other", 10))?;
-            assert_eq!(store.remove_stale("/", true, "owner", 100)?, 2);
-            assert!(store.get("/ab")?.is_none());
-            assert!(store.get("/中文/stale")?.is_none());
-            assert!(store.get("/a/live")?.is_some());
-            assert!(store.get("/a/owned")?.is_some());
-            for path in ["/a/live", "/a/owned"] {
-                store.delete(path)?;
-            }
-            Ok(())
-        })
-        .await
-        .unwrap();
-    }
-
-    #[tokio::test]
-    #[ignore = "requires OV_TEST_PG_DSN"]
-    async fn cache_does_not_cross_transactions_or_hide_other_provider_updates() {
+    async fn transactions_observe_other_provider_updates() {
         let ns = format!("cache-test-{}", uuid::Uuid::new_v4());
         let first = provider(&ns).await;
         let second = provider(&ns).await;
@@ -2162,7 +2092,7 @@ mod cache_tests {
 
     #[tokio::test]
     #[ignore = "requires OV_TEST_PG_DSN"]
-    async fn rollback_discards_cached_insert_update_and_delete() {
+    async fn rollback_discards_insert_update_and_delete() {
         let p = provider(&format!("cache-test-{}", uuid::Uuid::new_v4())).await;
         p.try_create_token("/existing", &value("owner", 100))
             .await
@@ -2203,45 +2133,6 @@ mod cache_tests {
         p.compare_and_remove_token("/deleted", &deleted)
             .await
             .unwrap();
-    }
-
-    #[tokio::test]
-    #[ignore = "requires OV_TEST_PG_DSN"]
-    async fn batch_reads_shared_ancestors_once_and_preserves_holders_on_upgrade() {
-        let p = provider(&format!("cache-test-{}", uuid::Uuid::new_v4())).await;
-        p.run(|store| {
-            let paths = [
-                "/local/account/resources/a/b/c/d/src.md",
-                "/local/account/resources/a/b/c/d/dst.md",
-            ];
-            let requests: Vec<_> = paths
-                .iter()
-                .map(|path| PathLockRequest {
-                    path: (*path).into(),
-                    kind: PathLockKind::Exact,
-                })
-                .collect();
-            let result = acquire_holder_records(store, &requests, "owner", "first", 100, 0, None)?;
-            assert_eq!(result.acquisitions.len(), 2);
-            assert_eq!(store.read_queries, 10, "one SELECT per distinct path");
-            let upgrade = PathLockRequest {
-                path: paths[0].into(),
-                kind: PathLockKind::Tree,
-            };
-            acquire_holder_records(store, &[upgrade], "owner", "second", 200, 0, None)?;
-            let current = store.get(paths[0])?.unwrap();
-            assert_eq!(current.lock_type, PathLockKind::Tree);
-            assert_eq!(current.holders.len(), 2);
-            assert!(current.holders.iter().any(|h| h.id == "first"));
-            assert!(current.holders.iter().any(|h| h.id == "second"));
-            assert_eq!(store.read_queries, 10);
-            for path in paths {
-                store.delete(path)?;
-            }
-            Ok(())
-        })
-        .await
-        .unwrap();
     }
 }
 
