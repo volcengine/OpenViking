@@ -588,11 +588,13 @@ class Session:
         if not await self._load_meta(require_pending_tokens=True):
             await self.load()
 
-    async def _reload(self) -> Optional[str]:
-        """Restore live state from storage and return the original JSONL for rewriting.
+    async def _reload(self, *, reload_meta: bool = True) -> Optional[bytes]:
+        """Restore live state from storage and return the original JSONL bytes.
 
         Mutations call this under the Session and live-file locks, regardless
         of whether this instance was previously loaded by another request.
+        Callers that already loaded fresh metadata under the same lock can set
+        ``reload_meta=False`` to avoid a redundant metadata read.
         """
         self._loaded = False
         try:
@@ -603,14 +605,20 @@ class Session:
             if not _is_storage_not_found(exc):
                 raise
             content = None
-        self._messages = (
-            await asyncio.to_thread(self._parse_live_messages, content) if content else []
-        )
-        self._loaded_messages_bytes = len((content or "").encode("utf-8"))
-        await self._load_meta()
+        if content is None:
+            content_bytes: Optional[bytes] = None
+            messages: List[Message] = []
+        else:
+            content_bytes, messages = await asyncio.to_thread(
+                self._encode_and_parse_live_messages, content
+            )
+        self._messages = messages
+        self._loaded_messages_bytes = len(content_bytes) if content_bytes is not None else 0
+        if reload_meta:
+            await self._load_meta()
         self._meta.message_count = len(self._messages)
         self._meta.live_messages_bytes = self._loaded_messages_bytes
-        return content
+        return content_bytes
 
     async def _load_meta(self, *, require_pending_tokens: bool = False) -> bool:
         """Restore persisted metadata, including supported pre-meta sessions."""
@@ -959,6 +967,16 @@ class Session:
             return False
         return getattr(viking_fs, "_encryptor", None) is None
 
+    def _append_is_read_modify_write(self) -> bool:
+        """Return whether backend append rewrites the whole object."""
+        viking_fs = self._viking_fs
+        if viking_fs is None:
+            return False
+        value = getattr(viking_fs, "append_is_read_modify_write", False)
+        if callable(value):
+            value = value()
+        return bool(value)
+
     def _can_increment_append_meta(self) -> bool:
         """Return whether pending_tokens can be updated without reading history."""
         if int(self._meta.keep_recent_count or 0) > 0:
@@ -1050,12 +1068,13 @@ class Session:
         lease: Dict[str, Any],
         *,
         native_append: bool,
+        reload_meta: bool = True,
     ) -> None:
         """Authoritative reload path for encrypted or non-incremental appends."""
-        content = await self._reload()
+        content_bytes = await self._reload(reload_meta=reload_meta)
         await self._apply_appended_messages_to_state(messages)
         batch_bytes = await asyncio.to_thread(self._serialize_messages_jsonl, messages)
-        if native_append and content is not None:
+        if native_append and content_bytes is not None:
             await self._viking_fs.append_file_bytes(
                 f"{self._session_uri}/messages.jsonl",
                 batch_bytes,
@@ -1063,12 +1082,10 @@ class Session:
                 lease_ref=lease,
                 auto_pathlock=False,
             )
-            self._meta.live_messages_bytes = len(content.encode("utf-8")) + len(batch_bytes)
+            self._meta.live_messages_bytes = len(content_bytes) + len(batch_bytes)
         else:
             persisted_content = await asyncio.to_thread(
-                self._serialize_messages_jsonl,
-                messages,
-                content or "",
+                self._join_reloaded_jsonl_bytes, content_bytes, batch_bytes
             )
             await self._viking_fs.write_file(
                 f"{self._session_uri}/messages.jsonl",
@@ -1103,26 +1120,34 @@ class Session:
             native_append = self._supports_native_append()
             if native_append:
                 meta_ready = await self._load_meta(require_pending_tokens=True)
-                file_size = await self._live_messages_size()
                 expected_size = self._meta.live_messages_bytes
                 loaded_matches = (
                     self._loaded
                     and self._loaded_messages_bytes == expected_size
                     and len(self._messages) == int(self._meta.message_count or 0)
                 )
-                fast_path = (
+                can_probe_fast_path = (
                     meta_ready
                     and expected_size is not None
-                    and file_size is not None
-                    and file_size == expected_size
                     and self._can_increment_append_meta()
                     and (not self._loaded or loaded_matches)
+                )
+                file_size = (
+                    await self._live_messages_size() if can_probe_fast_path else None
+                )
+                fast_path = (
+                    can_probe_fast_path
+                    and file_size is not None
+                    and file_size == expected_size
                 )
                 if fast_path:
                     await self._append_messages_fast(messages, lease)
                 else:
                     await self._append_messages_with_reload(
-                        messages, lease, native_append=True
+                        messages,
+                        lease,
+                        native_append=not self._append_is_read_modify_write(),
+                        reload_meta=False,
                     )
             else:
                 await self._append_messages_with_reload(messages, lease, native_append=False)
@@ -3429,6 +3454,8 @@ class Session:
     async def get_context_for_search(self, query: str, max_messages: int = 20) -> Dict[str, Any]:
         """Get session context for intent analysis."""
         del query  # Current query no longer affects historical archive selection.
+        if self._viking_fs is not None and not self._loaded:
+            await self.load()
 
         context = await self._collect_session_context_components()
         current_messages = context["messages"]
@@ -3722,6 +3749,15 @@ class Session:
             ctx=self.ctx,
         )
         return await asyncio.to_thread(self._parse_live_messages, content) if content else []
+
+    def _encode_and_parse_live_messages(self, content: str) -> tuple[bytes, List[Message]]:
+        return content.encode("utf-8"), self._parse_live_messages(content)
+
+    @staticmethod
+    def _join_reloaded_jsonl_bytes(
+        content_bytes: Optional[bytes], batch_bytes: bytes
+    ) -> bytes:
+        return (content_bytes or b"") + batch_bytes
 
     @staticmethod
     def _serialize_messages_jsonl(messages: List[Message], prefix: str = "") -> bytes:

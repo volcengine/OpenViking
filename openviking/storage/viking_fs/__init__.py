@@ -182,6 +182,27 @@ class VikingFS(
         """Return whether the underlying binding stack encrypts file contents."""
         return self._encryptor is not None
 
+    @property
+    def append_is_read_modify_write(self) -> bool:
+        """Return whether the mounted backend implements append as full-object RMW."""
+        cached = getattr(self, "_append_is_read_modify_write_cache", None)
+        if cached is not None:
+            return cached
+        result = False
+        mounts = getattr(self.agfs, "mounts", None)
+        if callable(mounts):
+            try:
+                mounted_filesystems = mounts()
+            except Exception:
+                mounted_filesystems = None
+            if mounted_filesystems:
+                result = any(
+                    isinstance(item, dict) and item.get("fstype") == "s3fs"
+                    for item in mounted_filesystems
+                )
+        self._append_is_read_modify_write_cache = result
+        return result
+
     def set_vlm_resolver(self, resolver: "VLMResolver") -> None:
         """Set the VLM resolver supplied by the owning service."""
         self._vlm_resolver = resolver

@@ -222,10 +222,19 @@ class TestAddMessage:
         write_spy = AsyncMock(wraps=fs.write_file)
         monkeypatch.setattr(fs, "append_file_bytes", append_spy)
         monkeypatch.setattr(fs, "write_file", write_spy)
+        serialized_prefixes = []
+        original_serialize = Session._serialize_messages_jsonl
+
+        def serialize_spy(messages, prefix=""):
+            serialized_prefixes.append(prefix)
+            return original_serialize(messages, prefix)
+
+        monkeypatch.setattr(session, "_serialize_messages_jsonl", serialize_spy)
 
         await session.add_message_async("assistant", [TextPart("second")])
 
         assert append_spy.await_count == 0
+        assert serialized_prefixes == [""]
         write_uris = [
             call.args[0] if call.args else call.kwargs["uri"]
             for call in write_spy.await_args_list
@@ -260,3 +269,106 @@ class TestAddMessage:
         assert [m.content for m in unloaded.messages] == ["history"]
         expected_pending = sum(int(m.estimated_tokens or 0) for m in unloaded.messages)
         assert unloaded.meta.pending_tokens == expected_pending
+
+    async def test_unloaded_session_fast_path_loads_history_for_search_context(
+        self, session, client
+    ):
+        await session.add_message_async("user", [TextPart("history")])
+        unloaded = client(session_id=session.session_id)
+        await unloaded.add_message_async("user", [TextPart("tail")])
+
+        assert unloaded._loaded is False
+        result = await unloaded.get_context_for_search("query", max_messages=10)
+
+        assert [m.content for m in result["current_messages"]] == ["history", "tail"]
+        assert unloaded._loaded is True
+
+    async def test_plaintext_non_incremental_fallback_avoids_extra_reads(
+        self, session, client, monkeypatch
+    ):
+        await session.add_message_async("user", [TextPart("first")])
+        session.meta.keep_recent_count = 5
+        await session._save_meta()
+        unloaded = client(session_id=session.session_id)
+        fs = session._viking_fs
+        stat_spy = AsyncMock(wraps=fs.stat_raw)
+        read_spy = AsyncMock(wraps=fs.read_file)
+        append_spy = AsyncMock(wraps=fs.append_file_bytes)
+        write_spy = AsyncMock(wraps=fs.write_file)
+        monkeypatch.setattr(fs, "stat_raw", stat_spy)
+        monkeypatch.setattr(fs, "read_file", read_spy)
+        monkeypatch.setattr(fs, "append_file_bytes", append_spy)
+        monkeypatch.setattr(fs, "write_file", write_spy)
+
+        await unloaded.add_message_async("user", [TextPart("second")])
+
+        assert stat_spy.await_count == 0
+        message_reads = [c for c in read_spy.await_args_list if "messages.jsonl" in str(c)]
+        meta_reads = [c for c in read_spy.await_args_list if ".meta.json" in str(c)]
+        assert len(message_reads) == 1
+        assert len(meta_reads) == 1
+        assert append_spy.await_count == 1
+        write_uris = [
+            call.args[0] if call.args else call.kwargs["uri"]
+            for call in write_spy.await_args_list
+        ]
+        assert not any(uri.endswith("/messages.jsonl") for uri in write_uris)
+
+    async def test_rmw_append_fallback_rewrites_once_without_duplicate_append_read(
+        self, session, client, monkeypatch
+    ):
+        await session.add_message_async("user", [TextPart("first")])
+        session.meta.keep_recent_count = 5
+        await session._save_meta()
+        unloaded = client(session_id=session.session_id)
+        fs = session._viking_fs
+        monkeypatch.setattr(
+            type(fs),
+            "append_is_read_modify_write",
+            property(lambda _self: True),
+        )
+        stat_spy = AsyncMock(wraps=fs.stat_raw)
+        read_spy = AsyncMock(wraps=fs.read_file)
+        append_spy = AsyncMock(wraps=fs.append_file_bytes)
+        write_spy = AsyncMock(wraps=fs.write_file)
+        monkeypatch.setattr(fs, "stat_raw", stat_spy)
+        monkeypatch.setattr(fs, "read_file", read_spy)
+        monkeypatch.setattr(fs, "append_file_bytes", append_spy)
+        monkeypatch.setattr(fs, "write_file", write_spy)
+
+        await unloaded.add_message_async("user", [TextPart("second")])
+
+        assert stat_spy.await_count == 0
+        assert len([c for c in read_spy.await_args_list if "messages.jsonl" in str(c)]) == 1
+        assert len([c for c in read_spy.await_args_list if ".meta.json" in str(c)]) == 1
+        assert append_spy.await_count == 0
+        message_writes = [
+            c for c in write_spy.await_args_list if "messages.jsonl" in str(c)
+        ]
+        assert len(message_writes) == 1
+        fresh = client(session_id=session.session_id)
+        await fresh.load()
+        assert [m.content for m in fresh.messages] == ["first", "second"]
+
+    async def test_add_message_missing_messages_file_serializes_batch_once(
+        self, session, client, monkeypatch
+    ):
+        await session.add_message_async("user", [TextPart("first")])
+        fs = session._viking_fs
+        await fs.rm(f"{session.uri}/messages.jsonl", ctx=session.ctx)
+        fresh = client(session_id=session.session_id)
+        serialized_prefixes = []
+        original_serialize = Session._serialize_messages_jsonl
+
+        def serialize_spy(messages, prefix=""):
+            serialized_prefixes.append(prefix)
+            return original_serialize(messages, prefix)
+
+        monkeypatch.setattr(fresh, "_serialize_messages_jsonl", serialize_spy)
+
+        await fresh.add_message_async("user", [TextPart("second")])
+
+        assert serialized_prefixes == [""]
+        reloaded = client(session_id=session.session_id)
+        await reloaded.load()
+        assert [m.content for m in reloaded.messages] == ["second"]

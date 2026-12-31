@@ -905,12 +905,12 @@ async def test_write_responses_return_pending_tokens_for_commit_policy(
         )
     )
     # Zeroed pending_tokens with a matching file size must force the reload path
-    # so counters are rebuilt from all persisted messages. The fast-path probe
-    # reads metadata once, then reload reads metadata and messages again.
+    # so counters are rebuilt from all persisted messages without re-reading the
+    # metadata that was just loaded for the fast-path check.
     assert after_batch == expected_batch_tokens
     assert after_batch > after_add
     assert reads.count("messages.jsonl") == 1
-    assert reads.count(".meta.json") == 2
+    assert reads.count(".meta.json") == 1
 
     # The write-returned value must match what get_session would have reported,
     # which is exactly the extra round trip this field removes.
