@@ -2,7 +2,7 @@
 
 For a normal installation, use the Windows one-line command in the shared
 [installation guide](../install.md). For offline packages and release validation,
-see [Windows package maintenance](windows-preview.md). The instructions below
+see [Windows package maintenance](windows-package.md). The instructions below
 are for developers running a source checkout.
 
 This is a source-only preview for a trusted, single-user Windows 10/11 x64
@@ -26,7 +26,7 @@ node scripts/install-lark-cli.mjs
 npm run check:pi
 $env:HOME = $env:USERPROFILE
 $env:PM2_HOME = Join-Path $env:USERPROFILE '.ov-superagent\pm2'
-$env:OV_SUPERAGENT_CONFIG = Join-Path $env:USERPROFILE '.ov-superagent\windows-preview.json'
+$env:OV_SUPERAGENT_CONFIG = Join-Path $env:USERPROFILE '.ov-superagent\windows-source.json'
 ```
 
 Create that manifest using [config.example.json](../config.example.json), keeping

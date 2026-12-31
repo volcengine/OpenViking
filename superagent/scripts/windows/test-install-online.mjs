@@ -13,14 +13,14 @@ const shell = process.env.POWERSHELL_EXE || 'pwsh';
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'superagent-online-test-'));
 const quote = value => `'${value.replaceAll("'", "''")}'`;
 // Match the published HTTP entry: UTF-8 without BOM (offline .ps1 keeps BOM).
-const installer = fs.readFileSync(fileURLToPath(new URL('install-preview.ps1', import.meta.url)), 'utf8').replace(/^\uFEFF/, '');
+const installer = fs.readFileSync(fileURLToPath(new URL('install-windows.ps1', import.meta.url)), 'utf8').replace(/^\uFEFF/, '');
 const bootstrap = fs.readFileSync(fileURLToPath(new URL('bootstrap.ps1', import.meta.url)), 'utf8');
-const version = '0.4.0-windows-preview-online';
+const version = '0.4.0-windows-online';
 const name = `superagent-${version}-win32-x64.zip`;
 const root = path.join(work, 'fixture');
 fs.mkdirSync(root);
-fs.writeFileSync(path.join(root, 'windows-preview.json'), JSON.stringify({ version, platform: 'win32-x64', channel: 'windows-preview' }));
-fs.writeFileSync(path.join(root, 'superagent-preview.ps1'), 'param($Action)\n');
+fs.writeFileSync(path.join(root, 'release.json'), JSON.stringify({ version, platform: 'win32-x64' }));
+fs.writeFileSync(path.join(root, 'superagent.ps1'), 'param($Action)\n');
 fs.mkdirSync(path.join(root, 'runtime'));
 fs.writeFileSync(path.join(root, 'runtime/node.exe'), '');
 function run(code, env = {}) {
@@ -76,7 +76,7 @@ try {
       res.setHeader('Content-Type', 'application/octet-stream');
       if (!dual || dual.githubDown) { res.statusCode = 502; return res.end('down'); }
       if (url === '/gh/openviking-superagent-latest/install.ps1') return res.end(installer);
-      if (url === '/gh/openviking-superagent-latest/windows-preview-version') return res.end(`${version}\n`);
+      if (url === '/gh/openviking-superagent-latest/windows-version') return res.end(`${version}\n`);
       if (dual.githubMissing) { res.statusCode = 404; return res.end('missing'); }
       if (url === `/gh/openviking-superagent-windows@${version}/${name}.sha256`) return res.end(`${dual.githubCorrupt ? '0'.repeat(64) : hash}  ${name}\n`);
       if (url === `/gh/openviking-superagent-windows@${version}/${name}`) return sendZip(dual.githubProbeDelay);
@@ -85,7 +85,7 @@ try {
     // The scenarios fetch install.ps1 from / directly; only the bootstrap races for it.
     if (dual?.tosDown && url !== '/resolve' && (url !== '/install.ps1' || mode === 'bootstrap')) { res.statusCode = 502; return res.end('down'); }
     if (url === '/install.ps1') return res.end(installer);
-    if (dual?.tosLatestDelay && url === '/windows-preview/latest/version') {
+    if (dual?.tosLatestDelay && url === '/windows/latest/version') {
       const timer = setTimeout(() => res.end(version), dual.tosLatestDelay);
       return res.on('close', () => clearTimeout(timer));
     }
@@ -95,19 +95,19 @@ try {
       agents.push(req.headers['user-agent']);
       if (['unresolved', 'both-down'].includes(mode)) { res.statusCode = 500; return res.end('down'); }
       res.setHeader('Content-Type', 'application/json');
-      return res.end(JSON.stringify({ harness: 'superagent', schema: 1, version: '0.4.0', windows_version: mode === 'resolved' ? version : '0.3.0-windows-preview-older' }) + '\n');
+      return res.end(JSON.stringify({ harness: 'superagent', schema: 1, version: '0.4.0', windows_version: mode === 'resolved' ? version : '0.3.0-windows-older' }) + '\n');
     }
-    const servedVersion = mode === 'mismatch' ? '0.4.0-windows-preview-other' : version;
+    const servedVersion = mode === 'mismatch' ? '0.4.0-windows-other' : version;
     const servedName = `superagent-${servedVersion}-win32-x64.zip`;
-    if (url === '/windows-preview/latest/version') {
+    if (url === '/windows/latest/version') {
       if (['resolved', 'unresolved'].includes(mode)) { res.statusCode = 404; return res.end('missing'); }
       return res.end(mode === 'unsafe' ? '../escape' : servedVersion);
     }
-    if (url === `/windows-preview/${servedVersion}/${servedName}.sha256`) {
+    if (url === `/windows/${servedVersion}/${servedName}.sha256`) {
       if (mode === 'missing') { res.statusCode = 404; return res.end('missing'); }
       return res.end(`${mode === 'corrupt' ? '0'.repeat(64) : hash}  ${servedName}\n`);
     }
-    if (url === `/windows-preview/${servedVersion}/${servedName}`) return sendZip(dual?.tosProbeDelay);
+    if (url === `/windows/${servedVersion}/${servedName}`) return sendZip(dual?.tosProbeDelay);
     res.statusCode = 404; res.end('not found');
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -133,15 +133,15 @@ try {
     if (scenario === 'untracked') assert.deepEqual(agents, []);
     else assert.match(agents.join('\n'), new RegExp(`^superagent-installer/${scenario === 'pinned' ? version : 'latest'} \\(windows; (x86_64|aarch64)\\)$`));
     assert.deepEqual(probes.map(({ url }) => url).sort(), dual && scenario !== 'both-down'
-      ? [`/gh/openviking-superagent-windows@${version}/${name}`, `/windows-preview/${version}/${name}`]
+      ? [`/gh/openviking-superagent-windows@${version}/${name}`, `/windows/${version}/${name}`]
       : [], `${scenario}: probe requests`);
     for (const probe of probes) assert.equal(probe.range, 'bytes=0-8388607');
     if (['ok', 'pinned', 'resolved', 'untracked'].includes(scenario) || (dual && scenario !== 'both-down')) {
       assert.equal(result.code, 0, result.output);
       assert.match(result.output, /INSTALL-RETURNED/);
-      assert.ok(fs.existsSync(path.join(home, 'releases', version, 'windows-preview.json')));
+      assert.ok(fs.existsSync(path.join(home, 'releases', version, 'release.json')));
       assert.ok(fs.existsSync(path.join(home, 'bin/ov-superagent.cmd')));
-      if (scenario === 'pinned') assert.ok(!requests.includes('/windows-preview/latest/version'));
+      if (scenario === 'pinned') assert.ok(!requests.includes('/windows/latest/version'));
       // Exclude Range probes: checksum and full ZIP come from the faster
       // available source, or its fallback when verification fails.
       const zips = requests.filter(url => url.endsWith('.zip') || url.endsWith('.zip.sha256'));
@@ -150,7 +150,7 @@ try {
       assert.equal(served.length, 2, `${scenario}: ${zips.join(', ')}`);
       if (scenario === 'github-corrupt') assert.ok(zips.some(url => url.startsWith('/gh/')), 'the faster GitHub source was tried first');
       if (scenario === 'github-missing') assert.ok(!zips.some(url => url.startsWith('/gh/')), 'a failed probe puts GitHub last');
-      if (scenario === 'preferred') assert.ok(!requests.includes('/windows-preview/latest/version'), 'the named source is asked alone');
+      if (scenario === 'preferred') assert.ok(!requests.includes('/windows/latest/version'), 'the named source is asked alone');
       if (scenario === 'github-corrupt') assert.match(result.output, /SHA-256 mismatch\); trying the other download source/);
     } else {
       assert.notEqual(result.code, 0, result.output);

@@ -15,7 +15,7 @@
 #
 # Optional checks:
 #   this file in the repository:  superagent/scripts/windows/bootstrap.ps1
-#   the installer:                superagent/scripts/windows/install-preview.ps1
+#   the installer:                superagent/scripts/windows/install-windows.ps1
 #   compare the served copy with the repository copy:
 #     (irm https://openviking.ai/superagent/install.ps1) -eq (irm https://raw.githubusercontent.com/volcengine/OpenViking/main/superagent/scripts/windows/bootstrap.ps1)
 #   the same file is attached to the openviking-superagent-latest GitHub release:

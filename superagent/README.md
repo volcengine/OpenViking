@@ -75,7 +75,7 @@ To pin a specific release:
 curl -fsSL https://ovrelease.tos-cn-beijing.volces.com/superagent/releases/<version>/install.sh | sh -s -- --version <version>
 ```
 
-**Windows 10/11 (x64, preview), in PowerShell 5.1 or 7:**
+**Windows 10/11 (x64), in PowerShell 5.1 or 7:**
 
 ```powershell
 irm https://openviking.ai/superagent/install.ps1 | iex

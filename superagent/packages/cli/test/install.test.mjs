@@ -12,13 +12,13 @@ import { fileURLToPath } from 'node:url';
 
 const posixTest = (name, fn) => test(name, { skip: SKIP_POSIX }, fn);
 const INSTALLER = fileURLToPath(new URL('../../../scripts/install.sh', import.meta.url));
-const WINDOWS_INSTALLER = fileURLToPath(new URL('../../../scripts/windows/install-preview.ps1', import.meta.url));
+const WINDOWS_INSTALLER = fileURLToPath(new URL('../../../scripts/windows/install-windows.ps1', import.meta.url));
 const PLATFORM = `${process.platform === 'android' ? 'linux' : process.platform}-${process.arch}`;
 // install.sh and the scripts it exercises are POSIX programs. Windows uses
-// scripts/windows/install-preview.ps1 and windows-home.test.mjs instead, so the
+// scripts/windows/install-windows.ps1 and windows-home.test.mjs instead, so the
 // POSIX cases are skipped there rather than run without a shell.
 const POSIX = process.platform !== 'win32';
-const SKIP_POSIX = POSIX ? false : 'install.sh is a POSIX installer; Windows installs through install-preview.ps1';
+const SKIP_POSIX = POSIX ? false : 'install.sh is a POSIX installer; Windows installs through install-windows.ps1';
 const SH = POSIX ? execFileSync('sh', ['-c', 'command -v sh'], { encoding: 'utf8' }).trim() : '';
 const GREP = POSIX ? execFileSync('sh', ['-c', 'command -v grep'], { encoding: 'utf8' }).trim() : '';
 
@@ -499,7 +499,7 @@ posixTest('the version query counts the install, but $BASE/latest stays authorit
 posixTest('when $BASE/latest cannot be read, a valid resolver version is installed instead', (t) => {
   const m = machine(t);
   const online = onlineReleases(m, ['0.5.0']);
-  const result = m.install({ ...ONLINE, TEST_RESOLVE_BODY: '{"harness":"superagent","schema":1,"version":"0.5.0","windows_version":"0.5.0-windows-preview-1"}\n' });
+  const result = m.install({ ...ONLINE, TEST_RESOLVE_BODY: '{"harness":"superagent","schema":1,"version":"0.5.0","windows_version":"0.5.0-windows-1"}\n' });
   assert.equal(result.status, 0, result.stderr);
   assert.equal(installed(m), '0.5.0');
   assert.deepEqual(online.resolves(), [resolveCall('latest')]);

@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 // deploy.lock is an empty directory next to `releases/`, shared with
-// install.sh and install-preview.ps1. Its mtime is the lease: the holder
+// install.sh and install-windows.ps1. Its mtime is the lease: the holder
 // touches it every minute, and a lock untouched for LEASE_MS is left over from
 // a process that died, so the next deploy takes it over.
 export const DEPLOY_LOCK = 'deploy.lock';
@@ -32,7 +32,7 @@ function takeOver(lock, now) {
     throw error;
   }
   // A rename onto an empty directory replaces it, so the lock goes back only
-  // while nobody has taken its place (install.sh and install-preview.ps1 do
+  // while nobody has taken its place (install.sh and install-windows.ps1 do
   // the same). A stray file left where the lock goes is taken over like one.
   if (expired(aside, now) || fs.existsSync(lock)) {
     fs.rmSync(aside, { recursive: true, force: true });

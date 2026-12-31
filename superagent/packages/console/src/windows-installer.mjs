@@ -11,8 +11,8 @@ import { promisify } from 'node:util';
 import { hostPlatform } from './artifacts.mjs';
 import { activateRelease, currentRelease, readReleaseMetadata, setReleaseLinks } from './publisher.mjs';
 
-// A Windows release is a ZIP preview with its own channel
-// (<base>/windows-preview/latest and <base>/windows-preview/<version>, and the
+// A Windows release is a ZIP with its own channel
+// (<base>/windows/latest and <base>/windows/<version>, and the
 // same versions on GitHub Releases), so the console does not download or unpack
 // it: the installer the release ships does. It picks between TOS and GitHub as
 // a manual install does, verifies the SHA-256, rejects unsafe archive entries,
@@ -22,7 +22,7 @@ import { activateRelease, currentRelease, readReleaseMetadata, setReleaseLinks }
 
 const execFile = promisify(execFileCallback);
 
-export const WINDOWS_INSTALLER = path.join('scripts', 'windows', 'install-preview.ps1');
+export const WINDOWS_INSTALLER = path.join('scripts', 'windows', 'install-windows.ps1');
 const INSTALLER_TIMEOUT_MS = 30 * 60 * 1000;
 
 export function defaultInstallerPath(root = fileURLToPath(new URL('../../../', import.meta.url))) {
@@ -120,8 +120,8 @@ export async function publishWithInstaller({
   if (version && metadata.version !== version) {
     throw new Error(`the Windows installer published ${metadata.version}, not the requested ${version}`);
   }
-  // The Windows preview channel publishes only some builds, so its newest
-  // entry can still be older than the release this machine already runs.
+  // The Windows channel publishes only some builds, so its newest entry can
+  // still be older than the release this machine already runs.
   // Installing it would downgrade - and an older release that predates the
   // console job API would leave the command unable to finish. Keep the newer
   // release and report it, rather than move `current` backwards.
@@ -169,7 +169,7 @@ export async function publishWithInstaller({
 // does it go back through the installer, which downloads and checks the package
 // again.
 // The lock is the installer's own: a directory next to the releases, created by
-// install-preview.ps1 for the whole run and by the POSIX publisher for its own
+// install-windows.ps1 for the whole run and by the POSIX publisher for its own
 // deployments. Holding it means no install can move `current` while the links are
 // switched back.
 async function acquireDeployLock(baseDir) {

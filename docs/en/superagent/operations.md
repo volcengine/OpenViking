@@ -35,7 +35,7 @@ ovsa upgrade all --wait
 
 On macOS / Linux, the console fetches the latest release, verifies SHA-256 and file size, confirms that the bundled Node, Pi, and `ovsa` binaries run, switches `~/.ov-superagent/current`, and retains the previous version at `~/.ov-superagent/rollback`. Instances restart one at a time; if any instance fails to come up, it automatically reverts to `rollback`. User machines run no `npm ci` and require no git.
 
-Windows follows the preview channel: the PowerShell installer shipped with the release performs the same checks and switch, reverting everything if an instance fails to start.
+Windows follows its own channel: the PowerShell installer shipped with the release performs the same checks and switch, reverting everything if an instance fails to start.
 
 To roll back manually:
 

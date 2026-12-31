@@ -35,7 +35,7 @@ ovsa upgrade all --wait
 
 在 macOS / Linux 上，升级由控制台进程自动完成：拉取最新发布的版本包、校验 SHA-256 与文件大小、验证随包附带的 Node、Pi 和 `ovsa` 可执行无误后，将 `~/.ov-superagent/current` 切到新版本，同时把上一个版本保留在 `~/.ov-superagent/rollback`。随后按实例逐个重启；如果某个实例启动失败，自动回滚到 `rollback` 指向的旧版本。整套过程在用户机器上不执行 `npm ci`，也不依赖 git。
 
-Windows 走预览版通道，由随版本附带的 PowerShell 安装脚本完成同样的校验与切换，实例启动失败时整体退回上一版本。
+Windows 走自己的通道，由随版本附带的 PowerShell 安装脚本完成同样的校验与切换，实例启动失败时整体退回上一版本。
 
 如需手动回滚到上一版本：
 
