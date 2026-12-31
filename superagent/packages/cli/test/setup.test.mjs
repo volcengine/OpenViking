@@ -2518,7 +2518,7 @@ test('the pages ask Feishu for what was agreed to: a new app, one that lacks som
   }
 });
 
-test('connecting an app typed in: no scan for it, and how its events arrive is left to check', async () => {
+test('connecting an app typed in: no scan for it, and what it lacks is counted, with the guide', async () => {
   const scopes = larkScopes();
   const granted = [...scopes.tenant, ...scopes.user].map((scope) => ({ scope, token_types: scopes.tenant.includes(scope) ? ['tenant', 'user'] : ['user'] }));
   const larkCli = fakeLarkCli();
@@ -2529,9 +2529,7 @@ test('connecting an app typed in: no scan for it, and how its events arrive is l
   assert.equal(result.ownerOpenId, 'ou_owner');
   const output = written();
   assert.match(output, /用机器人 小助手\n/);
-  assert.doesNotMatch(output, /个权限没开通/);
-  assert.match(output, /事件走长连接还是 webhook 读不到/);
-  assert.match(output, /把缺的补上并发布版本[^\n]*\n\s+开权限 https:\/\/open\.feishu\.cn\/app\/cli_old\/auth\n\s+每项权限的用途 https:\/\/docs\.openviking\.ai\/zh\/superagent\/lark-permissions#missing\n/);
+  assert.match(output, /应用缺 \d+ 个事件，[^\n]*\n[^\n]*怎么补 https:\/\/docs\.openviking\.ai\/zh\/superagent\/lark-permissions#missing\n/);
   // The only page left; without a terminal its link is all there is.
   assert.match(output, /\n授权 小助手 用你的身份读写飞书\n {2}在浏览器里打开这个链接：\nhttps:\/\/accounts\.feishu\.cn\/x\n {2}在页面上点授权\n/);
 });

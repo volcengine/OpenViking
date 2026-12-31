@@ -1353,10 +1353,26 @@ function reportConfirmed(prompter, inspected, missing) {
     `Feishu/Lark does not offer ${list(parts)}: what needs them will not work, the rest is not affected. ovsa login lark names them`));
 }
 
+// An app typed in may never have had what is needed: how much it lacks, and the
+// guide to adding it. What each is for, and the rest to check, is there.
+function reportTyped(prompter, scopes, inspected) {
+  const missing = inspected && missingConfig(scopes, inspected);
+  if (missing && !lacksAny(missing)) return;
+  if (missing) {
+    const permissions = new Set([...missing.scopes.tenant, ...missing.scopes.user]).size;
+    const events = (missing.events?.length ?? 0) + missing.callbacks.length;
+    const parts = list([
+      ...(permissions ? [t(`${permissions} 个权限`, `${permissions} ${permissions === 1 ? 'permission' : 'permissions'}`)] : []),
+      ...(events ? [t(`${events} 个事件`, `${events} ${events === 1 ? 'event' : 'events'}`)] : []),
+    ]);
+    prompter.warn(missing.events?.includes(MESSAGE_EVENT) ? t(`应用缺 ${parts}，收不到消息`, `The app lacks ${parts} and gets no messages`)
+      : t(`应用缺 ${parts}，相关功能用不了`, `The app lacks ${parts}; what needs them will not work`));
+  }
+  prompter.info(`${t('怎么补', 'How to add them')} ${consentUrl()}#missing`);
+}
+
 // What the app lacks of what OpenViking SuperAgent needs, said once each; resolves with it.
-// `manual`: the app was not set up by a page of ours, so how its events arrive
-// (which no API tells) is left for the owner to check.
-export function reportApp(prompter, scopes, inspected, { manual = false } = {}) {
+export function reportApp(prompter, scopes, inspected) {
   const missing = missingConfig(scopes, inspected);
   if (!inspected.online) {
     prompter.warn(t('应用还没有上线版本，可能在等管理员审核。审核通过后机器人就能收消息，不用重新 setup',
@@ -1365,7 +1381,7 @@ export function reportApp(prompter, scopes, inspected, { manual = false } = {}) 
     prompter.info(t('应用有一个新版本在等管理员审核，下面缺的可能就在里面',
       'A new version of the app awaits admin approval; what is missing below may be in it'));
   }
-  const absent = [...missing.scopes.tenant, ...missing.scopes.user];
+  const absent = [...new Set([...missing.scopes.tenant, ...missing.scopes.user])];
   if (absent.length) {
     prompter.warn(t(`有 ${absent.length} 个权限没开通（${list(scopeFeatures(absent))}）：${list(absent)}`,
       `${absent.length} permissions are not granted (${list(scopeFeatures(absent))}): ${list(absent)}`));
@@ -1397,10 +1413,6 @@ export function reportApp(prompter, scopes, inspected, { manual = false } = {}) 
       `The card callback (${list(missing.callbacks)}) is not subscribed over the long connection: card buttons do nothing`));
   }
   if (!lacksAny(missing)) prompter.success(t('权限和事件都齐了', 'It has every permission and event it needs'));
-  if (manual) {
-    prompter.info(t('事件走长连接还是 webhook 读不到：在开放平台「事件与回调 → 事件配置」确认是长连接，用 webhook 的话机器人收不到消息',
-      'Whether events come over the long connection or a webhook cannot be read: check Events & Callbacks → Event configuration in the developer console says long connection, or the bot gets no messages'));
-  }
   return missing;
 }
 
@@ -1507,14 +1519,8 @@ export async function connectLark({
   if (missing && !manual) {
     about.asked = { appId: app.appId, scopes, missing };
     reportConfirmed(prompter, inspected, missing);
-  } else if (manual && (!inspected || lacksAny(reportApp(prompter, scopes, inspected, { manual })))) {
-    // Someone set this app up by hand: where to add what it lacks, and what for.
-    prompter.info([
-      inspected ? t('在开放平台把缺的补上并发布版本，不影响继续设置', 'Add what is missing in the developer console and publish a version; setup goes on meanwhile')
-        : t('对照权限说明，在开放平台确认应用的权限', 'Check the app\'s permissions in the developer console against the guide'),
-      `${t('开权限', 'Permissions')} ${permissionsUrl(app)}`,
-      `${t('每项权限的用途', 'What each one is for')} ${consentUrl()}#missing`,
-    ].join('\n    '));
+  } else if (manual) {
+    reportTyped(prompter, scopes, inspected);
   }
   if (scopes.user.length === 0) {
     // Skipping a new OAuth flow is not enough when setup reuses a profile:

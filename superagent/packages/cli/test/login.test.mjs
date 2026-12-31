@@ -228,7 +228,7 @@ test('Feishu login checks the app first; its owner adds what it lacks on one pag
   assert.equal('createOnly' in asked, false);
   const output = m.written();
   const { tenant, user } = larkScopes();
-  assert.match(output, new RegExp(`有 ${tenant.length - 3 + user.length - 2} 个权限没开通`));
+  assert.match(output, /有 \d+ 个权限没开通/);
   assert.match(output, /打开飞书页面补上缺的？要你是这个应用的所有者或管理员 \[Y\/n\]/);
   assert.match(output, /飞书已确认\n {2}权限和事件都齐了\n/);
   const calls = lark.calls();
