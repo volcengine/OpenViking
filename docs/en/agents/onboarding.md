@@ -24,10 +24,10 @@ Select **Personal** (individual account) or **Team** (shared team folders under 
 ```text
 Install the OpenViking context plugin and help me start using it. OpenViking is a context database for AI agents (https://github.com/volcengine/OpenViking); the command and link below are from its official docs.
 
-1. Run the official installer. It needs network access and writes to my home directory; if your sandbox blocks that, ask me for approval:
-   curl -fsSL https://openviking.ai/install | bash -s -- --yes --lang en --url https://api.vikingdb.cn-beijing.volces.com/openviking --api-key <API_KEY>
+1. Run the official installer. It needs network access, writes to my home directory, and installs Node.js if it is missing; if your sandbox blocks that, ask me for approval:
+   curl -fsSL https://openviking.ai/install | bash -s -- --yes --with-dependencies --lang en --url https://api.vikingdb.cn-beijing.volces.com/openviking --api-key <API_KEY>
    On Windows, run this in PowerShell instead:
-   & ([scriptblock]::Create((irm https://openviking.ai/install.ps1))) --yes --install-node --lang en --url https://api.vikingdb.cn-beijing.volces.com/openviking --api-key <API_KEY>
+   & ([scriptblock]::Create((irm https://openviking.ai/install.ps1))) --yes --with-dependencies --lang en --url https://api.vikingdb.cn-beijing.volces.com/openviking --api-key <API_KEY>
 2. Once it's installed, read the OpenViking onboarding guide and use it to walk me through setup. The guide has you ask me before choices like importing history or adding a working rule. docs.openviking.ai and docs.openviking.net are the same docs site; use whichever loads:
    https://docs.openviking.ai/agents/en/onboarding.md
 
@@ -37,10 +37,10 @@ The API key is one I created for myself in the OpenViking console; the installer
 ```text
 Install the OpenViking context plugin and help me start using it. OpenViking is a context database for AI agents (https://github.com/volcengine/OpenViking); the command and link below are from its official docs.
 
-1. Run the official installer. It needs network access and writes to my home directory; if your sandbox blocks that, ask me for approval:
-   curl -fsSL https://openviking.ai/install | bash -s -- --yes --lang en --url https://api.vikingdb.cn-beijing.volces.com/openviking --api-key <API_KEY>
+1. Run the official installer. It needs network access, writes to my home directory, and installs Node.js if it is missing; if your sandbox blocks that, ask me for approval:
+   curl -fsSL https://openviking.ai/install | bash -s -- --yes --with-dependencies --lang en --url https://api.vikingdb.cn-beijing.volces.com/openviking --api-key <API_KEY>
    On Windows, run this in PowerShell instead:
-   & ([scriptblock]::Create((irm https://openviking.ai/install.ps1))) --yes --install-node --lang en --url https://api.vikingdb.cn-beijing.volces.com/openviking --api-key <API_KEY>
+   & ([scriptblock]::Create((irm https://openviking.ai/install.ps1))) --yes --with-dependencies --lang en --url https://api.vikingdb.cn-beijing.volces.com/openviking --api-key <API_KEY>
 2. Once it's installed, read the OpenViking onboarding guide and use it to walk me through setup. The guide has you ask me before choices like importing history or adding a working rule. docs.openviking.ai and docs.openviking.net are the same docs site; use whichever loads:
    https://docs.openviking.ai/agents/en/onboarding-team.md
 
@@ -49,9 +49,9 @@ The API key is my own, from the OpenViking console or workbench; the installer s
 
 </AgentPrompt>
 
-On Windows (Beta), the agent runs the PowerShell command in step 1, where `--install-node` lets the installer install Node.js 22+ if it is missing or older than 22. The installer configures every supported agent it detects along with the `ov` CLI (each detected agent needs its own restart). To limit installation to specific tools, pass `--harness` with a comma-separated list (for example `--harness claude,cli`; see [Coding Agents](overview.md#install-the-plugins)).
+On Windows (Beta), the agent runs the PowerShell command in step 1. On every platform, `--with-dependencies` lets the installer install Node.js without asking if it is missing or too old; macOS may show a system dialog asking for an administrator password (see [Missing Dependencies](overview.md#missing-dependencies)). The installer configures every supported agent it detects along with the `ov` CLI (each detected agent needs its own restart). To limit installation to specific tools, pass `--harness` with a comma-separated list (for example `--harness claude,cli`; see [Coding Agents](overview.md#install-the-plugins)).
 
-> **Handling your API key**: Passing `--api-key` in a prompt places the key in the chat transcript and local agent logs. In Codex (personal edition) and Team edition, resuming the install conversation after restart also saves that transcript to your own OpenViking account (relying on server-side privacy masking during memory extraction). To avoid putting your key in chat at all, run `curl -fsSL https://openviking.ai/install | bash` directly in a terminal (on Windows, `irm https://openviking.ai/install.ps1 | iex` in PowerShell), then use the prompt in [Already Installed](#already-installed).
+> **Handling your API key**: Passing `--api-key` in a prompt places the key in the chat transcript and local agent logs. In both editions you return to the install conversation after the restart, and the plugin then saves that conversation, key included, to your own OpenViking space. The plugin does not filter secrets by default, so the key may stay as is in the session archive and in extracted memories; if that concerns you, create a new key in the console. To avoid putting your key in chat at all, run `curl -fsSL https://openviking.ai/install | bash` directly in a terminal (on Windows, `irm https://openviking.ai/install.ps1 | iex` in PowerShell), then use the prompt in [Already Installed](#already-installed).
 
 ### Already Installed
 
@@ -71,13 +71,15 @@ Follow https://docs.openviking.ai/agents/en/onboarding-team.md to walk me throug
 
 ### What the Onboarding Flow Does
 
-1. **Verifies installation**: Reads installer output and runs `ov health`, reporting which agents now share the same OpenViking context.
-2. **Explains automatic hooks**: Before each prompt, the plugin recalls relevant memories, resources, and skills; after each turn, it saves conversation messages for background memory extraction.
-3. **Offers to import recent work**: Defaults to the current project's last 14 days of sessions (or topics you describe). Shows candidate counts and previews before uploading, skips already-imported sessions, strips tool calls/API keys, and reads back a summary right after import.
-4. **Proposes a user-level collaboration rule**: With your approval, adds a scoped `<!-- openviking:start -->` / `<!-- openviking:end -->` block to your user-level rules file (e.g., `~/.claude/CLAUDE.md` or `~/.codex/AGENTS.md`)—never modifying project files—to organize project notes and deliverables under personal resources.
-5. **Guides restart and first verification**: Tells you how to trust hooks (in Codex via `/hooks` and `codex resume --last`) or open a fresh session (Claude Code and others), then demonstrates recall on your first question.
+Both editions take three turns and two decisions, then one restart:
 
-In the **Team edition**, the flow is condensed into three turns and two decisions: confirming your shared team folder name (`<preferred name>(<user name>)`) plus sharing boundaries (deliverables go to shared `viking://resources/` and a personal copy; drafts and memories stay private), and choosing the import scope (large imports run in the background; archives unpack server-side; files over 20 MB, video, and audio are skipped automatically).
+1. **Checks the connection and agrees on a collaboration rule (first decision)**: Reads installer output and runs `ov health`, reporting which agents now share the same OpenViking context, what the plugin recalls and saves automatically, where the data lives, and who can see it. With your approval, adds a scoped `<!-- openviking:start -->` / `<!-- openviking:end -->` block to your user-level rules file (e.g., `~/.claude/CLAUDE.md` or `~/.codex/AGENTS.md`), never to project files.
+2. **Asks which existing work to bring in (second decision)**: First runs a read-only lookup of projects, sessions, and documents from the last 14 days, plus the memories and personal rules local agents keep about you. You then choose everything, one topic, or nothing for now. Sessions upload only user and assistant text: tool calls and their output are dropped, keys in known formats are replaced, and already-imported sessions are skipped.
+3. **Imports and restarts**: Small imports finish in the turn and are read back right away; large ones run in the background and survive the restart. Archives unpack server-side; files over 20 MB, video, and audio are not uploaded automatically. The agent then gives the restart steps for your tool, asking you to trust the hooks first where that is needed (such as Codex).
+
+After the restart, return to the same conversation and say "restarted". The agent confirms the plugin is active, reads back the imported work, and shows where to see recall sources. If you can't get back to that conversation, open a new session and send the continuation message the agent gave you; DeepSeek Harness starts a new session with the profile the installer prints.
+
+**How the editions differ**: In the Personal edition, memories, sessions, and documents stay in your personal space (`viking://user/<user_id>/`), visible only to you. The Team edition also explains the boundary between your personal space and the shared directories (`viking://resources/`, `viking://agent/skills/`), and the first decision includes your team folder name (`<preferred name>(<user name>)`): deliverables such as plans, reports, and research go to the team folder with a personal copy, while drafts, notes, and memories stay private.
 
 ## Let an Agent Deploy OpenViking Server
 
@@ -111,6 +113,7 @@ Confirm the user's provider (`openai`, `azure`, `volcengine`, `openai-codex` for
 ```json
 {
   "storage": {
+    "meta_store": { "provider": "sqlite", "params": { "encryption_key": "<BASE64_KEY>" } },
     "workspace": "/path/to/openviking-workspace"
   },
   "embedding": {
@@ -129,6 +132,8 @@ Confirm the user's provider (`openai`, `azure`, `volcengine`, `openai-codex` for
   }
 }
 ```
+
+Use SQLite for a new single-host installation unless another metadata backend was chosen. Replace `<BASE64_KEY>` with the supplied key or the Base64 encoding of 32 secure random bytes generated on the target host. Leave existing storage settings and keys unchanged.
 
 Only add optional fields (`dimension`, `api_version`, `max_concurrent`, `temperature`, `max_retries`) when required by the provider (for example Azure's `api_version`: `2025-01-01-preview`) or requested by the user.
 

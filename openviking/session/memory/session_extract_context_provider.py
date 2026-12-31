@@ -7,7 +7,6 @@ Session Extract Context Provider - 会话提取 Provider 实现
 """
 
 import json
-import re
 from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
 from pydantic import BaseModel, Field, create_model
@@ -25,6 +24,10 @@ from openviking.session.memory.dataclass import (
 from openviking.session.memory.extraction_output_protocol.prompt_fragments import (
     DIRECTORY_INSPECTION_RULES,
     DIRECTORY_SELECTION_RULES,
+)
+from openviking.session.memory.image_bucket import (
+    contains_memory_bucket_image_uri,
+    is_memory_bucket_image_uri,
 )
 from openviking.session.memory.memory_isolation_handler import (
     MemoryIsolationHandler,
@@ -63,9 +66,6 @@ _PREFETCH_SEARCH_QUERY_MAX_CHARS = 5000
 _PREFETCH_SEARCH_TEXT_PART_MAX_CHARS = 1000
 _PREFETCH_SEARCH_ASSISTANT_TEXT_PART_MAX_CHARS = 500
 _PREFETCH_SEARCH_TOOL_FIELD_MAX_CHARS = 500
-_RESOURCE_REASON_LANGUAGE_RE = re.compile(
-    r"(?im)^\s*(?:User reason|用户说明|用户原因|用户理由)[:：]\s*(.+?)\s*$"
-)
 
 
 class SessionExtractContextProvider(ExtractContextProvider):
@@ -167,9 +167,10 @@ class SessionExtractContextProvider(ExtractContextProvider):
                 self.messages,
                 get_vlm=self._get_vision_vlm,
                 logger=logger,
+                viking_fs=self._viking_fs,
+                ctx=self._ctx,
             )
             self._extract_context = None
-            self._output_language = self._detect_language()
         self._vision_messages_prepared = True
 
     def _get_vision_vlm(self):
@@ -198,10 +199,7 @@ class SessionExtractContextProvider(ExtractContextProvider):
         for message in self.messages or []:
             for part in getattr(message, "parts", []):
                 if isinstance(part, TextPart) and part.text:
-                    text = self._language_signal_text(
-                        part.text,
-                        strip_language_detection_noise=strip_language_detection_noise,
-                    )
+                    text = strip_language_detection_noise(part.text)
                     all_text_parts.append(text)
                     if getattr(message, "role", "") == "user":
                         user_text_parts.append(text)
@@ -210,18 +208,6 @@ class SessionExtractContextProvider(ExtractContextProvider):
         return resolve_output_language(
             "\n".join(text_parts), output_language_override=self._output_language_override
         )
-
-    @staticmethod
-    def _language_signal_text(text: str, *, strip_language_detection_noise) -> str:
-        """Keep user-authored language signal and drop machine-oriented URI noise."""
-        reason_lines = [
-            match.group(1).strip()
-            for match in _RESOURCE_REASON_LANGUAGE_RE.finditer(text or "")
-            if match.group(1).strip()
-        ]
-        if reason_lines:
-            return "\n".join(reason_lines)
-        return strip_language_detection_noise(text)
 
     def get_output_language(self) -> str:
         return self._output_language
@@ -234,6 +220,24 @@ class SessionExtractContextProvider(ExtractContextProvider):
             for part in getattr(message, "parts", []) or []:
                 text = getattr(part, "text", None)
                 if text and contains_resource_uri(text):
+                    return True
+        return False
+
+    def _memory_bucket_owner_id(self) -> Optional[str]:
+        return getattr(getattr(self._ctx, "user", None), "user_id", None)
+
+    def _conversation_contains_memory_bucket_image_uri(self) -> bool:
+        user_id = self._memory_bucket_owner_id()
+        for message in self.messages or []:
+            content = getattr(message, "content", None)
+            if content and contains_memory_bucket_image_uri(content, user_id=user_id):
+                return True
+            for part in getattr(message, "parts", []) or []:
+                text = getattr(part, "text", None)
+                if text and contains_memory_bucket_image_uri(text, user_id=user_id):
+                    return True
+                url = getattr(part, "url", None)
+                if isinstance(url, str) and is_memory_bucket_image_uri(url, user_id=user_id):
                     return True
         return False
 
@@ -265,8 +269,6 @@ class SessionExtractContextProvider(ExtractContextProvider):
 ## Resource URI Handling
 - If the conversation contains a resource URI (`viking://resources/...`, `viking://user/{user_id}/resources/...`, or `viking://user/{user_id}/peers/{peer_id}/resources/...`) and the user says a durable fact, judgment, preference, or event about it, extract that memory into whichever enabled memory type its schema best fits.
 - Preserve resource references as markdown links in visible memory content when useful. Example: user said "The user saved a Ryoma Echizen photo viking://resources/images/ryoma" -> write "The user saved a [Ryoma Echizen photo](viking://resources/images/ryoma)".
-- For `## Resource Addition` blocks, use `User reason` as the user's intent and `Resource abstract` only as optional context. Do not copy raw fields such as `Resource URI`, `Added at`, `Resource abstract`, or `User reason` into visible memory content.
-- For `## Resource Deletion` blocks, update existing mutable memories that mention or depend on the deleted resource. Do not create a new event solely for this maintenance action.
 - Use descriptive link text such as `[Ryoma Echizen photo](viking://resources/...)`; avoid visible wording like `resource URI is` or `Resource URI`.
 - If the user already wrote a markdown link to a resource URI, keep the same resource link intent.
 - Do NOT claim you inspected, summarized, OCRed, or opened the resource file unless the conversation explicitly provides that fact.
@@ -274,16 +276,23 @@ class SessionExtractContextProvider(ExtractContextProvider):
             if contains_resource_uri
             else ""
         )
-        resource_deletion_read_source = (
-            ", or listed under the system-generated `## Resource Deletion` block's `Affected memory URIs`"
-            if contains_resource_uri
+        memory_image_uri_handling = (
+            """
+
+## Image URI Handling
+- Image links such as `[Image](viking://buckets/user/{user_id}/memory/...)` reference original images stored from this conversation. If the user says a durable fact, judgment, preference, or event about an image, extract that memory into whichever enabled memory type its schema best fits.
+- Preserve image references as markdown links in visible memory content when useful. Example: the conversation contains `[Image](viking://buckets/user/{user_id}/memory/2026/01/02/0123456789abcdef.png)` and the user asks to remember it -> write the same `[Image](viking://buckets/user/...)` markdown link.
+- Keep the `viking://buckets/user/{user_id}/memory/...` URI intact when preserving an image link.
+- Do NOT claim you inspected, OCRed, or opened the image file unless the conversation explicitly provides that fact.
+"""
+            if self._conversation_contains_memory_bucket_image_uri()
             else ""
         )
         read_rule = ""
         if not (directory_maintenance and self._eager_prefetch):
             read_rule = (
-                "\n- ONLY read URIs that are explicitly listed in ls/search tool results, "
-                f"returned by previous tool calls{resource_deletion_read_source}"
+                "\n- ONLY read URIs that are explicitly listed in ls/search tool results "
+                "or returned by previous tool calls."
             )
         goal = f"""You are a memory extraction and maintenance agent. Analyze the conversation together with the pre-fetched existing memories, then produce a single atomic plan to create, update, delete, or reorganize memories so that the final memory collection conforms to all enabled memory schemas.
 
@@ -301,16 +310,19 @@ All memory content MUST be written in {output_language}.
 
 ## URI Handling
 The system automatically generates URIs based on memory_type and fields. Just provide correct memory_type and fields.
-{resource_uri_handling}
+{resource_uri_handling}{memory_image_uri_handling}
 
 ## Self and Peer Memory
 When a memory item describes the current user, omit peer_id.
 When a memory item describes a peer, set peer_id to one of the peer_id values allowed by
 the output schema. Do not invent peer_id values.
 For memory items that carry a message-range field, the system derives self/peer targets from that range.
-Message role is authoritative for newly extracted facts: attribute each fact to the speaker whose
+Message role is authoritative for newly extracted facts about the speaker: attribute each fact to the speaker whose
 message states it, and follow each enabled memory type's own schema rules for which role its content
 comes from. Do not infer ownership from neighboring messages.
+Distinguish the speaker from the person described. The assistant's "I" and the user's "you"
+can both refer to the assistant. Do not save the assistant's own traits, plans or preferences
+in a user's memories.
 Facts already stored in pre-fetched or explicitly read memories remain valid sources for
 maintenance and may be preserved, normalized, merged, split, or moved between enabled memory
 types when required by their schemas.

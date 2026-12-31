@@ -13,8 +13,8 @@ const collect = async (source) => {
   return values;
 };
 async function* frames(events) {
-  for (const [event, data] of events)
-    yield { data: JSON.stringify({ event, data }) };
+  for (const [event, data, tool_call_id] of events)
+    yield { data: JSON.stringify({ event, data, tool_call_id }) };
 }
 
 test('native reasoning snapshot does not duplicate deltas; whitespace and tool order survive', async () => {
@@ -26,12 +26,15 @@ test('native reasoning snapshot does not duplicate deltas; whitespace and tool o
           ['reasoning_delta', 'check'],
           ['reasoning_delta', ' '],
           ['reasoning', 'check '],
-          ['tool_call', 'read({"uri":"demo"})'],
-          ['tool_call', 'read({"uri":"demo"})'],
-          ['tool_call', 'read({"uri":"other"})'],
-          ['tool_result', 'found'],
-          ['tool_result', 'same again'],
-          ['tool_result', 'other result'],
+          ['tool_call', 'read({"uri":"demo"})', 'a'],
+          ['tool_call', 'read({"uri":"demo"})', 'b'],
+          ['tool_call', 'read({"uri":"other"})', 'c'],
+          ['tool_result', 'same again', 'b'],
+          ['tool_result', 'unexpected', 'x'],
+          ['tool_result', 'duplicate', 'b'],
+          ['tool_result', 'unidentified'],
+          ['tool_result', 'found', 'a'],
+          ['tool_result', 'other result', 'c'],
           ['iteration', '2'],
           ['reasoning_delta', 'done'],
           ['content_delta', 'ans'],
@@ -83,4 +86,86 @@ test('native response errors reject instead of producing a completed answer', as
     collect(nativeChatEvents(frames([['response', { error: 'timeout' }]]))),
     /timeout/,
   );
+});
+
+test('tool IDs are iteration-local; missing and ambiguous results cannot complete another call', async () => {
+  const acc = createChatAccumulator('turn');
+  for await (const event of nativeChatEvents(
+    frames([
+      ['iteration', '1'],
+      ['tool_call', 'read({})', 'first'],
+      ['tool_call', 'read({})', 'missing'],
+      ['iteration', '1'],
+      ['tool_result', 'first answer', 'first'],
+      ['iteration', '2'],
+      ['tool_result', 'late answer', 'missing'],
+      ['tool_call', 'read({})', 'first'],
+      ['tool_result', 'error: second answer', 'first'],
+      ['tool_call', 'read({})'],
+      ['tool_result', 'single answer'],
+      ['tool_call', 'read({})'],
+      ['tool_call', 'read({})'],
+      ['tool_result', 'ambiguous'],
+      ['tool_result', 'ambiguous'],
+    ]),
+  ))
+    acc.apply(event);
+  const parts = acc.finish().filter((item) => item.type === 'tool');
+  assert.deepEqual(
+    parts.map((p) => [p.output, p.status]),
+    [
+      ['first answer', 'completed'],
+      [undefined, 'error'],
+      ['error: second answer', 'error'],
+      ['single answer', 'completed'],
+      [undefined, 'error'],
+      [undefined, 'error'],
+    ],
+  );
+  assert.equal(new Set(parts.map((p) => p.id)).size, parts.length);
+});
+
+test('a tool and reasoning ID can be reused after an iteration boundary', () => {
+  const acc = createChatAccumulator('turn');
+  for (const iteration of [1, 2]) {
+    acc.apply({ type: 'iteration', iteration });
+    acc.apply({
+      type: 'reasoning',
+      id: 'r',
+      text: 'why' + iteration,
+      delta: false,
+    });
+    acc.apply({
+      type: 'tool',
+      part: { type: 'tool', id: 't', name: 'read', status: 'running' },
+    });
+    acc.apply({ type: 'iteration', iteration });
+    acc.apply({ type: 'tool-result', id: 't', output: 'answer' + iteration });
+  }
+  const parts = acc.finish();
+  assert.deepEqual(
+    parts.filter((p) => p.type === 'tool').map((p) => p.output),
+    ['answer1', 'answer2'],
+  );
+  assert.deepEqual(
+    parts.filter((p) => p.type === 'reasoning').map((p) => p.text),
+    ['why1', 'why2'],
+  );
+});
+
+test('replaying a pending tool after completion cannot turn a successful request into an error', () => {
+  for (const early of [false, true]) {
+    const acc = createChatAccumulator('replay');
+    const call = {
+      type: 'tool',
+      part: { type: 'tool', name: 'open', id: 't', status: 'running' },
+    };
+    const result = { type: 'tool-result', id: 't', output: 'ok' };
+    for (const event of early ? [result, call, call] : [call, result, call])
+      acc.apply(event);
+    assert.deepEqual(
+      acc.finish().map((p) => [p.status, p.output]),
+      [['completed', 'ok']],
+    );
+  }
 });

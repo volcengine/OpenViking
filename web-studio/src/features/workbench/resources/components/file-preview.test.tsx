@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import type { PropsWithChildren, Ref } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import {
   act,
@@ -11,7 +12,6 @@ import {
 } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { configure } from '@testing-library/dom'
-import type { PropsWithChildren } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import {
@@ -59,14 +59,17 @@ vi.mock('#/features/workbench/resources/lib/api', async (original) => ({
 vi.mock('#/shared/components/code-editor', async () => {
   const React = await import('react')
   return {
-    CodeEditor: React.forwardRef(
-      ({ initialContent }: { initialContent: string }, ref) => {
-        React.useImperativeHandle(ref, () => ({
-          getContent: () => initialContent,
-        }))
-        return <div data-testid="editor-content">{initialContent}</div>
-      },
-    ),
+    CodeEditor: ({
+      ref,
+      initialContent,
+    }: { initialContent: string } & {
+      ref?: Ref<{ getContent: () => string }>
+    }) => {
+      React.useImperativeHandle(ref, () => ({
+        getContent: () => initialContent,
+      }))
+      return <div data-testid="editor-content">{initialContent}</div>
+    },
   }
 })
 
@@ -281,6 +284,8 @@ describe('FilePreview Markdown rendering', () => {
       [
         '[Target file](viking://resources/wiki/target.md)',
         '[Target directory](viking://resources/wiki/target-directory)',
+        '[Relative file](./guide_1.md)',
+        '[Relative directory](./specs)',
       ].join('\n\n'),
     )
 
@@ -288,15 +293,27 @@ describe('FilePreview Markdown rendering', () => {
     const directoryLink = screen.getByRole('link', {
       name: 'Target directory',
     })
+    const relativeFileLink = screen.getByRole('link', { name: 'Relative file' })
+    const relativeDirLink = screen.getByRole('link', {
+      name: 'Relative directory',
+    })
     expect(fileLink.getAttribute('href')).toBe(
       'viking://resources/wiki/target.md',
     )
     expect(directoryLink.getAttribute('href')).toBe(
       'viking://resources/wiki/target-directory',
     )
+    expect(relativeFileLink.getAttribute('href')).toBe(
+      'viking://resources/wiki/guide_1.md',
+    )
+    expect(relativeDirLink.getAttribute('href')).toBe(
+      'viking://resources/wiki/specs',
+    )
 
     fireEvent.click(fileLink)
     fireEvent.click(directoryLink)
+    fireEvent.click(relativeFileLink)
+    fireEvent.click(relativeDirLink)
 
     expect(onNavigate).toHaveBeenNthCalledWith(
       1,
@@ -305,6 +322,14 @@ describe('FilePreview Markdown rendering', () => {
     expect(onNavigate).toHaveBeenNthCalledWith(
       2,
       'viking://resources/wiki/target-directory',
+    )
+    expect(onNavigate).toHaveBeenNthCalledWith(
+      3,
+      'viking://resources/wiki/guide_1.md',
+    )
+    expect(onNavigate).toHaveBeenNthCalledWith(
+      4,
+      'viking://resources/wiki/specs',
     )
   })
 
@@ -355,7 +380,6 @@ describe('FilePreview Markdown rendering', () => {
       directory,
       onNavigate,
       [
-        '[Relative](child.md)',
         '[Protocol relative](//example.com/child.md)',
         '[External](https://example.com/child.md)',
         '[Data](data:text/html,unsafe)',
@@ -363,9 +387,6 @@ describe('FilePreview Markdown rendering', () => {
       ].join('\n\n'),
     )
 
-    expect(
-      screen.getByRole('link', { name: 'Relative' }).getAttribute('href'),
-    ).toBe('child.md')
     expect(
       screen
         .getByRole('link', { name: 'Protocol relative' })

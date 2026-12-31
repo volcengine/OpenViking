@@ -18,6 +18,10 @@ import pytest_asyncio
 import uvicorn
 
 from openviking.models.embedder.base import DenseEmbedderBase, EmbedResult
+from openviking.observability.task_usage import (
+    register_task_usage_subscriber,
+    unregister_task_usage_subscriber,
+)
 from openviking.server.app import create_app
 from openviking.server.config import ServerConfig
 from openviking.server.identity import RequestContext, Role
@@ -77,7 +81,9 @@ def _install_fake_vlm(monkeypatch):
             return '{"values": {"api_key": "secret-xyz", "base_url": "https://example.com"}}'
         return "# Test Summary\n\nFake summary for testing.\n\n## Details\nTest content."
 
-    async def _fake_get_vision_completion(self, prompt, images, thinking=False):
+    async def _fake_get_vision_completion(
+        self, prompt="", images=None, messages=None, thinking=False
+    ):
         return "Fake image description for testing."
 
     monkeypatch.setattr(VLMConfig, "is_available", lambda self: True)
@@ -121,7 +127,7 @@ def _install_session_commit_queue_fallback(service: OpenVikingService, monkeypat
             )
             while True:
                 phase1 = await queued_session._read_phase1_meta(msg.archive_uri)
-                if phase1.get("status") == "ready" or await queued_session._archive_file_exists(
+                if phase1.get("status") == "ready" or await queued_session._archives.file_exists(
                     msg.archive_uri,
                     ".failed.json",
                 ):
@@ -196,12 +202,17 @@ async def service(temp_dir: Path, monkeypatch):
         path=str(temp_dir / "data"), user=UserIdentifier.the_default_user("test_user")
     )
     await svc.initialize()
-    await svc.recover()
-    await svc.start_background()
-    svc.viking_fs.query_embedder = svc._config.embedding.get_embedder()
-    _install_session_commit_queue_fallback(svc, monkeypatch)
-    yield svc
-    await svc.close()
+    # These in-process API tests bypass the ServerRuntime lifespan.
+    register_task_usage_subscriber()
+    try:
+        await svc.recover()
+        await svc.start_background()
+        svc.viking_fs.query_embedder = svc._config.embedding.get_embedder()
+        _install_session_commit_queue_fallback(svc, monkeypatch)
+        yield svc
+    finally:
+        await svc.close()
+        unregister_task_usage_subscriber()
 
 
 @pytest_asyncio.fixture(scope="function")

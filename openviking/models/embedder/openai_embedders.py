@@ -21,7 +21,6 @@ from openviking.models.network import (
     create_optional_sync_httpx_client,
 )
 from openviking.models.vlm.registry import DEFAULT_AZURE_API_VERSION
-from openviking.telemetry import get_current_telemetry
 from openviking.utils.async_client_cache import LoopScopedAsyncClientCache
 from openviking.utils.embedding_input import truncate_embedding_input
 from openviking_cli.utils import get_logger
@@ -246,15 +245,8 @@ class OpenAIDenseEmbedder(DenseEmbedderBase):
         total_tokens = _usage_value("total_tokens", prompt_tokens)
         completion_tokens = max(total_tokens - prompt_tokens, 0)
 
-        # Update telemetry
-        get_current_telemetry().add_token_usage_by_source(
-            "embedding",
-            prompt_tokens,
-            completion_tokens,
-        )
-
-        # Update token tracker
         self.update_token_usage(
+            response=response,
             model_name=self.model_name,
             provider=self.provider,
             prompt_tokens=prompt_tokens,

@@ -3,9 +3,10 @@
  * SPDX-License-Identifier: MIT
  */
 "use client";
+import type { Ref } from "react";
 import { useConfig } from "../config-provider";
 
-import { forwardRef, ReactNode, SyntheticEvent, useState } from "react";
+import { ReactNode, SyntheticEvent, useState } from "react";
 
 import VideoError from "./VideoError";
 
@@ -14,7 +15,7 @@ type VideoProps = Omit<React.VideoHTMLAttributes<HTMLVideoElement>, "src"> & {
   errorNode?: ReactNode;
 };
 
-const Video = function (props: VideoProps, ref: React.Ref<HTMLVideoElement>) {
+const Video = function ({ ref, ...props }: VideoProps & { ref?: Ref<HTMLVideoElement> }) {
   const agenticConfig = useConfig();
   const prefixCls = agenticConfig.getPrefixCls("media");
 
@@ -36,16 +37,10 @@ const Video = function (props: VideoProps, ref: React.Ref<HTMLVideoElement>) {
   }
 
   return (
-    <video
-      ref={ref}
-      onError={handleError}
-      className={className}
-      style={style}
-      {...rest}
-    >
+    <video ref={ref} onError={handleError} className={className} style={style} {...rest}>
       <source src={src} />
     </video>
   );
 };
 
-export default forwardRef<HTMLVideoElement, VideoProps>(Video);
+export default Video;

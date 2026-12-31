@@ -21,9 +21,11 @@ const renderCascade = async (options) => {
   const { mount } = await import('./helpers/module-dom.mjs');
   const view = await mount(
     createElement(ScopeCascade, {
-      loadLibraries: () => Promise.resolve(options[0]),
-      loadSpaces: () => Promise.resolve(options[1]),
-      loadUsers: () => Promise.resolve(options[2]),
+      loaders: {
+        loadLibraries: () => Promise.resolve(options[0]),
+        loadSpaces: () => Promise.resolve(options[1]),
+        loadUsers: () => Promise.resolve(options[2]),
+      },
       locale: 'en-US',
     }),
   );

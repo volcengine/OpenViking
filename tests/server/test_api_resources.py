@@ -4,6 +4,7 @@
 """Tests for resource management endpoints."""
 
 import asyncio
+import json
 import zipfile
 from datetime import datetime
 from types import SimpleNamespace
@@ -15,6 +16,7 @@ import pytest
 from openviking.server.identity import RequestContext, Role
 from openviking.server.routers.resources import AddResourceRequest
 from openviking.storage.queuefs.named_queue import QueueError, QueueStatus
+from openviking.storage.vector_ids import vector_record_id
 from openviking_cli.session.user_id import UserIdentifier
 from openviking_cli.utils.config.vlm_config import VLMConfig
 
@@ -291,31 +293,79 @@ async def test_add_resource_respects_create_parent(
 
 
 @pytest.mark.parametrize(
-    "telemetry", [pytest.param(True, id="boolean"), pytest.param({"summary": True}, id="summary")]
+    ("telemetry", "wait"),
+    [
+        pytest.param(True, False, id="submission"),
+        pytest.param({"summary": True}, True, id="task"),
+        pytest.param(False, True, id="task-without-telemetry"),
+    ],
 )
 async def test_add_resource_with_telemetry_wait(
     client: httpx.AsyncClient,
     sample_markdown_file,
     upload_temp_dir,
     telemetry,
+    wait,
+    monkeypatch,
 ):
+    from openviking.metrics.datasources import EmbeddingEventDataSource
+    from openviking.service.resource.service import ResourceService
+    from openviking.telemetry import get_current_telemetry
+
+    execute = ResourceService.execute_add_resource_job
+
+    async def execute_with_usage(self, *args, **kwargs):
+        # Give the worker snapshot values different from the settled Work totals.
+        telemetry = get_current_telemetry()
+        telemetry.record_token_usage("embedding", 120)
+        telemetry.add_token_usage(20, 12, completion_reasoning_tokens=8)
+        EmbeddingEventDataSource.record_call(
+            provider="remote",
+            model_name="remote-model",
+            duration_seconds=0,
+            prompt_tokens=137,
+            completion_tokens=0,
+            provider_usage={"usage_model": "remote-model", "input": 137},
+        )
+        return await execute(self, *args, **kwargs)
+
+    monkeypatch.setattr(ResourceService, "execute_add_resource_job", execute_with_usage)
     resp = await client.post(
         "/api/v1/resources",
         json={
             "temp_file_id": sample_markdown_file.name,
             "reason": "telemetry resource",
-            "wait": True,
+            "wait": wait,
             "telemetry": telemetry,
         },
     )
     assert resp.status_code == 200
     body = resp.json()
     assert body["status"] == "ok"
-    assert set(body["telemetry"]) == {"id", "summary"}
-    assert body["telemetry"]["id"]
-    telemetry_summary = body["telemetry"]["summary"]
-    assert telemetry_summary["operation"] == "resources.add_resource"
+    if telemetry:
+        assert set(body["telemetry"]) == {"id", "summary"}
+        assert body["telemetry"]["id"]
+        telemetry_summary = body["telemetry"]["summary"]
+        assert telemetry_summary["operation"] == "resources.add_resource"
+        assert "tokens_scope" not in telemetry_summary
+    else:
+        assert "telemetry" not in body
     assert "usage" not in body
+    result = body["result"]
+    if not wait:
+        task = await _wait_task_terminal(client, result["task_id"])
+        assert task["status"] == "completed", task
+        result = task["result"]
+    tokens = result["usage"]["tokens"]
+    assert {"model": "remote-model", "total": 137} in tokens["embedding"]["by_model"]
+    worker_summary = result["telemetry"]["summary"]
+    assert worker_summary["tokens"]["embedding"] == {"total": 120}
+    assert worker_summary["tokens"]["llm"]["completion_reasoning"] == 8
+    assert "prompt_cached" not in worker_summary["tokens"]["llm"]
+    assert "tokens_scope" not in worker_summary
+    if not wait or not telemetry:
+        return
+    assert "by_model" not in telemetry_summary.get("tokens", {}).get("embedding", {})
     semantic = telemetry_summary.get("semantic_nodes")
     if semantic is not None:
         assert semantic["total"] is None or semantic["done"] == semantic["total"]
@@ -393,21 +443,26 @@ async def test_add_resource_rejects_events_only_telemetry(
 
 
 async def test_add_resource_with_to(
-    client: httpx.AsyncClient, sample_markdown_file, upload_temp_dir
+    client: httpx.AsyncClient, service, sample_markdown_file, upload_temp_dir
 ):
-    target = "viking://resources/custom/sample"
-    content = sample_markdown_file.read_text()
+    target = "viking://resources/custom/nested/sample"
     response = await client.post(
         "/api/v1/resources",
         json={"temp_file_id": sample_markdown_file.name, "to": target, "wait": True},
     )
-    assert response.status_code == 200, response.text
-    assert response.json()["result"]["root_uri"] == target
-    response = await client.get(
+    assert response.status_code == 200 and response.json()["result"]["root_uri"] == target
+    read = await client.get(
         "/api/v1/content/read", params={"uri": f"{target}/{sample_markdown_file.name}"}
     )
-    assert response.status_code == 200, response.text
-    assert response.json()["result"].strip() == content.strip()
+    assert read.status_code == 200
+    assert read.json()["result"].strip() == sample_markdown_file.read_text().strip()
+    ctx = RequestContext(user=service.user, role=Role.ROOT)
+    await service.resources.wait_processed()
+    ids = [
+        vector_record_id(ctx.account_id, f"viking://resources/{p}", level=0)
+        for p in ("custom", "custom/nested")
+    ]
+    assert len(await service.vikingdb_manager.get_strict(ids, ctx=ctx)) == 2
 
 
 @pytest.mark.parametrize("archive_state", ["valid", "invalid", "bad_crc", "io_error"])
@@ -479,6 +534,15 @@ async def test_add_resource_with_home_alias_resources_parent_initializes_root(
     archive_path = upload_temp_dir / "user_short_docs.zip"
     with zipfile.ZipFile(archive_path, "w") as zf:
         zf.writestr("user_short_docs/readme.md", "# hello\n")
+    (upload_temp_dir / f"{archive_path.name}.ov_upload.meta").write_text(
+        json.dumps(
+            {
+                "account": "default",
+                "user": "default",
+                "original_filename": archive_path.name,
+            }
+        )
+    )
 
     resp = await client.post(
         "/api/v1/resources",
@@ -850,7 +914,7 @@ async def test_shared_temp_upload_failed_consume_is_retryable(
     read_bytes = service.viking_fs.read_file_bytes
 
     async def fail_shared_read(uri, **kwargs):
-        if uri.startswith("viking://upload/"):
+        if uri.startswith("viking://buckets/temp/"):
             raise OSError("shared content temporarily unavailable")
         return await read_bytes(uri, **kwargs)
 

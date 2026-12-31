@@ -160,7 +160,7 @@ fn reject_manifest_run_keys(args: &Map<String, Value>) -> Result<()> {
     )))
 }
 
-pub(crate) fn parse_add_resource_args(raw: Option<&str>) -> Result<Option<Map<String, Value>>> {
+pub(crate) fn parse_cli_args(raw: Option<&str>) -> Result<Option<Map<String, Value>>> {
     let Some(raw) = raw.map(str::trim).filter(|raw| !raw.is_empty()) else {
         return Ok(None);
     };
@@ -171,14 +171,13 @@ pub(crate) fn parse_add_resource_args(raw: Option<&str>) -> Result<Option<Map<St
         return match value {
             Value::Object(map) => Ok(Some(map)),
             _ => Err(Error::Client(
-                "--args JSON form must be an object, e.g. '{\"feishu_access_token\":\"u-...\"}'"
-                    .to_string(),
+                "--args JSON form must be an object, e.g. '{\"key\":\"value\"}'".to_string(),
             )),
         };
     }
 
     let mut args = Map::new();
-    for item in split_add_resource_args(raw)? {
+    for item in split_cli_args(raw)? {
         let Some((key, value)) = item.split_once(':') else {
             return Err(Error::Client(format!(
                 "Invalid --args item '{item}'. Expected key:value."
@@ -190,12 +189,16 @@ pub(crate) fn parse_add_resource_args(raw: Option<&str>) -> Result<Option<Map<St
                 "Invalid --args item with empty key.".to_string(),
             ));
         }
-        args.insert(key.to_string(), parse_add_resource_arg_value(value.trim()));
+        args.insert(key.to_string(), parse_cli_arg_value(value.trim()));
     }
     Ok(Some(args))
 }
 
-fn split_add_resource_args(raw: &str) -> Result<Vec<String>> {
+pub(crate) fn parse_add_resource_args(raw: Option<&str>) -> Result<Option<Map<String, Value>>> {
+    parse_cli_args(raw)
+}
+
+fn split_cli_args(raw: &str) -> Result<Vec<String>> {
     let mut items = Vec::new();
     let mut current = String::new();
     let mut quote: Option<char> = None;
@@ -259,7 +262,7 @@ fn split_add_resource_args(raw: &str) -> Result<Vec<String>> {
     Ok(items)
 }
 
-fn parse_add_resource_arg_value(raw: &str) -> Value {
+fn parse_cli_arg_value(raw: &str) -> Value {
     if raw.is_empty() {
         return Value::String(String::new());
     }
@@ -1069,10 +1072,15 @@ pub async fn handle_config(cmd: Option<ConfigCommands>, ctx: CliContext) -> Resu
     match cmd {
         Some(ConfigCommands::Show) => {
             let config = Config::load()?;
+            let config_path = crate::config::effective_config_path()?;
             output::output_success(
                 &config_wizard::redacted_config_value(&config)?,
                 output::OutputFormat::Json,
                 true,
+            );
+            eprintln!(
+                "{}",
+                config_command_ui::render_config_show_hint(&config_path)
             );
             Ok(())
         }
@@ -1684,6 +1692,7 @@ pub async fn handle_find(
     level: Option<Vec<i32>>,
     context_type: Option<Vec<String>>,
     tags: Option<Vec<String>>,
+    fields: Option<Vec<String>>,
     read_content: bool,
     events_time_decay_protection: Option<String>,
     item: ItemSearchArgs,
@@ -1725,6 +1734,9 @@ pub async fn handle_find(
     if let Some(ref t) = tags {
         params.push(format!("--tags {}", t.join(",")));
     }
+    if let Some(ref f) = fields {
+        params.push(format!("--fields {}", f.join(",")));
+    }
     if read_content {
         params.push("--read-content".to_string());
     }
@@ -1753,6 +1765,7 @@ pub async fn handle_find(
         level,
         context_type,
         tags,
+        fields,
         read_content,
         events_time_decay_protection,
         item,
@@ -1777,6 +1790,7 @@ pub async fn handle_search(
     level: Option<Vec<i32>>,
     context_type: Option<Vec<String>>,
     tags: Option<Vec<String>>,
+    fields: Option<Vec<String>>,
     read_content: bool,
     events_time_decay_protection: Option<String>,
     item: ItemSearchArgs,
@@ -1798,7 +1812,7 @@ pub async fn handle_search(
         ));
     }
     let args = commands::compile::parse_args(args.as_deref())?;
-    validate_search_mode_options(&mode, &uri, read_content)?;
+    validate_search_mode_options(&mode, &uri, read_content, fields.as_deref())?;
     if item.search_as_item && mode != "list" {
         return Err(Error::Client(
             "--search-as-item requires --mode list.".to_string(),
@@ -1839,6 +1853,9 @@ pub async fn handle_search(
     if let Some(ref t) = tags {
         params.push(format!("--tags {}", t.join(",")));
     }
+    if let Some(ref f) = fields {
+        params.push(format!("--fields {}", f.join(",")));
+    }
     if read_content {
         params.push("--read-content".to_string());
     }
@@ -1876,6 +1893,7 @@ pub async fn handle_search(
         level,
         context_type,
         tags,
+        fields,
         read_content,
         events_time_decay_protection,
         item,
@@ -1886,7 +1904,12 @@ pub async fn handle_search(
     .await
 }
 
-fn validate_search_mode_options(mode: &str, uri: &str, read_content: bool) -> Result<()> {
+fn validate_search_mode_options(
+    mode: &str,
+    uri: &str,
+    read_content: bool,
+    fields: Option<&[String]>,
+) -> Result<()> {
     if mode == "context" {
         if !uri.is_empty() {
             return Err(Error::Client(
@@ -1897,6 +1920,12 @@ fn validate_search_mode_options(mode: &str, uri: &str, read_content: bool) -> Re
         if read_content {
             return Err(Error::Client(
                 "--read-content is not supported with --mode context; context assembly already includes content. Remove --read-content or use --mode list."
+                    .to_string(),
+            ));
+        }
+        if fields.is_some_and(|items| !items.is_empty()) {
+            return Err(Error::Client(
+                "--fields is not supported with --mode context. Remove --fields or use --mode list."
                     .to_string(),
             ));
         }
@@ -2312,7 +2341,7 @@ pub async fn handle_grep(
         files_with_matches,
         before_context,
         after_context,
-        fields.as_ref().is_some_and(|items| items.iter().any(|item| item == "tags")),
+        fields,
         node_limit,
         level_limit,
         strict,

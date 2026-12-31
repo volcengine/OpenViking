@@ -37,13 +37,9 @@ export function useFilePreviewViewerSlots(
     const errorSlot: NonNullable<FileViewerCoreProps['slots']>['error'] = ({
       retry,
     }) => {
-      const own = latest.current.tabSlots?.errorFallback;
-      if (typeof own === 'function') {
-        return <>{own(retry)}</>;
-      }
-      if (own) {
-        return <>{own}</>;
-      }
+      const Fallback = latest.current.tabSlots?.errorFallback;
+      if (Fallback === null) return null;
+      if (Fallback) return <Fallback reset={retry} />;
       return <LoadFailedState text={latest.current.text} onRetry={retry} />;
     };
     // 只传宿主提供的插槽；优先级由底座决定。

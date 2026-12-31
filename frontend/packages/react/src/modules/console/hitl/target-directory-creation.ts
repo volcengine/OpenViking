@@ -34,7 +34,7 @@ export function useWritableTargetParent(
   uri: string | undefined,
   options: OvRequestOptions | undefined,
 ) {
-  const { baseURL, apiKey, accountId, resourceId, userId, signal } =
+  const { baseUrl, apiKey, accountId, resourceId, userId, signal } =
     options ?? {};
   const request = useMemo(
     () =>
@@ -42,10 +42,10 @@ export function useWritableTargetParent(
         ? {
             client,
             uri,
-            options: { baseURL, apiKey, accountId, resourceId, userId, signal },
+            options: { baseUrl, apiKey, accountId, resourceId, userId, signal },
           }
         : undefined,
-    [client, uri, baseURL, apiKey, accountId, resourceId, userId, signal],
+    [client, uri, baseUrl, apiKey, accountId, resourceId, userId, signal],
   );
   const [confirmed, setConfirmed] = useState<typeof request>();
 

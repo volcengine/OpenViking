@@ -529,7 +529,8 @@ def parse_item(original, item, created):
 
 
 class SealCache:
-    """Per-instance results by (user, revision, text digest, enroll), bounded by size."""
+    """Per-instance results by (resource and user, revision, text digest, enroll), bounded
+    by size."""
 
     def __init__(self, max_bytes, max_users=65536):
         self.max_bytes, self.max_users = max_bytes, max_users
@@ -604,9 +605,9 @@ class SealSession:
         self.sealer, self.cache, self.metrics = sealer, sealer.cache, metrics
         self.key = credential["openviking_key"]
         self.user_id = credential["user_id"]
-        # The cache is partitioned by the gateway's tenant: under key-partitioned tenancy
-        # independent backends may all report the same OpenViking account and user.
-        self.user = credential["account"] + "\0" + self.user_id
+        # Partitioned by the trusted resource and the gateway's tenant: independent backends
+        # behind one gateway may all report the same OpenViking account and user.
+        self.user = "\0".join((metrics.get("resource_id", ""), credential["account"], self.user_id))
         # The revision a call made for this request reported, so later passes need none.
         self.checked = None
         # References live calls of this request enrolled; only a statistic.
@@ -1120,18 +1121,6 @@ def opens_call(protocol, event):
     return False
 
 
-def reframe(frame, value):
-    """``frame`` with its data replaced by ``value``; its other lines stay."""
-    lines, data = [], b"data: " + orjson.dumps(value)
-    for line in frame.rstrip(b"\r\n").split(b"\n"):
-        if not line.startswith(b"data:"):
-            lines.append(line)
-        elif data:
-            lines.append(data)
-            data = b""
-    return b"\n".join(lines) + b"\n\n"
-
-
 class UnsealRelay:
     """Unsealing for a reply the tool loop does not handle, as the upstream sent it.
 
@@ -1169,7 +1158,7 @@ class UnsealRelay:
                 out.append(frame)
                 continue
             value, old = next(changed), next(before)
-            out.append(frame if value == old else reframe(frame, value))
+            out.append(frame if value == old else protocols.reframe(frame, value))
         return b"".join(out) + rest
 
     async def reply(self, content):

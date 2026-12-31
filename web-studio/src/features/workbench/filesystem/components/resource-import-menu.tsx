@@ -6,6 +6,7 @@ import {
   RefreshCwIcon,
   UploadIcon,
 } from 'lucide-react'
+import { cloneElement } from 'react'
 import type { ReactElement } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -36,7 +37,7 @@ export function ResourceImportMenu({
   onManageSync,
   onManageCompileSchedules,
 }: {
-  trigger: ReactElement
+  trigger: ReactElement<{ disabled?: boolean }>
   onImport: (entry: ResourceImportEntry) => void
   onImportSkill: () => void
   onManageSync: () => void
@@ -46,7 +47,11 @@ export function ResourceImportMenu({
 
   return (
     <DropdownMenu modal={false}>
-      <DropdownMenuTrigger render={trigger} />
+      {/* Global import chooses its own target. Only the separate folder action
+          depends on the current directory; sync and schedules stay available. */}
+      <DropdownMenuTrigger
+        render={cloneElement(trigger, { disabled: false })}
+      />
       <DropdownMenuContent
         align="end"
         className="w-44 rounded-lg p-1.5 [&_[role=menuitem]]:min-h-9"

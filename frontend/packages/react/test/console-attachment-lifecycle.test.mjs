@@ -67,7 +67,7 @@ async function mount(initial = {}) {
     },
     add: () =>
       act(async () => {
-        view.onFilesAdded([file]);
+        view.onAddFiles([file]);
         await tick();
       }),
     finish: (index, id) =>
@@ -86,14 +86,9 @@ for (const [name, first, second] of [
     { provider: { accountId: 'b' } },
   ],
   [
-    'request identity',
-    { requestOptions: { accountId: 'a' } },
-    { requestOptions: { accountId: 'b' } },
-  ],
-  [
-    'chat request identity',
-    { chatOptions: { requestOptions: { userId: 'a' } } },
-    { chatOptions: { requestOptions: { userId: 'b' } } },
+    'Provider user',
+    { provider: { userId: 'a' } },
+    { provider: { userId: 'b' } },
   ],
   [
     'explicit session',
@@ -102,8 +97,8 @@ for (const [name, first, second] of [
   ],
   [
     'host session',
-    { conversation: { sessions: { currentId: 'a' } } },
-    { conversation: { sessions: { currentId: 'b' } } },
+    { conversation: { sessions: { activeKey: 'a' } } },
+    { conversation: { sessions: { activeKey: 'b' } } },
   ],
   ['scope', { scopeKey: 'a' }, { scopeKey: 'b' }],
 ])
@@ -135,29 +130,24 @@ for (const [name, first, second] of [
     }
   });
 
-for (const source of ['provider', 'requestOptions', 'chatOptions'])
-  test(`aborting ${source} clears attachments and cancels pending upload`, async () => {
-    const controller = new AbortController();
-    const options =
-      source === 'chatOptions'
-        ? { chatOptions: { requestOptions: { signal: controller.signal } } }
-        : { [source]: { signal: controller.signal } };
-    const host = await mount(options);
-    try {
-      await host.add();
-      await host.finish(0, 'ready-before-abort');
-      await host.add();
-      await act(() => controller.abort());
-      assert.equal(host.requests[1].signal.aborted, true);
-      await host.finish(1, 'late-after-abort');
-      assert.deepEqual(host.view.attachments, []);
-      await host.add();
-      assert.equal(host.requests.length, 2);
-      assert.deepEqual(host.view.attachments, []);
-    } finally {
-      await host.dispose();
-    }
-  });
+test('aborting provider clears attachments and cancels pending upload', async () => {
+  const controller = new AbortController();
+  const host = await mount({ provider: { signal: controller.signal } });
+  try {
+    await host.add();
+    await host.finish(0, 'ready-before-abort');
+    await host.add();
+    await act(() => controller.abort());
+    assert.equal(host.requests[1].signal.aborted, true);
+    await host.finish(1, 'late-after-abort');
+    assert.deepEqual(host.view.attachments, []);
+    await host.add();
+    assert.equal(host.requests.length, 2);
+    assert.deepEqual(host.view.attachments, []);
+  } finally {
+    await host.dispose();
+  }
+});
 
 test('newly created session ID echoed by the host retains its follow-up upload', async () => {
   const host = await mount();
@@ -168,8 +158,8 @@ test('newly created session ID echoed by the host retains its follow-up upload',
     });
   const sessions = {
     items: [],
-    currentId: undefined,
-    onSelect() {},
+    activeKey: undefined,
+    onActiveChange() {},
     onNew() {},
   };
   try {
@@ -183,9 +173,9 @@ test('newly created session ID echoed by the host retains its follow-up upload',
       finishCreation({ id: 'created', title: 'Created' });
       await tick();
     });
-    assert.equal(host.view.sessions.currentId, 'created');
+    assert.equal(host.view.sessions.activeKey, 'created');
     await host.render({
-      conversation: { sessions: { ...sessions, currentId: 'created' } },
+      conversation: { sessions: { ...sessions, activeKey: 'created' } },
     });
     assert.equal(host.requests[0].signal.aborted, false);
     await host.finish(0, 'follow-up-upload');

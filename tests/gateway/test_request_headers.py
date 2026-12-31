@@ -1,5 +1,6 @@
 """Model-route responses carry the request ID and say which errors the gateway produced."""
 
+import gzip
 import json
 from types import SimpleNamespace
 
@@ -8,6 +9,7 @@ import pytest
 from aiohttp import web
 
 from openviking_gateway import proxy
+from openviking_gateway.diagnostics import KEY
 
 CHAT = {"model": "model", "messages": [{"role": "user", "content": "Hello there"}]}
 ERROR_HEADERS = (
@@ -115,6 +117,42 @@ async def test_gateway_errors_carry_reason_origin_and_attempted(
     assert response.headers["x-openviking-error-origin"] == origin
     assert response.headers["x-openviking-upstream-attempted"] == attempted
     assert "retry-after" not in response.headers
+    assert "x-openviking-upstream-id" not in response.headers
+
+
+async def test_diagnostics_on_gateway_errors_only(running_gateway):
+    app, client, _, issued, _, _ = running_gateway
+    app.state.config.response_diagnostics = True
+    chat, asked = "/v1/chat/completions", {"X-OpenViking-Diagnostics": "1"}
+    unknown = {"Authorization": "Bearer ovgw_unknown", **asked}
+    response = await client.post(chat, headers=unknown, json=CHAT)
+    found = response.json()[KEY]
+    assert response.status_code == 401 and found.pop("timings_ms").keys() == {"auth"}
+    assert found == {
+        "request_id": response.json()["request_id"],
+        "upstream_calls": [],
+        "tools": [],
+        "degradations": [],
+    }
+    # Not a model call.
+    assert KEY not in (await client.get("/v1/models", headers=unknown)).json()
+    headers = bearer(issued, **asked)
+    response = await client.post("/v1/messages/count_tokens", headers=headers, json=CHAT)
+    assert response.json() == {"input_tokens": 20}
+    # A provider's error, and replies the gateway does not read, pass as they are.
+    response = await client.post(chat, headers=headers, json={**CHAT, "model": "error"})
+    assert response.status_code == 429
+    assert response.content == b'{"error":{"raw":"provider error"}}'
+    packed = gzip.compress(b'{"choices": []}')
+    for body, encoding in [(packed, {"Content-Encoding": "gzip"}), (b"ok", {})]:
+
+        async def backend(request, body=body, encoding=encoding):
+            if request.path == chat:
+                return web.Response(body=body, headers=encoding, content_type="application/json")
+
+        app.state.test_backend["handler"] = backend
+        async with client.stream("POST", chat, headers=headers, json=CHAT) as response:
+            assert b"".join([chunk async for chunk in response.aiter_raw()]) == body
 
 
 async def test_credential_is_one_key_from_x_api_key_or_bearer(running_gateway):
@@ -258,9 +296,142 @@ async def test_new_request_headers_never_reach_the_upstream(running_gateway):
     app, client, _, issued, captured, _ = running_gateway
     app.state.config.trusted_host_headers = True
     response = await client.post(
-        "/v1/chat/completions", headers=bearer(issued, **HOST_HEADERS), json=CHAT
+        "/v1/chat/completions",
+        headers=bearer(issued, **HOST_HEADERS, **{"X-OpenViking-Probe": "true"}),
+        json=CHAT,
     )
     assert response.status_code == 200
     (_, _, headers) = captured[-1]
     assert not [name for name in headers if name.lower().startswith("x-openviking-")]
     assert "X-Request-ID" not in headers and "x-request-id" not in headers
+
+
+async def enable_context(client, admin):
+    """A profile that recalls, adds the profile and offers gateway tools."""
+    response = await client.put(
+        "/admin/policies/default", headers=admin, json={"name": "Full", "gateway_tools": True}
+    )
+    assert response.status_code == 200, response.text
+
+
+def openviking_calls(app):
+    calls = []
+
+    async def handler(request):
+        if request.path.startswith("/api/"):
+            calls.append(request.path)
+
+    app.state.test_backend["handler"] = handler
+    return calls
+
+
+def enhanced(sent):
+    """Whether the gateway added its tools or recalled context to a body it sent upstream."""
+    body = json.loads(sent)
+    return bool(body.get("tools")), "Memory data" in json.dumps(body)
+
+
+@pytest.mark.parametrize(
+    "gateway_config",
+    [
+        {"request_log_sink": "stdout"},
+        {"request_log_sink": "stdout", "trusted_host_headers": True},
+    ],
+    ids=["untrusted", "trusted"],
+)
+async def test_probe_is_a_plain_model_call_when_trusted(running_gateway, capsys):
+    app, client, admin, issued, captured, writes = running_gateway
+    trusted = app.state.config.trusted_host_headers
+    await enable_context(client, admin)
+    calls = openviking_calls(app)
+    capsys.readouterr()
+    response = await client.post(
+        "/v1/chat/completions",
+        headers=bearer(issued, **{"X-OpenViking-Probe": "true", "X-OpenViking-Session": "p"}),
+        json={**CHAT, "max_tokens": 16},
+    )
+    assert response.status_code == 200
+    (_, sent, _) = captured[-1]
+    if trusted:
+        assert enhanced(sent) == (False, False)
+        assert json.loads(sent)["messages"] == CHAT["messages"]
+        assert calls == []
+    else:
+        assert enhanced(sent) == (True, True)
+        assert "/api/v1/search/search" in calls
+    record = only_record(capsys)
+    assert record.get("probe") is (True if trusted else None)
+    assert record.get("context_skip_reason") == ("probe" if trusted else None)
+    assert bool(writes) is not trusted
+
+
+@pytest.mark.parametrize("gateway_config", [{"trusted_host_headers": True}])
+@pytest.mark.parametrize("probe", [False, True])
+async def test_probe_cannot_end_in_a_cut_gateway_tool_call(running_gateway, probe):
+    app, client, admin, issued, _, _ = running_gateway
+    await enable_context(client, admin)
+
+    async def backend(request):
+        if request.path != "/v1/messages":
+            return None
+        body = await request.json()
+        content = (
+            [{"type": "tool_use", "id": "t-1", "name": "openviking_find", "input": {}}]
+            if body.get("tools")
+            else [{"type": "text", "text": "pong"}]
+        )
+        return web.json_response(
+            {
+                "id": "msg-1",
+                "type": "message",
+                "role": "assistant",
+                "model": "model",
+                "content": content,
+                "stop_reason": "max_tokens",
+                "usage": {"input_tokens": 10, "output_tokens": 16},
+            }
+        )
+
+    app.state.test_backend["handler"] = backend
+    headers = {"X-OpenViking-Session": "fresh", **({"X-OpenViking-Probe": "true"} if probe else {})}
+    response = await client.post(
+        "/v1/messages",
+        headers=bearer(issued, **headers),
+        json={
+            "model": "model",
+            "max_tokens": 16,
+            "messages": [{"role": "user", "content": "ping"}],
+        },
+    )
+    if probe:
+        assert response.status_code == 200
+        assert response.json()["content"] == [{"type": "text", "text": "pong"}]
+    else:
+        assert response.status_code == 502 and response.json()["reason"] == "tool_call_invalid"
+
+
+@pytest.mark.parametrize("gateway_config", [{"trusted_host_headers": True}])
+async def test_probe_leaves_a_conversation_with_tools_as_it_was(running_gateway):
+    app, client, admin, issued, captured, writes = running_gateway
+    await enable_context(client, admin)
+    session = {"X-OpenViking-Session": "s1"}
+    turns = [CHAT["messages"][0]]
+
+    async def send(text, **headers):
+        turns.append({"role": "user", "content": text})
+        response = await client.post(
+            "/v1/chat/completions",
+            headers=bearer(issued, **session, **headers),
+            json={**CHAT, "messages": list(turns)},
+        )
+        assert response.status_code == 200
+        turns.append({"role": "assistant", "content": "hello"})
+        return captured[-1][1]
+
+    turns.clear()
+    assert enhanced(await send("Hello there")) == (True, True)
+    saved = len(writes)
+    assert enhanced(await send("ping", **{"X-OpenViking-Probe": "true"})) == (False, False)
+    assert len(writes) == saved
+    assert enhanced(await send("And now?")) == (True, True)
+    assert len(writes) > saved

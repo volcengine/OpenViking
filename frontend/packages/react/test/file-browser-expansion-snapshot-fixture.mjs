@@ -69,8 +69,8 @@ function listing({ path, uri, query }) {
 function browser(fetch, props, queryClient) {
   return h(
     OpenVikingProvider,
-    { fetch, baseURL: 'https://ov.test', queryClient },
-    h(FileBrowser, { rootUri: ROOT, dashboardKinds: [], ...props }),
+    { fetch, baseUrl: 'https://ov.test', queryClient },
+    h(FileBrowser, { rootUri: ROOT, slots: { dashboard: null }, ...props }),
   );
 }
 

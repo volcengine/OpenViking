@@ -1,7 +1,8 @@
 memory_type: preferences
 description: |
   User preference memory - captures "what the user likes/dislikes or is accustomed to".
-  Extract specific preferences the user has expressed across conversations.
+  Extract specific preferences, habits and standing instructions stated by the user.
+  Never infer a preference or habit from a one-off command.
   Each preference should be about a specific topic (not generic).
   Topics can be: code style, communication style, tools, workflow, food, commute, etc.
   Store different topics as separate memory files, do NOT mix unrelated preferences.

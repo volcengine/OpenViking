@@ -137,6 +137,7 @@ Catalog of all routes mounted by `openviking-server`. Each heading links to its 
 | GET | `/api/v1/fs/tree` | Get a directory tree |
 | GET | `/api/v1/fs/stat` | Get resource status |
 | GET | `/api/v1/fs/attrs` | Get logical extended attributes |
+| PATCH | `/api/v1/fs/attrs/metadata` | Update non-indexed external metadata (single or batch) |
 | POST | `/api/v1/fs/attrs/set_tags` | Set retrieval tags (compatibility alias) |
 | POST | `/api/v1/fs/mkdir` | Create a directory |
 | DELETE | `/api/v1/fs` | Delete a resource |
@@ -181,7 +182,6 @@ Catalog of all routes mounted by `openviking-server`. Each heading links to its 
 
 | Method | Path | Description |
 |---|---|---|
-| POST | `/api/v1/search/recall` | Deprecated preset over `search` with `mode="context"` |
 | GET | `/api/v1/agent-evolution/experiences/trajectories` | List trajectories that consumed an Experience |
 | GET | `/api/v1/agent-evolution/experiences/outcomes` | Aggregate outcomes of trajectories that consumed an Experience |
 
@@ -242,7 +242,7 @@ Catalog of all routes mounted by `openviking-server`. Each heading links to its 
 | POST | `/api/v1/pack/restore` | Restore an account backup package |
 | POST | `/api/v1/admin/full-backup` | ROOT only: asynchronously back up all accounts |
 | POST | `/api/v1/admin/full-restore` | ROOT only: asynchronously restore all accounts from shared manifest and part upload IDs |
-| POST | `/api/v1/admin/full-restore/upload` | ROOT only: upload full-restore input files to shared storage |
+| POST | `/api/v1/admin/full-restore/upload` | ROOT only: upload full-restore input files to the admin staging area under `viking://upload` |
 | GET | `/api/v1/pack/download/{task_id}` | Download a single `.ovpack`, or list files of a multipart or full backup |
 | GET | `/api/v1/pack/download/{task_id}/manifest` | Download `manifest.json` or `full-dump.json` |
 | GET | `/api/v1/pack/download/{task_id}/parts/{part_index}` | Download one part archive from a multi-part export or backup |
@@ -316,9 +316,11 @@ Catalog of all routes mounted by `openviking-server`. Each heading links to its 
 | GET | `/api/v1/system/status` | System status |
 | POST | `/api/v1/system/wait` | Wait for background processing |
 | POST | `/api/v1/system/consistency` | Check filesystem and vector-index consistency |
+| POST | `/api/v1/tasks/emit` | Emit a task (currently `directory_expire`) |
 | GET | `/api/v1/tasks/{task_id}` | Get a background task |
 | POST | `/api/v1/tasks/{task_id}/cancel` | Cancel a background task |
 | GET | `/api/v1/tasks` | List background tasks |
+| GET | `/api/v1/tasks/summary` | Summarize the last 24 hours of task attempts |
 | GET | `/api/v1/observer/queue` | Queue status |
 | GET | `/api/v1/observer/vikingdb` | VikingDB status |
 | GET | `/api/v1/observer/models` | Model status |
@@ -330,30 +332,32 @@ Catalog of all routes mounted by `openviking-server`. Each heading links to its 
 
 ### [Gateway Management](gateway.md)
 
-Embedded gateways share the server port; standalone gateways use their own port. OpenViking API keys scope account access; changing upstreams/profiles also requires the gateway management key when configured.
+Embedded gateways share the server port; standalone gateways use their own port. OpenViking API keys scope account access; changing upstreams/profiles requires the gateway management key, except in keyless local dev mode.
 
 | Method | Path | Description |
 |---|---|---|
-| GET | `/gateway/admin/access` | Read caller permissions and deployment warnings |
-| GET | `/gateway/admin/guides` | Read the gateway address clients use |
-| GET | `/gateway/admin/tools` | List OpenViking tools available to the caller |
-| GET | `/gateway/admin/upstreams/{identifier}` | Read one upstream |
-| GET | `/gateway/admin/policies/{identifier}` | Read one context profile |
-| GET | `/gateway/admin/keys/{identifier}` | Read one gateway key (without the secret) |
-| GET | `/gateway/admin/overview` | Read usage overview within caller scope |
-| GET | `/gateway/admin/logs` | Read request logs visible to the caller |
-| GET | `/gateway/admin/upstreams` | List account upstreams |
-| PUT / DELETE | `/gateway/admin/upstreams/{identifier}` | Create/replace or delete an upstream |
-| POST | `/gateway/admin/upstreams/{identifier}/test` | Test an upstream connection or model |
-| POST | `/gateway/admin/upstreams/{identifier}/models` | Fetch model IDs using saved upstream settings |
-| POST | `/gateway/admin/upstreams/import-vlm` | Import server VLM settings as upstreams (embedded only) |
-| GET | `/gateway/admin/policies` | List account context profiles |
-| PUT / DELETE | `/gateway/admin/policies/{identifier}` | Create/replace or delete a context profile |
-| GET / POST | `/gateway/admin/keys` | List visible gateway keys or issue a new key |
-| DELETE | `/gateway/admin/keys/{identifier}` | Revoke a gateway key |
-| POST | `/gateway/admin/keys/{identifier}/capture/reset` | Start saving a conversation to a new session |
-| DELETE | `/gateway/admin/users/{user_id}/data` | Admin/root: delete a user's gateway data |
-| DELETE | `/gateway/admin/account/data` | Root: delete an account's gateway data |
+| GET | `/context/admin/access` | Read caller permissions and deployment warnings |
+| GET | `/context/admin/guides` | Read the gateway address clients use |
+| GET | `/context/admin/tools` | List OpenViking tools available to the caller |
+| GET | `/context/admin/upstreams/{identifier}` | Read one upstream |
+| GET | `/context/admin/policies/{identifier}` | Read one context profile |
+| GET | `/context/admin/keys/{identifier}` | Read one gateway key (without the secret) |
+| GET | `/context/admin/overview` | Read usage overview within caller scope |
+| GET | `/context/admin/logs` | Read request logs visible to the caller |
+| GET | `/context/admin/upstreams` | List account upstreams |
+| PUT / DELETE | `/context/admin/upstreams/{identifier}` | Create/replace or delete an upstream |
+| POST | `/context/admin/upstreams/{identifier}/test` | Test an upstream connection or model |
+| POST | `/context/admin/upstreams/{identifier}/models` | Fetch model IDs using saved upstream settings |
+| POST | `/context/admin/upstreams/import-vlm` | Import server VLM settings as upstreams (embedded only) |
+| GET | `/context/admin/policies` | List account context profiles |
+| PUT / DELETE | `/context/admin/policies/{identifier}` | Create/replace or delete a context profile |
+| GET / POST | `/context/admin/keys` | List visible gateway keys or issue a new key |
+| DELETE | `/context/admin/keys/{identifier}` | Revoke a gateway key |
+| POST | `/context/admin/keys/{identifier}/capture/reset` | Start saving a conversation to a new session |
+| DELETE | `/context/admin/users/{user_id}/data` | Admin/root: delete a user's gateway data |
+| DELETE | `/context/admin/account/data` | Root: delete an account's gateway data |
+| POST | `/context/host/upstreams/test` | Test an unsaved upstream for the fronting service (`host_routing` only, no credential) |
+| POST | `/context/host/upstreams/models` | Fetch model IDs from an unsaved upstream (`host_routing` only, no credential) |
 
 ### [Agent Runtime, Compile & VikingBot](agents-and-bot.md)
 

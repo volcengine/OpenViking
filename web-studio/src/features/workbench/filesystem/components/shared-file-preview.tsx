@@ -79,7 +79,7 @@ export function SharedFilePreview({
   readOnly = false,
   defaultReadLimit = -1,
 }: Props) {
-  const { t, i18n } = useTranslation(['resources', 'filesystem'])
+  const { t } = useTranslation(['resources', 'filesystem'])
   const { identityScopeKey } = useAppConnection()
   const { invalidatePreview } = useInvalidateVikingFs()
   const currentScope = `${identityScopeKey}:${file.uri}`
@@ -552,7 +552,6 @@ export function SharedFilePreview({
       <FilePreview
         key={`${identityScopeKey}:${file.uri}`}
         tabs={[tab]}
-        locale={i18n.language.startsWith('zh') ? 'zh-CN' : 'en-US'}
         labels={{
           copyPath: t('filesystem:copyUri'),
           edit: t('filePreview.edit'),

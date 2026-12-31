@@ -3,6 +3,7 @@
 """peer_id resolution: assistant model peers, human/git peers, group usernames."""
 
 import json
+import subprocess
 from pathlib import Path
 
 from openviking.ingest.peer import (
@@ -52,3 +53,15 @@ def test_git_human_peer_falls_back_without_repo(tmp_path):
     # tmp_path is not a git repo -> configured fallback is used
     assert resolve_git_human_peer(str(tmp_path), "me") == "me"
     assert resolve_git_human_peer(None, "me") == "me"
+
+
+def test_git_human_peer_decodes_non_ascii_git_identity(tmp_path):
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    subprocess.run(
+        ["git", "-C", str(tmp_path), "config", "user.email", "茶—😀@example.com"],
+        check=True,
+    )
+
+    assert resolve_git_human_peer(str(tmp_path), "fallback") == safe_external_peer(
+        "茶—😀@example.com"
+    )

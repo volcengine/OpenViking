@@ -670,6 +670,41 @@ class UnderstandingAPI(BaseParser):
         self._raise_if_error(body, context=context)
         return body
 
+    def _read_responses_api(
+        self, rsp: httpx.Response, *, response_id: Optional[str] = None
+    ) -> Dict[str, Any]:
+        """Report finalized usage while preserving the existing response error handling."""
+        body = None
+        response_error = False
+        try:
+            body = self._read_api_response(rsp, context="responses api error")
+            return body
+        except (httpx.HTTPStatusError, RuntimeError):
+            response_error = True
+            # A failed task may return usage together with its HTTP or business error.
+            try:
+                body = rsp.json()
+            except ValueError:
+                pass
+            raise
+        finally:
+            if isinstance(body, dict) and (
+                response_error or body.get("status") in ("completed", "failed")
+            ):
+                usage_response_id = response_id or body.get("id")
+                if isinstance(usage_response_id, str) and usage_response_id.strip():
+                    from openviking.observability.task_usage import record_understanding_usage
+
+                    record_understanding_usage(usage_response_id, body)
+                    try:
+                        from openviking.observability.reporting.runtime import (
+                            report_understanding_usage,
+                        )
+
+                        report_understanding_usage(usage_response_id, body)
+                    except Exception:
+                        logger.info("Dashboard Understanding usage could not be reported")
+
     async def _create_file(
         self,
         *,
@@ -712,9 +747,7 @@ class UnderstandingAPI(BaseParser):
         return self._read_api_response(rsp, context="files api error")
 
     @staticmethod
-    def _build_user_content(
-        content: Dict[str, Any], instruction: str = ""
-    ) -> List[Dict[str, Any]]:
+    def _build_user_content(content: Dict[str, Any], instruction: str = "") -> List[Dict[str, Any]]:
         """Append the per-resource instruction as an input_text content part."""
         messages: List[Dict[str, Any]] = [content]
         if isinstance(instruction, str) and instruction.strip():
@@ -754,9 +787,7 @@ class UnderstandingAPI(BaseParser):
             content["lark_file"] = dict(lark_file)
 
         payload: Dict[str, Any] = {
-            "input": [
-                {"role": "user", "content": self._build_user_content(content, instruction)}
-            ],
+            "input": [{"role": "user", "content": self._build_user_content(content, instruction)}],
             "tools": [{"type": "understanding"}],
             "output_format": "zip",
             "store": True,
@@ -783,7 +814,7 @@ class UnderstandingAPI(BaseParser):
                     content=self._json_bytes(payload),
                     headers=self._auth_headers({"Content-Type": "application/json;charset=UTF-8"}),
                 )
-            result = self._read_api_response(rsp, context="responses api error")
+            result = self._read_responses_api(rsp)
             status = "ok" if result.get("id") else "error"
             model_name = str(result.get("model") or "unknown")
             return result
@@ -793,7 +824,6 @@ class UnderstandingAPI(BaseParser):
                 {
                     "provider": "understanding_api",
                     "model_name": model_name,
-                    "usage_purpose": "resource_parse",
                     "status": status,
                     "error_code": "OK" if status == "ok" else "ERROR",
                     "duration_seconds": time.monotonic() - started,
@@ -817,7 +847,9 @@ class UnderstandingAPI(BaseParser):
 
     async def _resolve_lark_file(self, kwargs: Dict[str, Any]) -> Dict[str, str]:
         from openviking.connector.auth import current_feishu_token
+        from openviking.parse.feishu_import import expand_mentions
 
+        expand_mentions(kwargs, use_understanding=True)
         token_provider = current_feishu_token.get()
         if token_provider is not None:
             return {"user_access_token": await asyncio.to_thread(token_provider.get_token)}
@@ -871,7 +903,7 @@ class UnderstandingAPI(BaseParser):
                     f"{self._api_base}/responses/{response_id}",
                     headers=self._auth_headers(),
                 )
-                body = self._read_api_response(rsp, context="responses api error")
+                body = self._read_responses_api(rsp, response_id=response_id)
                 status = body.get("status")
                 if status != last_status:
                     logger.info(
@@ -880,11 +912,6 @@ class UnderstandingAPI(BaseParser):
                     )
                     last_status = status
                 if status == "completed":
-                    from openviking.observability.reporting.runtime import (
-                        report_understanding_usage,
-                    )
-
-                    report_understanding_usage(response_id, body)
                     return body
                 if status == "failed":
                     raise RuntimeError(f"understanding failed: {self._error_message(body)}")

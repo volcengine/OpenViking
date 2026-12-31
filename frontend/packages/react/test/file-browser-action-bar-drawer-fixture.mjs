@@ -10,8 +10,6 @@ import { mount, ok, settle } from './helpers/module-dom.mjs';
 
 import { mockAgentConnectCatalog } from './helpers/agent-connect-catalog.mjs';
 
-import { FileBrowserActionBar } from '@openviking/react/components/file-browser-action-bar';
-
 import { FileBrowser } from '@openviking/react/modules/file-browser';
 
 import { OpenVikingProvider } from '@openviking/react/client';
@@ -26,7 +24,13 @@ beforeEach((t) => {
 });
 
 const drawer = () =>
-  document.querySelector('[role="dialog"][aria-modal="true"]');
+  document.querySelector('.ov-file-browser-action-bar__drawer .arco-drawer');
+const closeButton = (panel = drawer()) =>
+  panel?.querySelector('.arco-drawer-close-icon');
+const mask = () =>
+  document.querySelector(
+    '.ov-file-browser-action-bar__drawer .arco-drawer-mask',
+  );
 
 const click = async (element) => {
   await act(() => {
@@ -43,18 +47,12 @@ const assertScrollLocked = () => {
 };
 
 const entry = (props = {}) =>
-  createElement(FileBrowserActionBar, {
-    locale: 'en-US',
-    agentConnect: { apiKey: 'drawer-demo-key', ...props },
-  });
-
-const moduleEntry = () =>
   createElement(
     OpenVikingProvider,
     { fetch: () => ok([]) },
     createElement(FileBrowser, {
       locale: 'en-US',
-      agentConnect: { apiKey: 'drawer-demo-key' },
+      agentConnect: { apiKey: 'drawer-demo-key', ...props },
     }),
   );
 
@@ -64,11 +62,12 @@ export {
   assert,
   assertScrollLocked,
   click,
+  closeButton,
   createElement,
   drawer,
   entry,
   finishTransition,
-  moduleEntry,
+  mask,
   mount,
   settle,
   test,

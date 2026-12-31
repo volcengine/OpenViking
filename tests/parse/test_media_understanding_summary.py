@@ -230,6 +230,35 @@ async def test_image_summary_downsamples_large_model_input(monkeypatch):
     assert fs.content == original
 
 
+async def test_image_summary_downsamples_large_high_bit_depth(monkeypatch):
+    buf = io.BytesIO()
+    Image.new("I;16", (80, 80), color=32768).save(buf, format="TIFF")
+    original = buf.getvalue()
+    fs = _FS(original)
+    vlm = _ImageVLM()
+    config = SimpleNamespace(
+        vlm=vlm,
+        image=ImageConfig(
+            preview_max_dimension=64,
+            max_file_size_mb=100.0,
+            large_image_threshold_dimension=10,
+        ),
+    )
+    monkeypatch.setattr(media_utils, "get_viking_fs", lambda: fs)
+    monkeypatch.setattr(media_utils, "get_openviking_config", lambda: config)
+
+    result = await media_utils.generate_image_summary(
+        "viking://resources/docs/large.tiff",
+        "large.tiff",
+        vlm=vlm,
+    )
+
+    assert result == {"name": "large.tiff", "summary": "image summary"}
+    assert len(vlm.images) == 1
+    assert max(_image_size(vlm.images[0])) <= 64
+    assert fs.content == original
+
+
 async def test_unknown_size_media_stops_at_hard_staging_limit(
     monkeypatch,
 ):

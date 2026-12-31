@@ -7,7 +7,7 @@ from __future__ import annotations
 from copy import deepcopy
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any, Collection, Dict, List, Optional, Protocol
+from typing import Any, Collection, Dict, List, Optional, Protocol, Sequence
 
 from openviking.service.task.domain import (
     TERMINAL_TASK_STATUSES,
@@ -196,7 +196,23 @@ class TaskWorkStore(Protocol):
         before: tuple[float, str] | None = None,
         include_internal: bool = True,
         q: Optional[str] = None,
+        statuses: Optional[Collection[str]] = None,
     ) -> List[TaskRecord]: ...
+
+    async def count_task_outcomes(
+        self,
+        *,
+        since: float,
+        until: float,
+        owner: tuple[str, str] | None,
+        task_type: str | None,
+        exclude_task_types: Collection[str],
+    ) -> tuple[int, int]:
+        """Return completed and failed counts for the inclusive update-time window.
+
+        Exclude internal tasks. A missing owner means the ROOT summary scope.
+        """
+        ...
 
     async def list_durable(
         self, account_id: str, *, task_type: Optional[str] = None
@@ -315,6 +331,7 @@ class TaskWorkStore(Protocol):
         context_count_delta: int,
         account_id: str,
         user_id: str,
+        token_usage: Optional[list[dict]] = None,
     ) -> StoreOperationResult: ...
 
     async def requeue_work(
@@ -371,13 +388,14 @@ class TaskWorkStore(Protocol):
         user_id: str,
     ) -> set[str]: ...
 
-    async def get_task_status(
+    async def get_task_statuses(
         self,
-        task_id: str,
+        items: Sequence[tuple[str, str, str]],
         *,
-        account_id: str,
-        user_id: str,
-    ) -> Optional[TaskStatus]: ...
+        bypass_cache: bool = False,
+    ) -> dict[tuple[str, str, str], TaskStatus]:
+        """Return existing task statuses without reading or updating local caches when bypassed."""
+        ...
 
 
 # Compatibility name for integrations that only annotate the constructor.

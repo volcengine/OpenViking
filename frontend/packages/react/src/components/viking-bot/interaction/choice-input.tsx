@@ -4,13 +4,12 @@ import {
   CustomChoiceInput,
   type RenderCustomChoicePicker,
 } from './custom-choice-input.js';
-import type { VikingBotInteractionFieldContext } from './field-types.js';
-import type { Locale } from '../../../shared/locale.js';
+import type { VikingBotInteractionControlSlotProps } from './field-types.js';
 import type { InteractionLabels } from './labels.js';
 import type { VikingBotInteractionRequest } from './types.js';
 
 interface Props {
-  controlProps?: VikingBotInteractionFieldContext<string>['controlProps'];
+  controlProps?: VikingBotInteractionControlSlotProps<string>['controlProps'];
   request: Extract<VikingBotInteractionRequest, { kind: 'choice' | 'repair' }>;
   value?: string;
   optionTooltip?: (_value: string) => string;
@@ -18,7 +17,6 @@ interface Props {
   renderCustomPicker?: RenderCustomChoicePicker;
   formatCustomValue?: (_value: string) => string;
   labels: InteractionLabels;
-  locale: Locale;
   disabled: boolean;
   invalid: boolean;
   errorId: string;
@@ -34,7 +32,6 @@ export function ChoiceInput({
   renderCustomPicker,
   formatCustomValue,
   labels,
-  locale,
   disabled,
   invalid,
   errorId,
@@ -47,7 +44,7 @@ export function ChoiceInput({
     const value = 'value' in option ? option.value : option.id;
     return { ...option, value, unavailable: isOptionDisabled?.(value) };
   });
-  const allowCustom = request.kind === 'choice' && request.allowCustomInput;
+  const allowCustom = request.kind === 'choice' && request.customOption;
   // A value outside the options — a directory the user typed, restored by
   // "previous" — belongs to the custom entry, so that entry shows it. It also
   // stands in for the draft, so picking a suggestion and coming back to "other"
@@ -94,7 +91,7 @@ export function ChoiceInput({
           selected={custom || outside !== undefined}
           value={customValue}
           labels={labels}
-          locale={locale}
+
           disabled={disabled}
           invalid={invalid}
           errorId={errorId}

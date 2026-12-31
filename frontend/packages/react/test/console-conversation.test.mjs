@@ -51,16 +51,20 @@ for (const failure of ['session', 'stream']) {
       return null;
     }
     try {
-      await act(() => root.render(createElement(Host, { controlled: true })));
+      await act(async () =>
+        root.render(createElement(Host, { controlled: true })),
+      );
       assert.equal(lists, 0);
-      await act(() => root.render(createElement(Host, { controlled: false })));
+      await act(async () =>
+        root.render(createElement(Host, { controlled: false })),
+      );
       assert.equal(view.onCancel, undefined);
       await act(async () => {
         view.onSend({ text: 'question', attachments: [] });
         await tick();
       });
       assert.equal(draft, '');
-      assert.equal(view.isSending, false);
+      assert.equal(view.sending, false);
       assert.deepEqual(
         view.messages.map((message) => message.role),
         ['user', 'system'],
@@ -94,7 +98,7 @@ for (const failure of ['session', 'stream']) {
         ['question', 'follow-up'],
       );
     } finally {
-      await act(() => root.unmount());
+      await act(async () => root.unmount());
     }
   });
 }
@@ -103,14 +107,8 @@ for (const reselected of [false, true]) {
   test(`native Console preserves draft and reference changes across follow-up acceptance (reselected: ${reselected})`, async () => {
     let view;
     let draft = 'question';
-    let advance;
-    let accept;
-    const streamGate = new Promise((resolve) => {
-      advance = resolve;
-    });
-    const ackGate = new Promise((resolve) => {
-      accept = resolve;
-    });
+    const { promise: streamGate, resolve: advance } = Promise.withResolvers();
+    const { promise: ackGate, resolve: accept } = Promise.withResolvers();
     let reject = true;
     let selectReferences;
     const original = { uri: 'viking://resources/original.md', type: 'file' };
@@ -133,7 +131,10 @@ for (const reselected of [false, true]) {
       selectReferences = onChange;
       view = useConversation(
         {
-          chatOptions: { service, referenceSelection: { selected, onChange } },
+          chatOptions: {
+            service,
+            referenceSelection: { value: selected, onChange },
+          },
         },
         (next) => {
           draft = typeof next === 'function' ? next(draft) : next;
@@ -143,19 +144,19 @@ for (const reselected of [false, true]) {
     }
     const root = createRoot(document.createElement('div'));
     try {
-      await act(() => root.render(createElement(Host)));
+      await act(async () => root.render(createElement(Host)));
       await act(async () => {
         view.onSend({ text: 'question', attachments: [] });
         await tick();
       });
       assert.equal(draft, '');
       assert.equal(view.canSendWhileStreaming, true);
-      await act(() => selectReferences([original]));
+      await act(async () => selectReferences([original]));
       const sendFollowUp = () =>
         view.onSend({
           text: 'follow',
           attachments: [],
-          references: view.references.selected,
+          references: view.references.value,
         });
       draft = 'follow';
       await act(async () => {
@@ -163,24 +164,24 @@ for (const reselected of [false, true]) {
         await tick();
       });
       assert.equal(draft, 'follow');
-      assert.deepEqual(view.references.selected, [original]);
+      assert.deepEqual(view.references.value, [original]);
       assert.equal(
         view.messages.filter((item) => item.role === 'user').length,
         1,
       );
       reject = false;
       await act(sendFollowUp);
-      assert.equal(view.isSubmitting, true);
-      if (reselected) await act(() => selectReferences([added]));
-      await act(() => selectReferences([{ ...original }, added]));
+      assert.equal(view.submitting, true);
+      if (reselected) await act(async () => selectReferences([added]));
+      await act(async () => selectReferences([{ ...original }, added]));
       draft = 'new draft';
       await act(async () => {
         accept({ accepted: true });
         await tick();
       });
-      assert.equal(view.isSubmitting, false);
+      assert.equal(view.submitting, false);
       assert.deepEqual(
-        view.references.selected,
+        view.references.value,
         reselected ? [original, added] : [added],
       );
       assert.equal(draft, 'new draft');
@@ -188,14 +189,14 @@ for (const reselected of [false, true]) {
         advance();
         await tick();
       });
-      assert.equal(view.isSending, false);
+      assert.equal(view.sending, false);
       assert.equal(draft, 'new draft');
       assert.deepEqual(
         view.messages.map((item) => item.role),
         ['user', 'assistant', 'user', 'assistant'],
       );
     } finally {
-      await act(() => root.unmount());
+      await act(async () => root.unmount());
     }
   });
 }

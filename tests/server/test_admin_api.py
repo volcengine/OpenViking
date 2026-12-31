@@ -54,7 +54,8 @@ from openviking.session.memory.memory_isolation_handler import MemoryIsolationHa
 from openviking.session.memory.memory_type_registry import MemoryTypeRegistry, get_default_registry
 from openviking.session.memory.patch_merge_context_provider import PatchMergeContextProvider
 from openviking.session.memory.session_extract_context_provider import SessionExtractContextProvider
-from openviking_cli.exceptions import OpenVikingError
+from openviking.storage.live_context_mount_store import LiveContextMountRecord
+from openviking_cli.exceptions import FailedPreconditionError, OpenVikingError
 from openviking_cli.session.user_id import UserIdentifier
 from openviking_cli.utils.config import get_openviking_config
 
@@ -85,6 +86,19 @@ class _FakeAGFS:
         content = self.read(path)
         return {"size": len(content), "modTime": hash(content)}
 
+    async def read_async(self, path, offset=0, size=-1, stream=False, *, ctx=None):
+        del offset, size, stream, ctx
+        return self.read(path)
+
+    async def stat_async(self, path, *, ctx=None):
+        del ctx
+        return self.stat(path)
+
+    async def write_async(self, path, content, max_retries=3, *, ctx=None):
+        del max_retries
+        self.write(path, content, ctx=ctx)
+        return f"Written {len(content)} bytes"
+
     def write(self, path, content, **_kwargs):
         self.ensure_parent_dirs(path)
         self._files[path] = content
@@ -98,6 +112,16 @@ class _FakeAGFS:
 
     def mkdir(self, path, **_kwargs):
         self._dirs.add(path)
+
+    async def mkdir_async(self, path, mode="755", *, ctx=None):
+        del mode, ctx
+        self.mkdir(path)
+        return {"message": "created"}
+
+    async def ensure_parent_dirs_async(self, path, mode="755", *, ctx=None):
+        del mode, ctx
+        self.ensure_parent_dirs(path)
+        return {"message": "parent directories ensured"}
 
     def ensure_parent_dirs(self, path, **_kwargs):
         parent = path.rsplit("/", 1)[0]
@@ -116,6 +140,9 @@ class _FakeAGFS:
 
     def pathlock_release(self, ctx, lease):
         return None
+
+    async def pathlock_release_async(self, ctx, lease):
+        return self.pathlock_release(ctx, lease)
 
 
 class _FakeVikingFS:
@@ -425,6 +452,26 @@ async def test_delete_account_files_disables_automatic_pathlock(monkeypatch):
     await deletion._delete_account_files("account-to-delete")
 
     agfs.rm.assert_awaited_once_with(path, recursive=True, auto_pathlock=False)
+    service.viking_fs._read_cache.invalidate_prefix.assert_called_once_with(path)
+
+
+async def test_delete_account_files_clears_cache_after_partial_failure():
+    agfs = Mock()
+    agfs.rm = AsyncMock(side_effect=RuntimeError("rm failed after partial mutation"))
+    service = Mock()
+    service.viking_fs._async_agfs = agfs
+    deletion = DeletionService(
+        service=service,
+        manager=Mock(),
+        service_loop=asyncio.get_running_loop(),
+    )
+
+    with pytest.raises(RuntimeError, match="partial mutation"):
+        await deletion._delete_account_files("account-to-delete")
+
+    service.viking_fs._read_cache.invalidate_prefix.assert_called_once_with(
+        "/local/account-to-delete"
+    )
 
 
 async def test_delete_account_snapshots_removes_git_storage():
@@ -442,6 +489,28 @@ async def test_delete_account_snapshots_removes_git_storage():
     await deletion._delete_account_snapshots("account-to-delete")
 
     agfs.run.assert_awaited_once_with("git_remove_account", account="account-to-delete")
+
+
+async def test_viking_fs_write_guard_only_checks_deletion_fence(
+    admin_service: OpenVikingService,
+    admin_app: FastAPI,
+    monkeypatch,
+):
+    """Normal non-ROOT writes must not read the user registry through the deletion guard."""
+    manager = admin_app.state.api_key_manager
+    acct = _uid()
+    await manager.create_account(acct, "alice")
+    await manager.register_user(acct, "bob")
+    get_deletion = AsyncMock(wraps=manager.get_deletion)
+    get_user = AsyncMock(wraps=manager.get_user)
+    monkeypatch.setattr(manager, "get_deletion", get_deletion)
+    monkeypatch.setattr(manager, "get_user", get_user)
+    ctx = RequestContext(user=UserIdentifier(acct, "bob"), role=Role.USER)
+
+    await admin_service.viking_fs.write_file("viking://user/bob/memories/a.md", "x", ctx=ctx)
+
+    assert get_deletion.await_count >= 1
+    assert get_user.await_count == 0
 
 
 async def test_creation_guard_reads_account_store_on_service_loop():
@@ -2301,9 +2370,7 @@ async def test_user_settings_preserve_policy_inheritance_backup_and_sparse_updat
         "resource_uri": "viking://resources/default",
         "skill_uri": "viking://user/bob/skills",
     }
-    assert (await read_user_config(fs, user_ctx)).add_targets.model_dump(
-        exclude_none=True
-    ) == {}
+    assert (await read_user_config(fs, user_ctx)).add_targets.model_dump(exclude_none=True) == {}
     assert cleared.json()["result"]["memory_policy"] == settings["memory_policy"]
 
     lightweight_admin_app.state.config.user_config_defaults = UserConfig(
@@ -2712,9 +2779,7 @@ async def test_delete_account_retries_cleanup_after_provider_failure(
     assert resp.status_code == 202
     failed = await _wait_for_task(admin_client, resp.json()["result"]["task_id"])
     assert failed["status"] == "failed" and "provider unavailable" in failed["error"]
-    denied = await admin_client.get(
-        "/api/v1/fs/ls?uri=viking://", headers={"X-API-Key": user_key}
-    )
+    denied = await admin_client.get("/api/v1/fs/ls?uri=viking://", headers={"X-API-Key": user_key})
     assert denied.status_code == 401
     assert await admin_app.state.api_key_manager.get_deletion(acct) is not None
     conflict = await admin_client.post(
@@ -2753,6 +2818,24 @@ async def test_create_duplicate_account_fails(admin_client: httpx.AsyncClient):
 
 
 # ---- User CRUD ----
+
+
+async def test_provisioning_with_automatic_privacy(admin_app, admin_client: httpx.AsyncClient):
+    """Provisioning writes of a new user sanitize under the workspace lease they already hold."""
+    admin_app.state.config.user_config_defaults = UserConfig(privacy={"mode": "auto"})
+    acct = _uid()
+    created = await admin_client.post(
+        "/api/v1/admin/accounts",
+        json={"account_id": acct, "admin_user_id": "alice"},
+        headers=root_headers(),
+    )
+    assert created.status_code == 200, created.text
+    registered = await admin_client.post(
+        f"/api/v1/admin/accounts/{acct}/users",
+        json={"user_id": "bob", "role": "user"},
+        headers=root_headers(),
+    )
+    assert registered.status_code == 200, registered.text
 
 
 @pytest.mark.parametrize("caller", ["root", "admin"])
@@ -2984,19 +3067,20 @@ async def test_global_identity_is_created_and_managed_by_root_only(
         headers=root_headers(),
     )
     assert root_role_change.status_code == 400
-    assert (await manager.get_user_membership(acct, "agent"))["role"] == Role.GLOBAL
+    assert (await manager.get_user_memberships(acct, ["agent"]))["agent"]["role"] == Role.GLOBAL
 
     await lightweight_admin_client.post(
         f"/api/v1/admin/accounts/{acct}/groups",
         json={"group_id": "engineering"},
         headers=root_headers(),
     )
-    add_member = await lightweight_admin_client.put(
-        f"/api/v1/admin/accounts/{acct}/groups/engineering/members",
-        json={"user_ids": ["agent"]},
-        headers={"X-API-Key": alice_key},
-    )
-    assert add_member.status_code == 403
+    for user_ids in (["agent"], ["alice", "agent"]):
+        add_member = await lightweight_admin_client.put(
+            f"/api/v1/admin/accounts/{acct}/groups/engineering/members",
+            json={"user_ids": user_ids},
+            headers={"X-API-Key": alice_key},
+        )
+        assert add_member.status_code == 403
 
     rotated = await lightweight_admin_client.post(
         f"/api/v1/admin/accounts/{acct}/users/agent/key",
@@ -3522,6 +3606,90 @@ async def test_sqlite_identity_cleanup_with_tasks_exceeding_variable_limit(
         await store.close()
 
 
+@pytest.mark.parametrize("scope", ["account", "user"])
+@pytest.mark.parametrize("fail_cleanup", [False, True])
+async def test_identity_deletion_cleans_live_context_mounts(
+    admin_client, admin_service, admin_app, monkeypatch, scope, fail_cleanup
+):
+    acct = _uid()
+    response = await admin_client.post(
+        "/api/v1/admin/accounts",
+        json={"account_id": acct, "admin_user_id": "alice"},
+        headers=root_headers(),
+    )
+    assert response.status_code == 200, response.text
+    response = await admin_client.post(
+        f"/api/v1/admin/accounts/{acct}/users",
+        json={"user_id": "bob", "role": "user"},
+        headers=root_headers(),
+    )
+    assert response.status_code == 200, response.text
+    ctx = RequestContext(user=UserIdentifier(acct, "alice"), role=Role.ROOT)
+    other_ctx = RequestContext(user=UserIdentifier(_uid(), "alice"), role=Role.ROOT)
+    store = admin_service.mcps._mount_store
+    shared_tool = "viking://agent/tools/weather/current.json"
+    private_tool = "viking://user/bob/tools/weather/current.json"
+    nodes = {
+        "viking://user/bob/memories/private.md": private_tool,
+        "viking://user/bob/memories/shared-tool.md": shared_tool,
+        "viking://resources/private-tool.md": private_tool,
+        "viking://resources/shared-tool.md": shared_tool,
+        "viking://user/alice/memories/keep.md": shared_tool,
+        "viking://user/bobby/memories/keep.md": "viking://user/bobby/tools/weather/current.json",
+    }
+    for node_uri, tool_uri in nodes.items():
+        record = LiveContextMountRecord(
+            node_uri, "weather", "current", tool_uri, "v1", "{}", "{}", "original", "bob"
+        )
+        await store.upsert(record, ctx)
+        await store.upsert(record, other_ctx)
+
+    manager = admin_app.state.api_key_manager
+    finish = AsyncMock(wraps=manager.finish_deletion)
+    monkeypatch.setattr(manager, "finish_deletion", finish)
+    target_user = None if scope == "account" else "bob"
+    endpoint = f"/api/v1/admin/accounts/{acct}"
+    if target_user is not None:
+        endpoint += f"/users/{target_user}"
+    if fail_cleanup:
+        remove = store.remove
+        failure_uri = "viking://" if scope == "account" else "viking://resources/private-tool.md"
+
+        async def fail_remove(uri, ctx, *, recursive):
+            if uri == failure_uri:
+                raise OSError("mount store unavailable")
+            await remove(uri, ctx, recursive=recursive)
+
+        monkeypatch.setattr(store, "remove", fail_remove)
+        response = await admin_client.delete(endpoint, headers=root_headers())
+        assert response.status_code == 202, response.text
+        task = await _wait_for_task(admin_client, response.json()["result"]["task_id"])
+        assert task["status"] == "failed", task
+        assert "mount store unavailable" in task["error"]
+        finish.assert_not_awaited()
+        assert await manager.get_deletion(acct, target_user) is not None
+        monkeypatch.setattr(store, "remove", remove)
+
+    response = await admin_client.delete(endpoint, headers=root_headers())
+    assert response.status_code == 202, response.text
+    task_id = response.json()["result"]["task_id"]
+    task = await _wait_for_task(admin_client, task_id)
+    assert task["status"] == "completed", task
+    finish.assert_awaited_once_with(acct, target_user, task_id)
+    assert await manager.get_deletion(acct, target_user) is None
+    remaining = {row.node_uri for row in await store.snapshot(ctx)}
+    assert remaining == (
+        set()
+        if scope == "account"
+        else {
+            "viking://resources/shared-tool.md",
+            "viking://user/alice/memories/keep.md",
+            "viking://user/bobby/memories/keep.md",
+        }
+    )
+    assert {row.node_uri for row in await store.snapshot(other_ctx)} == set(nodes)
+
+
 async def test_remove_user(
     admin_client: httpx.AsyncClient,
     admin_service: OpenVikingService,
@@ -3556,14 +3724,25 @@ async def test_remove_user(
         admin_service.privacy_configs.data_policies
     )
     await admin_app.state.api_key_manager.set_frozen_file(acct, "bob", "memories/private.md", True)
-    alice_upload_uri = "viking://upload/1800000000000-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-    bob_upload_uri = "viking://upload/1800000000000-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    alice_upload_uri = "viking://buckets/temp/alice/2026/12/21/up-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    bob_upload_uri = "viking://buckets/temp/bob/2026/12/21/up-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    alice_memory_uri = "viking://buckets/user/alice/memory/2026/12/23/fedcba9876543210.png"
+    bob_memory_uri = "viking://buckets/user/bob/memory/2026/12/23/0123456789abcdef.png"
+    alice_ctx = RequestContext(user=UserIdentifier(acct, "alice"), role=Role.USER)
+    await admin_service.viking_fs.write_file_bytes(alice_memory_uri, b"alice image", ctx=alice_ctx)
+    await admin_service.viking_fs.write_file_bytes(bob_memory_uri, b"bob image", ctx=bob_ctx)
     upload_ctx = RequestContext(user=UserIdentifier(acct, "alice"), role=Role.ROOT)
     for upload_uri, user_id in ((alice_upload_uri, "alice"), (bob_upload_uri, "bob")):
+        owner_ctx = RequestContext(user=UserIdentifier(acct, user_id), role=Role.USER)
+        await admin_service.viking_fs.write_file(
+            f"{upload_uri}/content",
+            "upload",
+            ctx=owner_ctx,
+        )
         await admin_service.viking_fs.write_file(
             f"{upload_uri}/meta",
             json.dumps({"account": acct, "user": user_id}),
-            ctx=upload_ctx,
+            ctx=owner_ctx,
         )
     bob_task = await get_task_tracker().create(
         "session_commit",
@@ -3600,8 +3779,18 @@ async def test_remove_user(
     assert deletion_task["status"] == "completed"
     assert not await admin_service.viking_fs.exists(private_uri, ctx=bob_ctx)
     assert not await admin_service.viking_fs.exists(bob_upload_uri, ctx=upload_ctx)
+    assert not await admin_service.viking_fs.exists("viking://buckets/user/bob", ctx=upload_ctx)
     assert await admin_service.viking_fs.exists(alice_upload_uri, ctx=upload_ctx)
+    assert await admin_service.viking_fs.exists(alice_memory_uri, ctx=upload_ctx)
     assert not await admin_app.state.api_key_manager.has_user(acct, "bob")
+    # Deleted identities cannot create new work after the deletion fence is removed.
+    with pytest.raises(FailedPreconditionError, match="deletion"):
+        await get_task_tracker().create(
+            "session_commit",
+            resource_id="late-session",
+            account_id=acct,
+            user_id="bob",
+        )
     delete_gateway_data.assert_awaited_once_with(gateway, acct, "bob")
     assert (
         await get_task_tracker().get(
@@ -3620,6 +3809,43 @@ async def test_remove_user(
         headers=root_headers(),
     )
     assert missing.status_code == 404
+
+
+async def test_delete_account_blocks_cleanup_while_tasks_are_active(
+    admin_client: httpx.AsyncClient,
+    admin_service: OpenVikingService,
+    admin_app: FastAPI,
+    monkeypatch,
+):
+    """Active account tasks must block account cleanup before any data is removed."""
+    acct = _uid()
+    created = await admin_client.post(
+        "/api/v1/admin/accounts",
+        json={"account_id": acct, "admin_user_id": "alice"},
+        headers=root_headers(),
+    )
+    assert created.status_code == 200, created.text
+    path = f"/local/{acct}/resources/project/keep.md"
+    await _agfs_write(admin_service, path, "account data")
+    active_task = await get_task_tracker().create(
+        "pack_import",
+        resource_id="account-upload",
+        account_id=acct,
+        user_id="alice",
+    )
+    monkeypatch.setattr(admin_app.state.deletion_service, "_cancel_tasks", AsyncMock())
+
+    resp = await admin_client.delete(f"/api/v1/admin/accounts/{acct}", headers=root_headers())
+    assert resp.status_code == 202
+    task_id = resp.json()["result"]["task_id"]
+    failed = await _wait_for_task(admin_client, task_id)
+    assert failed["status"] == "failed"
+    assert "active task" in failed["error"]
+    assert (await admin_app.state.api_key_manager.get_deletion(acct))["task_id"] == task_id
+    assert await _agfs_exists(admin_service, path)
+    assert (
+        await get_task_tracker().get(active_task.task_id, account_id=acct, user_id="alice")
+    ) is not None
 
 
 # ---- Role management ----

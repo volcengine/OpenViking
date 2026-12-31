@@ -58,7 +58,6 @@ export function AclAddPrincipal({
     {},
   );
   const id = useId();
-  const anchor = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const attachInput = useCallback((node: HTMLInputElement | null) => {
     input.current = node;
@@ -126,7 +125,7 @@ export function AclAddPrincipal({
           canAdd={selected.length > 0}
           text={text}
           onTypeChange={setType}
-          onLevelChange={(principal, level) =>
+          onActiveLevelChange={(principal, level) =>
             setPending((previous) => {
               const next = { ...previous };
               if (level) {
@@ -145,7 +144,7 @@ export function AclAddPrincipal({
         />
       )}
     >
-      <div ref={anchor} className="ov-file-browser-acl__add">
+      <div className="ov-file-browser-acl__add">
         <Input
           ref={(control) => attachInput(control?.dom ?? null)}
           data-autofocus

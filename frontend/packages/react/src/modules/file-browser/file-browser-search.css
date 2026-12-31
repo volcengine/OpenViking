@@ -523,11 +523,8 @@
   white-space: nowrap;
 }
 
-.ov-file-browser-search__scope-popover {
-  width: min(380px, calc(100vw - 32px));
-}
-
 .ov-file-browser-search__scope-popover .arco-popover-content {
+  width: min(380px, calc(100vw - 32px));
   padding: 12px;
   border-radius: 6px;
   background: var(--ov-ui-color-bg-1, var(--ov-ui-bg-1-default));
@@ -696,7 +693,7 @@
   gap: 8px;
 }
 
-.ov-file-browser-search__dates > .ov-date-picker {
+.ov-file-browser-search__dates > .arco-picker {
   width: 100%;
   min-width: 0;
 }
@@ -729,18 +726,7 @@
     position: relative;
   }
 
-  .ov-file-browser-search__dates > .ov-date-picker {
+  .ov-file-browser-search__dates > .arco-picker {
     position: static;
-  }
-
-  .ov-file-browser-search__dates .ov-date-picker__popup {
-    max-width: 100%;
-  }
-
-  .ov-file-browser-search__dates
-    > .ov-date-picker:last-child
-    .ov-date-picker__popup {
-    right: 0;
-    left: auto;
   }
 }

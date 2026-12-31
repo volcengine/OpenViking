@@ -352,9 +352,13 @@ export class OpenVikingClient {
     });
   }
   /** Remove an MCP server and its tool catalog. */
-  removeMCP(name: string, targetUri?: string): Promise<JsonObject> {
+  removeMCP(
+    name: string,
+    targetUri?: string,
+    options: { unmount?: boolean } = {},
+  ): Promise<JsonObject> {
     return this.request("DELETE", `/api/v1/mcps/${pathPart(name)}`, {
-      query: { target_uri: targetUri },
+      query: { target_uri: targetUri, unmount: options.unmount },
     });
   }
   /** List registered MCP servers. */
@@ -487,14 +491,15 @@ export class OpenVikingClient {
       },
     });
   }
-  /** List live context mounts, optionally filtered by MCP server and tool. */
+  /** List mounts in both spaces; targetUri filters by live context node URI or directory. */
   listMCPMounts(
     mcp?: string,
     tool?: string,
     targetUri?: string,
+    options: { status?: string; offset?: number; limit?: number } = {},
   ): Promise<JsonObject> {
     return this.request("GET", "/api/v1/mcps/mounts", {
-      query: { mcp, tool, target_uri: targetUri },
+      query: { mcp, tool, target_uri: targetUri, ...options },
     });
   }
   /** List resource watches. */
@@ -603,6 +608,7 @@ export class OpenVikingClient {
       time_field: options.timeField,
       level: options.level,
       tags: options.tags,
+      extra_fields: options.extraFields,
       include_provenance: options.includeProvenance,
       read_content: options.readContent,
       args: kind === "search" ? (options as SearchOptions).args : undefined,
@@ -670,6 +676,7 @@ export class OpenVikingClient {
           ? normalizeURI(options.excludeUri)
           : undefined,
         tags: options.tags,
+        extra_fields: options.extraFields,
         include_tags: options.includeTags || undefined,
       }),
     });
@@ -687,6 +694,7 @@ export class OpenVikingClient {
         pattern,
         uri: normalizeSearchScope(uri),
         node_limit: resolvedOptions.nodeLimit ?? 256,
+        extra_fields: resolvedOptions.extraFields,
         tags: resolvedOptions.tags,
         include_tags: resolvedOptions.includeTags || undefined,
       }),
@@ -775,7 +783,7 @@ export class OpenVikingClient {
     });
   }
   /** Create a directory. */
-  mkdir(uri: string, description?: string, acl?: AclSpec): Promise<void> {
+  mkdir(uri: string, description?: string, acl?: AclSpec): Promise<JsonObject> {
     return this.request("POST", "/api/v1/fs/mkdir", {
       body: compact({ uri: normalizeURI(uri), description, acl }),
     });
@@ -809,7 +817,7 @@ export class OpenVikingClient {
       query: { uri: normalizeURI(uri) },
     });
   }
-  /** Remove a resource or directory. */
+  /** Remove a resource or directory and return the server result, including task_id when present. */
   remove(
     uri: string,
     options: {
@@ -818,7 +826,7 @@ export class OpenVikingClient {
       /** @deprecated Accepted for compatibility and ignored. */
       timeout?: number;
     } = {},
-  ): Promise<void> {
+  ): Promise<JsonObject> {
     return this.request("DELETE", "/api/v1/fs", {
       query: {
         uri: normalizeURI(uri),
@@ -828,7 +836,7 @@ export class OpenVikingClient {
     });
   }
   /** Move a URI. */
-  move(fromUri: string, toUri: string): Promise<void> {
+  move(fromUri: string, toUri: string): Promise<JsonObject> {
     return this.request("POST", "/api/v1/fs/mv", {
       body: { from_uri: normalizeURI(fromUri), to_uri: normalizeURI(toUri) },
     });
@@ -1088,7 +1096,7 @@ export class OpenVikingClient {
     }
   }
   /** Delete a session. */
-  deleteSession(sessionId: string): Promise<void> {
+  deleteSession(sessionId: string): Promise<JsonObject> {
     return this.request("DELETE", `/api/v1/sessions/${pathPart(sessionId)}`);
   }
   /** Assemble session context within a token budget. */

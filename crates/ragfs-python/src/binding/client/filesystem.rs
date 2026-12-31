@@ -78,6 +78,33 @@ impl RAGFSBindingClient {
         Python::attach(|py| Ok(PyBytes::new(py, &data).into()))
     }
 
+    /// Read file content on Tokio without blocking a Python worker thread.
+    #[pyo3(signature = (path, offset=0, size=-1, stream=false, ctx=None))]
+    fn read_async<'py>(
+        &self,
+        py: Python<'py>,
+        path: String,
+        offset: i64,
+        size: i64,
+        stream: bool,
+        ctx: Option<HashMap<String, String>>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        if stream {
+            return Err(PyRuntimeError::new_err(
+                "Streaming not supported in binding mode",
+            ));
+        }
+
+        let fs_ctx = build_fs_context(ctx);
+        let top = self.top.clone();
+        let off = if offset < 0 { 0u64 } else { offset as u64 };
+        let sz = if size < 0 { 0u64 } else { size as u64 };
+        self.spawn_asyncio_future(
+            py,
+            FS_CTX.scope(fs_ctx, async move { top.read(&path, off, sz).await }),
+        )
+    }
+
     /// Read file content (alias for read).
     #[pyo3(signature = (path, offset=0, size=-1, stream=false, ctx=None))]
     fn cat(
@@ -90,6 +117,20 @@ impl RAGFSBindingClient {
         ctx: Option<HashMap<String, String>>,
     ) -> PyResult<Py<PyAny>> {
         self.read(py, path, offset, size, stream, ctx)
+    }
+
+    /// Read file content on Tokio without blocking a Python worker thread (alias for read).
+    #[pyo3(signature = (path, offset=0, size=-1, stream=false, ctx=None))]
+    fn cat_async<'py>(
+        &self,
+        py: Python<'py>,
+        path: String,
+        offset: i64,
+        size: i64,
+        stream: bool,
+        ctx: Option<HashMap<String, String>>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        self.read_async(py, path, offset, size, stream, ctx)
     }
 
     /// Write data to file.
@@ -118,13 +159,39 @@ impl RAGFSBindingClient {
             .map_err(|error| global_policy::write_hook_error(py, error))?;
         let fs_ctx = build_fs_context(ctx);
         let top = self.top.clone();
+        let data = bytes::Bytes::from(data);
         let len = data.len();
         self.run_scoped(py, fs_ctx, move || async move {
-            top.write(&path, &data, 0, WriteFlag::Create).await
+            top.write_owned(&path, data, 0, WriteFlag::Create).await
         })
         .map_err(to_py_err)?;
 
         Ok(format!("Written {} bytes", len))
+    }
+
+    /// Write data to file on Tokio without blocking a Python worker thread.
+    #[pyo3(signature = (path, data, max_retries=3, ctx=None))]
+    fn write_async<'py>(
+        &self,
+        py: Python<'py>,
+        path: String,
+        data: Vec<u8>,
+        max_retries: i32,
+        ctx: Option<HashMap<String, String>>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let _ = max_retries; // not applicable for local binding
+        self.write_hooks
+            .check(&path, &data)
+            .map_err(|error| global_policy::write_hook_error(py, error))?;
+        let fs_ctx = build_fs_context(ctx);
+        let top = self.top.clone();
+        let data = bytes::Bytes::from(data);
+        let len = data.len();
+        let fut = FS_CTX.scope(fs_ctx, async move {
+            top.write_owned(&path, data, 0, WriteFlag::Create).await?;
+            Ok::<_, ragfs::core::Error>(format!("Written {} bytes", len))
+        });
+        self.spawn_asyncio_future(py, fut)
     }
 
     /// Create a new empty file.
@@ -169,6 +236,28 @@ impl RAGFSBindingClient {
         Ok(m)
     }
 
+    /// Create a directory on Tokio without blocking a Python worker thread.
+    #[pyo3(signature = (path, mode="755", ctx=None))]
+    fn mkdir_async<'py>(
+        &self,
+        py: Python<'py>,
+        path: String,
+        mode: &str,
+        ctx: Option<HashMap<String, String>>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let mode_int = u32::from_str_radix(mode, 8)
+            .map_err(|e| PyRuntimeError::new_err(format!("Invalid mode '{}': {}", mode, e)))?;
+        let fs_ctx = build_fs_context(ctx);
+        let top = self.top.clone();
+        let fut = FS_CTX.scope(fs_ctx, async move {
+            top.mkdir(&path, mode_int).await?;
+            let mut result = HashMap::new();
+            result.insert("message".to_string(), "created".to_string());
+            Ok::<_, ragfs::core::Error>(result)
+        });
+        self.spawn_asyncio_future(py, fut)
+    }
+
     /// Ensure all parent directories exist for the given path.
     #[pyo3(signature = (path, mode="755", ctx=None))]
     fn ensure_parent_dirs(
@@ -194,6 +283,31 @@ impl RAGFSBindingClient {
             "parent directories ensured".to_string(),
         );
         Ok(m)
+    }
+
+    /// Ensure all parent directories exist on Tokio without blocking a Python worker thread.
+    #[pyo3(signature = (path, mode="755", ctx=None))]
+    fn ensure_parent_dirs_async<'py>(
+        &self,
+        py: Python<'py>,
+        path: String,
+        mode: &str,
+        ctx: Option<HashMap<String, String>>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let mode_int = u32::from_str_radix(mode, 8)
+            .map_err(|e| PyRuntimeError::new_err(format!("Invalid mode '{}': {}", mode, e)))?;
+        let fs_ctx = build_fs_context(ctx);
+        let top = self.top.clone();
+        let fut = FS_CTX.scope(fs_ctx, async move {
+            top.ensure_parent_dirs(&path, mode_int).await?;
+            let mut result = HashMap::new();
+            result.insert(
+                "message".to_string(),
+                "parent directories ensured".to_string(),
+            );
+            Ok::<_, ragfs::core::Error>(result)
+        });
+        self.spawn_asyncio_future(py, fut)
     }
 
     /// Remove a file or directory.
@@ -239,6 +353,22 @@ impl RAGFSBindingClient {
             let dict = file_info_to_py_dict(py, &info)?;
             Ok(dict.into())
         })
+    }
+
+    /// Get file/directory information on Tokio without blocking a Python worker thread.
+    #[pyo3(signature = (path, ctx=None))]
+    fn stat_async<'py>(
+        &self,
+        py: Python<'py>,
+        path: String,
+        ctx: Option<HashMap<String, String>>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let fs_ctx = build_fs_context(ctx);
+        let top = self.top.clone();
+        self.spawn_asyncio_future(
+            py,
+            FS_CTX.scope(fs_ctx, async move { top.stat(&path).await }),
+        )
     }
 
     /// Rename/move a file or directory.
@@ -514,6 +644,7 @@ impl RAGFSBindingClient {
                         node_limit: limit,
                         level_limit: level_limit_usize,
                         max_threads,
+                        content_callbacks: &[],
                     },
                 )
                 .await
@@ -522,6 +653,51 @@ impl RAGFSBindingClient {
 
         Python::attach(|py| {
             let dict = grep_result_to_py_dict(py, &result)?;
+            Ok(dict.into())
+        })
+    }
+
+    /// Search a list of files without traversing their parent directories.
+    /// Batches may run in parallel when all their mounts enable parallel grep.
+    /// Returns full input paths and the number of attempted file scans.
+    #[pyo3(signature = (paths, pattern, case_insensitive=false, node_limit=None, ctx=None, before_context=0, after_context=0, max_threads=None, files_with_matches=false))]
+    #[allow(clippy::too_many_arguments)]
+    fn grep_files(
+        &self,
+        py: Python<'_>,
+        paths: Vec<String>,
+        pattern: String,
+        case_insensitive: bool,
+        node_limit: Option<i32>,
+        ctx: Option<HashMap<String, String>>,
+        before_context: i32,
+        after_context: i32,
+        max_threads: Option<i32>,
+        files_with_matches: bool,
+    ) -> PyResult<Py<PyAny>> {
+        let fs_ctx = build_fs_context(ctx);
+        let mountable = self.mountable.clone();
+        let result = self
+            .run_scoped(py, fs_ctx, move || async move {
+                mountable.grep_files(
+                    &paths,
+                    &pattern,
+                    GrepOptions {
+                        case_insensitive,
+                        node_limit: node_limit.map(|n| n.max(0) as usize),
+                        before_context: before_context.max(0) as usize,
+                        after_context: after_context.max(0) as usize,
+                        max_threads: max_threads.map(|n| n.max(0) as usize),
+                        files_with_matches,
+                        ..GrepOptions::default()
+                    },
+                )
+                .await
+            })
+            .map_err(to_py_err)?;
+        Python::attach(|py| {
+            let dict = grep_result_to_py_dict(py, &result.result)?;
+            dict.bind(py).set_item("files_scanned", result.files_scanned)?;
             Ok(dict.into())
         })
     }

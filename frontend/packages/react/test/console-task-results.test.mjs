@@ -17,7 +17,11 @@ async function submit(command, props = {}, uri = finalUri) {
         finish = resolve;
       }),
   };
-  const options = { locale: 'en-US', ...props, taskService };
+  const options = {
+    locale: 'en-US',
+    ...props,
+    tasks: { service: taskService },
+  };
   const host = await mount(
     async () =>
       ok({
@@ -135,11 +139,13 @@ test('a final URI already linked inside nested command output is not repeated', 
       }),
     {
       onOpenUri: (uri) => opened.push(uri),
-      taskService: {
-        getTask: () =>
-          new Promise((resolve) => {
-            finish = resolve;
-          }),
+      tasks: {
+        service: {
+          getTask: () =>
+            new Promise((resolve) => {
+              finish = resolve;
+            }),
+        },
       },
     },
   );

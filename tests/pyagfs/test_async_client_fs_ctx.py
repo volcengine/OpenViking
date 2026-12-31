@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 import pytest
@@ -41,6 +42,19 @@ class _RecordingClient:
         self.calls.append(("ls", path, ctx))
         self.list_options = options
         return []
+
+    async def write_async(self, path, data, max_retries=3, *, ctx=None):
+        del max_retries
+        return self.write(path, data, ctx=ctx)
+
+    async def read_async(self, path, offset=0, size=-1, stream=False, *, ctx=None):
+        return self.read(path, ctx=ctx, offset=offset, size=size, stream=stream)
+
+    async def cat_async(self, path, offset=0, size=-1, stream=False, *, ctx=None):
+        return self.read(path, ctx=ctx, offset=offset, size=size, stream=stream)
+
+    async def stat_async(self, path, *, ctx=None):
+        return self.stat(path, ctx=ctx)
 
 
 @pytest.mark.asyncio
@@ -256,3 +270,176 @@ async def test_async_cp_copies_bytes_using_the_supported_io(
         assert files[target] == payload
         assert operations == expected_io
         assert not metadata_reads
+
+
+@pytest.mark.asyncio
+async def test_data_plane_methods_prefer_native_async_bindings() -> None:
+    calls: list[tuple[str, tuple[Any, ...], dict[str, Any]]] = []
+
+    class Client:
+        def _fail(self, name):
+            raise AssertionError(f"sync {name} must not run when async binding exists")
+
+        def read(self, *args, **kwargs):
+            self._fail("read")
+
+        def cat(self, *args, **kwargs):
+            self._fail("cat")
+
+        def write(self, *args, **kwargs):
+            self._fail("write")
+
+        def stat(self, *args, **kwargs):
+            self._fail("stat")
+
+        def mkdir(self, *args, **kwargs):
+            self._fail("mkdir")
+
+        def ensure_parent_dirs(self, *args, **kwargs):
+            self._fail("ensure_parent_dirs")
+
+        async def read_async(self, path, offset=0, size=-1, stream=False, *, ctx=None):
+            calls.append(("read", (path, offset, size, stream), ctx))
+            return b"data"
+
+        async def cat_async(self, path, offset=0, size=-1, stream=False, *, ctx=None):
+            calls.append(("cat", (path, offset, size, stream), ctx))
+            return b"data"
+
+        async def write_async(self, path, data, max_retries=3, *, ctx=None):
+            calls.append(("write", (path, data, max_retries), ctx))
+            return "written"
+
+        async def stat_async(self, path, *, ctx=None):
+            calls.append(("stat", (path,), ctx))
+            return {"size": 1}
+
+        async def mkdir_async(self, path, mode="755", *, ctx=None):
+            calls.append(("mkdir", (path, mode), ctx))
+            return {"message": "created"}
+
+        async def ensure_parent_dirs_async(self, path, mode="755", *, ctx=None):
+            calls.append(("ensure_parent_dirs", (path, mode), ctx))
+            return {"message": "parent directories ensured"}
+
+    agfs = AsyncAGFSClient(Client())
+    path = "/local/acct/data/file.txt"
+    assert await agfs.read(path, offset=1, size=2) == b"data"
+    assert await agfs.cat(path) == b"data"
+    assert await agfs.write(path, b"x", max_retries=0) == "written"
+    assert await agfs.stat(
+        path, fs_ctx={"account_id": "ctx-acct"}, bypass_cache=True, refresh=True
+    ) == {"size": 1}
+    assert await agfs.mkdir("/local/acct/data", mode="700") == {"message": "created"}
+    assert await agfs.ensure_parent_dirs(path) == {"message": "parent directories ensured"}
+
+    assert calls == [
+        ("read", (path, 1, 2, False), {"account_id": "acct"}),
+        ("cat", (path, 0, -1, False), {"account_id": "acct"}),
+        ("write", (path, b"x", 0), {"account_id": "acct"}),
+        (
+            "stat",
+            (path,),
+            {"account_id": "ctx-acct", "bypass_cache": "true", "refresh": "true"},
+        ),
+        ("mkdir", ("/local/acct/data", "700"), {"account_id": "acct"}),
+        ("ensure_parent_dirs", (path, "755"), {"account_id": "acct"}),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_data_plane_methods_require_native_async_bindings() -> None:
+    class Client:
+        def read(self, *args, **kwargs):
+            raise AssertionError("sync fallback must not be used")
+
+    agfs = AsyncAGFSClient(Client())
+    with pytest.raises(AttributeError, match="read_async"):
+        await agfs.read("/local/acct/data/file.txt")
+
+
+@pytest.mark.asyncio
+async def test_write_defers_cancellation_until_native_binding_completes() -> None:
+    started = asyncio.Event()
+    finish = asyncio.Event()
+    completed = False
+
+    class Client:
+        async def write_async(self, path, data, max_retries=3, *, ctx=None):
+            del path, data, max_retries, ctx
+            nonlocal completed
+            started.set()
+            await finish.wait()
+            completed = True
+            return "written"
+
+    agfs = AsyncAGFSClient(Client())
+    task = asyncio.create_task(agfs.write("/local/acct/data/file.txt", b"x"))
+    await started.wait()
+    task.cancel()
+    await asyncio.sleep(0)
+
+    assert not task.done()
+    assert not completed
+
+    finish.set()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert completed
+
+
+@pytest.mark.asyncio
+async def test_pathlock_release_prefers_native_async_binding() -> None:
+    calls: list[tuple[str, dict[str, str], dict[str, Any]]] = []
+
+    class Client:
+        async def pathlock_release_async(self, ctx, lease):
+            calls.append(("async_release", ctx, lease))
+
+        def pathlock_release(self, ctx, lease):
+            raise AssertionError("sync fallback must not run when async binding exists")
+
+    agfs = AsyncAGFSClient(Client())
+    lease = {"lease_ref": "lease-1"}
+    await agfs.pathlock_release(lease, fs_ctx={"account_id": "acct"})
+
+    assert calls == [("async_release", {"account_id": "acct"}, lease)]
+
+
+@pytest.mark.asyncio
+async def test_pathlock_release_requires_native_async_binding() -> None:
+    class Client:
+        def pathlock_release(self, ctx, lease):
+            raise AssertionError("sync fallback must not be used")
+
+    agfs = AsyncAGFSClient(Client())
+    with pytest.raises(AttributeError, match="pathlock_release_async"):
+        await agfs.pathlock_release({"lease_ref": "lease-1"})
+
+
+@pytest.mark.asyncio
+async def test_pathlock_release_defers_cancellation_until_binding_completes() -> None:
+    started = asyncio.Event()
+    finish = asyncio.Event()
+    completed = False
+
+    class Client:
+        async def pathlock_release_async(self, ctx, lease):
+            nonlocal completed
+            started.set()
+            await finish.wait()
+            completed = True
+
+    agfs = AsyncAGFSClient(Client())
+    task = asyncio.create_task(agfs.pathlock_release({"lease_ref": "lease-1"}))
+    await started.wait()
+    task.cancel()
+    await asyncio.sleep(0)
+
+    assert not task.done()
+    assert not completed
+
+    finish.set()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert completed

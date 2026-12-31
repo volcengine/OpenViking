@@ -33,6 +33,7 @@ _TOOL_URI_RE = re.compile(
 
 class ContextResourceKind(str, Enum):
     LIVE_CONTEXT = "live_context"
+    FILE = "file"
 
 
 class ContextChangeAction(str, Enum):
@@ -61,6 +62,19 @@ class LiveContext:
     @property
     def kind(self) -> ContextResourceKind:
         return ContextResourceKind.LIVE_CONTEXT
+
+
+@dataclass(frozen=True)
+class ContextFile:
+    """A static text file managed by a context arrangement."""
+
+    uri: str
+    content: str
+    tags: Tuple[str, ...] = ()
+
+    @property
+    def kind(self) -> ContextResourceKind:
+        return ContextResourceKind.FILE
 
 
 @dataclass(frozen=True)
@@ -187,15 +201,29 @@ class _ContextArrangerBase:
                 "viking://user/<user_id>/resources"
             )
         self.max_managed_resources = max_managed_resources
-        self._resources: Dict[str, LiveContext] = {}
+        self._resources: Dict[str, Union[LiveContext, ContextFile]] = {}
 
     @property
     def owner_tag(self) -> str:
         return f"{_OWNER_TAG_KEY}={self.name}"
 
     @property
-    def resources(self) -> Tuple[LiveContext, ...]:
+    def resources(self) -> Tuple[Union[LiveContext, ContextFile], ...]:
         return tuple(self._resources[uri] for uri in sorted(self._resources))
+
+    def file(
+        self,
+        path: str,
+        content: str,
+        *,
+        tags: Sequence[str] = (),
+    ) -> "_ContextArrangerBase":
+        """Declare a static text file, including Markdown, with its desired content."""
+        uri = self._resolve_uri(path)
+        if not isinstance(content, str):
+            raise ValueError("Context file content must be a string")
+        self._declare(ContextFile(uri=uri, content=content, tags=_normalize_tags(tags)))
+        return self
 
     def live_context(
         self,
@@ -233,7 +261,7 @@ class _ContextArrangerBase:
         self._declare(resource)
         return self
 
-    def _declare(self, resource: LiveContext) -> None:
+    def _declare(self, resource: Union[LiveContext, ContextFile]) -> None:
         if resource.uri in self._resources:
             raise ValueError(f"Context resource declared more than once: {resource.uri}")
         self._resources[resource.uri] = resource
@@ -288,7 +316,7 @@ class _ContextArrangerBase:
 
     async def _matches_applied(
         self,
-        resource: LiveContext,
+        resource: Union[LiveContext, ContextFile],
         entry: Mapping[str, Any],
         fingerprint: str,
     ) -> bool:
@@ -298,13 +326,19 @@ class _ContextArrangerBase:
         if expected_tags.get(_SPEC_TAG_KEY) != fingerprint:
             return False
 
+        if isinstance(resource, ContextFile):
+            try:
+                return await self._client.read_raw(resource.uri) == resource.content
+            except NotFoundError:
+                return False
+
         match = _TOOL_URI_RE.fullmatch(resource.tool_uri)
         assert match is not None
         try:
             result = await self._client.list_mcp_mounts(
                 match.group("server"),
                 tool=match.group("tool"),
-                target_uri=resource.tool_uri.rsplit("/", 2)[0],
+                target_uri=resource.uri,
             )
         except NotFoundError:
             return False
@@ -384,7 +418,7 @@ class _ContextArrangerBase:
                 continue
             tags = _tags_by_key(entry.get("tags", []))
             raw_kind = tags.get(_KIND_TAG_KEY)
-            if raw_kind != ContextResourceKind.LIVE_CONTEXT.value:
+            if raw_kind not in {kind.value for kind in ContextResourceKind}:
                 changes.append(
                     ContextChange(
                         ContextChangeAction.CONFLICT,
@@ -397,7 +431,7 @@ class _ContextArrangerBase:
             changes.append(
                 ContextChange(
                     ContextChangeAction.DELETE,
-                    ContextResourceKind.LIVE_CONTEXT,
+                    ContextResourceKind(raw_kind),
                     uri,
                     "removed from configuration",
                 )
@@ -440,6 +474,19 @@ class _ContextArrangerBase:
             }:
                 continue
             resource = self._resources[change.uri]
+            if isinstance(resource, ContextFile):
+                await self._client.write(
+                    resource.uri,
+                    resource.content,
+                    mode="replace",
+                    wait=wait,
+                    options={
+                        "tags": _managed_tags(self.owner_tag, resource),
+                        "tag_mode": "replace",
+                    },
+                )
+                applied.append(change)
+                continue
             mount: MCPToolMount = {
                 "tool_uri": resource.tool_uri,
                 "node_uri": resource.uri,
@@ -462,6 +509,10 @@ class _ContextArrangerBase:
             if change.action != ContextChangeAction.DELETE:
                 continue
             if not prune:
+                continue
+            if change.kind == ContextResourceKind.FILE:
+                await self._client.rm(change.uri, wait=wait)
+                applied.append(change)
                 continue
             delete_changes.append(change)
         if delete_changes:
@@ -777,7 +828,14 @@ def _tags_by_key(tags: Iterable[Any]) -> Dict[str, str]:
     return result
 
 
-def _resource_spec(resource: LiveContext) -> Dict[str, Any]:
+def _resource_spec(resource: Union[LiveContext, ContextFile]) -> Dict[str, Any]:
+    if isinstance(resource, ContextFile):
+        return {
+            "kind": resource.kind.value,
+            "uri": resource.uri,
+            "content": resource.content,
+            "tags": list(resource.tags),
+        }
     return {
         "kind": resource.kind.value,
         "uri": resource.uri,
@@ -790,7 +848,7 @@ def _resource_spec(resource: LiveContext) -> Dict[str, Any]:
     }
 
 
-def _fingerprint(resource: LiveContext) -> str:
+def _fingerprint(resource: Union[LiveContext, ContextFile]) -> str:
     try:
         encoded = json.dumps(
             _resource_spec(resource),
@@ -804,7 +862,7 @@ def _fingerprint(resource: LiveContext) -> str:
     return hashlib.sha256(encoded).hexdigest()
 
 
-def _managed_tags(owner_tag: str, resource: LiveContext) -> list[str]:
+def _managed_tags(owner_tag: str, resource: Union[LiveContext, ContextFile]) -> list[str]:
     return [
         *resource.tags,
         owner_tag,

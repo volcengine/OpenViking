@@ -33,10 +33,19 @@ class _FakeAGFS:
             raise AGFSNotFoundError(path)
         return self.files[path]
 
+    async def read_async(self, path, offset=0, size=-1, stream=False, *, ctx=None):
+        del offset, size, stream
+        return self.read(path, ctx=ctx)
+
     def write(self, path, data, ctx=None):
         del ctx
         self.files[path] = bytes(data)
         return path
+
+    async def write_async(self, path, data, max_retries=3, *, ctx=None):
+        del max_retries
+        self.write(path, data, ctx=ctx)
+        return f"Written {len(bytes(data))} bytes"
 
     def mv(self, old_path, new_path, ctx=None):
         del ctx
@@ -47,6 +56,10 @@ class _FakeAGFS:
         del path
         del ctx
         return {}
+
+    async def ensure_parent_dirs_async(self, path, mode="755", *, ctx=None):
+        del path, mode, ctx
+        return {"message": "parent directories ensured"}
 
     def rm(self, path, ctx=None):
         del ctx
@@ -59,6 +72,9 @@ class _FakeAGFS:
     def pathlock_release(self, ctx, lease):
         del ctx
         del lease
+
+    async def pathlock_release_async(self, ctx, lease):
+        self.pathlock_release(ctx, lease)
 
 
 class _FakeRuntimeConfig:

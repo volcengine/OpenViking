@@ -142,8 +142,8 @@ class TestCommit:
     ):
         """Unicode separators inside a message must not split its JSONL record."""
         unicode_text = "before\u2028middle\u2029after\u0085tail"
-        wm_session_with_messages.add_message("assistant", [TextPart(unicode_text)])
-        wm_session_with_messages.add_message("user", [TextPart("continue")])
+        await wm_session_with_messages.add_message_async("assistant", [TextPart(unicode_text)])
+        await wm_session_with_messages.add_message_async("user", [TextPart("continue")])
 
         result = await wm_session_with_messages.commit_async()
 
@@ -784,12 +784,12 @@ class TestCommit:
         monkeypatch.setattr(session, "_generate_archive_summary_async", fake_summary)
         monkeypatch.setattr(session._session_compressor, "extract_long_term_memories", fake_extract)
 
-        session.add_message(
+        await session.add_message_async(
             "user",
             [TextPart("我是 Alice，后续发票问题请优先邮件联系我，邮箱是 alice@example.com。")],
             peer_id="web-visitor-alice",
         )
-        session.add_message(
+        await session.add_message_async(
             "assistant",
             [TextPart("收到，我会优先通过邮件联系你，并继续跟进发票问题。")],
             peer_id="web-visitor-alice",
@@ -906,8 +906,8 @@ class TestCommit:
             {"output_language_override": "en", "memory": {"extraction_enabled": False}},
         )
 
-        session.add_message("user", [TextPart("First round message")])
-        session.add_message("assistant", [TextPart("First round response")])
+        await session.add_message_async("user", [TextPart("First round message")])
+        await session.add_message_async("assistant", [TextPart("First round response")])
         result1 = await session.commit_async(memory_policy=policy)
         assert result1.get("status") == "accepted"
         assert (await _wait_for_task(result1["task_id"]))["status"] == "completed"
@@ -918,8 +918,8 @@ class TestCommit:
             session.ctx.account_id,
             {"output_language_override": "zh-CN", "memory": {"extraction_enabled": True}},
         )
-        session.add_message("user", [TextPart("Second round message")])
-        session.add_message("assistant", [TextPart("Second round response")])
+        await session.add_message_async("user", [TextPart("Second round message")])
+        await session.add_message_async("assistant", [TextPart("Second round response")])
         result2 = await session.commit_async(memory_policy=policy)
         assert result2.get("status") == "accepted"
         assert (await _wait_for_task(result2["task_id"]))["status"] == "completed"
@@ -949,10 +949,10 @@ class TestCommit:
         session._meta.memory_policy = {"working_memory": {"enabled": True}}
         session._session_compressor.extract_long_term_memories = AsyncMock(return_value=[])
 
-        session.add_message("user", [TextPart("Round 1 user")])
-        session.add_message("assistant", [TextPart("Round 1 assistant")])
-        session.add_message("user", [TextPart("Round 2 user")])
-        session.add_message("assistant", [TextPart("Round 2 assistant")])
+        await session.add_message_async("user", [TextPart("Round 1 user")])
+        await session.add_message_async("assistant", [TextPart("Round 1 assistant")])
+        await session.add_message_async("user", [TextPart("Round 2 user")])
+        await session.add_message_async("assistant", [TextPart("Round 2 assistant")])
 
         result = await session.commit_async(keep_recent_count=2, enable_working_memory=True)
         task_result = await _wait_for_task(result["task_id"])
@@ -993,8 +993,8 @@ class TestCommit:
         }
         session._session_compressor.extract_long_term_memories = AsyncMock(return_value=[])
 
-        session.add_message("user", [TextPart("First round message")])
-        session.add_message("assistant", [TextPart("First round response")])
+        await session.add_message_async("user", [TextPart("First round message")])
+        await session.add_message_async("assistant", [TextPart("First round response")])
         result1 = await session.commit_async(enable_working_memory=True)
         await _wait_for_task(result1["task_id"])
 
@@ -1020,8 +1020,8 @@ class TestCommit:
         monkeypatch.setattr(session_type, "_generate_archive_summary_async", capture_generate)
         session._session_compressor.extract_long_term_memories = capture_extract
 
-        session.add_message("user", [TextPart("Second round message")])
-        session.add_message("assistant", [TextPart("Second round response")])
+        await session.add_message_async("user", [TextPart("Second round message")])
+        await session.add_message_async("assistant", [TextPart("Second round response")])
         result2 = await session.commit_async(enable_working_memory=True)
         task_result = await _wait_for_task(result2["task_id"])
 
@@ -1044,7 +1044,7 @@ class TestCommit:
         )
         monkeypatch.setattr(session._session_compressor, "extract_long_term_memories", extract)
 
-        session.add_message("user", [TextPart("First round message")])
+        await session.add_message_async("user", [TextPart("First round message")])
         result = await session.commit_async()
         task_result = await _wait_for_task(result["task_id"])
 

@@ -229,7 +229,7 @@ export OPENVIKING_CLI_CONFIG_FILE=/path/to/ovcli.conf
 
 ### 提交配置
 
-基于共享加载器的记忆插件在宿主压缩上下文前和会话结束时提交会话；中间过程由服务端在会话首次写入后按自动提交策略触发：
+基于共享加载器的记忆插件在宿主压缩上下文前和会话结束时提交会话；中间过程由服务端按自动提交策略触发，策略在会话首次写入前设置：
 
 | 配置项 | 环境变量 | 默认值 | 作用 |
 |---|---|---|---|
@@ -315,7 +315,7 @@ export OPENVIKING_CLI_CONFIG_FILE=/path/to/ovcli.conf
     </tr>
     <tr>
       <td class="ov-key"><code>quotas</code></td>
-      <td>仅用于 <code>mode="context"</code> 自动召回。设置 <code>ovcli.conf</code> 的 <code>plugin.recallQuotas</code> 或工作区的 <code>recall.quotas</code>，例如 <code>{"preferences": 3, "resources": 0}</code>。优先于 <code>max_items</code> 分配，各项为非负整数，上限 50。停用服务端配置中保留的类别请设为 0。回退到旧版 <code>/recall</code> 或原始搜索时配额不生效。主动 MCP 搜索不受影响。</td>
+      <td>仅用于 <code>mode="context"</code> 自动召回。设置 <code>ovcli.conf</code> 的 <code>plugin.recallQuotas</code> 或工作区的 <code>recall.quotas</code>，例如 <code>{"preferences": 3, "resources": 0}</code>。优先于 <code>max_items</code> 分配，各项为非负整数，上限 50。停用服务端配置中保留的类别请设为 0。回退到原始搜索时配额不生效。主动 MCP 搜索不受影响。</td>
     </tr>
     <tr>
       <td class="ov-key"><code>score_threshold</code></td>

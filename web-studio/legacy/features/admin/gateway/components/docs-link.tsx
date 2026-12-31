@@ -17,6 +17,32 @@ type DocsLinkProps = {
   className?: string
 }
 
+/** A link inside running text that opens another site in a new tab. */
+export function ExternalTextLink({
+  href,
+  children,
+  className,
+}: {
+  href: string
+  children: React.ReactNode
+  className?: string
+}) {
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noreferrer"
+      className={cn(
+        'inline-flex items-center gap-1 font-medium text-foreground underline underline-offset-4',
+        className,
+      )}
+    >
+      {children}
+      <ExternalLinkIcon aria-hidden className="size-3" />
+    </a>
+  )
+}
+
 /** Opens a section of the gateway docs, in the UI language, in a new tab. */
 export function DocsLink({
   section,
@@ -28,18 +54,9 @@ export function DocsLink({
   const href = gatewayDocsUrl(section, i18n.resolvedLanguage)
   if (variant === 'text')
     return (
-      <a
-        href={href}
-        target="_blank"
-        rel="noreferrer"
-        className={cn(
-          'inline-flex items-center gap-1 font-medium text-foreground underline underline-offset-4',
-          className,
-        )}
-      >
+      <ExternalTextLink href={href} className={className}>
         {children ?? t('docs.learnMore')}
-        <ExternalLinkIcon aria-hidden className="size-3" />
-      </a>
+      </ExternalTextLink>
     )
   return (
     <Button

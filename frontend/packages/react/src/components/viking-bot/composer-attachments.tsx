@@ -128,7 +128,7 @@ export function ComposerAttachments({
 /** Explain which upload condition is blocking the composer. */
 export function attachmentSendTip(
   attachments: NonNullable<
-    import('./types.js').VikingBotComposerProps['attachments']
+    import('./types.js').ComposerViewProps['attachments']
   >,
   labels: Pick<
     ReturnType<typeof import('./labels.js').resolveVikingBotLabels>,

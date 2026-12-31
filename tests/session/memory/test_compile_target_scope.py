@@ -7,10 +7,10 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from openviking.service.compile.memory import MemoryCompileRunner
-from openviking.session.memory.consolidation_context_provider import (
+from openviking.service.compile.consolidation_context_provider import (
     ConsolidationExtractContextProvider,
 )
+from openviking.service.compile.memory import MemoryCompileRunner
 from openviking.session.memory.dataclass import (
     MemoryField,
     MemoryFile,

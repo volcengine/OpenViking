@@ -22,19 +22,14 @@ async function toggle(view, uri) {
   await settle();
 }
 
-function element(
-  fetch,
-  defaultExpansionSnapshot,
-  onExpansionSnapshotChange,
-  client,
-) {
+function element(fetch, defaultExpansion, onExpansionSnapshotChange, client) {
   return h(
     OpenVikingProvider,
-    { fetch, baseURL: 'https://ov.test', queryClient: client },
+    { fetch, baseUrl: 'https://ov.test', queryClient: client },
     h(FileBrowser, {
       rootUri: root,
-      dashboardKinds: [],
-      defaultExpansionSnapshot,
+      slots: { dashboard: null },
+      defaultExpansion,
       onExpansionSnapshotChange,
     }),
   );

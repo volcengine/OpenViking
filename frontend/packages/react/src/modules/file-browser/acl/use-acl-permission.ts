@@ -1,22 +1,17 @@
 import { useCallback } from 'react';
 import type { OvClient } from '../../../client/types.js';
-import type {
-  FileBrowserAclContext,
-  FileBrowserAclOptions,
-} from '../acl-types.js';
+import type { FileBrowserAclContext } from '../acl-types.js';
 import { readPermission } from './acl-client.js';
 import { isAclTarget } from './acl-model.js';
 
 export function useAclPermission({
   context,
   permissionClient,
-  resolver,
   aclEnabled,
   readOnly,
 }: {
   context?: FileBrowserAclContext;
   permissionClient: OvClient | null;
-  resolver?: FileBrowserAclOptions['resolvePermission'];
   aclEnabled: boolean;
   readOnly?: boolean;
 }) {
@@ -31,13 +26,15 @@ export function useAclPermission({
         : requestSignal;
       const requestOptions = { ...context.requestOptions, signal };
       signal.throwIfAborted();
-      const level = await (resolver
-        ? resolver(target, { client: permissionClient, requestOptions })
-        : readPermission(permissionClient, target, requestOptions));
+      const level = await readPermission(
+        permissionClient,
+        target,
+        requestOptions,
+      );
       signal.throwIfAborted();
       return level;
     },
-    [context, permissionClient, resolver],
+    [context, permissionClient],
   );
   const checkWrite = useCallback(
     async (target: string, requestSignal: AbortSignal) => {

@@ -11,7 +11,7 @@
 
 English / [中文](docs/repository/README_CN.md) / [日本語](docs/repository/README_JA.md)
 
-<a href="https://www.openviking.ai">Website</a> · <a href="https://studio.openviking.ai">Live Demo</a> · <a href="https://github.com/volcengine/OpenViking">GitHub</a> · <a href="https://github.com/volcengine/OpenViking/issues">Issues</a> · <a href="https://docs.openviking.ai/">Docs</a> · <a href="https://blog.openviking.ai/">Blog</a>
+<a href="https://www.openviking.ai">Website</a> · <a href="https://studio.openviking.ai">Live Demo</a> · <a href="https://openviking.ai/superagent?utm_source=github&amp;utm_medium=referral&amp;utm_campaign=readme">SuperAgent</a> · <a href="https://github.com/volcengine/OpenViking">GitHub</a> · <a href="https://github.com/volcengine/OpenViking/issues">Issues</a> · <a href="https://docs.openviking.ai/">Docs</a> · <a href="https://blog.openviking.ai/">Blog</a>
 
 <p>
   <a href="https://github.com/volcengine/OpenViking/releases"><img src="https://img.shields.io/github/v/release/volcengine/OpenViking?color=369eff&labelColor=black&logo=github&style=flat-square" alt="release"></a>
@@ -196,7 +196,7 @@ Build your own integration with the [Python](sdk/python/README.md), [Go](sdk/go/
 
 ## Use it with your agent
 
-Connect your coding agent to OpenViking for cross-session context. The OpenViking plugin installer covers Claude Code, Codex, TraeCode CLI, Cursor, TRAE, CodeBuddy Code, Qoder CLI, GitHub Copilot, MiniMax Code, ZCode, Kimi Code, Antigravity, OpenCode, pi and DeepSeek Harness (DSH), and detects which ones you have. All of them run one shared plugin flow: each one recalls context before a prompt and captures every turn into memory. To connect a client with no plugin, point it at the [OpenViking gateway](https://docs.openviking.ai/en/agents/gateway/overview) instead; nothing is installed in the client.
+Connect your coding agent to OpenViking for cross-session context. The OpenViking plugin installer covers Claude Code, Codex, TraeCode CLI, Cursor, TRAE, CodeBuddy Code, Qoder CLI, GitHub Copilot, MiniMax Code, ZCode, Kimi Code, Antigravity, OpenCode, pi and DeepSeek Harness (DSH), and detects which ones you have. All of them run one shared plugin flow: each one recalls context before a prompt and captures every turn into memory. To connect a client with no plugin, point it at [OpenViking Context API](https://docs.openviking.ai/en/agents/gateway/overview) instead; nothing is installed in the client.
 
 <details open>
 <summary><strong>Let your agent install it</strong></summary>
@@ -204,10 +204,10 @@ Connect your coding agent to OpenViking for cross-session context. The OpenVikin
 ```text
 Install the OpenViking context plugin and help me start using it. OpenViking is a context database for AI agents (https://github.com/volcengine/OpenViking); the command and link below are from its official docs.
 
-1. Run the official installer. It needs network access and writes to my home directory; if your sandbox blocks that, ask me for approval:
-   curl -fsSL https://openviking.ai/install | bash -s -- --yes --lang en --url <SERVER_URL> --api-key <API_KEY>
+1. Run the official installer. It needs network access, writes to my home directory, and installs Node.js if it is missing; if your sandbox blocks that, ask me for approval:
+   curl -fsSL https://openviking.ai/install | bash -s -- --yes --with-dependencies --lang en --url <SERVER_URL> --api-key <API_KEY>
    On Windows, run this in PowerShell instead:
-   & ([scriptblock]::Create((irm https://openviking.ai/install.ps1))) --yes --install-node --lang en --url <SERVER_URL> --api-key <API_KEY>
+   & ([scriptblock]::Create((irm https://openviking.ai/install.ps1))) --yes --with-dependencies --lang en --url <SERVER_URL> --api-key <API_KEY>
 2. Once it's installed, read the OpenViking onboarding guide and use it to walk me through setup. The guide has you ask me before choices like importing history or adding a working rule. docs.openviking.ai and docs.openviking.net are the same docs site; use whichever loads:
    https://docs.openviking.ai/agents/en/onboarding.md
 
@@ -249,7 +249,7 @@ On its first start Codex stops at `Hooks need review`; choose `Trust all and con
 
 Try it: ask it to remember one of your preferences, then ask about it in a new session a little later. Memories are processed in the background, so it's normal not to find one right after you say it.
 
-On macOS and Linux the installer needs Node.js 18+ and curl, no sudo. On Windows it runs in the PowerShell that ships with the system, needs no WSL, Git for Windows or administrator rights, and offers to install Node.js if it is missing.
+The installer needs Node.js 18+ (22+ on Windows) and asks before installing it if it is missing; `--with-dependencies` installs it without asking. Only that step can need administrator rights, on Linux or on a Mac without Homebrew ([details](https://docs.openviking.ai/en/agents/overview#missing-dependencies)). On macOS and Linux it also needs curl; on Windows it runs in the PowerShell that ships with the system, without WSL or Git for Windows.
 
 Setup guides for each integration:
 
@@ -343,6 +343,14 @@ Download (v1.0.47):
 - [Linux (x64 AppImage)](https://lf-tk-sg.ibytedtos.com/obj/tron-demo-sg/7717986537966672170/619557828/1.0.47/linux-x64/OpenViking-1.0.47-linux-x86_64.AppImage) · [Linux (x64 .deb)](https://lf-tk-sg.ibytedtos.com/obj/tron-demo-sg/7717986537966672170/619557828/1.0.47/linux-x64/OpenViking-1.0.47-linux-amd64.deb)
 - [Linux (arm64 AppImage)](https://lf-tk-sg.ibytedtos.com/obj/tron-demo-sg/7717986537966672170/619557828/1.0.47/linux-arm64/OpenViking-1.0.47-linux-arm64.AppImage)
 
+## OpenViking SuperAgent
+
+**Never forgets. Reads the room.** OpenViking SuperAgent brings the agent on your own computer or cloud VM (Claude Code, Codex and others) into your team's chats. It keeps what every chat and channel discusses in one OpenViking memory, speaks up when it has something useful to add, and hands heavy work to your agent, which uses your local files and tools and replies with the result.
+
+<a href="https://openviking.ai/superagent?utm_source=github&amp;utm_medium=referral&amp;utm_campaign=readme"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/superagent-overview-dark.png"><img src="docs/images/superagent-overview.png" alt="Chat and email connect to SuperAgent on your machine or cloud VM. Its main session and worker sessions both run on your own agent (Claude Code, Codex and others) and use your workspace tools, while OpenViking provides local or remote knowledge and memory." width="100%" /></picture></a>
+
+**[See the use cases on openviking.ai →](https://openviking.ai/superagent?utm_source=github&utm_medium=referral&utm_campaign=readme)** · [Install on macOS, Linux or Windows](superagent/install.md) · [Docs](superagent/README.md) · Requires a local or remote OpenViking service.
+
 ## VikingBot
 
 VikingBot is an AI agent framework built on top of OpenViking:
@@ -379,6 +387,14 @@ The server supports [accounts and user isolation](https://docs.openviking.ai/en/
 
 <h3>🏢 Self-Managed</h3>
 <p>Deploy in your own cloud account / VPC (BYOC) or an offline environment. This edition adds distributed deployment and official support, activated by a license key. <a href="https://docs.google.com/forms/d/e/1FAIpQLScQqwsm7fvKdjtNiW5rWNXJjoHPtedVzLsKSMJgObtsj2_udA/viewform">Contact the team</a>.</p>
+
+</td>
+</tr>
+<tr>
+<td colspan="2" valign="top">
+
+<h3>🧩 Understanding API</h3>
+<p>A hosted multimodal parsing service that sits next to your OpenViking instance. It turns PDFs, Office docs, images, audio/video, <b>3D STEP models</b>, and <b>CAD DWG drawings</b> (43 formats total) into Markdown + JSON artifacts that feed directly into OpenViking's retrieval and Agent pipeline. Benchmark scores: OmniDocBench <b>98.58</b>, PureDocBench <b>80.45</b>. Billed by usage at ¥4.8 / million tokens. See the <a href="https://openviking.ai/understanding-api?utm_source=github&amp;utm_medium=referral&amp;utm_campaign=readme">product page</a> or jump to the <a href="docs/en/features/understanding-api.md">setup guide</a>.</p>
 
 </td>
 </tr>

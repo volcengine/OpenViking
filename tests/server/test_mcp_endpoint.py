@@ -11,6 +11,7 @@ import base64
 import json
 import re
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, Mock
@@ -23,6 +24,7 @@ from mcp.types import AudioContent, CallToolResult, ImageContent, TextContent, T
 from starlette.routing import Route
 
 import openviking.server.mcp_endpoint as mcp_endpoint
+from openviking.server.auth import get_request_context
 from openviking.server.auth.plugins import DevAuthPlugin
 from openviking.server.dependencies import set_service
 from openviking.server.identity import AuthMode, RequestContext, Role
@@ -201,6 +203,26 @@ async def test_retrieval_tools_expose_filters_with_compatible_defaults():
         assert "include_tags" not in tools[tool_name].description
 
 
+async def test_search_publishes_mode_guidance_before_the_first_call():
+    search = next(tool for tool in await mcp_endpoint.mcp.list_tools() if tool.name == "search")
+    fields = search.input_schema["properties"]
+
+    # Some clients show the tool summary before expanding individual parameter descriptions.
+    assert search.description
+    assert re.search(r'mode="list".*\bdetail\b.*detail_by_category', search.description)
+    assert re.search(r'mode="context".*read_content.*target_uri', search.description)
+    assert "node_type=live_context" in search.description
+    assert "level=[2]" in search.description
+    assert fields["mode"]["default"] == "list"
+    mode = fields["mode"]["description"]
+    assert re.search(r"'list'[^.]*with tags[^.]*read_content", mode)
+    assert re.search(r"'context'[^.]*without tags[^.]*detail", mode)
+    for name in ("detail", "detail_by_category"):
+        assert "Omit in mode='list'" in fields[name]["description"]
+    for name in ("read_content", "target_uri"):
+        assert "Only in mode='list'" in fields[name]["description"]
+
+
 async def test_search_marks_every_context_only_parameter_in_its_description():
     from openviking.server.routers.search import CONTEXT_ONLY_FIELDS
 
@@ -208,8 +230,7 @@ async def test_search_marks_every_context_only_parameter_in_its_description():
     properties = tools["search"].input_schema["properties"]
     context_only = {*CONTEXT_ONLY_FIELDS, *mcp_endpoint._MCP_CONTEXT_ONLY_ALIASES}
 
-    # List mode rejects these, and the parameter description is the only place a
-    # caller reading the schema can learn that before spending a failed call.
+    # Every context-only parameter should identify its mode in the published schema.
     unmarked = sorted(
         name
         for name in context_only
@@ -1376,8 +1397,15 @@ async def test_store_batch_messages(service, submitted, archived):
     accepted = re.search(r"session (mcp-store-[0-9a-f]+), task_id=([^)]+)\)", result)
     assert accepted is not None
     session_id, task_id = accepted.groups()
-    task = await service.sessions.get_commit_task(task_id, ctx)
-    assert task is not None
+    from openviking.service.task.tracker import get_task_tracker
+
+    task_record = await get_task_tracker().get(
+        task_id,
+        account_id=ctx.account_id,
+        user_id=ctx.user.user_id,
+    )
+    assert task_record is not None
+    task = task_record.to_dict()
     assert (task["task_type"], task["resource_id"]) == ("session_commit", session_id)
     session = await service.sessions.open(session_id, ctx)
     archive = await service.viking_fs.read_file(
@@ -2193,9 +2221,8 @@ async def test_rm_and_mv_respect_caller_permissions(service):
 async def test_write_default_creates_and_replaces_file(service):
     uri = "viking://resources/test_write/notes.md"
     for mode, content, expected in (
-        ("append", "first\n", "first\n"),
+        ("create", "first\n", "first\n"),
         ("append", "second\n", "first\nsecond\n"),
-        ("create", "new", "new"),
         (None, "replacement", "replacement"),
     ):
         options = {"mode": mode} if mode else {}
@@ -2323,11 +2350,11 @@ async def test_write_and_live_context_read_roundtrip(service, monkeypatch):
     assert visible.result == live_read
 
     await service.fs.set_tags(uri, ["env=stg"], "replace", False, DEFAULT_CTX)
-    mounts = await service.mcps.mounts("weather", None, DEFAULT_CTX, target_uri=tools_root)
+    mounts = await service.mcps.mounts("weather", None, DEFAULT_CTX, target_uri=uri)
     assert mounts["mounts"][0]["node_uri"] == uri
     assert mounts["mounts"][0]["tags"] == ["env=stg"]
     other = RequestContext(user=UserIdentifier.the_default_user("bob"), role=Role.USER)
-    assert (await service.mcps.mounts("weather", None, other, target_uri=tools_root))[
+    assert (await service.mcps.mounts("weather", None, other, target_uri=uri))[
         "mounts"
     ] == []
 
@@ -2340,10 +2367,258 @@ async def test_write_and_live_context_read_roundtrip(service, monkeypatch):
     assert upstream.call_tool.await_count == 3
 
     await service.mcps.unmount(uri, DEFAULT_CTX, wait=True)
-    assert (await service.mcps.mounts("weather", None, DEFAULT_CTX, target_uri=tools_root))[
+    assert (await service.mcps.mounts("weather", None, DEFAULT_CTX, target_uri=uri))[
         "mounts"
     ] == []
     assert not await service.viking_fs.exists(uri, ctx=DEFAULT_CTX)
+
+
+@pytest.fixture
+def mcp_http_client(app, client):
+    app.dependency_overrides[get_request_context] = lambda: DEFAULT_CTX
+    yield client
+    app.dependency_overrides.pop(get_request_context)
+
+
+@pytest.fixture
+def register_mcp_mounts(service, monkeypatch):
+    """Use the real registry and mount store with discovery kept in process."""
+    monkeypatch.setattr(
+        service.mcps,
+        "_discover",
+        AsyncMock(
+            return_value=(
+                "2025-03-26",
+                None,
+                [Tool(name="current", input_schema={"type": "object"})],
+            )
+        ),
+    )
+
+    async def register(
+        *,
+        tools_root="viking://agent/tools",
+        node_uris=(
+            "viking://resources/live/a.md",
+            "viking://resources/live/b.md",
+            "viking://resources/live/c.md",
+        ),
+    ):
+        await service.mcps.add(
+            "weather",
+            "https://mcp.example.com",
+            {},
+            DEFAULT_CTX,
+            target_uri=tools_root,
+            wait=True,
+        )
+        for uri in node_uris:
+            await service.mcps.mount(
+                f"{tools_root}/weather/current.json",
+                uri,
+                "Weather",
+                None,
+                60,
+                {},
+                DEFAULT_CTX,
+                wait=True,
+            )
+        return node_uris
+
+    return register
+
+
+@pytest.mark.parametrize("unmount", [None, "false"])
+async def test_mcps_http_remove_conflict_preserves_mounts(
+    mcp_http_client, service, register_mcp_mounts, unmount
+):
+    uris = await register_mcp_mounts()
+    before = await service._live_context_mount_store.snapshot(DEFAULT_CTX)
+    response = await mcp_http_client.delete(
+        "/api/v1/mcps/weather",
+        params={} if unmount is None else {"unmount": unmount},
+    )
+
+    assert response.status_code == 409, response.text
+    error = response.json()["error"]
+    assert error["code"] == "CONFLICT"
+    assert error["details"] == {
+        "name": "weather",
+        "root_uri": "viking://agent/tools",
+        "mount_count": len(uris),
+    }
+    assert "unmount" in error["message"]
+    assert await service._live_context_mount_store.snapshot(DEFAULT_CTX) == before
+    for uri in (*uris, "viking://agent/tools/weather/current.json"):
+        assert await service.viking_fs.exists(uri, ctx=DEFAULT_CTX)
+    assert (await service.mcps.show("weather", DEFAULT_CTX))["name"] == "weather"
+
+
+@pytest.mark.parametrize("denied_target", ["server", "last_node"])
+async def test_mcps_http_remove_prechecks_permissions_before_deleting(
+    mcp_http_client, service, register_mcp_mounts, monkeypatch, denied_target
+):
+    uris = await register_mcp_mounts()
+    before = await service._live_context_mount_store.snapshot(DEFAULT_CTX)
+    denied_uri = "viking://agent/tools/weather" if denied_target == "server" else uris[-1]
+    ensure_remove_access = service.fs.ensure_remove_access
+
+    async def check_access(uri, ctx):
+        if uri == denied_uri:
+            raise PermissionDeniedError(f"Cannot delete {uri}")
+        await ensure_remove_access(uri, ctx)
+
+    check = AsyncMock(side_effect=check_access)
+    remove = AsyncMock(wraps=service.fs.rm)
+    monkeypatch.setattr(service.fs, "ensure_remove_access", check)
+    monkeypatch.setattr(service.fs, "rm", remove)
+    response = await mcp_http_client.delete("/api/v1/mcps/weather", params={"unmount": "true"})
+
+    assert response.status_code == 403, response.text
+    assert response.json()["error"]["code"] == "PERMISSION_DENIED"
+    expected_checks = ["viking://agent/tools/weather"]
+    if denied_target == "last_node":
+        expected_checks.extend(uris)
+    assert [call.args[0] for call in check.await_args_list] == expected_checks
+    remove.assert_not_awaited()
+    assert await service._live_context_mount_store.snapshot(DEFAULT_CTX) == before
+    for uri in (*uris, "viking://agent/tools/weather/current.json"):
+        assert await service.viking_fs.exists(uri, ctx=DEFAULT_CTX)
+    assert (await service.mcps.show("weather", DEFAULT_CTX))["name"] == "weather"
+
+
+async def test_mcps_http_remove_cascades_only_selected_tools_root(
+    mcp_http_client, service, register_mcp_mounts
+):
+    uris = await register_mcp_mounts()
+    other_root = "viking://user/test_user/tools"
+    other_uri = "viking://resources/other/weather.md"
+    await register_mcp_mounts(tools_root=other_root, node_uris=(other_uri,))
+    other_mount = await service._live_context_mount_store.get(other_uri, DEFAULT_CTX)
+
+    response = await mcp_http_client.delete(
+        "/api/v1/mcps/weather",
+        params={"target_uri": "viking://agent/tools", "unmount": "true"},
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["result"] == {
+        "name": "weather",
+        "root_uri": "viking://agent/tools",
+        "removed": True,
+        "unmounted": len(uris),
+    }
+    for uri in (*uris, "viking://agent/tools/weather"):
+        assert not await service.viking_fs.exists(uri, ctx=DEFAULT_CTX)
+    with pytest.raises(NotFoundError):
+        await service.mcps.show("weather", DEFAULT_CTX, target_uri="viking://agent/tools")
+    assert await service._live_context_mount_store.snapshot(DEFAULT_CTX) == [other_mount]
+    assert await service.viking_fs.exists(other_uri, ctx=DEFAULT_CTX)
+    assert (await service.mcps.show("weather", DEFAULT_CTX, target_uri=other_root))[
+        "name"
+    ] == "weather"
+
+
+@pytest.mark.parametrize("unmount", [False, True])
+async def test_mcps_http_remove_without_mounts(
+    mcp_http_client, service, register_mcp_mounts, unmount
+):
+    await register_mcp_mounts(node_uris=())
+    response = await mcp_http_client.delete(
+        "/api/v1/mcps/weather", params={"unmount": str(unmount).lower()}
+    )
+    assert response.status_code == 200, response.text
+    expected = {"name": "weather", "root_uri": "viking://agent/tools", "removed": True}
+    if unmount:
+        expected["unmounted"] = 0
+    assert response.json()["result"] == expected
+    with pytest.raises(NotFoundError):
+        await service.mcps.show("weather", DEFAULT_CTX)
+
+
+async def test_mcps_http_mounts_pagination_boundaries(mcp_http_client, register_mcp_mounts):
+    uris = await register_mcp_mounts()
+    # A full final page advertises a continuation; the following empty page ends it.
+    cases = [
+        ({}, uris, None),
+        ({"offset": 0, "limit": 2}, uris[:2], 2),
+        ({"offset": 2, "limit": 2}, uris[2:], None),
+        ({"offset": 2, "limit": 1}, uris[2:], 3),
+        ({"offset": 3, "limit": 1}, (), None),
+        ({"offset": 99, "limit": 1000}, (), None),
+    ]
+    for params, expected_uris, next_offset in cases:
+        response = await mcp_http_client.get("/api/v1/mcps/mounts", params=params)
+        assert response.status_code == 200, response.text
+        page = response.json()["result"]
+        assert [mount["node_uri"] for mount in page["mounts"]] == list(expected_uris)
+        assert page["total"] == page["matched_total"] == len(expected_uris)
+        assert page["next_offset"] == next_offset
+        assert page["counts"]["VALID"] == len(expected_uris)
+        assert sum(page["counts"].values()) == len(expected_uris)
+
+
+@pytest.mark.parametrize(
+    "params",
+    [{"offset": -1}, {"limit": 0}, {"limit": 1001}, {"offset": "abc"}, {"limit": "abc"}],
+)
+async def test_mcps_http_mounts_rejects_invalid_pagination(
+    mcp_http_client, service, monkeypatch, params
+):
+    mounts = AsyncMock()
+    monkeypatch.setattr(service.mcps, "mounts", mounts)
+    response = await mcp_http_client.get("/api/v1/mcps/mounts", params=params)
+    assert response.status_code == 400, response.text
+    error = response.json()["error"]
+    assert error["code"] == "INVALID_ARGUMENT"
+    assert error["details"]["validation_errors"][0]["loc"] == ["query", next(iter(params))]
+    mounts.assert_not_awaited()
+
+
+@pytest.mark.parametrize("filter_type", ["status", "permission"])
+async def test_mcps_http_mounts_continues_after_filtered_empty_page(
+    mcp_http_client, service, register_mcp_mounts, monkeypatch, filter_type
+):
+    uris = await register_mcp_mounts()
+    params = {
+        "mcp": "weather",
+        "tool": "current",
+        "target_uri": "viking://resources/live",
+        "limit": 1,
+    }
+    if filter_type == "status":
+        store = service._live_context_mount_store
+        row = await store.get(uris[0], DEFAULT_CTX)
+        await store.upsert(replace(row, input_revision="outdated"), DEFAULT_CTX)
+        params["status"] = "VALID"
+    else:
+        can_read_many = service.fs.can_read_many
+
+        async def filter_access(node_uris, ctx):
+            access = await can_read_many(node_uris, ctx)
+            if uris[0] in access:
+                access[uris[0]] = False
+            return access
+
+        monkeypatch.setattr(service.fs, "can_read_many", filter_access)
+
+    first = await mcp_http_client.get("/api/v1/mcps/mounts", params=params)
+    assert first.status_code == 200, first.text
+    page = first.json()["result"]
+    assert page["mounts"] == []
+    assert page["total"] == 0
+    assert page["matched_total"] == (1 if filter_type == "status" else 0)
+    assert page["counts"]["REVIEW"] == (1 if filter_type == "status" else 0)
+    assert page["next_offset"] == 1
+
+    second = await mcp_http_client.get(
+        "/api/v1/mcps/mounts", params={**params, "offset": page["next_offset"]}
+    )
+    assert second.status_code == 200, second.text
+    page = second.json()["result"]
+    assert [mount["node_uri"] for mount in page["mounts"]] == [uris[1]]
+    assert page["total"] == page["matched_total"] == page["counts"]["VALID"] == 1
+    assert page["next_offset"] == 2
 
 
 async def test_edit_sequential_edits_compose(service):

@@ -9,6 +9,7 @@ from aiohttp import web
 from test_app import completion, tool_call
 from test_compaction import summary_response
 
+from openviking_gateway.proxy import ProxyRequest
 from openviking_gateway.tool_protocols.common import SUMMARY_HEADROOM, sse
 
 CHAT = "/v1/chat/completions"
@@ -113,6 +114,30 @@ async def test_qualifying_status_records_failed_and_successful_attempts(running_
     assert [first["model"], second["model"]] == ["a-model", "b-model"]
 
 
+async def test_timings_cover_every_attempt_once(running_gateway, monkeypatch):
+    app, client, _, _, _, _ = running_gateway
+    app.state.config.default_upstreams["a"].failover = True
+    prepare = ProxyRequest.prepare
+
+    async def slow_prepare(self):
+        await asyncio.sleep(0.05)
+        await prepare(self)
+
+    async def handle(request):
+        if request.headers.get("Authorization") == "Bearer a-secret":
+            await asyncio.sleep(0.15)
+            return reject()
+
+    monkeypatch.setattr(ProxyRequest, "prepare", slow_prepare)
+    app.state.test_backend["handler"] = handle
+    response = await client.post(CHAT, headers=AUTH, json=BODY)
+    assert response.status_code == 200, response.text
+    row = await log(app)
+    assert row["prepare_ms"] >= 100
+    # The first byte is the answering upstream's, not counted from the failed attempt.
+    assert row["duration_ms"] - row["upstream_ttfb_ms"] >= 150
+
+
 @pytest.mark.parametrize(
     "status,body,stream,retried",
     [
@@ -156,10 +181,81 @@ async def test_each_failed_upstream_controls_the_next_hop(running_gateway, middl
     assert response.status_code == (502 if middle_enabled else 503)
     expected = ["a", "b", "c"] if middle_enabled else ["a", "b"]
     assert [name for name, _, _ in calls] == expected
+    # The upstream that answered, after failover.
+    assert response.headers["x-openviking-upstream-id"] == expected[-1]
     row = await log(app)
     assert row["upstream_id"] == expected[-1]
     assert [item["upstream_id"] for item in row["failover"]] == expected[:-1]
     assert len(row["upstream_calls"]) == len(expected)
+
+
+async def test_unlisted_models_use_their_own_tier(running_gateway):
+    app, client, _, _, _, _ = running_gateway
+    upstreams = app.state.config.default_upstreams
+    for name in "abc":
+        upstreams[name].failover = True
+    upstreams["b"].accept_unlisted = True
+    upstreams["c"].accept_unlisted, upstreams["c"].models = True, ["other"]
+    # A listed model never reaches C, which accepts it only as unlisted.
+    calls = backend(app, {"a": (429, ERROR), "b": (503, ERROR)})
+    response = await client.post(CHAT, headers=AUTH, json=BODY)
+    assert response.status_code == 503
+    assert [name for name, _, _ in calls] == ["a", "b"]
+    # A model no upstream lists goes to those that accept it, and fails over among them only.
+    calls = backend(app, {"b": (503, ERROR)})
+    response = await client.post(CHAT, headers=AUTH, json={**BODY, "model": "unlisted"})
+    assert response.status_code == 200, response.text
+    assert [(name, body["model"]) for name, body, _ in calls] == [
+        ("b", "unlisted"),
+        ("c", "unlisted"),
+    ]
+
+
+@pytest.mark.parametrize(
+    "model,switches,failing,called",
+    [
+        ("unlisted", "a", "a", "ab"),
+        ("model", "a", "a", "a"),
+        ("unlisted", "", "a", "a"),
+        ("unlisted", "abc", "abc", "abc"),
+    ],
+    ids=["unlisted", "listed", "switch-off", "all-404"],
+)
+async def test_404_fails_over_only_for_an_unlisted_model(
+    running_gateway, model, switches, failing, called
+):
+    app, client, _, _, _, _ = running_gateway
+    upstreams = app.state.config.default_upstreams
+    for name in "abc":
+        upstreams[name].accept_unlisted = True
+        upstreams[name].failover = name in switches
+    calls = backend(app, dict.fromkeys(failing, (404, ERROR)))
+    response = await client.post(CHAT, headers=AUTH, json={**BODY, "model": model})
+    assert [name for name, _, _ in calls] == list(called)
+    assert response.headers["x-openviking-upstream-id"] == called[-1]
+    if called[-1] in failing:
+        assert response.status_code == 404 and response.content == ERROR
+    else:
+        assert response.status_code == 200, response.text
+    row = await log(app)
+    expected = [
+        {"upstream_id": name, "status": 404, "reason": "upstream_error"} for name in called[:-1]
+    ]
+    assert row.get("failover", []) == expected
+
+
+async def test_empty_list_accepting_unlisted_is_only_a_fallback(running_gateway):
+    app, client, _, _, _, _ = running_gateway
+    upstreams = app.state.config.default_upstreams
+    # A sorts first, but with no list and accept_unlisted it never outranks one naming the model.
+    upstreams["a"].accept_unlisted, upstreams["a"].models = True, []
+    calls = backend(app, {})
+    response = await client.post(CHAT, headers=AUTH, json=BODY)
+    assert response.status_code == 200, response.text
+    assert [name for name, _, _ in calls] == ["b"]
+    calls = backend(app, {})
+    await client.post(CHAT, headers=AUTH, json={**BODY, "model": "unlisted"})
+    assert [name for name, _, _ in calls] == ["a"]
 
 
 @pytest.mark.parametrize(
@@ -492,6 +588,10 @@ async def test_hidden_tool_continuation_failure_does_not_restart_on_another_upst
     assert "failover" not in row
     assert [call["kind"] for call in row["upstream_calls"]] == ["model", "tool_continuation"]
     assert row["upstream_calls"][-1]["status"] == 429
+    # What the loop did before it failed is still in the record.
+    assert row["hidden_rounds"] == 1 and row["first_upstream_input_tokens"] == 100
+    assert [(t["name"], t["outcome"]) for t in row["tools"]] == [("openviking_find", "done")]
+    assert row["upstream_calls"][0]["stop_reason"] == "tool_calls"
 
 
 async def test_compaction_summary_and_main_request_fail_over_separately(running_gateway):
@@ -668,3 +768,13 @@ async def test_summary_failure_status_switches_without_waiting_for_body(running_
         "reason": "upstream_error",
         "kind": "summary",
     }
+
+
+async def test_upstream_id_header_encodes_ids_a_header_cannot_carry(running_gateway):
+    # An upstream ID is any string its creator put in the management route's path.
+    app, client, _, _, _, _ = running_gateway
+    upstreams = app.state.config.default_upstreams
+    upstreams["方舟\r\nx: 1"] = upstreams["a"].model_copy(update={"priority": 9})
+    response = await client.post(CHAT, headers=AUTH, json=BODY)
+    assert response.status_code == 200, response.text
+    assert response.headers["x-openviking-upstream-id"] == "%E6%96%B9%E8%88%9F%0D%0Ax:%201"

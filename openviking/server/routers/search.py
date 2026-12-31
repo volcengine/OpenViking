@@ -6,7 +6,6 @@ import math
 from typing import Annotated, Any, Dict, List, Literal, Optional, Sequence, Union
 
 from fastapi import APIRouter, Depends, Request
-from fastapi import Response as FastAPIResponse
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from openviking.core.item_search import validate_item_search_options
@@ -22,12 +21,6 @@ from openviking.retrieve.context_assembler import (
     AssembleParams,
     DetailRequest,
     assemble_context,
-)
-from openviking.retrieve.context_assembler.recall_preset import (
-    DEFAULT_MAX_CHARS,
-    DEFAULT_MIN_SCORE,
-    deprecation_stats,
-    fold_recall_request,
 )
 from openviking.server.auth import get_request_context
 from openviking.server.dependencies import get_service
@@ -126,6 +119,9 @@ def _resolve_image_url(
     return resolved
 
 
+_RETRIEVAL_EXTRA_FIELDS = frozenset({"tags", "metadata"})
+
+
 class _RetrievalRequestBase(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -139,6 +135,9 @@ class _RetrievalRequestBase(BaseModel):
     filter: Optional[Dict[str, Any]] = None
     include_provenance: bool = False
     tags: Optional[List[str]] = None
+    extra_fields: Optional[list[str]] = Field(
+        default=None, description="Extra fields to include: tags, metadata"
+    )
     since: Optional[str] = None
     until: Optional[str] = None
     time_field: Optional[TimeField] = None
@@ -151,6 +150,14 @@ class _RetrievalRequestBase(BaseModel):
 
     def _validate_common(self, *, search_type: SearchType = "semantic", mode: str = "list") -> None:
         validate_event_time_decay_request(self.events_time_decay_protection)
+        if self.extra_fields is not None:
+            unknown = sorted(set(self.extra_fields) - _RETRIEVAL_EXTRA_FIELDS)
+            if unknown:
+                raise ValueError(
+                    f"unknown extra_fields: {', '.join(unknown)}; allowed: metadata, tags"
+                )
+            if self.extra_fields and mode != "list":
+                raise ValueError("extra_fields is only supported in mode='list'")
         if self.search_as_item:
             validate_item_search_options(
                 query=self.query,
@@ -159,6 +166,7 @@ class _RetrievalRequestBase(BaseModel):
                 read_content=self.read_content,
                 include_provenance=self.include_provenance,
                 events_time_decay_protection=self.events_time_decay_protection,
+                extra_fields=self.extra_fields,
             )
         if search_type == "keywords":
             if not self.query.strip():
@@ -316,42 +324,6 @@ async def _inline_read_content(
     return result
 
 
-class RecallRequest(BaseModel):
-    """Request model for the recall preset over context assembly.
-
-    Deprecated in favour of ``POST /search`` with ``mode="context"``. The v1
-    fields (``max_chars``, ``min_score``, ``render``) are accepted as aliases
-    here only, and are folded onto the context contract.
-    """
-
-    model_config = ConfigDict(extra="forbid")
-
-    query: str
-    quotas: Optional[Dict[str, int]] = None
-    max_chars: int = DEFAULT_MAX_CHARS
-    min_score: float = DEFAULT_MIN_SCORE
-    peer_scope: Literal["actor", "all"] = "all"
-    other_peer_penalty: Optional[Union[float, Dict[str, float]]] = None
-    render: Union[bool, Literal["full", "compact"]] = True
-    telemetry: TelemetryRequest = False
-
-    session_id: Optional[str] = None
-    query_expansion: Optional[Literal["off", "auto"]] = None
-    max_tokens: Optional[int] = Field(default=None, ge=64, le=32000)
-    purpose: Optional[Literal["chat", "coding"]] = None
-    detail: Optional[DetailRequest] = None
-    score_threshold: Optional[float] = None
-    dedup_turns: Optional[int] = Field(default=None, ge=0, le=100)
-    exclude_uris: List[str] = Field(default_factory=list, max_length=MAX_EXCLUDE_URIS)
-    rewrite: Union[bool, Literal["auto"]] = False
-    rewrite_max_bullets: int = Field(default=6, ge=1, le=20)
-
-    @model_validator(mode="after")
-    def _validate_quotas(self) -> "RecallRequest":
-        _reject_unknown_quota_and_detail(self.quotas, self.detail)
-        return self
-
-
 PatternSearchURI = Annotated[list[str], Field(min_length=1, max_length=10)] | str
 
 
@@ -370,13 +342,31 @@ class GrepRequest(BaseModel):
     )
     before_context: int = Field(default=0, ge=0)
     after_context: int = Field(default=0, ge=0)
-    include_tags: bool = False
+    extra_fields: Optional[list[str]] = Field(
+        default=None, description="Extra fields to include: tags, metadata"
+    )
+    # Legacy compatibility alias; prefer extra_fields=["tags"].
+    include_tags: bool = Field(
+        default=False,
+        deprecated=True,
+        description="Deprecated compatibility parameter; prefer extra_fields=['tags'].",
+    )
     node_limit: Optional[int] = 256
     level_limit: int = 10
     strict: bool = Field(
         default=False,
         description="Scan filesystem content without full-text candidate retrieval; limits still apply.",
     )
+
+    @model_validator(mode="after")
+    def _validate_extra_fields(self) -> "GrepRequest":
+        if self.extra_fields is not None:
+            unknown = sorted(set(self.extra_fields) - _RETRIEVAL_EXTRA_FIELDS)
+            if unknown:
+                raise ValueError(
+                    f"unknown extra_fields: {', '.join(unknown)}; allowed: metadata, tags"
+                )
+        return self
 
 
 class GlobRequest(BaseModel):
@@ -385,9 +375,16 @@ class GlobRequest(BaseModel):
     pattern: str
     uri: PatternSearchURI = "viking://"
     node_limit: Optional[int] = 256
-    extra_fields: Optional[list[str]] = None
+    extra_fields: Optional[list[str]] = Field(
+        default=None, description="Extra fields to include: locked, id, count, tags, metadata"
+    )
     tags: Optional[List[str]] = None
-    include_tags: bool = False
+    # Legacy compatibility alias; prefer extra_fields=["tags"].
+    include_tags: bool = Field(
+        default=False,
+        deprecated=True,
+        description="Deprecated compatibility parameter; prefer extra_fields=['tags'].",
+    )
 
 
 @router.post("/find")
@@ -429,7 +426,10 @@ async def find(
     )
     result = execution.result
     if hasattr(result, "to_dict"):
-        result = result.to_dict(include_provenance=request.include_provenance)
+        result = result.to_dict(
+            include_provenance=request.include_provenance,
+            **({"extra_fields": request.extra_fields} if request.extra_fields else {}),
+        )
     if request.read_content:
         result = await _inline_read_content(result, service=service, ctx=_ctx)
     result = _sanitize_floats(result)
@@ -562,7 +562,10 @@ async def search(
     )
     result = execution.result
     if hasattr(result, "to_dict"):
-        result = result.to_dict(include_provenance=request.include_provenance)
+        result = result.to_dict(
+            include_provenance=request.include_provenance,
+            **({"extra_fields": request.extra_fields} if request.extra_fields else {}),
+        )
     if request.read_content:
         result = await _inline_read_content(result, service=service, ctx=_ctx)
     result = _sanitize_floats(result)
@@ -570,33 +573,6 @@ async def search(
     return Response(
         status="ok",
         result=result,
-        telemetry=execution.telemetry,
-    ).model_dump(exclude_none=True)
-
-
-@router.post("/recall", deprecated=True)
-async def recall(
-    request: RecallRequest,
-    response: FastAPIResponse,
-    _ctx: RequestContext = Depends(get_request_context),
-):
-    """Deprecated preset over context assembly; use /search with mode="context"."""
-    service = get_service()
-    params, aliases = fold_recall_request(request.model_dump(), request.model_fields_set)
-    params.image_url = _resolve_image_url(params.image_url, _ctx)
-    params.exclude_uris = _resolve_uri_list(params.exclude_uris, _ctx)
-    execution = await run_operation(
-        operation="search.recall",
-        telemetry=request.telemetry,
-        fn=lambda: assemble_context(service=service, ctx=_ctx, params=params),
-    )
-    result = execution.result
-    result.stats["deprecated"] = deprecation_stats(aliases)
-    response.headers["Deprecation"] = "true"
-    response.headers["Link"] = '</api/v1/search/search>; rel="successor-version"'
-    return Response(
-        status="ok",
-        result=_sanitize_floats(result.to_dict()),
         telemetry=execution.telemetry,
     ).model_dump(exclude_none=True)
 
@@ -624,6 +600,7 @@ async def grep(
         before_context=request.before_context,
         after_context=request.after_context,
         include_tags=request.include_tags,
+        extra_fields=request.extra_fields,
         node_limit=request.node_limit,
         level_limit=request.level_limit,
         strict=request.strict,

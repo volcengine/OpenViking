@@ -10,6 +10,7 @@ export const {
   ConfigProvider,
   DatePicker,
   Divider,
+  Drawer,
   Dropdown,
   Empty,
   Form,

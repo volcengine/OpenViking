@@ -229,7 +229,7 @@ Resolution order (highest first): environment variables → [workspace layers](#
 
 ### Commit Settings
 
-Shared-loader memory plugins commit before host compaction and at session end. Between those points, the server commits using the session's auto-commit policy applied after the first write:
+Shared-loader memory plugins commit before host compaction and at session end. Between those points, the server commits using the session's auto-commit policy, set before the first write:
 
 | Setting | Environment Variable | Default | Effect |
 |---|---|---|---|
@@ -315,7 +315,7 @@ Higher-layer scalars replace lower ones. Lists union across layers; a leading `"
     </tr>
     <tr>
       <td class="ov-key"><code>quotas</code></td>
-      <td>Automatic <code>mode="context"</code> only. Set <code>plugin.recallQuotas</code> in <code>ovcli.conf</code> or <code>recall.quotas</code> in the workspace, e.g. <code>{"preferences": 3, "resources": 0}</code>. This overrides the <code>max_items</code> split. Counts must be nonnegative integers and are capped at 50 per category. Use zero to disable a category that a server profile might otherwise keep. Legacy <code>/recall</code> and raw search fallbacks do not apply these quotas. Explicit MCP searches are unchanged.</td>
+      <td>Automatic <code>mode="context"</code> only. Set <code>plugin.recallQuotas</code> in <code>ovcli.conf</code> or <code>recall.quotas</code> in the workspace, e.g. <code>{"preferences": 3, "resources": 0}</code>. This overrides the <code>max_items</code> split. Counts must be nonnegative integers and are capped at 50 per category. Use zero to disable a category that a server profile might otherwise keep. The raw search fallback does not apply these quotas. Explicit MCP searches are unchanged.</td>
     </tr>
     <tr>
       <td class="ov-key"><code>score_threshold</code></td>

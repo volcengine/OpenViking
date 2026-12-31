@@ -10,7 +10,6 @@ import {
 import { ScopedModal } from '../../../shared/feedback/scoped-modal.js';
 
 import { InteractionFormItem } from './interaction-form-item.js';
-import type { Locale } from '../../../shared/locale.js';
 import type { InteractionLabels } from './labels.js';
 import type { VikingBotInteractionDirectoryOperations } from './directory-picker-types.js';
 import { childDirectoryUri, interactionError } from './directory-state.js';
@@ -19,7 +18,6 @@ export function CreateDirectory({
   parentUri,
   operations,
   labels,
-  locale,
   triggerRef,
   onClose,
   onCreated,
@@ -27,7 +25,6 @@ export function CreateDirectory({
   parentUri: string;
   operations: VikingBotInteractionDirectoryOperations;
   labels: InteractionLabels;
-  locale: Locale;
   triggerRef: RefObject<HTMLElement | null>;
   onClose: () => void;
   onCreated: (uri: string) => void;
@@ -84,7 +81,7 @@ export function CreateDirectory({
       open
       title={labels.directoryCreateTitle}
       triggerRef={triggerRef}
-      locale={locale}
+
       onClose={pending ? undefined : onClose}
       className="ov-viking-bot__create-directory"
     >

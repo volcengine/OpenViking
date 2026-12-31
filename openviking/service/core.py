@@ -23,7 +23,7 @@ from openviking.privacy.service import UserPrivacyConfigService
 from openviking.resource.watch_manager import WatchManager
 from openviking.resource.watch_runtime import WatchRuntime
 from openviking.server.identity import RequestContext, Role
-from openviking.service.agent_evolution.evolution import AgentEvolutionService
+from openviking.service.agent_evolution.service import AgentEvolutionService
 from openviking.service.compile.scheduler import CompileScheduler, build_credential_encryptor
 from openviking.service.compile.service import CompileService
 from openviking.service.compile.targets import CompileLifecycle, CompileStateStore, CompileStore
@@ -33,7 +33,6 @@ from openviking.service.filesystem.service import FSService
 from openviking.service.mcp.service import MCPService
 from openviking.service.pack.service import PackService
 from openviking.service.pack.tasks import PackTasks
-from openviking.service.resource.memory_link import ResourceMemoryLinkService
 from openviking.service.resource.mineru_preflight import wait_for_mineru_ready
 from openviking.service.resource.service import ResourceService
 from openviking.service.rule.cleanup import RuleCleanupScheduler
@@ -41,6 +40,8 @@ from openviking.service.rule.service import RuleService
 from openviking.service.search.service import SearchService
 from openviking.service.session.auto_commit import SessionAutoCommitScheduler
 from openviking.service.session.service import SessionService
+from openviking.service.task.emit import TaskEmitter
+from openviking.service.task.handlers.directory_expire.processor import DirectoryTaskProcessor
 from openviking.service.task.tracker import get_task_tracker, set_task_tracker
 from openviking.service.task.tracker_concurrency import run_to_completion
 from openviking.session import create_session_compressor
@@ -48,10 +49,7 @@ from openviking.storage.acl import AclManager
 from openviking.storage.collection_schemas import init_context_collection
 from openviking.storage.errors import LockAcquisitionError, ResourceBusyError
 from openviking.storage.index_consistency import check_index_consistency
-from openviking.storage.live_context_mount_store import (
-    LiveContextMountStore,
-    resolve_mount_database_path,
-)
+from openviking.storage.live_context_mount_store import create_live_context_mount_store
 from openviking.storage.pathlock_transfer import PathLockGuard
 from openviking.storage.queuefs.add_resource_processor import AddResourceProcessor
 from openviking.storage.queuefs.compile_target_tag_processor import CompileTargetTagProcessor
@@ -83,6 +81,7 @@ from openviking_cli.utils.config.open_viking_config import (
     OpenVikingConfigSingleton,
     initialize_openviking_config,
 )
+from openviking_cli.utils.config.queue_worker_config import DEFAULT_QUEUE_IDLE_POLL_INTERVAL_SECONDS
 from openviking_cli.utils.config.storage_config import StorageConfig
 
 logger = get_logger(__name__)
@@ -158,10 +157,9 @@ class OpenVikingService:
         self._data_dir_lock_path: Optional[str] = None
 
         # Sub-services
-        self._live_context_mount_store = LiveContextMountStore(
-            resolve_mount_database_path(config.storage.workspace)
-        )
+        self._live_context_mount_store = create_live_context_mount_store(config.storage)
         self._fs_service = FSService()
+        self._task_emitter = TaskEmitter()
         self._pack_service = PackService(mount_store=self._live_context_mount_store)
         self._pack_tasks = PackTasks(self._pack_service)
         self._pack_tasks.full_dump_factory = self._create_full_dump
@@ -169,10 +167,12 @@ class OpenVikingService:
             self._config.storage.agfs.backend == "local" and bool(self._data_dir_lock_path)
         )
         self._search_service = SearchService()
-        self._resource_memory_link_service = ResourceMemoryLinkService()
         self._resource_service = ResourceService()
         self._rule_service = RuleService()
         self._session_service = SessionService()
+        self._directory_task_processor = DirectoryTaskProcessor(
+            self._fs_service, sessions=self._session_service
+        )
         self._debug_service = DebugService()
         self._agent_evolution_service = AgentEvolutionService()
         self._external_task_service = ExternalTaskService(
@@ -214,6 +214,7 @@ class OpenVikingService:
             max_concurrent_reindex=config.queue_workers.reindex.max_concurrent,
             max_concurrent_session_commit=config.queue_workers.session_commit.max_concurrent,
             max_concurrent_external_task=config.queue_workers.external_task.max_concurrent,
+            idle_poll_interval_seconds=config.queue_workers.idle_poll_interval_seconds,
             binding_config=binding_config,
             git_config=config.git,
             service_name=config.service_name,
@@ -231,6 +232,7 @@ class OpenVikingService:
         max_concurrent_external_task: int = 10,
         binding_config: Any = None,
         *,
+        idle_poll_interval_seconds: float = DEFAULT_QUEUE_IDLE_POLL_INTERVAL_SECONDS,
         git_config: Optional[GitConfig] = None,
         service_name: str = DEFAULT_SERVICE_NAME,
     ) -> None:
@@ -255,6 +257,7 @@ class OpenVikingService:
                 max_concurrent_reindex=max_concurrent_reindex,
                 max_concurrent_session_commit=max_concurrent_session_commit,
                 max_concurrent_external_task=max_concurrent_external_task,
+                idle_poll_interval_seconds=idle_poll_interval_seconds,
             )
         else:
             logger.info("RAGFS client not initialized; skipping queue manager")
@@ -294,11 +297,18 @@ class OpenVikingService:
             if isinstance(account_store, dict)
             else getattr(account_store, "params", None)
         )
-        if provider == "redis_mysql":
-            from openviking.server.account_stores.redis_mysql import RedisMySQLAccountStore
+        from openviking.server.store_assembly import (
+            REDIS_ACCOUNT_PROVIDERS,
+            redis_account_store_class,
+        )
 
-            required_cache_instances["Redis MySQL Account Store"] = (
-                RedisMySQLAccountStore.cache_instance_from_params(params)
+        if (
+            isinstance(provider, str)
+            and (provider := provider.strip().lower()) in REDIS_ACCOUNT_PROVIDERS
+        ):
+            store_class = redis_account_store_class(provider)
+            required_cache_instances[f"Redis {store_class._database_label} Account Store"] = (
+                store_class.cache_instance_from_params(params)
             )
         binding_config, self._encryptor = build_runtime_ragfs_binding_config(
             self._config,
@@ -509,6 +519,11 @@ class OpenVikingService:
         return self._fs_service
 
     @property
+    def task_emitter(self) -> TaskEmitter:
+        """Get TaskEmitter instance for emitted background tasks."""
+        return self._task_emitter
+
+    @property
     def mcps(self) -> MCPService:
         """Get MCP server registry service."""
         return self._mcp_service
@@ -606,6 +621,9 @@ class OpenVikingService:
         self._compile_service.lifecycle.resolve_groups = (
             manager.get_user_group_ids if manager is not None else None
         )
+        self._directory_task_processor.list_users_page = (
+            manager.list_users_page if manager is not None else None
+        )
         if self._compile_scheduler is not None:
             self._compile_scheduler.set_identity_resolver(
                 manager.resolve_identity if manager is not None else None,
@@ -622,6 +640,7 @@ class OpenVikingService:
         self._pack_tasks.upload_store = None
         self._pack_tasks.resolve_role = None
         self._pack_tasks.resolve_groups = None
+        self._directory_task_processor.list_users_page = None
         if self._compile_service.lifecycle is not None:
             self._compile_service.lifecycle.resolve_groups = None
             self._compile_service.lifecycle.creation_guard = None
@@ -660,6 +679,7 @@ class OpenVikingService:
     async def _initialize(self) -> None:
         self._ensure_data_dir_lock_acquired()
         await get_task_tracker().load()
+        await self._live_context_mount_store.load()
 
         config = get_openviking_config()
 
@@ -698,6 +718,7 @@ class OpenVikingService:
             vlm_resolver=self._vlm_resolver,
             embedding_provider=self._embedding_provider,
             vector_config_resolver=self._vector_config_resolver,
+            content_cache_config=config.storage.agfs.content_cache,
         )
         if enable_recorder:
             logger.info("VikingFS IO Recorder enabled")
@@ -781,14 +802,13 @@ class OpenVikingService:
             privacy_config_service=self._privacy_config_service,
             privacy_sanitizer=self._privacy_sanitizer,
             watch_manager=self._watch_manager,
-            semantic_processor=self._queue_manager.semantic_processor
-            if self._queue_manager
-            else None,
         )
+        self._task_emitter.set_viking_fs(self._viking_fs)
         self._pack_service.set_dependencies(
             viking_fs=self._viking_fs,
             vector_store=self._vikingdb_manager,
             vector_config_resolver=self._vector_config_resolver,
+            mcp_service=self._mcp_service,
         )
         get_task_tracker().pack_artifact_cleanup = self._pack_tasks.cleanup_expired
         self._search_service.set_viking_fs(self._viking_fs)
@@ -798,7 +818,6 @@ class OpenVikingService:
             resource_processor=self._resource_processor,
             skill_processor=self._skill_processor,
             watch_manager=self._watch_manager,
-            resource_memory_link_service=self._resource_memory_link_service,
             runtime_config_manager=self._runtime_config_manager,
         )
         self._external_task_service.register(self._resource_service._connector)
@@ -809,11 +828,6 @@ class OpenVikingService:
             vlm_resolver=self._vlm_resolver,
             privacy_config_service=self._privacy_config_service,
             privacy_sanitizer=self._privacy_sanitizer,
-        )
-        self._resource_memory_link_service.set_dependencies(
-            vikingdb=self._vikingdb_manager,
-            viking_fs=self._viking_fs,
-            session_service=self._session_service,
         )
         try:
             session_auto_commit_config = get_openviking_config().memory.session_auto_commit
@@ -872,7 +886,7 @@ class OpenVikingService:
             self.compile_config_cleanup = configured_compile_store.delete_config
             compile_store = configured_compile_store
         else:
-            compile_store = CompileStateStore(self._agfs_client)
+            compile_store = CompileStateStore(self._viking_fs._async_agfs)
             self.compile_config_cleanup = compile_store.delete_config
         compile_lifecycle = CompileLifecycle(compile_store, self._viking_fs)
         self._compile_service.configure_lifecycle(compile_lifecycle)
@@ -889,6 +903,12 @@ class OpenVikingService:
             self._compile_service.configure_scheduler(self._compile_scheduler)
 
         if self._queue_manager:
+            self._directory_task_processor.set_viking_fs(self._viking_fs)
+            self._queue_manager.get_queue(
+                self._queue_manager.DIRECTORY_TASK,
+                dequeue_handler=self._directory_task_processor,
+                allow_create=True,
+            )
             self._queue_manager.get_queue(self._queue_manager.DATA_CLEANUP, allow_create=True)
             for queue_name in (
                 self._queue_manager.EXTERNAL_PARSE,
@@ -1181,6 +1201,7 @@ class OpenVikingService:
             task_tracker.stop_cleanup_loop()
             task_tracker.compile_history_cleanup = None
         await task_tracker.close()
+        await self._live_context_mount_store.close()
         if close_compile_store is not None:
             await close_compile_store()
             self._close_compile_store = None

@@ -15,7 +15,6 @@ import {
   type ReactNode,
 } from 'react';
 import { useLocale } from '../locale-context.js';
-import type { Locale } from '../locale.js';
 
 /** Present an existing failure without adding a row to the owning view. */
 export function ErrorNotification({
@@ -26,7 +25,6 @@ export function ErrorNotification({
   error,
   fromRequest,
   onDismiss,
-  locale: localeProp,
 }: {
   title: ReactNode;
   children?: ReactNode;
@@ -35,9 +33,8 @@ export function ErrorNotification({
   error?: unknown;
   fromRequest?: boolean;
   onDismiss?: () => void;
-  locale?: Locale;
 }) {
-  const locale = useLocale(localeProp);
+  const locale = useLocale();
   const text = getBuiltInLabels();
   const noticeId = useId();
   const [dismissed, setDismissed] = useState<{ identity: unknown }>();
@@ -131,12 +128,13 @@ export function ErrorNotification({
   }
   return (
     <StackedNotification
-      locale={locale}
       notices={[notice]}
       onRemove={dismiss}
-      moreLabel={text.moreNotices}
-      collapseLabel={text.collapseNotices}
-      closeLabel={text.closeNotification}
+      labels={{
+        more: text.moreNotices,
+        collapse: text.collapseNotices,
+        close: text.closeNotification,
+      }}
     />
   );
 }

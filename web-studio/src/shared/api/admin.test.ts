@@ -2,15 +2,23 @@ import type * as Client from '#/gen/ov-client/client'
 import {
   fetchAdminUserDirectory,
   fetchAdminUsersPage,
+  removeAdminUser,
 } from '#/shared/api/admin'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { getMock } = vi.hoisted(() => ({ getMock: vi.fn() }))
+const { getMock, deleteMock } = vi.hoisted(() => ({
+  getMock: vi.fn(),
+  deleteMock: vi.fn(),
+}))
 vi.mock('#/gen/ov-client/client', async (importOriginal) => {
   const original = await importOriginal<typeof Client>()
   return {
     ...original,
-    createClient: () => ({ ...original.createClient(), get: getMock }),
+    createClient: () => ({
+      ...original.createClient(),
+      get: getMock,
+      delete: deleteMock,
+    }),
   }
 })
 
@@ -93,4 +101,31 @@ it('requests selectable users without credentials', async () => {
   })
   expect(users).toMatchObject([{ accountId: 'team', userId: 'alice' }])
   expect(users[0].apiKey).toBeUndefined()
+})
+
+describe('removeAdminUser', () => {
+  const remove = () => removeAdminUser(connection, 'default', 'bob')
+  it.each([
+    [{ status: 'deleting', task_id: 'task' }, 'deleting'],
+    [{ deleted: true }, 'deleted'],
+    [{ status: 'deleting' }, undefined],
+    [{ status: 'deleting', task_id: 'task', user_id: 'other' }, undefined],
+    [{ deleted: false }, undefined],
+  ])(
+    'checks deletion acceptance without polling: %j',
+    async (result, expected) => {
+      getMock.mockReset()
+      deleteMock.mockResolvedValueOnce({
+        headers: {},
+        data: { status: 'ok', result },
+        status: expected === 'deleted' ? 200 : 202,
+      })
+      await expect(remove()).resolves.toBe(expected)
+      expect(getMock).not.toHaveBeenCalled()
+    },
+  )
+  it('propagates a rejected deletion', async () => {
+    deleteMock.mockRejectedValueOnce(new Error('denied'))
+    await expect(remove()).rejects.toThrow('denied')
+  })
 })

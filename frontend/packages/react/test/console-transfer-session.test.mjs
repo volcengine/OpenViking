@@ -16,6 +16,31 @@ test('Console converts browser files and OV CLI outputs to native transfers', as
   );
   let exportBytes = validPack;
   let selectedPack = new File([validPack], 'sample.ovpack');
+  const orig = [
+    URL.createObjectURL,
+    URL.revokeObjectURL,
+    window.HTMLAnchorElement.prototype.click,
+    window.HTMLInputElement.prototype.click,
+  ];
+  const blobs = new Map();
+  URL.createObjectURL = (b) => (
+    blobs.set(`b:${blobs.size}`, b),
+    `b:${blobs.size - 1}`
+  );
+  URL.revokeObjectURL = () => {};
+  window.HTMLAnchorElement.prototype.click = function () {
+    const b = blobs.get(this.href);
+    if (b)
+      saved.push(b.arrayBuffer().then((a) => [Buffer.from(a), this.download]));
+  };
+  window.HTMLInputElement.prototype.click = function () {
+    if (this.type !== 'file') return;
+    Object.defineProperty(this, 'files', {
+      configurable: true,
+      value: [fixture],
+    });
+    this.dispatchEvent(new window.Event('change'));
+  };
   const host = await mount(
     async (url, init) => {
       const { pathname, search } = new URL(url);
@@ -31,21 +56,10 @@ test('Console converts browser files and OV CLI outputs to native transfers', as
     },
     {
       commandOptions: {
-        async choosePackFile(uri) {
-          picked.push(uri);
-          return selectedPack;
-        },
+        choosePackFile: async (uri) => (picked.push(uri), selectedPack),
         onPackImported(uri) {
           imported.push(uri);
           throw new Error('Host navigation failed');
-        },
-        files: {
-          async pickFile() {
-            return fixture;
-          },
-          async download(blob, name) {
-            saved.push([Buffer.from(await blob.arrayBuffer()), name]);
-          },
         },
       },
     },
@@ -95,7 +109,7 @@ test('Console converts browser files and OV CLI outputs to native transfers', as
       uri: 'viking://resources/qa',
       include_vectors: true,
     });
-    assert.deepEqual(saved, [
+    assert.deepEqual(await Promise.all(saved), [
       [Buffer.from('download bytes'), 'sample.md'],
       [validPack, 'sample.ovpack'],
     ]);
@@ -144,61 +158,17 @@ test('Console converts browser files and OV CLI outputs to native transfers', as
     );
     exportBytes = zip64Pack;
     await host.execute('ov export viking://resources/qa ./large');
-    assert.deepEqual(saved.at(-1), [zip64Pack, 'large.ovpack']);
+    assert.deepEqual((await Promise.all(saved)).at(-1), [
+      zip64Pack,
+      'large.ovpack',
+    ]);
   } finally {
-    await host.dispose();
-  }
-});
-
-test('Console uses the CLI session routes and argument mappings', async () => {
-  const calls = [];
-  const host = await mount(async (url, init) => {
-    calls.push({
-      method: init.method,
-      pathname: new URL(url).pathname.replace('/gateway', ''),
-      body: init.body && JSON.parse(init.body),
-    });
-    return ok({});
-  });
-  try {
-    await host.execute(
-      'ov session new --session-id thread-id --event-tags source=qa --no-auto-commit',
-    );
-    assert.deepEqual(calls.at(-1), {
-      method: 'POST',
-      pathname: '/api/v1/sessions',
-      body: {
-        session_id: 'thread-id',
-        memory_extraction_config: { events: { tags: ['source=qa'] } },
-        auto_commit_policy: null,
-      },
-    });
-    await host.execute('ov session config set thread-id --no-event-tags');
-    assert.deepEqual(calls.at(-1), {
-      method: 'PATCH',
-      pathname: '/api/v1/sessions/thread-id/config',
-      body: { memory_extraction_config: { events: { tags: [] } } },
-    });
-    const count = calls.length;
-    await host.execute('ov session config set thread-id');
-    assert.match(host.records.at(-1).textContent, /--no-auto-commit/);
-    assert.equal(host.records.at(-1).dataset.status, 'error');
-    assert.equal(calls.length, count);
-    await host.execute(
-      `ov session add-messages thread-id '[{"role":"user","content":"test"}]'`,
-    );
-    assert.deepEqual(calls.at(-1), {
-      method: 'POST',
-      pathname: '/api/v1/sessions/thread-id/messages/batch',
-      body: { messages: [{ role: 'user', content: 'test' }] },
-    });
-    await host.execute('ov session commit thread-id --no-event-tags');
-    assert.deepEqual(calls.at(-1), {
-      method: 'POST',
-      pathname: '/api/v1/sessions/thread-id/commit',
-      body: { extraction_metadata: { event: { tags: [] } } },
-    });
-  } finally {
+    [
+      URL.createObjectURL,
+      URL.revokeObjectURL,
+      window.HTMLAnchorElement.prototype.click,
+      window.HTMLInputElement.prototype.click,
+    ] = orig;
     await host.dispose();
   }
 });

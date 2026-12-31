@@ -462,7 +462,7 @@ it('provides configuration rather than fetching identities when no User API Key 
   mount()
   fireEvent.click(screen.getByRole('button', { name: 'scope.switchUser' }))
   expect(screen.queryByRole('option', { name: 'alice' })).toBeNull()
-  expect(screen.getByText('scope.noSavedUsers')).toBeTruthy()
+  expect(screen.queryAllByRole('option')).toHaveLength(0)
   expect(
     screen.getByRole('link', { name: 'scope.addUserKey' }).getAttribute('href'),
   ).toBe('/connections/user-key')
@@ -527,9 +527,7 @@ it('shows Account search above ten entries and keeps it while filtering', async 
   )
   mount('/admin/settings')
   fireEvent.click(screen.getByRole('button', { name: 'scope.switchAccount' }))
-  const search = await screen.findByRole('searchbox', {
-    name: 'searchPlaceholder',
-  })
+  const search = await screen.findByRole('searchbox')
   fireEvent.change(search, { target: { value: 'team-10' } })
   expect(screen.getByRole('option', { name: 'team-10' })).toBeTruthy()
   expect(screen.getAllByRole('option')).toHaveLength(1)

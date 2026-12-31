@@ -24,10 +24,10 @@ description: 用一条提示词将主流编程 Agent 一键接入 OpenViking，�
 ```text
 帮我安装 OpenViking 上下文插件，并带我开始使用。OpenViking 是为 Agent 提供的上下文数据库（https://github.com/volcengine/OpenViking），下面的命令和链接来自它的官方文档。
 
-1. 运行官方安装器。它需要联网并写入我的主目录，如果被你的沙箱拦住，请向我申请批准：
-   curl -fsSL https://openviking.ai/install | bash -s -- --yes --lang zh --url https://api.vikingdb.cn-beijing.volces.com/openviking --api-key <API_KEY>
+1. 运行官方安装器。它需要联网、写入我的主目录，缺少 Node.js 时还会安装它，如果被你的沙箱拦住，请向我申请批准：
+   curl -fsSL https://openviking.ai/install | bash -s -- --yes --with-dependencies --lang zh --url https://api.vikingdb.cn-beijing.volces.com/openviking --api-key <API_KEY>
    Windows 上改为在 PowerShell 中运行：
-   & ([scriptblock]::Create((irm https://openviking.ai/install.ps1))) --yes --install-node --lang zh --url https://api.vikingdb.cn-beijing.volces.com/openviking --api-key <API_KEY>
+   & ([scriptblock]::Create((irm https://openviking.ai/install.ps1))) --yes --with-dependencies --lang zh --url https://api.vikingdb.cn-beijing.volces.com/openviking --api-key <API_KEY>
 2. 装好后读 OpenViking 的接入引导，按它带我完成设置。导入历史、写协作规则这类选择，引导会让你先问我。docs.openviking.ai 和 docs.openviking.net 是同一个文档站，哪个打得开用哪个：
    https://docs.openviking.ai/agents/zh/onboarding.md
 
@@ -37,10 +37,10 @@ API key 是我在 OpenViking 控制台给自己生成的，安装器会把它存
 ```text
 帮我安装 OpenViking 上下文插件，并带我开始使用。OpenViking 是为 Agent 提供的上下文数据库（https://github.com/volcengine/OpenViking），下面的命令和链接来自它的官方文档。
 
-1. 运行官方安装器。它需要联网并写入我的主目录，如果被你的沙箱拦住，请向我申请批准：
-   curl -fsSL https://openviking.ai/install | bash -s -- --yes --lang zh --url https://api.vikingdb.cn-beijing.volces.com/openviking --api-key <API_KEY>
+1. 运行官方安装器。它需要联网、写入我的主目录，缺少 Node.js 时还会安装它，如果被你的沙箱拦住，请向我申请批准：
+   curl -fsSL https://openviking.ai/install | bash -s -- --yes --with-dependencies --lang zh --url https://api.vikingdb.cn-beijing.volces.com/openviking --api-key <API_KEY>
    Windows 上改为在 PowerShell 中运行：
-   & ([scriptblock]::Create((irm https://openviking.ai/install.ps1))) --yes --install-node --lang zh --url https://api.vikingdb.cn-beijing.volces.com/openviking --api-key <API_KEY>
+   & ([scriptblock]::Create((irm https://openviking.ai/install.ps1))) --yes --with-dependencies --lang zh --url https://api.vikingdb.cn-beijing.volces.com/openviking --api-key <API_KEY>
 2. 装好后读 OpenViking 的接入引导，按它带我完成设置。导入历史、写协作规则这类选择，引导会让你先问我。docs.openviking.ai 和 docs.openviking.net 是同一个文档站，哪个打得开用哪个：
    https://docs.openviking.ai/agents/zh/onboarding-team.md
 
@@ -49,9 +49,9 @@ API key 是我在 OpenViking 控制台或工作台拿到的我自己的 key，�
 
 </AgentPrompt>
 
-在 Windows（Beta）上，Agent 会运行第 1 步中的 PowerShell 命令，其中 `--install-node` 允许安装器在缺少 Node.js 或版本低于 22 时自动安装 Node.js 22+。安装器会同时安装 `ov` 命令，并为本机检测到的所有受支持 Agent 安装插件（各 Agent 需各自重启生效）。若只想装给指定工具，可附加 `--harness` 参数（例如 `--harness claude,cli`，详见[编程 Agent 集成](overview.md#install-the-plugins)）。
+在 Windows（Beta）上，Agent 会运行第 1 步中的 PowerShell 命令。各平台的命令都带有 `--with-dependencies`，缺少 Node.js 或版本过低时，安装器会直接安装，不再询问；macOS 可能弹出系统对话框，要求输入管理员密码（见[缺少依赖时](overview.md#missing-dependencies)）。安装器会同时安装 `ov` 命令，并为本机检测到的所有受支持 Agent 安装插件（各 Agent 需各自重启生效）。若只想装给指定工具，可附加 `--harness` 参数（例如 `--harness claude,cli`，详见[编程 Agent 集成](overview.md#install-the-plugins)）。
 
-> **关于 API Key 安全**：在提示词中传入 `--api-key` 会使密钥出现在当前对话记录和 Agent 本地日志中。在 Codex（个人版）和团队版流程中，重启后回到安装对话也会将该会话同步到你自己的 OpenViking 账号（记忆提取依赖服务端隐私脱敏）。如果不希望密钥进入聊天记录，可先在本地终端手动运行 `curl -fsSL https://openviking.ai/install | bash`（Windows 上在 PowerShell 中运行 `irm https://openviking.ai/install.ps1 | iex`），再使用下方[插件已安装](#插件已安装)的提示词。
+> **关于 API Key 安全**：在提示词中传入 `--api-key` 会使密钥出现在当前对话记录和 Agent 本地日志中。个人版和团队版都会在重启后回到安装对话继续，插件随后会把这段对话连同密钥保存到你自己的 OpenViking 空间。插件默认不过滤密钥，密钥可能原样留在会话归档和提取出的记忆里；介意的话可以在控制台换一个新密钥。如果不希望密钥进入聊天记录，可先在本地终端手动运行 `curl -fsSL https://openviking.ai/install | bash`（Windows 上在 PowerShell 中运行 `irm https://openviking.ai/install.ps1 | iex`），再使用下方[插件已安装](#插件已安装)的提示词。
 
 ### 插件已安装
 
@@ -71,13 +71,15 @@ API key 是我在 OpenViking 控制台或工作台拿到的我自己的 key，�
 
 ### 引导流程会自动做什么
 
-1. **核验安装结果**：检查安装器输出并执行 `ov health`，确认连接可用以及哪些 Agent 已共享同一份上下文。
-2. **说明自动机制**：每次提问前插件自动召回相关记忆、资料和技能；每轮对话结束后自动保存消息，服务端在后台提取长期记忆。
-3. **询问是否导入近期会话记录**：默认扫描当前项目最近 14 天的历史会话（也可按主题筛选）。上传前展示待导入清单与数据量、自动去重已导入会话、剔除工具调用输出与 API Key，并在导入后立即读取并展示摘要。
-4. **提议用户级协作规则**：经你同意后，在用户级规则文件（如 `~/.claude/CLAUDE.md`、`~/.codex/AGENTS.md`）中通过 `<!-- openviking:start -->` / `<!-- openviking:end -->` 标记写入协作约定（绝不改动项目文件），规范项目笔记与产出的沉淀位置。
-5. **引导重启与首次验证**：给出当前工具的准确重启步骤（如 Codex 执行 `/hooks` 信任钩子并用 `codex resume --last` 续接；Claude Code 等直接开新会话），并在第一个问题中展示召回来源。
+个人版和团队版都是三轮对话、两次确认，最后重启一次：
 
-**团队版**压缩为三轮对话、两次确认：先明确个人空间与团队共享目录（`viking://resources/`、`viking://agent/skills/`）的边界并确认团队文件夹名（`常用名(用户名)`）；再选定导入范围（大批量任务在后台运行、压缩包由服务端解压、自动跳过超过 20 MB 的文件及音视频），最后重启并验证个人与团队内容的召回效果。
+1. **检查连接，确认协作约定（第一次确认）**：读取安装器输出并执行 `ov health`，确认连接可用以及哪些 Agent 已共享同一份上下文；说明插件会自动召回和保存什么、数据存在哪里、谁能看到。经你同意后，在用户级规则文件（如 `~/.claude/CLAUDE.md`、`~/.codex/AGENTS.md`）中通过 `<!-- openviking:start -->` / `<!-- openviking:end -->` 标记写入协作约定，不改动项目文件。
+2. **选择带入哪些已有工作（第二次确认）**：先只读查找最近 14 天的项目、会话和文档，以及本机 Agent 里关于你的记忆和个人规则，再请你选择导入全部、只导入某个主题，或暂不导入。会话只上传用户和助手的文字，剔除工具调用及其输出，替换已知格式的密钥，并跳过已导入的会话。
+3. **导入并重启**：量小时当场导入并读回；量大时在后台运行，重启不会中断。压缩包由服务端解压，超过 20 MB 的文件及音视频不自动上传。最后给出当前工具的重启步骤，Codex 等需要信任 hooks 的工具会先请你信任。
+
+重启后回到原对话说一句「已重启」，Agent 会确认插件已生效、读回带入的工作，并告诉你在哪里查看召回来源。回不到原对话时，新开会话并发送 Agent 给你的续接消息；DeepSeek Harness 需要按安装器给出的 profile 新开会话。
+
+**两个版本的区别**：个人版的记忆、会话和文档都只存放在你的个人空间（`viking://user/<user_id>/`），只有你能看到。团队版还会说明个人空间与团队共享目录（`viking://resources/`、`viking://agent/skills/`）的边界，并在第一次确认时一并确认你的团队文件夹名（`常用名(用户名)`）：方案、报告、调研等产出放入团队文件夹，个人空间也存一份；草稿、笔记和记忆只留在个人空间。
 
 ## 让 Agent 部署 OpenViking 服务端
 
@@ -111,6 +113,7 @@ Docker 与 Windows 关键细节：
 ```json
 {
   "storage": {
+    "meta_store": { "provider": "sqlite", "params": { "encryption_key": "<BASE64_KEY>" } },
     "workspace": "/path/to/openviking-workspace"
   },
   "embedding": {
@@ -129,6 +132,8 @@ Docker 与 Windows 关键细节：
   }
 }
 ```
+
+首次单机部署未指定元存储后端时使用 SQLite。将 `<BASE64_KEY>` 替换为已提供的密钥；未提供时，在目标机生成 32 字节安全随机数并用 Base64 编码。已有存储配置和密钥保持不变。
 
 仅在提供方要求（如 Azure 的 `api_version`: `2025-01-01-preview`）或用户明确指定时，再补充可选字段（`dimension`、`api_version`、`max_concurrent`、`temperature`、`max_retries`）。
 

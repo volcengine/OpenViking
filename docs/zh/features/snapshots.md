@@ -156,7 +156,7 @@ PostgreSQL 路径索引配置示例（`ov.conf`）：
         "provider": "postgres",
         "postgres": {
           "dsn_env": "OPENVIKING_SNAPSHOT_LOG_POSTGRES_DSN",
-          "max_connections": 16,
+          "max_connections": 32,
           "connect_timeout_ms": 3000,
           "operation_timeout_ms": 3000
         }

@@ -146,34 +146,30 @@ export async function mountHitl(
       {
         locale: language,
         scopeKey: scope,
-        chatOptions: { service, hitl: hitlOptions, requestOptions },
-        ...(onOpenUri || controlled
-          ? {
-              conversation: {
-                ...(onOpenUri ? { onOpenUri } : {}),
-                ...(controlled ? { messages: [] } : {}),
-              },
-            }
-          : {}),
+        chatOptions: { service, hitl: hitlOptions },
+        onOpenUri,
+        ...(controlled ? { conversation: { messages: [] } } : {}),
       },
       () => {},
     );
+    const { interaction, feedback } = props;
+    if (!interaction) return feedback;
+    const { request, index, total, onPrevious, ...rest } = interaction;
+    const step = { index, total, onPrevious };
     return h(
       Fragment,
       null,
-      props.feedback,
-      props.interaction
-        ? h(VikingBotInteraction, { ...props.interaction, locale: language })
-        : null,
+      feedback,
+      h(VikingBotInteraction, { ...rest, request: { ...request, step } }),
     );
   }
+  const providerProps = {
+    ...(fetch ? { fetch, baseUrl: 'https://ov.test' } : {}),
+    ...requestOptions,
+  };
   const render = (props) =>
-    fetch
-      ? h(
-          OpenVikingProvider,
-          { fetch, baseURL: 'https://ov.test' },
-          h(Host, props),
-        )
+    Object.keys(providerProps).length > 0
+      ? h(OpenVikingProvider, providerProps, h(Host, props))
       : h(Host, props);
   const view = await mount(render());
   return {

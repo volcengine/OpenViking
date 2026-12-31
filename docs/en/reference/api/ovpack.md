@@ -12,6 +12,8 @@ Package, migrate, back up, and restore OpenViking data with `.ovpack` archives, 
 
 ## OVPack Transfer
 
+Export/import do not support live context migration. Node files are handled as ordinary files, without migrating mount records; use backup/restore to preserve bindings.
+
 ### Export OVPack
 
 `POST /api/v1/pack/export` · Auth: `USER / ADMIN / ROOT` (URI ACL applies)
@@ -99,7 +101,7 @@ curl -X POST http://localhost:1933/api/v1/pack/import \
 
 ### Full Backup & Restore (ROOT Only)
 
-Full backup and restore operate across **all registered accounts** (identities, groups, account settings, content, ACLs, frozen-file policy, MCP documents, and Live Context bindings; excludes deployment config, API keys, watch control files, and derived relations — restore preserves existing target API keys and target-only identities while replacing backed-up account scopes, settings, and MCP documents). Account identities are written into `full-dump.json` (v2 compact JSON, default 256 MiB cap via `pack.full_dump_manifest_max_bytes`).
+Full backup and restore operate across **all registered accounts** (identities, groups, account settings, content, ACLs, frozen-file policy, MCP documents, and Live Context bindings; excludes deployment config, API keys, watch control files, and derived relations — restore preserves existing target API keys, target-only identities, and their private MCP registries while replacing backed-up account scopes, settings, and MCP documents). Account identities are written into `full-dump.json` (v3 compact JSON, default 256 MiB cap via `pack.full_dump_manifest_max_bytes`). MCP documents and mount records use `_ovpack/mcps.json` and `_ovpack/live_context_nodes.jsonl` in each account bundle, shared with ordinary backup. Older full dump versions must be regenerated.
 
 All full-operation endpoints require `ROOT`, run asynchronously, and return HTTP `202` (`{"status":"ok","result":{"task_id":"...","status":"accepted"}}`):
 
@@ -108,8 +110,8 @@ All full-operation endpoints require `ROOT`, run asynchronously, and return HTTP
 | POST | `/api/v1/admin/full-backup` | JSON `{"max_part_size": 268435456}` (accepts optional `max_part_size` only; always async with vectors; passing `wait`/`include_vectors` returns `400`) |
 | GET | `/api/v1/tasks/{task_id}` | Poll progress; backup completes with `result.download_path`, restore completes with `result.restored=true` |
 | GET | `/api/v1/pack/download/{task_id}` | Shared download endpoint: returns `result.files[]` (`path`, `size`, `sha256`, `download_path`); `/manifest` fetches `full-dump.json`; `/parts/{part_index}` fetches 1-based parts |
-| POST | `/api/v1/admin/full-restore/upload` | Multipart `file`, always uses `shared` storage (rejects `upload_mode=local`; regular resource uploads cannot be used), returns `result.temp_file_id` |
-| POST | `/api/v1/admin/full-restore` | JSON `{"wait": false, "manifest_temp_file_id": "shared_...", "part_temp_file_ids": ["shared_..."]}` (ordered ascending by ASCII relative path; rejects `wait=true`, `on_conflict`, `vector_mode`) |
+| POST | `/api/v1/admin/full-restore/upload` | Multipart `file`, always uses ROOT admin staging under `viking://upload/.full-restore/` (rejects `upload_mode=local`; regular user temp uploads cannot be used), returns `result.temp_file_id` (`full_restore_...`). Successful restore tasks delete the staging files; failed tasks keep them for retry |
+| POST | `/api/v1/admin/full-restore` | JSON `{"wait": false, "manifest_temp_file_id": "full_restore_...", "part_temp_file_ids": ["full_restore_..."]}` (ordered ascending by ASCII relative path; rejects `wait=true`, `on_conflict`, `vector_mode`) |
 
 - **Limits & quiescing**: Unlimited total size and file count by default (optional positive caps `pack.full_dump_max_bytes` / `pack.full_dump_max_files`); per-file limit remains 512 MiB (`temp_upload.shared_max_size_bytes`). Full restore currently supports local VikingFS deployments with exclusive workspace process locking. Stop all business, background, and external storage writes before submitting and throughout execution (write-stage failures may set `target_may_be_partial: true` with no cross-provider rollback — keep writes stopped, verify the old task ended, and retry with the same archive).
 - **`trusted` mode ROOT access**: Supplying only the Root API key (omitting account/user/role headers) authorizes admin uploads, full backup/restore, task queries, and downloads; upload and submit must use the same owner.
@@ -126,7 +128,7 @@ ov task status <restore-task-id> --sudo
 
 `POST /api/v1/pack/backup` · Auth: `ADMIN / ROOT`
 
-Exports a restore-only `.ovpack` archive containing `viking://resources`, all `viking://user/{user_id}` trees (including `sessions` and privacy-config directories that may hold external-service secrets), and `viking://agent`. Excludes `temp`, `queue`, user accounts, and OpenViking API keys. Only `ROOT` or `ADMIN` can call this endpoint for an account with a single `ADMIN` user; multi-user accounts are rejected (for all-account dumps, use `POST /api/v1/admin/full-backup` as `ROOT`). Public single-account backup does not capture path ACLs or Live Context mount indexes, and exposes no ACL or mount options. Archives are unencrypted ZIPs read live; pause writes if strict consistency is required.
+Exports a restore-only `.ovpack` archive containing `viking://resources`, all `viking://user/{user_id}` trees (including `sessions` and privacy-config directories that may hold external-service secrets), and `viking://agent`. Excludes `temp`, `queue`, user accounts, and OpenViking API keys. Only `ROOT` or `ADMIN` can call this endpoint for an account with a single `ADMIN` user; multi-user accounts are rejected (for all-account dumps, use `POST /api/v1/admin/full-backup` as `ROOT`). Public single-account backup includes MCP registries (`_ovpack/mcps.json`) and all Live Context mount records (`_ovpack/live_context_nodes.jsonl`), including orphaned records; it does not capture path ACLs or expose ACL or mount options. Archives are unencrypted ZIPs read live; pause all writes, including MCP registration, mounting, and Privacy updates, during backup.
 
 **Parameters**
 
@@ -165,7 +167,7 @@ curl -X POST http://localhost:1933/api/v1/pack/backup \
 
 `POST /api/v1/pack/restore` · Auth: `ADMIN / ROOT`
 
-Restores a backup archive created by `POST /api/v1/pack/backup` into the matching scope roots of the current account. Only `ROOT` or `ADMIN` can call this endpoint for an account with a single `ADMIN` user; multi-user accounts are rejected. Public data restore preserves target ACL and Live Context mount bindings, and does not expose ACL or mount restoration options. Data restore does not create user accounts or restore API keys; create matching `user_id` accounts and issue new keys in the target environment. Accepts legacy v3 backups containing only `resources` and `user`; backups containing `agent` require a server supporting that scope.
+Restores a backup archive created by `POST /api/v1/pack/backup` into the matching scope roots of the current account. Only `ROOT` or `ADMIN` can call this endpoint for an account with a single `ADMIN` user; multi-user accounts are rejected. Public data restore preserves target ACLs and restores MCP registries and Live Context mount records from the archive, without exposing ACL or mount restoration options. With `on_conflict=overwrite`, it replaces the complete registry set and mount records in restored scopes, preserving original mount fields and Privacy references without contacting upstream MCP servers; empty snapshots clear the corresponding target metadata. Legacy ordinary backups without `backup_files` restore files only and leave target registries and mounts unchanged. Data restore does not create user accounts or restore API keys; create matching `user_id` accounts and issue new keys in the target environment. Accepts legacy v3 backups containing only `resources` and `user`; backups containing `agent` require a server supporting that scope.
 
 **Parameters**
 

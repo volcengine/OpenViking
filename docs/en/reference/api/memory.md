@@ -1,5 +1,5 @@
 ---
-description: HTTP API reference for long-term memory storage, extraction diff schema, legacy recall, rules entry points, and Agent Evolution endpoints.
+description: HTTP API reference for long-term memory storage, extraction diff schema, rules entry points, and Agent Evolution endpoints.
 ---
 
 # Memory & Agent Evolution API
@@ -12,7 +12,6 @@ For authentication, standard response envelopes, and error codes, see [HTTP API 
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
-| `POST` | `/api/v1/search/recall` | `USER / ADMIN` | Deprecated preset over `POST /api/v1/search/search` (`mode="context"`) |
 | `POST` | `/api/v1/compile` | `USER / ADMIN` | Submit a background rule compilation task ([Rules API](rules.md)) |
 | `POST` | `/api/v1/rules/search` | `USER / ADMIN` | Retrieve active rules applicable to task context ([Rules API](rules.md)) |
 | `GET` | `/api/v1/agent-evolution/experiences/trajectories?experience_uri={experience_uri}` | `USER / ADMIN` | List trajectories linked to explicit reads of an Experience |
@@ -50,70 +49,6 @@ Built-in Self memory categories (actual extraction depends on `memory_policy`, A
   "summary": {"total_adds": 1, "total_updates": 1, "total_deletes": 1, "total_skipped": 1}
 }
 ```
-
-## Memory Recall
-
-### Recall Context (Deprecated)
-
-`POST /api/v1/search/recall` · Auth: `USER / ADMIN`
-
-Deprecated compatibility preset over `POST /api/v1/search/search` (`mode="context"`) with `purpose="coding"` and v1 defaults. Responses carry `Deprecation: true` and `Link: </api/v1/search/search>; rel="successor-version"`; new integrations should call the [Retrieval API](retrieval.md) directly (server MCP exposes `search(mode="context")` with no separate `recall` tool).
-
-**Parameters**
-
-| Parameter | In | Type | Required | Default | Description |
-|---|---|---|---|---|---|
-| `query` | Body | string | Yes | — | Recall query text |
-| `quotas` | Body | object \| `null` | No | v1 defaults | Per-bucket caps overlaid onto v1 defaults; explicit `null` opts into `purpose` preset |
-| `max_chars` | Body | int | No | `6500` | Legacy v1 alias folded to `max_tokens` (`max(64, round(max_chars / 4))`) when `max_tokens` is omitted |
-| `min_score` | Body | float | No | `0.1` | Legacy v1 alias folded to `score_threshold` when `score_threshold` is omitted |
-| `render` | Body | bool \| `"full"` \| `"compact"` | No | `true` | Legacy v1 alias: `false` omits rendered text; `"compact"` maps to `detail="abstract"` |
-| `session_id` | Body | string | No | `null` | Session ID for query expansion and turn deduplication |
-| `query_expansion` | Body | `"off"` \| `"auto"` | No | `"auto"` | Bounded session query expansion |
-| `max_tokens` | Body | int | No | `1600` | Token budget (`64`–`32000`; overrides `max_chars`) |
-| `purpose` | Body | `"chat"` \| `"coding"` | No | `"coding"` | Bucket preset used when `quotas` is `null` |
-| `detail` | Body | string \| object | No | `null` | Global or per-category tier cap (`abstract`, `overview`, `full`) |
-| `score_threshold` | Body | float | No | `0.1` | Minimum relevance score (overrides `min_score`) |
-| `dedup_turns` | Body | int | No | `5` (with session) / `0` | Skip served URIs for next N recalls (`0`–`100`) |
-| `exclude_uris` | Body | string[] | No | `[]` | Stateless URI exclusions (max 200) |
-| `peer_scope` | Body | `"actor"` \| `"all"` | No | `"all"` | Peer visibility scope |
-| `other_peer_penalty` | Body | float \| object | No | `null` | Score penalty for other-peer hits |
-| `rewrite` | Body | bool \| `"auto"` | No | `false` | Server digest rewrite |
-| `rewrite_max_bullets` | Body | int | No | `6` | Digest bullet ceiling (`1`–`20`) |
-| `telemetry` | Body | bool \| object | No | `false` | Include operation telemetry summary |
-
-**Request**
-
-```bash
-curl -X POST http://localhost:1933/api/v1/search/recall \
-  -H "Content-Type: application/json" -H "X-API-Key: your-key" \
-  -d '{"query": "deployment auth conventions", "session_id": "a1b2c3d4", "max_tokens": 1600}'
-```
-
-**Response**
-
-```json
-{
-  "status": "ok",
-  "result": {
-    "entries": [
-      {"uri": "viking://user/alice/memories/preferences/auth.md", "category": "preferences", "score": 0.78, "detail": "abstract", "text": "Prefer Bearer API keys.", "origin": "self"}
-    ],
-    "rendered": "<memory uri=\"viking://user/alice/memories/preferences/auth.md\" type=\"preferences\" score=\"0.78\" detail=\"abstract\">\nPrefer Bearer API keys.\n</memory>",
-    "digest": "",
-    "stats": {
-      "candidates": 6,
-      "returned": 1,
-      "max_tokens": 1600,
-      "used_tokens": 48,
-      "deprecated": {"endpoint": "/api/v1/search/recall", "successor": "/api/v1/search/search", "successor_body": {"mode": "context"}, "aliases_used": []}
-    }
-  }
-}
-```
-
-**Response fields**: Same context-assembly envelope as `POST /api/v1/search/search` (`mode="context"`), plus `stats.deprecated` (`endpoint`, `successor`, `successor_body`, `aliases_used`). Errors: `400 INVALID_ARGUMENT` (unknown top-level fields or unknown `quotas`/`detail` keys).
-**SDK**: HTTP only (deprecated; migrate to `search` with `mode="context"`)
 
 ## Rules (Beta)
 

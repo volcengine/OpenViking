@@ -1,5 +1,4 @@
-import { Select } from '@arco-design/web-react';
-import { useId } from 'react';
+import { Select, Space, Typography } from '@arco-design/web-react';
 import { useLang } from '@rspress/core/runtime';
 import { getI18n } from '@openviking/react/i18n';
 import { OpenVikingProvider } from '@openviking/react/client';
@@ -13,28 +12,32 @@ const transport = consoleTransport();
 
 export default function SharedLanguage() {
   const zh = useLang() === 'zh';
-  const id = useId();
+  const label = zh ? '应用语言' : 'App language';
 
   return (
     <OpenVikingProvider fetch={transport}>
-      <label htmlFor={id}>{zh ? '组件语言' : 'Component language'}</label>
-      <Select
-        id={id}
-        style={{ width: 150, margin: '0 0 16px 12px' }}
-        defaultValue={zh ? 'zh' : 'en'}
-        onChange={(value: unknown) => {
-          if (value === 'zh' || value === 'en') {
-            void getI18n().changeLanguage(value);
-          }
-        }}
-      >
-        <Select.Option value="zh">简体中文</Select.Option>
-        <Select.Option value="en">English</Select.Option>
-      </Select>
-      <div style={{ height: 460 }}>
+      <Space align="center" size={12} style={{ marginBottom: 16 }}>
+        <Typography.Text>{label}</Typography.Text>
+        <Select
+          aria-label={label}
+          style={{ width: 150 }}
+          defaultValue={zh ? 'zh' : 'en'}
+          onChange={(value: unknown) => {
+            if (value === 'zh' || value === 'en') {
+              void getI18n().changeLanguage(value);
+            }
+          }}
+        >
+          <Select.Option value="zh">简体中文</Select.Option>
+          <Select.Option value="en">English</Select.Option>
+        </Select>
+      </Space>
+      <div style={{ height: 860 }}>
         <Console
           defaultMode="command"
-          slots={{ commandHelp: <FileTree rows={[]} style={{ height: 72 }} /> }}
+          slots={{
+            commandHelp: <FileTree rows={[]} style={{ height: 240 }} />,
+          }}
         />
       </div>
     </OpenVikingProvider>

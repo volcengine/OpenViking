@@ -212,6 +212,12 @@ def make_task_store_models(
                 "account_id",
                 "user_id",
             ),
+            Index(
+                f"ix_{work_table}_acct_state",
+                "service_name",
+                "account_id",
+                "state",
+            ),
             {
                 "mysql_engine": "InnoDB",
                 "mysql_charset": "utf8mb4",
@@ -232,6 +238,7 @@ def make_task_store_models(
         error: Mapped[Optional[str]] = mapped_column(Text(), nullable=True)
         errors: Mapped[Optional[list]] = mapped_column(JSON, nullable=True)
         context_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+        token_usage: Mapped[Optional[list]] = mapped_column(JSON, nullable=True)
         enqueued_at: Mapped[float] = mapped_column(DOUBLE(asdecimal=False))
         started_at: Mapped[Optional[float]] = mapped_column(DOUBLE(asdecimal=False), nullable=True)
         finished_at: Mapped[Optional[float]] = mapped_column(DOUBLE(asdecimal=False), nullable=True)

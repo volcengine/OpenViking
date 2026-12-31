@@ -28,8 +28,8 @@ def resolve_feishu_config(
     """Resolve one account's Feishu configuration.
 
     An account without a Feishu section uses the complete cluster configuration.
-    Once the section exists, only the API domain remains cluster-owned; omitted
-    account fields use ``FeishuConfig`` defaults instead of cluster values.
+    Once the section exists, the API domain and concurrency ceiling remain
+    cluster-owned; omitted account fields use ``FeishuConfig`` defaults.
     """
     cluster_config = view.cluster.feishu
     account_config = view.account.feishu
@@ -37,7 +37,9 @@ def resolve_feishu_config(
         return cluster_config
 
     account_defaults = FeishuConfig(
-        domain=cluster_config.domain, oauth_base_url=cluster_config.oauth_base_url
+        domain=cluster_config.domain,
+        oauth_base_url=cluster_config.oauth_base_url,
+        max_concurrent=cluster_config.max_concurrent,
     )
     updates = {
         field: value

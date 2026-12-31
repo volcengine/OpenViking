@@ -7,8 +7,9 @@ use async_trait::async_trait;
 use futures::{StreamExt, TryStreamExt};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::{Arc, LazyLock};
+#[cfg(test)]
+use std::sync::Mutex;
 use tokio::sync::Semaphore;
 
 use std::io::{self, ErrorKind, Read, Seek, SeekFrom};
@@ -21,19 +22,30 @@ use ignore::{WalkBuilder, WalkState};
 
 use crate::core::context::FsContextView;
 use crate::core::errors::{Error, Result};
-use crate::core::filesystem::{validate_virtual_path, FileSystem};
+use crate::core::filesystem::{
+    grep_content_bytes, is_internal_grep_name, validate_virtual_path, FileSystem,
+};
 use crate::core::glob::{decode_offset_token, encode_offset_token, PreparedGlob};
-use crate::core::grep::{default_grep_concurrency, GrepLineCollector, GrepThreadReservation};
+use crate::core::grep::{
+    candidate_matcher, default_grep_concurrency, is_candidate_scan, read_or_skip, GrepExecution, GrepLineCollector,
+    GrepThreadReservation, CANDIDATE_SCAN,
+};
 use crate::core::plugin::ServicePlugin;
 use crate::core::types::{
     ConfigParameter, ConfigValue, FileInfo, GlobEntry, GlobPage, GrepContextLine, GrepOptions,
-    GrepResult, PluginConfig, WriteFlag,
+    GrepMatch, GrepResult, PluginConfig, WriteFlag,
 };
 
-const SERIAL_METADATA_THRESHOLD: usize = 4;
+const SERIAL_METADATA_THRESHOLD: usize = 64;
+const METADATA_CHUNK_SIZE: usize = 64;
 const METADATA_IO_BUDGET: usize = 64;
+/// Bound blocking LocalFS syscalls so slow EFS / JuiceFS FUSE mounts cannot
+/// exhaust Tokio's shared blocking pool and starve SQLite/crypto/git work.
+const DATA_IO_BUDGET: usize = 128;
 static METADATA_IO: LazyLock<Arc<Semaphore>> =
     LazyLock::new(|| Arc::new(Semaphore::new(METADATA_IO_BUDGET)));
+static DATA_IO: LazyLock<Arc<Semaphore>> =
+    LazyLock::new(|| Arc::new(Semaphore::new(DATA_IO_BUDGET)));
 
 /// Hold completed listings or entries awaiting parallel metadata reads.
 enum DirectoryListing {
@@ -111,6 +123,8 @@ pub struct LocalFileSystem {
     base_path: PathBuf,
     /// Grep directories with a parallel walk (for NAS-backed mounts).
     parallel_grep: bool,
+    /// Read ignore files during ordinary grep directory traversal.
+    grep_respect_ignore_files: bool,
     /// Read listing metadata in parallel for NAS-backed mounts.
     parallel_stat: bool,
 }
@@ -149,6 +163,7 @@ impl LocalFileSystem {
         Ok(Self {
             base_path: canonical,
             parallel_grep: false,
+            grep_respect_ignore_files: true,
             parallel_stat: false,
         })
     }
@@ -164,6 +179,16 @@ impl LocalFileSystem {
         self
     }
 
+    /// Control ignore-file discovery independently of hidden-file filtering.
+    pub fn with_grep_respect_ignore_files(mut self, enabled: bool) -> Self {
+        self.grep_respect_ignore_files = enabled;
+        self
+    }
+
+    pub(crate) fn parallel_grep_enabled(&self) -> bool {
+        self.parallel_grep
+    }
+
     /// Set bounded listing metadata reads using `enabled` and return this mount.
     pub fn with_parallel_stat(mut self, enabled: bool) -> Self {
         self.parallel_stat = enabled;
@@ -171,7 +196,7 @@ impl LocalFileSystem {
     }
 
     /// Resolve a virtual path to actual local path
-    fn resolve_path(&self, path: &str) -> Result<PathBuf> {
+    pub(crate) fn resolve_path(&self, path: &str) -> Result<PathBuf> {
         validate_virtual_path(path)?;
 
         // Remove leading slash to make it relative
@@ -391,6 +416,61 @@ impl LocalFileSystem {
         )))
     }
 
+    /// Return name and directory flag for internal scans without per-entry metadata reads.
+    ///
+    /// Symlinks still follow their target to preserve `read_dir` semantics; regular
+    /// entries use the directory entry type (d_type) directly. Metadata fields other
+    /// than `name` and `is_dir` are placeholders.
+    fn read_internal_entry_info(entry: fs::DirEntry) -> Result<Option<FileInfo>> {
+        let file_type = match entry.file_type() {
+            Ok(file_type) => file_type,
+            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
+            Err(error) => {
+                return Err(Error::plugin(format!("failed to get file type: {}", error)));
+            }
+        };
+        if file_type.is_symlink() {
+            return Ok(Self::read_entry_metadata(&entry)?.map(|metadata| FileInfo::new(
+                entry.file_name().to_string_lossy().to_string(),
+                metadata.len(),
+                if metadata.is_dir() { 0o755 } else { 0o644 },
+                metadata.modified().unwrap_or(std::time::SystemTime::UNIX_EPOCH),
+                metadata.is_dir(),
+            )));
+        }
+        let is_dir = file_type.is_dir();
+        Ok(Some(FileInfo::new(
+            entry.file_name().to_string_lossy().to_string(),
+            0,
+            if is_dir { 0o755 } else { 0o644 },
+            std::time::SystemTime::UNIX_EPOCH,
+            is_dir,
+        )))
+    }
+
+    /// Open a local directory and collect its raw entries with stable error mapping.
+    fn open_dir_entries(
+        local_path: &Path,
+        path: &str,
+    ) -> Result<Vec<io::Result<fs::DirEntry>>> {
+        let entries = fs::read_dir(local_path).map_err(|error| {
+            if error.kind() == ErrorKind::NotFound {
+                return Error::NotFound(path.to_string());
+            }
+            if error.kind() == ErrorKind::NotADirectory {
+                return Error::NotADirectory(path.to_string());
+            }
+            match fs::metadata(local_path) {
+                Ok(metadata) if !metadata.is_dir() => Error::NotADirectory(path.to_string()),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                    Error::NotFound(path.to_string())
+                }
+                _ => Error::plugin(format!("failed to read directory: {}", error)),
+            }
+        })?;
+        Ok(entries.collect())
+    }
+
     fn read_file_range(path: &Path, offset: u64, size: u64) -> io::Result<Vec<u8>> {
         let mut file = fs::File::open(path)?;
         let is_stream = match file.seek(SeekFrom::Start(offset)) {
@@ -446,9 +526,13 @@ impl LocalFileSystem {
         T: Send + 'static,
         F: FnOnce() -> Result<T> + Send + 'static,
     {
-        tokio::task::spawn_blocking(job)
-            .await
-            .map_err(|e| Error::Internal(format!("spawn_blocking failed: {}", e)))?
+        if tokio::runtime::Handle::try_current().is_ok() {
+            tokio::task::spawn_blocking(job)
+                .await
+                .map_err(|e| Error::Internal(format!("spawn_blocking failed: {}", e)))?
+        } else {
+            job()
+        }
     }
 
     /// Run `job` under the shared metadata budget and return its result.
@@ -459,6 +543,20 @@ impl LocalFileSystem {
     {
         let permit = METADATA_IO.clone().acquire_owned().await
             .map_err(|e| Error::Internal(format!("metadata I/O budget closed: {}", e)))?;
+        Self::run_blocking_fs(move || {
+            let _permit = permit;
+            job()
+        }).await
+    }
+
+    /// Run content read/write work under its own bounded blocking budget.
+    async fn run_data_io<T, F>(job: F) -> Result<T>
+    where
+        T: Send + 'static,
+        F: FnOnce() -> Result<T> + Send + 'static,
+    {
+        let permit = DATA_IO.clone().acquire_owned().await
+            .map_err(|e| Error::Internal(format!("data I/O budget closed: {}", e)))?;
         Self::run_blocking_fs(move || {
             let _permit = permit;
             job()
@@ -527,10 +625,9 @@ impl LocalFileSystem {
 
     /// Search local files in-process using Rust crates.
     ///
-    /// The traversal respects ignore files and skips hidden and binary files.
-    /// - respect .gitignore/.ignore
-    /// - skip hidden files/dirs by default
-    /// - skip binary files by default
+    /// Without content callbacks the traversal respects ignore files, skips
+    /// hidden/binary files, and uses the streaming searcher. Callback scans read
+    /// full files, cover hidden/ignored/binary/linked files, and skip internals.
     ///
     /// When `parallel` is set (NAS-backed mounts), directory traversal uses
     /// `WalkBuilder::build_parallel()` with the shared grep concurrency
@@ -541,6 +638,7 @@ impl LocalFileSystem {
         pattern: &str,
         options: GrepOptions<'_>,
         parallel: bool,
+        respect_ignore_files: bool,
     ) -> Result<GrepResult> {
         let options = if options.files_with_matches {
             GrepOptions {
@@ -560,22 +658,10 @@ impl LocalFileSystem {
             return Ok(GrepResult::new());
         }
 
-        // Build the matcher using Rust `regex` semantics.
-        let regex_pattern = if options.case_insensitive {
-            format!("(?i){}", pattern)
-        } else {
-            pattern.to_string()
-        };
+        let matcher = Self::grep_line_matcher(pattern, options.case_insensitive)?;
 
-        let matcher = RegexMatcher::new_line_matcher(&regex_pattern)
-            .map_err(|e| Error::InvalidOperation(format!("Invalid regex pattern: {}", e)))?;
-
-        let mut searcher = SearcherBuilder::new()
-            .line_number(true)
-            .binary_detection(BinaryDetection::quit(b'\x00'))
-            .before_context(options.before_context)
-            .after_context(options.after_context)
-            .build();
+        let callback_mode = !options.content_callbacks.is_empty();
+        let mut searcher = None;
 
         let mut out = GrepResult::new();
         let limit = options.node_limit.unwrap_or(usize::MAX);
@@ -600,6 +686,7 @@ impl LocalFileSystem {
                 &mut searcher,
                 &matcher,
                 &local_root,
+                virtual_path,
                 file_virtual,
                 options,
                 if options.files_with_matches {
@@ -608,9 +695,51 @@ impl LocalFileSystem {
                     limit
                 },
                 &mut out,
-            );
+            )?;
             return Ok(out);
         }
+
+        let max_depth = if options.recursive {
+            options.level_limit
+        } else {
+            Some(options.level_limit.unwrap_or(1).min(1))
+        };
+        if max_depth == Some(0) || exclude_rel.as_deref() == Some(".") {
+            return Ok(out);
+        }
+        let needs_pruning = max_depth.is_some() || exclude_rel.is_some();
+        let excluded = exclude_rel.as_deref().map(|path| local_root.join(path));
+        let in_scope = move |path: &Path, depth, is_dir| {
+            !max_depth.is_some_and(|max| depth > max || (depth == max && is_dir))
+                && !excluded.as_ref().is_some_and(|root| path.starts_with(root))
+                && (!callback_mode || !path.file_name().is_some_and(|name| {
+                    is_internal_grep_name(&name.to_string_lossy())
+                }))
+        };
+        let walk_error = |error: &ignore::Error| {
+            if !callback_mode {
+                return None;
+            }
+            let kind = error.io_error()?.kind();
+            let tagged = match error {
+                ignore::Error::WithDepth { err, .. } => err.as_ref(),
+                other => other,
+            };
+            let relative = if let ignore::Error::WithPath { path, .. } = tagged {
+                let relative = Self::local_to_query_relative_path(&local_root, path);
+                // Link resolution can fail before the walker applies its filter.
+                if relative.as_deref().is_some_and(|rel| {
+                    rel != "." && !in_scope(path, Self::virtual_depth(rel), false)
+                }) || (kind == ErrorKind::NotFound && path.is_symlink()) {
+                    return None;
+                }
+                relative
+            } else {
+                None
+            };
+            let path = Self::grep_callback_path(virtual_path, relative.as_deref().unwrap_or("."));
+            Some(Error::Io(io::Error::new(kind, format!("failed to traverse {path}: {kind}"))))
+        };
 
         // Directory traversal uses ignore::WalkBuilder with explicit search defaults.
         //
@@ -619,50 +748,53 @@ impl LocalFileSystem {
         // ignores the storage directory (e.g. `data/`). Inheriting parent ignore rules would
         // cause grep to return empty results unexpectedly.
         let mut builder = WalkBuilder::new(&local_root);
+        let read_ignore_files = respect_ignore_files && !callback_mode;
         builder
             // In ignore crate, hidden(true) means "ignore hidden" (enabled by default).
-            // Keep hidden entries excluded.
-            .hidden(true)
+            // Callback scans retain the pre-callback encryption coverage of hidden,
+            // ignored, binary, and symlinked content.
+            .hidden(!callback_mode)
             .parents(false)
-            .ignore(true)
-            .git_ignore(true)
-            .git_global(true)
-            .git_exclude(true);
+            .ignore(read_ignore_files)
+            .git_ignore(read_ignore_files)
+            .git_global(read_ignore_files)
+            .git_exclude(read_ignore_files)
+            .follow_links(callback_mode);
+        if needs_pruning || callback_mode {
+            let in_scope = in_scope.clone();
+            builder.filter_entry(move |entry| in_scope(
+                entry.path(), entry.depth(), entry.file_type().is_some_and(|t| t.is_dir()),
+            ));
+        }
         // Apply git-related ignore rules even if the target directory isn't inside a git repo.
         builder.require_git(false);
-        if !options.recursive && local_root.is_dir() {
-            builder.max_depth(Some(1));
-        }
 
-        // NAS-backed mounts walk the directory in parallel: per-file I/O
-        // latency dominates there, so the shared grep concurrency window
-        // replaces the sequential iterator.
+        // Only NAS uses the queued walker, which filters directories before opening them.
         if parallel {
-            // Reserve against the process-wide thread budget so concurrent
-            // greps share the walk window instead of each fanning out fully.
-            let reservation =
-                GrepThreadReservation::acquire(Self::grep_walk_threads(options.max_threads));
-            let threads = reservation.threads();
-            let out = Self::grep_dir_parallel(
+            return Self::grep_dir_queued(
                 &mut builder,
                 &matcher,
                 &local_root,
-                &exclude_rel,
+                virtual_path,
                 options,
                 limit,
-                threads,
+                &walk_error,
             );
-            return Ok(out);
         }
 
-        for dent in builder.build() {
-            if out.count >= limit {
+        // The serial walker may open a pruned directory, but it skips its descendants.
+        let mut walk = builder.build();
+        while out.count < limit {
+            let Some(dent) = walk.next() else {
                 break;
-            }
+            };
 
             let dent = match dent {
                 Ok(d) => d,
-                Err(_) => continue,
+                Err(error) => match walk_error(&error) {
+                    Some(error) => return Err(error),
+                    None => continue,
+                },
             };
 
             let ft_is_file = dent.file_type().map(|t| t.is_file()).unwrap_or(false);
@@ -676,18 +808,6 @@ impl LocalFileSystem {
                 None => continue,
             };
 
-            if let Some(excl_rel) = exclude_rel.as_deref() {
-                if Self::is_excluded_virtual(&file_virtual, excl_rel) {
-                    continue;
-                }
-            }
-
-            if let Some(max_depth) = options.level_limit {
-                if Self::virtual_depth(&file_virtual) > max_depth {
-                    continue;
-                }
-            }
-
             let file_limit = if options.files_with_matches {
                 out.count.saturating_add(1).min(limit)
             } else {
@@ -697,11 +817,12 @@ impl LocalFileSystem {
                 &mut searcher,
                 &matcher,
                 file_path,
+                virtual_path,
                 file_virtual,
                 options,
                 file_limit,
                 &mut out,
-            );
+            )?;
         }
 
         Ok(out)
@@ -712,11 +833,9 @@ impl LocalFileSystem {
     /// `max_threads` is the caller's estimate of the work under the query root
     /// (the number of indexed records). It shrinks the walk for small
     /// directories but never below `ignore`'s own default (`min(cores, 12)`),
-    /// so an under-estimate cannot make traversal slower than a plain
-    /// `WalkParallel`. Without an estimate the full grep concurrency window
-    /// is used. The returned window is the per-request maximum; the caller
-    /// scales it against the process-wide budget before spawning threads.
-    fn grep_walk_threads(max_threads: Option<usize>) -> usize {
+    /// so an under-estimate does not collapse the worker window. Without an
+    /// estimate the full grep concurrency window is used.
+    pub(crate) fn grep_walk_threads(max_threads: Option<usize>) -> usize {
         let ignore_default = std::thread::available_parallelism()
             .map_or(1, |n| n.get())
             .min(12);
@@ -725,43 +844,36 @@ impl LocalFileSystem {
         })
     }
 
-    /// Parallel directory grep over the same WalkBuilder configuration as
-    /// the sequential path, using `threads` (the budgeted walk window).
-    ///
-    /// Mirrors s3fs's `grep_files_concurrent`: per-worker searchers and
-    /// matcher clones, an atomic matched counter for lock-free early
-    /// termination, and a mutex-guarded shared result.
-    fn grep_dir_parallel(
+    /// Each NAS worker discovers and scans files, sharing execution and stop state.
+    fn grep_dir_queued(
         builder: &mut WalkBuilder,
         matcher: &RegexMatcher,
         local_root: &Path,
-        exclude_rel: &Option<String>,
+        virtual_root: &str,
         options: GrepOptions<'_>,
         limit: usize,
-        threads: usize,
-    ) -> GrepResult {
-        builder.threads(threads);
-        let shared = Arc::new(Mutex::new(GrepResult::new()));
-        let matched_count = Arc::new(AtomicUsize::new(0));
-
+        walk_error: &(impl Fn(&ignore::Error) -> Option<Error> + Sync),
+    ) -> Result<GrepResult> {
+        let reservation =
+            GrepThreadReservation::acquire(Self::grep_walk_threads(options.max_threads));
+        builder.threads(reservation.threads());
+        let execution = &GrepExecution::new(limit, options.files_with_matches);
         builder.build_parallel().run(|| {
-            let mut searcher = SearcherBuilder::new()
-                .line_number(true)
-                .binary_detection(BinaryDetection::quit(b'\x00'))
-                .before_context(options.before_context)
-                .after_context(options.after_context)
-                .build();
+            let mut searcher = None;
             let matcher = matcher.clone();
-            let shared = Arc::clone(&shared);
-            let matched_count = Arc::clone(&matched_count);
             Box::new(move |dent| {
-                if matched_count.load(Ordering::Acquire) >= limit {
+                if execution.stopped() {
                     return WalkState::Quit;
                 }
-
                 let dent = match dent {
                     Ok(d) => d,
-                    Err(_) => return WalkState::Continue,
+                    Err(error) => {
+                        let Some(error) = walk_error(&error) else {
+                            return WalkState::Continue;
+                        };
+                        execution.fail(error);
+                        return WalkState::Quit;
+                    }
                 };
                 if !dent.file_type().map(|t| t.is_file()).unwrap_or(false) {
                     return WalkState::Continue;
@@ -774,88 +886,124 @@ impl LocalFileSystem {
                     None => return WalkState::Continue,
                 };
 
-                if let Some(excl_rel) = exclude_rel.as_deref() {
-                    if Self::is_excluded_virtual(&file_virtual, excl_rel) {
-                        return WalkState::Continue;
-                    }
-                }
-
-                if let Some(max_depth) = options.level_limit {
-                    if Self::virtual_depth(&file_virtual) > max_depth {
-                        return WalkState::Continue;
-                    }
-                }
-
-                let remaining = limit.saturating_sub(matched_count.load(Ordering::Acquire));
-                let remaining = if options.files_with_matches {
-                    remaining.min(1)
+                if execution.process(|remaining| {
+                    let mut local = GrepResult::new();
+                    Self::grep_file_via_searcher(
+                        &mut searcher,
+                        &matcher,
+                        &file_path,
+                        virtual_root,
+                        file_virtual,
+                        options,
+                        remaining,
+                        &mut local,
+                    )?;
+                    Ok(local.matches)
+                }) {
+                    WalkState::Continue
                 } else {
-                    remaining
-                };
-                if remaining == 0 {
-                    return WalkState::Quit;
+                    WalkState::Quit
                 }
-
-                // Per-file options: exclude and level filtering already ran
-                // above, so only the context window is forwarded.
-                let file_options = GrepOptions {
-                    exclude_path: None,
-                    level_limit: None,
-                    ..options
-                };
-
-                let mut local = GrepResult::new();
-                Self::grep_file_via_searcher(
-                    &mut searcher,
-                    &matcher,
-                    &file_path,
-                    file_virtual,
-                    file_options,
-                    remaining,
-                    &mut local,
-                );
-
-                {
-                    let mut r = shared.lock().unwrap();
-                    for m in local.matches {
-                        if r.count >= limit {
-                            break;
-                        }
-                        r.matches.push(m);
-                        r.count += 1;
-                    }
-                    matched_count.store(r.count, Ordering::Release);
-                }
-
-                if matched_count.load(Ordering::Acquire) >= limit {
-                    return WalkState::Quit;
-                }
-                WalkState::Continue
             })
         });
-
-        let mut guard = shared.lock().unwrap();
-        std::mem::take(&mut *guard)
+        execution.finish().map(|out| out.result)
     }
 
+    /// Search one file, transforming its full content via callbacks before regex matching.
     fn grep_file_via_searcher(
-        searcher: &mut Searcher,
+        searcher: &mut Option<Searcher>,
         matcher: &RegexMatcher,
         file_path: &Path,
+        virtual_root: &str,
         file_virtual: String,
         options: GrepOptions<'_>,
         limit: usize,
         result: &mut GrepResult,
-    ) {
-        let Ok(file) = fs::File::open(file_path) else {
-            return;
+    ) -> Result<()> {
+        let candidate_file = if is_candidate_scan() {
+            let mut open = fs::OpenOptions::new();
+            open.read(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::OpenOptionsExt;
+                // Opening a FIFO must not block a candidate worker before fstat.
+                open.custom_flags(libc::O_NONBLOCK);
+            }
+            let Some(file) = read_or_skip(open.open(file_path).map_err(Error::from))? else {
+                return Ok(());
+            };
+            let Some(metadata) = read_or_skip(file.metadata().map_err(Error::from))? else {
+                return Ok(());
+            };
+            if !metadata.is_file() {
+                return Ok(());
+            }
+            Some((file, metadata))
+        } else {
+            None
         };
-        let Ok(metadata) = file.metadata() else {
-            return;
+
+        if !options.content_callbacks.is_empty() {
+            let name = file_path.file_name().and_then(|name| name.to_str()).unwrap_or_default();
+            if is_internal_grep_name(name) {
+                return Ok(());
+            }
+            let remaining = limit.saturating_sub(result.count);
+            if remaining == 0 {
+                return Ok(());
+            }
+            let read = match candidate_file {
+                Some((mut file, metadata)) => {
+                    let mut content = Vec::new();
+                    let size = usize::try_from(metadata.len()).unwrap_or(usize::MAX);
+                    content
+                        .try_reserve_exact(size)
+                        .map_err(io::Error::other)
+                        .and_then(|()| file.read_to_end(&mut content))
+                        .map(|_| content)
+                }
+                None => fs::read(file_path),
+            };
+            let Some(content) = read_or_skip(read.map_err(Error::from))? else {
+                return Ok(());
+            };
+            let callback_path = Self::grep_callback_path(virtual_root, &file_virtual);
+            let matches = grep_content_bytes(
+                matcher,
+                &callback_path,
+                file_virtual,
+                content,
+                options.content_callbacks,
+                remaining,
+                (options.before_context, options.after_context),
+            )?;
+            result.count += matches.len();
+            result.matches.extend(matches);
+            return Ok(());
+        }
+        let (file, metadata) = match candidate_file {
+            Some((file, metadata)) => (file, Some(metadata)),
+            None => {
+                let Ok(file) = fs::File::open(file_path) else {
+                    return Ok(());
+                };
+                (file, None)
+            }
         };
+        let matches_start = result.matches.len();
+        let count_start = result.count;
+        let searcher = searcher.get_or_insert_with(|| {
+            SearcherBuilder::new()
+                .line_number(true)
+                .binary_detection(BinaryDetection::quit(b'\x00'))
+                .before_context(options.before_context)
+                .after_context(options.after_context)
+                .build()
+        });
         let sink = LocalGrepSink::new(
             file_virtual,
-            metadata.len(),
+            // Fill the size only if this file produces matches.
+            0,
             options.before_context,
             options.after_context,
             limit,
@@ -863,7 +1011,63 @@ impl LocalFileSystem {
         );
         // File-level errors are not fatal here.
         let _ = searcher.search_file(matcher, &file, sink);
+
+        if result.matches.len() == matches_start {
+            return Ok(());
+        }
+        let Ok(metadata) = metadata.map_or_else(|| file.metadata(), Ok) else {
+            // Preserve the per-file skip behavior without disturbing earlier matches.
+            result.matches.truncate(matches_start);
+            result.count = count_start;
+            return Ok(());
+        };
+        for matched in &mut result.matches[matches_start..] {
+            matched.size = metadata.len();
+        }
+        Ok(())
     }
+
+    pub(crate) fn grep_line_matcher(pattern: &str, case_insensitive: bool) -> Result<RegexMatcher> {
+        let pattern = if case_insensitive {
+            format!("(?i){pattern}")
+        } else {
+            pattern.to_owned()
+        };
+        RegexMatcher::new_line_matcher(&pattern)
+            .map_err(|e| Error::InvalidOperation(format!("Invalid regex pattern: {}", e)))
+    }
+
+    pub(crate) fn grep_candidate_path(
+        searcher: &mut Option<Searcher>,
+        matcher: &RegexMatcher,
+        actual: &Path,
+        relative: &str,
+        options: GrepOptions<'_>,
+        limit: usize,
+    ) -> Result<Vec<GrepMatch>> {
+        let mut result = GrepResult::new();
+        Self::grep_file_via_searcher(
+            searcher,
+            matcher,
+            actual,
+            relative,
+            ".".to_owned(),
+            options,
+            limit,
+            &mut result,
+        )?;
+        Ok(result.matches)
+    }
+
+    /// Build the mount-relative full path passed to grep content callbacks.
+    fn grep_callback_path(virtual_root: &str, file_virtual: &str) -> String {
+        let root = virtual_root.trim_matches('/');
+        if file_virtual == "." {
+            return if root.is_empty() { "/".to_string() } else { format!("/{root}") };
+        }
+        if root.is_empty() { format!("/{file_virtual}") } else { format!("/{root}/{file_virtual}") }
+    }
+
     fn local_to_query_relative_path(query_root: &Path, local: &Path) -> Option<String> {
         let rel = local.strip_prefix(query_root).ok()?;
         let parts = rel
@@ -1032,180 +1236,227 @@ impl LocalFileSystem {
     }
 }
 
+/// Write bytes to a resolved local path; executed on a blocking worker.
+fn write_local_file(
+    local_path: &Path,
+    path: &str,
+    data: &[u8],
+    offset: u64,
+    flags: WriteFlag,
+) -> Result<u64> {
+    // Check if it's a directory
+    if local_path.exists() && local_path.is_dir() {
+        return Err(Error::plugin(format!("is a directory: {}", path)));
+    }
+
+    // Check if parent directory exists
+    if let Some(parent) = local_path.parent() {
+        if !parent.exists() {
+            return Err(Error::NotFound(parent.to_string_lossy().to_string()));
+        }
+    }
+
+    let mut options = fs::OpenOptions::new();
+    match flags {
+        WriteFlag::Create => {
+            options.write(true).create(true).truncate(true);
+        }
+        WriteFlag::CreateNew => {
+            options.write(true).create_new(true);
+        }
+        WriteFlag::Append => {
+            options.append(true);
+        }
+        WriteFlag::Truncate => {
+            options.write(true).truncate(true);
+        }
+        WriteFlag::None => {
+            options.write(true);
+        }
+    }
+    let mut file = options.open(local_path).map_err(|e| {
+        if e.kind() == std::io::ErrorKind::NotFound {
+            Error::NotFound(path.to_string())
+        } else if e.kind() == std::io::ErrorKind::AlreadyExists {
+            Error::AlreadyExists(path.to_string())
+        } else {
+            Error::plugin(format!("failed to open file: {}", e))
+        }
+    })?;
+
+    use std::io::{Seek, SeekFrom, Write};
+    if matches!(flags, WriteFlag::None) && offset > 0 {
+        file.seek(SeekFrom::Start(offset))
+            .map_err(|e| Error::plugin(format!("failed to seek: {}", e)))?;
+    }
+    file.write_all(data)
+        .map_err(|e| Error::plugin(format!("failed to write: {}", e)))?;
+    Ok(data.len() as u64)
+}
+
 #[async_trait]
 impl FileSystem for LocalFileSystem {
     async fn create(&self, path: &str) -> Result<()> {
         let local_path = self.resolve_path(path)?;
+        let path = path.to_string();
 
-        // Check if file already exists
-        if local_path.exists() {
-            return Err(Error::AlreadyExists(path.to_string()));
-        }
-
-        // Check if parent directory exists
-        if let Some(parent) = local_path.parent() {
-            if !parent.exists() {
-                return Err(Error::NotFound(parent.to_string_lossy().to_string()));
+        Self::run_metadata_io(move || {
+            // Check if file already exists
+            if local_path.exists() {
+                return Err(Error::AlreadyExists(path.clone()));
             }
-        }
 
-        // Create empty file
-        fs::File::create(&local_path)
-            .map_err(|e| Error::plugin(format!("failed to create file: {}", e)))?;
+            // Check if parent directory exists
+            if let Some(parent) = local_path.parent() {
+                if !parent.exists() {
+                    return Err(Error::NotFound(parent.to_string_lossy().to_string()));
+                }
+            }
 
-        Ok(())
+            // Create empty file
+            fs::File::create(&local_path)
+                .map_err(|e| Error::plugin(format!("failed to create file: {}", e)))?;
+
+            Ok(())
+        })
+        .await
     }
 
     async fn mkdir(&self, path: &str, _mode: u32) -> Result<()> {
         let local_path = self.resolve_path(path)?;
+        let path = path.to_string();
 
-        // Check if directory already exists
-        if local_path.exists() {
-            return Err(Error::AlreadyExists(path.to_string()));
-        }
-
-        // Check if parent directory exists
-        if let Some(parent) = local_path.parent() {
-            if !parent.exists() {
-                return Err(Error::NotFound(parent.to_string_lossy().to_string()));
+        Self::run_metadata_io(move || {
+            // Check if directory already exists
+            if local_path.exists() {
+                return Err(Error::AlreadyExists(path.clone()));
             }
-        }
 
-        match fs::create_dir(&local_path) {
-            Ok(()) => Ok(()),
-            Err(e) if e.kind() == ErrorKind::AlreadyExists => {
-                Err(Error::AlreadyExists(path.to_string()))
+            // Check if parent directory exists
+            if let Some(parent) = local_path.parent() {
+                if !parent.exists() {
+                    return Err(Error::NotFound(parent.to_string_lossy().to_string()));
+                }
             }
-            Err(e) => Err(Error::plugin(format!("failed to create directory: {}", e))),
-        }
+
+            match fs::create_dir(&local_path) {
+                Ok(()) => Ok(()),
+                Err(e) if e.kind() == ErrorKind::AlreadyExists => {
+                    Err(Error::AlreadyExists(path.clone()))
+                }
+                Err(e) => Err(Error::plugin(format!("failed to create directory: {}", e))),
+            }
+        })
+        .await
     }
 
     async fn remove(&self, path: &str) -> Result<()> {
         let local_path = self.resolve_path(path)?;
-        let map_remove_error = |error: io::Error| match error.kind() {
-            ErrorKind::NotFound => Error::NotFound(path.to_string()),
-            ErrorKind::NotADirectory => Error::NotADirectory(path.to_string()),
-            ErrorKind::DirectoryNotEmpty => Error::DirectoryNotEmpty(path.to_string()),
-            _ => Error::plugin(format!("failed to remove: {}", error)),
-        };
-        let file_type = fs::symlink_metadata(&local_path)
-            .map_err(map_remove_error)?
-            .file_type();
-        let is_dir = file_type.is_dir();
-        #[cfg(windows)]
-        let is_dir = {
-            use std::os::windows::fs::FileTypeExt;
-            is_dir || file_type.is_symlink_dir()
-        };
+        let path = path.to_string();
 
-        // The entry can disappear after the metadata lookup. Keep the deletion's
-        // original error so callers can distinguish a missing entry from bad paths.
-        if is_dir {
-            // POSIX permits EEXIST as well as ENOTEMPTY for a non-empty directory.
-            fs::remove_dir(&local_path).map_err(|error| match error.kind() {
-                ErrorKind::AlreadyExists => Error::DirectoryNotEmpty(path.to_string()),
-                _ => map_remove_error(error),
-            })
-        } else {
-            fs::remove_file(&local_path).map_err(map_remove_error)
-        }
+        Self::run_metadata_io(move || {
+            let map_remove_error = |error: io::Error| match error.kind() {
+                ErrorKind::NotFound => Error::NotFound(path.clone()),
+                ErrorKind::NotADirectory => Error::NotADirectory(path.clone()),
+                ErrorKind::DirectoryNotEmpty => Error::DirectoryNotEmpty(path.clone()),
+                _ => Error::plugin(format!("failed to remove: {}", error)),
+            };
+            let file_type = fs::symlink_metadata(&local_path)
+                .map_err(map_remove_error)?
+                .file_type();
+            let is_dir = file_type.is_dir();
+            #[cfg(windows)]
+            let is_dir = {
+                use std::os::windows::fs::FileTypeExt;
+                is_dir || file_type.is_symlink_dir()
+            };
+
+            // The entry can disappear after the metadata lookup. Keep the deletion's
+            // original error so callers can distinguish a missing entry from bad paths.
+            if is_dir {
+                // POSIX permits EEXIST as well as ENOTEMPTY for a non-empty directory.
+                fs::remove_dir(&local_path).map_err(|error| match error.kind() {
+                    ErrorKind::AlreadyExists => Error::DirectoryNotEmpty(path.clone()),
+                    _ => map_remove_error(error),
+                })
+            } else {
+                fs::remove_file(&local_path).map_err(map_remove_error)
+            }
+        })
+        .await
     }
 
     async fn remove_all(&self, path: &str) -> Result<()> {
         let local_path = self.resolve_path(path)?;
+        let path = path.to_string();
 
-        // Check if exists
-        if !local_path.exists() {
-            return Err(Error::NotFound(path.to_string()));
-        }
+        Self::run_metadata_io(move || {
+            // Check if exists
+            if !local_path.exists() {
+                return Err(Error::NotFound(path));
+            }
 
-        // Remove recursively
-        fs::remove_dir_all(&local_path)
-            .map_err(|e| Error::plugin(format!("failed to remove: {}", e)))?;
+            // Remove recursively
+            fs::remove_dir_all(&local_path)
+                .map_err(|e| Error::plugin(format!("failed to remove: {}", e)))?;
 
-        Ok(())
+            Ok(())
+        })
+        .await
     }
 
     /// Read bytes for path, offset and size; return legacy filesystem errors on failure.
     async fn read(&self, path: &str, offset: u64, size: u64) -> Result<Vec<u8>> {
         let local_path = self.resolve_path(path)?;
+        let path = path.to_string();
 
-        let data = if offset == 0 && size == 0 {
-            fs::read(&local_path)
-        } else {
-            Self::read_file_range(&local_path, offset, size)
-        };
+        Self::run_data_io(move || {
+            let data = if offset == 0 && size == 0 {
+                fs::read(&local_path)
+            } else {
+                Self::read_file_range(&local_path, offset, size)
+            };
 
-        data.map_err(|error| {
-            if matches!(
-                error.kind(),
-                ErrorKind::NotFound | ErrorKind::IsADirectory | ErrorKind::NotADirectory
-            ) {
-                return Self::map_error(path, error);
-            }
-            match fs::metadata(&local_path) {
-                Err(metadata_error) if metadata_error.kind() == ErrorKind::NotFound => {
-                    Error::NotFound(path.to_string())
+            data.map_err(|error| {
+                if matches!(
+                    error.kind(),
+                    ErrorKind::NotFound | ErrorKind::IsADirectory | ErrorKind::NotADirectory
+                ) {
+                    return Self::map_error(&path, error);
                 }
-                Ok(metadata) if metadata.is_dir() => {
-                    Error::plugin(format!("is a directory: {}", path))
+                match fs::metadata(&local_path) {
+                    Err(metadata_error) if metadata_error.kind() == ErrorKind::NotFound => {
+                        Error::NotFound(path.clone())
+                    }
+                    Ok(metadata) if metadata.is_dir() => {
+                        Error::plugin(format!("is a directory: {}", path))
+                    }
+                    _ => Self::map_error(&path, error),
                 }
-                _ => Self::map_error(path, error),
-            }
+            })
         })
+        .await
     }
 
     async fn write(&self, path: &str, data: &[u8], offset: u64, flags: WriteFlag) -> Result<u64> {
         let local_path = self.resolve_path(path)?;
+        let path = path.to_string();
+        let data = data.to_vec();
 
-        // Check if it's a directory
-        if local_path.exists() && local_path.is_dir() {
-            return Err(Error::plugin(format!("is a directory: {}", path)));
-        }
+        Self::run_data_io(move || write_local_file(&local_path, &path, &data, offset, flags)).await
+    }
 
-        // Check if parent directory exists
-        if let Some(parent) = local_path.parent() {
-            if !parent.exists() {
-                return Err(Error::NotFound(parent.to_string_lossy().to_string()));
-            }
-        }
+    async fn write_owned(
+        &self,
+        path: &str,
+        data: bytes::Bytes,
+        offset: u64,
+        flags: WriteFlag,
+    ) -> Result<u64> {
+        let local_path = self.resolve_path(path)?;
+        let path = path.to_string();
 
-        let mut options = fs::OpenOptions::new();
-        match flags {
-            WriteFlag::Create => {
-                options.write(true).create(true).truncate(true);
-            }
-            WriteFlag::CreateNew => {
-                options.write(true).create_new(true);
-            }
-            WriteFlag::Append => {
-                options.append(true);
-            }
-            WriteFlag::Truncate => {
-                options.write(true).truncate(true);
-            }
-            WriteFlag::None => {
-                options.write(true);
-            }
-        }
-        let mut file = options.open(&local_path).map_err(|e| {
-            if e.kind() == std::io::ErrorKind::NotFound {
-                Error::NotFound(path.to_string())
-            } else if e.kind() == std::io::ErrorKind::AlreadyExists {
-                Error::AlreadyExists(path.to_string())
-            } else {
-                Error::plugin(format!("failed to open file: {}", e))
-            }
-        })?;
-
-        use std::io::{Seek, SeekFrom, Write};
-        if matches!(flags, WriteFlag::None) && offset > 0 {
-            file.seek(SeekFrom::Start(offset))
-                .map_err(|e| Error::plugin(format!("failed to seek: {}", e)))?;
-        }
-        file.write_all(data)
-            .map_err(|e| Error::plugin(format!("failed to write: {}", e)))?;
-        Ok(data.len() as u64)
+        Self::run_data_io(move || write_local_file(&local_path, &path, &data, offset, flags)).await
     }
 
     /// Atomically replace a local file when its current content exactly matches `expected`.
@@ -1218,7 +1469,7 @@ impl FileSystem for LocalFileSystem {
         let local_path = self.resolve_path(path)?;
         let expected = expected.to_vec();
         let new_data = new_data.to_vec();
-        Self::run_blocking_fs(move || {
+        Self::run_metadata_io(move || {
             Self::compare_and_write_locked(local_path, expected, new_data)
         })
         .await
@@ -1228,7 +1479,7 @@ impl FileSystem for LocalFileSystem {
     async fn compare_and_remove(&self, path: &str, expected: &[u8]) -> Result<bool> {
         let local_path = self.resolve_path(path)?;
         let expected = expected.to_vec();
-        Self::run_blocking_fs(move || Self::compare_and_remove_locked(local_path, expected)).await
+        Self::run_metadata_io(move || Self::compare_and_remove_locked(local_path, expected)).await
     }
 
     /// List `path` entries with `offset`, `limit`, `sort_by`, and `sort_order`.
@@ -1246,20 +1497,7 @@ impl FileSystem for LocalFileSystem {
         let parallel_metadata = self.parallel_stat;
 
         let listing = Self::run_metadata_io(move || {
-            let entries = fs::read_dir(&local_path).map_err(|error| {
-                if error.kind() == ErrorKind::NotFound {
-                    return Error::NotFound(path);
-                }
-                if error.kind() == ErrorKind::NotADirectory {
-                    return Error::NotADirectory(path);
-                }
-                match fs::metadata(&local_path) {
-                    Ok(metadata) if !metadata.is_dir() => Error::NotADirectory(path),
-                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => Error::NotFound(path),
-                    _ => Error::plugin(format!("failed to read directory: {}", error)),
-                }
-            })?;
-            let entries: Vec<_> = entries.collect();
+            let entries = Self::open_dir_entries(&local_path, &path)?;
             if parallel_metadata && entries.len() > SERIAL_METADATA_THRESHOLD {
                 return Ok(DirectoryListing::Pending(entries));
             }
@@ -1279,12 +1517,31 @@ impl FileSystem for LocalFileSystem {
         let entries = match listing {
             DirectoryListing::Ready(files) => files,
             DirectoryListing::Pending(entries) => {
-                let window = entries.len().min(default_grep_concurrency());
-                futures::stream::iter(entries)
-                    .map(|entry| async move {
-                        let entry = entry
-                            .map_err(|e| Error::plugin(format!("failed to read entry: {}", e)))?;
-                        Self::run_metadata_io(move || Self::read_entry_info(entry)).await
+                let mut source = entries.into_iter();
+                let mut chunks: Vec<Vec<_>> = Vec::new();
+                loop {
+                    let chunk: Vec<_> = source.by_ref().take(METADATA_CHUNK_SIZE).collect();
+                    if chunk.is_empty() {
+                        break;
+                    }
+                    chunks.push(chunk);
+                }
+                let window = chunks.len().min(default_grep_concurrency());
+                futures::stream::iter(chunks)
+                    .map(|chunk| async move {
+                        Self::run_metadata_io(move || {
+                            let mut files = Vec::with_capacity(chunk.len());
+                            for entry in chunk {
+                                let entry = entry.map_err(|e| {
+                                    Error::plugin(format!("failed to read entry: {}", e))
+                                })?;
+                                if let Some(info) = Self::read_entry_info(entry)? {
+                                    files.push(info);
+                                }
+                            }
+                            Ok(files)
+                        })
+                        .await
                     })
                     .buffered(window)
                     .try_collect::<Vec<_>>().await?
@@ -1296,15 +1553,34 @@ impl FileSystem for LocalFileSystem {
         ))
     }
 
+    /// List internal directory entries without reading full metadata for regular files.
+    async fn read_internal_dir(&self, path: &str) -> Result<Vec<FileInfo>> {
+        let local_path = self.resolve_path(path)?;
+        let path = path.to_string();
+        Self::run_metadata_io(move || {
+            let entries = Self::open_dir_entries(&local_path, &path)?;
+            let mut files = Vec::with_capacity(entries.len());
+            for entry in entries {
+                let entry =
+                    entry.map_err(|e| Error::plugin(format!("failed to read entry: {}", e)))?;
+                if let Some(info) = Self::read_internal_entry_info(entry)? {
+                    files.push(info);
+                }
+            }
+            Ok(files)
+        })
+        .await
+    }
+
     async fn stat(&self, path: &str) -> Result<FileInfo> {
         let local_path = self.resolve_path(path)?;
         let path = path.to_string();
         // Task-local context is not inherited by spawn_blocking.
         let refresh = FsContextView::current().refresh();
 
-        Self::run_blocking_fs(move || {
+        Self::run_metadata_io(move || {
             // Get file metadata
-            let metadata = if refresh {
+            let metadata = if refresh && !cfg!(windows) {
                 // Inspect the read-only handle; it closes automatically on drop.
                 fs::File::open(&local_path).and_then(|file| file.metadata())
             } else {
@@ -1336,117 +1612,130 @@ impl FileSystem for LocalFileSystem {
     async fn rename(&self, old_path: &str, new_path: &str) -> Result<()> {
         let old_local = self.resolve_path(old_path)?;
         let new_local = self.resolve_path(new_path)?;
+        let old_path = old_path.to_string();
 
-        // Check if old path exists
-        if !old_local.exists() {
-            return Err(Error::NotFound(old_path.to_string()));
-        }
-
-        // Check if new path parent directory exists
-        if let Some(parent) = new_local.parent() {
-            if !parent.exists() {
-                return Err(Error::NotFound(parent.to_string_lossy().to_string()));
+        Self::run_metadata_io(move || {
+            // Check if old path exists
+            if !old_local.exists() {
+                return Err(Error::NotFound(old_path));
             }
-        }
 
-        // Rename/move
-        fs::rename(&old_local, &new_local)
-            .map_err(|e| Error::plugin(format!("failed to rename: {}", e)))?;
+            // Check if new path parent directory exists
+            if let Some(parent) = new_local.parent() {
+                if !parent.exists() {
+                    return Err(Error::NotFound(parent.to_string_lossy().to_string()));
+                }
+            }
 
-        Ok(())
+            // Rename/move
+            fs::rename(&old_local, &new_local)
+                .map_err(|e| Error::plugin(format!("failed to rename: {}", e)))?;
+
+            Ok(())
+        })
+        .await
     }
 
     async fn replace(&self, src_path: &str, dst_path: &str) -> Result<()> {
         let src_local = self.resolve_path(src_path)?;
         let dst_local = self.resolve_path(dst_path)?;
+        let src_path = src_path.to_string();
+        let dst_path = dst_path.to_string();
 
-        if !src_local.exists() {
-            return Err(Error::NotFound(src_path.to_string()));
-        }
-
-        if src_local.is_dir() {
-            return Err(Error::invalid_operation(
-                "replace only supports files in localfs",
-            ));
-        }
-
-        if dst_local.is_dir() {
-            return Err(Error::IsADirectory(dst_path.to_string()));
-        }
-
-        if let Some(parent) = dst_local.parent() {
-            if !parent.exists() {
-                return Err(Error::NotFound(parent.to_string_lossy().to_string()));
-            }
-        }
-
-        // Keep replace semantics explicit instead of inheriting rename behavior:
-        // encrypted publish needs an overwrite-on-destination move.
-        #[cfg(windows)]
-        {
-            use std::ffi::OsStr;
-            use std::io;
-            use std::os::windows::ffi::OsStrExt;
-
-            type BOOL = i32;
-            type DWORD = u32;
-            type LPCWSTR = *const u16;
-
-            const MOVEFILE_REPLACE_EXISTING: DWORD = 0x1;
-            const MOVEFILE_WRITE_THROUGH: DWORD = 0x8;
-
-            unsafe extern "system" {
-                fn MoveFileExW(
-                    lpExistingFileName: LPCWSTR,
-                    lpNewFileName: LPCWSTR,
-                    dwFlags: DWORD,
-                ) -> BOOL;
+        Self::run_metadata_io(move || {
+            if !src_local.exists() {
+                return Err(Error::NotFound(src_path));
             }
 
-            let src_wide: Vec<u16> = OsStr::new(src_local.as_os_str())
-                .encode_wide()
-                .chain(std::iter::once(0))
-                .collect();
-            let dst_wide: Vec<u16> = OsStr::new(dst_local.as_os_str())
-                .encode_wide()
-                .chain(std::iter::once(0))
-                .collect();
-
-            let replaced = unsafe {
-                MoveFileExW(
-                    src_wide.as_ptr(),
-                    dst_wide.as_ptr(),
-                    MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
-                )
-            };
-            if replaced == 0 {
-                return Err(Error::plugin(format!(
-                    "failed to replace: {}",
-                    io::Error::last_os_error()
-                )));
+            if src_local.is_dir() {
+                return Err(Error::invalid_operation(
+                    "replace only supports files in localfs",
+                ));
             }
-        }
 
-        #[cfg(not(windows))]
-        {
-            fs::rename(&src_local, &dst_local)
-                .map_err(|e| Error::plugin(format!("failed to replace: {}", e)))?;
-        }
+            if dst_local.is_dir() {
+                return Err(Error::IsADirectory(dst_path));
+            }
 
-        Ok(())
+            if let Some(parent) = dst_local.parent() {
+                if !parent.exists() {
+                    return Err(Error::NotFound(parent.to_string_lossy().to_string()));
+                }
+            }
+
+            // Keep replace semantics explicit instead of inheriting rename behavior:
+            // encrypted publish needs an overwrite-on-destination move.
+            #[cfg(windows)]
+            {
+                use std::ffi::OsStr;
+                use std::io;
+                use std::os::windows::ffi::OsStrExt;
+
+                type BOOL = i32;
+                type DWORD = u32;
+                type LPCWSTR = *const u16;
+
+                const MOVEFILE_REPLACE_EXISTING: DWORD = 0x1;
+                const MOVEFILE_WRITE_THROUGH: DWORD = 0x8;
+
+                unsafe extern "system" {
+                    fn MoveFileExW(
+                        lpExistingFileName: LPCWSTR,
+                        lpNewFileName: LPCWSTR,
+                        dwFlags: DWORD,
+                    ) -> BOOL;
+                }
+
+                let src_wide: Vec<u16> = OsStr::new(src_local.as_os_str())
+                    .encode_wide()
+                    .chain(std::iter::once(0))
+                    .collect();
+                let dst_wide: Vec<u16> = OsStr::new(dst_local.as_os_str())
+                    .encode_wide()
+                    .chain(std::iter::once(0))
+                    .collect();
+
+                let replaced = unsafe {
+                    MoveFileExW(
+                        src_wide.as_ptr(),
+                        dst_wide.as_ptr(),
+                        MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
+                    )
+                };
+                if replaced == 0 {
+                    return Err(Error::plugin(format!(
+                        "failed to replace: {}",
+                        io::Error::last_os_error()
+                    )));
+                }
+            }
+
+            #[cfg(not(windows))]
+            {
+                fs::rename(&src_local, &dst_local)
+                    .map_err(|e| Error::plugin(format!("failed to replace: {}", e)))?;
+            }
+
+            Ok(())
+        })
+        .await
     }
 
     async fn chmod(&self, path: &str, _mode: u32) -> Result<()> {
         let local_path = self.resolve_path(path)?;
+        let path = path.to_string();
 
-        // Check if exists
-        if !local_path.exists() {
-            return Err(Error::NotFound(path.to_string()));
-        }
+        Self::run_metadata_io(move || {
+            // Check if exists
+            if !local_path.exists() {
+                return Err(Error::NotFound(path));
+            }
 
-        // Note: chmod is not fully implemented on all platforms
-        // For now, just return success
-        Ok(())
+            // Note: chmod is not fully implemented on all platforms
+            // For now, just return success
+            Ok(())
+        })
+        .await
     }
 
     async fn ensure_parent_dirs(&self, path: &str, _mode: u32) -> Result<()> {
@@ -1454,10 +1743,14 @@ impl FileSystem for LocalFileSystem {
 
         // Get parent directory
         if let Some(parent) = local_path.parent() {
+            let parent = parent.to_path_buf();
             // Create all parent directories if they don't exist
-            tokio::fs::create_dir_all(parent).await.map_err(|e| {
-                Error::plugin(format!("failed to create parent directories: {}", e))
-            })?;
+            Self::run_metadata_io(move || {
+                fs::create_dir_all(&parent).map_err(|e| {
+                    Error::plugin(format!("failed to create parent directories: {}", e))
+                })
+            })
+            .await?;
         }
 
         Ok(())
@@ -1474,9 +1767,16 @@ impl FileSystem for LocalFileSystem {
             return Ok(GrepResult::new());
         }
 
-        if !self.resolve_path(path)?.exists() {
-            return Err(Error::NotFound(path.to_string()));
-        }
+        let local_path = self.resolve_path(path)?;
+        let candidate_scan = is_candidate_scan();
+        let matcher = if candidate_scan {
+            Some(match candidate_matcher(pattern, options.case_insensitive) {
+                Some(matcher) => matcher,
+                None => Self::grep_line_matcher(pattern, options.case_insensitive)?,
+            })
+        } else {
+            None
+        };
         let pattern_owned = pattern.to_string();
         let path_owned = path.to_string();
         let base_path = self.base_path.clone();
@@ -1488,11 +1788,16 @@ impl FileSystem for LocalFileSystem {
         let before_context = options.before_context;
         let after_context = options.after_context;
         let max_threads = options.max_threads;
+        let callbacks = options.content_callbacks.to_vec();
         let files_with_matches = options.files_with_matches;
 
         // Directory walking and file reads are blocking I/O.
-        let parallel_grep = self.parallel_grep;
-        Self::run_blocking_fs(move || {
+        let parallel_grep = self.parallel_grep_enabled();
+        let respect_ignore_files = self.grep_respect_ignore_files;
+        Self::run_data_io(move || {
+            if !candidate_scan && !local_path.exists() {
+                return Err(Error::NotFound(path_owned.clone()));
+            }
             let options = GrepOptions {
                 recursive,
                 case_insensitive,
@@ -1503,14 +1808,32 @@ impl FileSystem for LocalFileSystem {
                 node_limit,
                 level_limit,
                 max_threads,
+                content_callbacks: &callbacks,
             };
-            LocalFileSystem::grep_via_libs(
-                base_path.as_path(),
-                &path_owned,
-                &pattern_owned,
-                options,
-                parallel_grep,
-            )
+            CANDIDATE_SCAN.sync_scope(candidate_scan, || {
+                if let Some(matcher) = matcher {
+                    let matches = Self::grep_candidate_path(
+                        &mut None,
+                        &matcher,
+                        &local_path,
+                        &path_owned,
+                        options,
+                        node_limit.unwrap_or(usize::MAX),
+                    )?;
+                    return Ok(GrepResult {
+                        count: matches.len(),
+                        matches,
+                    });
+                }
+                LocalFileSystem::grep_via_libs(
+                    base_path.as_path(),
+                    &path_owned,
+                    &pattern_owned,
+                    options,
+                    parallel_grep,
+                    respect_ignore_files,
+                )
+            })
         })
         .await
     }
@@ -1545,7 +1868,7 @@ impl FileSystem for LocalFileSystem {
         let path_owned = path.to_string();
         let pattern_owned = pattern.to_string();
 
-        Self::run_blocking_fs(move || {
+        Self::run_data_io(move || {
             LocalFileSystem::glob_via_walk(
                 base_path.as_path(),
                 &path_owned,
@@ -1676,6 +1999,30 @@ mod tests {
         }
     }
 
+    #[tokio::test]
+    async fn test_stat_refresh_supports_directories_and_files() {
+        use crate::core::context::{FsContextInner, FS_CTX};
+
+        let (dir, fs) = localfs();
+        for refresh in [false, true] {
+            write_file(dir.path(), "directory/file", "content");
+            let ctx = Arc::new(FsContextInner::new("tenant").with_refresh(refresh));
+            FS_CTX
+                .scope(ctx, async {
+                    assert!(fs.stat("/directory").await.unwrap().is_dir);
+                    let file = fs.stat("/directory/file").await.unwrap();
+                    assert!(!file.is_dir);
+                    assert_eq!(file.size, 7);
+                    std::fs::remove_file(dir.path().join("directory/file")).unwrap();
+                    assert!(matches!(
+                        fs.stat("/directory/file").await,
+                        Err(Error::NotFound(_))
+                    ));
+                })
+                .await;
+        }
+    }
+
     #[cfg(unix)]
     #[tokio::test]
     async fn test_stat_refresh_open_failure_preserves_stat_error_mapping() {
@@ -1797,6 +2144,41 @@ mod tests {
             assert_eq!(fs.stat(&format!("/{name}")).await.unwrap().is_dir, is_dir);
             assert_eq!(entries.iter().find(|entry| entry.name == name).unwrap().is_dir, is_dir);
         }
+    }
+
+    #[tokio::test]
+    async fn test_read_internal_dir_uses_entry_types_without_losing_symlink_semantics() {
+        let (dir, fs) = localfs();
+        std::fs::create_dir(dir.path().join("subdir")).unwrap();
+        write_file(dir.path(), "file", "content");
+        write_file(dir.path(), ".hidden", "content");
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink("subdir", dir.path().join("dir-link")).unwrap();
+            std::os::unix::fs::symlink("file", dir.path().join("file-link")).unwrap();
+            std::os::unix::fs::symlink("missing", dir.path().join("broken-link")).unwrap();
+        }
+        let entries = fs.read_internal_dir("/").await.unwrap();
+        let by_name: HashMap<_, _> = entries.into_iter().map(|entry| (entry.name.clone(), entry)).collect();
+        assert!(by_name["subdir"].is_dir);
+        assert!(!by_name["file"].is_dir);
+        assert!(by_name.contains_key(".hidden"));
+        assert_eq!(by_name["subdir"].size, 0);
+        assert_eq!(by_name["file"].size, 0);
+        #[cfg(unix)]
+        {
+            assert!(by_name["dir-link"].is_dir);
+            assert!(!by_name["file-link"].is_dir);
+            assert!(!by_name.contains_key("broken-link"));
+        }
+        assert!(matches!(
+            fs.read_internal_dir("/missing").await,
+            Err(Error::NotFound(path)) if path == "/missing"
+        ));
+        assert!(matches!(
+            fs.read_internal_dir("/file").await,
+            Err(Error::NotADirectory(path)) if path == "/file"
+        ));
     }
 
     #[tokio::test]
@@ -1970,6 +2352,68 @@ mod tests {
 
         assert_eq!(result.count, 1);
         assert_eq!(result.matches[0].file, "a.txt");
+    }
+
+    #[tokio::test]
+    async fn test_localfs_grep_ignore_switch_preserves_other_filters() {
+        let dir = TempDir::new().unwrap();
+        for (name, content) in [
+            (".ignore", "ignored.txt\n"),
+            (".gitignore", "gitignored.txt\n"),
+            (".git/info/exclude", "gitexcluded.txt\n"),
+            ("sub/.gitignore", "child.txt\n"),
+            ("a.txt", "hit\n"),
+            ("ignored.txt", "hit\n"),
+            ("gitignored.txt", "hit\n"),
+            ("gitexcluded.txt", "hit\n"),
+            ("sub/child.txt", "hit\n"),
+            ("sub/visible.txt", "hit\n"),
+            (".hidden/secret.txt", "hit\n"),
+            ("omit/skip.txt", "hit\n"),
+            ("deep/nested/too_deep.txt", "hit\n"),
+        ] {
+            write_file(dir.path(), name, content);
+        }
+
+        for parallel in [false, true] {
+            for respect_ignore_files in [false, true] {
+                let fs = LocalFileSystem::new(dir.path().to_str().unwrap())
+                    .unwrap()
+                    .with_parallel_grep(parallel)
+                    .with_grep_respect_ignore_files(respect_ignore_files);
+                let result = fs
+                    .grep(
+                        "/",
+                        "hit",
+                        GrepOptions {
+                            recursive: true,
+                            level_limit: Some(2),
+                            exclude_path: Some("/omit"),
+                            ..Default::default()
+                        },
+                    )
+                    .await
+                    .unwrap();
+                let mut files: Vec<_> = result.matches.into_iter().map(|m| m.file).collect();
+                files.sort();
+                let expected = if respect_ignore_files {
+                    vec!["a.txt", "sub/visible.txt"]
+                } else {
+                    vec![
+                        "a.txt",
+                        "gitexcluded.txt",
+                        "gitignored.txt",
+                        "ignored.txt",
+                        "sub/child.txt",
+                        "sub/visible.txt",
+                    ]
+                };
+                assert_eq!(
+                    files, expected,
+                    "parallel={parallel} respect={respect_ignore_files}"
+                );
+            }
+        }
     }
 
     #[tokio::test]
@@ -2232,6 +2676,92 @@ mod tests {
         assert!(result.matches.is_empty());
     }
 
+    /// Verify LocalFS callbacks scan hidden, binary, ignored and symlinked files but skip internals.
+    #[tokio::test]
+    async fn test_localfs_grep_callbacks_transform_and_propagate_errors() {
+        use crate::core::types::GrepContentCallback;
+        let (dir, fs) = localfs();
+        for (path, content) in [
+            ("sub/visible.txt", "alpha\n"), ("sub/.hidden.txt", "alpha\n"),
+            ("sub/.gitignore", "ignored.txt\n"), ("sub/ignored.txt", "alpha\n"),
+            ("sub/backend_meta.json", "alpha\n"), ("sub/.path.ovlock", "alpha\n"),
+            ("sub/bad.txt", "BROKEN\n"),
+        ] {
+            write_file(dir.path(), path, content);
+        }
+        std::fs::write(dir.path().join("sub/bin.dat"), b"alpha\0tail\n").unwrap();
+        #[cfg(unix)]
+        {
+            write_file(dir.path(), "linked/target.txt", "alpha\n");
+            std::os::unix::fs::symlink("../linked", dir.path().join("sub/link")).unwrap();
+        }
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let seen_cb = Arc::clone(&seen);
+        let upper: GrepContentCallback = Arc::new(move |path, data| {
+            seen_cb.lock().unwrap().push(path.to_string());
+            Ok(String::from_utf8_lossy(&data).to_uppercase().into_bytes())
+        });
+        let callbacks = [upper];
+        let opts = GrepOptions { recursive: true, content_callbacks: &callbacks, ..Default::default() };
+        let out = fs.grep("/sub", "ALPHA", opts).await.unwrap();
+        let mut files: Vec<String> = out.matches.iter().map(|m| m.file.clone()).collect();
+        files.sort();
+        #[cfg(unix)]
+        let expected = vec![".hidden.txt", "bin.dat", "ignored.txt", "link/target.txt", "visible.txt"];
+        #[cfg(not(unix))]
+        let expected = vec![".hidden.txt", "bin.dat", "ignored.txt", "visible.txt"];
+        assert_eq!(files, expected);
+        let seen_paths = seen.lock().unwrap();
+        for path in ["/sub/visible.txt", "/sub/.hidden.txt", "/sub/ignored.txt", "/sub/bin.dat"] {
+            assert!(seen_paths.iter().any(|p| p == path), "missing callback path {path}");
+        }
+        assert!(!seen_paths.iter().any(|p| p.contains("backend_meta") || p.contains(".path.ovlock")));
+        drop(seen_paths);
+        seen.lock().unwrap().clear();
+        let single = fs.grep("/sub/visible.txt", "ALPHA", opts).await.unwrap();
+        assert_eq!(single.matches[0].file, ".");
+        assert_eq!(*seen.lock().unwrap(), vec!["/sub/visible.txt".to_string()]);
+        let fail: GrepContentCallback = Arc::new(|path, data| {
+            if path == "/sub/bad.txt" { Err(Error::invalid_operation("callback stop")) } else { Ok(data) }
+        });
+        let after: GrepContentCallback =
+            Arc::new(|path, data| { assert_ne!(path, "/sub/bad.txt", "callback after failure must not run"); Ok(data) });
+        let failing = [fail, after];
+        let opts = GrepOptions { recursive: true, content_callbacks: &failing, ..Default::default() };
+        let err = fs.grep("/sub", "BROKEN", opts).await.unwrap_err();
+        assert!(err.to_string().contains("callback stop"));
+    }
+
+    /// Verify parallel callback grep matches sequential output and propagates callback failures.
+    #[tokio::test]
+    async fn test_localfs_parallel_grep_callbacks_match_sequential_and_propagate_errors() {
+        use crate::core::types::GrepContentCallback;
+        let dir = TempDir::new().unwrap();
+        for i in 0..12 { write_file(dir.path(), &format!("sub/f{i:02}.txt"), "cipher-alpha\n"); }
+        write_file(dir.path(), "sub/.hidden.txt", "cipher-alpha\n");
+        let decode: GrepContentCallback = Arc::new(|_, data| {
+            Ok(String::from_utf8_lossy(&data).replace("cipher", "PLAINTEXT").into_bytes())
+        });
+        let callbacks = [decode];
+        let opts = GrepOptions { recursive: true, content_callbacks: &callbacks, ..Default::default() };
+        let sequential = LocalFileSystem::new(dir.path().to_str().unwrap()).unwrap();
+        let parallel = LocalFileSystem::new(dir.path().to_str().unwrap()).unwrap().with_parallel_grep(true);
+        let seq = sequential.grep("/sub", "PLAINTEXT", opts).await.unwrap();
+        let par = parallel.grep("/sub", "PLAINTEXT", opts).await.unwrap();
+        assert_eq!(seq.count, 13);
+        let mut seq_json: Vec<String> = seq.matches.iter().map(|m| serde_json::to_string(m).unwrap()).collect();
+        let mut par_json: Vec<String> = par.matches.iter().map(|m| serde_json::to_string(m).unwrap()).collect();
+        seq_json.sort(); par_json.sort();
+        assert_eq!(seq_json, par_json);
+        let fail: GrepContentCallback = Arc::new(|path, data| {
+            if path.ends_with("f00.txt") { Err(Error::invalid_operation("callback stop")) } else { Ok(data) }
+        });
+        let failing = [fail];
+        let opts = GrepOptions { recursive: true, content_callbacks: &failing, ..Default::default() };
+        let err = parallel.grep("/sub", "PLAINTEXT", opts).await.unwrap_err();
+        assert!(err.to_string().contains("callback stop"));
+    }
+
     #[tokio::test]
     async fn test_localfs_grep_exclude_path_applies_before_node_limit() {
         let (dir, fs) = localfs();
@@ -2255,6 +2785,85 @@ mod tests {
         assert_eq!(out.count, 1);
         assert_eq!(out.matches.len(), 1);
         assert_eq!(out.matches[0].file, "ok/y.txt");
+    }
+
+    /// Verify scoped local grep executes callbacks on the calling thread.
+    #[test]
+    fn test_localfs_scoped_grep_runs_on_calling_thread() {
+        use crate::core::types::GrepContentCallback;
+
+        let (dir, _) = localfs();
+        write_file(dir.path(), "visible.txt", "hit\n");
+        let caller = std::thread::current().id();
+        let callback: GrepContentCallback = Arc::new(move |_, bytes| {
+            if std::thread::current().id() != caller {
+                return Err(Error::invalid_operation("local grep spawned a worker"));
+            }
+            Ok(bytes)
+        });
+        let options = GrepOptions {
+            level_limit: Some(1),
+            content_callbacks: &[callback],
+            ..Default::default()
+        };
+        let result =
+            LocalFileSystem::grep_via_libs(dir.path(), "/", "hit", options, false, true).unwrap();
+        assert_eq!(result.count, 1);
+    }
+
+    /// Verify both walkers skip pruned subtrees, and NAS also avoids opening their roots.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn test_localfs_grep_prunes_directory_subtrees() {
+        use crate::core::types::GrepContentCallback;
+        use std::time::{Duration, UNIX_EPOCH};
+
+        let (dir, fs) = localfs();
+        write_file(dir.path(), "ok/visible.txt", "hit\n");
+        write_file(dir.path(), "ok/deep/nested/beyond.txt", "hit\n");
+        write_file(dir.path(), "excluded/nested/hidden.txt", "hit\n");
+        let parallel = LocalFileSystem::new(dir.path().to_str().unwrap())
+            .unwrap()
+            .with_parallel_grep(true);
+        let callback: GrepContentCallback = Arc::new(|_, bytes| Ok(bytes));
+        let callbacks = [callback];
+        let old = UNIX_EPOCH + Duration::from_secs(946_684_800);
+        let times = fs::FileTimes::new().set_accessed(old);
+        let mut opened = Vec::new();
+        let boundaries = ["ok/deep", "excluded"];
+        let descendants = ["ok/deep/nested", "excluded/nested"];
+        for (mode, fs, prune_before_open) in [
+            ("local", fs, false),
+            ("local_to_nas", parallel, true),
+        ] {
+            for content_callbacks in [&[][..], callbacks.as_slice()] {
+                for path in ["ok"].into_iter().chain(boundaries).chain(descendants) {
+                    fs::File::open(dir.path().join(path)).unwrap().set_times(times).unwrap();
+                }
+                let options = GrepOptions {
+                    recursive: true,
+                    level_limit: Some(2),
+                    exclude_path: Some("/excluded"),
+                    content_callbacks,
+                    ..Default::default()
+                };
+                let result = fs.grep("/", "hit", options).await.unwrap();
+                assert_eq!(result.count, 1, "{mode}");
+                assert_eq!(result.matches[0].file, "ok/visible.txt", "{mode}");
+                // The allowed directory confirms whether this filesystem tracks access times.
+                if fs::metadata(dir.path().join("ok")).unwrap().accessed().unwrap() > old {
+                    for path in descendants
+                        .into_iter()
+                        .chain(boundaries.into_iter().filter(|_| prune_before_open))
+                    {
+                        if fs::metadata(dir.path().join(path)).unwrap().accessed().unwrap() != old {
+                            opened.push((mode, !content_callbacks.is_empty(), path));
+                        }
+                    }
+                }
+            }
+        }
+        assert!(opened.is_empty(), "opened out-of-scope directories: {opened:?}");
     }
 
     #[tokio::test]
@@ -2282,6 +2891,114 @@ mod tests {
         assert_eq!(out.count, 1);
         assert_eq!(out.matches.len(), 1);
         assert_eq!(out.matches[0].file, "ok/y.txt");
+    }
+
+    #[tokio::test]
+    async fn test_localfs_grep_sizes_with_sparse_matches() {
+        let dir = TempDir::new().unwrap();
+        let first = "before\nhit first\nhit second\nafter\n";
+        let second = "hit third\n";
+        write_file(dir.path(), "iops_first.txt", first);
+        write_file(dir.path(), "sub/iops_second.txt", second);
+        for i in 0..64 {
+            write_file(dir.path(), &format!("iops_quiet_{i:02}.txt"), "no match\n");
+        }
+
+        for parallel in [false, true] {
+            let fs = LocalFileSystem::new(dir.path().to_str().unwrap())
+                .unwrap()
+                .with_parallel_grep(parallel);
+            let result = fs
+                .grep(
+                    "/",
+                    "hit",
+                    GrepOptions {
+                        recursive: true,
+                        before_context: 1,
+                        after_context: 1,
+                        ..Default::default()
+                    },
+                )
+                .await
+                .unwrap();
+
+            assert_eq!(result.count, 3);
+            assert_eq!(result.matches.len(), 3);
+            for matched in &result.matches {
+                let expected_size = match matched.file.as_str() {
+                    "iops_first.txt" => first.len(),
+                    "sub/iops_second.txt" => second.len(),
+                    file => panic!("unexpected matched file: {file}"),
+                };
+                assert_eq!(matched.size, expected_size as u64);
+            }
+            let first_match = result
+                .matches
+                .iter()
+                .find(|matched| matched.file == "iops_first.txt" && matched.line == 2)
+                .unwrap();
+            assert_eq!(
+                first_match.before_context.as_ref().unwrap()[0].content,
+                "before"
+            );
+            assert_eq!(
+                first_match.after_context.as_ref().unwrap()[0].content,
+                "hit second"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn test_localfs_grep_size_after_early_stop() {
+        let dir = TempDir::new().unwrap();
+        let content = format!(
+            "before\nhit first\nafter\n{}",
+            "unsearched tail\n".repeat(8192)
+        );
+        write_file(dir.path(), "iops_large.txt", &content);
+
+        for parallel in [false, true] {
+            let fs = LocalFileSystem::new(dir.path().to_str().unwrap())
+                .unwrap()
+                .with_parallel_grep(parallel);
+            for scope in ["/", "/iops_large.txt"] {
+                for files_with_matches in [false, true] {
+                    let result = fs
+                        .grep(
+                            scope,
+                            "hit",
+                            GrepOptions {
+                                recursive: true,
+                                node_limit: Some(1),
+                                files_with_matches,
+                                before_context: 1,
+                                after_context: 1,
+                                ..Default::default()
+                            },
+                        )
+                        .await
+                        .unwrap();
+
+                    assert_eq!(result.count, 1);
+                    assert_eq!(result.matches.len(), 1);
+                    assert_eq!(result.matches[0].size, content.len() as u64);
+                    assert_eq!(result.matches[0].line, 2);
+                    if files_with_matches {
+                        assert!(result.matches[0].before_context.is_none());
+                        assert!(result.matches[0].after_context.is_none());
+                    } else {
+                        assert_eq!(
+                            result.matches[0].before_context.as_ref().unwrap()[0].content,
+                            "before"
+                        );
+                        assert_eq!(
+                            result.matches[0].after_context.as_ref().unwrap()[0].content,
+                            "after"
+                        );
+                    }
+                }
+            }
+        }
     }
 
     #[tokio::test]
@@ -2508,6 +3225,60 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn test_localfs_mount_grep_ignore_config_and_validation() {
+        let dir = TempDir::new().unwrap();
+        write_file(dir.path(), ".gitignore", "a.txt\n");
+        write_file(dir.path(), "a.txt", "hit\n");
+        for respect in [None, Some(true), Some(false)] {
+            let mut params = HashMap::from([
+                (
+                    "local_dir".to_string(),
+                    ConfigValue::String(dir.path().to_string_lossy().into_owned()),
+                ),
+                ("parallel_grep".to_string(), ConfigValue::Bool(true)),
+            ]);
+            if let Some(value) = respect {
+                params.insert(
+                    "grep_respect_ignore_files".to_string(),
+                    ConfigValue::Bool(value),
+                );
+            }
+            let config = PluginConfig::single_backend("localfs", "/local", params);
+            let fs = MountableFS::new();
+            fs.register_plugin(LocalFSPlugin::new()).await;
+            fs.mount(config).await.unwrap();
+            let out = fs
+                .grep(
+                    "/local",
+                    "hit",
+                    GrepOptions {
+                        recursive: true,
+                        ..Default::default()
+                    },
+                )
+                .await
+                .unwrap();
+            assert_eq!(out.count, usize::from(respect == Some(false)));
+        }
+
+        let invalid = PluginConfig::single_backend(
+            "localfs",
+            "/local",
+            HashMap::from([
+                (
+                    "local_dir".to_string(),
+                    ConfigValue::String(dir.path().to_string_lossy().into_owned()),
+                ),
+                (
+                    "grep_respect_ignore_files".to_string(),
+                    ConfigValue::String("false".to_string()),
+                ),
+            ]),
+        );
+        assert!(LocalFSPlugin::new().validate(&invalid).await.is_err());
+    }
+
+    #[tokio::test]
     async fn test_localfs_glob_paginates_with_local_cursor_tokens() {
         let (dir, fs) = localfs();
         write_file(dir.path(), "a.md", "");
@@ -2705,6 +3476,12 @@ impl LocalFSPlugin {
                     "false",
                     "Read directory entry metadata in parallel for NAS-backed mounts",
                 ),
+                ConfigParameter::optional(
+                    "grep_respect_ignore_files",
+                    "bool",
+                    "true",
+                    "Read .ignore and Git ignore rules during ordinary grep. Disable for managed NAS data to avoid per-directory metadata probes",
+                ),
             ],
         }
     }
@@ -2747,6 +3524,7 @@ CONFIGURATION:
     local_dir = "/mnt/nas/openviking"
     parallel_grep = true
     parallel_stat = true
+    grep_respect_ignore_files = false
 
   Multiple local mounts:
   [plugins.localfs_home]
@@ -2810,8 +3588,12 @@ VERSION: 1.0.0
             )));
         }
 
-        // Validate parallel options when present.
-        for name in ["parallel_grep", "parallel_stat"] {
+        // Validate boolean options when present.
+        for name in [
+            "parallel_grep",
+            "parallel_stat",
+            "grep_respect_ignore_files",
+        ] {
             if let Some(value) = config.params.get(name) {
                 if !matches!(value, ConfigValue::Bool(_)) {
                     return Err(Error::config(format!("invalid {name}: expected bool")));
@@ -2850,6 +3632,13 @@ VERSION: 1.0.0
 
         let fs = LocalFileSystem::new(local_dir)?
             .with_parallel_grep(parallel_grep)
+            .with_grep_respect_ignore_files(
+                config
+                    .params
+                    .get("grep_respect_ignore_files")
+                    .and_then(ConfigValue::as_bool)
+                    .unwrap_or(true),
+            )
             .with_parallel_stat(parallel_stat);
         Ok(Box::new(fs))
     }

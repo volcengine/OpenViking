@@ -35,6 +35,12 @@ export function consoleTransport(): typeof fetch {
       name: 'notes.md',
       isDir: false,
     };
+    if (path === '/api/v1/content/overview') {
+      return Response.json({
+        status: 'ok',
+        result: '- [Notes](./notes.md)\n- [Resources](viking://resources)',
+      });
+    }
     const compileName =
       path === '/api/v1/compile/create' && typeof init?.body === 'string'
         ? (JSON.parse(init.body) as { compile_name: string }).compile_name
@@ -150,12 +156,10 @@ export function consoleTransport(): typeof fetch {
     const result =
       writeResult ??
       (path === '/api/v1/fs/stat'
-        ? { uri, isDir: true }
+        ? { uri, isDir: uri !== resource.uri }
         : path.endsWith('/ls') || path.endsWith('/tree')
           ? menuEntries
-          : ['/read', '/abstract', '/overview'].some((suffix) =>
-                path.endsWith(suffix),
-              )
+          : ['/read', '/abstract'].some((suffix) => path.endsWith(suffix))
             ? demoNotes
             : path.endsWith('/find') || path.endsWith('/search')
               ? {

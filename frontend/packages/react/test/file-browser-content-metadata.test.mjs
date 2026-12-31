@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { act } from 'react';
-import { markWikiBodyEnd } from '@openviking/react/modules/file-browser/wiki-metadata';
+const { markWikiBodyEnd } = await import(
+  process.env.OV_UI_TEST_HOOKS + '/wiki-codec.js'
+);
 import { metadataFixture } from './helpers/content-metadata-fixture.mjs';
 import { deferred, ok, settle } from './helpers/module-dom.mjs';
 

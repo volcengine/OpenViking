@@ -1,3 +1,4 @@
+import type { ExperienceDataSource } from '@openviking/react/modules/file-browser';
 import { Button } from '@arco-design/web-react';
 import { DEMO_EXPERIENCE, DEMO_WIKI } from '#dashboard-demo-data';
 
@@ -5,10 +6,7 @@ import { useLang } from '@rspress/core/runtime';
 import { useRef, useState } from 'react';
 import { OpenVikingProvider } from '@openviking/react/client';
 import { FileBrowser } from '@openviking/react/modules/file-browser';
-import type {
-  FileBrowserExperienceDataSource,
-  FileBrowserHandle,
-} from '@openviking/react/modules/file-browser';
+import type { FileBrowserHandle } from '@openviking/react/modules/file-browser';
 import { usePreviewControls } from '#file-browser-preview-controls';
 import {
   DEMO_WIKI_FILE,
@@ -18,7 +16,7 @@ import {
 import { DEMO_PREVIEW_VIDEO } from '#file-browser-native-demo';
 import '@openviking/react/modules/file-browser/style.css';
 
-const demoMetrics: FileBrowserExperienceDataSource = {
+const demoMetrics: ExperienceDataSource = {
   effect: ({ startDate }) =>
     Promise.resolve(
       startDate
@@ -53,7 +51,7 @@ export default function FileBrowserBasic() {
       lang={componentLocale}
       style={{
         display: 'grid',
-        gridTemplateRows: '720px auto',
+        gridTemplateRows: '800px auto',
         gap: 8,
       }}
     >
@@ -64,36 +62,34 @@ export default function FileBrowserBasic() {
       >
         <FileBrowser
           ref={browserRef}
-          locale={componentLocale}
-          uri={uri ?? ''}
-          onUriChange={setUri}
-          defaultExpandedUri={MEMORIES}
+          uri={uri}
+          onNavigate={(intent) => {
+            if (intent.kind === 'row' || intent.kind === 'resource')
+              setUri(intent.uri);
+          }}
+          defaultExpansion={MEMORIES}
           agentConnect={{ apiKey: 'demo-api-key' }}
           onImportResources={() => setImported(true)}
           experienceDataSource={customExperience ? demoMetrics : undefined}
-          experienceDashboardSlots={
-            customExperience
-              ? {
-                  sections: {
-                    effect: (_context, content) => (
-                      <div>
-                        <p>
-                          {componentLocale === 'zh-CN'
-                            ? '宿主模拟统计'
-                            : 'Simulated host metrics'}
-                        </p>
-                        {content}
-                      </div>
-                    ),
-                  },
-                }
-              : undefined
-          }
-          previewSlots={preview.previewSlots}
           previewActions={preview.previewActions}
-          renderImportResources={(trigger) => (
-            <span data-file-browser-import-trigger>{trigger}</span>
-          )}
+          slots={{
+            dashboard: ({ dashboard, children }) =>
+              customExperience && dashboard.kind === 'experience' ? (
+                <div>
+                  <p>
+                    {componentLocale === 'zh-CN'
+                      ? '宿主模拟统计'
+                      : 'Simulated host metrics'}
+                  </p>
+                  {children}
+                </div>
+              ) : (
+                children
+              ),
+            importResources: ({ trigger }) => (
+              <span data-file-browser-import-trigger>{trigger}</span>
+            ),
+          }}
         />
       </OpenVikingProvider>
       <div className="ov-demo-controls">

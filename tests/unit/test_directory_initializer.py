@@ -5,6 +5,7 @@ from unittest.mock import AsyncMock, call
 import pytest
 
 from openviking.core.directories import PRESET_DIRECTORIES, DirectoryInitializer
+from openviking.core.global_policy import parse_global_policy
 from openviking.core.namespace import (
     canonical_user_root,
     is_session_uri,
@@ -44,6 +45,7 @@ class _FakeVikingFS:
         self.write_leases = []
         self.files = {}
         self._async_agfs = SimpleNamespace(
+            pathlock_acquire_exact=AsyncMock(return_value={"lease_ref": "policy-init"}),
             pathlock_acquire_tree=AsyncMock(return_value={"lease_ref": "agent-init"}),
             pathlock_release=AsyncMock(),
         )
@@ -141,7 +143,11 @@ async def test_initialize_account_workspace_batches_preset_directories(monkeypat
     expected_context_uris = indexed_uris | {existing_overview_uri}
     assert account_count == 4
     assert user_count == len(expected_user_uris | expected_memory_uris) - 1
-    assert viking_fs.directories == expected_memory_uris - {existing_overview_uri}
+    assert viking_fs.directories == (
+        expected_memory_uris
+        - {existing_overview_uri}
+        | {"viking://buckets", "viking://buckets/temp", "viking://buckets/user"}
+    )
     assert set(viking_fs.contexts) == expected_context_uris
     for uri in expected_agent_uris:
         assert viking_fs.contexts[uri]["abstract"]
@@ -183,6 +189,26 @@ async def test_initialize_account_workspace_batches_preset_directories(monkeypat
     with pytest.raises(PermissionError) as exc_info:
         await initializer.initialize_account_workspace(ctx)
     assert exc_info.value is storage_error
+
+
+@pytest.mark.asyncio
+async def test_global_policy_language_applies_only_to_new_files():
+    fs = _FakeVikingFS()
+    initializer = DirectoryInitializer(_FakeVikingDB(), viking_fs=fs)
+    initializer.user_config_defaults.preset_global_policy = True
+    alice = RequestContext(user=UserIdentifier("acme", "alice"), role=Role.ADMIN)
+    bob = RequestContext(user=UserIdentifier("acme", "bob"), role=Role.USER)
+
+    await initializer.initialize_account_workspace(alice)
+    initializer.user_config_defaults.global_policy_language = "zh-CN"
+    await initializer.initialize_user_directories(alice)
+    await initializer.initialize_user_directories(bob)
+
+    english = parse_global_policy(fs.files["viking://user/alice/GLOBAL_POLICY.md"])
+    chinese = parse_global_policy(fs.files["viking://user/bob/GLOBAL_POLICY.md"])
+    assert english.body.lstrip().startswith("# Note to Global Agent")
+    assert chinese.body.lstrip().startswith("# 给 Global Agent 的留言")
+    assert chinese.rules == english.rules
 
 
 @pytest.mark.asyncio
@@ -281,7 +307,7 @@ async def test_system_assets_sync_only_for_account_initialization(monkeypatch):
     assert await service.initialize_account_workspace(ctx) == (account_count, user_count)
     agfs.pathlock_acquire_tree.assert_awaited_once_with("/local/acme", timeout_secs=10.0)
     agfs.pathlock_release.assert_awaited_once_with(lease)
-    assert viking_fs.write_leases == [lease] * (account_count + user_count)
+    assert viking_fs.write_leases == [lease] * (account_count + user_count + 3)
     await initializer.initialize_account_directories(ctx)
     await initializer.initialize_user_directories(ctx)
 
@@ -298,7 +324,7 @@ async def test_system_assets_sync_only_for_account_initialization(monkeypatch):
     )
     agfs.pathlock_acquire_tree.assert_not_awaited()
     agfs.pathlock_release.assert_not_awaited()
-    assert viking_fs.write_leases == [lease] * (account_count + user_count)
+    assert viking_fs.write_leases == [lease] * (account_count + user_count + 3)
 
     for error in (OSError("asset write failed"), asyncio.CancelledError()):
         synchronizer.sync.side_effect = error

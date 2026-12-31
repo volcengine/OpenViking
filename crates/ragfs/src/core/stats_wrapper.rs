@@ -106,6 +106,19 @@ impl FileSystem for StatsWrappedFS {
         result
     }
 
+    async fn write_owned(
+        &self,
+        path: &str,
+        data: bytes::Bytes,
+        offset: u64,
+        flags: WriteFlag,
+    ) -> Result<u64> {
+        let timer = OperationTimer::start(FsOperation::Write, Arc::clone(&self.stats));
+        let result = self.inner.write_owned(path, data, offset, flags).await;
+        timer.finish(result.as_ref().err().map(|error| error.kind_name())).await;
+        result
+    }
+
     async fn read_dir(
         &self,
         path: &str,

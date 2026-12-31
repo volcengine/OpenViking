@@ -5,16 +5,11 @@
 /** biome-ignore-all lint/correctness/useExhaustiveDependencies: richTextEditorRef is mutable by design */
 "use client";
 
+import type { Ref } from "react";
 import { useConfig } from "../../../../config-provider";
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import type React from "react";
-import {
-  forwardRef,
-  useEffect,
-  useImperativeHandle,
-  useRef,
-  useState,
-} from "react";
+import { useEffect, useImperativeHandle, useRef, useState } from "react";
 
 import Mention, { type MentionNodeAttrs } from "@tiptap/extension-mention";
 import { ReactRenderer } from "@tiptap/react";
@@ -44,9 +39,7 @@ type MentionListProps = {
 };
 
 type MentionListRef = {
-  onKeyDown: (
-    props: SuggestionKeyDownProps & { exitCb: () => void },
-  ) => boolean;
+  onKeyDown: (props: SuggestionKeyDownProps & { exitCb: () => void }) => boolean;
 };
 
 function updatePosition(
@@ -65,122 +58,114 @@ function updatePosition(
   positionEditorPopup(element, rect, 6);
 }
 
-export const MentionList = forwardRef<MentionListRef, MentionListProps>(
-  (props, ref) => {
-    const agenticConfig = useConfig();
-    const prefixCls = agenticConfig.getPrefixCls("sender");
+export const MentionList = ({
+  ref,
+  ...props
+}: MentionListProps & { ref?: Ref<MentionListRef> }) => {
+  const agenticConfig = useConfig();
+  const prefixCls = agenticConfig.getPrefixCls("sender");
 
-    const { editor, items, command, query, renderItem, render } = props;
-    const [activeIndex, setActiveIndex] = useState(0);
-    const listRef = useRef<HTMLDivElement>(null);
+  const { editor, items, command, query, renderItem, render } = props;
+  const [activeIndex, setActiveIndex] = useState(0);
+  const listRef = useRef<HTMLDivElement>(null);
 
-    useEffect(() => {
-      setActiveIndex(0);
-    }, [query, items]);
+  useEffect(() => {
+    setActiveIndex(0);
+  }, [query, items]);
 
-    useEffect(() => {
-      const item = listRef.current?.children[activeIndex] as HTMLElement;
-      item?.scrollIntoView({ block: "nearest" });
-    }, [activeIndex]);
+  useEffect(() => {
+    const item = listRef.current?.children[activeIndex] as HTMLElement;
+    item?.scrollIntoView({ block: "nearest" });
+  }, [activeIndex]);
 
-    const selectIndex = (index: number) => {
-      const item = items[index];
-      if (!item) {
-        return;
+  const selectIndex = (index: number) => {
+    const item = items[index];
+    if (!item) {
+      return;
+    }
+    command(item);
+  };
+
+  useImperativeHandle(ref, () => ({
+    onKeyDown: ({ event, exitCb }) => {
+      if (event.key === "Escape") {
+        exitCb();
+        return true;
       }
-      command(item);
-    };
 
-    useImperativeHandle(ref, () => ({
-      onKeyDown: ({ event, exitCb }) => {
-        if (event.key === "Escape") {
-          exitCb();
-          return true;
-        }
-
-        if (items.length === 0) {
-          return false;
-        }
-
-        if (event.key === "ArrowDown") {
-          setActiveIndex((prev) => (prev + 1) % items.length);
-          return true;
-        }
-
-        if (event.key === "ArrowUp") {
-          setActiveIndex((prev) => (prev + items.length - 1) % items.length);
-          return true;
-        }
-
-        if (event.key === "Enter") {
-          selectIndex(activeIndex);
-          return true;
-        }
-
+      if (items.length === 0) {
         return false;
-      },
-    }));
-
-    function renderListItem(item: mentionItem, index: number) {
-      const commonProps = {
-        onMouseDown: (e: React.MouseEvent) => {
-          e.preventDefault();
-          e.stopPropagation();
-          selectIndex(index);
-        },
-        onMouseEnter: (e: React.MouseEvent) => {
-          e.preventDefault();
-          e.stopPropagation();
-          setActiveIndex(index);
-        },
-        key: item.value ?? item.label,
-        index,
-        className: classNames(
-          `${prefixCls}-rich-text-area-extension--mention-list-item`,
-          {
-            [`${prefixCls}-rich-text-area-extension--active`]:
-              index === activeIndex,
-          },
-        ),
-      };
-      if (renderItem) {
-        return renderItem(item, commonProps);
       }
 
-      const { key, ...restProps } = commonProps;
-      return (
-        <div key={key} {...restProps}>
-          <MediaIcon
-            type={item.tagType}
-            src={item.src}
-            className={`${prefixCls}-rich-text-area-extension--icon`}
-          />
-          <div className={`${prefixCls}-rich-text-area-extension--label`}>
-            {item.label}
-          </div>
-        </div>
-      );
+      if (event.key === "ArrowDown") {
+        setActiveIndex((prev) => (prev + 1) % items.length);
+        return true;
+      }
+
+      if (event.key === "ArrowUp") {
+        setActiveIndex((prev) => (prev + items.length - 1) % items.length);
+        return true;
+      }
+
+      if (event.key === "Enter") {
+        selectIndex(activeIndex);
+        return true;
+      }
+
+      return false;
+    },
+  }));
+
+  function renderListItem(item: mentionItem, index: number) {
+    const commonProps = {
+      onMouseDown: (e: React.MouseEvent) => {
+        e.preventDefault();
+        e.stopPropagation();
+        selectIndex(index);
+      },
+      onMouseEnter: (e: React.MouseEvent) => {
+        e.preventDefault();
+        e.stopPropagation();
+        setActiveIndex(index);
+      },
+      key: item.value ?? item.label,
+      index,
+      className: classNames(`${prefixCls}-rich-text-area-extension--mention-list-item`, {
+        [`${prefixCls}-rich-text-area-extension--active`]: index === activeIndex,
+      }),
+    };
+    if (renderItem) {
+      return renderItem(item, commonProps);
     }
 
-    const hasItems = items.length > 0;
-    if (render) {
-      return render({ editor, query, command, items });
-    }
-
-    if (!hasItems) {
-      return null;
-    }
-
+    const { key, ...restProps } = commonProps;
     return (
-      <div
-        ref={listRef}
-        className={`${prefixCls}-rich-text-area-extension--mention-list`}
-      >
-        {items.map((item, index) => renderListItem(item, index))}
+      <div key={key} {...restProps}>
+        <MediaIcon
+          type={item.tagType}
+          src={item.src}
+          className={`${prefixCls}-rich-text-area-extension--icon`}
+        />
+        <div className={`${prefixCls}-rich-text-area-extension--label`}>{item.label}</div>
       </div>
     );
-  },
-);
+  }
+
+  const hasItems = items.length > 0;
+  if (render) {
+    return render({ editor, query, command, items });
+  }
+
+  if (!hasItems) {
+    return null;
+  }
+
+  return (
+    <div ref={listRef} className={`${prefixCls}-rich-text-area-extension--mention-list`}>
+      {items.map((item, index) => renderListItem(item, index))}
+    </div>
+  );
+};
 
 MentionList.displayName = "MentionList";
 
@@ -201,8 +186,7 @@ export function getSuggestion(
   getPopupContainer: () => HTMLElement = () => document.body,
 ) {
   function getSuggestConfig() {
-    const config =
-      richTextEditorRef?.current?.getProps()?.[suggestionType] ?? null;
+    const config = richTextEditorRef?.current?.getProps()?.[suggestionType] ?? null;
     if (!config) {
       return {} as mentionConfig;
     }
@@ -235,8 +219,7 @@ export function getSuggestion(
       return (
         option?.filter(
           (item) =>
-            item.label.toLowerCase().includes(q) ||
-            item.value?.toLowerCase().includes(q),
+            item.label.toLowerCase().includes(q) || item.value?.toLowerCase().includes(q),
         ) ?? []
       );
     },
@@ -266,9 +249,7 @@ export function getSuggestion(
         component = null;
       };
 
-      function updateComponentPosition(
-        props: SuggestionProps<any, MentionNodeAttrs>,
-      ) {
+      function updateComponentPosition(props: SuggestionProps<any, MentionNodeAttrs>) {
         const { clientRect } = props;
         requestAnimationFrame(() => {
           if (!component || !clientRect) {

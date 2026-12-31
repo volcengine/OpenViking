@@ -36,7 +36,7 @@ def _make_ctx(account: str = "acct_t", user: str = "user1") -> RequestContext:
     return RequestContext(user=UserIdentifier(account, user), role=Role.ROOT)
 
 
-def _write_workspace(tmp_root: Path) -> Tuple[Path, Path]:
+def _write_workspace(tmp_root: Path, provider: str = "sqlite") -> Tuple[Path, Path]:
     """Lay out an fs/ dir for localfs and a git/ dir for git objects; return
     (config_path, localfs_root)."""
     fs_root = tmp_root / "fs"
@@ -55,6 +55,9 @@ author_email = "test@example.com"
 
 [git.local]
 base_dir = "{git_root}"
+
+[git.snapshot.log]
+provider = "{provider}"
 
 [git.snapshot.log.sqlite]
 path = "{tmp_root / "snapshot-log.db"}"
@@ -76,8 +79,8 @@ def workspace():
 
 
 @pytest.fixture
-def vfs(workspace, ragfs_client_type):
-    cfg, fs_root = _write_workspace(workspace)
+def vfs(workspace, ragfs_client_type, request):
+    cfg, fs_root = _write_workspace(workspace, getattr(request, "param", "sqlite"))
     client = ragfs_client_type(git_config_path=str(cfg))
     try:
         client.mount("localfs", "/local", {"local_dir": str(fs_root)})
@@ -197,6 +200,33 @@ class TestCommitShowLog:
         assert [entry["oid"] for entry in directory_history] == [
             deleted["commit_oid"],
             directory_changed["commit_oid"],
+            added["commit_oid"],
+        ]
+
+    @pytest.mark.parametrize("vfs", ["sqlite", "none"], indirect=True)
+    async def test_log_matches_shortened_utf8_filename(self, vfs):
+        ctx = _make_ctx(account="acct_long_filename")
+        project = "viking://resources/proj"
+        prefix = "文" * 85
+        target = f"{project}/{prefix}a.md"
+        sibling = f"{project}/{prefix}b.md"
+
+        await vfs.write_file(target, b"v1", ctx=ctx)
+        added = await vfs.commit(message="add target", paths=[project], ctx=ctx)
+        await vfs.write_file(sibling, b"other", ctx=ctx)
+        other = await vfs.commit(message="add sibling", paths=[project], ctx=ctx)
+        history = await vfs.log(paths=[target], limit=3, ctx=ctx)
+        assert [entry["oid"] for entry in history] == [added["commit_oid"]]
+
+        await vfs.write_file(target, b"v2", ctx=ctx)
+        updated = await vfs.commit(message="update target", paths=[target], ctx=ctx)
+        assert updated["changed"] == 1
+        history = await vfs.log(paths=[target], limit=3, ctx=ctx)
+        assert [entry["oid"] for entry in history] == [updated["commit_oid"], added["commit_oid"]]
+        directory = await vfs.log(paths=[project], limit=3, ctx=ctx)
+        assert [entry["oid"] for entry in directory] == [
+            updated["commit_oid"],
+            other["commit_oid"],
             added["commit_oid"],
         ]
 

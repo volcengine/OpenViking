@@ -128,7 +128,7 @@ const SUMMARIES: Record<string, { l0: string; l1: string }> = {
   },
   [RESOURCES]: {
     l0: 'Private knowledge of this user.',
-    l1: 'Notes and retrospectives imported or written by the user.',
+    l1: '[Notes](./notes) and retrospectives imported or written by the user.',
   },
 };
 

@@ -34,7 +34,7 @@ def load_config() -> StandaloneGatewayConfig:
     if path and not path.is_file():
         raise SystemExit(f"Gateway config file not found: {path}")
     # As in ov.conf, "$VAR" references resolve from the environment.
-    raw = json.loads(os.path.expandvars(path.read_text())) if path else {}
+    raw = json.loads(os.path.expandvars(path.read_text(encoding="utf-8"))) if path else {}
     if not raw.get("openviking_url") and not os.environ.get(ENVIRONMENT_PREFIX + "OPENVIKING_URL"):
         raise SystemExit(
             "OpenViking Gateway needs an OpenViking server URL: run `openviking-gateway init` "
@@ -70,8 +70,8 @@ def init(path: Path) -> int:
         _write_config,
     )
 
-    current = json.loads(path.read_text()) if path.is_file() else {}
-    _rule("OpenViking Gateway")
+    current = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+    _rule("OpenViking Context API")
     url = current.get("openviking_url") or "http://127.0.0.1:1933"
     while True:
         url = _prompt_required_input("OpenViking server URL", url)
@@ -103,7 +103,8 @@ def init(path: Path) -> int:
 
     key = current.get("management_key", "")
     if _prompt_confirm(
-        "Require a management key to change upstreams and profiles?", default=bool(key)
+        "Set a management key? Without one, upstreams and profiles can be changed only when "
+        "OpenViking runs in local dev mode."
     ):
         if not key or not _prompt_confirm(f"Keep the current key ({_mask_secret(key)})?"):
             key = "ovgm_" + secrets.token_urlsafe(32)
@@ -122,6 +123,10 @@ def init(path: Path) -> int:
 
 
 def main():
+    if sys.platform == "win32":
+        for _stream in (sys.stdout, sys.stderr):
+            if hasattr(_stream, "reconfigure"):
+                _stream.reconfigure(encoding="utf-8")
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument(
         "--config",

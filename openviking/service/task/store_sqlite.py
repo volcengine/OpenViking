@@ -68,6 +68,18 @@ class SQLiteTaskWorkStore(SQLTaskWorkStore):
                 if version not in (0, self.SCHEMA_VERSION):
                     raise RuntimeError(f"Unsupported SQLite task schema version: {version}")
                 await connection.run_sync(self._models.Base.metadata.create_all)
+                work_table = self._models.Work.__tablename__
+                columns = await connection.execute(text(f"PRAGMA table_info({work_table})"))
+                if "token_usage" not in {column[1] for column in columns}:
+                    await connection.execute(
+                        text(f"ALTER TABLE {work_table} ADD COLUMN token_usage JSON")
+                    )
+                await connection.execute(
+                    text(
+                        f"CREATE INDEX IF NOT EXISTS ix_{work_table}_acct_state "
+                        f"ON {work_table} (service_name, account_id, state)"
+                    )
+                )
                 if version == 0:
                     await connection.execute(text(f"PRAGMA user_version={self.SCHEMA_VERSION}"))
 

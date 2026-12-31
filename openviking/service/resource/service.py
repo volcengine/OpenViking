@@ -18,7 +18,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, Dict, List, Optional
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 from uuid import uuid4
 
 from openviking.connector.auth import (
@@ -30,6 +30,7 @@ from openviking.connector.auth import (
 from openviking.core.item_search import ITEM_ATTRS_OMITTED, validate_item_declaration
 from openviking.core.namespace import is_content_root_uri
 from openviking.observability.log_safety import safe_uri_for_log
+from openviking.observability.task_usage import UsageCollector, bind_usage
 from openviking.parse.backend import ParserBackend, normalize_parser_backend
 from openviking.parse.mode import ParseMode, normalize_parse_mode
 from openviking.parse.network import (
@@ -90,7 +91,7 @@ from openviking.utils.git_auth import (
     reject_git_http_userinfo,
 )
 from openviking.utils.ingest_options import IngestOptions
-from openviking.utils.media_processor import _smart_stem
+from openviking.utils.media_processor import UnifiedResourceProcessor, _smart_stem
 from openviking.utils.network_guard import RequestValidator, ensure_public_remote_target
 from openviking.utils.path_safety import normalize_storage_target_uri
 from openviking.utils.resource_processor import ResourceProcessor
@@ -113,7 +114,6 @@ if TYPE_CHECKING:
     from openviking.resource.shared_source import SharedSource
     from openviking.resource.staged_source import StagedSource
     from openviking.resource.watch_manager import WatchManager, WatchTask
-    from openviking.service.resource.memory_link import ResourceMemoryLinkService
 
 logger = get_logger(__name__)
 
@@ -139,6 +139,7 @@ _ADD_RESOURCE_ARGS_RESERVED_FIELDS = frozenset(
         "enforce_public_remote_targets",
         "resource_lock",
         "stage_callback",
+        "on_total_files",
         "target_was_reserved",
         "args",
         "strict",
@@ -159,6 +160,8 @@ _ADD_RESOURCE_ARGS_RESERVED_FIELDS = frozenset(
         "prepared_resource",
         "tags",
         "tag_mode",
+        "metadata",
+        "metadata_mode",
         "acl",
         "as_item",
         "item_attrs",
@@ -168,6 +171,8 @@ _ADD_RESOURCE_ARGS_RESERVED_FIELDS = frozenset(
         "api_key",
         "parser_api",
         "parser_api_config",
+        "_feishu_deferred_source",
+        "_feishu_prepared_source",
     }
 )
 _ADD_RESOURCE_TRANSIENT_ARGS = frozenset({"tos_signature", "tos_access"})
@@ -176,12 +181,15 @@ _DISPLAY_RESOURCE_CONFIG_FIELDS = frozenset({"resource_name", "resource_tag"})
 
 _INTERNAL_INGESTION_FIELDS = frozenset(
     {
+        "_feishu_deferred_source",
+        "_feishu_prepared_source",
         "manage_watch",
         "parser_args",
         "resource_lock",
         "route_source",
         "skip_watch_management",
         "stage_callback",
+        "on_total_files",
         "to_is_directory",
         "watch_auth_state",
         "understanding_response_id",
@@ -243,7 +251,6 @@ class ResourceService:
         viking_fs: Optional[VikingFS] = None,
         resource_processor: Optional[ResourceProcessor] = None,
         skill_processor: Optional[SkillProcessor] = None,
-        resource_memory_link_service: Optional["ResourceMemoryLinkService"] = None,
         runtime_config_manager: Optional[Any] = None,
         watch_manager: Optional["WatchManager"] = None,
     ):
@@ -252,7 +259,6 @@ class ResourceService:
         self._resource_processor = resource_processor
         self._skill_processor = skill_processor
         self._watch_manager = watch_manager
-        self._resource_memory_link_service = resource_memory_link_service
         self._runtime_config_manager = runtime_config_manager
         self._background_tasks: set[asyncio.Task[Any]] = set()
         self._connector_delegate: Optional["ConnectorDelegate"] = None
@@ -263,7 +269,6 @@ class ResourceService:
         viking_fs: VikingFS,
         resource_processor: ResourceProcessor,
         skill_processor: SkillProcessor,
-        resource_memory_link_service: Optional["ResourceMemoryLinkService"] = None,
         runtime_config_manager: Optional[Any] = None,
         watch_manager: Optional["WatchManager"] = None,
     ) -> None:
@@ -273,7 +278,6 @@ class ResourceService:
         self._resource_processor = resource_processor
         self._skill_processor = skill_processor
         self._watch_manager = watch_manager
-        self._resource_memory_link_service = resource_memory_link_service
         self._runtime_config_manager = runtime_config_manager
 
     def _get_watch_manager(self) -> Optional["WatchManager"]:
@@ -334,12 +338,18 @@ class ResourceService:
         processor_kwargs: Dict[str, Any],
         tags: Optional[List[str]],
         tag_mode: str,
+        metadata: Optional[Dict[str, Any]] = None,
+        metadata_mode: str = "replace",
     ) -> Dict[str, Any]:
         watch_kwargs = self._sanitize_watch_processor_kwargs(processor_kwargs)
         if tags is not None or tag_mode == "clear":
             if tags is not None:
                 watch_kwargs["tags"] = tags
             watch_kwargs["tag_mode"] = tag_mode
+        if metadata is not None or metadata_mode == "clear":
+            if metadata is not None:
+                watch_kwargs["metadata"] = metadata
+            watch_kwargs["metadata_mode"] = metadata_mode
         return watch_kwargs
 
     @staticmethod
@@ -361,9 +371,20 @@ class ResourceService:
         *,
         tags: Optional[List[str]],
         tag_mode: str,
+        metadata: Optional[Dict[str, Any]] = None,
+        metadata_mode: str = "replace",
     ) -> None:
         if (tags is not None or tag_mode == "clear") and tag_mode not in _ADD_RESOURCE_TAG_MODES:
             raise InvalidArgumentError(f"unsupported tag mode: {tag_mode}")
+        if metadata is not None or metadata_mode == "clear":
+            from openviking.core.index_metadata import (
+                validate_external_metadata,
+                validate_metadata_mode,
+            )
+
+            validate_metadata_mode(metadata_mode)
+            if metadata is not None:
+                validate_external_metadata(metadata)
 
     @staticmethod
     def _ensure_single_resource_target(
@@ -535,6 +556,13 @@ class ResourceService:
             )
 
         normalized = dict(args)
+        if "feishu_preflight" in normalized and type(normalized["feishu_preflight"]) is not bool:
+            raise InvalidArgumentError("args.feishu_preflight must be a boolean")
+        if (
+            "feishu_expand_mentions" in normalized
+            and type(normalized["feishu_expand_mentions"]) is not bool
+        ):
+            raise InvalidArgumentError("args.feishu_expand_mentions must be a boolean")
         validate_feishu_auth_args(normalized)
         from openviking.parse.accessors.feishu_session import normalize_lark_file
 
@@ -877,6 +905,7 @@ class ResourceService:
         resource_lock: Optional[Dict[str, Any]],
         stage_callback: Callable[[str], Any],
         task_auth: Optional[Dict[str, Any]] = None,
+        on_total_files: Optional[Callable[[int], None]] = None,
     ) -> Dict[str, Any]:
         """Execute one durable add-resource job inside its QueueFS consumer."""
         if msg.job_phase is AddResourcePhase.SOURCE:
@@ -887,12 +916,13 @@ class ResourceService:
             queued_args = dict(msg.args)
             legacy_backend = normalize_parser_backend(queued_args.pop("parser_backend", None))
             feishu_prepared = queued_args.pop("_feishu_prepared_source", False)
+            feishu_deferred = queued_args.pop("_feishu_deferred_source", False)
             parser_backend = legacy_backend or (
                 ParserBackend.UNDERSTANDING
                 if msg.understanding_response_id is not None
                 or msg.understanding_file_id is not None
                 else None
-                if feishu_prepared
+                if feishu_prepared or feishu_deferred
                 else ParserBackend.INTERNAL
             )
             internal_kwargs: Dict[str, Any] = {"parser_backend": parser_backend}
@@ -928,23 +958,33 @@ class ResourceService:
                 # the accessor download an immutable revision without a second
                 # ls-remote. Transient: never persisted into watch kwargs.
                 internal_kwargs["git_head_sha_hint"] = msg.git_head_sha_hint
-            if feishu_prepared:
+            if feishu_prepared or feishu_deferred:
                 from openviking.service.task.tracker import get_task_tracker
 
                 tracker = get_task_tracker()
                 task = await tracker.get(msg.task_id, ctx.account_id, ctx.user.user_id)
                 saved = dict(task.meta.get("feishu_responses", {})) if task else {}
 
-                async def save_response(entry: str, response_id: str) -> None:
+                async def save_response(entry: str, response_id: str, *, source_name=None) -> None:
+                    meta = {"feishu_responses": {entry: response_id}}
+                    if source_name is not None:
+                        meta["feishu_source_name"] = source_name
                     await tracker.patch_task(
                         msg.task_id,
-                        TaskPatch(meta={"feishu_responses": {entry: response_id}}),
+                        TaskPatch(meta=meta),
                         account_id=ctx.account_id,
                         user_id=ctx.user.user_id,
                     )
                     saved[entry] = response_id
 
                 internal_kwargs["_feishu_checkpoint"] = (saved, save_response)
+                if feishu_deferred and saved.get("url"):
+                    from openviking.parse.understanding_api import PREPARED_RESPONSE_ID_ARG
+
+                    internal_kwargs[PREPARED_RESPONSE_ID_ARG] = saved["url"]
+                    internal_kwargs["parser_backend"] = ParserBackend.UNDERSTANDING
+                    if not msg.source_name and task.meta.get("feishu_source_name"):
+                        internal_kwargs["source_name"] = task.meta["feishu_source_name"]
             prepared_resource = None
             if msg.staged_source is not None:
                 with get_current_telemetry().measure("resource.source_prepare"):
@@ -991,6 +1031,7 @@ class ResourceService:
                     prepared=(
                         msg.understanding_response_id is not None
                         or msg.understanding_file_id is not None
+                        or bool(internal_kwargs.get("understanding_response_id"))
                     ),
                 ) as auth_state:
                     auth_kwargs, watch_auth_state = self._restore_source_task_auth(
@@ -1016,10 +1057,13 @@ class ResourceService:
                         acl=msg.acl,
                         tags=msg.tags,
                         tag_mode=msg.tag_mode,
+                        metadata=msg.metadata,
+                        metadata_mode=msg.metadata_mode,
                         allow_local_path_resolution=msg.allow_local_path_resolution,
                         enforce_public_remote_targets=msg.enforce_public_remote_targets,
                         resource_lock=resource_lock,
                         stage_callback=stage_callback,
+                        on_total_files=on_total_files,
                         watch_auth_state=watch_auth_state,
                         prepared_resource=prepared_resource,
                         internal_task=msg.internal_task,
@@ -1062,7 +1106,12 @@ class ResourceService:
             summarize=msg.summarize,
             build_index=msg.build_index,
             processing_mode=msg.processing_mode,
-            ingest_options=IngestOptions.from_search_tags(msg.tags, mode=msg.tag_mode),
+            ingest_options=IngestOptions.from_search_tags(
+                msg.tags,
+                mode=msg.tag_mode,
+                metadata=msg.metadata,
+                metadata_mode=msg.metadata_mode,
+            ),
         )
 
     def _restore_source_task_auth(
@@ -1073,6 +1122,15 @@ class ResourceService:
         """Restore provider-specific request inputs from task-owned auth state."""
         if not task_auth:
             return {}, None
+        task_auth = dict(task_auth)
+        explicit_lark_file = task_auth.pop("lark_file", None)
+        explicit_kwargs = {}
+        if explicit_lark_file is not None:
+            from openviking.parse.accessors.feishu_session import normalize_lark_file
+
+            explicit_kwargs = {"lark_file": normalize_lark_file({"lark_file": explicit_lark_file})}
+        if task_auth.get("provider") == "feishu_explicit":
+            return explicit_kwargs, None
         creating_watch = msg.watch_interval > 0 and not msg.skip_watch_management
         if is_external_feishu_auth(task_auth):
             return {}, task_auth if msg.watch_interval > 0 else None
@@ -1098,13 +1156,13 @@ class ResourceService:
                     raise InvalidArgumentError(
                         "Stored Feishu watch credentials are missing a refresh token."
                     )
-                watch_auth_state = dict(task_auth)
+                watch_auth_state = {**task_auth, **explicit_kwargs}
                 watch_auth_state.pop("domain", None)
                 watch_auth_state.pop("request_timeout", None)
             else:
                 watch_auth_state = None
             auth_kwargs = (
-                {FEISHU_ACCESS_TOKEN_ARG: token.strip()}
+                {FEISHU_ACCESS_TOKEN_ARG: token.strip(), **explicit_kwargs}
                 if msg.understanding_response_id is None and msg.understanding_file_id is None
                 else {}
             )
@@ -1146,9 +1204,8 @@ class ResourceService:
         skip_parsing = mode is ParseMode.NONE
         if skip_parsing:
             source_name = processor_kwargs.get("resource_name") or source_name
-        # A shared upload is already durable; reference it directly instead of
-        # downloading + re-staging a second copy. Its identity comes from the
-        # validated upload meta, so no accessor preflight is needed.
+        # Keep durable shared references for native parsing. Only an upload
+        # selected for Understanding needs an API-local copy and a file_id.
         if shared_source is not None:
             queued_args = {
                 key: value
@@ -1168,7 +1225,7 @@ class ResourceService:
                 )
                 resolved_name = f"{doc_name}.{doc_type}"
                 source_format = content_type if content_type != "text" else doc_type
-            return _SourcePlan(
+            plan = _SourcePlan(
                 path=path,
                 source_identity=_ResourceSourceInfo(
                     source_name=resolved_name,
@@ -1179,6 +1236,54 @@ class ResourceService:
                 task_auth={},
                 shared_source=shared_source,
             )
+            backend = normalize_parser_backend(processor_kwargs.get("parser_backend"))
+            if mode is not ParseMode.DEFAULT or backend is ParserBackend.INTERNAL:
+                if mode is ParseMode.NO_SPLIT:
+                    queued_args["parser_backend"] = ParserBackend.INTERNAL.value
+                return plan
+            extension = (Path(source_name).suffix if source_name else "") or (
+                Path(shared_source.original_filename).suffix
+                if shared_source.original_filename
+                else shared_source.file_ext or ".tmp"
+            )
+            forced = backend is ParserBackend.UNDERSTANDING
+            matches = self._resource_processor.should_use_understanding_api
+            if not forced and not (
+                matches(f"resource{extension}")
+                or (extension.lower() == ".ts" and matches(f"resource.{MPEG_TS_EXTENSION_ALIAS}"))
+            ):
+                return plan
+            from openviking.resource.shared_source import (
+                materialize_shared_source,
+                shared_source_extension,
+            )
+
+            extension = await shared_source_extension(
+                shared_source, viking_fs=self._viking_fs, source_name=source_name
+            )
+            queued_args["resolved_extension"] = extension
+            plan.source_identity.source_format = (
+                "video" if extension == MPEG_TS_EXTENSION_ALIAS else extension.lstrip(".") or "file"
+            )
+            if not forced and not matches(f"resource.{extension.lstrip('.')}"):
+                return plan
+            prepared = await materialize_shared_source(
+                shared_source, viking_fs=self._viking_fs, ctx=ctx
+            )
+            try:
+                prepared.meta["resolved_extension"] = extension
+                prepared.meta["resolved_name"] = resolved_name
+                await asyncio.to_thread(
+                    UnifiedResourceProcessor._reject_empty_resource, prepared, resolved_name
+                )
+                _, plan.source_identity = self._prepared_source_info(prepared, path, resolved_name)
+                plan.understanding_file_id = (
+                    await self._resource_processor.upload_understanding_file(prepared, ctx=ctx)
+                )
+                plan.shared_source = None
+                return plan
+            finally:
+                prepared.cleanup()
 
         git_source = is_git_repo_url(path)
         feishu_source = FeishuAccessor._is_feishu_url(path)
@@ -1233,9 +1338,8 @@ class ResourceService:
         elif feishu_source:
             from openviking.parse.feishu_import import recursive_wiki
 
-            recursive = FeishuAccessor._parse_feishu_url(path)[0] == "wiki" and recursive_wiki(
-                processor_kwargs
-            )
+            doc_type, _ = FeishuAccessor._parse_feishu_url(path)
+            recursive = doc_type == "wiki" and recursive_wiki(processor_kwargs)
             token = processor_kwargs.get(FEISHU_ACCESS_TOKEN_ARG)
             if isinstance(token, str) and token.strip():
                 task_auth = dict(
@@ -1268,34 +1372,53 @@ class ResourceService:
                     )
                     or task_auth
                 )
-            preflight = await FeishuAccessor().preflight_source(
-                path,
-                feishu_access_token=token.strip() if isinstance(token, str) else None,
-                feishu_config=feishu_config,
-                **({"feishu_recursive": True} if recursive else {}),
-                **(
-                    {
-                        key: processor_kwargs[key]
-                        for key in (FEISHU_APP_ID_ARG,)
-                        if key in processor_kwargs
-                    }
-                ),
-                **(
-                    {"lark_file": processor_kwargs["lark_file"]}
-                    if processor_kwargs.get("lark_file") is not None
-                    else {}
-                ),
+            if explicit_auth and processor_kwargs.get("lark_file") is not None:
+                task_auth = {**task_auth, "lark_file": explicit_auth}
+                task_auth.setdefault("provider", "feishu_explicit")
+            if doc_type == "base":
+                source_query = parse_qs(urlparse(path).query)
+                if source_query.get("view") and not source_query.get("table"):
+                    raise InvalidArgumentError(
+                        "Feishu Base URL with 'view' must also include 'table'"
+                    )
+            preflight_enabled = processor_kwargs.get("feishu_preflight", False)
+            if type(preflight_enabled) is not bool:
+                raise InvalidArgumentError("args.feishu_preflight must be a boolean")
+            preflight = (
+                await FeishuAccessor().preflight_source(
+                    path,
+                    feishu_access_token=token.strip() if isinstance(token, str) else None,
+                    feishu_config=feishu_config,
+                    **({"feishu_recursive": True} if recursive else {}),
+                    **(
+                        {FEISHU_APP_ID_ARG: processor_kwargs[FEISHU_APP_ID_ARG]}
+                        if FEISHU_APP_ID_ARG in processor_kwargs
+                        else {}
+                    ),
+                    **(
+                        {"lark_file": processor_kwargs["lark_file"]}
+                        if processor_kwargs.get("lark_file") is not None
+                        else {}
+                    ),
+                )
+                if preflight_enabled
+                else None
             )
-            source_name = source_name or preflight.source_name
-            feishu_kwargs["_feishu_resolved_type"] = preflight.doc_type
+            source_name = source_name or (preflight.source_name if preflight is not None else None)
+            resolved_type = preflight.doc_type if preflight is not None else doc_type
+            if resolved_type != "wiki":
+                feishu_kwargs["_feishu_resolved_type"] = resolved_type
             source_info = _ResourceSourceInfo(
                 source_name=source_name,
                 source_path=path,
-                source_format=preflight.source_format,
+                source_format=preflight.source_format
+                if preflight is not None
+                else ("directory" if doc_type == "folder" or recursive else "file"),
             )
             defer_unnamed_target = True
             direct_understanding = bool(
                 mode is ParseMode.DEFAULT
+                and (doc_type != "wiki" or preflight is not None)
                 and self._resource_processor.should_use_understanding_directly(
                     path,
                     **feishu_kwargs,
@@ -1311,7 +1434,7 @@ class ResourceService:
                 if watch_auth_state is None and task_auth.get("provider") != "feishu_application":
                     task_auth = {}
             else:
-                if preflight.doc_type in {"folder", "file", "slides"} or recursive:
+                if resolved_type in {"folder", "file", "slides"} or recursive:
                     if processor_kwargs.get("lark_file") is not None:
                         raise InvalidArgumentError(
                             "Feishu sources requiring preparation use args.feishu_access_token "
@@ -1321,6 +1444,9 @@ class ResourceService:
                     # These sources choose a content backend after source preparation.
                     queued_args["parser_backend"] = processor_kwargs.get("parser_backend")
                     queued_args["_feishu_prepared_source"] = True
+                elif doc_type == "wiki":
+                    queued_args["parser_backend"] = processor_kwargs.get("parser_backend")
+                    queued_args["_feishu_deferred_source"] = True
         else:
             prepared = await self._resource_processor.prepare_durable_source(
                 path,
@@ -1375,6 +1501,8 @@ class ResourceService:
                                 )
                             )
                     else:
+                        if processor_kwargs.get("temp_file_id"):
+                            prepared.meta["source_kind"] = "upload"
                         staged_source = await stage_source(
                             prepared,
                             viking_fs=self._viking_fs,
@@ -1456,6 +1584,8 @@ class ResourceService:
         manage_watch: bool,
         tags: Optional[List[str]],
         tag_mode: str,
+        metadata: Optional[Dict[str, Any]],
+        metadata_mode: str,
         acl: AclSpec | None,
         to_is_directory: Optional[bool],
         allow_local_path_resolution: bool,
@@ -1537,6 +1667,8 @@ class ResourceService:
                 skip_watch_management=not manage_watch,
                 tags=tags,
                 tag_mode=tag_mode,
+                metadata=metadata,
+                metadata_mode=metadata_mode,
                 as_item=processor_kwargs.get("as_item", False),
                 item_attrs=processor_kwargs.get("item_attrs"),
                 allow_local_path_resolution=(
@@ -1618,6 +1750,8 @@ class ResourceService:
                             },
                             tags,
                             tag_mode,
+                            metadata,
+                            metadata_mode,
                         ),
                         watch_auth_state=plan.task_auth or None,
                         ctx=ctx,
@@ -1845,6 +1979,8 @@ class ResourceService:
         is_active: Optional[bool] = None,
         tags: Optional[List[str]] = None,
         tag_mode: str = "replace",
+        metadata: Optional[Dict[str, Any]] = None,
+        metadata_mode: str = "replace",
         allow_local_path_resolution: bool = True,
         enforce_public_remote_targets: bool = False,
         add_type: Optional[str] = None,
@@ -1888,6 +2024,8 @@ class ResourceService:
             manage_watch=True,
             tags=tags,
             tag_mode=tag_mode,
+            metadata=metadata,
+            metadata_mode=metadata_mode,
             allow_local_path_resolution=allow_local_path_resolution,
             enforce_public_remote_targets=enforce_public_remote_targets,
             internal_task=internal_task,
@@ -1967,6 +2105,8 @@ class ResourceService:
         manage_watch: bool = True,
         tags: Optional[List[str]] = None,
         tag_mode: str = "replace",
+        metadata: Optional[Dict[str, Any]] = None,
+        metadata_mode: str = "replace",
         parse_mode: ParseMode | str | None = None,
         allow_local_path_resolution: bool = True,
         enforce_public_remote_targets: bool = False,
@@ -2046,7 +2186,12 @@ class ResourceService:
                 "is_active=false requires watch_interval > 0 and either 'to' or 'parent'."
             )
         processing_mode = normalize_processing_mode(processing_mode)
-        self._validate_add_resource_tag_policy(tags=tags, tag_mode=tag_mode)
+        self._validate_add_resource_tag_policy(
+            tags=tags,
+            tag_mode=tag_mode,
+            metadata=metadata,
+            metadata_mode=metadata_mode,
+        )
         from openviking.connector.delegate import (
             CONNECTOR_DISPLAY_RESOURCE_CONFIG_ARG,
             ConnectorDelegate,
@@ -2171,6 +2316,8 @@ class ResourceService:
             parse_mode=mode,
             watch_interval=watch_interval,
             connector_args=normalized_args.processor_kwargs,
+            metadata=metadata,
+            metadata_mode=metadata_mode,
             kwargs=kwargs,
         )
         if skip_parsing and delegate_to_connector:
@@ -2384,6 +2531,8 @@ class ResourceService:
                 manage_watch=manage_watch,
                 tags=tags,
                 tag_mode=tag_mode,
+                metadata=metadata,
+                metadata_mode=metadata_mode,
                 acl=acl,
                 to_is_directory=to_is_directory,
                 allow_local_path_resolution=allow_local_path_resolution,
@@ -2413,6 +2562,8 @@ class ResourceService:
                 manage_watch=manage_watch,
                 tags=tags,
                 tag_mode=tag_mode,
+                metadata=metadata,
+                metadata_mode=metadata_mode,
                 allow_local_path_resolution=allow_local_path_resolution,
                 enforce_public_remote_targets=enforce_public_remote_targets,
                 watch_auth_state=normalized_args.watch_auth_state,
@@ -2447,6 +2598,8 @@ class ResourceService:
             "errors": [task.error],
         }
         if isinstance(task.result, dict):
+            if "usage" in task.result:
+                failure["usage"] = task.result["usage"]
             raw_code = task.result.get("code")
             code = (
                 raw_code
@@ -2457,7 +2610,13 @@ class ResourceService:
                 failure["code"] = code
             details = task.result.get("details")
             if isinstance(details, dict):
-                failure["details"] = details
+                failure["details"] = dict(details)
+            usage = failure.get("usage")
+            tokens = usage.get("tokens") if isinstance(usage, dict) else None
+            if isinstance(tokens, dict) and tokens:
+                failure.setdefault("details", {})["usage"] = {"tokens": tokens}
+            if "total_files" in task.result:
+                failure.setdefault("details", {})["total_files"] = task.result["total_files"]
             work_errors = collect_queue_work_errors(task.result)
             if work_errors:
                 failure.setdefault("details", {})["errors"] = work_errors
@@ -2482,11 +2641,14 @@ class ResourceService:
         manage_watch: bool = True,
         tags: Optional[List[str]] = None,
         tag_mode: str = "replace",
+        metadata: Optional[Dict[str, Any]] = None,
+        metadata_mode: str = "replace",
         allow_local_path_resolution: bool = True,
         enforce_public_remote_targets: bool = False,
         watch_auth_state: Optional[Dict[str, Any]] = None,
         resource_lock: Optional[Dict[str, Any]] = None,
         stage_callback: Optional[Callable[[str], Any]] = None,
+        on_total_files: Optional[Callable[[int], None]] = None,
         prepared_resource: Optional["LocalResource"] = None,
         internal_task: bool = False,
         on_watch_ready: Optional[Callable[[str], None]] = None,
@@ -2526,27 +2688,34 @@ class ResourceService:
             if resource_lock is not None:
                 kwargs["resource_lock"] = resource_lock
 
-            result = await self._resource_processor.process_resource(
-                path=path,
-                ctx=ctx,
-                reason=reason,
-                instruction=instruction,
-                scope="resources",
-                to=target_to,
-                parent=target_parent,
-                to_is_directory=to_is_directory,
-                build_index=build_index,
-                summarize=summarize,
-                processing_mode=processing_mode,
-                stage_callback=stage_callback,
-                allow_local_path_resolution=allow_local_path_resolution,
-                prepared_resource=prepared_resource,
-                defer_post_processing=True,
-                tags=tags,
-                tag_mode=tag_mode,
-                acl=acl,
-                **kwargs,
-            )
+            # Queued SOURCE jobs already have a Work collector. Inline parsing
+            # needs a separate collector until its POST_PROCESS Work is admitted.
+            usage = UsageCollector() if defer_post_processing else None
+            with bind_usage(usage) if usage is not None else contextlib.nullcontext():
+                result = await self._resource_processor.process_resource(
+                    path=path,
+                    ctx=ctx,
+                    reason=reason,
+                    instruction=instruction,
+                    scope="resources",
+                    to=target_to,
+                    parent=target_parent,
+                    to_is_directory=to_is_directory,
+                    build_index=build_index,
+                    summarize=summarize,
+                    processing_mode=processing_mode,
+                    stage_callback=stage_callback,
+                    on_total_files=on_total_files,
+                    allow_local_path_resolution=allow_local_path_resolution,
+                    prepared_resource=prepared_resource,
+                    defer_post_processing=True,
+                    tags=tags,
+                    tag_mode=tag_mode,
+                    metadata=metadata,
+                    metadata_mode=metadata_mode,
+                    acl=acl,
+                    **kwargs,
+                )
             prepared_resource = None
 
             if result.get("status") == "error":
@@ -2581,7 +2750,9 @@ class ResourceService:
                     build_index=build_index,
                     summarize=summarize,
                     processing_mode=processing_mode,
-                    processor_kwargs=self._watch_processor_kwargs(kwargs, tags, tag_mode),
+                    processor_kwargs=self._watch_processor_kwargs(
+                        kwargs, tags, tag_mode, metadata, metadata_mode
+                    ),
                     watch_auth_state=watch_auth_state,
                     ctx=ctx,
                     on_watch_ready=on_watch_ready,
@@ -2612,7 +2783,9 @@ class ResourceService:
                     build_index=build_index,
                     summarize=summarize,
                     processing_mode=processing_mode,
-                    processor_kwargs=self._watch_processor_kwargs(kwargs, tags, tag_mode),
+                    processor_kwargs=self._watch_processor_kwargs(
+                        kwargs, tags, tag_mode, metadata, metadata_mode
+                    ),
                     watch_auth_state=watch_auth_state,
                     ctx=ctx,
                     on_watch_ready=on_watch_ready,
@@ -2622,6 +2795,8 @@ class ResourceService:
             if defer_post_processing:
                 from openviking.storage.queuefs.add_resource_msg import AddResourceMsg
 
+                if usage is not None and (rows := usage.snapshot()):
+                    prepared["_token_usage"] = rows
                 root_uri = result.get("root_uri", "")
                 lock_handoff = await self._lock_to_handoff_payload(deferred_lock)
                 msg = AddResourceMsg(
@@ -2660,6 +2835,8 @@ class ResourceService:
                     skip_watch_management=True,
                     tags=tags,
                     tag_mode=tag_mode,
+                    metadata=metadata,
+                    metadata_mode=metadata_mode,
                     internal_task=internal_task,
                     watch_task_id=first_watch.task_id if first_watch else None,
                 )
@@ -2685,7 +2862,12 @@ class ResourceService:
                     summarize=summarize,
                     build_index=build_index,
                     processing_mode=processing_mode,
-                    ingest_options=IngestOptions.from_search_tags(tags, mode=tag_mode),
+                    ingest_options=IngestOptions.from_search_tags(
+                        tags,
+                        mode=tag_mode,
+                        metadata=metadata,
+                        metadata_mode=metadata_mode,
+                    ),
                 )
                 if post_result.get("warnings"):
                     result.setdefault("warnings", []).extend(post_result["warnings"])
@@ -2711,36 +2893,6 @@ class ResourceService:
                 unregister_telemetry(telemetry_id)
             if deferred_lock is not None:
                 await self._release_lock_ref(deferred_lock)
-
-    async def _link_resource_reason_memory(
-        self,
-        *,
-        result: Dict[str, Any],
-        ctx: RequestContext,
-        reason: str,
-        source_name: Optional[str],
-    ) -> None:
-        if not self._resource_memory_link_service:
-            return
-        if not (reason or "").strip():
-            return
-        root_uri = result.get("root_uri")
-        if not root_uri:
-            return
-        try:
-            link_result = await self._resource_memory_link_service.on_resource_added(
-                ctx=ctx,
-                resource_uri=root_uri,
-                reason=reason,
-                source_name=source_name,
-            )
-            result["memory_linking"] = link_result
-        except Exception as exc:
-            logger.info(
-                "Resource ingestion completed without reason memory linking",
-                extra={"error_type": type(exc).__name__, "degraded": True},
-            )
-            result.setdefault("warnings", []).append(f"Memory linking failed: {exc}")
 
     @staticmethod
     def _raise_queue_status_errors(status: Dict[str, Any]) -> None:
@@ -2769,10 +2921,7 @@ class ResourceService:
         if self._connector_delegate is None:
             from openviking.connector.delegate import ConnectorDelegate
 
-            self._connector_delegate = ConnectorDelegate(
-                viking_fs=self._viking_fs,
-                resource_memory_link_service=self._resource_memory_link_service,
-            )
+            self._connector_delegate = ConnectorDelegate(viking_fs=self._viking_fs)
         return self._connector_delegate
 
     async def _handle_watch_task_creation(

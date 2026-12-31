@@ -4,6 +4,9 @@ import { act, createElement as h } from 'react';
 import { mount, settle } from './helpers/module-dom.mjs';
 import { MiddleEllipsisPath } from '@openviking/react/components/middle-ellipsis-path';
 
+const wrap = (props) =>
+  h('div', { 'data-measure-parent': 'true' }, h(MiddleEllipsisPath, props));
+
 function installMeasureStub({
   parentWidth,
   paddingX = 0,
@@ -34,10 +37,9 @@ function installMeasureStub({
   });
 
   HTMLElement.prototype.getBoundingClientRect = function () {
-    if (this.matches('[data-measure]')) {
-      return makeRect((this.dataset.text ?? '').length * charWidth, 20);
-    }
-    return makeRect(parentWidth, 24);
+    return this.matches('[data-measure]')
+      ? makeRect((this.dataset.text ?? '').length * charWidth, 20)
+      : makeRect(parentWidth, 24);
   };
   Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
     configurable: true,
@@ -61,26 +63,21 @@ function installMeasureStub({
     if (el?.dataset?.measureParent !== 'true') return style;
     return new Proxy(style, {
       get(target, prop) {
-        if (prop === 'paddingLeft' || prop === 'paddingRight') {
+        if (prop === 'paddingLeft' || prop === 'paddingRight')
           return `${paddingX}px`;
-        }
         const value = Reflect.get(target, prop);
         return typeof value === 'function' ? value.bind(target) : value;
       },
     });
   };
+  const restoreProp = (prop, desc) =>
+    desc
+      ? Object.defineProperty(HTMLElement.prototype, prop, desc)
+      : Reflect.deleteProperty(HTMLElement.prototype, prop);
   return () => {
     HTMLElement.prototype.getBoundingClientRect = origRect;
-    if (origCW) {
-      Object.defineProperty(HTMLElement.prototype, 'clientWidth', origCW);
-    } else {
-      Reflect.deleteProperty(HTMLElement.prototype, 'clientWidth');
-    }
-    if (origSW) {
-      Object.defineProperty(HTMLElement.prototype, 'scrollWidth', origSW);
-    } else {
-      Reflect.deleteProperty(HTMLElement.prototype, 'scrollWidth');
-    }
+    restoreProp('clientWidth', origCW);
+    restoreProp('scrollWidth', origSW);
     window.getComputedStyle = origStyle;
   };
 }
@@ -89,21 +86,16 @@ test('MiddleEllipsisPath deducts parent padding, keeps root and tail, and opens 
   const uri = 'viking://resources/deep-folder/nested/final-doc.md';
   const restore = installMeasureStub({ parentWidth: 416, paddingX: 12 });
   const view = await mount(
-    h(
-      'div',
-      { 'data-measure-parent': 'true' },
-      h(MiddleEllipsisPath, {
-        value: uri,
-        tooltipPosition: 'right',
-        focusable: true,
-      }),
-    ),
+    wrap({ text: uri, tooltip: { position: 'right' }, focusable: true }),
   );
   try {
     const node = view.container.querySelector('.ov-middle-ellipsis-path');
     assert.equal(node.dataset.truncated, 'true');
     assert.equal(node.getAttribute('tabindex'), '0');
-    assert.equal(node.textContent, 'viking://resources/…/nested/final-doc.md');
+    assert.equal(
+      node.textContent,
+      'viking://resources/deep-folder/…/final-doc.md',
+    );
     await act(async () => {
       node.focus();
       await new Promise((resolve) => setTimeout(resolve, 100));
@@ -118,31 +110,54 @@ test('MiddleEllipsisPath deducts parent padding, keeps root and tail, and opens 
   }
 });
 
-test('MiddleEllipsisPath detects 1-2 segment overflow and skips focusable tooltip when unclipped or disabled', async () => {
+test('MiddleEllipsisPath collapses narrow roots, detects 1-segment overflow, and honors tooltip options', async () => {
+  const longSingle = 'extremely-long-standalone-document-name.md';
   const longTwoSeg =
     'viking://resources/extremely-long-standalone-document-name.md';
   const restore = installMeasureStub({
     parentWidth: 200,
     fullClientWidth: 200,
   });
-  const render = (props) =>
-    h('div', { 'data-measure-parent': 'true' }, h(MiddleEllipsisPath, props));
-  const view = await mount(render({ value: longTwoSeg, focusable: true }));
+  const view = await mount(wrap({ text: longSingle, focusable: true }));
   try {
     const node = () => view.container.querySelector('.ov-middle-ellipsis-path');
     assert.equal(node().dataset.truncated, 'true');
     assert.equal(node().getAttribute('tabindex'), '0');
     assert.ok(node().querySelector('.ov-middle-ellipsis-path__full'));
 
+    await view.render(wrap({ text: longTwoSeg, focusable: true }));
+    await settle();
+    assert.equal(
+      node().textContent,
+      'viking://…/extremely-long-standalone-document-name.md',
+    );
+
     await view.render(
-      render({ value: longTwoSeg, focusable: true, isTooltipEnabled: false }),
+      wrap({ text: longSingle, focusable: true, tooltip: false }),
     );
     await settle();
     assert.equal(node().dataset.truncated, 'true');
     assert.equal(node().getAttribute('tabindex'), null);
 
     await view.render(
-      render({ value: 'viking://resources/a.md', focusable: true }),
+      wrap({
+        text: longSingle,
+        focusable: true,
+        tooltip: { content: 'custom-full-path' },
+      }),
+    );
+    await settle();
+    await act(async () => {
+      node().focus();
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    });
+    assert.equal(
+      document.querySelector('[role="tooltip"]')?.textContent,
+      'custom-full-path',
+    );
+
+    await view.render(
+      wrap({ text: 'viking://resources/a.md', focusable: true }),
     );
     await settle();
     assert.equal(node().dataset.truncated, undefined);
@@ -153,7 +168,7 @@ test('MiddleEllipsisPath detects 1-2 segment overflow and skips focusable toolti
   }
 });
 
-test('MiddleEllipsisPath distinguishes sibling files under the same long prefix', async () => {
+test('MiddleEllipsisPath distinguishes sibling files under the same long prefix and defaults focusable to false', async () => {
   const alpha =
     'viking://resources/qa-7405257013-wiki-6601067/nested-dir/alpha-spec.md';
   const beta =
@@ -163,27 +178,24 @@ test('MiddleEllipsisPath distinguishes sibling files under the same long prefix'
     h(
       'div',
       null,
-      h(
-        'div',
-        { 'data-measure-parent': 'true' },
-        h(MiddleEllipsisPath, { value: alpha, tooltipPosition: 'right' }),
-      ),
-      h(
-        'div',
-        { 'data-measure-parent': 'true' },
-        h(MiddleEllipsisPath, { value: beta, tooltipPosition: 'right' }),
-      ),
+      wrap({ text: alpha, tooltip: { position: 'right' } }),
+      wrap({ text: beta, tooltip: { position: 'right' } }),
     ),
   );
   try {
+    const nodes = [
+      ...view.container.querySelectorAll('.ov-middle-ellipsis-path'),
+    ];
     assert.deepEqual(
-      [...view.container.querySelectorAll('.ov-middle-ellipsis-path')].map(
-        (node) => node.textContent,
-      ),
+      nodes.map((node) => node.textContent),
       [
         'viking://resources/…/alpha-spec.md',
         'viking://resources/…/beta-report.md',
       ],
+    );
+    assert.deepEqual(
+      nodes.map((node) => node.getAttribute('tabindex')),
+      [null, null],
     );
   } finally {
     await view.unmount();

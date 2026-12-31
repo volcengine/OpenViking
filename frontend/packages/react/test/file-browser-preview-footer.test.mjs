@@ -31,12 +31,12 @@ test('provides the selected resource expiry and refreshes it without reusing ano
   const page = (uri) =>
     h(
       OpenVikingProvider,
-      { baseURL: 'https://ov.test', fetch },
+      { baseUrl: 'https://ov.test', fetch },
       h(FileBrowser, {
         ref: browser,
         uri,
-        previewSlots: {
-          renderFooterMeta: (resource) => {
+        slots: {
+          footerMeta: (resource) => {
             footerResources.push(resource);
             return h('span', null, resource.kind);
           },
@@ -68,7 +68,7 @@ test('provides the selected resource expiry and refreshes it without reusing ano
   }
 });
 
-test('preview footer shows metadata and hides the optional model notice by default', async (t) => {
+test('preview footer keeps metadata while the host supplies a per-resource notice', async (t) => {
   t.after(() => initI18n('en'));
   await initI18n('zh');
   const oldStat = deferred();
@@ -96,17 +96,25 @@ test('preview footer shows metadata and hides the optional model notice by defau
       return ok('Generated summary');
     return ok('');
   });
-  const page = (uri, labels) =>
+  const page = (uri) =>
     h(
       OpenVikingProvider,
-      { baseURL: 'https://ov.test', fetch },
-      h(FileBrowser, { uri, locale: 'zh-CN', labels }),
+      { baseUrl: 'https://ov.test', fetch },
+      h(FileBrowser, {
+        uri,
+        slots: {
+          footerMeta: ({ uri: current }) =>
+            current === nextFile
+              ? h('span', { 'data-fixture': 'notice' }, 'Custom notice')
+              : null,
+        },
+      }),
     );
   const view = await mount(page(null));
   const footer = () => view.container.querySelector('.ov-file-preview__footer');
   const time = () => footer()?.querySelector('time');
   const model = () =>
-    footer()?.querySelector('.ov-file-browser__preview-model')?.textContent;
+    footer()?.querySelector('[data-fixture=notice]')?.textContent;
 
   try {
     assert.equal(footer(), null);
@@ -136,10 +144,10 @@ test('preview footer shows metadata and hides the optional model notice by defau
     assert.equal(model(), undefined);
     assert.doesNotMatch(footer().textContent, /AI 生成/);
 
-    await view.render(page(nextFile, { previewModelNotice: '自定义解析提示' }));
+    await view.render(page(nextFile));
     assert.equal(time().dateTime, fileTime);
     assert.match(footer().textContent, /0 字符数/);
-    assert.equal(model(), '自定义解析提示');
+    assert.equal(model(), 'Custom notice');
     await act(async () => oldStat.resolve(await ok({ modTime: folderTime })));
     assert.equal(time().dateTime, fileTime);
   } finally {

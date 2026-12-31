@@ -6,13 +6,17 @@ export function selectEntryRow(
   event: MouseEvent<HTMLDivElement>,
   row: FileTreeEntryRow,
   canExpand: boolean,
-  { expandOnUnselectableClick, onToggleExpand, onSelect }: FileTreeRowContext,
+  {
+    expandOnUnselectableClick,
+    onToggleExpand,
+    onRowSelect,
+  }: FileTreeRowContext,
 ) {
   if (
     (event.target as HTMLElement).closest('[data-role="toggle"]') ||
     row.disabled
   )
     return;
-  if (row.selectable !== false) onSelect?.(row);
+  if (row.selectable !== false) onRowSelect?.(row);
   else if (expandOnUnselectableClick && canExpand) onToggleExpand?.(row);
 }

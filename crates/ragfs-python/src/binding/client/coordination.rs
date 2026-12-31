@@ -470,6 +470,37 @@ impl RAGFSBindingClient {
         Ok(())
     }
 
+    /// Release an owned lease on Tokio without blocking a Python worker thread.
+    #[pyo3(signature = (ctx, owned_lease_ref))]
+    fn pathlock_release_async<'py>(
+        &self,
+        py: Python<'py>,
+        ctx: Option<HashMap<String, String>>,
+        owned_lease_ref: Py<PyAny>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let mgr = self.clone_pathlock_manager();
+        let fs_ctx = build_fs_context(ctx);
+        let (lease_ref, ownership_ref) = extract_owned_lease_ref(py, &owned_lease_ref)?;
+        let task = self.rt.spawn(FS_CTX.scope(fs_ctx, async move {
+            match mgr
+                .get_releasable_lease_by_capability(&lease_ref, &ownership_ref)
+                .await
+            {
+                Some(lease) => mgr.release(&lease).await,
+                None if mgr.is_retired_lease_capability(&lease_ref, &ownership_ref) => Ok(()),
+                None => Err(PathLockError::InvalidRequest(format!(
+                    "owned lease capability does not match ref '{lease_ref}'"
+                ))),
+            }
+        }));
+        pyo3_async_runtimes::tokio::future_into_py(py, async move {
+            task.await
+                .map_err(|error| PyRuntimeError::new_err(error.to_string()))?
+                .map_err(pathlock_err_to_py)?;
+            Ok(())
+        })
+    }
+
     /// Release selected lock paths from an owned lease.
     #[pyo3(signature = (ctx, owned_lease_ref, lock_paths))]
     fn pathlock_release_selected(

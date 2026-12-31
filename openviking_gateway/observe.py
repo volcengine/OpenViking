@@ -8,6 +8,7 @@ import re
 import time
 import uuid
 from typing import NamedTuple
+from urllib.parse import quote
 
 import orjson
 from fastapi import HTTPException
@@ -15,6 +16,7 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.requests import ClientDisconnect
 
+from . import diagnostics, host_metrics
 from .client import VikingError
 from .storage import STORE_ERRORS
 from .tool_protocols.common import ToolLoopError
@@ -49,11 +51,14 @@ REASONS = {
     "websocket_unsupported": Reason(426, "gateway", "config_error"),
     "model_missing": Reason(400, "gateway", "config_error"),
     "model_not_allowed": Reason(403, "gateway", "config_error"),
+    "host_upstreams_invalid": Reason(400, "gateway", "config_error"),
+    "host_profile_invalid": Reason(400, "gateway", "config_error"),
     "context_override_invalid": Reason(400, "gateway", "config_error"),
     "context_override_not_allowed": Reason(403, "gateway", "config_error"),
     "peer_invalid": Reason(400, "gateway", "config_error"),
     "policy_unavailable": Reason(403, "gateway", "config_error"),
     "upstream_url_not_allowed": Reason(403, "gateway", "gateway_internal"),
+    "upstream_address_blocked": Reason(403, "gateway", "config_error"),
     "no_matching_upstream": Reason(404, "gateway", "gateway_internal"),
     "upstream_endpoint_mismatch": Reason(404, "gateway", "config_error"),
     "response_unknown": Reason(404, "gateway", "config_error"),
@@ -106,9 +111,20 @@ HOST_HEADERS = {
     "resource_id": ("x-openviking-resource-id", re.compile(r"[A-Za-z0-9._:-]{1,128}")),
     "request_source": ("x-openviking-request-source", re.compile(r"[a-z0-9_-]{1,32}")),
 }
+# A host's connectivity check: a plain model call, nothing added or saved, recorded as ``probe``.
+PROBE_HEADER = "x-openviking-probe"
+# "1" asks for the diagnostics object in the reply, honoured only with ``response_diagnostics``.
+DIAGNOSTICS_HEADER = "x-openviking-diagnostics"
 # The cause is transient, so a client may retry at once. A host that would send the request
 # elsewhere reads X-OpenViking-Upstream-Attempted instead.
 RETRY_AFTER = {"store_unavailable", "gateway_overloaded"}
+
+
+def host_header(config, headers, field):
+    """A valid ``HOST_HEADERS`` value, honoured only with ``trusted_host_headers``."""
+    name, pattern = HOST_HEADERS[field]
+    value = headers.get(name)
+    return value if config.trusted_host_headers and value and pattern.fullmatch(value) else None
 
 
 class GatewayError(HTTPException):
@@ -221,6 +237,13 @@ class RequestRecord:
         self.app, self.recorded = app, recorded
         # Set right before the first upstream request, a compaction summary included.
         self.attempted = self.streaming = False
+        self.observation = None
+        # A status the gateway produced itself, which no upstream answered.
+        self.refused = False
+        # This request's reply carries the diagnostics object.
+        self.diagnostics = False
+        # What its gateway tool calls said: for that object only, never for ``metrics``.
+        self.tool_content = []
         self.stats = getattr(getattr(app, "state", None), "stats", None) if recorded else None
         if self.stats:
             self.stats.inflight_requests += 1
@@ -239,10 +262,19 @@ class RequestRecord:
                 self.metrics["request_id_rejected"] = True
         path = request.url.path.removeprefix(request.scope.get("root_path", ""))
         self.metrics.update(method=request.method, endpoint=endpoint(path))
+        self.diagnostics = (
+            app.state.config.response_diagnostics
+            and request.headers.get(DIAGNOSTICS_HEADER) == "1"
+            and request.method == "POST"
+            and self.metrics["endpoint"] in {"messages", "chat", "responses"}
+        )
+        for field in HOST_HEADERS:
+            if value := host_header(app.state.config, request.headers, field):
+                self.metrics[field] = value
         if app.state.config.trusted_host_headers:
-            for field, (name, pattern) in HOST_HEADERS.items():
-                if (value := request.headers.get(name)) and pattern.fullmatch(value):
-                    self.metrics[field] = value
+            self.observation = host_metrics.from_headers(request.headers)
+            if request.headers.get(PROBE_HEADER) == "true":
+                self.metrics["probe"] = True
 
     @contextlib.contextmanager
     def stage(self, name):
@@ -250,7 +282,9 @@ class RequestRecord:
         try:
             yield
         finally:
-            self.metrics[name + "_ms"] = elapsed_ms(started)
+            # A failover prepares again.
+            spent = self.metrics.get(name + "_ms", 0) + elapsed_ms(started)
+            self.metrics[name + "_ms"] = round(spent, 2)
 
     def identify(self, credential):
         self.account, self.user_id = credential["account"], credential["user_id"]
@@ -295,8 +329,12 @@ class RequestRecord:
     def headers(self, error=False):
         """Response headers; ``error`` adds the ones of a status the gateway produced itself."""
         headers = {"X-OpenViking-Request-Id": self.metrics["request_id"]}
+        host_metrics.observe(self, headers)
         if degradations := self.metrics.get("degradations"):
             headers["X-OpenViking-Degraded"] = ",".join(degradations)
+        if not (error or self.refused) and (upstream := self.metrics.get("upstream_id")):
+            # A saved upstream ID is any string; the IDs a host delivers need no encoding.
+            headers["X-OpenViking-Upstream-Id"] = quote(upstream, safe=":")
         if error:
             reason = self.metrics["error_reason"]
             headers.update(
@@ -318,9 +356,12 @@ class RequestRecord:
     def error_response(self, error):
         status, reason, origin, detail, headers = classify(error)
         self.fail(status, reason, origin)
+        self.refused = True
         body = {"reason": reason, "detail": detail, "request_id": self.metrics["request_id"]}
         if reason == "openviking_version_mismatch":
             body["required_version"] = self.app.state.config.min_server_version
+        if self.diagnostics:
+            body[diagnostics.KEY] = diagnostics.payload(self.metrics, self.tool_content)
         return JSONResponse(body, status_code=status, headers={**headers, **self.headers(True)})
 
     async def emit(self):
@@ -334,6 +375,7 @@ class RequestRecord:
             upstream_attempted=self.attempted,
             total_ms=elapsed_ms(self.started),
         )
+        host_metrics.observe(self)
         if stats := self.stats:
             stats.inflight_requests -= 1
             stats.inflight_streams -= self.streaming

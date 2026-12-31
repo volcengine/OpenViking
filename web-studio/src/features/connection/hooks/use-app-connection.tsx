@@ -1,3 +1,4 @@
+import { cleanupRetry, forgetUser } from '#/features/connection/lib/forget-user'
 import { configureManagementCredentials } from '#/shared/api/management-credentials'
 import { adminSpaceCredentialQuery } from '#/features/connection/lib/admin-space-credential'
 import {
@@ -13,6 +14,7 @@ import {
   rememberStudioMode,
   resolveStudioMode,
 } from '#/features/connection/lib/studio-mode'
+import * as storage from '#/features/connection/lib/credential-storage'
 import { createConnectionHealthHeaders } from '#/features/connection/lib/auth'
 import type {
   AppConnectionContextValue,
@@ -32,12 +34,14 @@ import {
   normalizeConnectionDraft,
   persistConnection,
   readInitialConnection,
+  readStoredConnection,
   resolveConnectionRoleProbeState,
   resolveSwitchedIdentity,
   shouldRedirectToLoginOnApiError,
   synchronizeConnectionRuntime,
   synchronizeResolvedDataIdentity,
 } from '#/features/connection/lib/connection-runtime'
+import { forgetRejectedKey } from '#/features/connection/lib/rejected-key'
 import type { ServerMode } from '#/features/connection/lib/health'
 import {
   fetchServerHealth,
@@ -50,12 +54,13 @@ import type { ConnectionProfiles } from '#/features/connection/lib/profiles'
 import {
   activateIdentityProfile,
   changedProfileIds,
-  connectionProfileFingerprint,
+  editProfile,
   isValidConnectionUrl,
   normalizeProfileConnection,
   persistConnectionProfiles,
   readConnectionProfiles,
   removeConnectionProfile,
+  renameProfile,
   updateActiveProfile,
 } from '#/features/connection/lib/profiles'
 import type {
@@ -140,9 +145,15 @@ export function AppConnectionProvider({
     setProfileState(next)
   }, [])
 
-  const [rawConnection, setConnection] = React.useState<ConnectionDraft>(
+  const [rawConnection, setRawConnection] = React.useState<ConnectionDraft>(
     initialConnectionRef.current,
   )
+  // DELETE can finish after a switch, even before React renders the new user.
+  const live = React.useRef(rawConnection)
+  const setConnection = React.useCallback((next: ConnectionDraft) => {
+    live.current = next
+    setRawConnection(next)
+  }, [])
   const [connectionRole, setConnectionRole] =
     React.useState<ConnectionRole>('unknown')
   const [isConnectionRoleLoading, setConnectionRoleLoading] = React.useState(
@@ -309,11 +320,14 @@ export function AppConnectionProvider({
     openConnectionSettings()
   })
 
+  // Deletion already persisted both slots against their latest contents.
+  const cleanedConnection = React.useRef<ConnectionDraft | null>(null)
   React.useEffect(() => {
+    if (connection === cleanedConnection.current) {
+      cleanedConnection.current = null
+      return
+    }
     persistConnection(connection)
-  }, [connection])
-
-  React.useEffect(() => {
     storeProfiles(updateActiveProfile(profilesRef.current!, connection))
   }, [connection, storeProfiles])
 
@@ -723,35 +737,25 @@ export function AppConnectionProvider({
       saveProfile: (profile) => {
         if (!isValidConnectionUrl(profile.connection.baseUrl))
           throw new Error(i18n.t('studio:profiles.invalidUrl'))
-        const previous = profilesRef.current!.profiles.find(
-          (entry) => entry.id === profile.id,
-        )
-        const keepSurfaces =
-          previous &&
-          connectionProfileFingerprint(previous.connection) ===
-            connectionProfileFingerprint(profile.connection)
-        const normalized = {
-          ...profile,
-          ...(!keepSurfaces
-            ? { workbenchIdentity: undefined, managementAccountId: undefined }
-            : {}),
-          name: profile.name.trim(),
-          connection: normalizeConnectionDraft(
-            normalizeProfileConnection(profile.connection),
-          ),
-        }
         const current = profilesRef.current!
-        const exists = current.profiles.some((p) => p.id === profile.id)
-        storeProfiles({
-          ...current,
-          profiles: exists
-            ? current.profiles.map((p) =>
-                p.id === profile.id ? normalized : p,
-              )
-            : [...current.profiles, normalized],
-        })
-        if (profile.id === current.activeId)
-          activateConnection(normalized.connection)
+        const normalized = normalizeConnectionDraft(
+          normalizeProfileConnection(profile.connection),
+        )
+        const { next, index, renameOnly } = editProfile(
+          current,
+          profile,
+          normalized,
+        )
+        if (renameOnly) {
+          void renameProfile(next, index, storage).then((saved) => {
+            if (!saved || profilesRef.current !== current) return
+            profilesRef.current = saved
+            setProfileState(saved)
+          })
+          return
+        }
+        storeProfiles(next)
+        if (profile.id === current.activeId) activateConnection(normalized)
       },
       activateProfile: (id) => {
         const current = profilesRef.current!
@@ -759,6 +763,26 @@ export function AppConnectionProvider({
         if (!profile || id === current.activeId) return
         storeProfiles({ ...current, activeId: id })
         activateConnection(profile.connection)
+      },
+      forgetDeletedUser: (target) => {
+        // Invalidate any in-flight switch and cached pre-deletion health probe.
+        connectionRevisionRef.current++
+        resetServerHealthCache()
+        const current = profilesRef.current!
+        const fallback = readStoredConnection()
+        const next = forgetUser(current, live.current, fallback, target)
+        void next.persist(storage, cleanupRetry(i18n))
+        if (next.catalog !== current) {
+          profilesRef.current = next.catalog
+          setProfileState(next.catalog)
+        }
+        if (next.active !== live.current) {
+          connectionGenerationRef.current++
+          queryClient.clear()
+          setGeneratedCredential(null)
+          cleanedConnection.current = next.active
+          setConnection(next.active)
+        }
       },
       deleteProfile: (id) => {
         const current = profilesRef.current!
@@ -835,7 +859,26 @@ export function AppConnectionProvider({
             'data',
             signal,
             serverMode,
-          )
+          ).catch(async (error: unknown) => {
+            assertCurrentConnection()
+            if (
+              serverMode === 'api_key' &&
+              requested.apiKey &&
+              requested.apiKey !== connection.apiKey &&
+              normalizeOvClientError(error).statusCode === 401
+            ) {
+              await forgetRejectedKey(
+                profilesRef.current!,
+                requested,
+                storage,
+                (next) => {
+                  profilesRef.current = next
+                  setProfileState(next)
+                },
+              )
+            }
+            throw error
+          })
           assertCurrentConnection()
           const verifiedIdentity = resolveSwitchedIdentity(
             requested,

@@ -37,7 +37,7 @@ function accountOperation(config: InternalAxiosRequestConfig, baseUrl: string) {
   if (url.origin !== base.origin || !url.pathname.startsWith(`${prefix}/`))
     return null
   const pathname = url.pathname.slice(prefix.length)
-  if (pathname.startsWith('/gateway/admin/')) {
+  if (pathname.startsWith('/context/admin/')) {
     const accountId =
       config.params?.account_id ?? url.searchParams.get('account_id')
     if (typeof accountId !== 'string' || !accountId) return null
@@ -45,7 +45,7 @@ function accountOperation(config: InternalAxiosRequestConfig, baseUrl: string) {
       url,
       accountId,
       resource: 'gateway',
-      target: pathname.slice('/gateway/admin/'.length),
+      target: pathname.slice('/context/admin/'.length),
     }
   }
   const match =

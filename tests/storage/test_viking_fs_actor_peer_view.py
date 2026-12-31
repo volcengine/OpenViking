@@ -87,14 +87,26 @@ class _MemoryAGFS:
             return self._entry(path)
         raise FileNotFoundError(path)
 
+    async def stat_async(self, path, *, ctx=None):
+        return self.stat(path, ctx=ctx)
+
     def read(self, path, *args, ctx=None):
         if path not in self.files:
             raise FileNotFoundError(path)
         return self.files[path]
 
+    async def read_async(self, path, offset=0, size=-1, stream=False, *, ctx=None):
+        del offset, size, stream
+        return self.read(path, ctx=ctx)
+
     def write(self, path, data, ctx=None):
         self.files[path] = data if isinstance(data, bytes) else data.encode("utf-8")
         self.writes.append(path)
+
+    async def write_async(self, path, data, max_retries=3, *, ctx=None):
+        del max_retries
+        self.write(path, data, ctx=ctx)
+        return f"Written {len(data)} bytes"
 
     def rm(self, path, recursive=False, ctx=None):
         self.removed.append(path)

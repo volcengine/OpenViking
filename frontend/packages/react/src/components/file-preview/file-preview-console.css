@@ -17,6 +17,9 @@
   padding: 8px;
   border-bottom: 0;
 }
+.ov-file-preview__levels {
+  padding-inline: 8px;
+}
 .ov-file-preview__footer {
   display: flex;
   align-items: center;

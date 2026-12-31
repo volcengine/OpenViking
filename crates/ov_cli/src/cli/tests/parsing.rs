@@ -1,4 +1,4 @@
-use crate::cli::{Cli, Commands, CompileCommands, ObserverCommands, SnapshotCmd};
+use crate::cli::{Cli, Commands, CompileCommands, ObserverCommands, SnapshotCmd, TaskCommands};
 use crate::handlers;
 use clap::{CommandFactory, Parser};
 
@@ -34,6 +34,39 @@ fn full_dump_commands_support_sudo() {
         vec!["ov", "backup", "dump", "--full"],
     ] {
         assert!(Cli::try_parse_from(args).is_err());
+    }
+}
+
+#[test]
+fn cli_parses_mcp_remove_unmount_option() {
+    for unmount in [false, true] {
+        let mut args = vec![
+            "ov",
+            "mcps",
+            "remove",
+            "weather",
+            "-p",
+            "viking://agent/tools",
+        ];
+        if unmount {
+            args.push("--unmount");
+        }
+        let cli = Cli::try_parse_from(args).expect("MCP removal should parse");
+        match cli.command {
+            Commands::Mcps {
+                action:
+                    crate::cli::McpCommands::Remove {
+                        name,
+                        target_uri,
+                        unmount: parsed_unmount,
+                    },
+            } => {
+                assert_eq!(name, "weather");
+                assert_eq!(target_uri.as_deref(), Some("viking://agent/tools"));
+                assert_eq!(parsed_unmount, unmount);
+            }
+            _ => panic!("expected MCP remove command"),
+        }
     }
 }
 
@@ -1053,4 +1086,38 @@ fn compile_creation_requires_a_name() {
         );
         assert!(error.to_string().contains("--compile-name"));
     }
+}
+
+#[test]
+fn task_emit_uses_generic_task_type_and_args() {
+    let cli = Cli::try_parse_from([
+        "ov",
+        "task",
+        "emit",
+        "--task-type",
+        "directory_expire",
+        "--args",
+        "scope:account,target:all,older_than:1d",
+    ])
+    .expect("task emit should parse");
+    let Commands::Task { action } = &cli.command else {
+        panic!("expected task command");
+    };
+    let TaskCommands::Emit { task_type, args } = action else {
+        panic!("expected task emit command");
+    };
+    assert_eq!(task_type, "directory_expire");
+    assert_eq!(args.as_deref(), Some("scope:account,target:all,older_than:1d"));
+    assert!(!cli.command.supports_sudo());
+    assert!(
+        Cli::try_parse_from([
+            "ov",
+            "task",
+            "emit",
+            "directory_expire",
+            "--older_than",
+            "1d"
+        ])
+        .is_err()
+    );
 }

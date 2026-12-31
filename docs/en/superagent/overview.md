@@ -1,5 +1,5 @@
 ---
-description: "Overview of OpenViking SuperAgent: its architecture, message lifecycle, supported runtimes and chat channels, and how to choose between SuperAgent, agent plugins, and OpenViking Gateway."
+description: "Overview of OpenViking SuperAgent: its architecture, message lifecycle, supported runtimes and chat channels, and how to choose between SuperAgent, agent plugins, and OpenViking Context API."
 ---
 
 # OpenViking SuperAgent
@@ -43,11 +43,11 @@ For a side-by-side comparison with DeepSeek's Super-agent prototype, see [Compar
 
 ## SuperAgent, an agent plugin or the gateway {#superagent-plugin-or-gateway}
 
-![Three integration modes: SuperAgent serves team chat with centrally attributed OpenViking memory; Agent Plugin adds memory to your own terminal coding agent; OpenViking Gateway adds memory to any client via a Base URL; SuperAgent and terminal plugins coexist on one machine](/superagent/11-integration-modes.en.svg)
+![Three integration modes: SuperAgent serves team chat with centrally attributed OpenViking memory; Agent Plugin adds memory to your own terminal coding agent; OpenViking Context API adds memory to any client via a Base URL; SuperAgent and terminal plugins coexist on one machine](/superagent/11-integration-modes.en.svg)
 
 All three read and write OpenViking memory; choose based on who uses it and where requests enter:
 
-| | SuperAgent | [Agent plugin](../agents/overview.md) | [OpenViking Gateway](../agents/gateway/overview.md) |
+| | SuperAgent | [Agent plugin](../agents/overview.md) | [OpenViking Context API](../agents/gateway/overview.md) |
 | --- | --- | --- | --- |
 | **What you get** | A collaborative team agent inside chat apps | Memory for the coding agent you run in your terminal | Memory for any client that accepts a custom Base URL |
 | **Who uses it** | Everyone in the connected direct chats and groups | You, directly in your terminal | Clients routed through the gateway |

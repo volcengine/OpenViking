@@ -325,3 +325,20 @@ def test_input_too_large_does_not_retry_or_trip_breaker(status_code, sdk_cls, bo
 
     assert attempts["count"] == 5
     breaker.check()
+
+
+async def test_exhausted_model_recovery_does_not_retry_entire_step():
+    from openviking.utils.model_aimd import ModelRecoveryExhausted
+
+    calls = 0
+
+    async def extract():
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise ModelRecoveryExhausted(RuntimeError("provider rate limit"))
+        return "unexpected replay"
+
+    with pytest.raises(ModelRecoveryExhausted):
+        await retry_async(extract, max_retries=3, base_delay=0, max_delay=0)
+    assert calls == 1

@@ -11,7 +11,7 @@
 
 [English](../../README.md) / 中文 / [日本語](README_JA.md)
 
-<a href="https://www.openviking.ai">官网</a> · <a href="https://studio.openviking.ai">在线体验</a> · <a href="https://github.com/volcengine/OpenViking">GitHub</a> · <a href="https://github.com/volcengine/OpenViking/issues">问题反馈</a> · <a href="https://docs.openviking.ai/">文档</a> · <a href="https://blog.openviking.ai/">博客</a>
+<a href="https://www.openviking.ai">官网</a> · <a href="https://studio.openviking.ai">在线体验</a> · <a href="https://openviking.ai/superagent?lang=zh&amp;utm_source=github&amp;utm_medium=referral&amp;utm_campaign=readme">SuperAgent</a> · <a href="https://github.com/volcengine/OpenViking">GitHub</a> · <a href="https://github.com/volcengine/OpenViking/issues">问题反馈</a> · <a href="https://docs.openviking.ai/">文档</a> · <a href="https://blog.openviking.ai/">博客</a>
 
 <p>
   <a href="https://github.com/volcengine/OpenViking/releases"><img src="https://img.shields.io/github/v/release/volcengine/OpenViking?color=369eff&labelColor=black&logo=github&style=flat-square" alt="release"></a>
@@ -203,10 +203,10 @@ ov grep "openviking" --uri viking://resources/volcengine/OpenViking/docs/zh
 ```text
 帮我安装 OpenViking 上下文插件，并带我开始使用。OpenViking 是为 Agent 提供的上下文数据库（https://github.com/volcengine/OpenViking），下面的命令和链接来自它的官方文档。
 
-1. 运行官方安装器。它需要联网并写入我的主目录，如果被你的沙箱拦住，请向我申请批准：
-   curl -fsSL https://openviking.ai/install | bash -s -- --yes --lang zh --url <SERVER_URL> --api-key <API_KEY>
+1. 运行官方安装器。它需要联网、写入我的主目录，缺少 Node.js 时还会安装它，如果被你的沙箱拦住，请向我申请批准：
+   curl -fsSL https://openviking.ai/install | bash -s -- --yes --with-dependencies --lang zh --url <SERVER_URL> --api-key <API_KEY>
    Windows 上改为在 PowerShell 中运行：
-   & ([scriptblock]::Create((irm https://openviking.ai/install.ps1))) --yes --install-node --lang zh --url <SERVER_URL> --api-key <API_KEY>
+   & ([scriptblock]::Create((irm https://openviking.ai/install.ps1))) --yes --with-dependencies --lang zh --url <SERVER_URL> --api-key <API_KEY>
 2. 装好后读 OpenViking 的接入引导，按它带我完成设置。导入历史、写协作规则这类选择，引导会让你先问我。docs.openviking.ai 和 docs.openviking.net 是同一个文档站，哪个打得开用哪个：
    https://docs.openviking.ai/agents/zh/onboarding.md
 
@@ -248,7 +248,7 @@ Codex 首次启动会停在 `Hooks need review`，选 `Trust all and continue`�
 
 试一下：让它记住你的一个偏好，过一会儿开个新会话再问。记忆在后台整理，刚说完查不到是正常的。
 
-macOS 和 Linux 上，安装脚本需要 Node.js 18+ 和 curl，不用 sudo。Windows 上用系统自带的 PowerShell 即可运行，不需要 WSL、Git for Windows 或管理员权限；没有 Node.js 时会提出帮你安装。
+安装脚本需要 Node.js 18+（Windows 上为 22+），缺少时会先询问再安装；加上 `--with-dependencies` 则不询问，直接安装。只有这一步可能需要管理员权限，仅限 Linux 和没有 Homebrew 的 Mac（[详情](https://docs.openviking.ai/zh/agents/overview#missing-dependencies)）。macOS 和 Linux 上还需要 curl；Windows 上用系统自带的 PowerShell 即可运行，不需要 WSL 或 Git for Windows。
 
 各集成的接入文档：
 
@@ -339,6 +339,14 @@ OpenViking Desktop 是面向 macOS、Windows 与 Linux 的桌面端应用，将�
 - [Windows 版（x64）](https://lf3-cdn-tos.bytegoofy.com/obj/tron-demo/7717986537966672170/619557828/1.0.47/win32-x64/OpenViking-1.0.47-win-x64.exe)
 - [Linux 版（x64 AppImage）](https://lf3-cdn-tos.bytegoofy.com/obj/tron-demo/7717986537966672170/619557828/1.0.47/linux-x64/OpenViking-1.0.47-linux-x86_64.AppImage) · [Linux 版（x64 .deb）](https://lf3-cdn-tos.bytegoofy.com/obj/tron-demo/7717986537966672170/619557828/1.0.47/linux-x64/OpenViking-1.0.47-linux-amd64.deb)
 - [Linux 版（arm64 AppImage）](https://lf3-cdn-tos.bytegoofy.com/obj/tron-demo/7717986537966672170/619557828/1.0.47/linux-arm64/OpenViking-1.0.47-linux-arm64.AppImage)
+
+## OpenViking SuperAgent
+
+**记得住团队的事，也懂得何时开口。** OpenViking SuperAgent 把你自己电脑或云主机上的 Agent（Claude Code、Codex 等）接进团队群聊。每个群、每个渠道里聊过的事都记进同一份 OpenViking，没人 @ 也会在有用时开口；重活交给你的 Agent，它用本机的文件和工具干完，再把结果发回来。
+
+<a href="https://openviking.ai/superagent?lang=zh&amp;utm_source=github&amp;utm_medium=referral&amp;utm_campaign=readme"><picture><source media="(prefers-color-scheme: dark)" srcset="../images/superagent-overview-dark.png"><img src="../images/superagent-overview.png" alt="聊天和邮件接入你本机或云主机上的 SuperAgent。它的主会话和 worker 会话都跑在你自己的 Agent（Claude Code、Codex 等）上，使用工作区工具；OpenViking 提供本地或远程的知识与记忆。" width="100%" /></picture></a>
+
+**[到官网看使用场景 →](https://openviking.ai/superagent?lang=zh&utm_source=github&utm_medium=referral&utm_campaign=readme)** · [安装（macOS、Linux、Windows）](../../superagent/install.md) · [文档](../../superagent/README.md) · 需要本地或远程的 OpenViking 服务。
 
 ## VikingBot
 

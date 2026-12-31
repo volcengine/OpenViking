@@ -164,7 +164,7 @@ Save — you are the only thing that saves
 
 ### 升级后迁移 MCP 调用
 
-升级开源服务端后请刷新客户端工具列表（OpenViking 网关会缓存服务端工具目录 5 分钟且单会话保持初始工具列表，缓存刷新后请开启新会话）：
+升级开源服务端后请刷新客户端工具列表（OpenViking 上下文 API 会缓存服务端工具目录 5 分钟且单会话保持初始工具列表，缓存刷新后请开启新会话）：
 
 - **`forget` → `rm` / `mv`**：开源 `/mcp` 用 `rm` 替换 `forget`（保留 `uri`/`recursive` 参数）并新增 `mv`（旧版或商业部署可能仍只提供 `forget`）。网关上下文配置中若旧版 `disabled_tools` 包含 `forget`，升级后会自动同时禁用 `rm` 和 `mv`；禁用 `rm` 在旧版服务端上也会屏蔽 `forget`。
 - **开源 `/mcp` 已精简移除以下 11 个工具**：

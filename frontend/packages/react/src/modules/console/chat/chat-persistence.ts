@@ -15,7 +15,7 @@ import type {
 export function createPersistence(
   service: VikingBotChatService,
   options: {
-    persist?: boolean;
+    persistenceDisabled?: boolean;
     signal: () => AbortSignal;
     current: (sessionId: string) => boolean;
     failed: (error?: Error) => void;
@@ -27,7 +27,7 @@ export function createPersistence(
     string,
     { messages: VikingBotMessage[]; error: Error }
   >();
-  const enabled = options.persist !== false && Boolean(service.saveMessage);
+  const enabled = !options.persistenceDisabled && Boolean(service.saveMessage);
 
   function enqueue(
     id: string,
