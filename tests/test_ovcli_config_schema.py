@@ -3,13 +3,18 @@
 """ovcli.conf stays loadable by every reader that claims to read it."""
 
 import json
+import runpy
 import sys
+from dataclasses import dataclass
+from inspect import getdoc
 from pathlib import Path
 
 import pytest
+from pydantic import TypeAdapter
 
 from openviking_cli.utils.config.open_viking_config import OpenVikingConfig
 from openviking_cli.utils.config.ovcli_config import OVCLIConfig, load_ovcli_config as load_cli_config
+from openviking_cli.utils.config.parser_config import AnydocConfig, AudioConfig
 from openviking_gateway.config import StandaloneGatewayConfig
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -44,6 +49,25 @@ def test_shipped_example_loads(load):
                 f"{filename} drifted from {model.__name__}; "
                 "run: python3 docs/scripts/export-config-schemas.py"
             )
+
+
+def test_export_preserves_dataclass_descriptions():
+    exporter = runpy.run_path(str(REPO_ROOT / "docs" / "scripts" / "export-config-schemas.py"))
+    exported = exporter["build_schemas"]()["ov.conf.schema.json"]["$defs"]
+    shipped = json.loads((SCHEMAS_DIR / "ov.conf.schema.json").read_text(encoding="utf-8"))
+    for cls in (AnydocConfig, AudioConfig):
+        description = exported[cls.__name__]["description"]
+        assert description == getdoc(cls)
+        assert shipped["$defs"][cls.__name__]["description"] == description
+
+    @dataclass
+    class Undocumented:
+        enabled: bool = True
+
+    schema = TypeAdapter(Undocumented).json_schema(
+        schema_generator=exporter["ConfigSchemaGenerator"]
+    )
+    assert "description" not in schema
 
 
 @LOADERS

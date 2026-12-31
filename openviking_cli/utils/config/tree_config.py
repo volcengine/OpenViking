@@ -8,4 +8,6 @@ from pydantic import BaseModel, Field
 
 
 class TreeConfig(BaseModel):
+    """Configure how `ov tree` lists directories."""
+
     engine: Literal["fs", "auto"] = Field(default="fs", description="Directory tree engine")
