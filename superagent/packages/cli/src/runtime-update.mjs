@@ -5,14 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import { execFile as execFileCallback, findExecutable, homeDir, spawn } from '../../daemon/src/platform/index.mjs';
-import { resolveRuntimeModelTarget } from '../../daemon/src/runtime-catalog.mjs';
-
-// Codex and Claude Code are the owner's own installs, and an old one is refused
-// the newer models ("requires a newer version of Codex") long after setup. So
-// setup and `ovsa upgrade` keep them current, each with its own updater: it
-// knows how it was installed. A version is looked up first, so an install that
-// is current costs one small request, and an update that fails changes nothing.
+import { execFile as execFileCallback, spawn } from '../../daemon/src/platform/index.mjs';
 
 const execFile = promisify(execFileCallback);
 const LATEST_TIMEOUT_MS = 3_000;
@@ -20,8 +13,8 @@ const UPDATE_TIMEOUT_MS = 5 * 60_000;
 
 // `minimum`: the oldest one the daemon runs (docs/installation-reference.md).
 const RUNTIME_CLIS = Object.freeze({
-  codex: { label: 'Codex', binEnv: 'CODEX_BIN', package: '@openai/codex', cask: 'codex' },
-  claude: { label: 'Claude Code', binEnv: 'CLAUDE_BIN', package: '@anthropic-ai/claude-code', cask: 'claude-code', minimum: '2.1.259' },
+  codex: { package: '@openai/codex', cask: 'codex' },
+  claude: { package: '@anthropic-ai/claude-code', cask: 'claude-code', minimum: '2.1.259' },
 });
 
 export function cliVersion(text) {
@@ -135,27 +128,4 @@ export async function runRuntimeUpdate({ runtime, from, command }, {
     version = cliVersion((await execFileImpl(runtime.bin, ['--version'], { env, timeout: 20_000 })).stdout) ?? from;
   } catch {}
   return { version, updated: olderThan(from, version) };
-}
-
-// For `ovsa upgrade`: the CLIs these instances (manifest agents) run on, brought
-// up to date. Resolves with the ones that changed: [{ label, from, version,
-// instances }]. An owner who switched updates off is left alone, and whatever
-// goes wrong leaves an instance on what it has.
-export async function updateRuntimesOf(agents, { env = process.env, execFileImpl = execFile, plan = planRuntimeUpdate, run = runRuntimeUpdate } = {}) {
-  const users = Map.groupBy(agents, ({ model }) => resolveRuntimeModelTarget(model).runtime);
-  const updated = await Promise.all([...users].filter(([id]) => RUNTIME_CLIS[id]).map(async ([id, instances]) => {
-    const { label, binEnv } = RUNTIME_CLIS[id];
-    const named = String(env[binEnv] ?? '').trim() || id;
-    const bin = named.includes(path.sep) ? named : findExecutable(named, env);
-    if (!bin) return null;
-    try {
-      const version = cliVersion((await execFileImpl(bin, ['--version'], { env, timeout: 20_000 })).stdout);
-      const found = await plan({ id, bin, version }, { env });
-      if (!found?.command || found.off) return null;
-      const logFile = path.join(homeDir(env) || os.homedir(), '.ov-superagent', 'logs', `update-${id}.log`);
-      const result = await run(found, { env, logFile });
-      return result.updated ? { label, from: version, version: result.version, instances: instances.map((agent) => agent.id) } : null;
-    } catch { return null; }
-  }));
-  return updated.filter(Boolean);
 }

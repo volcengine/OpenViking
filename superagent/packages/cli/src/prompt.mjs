@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import readline from 'node:readline';
+import { stripVTControlCharacters } from 'node:util';
 import { list, t } from './i18n.mjs';
 import { SYMBOLS, padEnd, rowsOf, spinner, styler, width, wrapText } from './ui.mjs';
 
@@ -26,6 +27,71 @@ const startRow = (initial, enabled, multiple) => (!multiple && initial.length ==
 const rowBeside = (cursor, step, enabled) => enabled[
   ((cursor < 0 && step < 0 ? 0 : enabled.indexOf(cursor)) + step + enabled.length) % enabled.length];
 const CHOOSE_FIRST = () => t('还没选：先用 ↑↓ 移到要选的那一行，再按回车', 'Nothing chosen yet: move to a row with ↑↓, then press Enter');
+
+function choiceLines(choices, render) {
+  return choices.flatMap((choice, index) => {
+    const line = render(choice, index);
+    return choice.blankBefore ? ['', line] : [line];
+  });
+}
+
+let graphemes;
+const plainText = (text) => stripVTControlCharacters(text).replace(/\r\n?/g, '\n').replace(/[^\S\n]/g, ' ')
+  .replace(/[\x00-\x09\x0b-\x1f\x7f-\x9f]/g, '');
+
+function plainRows(text, limit) {
+  graphemes ??= new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+  const rows = [];
+  for (const line of plainText(text).split('\n')) {
+    let row = '';
+    let used = 0;
+    for (const { segment } of graphemes.segment(line)) {
+      let cells = 0;
+      for (const character of segment) {
+        if (character === '\u200d' || character === '\ufe0e' || character === '\ufe0f') continue;
+        cells += character <= '~' ? 1 : 2;
+      }
+      if (segment.length > 1) cells = Math.max(2, cells);
+      if (cells > limit) return null;
+      if (used + cells > limit) {
+        rows.push(row);
+        row = '';
+        used = 0;
+      }
+      row += segment;
+      used += cells;
+    }
+    rows.push(row);
+  }
+  return rows;
+}
+
+function numberedLines(choices) {
+  return choiceLines(choices, (choice, index) => {
+    const hint = choice.hint ? `  ${choice.hint}` : '';
+    return `  ${index + 1}) ${choice.label}${hint}${choice.disabled ? t('（不可选）', ' (unavailable)') : ''}`;
+  });
+}
+
+function numberPrompt(multiple, min) {
+  if (!multiple) return t('输入编号', 'Number');
+  return min === 0 ? t('输入编号，多个用逗号分隔（0 为全不选）', 'Numbers, separated by commas (0 selects none)')
+    : t('输入编号，多个用逗号分隔', 'Numbers, separated by commas');
+}
+
+function numberedAnswer(value, choices, multiple, min, { staticMenu = false } = {}) {
+  if (multiple && min === 0 && value.trim() === '0') return { values: [] };
+  const numbers = value.split(/[\s,，]+/).filter(Boolean).map(Number);
+  if (numbers.some((number) => !Number.isInteger(number) || !choices[number - 1] || choices[number - 1].disabled)) {
+    return { error: t('编号无效', 'No such choice') };
+  }
+  if (!multiple && numbers.length !== 1) {
+    return { error: numbers.length ? t('只能选一项', 'Choose one') : t('还没选：输入一个编号', 'Nothing chosen yet: type a number') };
+  }
+  const unique = [...new Set(numbers)];
+  if ((staticMenu ? unique : numbers).length < min) return { error: atLeast(min) };
+  return { values: unique.sort((left, right) => left - right).map((number) => choices[number - 1].value) };
+}
 
 // How a secret shows, while it is typed and once it is answered: one short mask
 // on one line, however long the secret is. `tail` shows its last characters, so
@@ -61,10 +127,11 @@ export class GoBack extends Error {
 }
 
 export class Prompter {
-  constructor({ input = process.stdin, output = process.stdout, env = process.env } = {}) {
+  constructor({ input = process.stdin, output = process.stdout, env = process.env, setupWizard = false } = {}) {
     this.input = input;
     this.output = output;
     this.env = env;
+    this.setupWizard = setupWizard;
     this.tty = Boolean(input.isTTY && typeof input.setRawMode === 'function');
     this.s = styler(output, env);
     // Drawn questions need both ends to be a terminal, with colour.
@@ -83,6 +150,15 @@ export class Prompter {
 
   get columns() {
     return this.output.columns || 80;
+  }
+
+  get lowColorWizard() {
+    return this.setupWizard && this.fancy && this.s.depth < 24;
+  }
+
+  beginQuestion() {
+    if (this.setupWizard && this.asked && this.tty && this.output.isTTY) this.write('\n');
+    this.asked += 1;
   }
 
   // What stays on screen is written and recorded, so the questions can be
@@ -168,7 +244,7 @@ export class Prompter {
     const lines = rows.flatMap(([name, text]) => wrapText(text, Math.max(20, this.columns - 5 - names))
       .map((row, index) => [index ? ' '.repeat(names) : padEnd(name, names), row]));
     this.write(this.fancy
-      ? `\n  ${s.yellow(SYMBOLS.warn)} ${s.yellow(s.bold(title))}\n${lines.map(([name, row]) => `  ${s.yellow(SYMBOLS.bar)} ${s.bold(name)}${row}\n`).join('')}\n`
+      ? `\n  ${s.yellow(SYMBOLS.warn)} ${this.lowColorWizard ? s.bold(title) : s.yellow(s.bold(title))}\n${lines.map(([name, row]) => `  ${s.yellow(SYMBOLS.bar)} ${s.bold(name)}${row}\n`).join('')}\n`
       : `\n⚠ ${title}\n${lines.map(([name, row]) => `  ${name}${row}\n`).join('')}\n`);
   }
 
@@ -250,7 +326,8 @@ export class Prompter {
   fold(rows, question, answer, { below = false } = {}) {
     const up = below ? rows : rows - 1;
     this.draw(`\r${up > 0 ? `${ESC}${up}A` : ''}${ESC}J`);
-    this.write(`${this.s.green(SYMBOLS.done)} ${question} ${this.s.gray('·')} ${this.s.accent(answer)}\n`);
+    const value = this.lowColorWizard ? this.s.bold(answer) : this.s.accent(answer);
+    this.write(`${this.s.green(SYMBOLS.done)} ${question} ${this.s.gray('·')} ${value}\n`);
   }
 
   // A question left with ←: it disappears, and the caller rewinds to where
@@ -271,7 +348,7 @@ export class Prompter {
   // `validate` can refuse a value the way text() does.
   async secret(question, { tail = 0, label = question, validate = () => null } = {}) {
     if (!this.tty) return this.text(question, { validate });
-    this.asked += 1;
+    this.beginQuestion();
     for (;;) {
       const prompt = this.fancy ? `${this.s.accent(SYMBOLS.active)} ${this.s.bold(question)} ${this.s.accent('›')} ` : `? ${question}: `;
       this.draw(prompt);
@@ -324,7 +401,7 @@ export class Prompter {
 
   // `label` is the question's short name for its folded line.
   async text(question, { initial = '', validate = () => null, label = question } = {}) {
-    this.asked += 1;
+    this.beginQuestion();
     for (;;) {
       const hint = initial ? ` (${initial})` : '';
       const prompt = this.fancy
@@ -383,7 +460,7 @@ export class Prompter {
   // while nothing is typed, as they do in a text field.
   async confirm(question, initial = true) {
     if (this.fancy) {
-      this.asked += 1;
+      this.beginQuestion();
       const hint = initial ? 'Y/n' : 'y/N';
       const prompt = `${this.s.accent(SYMBOLS.active)} ${this.s.bold(question)} ${this.s.gray(`(${hint})`)} ${this.s.accent('›')} `;
       this.draw(prompt);
@@ -420,7 +497,7 @@ export class Prompter {
     return answer === '' ? initial : /^y/i.test(answer);
   }
 
-  // choices: [{ label, value, hint?, disabled? }]. `initial: null` starts with
+  // choices: [{ label, value, hint?, disabled?, blankBefore? }]. `initial: null` starts with
   // none chosen, for an answer Enter alone must not give. `back: false` for a
   // question with nothing before it: ← and Esc do nothing there. `footer`:
   // one line under the choices while the question is open (an address in it
@@ -442,7 +519,7 @@ export class Prompter {
     const enabled = choices.map((choice, index) => (choice.disabled ? -1 : index)).filter((index) => index >= 0);
     if (enabled.length === 0) throw new Error(`${question}: nothing to choose from`);
     const selected = new Set(initial.filter((index) => enabled.includes(index)));
-    this.asked += 1;
+    this.beginQuestion();
     if (!this.tty) return this.pickByNumber(question, choices, { multiple, selected, min, footer });
     if (this.fancy) return this.pickDrawn(question, choices, { multiple, selected, min, enabled, initial, label, back, footer, later });
 
@@ -450,22 +527,91 @@ export class Prompter {
     const help = multiple ? t('（↑↓ 移动，空格勾选，回车确认）', ' (↑↓ move, space ticks, Enter confirms)')
       : choices.length === 1 ? t('（回车确认）', ' (Enter confirms)')
         : t('（↑↓ 移动，回车确认）', ' (↑↓ move, Enter confirms)');
-    const lines = () => choices.map((choice, index) => {
+    const lines = () => choiceLines(choices, (choice, index) => {
       const pointer = index === cursor ? '❯' : ' ';
       const box = multiple ? (selected.has(index) ? '[x] ' : '[ ] ') : '';
       const hint = choice.hint ? `  ${choice.hint}` : '';
       return choice.disabled ? `  ${box}${choice.label}${hint}` : `${pointer} ${box}${choice.label}${hint}`;
     }).concat(footer ? [`  ${footer}`] : []);
-    this.draw(`? ${question}${help}\n${ESC}?25l${lines().join('\n')}\n`);
-    const redraw = (note = '') => {
-      this.draw(`${ESC}${lines().length + (redraw.noted ? 1 : 0)}A${ESC}0J${lines().join('\n')}\n${note ? `  ${note}\n` : ''}`);
-      redraw.noted = Boolean(note);
-    };
     let open = true;
-    later?.then((next) => { if (open) { choices = next; redraw(); } }, () => {});
+    let note = '';
+    let typed = '';
+    let frame = null;
+    let scheduled;
+    const changed = () => !frame || scheduled !== undefined || frame.columns !== this.output.columns || frame.height !== this.output.rows;
+    const defaults = () => (multiple ? [...selected] : cursor < 0 ? [] : [cursor]).map((index) => index + 1).join(',');
+    const status = () => {
+      const numbers = defaults();
+      return `${note ? `${note}\r\n` : ''}${multiple ? `>${cursor + 1} ` : ''}${numberPrompt(multiple, min)}${numbers ? ` (${numbers})` : ''}: ${typed}`;
+    };
+    const redraw = (refresh = false) => {
+      if (!this.setupWizard) {
+        const body = lines();
+        const start = frame ? `${ESC}${body.length + frame.noted}A${ESC}0J` : `? ${question}${help}\n${ESC}?25l`;
+        this.draw(`${start}${body.join('\n')}\n${note ? `  ${note}\n` : ''}`);
+        frame = { noted: Number(Boolean(note)) };
+        return;
+      }
+      const reset = changed();
+      clearTimeout(scheduled);
+      scheduled = undefined;
+      const { columns, rows: height } = this.output;
+      const canDraw = !typed && this.output.isTTY && Number.isInteger(columns) && columns >= 10 && Number.isInteger(height) && height > 0;
+      const title = canDraw && plainRows(`? ${question}${help}`, columns - 1);
+      const body = title && plainRows([...lines(), ...(note ? [`  ${note}`] : [])].join('\n'), columns - 1);
+      const fits = body && title.length + body.length < height;
+      const previous = frame?.count;
+      if (fits) {
+        const start = !reset && previous ? `\r${ESC}${previous}A${ESC}0J`
+          : `${frame ? '\r\n' : ''}${title.join('\r\n')}\r\n`;
+        this.draw(`${start}${previous ? '' : `${ESC}?25l`}${body.join('\r\n')}\r\n`);
+      } else {
+        const list = reset || previous || refresh
+          ? plainText([`? ${question}`, ...numberedLines(choices), ...(footer ? [`  ${footer}`] : [])].join('\n')).replaceAll('\n', '\r\n') + '\r\n' : '';
+        this.draw(`${frame ? '\r\n' : ''}${previous ? `${ESC}?25h` : ''}${list}${status()}`);
+      }
+      frame = { columns, height, count: fits ? body.length : 0 };
+    };
+    const resize = () => {
+      clearTimeout(scheduled);
+      scheduled = setTimeout(() => { if (open) redraw(); }, 160);
+    };
     const move = (step) => { cursor = rowBeside(cursor, step, enabled); };
     try {
+      if (this.setupWizard) this.output.on('resize', resize);
+      redraw();
+      later?.then((next) => {
+        if (!open) return;
+        choices = next;
+        if (!this.setupWizard) note = '';
+        if (scheduled === undefined) redraw(true);
+      }, () => {});
       return await this.keys((str, key) => {
+        if (this.setupWizard && changed()) redraw();
+        const submit = key.name === 'return' || key.name === 'enter' || (key.name === 'right' && this.navigable);
+        if (frame.count === 0) {
+          if (str && (/^[0-9,，]$/.test(str) || (typed && str === ' '))) {
+            note = '';
+            typed += str;
+            this.draw(str);
+            return undefined;
+          }
+          if (typed && key.name === 'backspace') {
+            typed = typed.slice(0, -1);
+            redraw();
+            return undefined;
+          }
+          if (submit) {
+            const answer = numberedAnswer(typed || defaults(), choices, multiple, min, { staticMenu: true });
+            if (!answer.error) return answer.values;
+            note = answer.error;
+            typed = '';
+            redraw();
+            return undefined;
+          }
+          if (typed) return undefined;
+        }
+        note = '';
         if (key.name === 'up' || key.name === 'k') { move(-1); redraw(); return undefined; }
         if (key.name === 'down' || key.name === 'j') { move(1); redraw(); return undefined; }
         if (key.name === 'left') return back ? this.back() : undefined;
@@ -474,17 +620,19 @@ export class Prompter {
           redraw();
           return undefined;
         }
-        if (key.name === 'return' || key.name === 'enter' || (key.name === 'right' && this.navigable)) {
-          if (cursor < 0) { redraw(CHOOSE_FIRST()); return undefined; }
+        if (submit) {
+          if (cursor < 0) { note = CHOOSE_FIRST(); redraw(); return undefined; }
           if (!multiple) return [choices[cursor].value];
-          if (selected.size < min) { redraw(atLeast(min)); return undefined; }
+          if (selected.size < min) { note = atLeast(min); redraw(); return undefined; }
           return [...selected].sort((a, b) => a - b).map((index) => choices[index].value);
         }
         return undefined;
       }, { back });
     } finally {
       open = false;
-      this.draw(`${ESC}?25h`);
+      if (this.setupWizard) this.output.off('resize', resize);
+      clearTimeout(scheduled);
+      this.draw(frame?.count === 0 ? '\r\n' : `${ESC}?25h`);
     }
   }
 
@@ -499,10 +647,11 @@ export class Prompter {
     let choices = first;
     let cursor = startRow(initial, enabled, multiple);
     let note = '';
+    const readable = this.lowColorWizard ? String : s.gray;
     const hintOf = (choice) => (choice.hint ? `  ${choice.hint}` : '');
     const footerLine = footer
-      ? `   ${s.gray(footer.replace(/https?:\/\/\S+/g, (url) => s.link(url, url)))}` : '';
-    const help = s.gray([
+      ? `   ${readable(footer.replace(/https?:\/\/\S+/g, (url) => s.link(url, url)))}` : '';
+    const help = readable([
       ...(choices.length > 1 ? [t('↑↓ 移动', '↑↓ move')] : []),
       ...(multiple ? [t('空格勾选', 'space ticks')] : []),
       t('回车确认', 'enter confirms'),
@@ -514,7 +663,7 @@ export class Prompter {
       // and stays inside the terminal when the rows fit in it.
       const barWidth = Math.min(Math.max(...choices.map((choice) => 2 + labelWidth + width(hintOf(choice)))),
         Math.max(1, (this.columns || 80) - 4));
-      const rows = choices.map((choice, index) => {
+      const rows = choiceLines(choices, (choice, index) => {
         const here = index === cursor;
         const on = multiple ? selected.has(index) : here;
         // The label column is padded only where a hint follows it, or in the bar.
@@ -524,7 +673,7 @@ export class Prompter {
           const hint = padEnd(hintOf(choice), barWidth - 2 - labelWidth);
           return `  ${s.inverse(` ${on ? SYMBOLS.boxOn : SYMBOLS.boxOff} ${s.bold(label)}${hint} `)}`;
         }
-        const hint = choice.hint ? `  ${s.gray(choice.hint)}` : '';
+        const hint = choice.hint ? `  ${readable(choice.hint)}` : '';
         if (choice.disabled) return `   ${s.gray(`${SYMBOLS.boxOff} ${label}`)}${hint}`;
         return `   ${on ? s.accent(SYMBOLS.boxOn) : s.gray(SYMBOLS.boxOff)} ${label}${hint}`;
       });
@@ -577,30 +726,14 @@ export class Prompter {
 
   async pickByNumber(question, choices, { multiple, selected, min, footer = '' }) {
     this.write(`? ${question}\n`);
-    choices.forEach((choice, index) => {
-      const hint = choice.hint ? `  ${choice.hint}` : '';
-      this.write(`  ${index + 1}) ${choice.label}${hint}${choice.disabled ? t('（不可选）', ' (unavailable)') : ''}\n`);
-    });
+    this.write(`${numberedLines(choices).join('\n')}\n`);
     if (footer) this.write(`  ${footer}\n`);
     const fallback = [...selected].map((index) => index + 1).join(',');
-    const answer = await this.text(multiple
-      ? (min === 0 ? t('输入编号，多个用逗号分隔（0 为全不选）', 'Numbers, separated by commas (0 selects none)') : t('输入编号，多个用逗号分隔', 'Numbers, separated by commas'))
-      : t('输入编号', 'Number'), {
+    const answer = await this.text(numberPrompt(multiple, min), {
       initial: fallback,
-      validate: (value) => {
-        if (multiple && min === 0 && value.trim() === '0') return null;
-        const numbers = value.split(/[\s,，]+/).filter(Boolean).map(Number);
-        if (numbers.some((number) => !Number.isInteger(number) || !choices[number - 1] || choices[number - 1].disabled)) {
-          return t('编号无效', 'No such choice');
-        }
-        if (!multiple && numbers.length !== 1) return numbers.length ? t('只能选一项', 'Choose one') : t('还没选：输入一个编号', 'Nothing chosen yet: type a number');
-        if (numbers.length < min) return atLeast(min);
-        return null;
-      },
+      validate: (value) => numberedAnswer(value, choices, multiple, min).error ?? null,
     });
-    if (multiple && min === 0 && answer.trim() === '0') return [];
-    return [...new Set(answer.split(/[\s,，]+/).filter(Boolean).map(Number))]
-      .sort((a, b) => a - b).map((number) => choices[number - 1].value);
+    return numberedAnswer(answer, choices, multiple, min).values;
   }
 
   close() {

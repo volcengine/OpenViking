@@ -132,6 +132,26 @@ test('openingBanner adapts cleanly across 80-col, 100-col, and 256-colour termin
   }
 });
 
+test('only openingBanner uses candidate A at 256 colours and solid blocks at 16 colours', async () => {
+  async function render(show, depth) {
+    const { output, written } = screen({ depth });
+    await show({ output, env: {}, version: '1.0.0' });
+    return written();
+  }
+  const backgrounds = (banner, row) => Array.from(banner.split('\n')[3 + row].matchAll(/\x1b\[48;5;(\d+)m/g),
+    (match) => Number(match[1]));
+  const setup = await render(openingBanner, 8);
+  const regular = await render(playBanner, 8);
+  assert.equal(stripAnsi(setup), stripAnsi(regular));
+  assert.deepEqual(backgrounds(setup, 0).slice(-6), [111, 147, 147, 141, 141, 177]);
+  assert.equal(backgrounds(setup, 4).at(-1), 213);
+  assert.equal(backgrounds(regular, 0).at(-1), 212);
+
+  assert.equal(await render(openingBanner, 4), `\n${bannerLines({ depth: 1, version: '1.0.0' }).join('\n')}\n\n`);
+  assert.equal(stripAnsi(await render(playBanner, 4)), '\n▲ OpenViking SuperAgent  v1.0.0\n\n');
+  assert.equal(await render(openingBanner, 24), await render(playBanner, 24));
+});
+
 test('narrow, colourless, CI and short terminals get one title line', async () => {
   const expected = () => '▲ OpenViking SuperAgent  v1.0.0';
   for (const [size, env, tag] of [
@@ -165,6 +185,29 @@ test('on a colour terminal an answered question folds into one line', async () =
   const plain = stripAnsi(written());
   assert.match(plain, /✔ 机器人名字 · 小V\n/);
   assert.match(plain, /✔ 运行时 · Pi\n/);
+});
+
+test('setup spaces questions and keeps help, hints and notices readable at low colour depths', async () => {
+  for (const [depth, setupWizard] of [[4, true], [8, true], [24, true], [4, false], [8, false]]) {
+    const { output, written } = screen({ depth });
+    const input = Object.assign(new PassThrough(), { isTTY: true, setRawMode() {} });
+    const prompter = new Prompter({ input, output, env: {}, setupWizard });
+    const { s } = prompter;
+    const readable = setupWizard && depth < 24;
+    prompter.notice('注意', [['名称', '示例']]);
+    setImmediate(() => input.write('小V\r'));
+    await prompter.text('名字');
+    setImmediate(() => input.write('\r'));
+    await prompter.select('运行时', [
+      { label: 'Codex', value: 'codex' }, { label: 'Pi', value: 'pi', hint: '可选' },
+    ], { footer: '更多信息' });
+    const log = written();
+    assert.ok(log.includes(` ${readable ? s.bold('注意') : s.yellow(s.bold('注意'))}\n`));
+    for (const text of ['↑↓ 移动 · 回车确认', '可选', '更多信息']) {
+      assert.ok(log.includes(`  ${readable ? text : s.gray(text)}\n`), text);
+    }
+    assert.ok(stripAnsi(log).includes(`✔ 名字 · 小V\n${setupWizard ? '\n' : ''}◆ 运行时`));
+  }
 });
 
 test('going back takes the screen back: below a pinned header the questions are drawn again from the record', () => {

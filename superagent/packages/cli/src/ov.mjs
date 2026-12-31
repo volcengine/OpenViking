@@ -15,25 +15,30 @@ export const LOCAL_OV_URL = 'http://127.0.0.1:1933';
 export const HOSTED_OV_URL = 'https://api.vikingdb.cn-beijing.volces.com/openviking';
 // Where the hosted service is opened and its API keys are made.
 export const HOSTED_OV_CONSOLE_URL = 'https://console.volcengine.com/vikingdb/openviking/';
+export const BYTEPLUS_OV_URL = 'https://api.vikingdb.ap-southeast-1.bytepluses.com/openviking';
+export const BYTEPLUS_OV_CONSOLE_URL = 'https://console.byteplus.com/vikingdb/openviking';
 
 export const savedOVConfigPath = (homeDir = os.homedir()) => path.join(homeDir, '.ov-superagent', 'ov-connection.json');
 
-// Whether an address is Volcengine's hosted service, in any region, however
-// it was reached (the hosted row, a typed address, a file or the OV CLI's
-// config). Its users are made in its console: its admin API refuses even an
-// administrator's key, so setup cannot make one there.
-export function isHostedOV(url) {
+export function hostedOVProvider(url) {
   try {
-    return new URL(url).hostname.toLowerCase().endsWith('.volces.com');
+    const host = new URL(url).hostname.toLowerCase();
+    if (host.endsWith('.volces.com')) return 'hosted';
+    if (host.endsWith('.bytepluses.com')) return 'byteplus';
   } catch {
-    return false;
+    return null;
   }
+  return null;
 }
+
+export const isHostedOV = (url) => hostedOVProvider(url) !== null;
 
 // How setup names where a connection goes: the hosted service by its name, a
 // server of the owner's own by its address, without the scheme nobody reads.
 export function ovPlace(url) {
-  if (isHostedOV(url)) return t('火山引擎 OpenViking', 'OpenViking on Volcengine');
+  const provider = hostedOVProvider(url);
+  if (provider === 'byteplus') return 'BytePlus OpenViking';
+  if (provider === 'hosted') return t('火山引擎 OpenViking', 'OpenViking on Volcengine');
   try {
     const { host, pathname } = new URL(url);
     return `${host}${pathname.replace(/\/$/, '')}`;
@@ -44,7 +49,9 @@ export function ovPlace(url) {
 // the hosted service, or the Studio a server of their own serves next to its
 // API. Null when that server has none.
 export async function ovMemoryPage(url, { fetchImpl = globalThis.fetch, timeoutMs = 2_000 } = {}) {
-  if (isHostedOV(url)) return HOSTED_OV_CONSOLE_URL;
+  const provider = hostedOVProvider(url);
+  if (provider === 'byteplus') return BYTEPLUS_OV_CONSOLE_URL;
+  if (provider === 'hosted') return HOSTED_OV_CONSOLE_URL;
   try {
     const page = `${String(url).replace(/\/+$/, '')}/studio/`;
     const response = await fetchImpl(page, { signal: AbortSignal.timeout(timeoutMs) });
@@ -70,6 +77,8 @@ export function ovAddresses(input) {
   try { url = new URL(scheme ? typed : `http://${typed}`); } catch { return []; }
   if (!url.hostname || url.username || url.password) return [];
   if (/^console\.volcengine\.com$/i.test(url.hostname)) return [HOSTED_OV_URL];
+  if (`https://${url.host}${url.pathname.replace(/\/+$/, '')}` === 'https://openviking.ai/byteplus'
+    || (url.hostname === 'console.byteplus.com' && /^\/vikingdb\/openviking(?:\/|$)/.test(url.pathname))) return [BYTEPLUS_OV_URL];
   const nearby = /^(localhost|\[.*\]|\d{1,3}(\.\d{1,3}){3})$/i.test(url.hostname);
   if (!nearby && !url.hostname.includes('.') && !url.port) return [];
   const pathname = url.pathname.replace(/\/(studio|mcp|health|docs)(\/.*)?$/i, '').replace(/\/+$/, '');
@@ -106,7 +115,7 @@ async function refusedData(connection) {
 // (nothing answers there) or 'other' (something answers, but not as OpenViking).
 export function ovMissing(result) {
   if (result?.usable) return null;
-  if (result?.authMode === 'api_key' && result.role === 'root') return 'user';
+  if (result?.authMode === 'api_key' && result.role === 'root') return isHostedOV(result.url) ? 'key' : 'user';
   if (result?.authMode === 'trusted' && result.httpStatus === 400) return 'identity';
   if ([401, 403].includes(result?.httpStatus)) return 'key';
   return result?.httpStatus ? 'other' : 'server';

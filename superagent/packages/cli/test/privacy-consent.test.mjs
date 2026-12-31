@@ -47,14 +47,14 @@ test('the owner is told what agreeing comes to, then agrees or does not; Enter a
   assert.deepEqual(await askConsent(owner.prompter, { role: 'colleague', runtime: 'Claude Code', meetings: true, now: NOW }),
     { access: 'owner', consent: given(ALL) });
   const text = owner.written();
-  assert.match(text, /▲ 同意后，它会用你的身份读写飞书\n/);
-  assert.match(text, /│ 能看 {2}你能看到的聊天、邮件、文档、日历、通讯录、任务和会议纪要\n/);
-  assert.match(text, /│ 能改 {2}文档、日程、任务、群成员，也能删，都算你做的。不能用你的名义发消息\n/);
-  assert.match(text, /│ 去向 {2}读到的内容会发给 Claude Code 背后的模型，要点和会议纪要存进你的 OpenViking\n/);
+  assert.match(text, /▲ 同意个人授权后，SuperAgent 会以你的身份使用飞书：\n/);
+  assert.match(text, /│ 能看 {2}你能看到的聊天、邮件、文档、日历、通讯录、任务和会议纪要（限已授权范围）\n/);
+  assert.match(text, /│ 能改 {2}帮你修改或删除文档、日程、任务，添加或移除群成员，操作记在你名下。\n/);
+  assert.doesNotMatch(text, /│ (去向|群里)/);
   // No row starts out chosen, and the first Enter only says so.
-  assert.match(text, /同意它用你的身份读写飞书吗 {2}↑↓ 移动 · 回车确认 · ← 返回\s+◻ 同意 {4}它能读你能访问的所有数据，也能替你改\n\s+◻ 不同意 {2}它只能读机器人自己有权访问的数据\n/);
+  assert.match(text, /同意它用你的身份读写飞书吗 {2}↑↓ 移动 · 回车确认 · ← 返回\s+◻ 同意\n\s+◻ 不同意 {2}只有机器人权限，不能以你的身份读取信息\n/);
   assert.match(text, /▲ 还没选：先用 ↑↓ 移到要选的那一行，再按回车/);
-  assert.match(text, /每块权限用来做什么 https:\/\/docs\.openviking\.ai\/zh\/superagent\/lark-permissions/);
+  assert.match(text, /权限说明 https:\/\/docs\.openviking\.ai\/zh\/superagent\/lark-permissions/);
 
   // The other answer, and a script that says nothing.
   assert.deepEqual(await askConsent(asked(['2']).prompter, { now: NOW }), { access: 'bot', consent: given([]) });
@@ -66,11 +66,11 @@ test('the owner is told what agreeing comes to, then agrees or does not; Enter a
 test('agreeing covers less for a Q&A assistant, and an app typed in cannot do without it', async () => {
   setLanguage('zh');
   const said = (about) => consentNotice(about).rows.map((row) => row.join(' ')).join('\n');
-  assert.match(said(), /会发给模型，要点存进/, 'an agent not known yet is not named, nor meeting notes that are not stored');
+  assert.deepEqual(consentNotice().rows.map(([label]) => label), ['能看', '能改']);
   // It serves other people: the owner's chats and mail are left out, and so is what the notice says of them.
   assert.deepEqual(consentTo('agree', { role: 'qa', now: NOW }), { access: 'owner', consent: given(['ownerDocs', 'ownerCalendar']) });
   assert.doesNotMatch(said({ role: 'qa' }), /聊天|邮件|群成员/);
-  assert.match(consentChoices({ role: 'qa' })[0].hint, /除了聊天和邮箱/);
+  assert.equal(consentChoices({ role: 'qa' })[0].hint, undefined);
   // Whose an app is whose App ID was typed in, only the owner's login tells.
   const typed = asked(['2', '1']);
   assert.equal((await askConsent(typed.prompter, { typed: true, now: NOW })).access, 'owner');
@@ -100,15 +100,18 @@ test('asked again, it starts on the answer the instance has; one to a part only 
 
 test('either answer says where its permissions are edited later', () => {
   setLanguage('zh');
-  assert.equal(consentLater('owner'), '以后想改权限，在飞书开放平台上编辑就行');
-  assert.equal(consentLater('bot'), '以后想改权限，在飞书开放平台上编辑就行；想改成同意，运行 ovsa setup');
+  assert.equal(consentLater('owner'), '可在飞书开放平台修改权限');
+  assert.equal(consentLater('bot'), '可在飞书开放平台修改权限，重新授权请运行 setup');
 });
 
 test('the page of the console has all of it in each language', () => {
   setLanguage('zh');
   const { zh, en } = consentPage();
   assert.equal(en.url, 'https://docs.openviking.ai/en/superagent/lark-permissions');
-  for (const { choices, typedChoices } of [zh, en]) {
+  for (const { choices, typedChoices, rows } of [zh, en]) {
+    assert.equal(rows.length, 2);
+    assert.equal(choices[0].hint, undefined);
+    assert.equal(typedChoices[0].hint, undefined);
     assert.deepEqual(choices.map(({ value, access, disabled }) => [value, access, disabled]), [['agree', 'owner', false], ['decline', 'bot', false]]);
     assert.deepEqual(typedChoices.map(({ disabled }) => disabled), [false, true]);
   }

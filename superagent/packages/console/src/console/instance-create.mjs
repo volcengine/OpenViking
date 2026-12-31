@@ -35,6 +35,8 @@ import {
   withInstance,
 } from '../../../cli/src/manifest.mjs';
 import {
+  BYTEPLUS_OV_CONSOLE_URL,
+  BYTEPLUS_OV_URL,
   HOSTED_OV_CONSOLE_URL,
   HOSTED_OV_URL,
   OVRegistrationError,
@@ -42,7 +44,7 @@ import {
   canRegisterUser,
   detectOpenViking,
   instanceOvConfig,
-  isHostedOV,
+  hostedOVProvider,
   ovAddresses,
   ovMissing,
   ovPlace,
@@ -92,7 +94,7 @@ function shortenHome(file, homeDir) {
 
 // Where a connection goes, for the page to show. Null for the hosted service,
 // which the page calls by its name.
-const placeOf = (url) => (isHostedOV(url) ? null : ovPlace(url));
+const placeOf = (url) => (hostedOVProvider(url) === 'hosted' ? null : ovPlace(url));
 
 function safeAddress(value) {
   try {
@@ -241,6 +243,7 @@ export function createInstanceCreator({
       reservedIds: RESERVED_INSTANCE_IDS,
       workspaceBase: shortenHome(path.join(homeDir, 'superagent-workspace'), homeDir),
       hostedOvConsoleUrl: HOSTED_OV_CONSOLE_URL,
+      byteplusOvConsoleUrl: BYTEPLUS_OV_CONSOLE_URL,
       ovCandidates,
       runtimes: runtimes.map((rt) => ({
         id: rt.id,
@@ -291,9 +294,9 @@ export function createInstanceCreator({
       if (!entry || !entry.config) throw new FlowError(400, 'ov_candidate_expired');
       config = structuredClone(entry.config);
       configPath = entry.candidate.configPath ?? null;
-    } else if (mode === 'hosted') {
+    } else if (mode === 'hosted' || mode === 'byteplus') {
       if (!typed.api_key) throw new FlowError(400, 'validation_failed', { fieldErrors: { apiKey: 'required' } });
-      config = { url: HOSTED_OV_URL };
+      config = { url: mode === 'byteplus' ? BYTEPLUS_OV_URL : HOSTED_OV_URL };
     } else if (mode === 'manual') {
       const address = trimString(body.url);
       configPath = typedConfigPath(address, homeDir);

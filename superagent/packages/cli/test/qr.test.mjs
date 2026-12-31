@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { supportsFileModes } from '../../daemon/src/platform/index.mjs';
+import { supportsFileModes, urlOpenCommand } from '../../daemon/src/platform/index.mjs';
 import { PassThrough } from 'node:stream';
 import { inflateSync, crc32 } from 'node:zlib';
 import test from 'node:test';
@@ -167,7 +167,8 @@ test('a page to confirm opens by itself: no code, no link, and a row for each ke
   assert.deepEqual(keyRows(s).slice(0, 2), ['c 复制链接', 'q 显示二维码，用手机飞书扫']);
 });
 
-test('a browser that does not open leaves the whole address, to click or to copy', async (t) => {
+// macOS and Windows can always show the code as an image, so q stays on offer there.
+test('a browser that does not open leaves the whole address, to click or to copy', { skip: Boolean(urlOpenCommand({})) }, async (t) => {
   const s = screen(100, 40, true);
   const copied = [];
   const first = page(s, { open: async () => false, copy: async (text) => { copied.push(text); return false; } });

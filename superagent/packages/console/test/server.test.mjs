@@ -1610,28 +1610,6 @@ test('an app already on the published release is left running', async () => {
   assert.equal(result.restartsConsole, false);
   assert.ok(!calls.some(({ args }) => args[0] === 'start'), 'nothing was started again');
 });
-test('an app on the published release restarts when the agent CLI it runs on was updated, and an update that fails keeps nothing from upgrading', async () => {
-  const fixture = await fixtureRelease();
-  const daemonEntry = path.join(fixture.release, 'packages', 'daemon', 'src', 'main.mjs');
-  await mkdir(path.dirname(daemonEntry), { recursive: true });
-  await writeFile(daemonEntry, '');
-  const upgrade = (updateRuntimes) => upgradeTarget('beta', {
-    releaseLink: fixture.releaseLink,
-    publishReleaseImpl: async () => ({ release: fixture.release, version: '0.4.0', published: false, previousRelease: null }),
-    pm2Bin: '/fake/pm2',
-    execFileImpl: async (command, args) => ({ stdout: args[0] === 'jlist'
-      ? JSON.stringify([{ name: 'superagent-beta', pm2_env: { status: 'online', pm_exec_path: daemonEntry } }]) : '' }),
-    fetchImpl: async () => ({ ok: true }),
-    readyOptions: { attempts: 1, intervalMs: 0 },
-    pm2Env: { HOME: '/safe-home' },
-    updateRuntimes,
-  });
-  const runtimes = [{ label: 'Codex', from: '0.141.0', version: '0.177.3', instances: ['beta'] }];
-  const moved = await upgrade(async (target, { env }) => { assert.deepEqual([target, env.HOME], ['beta', '/safe-home']); return runtimes; });
-  assert.deepEqual([moved.upgraded, moved.skipped, moved.runtimes], [['superagent-beta'], [], runtimes]);
-  const failed = await upgrade(async () => { throw new Error('no network'); });
-  assert.deepEqual([failed.upgraded, failed.skipped, 'runtimes' in failed], [[], ['superagent-beta'], false]);
-});
 
 test('an app on the published release is left running when the console reaches it through a link', async () => {
   const fixture = await fixtureRelease();
@@ -1909,12 +1887,6 @@ test('an upgrade leaves each upgraded instance a notice its daemon sends the own
   assert.equal(notice.id, 'upgrade-mxd6vkhq-b7d1f293');
   assert.equal(notice.kind, 'upgrade');
   assert.equal(notice.text, '✅ OpenViking SuperAgent 已升级到 0.6.0（原来是 0.5.0），Alpha 已重启并就绪。');
-  // An agent CLI updated with it, or alone on a release that stayed.
-  const runtimes = [{ label: 'Codex', from: '0.141.0', version: '0.177.3', instances: ['alpha', 'beta'] }];
-  assert.deepEqual(upgradeNotices({ jobId: 'j', target: 'all', agents, result: { ...result, upgraded: ['superagent-alpha', 'superagent-beta'], runtimes } }).map(({ text }) => text), [
-    '✅ OpenViking SuperAgent 已升级到 0.6.0（原来是 0.5.0），Codex 已从 0.141.0 更新到 0.177.3，Alpha 已重启并就绪。',
-    '✅ Codex 已从 0.141.0 更新到 0.177.3，beta 已重启并就绪。',
-  ]);
   assert.ok(Date.parse(notice.createdAt));
   if (process.platform !== 'win32') assert.equal(fs.statSync(path.join(dir, notice.id + '.json')).mode & 0o777, 0o600);
   assert.equal(fs.existsSync(path.join(root, 'beta', 'owner-notices')), false);

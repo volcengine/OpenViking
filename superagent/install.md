@@ -12,8 +12,8 @@ Install OpenViking SuperAgent and verify that it can receive and answer messages
 
 | Runtime | Preparation |
 |---|---|
-| Codex | Install Codex CLI and sign in; setup and `ovsa upgrade` keep it current |
-| Claude Code | Install it and sign in (2.1.259 or later); setup and `ovsa upgrade` keep it current |
+| Codex | Install Codex CLI and sign in. Setup checks for updates. |
+| Claude Code | Install it and sign in (2.1.259 or later). Setup checks for updates. |
 | TraeX | Install and sign in to a version supporting `app-server` |
 | Pi | Bundled; reuses model configuration from `~/.pi/agent`. Without existing configuration, run `ovsa pi` after installation and use `/login` |
 | OpenCode | Install and sign in to **1.x**, version 1.15.7 or later; this release does not support 2.x |
@@ -82,7 +82,7 @@ Open `http://127.0.0.1:3737` for the console and its activity trace. Send a spec
 - Add or edit instances and channels, or remove an instance: `ovsa setup`.
 - Renew expired authentication: `ovsa login <channel> [instance]`.
 - Restart: `ovsa restart <instance>` hands the restart to the console and returns; add `--wait` to follow it. The instance's owner gets a message in their IM once it is back, also when the instance restarted itself.
-- Upgrade: `ovsa upgrade <instance>` (`--wait` to follow it, or `ovsa job <id>` later) also updates the Codex or Claude Code the instance uses; its owner gets a message in their IM when it has finished. It works on macOS / Linux and on Windows, where it installs the newest Windows preview through the PowerShell installer the release ships. See [upgrade and rollback](docs/installation-reference.md#upgrade-and-rollback).
+- Run `ovsa upgrade <instance>` to upgrade SuperAgent. Use `--wait` to follow the job or `ovsa job <id>` to check it later. The owner gets a message in their IM when the job finishes. On Windows, the bundled PowerShell installer installs the latest Windows preview. See [upgrade and rollback](docs/installation-reference.md#upgrade-and-rollback).
   For native Termux arm64, see [Termux updates](docs/termux.md#updates).
 - Startup at login is on from the first instance; `ovsa autostart disable` turns it off. On Linux, use `loginctl enable-linger` if the service must continue after logout; on Windows it adds a per-user Startup-folder entry, with no service or administrator.
 - Change the interface language: `ovsa --lang zh` or `ovsa --lang en`.
@@ -95,7 +95,7 @@ Configuration defaults to `~/.ov-superagent/config.json`. For a custom location,
 |---|---|
 | OV validation fails | Address, connectivity, and credentials; private services must be reachable from the machine running OpenViking SuperAgent |
 | No runtime is available | CLI authentication, or configure the bundled model with `ovsa pi` |
-| A model needs a newer Codex | `ovsa upgrade`, which updates it and restarts the instances that use it |
+| A model needs a newer Codex | Update Codex through its installer and restart the affected instance with `ovsa restart <instance>` |
 | Antigravity is not offered | `agy models` works for this user, and `AGY_BIN` points at the Antigravity CLI |
 | Copilot is not offered | `copilot login` was run for this user, and `COPILOT_BIN` points at the GitHub Copilot CLI |
 | Droid is not offered | `droid` is signed in for this user or `FACTORY_API_KEY` is set, and `DROID_BIN` points at Factory Droid |

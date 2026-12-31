@@ -34,8 +34,7 @@ const commands = () => {
         'Give the console an API key so other machines can open it without SSH; --off turns it off')],
     ]],
     [t('维护', 'Maintain'), [
-      ['upgrade', t('[实例|all] [--wait]', '[instance|all] [--wait]'), t('升级到最新版本，连同用到的 Codex 和 Claude Code；不写时升级全部；--wait 等待结果',
-        'Upgrade to the latest release, with the Codex and Claude Code in use; everything when no instance is named; --wait follows it to the end')],
+      ['upgrade', t('[实例|all] [--wait]', '[instance|all] [--wait]'), t('升级到最新版本；不写时升级全部；--wait 等待结果', 'Upgrade to the latest release; everything when no instance is named; --wait follows it to the end')],
       ['job', t('<任务编号> [--wait]', '<job-id> [--wait]'), t('查看交给升级服务的重启或升级任务；--wait 等它结束', 'Show how a restart or upgrade handed to the console went; --wait follows it to the end')],
       ['lock', t('[实例] [--break]', '[instance] [--break]'),
         t('查看实例锁是谁的；--break 删掉没人持有的锁', 'Show whose the instance lock is; --break removes one nothing holds')],
@@ -96,7 +95,7 @@ async function main([command, ...args], lang) {
   switch (command) {
     case 'setup': {
       const [{ setupCommand }, { Prompter }] = await Promise.all([import('../src/setup.mjs'), import('../src/prompt.mjs')]);
-      const prompter = new Prompter();
+      const prompter = new Prompter({ setupWizard: true });
       try {
         return await setupCommand({ prompter, lang });
       } finally {

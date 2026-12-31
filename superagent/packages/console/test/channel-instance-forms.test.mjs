@@ -16,6 +16,7 @@ import { language, t as shown } from '../console/i18n.js';
 import { OV_SOUL_URI, rolePresetText } from '../../daemon/src/conversation-policy.mjs';
 import { installNodeCommand } from '../../daemon/test/fake-executable.mjs';
 import { CALLBACKS, EVENTS, withoutAsked } from '../../cli/src/lark-app.mjs';
+import { PRIVACY_CONSENT_VERSION } from '../../cli/src/privacy-consent.mjs';
 import { larkScopes } from '../../cli/src/setup.mjs';
 
 function makeTempEnv(t) {
@@ -185,6 +186,7 @@ test('the page starts with neither answer chosen, and says what each comes to fo
   const page = open({ role: 'colleague' });
   assert.deepEqual(page.chosen(), [shown('新建一个')]);
   assert.ok(page.text().includes(sees(any[language])) && page.text().includes(shown('同意它用你的身份读写飞书吗')));
+  assert.ok(page.text().includes(decline.hint));
   assert.ok(!page.text().includes(agree.later));
   await page.submit();
   assert.deepEqual(sent, [{ source: 'create', consent: null }], 'sending the form alone agrees to nothing');
@@ -205,14 +207,15 @@ test('the page starts with neither answer chosen, and says what each comes to fo
 
   // A Q&A assistant is not given its owner's chats, nor told of them.
   const qa = open({ role: 'qa' });
-  assert.ok(qa.text().includes(less[language].choices[0].hint) && !qa.text().includes(agree.hint));
+  qa.press(agree.label);
+  assert.ok(qa.chosen().includes(agree.label));
   assert.ok(qa.text().includes(sees(less[language])) && !qa.text().includes(sees(any[language])));
 });
 
 test('once it is connected, the page links to where the permissions of that app are edited', () => {
   const h = (tag, attributes, ...children) => ({ tag, ...attributes, children: children.flat(Infinity).filter(Boolean) });
   const line = permissionsLine(h, { permissionsUrl: 'https://open.feishu.cn/app/cli_new1/auth' });
-  assert.deepEqual([line.children[0], line.children.at(-1).href], [shown('以后想改权限，在飞书开放平台上编辑就行。'), 'https://open.feishu.cn/app/cli_new1/auth']);
+  assert.deepEqual([line.children[0], line.children.at(-1).href], [shown('可在飞书开放平台修改权限。'), 'https://open.feishu.cn/app/cli_new1/auth']);
   assert.equal(permissionsLine(h, { instanceId: 'work' }), null, 'nothing for another channel');
 });
 
@@ -589,8 +592,11 @@ test('new-instance API preflight, check-ov, cancel cleanup, and atomic commit + 
   // The two answers about a new Feishu/Lark app, in both languages.
   const offered = ({ choices }) => choices.map(({ value }) => value);
   for (const said of [pre.consent.any.zh, pre.consent.any.en, pre.consent.qa.zh]) assert.deepEqual(offered(said), ['agree', 'decline']);
-  assert.match(pre.consent.any.zh.title, /用你的身份读写飞书/);
-  assert.match(pre.consent.any.en.title, /as you/);
+  assert.match(pre.consent.any.zh.title, /以你的身份使用飞书/);
+  assert.match(pre.consent.any.en.title, /on your behalf/);
+  assert.match(pre.consent.any.zh.rows[0][1], /聊天、邮件/);
+  assert.doesNotMatch(pre.consent.qa.zh.rows[0][1], /聊天|邮件/);
+  assert.match(pre.consent.any.zh.rows[1][1], /修改或删除/);
 
   // The id a new instance is offered here lives on another machine with this
   // OpenViking user already: another one is offered instead.
@@ -1014,6 +1020,9 @@ test('new-instance OV check: runs as the key it was given; a user of its own is 
 
   const hosted = await creator.checkOv({ mode: 'hosted', apiKey: 'owner-key', instanceId: 'work' });
   assert.deepEqual(hosted.identityChoices, [{ mode: 'key', user: 'alice', sharedWith: null }]);
+  const byteplus = await creator.checkOv({ mode: 'byteplus', apiKey: 'owner-key', instanceId: 'work' });
+  assert.equal(byteplus.place, 'BytePlus OpenViking');
+  assert.deepEqual(byteplus.identityChoices, hosted.identityChoices);
 
   const payload = (ovToken) => ({
     revision: pre.revision, id: 'work', displayName: 'Work', workspace: path.join(ctx.home, 'superagent-workspace', 'work'),
@@ -1021,6 +1030,7 @@ test('new-instance OV check: runs as the key it was given; a user of its own is 
   });
   // A request naming the hidden choice anyway is refused before anything is made.
   await assert.rejects(() => creator.startCreateFlow(payload(hosted.ovToken)), (e) => e.status === 400 && e.code === 'ov_register_unsupported');
+  await assert.rejects(() => creator.startCreateFlow(payload(byteplus.ovToken)), (e) => e.status === 400 && e.code === 'ov_register_unsupported');
   assert.deepEqual(posts, []);
 
   // A self-hosted administrator key may still be refused: reported, nothing left behind.
@@ -1140,7 +1150,7 @@ test('a new instance made through Feishu/Lark keeps what was agreed to, and goes
     const [agent] = JSON.parse(fs.readFileSync(ctx.configPath, 'utf8')).agents;
     assert.deepEqual([agent.displayName, agent.profile, agent.larkMessageAccess, agent.larkOwnerOpenId],
       [named, 'superagent-work', kept.larkMessageAccess, kept.larkOwnerOpenId]);
-    assert.deepEqual([agent.privacyConsent.version, agent.privacyConsent.capabilities], [1, kept.capabilities]);
+    assert.deepEqual([agent.privacyConsent.version, agent.privacyConsent.capabilities], [PRIVACY_CONSENT_VERSION, kept.capabilities]);
     assert.deepEqual(asked, [[kept.larkMessageAccess ?? 'owner', kept.capabilities]], 'the app asks for that much');
   }
 });

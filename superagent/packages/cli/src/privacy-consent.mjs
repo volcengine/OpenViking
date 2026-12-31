@@ -35,32 +35,23 @@ export const consentUrl = () => `https://docs.openviking.ai/${language()}/supera
 export function consentChoices({ role = null, typed = false } = {}) {
   return [
     { value: 'agree', access: 'owner', capabilities: ['ownerDocs', 'ownerCalendar', ...(role === 'qa' ? [] : ['ownerMessages'])],
-      label: t('同意', 'Agree'),
-      hint: role === 'qa' ? t('除了聊天和邮箱，它能读你能访问的数据，也能替你改', 'it can read what you can, except chats and mail, and change it for you')
-        : t('它能读你能访问的所有数据，也能替你改', 'it can read everything you can, and change it for you') },
+      label: t('同意', 'Agree') },
     { value: 'decline', access: 'bot', capabilities: [],
       label: t('不同意', 'Do not agree'),
       ...(typed ? { disabled: true, hint: t('填 App ID 接入时不能选，要靠你的授权认出主人', 'not with a typed App ID, which only your login ties to you') }
-        : { hint: t('它只能读机器人自己有权访问的数据', 'it can read only what the bot itself has access to') }) },
+        : { hint: t('只有机器人权限，不能以你的身份读取信息', 'Only bot permissions. It cannot read information as you.') }) },
   ];
 }
 
-// What the owner should know before choosing: what it sees and changes, where
-// that goes, and who else may hear of it. `runtime`: the agent it runs on, by
-// name. `meetings`: whether it stores the owner's meeting notes, which it does
-// whole.
-export function consentNotice({ role = null, runtime = null, meetings = false } = {}) {
+export function consentNotice({ role = null } = {}) {
   const messages = role !== 'qa';
   return {
-    title: t('同意后，它会用你的身份读写飞书', 'If you agree, it reads and writes Feishu/Lark as you'),
+    title: t('同意个人授权后，SuperAgent 会以你的身份使用飞书：', 'If you grant personal access, SuperAgent will use Feishu/Lark on your behalf.'),
     rows: [
-      [t('能看', 'Sees'), t(`你能看到的${messages ? '聊天、邮件、' : ''}文档、日历、通讯录、任务和会议纪要`,
-        `the ${messages ? 'chats, mail, ' : ''}documents, calendar, contacts, tasks and meeting notes you can see`)],
-      [t('能改', 'Changes'), t(`文档、日程、任务${messages ? '、群成员' : ''}，也能删，都算你做的。不能用你的名义发消息`,
-        `documents, events, tasks${messages ? ' and group members' : ''}; it can delete too, and all of it counts as done by you. It cannot send messages as you`)],
-      [t('去向', 'Goes to'), t(`读到的内容会发给${runtime ? ` ${runtime} 背后的` : ''}模型，要点${meetings ? '和会议纪要' : ''}存进你的 OpenViking`,
-        `the model${runtime ? ` behind ${runtime}` : ''}; the gist ${meetings ? 'and your meeting notes are' : 'is'} kept in your OpenViking`)],
-      [t('群里', 'In groups'), t('别人也能问它，回答里可能带出只有你看得到的内容', 'others can ask it too, and an answer may give away what only you can see')],
+      [t('能看', 'Can view'), t(`你能看到的${messages ? '聊天、邮件、' : ''}文档、日历、通讯录、任务和会议纪要（限已授权范围）`,
+        `${messages ? 'Chats, mail, documents' : 'Documents'}, calendars, contacts, tasks and meeting notes you can access, within the permissions granted.`)],
+      [t('能改', 'Can change'), t(`帮你修改或删除文档、日程、任务${messages ? '，添加或移除群成员' : ''}，操作记在你名下。`,
+        `Edit or delete documents, events and tasks${messages ? ', and add or remove group members' : ''}. These actions are recorded under your name.`)],
     ],
   };
 }
@@ -68,9 +59,9 @@ export function consentNotice({ role = null, runtime = null, meetings = false } 
 // Said once they have answered: neither answer is final.
 export function consentLater(access) {
   return access === 'bot'
-    ? t('以后想改权限，在飞书开放平台上编辑就行；想改成同意，运行 ovsa setup',
-      'You can edit its permissions later in the Feishu/Lark developer console; to agree after all, run ovsa setup')
-    : t('以后想改权限，在飞书开放平台上编辑就行', 'You can edit its permissions later in the Feishu/Lark developer console');
+    ? t('可在飞书开放平台修改权限，重新授权请运行 setup',
+      'Edit permissions in the developer console. Run setup to grant access later.')
+    : t('可在飞书开放平台修改权限', 'Edit permissions in the Feishu/Lark developer console.');
 }
 
 // The notice and the answers in each language, for a page that can change its
@@ -78,7 +69,7 @@ export function consentLater(access) {
 export function consentPage(about = {}) {
   const spoken = language();
   const choices = (options) => consentChoices(options).map(({ value, access, label, hint, disabled = false }) => (
-    { value, access, label, hint, disabled, later: consentLater(access) }));
+    { value, access, label, ...(hint ? { hint } : {}), disabled, later: consentLater(access) }));
   try {
     return Object.fromEntries(Object.keys(LANGUAGES).map((name) => {
       setLanguage(name);
@@ -115,14 +106,14 @@ export function consentAnswer(consent, { role = null, botOnly = false } = {}) {
 // Enter alone agrees to nothing; `answer` is the one an instance has already.
 // ← (GoBack) is left to the caller. Resolves with { access, consent }
 // (consentTo).
-export async function askConsent(prompter, { runtime = null, meetings = false, answer = null, now, ...about } = {}) {
-  const { title, rows } = consentNotice({ role: about.role, runtime, meetings });
+export async function askConsent(prompter, { answer = null, now, ...about } = {}) {
+  const { title, rows } = consentNotice(about);
   prompter.notice(title, rows);
   const choices = consentChoices(about);
   const at = choices.findIndex(({ value, disabled }) => value === answer && !disabled);
   return consentTo(await prompter.select(t('同意它用你的身份读写飞书吗', 'Let it read and write Feishu/Lark as you?'), choices, {
     initial: at < 0 ? null : at, label: t('隐私授权', 'Privacy consent'),
-    footer: t(`每块权限用来做什么 ${consentUrl()}`, `What each permission is for: ${consentUrl()}`),
+    footer: t(`权限说明 ${consentUrl()}`, `Permissions ${consentUrl()}`),
   }), { ...about, now });
 }
 

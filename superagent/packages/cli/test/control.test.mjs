@@ -273,7 +273,7 @@ test('status shows what each Feishu/Lark owner allowed, and start says when cons
     ],
   }));
   await statusCommand(f.options);
-  assert.match(f.output(), /superagent-alpha[^\n]+\n\s+隐私授权：同意，不含日历和通讯录、聊天和邮箱\n/);
+  assert.match(f.output(), /superagent-alpha[^\n]+\n\s+隐私授权：同意，不含日历和通讯录、聊天和邮箱（说明已更新，需要重新确认）\n/);
   assert.match(f.output(), /superagent-beta[^\n]+\n\s+隐私授权：未确认\n/);
 
   const started = fixture(t, []);

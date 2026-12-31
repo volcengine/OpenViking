@@ -9,7 +9,7 @@ import path from 'node:path';
 import { PassThrough } from 'node:stream';
 import test from 'node:test';
 import { configureOpenViking, discoverOpenViking, prepareInstanceOpenViking, readOVSoul, saveOVConnection, takenIdentities, writeOVSoul } from '../src/ov-setup.mjs';
-import { detectOpenViking, HOSTED_OV_URL, LOCAL_OV_URL, ovAddresses, ovMemoryPage, savedOVConfigPath } from '../src/ov.mjs';
+import { BYTEPLUS_OV_URL, canRegisterUser, detectOpenViking, HOSTED_OV_URL, LOCAL_OV_URL, ovAddresses, ovMemoryPage, savedOVConfigPath } from '../src/ov.mjs';
 import { Prompter } from '../src/prompt.mjs';
 import { stripAnsi } from '../src/ui.mjs';
 import { setLanguage } from '../src/i18n.mjs';
@@ -66,14 +66,13 @@ function fetchOV({ local = false, key = 'test-secret', calls = [], version } = {
 }
 
 test('a server is asked what it needs: with nothing set up here, its address and one key are all that is typed', async (t) => {
-  const h = fixture(t, ['2', 'ov.example:9443', 'test-secret']);
+  const h = fixture(t, ['3', 'ov.example:9443', 'test-secret']);
   const calls = [];
   const result = await configureOpenViking({ ...h.options, fetchImpl: fetchOV({ calls }) });
   assert.deepEqual(result.config, { url: remote, api_key: 'test-secret' });
   assert.equal(result.usable, true);
   assert.deepEqual(result.identity, { mode: 'key' });
-  // Two rows, nothing about this machine: no guessed address, no file, no retry, no exit.
-  assert.match(h.text(), /\? Which OpenViking keeps the assistant’s memory\n {2}1\) OpenViking on Volcengine[^\n]*\n {2}2\) An OpenViking of your own[^\n]*\n\? Number/);
+  assert.match(h.text(), /\? Which OpenViking keeps the assistant’s memory\n {2}1\) OpenViking on Volcengine\n {2}2\) BytePlus OpenViking\n {2}3\) Enter an OpenViking address\n\? Number/);
   assert.match(h.text(), /\? Address of the OpenViking: \n/, 'no default address stands in the way');
   assert.doesNotMatch(h.text(), /Account|Agent|127\.0\.0\.1/);
   assert.doesNotMatch(h.text(), /test-secret|sensitive server details/);
@@ -82,7 +81,7 @@ test('a server is asked what it needs: with nothing set up here, its address and
 });
 
 test('a server without authentication is connected on its address alone', async (t) => {
-  const h = fixture(t, ['3', 'localhost']);
+  const h = fixture(t, ['4', 'localhost']);
   const dev = async (url) => {
     if (!/^http:\/\/(127\.0\.0\.1|localhost):1933\//.test(url)) throw new Error('offline');
     return Response.json({ status: 'ok', auth_mode: 'dev', result: { user: 'default' } });
@@ -104,7 +103,7 @@ test('setup warns only when the selected OV version is known to update soul thro
     [null, false],
     ['development', false],
   ]) {
-    const h = fixture(t, ['2', remote, 'test-secret']);
+    const h = fixture(t, ['3', remote, 'test-secret']);
     const result = await configureOpenViking({ ...h.options, fetchImpl: fetchOV({ version }) });
     assert.equal(result.version, version);
     assert.equal(h.text().includes('rewrites the assistant’s role'), warning, `version: ${version}`);
@@ -112,11 +111,11 @@ test('setup warns only when the selected OV version is known to update soul thro
 });
 
 // The hosted service checks the key even on /health and reports the key's user.
-function fetchHosted({ key = 'hosted-key', user = 'test-user', role, calls = [] } = {}) {
+function fetchHosted({ key = 'hosted-key', user = 'test-user', role, calls = [], endpoint = HOSTED_OV_URL } = {}) {
   return async (url, init) => {
     calls.push({ url, headers: init.headers });
     if (url.startsWith(LOCAL_OV_URL)) throw new Error('offline');
-    assert.ok(url.startsWith(HOSTED_OV_URL));
+    assert.ok(url.startsWith(`${endpoint}/`));
     if (init.headers['X-API-Key'] !== key) return Response.json({ status: 'error', message: 'sensitive' }, { status: 401 });
     if (url.endsWith('/health')) return Response.json({ status: 'ok', auth_mode: 'api_key', user_id: user, ...(role ? { role, account_id: 'acct' } : {}) });
     return Response.json({ status: 'ok', result: { initialized: true, user } });
@@ -136,13 +135,30 @@ test('the hosted service is the default and needs only an API key; the instance 
   assert.doesNotMatch(h.text(), /Account|hosted-key/);
 });
 
+test('BytePlus uses its own endpoint and the existing key, including for an administrator', async (t) => {
+  const form = fixture(t, ['2', 'hosted-key']);
+  const calls = [];
+  const endpoint = 'https://api.vikingdb.ap-southeast-1.bytepluses.com/openviking';
+  const result = await configureOpenViking({ ...form.options, fetchImpl: fetchHosted({ endpoint, role: 'admin', calls }) });
+  assert.equal(result.config.url, endpoint);
+  assert.deepEqual(result.identity, { mode: 'key' });
+  assert.equal(canRegisterUser(result), false);
+  assert.ok(calls.some(({ url }) => url === `${endpoint}/api/v1/system/status`));
+  assert.ok(calls.every(({ url, headers }) => !headers['X-API-Key'] || url.startsWith(`${endpoint}/`)));
+  assert.match(form.text(), /Connected to BytePlus OpenViking · account acct · user test-user\n/);
+  assert.doesNotMatch(form.text(), /hosted-key|console\.volcengine\.com|recommended/);
+  assert.match(form.text(), /https:\/\/console\.byteplus\.com\/vikingdb\/openviking\n/);
+  assert.doesNotMatch(form.text(), /openviking\.ai/);
+  assert.equal(await ovMemoryPage(endpoint), 'https://console.byteplus.com/vikingdb/openviking');
+});
+
 test('an administrator key runs the instance as it is, with no question about users', async (t) => {
   const h = fixture(t, ['1', 'hosted-key']);
   const result = await configureOpenViking({ ...h.options, instanceId: 'bob', fetchImpl: fetchHosted({ user: 'alice', role: 'admin' }) });
   assert.deepEqual(result.identity, { mode: 'key' });
   assert.equal(result.config.api_key, 'hosted-key');
 
-  const own = fixture(t, ['2', remote, 'admin-key']);
+  const own = fixture(t, ['3', remote, 'admin-key']);
   const direct = await configureOpenViking({ ...own.options, instanceId: 'bob', fetchImpl: fetchKeys({ 'admin-key': { user: 'boss', role: 'admin' } }) });
   assert.deepEqual(direct.identity, { mode: 'key' });
   assert.doesNotMatch(own.text(), /Which identity|new user/i);
@@ -153,10 +169,10 @@ test('a machine already on the hosted service goes on with it on Enter', async (
   fs.mkdirSync(path.join(h.home, '.openviking'));
   const cli = path.join(h.home, '.openviking', 'ovcli.conf');
   fs.writeFileSync(cli, JSON.stringify({ url: HOSTED_OV_URL, api_key: 'hosted-key' }));
-  const result = await configureOpenViking({ ...h.options, fetchImpl: fetchHosted() });
+  const result = await configureOpenViking({ ...h.options, fetchImpl: fetchHosted({ role: 'user' }) });
   assert.equal(result.config.url, HOSTED_OV_URL);
   assert.equal(result.configPath, cli);
-  assert.match(h.text(), /1\) The connection already set up here\s+OpenViking on Volcengine · user test-user\n/);
+  assert.match(h.text(), /1\) The connection already set up here\s+OpenViking on Volcengine · account acct · user test-user\n/);
   assert.doesNotMatch(h.text(), /console\.volcengine\.com/);
 });
 
@@ -178,7 +194,7 @@ test('a key a page put spaces or other characters into is refused before it is s
 });
 
 test('a server that does not answer, or is something else, is said so and its address asked again', async (t) => {
-  const h = fixture(t, ['2', 'not an address', 'down.example', 'www.example', remote, 'test-secret']);
+  const h = fixture(t, ['3', 'not an address', 'down.example', 'www.example', remote, 'test-secret']);
   const ov = fetchOV();
   const result = await configureOpenViking({ ...h.options, fetchImpl: async (url, init) => {
     if (url.startsWith('https://www.example')) return new Response('<html>', { status: 404, headers: { 'content-type': 'text/html' } });
@@ -214,13 +230,15 @@ test('addresses: a scheme and port are filled in, pages of a server name the ser
     ['http://10.0.0.5:1933/studio/#/files', ['http://10.0.0.5:1933']],
     ['https://gw.example/openviking/mcp', ['https://gw.example/openviking']],
     ['https://console.volcengine.com/vikingdb/openviking/region:cn', [HOSTED_OV_URL]],
+    ['https://openviking.ai/byteplus/?utm_source=docs', [BYTEPLUS_OV_URL]],
+    ['https://console.byteplus.com/vikingdb/openviking/', [BYTEPLUS_OV_URL]],
     ['ovcli', []], ['two words', []], ['ftp://ov.example', []], ['https://me:pw@ov.example', []], ['', []],
   ]) assert.deepEqual(ovAddresses(typed), expected, typed);
 });
 
 test('an API key server replaces a stale configured identity with the one the key logs in as', async (t) => {
   // A path is taken where an address is, for a connection kept in a file.
-  const h = fixture(t, ['2', '~/remote.json']);
+  const h = fixture(t, ['3', '~/remote.json']);
   fs.writeFileSync(path.join(h.home, 'remote.json'), JSON.stringify({ url: remote, api_key: 'test-secret', account: 'team', user: 'stale' }));
   const result = await configureOpenViking({ ...h.options, fetchImpl: async (url, init) => {
     if (url.startsWith(LOCAL_OV_URL)) throw new Error('offline');
@@ -229,6 +247,8 @@ test('an API key server replaces a stale configured identity with the one the ke
     return Response.json({ status: 'ok', result: { initialized: true, user: 'amy' } });
   } });
   assert.deepEqual(result.config, { url: remote, api_key: 'test-secret', user: 'amy' });
+  assert.match(h.text(), /Connected to ov\.example:9443 · user amy\n/);
+  assert.doesNotMatch(h.text(), /account team|user stale|test-secret/);
   // Without a reported user nothing is guessed: the configured one is not shown as the key's.
   const unknown = await detectOpenViking({ env: h.options.env, homeDir: h.home, configPath: path.join(h.home, 'remote.json'),
     fetchImpl: async (url) => (url.endsWith('/health') ? Response.json({ status: 'ok', auth_mode: 'api_key' }) : Response.json({ status: 'ok', result: [] })) });
@@ -333,7 +353,8 @@ test('a configured local connection is checked with its identity without an anon
   assert.equal(result.usable, true);
   assert.deepEqual(result.identity, { mode: 'instance' });
   assert.equal(calls.length, 4, 'discovery and the selected config each check health and identity');
-  assert.match(h.text(), /1\) The connection already set up here\s+127\.0\.0\.1:1933\n {2}2\) OpenViking on Volcengine/);
+  assert.match(h.text(), /Connected to 127\.0\.0\.1:1933 · account team\n/);
+  assert.match(h.text(), /1\) The connection already set up here\s+127\.0\.0\.1:1933 · account team\n {2}2\) OpenViking on Volcengine/);
 });
 
 test('a Trusted server asks for its key, Account and User, and only because it needs them', async (t) => {
@@ -376,7 +397,7 @@ function fetchKeys(keys) {
 }
 
 test('a key another instance logs in with is used without a question, and setup says they share a memory', async (t) => {
-  const h = fixture(t, ['2', remote, 'amy-key']);
+  const h = fixture(t, ['3', remote, 'amy-key']);
   const other = path.join(h.home, 'asd.json');
   fs.writeFileSync(other, JSON.stringify({ url: `${remote}/`, api_key: 'amy-key', user: 'amy' }));
   const taken = takenIdentities({ agents: [{ id: 'asd', displayName: 'Ken', ovConfig: other }, { id: 'fresh', ovConfig: null }], exclude: 'fresh', homeDir: h.home });
@@ -416,7 +437,7 @@ test('a Root key, which reads and writes no memory, makes the assistant a user a
     if (url.includes('/content/read')) return Response.json({ status: 'error', error: { code: 'PERMISSION_DENIED' } }, { status: key === 'root-key' ? 403 : 404 });
     return Response.json({ status: 'ok', result: { user: key === 'root-key' ? 'default' : 'bob' } });
   };
-  const h = fixture(t, ['2', remote, 'root-key']);
+  const h = fixture(t, ['3', remote, 'root-key']);
   const detected = await configureOpenViking({ ...h.options, instanceId: 'bob', fetchImpl });
   assert.match(h.text(), /This is a Root key, which reads and writes no memory/);
   assert.deepEqual(detected.identity, { mode: 'register' });
@@ -478,8 +499,8 @@ test('changing an instance keeps its connection on Enter, and can leave without 
   const file = current(h.home);
   const kept = await configureOpenViking({ ...h.options, preferredConfigPath: file, leaveTo: 'Back', fetchImpl: fetchOV() });
   assert.equal(kept.configPath, file);
-  assert.match(h.text(), /1\) Keep the current connection\s+ov\.example:9443\n {2}2\) OpenViking on Volcengine[^\n]*\n {2}3\) An OpenViking of your own[^\n]*\n {2}4\) Back\n/);
-  const leave = fixture(t, ['4']);
+  assert.match(h.text(), /1\) Keep the current connection\s+ov\.example:9443\n {2}2\) OpenViking on Volcengine\n {2}3\) BytePlus OpenViking\n {2}4\) Enter an OpenViking address\n {2}5\) Back\n/);
+  const leave = fixture(t, ['5']);
   await assert.rejects(configureOpenViking({ ...leave.options, preferredConfigPath: current(leave.home), leaveTo: 'Back', fetchImpl: fetchOV() }), { name: 'GoBack' });
 });
 

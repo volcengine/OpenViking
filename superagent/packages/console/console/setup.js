@@ -229,11 +229,7 @@ export function createSetupPage({ h, client, show, pageHead, errorText, onInstan
   // ---- the page
 
   function head(actions) {
-    const section = session?.entries.findLast((entry) => entry.kind === 'section');
-    return pageHead(t("实例管理"), [
-      t("与终端里的 ovsa setup 是同一个向导"),
-      section && (session.state === 'running') ? section.text.trim() : null,
-    ], actions);
+    return pageHead(t("实例管理"), [], actions);
   }
 
   function setupIcon() {
@@ -250,8 +246,7 @@ export function createSetupPage({ h, client, show, pageHead, errorText, onInstan
     show(head(null), note,
       h('section', { class: 'panel setup-intro' },
         h('div', { class: 'setup-intro-head' }, setupIcon(), h('h2', {}, t("新建、修改或删除实例"))),
-        h('p', {}, t("新建只问两件事：记忆存在哪个 OpenViking，在哪里和它聊天。修改已有实例时只改你选的那几项。")),
-        h('p', { class: 'muted' }, t("中途可以取消。同一时间只能有一个向导在进行。")),
+        h('p', { class: 'muted' }, t("一次只能运行一个向导，可随时取消。")),
         h('div', { class: 'setup-actions' }, begin)));
   }
 

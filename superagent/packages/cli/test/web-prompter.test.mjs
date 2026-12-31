@@ -173,12 +173,12 @@ test('a first instance through the web prompter: the CLI flow asks, the page ans
     soul: { read: async () => '', write: async (input) => input.uri },
     connect: {
       // The page to confirm is shown through the prompter, for the browser this one is open in.
-      lark: async ({ plan, profile, prompter: asking }) => {
+      lark: async ({ plan, resolveProfile, prompter: asking }) => {
         const page = showPage(asking, { url: 'https://open.feishu.cn/page/launcher?user_code=ABCD', title: '创建飞书机器人 Bob', todo: '在页面上点创建' });
         const { title, page: opens, todo } = asking.view().scan;
         calls.push(['lark', plan.id, [title, opens, todo]]);
         page.stop();
-        return { profile, ownerOpenId: 'ou_owner', name: '小维' };
+        return { profile: await resolveProfile('小维', []), ownerOpenId: 'ou_owner', name: '小维' };
       },
       greet: async (message) => { calls.push(['greet', message.userId]); },
     },
@@ -220,11 +220,10 @@ test('a first instance through the web prompter: the CLI flow asks, the page ans
   assert.deepEqual(seen, ['在哪里和它聊天', '同意它用你的身份读写飞书吗']);
   const manifest = JSON.parse(fs.readFileSync(path.join(home, '.ov-superagent', 'config.json'), 'utf8'));
   assert.deepEqual([manifest.agents[0].id, manifest.agents[0].displayName, manifest.agents[0].connectors, manifest.agents[0].privacyConsent.version],
-    ['bob', '小维', ['lark'], PRIVACY_CONSENT_VERSION]);
-  assert.deepEqual(calls, [['lark', 'bob', ['创建飞书机器人 Bob', true, '在页面上点创建']], ['start', 'bob'], ...(capabilities.console ? [['start', 'console']] : []), ['greet', 'ou_owner']]);
+    ['xiaowei', '小维', ['lark'], PRIVACY_CONSENT_VERSION]);
+  assert.deepEqual(calls, [['lark', 'bob', ['创建飞书机器人 Bob', true, '在页面上点创建']], ['start', 'xiaowei'], ...(capabilities.console ? [['start', 'console']] : []), ['greet', 'ou_owner']]);
   const record = prompter.view().entries;
-  assert.deepEqual(record.filter((entry) => entry.kind === 'section').map((entry) => [entry.text, entry.step]),
-    [['连接 OpenViking', 1], ['接入聊天', 2], ['启动', 3]]);
+  assert.equal(record.some((entry) => entry.kind === 'section'), false);
   assert.ok(record.some((entry) => entry.kind === 'answer' && entry.label === '聊天' && entry.text === '飞书'));
-  assert.ok(record.some((entry) => entry.text.includes('小维 (bob) 已就绪')), 'the summary is the last thing the page shows');
+  assert.ok(record.some((entry) => entry.text.includes('小维 (xiaowei) 已就绪')), 'the summary is the last thing the page shows');
 });

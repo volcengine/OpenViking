@@ -66,7 +66,7 @@ export function createInstanceNewPage({
 
   const draft = {
     // Step 1: OpenViking
-    ovMode: 'hosted', // 'candidate' | 'hosted' | 'manual'
+    ovMode: 'hosted',
     ovCandidateId: '',
     ovUrl: '',
     // What the server was found to need beyond its address: 'key' | 'identity'.
@@ -310,11 +310,14 @@ export function createInstanceNewPage({
 
   function renderStep1() {
     const candidates = preflight.ovCandidates ?? [];
+    const byteplus = draft.ovMode === 'byteplus';
+    const hosted = byteplus || draft.ovMode === 'hosted';
     const NEEDS = { key: t("需要 API Key"), identity: t("还差 Account 和 User"), server: t("现在连不上"), other: t("现在用不了") };
     const option = (selected, title, hint, choose) => h('button', {
       type: 'button',
       class: 'setup-option',
       role: 'radio',
+      disabled: draft.ovChecking,
       'aria-checked': String(selected),
       onclick: () => {
         if (selected) return;
@@ -327,15 +330,16 @@ export function createInstanceNewPage({
       },
     },
     h('span', { class: 'setup-mark' }),
-    h('span', { class: 'setup-option-text' }, h('b', {}, title), h('small', {}, hint)));
+    h('span', { class: 'setup-option-text' }, h('b', {}, title), hint ? h('small', {}, hint) : null));
     const options = [
       ...candidates.map((cand) => option(draft.ovMode === 'candidate' && draft.ovCandidateId === cand.id,
         cand.local ? t("本机的 OpenViking") : t("沿用已有连接"),
         [placeName(cand.place), cand.user ? t("用户 {0}", cand.user) : null, cand.sharedWith ? t("{0} 也在用", cand.sharedWith) : null, NEEDS[cand.needs]]
           .filter(Boolean).join(' · '),
         () => { draft.ovMode = 'candidate'; draft.ovCandidateId = cand.id; draft.ovNeeds = null; })),
-      option(draft.ovMode === 'hosted', t("火山引擎 OpenViking"), t("推荐，填一个 API Key 就能用"), () => { draft.ovMode = 'hosted'; }),
-      option(draft.ovMode === 'manual', t("自己部署的 OpenViking"), t("填它的地址"), () => { draft.ovMode = 'manual'; }),
+      option(draft.ovMode === 'hosted', t("火山引擎 OpenViking"), null, () => { draft.ovMode = 'hosted'; }),
+      option(byteplus, 'BytePlus OpenViking', null, () => { draft.ovMode = 'byteplus'; }),
+      option(draft.ovMode === 'manual', t("输入 OpenViking 地址"), null, () => { draft.ovMode = 'manual'; }),
     ];
 
     const answered = (key) => (val) => { draft[key] = val; draft.ovVerified = null; };
@@ -348,9 +352,10 @@ export function createInstanceNewPage({
         // Another address may need something else.
         onInput: (val) => { answered('ovUrl')(val); draft.ovNeeds = null; },
       })) : null,
-      draft.ovMode === 'hosted' ? keyField(h('span', {}, t("在控制台「用户管理」里复制，没开通过也从这里开通："),
-        h('a', { class: 'link', href: preflight.hostedOvConsoleUrl, target: '_blank', rel: 'noopener noreferrer' }, t("打开控制台 ↗")))) : null,
-      draft.ovMode !== 'hosted' && draft.ovNeeds === 'key' ? keyField(t("这个服务需要 API Key。")) : null,
+      hosted ? keyField(h('a', {
+        class: 'link', href: byteplus ? preflight.byteplusOvConsoleUrl : preflight.hostedOvConsoleUrl, target: '_blank', rel: 'noopener noreferrer',
+      }, t("打开控制台 ↗"))) : null,
+      !hosted && draft.ovNeeds === 'key' ? keyField(t("这个服务需要 API Key。")) : null,
       draft.ovNeeds === 'identity' ? h('div', { class: 'form-grid-2' },
         field(draft.ovFieldErrors, 'account', 'Account', textInput({ value: draft.ovAccount, placeholder: 'default', mono: true, onInput: answered('ovAccount') })),
         field(draft.ovFieldErrors, 'user', 'User', textInput({ value: draft.ovUser, mono: true, onInput: answered('ovUser') }))) : null,
@@ -370,8 +375,7 @@ export function createInstanceNewPage({
     h('div', { class: 'form-section' },
       h('div', { class: 'form-section-head-row' },
         h('div', { class: 'form-section-head' },
-          h('h2', {}, t("助手的记忆存在哪个 OpenViking")),
-          h('p', { class: 'muted' }, t("角色设定和聊过的事也存在那里。"))),
+          h('h2', {}, t("助手的记忆存在哪个 OpenViking"))),
         h('button', {
           type: 'button', class: 'btn small', disabled: draft.ovChecking,
           onclick: async () => {
@@ -395,7 +399,7 @@ export function createInstanceNewPage({
       modeInputs),
     verified ? h('div', { class: 'banner ok form-ov-ok' }, [t("已连接 {0}", placeName(verified.place)), verified.user ? t("用户 {0}", verified.user) : null].filter(Boolean).join(' · ')) : null,
     verified?.legacySoulWarning ? h('div', { class: 'banner warn' }, t("OpenViking {0} 会自动改写助手的角色设定，建议升级到 0.5.5 以上。", verified.version)) : null,
-    isInsecureRemote() && (draft.ovMode === 'hosted' || draft.ovNeeds === 'key')
+    isInsecureRemote() && (hosted || draft.ovNeeds === 'key')
       ? h('div', { class: 'setup-foot warn' }, t("这个页面不是 HTTPS，填写的密钥会明文经过网络。不放心的话改用 ssh 隧道或终端里的 ovsa setup。"))
       : null,
     draft.ovError ? h('div', { class: 'banner bad', role: 'alert' }, draft.ovError) : null,

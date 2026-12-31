@@ -46,18 +46,27 @@ const DOWN = '\x1b[B';
 const UP = '\x1b[A';
 
 // A terminal without colours: the same questions, in plain text.
-function plainTerminal() {
+function plainTerminal(size = {}, setupWizard = true) {
   const input = new PassThrough();
   input.isTTY = true;
   input.raw = false;
   input.setRawMode = (value) => { input.raw = value; };
   const output = new PassThrough();
-  Object.assign(output, { isTTY: true, columns: 80, getColorDepth: () => 1 });
+  Object.assign(output, { isTTY: true, columns: 80, rows: 24, getColorDepth: () => 1, ...size });
   let shown = '';
   output.on('data', (chunk) => { shown += chunk; });
   const type = (...keys) => setImmediate(() => { for (const key of keys) input.write(key); });
-  return { prompter: new Prompter({ input, output, env: {} }), input, type, shown: () => shown };
+  return { prompter: new Prompter({ input, output, env: {}, setupWizard }), input, type, shown: () => shown };
 }
+
+test('outside setup a plain menu keeps its original arrow controls and ignores resize', async () => {
+  const { prompter, type, shown } = plainTerminal({ columns: 6 }, false);
+  const answer = prompter.select('Menu', [{ label: 'A', value: 'a' }, { label: 'B', value: 'b' }]);
+  assert.equal(prompter.output.listenerCount('resize'), 0);
+  type(DOWN, '\r');
+  assert.equal(await answer, 'b');
+  assert.ok(shown().endsWith('\x1b[?25l❯ A\n  B\n\x1b[2A\x1b[0J  A\n❯ B\n\x1b[?25h'));
+});
 
 test('piped answers: defaults, numbered choices, and a retry after an invalid answer', async () => {
   const { prompter, written } = piped(['', 'bad id', 'agent2', '2', '1,2', 'y']);
@@ -177,12 +186,73 @@ test('a select footer sits under the rows; a drawn one links the address it name
   const plain = plainTerminal();
   plain.type(DOWN, '\r');
   assert.equal(await plain.prompter.select('连接', [{ label: 'A', value: 'a' }, { label: 'B', value: 'b' }], { footer }), 'b');
-  assert.match(plain.shown(), /B\n {2}开通：https:\/\/example\.com\/ov\/\n/);
+  assert.match(plain.shown(), /B\r\n {2}开通：https:\/\/example\.com\/ov\/\r\n/);
   assert.doesNotMatch(plain.shown(), /\x1b\]8;/);
 
   const piped1 = piped(['2']);
   assert.equal(await piped1.prompter.select('连接', [{ label: 'A', value: 'a' }, { label: 'B', value: 'b' }], { footer }), 'b');
   assert.match(piped1.written(), /2\) B\n {2}开通：https:\/\/example\.com\/ov\/\n/);
+});
+
+test('plain choices use static numbers when the screen size is unknown or the question cannot fit', async () => {
+  const choices = [{ label: '甲', value: 'a', disabled: true }, { label: '乙', value: 'b', blankBefore: true }];
+  for (const size of [{ columns: undefined }, { rows: undefined }, { columns: undefined, rows: undefined },
+    { columns: 6 }, { rows: 4 }, { isTTY: false }]) {
+    const { prompter, type, shown } = plainTerminal(size);
+    type('\r', '1', '\r', '2', '\r');
+    assert.equal(await prompter.select('选项', choices, { initial: null, footer: '帮助' }), 'b');
+    assert.match(shown(), /1\) 甲（不可选）\r\n\r\n  2\) 乙\r\n  帮助/);
+    assert.match(shown(), /还没选：输入一个编号/);
+    assert.match(shown(), /编号无效/);
+    assert.doesNotMatch(shown(), /\x1b/);
+    assert.equal(prompter.output.listenerCount('resize'), 0);
+  }
+});
+
+test('cancelling a wizard menu drops pending resize and late async updates', async () => {
+  const { prompter, input, shown } = plainTerminal();
+  const later = Promise.withResolvers();
+  const answer = prompter.select('IM', [{ label: 'A', value: 'a' }], { later: later.promise });
+  assert.equal(prompter.output.listenerCount('resize'), 1);
+  prompter.output.emit('resize');
+  input.write('\x03');
+  await assert.rejects(answer, PromptAborted);
+  const final = shown();
+  assert.ok(final.endsWith('\x1b[?25h'));
+  assert.equal(prompter.output.listenerCount('resize'), 0);
+  assert.equal(input.raw, false);
+  later.resolve([{ label: 'B', value: 'b' }]);
+  await new Promise((done) => setImmediate(done));
+  assert.equal(shown(), final);
+});
+
+test('static choices preserve a partially typed number across an async refresh and resize', async (context) => {
+  context.mock.timers.enable({ apis: ['setTimeout'] });
+  const { prompter, input, shown } = plainTerminal({ columns: 7 });
+  const choices = Array.from({ length: 12 }, (_, index) => ({ label: `item${index + 1}`, value: index + 1 }));
+  const { promise, resolve } = Promise.withResolvers();
+  const result = prompter.select('Which', choices, { later: promise });
+  input.write('1');
+  prompter.output.columns = 60;
+  prompter.output.emit('resize');
+  resolve(choices.map((choice) => ({ ...choice, hint: 'ready' })));
+  await new Promise((done) => setImmediate(done));
+  context.mock.timers.tick(200);
+  assert.match(shown(), /12\) item12  ready/);
+  assert.doesNotMatch(shown(), /\x1b/);
+  input.write('2\r');
+  assert.equal(await result, 12);
+});
+
+test('static multiselect accepts multiple numbers and validates the minimum', async () => {
+  const { prompter, type, shown } = plainTerminal({ rows: 2 });
+  const choices = ['A', 'B', 'C'].map((label) => ({ label, value: label }));
+  type('1\r', '3，1,3\r');
+  assert.deepEqual(await prompter.multiselect('选项', choices, { min: 2 }), ['A', 'C']);
+  assert.match(shown(), /至少选 2 项/);
+  type('0\r');
+  assert.deepEqual(await prompter.multiselect('选项', choices, { initial: [1], min: 0 }), []);
+  assert.doesNotMatch(shown(), /\x1b/);
 });
 
 test('what takes time to find out joins the open question where the cursor is; a script waits for it', async () => {

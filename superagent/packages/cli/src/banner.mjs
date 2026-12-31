@@ -31,6 +31,16 @@ const RULE_RGB = Object.freeze([122, 133, 150]);
 // round the sail across it, leaning a little with each row.
 const sail = (x, y, span) => mix(SAIL_STOPS, x / span + y * 0.03, { cycle: true });
 
+function setupSail256(column, row, span) {
+  const position = column / span + row * 0.015;
+  if (position <= 0.65) return mix(SAIL_STOPS, position, { cycle: true });
+  if (position < 0.72) return [135, 175, 255];
+  if (position < 0.81) return [175, 175, 255];
+  if (position < 0.90) return [175, 135, 255];
+  if (position < 0.99) return [215, 135, 255];
+  return [255, 135, 255];
+}
+
 // "ANSI Shadow" letters, 6 rows; together 85 columns.
 const FONT_SHADOW = Object.freeze({
   S: ['███████╗', '██╔════╝', '███████╗', '╚════██║', '███████║', '╚══════╝'],
@@ -65,11 +75,11 @@ const text = (value, { rgb = null, bold = false } = {}) => [...value].map((ch) =
 const blank = (n) => Array.from({ length: Math.max(0, n) }, () => ({ ch: ' ' }));
 
 // The wordmark: solid cells in the sail, the font's ╗║╝ strokes darker.
-function wordmarkCells(rows) {
+function wordmarkCells(rows, palette) {
   const span = [...rows[0]].length;
   return rows.map((line, y) => [...line].map((ch, x) => {
     if (ch === ' ') return { ch };
-    const rgb = sail(x, y, span);
+    const rgb = palette(x, y, span);
     return ch === '█' ? { ch, rgb, solid: true } : { ch, rgb: scale(rgb, SHADOW_SHADE) };
   }));
 }
@@ -96,7 +106,7 @@ function render(rows, depth) {
 }
 
 // The full banner's rows, coloured for `depth` and sized for `columns`.
-export function bannerLines({ depth = 24, version = '', columns = BANNER_WIDTH } = {}) {
+export function bannerLines({ depth = 24, version = '', columns = BANNER_WIDTH, setupWizard = false } = {}) {
   const wide = columns >= BANNER_WIDTH;
   const widthCols = wide ? BANNER_WIDTH : COMPACT_BANNER_WIDTH;
   // The name and a rule out to the wordmark's right edge; nothing after it.
@@ -118,37 +128,38 @@ export function bannerLines({ depth = 24, version = '', columns = BANNER_WIDTH }
   return render([
     header,
     [],
-    ...wordmarkCells(wide ? SHADOW_ROWS : NARROW_ROWS),
+    ...wordmarkCells(wide ? SHADOW_ROWS : NARROW_ROWS, setupWizard && depth === 8 ? setupSail256 : sail),
     [],
     footer,
-  ], depth);
+  ], setupWizard && depth === 4 ? 0 : depth);
 }
 
 // The one-line title: `▲ OpenViking SuperAgent  vX`.
-export function titleLine({ output = process.stdout, env = process.env, version = '' } = {}) {
+export function titleLine({ output = process.stdout, env = process.env, version = '', setupWizard = false } = {}) {
   const s = styler(output, env);
-  let line = `${s.paint('▲', SAIL_STOPS[0])} ${s.bold(s.gradient(PRODUCT_NAME, SAIL_STOPS, { cycle: true }))}`;
+  const name = setupWizard && s.depth === 4 ? s.paint(PRODUCT_NAME, [188, 63, 188]) : s.gradient(PRODUCT_NAME, SAIL_STOPS, { cycle: true });
+  let line = `${s.paint('▲', SAIL_STOPS[0])} ${s.bold(name)}`;
   if (version) line += s.paint(`  v${version}`, MUTED_RGB);
   return line;
 }
 
-function fullBanner(output, env) {
+function fullBanner(output, env, setupWizard) {
   const depth = colorDepth(output, env);
-  return depth >= 8 && !env.CI && (output.columns ?? 0) >= COMPACT_BANNER_WIDTH && (output.rows ?? 24) > BANNER_ROWS + 2;
+  return depth >= (setupWizard ? 4 : 8) && !env.CI && (output.columns ?? 0) >= COMPACT_BANNER_WIDTH && (output.rows ?? 24) > BANNER_ROWS + 2;
 }
 
 // Prints the banner (or the title line) once.
-export async function playBanner({ output = process.stdout, env = process.env, version = '' } = {}) {
-  if (!fullBanner(output, env)) {
-    output.write(`\n${titleLine({ output, env, version })}\n\n`);
+export async function playBanner({ output = process.stdout, env = process.env, version = '', setupWizard = false } = {}) {
+  if (!fullBanner(output, env, setupWizard)) {
+    output.write(`\n${titleLine({ output, env, version, setupWizard })}\n\n`);
     return;
   }
-  const lines = bannerLines({ depth: colorDepth(output, env), version, columns: output.columns });
+  const lines = bannerLines({ depth: colorDepth(output, env), version, columns: output.columns, setupWizard });
   output.write(`\n${lines.join('\n')}\n\n`);
 }
 
 // The banner for setup: printed once at the top; the questions scroll below.
 export async function openingBanner(options = {}) {
-  await playBanner(options);
+  await playBanner({ ...options, setupWizard: true });
   return { release() {}, resume() {}, top: () => null };
 }

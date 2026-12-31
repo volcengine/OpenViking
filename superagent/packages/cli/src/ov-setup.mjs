@@ -10,7 +10,8 @@ import { OVConnection, readOVConfig } from '../../daemon/src/ov-connection.mjs';
 import { listDirectory } from '../../daemon/src/ov-person.mjs';
 import { availableInstanceOvConfig } from './manifest.mjs';
 import {
-  HOSTED_OV_CONSOLE_URL, HOSTED_OV_URL, LOCAL_OV_URL, PEER_FIELDS, canRegisterUser, detectOpenViking, instanceOvConfig, instanceUserName,
+  BYTEPLUS_OV_CONSOLE_URL, BYTEPLUS_OV_URL, HOSTED_OV_CONSOLE_URL, HOSTED_OV_URL, LOCAL_OV_URL, PEER_FIELDS,
+  canRegisterUser, detectOpenViking, instanceOvConfig, instanceUserName,
   ovAddresses, ovMissing, ovPlace, requestNamesUser, savedOVConfigPath, writeInstanceOvConfig,
 } from './ov.mjs';
 import { GoBack, KEY_TAIL } from './prompt.mjs';
@@ -234,12 +235,13 @@ async function connect(ctx, start, known = null) {
   }
 }
 
-// The hosted service has one address and knows everyone by their key.
-async function hostedServer(ctx) {
+async function hostedServer(ctx, provider) {
   const { prompter } = ctx;
-  prompter.info(t(`在控制台「用户管理」里复制 API Key，没开通过也从这里开通\n    ${HOSTED_OV_CONSOLE_URL}`,
-    `Copy the API key under User management in the console, which is also where to sign up\n    ${HOSTED_OV_CONSOLE_URL}`));
-  return connect(ctx, { url: HOSTED_OV_URL, api_key: await askKey(prompter) });
+  const byteplus = provider === 'byteplus';
+  const url = byteplus ? BYTEPLUS_OV_URL : HOSTED_OV_URL;
+  const page = byteplus ? BYTEPLUS_OV_CONSOLE_URL : HOSTED_OV_CONSOLE_URL;
+  prompter.info(t(`在「用户管理」复制 API Key\n    ${page}`, `Copy the API key under User management\n    ${page}`));
+  return connect(ctx, { url, api_key: await askKey(prompter) });
 }
 
 // The path in what was typed for an address, when it is one: an OpenViking
@@ -311,13 +313,17 @@ function rowLabel(row) {
   return row.local ? t('本机的 OpenViking', 'The OpenViking on this machine') : t('沿用已有连接', 'The connection already set up here');
 }
 
+// Under Trusted mode the server does not say the account; the config does.
+const accountOf = (result, config) => result.account ?? (result.authMode === 'trusted' ? config.account : null) ?? null;
+
 function rowHint(row) {
   const place = ovPlace(row.url || row.config?.url);
   const user = row.user && !requestNamesUser(row.authMode, sourceConfig(row)) ? row.user : null;
+  const account = row.missing ? null : accountOf(row, sourceConfig(row));
   const state = { key: row.local ? t('需要 API Key', 'needs an API key') : t('API Key 失效了，需要重新填', 'its API key no longer works; enter a new one'),
     identity: t('还差 Account 和 User', 'needs an Account and User'), server: t('现在连不上', 'not answering now'),
     other: t('现在用不了', 'not usable now') }[row.missing];
-  return [place, user ? t(`用户 ${user}`, `user ${user}`) : null, state].filter(Boolean).join(' · ');
+  return [place, account ? t(`账号 ${account}`, `account ${account}`) : null, user ? t(`用户 ${user}`, `user ${user}`) : null, state].filter(Boolean).join(' · ');
 }
 
 // Where the assistant's memory is kept: a connection this machine has, the
@@ -338,7 +344,7 @@ export async function configureOpenViking({
   let candidates = null;
   for (;;) {
     if (!candidates) {
-      const spin = prompter.spin(t('正在找这台机器上已有的 OpenViking', 'Looking for an OpenViking this machine already uses'));
+      const spin = prompter.spin(t('查找已有连接', 'Finding existing connections'));
       try {
         candidates = await discoverOpenViking({ env, homeDir, fetchImpl, preferredConfigPath, detect });
       } finally { spin.stop(); }
@@ -349,9 +355,9 @@ export async function configureOpenViking({
     const mark = prompter.mark();
     const choice = await prompter.select(t('助手的记忆存在哪个 OpenViking', 'Which OpenViking keeps the assistant’s memory'), [
       ...rows.map((row) => ({ label: rowLabel(row), hint: rowHint(row), value: row })),
-      { label: t('火山引擎 OpenViking', 'OpenViking on Volcengine'),
-        hint: t('推荐，填一个 API Key 就能用', 'recommended: an API key is all it needs'), value: 'hosted' },
-      { label: t('自己部署的 OpenViking', 'An OpenViking of your own'), hint: t('填它的地址', 'enter its address'), value: 'own' },
+      { label: ovPlace(HOSTED_OV_URL), value: 'hosted' },
+      { label: ovPlace(BYTEPLUS_OV_URL), value: 'byteplus' },
+      { label: t('输入 OpenViking 地址', 'Enter an OpenViking address'), value: 'own' },
       ...(leaveTo ? [{ label: leaveTo, value: 'leave' }] : []),
     ], {
       back: canGoBack, label: 'OpenViking',
@@ -360,7 +366,7 @@ export async function configureOpenViking({
     if (choice === 'leave') throw new GoBack();
     let chosen;
     try {
-      if (choice === 'hosted') chosen = await hostedServer(ctx);
+      if (choice === 'hosted' || choice === 'byteplus') chosen = await hostedServer(ctx, choice);
       else if (choice === 'own') chosen = await ownServer(ctx);
       else {
         const config = sourceConfig(choice);
@@ -370,8 +376,14 @@ export async function configureOpenViking({
       if (!chosen) { candidates = null; continue; }
       const { config, result, configPath = null } = chosen;
       const identity = await chooseIdentity(ctx, { result, config });
+      const account = accountOf(result, config);
       const user = identity.mode === 'key' ? result.user : null;
-      prompter.success(t(`已连接 ${ovPlace(config.url)}${user ? ` · 用户 ${user}` : ''}`, `Connected to ${ovPlace(config.url)}${user ? ` · user ${user}` : ''}`));
+      const place = ovPlace(config.url);
+      prompter.success([
+        t(`已连接 ${place}`, `Connected to ${place}`),
+        account ? t(`账号 ${account}`, `account ${account}`) : null,
+        user ? t(`用户 ${user}`, `user ${user}`) : null,
+      ].filter(Boolean).join(' · '));
       warnAboutLegacySoulExtraction(prompter, result.version);
       const holder = identity.mode === 'key'
         ? holderOf(taken.filter(({ instance }) => instance), { url: config.url, apiKey: config.api_key, user: result.user }) : null;

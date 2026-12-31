@@ -78,7 +78,7 @@ const ERROR_TEXT = localized(() => ({
 const WARNING_TEXT = localized(() => ({
   lark_domain_switched: t("已识别为国际版 Lark 租户。"),
   lark_inspect_skipped: t("未能读取飞书应用完整配置，已跳过权限核对。"),
-  lark_missing_config: t("该飞书应用缺少部分推荐权限或事件，接入后可在飞书开放平台或实例管理里补齐。"),
+  lark_missing_config: t("飞书应用缺少部分权限或事件，可在开放平台或实例管理中补齐。"),
   lark_unavailable: t("飞书没有开放其中几个权限，用到它们的功能会用不了，其他不受影响。"),
   lark_awaiting: t("机器人在等管理员审核，通过后自动生效，不用重新绑定。"),
   lark_different_owner_accounts: t("两个页面确认的不是同一个飞书账号，机器人把授权的那个当作主人。"),
@@ -149,7 +149,7 @@ export function noticePanel(h, title, rows, extra = null) {
 // Where the permissions of the Feishu/Lark app just connected are edited, once
 // a flow is done; nothing for another channel.
 export function permissionsLine(h, { permissionsUrl = null }) {
-  return permissionsUrl ? h('p', { class: 'form-done-tip' }, t("以后想改权限，在飞书开放平台上编辑就行。"), ' ',
+  return permissionsUrl ? h('p', { class: 'form-done-tip' }, t("可在飞书开放平台修改权限。"), ' ',
     h('a', { class: 'link', href: permissionsUrl, target: '_blank', rel: 'noopener noreferrer' }, t("打开它的权限页 ↗"))) : null;
 }
 
@@ -450,7 +450,7 @@ export function createChannelForm({
     ];
 
     return [
-      noticePanel(h, noticeTitle, rows, h('a', { class: 'link', href: url, target: '_blank', rel: 'noopener noreferrer' }, t("每块权限用来做什么 ↗"))),
+      noticePanel(h, noticeTitle, rows, h('a', { class: 'link', href: url, target: '_blank', rel: 'noopener noreferrer' }, t("权限说明 ↗"))),
       field('consent', t("同意它用你的身份读写飞书吗"), radio('consent', choices.map(({ value, label, hint, disabled }) => [value, label, hint, disabled])),
         { hint: [next, answer?.later].filter(Boolean).map((line) => h('div', {}, line)) }),
       h('details', {

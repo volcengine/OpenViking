@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { belowMinimum, olderThan, planRuntimeUpdate, runRuntimeUpdate, updateRuntimesOf } from '../src/runtime-update.mjs';
+import { belowMinimum, olderThan, planRuntimeUpdate, runRuntimeUpdate } from '../src/runtime-update.mjs';
 
 function home(t) {
   const directory = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'superagent-update-')));
@@ -114,23 +114,4 @@ test('an update runs apart from setup, writes to its log, and is judged by the v
   const missing = await runRuntimeUpdate(plan, { env: {}, logFile, execFileImpl: async () => ({ stdout: 'codex-cli 0.141.0' }),
     spawnImpl: () => { const child = new EventEmitter(); setImmediate(() => child.emit('error', new Error('ENOENT'))); return child; } });
   assert.equal(missing.updated, false);
-});
-
-test('an upgrade updates each CLI its instances run on once, and leaves what is current, switched off or missing alone', async (t) => {
-  const env = { HOME: home(t), CODEX_BIN: '/opt/codex', CLAUDE_BIN: '/opt/claude', PATH: '' };
-  const agents = [{ id: 'bob', model: 'codex:' }, { id: 'ken', model: 'codex:gpt-6.3' }, { id: 'alice', model: 'claude:' }, { id: 'pip', model: 'pi' }];
-  const asked = [];
-  const options = {
-    env,
-    execFileImpl: async (bin) => ({ stdout: bin === '/opt/codex' ? 'codex-cli 0.141.0' : '2.1.355 (Claude Code)' }),
-    plan: async (runtime) => { asked.push(runtime); return runtime.id === 'codex' ? { from: runtime.version, off: false, command: { command: runtime.bin, args: ['update'] } } : null; },
-    run: async (found, { logFile }) => { assert.equal(path.basename(logFile), 'update-codex.log'); return { version: '0.177.3', updated: true }; },
-  };
-  assert.deepEqual(await updateRuntimesOf(agents, options), [{ label: 'Codex', from: '0.141.0', version: '0.177.3', instances: ['bob', 'ken'] }]);
-  assert.deepEqual(asked, [{ id: 'codex', bin: '/opt/codex', version: '0.141.0' }, { id: 'claude', bin: '/opt/claude', version: '2.1.355' }]);
-
-  const never = async () => { throw new Error('not to be updated'); };
-  assert.deepEqual(await updateRuntimesOf(agents, { ...options, plan: async (runtime) => ({ from: runtime.version, off: true, command: {} }), run: never }), []);
-  assert.deepEqual(await updateRuntimesOf(agents, { ...options, env: { HOME: env.HOME, PATH: '' }, plan: never }), []);
-  assert.deepEqual(await updateRuntimesOf(agents, { ...options, run: async () => { throw new Error('no network'); } }), []);
 });
