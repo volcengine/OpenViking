@@ -1476,11 +1476,6 @@ class BotCompileService:
             if not isinstance(pl, dict):
                 pl = {}
                 task.meta["pipeline"] = pl
-            pl["tokens"] = {
-                "input": usage.get("prompt_tokens", 0),
-                "output": usage.get("completion_tokens", 0),
-                "cached": usage.get("cache_read_input_tokens", 0),
-            }
             pl["errors"] = list(
                 dict.fromkeys(e[:300] for e in pipeline.failures + pipeline.warnings)
             )
@@ -1555,10 +1550,10 @@ class BotCompileService:
                         else:
                             readable.append(uri)
                             if isinstance(content, str):
-                                heads[uri] = content[:2000]
+                                heads[uri] = content[:2400]
                                 sizes[uri] = len(content)
                             elif content.representation == IMAGE_ABSTRACT_REPRESENTATION:
-                                heads[uri] = content.content[:2000]
+                                heads[uri] = content.content[:2400]
                                 sizes[uri] = len(content.content)
                             if recovery and isinstance(content, str):
                                 source_hashes[uri] = content_hash(content)

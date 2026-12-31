@@ -16,7 +16,9 @@ MARKER = re.compile(r"\[\[\s*s(\d+)\s*\]\]")
 HEADING = re.compile(r"^## (?:Sources|来源)[ \t]*\r?$", re.M)
 SECTION_END = re.compile(r"^(?:## |<!--)", re.M)
 CONFLICT_COMMENT = re.compile(r"<!--[ \t]*CONFLICTS_CONTENT\b")
-_SOURCE_ITEM = re.compile(r"^(?:- |\d+\. )\[([^\]\n]*)\]\((viking://[^\r\n]+)\)[ \t]*$", re.M)
+_SOURCE_ITEM = re.compile(
+    r"^(?:- |\d+\. )\[([^\]\n]*)\]\((viking://[^)\r\n]+)\)(?:[ \t]+([^\r\n]+?))?[ \t]*$", re.M
+)
 _NUMBERED_LINK = re.compile(r"\[(\d+)\]\((viking://[^)\r\n]+)\)")
 _BARE_URI = re.compile(r"viking://[^\s)\]>\"]+")
 _LINK_DEST = re.compile(r"\]\(\s*<?([^)\r\n>]+?)>?(?:\s+[\"'][^\"']*[\"'])?\s*\)")
@@ -26,11 +28,12 @@ _JSON_WS = re.compile(r"[ \t\r\n]*")
 
 @dataclass(frozen=True)
 class Source:
-    """One source a worker may cite: its number in the assignment, URI and title."""
+    """One source a worker may cite: its number in the assignment, URI, title and optional meta."""
 
     number: int
     uri: str
     title: str
+    meta: str = ""
 
 
 def marker(number: int) -> str:
@@ -38,15 +41,18 @@ def marker(number: int) -> str:
     return f"[[s{number}]]"
 
 
-def sources_of(uris: list[str], titles: dict[str, str]) -> dict[str, Source]:
+def sources_of(
+    uris: list[str], titles: dict[str, str], metas: dict[str, str] | None = None
+) -> dict[str, Source]:
     """Return the sources of an assignment keyed by URI, numbered in assignment order.
 
     Several ranges of one file share a number, because they cite the same URI.
     """
     sources: dict[str, Source] = {}
+    metas = metas or {}
     for uri in uris:
         if uri not in sources:
-            sources[uri] = Source(len(sources) + 1, uri, titles.get(uri, ""))
+            sources[uri] = Source(len(sources) + 1, uri, titles.get(uri, ""), metas.get(uri, ""))
     return sources
 
 
@@ -101,28 +107,39 @@ def _split_conflict_tail(text: str) -> tuple[str, str]:
     return text[: conflict.start()].rstrip(), text[conflict.start() :]
 
 
-def _extract_sources_section(body: str) -> tuple[str, dict[str, str], bool]:
-    """Remove the Sources section from body and return (cleaned_body, existing_titles, had_heading)."""
+def _clean_meta_suffix(raw: str | None) -> str:
+    """Strip the leading ``—``/``-`` separator from an existing Sources item suffix."""
+    if not raw:
+        return ""
+    return re.sub(r"^(?:—|–|-)\s*", "", raw.strip()).strip()
+
+
+def _extract_sources_section(body: str) -> tuple[str, dict[str, str], dict[str, str], bool]:
+    """Remove the Sources section from body and return (cleaned, titles, metas, had_heading)."""
     heading = HEADING.search(body)
     if heading is None:
-        return body, {}, False
+        return body, {}, {}, False
     end = SECTION_END.search(body, heading.end())
     section = body[heading.end() : end.start() if end else len(body)]
     existing_titles: dict[str, str] = {}
+    existing_metas: dict[str, str] = {}
     for match in _SOURCE_ITEM.finditer(section):
         title = match.group(1)
         uri = _canonical_uri(match.group(2).rstrip(".,;:"))
+        meta = _clean_meta_suffix(match.group(3))
         existing_titles.setdefault(uri, title)
+        if meta:
+            existing_metas.setdefault(uri, meta)
     cleaned = body[: heading.start()].rstrip()
     if end is not None:
         cleaned = (cleaned + "\n\n" if cleaned else "") + body[end.start() :]
-    return cleaned, existing_titles, True
+    return cleaned, existing_titles, existing_metas, True
 
 
 def strip_sources_section(text: str) -> str:
     """Remove only the Sources section while preserving trailing CONFLICTS_CONTENT and other sections."""
     body, tail = _split_conflict_tail(text)
-    cleaned, _, _ = _extract_sources_section(body)
+    cleaned, _, _, _ = _extract_sources_section(body)
     if tail:
         return (cleaned + "\n\n" if cleaned else "") + tail
     return cleaned + "\n" if cleaned else ""
@@ -215,7 +232,7 @@ def resolve(text: str, sources: dict[int, Source]) -> str:
     if not MARKER.search(text) and not _NUMBERED_LINK.search(text):
         return text
     body, tail = _split_conflict_tail(text)
-    body, existing_titles, had_heading = _extract_sources_section(body)
+    body, existing_titles, existing_metas, had_heading = _extract_sources_section(body)
 
     by_uri = {_canonical_uri(source.uri): source for source in sources.values()}
     uri_to_num: dict[str, int] = {}
@@ -270,8 +287,10 @@ def resolve(text: str, sources: dict[int, Source]) -> str:
     for position, uri in enumerate(cited_uris, 1):
         source = by_uri.get(uri)
         title = (source.title if source and source.title else "") or existing_titles.get(uri, "")
+        meta = (source.meta if source and source.meta else "") or existing_metas.get(uri, "")
         number = uri_to_num.get(uri, position)
-        lines.append(f"{number}. [{_label_of(title, uri)}]({_encode_uri(uri)})")
+        suffix = f" — {meta}" if meta else ""
+        lines.append(f"{number}. [{_label_of(title, uri)}]({_encode_uri(uri)}){suffix}")
 
     if not lines:
         if not had_heading:
@@ -280,13 +299,18 @@ def resolve(text: str, sources: dict[int, Source]) -> str:
     return body + "\n\n## Sources\n\n" + "\n".join(lines) + "\n" + ("\n" + tail if tail else "")
 
 
-def to_markers(text: str, sources: dict[int, Source]) -> str:
+def to_markers(
+    text: str, sources: dict[int, Source], *, uri_map: dict[str, Source] | None = None
+) -> str:
     """Return the page with numbered source citations written as short markers.
 
     Only numbered links such as ``[1](viking://...)`` become markers so Skills that write
     human-readable links like ``[Title](viking://...)`` keep their link text untouched.
     """
     by_uri = {_canonical_uri(source.uri): source for source in sources.values()}
+    if uri_map:
+        for uri, source in uri_map.items():
+            by_uri.setdefault(_canonical_uri(uri), source)
 
     def replace(match: re.Match) -> str:
         source = by_uri.get(_canonical_uri(match.group(2).rstrip(".,;:")))
@@ -295,16 +319,18 @@ def to_markers(text: str, sources: dict[int, Source]) -> str:
     return _NUMBERED_LINK.sub(replace, text)
 
 
-def compress_draft(text: str, sources: dict[int, Source]) -> str:
+def compress_draft(
+    text: str, sources: dict[int, Source], *, uri_map: dict[str, Source] | None = None
+) -> str:
     """Compress numbered citations in a draft body and drop its Sources list only when used.
 
     Drafts that do not use numbered citations or ``[[sN]]`` markers in their body—including
     drafts whose only ``viking://`` links live inside a Sources section—are returned intact.
     """
     body, tail = _split_conflict_tail(text)
-    cleaned_body, _, _ = _extract_sources_section(body)
-    compressed_body = to_markers(cleaned_body, sources)
-    compressed_tail = to_markers(tail, sources) if tail else ""
+    cleaned_body, _, _, _ = _extract_sources_section(body)
+    compressed_body = to_markers(cleaned_body, sources, uri_map=uri_map)
+    compressed_tail = to_markers(tail, sources, uri_map=uri_map) if tail else ""
     if (
         compressed_body == cleaned_body
         and not MARKER.search(cleaned_body)

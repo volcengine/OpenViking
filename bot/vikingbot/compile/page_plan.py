@@ -120,14 +120,16 @@ class _Reply(BaseModel):
     clusters: list[TopicCluster]
 
 
-def document_id(uri: str, roots: Iterable[str] = ()) -> str:
+def document_id(uri: str, roots: Iterable[str] = (), *, known_docs: Iterable[str] = ()) -> str:
     """Return the stable ID of the document a source URI belongs to.
 
     A document is the directory that holds the file, because a long document is split into
     several files under its own directory. A file directly under one of the input roots is
-    its own document.
+    its own document. Document directory URIs are returned idempotently.
     """
     normalized = uri.rstrip("/")
+    if known_docs and normalized in known_docs:
+        return normalized
     parent, _, name = normalized.rpartition("/")
     if isinstance(roots, str):
         roots = (roots,)
@@ -136,7 +138,11 @@ def document_id(uri: str, roots: Iterable[str] = ()) -> str:
     ]
     if matching:
         root = max(matching, key=len)
-        return normalized if parent == root else parent
+        if parent == root or "." not in name:
+            return normalized
+        return parent
+    if "." not in name:
+        return normalized
     return parent if parent else name
 
 

@@ -19,6 +19,13 @@ from openviking_cli.exceptions import OpenVikingError
 from vikingbot.agent.loop import _PlainTextDelivered, _PlainTextFinal
 from vikingbot.agent.remote_skills import SkillRuntimeContext
 from vikingbot.compile import citations
+from vikingbot.compile.citation_meta import (
+    META_HEAD_CHARS,
+    CitationSpec,
+    citation_meta_digest,
+    extract_citation_metas,
+    load_citation_spec,
+)
 from vikingbot.compile.hashing import content_hash, digest
 from vikingbot.compile.models import (
     COMPILE_DRAFT_ROOT,
@@ -149,6 +156,8 @@ class Pipeline:
         self.timestamp, self.time_unix = None, None
         self.source_plan: SourcePlan | None = None
         self.titles: dict[str, str] = {}
+        self.source_metas: dict[str, str] = {}
+        self.citation_spec: CitationSpec | None = None
         self.shard_topics: list[list[dict[str, Any]]] = []
         self.split_cluster_ids: set[str] = set()
         self.existing_target_uris: dict[str, str] = {}
@@ -170,6 +179,9 @@ class Pipeline:
         )
         nxt.timestamp = self.timestamp
         nxt.time_unix = self.time_unix
+        nxt.citation_spec = self.citation_spec
+        nxt.titles = dict(self.titles)
+        nxt.source_metas = dict(self.source_metas)
         return nxt
 
     async def prepare_skill(self) -> None:
@@ -211,6 +223,9 @@ class Pipeline:
         except Exception:  # noqa: BLE001 - listing skill files is advisory
             self.skill_files = []
         await self._load_inlined_references()
+        self.citation_spec = await load_citation_spec(
+            self.skill_dir, self.skill_files, self.files.sandbox
+        )
 
     async def _load_inlined_references(self) -> None:
         """Inline Skill reference/config files once so workers share them in the prompt prefix."""
@@ -702,6 +717,93 @@ class Pipeline:
             document.manifest = manifest
         return documents, digest(hashes)
 
+    async def prepare_source_metadata(self, uris, *, deleted=(), heads=None) -> dict[str, str]:
+        """Populate document titles and optional Skill-declared citation metadata once per document."""
+        if not uris or classify_uri(self.target).context_type != "resource":
+            return {}
+        from urllib.parse import urlsplit
+
+        from openviking.parse.parsers.media.utils import get_media_type
+        from vikingbot.compile.page_plan import document_title
+        from vikingbot.compile.pipeline_io import bounded_jobs
+        from vikingbot.compile.rate_limit import retry_rate_limited
+
+        files: dict[str, list[str]] = {}
+        for uri in dict.fromkeys(uris):
+            files.setdefault(document_id(uri, self.request.from_), []).append(uri)
+        for members in files.values():
+            members.sort()
+
+        doc_heads: dict[str, str] = {}
+        to_read: list[tuple[str, str]] = []
+        for doc, members in sorted(files.items()):
+            first_text = next(
+                (uri for uri in members if get_media_type(urlsplit(uri).path, None) != "image"),
+                None,
+            )
+            chosen = first_text or members[0]
+            if heads is not None and chosen in heads:
+                head = heads[chosen][:META_HEAD_CHARS]
+                doc_heads[doc] = head
+                self.titles.setdefault(doc, document_title(head, chosen))
+            elif first_text is not None:
+                to_read.append((doc, first_text))
+            else:
+                doc_heads[doc] = ""
+                self.titles.setdefault(doc, document_title("", chosen))
+
+        if to_read:
+
+            async def read_head(pair: tuple[str, str]) -> tuple[str, str, str]:
+                doc, uri = pair
+                try:
+                    text = await retry_rate_limited(
+                        lambda uri=uri: self.client.read_raw(uri, limit=80)
+                    )
+                except Exception:  # noqa: BLE001 - best-effort head read for metadata
+                    text = ""
+                return doc, uri, text[:META_HEAD_CHARS]
+
+            for doc, uri, text in await bounded_jobs(
+                to_read, read_head, concurrency=self.limits.io_concurrency
+            ):
+                doc_heads[doc] = text
+                self.titles.setdefault(doc, document_title(text, uri))
+
+        if self.citation_spec is None or not doc_heads:
+            return doc_heads
+
+        fingerprint = citation_meta_digest(self.citation_spec, doc_heads)
+        if self.resume:
+            recorded = self.resume.decision("citation_meta")
+            if recorded and recorded.get("inputs_hash") == fingerprint:
+                try:
+                    cached = json.loads(recorded["content"])
+                except ValueError:
+                    cached = None
+                if isinstance(cached, dict):
+                    self.source_metas.update(
+                        {str(k): str(v) for k, v in cached.items() if isinstance(v, str) and v}
+                    )
+                    return doc_heads
+
+        metas = await extract_citation_metas(
+            self.ask,
+            doc_heads,
+            self.titles,
+            self.citation_spec,
+            concurrency=self.limits.source_concurrency,
+        )
+        self.source_metas.update(metas)
+        await self.loop.record(
+            self.session_key,
+            json.dumps(metas, ensure_ascii=False, sort_keys=True),
+            inputs_hash=fingerprint,
+            kind="decision",
+            stage="citation_meta",
+        )
+        return doc_heads
+
     async def plan_sources(self, uris, *, deleted=(), heads=None, sizes=None) -> SourcePlan | None:
         """Group source documents by topic so related documents share a Map shard.
 
@@ -710,11 +812,12 @@ class Pipeline:
         match. Planning knows nothing about output paths, directories, or page types.
         """
         self.source_plan = None
-        if (
-            (not uris and not deleted)
-            or classify_uri(self.target).context_type != "resource"
-            or (sizes is not None and sum(sizes.values()) <= self.limits.shard_chars)
-        ):
+        if not uris and not deleted:
+            return None
+        if classify_uri(self.target).context_type != "resource":
+            return None
+        await self.prepare_source_metadata(uris, deleted=deleted, heads=heads)
+        if sizes is not None and sum(sizes.values()) <= self.limits.shard_chars:
             return None
         doc_count = len({document_id(uri, self.request.from_) for uri in (*uris, *deleted)})
         if doc_count > PLAN_MAX_DOCS:
@@ -735,7 +838,7 @@ class Pipeline:
             heads=heads,
             sizes=sizes,
         )
-        self.titles = {document: details["title"] for document, details in described.items()}
+        self.titles.update({document: details["title"] for document, details in described.items()})
         fingerprint = plan_digest(
             [document_id(uri, self.request.from_) for uri in dict.fromkeys([*uris, *deleted])],
             described,

@@ -102,7 +102,9 @@ def read_abstract(uri: str) -> str:
             error = {}
         if error.get("code") == "NOT_FOUND" and (error.get("details") or {}).get("type") == "index":
             return ""
-        if error.get("code") == "INVALID_ARGUMENT" and "abstract is not supported for namespace" in (
+        if error.get(
+            "code"
+        ) == "INVALID_ARGUMENT" and "abstract is not supported for namespace" in (
             error.get("message") or ""
         ):
             return ""
@@ -244,11 +246,11 @@ def main() -> int:
             title = title_of(summary, members[0])
         if not text_members and title.casefold() in GENERIC_IMAGE_TITLES:
             title = PurePosixPath(members[0]).name.replace("_", " ")
+        number += 1
+        doc_marker = f"[[s{number}]]"
         cited = []
-        for position, member in enumerate(members, 1):
-            number += 1
-            label = title if len(members) == 1 else f"{title} (part {position})"
-            entry = {"marker": f"[[s{number}]]", "uri": member, "title": label}
+        for member in members:
+            entry = {"marker": doc_marker, "uri": member, "title": title}
             if is_image(member):
                 entry.update(
                     media_kind="image",

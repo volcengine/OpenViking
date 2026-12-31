@@ -249,8 +249,12 @@ async def configure_pipeline(
     async def chat(messages, **kwargs):
         if messages[0]["content"].startswith("You group source documents"):
             docs = json.loads(messages[1]["content"])["documents"]
-            return LLMResponse(json.dumps({"clusters": [{"topic": "T", "documents": list(docs)}]}))
-        return LLMResponse(strategy.model_dump_json())
+            return LLMResponse(
+                json.dumps({"clusters": [{"topic": "T", "documents": list(docs)}]})
+            )
+        usage = getattr(pipeline.loop.provider.chat.return_value, "usage", None)
+        usage_kw = {"usage": usage} if isinstance(usage, dict) else {}
+        return LLMResponse(strategy.model_dump_json(), **usage_kw)
 
     pipeline.loop.provider.chat = AsyncMock(side_effect=chat)
 

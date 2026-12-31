@@ -319,11 +319,11 @@ def uses_markers(runtime) -> bool:
 
 
 def assigned_sources(runtime, inputs, drafts) -> dict[str, citations.Source]:
-    """Return the sources of one assignment keyed by URI, each with its citation number.
+    """Return the sources of one assignment keyed by URI, rolled up to document granularity.
 
-    Ranges of one file share a number, so a page cites a file once however many ranges the
-    file was read in. The number follows the order of the assignment. The label of a file is
-    its document's title, with the file's position when the document has several files.
+    All files and ranges belonging to one document share a single citation number, canonical
+    document URI, title, and optional Skill-declared metadata suffix so split documents never
+    appear as repeated ``(part N)`` entries in ``## Sources``.
     """
     # Map supplies source metadata. Reduce inherits the links in its read-only drafts.
     uris = [
@@ -336,15 +336,21 @@ def assigned_sources(runtime, inputs, drafts) -> dict[str, citations.Source]:
             citations._canonical_uri(uri) for draft in drafts for uri in _SOURCE_LINK.findall(draft)
         ]
     uris = list(dict.fromkeys(uris))
-    groups: dict[str, list[str]] = {}
+    known_docs = runtime.titles.keys()
+    source_metas = getattr(runtime, "source_metas", None) or {}
+    by_doc: dict[str, citations.Source] = {}
+    mapped: dict[str, citations.Source] = {}
     for uri in uris:
-        groups.setdefault(document_id(uri, runtime.request.from_), []).append(uri)
-    labels: dict[str, str] = {}
-    for document, files in groups.items():
-        title = runtime.titles.get(document) or files[0].rsplit("/", 1)[-1].removesuffix(".md")
-        for position, uri in enumerate(files, 1):
-            labels[uri] = title if len(files) == 1 else f"{title} (part {position})"
-    return citations.sources_of(uris, labels)
+        doc = document_id(uri, runtime.request.from_, known_docs=known_docs)
+        source = by_doc.get(doc)
+        if source is None:
+            title = runtime.titles.get(doc) or doc.rsplit("/", 1)[-1].removesuffix(".md")
+            meta = source_metas.get(doc, "")
+            source = citations.Source(len(by_doc) + 1, doc, title, meta)
+            by_doc[doc] = source
+            mapped[doc] = source
+        mapped[uri] = source
+    return mapped
 
 
 async def _write_bundle(runtime, root, inputs, sources) -> str | None:
@@ -682,7 +688,7 @@ async def write_drafts(runtime, system, data, *, stage, worker, attempt_id):
         if sources is not None:
             # Compress numbered citations to short markers; non-marker Skills and drafts whose
             # only links live inside a Sources section are passed through untouched.
-            draft = citations.compress_draft(draft, sources)
+            draft = citations.compress_draft(draft, sources, uri_map=numbered)
         await sandbox.write_file(f"{root}/{path}", draft)
         assignment["documents"].append(
             {

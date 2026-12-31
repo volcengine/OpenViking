@@ -19,7 +19,9 @@ MARKER = re.compile(r"\[\[\s*s(\d+)\s*\]\]")
 HEADING = re.compile(r"^## (?:Sources|来源)[ \t]*\r?$", re.M)
 SECTION_END = re.compile(r"^(?:## |<!--)", re.M)
 CONFLICT_COMMENT = re.compile(r"<!--[ \t]*CONFLICTS_CONTENT\b")
-SOURCE_ITEM = re.compile(r"^(?:- |\d+\. )\[([^\]\n]*)\]\((viking://[^\r\n]+)\)[ \t]*$", re.M)
+SOURCE_ITEM = re.compile(
+    r"^(?:- |\d+\. )\[([^\]\n]*)\]\((viking://[^)\r\n]+)\)(?:[ \t]+([^\r\n]+?))?[ \t]*$", re.M
+)
 NUMBERED_LINK = re.compile(r"\[(\d+)\]\((viking://[^)\r\n]+)\)")
 BARE_URI = re.compile(r"viking://[^\s)\]>\"]+")
 CONFLICT_BLOCK = re.compile(r"(<!--\s*CONFLICTS_CONTENT\b)(.*?)(-->)", re.DOTALL)
@@ -269,13 +271,18 @@ def main() -> int:
     catalog = json.loads(Path(args.sources).read_text(encoding="utf-8"))
     sources = {}
     for document in catalog["documents"]:
+        doc_uri = document.get("id")
+        doc_title = document.get("title", "")
         for entry in document.get("files", []):
             match = MARKER.fullmatch(entry["marker"])
             if match:
-                sources[int(match.group(1))] = {
-                    "uri": entry["uri"],
-                    "title": entry.get("title", ""),
-                }
+                sources.setdefault(
+                    int(match.group(1)),
+                    {
+                        "uri": doc_uri or entry["uri"],
+                        "title": doc_title or entry.get("title", ""),
+                    },
+                )
     page = Path(args.page)
     try:
         resolved = resolve(page.read_text(encoding="utf-8"), sources)

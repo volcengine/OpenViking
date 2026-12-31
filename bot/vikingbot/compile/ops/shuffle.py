@@ -444,7 +444,9 @@ class Shuffle:
                     if ref in evidence and evidence[ref].get("uri")
                 }
                 for uri in uris:
-                    cluster = plan_assignment.get(document_id(uri, roots))
+                    cluster = plan_assignment.get(
+                        document_id(uri, roots, known_docs=plan_assignment)
+                    )
                     if cluster is not None and cluster.cluster_id in split_clusters:
                         same_cluster.setdefault(cluster.cluster_id, []).append(i)
 
