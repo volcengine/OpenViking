@@ -20,6 +20,9 @@ from openviking.utils.model_aimd import OfflineModelQueue, offline_model_calls
 from openviking_cli.utils.config import get_openviking_config
 from openviking_cli.utils.config.open_viking_config import OpenVikingConfig
 from openviking_cli.utils.config.vlm_config import VLMConfig
+from openviking_cli.utils.logger import get_logger
+
+logger = get_logger(__name__)
 
 VLMRole = Literal["vlm", "query_planner"]
 _RequestKey = tuple[str, VLMRole]
@@ -260,6 +263,10 @@ class AccountVLMProvider:
                 self._account_tracker(self._planner_usage, account_id),
             )
         if view.account.vlm is not None:
+            logger.info(
+                "query planner not configured; using vlm fallback",
+                extra={"degraded": True},
+            )
             return self._select_vlm(account_id, view)
         if view.cluster.query_planner is not None and view.cluster.query_planner._has_any_config():
             return _VLMSelection(
@@ -267,6 +274,10 @@ class AccountVLMProvider:
                 view.cluster.query_planner,
                 self._account_tracker(self._planner_usage, account_id),
             )
+        logger.info(
+            "query planner not configured; using vlm fallback",
+            extra={"degraded": True},
+        )
         return self._select_vlm(account_id, view)
 
     @staticmethod

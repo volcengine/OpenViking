@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0
 """Tests for VLM failover/backup configuration functionality."""
 
+import threading
 import time
 from unittest.mock import AsyncMock, Mock
 
@@ -13,6 +14,9 @@ from openviking.models.vlm.base import (
     PrimaryBackupSwitcher,
 )
 from openviking.models.vlm.token_usage import TokenUsageTracker
+from openviking.config.account_config import AccountConfig
+from openviking.config.vlm import AccountVLMProvider, _VLMView
+from openviking_cli.utils.config.open_viking_config import OpenVikingConfig
 from openviking_cli.utils.config.vlm_config import VLMConfig
 
 
@@ -41,6 +45,24 @@ class TestVLMBackupConfig:
         assert config.credentials[0].model == "primary-model"
         assert config.credentials[1].id == "legacy-backup"
         assert config.credentials[1].provider == "openai"
+
+    def test_query_planner_vlm_fallback_is_logged(self, caplog):
+        provider = AccountVLMProvider.__new__(AccountVLMProvider)
+        provider._usage = {}
+        provider._planner_usage = {}
+        provider._lock = threading.RLock()
+        view = _VLMView(
+            account=AccountConfig.model_construct(),
+            cluster=OpenVikingConfig.from_dict(
+                {"vlm": {"provider": "openai", "model": "cluster-vlm"}}
+            ),
+        )
+
+        with caplog.at_level("INFO", logger="openviking.config.vlm"):
+            selection = provider._select_query_planner("account", view)
+
+        assert selection.config.model == "cluster-vlm"
+        assert "query planner not configured; using vlm fallback" in caplog.text
         assert config.credentials[1].api_key == "backup-key"
         assert config.credentials[1].model == "backup-model"
 
