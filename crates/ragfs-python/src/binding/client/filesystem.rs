@@ -155,6 +155,47 @@ impl RAGFSBindingClient {
         self.spawn_asyncio_future(py, fut)
     }
 
+    /// Append data to an existing file on Tokio without blocking a Python worker thread.
+    ///
+    /// Immutable `bytes` payloads are handed to Rust without copying; mutable
+    /// buffers are copied at call time. Backends without native append support
+    /// (such as S3FS) implement this as read-modify-write internally.
+    ///
+    /// Registered write hooks receive only the appended fragment. Appending to
+    /// the reserved `GLOBAL_POLICY.md` path is rejected because that hook
+    /// validates a complete policy document.
+    ///
+    /// Args:
+    ///     path: File path
+    ///     data: File content as bytes-like object.
+    ///     ctx: Optional FsContext dict (e.g. {"account_id": ..., "lease_ref": ...})
+    #[pyo3(signature = (path, data, ctx=None))]
+    fn append_async<'py>(
+        &self,
+        py: Python<'py>,
+        path: String,
+        data: &Bound<'_, PyAny>,
+        ctx: Option<HashMap<String, String>>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        if ragfs::global_policy::is_user_policy_file_path(&path) {
+            return Err(to_py_err(ragfs::core::Error::NotSupported(
+                "append to reserved GLOBAL_POLICY.md is not supported; use write_async with the complete policy document".to_string(),
+            )));
+        }
+        let data = extract_write_bytes(data)?;
+        self.write_hooks
+            .check(&path, data.as_ref())
+            .map_err(|error| global_policy::write_hook_error(py, error))?;
+        let fs_ctx = build_fs_context(ctx);
+        let top = self.top.clone();
+        let len = data.len();
+        let fut = FS_CTX.scope(fs_ctx, async move {
+            top.write_owned(&path, data, 0, WriteFlag::Append).await?;
+            Ok::<_, ragfs::core::Error>(format!("Appended {} bytes", len))
+        });
+        self.spawn_asyncio_future(py, fut)
+    }
+
     /// Create a directory on Tokio without blocking a Python worker thread.
     #[pyo3(signature = (path, mode="755", ctx=None))]
     fn mkdir_async<'py>(
