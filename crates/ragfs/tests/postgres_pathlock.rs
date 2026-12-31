@@ -117,8 +117,8 @@ async fn inject_token(namespace: &str, paths: &[String], token: &LockToken) {
         for path in paths {
             let scoped = scoped_namespace(&namespace, &path);
             tx.query_one(
-                "SELECT pg_advisory_xact_lock(187003452, hashtext($1))",
-                &[&scoped],
+                "SELECT public.ov_pathlock_lock_paths($1, ARRAY['P' || $2])",
+                &[&scoped, &path],
             )
             .unwrap();
             assert_eq!(
@@ -915,7 +915,7 @@ async fn database_contention_returns_busy_and_recovers() {
         let mut admin = postgres::Client::connect(&dsn, postgres::NoTls).unwrap();
         let mut tx = admin.transaction().unwrap();
         tx.query_one(
-            "SELECT pg_advisory_xact_lock(187003452, hashtext($1))",
+            "SELECT public.ov_pathlock_lock_paths($1, ARRAY['P/busy'])",
             &[&scoped],
         )
         .unwrap();
@@ -1226,4 +1226,141 @@ async fn pool_serves_concurrent_account_scopes() {
     for handle in handles {
         handle.await.unwrap();
     }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "requires OV_TEST_PG_DSN"]
+async fn tree_locks_do_not_block_unrelated_paths_in_same_account() {
+    let ns = namespace();
+    let p = provider(&ns).await;
+    let tree_root = "/local/acct-a/user/u1/memories";
+    let scoped = scoped_namespace(&ns, tree_root);
+    let locks: Vec<String> = vec![
+        "S/local/acct-a".into(),
+        "S/local/acct-a/user".into(),
+        "S/local/acct-a/user/u1".into(),
+        "X/local/acct-a/user/u1/memories".into(),
+        "P/local/acct-a/user/u1/memories".into(),
+    ];
+    let (ready_tx, ready_rx) = tokio::sync::oneshot::channel();
+    let (release_tx, release_rx) = std::sync::mpsc::channel();
+    let blocker = tokio::task::spawn_blocking(move || {
+        let dsn = std::env::var("OV_TEST_PG_DSN").unwrap();
+        let mut admin = postgres::Client::connect(&dsn, postgres::NoTls).unwrap();
+        let mut tx = admin.transaction().unwrap();
+        tx.query_one(
+            "SELECT public.ov_pathlock_lock_paths($1, $2)",
+            &[&scoped, &locks],
+        )
+        .unwrap();
+        ready_tx.send(()).unwrap();
+        release_rx.recv_timeout(Duration::from_secs(15)).unwrap();
+        tx.commit().unwrap();
+    });
+    ready_rx.await.unwrap();
+    // A different branch in the same account is not blocked by the Tree lock.
+    acquire(
+        &p,
+        "/local/acct-a/user/u2/memories/b.md",
+        PathLockKind::Exact,
+        "other",
+        "h",
+    )
+    .await
+    .unwrap();
+    // Exact at an ancestor of the Tree root is not covered by the Tree lock.
+    acquire(
+        &p,
+        "/local/acct-a/user/u1",
+        PathLockKind::Exact,
+        "ancestor",
+        "h",
+    )
+    .await
+    .unwrap();
+    // Exact below the Tree root waits for the advisory lock and hits lock_timeout.
+    assert!(matches!(
+        acquire(
+            &p,
+            "/local/acct-a/user/u1/memories/a.md",
+            PathLockKind::Exact,
+            "descendant",
+            "h",
+        )
+        .await,
+        Err(PathLockError::Busy { .. })
+    ));
+    release_tx.send(()).unwrap();
+    blocker.await.unwrap();
+    acquire(
+        &p,
+        "/local/acct-a/user/u1/memories/a.md",
+        PathLockKind::Exact,
+        "descendant",
+        "h",
+    )
+    .await
+    .unwrap();
+    cleanup(
+        &p,
+        &[
+            "/local/acct-a/user/u2/memories/b.md",
+            "/local/acct-a/user/u1",
+            "/local/acct-a/user/u1/memories/a.md",
+        ],
+    )
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "requires OV_TEST_PG_DSN"]
+async fn exact_locks_only_serialize_same_path_within_account_scope() {
+    let ns = namespace();
+    let p = provider(&ns).await;
+    let first = "/local/acct-a/user/u1/memories/a.md";
+    let scoped = scoped_namespace(&ns, first);
+    let locks: Vec<String> = vec![
+        "S/local/acct-a".into(),
+        "S/local/acct-a/user".into(),
+        "S/local/acct-a/user/u1".into(),
+        "S/local/acct-a/user/u1/memories".into(),
+        "P/local/acct-a/user/u1/memories/a.md".into(),
+    ];
+    let (ready_tx, ready_rx) = tokio::sync::oneshot::channel();
+    let (release_tx, release_rx) = std::sync::mpsc::channel();
+    let blocker = tokio::task::spawn_blocking(move || {
+        let dsn = std::env::var("OV_TEST_PG_DSN").unwrap();
+        let mut admin = postgres::Client::connect(&dsn, postgres::NoTls).unwrap();
+        let mut tx = admin.transaction().unwrap();
+        tx.query_one(
+            "SELECT public.ov_pathlock_lock_paths($1, $2)",
+            &[&scoped, &locks],
+        )
+        .unwrap();
+        ready_tx.send(()).unwrap();
+        release_rx.recv_timeout(Duration::from_secs(15)).unwrap();
+        tx.commit().unwrap();
+    });
+    ready_rx.await.unwrap();
+    // Same account and user, different path: compatible shared ancestor locks.
+    acquire(
+        &p,
+        "/local/acct-a/user/u1/memories/b.md",
+        PathLockKind::Exact,
+        "other",
+        "h",
+    )
+    .await
+    .unwrap();
+    // Same path: the point lock is exclusive and times out.
+    assert!(matches!(
+        acquire(&p, first, PathLockKind::Exact, "same", "h").await,
+        Err(PathLockError::Busy { .. })
+    ));
+    release_tx.send(()).unwrap();
+    blocker.await.unwrap();
+    acquire(&p, first, PathLockKind::Exact, "same", "h")
+        .await
+        .unwrap();
+    cleanup(&p, &[first, "/local/acct-a/user/u1/memories/b.md"]).await;
 }

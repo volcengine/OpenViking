@@ -35,7 +35,7 @@ OpenViking 通过**路径锁**（由 Rust RAGFS 维护）与**持久化队列**�
 | --- | --- | --- |
 | `filesystem`（默认） | 父目录伴随文件（sidecar）`.exact.ovlock.<name>.<hash>` | 兼容读取旧版 `.path.ovlock`；锁文件存放在父目录中，递归删除目标路径后锁记录依然保留，直到正式释放。禁止新旧不兼容协议版本同时写入同一后端。 |
 | `sqlite` | 本地 SQLite 数据库 | 仅支持**同机本地磁盘**的多进程协调（不支持 EFS/NFS/SMB）。 |
-| `postgres` | 共享 PostgreSQL 主库 | 按 `service_name` + 路径 scope（`global`、`_system`、`account:{account}`、`default`）使用事务级 advisory lock，热路径通过单语句 PL/pgSQL 函数与连接池执行；同一 account 内串行、跨 account 隔离；拒绝 `/` 和 `/local` 的 `TREE` 锁及跨 scope 批量锁；时钟以主库为准，独立于 Redis 缓存，不会将业务文件或 QueueFS 迁移到 PostgreSQL。 |
+| `postgres` | 共享 PostgreSQL 主库 | 按 `service_name` + 路径 scope（`global`、`_system`、`account:{account}`、`default`）使用路径层级事务级 advisory lock：Exact 锁共享祖先并独占自身路径，Tree 锁独占子树节点，只有真正重叠的路径才串行（Tree 仅阻塞祖先/子孙，不阻塞同 account 其他分支）；热路径通过单语句 PL/pgSQL 函数与连接池执行；拒绝 `/` 和 `/local` 的 `TREE` 锁及跨 scope 批量锁；时钟以主库为准，独立于 Redis 缓存，不会将业务文件或 QueueFS 迁移到 PostgreSQL。 |
 | `cache` | Redis HASH + Lua 脚本 | Key 按 `{service_name}` cluster hash tag 隔离（`global`、`_system`、`account:{account}`）；拒绝 `/` 和 `/local` 的 `TREE` 锁及跨 scope 批量锁。 |
 | `memory` | 仅单进程内存 | 仅适合单进程测试。 |
 
