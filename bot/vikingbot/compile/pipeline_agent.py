@@ -28,6 +28,7 @@ from vikingbot.compile.renderer import (
     normalize_conflict_blocks,
     normalize_resource_markdown,
     output_path_key,
+    validate_relative_file_path,
     validate_resource_markdown,
 )
 from vikingbot.compile.skill_resources import EvidenceReader
@@ -456,6 +457,171 @@ async def existing_targets(runtime, assignment, files) -> dict[str, str]:
     return revisions
 
 
+_INLINE_FILE_OPEN = re.compile(
+    r"^<<<FILE\s+path=(?:\"([^\r\n\"]+)\"|'([^\r\n']+)'|([^\s>]+))\s*>>>[ \t]*$",
+    re.MULTILINE,
+)
+_INLINE_FILE_BLOCK = re.compile(
+    r"^<<<FILE\s+path=(?:\"([^\r\n\"]+)\"|'([^\r\n']+)'|([^\s>]+))\s*>>>[ \t]*\r?\n"
+    r"(.*?)"
+    r"^<<<END_FILE>>>[ \t]*$",
+    re.MULTILINE | re.DOTALL,
+)
+
+
+def parse_inline_files(text: str) -> tuple[dict[str, str], bool]:
+    """Parse ``<<<FILE path="...">>> ... <<<END_FILE>>>`` blocks from a single-shot reply.
+
+    Returns ``(files, complete)`` where ``complete`` is False when an opened block has no
+    matching closing delimiter (for example due to output truncation).
+    """
+    if not text:
+        return {}, False
+    open_count = len(_INLINE_FILE_OPEN.findall(text))
+    if open_count == 0:
+        return {}, False
+    parsed: dict[str, str] = {}
+    match_count = 0
+    for match in _INLINE_FILE_BLOCK.finditer(text):
+        match_count += 1
+        raw_path = (match.group(1) or match.group(2) or match.group(3) or "").strip()
+        while raw_path.startswith("./"):
+            raw_path = raw_path[2:]
+        if not raw_path:
+            return {}, False
+        parsed[raw_path] = match.group(4)
+    return parsed, bool(parsed) and match_count == open_count
+
+
+def _can_single_shot(runtime, stage, assignment, inputs, files, bundle) -> bool:
+    """Return whether a remote worker job has all needed context inline for single-shot delivery."""
+    if getattr(runtime.runner, "file_tools", True) or runtime.skill_target:
+        return False
+    if stage not in {"map", "reduce", "summary"}:
+        return False
+    if any(
+        isinstance(item, dict) and (item.get("payload") or {}).get("media_kind") == "image"
+        for item in inputs
+    ):
+        return False
+    if bundle and "read_evidence(" in files.get(bundle, ""):
+        return False
+    if (
+        assignment.get("draft_only")
+        or stage in {"reduce", "summary"}
+        or not runtime.target_has_content
+    ):
+        return True
+    return False
+
+
+async def _try_single_shot(
+    runtime,
+    *,
+    system: str,
+    reading: str,
+    marker_hint: str,
+    files: dict[str, str],
+    output_root: str,
+    sources,
+    stage: str,
+    worker: str,
+    attempt_id: str,
+) -> str | None:
+    """Try delivering files in a single inline model call; return reply text or None to fall back."""
+    sandbox = runtime.files.sandbox
+    single_shot_system = (
+        system
+        + "\n"
+        + reading
+        + marker_hint
+        + "assignment.json and assigned inputs/ paths are read-only. "
+        "Deliver every deliverable file directly in this single response — do NOT call tools, "
+        "run shell commands, or describe tool calls. Wrap each file in this exact format:\n"
+        '<<<FILE path="relative/path.md">>>\n'
+        "<complete file content>\n"
+        "<<<END_FILE>>>\n"
+        "Paths must be relative to the publication destination (never prefix with to/). "
+        "Output only .md files and the optional result.json at the root. "
+        "Include every required file in full without truncating or omitting facts."
+    )
+    messages = [
+        {"role": "system", "content": single_shot_system},
+        {
+            "role": "user",
+            "content": (
+                "Process assignment.json and output the requested files in "
+                '<<<FILE path="...">>> blocks. '
+                f"The current time is {runtime.timestamp}."
+            ),
+        },
+    ]
+    inline_job = AgentJob(
+        stage=stage,
+        worker=worker,
+        attempt_id=f"{attempt_id}-inline",
+        messages=messages,
+        files=files,
+        output=None,
+        max_iterations=1,
+        cite=sources,
+        reads=(),
+    )
+    try:
+        reply = await runtime.run_agent(inline_job)
+    except Exception as exc:
+        logger.warning(
+            "Single-shot delivery failed, falling back to agent runner: stage={} worker={} error={}",
+            stage,
+            worker,
+            str(exc)[:300] or type(exc).__name__,
+        )
+        return None
+    parsed, complete = parse_inline_files(reply.text or "")
+    if not complete or not parsed:
+        logger.warning(
+            "Single-shot output incomplete or unparseable, falling back to agent runner: "
+            "stage={} worker={} blocks={} complete={}",
+            stage,
+            worker,
+            len(parsed),
+            complete,
+        )
+        return None
+    tool = StoredPageTool(
+        None,
+        sandbox,
+        runtime.target,
+        sources=sources,
+        warnings=runtime.warnings,
+    )
+    try:
+        for relative, content in parsed.items():
+            clean_rel = validate_relative_file_path(relative)
+            path = f"{output_root}/{clean_rel}"
+            stored = tool.stored(path, content.encode("utf-8"))
+            await sandbox.write_file_bytes(path, stored)
+        if sources is not None:
+            await resolve_output_citations(runtime, output_root, sources)
+    except (ValueError, InvalidDraft) as exc:
+        await sandbox.remove_tree(output_root)
+        logger.warning(
+            "Single-shot output failed validation, falling back to agent runner: "
+            "stage={} worker={} error={}",
+            stage,
+            worker,
+            str(exc)[:300],
+        )
+        return None
+    logger.info(
+        "Single-shot delivery succeeded: stage={} worker={} files={}",
+        stage,
+        worker,
+        len(parsed),
+    )
+    return f"Single-shot delivered {len(parsed)} file(s)."
+
+
 async def write_drafts(runtime, system, data, *, stage, worker, attempt_id):
     """Run the worker and return its output root, summary and observed target revisions."""
     root = f"{COMPILE_DRAFT_ROOT}/{attempt_id}"
@@ -484,7 +650,8 @@ async def write_drafts(runtime, system, data, *, stage, worker, attempt_id):
     inputs = data.get("inputs", [])
     documents = data.get("documents", [])
     drafts = [await sandbox.read_file(doc["workspace_path"]) for doc in documents]
-    if stage == "reduce" and sum(map(estimate_text_tokens, drafts)) >= 25_000:
+    file_tools = getattr(runtime.runner, "file_tools", True)
+    if file_tools and stage == "reduce" and sum(map(estimate_text_tokens, drafts)) >= 25_000:
         system += "\nFor each long output page, write it in sections from the start. "
         system += LONG_WRITE_GUIDANCE
     markers = uses_markers(runtime)
@@ -492,7 +659,6 @@ async def write_drafts(runtime, system, data, *, stage, worker, attempt_id):
     sources = (
         {source.number: source for source in numbered.values()} if markers and numbered else None
     )
-    file_tools = getattr(runtime.runner, "file_tools", True)
     bundled_drafts = []
     for index, (document, draft) in enumerate(zip(documents, drafts, strict=True)):
         path = f"inputs/{index}.md"
@@ -557,6 +723,24 @@ async def write_drafts(runtime, system, data, *, stage, worker, attempt_id):
         if sources is not None
         else ""
     )
+    revisions: dict[str, str] = {}
+    if not runtime.runner.tracks_target_reads:
+        revisions.update(await existing_targets(runtime, assignment, files))
+    if _can_single_shot(runtime, stage, assignment, inputs, files, bundle):
+        single_shot_summary = await _try_single_shot(
+            runtime,
+            system=system,
+            reading=reading,
+            marker_hint=marker_hint,
+            files=files,
+            output_root=output_root,
+            sources=sources,
+            stage=stage,
+            worker=worker,
+            attempt_id=attempt_id,
+        )
+        if single_shot_summary is not None:
+            return output_root, single_shot_summary, revisions
     messages = [
         {
             "role": "system",
@@ -584,9 +768,8 @@ async def write_drafts(runtime, system, data, *, stage, worker, attempt_id):
             ),
         },
     ]
-    revisions: dict[str, str] = {}
-    if not runtime.runner.tracks_target_reads:
-        revisions.update(await existing_targets(runtime, assignment, files))
+    draft_only = bool(assignment.get("draft_only")) and not runtime.skill_target
+    reads = (runtime.request.skill,) if draft_only else (runtime.request.skill, runtime.target)
     job = AgentJob(
         stage=stage,
         worker=worker,
@@ -596,7 +779,7 @@ async def write_drafts(runtime, system, data, *, stage, worker, attempt_id):
         output=output_root,
         max_iterations=runtime.turn_budget,
         cite=sources,
-        reads=(runtime.request.skill, runtime.target),
+        reads=reads,
     )
     reply = await runtime.run_agent(job)
     for uri, revision in reply.target_revisions.items():

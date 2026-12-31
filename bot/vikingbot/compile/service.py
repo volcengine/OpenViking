@@ -1134,17 +1134,18 @@ class BotCompileService:
         waves_completed = 0
         wave_idx = 0
         doc_idx = 0
-        pending_doc: tuple[list[str], dict[str, Any], int] | None = None
+        pending_docs: list[tuple[list[str], dict[str, Any], int]] = []
         max_chars = self.limits.wave_max_chars
+        tail_slack = int(max_chars * 0.20) if max_chars > 0 else 0
 
-        while doc_idx < len(doc_groups) or pending_doc is not None:
+        while doc_idx < len(doc_groups) or pending_docs:
             current_task = await self.store.get(task_id)
             if current_task.status in TERMINAL_STATUSES or current_task.status == "cancelling":
                 raise asyncio.CancelledError()
             wave_idx += 1
 
             # Fast-path checkpoint reuse without re-downloading completed waves.
-            if pending_doc is None:
+            if not pending_docs:
                 matched = _match_completed_prefix(doc_idx)
                 if matched is not None:
                     saved_hash, saved, next_doc_idx = matched
@@ -1182,27 +1183,66 @@ class BotCompileService:
                         continue
 
             # Stream-pack whole documents up to wave_max_chars of sanitized text.
+            # If the remaining corpus fits within a 20% tail slack, absorb it into the
+            # current wave instead of spawning a tiny low-concurrency tail wave.
             wave_files: list[str] = []
             wave_prefetched: dict[str, Any] = {}
             used_chars = 0
-            if pending_doc is not None:
-                p_members, p_prefetched, p_chars = pending_doc
+            while pending_docs:
+                p_members, p_prefetched, p_chars = pending_docs[0]
+                if wave_files and max_chars > 0 and used_chars + p_chars > max_chars:
+                    break
+                pending_docs.pop(0)
                 wave_files.extend(p_members)
                 wave_prefetched.update(p_prefetched)
                 used_chars += p_chars
-                pending_doc = None
-            while doc_idx < len(doc_groups):
+            if (
+                pending_docs
+                and doc_idx >= len(doc_groups)
+                and tail_slack > 0
+                and used_chars + sum(p[2] for p in pending_docs) <= max_chars + tail_slack
+            ):
+                for p_members, p_prefetched, p_chars in pending_docs:
+                    wave_files.extend(p_members)
+                    wave_prefetched.update(p_prefetched)
+                    used_chars += p_chars
+                pending_docs.clear()
+            while doc_idx < len(doc_groups) and not pending_docs:
                 _, members = doc_groups[doc_idx]
                 doc_prefetched, doc_chars = await _prefetch_doc(members)
                 doc_idx += 1
                 if wave_files and max_chars > 0 and used_chars + doc_chars > max_chars:
-                    pending_doc = (members, doc_prefetched, doc_chars)
+                    tail_buf: list[tuple[list[str], dict[str, Any], int]] = [
+                        (members, doc_prefetched, doc_chars)
+                    ]
+                    tail_chars = doc_chars
+                    absorbed_tail = False
+                    if tail_slack > 0 and used_chars + tail_chars <= max_chars + tail_slack:
+                        while doc_idx < len(doc_groups):
+                            _, t_members = doc_groups[doc_idx]
+                            t_prefetched, t_chars = await _prefetch_doc(t_members)
+                            doc_idx += 1
+                            tail_buf.append((t_members, t_prefetched, t_chars))
+                            tail_chars += t_chars
+                            if used_chars + tail_chars > max_chars + tail_slack:
+                                break
+                        if (
+                            doc_idx >= len(doc_groups)
+                            and used_chars + tail_chars <= max_chars + tail_slack
+                        ):
+                            for t_members, t_prefetched, t_chars in tail_buf:
+                                wave_files.extend(t_members)
+                                wave_prefetched.update(t_prefetched)
+                                used_chars += t_chars
+                            absorbed_tail = True
+                    if not absorbed_tail:
+                        pending_docs.extend(tail_buf)
                     break
                 wave_files.extend(members)
                 wave_prefetched.update(doc_prefetched)
                 used_chars += doc_chars
 
-            is_last = doc_idx >= len(doc_groups) and pending_doc is None
+            is_last = doc_idx >= len(doc_groups) and not pending_docs
             reported_total = wave_idx if is_last else max(wave_idx + 1, raw_waves_estimate)
             wave_hash = wave_inputs_hash(wave_files, source_identities, changes=request.changes)
             wave_notices = deleted_notices if is_last else []

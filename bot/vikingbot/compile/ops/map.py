@@ -12,6 +12,13 @@ async def run(runtime, node, shards):
         index, assigned = item
         refs = [source.source_id for source in assigned]
         topics = runtime.shard_topics[index] if runtime.shard_topics else []
+        has_deleted = any(source.metadata.get("change_type") == "deleted" for source in assigned)
+        draft_only = bool(
+            runtime.contract
+            and runtime.contract.reduce is not None
+            and not runtime.skill_target
+            and not has_deleted
+        )
         try:
             outputs = await runtime.generate(
                 f"{node.name}-{index}",
@@ -25,6 +32,7 @@ async def run(runtime, node, shards):
                         for source in assigned
                     ],
                     **({"topics": topics} if topics else {}),
+                    **({"draft_only": True} if draft_only else {}),
                 },
                 refs,
                 stage="map",

@@ -709,3 +709,318 @@ def test_worker_prompt_prefix_caching_and_parallel_writes(tmp_path):
     p2 = p1.for_next_wave()
     assert p2.timestamp == p1.timestamp
     assert p2.time_unix == p1.time_unix
+
+
+def test_parse_inline_files_and_truncation():
+    """parse_inline_files extracts complete blocks and rejects truncated blocks."""
+    from vikingbot.compile.pipeline_agent import parse_inline_files
+
+    reply = (
+        "Here are the files:\n"
+        '<<<FILE path="topics/alpha.md">>>\n'
+        "# Alpha\n\nBody.\n"
+        "<<<END_FILE>>>\n"
+        "<<<FILE path='./topics/beta.md'>>>\n"
+        "# Beta\n"
+        "<<<END_FILE>>>\n"
+    )
+    files, complete = parse_inline_files(reply)
+    assert complete is True
+    assert set(files.keys()) == {"topics/alpha.md", "topics/beta.md"}
+    assert "# Alpha" in files["topics/alpha.md"]
+
+    # Truncated second block must be marked incomplete so caller falls back to MA.
+    truncated = (
+        '<<<FILE path="topics/alpha.md">>>\n'
+        "# Alpha\n"
+        "<<<END_FILE>>>\n"
+        '<<<FILE path="topics/beta.md">>>\n'
+        "# Beta partial..."
+    )
+    files2, complete2 = parse_inline_files(truncated)
+    assert complete2 is False
+    assert "topics/alpha.md" in files2
+
+    # Plain prose without delimiters is incomplete.
+    assert parse_inline_files("I will write files now.") == ({}, False)
+
+
+def test_single_shot_delivery_success_and_ma_fallback():
+    """Remote pure-text workers deliver in one inline call and fall back to MA on bad output."""
+    import asyncio
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock, MagicMock
+
+    from vikingbot.compile import pipeline_agent
+    from vikingbot.compile.models import SanitizedCompileRequest
+
+    written_bytes: dict[str, bytes] = {}
+
+    async def fake_write_bytes(path, data):
+        written_bytes[path] = data
+
+    async def fake_read_bytes(path):
+        return written_bytes[path]
+
+    async def fake_list_files(root, max_entries=None):
+        prefix = root.rstrip("/") + "/"
+        return [SimpleNamespace(path=p) for p in written_bytes if p.startswith(prefix)]
+
+    async def fake_remove_tree(root):
+        prefix = root.rstrip("/")
+        for k in list(written_bytes):
+            if k == prefix or k.startswith(prefix + "/"):
+                written_bytes.pop(k, None)
+
+    sandbox = MagicMock()
+    sandbox.write_file = AsyncMock()
+    sandbox.write_file_bytes = AsyncMock(side_effect=fake_write_bytes)
+    sandbox.read_file = AsyncMock(return_value="# Draft\n")
+    sandbox.read_file_bytes = AsyncMock(side_effect=fake_read_bytes)
+    sandbox.list_files = AsyncMock(side_effect=fake_list_files)
+    sandbox.remove_tree = AsyncMock(side_effect=fake_remove_tree)
+
+    runtime = MagicMock()
+    runtime.files = SimpleNamespace(sandbox=sandbox)
+    runtime.runner = SimpleNamespace(file_tools=False, tracks_target_reads=True)
+    runtime.skill_target = False
+    runtime.target = "viking://resources/out"
+    runtime.target_has_content = True
+    runtime.warnings = []
+    runtime.request = SanitizedCompileRequest(
+        from_=["viking://resources/src"],
+        to="viking://resources/out",
+        skill="viking://user/default/skills/llm-wiki",
+        instruction="Compile docs",
+    )
+    runtime.timestamp = "2026-12-31T01:00:00Z"
+    runtime.turn_budget = 10
+
+    # Case 1: Single-shot succeeds in 1 inline call (output=None, reads=()).
+    jobs_ok = []
+
+    async def fake_run_ok(job):
+        jobs_ok.append(job)
+        return SimpleNamespace(
+            text=(
+                '<<<FILE path="topics/foo.md">>>\n'
+                "---\n"
+                "type: topic\n"
+                'title: "Foo"\n'
+                "---\n\n"
+                "# Foo\n\nContent.\n"
+                "<<<END_FILE>>>\n"
+            ),
+            target_revisions={},
+        )
+
+    runtime.run_agent = fake_run_ok
+    out_root, summary, _ = asyncio.run(
+        pipeline_agent.write_drafts(
+            runtime,
+            "Skill:\n# Static Skill",
+            {"inputs": [], "documents": [], "draft_only": True},
+            stage="map",
+            worker="drafts-1",
+            attempt_id="att-ok",
+        )
+    )
+    assert len(jobs_ok) == 1
+    assert jobs_ok[0].output is None
+    assert jobs_ok[0].reads == ()
+    assert jobs_ok[0].attempt_id == "att-ok-inline"
+    assert f"{out_root}/topics/foo.md" in written_bytes
+    assert "Single-shot delivered 1 file(s)" in summary
+
+    # Case 2: Single-shot returns unparseable text -> falls back to MA with draft_only reads=(skill,).
+    written_bytes.clear()
+    jobs_fb = []
+
+    async def fake_run_fb(job):
+        jobs_fb.append(job)
+        if job.output is None:
+            return SimpleNamespace(text="Sorry, let me run bash...", target_revisions={})
+        return SimpleNamespace(text="MA completed", target_revisions={})
+
+    runtime.run_agent = fake_run_fb
+    _, summary_fb, _ = asyncio.run(
+        pipeline_agent.write_drafts(
+            runtime,
+            "Skill:\n# Static Skill",
+            {"inputs": [], "documents": [], "draft_only": True},
+            stage="map",
+            worker="drafts-2",
+            attempt_id="att-fb",
+        )
+    )
+    assert len(jobs_fb) == 2
+    assert jobs_fb[0].output is None
+    assert jobs_fb[1].output is not None
+    assert jobs_fb[1].attempt_id == "att-fb"
+    assert jobs_fb[1].reads == (runtime.request.skill,)
+    assert summary_fb == "MA completed"
+
+
+def test_map_op_sets_draft_only_for_multistage_pipeline():
+    """ops/map passes draft_only=True when contract.reduce exists and no deleted notices."""
+    import asyncio
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock
+
+    from vikingbot.compile.ops import map as map_op
+
+    captured = []
+
+    async def fake_generate(worker, instructions, data, refs, stage):
+        captured.append(data)
+        return [SimpleNamespace(path="topics/a.md")]
+
+    runtime = MagicMock()
+    runtime.contract = SimpleNamespace(
+        map=SimpleNamespace(instructions="Extract"),
+        reduce=SimpleNamespace(instructions="Merge"),
+    )
+    runtime.skill_target = False
+    runtime.shard_topics = None
+    runtime.limits = SimpleNamespace(source_concurrency=2)
+    runtime.failures = []
+    runtime.status = {}
+    runtime.generate = fake_generate
+
+    node = SimpleNamespace(name="drafts", task="map")
+    normal_shard = [
+        SimpleNamespace(source_id="s1", metadata={"uri": "viking://resources/src/a.md"})
+    ]
+    deleted_shard = [
+        SimpleNamespace(
+            source_id="s2",
+            metadata={"uri": "viking://resources/src/b.md", "change_type": "deleted"},
+        )
+    ]
+    asyncio.run(map_op.run(runtime, node, [normal_shard, deleted_shard]))
+    assert len(captured) == 2
+    normal_data = next(d for d in captured if d["inputs"][0]["id"] == "s1")
+    deleted_data = next(d for d in captured if d["inputs"][0]["id"] == "s2")
+    assert normal_data.get("draft_only") is True
+    assert "draft_only" not in deleted_data
+
+
+def test_http_agent_runner_retries_408_and_424():
+    """HttpAgentRunner._post retries transient HTTP 408 and 424 responses."""
+    import asyncio
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock
+
+    import httpx
+    from vikingbot.compile.runner import HttpAgentRunner
+
+    statuses = [424, 408, 200]
+    calls = 0
+
+    def handler(request):
+        nonlocal calls
+        code = statuses[calls]
+        calls += 1
+        if code == 200:
+            return httpx.Response(200, json={"status": "completed", "text": "ok", "files": {}})
+        return httpx.Response(code, text="transient dependency failure")
+
+    pipeline = MagicMock()
+    pipeline.connection = {}
+    pipeline.session_key = SimpleNamespace(chat_id="task-1")
+    pipeline.limits = SimpleNamespace(model_retries=3)
+
+    runner = HttpAgentRunner(pipeline, "http://agent.local", transport=httpx.MockTransport(handler))
+    result = asyncio.run(runner._post("/agent/v1/runs", {"stage": "map"}))
+    assert calls == 3
+    assert result["status"] == "completed"
+
+
+def test_multi_wave_tail_slack_absorbs_small_remainder(monkeypatch):
+    """Streaming wave packing absorbs a <=20% tail remainder into Wave 1 instead of a tiny Wave 2."""
+    import asyncio
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock, MagicMock
+
+    from vikingbot.compile import service as compile_service_mod
+    from vikingbot.compile.models import CompileLimits, SanitizedCompileRequest
+    from vikingbot.compile.service import BotCompileService
+
+    # 3 documents: 500 + 450 + 150 = 1100 chars with wave_max_chars=1000 (10% tail <= 20% slack).
+    doc_texts = {
+        "viking://resources/src/d1.md": "a" * 500,
+        "viking://resources/src/d2.md": "b" * 450,
+        "viking://resources/src/d3.md": "c" * 150,
+    }
+
+    async def fake_read_source(client, uri):
+        return doc_texts[uri]
+
+    monkeypatch.setattr(compile_service_mod, "read_source", fake_read_source)
+    monkeypatch.setattr(compile_service_mod, "_pipeline_skill_digest", AsyncMock(return_value="d"))
+
+    waves_run = []
+
+    class FakePipeline:
+        def __init__(self):
+            self.request = SanitizedCompileRequest(
+                from_=["viking://resources/src"],
+                to="viking://resources/out",
+                skill="viking://user/default/skills/llm-wiki",
+                instruction="Compile",
+            )
+            self.client = MagicMock()
+            self.client.download_bytes = AsyncMock(side_effect=Exception("not found"))
+            self.client.write_file_bytes = AsyncMock()
+            self.client.rm = AsyncMock()
+            self.session_key = MagicMock()
+            self.loop = MagicMock()
+            self.loop.record = AsyncMock()
+            self.loop.sessions = MagicMock()
+            self.loop.sessions.get_or_create = AsyncMock(return_value=SimpleNamespace(messages=[]))
+            self.warnings = []
+            self.failures = []
+            self.links_added = 0
+            self.status = {}
+            self.skipped_ranges = {}
+            self.artifacts = []
+
+        def fully_published(self, expected, pub, deleted):
+            return True
+
+        def for_next_wave(self):
+            return self
+
+        async def run(self, shards, notices=None):
+            waves_run.append(list(shards))
+            return SimpleNamespace(
+                operations=[],
+                unchanged=[],
+                link_count=0,
+                used_publication_receipt=False,
+                deleted_on_resume=set(),
+            )
+
+    svc = BotCompileService.__new__(BotCompileService)
+    svc.limits = CompileLimits(wave_max_chars=1000)
+    svc.store = MagicMock()
+    svc.store.get = AsyncMock(return_value=SimpleNamespace(status="running", meta={}))
+    svc.store.update = AsyncMock()
+    svc._persist_wave_checkpoint = AsyncMock()
+
+    pipeline = FakePipeline()
+    asyncio.run(
+        svc._run_multi_wave_pipeline(
+            task_id="t1",
+            pipeline=pipeline,
+            ordered_files=list(doc_texts.keys()),
+            raw_waves_estimate=2,
+            deleted_notices=[],
+            make_source_shards=lambda p, files, notices, prefetched=None: files,
+            record_metrics=lambda task: None,
+            unsupported=set(),
+        )
+    )
+    # All 3 docs (1100 chars <= 1200) should be absorbed into 1 single wave!
+    assert len(waves_run) == 1
+    assert len(waves_run[0]) == 3

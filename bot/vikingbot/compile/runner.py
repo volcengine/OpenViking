@@ -259,7 +259,7 @@ class HttpAgentRunner:
                         headers=headers,
                         timeout=timeout,
                     )
-                    if response.status_code == 429 or response.status_code >= 500:
+                    if response.status_code in {408, 424, 429} or response.status_code >= 500:
                         failure = f"HTTP {response.status_code}: {response.text[:200]}"
                 except httpx.TransportError as exc:
                     failure = str(exc)

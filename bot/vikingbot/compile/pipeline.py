@@ -521,7 +521,7 @@ class Pipeline:
         if "summary_inventory" in data:
             guidance += "Work only from the wiki inventory in the assignment.\n"
         elif draft_only:
-            guidance += "Work only on the assigned draft Markdown.\n"
+            guidance += "Work only on the assigned materials; do not read existing target files.\n"
         elif self.target_has_content:
             if has_file_tools:
                 guidance += (
