@@ -70,7 +70,7 @@ pub fn improve(
     trims: &[[Id; 2]],
     budget: &mut Budget,
 ) -> Result<()> {
-    let same = |a: usize, b: usize| trims[a].iter().any(|id| trims[b].contains(id));
+    let same = |a: usize, b: usize| trims[a].iter().any(|&id| id != 0 && trims[b].contains(&id));
     flip(p, t, budget, 48, |[a, b, c, d], side| {
         let [x, y, z, w] = [a, b, c, d].map(|i| p[i]);
         let before = quality(x, y, z).min(quality(y, x, w));

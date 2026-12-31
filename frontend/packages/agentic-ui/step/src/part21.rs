@@ -32,6 +32,14 @@ pub fn flag(s: &str) -> Result<bool> {
         _ => Err(Invalid),
     }
 }
+pub fn logical(s: &str) -> Result<Option<bool>> {
+    match s {
+        ".T." => Ok(Some(true)),
+        ".F." => Ok(Some(false)),
+        ".U." => Ok(None),
+        _ => Err(Invalid),
+    }
+}
 
 pub fn list(s: &str) -> Result<Vec<&str>> {
     let s = s
@@ -469,9 +477,14 @@ impl File {
     }
     pub fn forms(&self, assembly: bool, nested: bool) -> Result<usize> {
         let mut relations = 0;
-        for (_, range) in &self.records {
+        for &(k, ref range) in &self.records {
             let v = &self.text[range.clone()];
             let kind = v.split_once('(').ok_or(Invalid)?.0;
+            if kind == "TESSELLATED_SHAPE_REPRESENTATION"
+                && crate::tessellated::is_auxiliary_coord_tess_rep(self, k)?
+            {
+                continue;
+            }
             if nested
                 && matches!(
                     kind,

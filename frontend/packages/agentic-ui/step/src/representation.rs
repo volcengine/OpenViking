@@ -18,8 +18,17 @@ pub fn standalone(f: &File) -> Result<Option<Mesh>> {
     {
         return Ok(None);
     }
-    for (_, body) in f.entities() {
+    standalone_forced(f).map(Some)
+}
+
+pub fn standalone_forced(f: &File) -> Result<Mesh> {
+    for (k, body) in f.entities() {
         let name = body.split_once('(').ok_or(Invalid)?.0;
+        if name == "TESSELLATED_SHAPE_REPRESENTATION"
+            && crate::tessellated::is_auxiliary_coord_tess_rep(f, k)?
+        {
+            continue;
+        }
         if name.ends_with("_SOLID")
             || name.ends_with("_SOLID_MODEL")
             || name.ends_with("_ASSEMBLY_USAGE")
@@ -29,6 +38,7 @@ pub fn standalone(f: &File) -> Result<Option<Mesh>> {
                     | "FACETED_BREP"
                     | "ITEM_DEFINED_TRANSFORMATION"
                     | "CONTEXT_DEPENDENT_SHAPE_REPRESENTATION"
+                    | "CONTEXT_DEPENDENT_OVER_RIDING_STYLED_ITEM"
                     | "EXTERNALLY_DEFINED_ITEM"
                     | "TESSELLATED_SHAPE_REPRESENTATION"
                     | "FACE_BASED_SURFACE_MODEL"
@@ -77,6 +87,11 @@ pub fn standalone(f: &File) -> Result<Option<Mesh>> {
         let kind = f.kind(k)?;
         match kind {
             SHAPE | BREP | SURFACES => {}
+            "TESSELLATED_SHAPE_REPRESENTATION"
+                if crate::tessellated::is_auxiliary_coord_tess_rep(f, k)? =>
+            {
+                continue;
+            }
             "GEOMETRICALLY_BOUNDED_WIREFRAME_SHAPE_REPRESENTATION"
             | "GEOMETRICALLY_BOUNDED_SURFACE_SHAPE_REPRESENTATION"
             | "GEOMETRICALLY_BOUNDED_2D_WIREFRAME_REPRESENTATION" => continue,
@@ -120,5 +135,5 @@ pub fn standalone(f: &File) -> Result<Option<Mesh>> {
         mesh.instances.push(row);
         mesh.record_body(part, i, m, f.kind(part)? == "SHELL_BASED_SURFACE_MODEL");
     }
-    Ok(Some(mesh))
+    Ok(mesh)
 }

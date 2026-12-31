@@ -11,6 +11,21 @@ fn one(s: &str) -> Result<Id> {
 
 pub(crate) const OVERRIDE: &str = "CONTEXT_DEPENDENT_OVER_RIDING_STYLED_ITEM";
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Appearance {
+    pub rgb: [f32; 3],
+    pub opacity: f32,
+}
+
+impl Default for Appearance {
+    fn default() -> Self {
+        Self {
+            rgb: [0.078, 0.275, 0.491],
+            opacity: 1.,
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(crate) struct OccurrenceFill {
     pub link: Id,
@@ -42,10 +57,14 @@ impl File {
                 // The instance packet cannot replace a single face's material.
                 _ => return Err(Unsupported),
             };
+            let appearance = self.fill(style)?.ok_or(Unsupported)?;
+            if appearance.opacity < 1. {
+                return Err(Unsupported);
+            }
             let fill = OccurrenceFill {
                 link,
                 part,
-                color: self.fill(style)?,
+                color: appearance.rgb,
             };
             if crate::assembly::relation(self, link)?.0 != id(s[2])?
                 || colors.insert(link, fill).is_some()
@@ -56,14 +75,16 @@ impl File {
         Ok(colors)
     }
 
-    // Accept the explicit single-colour fill chain only. Other presentation
-    // styles (e.g. annotations) are not geometry.
-    pub fn fill(&self, mut k: Id) -> Result<[f32; 3]> {
+    // Resolve surface fill colour and opacity. Boundary-only or curve-only
+    // styles carry no surface fill and return Ok(None) so callers fall back to
+    // the inherited or default material without rejecting valid geometry.
+    pub fn fill(&self, mut k: Id) -> Result<Option<Appearance>> {
+        let mut opacity = 1.0f32;
         for _ in 0..8 {
             k = match self.kind(k)? {
                 "PRESENTATION_STYLE_ASSIGNMENT" => {
                     // Edge and surface styles can coexist in the same assignment.
-                    // Only a unique surface usage can determine a mesh fill.
+                    // Multiple surface usages must not conflict.
                     let mut surface = None;
                     for style in refs(self.args(k, self.kind(k)?, 1)?[0])? {
                         match self.kind(style)? {
@@ -72,11 +93,14 @@ impl File {
                             _ => return Err(Unsupported),
                         }
                     }
-                    surface.ok_or(Unsupported)?
+                    let Some(s) = surface else {
+                        return Ok(None);
+                    };
+                    s
                 }
                 "SURFACE_STYLE_USAGE" => {
                     let a = self.args(k, self.kind(k)?, 2)?;
-                    if a[0] != ".BOTH." {
+                    if !matches!(a[0], ".BOTH." | ".POSITIVE." | ".NEGATIVE.") {
                         return Err(Unsupported);
                     }
                     id(a[1])?
@@ -85,6 +109,7 @@ impl File {
                 "SURFACE_SIDE_STYLE" => {
                     let mut fill = None;
                     let mut rendering = None;
+                    let mut has_outline = false;
                     for s in refs(self.args(k, self.kind(k)?, 2)?[1])? {
                         match self.kind(s)? {
                             "SURFACE_STYLE_FILL_AREA" if fill.is_none() => fill = Some(s),
@@ -95,10 +120,12 @@ impl File {
                                 let props = self.args(s, self.kind(s)?, 3)?;
                                 rendering = Some(id(props[1])?);
                                 for prop in refs(props[2])? {
-                                    if self.kind(prop)? == "SURFACE_STYLE_TRANSPARENT"
-                                        && number(self.args(prop, self.kind(prop)?, 1)?[0])? != 0.
-                                    {
-                                        return Err(Unsupported);
+                                    if self.kind(prop)? == "SURFACE_STYLE_TRANSPARENT" {
+                                        let t = number(self.args(prop, self.kind(prop)?, 1)?[0])?;
+                                        if !(0.0..=1.0).contains(&t) {
+                                            return Err(Invalid);
+                                        }
+                                        opacity = (1.0 - t) as f32;
                                     }
                                 }
                             }
@@ -106,11 +133,17 @@ impl File {
                             | "SURFACE_STYLE_PARAMETER_LINE"
                             | "SURFACE_STYLE_SEGMENTATION_CURVE"
                             | "SURFACE_STYLE_CONTROL_GRID"
-                            | "SURFACE_STYLE_SILHOUETTE" => {}
+                            | "SURFACE_STYLE_SILHOUETTE" => {
+                                has_outline = true;
+                            }
                             _ => return Err(Unsupported),
                         }
                     }
-                    fill.or(rendering).ok_or(Unsupported)?
+                    match fill.or(rendering) {
+                        Some(next) => next,
+                        None if has_outline => return Ok(None),
+                        None => return Err(Unsupported),
+                    }
                 }
                 "FILL_AREA_STYLE" => one(self.args(k, self.kind(k)?, 2)?[1])?,
                 "SURFACE_STYLE_FILL_AREA" => id(self.args(k, self.kind(k)?, 1)?[0])?,
@@ -122,33 +155,37 @@ impl File {
                     }
                     // Match the reference viewer's sRGB interpretation. Three.js
                     // expects linear components in a vertex colour attribute.
-                    return Ok(rgb.map(|x| {
-                        if x <= 0.04045 {
-                            (x / 12.92) as f32
-                        } else {
-                            ((x + 0.055) / 1.055).powf(2.4) as f32
-                        }
+                    return Ok(Some(Appearance {
+                        rgb: rgb.map(|x| {
+                            if x <= 0.04045 {
+                                (x / 12.92) as f32
+                            } else {
+                                ((x + 0.055) / 1.055).powf(2.4) as f32
+                            }
+                        }),
+                        opacity,
                     }));
                 }
                 "DRAUGHTING_PRE_DEFINED_COLOUR" => {
-                    return match self.args(k, self.kind(k)?, 1)?[0] {
-                        "~WHITE" => Ok([1.; 3]),
-                        "~BLACK" => Ok([0.; 3]),
-                        "~RED" => Ok([1., 0., 0.]),
-                        "~GREEN" => Ok([0., 1., 0.]),
-                        "~BLUE" => Ok([0., 0., 1.]),
-                        "~YELLOW" => Ok([1., 1., 0.]),
-                        "~MAGENTA" => Ok([1., 0., 1.]),
-                        "~CYAN" => Ok([0., 1., 1.]),
-                        _ => Err(Unsupported),
-                    }
+                    let rgb = match self.args(k, self.kind(k)?, 1)?[0] {
+                        "~WHITE" => [1.; 3],
+                        "~BLACK" => [0.; 3],
+                        "~RED" => [1., 0., 0.],
+                        "~GREEN" => [0., 1., 0.],
+                        "~BLUE" => [0., 0., 1.],
+                        "~YELLOW" => [1., 1., 0.],
+                        "~MAGENTA" => [1., 0., 1.],
+                        "~CYAN" => [0., 1., 1.],
+                        _ => return Err(Unsupported),
+                    };
+                    return Ok(Some(Appearance { rgb, opacity }));
                 }
                 _ => return Err(Unsupported),
             }
         }
         Err(Invalid)
     }
-    pub fn colours(&self) -> Result<BTreeMap<Id, [f32; 3]>> {
+    pub fn colours(&self) -> Result<BTreeMap<Id, Appearance>> {
         let mut colours = BTreeMap::new();
         for (i, k) in self.ids("STYLED_ITEM").enumerate() {
             if i >= 8192 {
@@ -172,8 +209,10 @@ impl File {
                     | "BREP_WITH_VOIDS"
                     | "SHELL_BASED_SURFACE_MODEL"
             ) {
-                let colour = self.fill(one(args[1])?)?;
-                if colours.insert(id, colour).is_some() {
+                let Some(appearance) = self.fill(one(args[1])?)? else {
+                    continue;
+                };
+                if colours.insert(id, appearance).is_some() {
                     return Err(Unsupported);
                 }
             }

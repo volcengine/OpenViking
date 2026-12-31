@@ -3,6 +3,7 @@
 use crate::{
     geometry::*,
     part21::*,
+    style::Appearance,
     trim::{self, Budget},
     Error::*,
     Mesh, Result, MAX_INDICES,
@@ -11,7 +12,6 @@ use std::collections::{BTreeMap, BTreeSet};
 
 const TESS: &str = "TESSELLATED_SHAPE_REPRESENTATION";
 const FACETED: &str = "FACETED_BREP_SHAPE_REPRESENTATION";
-type Color = [f32; 3];
 
 pub fn applies(file: &File) -> bool {
     file.ids("FACETED_BREP").next().is_some()
@@ -70,7 +70,7 @@ fn emit(
     mesh: &mut Mesh,
     points: [V; 3],
     normals: Option<[V; 3]>,
-    color: Option<Color>,
+    paint: Option<(Appearance, bool)>,
 ) -> Result<()> {
     if mesh.indices.len() >= MAX_INDICES {
         return Err(Limit);
@@ -93,8 +93,11 @@ fn emit(
         mesh.indices.push(mesh.positions.len() as u32);
         mesh.positions.push(p);
         mesh.normals.push(n.array());
-        if let Some(rgb) = color {
-            mesh.colours.push(rgb)
+        if let Some((app, has_transparency)) = paint {
+            mesh.colours.push(app.rgb);
+            if has_transparency {
+                mesh.opacities.push(app.opacity);
+            }
         }
     }
     Ok(())
@@ -106,7 +109,7 @@ fn tessellate(
     mesh: &mut Mesh,
     scale: f64,
     pools: &mut BTreeMap<Id, Vec<V>>,
-    color: Option<Color>,
+    paint: Option<(Appearance, bool)>,
     budget: &mut Budget,
 ) -> Result<()> {
     let kind = file.kind(k)?;
@@ -170,7 +173,7 @@ fn tessellate(
             1 => Some([ns[0]; 3]),
             _ => Some(t.map(|x| ns[x])),
         };
-        emit(mesh, [points[i], points[j], points[k]], normals, color)
+        emit(mesh, [points[i], points[j], points[k]], normals, paint)
     };
     for (mode, &runs) in a[index + 1..].iter().enumerate() {
         if complex && runs == "()" {
@@ -200,7 +203,7 @@ fn facet(
     k: Id,
     mesh: &mut Mesh,
     scale: f64,
-    color: Option<Color>,
+    paint: Option<(Appearance, bool)>,
     budget: &mut Budget,
 ) -> Result<()> {
     let face = match file.kind(k)? {
@@ -277,63 +280,214 @@ fn facet(
         return Err(Incomplete);
     }
     for triangle in trim::patch(&surface, rings, budget)? {
-        emit(mesh, triangle.map(|p| p * scale), None, color)?
+        emit(mesh, triangle.map(|p| p * scale), None, paint)?
     }
     Ok(())
 }
 
+pub(crate) fn is_auxiliary_coord_tess_rep(file: &File, k: Id) -> Result<bool> {
+    let args = fields(file, k, TESS, 3)?;
+    let items = refs(args[1])?;
+    if items.is_empty() {
+        return Ok(false);
+    }
+    for item in items {
+        if !matches!(file.kind(item)?, "COORDINATES_LIST" | "AXIS2_PLACEMENT_3D") {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+fn collect_auxiliary(file: &File) -> Result<BTreeSet<Id>> {
+    let mut auxiliary = BTreeSet::new();
+    let mut pending = Vec::new();
+    for rep in file.ids("CONSTRUCTIVE_GEOMETRY_REPRESENTATION") {
+        let args = fields(file, rep, "CONSTRUCTIVE_GEOMETRY_REPRESENTATION", 3)?;
+        pending.extend(refs(args[1])?);
+    }
+    for ann in file.ids("TESSELLATED_ANNOTATION_OCCURRENCE") {
+        let raw = file.raw(ann)?;
+        for token in raw.split('#').skip(1) {
+            let end = token.bytes().take_while(u8::is_ascii_digit).count();
+            let target = token[..end].parse::<Id>().map_err(|_| Invalid)?;
+            if matches!(
+                file.kind(target)?,
+                "TESSELLATED_GEOMETRIC_SET"
+                    | "TESSELLATED_SHELL"
+                    | "TRIANGULATED_SURFACE_SET"
+                    | "COMPLEX_TRIANGULATED_SURFACE_SET"
+                    | "TRIANGULATED_FACE"
+                    | "COMPLEX_TRIANGULATED_FACE"
+                    | ""
+            ) {
+                pending.push(target);
+            }
+        }
+    }
+    while let Some(k) = pending.pop() {
+        if !auxiliary.insert(k) {
+            continue;
+        }
+        match file.kind(k)? {
+            "TESSELLATED_SHELL" => {
+                pending.extend(refs(fields(file, k, "TESSELLATED_SHELL", 3)?[1])?);
+            }
+            "TESSELLATED_GEOMETRIC_SET" => {
+                pending.extend(refs(fields(file, k, "TESSELLATED_GEOMETRIC_SET", 2)?[1])?);
+            }
+            "" => {
+                let raw = file.raw(k)?;
+                if raw.contains("TESSELLATED_GEOMETRIC_SET(") {
+                    for token in raw.split('#').skip(1) {
+                        let end = token.bytes().take_while(u8::is_ascii_digit).count();
+                        let target = token[..end].parse::<Id>().map_err(|_| Invalid)?;
+                        if matches!(
+                            file.kind(target)?,
+                            "TESSELLATED_SHELL"
+                                | "TRIANGULATED_SURFACE_SET"
+                                | "COMPLEX_TRIANGULATED_SURFACE_SET"
+                                | "TRIANGULATED_FACE"
+                                | "COMPLEX_TRIANGULATED_FACE"
+                        ) {
+                            pending.push(target);
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(auxiliary)
+}
+
 fn select(file: &File) -> Result<(Vec<Id>, f64)> {
     let faceted = file.ids("FACETED_BREP").next().is_some();
-    let dedicated = if faceted { FACETED } else { TESS };
-    let rep = if file.ids(dedicated).next().is_none() {
-        "SHAPE_REPRESENTATION"
-    } else {
-        dedicated
-    };
-    let mut roots = file.ids(rep);
-    let root = roots.next().ok_or(Unsupported)?;
-    if roots.next().is_some()
-        || [
-            "NEXT_ASSEMBLY_USAGE_OCCURRENCE",
-            "MANIFOLD_SOLID_BREP",
-            "BREP_WITH_VOIDS",
-            "SHELL_BASED_SURFACE_MODEL",
-            "CSG_SOLID",
-            "ADVANCED_BREP_SHAPE_REPRESENTATION",
-            "MANIFOLD_SURFACE_SHAPE_REPRESENTATION",
-            "CSG_SHAPE_REPRESENTATION",
-            "CONTEXT_DEPENDENT_SHAPE_REPRESENTATION",
-        ]
-        .iter()
-        .any(|name| file.ids(name).next().is_some())
+    if [
+        "NEXT_ASSEMBLY_USAGE_OCCURRENCE",
+        "MANIFOLD_SOLID_BREP",
+        "BREP_WITH_VOIDS",
+        "SHELL_BASED_SURFACE_MODEL",
+        "CSG_SOLID",
+        "ADVANCED_BREP_SHAPE_REPRESENTATION",
+        "MANIFOLD_SURFACE_SHAPE_REPRESENTATION",
+        "CSG_SHAPE_REPRESENTATION",
+        "CONTEXT_DEPENDENT_SHAPE_REPRESENTATION",
+        "ITEM_DEFINED_TRANSFORMATION",
+    ]
+    .iter()
+    .any(|name| file.ids(name).next().is_some())
+        || file
+            .entities()
+            .any(|(_, body)| body.contains("REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION("))
         || (faceted && file.ids(TESS).next().is_some())
     {
         return Err(Unsupported);
     }
-    let shape = fields(file, root, rep, 3)?;
-    let scale = file.scale(id(shape[2])?)?;
+
+    let mut roots = Vec::new();
+    let mut has_product_sdr = false;
+    for k in file.ids("SHAPE_DEFINITION_REPRESENTATION") {
+        let a = file.args(k, "SHAPE_DEFINITION_REPRESENTATION", 2)?;
+        let p = id(a[0])?;
+        if file.kind(p)? == "PRODUCT_DEFINITION_SHAPE"
+            && file.kind(id(file.args(p, "PRODUCT_DEFINITION_SHAPE", 3)?[2])?)?
+                == "PRODUCT_DEFINITION"
+        {
+            has_product_sdr = true;
+            roots.push(id(a[1])?);
+        }
+    }
+
+    let mut graph = BTreeMap::<Id, Vec<Id>>::new();
+    if has_product_sdr {
+        for (n, k) in file.ids("SHAPE_REPRESENTATION_RELATIONSHIP").enumerate() {
+            if n >= 2048 {
+                return Err(Limit);
+            }
+            let a = file.args(k, "SHAPE_REPRESENTATION_RELATIONSHIP", 4)?;
+            let (l, r) = (id(a[2])?, id(a[3])?);
+            if l == r {
+                return Err(Invalid);
+            }
+            graph.entry(l).or_default().push(r);
+            graph.entry(r).or_default().push(l);
+        }
+    } else {
+        let dedicated = if faceted { FACETED } else { TESS };
+        let rep = if file.ids(dedicated).next().is_none() {
+            "SHAPE_REPRESENTATION"
+        } else {
+            dedicated
+        };
+        let mut iter = file.ids(rep);
+        let root = iter.next().ok_or(Unsupported)?;
+        if iter.next().is_some() {
+            return Err(Unsupported);
+        }
+        roots.push(root);
+    }
+
+    let mut seen_reps = BTreeSet::new();
     let mut bodies = Vec::new();
     let mut found = BTreeSet::new();
-    for item in refs(shape[1])? {
-        match file.kind(item)? {
-            "AXIS2_PLACEMENT_3D" => {
-                file.frame(item)?;
-                continue;
+    let mut covered_faces = BTreeSet::new();
+    let mut scale_opt = None;
+    while let Some(rep_id) = roots.pop() {
+        if !seen_reps.insert(rep_id) {
+            continue;
+        }
+        if seen_reps.len() > 2048 {
+            return Err(Limit);
+        }
+        if let Some(more) = graph.get(&rep_id) {
+            roots.extend(more);
+        }
+        let kind = file.kind(rep_id)?;
+        match kind {
+            "SHAPE_REPRESENTATION" => {}
+            FACETED if faceted => {}
+            TESS if !faceted => {
+                if is_auxiliary_coord_tess_rep(file, rep_id)? {
+                    continue;
+                }
             }
-            "FACETED_BREP" if faceted => {}
-            "TESSELLATED_SOLID"
-            | "TESSELLATED_SHELL"
-            | "TRIANGULATED_SURFACE_SET"
-            | "COMPLEX_TRIANGULATED_SURFACE_SET"
-            | "TRIANGULATED_FACE"
-            | "COMPLEX_TRIANGULATED_FACE"
-                if !faceted => {}
+            "GEOMETRICALLY_BOUNDED_WIREFRAME_SHAPE_REPRESENTATION"
+            | "GEOMETRICALLY_BOUNDED_SURFACE_SHAPE_REPRESENTATION"
+            | "GEOMETRICALLY_BOUNDED_2D_WIREFRAME_REPRESENTATION" => continue,
             _ => return Err(Unsupported),
         }
-        if !found.insert(item) {
-            return Err(Invalid);
+        let shape = fields(file, rep_id, kind, 3)?;
+        let s = file.scale(id(shape[2])?)?;
+        if scale_opt.replace(s).is_some_and(|prev| prev != s) {
+            return Err(Unsupported);
         }
-        bodies.push(item);
+        for item in refs(shape[1])? {
+            match file.kind(item)? {
+                "AXIS2_PLACEMENT_3D" => {
+                    file.frame(item)?;
+                    continue;
+                }
+                "GEOMETRIC_CURVE_SET" | "COMPOSITE_TEXT" | "TEXT_LITERAL" => continue,
+                "FACETED_BREP" if faceted => {}
+                "TESSELLATED_SOLID" | "TESSELLATED_SHELL" if !faceted => {
+                    covered_faces.extend(refs(fields(file, item, file.kind(item)?, 3)?[1])?);
+                }
+                "TRIANGULATED_SURFACE_SET"
+                | "COMPLEX_TRIANGULATED_SURFACE_SET"
+                | "TRIANGULATED_FACE"
+                | "COMPLEX_TRIANGULATED_FACE"
+                    if !faceted =>
+                {
+                    covered_faces.insert(item);
+                }
+                _ => return Err(Unsupported),
+            }
+            if !found.insert(item) {
+                return Err(Invalid);
+            }
+            bodies.push(item);
+        }
     }
     if bodies.is_empty() {
         return Err(Incomplete);
@@ -341,14 +495,11 @@ fn select(file: &File) -> Result<(Vec<Id>, f64)> {
     if bodies.len() > 256 {
         return Err(Limit);
     }
-    // PMI and constructive geometry may carry an independent tessellated
-    // shell. Only an explicitly designated auxiliary shell can be omitted.
-    let mut auxiliary = BTreeSet::new();
-    for rep in file.ids("CONSTRUCTIVE_GEOMETRY_REPRESENTATION") {
-        let args = fields(file, rep, "CONSTRUCTIVE_GEOMETRY_REPRESENTATION", 3)?;
-        auxiliary.extend(refs(args[1])?);
-    }
-    if !found.is_disjoint(&auxiliary) {
+    let scale = scale_opt.ok_or(Incomplete)?;
+    // PMI and constructive geometry may carry independent tessellated items.
+    // Only explicitly designated auxiliary or annotation geometry may be omitted.
+    let auxiliary = collect_auxiliary(file)?;
+    if !found.is_disjoint(&auxiliary) || !covered_faces.is_disjoint(&auxiliary) {
         return Err(Unsupported);
     }
     for name in ["FACETED_BREP", "TESSELLATED_SOLID", "TESSELLATED_SHELL"] {
@@ -358,12 +509,27 @@ fn select(file: &File) -> Result<(Vec<Id>, f64)> {
             }
         }
     }
+    if !faceted {
+        for name in [
+            "TRIANGULATED_SURFACE_SET",
+            "COMPLEX_TRIANGULATED_SURFACE_SET",
+            "TRIANGULATED_FACE",
+            "COMPLEX_TRIANGULATED_FACE",
+        ] {
+            for k in file.ids(name) {
+                if !covered_faces.contains(&k) && !auxiliary.contains(&k) {
+                    return Err(Incomplete);
+                }
+            }
+        }
+    }
     Ok((bodies, scale))
 }
 
 pub fn build(file: &File) -> Result<Mesh> {
     let (bodies, scale) = select(file)?;
     let colors = file.colours()?;
+    let has_transparency = colors.values().any(|a| a.opacity < 1.);
     let mut out = Mesh::default();
     let mut visited = BTreeSet::new();
     let mut pools = BTreeMap::new();
@@ -390,17 +556,20 @@ pub fn build(file: &File) -> Result<Mesh> {
             }
             let first = mesh.positions.len();
             let start = mesh.indices.len();
-            let color = (!colors.is_empty()).then(|| {
-                colors
-                    .get(&face)
-                    .or_else(|| colors.get(&body))
-                    .copied()
-                    .unwrap_or([0.078, 0.275, 0.491])
+            let paint = (!colors.is_empty()).then(|| {
+                (
+                    colors
+                        .get(&face)
+                        .or_else(|| colors.get(&body))
+                        .copied()
+                        .unwrap_or_default(),
+                    has_transparency,
+                )
             });
             if facets {
-                facet(file, face, &mut mesh, scale, color, &mut budget)?
+                facet(file, face, &mut mesh, scale, paint, &mut budget)?
             } else {
-                tessellate(file, face, &mut mesh, scale, &mut pools, color, &mut budget)?
+                tessellate(file, face, &mut mesh, scale, &mut pools, paint, &mut budget)?
             }
             if mesh.indices.len() == start {
                 return Err(Incomplete);
@@ -430,6 +599,7 @@ pub fn build(file: &File) -> Result<Mesh> {
         out.positions.append(&mut mesh.positions);
         out.normals.append(&mut mesh.normals);
         out.colours.append(&mut mesh.colours);
+        out.opacities.append(&mut mesh.opacities);
         out.faces += mesh.faces;
         out.volume += mesh.volume;
     }

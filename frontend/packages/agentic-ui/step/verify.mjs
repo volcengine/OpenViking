@@ -189,6 +189,9 @@ export function decode(kernel, bytes) {
   const colors = k.step_colours()
     ? new Float32Array(buf, k.step_colours(), 3 * V)
     : null;
+  const opacities = k.step_opacities?.()
+    ? new Float32Array(buf, k.step_opacities(), V)
+    : null;
   check(
     positions.every(Number.isFinite) && rows.every(Number.isFinite),
     'Non-finite geometry',
@@ -196,6 +199,10 @@ export function decode(kernel, bytes) {
   check(
     !colors || colors.every((x) => x >= 0 && x <= 1),
     'Invalid vertex colour',
+  );
+  check(
+    !opacities || opacities.every((x) => x >= 0 && x <= 1),
+    'Invalid vertex opacity',
   );
   for (let j = 0; j < V; j++)
     check(
@@ -231,6 +238,8 @@ export function decode(kernel, bytes) {
             colors[3 * t + c] === colors[3 * v + c],
             'Inconsistent face colour',
           );
+      if (opacities)
+        check(opacities[t] === opacities[v], 'Inconsistent face opacity');
     }
     faceStarts.set(start, i / 4);
     cursor += count;
@@ -244,6 +253,7 @@ export function decode(kernel, bytes) {
     rows,
     parts,
     colors,
+    opacities,
     faces,
     faceStarts,
   };
@@ -259,6 +269,7 @@ export function inspect(kernel, bytes) {
     faceStarts,
     faces,
     colors,
+    opacities,
   } = decode(kernel, bytes);
   const output = createHash('sha256');
   for (const segment of [
@@ -272,6 +283,10 @@ export function inspect(kernel, bytes) {
   ]) {
     output.update(String(segment?.byteLength ?? 0) + ':');
     if (segment) output.update(segment);
+  }
+  if (opacities) {
+    output.update('opacity:' + String(opacities.byteLength) + ':');
+    output.update(opacities);
   }
   const V = positions.length / 3,
     I = indices.length,
@@ -288,6 +303,10 @@ export function inspect(kernel, bytes) {
         count % 3 === 0 &&
         start + count <= I,
       'Invalid index range',
+    );
+    check(
+      faceStarts.has(start) && faceStarts.has(start + count),
+      'Partial body face',
     );
     let first = 0,
       size = V,
@@ -328,14 +347,13 @@ export function inspect(kernel, bytes) {
         );
       }
     } else {
-      check(!surface, 'Unexpected flat surface');
-      first = start;
-      size = count;
+      const startFace = faceStarts.get(start);
+      const endFace = faceStarts.get(start + count);
+      first = faces[4 * startFace + 1];
+      const stop = endFace < faces.length / 4 ? faces[4 * endFace + 1] : V;
+      size = stop - first;
+      check(size > 0 && first + size <= V, 'Invalid flat body vertex range');
     }
-    check(
-      faceStarts.has(start) && faceStarts.has(start + count),
-      'Partial body face',
-    );
     if (!cache.has(start)) {
       const measures = integrate(
         positions,

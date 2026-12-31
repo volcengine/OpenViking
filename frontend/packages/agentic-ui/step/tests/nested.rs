@@ -77,13 +77,53 @@ fn surface_fill_ignores_companion_curve_style_but_not_ambiguous_fills() {
     for invalid in [
         mixed.replace("#250,#240", "#232,#240"),
         mixed.replace("#250,#240", "#250"),
-        mixed.replace(".BOTH.", ".POSITIVE."),
     ] {
         assert_eq!(
             parse(invalid.as_bytes()).err(),
             Some(ov_step_preview::Error::Unsupported)
         );
     }
+    // Single-sided .POSITIVE. surface styles map to the visible surface fill.
+    let positive = parse(mixed.replace(".BOTH.", ".POSITIVE.").as_bytes()).unwrap();
+    assert_eq!(positive.colours[0], [1., 0., 0.]);
+    assert_eq!(positive.instances[0][16..20], [1., 0., 0., 1.]);
+}
+
+#[test]
+fn boundary_only_styles_fall_back_and_transparency_propagates_to_opacities() {
+    let base = include_str!("cylinder.step");
+    // Boundary-only surface style carries no fill and must not reject the solid.
+    let outline = base.replace(
+        "ENDSEC;\nEND-ISO-10303-21;",
+        "#901=DRAUGHTING_PRE_DEFINED_CURVE_FONT('continuous');
+#902=COLOUR_RGB('',0.1,0.2,0.3);
+#903=CURVE_STYLE('',#901,POSITIVE_LENGTH_MEASURE(0.1),#902);
+#904=SURFACE_STYLE_BOUNDARY(#903);
+#905=SURFACE_SIDE_STYLE('',(#904));
+#906=SURFACE_STYLE_USAGE(.BOTH.,#905);
+#907=PRESENTATION_STYLE_ASSIGNMENT((#906));
+#908=STYLED_ITEM('',(#907),#2);
+ENDSEC;\nEND-ISO-10303-21;",
+    );
+    let outline_mesh = parse(outline.as_bytes()).unwrap();
+    assert!(outline_mesh.colours.is_empty());
+    assert!(outline_mesh.opacities.is_empty());
+
+    // Transparent rendering style propagates opacity = 1.0 - transparency.
+    let transparent = base.replace(
+        "ENDSEC;\nEND-ISO-10303-21;",
+        "#902=COLOUR_RGB('',1.,0.,0.);
+#903=SURFACE_STYLE_TRANSPARENT(0.5);
+#904=SURFACE_STYLE_RENDERING_WITH_PROPERTIES(.CONSTANT_SHADING.,#902,(#903));
+#905=SURFACE_SIDE_STYLE('',(#904));
+#906=SURFACE_STYLE_USAGE(.BOTH.,#905);
+#907=PRESENTATION_STYLE_ASSIGNMENT((#906));
+#908=STYLED_ITEM('',(#907),#2);
+ENDSEC;\nEND-ISO-10303-21;",
+    );
+    let mesh = parse(transparent.as_bytes()).unwrap();
+    assert_eq!(mesh.opacities.len(), mesh.positions.len());
+    assert!(mesh.opacities.iter().all(|&a| (a - 0.5).abs() < 1e-6));
 }
 
 #[test]

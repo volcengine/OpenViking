@@ -1,8 +1,10 @@
-//! Clamped polynomial and rational B-splines. Both parameter domains are
-//! normalised to [0,1] so the inverse solver is independent of export units.
+//! Polynomial and rational B-splines (clamped, unclamped/periodic, Bezier,
+//! uniform and quasi-uniform). Parameter domains are normalised to [0,1] over
+//! [knots[p], knots[n]] so the inverse solver is independent of export units.
 use crate::{geometry::V, part21::*, Error::*, Result};
 
-type Basis = (usize, [f64; 6]);
+const MAX_DEGREE: usize = 16;
+type Basis = (usize, [f64; MAX_DEGREE + 1]);
 struct Axis {
     degree: usize,
     knots: Vec<f64>,
@@ -12,11 +14,8 @@ fn numbers(s: &str) -> Result<Vec<f64>> {
 }
 
 impl Axis {
-    fn new(degree: &str, mult: &str, values: &str, n: usize) -> Result<Self> {
-        let degree = degree.parse::<usize>().map_err(|_| Invalid)?;
-        let mult = list(mult)?;
-        let values = numbers(values)?;
-        if !(1..=5).contains(&degree)
+    fn from_knots(degree: usize, mult: &[usize], values: &[f64], n: usize) -> Result<Self> {
+        if !(1..=MAX_DEGREE).contains(&degree)
             || n <= degree
             || mult.len() != values.len()
             || values.len() < 2
@@ -24,34 +23,87 @@ impl Axis {
         {
             return Err(Unsupported);
         }
-        let mut knots = vec![];
-        let start = values[0];
-        let span = values[values.len() - 1] - start;
-        for (i, m) in mult.iter().enumerate() {
-            let count = m.parse::<usize>().map_err(|_| Invalid)?;
+        let mut raw = vec![];
+        for (i, &count) in mult.iter().enumerate() {
             if (i > 0 && values[i] <= values[i - 1])
                 || count == 0
                 || count > degree + 1
-                || knots.len() + count > n + degree + 1
+                || raw.len() + count > n + degree + 1
             {
                 return Err(Invalid);
             }
-            if (i == 0 || i == mult.len() - 1) != (count == degree + 1) {
-                return Err(Unsupported);
-            }
-            knots.extend(std::iter::repeat_n((values[i] - start) / span, count));
+            raw.extend(std::iter::repeat_n(values[i], count));
         }
-        if knots.len() != n + degree + 1 || span <= 0. {
+        if raw.len() != n + degree + 1 {
             return Err(Invalid);
         }
+        let start = raw[degree];
+        let end = raw[n];
+        let span = end - start;
+        if span <= 0. || !span.is_finite() {
+            return Err(Invalid);
+        }
+        let knots = raw.into_iter().map(|v| (v - start) / span).collect();
         Ok(Self { degree, knots })
+    }
+    fn new(degree: &str, mult: &str, values: &str, n: usize) -> Result<Self> {
+        let degree = degree.parse::<usize>().map_err(|_| Invalid)?;
+        let mult = list(mult)?
+            .into_iter()
+            .map(|m| m.parse::<usize>().map_err(|_| Invalid))
+            .collect::<Result<Vec<_>>>()?;
+        let values = numbers(values)?;
+        Self::from_knots(degree, &mult, &values, n)
+    }
+    fn quasi_uniform(degree: usize, n: usize) -> Result<Self> {
+        if !(1..=MAX_DEGREE).contains(&degree) || n <= degree || n > 2048 {
+            return Err(Unsupported);
+        }
+        let spans = n - degree;
+        let mut mult = vec![degree + 1];
+        let mut values = vec![0.];
+        for i in 1..spans {
+            mult.push(1);
+            values.push(i as f64 / spans as f64);
+        }
+        mult.push(degree + 1);
+        values.push(1.);
+        Self::from_knots(degree, &mult, &values, n)
+    }
+    fn uniform(degree: usize, n: usize) -> Result<Self> {
+        if !(1..=MAX_DEGREE).contains(&degree) || n <= degree || n > 2048 {
+            return Err(Unsupported);
+        }
+        let total = n + degree + 1;
+        let mult = vec![1; total];
+        let values: Vec<f64> = (0..total).map(|i| i as f64).collect();
+        Self::from_knots(degree, &mult, &values, n)
+    }
+    fn bezier(degree: usize, n: usize) -> Result<Self> {
+        if n != degree + 1 {
+            return Err(Unsupported);
+        }
+        Self::from_knots(degree, &[degree + 1, degree + 1], &[0., 1.], n)
+    }
+    fn domain_knots(&self) -> &[f64] {
+        let n = self.knots.len() - self.degree - 1;
+        &self.knots[self.degree..=n]
     }
     fn basis(&self, t: f64) -> Basis {
         let p = self.degree;
         let k = &self.knots;
+        let n = k.len() - p - 1;
         let t = t.clamp(0., 1.);
-        let span = (k.partition_point(|&v| v <= t).saturating_sub(1)).clamp(p, k.len() - p - 2);
-        let mut b = [0.; 6];
+        let span = if t >= 1. {
+            (k[p..=n].partition_point(|&v| v < 1.) + p)
+                .saturating_sub(1)
+                .clamp(p, n - 1)
+        } else {
+            (k[p..=n].partition_point(|&v| v <= t) + p)
+                .saturating_sub(1)
+                .clamp(p, n - 1)
+        };
+        let mut b = [0.; MAX_DEGREE + 1];
         b[0] = 1.;
         for j in 1..=p {
             let mut last = 0.;
@@ -69,7 +121,21 @@ impl Axis {
 }
 
 fn component<'a>(raw: &'a str, name: &str, n: usize) -> Result<Vec<&'a str>> {
-    let (_, tail) = raw.split_once(name).ok_or(Unsupported)?;
+    let bytes = raw.as_bytes();
+    let needle = name.as_bytes();
+    let mut pos = 0;
+    let tail = loop {
+        let rel = raw[pos..].find(name).ok_or(Unsupported)?;
+        let idx = pos + rel;
+        let before_ok =
+            idx == 0 || !bytes[idx - 1].is_ascii_alphanumeric() && bytes[idx - 1] != b'_';
+        let after = idx + needle.len();
+        let after_ok = bytes.get(after) == Some(&b'(');
+        if before_ok && after_ok {
+            break &raw[after..];
+        }
+        pos = idx + 1;
+    };
     let mut depth = 0;
     for (i, c) in tail.bytes().enumerate() {
         if c == b'(' {
@@ -105,49 +171,166 @@ fn controls(file: &File, ids: Vec<Id>, weights: Option<Vec<f64>>) -> Result<Vec<
         .collect()
 }
 
-pub fn sample(f: &File, k: Id, p: V, q: V, same: bool, tol: f64) -> Result<Vec<V>> {
-    let (a, b, weights) = if f.kind(k)?.is_empty() {
-        let raw = f.raw(k)?;
-        (
-            component(raw, "B_SPLINE_CURVE", 5)?,
-            component(raw, "B_SPLINE_CURVE_WITH_KNOTS", 3)?,
-            Some(numbers(component(raw, "RATIONAL_B_SPLINE_CURVE", 1)?[0])?),
-        )
-    } else {
-        let a = f.args(k, "B_SPLINE_CURVE_WITH_KNOTS", 9)?;
-        (a[1..6].to_vec(), a[6..].to_vec(), None)
-    };
-    if flag(a[3])? || flag(a[4])? {
-        return Err(Unsupported);
+pub struct Curve {
+    axis: Axis,
+    controls: Vec<Control>,
+}
+
+impl Curve {
+    pub fn read(f: &File, k: Id) -> Result<Self> {
+        let kind = f.kind(k)?;
+        let (a, knots_spec, weights) = if kind.is_empty() {
+            let raw = f.raw(k)?;
+            let base = component(raw, "B_SPLINE_CURVE", 5)?;
+            let w = if raw.contains("RATIONAL_B_SPLINE_CURVE(") {
+                Some(numbers(component(raw, "RATIONAL_B_SPLINE_CURVE", 1)?[0])?)
+            } else {
+                None
+            };
+            let ks = if raw.contains("B_SPLINE_CURVE_WITH_KNOTS(") {
+                Some(component(raw, "B_SPLINE_CURVE_WITH_KNOTS", 3)?)
+            } else {
+                None
+            };
+            (base, ks, w)
+        } else if kind == "B_SPLINE_CURVE_WITH_KNOTS" {
+            let a = f.args(k, "B_SPLINE_CURVE_WITH_KNOTS", 9)?;
+            (a[1..6].to_vec(), Some(a[6..].to_vec()), None)
+        } else if matches!(
+            kind,
+            "QUASI_UNIFORM_CURVE" | "UNIFORM_CURVE" | "BEZIER_CURVE"
+        ) {
+            let a = f.args(k, kind, 6)?;
+            (a[1..6].to_vec(), None, None)
+        } else {
+            return Err(Unsupported);
+        };
+        if logical(a[4])? == Some(true) {
+            return Err(Unsupported);
+        }
+        // Validate closed_curve logical field.
+        let _ = logical(a[3])?;
+        let ids = refs(a[1])?;
+        let degree = a[0].parse::<usize>().map_err(|_| Invalid)?;
+        let axis = if let Some(b) = knots_spec {
+            Axis::new(a[0], b[0], b[1], ids.len())?
+        } else {
+            let raw = f.raw(k)?;
+            if kind == "QUASI_UNIFORM_CURVE" || raw.contains("QUASI_UNIFORM_CURVE()") {
+                Axis::quasi_uniform(degree, ids.len())?
+            } else if kind == "BEZIER_CURVE" || raw.contains("BEZIER_CURVE()") {
+                Axis::bezier(degree, ids.len())?
+            } else if kind == "UNIFORM_CURVE" || raw.contains("UNIFORM_CURVE()") {
+                Axis::uniform(degree, ids.len())?
+            } else {
+                return Err(Unsupported);
+            }
+        };
+        let controls = controls(f, ids, weights)?;
+        Ok(Self { axis, controls })
     }
-    let ids = refs(a[1])?;
-    let axis = Axis::new(a[0], b[0], b[1], ids.len())?;
-    let c = controls(f, ids, weights)?;
-    let eval = |t: f64| {
-        let (i, b) = axis.basis(t);
+    pub fn at(&self, t: f64) -> V {
+        let (i, b) = self.axis.basis(t);
         let (mut v, mut w) = (V::default(), 0.);
-        for j in 0..=axis.degree {
-            v = v + c[i + j].0 * b[j];
-            w += c[i + j].1 * b[j]
+        for j in 0..=self.axis.degree {
+            v = v + self.controls[i + j].0 * b[j];
+            w += self.controls[i + j].1 * b[j];
         }
         v * (1. / w)
+    }
+    pub fn tangent(&self, t: f64) -> V {
+        let h = 1e-6;
+        let a = (t - h).max(0.);
+        let b = (t + h).min(1.);
+        (self.at(b) - self.at(a)) * (1. / (b - a))
+    }
+    pub fn project(&self, p: V, tol: f64) -> Option<f64> {
+        let mut best = (f64::INFINITY, 0.);
+        let knots = self.axis.domain_knots();
+        let mut samples = Vec::new();
+        for pair in knots.windows(2) {
+            if pair[0] == pair[1] {
+                continue;
+            }
+            for s in 0..=8 {
+                let t = pair[0] + (pair[1] - pair[0]) * (s as f64 / 8.);
+                samples.push(((self.at(t) - p).dot(self.at(t) - p), t));
+            }
+        }
+        samples.sort_by(|a, b| a.0.total_cmp(&b.0));
+        for &(_, mut t) in samples.iter().take(6) {
+            for _ in 0..20 {
+                let r = self.at(t) - p;
+                let d = self.tangent(t);
+                let dd = d.dot(d);
+                if dd < 1e-24 {
+                    break;
+                }
+                let step = r.dot(d) / dd;
+                let nt = (t - step).clamp(0., 1.);
+                if (nt - t).abs() < 1e-12 {
+                    t = nt;
+                    break;
+                }
+                t = nt;
+            }
+            let d2 = (self.at(t) - p).dot(self.at(t) - p);
+            if d2 < best.0 {
+                best = (d2, t);
+            }
+            if best.0 < 1e-16 {
+                break;
+            }
+        }
+        (best.0 <= tol * tol).then_some(best.1)
+    }
+}
+
+pub fn sample(f: &File, k: Id, p: V, q: V, same: bool, tol: f64) -> Result<Vec<V>> {
+    let curve = Curve::read(f, k)?;
+    let (p_start, p_end) = if same { (p, q) } else { (q, p) };
+    let full_match = (curve.at(0.) - p_start).norm() <= tol && (curve.at(1.) - p_end).norm() <= tol;
+    let (t0, t1) = if full_match {
+        (0., 1.)
+    } else {
+        let a = if (curve.at(0.) - p_start).norm() <= tol {
+            0.
+        } else {
+            curve.project(p_start, tol).ok_or(Unsupported)?
+        };
+        let b = if (curve.at(1.) - p_end).norm() <= tol {
+            1.
+        } else {
+            curve.project(p_end, tol).ok_or(Unsupported)?
+        };
+        if b <= a + 1e-12 {
+            return Err(Unsupported);
+        }
+        (a, b)
     };
-    let mut points = vec![eval(0.)];
-    for pair in axis.knots.windows(2) {
+    let mut spans = vec![t0];
+    for &kv in curve.axis.domain_knots() {
+        if kv > t0 + 1e-12 && kv < t1 - 1e-12 {
+            spans.push(kv);
+        }
+    }
+    spans.push(t1);
+    let mut points = vec![curve.at(t0)];
+    for pair in spans.windows(2) {
         if pair[0] == pair[1] {
             continue;
         }
-        let mut stack = vec![(pair[0], pair[1], eval(pair[0]), eval(pair[1]), 0)];
+        let mut stack = vec![(pair[0], pair[1], curve.at(pair[0]), curve.at(pair[1]), 0)];
         while let Some((l, r, x, y, depth)) = stack.pop() {
             if depth > 14 || points.len() > 4096 {
                 return Err(Limit);
             }
             if [0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875]
                 .iter()
-                .any(|&t| (eval(l + (r - l) * t) - (x * (1. - t) + y * t)).norm() > tol * 0.45)
+                .any(|&t| (curve.at(l + (r - l) * t) - (x * (1. - t) + y * t)).norm() > tol * 0.45)
             {
                 let m = (l + r) * 0.5;
-                let z = eval(m);
+                let z = curve.at(m);
                 stack.push((m, r, z, y, depth + 1));
                 stack.push((l, m, x, z, depth + 1))
             } else {
@@ -172,24 +355,48 @@ pub struct Spline {
     v: Axis,
     rows: Vec<Vec<Control>>,
     seeds: Vec<(V, f64, f64)>,
+    pub u_closed: bool,
+    pub v_closed: bool,
+    pub u0_collapsed: bool,
+    pub u1_collapsed: bool,
+    pub v0_collapsed: bool,
+    pub v1_collapsed: bool,
 }
 
 impl Spline {
     pub fn read(file: &File, k: Id) -> Result<Self> {
-        let (a, b, weights) = if file.kind(k)?.is_empty() {
+        let kind = file.kind(k)?;
+        let (a, knots_spec, weights) = if kind.is_empty() {
             let raw = file.raw(k)?;
-            (
-                component(raw, "B_SPLINE_SURFACE", 7)?,
-                component(raw, "B_SPLINE_SURFACE_WITH_KNOTS", 5)?,
-                Some(list(component(raw, "RATIONAL_B_SPLINE_SURFACE", 1)?[0])?),
-            )
-        } else {
+            let base = component(raw, "B_SPLINE_SURFACE", 7)?;
+            let w = if raw.contains("RATIONAL_B_SPLINE_SURFACE(") {
+                Some(list(component(raw, "RATIONAL_B_SPLINE_SURFACE", 1)?[0])?)
+            } else {
+                None
+            };
+            let ks = if raw.contains("B_SPLINE_SURFACE_WITH_KNOTS(") {
+                Some(component(raw, "B_SPLINE_SURFACE_WITH_KNOTS", 5)?)
+            } else {
+                None
+            };
+            (base, ks, w)
+        } else if kind == "B_SPLINE_SURFACE_WITH_KNOTS" {
             let a = file.args(k, "B_SPLINE_SURFACE_WITH_KNOTS", 13)?;
-            (a[1..8].to_vec(), a[8..].to_vec(), None)
+            (a[1..8].to_vec(), Some(a[8..].to_vec()), None)
+        } else if matches!(
+            kind,
+            "QUASI_UNIFORM_SURFACE" | "UNIFORM_SURFACE" | "BEZIER_SURFACE"
+        ) {
+            let a = file.args(k, kind, 8)?;
+            (a[1..8].to_vec(), None, None)
+        } else {
+            return Err(Unsupported);
         };
-        if flag(a[4])? || flag(a[5])? || flag(a[6])? {
+        if logical(a[6])? == Some(true) {
             return Err(Unsupported);
         }
+        let u_flag = logical(a[4])?;
+        let v_flag = logical(a[5])?;
         let ids = list(a[2])?;
         if weights.as_ref().is_some_and(|w| w.len() != ids.len()) {
             return Err(Invalid);
@@ -204,12 +411,72 @@ impl Spline {
         if n * m > 4096 || rows.iter().any(|r| r.len() != m) {
             return Err(Unsupported);
         }
+        let u_deg = a[0].parse::<usize>().map_err(|_| Invalid)?;
+        let v_deg = a[1].parse::<usize>().map_err(|_| Invalid)?;
+        let (u, v) = if let Some(b) = knots_spec {
+            (
+                Axis::new(a[0], b[0], b[2], n)?,
+                Axis::new(a[1], b[1], b[3], m)?,
+            )
+        } else {
+            let raw = file.raw(k)?;
+            if kind == "QUASI_UNIFORM_SURFACE" || raw.contains("QUASI_UNIFORM_SURFACE()") {
+                (
+                    Axis::quasi_uniform(u_deg, n)?,
+                    Axis::quasi_uniform(v_deg, m)?,
+                )
+            } else if kind == "BEZIER_SURFACE" || raw.contains("BEZIER_SURFACE()") {
+                (Axis::bezier(u_deg, n)?, Axis::bezier(v_deg, m)?)
+            } else if kind == "UNIFORM_SURFACE" || raw.contains("UNIFORM_SURFACE()") {
+                (Axis::uniform(u_deg, n)?, Axis::uniform(v_deg, m)?)
+            } else {
+                return Err(Unsupported);
+            }
+        };
         let mut s = Self {
-            u: Axis::new(a[0], b[0], b[2], n)?,
-            v: Axis::new(a[1], b[1], b[3], m)?,
+            u,
+            v,
             rows,
             seeds: vec![],
+            u_closed: false,
+            v_closed: false,
+            u0_collapsed: false,
+            u1_collapsed: false,
+            v0_collapsed: false,
+            v1_collapsed: false,
         };
+        let closed_u = (0..=4).all(|k| {
+            let t = k as f64 / 4.;
+            (s.at(0., t) - s.at(1., t)).norm() < 1e-5
+        });
+        let closed_v = (0..=4).all(|k| {
+            let t = k as f64 / 4.;
+            (s.at(t, 0.) - s.at(t, 1.)).norm() < 1e-5
+        });
+        s.u_closed = u_flag == Some(true) && closed_u;
+        s.v_closed = v_flag == Some(true) && closed_v;
+        fn is_collapsed_iter(mut it: impl Iterator<Item = V>) -> bool {
+            let Some(first) = it.next() else {
+                return false;
+            };
+            it.all(|p| (p - first).norm() < 1e-6)
+        }
+        let samples = 16usize;
+        s.u0_collapsed =
+            is_collapsed_iter((0..=samples).map(|i| s.at(0., i as f64 / samples as f64)))
+                && is_collapsed_iter(s.rows[0].iter().map(|&(p, w)| p * (1. / w)));
+        s.u1_collapsed =
+            is_collapsed_iter((0..=samples).map(|i| s.at(1., i as f64 / samples as f64)))
+                && is_collapsed_iter(s.rows.last().unwrap().iter().map(|&(p, w)| p * (1. / w)));
+        s.v0_collapsed =
+            is_collapsed_iter((0..=samples).map(|i| s.at(i as f64 / samples as f64, 0.)))
+                && is_collapsed_iter(s.rows.iter().map(|row| row[0].0 * (1. / row[0].1)));
+        s.v1_collapsed =
+            is_collapsed_iter((0..=samples).map(|i| s.at(i as f64 / samples as f64, 1.)))
+                && is_collapsed_iter(s.rows.iter().map(|row| {
+                    let (p, w) = *row.last().unwrap();
+                    p * (1. / w)
+                }));
         let (n, m) = if n > m {
             ((n * 3).clamp(6, 224), m.clamp(5, 16))
         } else {
@@ -223,10 +490,42 @@ impl Spline {
         }
         Ok(s)
     }
+    // Direct fan from a collapsed pole boundary of a single-span ruled (degree-1)
+    // B-spline surface (such as a conical B-spline patch whose apex row is constant).
+    pub fn ruled_apex(&self) -> Option<V> {
+        if self.u.degree == 1 && self.rows.len() == 2 && self.u0_collapsed {
+            return Some(self.at(0., 0.));
+        }
+        if self.u.degree == 1 && self.rows.len() == 2 && self.u1_collapsed {
+            return Some(self.at(1., 0.));
+        }
+        if self.v.degree == 1 && self.rows[0].len() == 2 && self.v0_collapsed {
+            return Some(self.at(0., 0.));
+        }
+        if self.v.degree == 1 && self.rows[0].len() == 2 && self.v1_collapsed {
+            return Some(self.at(0., 1.));
+        }
+        None
+    }
     pub fn along_v(&self) -> bool {
         self.rows[0].len() > self.rows.len()
     }
+    fn wrap_u(&self, u: f64) -> f64 {
+        if self.u_closed {
+            u.rem_euclid(1.)
+        } else {
+            u.clamp(0., 1.)
+        }
+    }
+    fn wrap_v(&self, v: f64) -> f64 {
+        if self.v_closed {
+            v.rem_euclid(1.)
+        } else {
+            v.clamp(0., 1.)
+        }
+    }
     pub fn at(&self, u: f64, v: f64) -> V {
+        let (u, v) = (self.wrap_u(u), self.wrap_v(v));
         self.evaluate(&self.u.basis(u), &self.v.basis(v))
     }
     fn evaluate(&self, &(i, ref a): &Basis, &(j, ref b): &Basis) -> V {
@@ -241,18 +540,31 @@ impl Spline {
         p * (1. / w)
     }
     pub fn tangent(&self, u: f64, v: f64) -> (V, V) {
+        let (u, v) = (self.wrap_u(u), self.wrap_v(v));
         self.derivatives(u, v, &self.u.basis(u), &self.v.basis(v))
     }
     // Each finite difference and axis-aligned search keeps one basis fixed.
     fn derivatives(&self, u: f64, v: f64, a: &Basis, b: &Basis) -> (V, V) {
         let h = 1e-6;
-        let diff = |t: f64| 1. / ((t + h).min(1.) - (t - h).max(0.));
-        (
+        let du = if self.u_closed {
+            (self.evaluate(&self.u.basis(self.wrap_u(u + h)), b)
+                - self.evaluate(&self.u.basis(self.wrap_u(u - h)), b))
+                * (0.5 / h)
+        } else {
+            let span = (u + h).min(1.) - (u - h).max(0.);
             (self.evaluate(&self.u.basis(u + h), b) - self.evaluate(&self.u.basis(u - h), b))
-                * diff(u),
+                * (1. / span)
+        };
+        let dv = if self.v_closed {
+            (self.evaluate(a, &self.v.basis(self.wrap_v(v + h)))
+                - self.evaluate(a, &self.v.basis(self.wrap_v(v - h))))
+                * (0.5 / h)
+        } else {
+            let span = (v + h).min(1.) - (v - h).max(0.);
             (self.evaluate(a, &self.v.basis(v + h)) - self.evaluate(a, &self.v.basis(v - h)))
-                * diff(v),
-        )
+                * (1. / span)
+        };
+        (du, dv)
     }
     pub fn project(&self, p: V, tol: f64) -> Result<(f64, f64)> {
         let dist = |x: V| (x - p).dot(x - p);
@@ -329,7 +641,7 @@ impl Spline {
             for (dx, dy) in [(du, dv), (x.dot(r) / a, 0.), (0., y.dot(r) / c)] {
                 let mut step = 1.;
                 for _ in 0..8 {
-                    let (s, t) = ((u + step * dx).clamp(0., 1.), (v + step * dy).clamp(0., 1.));
+                    let (s, t) = (self.wrap_u(u + step * dx), self.wrap_v(v + step * dy));
                     if s == u && t == v {
                         break;
                     }
@@ -387,6 +699,12 @@ mod tests {
                 })
                 .collect(),
             seeds: vec![],
+            u_closed: false,
+            v_closed: false,
+            u0_collapsed: false,
+            u1_collapsed: false,
+            v0_collapsed: false,
+            v1_collapsed: false,
         };
         let h = 1e-6;
         for (u, v) in [(0., 1.), (0.35, 0.8), (0.9, 0.2), (1., 0.)] {
@@ -423,6 +741,12 @@ mod tests {
             v: axis(),
             rows,
             seeds: vec![],
+            u_closed: false,
+            v_closed: false,
+            u0_collapsed: false,
+            u1_collapsed: false,
+            v0_collapsed: false,
+            v1_collapsed: false,
         };
         let mut accepted = 0;
         for (u, v) in [(0., 0.), (0.12, 0.82), (0.5, 0.5), (1., 1.)] {

@@ -77,10 +77,13 @@ seconds. Host and GPU memory are separate. These limits are preview safeguards.
   budget. Sampling targets do not guarantee surface accuracy.
 - The nested path follows product links, shape representation relationships
   and context-dependent rigid placements. It visits the geometry on parent
-  nodes as well as on leaves. Empty coordinate frames carry no mesh. It
-  accepts explicit open surface models and closed bodies with internal voids.
-  Each definition is tessellated once. The supported subset includes spherical
-  patches, ellipses, and clamped polynomial and rational B-splines. Boundaries
+  nodes as well as on leaves. Empty coordinate frames and camera-only
+  tessellated coordinate representations carry no mesh. It accepts explicit
+  open surface models, closed bodies with internal voids, `FACE_BOUND`-only
+  and multi-outer-bound loops, `VERTEX_LOOP` poles, implicit conical/spherical
+  caps, seamless periodic bands, `SURFACE_OF_REVOLUTION`, and polynomial or
+  rational B-splines (clamped, unclamped/periodic, Bezier, uniform and
+  quasi-uniform, with `LOGICAL` `.U.` flags and sub-arc trimming). Boundaries
   use 3D curves and numerical projection. Adaptive sampling is approximate.
 - Nested graphs are bounded by 2,048 definitions and links of each supported
   kind, 32 levels below the root, 4,096 expanded links, 512 rendered instances,
@@ -98,9 +101,12 @@ seconds. Host and GPU memory are separate. These limits are preview safeguards.
   space. Nested bodies align with the instance rows, so ranges may repeat.
   Each of `step_face_count()` rows at `step_face_ranges()` stores source face
   ID, first vertex, first index and index count for a stored face.
-- The viewer supports RGB and named fills and permits an accompanying curve
-  style. A single-sided fill or a face-only occurrence override cannot be
-  expressed by this viewer and falls back to download.
+- The viewer supports RGB and named fills, single-sided surface usages
+  (`.POSITIVE.`/`.NEGATIVE.`/`.BOTH.`), `SURFACE_STYLE_TRANSPARENT` opacity
+  propagation (optional `step_opacities()` export and grouped transparent
+  Three.js materials), and ignores boundary-only or curve-only styles without
+  rejecting geometry. A face-only occurrence override cannot be expressed by
+  this viewer and falls back to download.
   The viewer uses the original part and face fills when available. An explicit
   occurrence override replaces the material for that occurrence. Otherwise
   a face fill overrides the part fill. Unstyled geometry uses #4F8FBA.

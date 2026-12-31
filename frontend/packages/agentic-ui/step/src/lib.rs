@@ -38,6 +38,8 @@ pub struct Mesh {
     pub indices: Vec<u32>,
     pub faces: usize,
     pub colours: Vec<[f32; 3]>,
+    /// Optional per-vertex opacity in [0, 1]; empty when every vertex is opaque.
+    pub opacities: Vec<f32>,
     pub volume: f64,
     /// Shared geometry ranges and occurrence transforms for nested models.
     pub instances: Vec<[f32; 20]>,
@@ -270,29 +272,40 @@ impl Mesh {
 const MAX_INDICES: usize = 300_000;
 pub fn parse(bytes: &[u8]) -> Result<Mesh> {
     let file = File::read(bytes)?;
-    if tessellated::applies(&file) {
-        return tessellated::build(&file);
-    }
-    if let Some(mesh) = representation::standalone(&file)? {
-        return Ok(mesh);
-    }
-    if file
+    let mut mesh = if tessellated::applies(&file) {
+        tessellated::build(&file)?
+    } else if let Some(mesh) = representation::standalone(&file)? {
+        mesh
+    } else if file
         .ids("SHAPE_REPRESENTATION_RELATIONSHIP")
         .next()
         .is_some()
         || file.ids("SHAPE_REPRESENTATION").nth(1).is_some()
     {
-        scene::build(&file)
+        scene::build(&file)?
     } else {
-        assembly::build(&file)
+        match assembly::build(&file) {
+            Ok(mesh) => mesh,
+            Err(Unsupported)
+                if file.ids("NEXT_ASSEMBLY_USAGE_OCCURRENCE").next().is_none()
+                    && file.ids("SHAPE_DEFINITION_REPRESENTATION").next().is_some() =>
+            {
+                representation::standalone_forced(&file)?
+            }
+            Err(e) => return Err(e),
+        }
+    };
+    if !mesh.opacities.iter().any(|&a| a < 1.) {
+        mesh.opacities.clear();
     }
+    Ok(mesh)
 }
 
 fn solid(
     file: &File,
     faces: &[Id],
     scale: f64,
-    colours: &BTreeMap<Id, [f32; 3]>,
+    colours: &BTreeMap<Id, style::Appearance>,
     budget: &mut Budget,
     refine_circles: bool,
     angle: f64,
@@ -306,14 +319,18 @@ fn solid(
         budget,
         adjacent: vec![vec![]; faces.len()],
     };
+    let has_transparency = colours.values().any(|a| a.opacity < 1.);
     for &f in faces {
         let vertex = b.mesh.positions.len();
         let index = b.mesh.indices.len();
         b.face(file, f)?;
         b.mesh.record_face(f, vertex, index);
         if !colours.is_empty() {
-            let colour = colours.get(&f).copied().unwrap_or([0.078, 0.275, 0.491]);
-            b.mesh.colours.resize(b.mesh.positions.len(), colour);
+            let app = colours.get(&f).copied().unwrap_or_default();
+            b.mesh.colours.resize(b.mesh.positions.len(), app.rgb);
+            if has_transparency {
+                b.mesh.opacities.resize(b.mesh.positions.len(), app.opacity);
+            }
         }
     }
     if b.edges.values().any(|e| !e.paired) || b.mesh.positions.is_empty() {

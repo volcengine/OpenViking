@@ -151,3 +151,49 @@ fn a_direct_shape_can_use_an_explicit_surface_set() {
     assert_eq!(mesh.bodies, [[2, 0, 3, 1]]);
     assert_eq!(mesh.faces, 1);
 }
+
+#[test]
+fn tessellated_select_never_drops_surface_set_in_another_product_representation() {
+    let step = "ISO-10303-21;HEADER;FILE_SCHEMA(('TEST'));ENDSEC;DATA;
+#1=TESSELLATED_SHAPE_REPRESENTATION('',(#2),#3);
+#2=TESSELLATED_SOLID('',(#7),$);
+#3=(GEOMETRIC_REPRESENTATION_CONTEXT(3) GLOBAL_UNIT_ASSIGNED_CONTEXT((#4,#5)) REPRESENTATION_CONTEXT('',''));
+#4=(LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT(.MILLI.,.METRE.));
+#5=(PLANE_ANGLE_UNIT() NAMED_UNIT(*) SI_UNIT($,.RADIAN.));
+#6=COORDINATES_LIST('',4,((1.,0.,0.),(0.,1.,0.),(0.,0.,1.),(0.,0.,0.)));
+#7=COMPLEX_TRIANGULATED_FACE('',#6,4,$,$,(4,1,2,3),((1,3,2,4,4)),((1,2,4,3)));
+#20=TRIANGULATED_SURFACE_SET('',#6,4,$,(),((1,2,3)));
+#21=SHAPE_REPRESENTATION('',(#20),#3);
+ENDSEC;END-ISO-10303-21;";
+    // Without product SDR linking #21, #20 is unreferenced and must not be silently dropped.
+    assert_eq!(parse(step.as_bytes()).err(), Some(Error::Incomplete));
+
+    // When both representations are linked to product SDRs, both bodies are collected.
+    let linked = step.replace(
+        "ENDSEC;END-ISO-10303-21;",
+        "#30=PRODUCT_DEFINITION('','',#31,#32);#31=PRODUCT_DEFINITION_FORMATION('','',#33);#32=PRODUCT_DEFINITION_CONTEXT('',#34,'design');#33=PRODUCT('','',$,(#35));#34=APPLICATION_CONTEXT('');#35=PRODUCT_CONTEXT('',#34,'');#36=PRODUCT_DEFINITION_SHAPE('','',#30);#37=SHAPE_DEFINITION_REPRESENTATION(#36,#1);#38=SHAPE_DEFINITION_REPRESENTATION(#36,#21);ENDSEC;END-ISO-10303-21;",
+    );
+    let mesh = parse(linked.as_bytes()).unwrap();
+    assert_eq!(mesh.bodies.len(), 2);
+}
+
+#[test]
+fn camera_only_tessellated_representation_is_ignored_for_brep_and_rejected_when_sole_content() {
+    let cylinder = include_str!("cylinder.step");
+    let with_camera = cylinder.replace(
+        "ENDSEC;\nEND-ISO-10303-21;",
+        "#800=COORDINATES_LIST('saved view camera coordinates',1,((0.,0.,0.)));\n#801=TESSELLATED_SHAPE_REPRESENTATION('',(#800),#3);\nENDSEC;\nEND-ISO-10303-21;",
+    );
+    let mesh = parse(with_camera.as_bytes()).unwrap();
+    assert_eq!(mesh.faces, 3);
+
+    // A file containing only a camera-coordinate TESSELLATED_SHAPE_REPRESENTATION has no body.
+    let only_camera = "ISO-10303-21;HEADER;FILE_SCHEMA(('TEST'));ENDSEC;DATA;
+#1=TESSELLATED_SHAPE_REPRESENTATION('',(#6),#3);
+#3=(GEOMETRIC_REPRESENTATION_CONTEXT(3) GLOBAL_UNIT_ASSIGNED_CONTEXT((#4,#5)) REPRESENTATION_CONTEXT('',''));
+#4=(LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT(.MILLI.,.METRE.));
+#5=(PLANE_ANGLE_UNIT() NAMED_UNIT(*) SI_UNIT($,.RADIAN.));
+#6=COORDINATES_LIST('saved view camera coordinates',1,((0.,0.,0.)));
+ENDSEC;END-ISO-10303-21;";
+    assert!(parse(only_camera.as_bytes()).is_err());
+}

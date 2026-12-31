@@ -207,8 +207,19 @@ impl Occurrence {
         );
         if let Some(fill) = self.fill {
             out.colours.resize(out.positions.len(), fill);
+            if !out.opacities.is_empty() || !part.opacities.is_empty() {
+                out.opacities.resize(out.positions.len(), 1.);
+            }
         } else {
             out.colours.extend_from_slice(&part.colours);
+            if !part.opacities.is_empty() {
+                if out.opacities.len() < offset as usize {
+                    out.opacities.resize(offset as usize, 1.);
+                }
+                out.opacities.extend_from_slice(&part.opacities);
+            } else if !out.opacities.is_empty() {
+                out.opacities.resize(out.positions.len(), 1.);
+            }
         }
         out.volume += part.volume;
         out.faces += part.faces;

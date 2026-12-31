@@ -117,6 +117,44 @@ test('offline inspection checks source ids, closed mass properties and repeated 
   assert.equal(tree.bodies[1].override, null);
   assert.equal(tree.triangles, (2 * tree.bodies[0].count) / 3);
   assert.throws(() => inspect(kernel, Buffer.from('bad')), /parse status/);
+
+  // Open tessellated surface without an instance table must pass surface audit.
+  const openSurface = `ISO-10303-21;HEADER;FILE_SCHEMA(('TEST'));ENDSEC;DATA;
+#1=TESSELLATED_SHAPE_REPRESENTATION('',(#2),#3);
+#2=TRIANGULATED_SURFACE_SET('',#6,4,$,(),((1,2,3)));
+#3=(GEOMETRIC_REPRESENTATION_CONTEXT(3) GLOBAL_UNIT_ASSIGNED_CONTEXT((#4,#5)) REPRESENTATION_CONTEXT('',''));
+#4=(LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT(.MILLI.,.METRE.));
+#5=(PLANE_ANGLE_UNIT() NAMED_UNIT(*) SI_UNIT($,.RADIAN.));
+#6=COORDINATES_LIST('',4,((1.,0.,0.),(0.,1.,0.),(0.,0.,1.),(0.,0.,0.)));
+ENDSEC;END-ISO-10303-21;`;
+  const open = inspect(kernel, Buffer.from(openSurface));
+  assert.equal(open.bodies.length, 1);
+  assert.equal(open.bodies[0].volume, null);
+  assert.equal(open.bodies[0].boundaryEdges, 3);
+  assert.equal(open.bodies[0].opposed, 0);
+  assert.equal(open.bodies[0].nonManifoldEdges, 0);
+  assert.equal(open.bodies[0].windingConflicts, 0);
+});
+
+test('transparent STEP styles transfer transparent Three.js materials through the worker', async () => {
+  const transparent = source.replace(
+    'ENDSEC;\nEND-ISO-10303-21;',
+    `#902=COLOUR_RGB('',1.,0.,0.);
+#903=SURFACE_STYLE_TRANSPARENT(0.5);
+#904=SURFACE_STYLE_RENDERING_WITH_PROPERTIES(.CONSTANT_SHADING.,#902,(#903));
+#905=SURFACE_SIDE_STYLE('',(#904));
+#906=SURFACE_STYLE_USAGE(.BOTH.,#905);
+#907=PRESENTATION_STYLE_ASSIGNMENT((#906));
+#908=STYLED_ITEM('',(#907),#2);
+ENDSEC;\nEND-ISO-10303-21;`,
+  );
+  const { result } = await run(transparent);
+  assert.equal(result.type, 'loaded', result.message);
+  const mats = result.packet.materials;
+  assert.equal(mats.length, 1);
+  assert.equal(mats[0].transparent, true);
+  assert.ok(Math.abs(mats[0].opacity - 0.5) < 1e-4);
+  assert.equal(mats[0].depthWrite, false);
 });
 
 test('edge audit distinguishes seams, boundaries, and conflicting uses', async () => {

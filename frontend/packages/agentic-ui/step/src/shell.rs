@@ -1,8 +1,9 @@
 //! Direct EDGE_CURVE boundaries used by explicit solid and surface models.
-use crate::{geometry::*, part21::*, patch, spline, trim::Budget, Error::*, Mesh, Result};
+use crate::{
+    geometry::*, part21::*, patch, spline, style::Appearance, trim::Budget, Error::*, Mesh, Result,
+};
 use std::collections::{BTreeMap, BTreeSet};
 use std::f64::consts::{PI, TAU};
-type Color = [f32; 3];
 struct Edge {
     a: Id,
     b: Id,
@@ -22,7 +23,11 @@ fn edge(f: &File, key: Id, scale: f64) -> Result<Edge> {
     let (p, q) = (f.vertex(a)?, f.vertex(b)?);
     let tol = 0.025 / scale;
     let points = match f.kind(k)? {
-        "B_SPLINE_CURVE_WITH_KNOTS" | "" => spline::sample(f, k, p, q, same, tol)?,
+        "B_SPLINE_CURVE_WITH_KNOTS"
+        | "QUASI_UNIFORM_CURVE"
+        | "UNIFORM_CURVE"
+        | "BEZIER_CURVE"
+        | "" => spline::sample(f, k, p, q, same, tol)?,
         "CIRCLE" | "ELLIPSE" => {
             let circle = f.kind(k)? == "CIRCLE";
             let c = f.args(k, f.kind(k)?, if circle { 3 } else { 4 })?;
@@ -79,7 +84,8 @@ struct Body<'a> {
     angle: f64,
     mesh: &'a mut Mesh,
     budget: Budget,
-    colors: BTreeMap<Id, Color>,
+    colors: BTreeMap<Id, Appearance>,
+    has_transparency: bool,
     faces: BTreeSet<Id>,
     shells: BTreeSet<Id>,
 }
@@ -88,7 +94,7 @@ impl Body<'_> {
         &mut self,
         k: Id,
         edges: &mut BTreeMap<Id, Edge>,
-        color: Color,
+        appearance: Appearance,
         rev: bool,
     ) -> Result<()> {
         if !self.faces.insert(k) {
@@ -98,7 +104,8 @@ impl Body<'_> {
         let surface = id(a[2])?;
         let sense = if flag(a[3])? != rev { 1. } else { -1. };
         let mut rings = vec![];
-        let mut outer = false;
+        let mut poles = vec![];
+        let mut outer_count = 0usize;
         let bounds = refs(a[1])?;
         if bounds.len() > 64 {
             return Err(Limit);
@@ -106,8 +113,21 @@ impl Body<'_> {
         let mut samples = Budget(16384);
         for key in bounds {
             let kind = self.f.kind(key)?;
+            if !matches!(kind, "FACE_OUTER_BOUND" | "FACE_BOUND") {
+                return Err(Unsupported);
+            }
             let b = self.f.args(key, kind, 3)?;
-            let links = refs(self.f.args(id(b[1])?, "EDGE_LOOP", 2)?[1])?;
+            let loop_id = id(b[1])?;
+            if self.f.kind(loop_id)? == "VERTEX_LOOP" {
+                let vl = self.f.args(loop_id, "VERTEX_LOOP", 2)?;
+                let apex = self.f.vertex(id(vl[1])?)?;
+                poles.push(apex);
+                if kind == "FACE_OUTER_BOUND" {
+                    outer_count += 1;
+                }
+                continue;
+            }
+            let links = refs(self.f.args(loop_id, "EDGE_LOOP", 2)?[1])?;
             let positive = flag(b[2])?;
             let mut ring = Vec::<(V, [Id; 2])>::new();
             let mut previous = 0;
@@ -160,16 +180,60 @@ impl Body<'_> {
             if !positive {
                 ring.reverse()
             }
-            match kind {
-                "FACE_OUTER_BOUND" if !outer => {
-                    outer = true;
-                    rings.insert(0, ring)
+            // Merge tangent-continuous adjacent edges into one logical trim
+            // chain so multi-segment arcs and intersection curves receive the
+            // same diagonal-flip and interior-subdivision protection as single
+            // edges without altering sharp-corner faces.
+            let n = ring.len();
+            if n >= 3 {
+                let mut parent = BTreeMap::<Id, Id>::new();
+                let find = |parent: &BTreeMap<Id, Id>, mut x: Id| {
+                    while let Some(&p) = parent.get(&x) {
+                        if p == x {
+                            break;
+                        }
+                        x = p;
+                    }
+                    x
+                };
+                for i in 0..n {
+                    let [e0, e1] = ring[i].1;
+                    if e0 == e1 || e0 == 0 || e1 == 0 {
+                        continue;
+                    }
+                    let a = ring[(i + n - 1) % n].0;
+                    let b = ring[i].0;
+                    let c = ring[(i + 1) % n].0;
+                    if let (Ok(d0), Ok(d1)) = ((b - a).unit(), (c - b).unit()) {
+                        if d0.dot(d1) > 0.98 {
+                            let r0 = find(&parent, e0);
+                            let r1 = find(&parent, e1);
+                            if r0 != r1 {
+                                parent.insert(r0.max(r1), r0.min(r1));
+                            }
+                        }
+                    }
                 }
-                "FACE_BOUND" => rings.push(ring),
-                _ => return Err(Unsupported),
+                if !parent.is_empty() {
+                    for (_, inc) in &mut ring {
+                        inc[0] = find(&parent, inc[0]);
+                        inc[1] = find(&parent, inc[1]);
+                    }
+                }
+            }
+            if kind == "FACE_OUTER_BOUND" {
+                outer_count += 1;
+                if outer_count == 1 {
+                    rings.insert(0, ring);
+                } else {
+                    rings.push(ring);
+                }
+            } else {
+                rings.push(ring);
             }
         }
-        if !outer || rings.len() > 64 {
+        let outer = outer_count == 1 && poles.is_empty();
+        if rings.is_empty() || rings.len() > 64 {
             return Err(Unsupported);
         }
         let mut boundary = std::collections::HashMap::new();
@@ -192,7 +256,12 @@ impl Body<'_> {
         let mut m = patch::mesh(
             self.f,
             surface,
-            rings,
+            patch::Bounds {
+                rings,
+                poles,
+                has_outer: outer,
+                outward: sense * (if rev { -1. } else { 1. }) > 0.,
+            },
             self.scale,
             &mut self.budget,
             self.angle,
@@ -204,11 +273,14 @@ impl Body<'_> {
         {
             return Err(Limit);
         }
-        let c = self.colors.get(&k).copied().unwrap_or(color);
+        let app = self.colors.get(&k).copied().unwrap_or(appearance);
         for v in &m.vertices {
             out.positions.push((v.p * self.scale).position()?);
             out.normals.push((v.normal * sense).array());
-            out.colours.push(c);
+            out.colours.push(app.rgb);
+            if self.has_transparency {
+                out.opacities.push(app.opacity);
+            }
         }
         repair_collinear(out, base, &mut m.triangles)?;
         let mut signed = 0.;
@@ -238,7 +310,7 @@ impl Body<'_> {
         out.faces += 1;
         Ok(())
     }
-    fn shell(&mut self, key: Id, open: bool, rev: bool, color: Color) -> Result<()> {
+    fn shell(&mut self, key: Id, open: bool, rev: bool, appearance: Appearance) -> Result<()> {
         if !self.shells.insert(key) {
             return Err(Incomplete);
         }
@@ -255,7 +327,7 @@ impl Body<'_> {
         for &face in &faces {
             let vertex = self.mesh.positions.len();
             let index = self.mesh.indices.len();
-            self.face(face, &mut edges, color, rev)?;
+            self.face(face, &mut edges, appearance, rev)?;
             self.mesh.record_face(face, vertex, index);
         }
         let mut reached = BTreeSet::new();
@@ -336,33 +408,29 @@ impl Body<'_> {
         Ok(())
     }
     fn part(&mut self, k: Id) -> Result<()> {
-        let color = self
-            .colors
-            .get(&k)
-            .copied()
-            .unwrap_or([0.078, 0.275, 0.491]);
+        let appearance = self.colors.get(&k).copied().unwrap_or_default();
         match self.f.kind(k)? {
             "MANIFOLD_SOLID_BREP" => self.shell(
                 id(self.f.args(k, "MANIFOLD_SOLID_BREP", 2)?[1])?,
                 false,
                 false,
-                color,
+                appearance,
             ),
             "BREP_WITH_VOIDS" => {
                 let a = self.f.args(k, "BREP_WITH_VOIDS", 3)?;
-                self.shell(id(a[1])?, false, false, color)?;
+                self.shell(id(a[1])?, false, false, appearance)?;
                 for inner in refs(a[2])? {
                     let b = self.f.args(inner, "ORIENTED_CLOSED_SHELL", 4)?;
                     if flag(b[3])? {
                         return Err(Unsupported);
                     }
-                    self.shell(id(b[2])?, false, true, color)?;
+                    self.shell(id(b[2])?, false, true, appearance)?;
                 }
                 Ok(())
             }
             "SHELL_BASED_SURFACE_MODEL" => {
                 for shell in refs(self.f.args(k, "SHELL_BASED_SURFACE_MODEL", 2)?[1])? {
-                    self.shell(shell, true, false, color)?
+                    self.shell(shell, true, false, appearance)?
                 }
                 Ok(())
             }
@@ -377,6 +445,8 @@ pub fn build(
     angle: f64,
     mesh: &mut Mesh,
 ) -> Result<BTreeMap<Id, [usize; 4]>> {
+    let colors = f.colours()?;
+    let has_transparency = colors.values().any(|a| a.opacity < 1.);
     let mut body = Body {
         adjacent: BTreeMap::new(),
         samples: Budget(1000000),
@@ -384,7 +454,8 @@ pub fn build(
         scale,
         angle,
         mesh,
-        colors: f.colours()?,
+        colors,
+        has_transparency,
         budget: Budget(160_000_000),
         faces: BTreeSet::new(),
         shells: BTreeSet::new(),
@@ -400,9 +471,104 @@ pub fn build(
         }
         ranges.insert(k, [v, n, i, m]);
     }
-    if body.faces.len() != f.ids("ADVANCED_FACE").count()
-        || body.shells.len() != f.ids("CLOSED_SHELL").count() + f.ids("OPEN_SHELL").count()
-        || ranges.len()
+    // Collect explicitly constructive/auxiliary/feature surface models, shells,
+    // and faces referenced only by CONSTRUCTIVE_GEOMETRY_REPRESENTATION or by
+    // non-PRODUCT_DEFINITION SDRs (such as PROPERTY_DEFINITION or SHAPE_ASPECT
+    // machining feature volumes) so they do not trigger false missing-body errors.
+    let mut aux_parts = BTreeSet::new();
+    let mut aux_shells = BTreeSet::new();
+    let mut aux_faces = BTreeSet::new();
+    let mut mark_aux_item = |item: Id| -> Result<()> {
+        let mark_shell =
+            |sh: Id, aux_shells: &mut BTreeSet<Id>, aux_faces: &mut BTreeSet<Id>| -> Result<()> {
+                if !body.shells.contains(&sh) && aux_shells.insert(sh) {
+                    let sh_kind = f.kind(sh)?;
+                    if matches!(sh_kind, "OPEN_SHELL" | "CLOSED_SHELL") {
+                        for face in refs(f.args(sh, sh_kind, 2)?[1])? {
+                            if !body.faces.contains(&face) {
+                                aux_faces.insert(face);
+                            }
+                        }
+                    }
+                }
+                Ok(())
+            };
+        match f.kind(item)? {
+            "MANIFOLD_SOLID_BREP" if !ranges.contains_key(&item) => {
+                aux_parts.insert(item);
+                let sh = id(f.args(item, "MANIFOLD_SOLID_BREP", 2)?[1])?;
+                mark_shell(sh, &mut aux_shells, &mut aux_faces)?;
+            }
+            "BREP_WITH_VOIDS" if !ranges.contains_key(&item) => {
+                aux_parts.insert(item);
+                let a = f.args(item, "BREP_WITH_VOIDS", 3)?;
+                mark_shell(id(a[1])?, &mut aux_shells, &mut aux_faces)?;
+                for inner in refs(a[2])? {
+                    let sh = id(f.args(inner, "ORIENTED_CLOSED_SHELL", 4)?[2])?;
+                    mark_shell(sh, &mut aux_shells, &mut aux_faces)?;
+                }
+            }
+            "SHELL_BASED_SURFACE_MODEL" if !ranges.contains_key(&item) => {
+                aux_parts.insert(item);
+                for sh in refs(f.args(item, "SHELL_BASED_SURFACE_MODEL", 2)?[1])? {
+                    mark_shell(sh, &mut aux_shells, &mut aux_faces)?;
+                }
+            }
+            "OPEN_SHELL" | "CLOSED_SHELL" => {
+                mark_shell(item, &mut aux_shells, &mut aux_faces)?;
+            }
+            "ADVANCED_FACE" if !body.faces.contains(&item) => {
+                aux_faces.insert(item);
+            }
+            _ => {}
+        }
+        Ok(())
+    };
+    for rep in f.ids("CONSTRUCTIVE_GEOMETRY_REPRESENTATION") {
+        for item in refs(f.args(rep, "CONSTRUCTIVE_GEOMETRY_REPRESENTATION", 3)?[1])? {
+            mark_aux_item(item)?;
+        }
+    }
+    let is_feature_aspect = |k: Id| -> Result<bool> {
+        let kind = f.kind(k)?;
+        if matches!(
+            kind,
+            "SHAPE_ASPECT" | "COMPOSITE_SHAPE_ASPECT" | "FEATURE_DEFINITION"
+        ) {
+            return Ok(true);
+        }
+        if kind.is_empty() {
+            let raw = f.raw(k)?;
+            return Ok(raw.contains("SHAPE_ASPECT(") || raw.contains("FEATURE_DEFINITION("));
+        }
+        Ok(false)
+    };
+    for sdr in f.ids("SHAPE_DEFINITION_REPRESENTATION") {
+        let a = f.args(sdr, "SHAPE_DEFINITION_REPRESENTATION", 2)?;
+        let def = id(a[0])?;
+        let def_kind = f.kind(def)?;
+        let is_aux_feature = is_feature_aspect(def)?
+            || (matches!(def_kind, "PRODUCT_DEFINITION_SHAPE" | "PROPERTY_DEFINITION")
+                && is_feature_aspect(id(f.args(def, def_kind, 3)?[2])?)?);
+        if is_aux_feature {
+            let rep = id(a[1])?;
+            let rk = f.kind(rep)?;
+            if matches!(
+                rk,
+                "SHAPE_REPRESENTATION"
+                    | "ADVANCED_BREP_SHAPE_REPRESENTATION"
+                    | "MANIFOLD_SURFACE_SHAPE_REPRESENTATION"
+            ) {
+                for item in refs(f.args(rep, rk, 3)?[1])? {
+                    mark_aux_item(item)?;
+                }
+            }
+        }
+    }
+    if body.faces.len() + aux_faces.len() != f.ids("ADVANCED_FACE").count()
+        || body.shells.len() + aux_shells.len()
+            != f.ids("CLOSED_SHELL").count() + f.ids("OPEN_SHELL").count()
+        || ranges.len() + aux_parts.len()
             != [
                 "MANIFOLD_SOLID_BREP",
                 "BREP_WITH_VOIDS",

@@ -65,51 +65,65 @@ fn bridge(
         if area(&h) > 0. {
             h.reverse()
         }
-        let i = (0..h.len())
-            .max_by(|&a, &b| h[a].u.total_cmp(&h[b].u))
-            .ok_or(Invalid)?;
-        h.rotate_left(i);
-        let a = h[0];
-        let mut options: Vec<_> = q
-            .iter()
-            .enumerate()
-            .map(|(i, &p)| (i, a.distance(p)))
-            .collect();
-        options.sort_by(|a, b| a.1.total_cmp(&b.1));
-        let mut at = None;
-        for (j, _) in options {
-            let b = q[j];
-            let c = q[(j + q.len() - 1) % q.len()];
-            let d = q[(j + 1) % q.len()];
-            let left = side(c, b, a) > 0.;
-            let right = side(b, d, a) > 0.;
-            if !(if side(c, b, d) > 0. {
-                left && right
-            } else {
-                left || right
-            }) {
-                continue;
+        let mut h_order: Vec<usize> = (0..h.len()).collect();
+        h_order.sort_by(|&a, &b| h[b].u.total_cmp(&h[a].u));
+        let mut chosen = None;
+        'hole_vertex: for hi in h_order {
+            budget.spend(q.len())?;
+            let a = h[hi];
+            let mut options: Vec<_> = q
+                .iter()
+                .enumerate()
+                .map(|(i, &p)| (i, a.distance(p)))
+                .collect();
+            options.sort_by(|a, b| a.1.total_cmp(&b.1));
+            let hp = h[(hi + h.len() - 1) % h.len()];
+            let hn = h[(hi + 1) % h.len()];
+            for (j, _) in options {
+                let b = q[j];
+                let c = q[(j + q.len() - 1) % q.len()];
+                let d = q[(j + 1) % q.len()];
+                let left = side(c, b, a) > 0.;
+                let right = side(b, d, a) > 0.;
+                if !(if side(c, b, d) > 0. {
+                    left && right
+                } else {
+                    left || right
+                }) {
+                    continue;
+                }
+                let h_left = side(hp, a, b) > 0.;
+                let h_right = side(a, hn, b) > 0.;
+                if !(if side(hp, a, hn) > 0. {
+                    h_left && h_right
+                } else {
+                    h_left || h_right
+                }) {
+                    continue;
+                }
+                let mid = Point {
+                    p: a.p,
+                    u: (a.u + b.u) * 0.5,
+                    v: (a.v + b.v) * 0.5,
+                };
+                budget.spend(q.len() + h.len() + holes.iter().map(Vec::len).sum::<usize>())?;
+                if !inside(mid, &q) || inside(mid, &h) || holes.iter().any(|r| inside(mid, r)) {
+                    continue;
+                }
+                if edges(&q)
+                    .chain(edges(&h))
+                    .chain(holes.iter().flat_map(|r| edges(r)))
+                    .any(|(c, d)| crosses(a, b, c, d))
+                {
+                    continue;
+                }
+                chosen = Some((hi, j));
+                break 'hole_vertex;
             }
-            let mid = Point {
-                p: a.p,
-                u: (a.u + b.u) * 0.5,
-                v: (a.v + b.v) * 0.5,
-            };
-            budget.spend(q.len() + h.len() + holes.iter().map(Vec::len).sum::<usize>())?;
-            if !inside(mid, &q) || inside(mid, &h) || holes.iter().any(|r| inside(mid, r)) {
-                continue;
-            }
-            if edges(&q)
-                .chain(edges(&h))
-                .chain(holes.iter().flat_map(|r| edges(r)))
-                .any(|(c, d)| crosses(a, b, c, d))
-            {
-                continue;
-            }
-            at = Some(j);
-            break;
         }
-        let j = at.ok_or(Invalid)?;
+        let (hi, j) = chosen.ok_or(Invalid)?;
+        h.rotate_left(hi);
+        let a = h[0];
         h.push(a);
         h.push(q[j]);
         q.splice(j + 1..j + 1, h);
@@ -204,11 +218,14 @@ pub fn patch(surface: &Surface, rings: Vec<Vec<V>>, budget: &mut Budget) -> Resu
             };
             q.push(Point { p, u, v });
         }
-        if q.len() < 3 || area(&q).abs() < 1e-12 {
+        if q.len() < 3 {
             return Err(Invalid);
         }
         if !plane && (q[0].u - q.last().unwrap().u).abs() >= PI {
             return Err(Unsupported);
+        }
+        if area(&q).abs() < 1e-12 {
+            return Err(Invalid);
         }
         budget.spend(q.len() * q.len())?;
         for (a, b) in edges(&q) {

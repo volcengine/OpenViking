@@ -26,6 +26,7 @@ const lib = await createRslib({
           entry: {
             upload: viewer + '/model-upload.ts',
             presentation: viewer + '/model-presentation.ts',
+            adapter: './src/components/file-viewer/adapters/model-3d/sniff.ts',
           },
         },
       },
@@ -41,6 +42,7 @@ await lib.build();
 const { warmModelForDisplay } = await import('../target/test-viewer/upload.js');
 const { upgradeModelMaterials } =
   await import('../target/test-viewer/presentation.js');
+const { sniff3D } = await import('../target/test-viewer/adapter.js');
 
 function setup() {
   const object = new Group();
@@ -145,4 +147,40 @@ test('abort while compiling and render failure leave no probes behind', async ()
     assert.equal(object.visible, true);
     assert.deepEqual(scene.children, [object]);
   }
+});
+
+test('sniff3D detects STEP headers across UTF-8 BOM, UTF-16 LE/BE BOM, and leading comments', () => {
+  const header = 'ISO-10303-21;\nHEADER;\nENDSEC;\n';
+  const utf8Bom = Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(header, 'utf8')]);
+  const utf16Le = Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(header, 'utf16le')]);
+  const leBody = Buffer.from(header, 'utf16le');
+  const beBody = Buffer.alloc(leBody.length);
+  for (let i = 0; i < leBody.length; i += 2) {
+    beBody[i] = leBody[i + 1];
+    beBody[i + 1] = leBody[i];
+  }
+  const utf16Be = Buffer.concat([Buffer.from([0xfe, 0xff]), beBody]);
+  const commented = Buffer.from(`/* notice */\n  ${header}`, 'utf8');
+  for (const sample of [utf8Bom, utf16Le, utf16Be, commented]) {
+    assert.equal(sniff3D(new Uint8Array(sample), { fileName: 'part.stp' }), 'step');
+  }
+
+  // Linear-time comment scanning must not catastrophically backtrack on repeated comments.
+  const pathological = Buffer.from(`${'/**/'.repeat(80)}X`, 'utf8');
+  const start = performance.now();
+  assert.equal(sniff3D(new Uint8Array(pathological), { fileName: 'unknown.bin' }), null);
+  assert.ok(performance.now() - start < 50);
+});
+
+test('upgradeModelMaterials preserves depthWrite=false for transparent STEP materials', () => {
+  const { object } = setup();
+  const transparentMat = new MeshStandardMaterial({
+    transparent: true,
+    opacity: 0.45,
+    depthWrite: false,
+  });
+  object.add(new Mesh(new BoxGeometry(), transparentMat));
+  upgradeModelMaterials(object, true, true);
+  assert.equal(object.children[0].material.transparent, true);
+  assert.equal(object.children[0].material.depthWrite, false);
 });

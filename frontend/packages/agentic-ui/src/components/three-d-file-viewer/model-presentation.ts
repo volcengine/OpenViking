@@ -76,6 +76,7 @@ const cloneAsPhysical = (material: Material) => {
   ) {
     return new MeshPhysicalMaterial({
       name: material.name,
+      depthWrite: material.depthWrite,
       opacity: material.opacity,
       side: material.side,
       transparent: material.transparent,
@@ -87,6 +88,7 @@ const cloneAsPhysical = (material: Material) => {
   const parameters: MeshPhysicalMaterialParameters = {
     name: source.name,
     color: source.color,
+    depthWrite: source.depthWrite,
     map: source.map,
     alphaMap: source.alphaMap,
     aoMap: source.aoMap,

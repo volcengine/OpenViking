@@ -66,6 +66,17 @@ pub extern "C" fn step_colours() -> *const [f32; 3] {
 }
 
 #[no_mangle]
+pub extern "C" fn step_opacities() -> *const f32 {
+    STATE.with_borrow(|s| {
+        if s.mesh.opacities.is_empty() {
+            std::ptr::null()
+        } else {
+            s.mesh.opacities.as_ptr()
+        }
+    })
+}
+
+#[no_mangle]
 pub extern "C" fn step_vertices() -> usize {
     STATE.with_borrow(|s| s.mesh.positions.len())
 }
