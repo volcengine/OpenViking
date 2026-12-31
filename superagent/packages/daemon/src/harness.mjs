@@ -4,7 +4,7 @@
 import { normalizeEvent, deterministicFilter } from './event.mjs';
 import { commandCandidate, parseCommand } from './commands.mjs';
 import { GroupBurstRouter } from './group-burst.mjs';
-import { BOT_SENDERS, ContextPadding, formatInboundLine, groupExternal, resolveReplyTarget, eventDeliveryItem, scopeContext, senderLabel } from './runtime-input.mjs';
+import { BOT_SENDERS, ContextPadding, formatInboundLine, groupExternal, resolveReplyTarget, eventDeliveryItem, ownerFollowup, scopeContext, senderLabel } from './runtime-input.mjs';
 import { opaqueRef, safeError } from './logger.mjs';
 import { parseProtocolLine } from './connectors/protocol.mjs';
 import { isGated } from './listen.mjs';
@@ -77,6 +77,7 @@ export class Harness {
     onInboundChat = null,
     afterEvent = null,
     isOwner = () => false,
+    ownerId = () => null,
     mentionTarget = () => null,
     isStopping = () => false,
     inbox = null,
@@ -99,6 +100,7 @@ export class Harness {
     this.onInboundChat = onInboundChat;
     this.afterEvent = afterEvent;
     this.isOwner = isOwner;
+    this.ownerId = ownerId;
     this.mentionTarget = mentionTarget;
     this.isStopping = isStopping;
     // The inbox scheduler's waiting inputs (inbox.mjs); null under legacy.
@@ -325,6 +327,14 @@ export class Harness {
     return { owner: this.isOwner(event), mention: this.mentionTarget(event), replyTo: resolveReplyTarget(this.store, event) };
   }
 
+  // Unlike prior history this belongs to one @, even in a batch. Rebuild it
+  // on redelivery so a retry also sees what the owner has said since.
+  ownerReview(row, mention) {
+    if (row.chatType !== 'group' || !row.mentions?.length
+      || !this.listen?.file?.ownerFollowupReview(row.chatId)) return null;
+    return ownerFollowup(this.store, row, this.ownerId(row.connectorInstance), mention);
+  }
+
   // Prepares an accepted line and routes it to the runtime. Runs on the
   // ingress queue.
   async deliver(event, inbound, { owner, mention, replyTo }, { context = true, batch } = {}) {
@@ -345,7 +355,9 @@ export class Harness {
     if (event.chatType === 'group' && event.external == null) {
       event = { ...event, external: groupExternal(this.store.db, inbound.seq) };
     }
+    const review = this.ownerReview(inbound, mention);
     const line = formatInboundLine(event, null, {
+      ownerMention: Boolean(review),
       ...(idleHint ?? {}),
       owner,
       mention,
@@ -361,7 +373,7 @@ export class Harness {
       isOwner: (message) => this.isOwner(message), canList: this.canListMessages(event), config: this.config,
     }) : '';
     this.route(eventDeliveryItem(event, inbound.seq, {
-      text: [line, hint, block].filter(Boolean).join('\n'),
+      text: [line, hint, block, review?.text].filter(Boolean).join('\n'),
       ...memory,
     }),
       inputMeta(event, { owner, mention }));
@@ -465,15 +477,16 @@ export class Harness {
   redelivery(row, { seq = null, undecided = true } = {}) {
     const owner = this.isOwner(row);
     const mention = this.mentionTarget(row);
+    const review = this.ownerReview(row, mention);
+    const line = formatInboundLine(row, null, {
+      owner,
+      ownerMention: Boolean(review),
+      mention,
+      replyTo: row.messageType === 'card_action' ? { kind: 'me' } : resolveReplyTarget(this.store, row),
+      undecided,
+    });
     return {
-      item: eventDeliveryItem(row, seq, {
-        text: formatInboundLine(row, null, {
-          owner,
-          mention,
-          replyTo: row.messageType === 'card_action' ? { kind: 'me' } : resolveReplyTarget(this.store, row),
-          undecided,
-        }),
-      }),
+      item: eventDeliveryItem(row, seq, { text: [line, review?.text].filter(Boolean).join('\n') }),
       meta: { ...inputMeta(row, { owner, mention }), undecided },
     };
   }
