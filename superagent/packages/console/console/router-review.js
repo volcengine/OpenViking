@@ -45,9 +45,9 @@ function icon(name, cls = 'conv-ico') {
   return svg;
 }
 
-function vikaMarkSvg() {
+function agentMarkSvg() {
   const svg = document.createElementNS(SVG_NS, 'svg');
-  svg.setAttribute('class', 'conv-vika-mark');
+  svg.setAttribute('class', 'conv-agent-mark');
   svg.setAttribute('viewBox', '0 0 100 100');
   svg.setAttribute('aria-hidden', 'true');
   svg.innerHTML = '<path d="M19 84H31L70 16.45H65.5ZM37 84 76 16.45V84Z"/>';
@@ -270,7 +270,7 @@ function buildCaseMilestones(result) {
 export function routerReviewView({
   h, instance, sourceId, errorText, alive, createSelect,
   reviewLookup,
-  initialScope, initialChannel = '', initialMessage, onScopeChange, channelLabel,
+  initialScope, initialChannel = '', initialMessage, onScopeChange, channelLabel, agentName,
   taskLink,
   buildTrace = null,
   shortTool = toolCallLabel,
@@ -858,7 +858,7 @@ export function routerReviewView({
             coverage: drawerCaseBefore.coverage,
           },
         };
-        downloadJson(h, workspace, `vika-router-${seq}-input.json`, payload);
+        downloadJson(h, workspace, `router-${seq}-input.json`, payload);
       },
     }, t("导出输入 JSON")) : null;
 
@@ -1286,7 +1286,7 @@ export function routerReviewView({
 
     const cards = stream.length ? stream.map(({ record, isAnchor }) => {
       const botRec = record.source === 'outbox';
-      const who = botRec ? t("Vika")
+      const who = botRec ? agentName(drawerCaseBefore?.scope?.connector ?? scope?.connector)
         : (isAnchor && bySeq.get(seq)?.sender) || record.sender || record.senderId || record.senderType || t("发言者未知");
       return h('div', { class: `conv-ctx-card${isAnchor ? ' is-anchor' : ''}${botRec ? ' is-bot' : ''}` },
         h('div', { class: 'conv-ctx-card-head' },
@@ -1474,7 +1474,7 @@ export function routerReviewView({
       },
       h('div', { class: 'conv-silent-left' },
         h('span', { class: 'conv-silent-dot', 'aria-hidden': 'true' }),
-        h('strong', {}, t("Vika 保持沉默")),
+        h('strong', {}, t("{0} 保持沉默", agentName(scope?.connector))),
         h('span', { class: 'conv-silent-sep' }, '·'),
         h('span', {}, summary.count > 1 ? t("未回复本组 {0} 条消息", summary.count) : t("未回复"))),
       h('div', { class: 'conv-agent-actions' },
@@ -1522,9 +1522,9 @@ export function routerReviewView({
     const clockText = formatClock(item.at);
     const workers = linked?.workers ?? [];
 
-    const avatar = h('div', { class: 'conv-msg-avatar agent', 'aria-hidden': 'true' }, vikaMarkSvg());
+    const avatar = h('div', { class: 'conv-msg-avatar agent', 'aria-hidden': 'true' }, agentMarkSvg());
     const meta = h('div', { class: 'conv-msg-meta' },
-      h('strong', {}, t("Vika")),
+      h('strong', {}, agentName(scope?.connector)),
       h('span', { class: 'conv-role-tag agent' }, 'Agent'),
       h('time', { class: 'conv-msg-time num' }, clockText),
       item.status === 'UNCERTAIN'

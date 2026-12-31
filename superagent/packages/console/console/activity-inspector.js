@@ -211,7 +211,7 @@ function downloadRouterInput(result, sourceId) {
   };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
-  a.download = `vika-router-${result.anchor.seq}-input.json`;
+  a.download = `router-${result.anchor.seq}-input.json`;
   const url = URL.createObjectURL(blob);
   try {
     a.href = url;
@@ -265,7 +265,7 @@ function roundExecSummary(round, duration) {
 
 export function createActivityInspector({
   h, api, getInstanceId, getSourceId, errorText, duration, tokens, runtimeLabel,
-  channelLabel, buildTrace, shortTool, deliveryText, deliverySummary,
+  channelLabel, agentName, buildTrace, shortTool, deliveryText, deliverySummary,
   decisionMeta, openRawDrawer, closeRawDrawer,
 }) {
   const reviewCaseCache = new Map();
@@ -635,7 +635,7 @@ export function createActivityInspector({
           stream.length ? stream.map(({ record, isAnchor }) => {
             const isBot = record.source === 'outbox';
             const isHeld = record.listen === 'held';
-            const who = isBot ? t("Vika 外发")
+            const who = isBot ? agentName(caseBefore.scope?.connector)
               : (isAnchor && currentRound.sender) || record.sender || record.senderId || record.senderType || t("发言者未知");
             const ts = clockTime(record.knownAt || record.at);
             return h('div', {
@@ -715,7 +715,7 @@ export function createActivityInspector({
             h('div', { class: 'act-worker-hint-text' }, item.text),
             h('span', { class: 'muted num', style: 'font-size:var(--type-meta); flex:none;' }, clockTime(item.at)))),
           ...taskLookups.map((item) => h('details', { class: 'act-prompt-block' },
-            h('summary', {}, h('span', {}, `${item.tool} · ${t("活动 #")}${item.id}`), h('span', { class: 'act-expand-hint' }, t("展开 / 收起"))),
+            h('summary', {}, h('span', {}, `${item.tool} · ${t("活动 #")}${item.id}`)),
             h('div', { class: 'act-prompt-content' }, renderHighlightedJson(h, item.output.text)))))
           : h('p', { class: 'act-ev-note' }, t("决策时没有其他进行中的关联 Worker 任务。"))));
 
@@ -751,28 +751,27 @@ export function createActivityInspector({
                 ...sections.map((sec, idx) => lazyDetails(h, {
                   class: 'act-prompt-block', 'data-kind': sec.kind, open: idx === 0 && !isMemorySection(sec),
                 }, h('summary', {},
-                  h('span', {}, SECTION_LABELS[sec.kind] || sec.kind),
-                  h('span', { class: 'act-expand-hint' }, t("展开 / 收起"))),
+                  h('span', {}, SECTION_LABELS[sec.kind] || sec.kind)),
                 () => {
                   const body = visibleBody(sec);
                   return h('div', { class: 'act-prompt-content' },
                     body ? readableText(h, body) : h('pre', {}, sec.metadata || ''));
                 })),
                 lazyDetails(h, { class: 'act-prompt-block' },
-                  h('summary', {}, h('span', {}, t("原始输入")), h('span', { class: 'act-expand-hint' }, t("展开 / 收起"))),
+                  h('summary', {}, h('span', {}, t("原始输入"))),
                   () => h('div', { class: 'act-prompt-content' }, h('pre', {}, record.input.text))),
               ] : [
                 record.summary?.text ? h('p', { class: 'act-ev-note' }, record.summary.text) : null,
                 record.input?.text ? lazyDetails(h, { class: 'act-prompt-block' },
-                  h('summary', {}, h('span', {}, t("记录的输入")), h('span', { class: 'act-expand-hint' }, t("展开 / 收起"))),
+                  h('summary', {}, h('span', {}, t("记录的输入"))),
                   () => h('div', { class: 'act-prompt-content' }, renderHighlightedJson(h, record.input.text))) : null,
                 record.output?.text ? h('details', { class: 'act-prompt-block', open: true },
-                  h('summary', {}, h('span', {}, t("记录的工具返回")), h('span', { class: 'act-expand-hint' }, t("展开 / 收起"))),
+                  h('summary', {}, h('span', {}, t("记录的工具返回"))),
                   h('div', { class: 'act-prompt-content' }, renderHighlightedJson(h, record.output.text))) : null,
               ]));
         }) : h('p', { class: 'act-ev-note', style: 'margin-top:8px;' }, t("未找到决策前的 Router 输入片段。")),
         memoryRows.length ? h('details', { class: 'act-prompt-block', style: 'margin-top:10px;' },
-          h('summary', {}, h('span', {}, `${t("关联记忆记录")} (${memoryRows.length})`), h('span', { class: 'act-expand-hint' }, t("展开 / 收起"))),
+          h('summary', {}, h('span', {}, `${t("关联记忆记录")} (${memoryRows.length})`)),
           h('div', { class: 'act-prompt-content' },
             memoryRows.map((m) => h('div', { style: 'margin-bottom:8px;' },
               h('div', { class: 'muted num', style: 'font-size:var(--type-meta);' }, `${t("活动 #")}${m.id} · ${instant(m.at)}`),
@@ -794,8 +793,7 @@ export function createActivityInspector({
                 target.routingNote?.text ? h('p', { class: 'act-ev-note' }, t("{0}：{1}", t("路由备注"), target.routingNote.text)) : null,
                 target.inputs?.length ? h('details', { class: 'act-prompt-block' },
                   h('summary', {},
-                    h('span', {}, `${t("该轮的任务输入记录")} (${target.inputs.length})`),
-                    h('span', { class: 'act-expand-hint' }, t("展开 / 收起"))),
+                    h('span', {}, `${t("该轮的任务输入记录")} (${target.inputs.length})`)),
                   h('div', { class: 'act-prompt-content' },
                     target.inputs.map((inp) => h('div', { style: 'margin-bottom:8px;' },
                       h('div', { class: 'muted num', style: 'font-size:var(--type-meta);' },
@@ -806,16 +804,14 @@ export function createActivityInspector({
                       inp.content?.text ? h('pre', { style: 'margin-top:4px;' }, inp.content.text) : null)))) : null,
                 target.reports?.length ? target.reports.map((rep) => h('details', { class: 'act-prompt-block' },
                   h('summary', {},
-                    h('span', {}, `${REPORT_STATES[rep.state] || rep.state} · ${clockTime(rep.at)}`),
-                    h('span', { class: 'act-expand-hint' }, t("展开 / 收起"))),
+                    h('span', {}, `${REPORT_STATES[rep.state] || rep.state} · ${clockTime(rep.at)}`)),
                   h('div', { class: 'act-prompt-content' },
                     rep.summary?.text ? h('p', {}, rep.summary.text) : null,
                     rep.draft?.text ? h('pre', {}, rep.draft.text) : null,
                     rep.question?.text ? h('p', {}, rep.question.text) : null))) : h('p', { class: 'act-ev-note' }, t("没有观测到该轮报告。"))))),
             result.workerExcerpt ? h('details', { class: 'act-prompt-block' },
               h('summary', {},
-                h('span', {}, t("原生 Worker 会话片段")),
-                h('span', { class: 'act-expand-hint' }, t("展开 / 收起"))),
+                h('span', {}, t("原生 Worker 会话片段"))),
               h('div', { class: 'act-prompt-content' },
                 (result.workerExcerpt.entries ?? []).map((entry) => h('div', { style: 'margin-bottom:8px;' },
                   h('span', { class: 'chip', style: 'margin-bottom:4px;' }, entry.role),

@@ -21,6 +21,7 @@ import { CONVERSATION_POLL_MS, createConversationAutoRefresh } from './conversat
 import { TASKS_POLL_MS, createTasksAutoRefresh } from './tasks-refresh.js';
 import { renderSessionTranscript } from './session-transcript.js';
 import { storage } from './storage.js';
+import { checkMark, chevronIcon, closeOpenSelects, createSelect } from './select.js';
 import { localized, language, setLanguage, t } from './i18n.js';
 import { AVATAR_DECODE_WAIT_MS, AVATAR_WAIT_MS, createAvatarCache, waitBriefly } from './avatar-cache.js';
 
@@ -220,6 +221,23 @@ function reviewChannelLabel(source, connector) {
   return (CHANNEL_LABELS[source] ?? source) + ' · ' + sourceLabel(connector);
 }
 
+// The name people see on the bot: its nickname on that platform, otherwise the instance's own name.
+function agentName(connector) {
+  const instance = state.instances.find((item) => item.id === state.instance);
+  const id = connector || instance?.channel;
+  const nickname = channelType(id) === 'lark' ? larkCache.getProfile(larkCacheKey())?.bot?.name
+    : instance?.identities?.find((item) => item.id === id)?.nickname;
+  return nickname || instance?.displayName || state.instance;
+}
+
+// Conversations name the bot, so give its profile a moment to load. The instance name stands in if it is late.
+async function loadAgentName() {
+  const cacheKey = larkCacheKey();
+  const connectors = state.instances.find((item) => item.id === state.instance)?.connectors;
+  if (!sourceAllows('channels') || larkCache.getProfile(cacheKey) || connectors && !connectors.some((id) => channelType(id) === 'lark')) return;
+  await waitBriefly(api().lark().then((profile) => { larkCache.setProfile(cacheKey, profile); }));
+}
+
 function runtimeIcon(runtime) {
   const brand = RUNTIME_BRANDS.get(runtime);
   if (!brand) return null;
@@ -327,7 +345,7 @@ function errorText(error) {
     remote_ssh_platform: t("看板的自动 SSH 隧道目前支持 macOS 和 Linux。"),
     remote_console_unreachable: t("SSH 隧道已建立，远端管理台 API 未响应。请检查远端管理台端口。"),
     remote_console_auth: t("远端管理台需要有效的 API key，请检查本机来源配置。"),
-    remote_console_invalid: t("远端端口没有返回可识别的 Vika 管理台 API 响应。"),
+    remote_console_invalid: t("远端端口没有返回可识别的管理台 API 响应。"),
     remote_response_too_large: t("远端返回的数据超过单次读取上限。"),
     remote_review_unavailable: t("远端管理台暂不支持查看 IM 会话，仍可查看运行轨迹。"),
     remote_activity_only: t("这台远端的管理台只提供实时活动接口。"),
@@ -1993,7 +2011,6 @@ function requestSection(task) {
         : h('div', { class: 'task-request-item' }, renderTaskInputContent(task.request, task.title))),
     asked.length > shown.length ? h('details', { class: 'task-all-requests' },
       h('summary', {},
-        h('span', { class: 'task-disclosure-caret', 'aria-hidden': 'true' }, '▸'),
         h('span', {}, t("全部请求（{0} 条）", asked.length))),
       h('div', { class: 'task-all-requests-list' },
         asked.map((input) => renderInputRow(input, { showRound: task.rounds.length > 1, showTime: true })))) : null);
@@ -3643,7 +3660,6 @@ function turnView(turn, openKeys, { focus = false, defaultOpen = false } = {}) {
     ? h('span', { class: 'brand-ico channel', 'aria-hidden': 'true' }, h('img', { src: `/brand/${chat.source}.svg`, alt: '' })) : null;
   const runtimeMeta = [runtimeLabel(meta.runtime), meta.model, meta.effort].filter((v) => v && v !== '—').join(' · ');
   const summary = h('summary', { class: 'trace-turn-head' },
-    h('span', { class: 'trace-turn-caret', 'aria-hidden': 'true' }, '▸'),
     h('span', { class: 'trace-debug-id num', title: t("回合首条活动 ID") }, '#' + turn.firstId),
     h('span', { class: 'when num' }, time(turn.at)),
     channelIco,
@@ -4048,7 +4064,7 @@ function openReviewCase(kind, value, round) {
   }
   location.hash = href;
 }
-const renderReviewPage = createReviewCasePage({ h, errorText, select: openReviewCase, channelLabel: reviewChannelLabel });
+const renderReviewPage = createReviewCasePage({ h, errorText, select: openReviewCase, channelLabel: reviewChannelLabel, agentName });
 const taskHistoryDrawer = createTaskHistoryDrawer({
   h,
   api,
@@ -4059,6 +4075,7 @@ const taskHistoryDrawer = createTaskHistoryDrawer({
   reviewSelectionHref,
   renderReviewPage,
   historyView,
+  agentName,
   ruleLabels,
   datePicker,
   openRawDrawer: openDrawer,
@@ -4077,6 +4094,7 @@ const activityInspector = createActivityInspector({
   tokens,
   runtimeLabel,
   channelLabel: reviewChannelLabel,
+  agentName,
   buildTrace,
   shortTool,
   deliveryText: DELIVERY_TEXT,
@@ -4152,7 +4170,7 @@ async function renderTaskHistory(seq) {
   if (!alive()) return;
   const actions=h('div',{class:'th-page-actions'},back);
   const view=historyView({
-    h,initial,range,time,query,names:ruleLabels(),client,isCurrent:alive,reviewSelectionHref,actions,
+    h,initial,range,time,query,names:ruleLabels(),client,isCurrent:alive,reviewSelectionHref,actions,agentName,
     renderEvidence:(input,options)=>renderReviewPage({
       instance,identity:{kind:'seq',value:input},...options,
       initialResult:result?.anchor?.seq===input && (!options.identity || options.identity.value===value) ? result : null,
@@ -4192,7 +4210,7 @@ async function renderRouterReview(seq) {
     h, instance, sourceId: sourceState.id || 'local', errorText, alive, createSelect,
     taskLink:item=>item && (fromTask(item) || journeyHref(item.seq,item.knownAt)),
     reviewLookup:()=>reviewLookup(h,openReviewCase),
-    ...selection,channelLabel:reviewChannelLabel,
+    ...selection,channelLabel:reviewChannelLabel,agentName,
     onScopeChange:(scope,channel,message)=>writeReviewSelection(scope,channel,message,fromTask(message)),
     buildTrace,
     shortTool,
@@ -4412,6 +4430,11 @@ async function render() {
       if (seq !== state.seq) return;
       rememberChannels(channels?.connectors);
     }
+    // These two name the bot on the page itself. The others only do so in a drawer opened later.
+    if (['router-review', 'task-history'].includes(state.page)) {
+      await loadAgentName();
+      if (seq !== state.seq) return;
+    } else if (['activity', 'quality', 'tasks'].includes(state.page)) void loadAgentName();
     await renderer(seq);
     if (oldTab && seq === state.seq && document.activeElement === document.body) {
       const current = main.querySelector('.instance-settings-tabs [aria-current="page"]');
@@ -4485,14 +4508,6 @@ function startStatusRefresh() {
 const pickerMenu = document.getElementById('instance-menu');
 const pickerOptions = () => [...pickerMenu.children];
 const SVG = 'http://www.w3.org/2000/svg';
-function checkMark() {
-  const el = document.createElementNS(SVG, 'svg');
-  el.setAttribute('viewBox', '0 0 24 24');
-  el.setAttribute('aria-hidden', 'true');
-  el.append(document.createElementNS(SVG, 'path'));
-  el.firstChild.setAttribute('d', 'm5 12.5 4.5 4.5L19 7.5');
-  return el;
-}
 function svgIcon(paths, cls = '') {
   const el = document.createElementNS(SVG, 'svg');
   if (cls) el.setAttribute('class', cls);
@@ -4533,146 +4548,6 @@ const ICON_SILENT = '<circle cx="12" cy="12" r="8.5"/><path d="m6.5 6.5 11 11"/>
 const ICON_MERGE = '<path d="M6 5v6a4 4 0 0 0 4 4h8"/><path d="m14 11 4 4-4 4"/>';
 const ICON_SEND = '<path d="M21 3 10 14"/><path d="m21 3-7 18-4-7-7-4 18-7Z"/>';
 const ICON_X = '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>';
-
-function chevronIcon() {
-  const el = document.createElementNS(SVG, 'svg');
-  el.setAttribute('class', 'select-caret');
-  el.setAttribute('viewBox', '0 0 24 24');
-  el.setAttribute('aria-hidden', 'true');
-  el.append(document.createElementNS(SVG, 'path'));
-  el.firstChild.setAttribute('d', 'm7 10 5 5 5-5');
-  return el;
-}
-
-let selectSeq = 0;
-function createSelect({ label, options, value = options[0]?.[0] ?? '', onChange, className = '', iconFor, placeholder }) {
-  const id = `ui-select-${++selectSeq}`;
-  let current = value;
-  const caption = h('span', { class: 'select-value' });
-  const trigger = h('button', {
-    type: 'button', class: 'select-trigger', 'aria-haspopup': 'listbox',
-    'aria-expanded': 'false', 'aria-controls': `${id}-menu`, 'aria-label': label,
-  }, caption, chevronIcon());
-  const menu = h('ul', {
-    class: 'select-menu', id: `${id}-menu`, role: 'listbox', 'aria-label': label, tabindex: '-1', hidden: true,
-  });
-  const el = h('div', { class: `ui-select ${className}`.trim() }, trigger, menu);
-  let items = [];
-
-  const activeIndex = () => items.findIndex((item) => item.classList.contains('active'));
-  const isDisabled = (index) => Boolean(options[index]?.[2]?.disabled);
-  function setActive(index, step = 1) {
-    if (!items.length) return;
-    let at = ((index % items.length) + items.length) % items.length;
-    for (let tried = 0; tried < items.length && isDisabled(at); tried += 1) {
-      at = ((at + step) % items.length + items.length) % items.length;
-    }
-    if (isDisabled(at)) return;
-    items.forEach((item, i) => item.classList.toggle('active', i === at));
-    menu.setAttribute('aria-activedescendant', items[at].id);
-    items[at].scrollIntoView({ block: 'nearest' });
-  }
-  const selected = () => options.find(([v]) => v === current);
-  const selectedLabel = () => selected()?.[1] ?? placeholder ?? options[0]?.[1] ?? '';
-  function sync() {
-    const match = selected() ?? (placeholder === undefined ? options[0] : null);
-    const text = selectedLabel();
-    caption.replaceChildren(...[match && iconFor?.(match[0]), document.createTextNode(text)].filter(Boolean));
-    caption.title = text;
-    items.forEach((item, i) => item.setAttribute('aria-selected', String(options[i][0] === current)));
-  }
-  function open() {
-    if (!menu.hidden || trigger.disabled || !items.length) return;
-    closeOpenSelects(el);
-    menu.hidden = false;
-    trigger.setAttribute('aria-expanded', 'true');
-    setActive(Math.max(0, options.findIndex(([v]) => v === current)));
-    menu.focus();
-  }
-  function close({ focus = false } = {}) {
-    if (menu.hidden) return;
-    menu.hidden = true;
-    trigger.setAttribute('aria-expanded', 'false');
-    if (focus) trigger.focus();
-  }
-  function choose(next) {
-    const changed = next !== current;
-    current = next;
-    sync();
-    close({ focus: true });
-    if (changed) onChange?.(current);
-  }
-  function setValue(next) {
-    current = next;
-    sync();
-  }
-
-  function setOptions(next, nextValue = current) {
-    const active = options[activeIndex()]?.[0];
-    options = next;
-    current = nextValue;
-    items = options.map(([optValue, text, meta], index) => {
-      const disabled = Boolean(meta?.disabled);
-      const hint = meta?.hint || '';
-      return h('li', {
-        class: `select-option ${disabled ? 'disabled' : ''}`.trim(),
-        role: 'option',
-        id: `${id}-opt-${index}`,
-        title: hint ? `${text} · ${hint}` : text,
-        ...(disabled ? { 'aria-disabled': 'true' } : {}),
-        onclick: () => { if (!disabled) choose(optValue); },
-        onpointermove: () => { if (!disabled && activeIndex() !== index) setActive(index); },
-      },
-      h('div', { class: 'select-option-body' },
-        h('b', {}, iconFor?.(optValue), text),
-        hint ? h('small', { class: 'select-option-hint' }, hint) : null),
-      checkMark());
-    });
-    menu.replaceChildren(...items);
-    sync();
-    if (menu.hidden) return;
-    if (items.length) setActive(Math.max(0, options.findIndex(([v, , meta]) => v === (active ?? current) && !meta?.disabled)));
-    else close({ focus: true });
-  }
-  function setDisabled(value) {
-    if (value) close({ focus: true });
-    trigger.disabled = value;
-  }
-
-  el._closeSelect = close;
-  setOptions(options);
-  trigger.addEventListener('click', () => (menu.hidden ? open() : close()));
-  trigger.addEventListener('keydown', (event) => {
-    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
-    event.preventDefault();
-    open();
-  });
-  menu.addEventListener('keydown', (event) => {
-    const keys = {
-      ArrowDown: () => setActive(activeIndex() + 1, 1),
-      ArrowUp: () => setActive(activeIndex() - 1, -1),
-      Home: () => setActive(0, 1),
-      End: () => setActive(items.length - 1, -1),
-      Enter: () => items[activeIndex()]?.click(),
-      ' ': () => items[activeIndex()]?.click(),
-      Escape: () => close({ focus: true }),
-      Tab: () => close(),
-    };
-    const act = keys[event.key];
-    if (!act) return;
-    if (event.key !== 'Tab') event.preventDefault();
-    event.stopPropagation();
-    act();
-  });
-
-  return { el, get value() { return current; }, get label() { return selectedLabel(); }, setValue, setOptions, setDisabled };
-}
-
-function closeOpenSelects(except) {
-  for (const node of document.querySelectorAll('.ui-select')) {
-    if (node !== except) node._closeSelect?.();
-  }
-}
 
 function setActiveOption(index) {
   const options = pickerOptions();
@@ -4936,7 +4811,7 @@ function openSourceManager(trigger) {
     }));
   }
   const label = h('input', { required: true, maxlength: '80', autocomplete: 'off', placeholder: t("例如 测试机") });
-  const sshHost = h('input', { required: true, maxlength: '253', autocomplete: 'off', placeholder: 'vika-staging' });
+  const sshHost = h('input', { required: true, maxlength: '253', autocomplete: 'off', placeholder: 'agent-staging' });
   const port = h('input', { type: 'number', min: '1', max: '65535', required: true, value: '3737' });
   const submit = h('button', { type: 'submit', class: 'btn primary' }, t("添加来源"));
   const form = h('form', { class: 'source-form', onsubmit: async (event) => {

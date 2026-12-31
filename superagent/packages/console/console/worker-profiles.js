@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import { t } from './i18n.js';
+import { formSelect, suggestField } from './select.js';
 
 export function workerProfilePanel({ h, client, data, runtimeLabel, runtimeChip, openDrawer, closeDrawer,
   followRestart, errors, errorText }) {
@@ -39,8 +40,6 @@ export function workerProfilePanel({ h, client, data, runtimeLabel, runtimeChip,
     const profile = original ?? {};
     const { profiles, revision, runtimes } = settings;
     const field = (label, input) => h('label', {}, label, input);
-    const option = (value, label = value) => h('option', { value }, label);
-    const defaults = () => option('', t("CLI 默认"));
     const id = h('input', { required: true, readonly: !!original, maxlength: 64, pattern: '[a-zA-Z0-9][a-zA-Z0-9._\\-]{0,63}',
       value: profile.id ?? '', placeholder: 'backend' });
     id.addEventListener('input', () => {
@@ -48,21 +47,20 @@ export function workerProfilePanel({ h, client, data, runtimeLabel, runtimeChip,
     });
     const description = h('input', { required: true, maxlength: 240, value: profile.description ?? '',
       placeholder: t("例如：排查后端故障并运行回归测试") });
-    const runtime = h('select', { onchange: () => syncModel() }, runtimes.map(({ id }) =>
-      option(id, available(id) ? runtimeLabel(id) : t("{0}（不可启动）", runtimeLabel(id)))));
-    runtime.value = profile.runtime ?? runtimes.find((r) => available(r.id))?.id ?? runtimes[0].id;
-    const models = h('datalist', { id: 'profile-models' });
-    const model = h('input', { list: models.id, maxlength: 100, placeholder: t("CLI 默认") });
-    const effort = h('select', { 'aria-label': t("推理档位") });
+    const runtime = formSelect({ label: 'Runtime', onchange: () => syncModel(),
+      value: profile.runtime ?? runtimes.find((r) => available(r.id))?.id ?? runtimes[0].id,
+      options: runtimes.map(({ id }) => [id, available(id) ? runtimeLabel(id) : t("{0}（不可启动）", runtimeLabel(id))]) });
+    const model = h('input', { maxlength: 100, placeholder: t("CLI 默认"), autocomplete: 'off' });
+    const modelField = suggestField(model, t("模型"));
+    const effort = formSelect({ label: t("推理档位"), options: [['', t("CLI 默认")]] });
     function syncModel() {
       const def = runtimes.find((item) => item.id === runtime.value);
       const saved = data.runtimes.find((r) => r.id === runtime.value);
       const same = runtime.value === profile.runtime;
       const names = new Set([...def.models, saved?.workerModel, saved?.model].filter(Boolean));
-      models.replaceChildren(...Array.from(names, (name) => option(name)));
+      modelField.setValues(names);
       model.value = same ? profile.model ?? '' : '';
-      effort.replaceChildren(defaults(), ...def.efforts.map((name) => option(name)));
-      effort.value = same ? profile.effort ?? '' : '';
+      effort.setOptions([['', t("CLI 默认")], ...def.efforts.map((name) => [name, name])], same ? profile.effort ?? '' : '');
       effort.disabled = !def.efforts.length;
     }
     syncModel();
@@ -76,7 +74,7 @@ export function workerProfilePanel({ h, client, data, runtimeLabel, runtimeChip,
     } }, t("删除"));
     const fields = h('fieldset', { class: 'profile-fields' },
       field('ID', id), field(t("职责描述"), description), field('Runtime', runtime),
-      h('div', { class: 'profile-options' }, field(t("模型"), model), field(t("推理档位"), effort)), models,
+      h('div', { class: 'profile-options' }, field(t("模型"), modelField), field(t("推理档位"), effort)),
       field(profile.instructionsFile ? t("指令文件（只读）") : t("角色指令（可选）"), instructions),
       field(t("技能名称（每行一个，最多 12 个）"), skills),
       h('p', { class: 'muted' }, t("仅使用可信指令和技能。新增本机文件路径请修改 config.json。保存会重启当前实例。仅修改模型或推理档位时，任务下一轮可复用原会话。若职责描述、角色指令或技能路径等策略文本发生变化，任务会从记录重建会话。删除 Profile 后，引用它的任务将无法继续。")),
