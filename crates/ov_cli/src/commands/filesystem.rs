@@ -45,6 +45,7 @@ static ALL_FIELDS: &[FieldDef] = &[
     FieldDef { name: "id", header: "ID", alignment: FieldAlignment::Left },
     FieldDef { name: "count", header: "COUNT", alignment: FieldAlignment::Right },
     FieldDef { name: "tags", header: "TAGS", alignment: FieldAlignment::Left },
+    FieldDef { name: "metadata", header: "METADATA", alignment: FieldAlignment::Left },
     FieldDef { name: "abstract", header: "ABSTRACT", alignment: FieldAlignment::Left },
     FieldDef { name: "overview", header: "OVERVIEW", alignment: FieldAlignment::Left },
 ];
@@ -142,6 +143,12 @@ fn field_value(entry: &Value, field: &FieldDef) -> String {
             .map(|tags| tags.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(","))
             .filter(|tags| !tags.is_empty())
             .unwrap_or_else(|| "-".to_string()),
+        "metadata" => obj
+            .and_then(|o| o.get("metadata"))
+            .and_then(Value::as_object)
+            .filter(|meta| !meta.is_empty())
+            .map(|meta| Value::Object(meta.clone()).to_string())
+            .unwrap_or_else(|| "-".to_string()),
         "abstract" => entry_string(obj, "abstract")
             .map(|s| {
                 if is_directory_summary_placeholder(s) {
@@ -215,7 +222,7 @@ pub async fn ls(
             sort_order,
             &extra,
             tags,
-            fields.as_ref().is_some_and(|items| items.iter().any(|item| item == "tags")) || !tags.is_empty(),
+            false,
         )
         .await?;
     output_filesystem_entries(&result, output_format, compact, false, simple, fields.as_deref());
@@ -259,7 +266,7 @@ pub async fn tree(
             limit,
             &extra,
             tags,
-            fields.as_ref().is_some_and(|items| items.iter().any(|item| item == "tags")) || !tags.is_empty(),
+            false,
         )
         .await?;
     output_filesystem_entries(&result, output_format, compact, true, simple, fields.as_deref());
@@ -276,6 +283,10 @@ fn extra_fields_from(fields: &Option<Vec<String>>) -> Vec<String> {
             "locked" => Some("locked"),
             "id" => Some("id"),
             "count" => Some("count"),
+            "abstract" => Some("abstract"),
+            "overview" => Some("overview"),
+            "tags" => Some("tags"),
+            "metadata" => Some("metadata"),
             _ => None,
         };
         if let Some(k) = key {
@@ -913,11 +924,15 @@ pub async fn mkdir(
     client: &HttpClient,
     uri: &str,
     description: Option<&str>,
+    as_item: bool,
+    item_attrs: Option<Value>,
     acl: Option<Value>,
     output_format: OutputFormat,
     compact: bool,
 ) -> Result<()> {
-    let result = client.mkdir(uri, description, acl).await?;
+    let result = client
+        .mkdir(uri, description, as_item, item_attrs, acl)
+        .await?;
     output_message_result(
         result,
         format!("Directory created: {}", uri),

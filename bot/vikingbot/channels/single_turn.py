@@ -86,7 +86,10 @@ class SingleTurnChannel(BaseChannel):
         # Wait for response with timeout
         try:
             await asyncio.wait_for(self._response_received.wait(), timeout=3000.0)
-            if self._last_response:
+            if self._eval and self._last_response:
+                # Rich wraps and reformats the JSON consumed by evaluation scripts.
+                print(self._last_response)
+            elif self._last_response:
                 from rich.markdown import Markdown
                 from rich.text import Text
 
@@ -106,9 +109,8 @@ class SingleTurnChannel(BaseChannel):
         """Send a message - store final response for later retrieval."""
         if msg.is_normal_message:
             if self._eval:
-                content = msg.content.replace('"', "'") if msg.content else ""
                 output = {
-                    "text": content,
+                    "text": msg.content or "",
                     "token_usage": msg.token_usage,
                     "time_cost": msg.time_cost,
                     "iteration": msg.iteration,

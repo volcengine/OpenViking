@@ -64,13 +64,19 @@ jobs:
             npm_pkg: cli-linux-arm64
             npm_os: linux
             npm_cpu: arm64
+          - os: ubuntu-24.04
+            target: riscv64gc-unknown-linux-musl
+            artifact_name: ov-linux-riscv64
+            npm_pkg: cli-linux-riscv64
+            npm_os: linux
+            npm_cpu: riscv64
           - os: macos-15-intel
             target: x86_64-apple-darwin
             artifact_name: ov-macos-x86_64
             npm_pkg: cli-darwin-x64
             npm_os: darwin
             npm_cpu: x64
-          - os: macos-14
+          - os: macos-15
             target: aarch64-apple-darwin
             artifact_name: ov-macos-aarch64
             npm_pkg: cli-darwin-arm64
@@ -97,7 +103,7 @@ jobs:
     # Alpine, etc.) — the ubuntu-24.04 runner's glibc 2.39 is newer than
     # CentOS 7 (2.17) / RHEL 8 (2.28) / RHEL 9 (2.34), so a gnu-linked binary
     # fails with `version 'GLIBC_2.X' not found`. cargo-zigbuild + zig handle
-    # both x86_64 and aarch64 musl cross-compilation with one toolchain;
+    # Linux musl targets cross-compile with one toolchain;
     # ov_cli uses reqwest+rustls-tls so libssl-dev is no longer needed.
     # Zig is installed via shell to avoid depending on a third-party action
     # not on the org's allowed-actions list.
@@ -155,6 +161,7 @@ jobs:
           cp "target/${{ matrix.target }}/release/ov" "$PKG_DIR/bin/ov"
           chmod +x "$PKG_DIR/bin/ov"
         fi
+        cp crates/ov_cli/LICENSE "$PKG_DIR/LICENSE"
 
         node -e "
           const pkg = {
@@ -163,7 +170,7 @@ jobs:
             description: 'OpenViking CLI native binary for ${{ matrix.npm_os }}-${{ matrix.npm_cpu }}',
             os: ['${{ matrix.npm_os }}'],
             cpu: ['${{ matrix.npm_cpu }}'],
-            files: ['bin'],
+            files: ['bin', 'LICENSE'],
             license: 'Apache-2.0',
             repository: { type: 'git', url: 'git+https://github.com/volcengine/openviking.git' },
             publishConfig: { access: 'public' }
@@ -209,6 +216,10 @@ jobs:
       run: ls -R artifacts/
 
     - name: Publish platform packages
+      env:
+        # Required for the first publish of a new platform package (e.g. linux-riscv64).
+        # After a Trusted Publisher is configured for the package, npm prefers OIDC.
+        NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
       run: |
         VERSION="${{ steps.get_version.outputs.version }}"
         for pkg_dir in artifacts/cli-*/; do
@@ -227,6 +238,8 @@ jobs:
         done
 
     - name: Publish wrapper package
+      env:
+        NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
       run: |
         VERSION="${{ steps.get_version.outputs.version }}"
         cd npm/cli

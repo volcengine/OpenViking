@@ -36,8 +36,18 @@ class MockLocalAGFS:
     def mkdir(self, path, ctx=None, parents=True, exist_ok=True):
         self._resolve(path).mkdir(parents=parents, exist_ok=exist_ok)
 
+    async def mkdir_async(self, path, mode="755", ctx=None):
+        del mode
+        await asyncio.to_thread(self.mkdir, path, ctx=ctx)
+        return {"message": "created"}
+
     def ensure_parent_dirs(self, path, ctx=None):
         self._resolve(path).parent.mkdir(parents=True, exist_ok=True)
+
+    async def ensure_parent_dirs_async(self, path, mode="755", ctx=None):
+        del mode
+        await asyncio.to_thread(self.ensure_parent_dirs, path, ctx=ctx)
+        return {"message": "parent directories ensured"}
 
     def ls(self, path, ctx=None, **kwargs):
         """List test entries with the same sorting and pagination contract as RagFS."""
@@ -78,6 +88,26 @@ class MockLocalAGFS:
         offset = kwargs.get("offset", 0)
         limit = kwargs.get("limit")
         return res[offset:] if limit is None else res[offset : offset + limit]
+
+    async def ls_async(
+        self,
+        path="/",
+        ctx=None,
+        *,
+        offset=0,
+        limit=None,
+        sort_by=None,
+        sort_order="asc",
+    ):
+        return await asyncio.to_thread(
+            self.ls,
+            path,
+            ctx=ctx,
+            offset=offset,
+            limit=limit,
+            sort_by=sort_by,
+            sort_order=sort_order,
+        )
 
     def glob_directory(
         self,
@@ -126,6 +156,10 @@ class MockLocalAGFS:
     def write(self, path, content, ctx=None, **kwargs):
         return self.writeto(path, content, ctx, **kwargs)
 
+    async def write_async(self, path, data, max_retries=3, ctx=None):
+        del max_retries
+        return await asyncio.to_thread(self.write, path, data, ctx=ctx)
+
     def write_file(self, path, content, ctx=None, **kwargs):
         return self.writeto(path, content, ctx, **kwargs)
 
@@ -138,8 +172,37 @@ class MockLocalAGFS:
     def read(self, path, ctx=None, **kwargs):
         return self.read_file(path, ctx, **kwargs)
 
+    async def read_async(self, path, offset=0, size=-1, stream=False, ctx=None):
+        del offset, size, stream
+        return await asyncio.to_thread(self.read, path, ctx=ctx)
+
     def cat(self, path, ctx=None, **kwargs):
         return self.read_file(path, ctx, **kwargs)
+
+    async def cat_async(self, path, offset=0, size=-1, stream=False, ctx=None):
+        del offset, size, stream
+        return await asyncio.to_thread(self.cat, path, ctx=ctx)
+
+    async def glob_directory_async(
+        self,
+        path,
+        pattern,
+        show_hidden=False,
+        page_size=None,
+        level_limit=None,
+        continuation_token=None,
+        ctx=None,
+    ):
+        return await asyncio.to_thread(
+            self.glob_directory,
+            path,
+            pattern,
+            show_hidden=show_hidden,
+            page_size=page_size,
+            level_limit=level_limit,
+            continuation_token=continuation_token,
+            ctx=ctx,
+        )
 
     def rm(self, path, recursive=False, ctx=None):
         p = self._resolve(path)
@@ -152,6 +215,11 @@ class MockLocalAGFS:
             else:
                 p.unlink()
 
+    async def rm_async(self, path, recursive=False, force=True, *, ctx=None):
+        del force
+        await asyncio.to_thread(self.rm, path, recursive=recursive, ctx=ctx)
+        return {"message": "deleted"}
+
     def delete_temp(self, path, ctx=None):
         self.rm(path, recursive=True, ctx=ctx)
 
@@ -161,6 +229,14 @@ class MockLocalAGFS:
         d.parent.mkdir(parents=True, exist_ok=True)
         shutil.move(str(s), str(d))
 
+    async def mv_async(self, old_path, new_path, *, ctx=None):
+        await asyncio.to_thread(self.mv, old_path, new_path, ctx=ctx)
+        return {"message": "renamed"}
+
+    async def copy_within_mount_async(self, src_path, dst_path, *, ctx=None):
+        del src_path, dst_path, ctx
+        return {"performed": False}
+
     def stat(self, path, ctx=None):
         p = self._resolve(path)
         if not p.exists():
@@ -169,9 +245,13 @@ class MockLocalAGFS:
         return {
             "size": s.st_size,
             "mtime": s.st_mtime,
+            "timestamp_version": s.st_mtime_ns // 1_000_000,
             "isDir": p.is_dir(),
             "is_dir": p.is_dir(),
         }
+
+    async def stat_async(self, path, ctx=None):
+        return await asyncio.to_thread(self.stat, path, ctx=ctx)
 
     def bind_request_context(self, ctx):
         return MagicMock(__enter__=lambda x: None, __exit__=lambda x, y, z: None)
@@ -215,3 +295,6 @@ class MockLocalAGFS:
             locks = self._pathlock_leases.pop(lease_ref)
         for lock in reversed(locks):
             lock.release()
+
+    async def pathlock_release_async(self, ctx, owned_lease_ref):
+        await asyncio.to_thread(self.pathlock_release, ctx, owned_lease_ref)

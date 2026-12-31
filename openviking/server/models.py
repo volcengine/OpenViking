@@ -31,6 +31,18 @@ class ListingResponse(Response):
     has_more: bool
 
 
+class ReadMeta(BaseModel):
+    """Stored read metadata."""
+
+    timestamp_version: int | None = None
+
+
+class ReadResponse(Response):
+    """File content with an optional stored modification time in epoch milliseconds."""
+
+    meta: ReadMeta | None = None
+
+
 # Error code to HTTP status code mapping
 ERROR_CODE_TO_HTTP_STATUS = {
     "OK": 200,

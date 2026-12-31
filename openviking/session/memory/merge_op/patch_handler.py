@@ -231,6 +231,15 @@ def _delete_complete_lines(content: str, delete_content: str) -> str:
     start = content.index(delete_content)
     end = start + len(delete_content)
 
+    body = delete_content.strip("\r\n")
+    if not body:
+        raise PatchParseError("DELETE must contain more than line endings")
+
+    # The same body may occur elsewhere, so stay within the original match.
+    if body != delete_content:
+        start = content.index(body, start, end)
+        end = start + len(body)
+
     starts_at_line_boundary = start == 0 or content[start - 1] == "\n"
     ends_at_line_boundary = (
         end == len(content) or content.startswith("\r\n", end) or content.startswith("\n", end)

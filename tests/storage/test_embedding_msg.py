@@ -3,6 +3,14 @@
 
 import pytest
 
+from openviking.core.index_metadata import (
+    EXTERNAL_METADATA_MAX_BYTES,
+    build_internal_metadata,
+    file_size_from_metadata,
+    merge_index_metadata,
+    read_record_metadata,
+    validate_external_metadata,
+)
 from openviking.storage.index_action import FieldPatch, IndexAction
 from openviking.storage.queuefs.embedding_msg import (
     DeletePayload,
@@ -11,51 +19,7 @@ from openviking.storage.queuefs.embedding_msg import (
     NoopPayload,
     UpdateFieldsPayload,
 )
-
-
-def test_embedding_msg_roundtrip_preserves_task_identity_and_queue_time():
-    msg = EmbeddingMsg(
-        "hello",
-        {"uri": "viking://user/default/skills/demo", "account_id": "default"},
-        telemetry_id="telemetry-1",
-        task_id="task-1",
-        _task_work_id="work-1",
-        queue_enqueued_at=123.456,
-    )
-
-    restored = EmbeddingMsg.from_dict(msg.to_dict())
-
-    assert restored.id == msg.id
-    assert restored.task_id == "task-1"
-    assert restored._task_work_id == "work-1"
-    assert restored.queue_enqueued_at == 123.456
-
-
-def test_embedding_msg_roundtrip_preserves_failure_requeue_count():
-    msg = EmbeddingMsg(
-        "hello",
-        {"uri": "viking://resources/demo", "account_id": "default"},
-        failure_requeue_count=1,
-    )
-
-    restored = EmbeddingMsg.from_dict(msg.to_dict())
-    legacy = msg.to_dict()
-    legacy.pop("failure_requeue_count")
-
-    assert restored.failure_requeue_count == 1
-    assert EmbeddingMsg.from_dict(legacy).failure_requeue_count == 0
-
-
-def test_embedding_msg_roundtrip_preserves_ingestion_source_type():
-    msg = EmbeddingMsg.for_embed(
-        message="hello",
-        context_data={"uri": "viking://resources/demo", "account_id": "default"},
-        source_type="repository",
-    )
-
-    restored = EmbeddingMsg.from_json(msg.to_json())
-
-    assert restored.source_type == "repository"
+from openviking_cli.exceptions import InvalidArgumentError
 
 
 def test_legacy_embedding_msg_without_account_id_is_rejected():
@@ -66,71 +30,6 @@ def test_legacy_embedding_msg_without_account_id_is_rejected():
                 "context_data": {"uri": "viking://resources/demo"},
             }
         )
-
-
-def test_embedding_msg_accepts_noop_index_action_roundtrip():
-    msg = EmbeddingMsg(
-        None,
-        {"uri": "viking://resources/demo", "account_id": "default"},
-        action=IndexAction.NONE,
-    )
-
-    restored = EmbeddingMsg.from_json(msg.to_json())
-
-    assert restored.action is IndexAction.NONE
-    assert restored.message is None
-
-
-def test_embedding_update_fields_roundtrip():
-    msg = EmbeddingMsg.for_update_fields(
-        record_id="record-1",
-        fields={
-            "md5": "new-md5",
-            "updated_at": "2026-09-13T00:00:00Z",
-            "search_tags": ["scope=new"],
-        },
-        context_data={
-            "uri": "viking://resources/demo/a.py",
-            "account_id": "account-a",
-            "level": 2,
-        },
-        field_modes={"search_tags": "append"},
-        initial_fields={
-            "uri": "viking://resources/demo/a.py",
-            "account_id": "account-a",
-            "level": 2,
-            "vector": [0.1, 0.2],
-        },
-    )
-
-    restored = EmbeddingMsg.from_json(msg.to_json())
-
-    assert restored.action is IndexAction.UPDATE_FIELDS
-    assert restored.record_ids == ["record-1"]
-    assert restored.update_fields == {
-        "md5": "new-md5",
-        "updated_at": "2026-09-13T00:00:00Z",
-        "search_tags": ["scope=new"],
-    }
-    assert restored.message is None
-    assert restored.field_modes == {"search_tags": "append"}
-    assert restored.initial_fields["vector"] == [0.1, 0.2]
-
-
-def test_embedding_delete_roundtrip():
-    msg = EmbeddingMsg.for_delete(
-        record_ids=["record-1", "record-2"],
-        context_data={
-            "uri": "viking://resources/demo",
-            "account_id": "account-a",
-        },
-    )
-
-    restored = EmbeddingMsg.from_json(msg.to_json())
-
-    assert restored.action is IndexAction.DELETE
-    assert restored.record_ids == ["record-1", "record-2"]
-    assert restored.message is None
 
 
 def test_embedding_update_fields_rejects_vector_fields():
@@ -162,11 +61,11 @@ def test_field_patch_roundtrip_and_resolution():
 
     existing = {
         "context_type": "memory",
-        "search_tags": ["env=old", "memory_type=events"],
+        "search_tags": ["env=old", "memory_type=events", "c++=cpp"],
         "md5": "old-md5",
     }
     assert restored.resolve(existing) == {
-        "search_tags": ["memory_type=events", "env=old", "scope=new"],
+        "search_tags": ["memory_type=events", "env=old", "c++=cpp", "scope=new"],
         "md5": "new-md5",
     }
     assert restored.seed_fields["vector"] == [0.1, 0.2]
@@ -178,82 +77,137 @@ def test_field_patch_roundtrip_and_resolution():
 
 
 @pytest.mark.parametrize(
-    ("message", "payload_type"),
-    [
-        (
-            EmbeddingMsg.for_embed(
-                message="body",
-                context_data={"uri": "viking://resources/demo/a.py", "account_id": "default"},
-            ),
-            EmbedPayload,
+    "description",
+    [None, "legacy skill description", "[]", '{"file_info":null}'],
+)
+def test_index_metadata_accepts_legacy_descriptions(description):
+    assert file_size_from_metadata(None, fallback_description=description) is None
+    assert file_size_from_metadata({"file_info": {"size": 999}}) is None
+    assert (
+        file_size_from_metadata(
+            {"__file_info": {"size": 7}}, fallback_description='{"file_info":{"size":42}}'
+        )
+        == 7
+    )
+    assert read_record_metadata({"description": '{"file_info":{"size":42}}'}) == {
+        "__file_info": {"size": 42}
+    }
+
+
+@pytest.mark.parametrize("size", [None, -1, True, 1.5, "123"])
+def test_index_metadata_rejects_invalid_sizes(size):
+    assert file_size_from_metadata({"__file_info": {"size": size}}) is None
+
+
+def test_description_patch_preserves_unknown_metadata_and_tags():
+    incoming = merge_index_metadata(
+        build_internal_metadata(
+            size=123,
+            created_by="u2",
+            updated_by="u2",
+            source={"kind": "git", "uri": "https://u:p@github.com/org/repo?t=1#f"},
         ),
-        (
+        {"other": {"nested": {"change": 2, "obsolete": None}, "list": [2]}},
+    )
+    existing = {
+        "metadata": {
+            "other": {"nested": {"keep": 1, "change": 1}, "list": [1]},
+            "__file_info": {"format": "md", "size": 5, "created_by": "u1", "updated_by": "u1"},
+        },
+        "search_tags": ["team=search"],
+    }
+    updated = FieldPatch.from_dict(FieldPatch({"metadata": incoming}).to_dict()).apply(existing)
+    assert updated["metadata"] == {
+        "other": {"nested": {"keep": 1, "change": 2}, "list": [2]},
+        "__file_info": {"format": "md", "size": 123, "created_by": "u1", "updated_by": "u2"},
+        "__source": {"kind": "git", "uri": "https://github.com/org/repo"},
+    }
+    assert updated["search_tags"] == existing["search_tags"]
+    cleared = FieldPatch({"metadata": {}}, {"metadata": "replace"}).apply(updated)
+    assert set(cleared["metadata"]) == {"__file_info", "__source"}
+    assert validate_external_metadata({"file_info": 1}) == {"file_info": 1}
+    for bad in ({"__file_info": {}}, {"__x": 1}, {"big": "x" * (EXTERNAL_METADATA_MAX_BYTES + 1)}):
+        with pytest.raises(InvalidArgumentError):
+            validate_external_metadata(bad)
+
+
+_CONTEXT = {
+    "uri": "viking://resources/demo/a.py",
+    "account_id": "account-a",
+    "level": 2,
+}
+_PATCH = FieldPatch(
+    values={"md5": "new-md5", "search_tags": ["scope=new"]},
+    modes={"search_tags": "append"},
+    seed_fields={"vector": [0.1, 0.2]},
+)
+
+
+@pytest.mark.parametrize(
+    ("message", "payload_type", "expected_payload"),
+    [
+        pytest.param(
+            EmbeddingMsg.for_embed(message="body", context_data=_CONTEXT, source_type="repository"),
+            EmbedPayload,
+            {"type": "embed", "context_data": _CONTEXT, "message": "body"},
+            id="upsert-with-content-and-source",
+        ),
+        pytest.param(
             EmbeddingMsg.for_update_fields(
-                record_id="record-1",
-                field_patch=FieldPatch(values={"md5": "new-md5"}),
-                context_data={"uri": "viking://resources/demo/a.py", "account_id": "default"},
+                record_id="record-1", field_patch=_PATCH, context_data=_CONTEXT
             ),
             UpdateFieldsPayload,
+            {
+                "type": "update_fields",
+                "context_data": _CONTEXT,
+                "record_id": "record-1",
+                "field_patch": {
+                    "values": {"md5": "new-md5", "search_tags": ["scope=new"]},
+                    "modes": {"search_tags": "append"},
+                    "seed_fields": {"vector": [0.1, 0.2]},
+                },
+            },
+            id="partial-update-with-modes-and-seed",
         ),
-        (
-            EmbeddingMsg.for_delete(
-                record_ids=["record-1"],
-                context_data={"uri": "viking://resources/demo/a.py", "account_id": "default"},
-            ),
+        pytest.param(
+            EmbeddingMsg.for_delete(record_ids=["record-1", "record-2"], context_data=_CONTEXT),
             DeletePayload,
+            {"type": "delete", "context_data": _CONTEXT, "record_ids": ["record-1", "record-2"]},
+            id="batch-delete-without-model-input",
         ),
-        (
-            EmbeddingMsg.noop(
-                context_data={"uri": "viking://resources/demo", "account_id": "default"}
-            ),
+        pytest.param(
+            EmbeddingMsg.noop(context_data=_CONTEXT),
             NoopPayload,
+            {"type": "noop", "context_data": _CONTEXT},
+            id="noop-without-model-input",
         ),
     ],
 )
-def test_embedding_msg_roundtrip_uses_action_specific_payload(message, payload_type):
-    serialized = message.to_dict()
+def test_embedding_msg_roundtrip_uses_action_specific_payload(
+    message, payload_type, expected_payload
+):
+    message.telemetry_id = "telemetry-1"
+    message.task_id = "task-1"
+    message._task_work_id = "work-1"
+    message.queue_enqueued_at = 123.456
+    message.failure_requeue_count = 1
 
-    assert "payload" in serialized
-    assert "message" not in serialized
-    restored = EmbeddingMsg.from_dict(serialized)
+    restored = EmbeddingMsg.from_json(message.to_json())
+    serialized = restored.to_dict()
+
+    assert (restored.id, restored.action) == (message.id, message.action)
+    assert (restored.telemetry_id, restored.task_id, restored._task_work_id) == (
+        "telemetry-1",
+        "task-1",
+        "work-1",
+    )
+    assert restored.queue_enqueued_at == 123.456
+    assert restored.failure_requeue_count == 1
     assert isinstance(restored.payload, payload_type)
-    assert restored.to_dict() == serialized
-
-
-def test_embed_payload_rejects_patch_for_upsert():
-    with pytest.raises(ValueError, match="upsert.*field patch"):
-        EmbeddingMsg.for_embed(
-            message="body",
-            context_data={"uri": "viking://resources/demo/a.py", "account_id": "default"},
-            action=IndexAction.UPSERT,
-            field_patch=FieldPatch(values={"search_tags": ["scope=new"]}),
-        )
-
-
-def test_action_specific_payload_rejects_mismatched_action():
-    with pytest.raises(ValueError, match="delete requires DeletePayload"):
-        EmbeddingMsg(
-            action=IndexAction.DELETE,
-            payload=EmbedPayload(
-                "body",
-                {"uri": "viking://resources/demo/a.py"},
-            ),
-        )
-
-
-def test_payload_rejects_legacy_fields_in_same_message():
-    with pytest.raises(ValueError, match="payload cannot be combined"):
-        EmbeddingMsg.from_dict(
-            {
-                "action": "upsert",
-                "payload": {
-                    "type": "embed",
-                    "message": "body",
-                    "context_data": {"uri": "viking://resources/demo/a.py"},
-                },
-                "record_ids": ["silently-ignored-before"],
-            }
-        )
+    assert serialized["payload"] == expected_payload
+    assert restored.source_type == ("repository" if payload_type is EmbedPayload else "")
+    assert "message" not in serialized
+    assert "record_ids" not in serialized
 
 
 @pytest.mark.parametrize(
@@ -281,13 +235,19 @@ def test_action_specific_payload_rejects_cross_action_fields(payload):
                 "payload": payload,
             }
         )
-
-
-def test_update_fields_factory_rejects_duplicate_patch_representations():
+    with pytest.raises(ValueError, match="upsert.*field patch"):
+        EmbeddingMsg.for_embed(
+            message="body",
+            context_data=_CONTEXT,
+            action=IndexAction.UPSERT,
+            field_patch=FieldPatch(values={"search_tags": ["scope=new"]}),
+        )
+    with pytest.raises(ValueError, match="delete requires DeletePayload"):
+        EmbeddingMsg(action=IndexAction.DELETE, payload=EmbedPayload("body", _CONTEXT))
     with pytest.raises(ValueError, match="field_patch cannot be combined"):
         EmbeddingMsg.for_update_fields(
             record_id="record-1",
-            context_data={"uri": "viking://resources/demo/a.py", "account_id": "default"},
+            context_data=_CONTEXT,
             field_patch=FieldPatch({"md5": "new-md5"}),
             fields={"md5": "ignored-md5"},
         )
@@ -311,6 +271,7 @@ def test_legacy_upsert_discards_historically_ignored_fields():
     assert restored.action is IndexAction.UPSERT
     assert restored.record_ids == []
     assert restored.field_patch is None
+    assert restored.failure_requeue_count == 0
     serialized = restored.to_dict()
     assert "record_ids" not in serialized
     assert "update_fields" not in serialized

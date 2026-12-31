@@ -18,9 +18,10 @@ from openviking.models.embedder.base import (
     truncate_and_normalize,
 )
 from openviking.models.model_error import model_error_boundary
-from openviking.telemetry import get_current_telemetry
 from openviking.utils.async_client_cache import LoopScopedAsyncClientCache
-from openviking_cli.utils.logger import default_logger as logger
+from openviking_cli.utils import get_logger
+
+logger = get_logger(__name__)
 
 _DASHSCOPE_DIMENSIONS: Dict[str, int] = {
     "text-embedding-v3": 1024,
@@ -111,6 +112,7 @@ class DashScopeDenseEmbedder(DenseEmbedderBase):
 
     def _update_telemetry_token_usage(self, response) -> None:
         """Track token usage from either an OpenAI SDK response or an httpx response."""
+        response_body = response
         usage = None
 
         # OpenAI SDK response object
@@ -119,12 +121,13 @@ class DashScopeDenseEmbedder(DenseEmbedderBase):
         # httpx response — parse JSON body
         elif hasattr(response, "json"):
             try:
-                body: Dict[str, Any] = response.json() if callable(response.json) else response.json
-                usage = body.get("usage")
+                response_body = response.json() if callable(response.json) else response.json
+                usage = response_body.get("usage")
             except Exception:
-                return
+                pass
 
         if not usage:
+            self.record_call_without_usage()
             return
 
         def _val(key: str, default: int = 0) -> int:
@@ -136,10 +139,8 @@ class DashScopeDenseEmbedder(DenseEmbedderBase):
         total_tokens = _val("total_tokens", prompt_tokens)
         completion_tokens = max(total_tokens - prompt_tokens, 0)
 
-        get_current_telemetry().add_token_usage_by_source(
-            "embedding", prompt_tokens, completion_tokens
-        )
         self.update_token_usage(
+            response=response_body,
             model_name=self.model_name,
             provider="dashscope",
             prompt_tokens=prompt_tokens,

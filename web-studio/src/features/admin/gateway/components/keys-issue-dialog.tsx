@@ -107,6 +107,7 @@ const ISSUE_REASONS: Partial<Record<string, [string, boolean]>> = {
   openviking_identity_missing: ['enums.openviking.identityMissing', true],
   openviking_unavailable: ['keys.errors.unavailable', false],
   openviking_unreachable: ['keys.errors.unavailable', false],
+  openviking_timeout: ['keys.errors.unavailable', false],
   openviking_version_mismatch: ['keys.errors.versionMismatch', false],
 }
 
@@ -177,6 +178,7 @@ export function KeysIssueDialog({
     access,
     devMode,
     readOnly,
+    canUnlock,
     canIssueForOthers: canPickUser,
   } = useGateway()
   const selfId = access?.user_id ?? connection.userId
@@ -488,12 +490,14 @@ export function KeysIssueDialog({
                       : 'keys.form.profile.empty',
                   )}{' '}
                   {readOnly ? (
-                    <ModeSwitch
-                      disabled={pending}
-                      onClick={requestManagementUnlock}
-                    >
-                      {t('keys.prerequisites.unlock')}
-                    </ModeSwitch>
+                    canUnlock ? (
+                      <ModeSwitch
+                        disabled={pending}
+                        onClick={requestManagementUnlock}
+                      >
+                        {t('keys.prerequisites.unlock')}
+                      </ModeSwitch>
+                    ) : null
                   ) : (
                     <Link
                       to="/admin/gateway/profiles/$profileId"
@@ -574,12 +578,14 @@ export function KeysIssueDialog({
                       : 'keys.form.upstreams.empty',
                   )}{' '}
                   {readOnly ? (
-                    <ModeSwitch
-                      disabled={pending}
-                      onClick={requestManagementUnlock}
-                    >
-                      {t('keys.prerequisites.unlock')}
-                    </ModeSwitch>
+                    canUnlock ? (
+                      <ModeSwitch
+                        disabled={pending}
+                        onClick={requestManagementUnlock}
+                      >
+                        {t('keys.prerequisites.unlock')}
+                      </ModeSwitch>
+                    ) : null
                   ) : (
                     <Link
                       to="/admin/gateway/upstreams/$upstreamId"

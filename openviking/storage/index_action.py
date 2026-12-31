@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Mapping
 
+from openviking.core.index_metadata import merge_index_metadata, read_record_metadata
 from openviking.utils.tags import (
     merge_search_tags,
     normalize_search_tags,
@@ -15,9 +16,19 @@ from openviking.utils.tags import (
 )
 
 PATCHABLE_INDEX_FIELDS = frozenset(
-    {"md5", "content", "abstract", "updated_at", "active_count", "tags", "search_tags"}
+    {
+        "md5",
+        "content",
+        "abstract",
+        "updated_at",
+        "active_count",
+        "tags",
+        "search_tags",
+        "description",
+        "metadata",
+    }
 )
-_FIELD_MODES = frozenset({"replace", "append"})
+_FIELD_MODES = frozenset({"replace", "append", "merge"})
 
 
 class IndexAction(str, Enum):
@@ -65,6 +76,11 @@ class FieldPatch:
         }
         if unsupported_append:
             raise ValueError(f"append is unsupported for fields: {sorted(unsupported_append)}")
+        unsupported_merge_mode = {
+            name for name, mode in self.modes.items() if mode == "merge" and name != "metadata"
+        }
+        if unsupported_merge_mode:
+            raise ValueError(f"merge is unsupported for fields: {sorted(unsupported_merge_mode)}")
 
     def resolve(self, existing: Mapping[str, Any]) -> dict[str, Any]:
         """Resolve only patched fields against the latest stored values."""
@@ -82,6 +98,12 @@ class FieldPatch:
                         existing.get(name),
                         resolved[name],
                     )
+            elif name == "metadata":
+                resolved[name] = merge_index_metadata(
+                    read_record_metadata(existing),
+                    value,
+                    external_mode=self.modes.get(name, "merge"),
+                )
             else:
                 resolved[name] = value
         return resolved

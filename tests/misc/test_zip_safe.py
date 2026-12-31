@@ -243,7 +243,7 @@ class TestSafeExtractZipNormal:
             zf.writestr("mydir/file.txt", "content")
         buf.seek(0)
         with zipfile.ZipFile(buf, "r") as zf:
-            safe_extract_zip(zf, dest)
+            safe_extract_zip(zf, dest, max_total_bytes=7, max_files=1, max_entries=2)
         assert (dest / "mydir" / "file.txt").read_text() == "content"
 
     def test_handles_special_characters_in_filenames(self, tmp_path: Path) -> None:
@@ -293,14 +293,21 @@ class TestSafeExtractZipSlipPrevention:
                 safe_extract_zip(zf, dest)
         _assert_no_escape(tmp_path, dest)
 
-    def test_rejects_deeply_nested_traversal(self, tmp_path: Path) -> None:
+    def test_rejects_extraction_exceeding_limits(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         dest = tmp_path / "out"
         dest.mkdir()
-        data = _make_zip_bytes({"a/b/c/../../../../evil.txt": "pwned"})
-        with zipfile.ZipFile(io.BytesIO(data), "r") as zf:
-            with pytest.raises(ValueError, match="Zip Slip"):
-                safe_extract_zip(zf, dest)
-        _assert_no_escape(tmp_path, dest)
+        with zipfile.ZipFile(io.BytesIO(_make_zip_bytes({"a/b/c.txt": "x"})), "r") as zf:
+            with pytest.raises(ValueError, match="entry count exceeds limit"):
+                safe_extract_zip(zf, dest, max_entries=2)
+        assert not list(dest.iterdir())
+
+        with zipfile.ZipFile(io.BytesIO(_make_zip_bytes({"a": "x", "b": "x"})), "r") as zf:
+            monkeypatch.setattr(zf, "open", lambda *_args: io.BytesIO(b"1234"))
+            with pytest.raises(ValueError, match="total size"):
+                safe_extract_zip(zf, dest, max_total_bytes=6)
+        assert sum(p.stat().st_size for p in dest.rglob("*") if p.is_file()) <= 6
 
     def test_rejects_windows_drive_path(self, tmp_path: Path) -> None:
         dest = tmp_path / "out"

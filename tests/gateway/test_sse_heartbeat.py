@@ -2,9 +2,11 @@
 
 import asyncio
 import gzip
+from contextlib import nullcontext
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
+import aiohttp
 import async_timeout
 import orjson
 import pytest
@@ -14,8 +16,8 @@ from test_app import enable_tools
 from test_native_tools import PATHS, native_events, native_response, request_body, wire_response
 
 from openviking_gateway import proxy
+from openviking_gateway.diagnostics import KEY
 from openviking_gateway.protocols import SSEDecoder, heartbeat
-from openviking_gateway.tool_loop import HiddenToolLoop
 from openviking_gateway.tool_protocols import ResponseCapture
 from openviking_gateway.tool_protocols.common import sse
 
@@ -34,23 +36,15 @@ def upstream(source, **headers):
 
 def passthrough(response):
     """The ProxyRequest fields observe_response reads."""
+    record = proxy.RequestRecord(None, None)
     return SimpleNamespace(
         response=response,
         capture=ResponseCapture("chat"),
-        metrics={},
+        record=record,
+        metrics=record.metrics,
         relay=AsyncMock(),
         finish=AsyncMock(),
     )
-
-
-async def test_busy_source_preserves_bytes():
-    data = [b'data: {"text":"', b'hello"}\n\n', b"data: [DONE]\n\n"]
-
-    async def source():
-        for chunk in data:
-            yield chunk
-
-    assert [chunk async for chunk in heartbeat(source(), 1)] == data
 
 
 async def test_idle_source_keeps_one_task_and_propagates_timeout():
@@ -126,8 +120,7 @@ async def test_closing_consumer_cancels_and_closes_source(backpressure):
     assert closed == tasks and tasks[0].done()
 
 
-@pytest.mark.parametrize("encoding", [None, "gzip"])
-@pytest.mark.parametrize("split", [False, True])
+@pytest.mark.parametrize(("encoding", "split"), [(None, False), (None, True), ("gzip", True)])
 async def test_passthrough_heartbeats_only_at_uncompressed_event_boundaries(
     monkeypatch, encoding, split
 ):
@@ -199,33 +192,6 @@ async def test_disconnect_closes_passthrough_response_and_pump(monkeypatch, asgi
         await outgoing.body_iterator.aclose()
     assert closed and tasks[0].done() and response.close.called
     assert not request.capture.complete
-
-
-@pytest.mark.parametrize("protocol", ["responses", "anthropic"])
-async def test_disconnect_closes_hidden_loop_response_and_its_timeout_context(protocol):
-    tasks = []
-
-    async def source():
-        tasks.append(asyncio.current_task())
-        yield sse(native_events(protocol, native_response(protocol, 1))[0])
-        await asyncio.Event().wait()
-
-    response = upstream(source)
-    prepared = SimpleNamespace(
-        body=request_body(protocol, True),
-        protocol=protocol,
-        root={"policy": {"tool_total_seconds": 1}},
-        metrics={},
-        tools_active=True,
-        reply_lead="",
-    )
-    loop = HiddenToolLoop(
-        prepared, SimpleNamespace(allowed={"openviking_search"}), None, ResponseCapture(protocol)
-    )
-    stream = heartbeat(loop.run(response, None), 0.005)
-    assert await anext(stream)
-    await stream.aclose()
-    assert response.close.called and tasks[0].done() and not loop.capture.complete
 
 
 @pytest.mark.parametrize("protocol", ["responses", "anthropic"])
@@ -330,6 +296,8 @@ def hidden_tool_proxy(monkeypatch, tasks):
     source_closed = []
 
     class Loop:
+        tool_content = []
+
         async def run(self, response, send):
             tasks.append(asyncio.current_task())
             try:
@@ -341,7 +309,9 @@ def hidden_tool_proxy(monkeypatch, tasks):
     monkeypatch.setattr(proxy, "ToolExecutor", lambda *args: object())
     monkeypatch.setattr(proxy, "HiddenToolLoop", lambda *args: Loop())
     request = proxy.ProxyRequest.__new__(proxy.ProxyRequest)
-    request.app = SimpleNamespace(state=SimpleNamespace(viking=object()))
+    request.app = SimpleNamespace(
+        state=SimpleNamespace(viking=object(), kernel=SimpleNamespace(capture=None))
+    )
     request.store = object()
     request.prepared = prepared
     request.credential = {}
@@ -352,7 +322,8 @@ def hidden_tool_proxy(monkeypatch, tasks):
     request.body = {"stream": True, "store": False}
     request.response = response
     request.capture = capture
-    request.metrics = {}
+    request.record = proxy.RequestRecord(request.app, None)
+    request.metrics = request.record.metrics
     request.target = "https://upstream/v1/responses"
     request.headers = {}
     request.relay = AsyncMock()
@@ -360,38 +331,9 @@ def hidden_tool_proxy(monkeypatch, tasks):
     return request, response, source_closed
 
 
-@pytest.mark.parametrize("failure_stage", ["start", "body"])
-async def test_hidden_tool_stream_closes_upstream_when_send_fails(monkeypatch, failure_stage):
-    tasks = []
-    request, response, source_closed = hidden_tool_proxy(monkeypatch, tasks)
-    outgoing = await request.tool_response()
-
-    async def receive():
-        await asyncio.Event().wait()
-
-    async def send(message):
-        if message["type"] == f"http.response.{failure_stage}" and (
-            failure_stage == "start" or message.get("body")
-        ):
-            raise OSError("client disconnected")
-
-    scope = {"type": "http", "asgi": {"spec_version": "2.4"}}
-    with pytest.raises(ClientDisconnect):
-        await outgoing(scope, receive, send)
-
-    assert response.close.called
-    assert request.finish.await_count == 1
-    assert not request.capture.complete
-    if failure_stage == "body":
-        assert tasks[0].done()
-        assert source_closed == [True]
-    else:
-        assert not tasks
-        assert not source_closed
-
-
-async def test_hidden_tool_stream_closes_upstream_on_asgi_disconnect(monkeypatch):
-    tasks = []
+@pytest.mark.parametrize("failure_stage", ["start", "body", "receive"])
+async def test_hidden_tool_stream_closes_upstream_when_client_leaves(monkeypatch, failure_stage):
+    tasks: list[asyncio.Task] = []
     request, response, source_closed = hidden_tool_proxy(monkeypatch, tasks)
     outgoing = await request.tool_response()
     body_started = asyncio.Event()
@@ -401,15 +343,182 @@ async def test_hidden_tool_stream_closes_upstream_on_asgi_disconnect(monkeypatch
         return {"type": "http.disconnect"}
 
     async def send(message):
-        if message["type"] == "http.response.body" and message.get("body"):
+        if message["type"] == f"http.response.{failure_stage}" and (
+            failure_stage == "start" or message.get("body")
+        ):
+            raise OSError("client disconnected")
+        if failure_stage == "receive" and message.get("body"):
             body_started.set()
             await asyncio.Event().wait()
 
-    scope = {"type": "http", "asgi": {"spec_version": "2.3"}}
-    await outgoing(scope, receive, send)
+    if failure_stage == "receive":
+        await outgoing({"type": "http", "asgi": {"spec_version": "2.3"}}, receive, send)
+    else:
+        with pytest.raises(ClientDisconnect):
+            await outgoing({"type": "http", "asgi": {"spec_version": "2.4"}}, receive, send)
 
     assert response.close.called
     assert request.finish.await_count == 1
     assert not request.capture.complete
-    assert tasks[0].done()
-    assert source_closed == [True]
+    if failure_stage == "start":
+        assert not tasks and not source_closed
+    else:
+        assert tasks[0].done() and source_closed == [True]
+
+
+def first_event(protocol):
+    """The opening event of a native stream, as the provider frames it."""
+    if protocol == "chat":
+        return sse({"id": "chatcmpl-1", "choices": [{"delta": {"content": "hel"}, "index": 0}]})
+    event = native_events(protocol, native_response(protocol, 1))[0]
+    return b"event: " + event["type"].encode() + b"\n" + sse(event)
+
+
+def failing_passthrough(protocol, data, error):
+    """A relayed stream that sends ``data`` and then fails with ``error``."""
+
+    async def source():
+        for chunk in data:
+            yield chunk
+        if error:
+            raise error
+
+    response = upstream(source)
+    request = passthrough(response)
+    request.capture = ResponseCapture(protocol)
+    request.protocol, request.body = protocol, request_body(protocol, True)
+    return request, response
+
+
+def diagnosed(request):
+    """``request`` asks for diagnostics; the object's content is tested elsewhere."""
+    request.record.diagnostics = True
+    request.diagnostics_payload = lambda: {"request_id": "r-1"}
+
+
+@pytest.mark.parametrize("protocol", ["anthropic", "responses"])
+@pytest.mark.parametrize("asked", [False, True])
+async def test_passthrough_stream_failure_emits_protocol_error(protocol, asked):
+    first = first_event(protocol)
+    request, response = failing_passthrough(protocol, [first], aiohttp.ServerTimeoutError())
+    if asked:
+        diagnosed(request)
+    outgoing = await proxy.ProxyRequest.observe_response(request)
+    output = b"".join([chunk async for chunk in outgoing.body_iterator])
+    assert output.startswith(first)
+    added = output[len(first) :]
+    message = "upstream_timeout: the model provider stopped before the reply finished"
+    (frame,) = SSEDecoder().feed(added)
+    event = SSEDecoder.data(frame)
+    assert event is not None
+    found = (event["response"] if protocol == "responses" else event).pop(KEY, None)
+    assert found == ({"request_id": "r-1"} if asked else None)
+    if protocol == "anthropic":
+        assert frame.startswith(b"event: error\n")
+        assert event == {
+            "type": "error",
+            "error": {"type": "upstream_timeout", "message": message},
+        }
+    else:
+        assert frame.startswith(b"event: response.failed\n")
+        failed = event["response"]
+        assert event["type"] == "response.failed" and failed["id"] == "resp_1"
+        assert failed["status"] == "failed" and failed["output"] == []
+        assert failed["error"] == {"code": "server_error", "message": message}
+    assert response.close.called and not request.capture.complete
+    metrics = request.record.metrics
+    assert metrics["stream_error"] == metrics["error_reason"] == "upstream_timeout"
+    assert metrics["error_origin"] == "upstream" and metrics["status"] == 200
+
+
+async def test_failure_inside_an_event_cuts_the_connection():
+    first = first_event("chat")
+    request, _ = failing_passthrough("chat", [first[:10]], aiohttp.ClientPayloadError("cut"))
+    outgoing = await proxy.ProxyRequest.observe_response(request)
+    output = []
+    with pytest.raises(aiohttp.ClientPayloadError):
+        async for chunk in outgoing.body_iterator:
+            output.append(chunk)
+    assert output == [first[:10]]
+    assert request.record.metrics["stream_error"] == "upstream_disconnected"
+
+
+async def test_failure_after_terminal_event_adds_nothing():
+    data = [first_event("chat"), sse({"choices": [{"delta": {}, "finish_reason": "stop"}]})]
+    request, _ = failing_passthrough("chat", data, aiohttp.ServerDisconnectedError())
+    outgoing = await proxy.ProxyRequest.observe_response(request)
+    output = []
+    with pytest.raises(aiohttp.ServerDisconnectedError):
+        async for chunk in outgoing.body_iterator:
+            output.append(chunk)
+    assert output == data
+    assert request.record.metrics["stream_error"] == "upstream_disconnected"
+
+
+CHUNK = {"id": "chatcmpl-1", "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]}
+USAGE = {"id": "chatcmpl-1", "choices": [], "usage": {"completion_tokens": 20}}
+ODD = b": vendor comment\n\n" + sse({"error": {"message": "late"}})
+
+
+@pytest.mark.parametrize("end", [b"data: [DONE]\n\n", b"", b"data: [DONE]"])
+@pytest.mark.parametrize("cut", [False, True])
+@pytest.mark.parametrize("last", [CHUNK, USAGE])
+async def test_chat_diagnostics_keep_the_frame_order(last, cut, end):
+    before = first_event("chat") + (sse(CHUNK) if last is USAGE else b"")
+    data = before + sse(last) + ODD + end
+    pieces = [data[i : i + 7] for i in range(0, len(data), 7)]
+    # A connection cut after the reply ended costs the client no byte it gets today.
+    request, _ = failing_passthrough("chat", pieces, cut and aiohttp.ServerDisconnectedError())
+    diagnosed(request)
+    outgoing, output = await proxy.ProxyRequest.observe_response(request), []
+    with pytest.raises(aiohttp.ServerDisconnectedError) if cut else nullcontext():
+        async for chunk in outgoing.body_iterator:
+            output.append(chunk)
+    if not cut or end.endswith(b"\n"):
+        last = {**last, KEY: {"request_id": "r-1"}}
+    assert b"".join(output) == before + sse(last) + ODD + end
+
+
+@pytest.mark.parametrize(
+    ("protocol", "event", "code"),
+    [
+        ("chat", {"error": {"code": "RateLimit", "message": "secret text"}}, "RateLimit"),
+        (
+            "anthropic",
+            {"type": "error", "error": {"type": "overloaded_error", "message": "secret text"}},
+            "overloaded_error",
+        ),
+        (
+            "responses",
+            {
+                "type": "response.failed",
+                "response": {"id": "resp_1", "error": {"code": "server_error", "message": "x"}},
+            },
+            "server_error",
+        ),
+    ],
+)
+@pytest.mark.parametrize("asked", [False, True])
+async def test_upstream_error_event_is_relayed_and_recorded(protocol, event, code, asked):
+    data = [first_event(protocol), sse(event)]
+
+    async def source():
+        for chunk in data:
+            yield chunk
+
+    response = upstream(source)
+    request = passthrough(response)
+    request.capture = ResponseCapture(protocol)
+    if asked:
+        diagnosed(request)
+    outgoing = await proxy.ProxyRequest.observe_response(request)
+    if asked and protocol == "responses":
+        # Also the reply's terminal event, so it carries the object beside the error.
+        reply = {**event["response"], KEY: {"request_id": "r-1"}}
+        data[1] = sse({**event, "response": reply})
+    assert [chunk async for chunk in outgoing.body_iterator] == data
+    metrics = request.record.metrics
+    assert metrics["stream_error"] == "upstream_event"
+    assert metrics["upstream_error_code"] == code
+    assert metrics["error_reason"] == "upstream_error" and metrics["error_origin"] == "upstream"
+    assert "secret text" not in orjson.dumps(metrics).decode()

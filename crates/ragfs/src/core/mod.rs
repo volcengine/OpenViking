@@ -35,7 +35,7 @@ pub use builder::{
 pub use context::{FsContext, FsContextInner, FsContextView, PathLockContext, FS_CTX};
 pub use encryption_wrapper::EncryptionWrappedFS;
 pub use errors::{Error, Result};
-pub use filesystem::FileSystem;
+pub use filesystem::{compile_grep_regex, FileSystem};
 pub use mountable::MountableFS;
 pub use multibackend_wrapper::{BackendEntry, MultiWriteWrappedFS};
 pub use plugin::{HealthStatus, PluginRegistry, ServicePlugin};
@@ -43,6 +43,6 @@ pub use stats::{FilesystemStats, FsOperation, OperationStats, OperationTimer, St
 pub use stats_wrapper::StatsWrappedFS;
 pub use types::{
     BackendItemConfig, BackendRole, BackendsConfig, ConfigParameter, ConfigValue, EncryptionConfig,
-    FileInfo, GlobEntry, GlobPage, GrepMatch, GrepOptions, GrepResult, ListSortBy, PluginConfig,
-    SortOrder, TreeEntry, WriteFlag,
+    FileInfo, GlobEntry, GlobPage, GrepFilesResult, GrepMatch, GrepOptions, GrepResult, ListSortBy,
+    PluginConfig, SortOrder, TreeEntry, WriteFlag,
 };

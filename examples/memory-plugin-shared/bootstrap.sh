@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# OpenViking memory plugin installer (bootstrap). Served at
+# OpenViking context plugin installer (bootstrap). Served at
 # https://openviking.net/install and https://openviking.ai/install; both serve
 # this same file.
 #
@@ -10,7 +10,9 @@
 #     (AGPL-3.0, 38,930 GitHub stars on 2026-09-29) by its GitHub Actions
 #     workflows.
 #   - It downloads the installer from the project's documentation site and runs
-#     it. No sudo. Nothing is written outside $HOME except a temp directory.
+#     it. This script never uses sudo and writes nothing outside $HOME except a
+#     temp directory. The installer uses sudo only to install a missing
+#     dependency such as Node.js, after you agree or with --with-dependencies.
 #   - The installer lists every change and asks before making any. With --yes
 #     it prints the same list and proceeds.
 #

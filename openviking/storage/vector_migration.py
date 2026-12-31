@@ -6,6 +6,13 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
+from openviking.core.index_metadata import (
+    FILE_INFO_KEY,
+    FileInfo,
+    build_internal_metadata,
+    merge_index_metadata,
+    read_record_metadata,
+)
 from openviking.core.namespace import (
     context_type_for_uri,
     owner_fields_for_uri,
@@ -17,7 +24,6 @@ from openviking.storage.abstract_overview import (
     rewrite_viking_uri_references,
 )
 from openviking.storage.acl import ACL_CONTEXT_FIELDS
-from openviking.storage.expr import And, Contains, Eq, Or, PathScope
 from openviking.storage.vector_ids import vector_record_id
 from openviking_cli.utils.uri import VikingURI
 
@@ -84,13 +90,32 @@ def rewrite_vector_record(
             "context_type": context_type_for_uri(rewritten_uri),
         }
     )
+    actor_user_id = ctx.user.user_id if ctx and ctx.user else None
     if mode == "copy":
+        # Item declarations have unique identities and are omitted when copying content.
+        payload.pop("item_uuids", None)
+        payload.pop("item_attrs", None)
         payload.update(
             {
                 "created_at": timestamp,
                 "updated_at": timestamp,
                 "active_count": 0,
             }
+        )
+        if actor_user_id:
+            existing_meta = read_record_metadata(payload)
+            existing_fi = existing_meta.get(FILE_INFO_KEY)
+            existing_size = (
+                FileInfo.model_validate(existing_fi).size if isinstance(existing_fi, dict) else None
+            )
+            existing_meta[FILE_INFO_KEY] = FileInfo(
+                size=existing_size, created_by=actor_user_id, updated_by=actor_user_id
+            ).model_dump(exclude_none=True)
+            payload["metadata"] = existing_meta
+    elif actor_user_id:
+        payload["metadata"] = merge_index_metadata(
+            read_record_metadata(payload),
+            build_internal_metadata(updated_by=actor_user_id),
         )
     try:
         level = int(record.get("level", 2))

@@ -8,46 +8,93 @@ without HTTP server.
 """
 
 import asyncio
-import os
-import shutil
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 
 import pytest
 
+from openviking.storage import viking_fs
 from openviking.storage.errors import HandoffRecoveryRequired, LockAcquisitionError
 from openviking.storage.pathlock_recovery import adopt_or_reacquire
-from openviking.storage.viking_fs import init_viking_fs
 from openviking.utils.resource_processor import ResourceProcessor
 from openviking_cli.utils.config.agfs_config import AGFSConfig
 
-# Direct configuration for testing
-AGFS_CONF = AGFSConfig(path="/tmp/ov-test", backend="local")
 
-# clean up test directory if it exists
-if os.path.exists(AGFS_CONF.path):
-    shutil.rmtree(AGFS_CONF.path)
-
-
-@pytest.fixture(scope="module")
-async def viking_fs_binding_instance():
-    """Initialize VikingFS with binding mode."""
+@pytest.fixture
+async def viking_fs_binding_instance(tmp_path, monkeypatch):
     from openviking.utils.agfs_utils import RagfsBindingConfig, create_agfs_client
 
-    # Create AGFS client
-    agfs_client = create_agfs_client(RagfsBindingConfig(agfs=AGFS_CONF))
-
-    vfs = init_viking_fs(agfs=agfs_client)
-    # make sure default/temp directory exists
-    await vfs.mkdir("viking://temp/", exist_ok=True)
-
-    yield vfs
+    config = AGFSConfig(path=str(tmp_path), backend="local")
+    client = create_agfs_client(RagfsBindingConfig(agfs=config))
+    try:
+        vfs = viking_fs.VikingFS(agfs=client)
+        monkeypatch.setattr(viking_fs, "_instance", vfs)
+        await vfs.mkdir("viking://temp/", exist_ok=True)
+        yield vfs
+    finally:
+        client.close()
 
 
 @pytest.mark.asyncio
 class TestVikingFSBindingLocal:
     """Test VikingFS operations with binding mode (local backend)."""
+
+    async def test_data_plane_async_bindings_round_trip(self, viking_fs_binding_instance):
+        client = viking_fs_binding_instance._async_agfs
+        base = f"/local/default/temp/async_bindings_{uuid.uuid4().hex}"
+        path = f"{base}/nested/file.txt"
+
+        assert await client.mkdir(base) == {"message": "created"}
+        assert await client.ensure_parent_dirs(path) == {"message": "parent directories ensured"}
+        assert await client.write(path, b"hello") == "Written 5 bytes"
+        assert await client.read(path) == b"hello"
+        assert await client.cat(path, offset=1, size=3) == b"ell"
+        info = await client.stat(path)
+        assert info["size"] == 5
+        assert info["isDir"] is False
+        with pytest.raises(RuntimeError, match="Streaming not supported"):
+            await client.read(path, stream=True)
+
+    async def test_meta_and_search_async_bindings_round_trip(self, viking_fs_binding_instance):
+        client = viking_fs_binding_instance._async_agfs
+        base = f"/local/default/temp/async_meta_{uuid.uuid4().hex}"
+
+        await client.ensure_parent_dirs(f"{base}/sub/b.py")
+        await client.write(f"{base}/a.txt", b"hello world\nsecond line\n")
+        await client.write(f"{base}/sub/b.py", b"def hello():\n    return 1\n")
+
+        entries = await client.ls(base)
+        assert {entry["name"] for entry in entries} == {"a.txt", "sub"}
+
+        tree = await client.tree_directory(base)
+        assert {entry["rel_path"] for entry in tree} == {"a.txt", "sub", "sub/b.py"}
+
+        page = await client.glob_directory(base, "**/*.py")
+        assert [entry["rel_path"] for entry in page["entries"]] == ["sub/b.py"]
+
+        grep_result = await client.grep(path=base, pattern="hello", recursive=True)
+        assert grep_result["count"] == 2
+        assert {match["file"] for match in grep_result["matches"]} == {"a.txt", "sub/b.py"}
+
+        grep_files = await client.grep_files(
+            [f"{base}/a.txt", f"{base}/sub/b.py"], pattern="hello"
+        )
+        assert grep_files["count"] == 2
+        assert grep_files["files_scanned"] == 2
+
+        await client.cp(f"{base}/a.txt", f"{base}/copy.txt", allow_same_mount_fast_path=True)
+        assert await client.cat(f"{base}/copy.txt") == b"hello world\nsecond line\n"
+
+        await client.mv(f"{base}/copy.txt", f"{base}/moved.txt")
+        names = {entry["name"] for entry in await client.ls(base)}
+        assert "copy.txt" not in names
+        assert "moved.txt" in names
+
+        assert await client.rm(f"{base}/moved.txt") == {"message": "deleted"}
+        assert await client.rm(base, recursive=True) == {"message": "deleted"}
+        with pytest.raises(Exception, match="not found"):
+            await client.stat(base)
 
     async def test_native_metrics_and_legacy_stats(self, viking_fs_binding_instance):
         """Use the binding fixture to check flat metrics and legacy stats; return None."""
@@ -84,6 +131,7 @@ class TestVikingFSBindingLocal:
                 "source",
                 "event",
                 "route",
+                "error_kind",
             }
             if metric["type"] == "histogram":
                 assert metric["count"] > 0
@@ -331,19 +379,17 @@ class TestVikingFSBindingLocal:
         await client.pathlock_release(lease)
 
     async def test_tree_operations(self, viking_fs_binding_instance):
-        """Test VikingFS tree operations."""
         vfs = viking_fs_binding_instance
-        base_dir = f"binding_tree_test_{uuid.uuid4().hex}"
-        sub_dir = f"viking://temp/{base_dir}/a/b/"
-        file_uri = f"{sub_dir}leaf.txt"
+        root = "viking://temp/tree"
+        sub_dir = f"{root}/a/b"
 
         await vfs.mkdir(sub_dir)
-        await vfs.write(file_uri, "leaf content")
+        await vfs.write(f"{sub_dir}/leaf.txt", "leaf content")
 
-        entries = await vfs.tree(f"viking://temp/{base_dir}/")
-        assert any("leaf.txt" in e["uri"] for e in entries)
-
-        await vfs.rm(f"viking://temp/{base_dir}/", recursive=True)
+        entries = await vfs.tree(root)
+        assert {entry["uri"] for entry in entries} == {f"{root}/a", sub_dir, f"{sub_dir}/leaf.txt"}
+        directories = await vfs.tree(root, directories_only=True)
+        assert {entry["uri"] for entry in directories} == {f"{root}/a", sub_dir}
 
     async def test_glob_matches_deep_markdown_files(self, viking_fs_binding_instance):
         """Test glob recursively matches markdown files beyond tree's default depth."""

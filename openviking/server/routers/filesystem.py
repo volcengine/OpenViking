@@ -5,10 +5,9 @@
 from typing import Any, Literal, Optional
 
 from fastapi import APIRouter, Body, Depends, Query
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, model_validator
 
-from openviking.core.namespace import canonical_user_root, context_type_for_uri
-from openviking.core.namespace_policy import namespace_policy_for_uri
+from openviking.core.namespace import canonical_user_root
 from openviking.core.path_variables import resolve_path_variables
 from openviking.core.uri_validation import validate_request_viking_uri
 from openviking.pyagfs.exceptions import AGFSClientError, AGFSNotFoundError
@@ -19,18 +18,14 @@ from openviking.server.identity import RequestContext
 from openviking.server.models import ListingResponse, Response
 from openviking.server.routers.content import SetTagsRequest
 from openviking.server.routers.content import set_tags as content_set_tags
+from openviking.server.skill_history import reject_generic_skill_mutation
+from openviking.server.telemetry import run_operation
 from openviking.storage.acl import AclSpec
-from openviking.storage.expr import And, Eq, In
 from openviking.storage.vector_ids import is_vector_record_id
-from openviking.storage.vikingdb_manager import VikingDBManagerProxy
-from openviking.ttl.wiring import attach_expires_at
-from openviking.utils.tags import normalize_search_tags
-from openviking_cli.exceptions import InvalidArgumentError, NotFoundError
+from openviking.telemetry import TelemetryRequest
+from openviking_cli.exceptions import InvalidArgumentError, NotFoundError, OpenVikingError
 
 router = APIRouter(prefix="/api/v1/fs", tags=["filesystem"])
-
-
-_ATTR_INDEX_FIELDS = ["level", "search_tags"]
 
 
 def _reject_managed_tools_uri(
@@ -47,52 +42,24 @@ def _reject_managed_tools_uri(
             )
 
 
-def _clean_memory_attrs(raw: str) -> dict[str, Any]:
-    from openviking.session.memory.utils.memory_file_utils import MemoryFileUtils
-
-    mf = MemoryFileUtils.read(raw)
-    attrs: dict[str, Any] = mf.to_metadata()
-    attrs.pop("content", None)
-    return attrs
-
-
-async def _tags_attr(service: Any, uri: str, ctx: RequestContext, *, is_dir: bool) -> list[str]:
-    vikingdb_manager = getattr(service, "vikingdb_manager", None)
-    if not vikingdb_manager:
-        return []
-
-    # Tags are written per level (see ContentWriteCoordinator.set_tags): a
-    # directory carries them on its L0/L1 summary records, while a file carries
-    # them on its L2 content record. Mirror that here so the exact node's tags
-    # are read back instead of unrelated records. Eq("uri", ...) compiles to an
-    # exact path match (-d=0), avoiding prefix/subtree matches over the path field.
-    levels = [0, 1] if is_dir else [2]
-    proxy = VikingDBManagerProxy(vikingdb_manager, ctx)
-    records = await proxy.filter(
-        filter=And([Eq("uri", uri), In("level", levels)]),
-        limit=10,
-        output_fields=_ATTR_INDEX_FIELDS,
-    )
-    records = sorted(records, key=lambda item: item.get("level", 99))
-    tags: list[str] = []
-    for record in records:
-        for tag in normalize_search_tags(record.get("search_tags"), discard_invalid=True):
-            if tag not in tags:
-                tags.append(tag)
-    return tags
-
-
 @router.get("/ls")
 async def ls(
-    uri: str = Query(..., description="Viking URI"),
+    uri: str = Query(..., description="File or directory Viking URI"),
     simple: bool = Query(False, description="Return only relative path list"),
     recursive: bool = Query(False, description="List all subdirectories recursively"),
     output: str = Query("agent", description="Output format: original or agent"),
     abs_limit: int = Query(256, description="Abstract limit (only for agent output)"),
+    # Legacy compatibility aliases; prefer extra_fields=["abstract", "overview", "tags"].
     include_abstract: Optional[bool] = Query(
-        None, description="Include directory L0 abstracts; defaults to the output format"
+        None,
+        deprecated=True,
+        description="Deprecated compatibility parameter; prefer extra_fields=['abstract'].",
     ),
-    include_overview: Optional[bool] = Query(None, description="Include directory L1 overviews"),
+    include_overview: Optional[bool] = Query(
+        None,
+        deprecated=True,
+        description="Deprecated compatibility parameter; prefer extra_fields=['overview'].",
+    ),
     overview_limit: int = Query(4000, ge=1, description="Maximum overview length"),
     show_all_hidden: bool = Query(False, description="List all hidden files, like -a"),
     node_limit: int = Query(1000, description="Maximum number of nodes to list"),
@@ -104,13 +71,18 @@ async def ls(
     ),
     sort_order: Literal["asc", "desc"] = Query("asc", description="Sort direction"),
     extra_fields: Optional[list[str]] = Query(
-        None, description="Extra fields to include: locked, id, count"
+        None,
+        description="Extra fields to include: locked, id, count, abstract, overview, tags, metadata",
     ),
     tags: list[str] | None = Query(None, description="Only include entries matching all k=v tags"),
-    include_tags: bool = Query(False, description="Include tags in each entry"),
+    include_tags: bool = Query(
+        False,
+        deprecated=True,
+        description="Deprecated compatibility parameter; prefer extra_fields=['tags'].",
+    ),
     _ctx: RequestContext = Depends(get_request_context),
 ):
-    """List directory contents."""
+    """List a directory's children or return the file itself."""
     service = get_service()
     actual_node_limit = limit if limit is not None else node_limit
     # Resolve path variables
@@ -142,19 +114,25 @@ async def ls(
         if mapped is not None:
             raise mapped from e
         raise
-    await attach_expires_at(page.entries, _ctx)
     return ListingResponse(status="ok", result=page.entries, has_more=page.has_more)
 
 
 @router.get("/tree")
 async def tree(
-    uri: str = Query(..., description="Viking URI"),
+    uri: str = Query(..., description="File or directory Viking URI"),
     output: str = Query("agent", description="Output format: original or agent"),
     abs_limit: int = Query(256, description="Maximum returned abstract length"),
+    # Legacy compatibility aliases; prefer extra_fields=["abstract", "overview", "tags"].
     include_abstract: Optional[bool] = Query(
-        None, description="Include directory L0 abstracts; defaults to the output format"
+        None,
+        deprecated=True,
+        description="Deprecated compatibility parameter; prefer extra_fields=['abstract'].",
     ),
-    include_overview: Optional[bool] = Query(None, description="Include directory L1 overviews"),
+    include_overview: Optional[bool] = Query(
+        None,
+        deprecated=True,
+        description="Deprecated compatibility parameter; prefer extra_fields=['overview'].",
+    ),
     overview_limit: int = Query(4000, ge=1, description="Maximum overview length"),
     show_all_hidden: bool = Query(False, description="List all hidden files, like -a"),
     directories_only: bool = Query(False, description="Only include directory entries"),
@@ -163,13 +141,18 @@ async def tree(
     limit: Optional[int] = Query(None, ge=1, description="Alias for node_limit"),
     level_limit: int = Query(3, description="Maximum depth level to traverse"),
     extra_fields: Optional[list[str]] = Query(
-        None, description="Extra fields to include: locked, id, count"
+        None,
+        description="Extra fields to include: locked, id, count, abstract, overview, tags, metadata",
     ),
     tags: list[str] | None = Query(None, description="Only include entries matching all k=v tags"),
-    include_tags: bool = Query(False, description="Include tags in each entry"),
+    include_tags: bool = Query(
+        False,
+        deprecated=True,
+        description="Deprecated compatibility parameter; prefer extra_fields=['tags'].",
+    ),
     _ctx: RequestContext = Depends(get_request_context),
 ):
-    """Get directory tree."""
+    """List directory descendants or return a file as a single-node tree."""
     service = get_service()
     actual_node_limit = limit if limit is not None else node_limit
     # Resolve path variables
@@ -199,7 +182,6 @@ async def tree(
         if mapped is not None:
             raise mapped from e
         raise
-    await attach_expires_at(page.entries, _ctx)
     return ListingResponse(status="ok", result=page.entries, has_more=page.has_more)
 
 
@@ -217,12 +199,13 @@ async def stat(
     else:
         resolved = validate_request_viking_uri(resolve_path_variables(uri), _ctx)
     try:
-        result = await service.fs.stat(resolved, ctx=_ctx, include_lock_status=True)
+        result = await service.fs.stat(
+            resolved, ctx=_ctx, extra_fields=("id", "count", "locked"), refresh=True
+        )
         # URI requests use the canonical validated URI. ID requests are resolved
         # inside VikingFS, which returns the corresponding canonical URI.
         response_uri = result.get("uri", resolved)
         payload = {**result, "uri": response_uri}
-        await attach_expires_at([payload], _ctx)
         return Response(status="ok", result=payload)
     except AGFSNotFoundError:
         raise NotFoundError(uri, "file")
@@ -243,24 +226,11 @@ async def attrs(
     uri: str = Query(..., description="Viking URI"),
     _ctx: RequestContext = Depends(get_request_context),
 ):
-    """Get logical extended attributes for a URI."""
+    """Get logical extended attributes for one URI."""
     service = get_service()
-    uri = validate_request_viking_uri(resolve_path_variables(uri), _ctx)
+    resolved = validate_request_viking_uri(resolve_path_variables(uri), _ctx)
     try:
-        stat_result = await service.fs.stat(uri, ctx=_ctx, skip_count=True)
-        namespace_policy = namespace_policy_for_uri(uri)
-        tags = (
-            await _tags_attr(service, uri, _ctx, is_dir=stat_result.get("isDir", False))
-            if namespace_policy.supports_tags
-            else []
-        )
-        result = {
-            "uri": uri,
-            "context_type": context_type_for_uri(uri),
-            "attrs": {"tags": tags},
-        }
-        if result["context_type"] == "memory" and not stat_result.get("isDir", False):
-            result["attrs"]["memory"] = _clean_memory_attrs(await service.fs.read(uri, ctx=_ctx))
+        result = await service.fs.attrs(resolved, ctx=_ctx)
         return Response(status="ok", result=result)
     except AGFSNotFoundError:
         raise NotFoundError(uri, "file")
@@ -285,12 +255,99 @@ async def attrs_set_tags(
     return await content_set_tags(request, _ctx)
 
 
+class UpdateMetadataRequest(BaseModel):
+    """Update non-indexed external metadata for one or more files/directories.
+
+    Metadata is not indexed and does not support retrieval filtering; use ``tags``
+    when filterable attributes are needed. Top-level ``__*`` keys
+    are reserved for internal read-only metadata.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    uri: str | list[str]
+    metadata: dict[str, Any] | None = Field(
+        default=None,
+        description=(
+            "Non-indexed JSON object attached to the node (max 32KB; not filterable — "
+            "use tags for filtering). Top-level '__*' keys are reserved."
+        ),
+    )
+    mode: Literal["merge", "replace", "clear"] = "merge"
+    recursive: bool = False
+    telemetry: TelemetryRequest = False
+
+
+@router.patch("/attrs/metadata")
+async def attrs_update_metadata(
+    request: UpdateMetadataRequest = Body(...),
+    _ctx: RequestContext = Depends(get_request_context),
+):
+    """Update non-indexed external metadata for one URI or a batch of URIs."""
+    service = get_service()
+    is_single = isinstance(request.uri, str)
+    raw_uris = [request.uri] if is_single else list(request.uri)
+
+    async def _update():
+        if is_single:
+            resolved = validate_request_viking_uri(resolve_path_variables(raw_uris[0]), _ctx)
+            result = await service.fs.batch_set_metadata(
+                uris=[resolved],
+                metadata=request.metadata,
+                mode=request.mode,
+                recursive=request.recursive,
+                ctx=_ctx,
+            )
+            if result["failed"]:
+                error = result["failed"][0]["error"]
+                raise OpenVikingError(error["message"], code=error["code"])
+            return result["items"][0]
+        return await service.fs.batch_set_metadata(
+            uris=raw_uris,
+            metadata=request.metadata,
+            mode=request.mode,
+            recursive=request.recursive,
+            ctx=_ctx,
+        )
+
+    execution = await run_operation(
+        operation="fs.attrs.update_metadata",
+        telemetry=request.telemetry,
+        fn=_update,
+    )
+    return Response(
+        status="ok",
+        result=execution.result,
+        telemetry=execution.telemetry,
+    ).model_dump(exclude_none=True)
+
+
 class MkdirRequest(BaseModel):
     """Request model for mkdir."""
 
     uri: str
     description: Optional[str] = None
     acl: AclSpec | None = None
+    as_item: StrictBool = False
+    item_attrs: Optional[dict[str, str]] = None
+    metadata: Optional[dict[str, Any]] = Field(
+        default=None,
+        description=(
+            "Non-indexed external metadata for the directory (max 32KB; not filterable — "
+            "use tags for filtering). Top-level '__*' keys are reserved."
+        ),
+    )
+
+    @model_validator(mode="before")
+    @classmethod
+    def reject_external_item_identity(cls, value: Any) -> Any:
+        if (
+            isinstance(value, dict)
+            and value.get("as_item") is True
+            and {"item_uuid", "item_uuids"}.intersection(value)
+        ):
+            raise ValueError("item_uuid and item_uuids are generated by the server")
+        return value
 
 
 @router.post("/mkdir")
@@ -303,26 +360,39 @@ async def mkdir(
     # Resolve path variables
     uri = validate_request_viking_uri(resolve_path_variables(request.uri), _ctx)
     _reject_managed_tools_uri("mkdir", [uri], _ctx)
+    reject_generic_skill_mutation(uri, "mkdir")
     try:
-        await service.fs.mkdir(
+        options: dict[str, Any] = {}
+        if request.acl is not None:
+            options["acl"] = request.acl
+        if request.as_item:
+            options["as_item"] = True
+        if "item_attrs" in request.model_fields_set:
+            options["item_attrs"] = request.item_attrs
+        if request.metadata is not None:
+            options["metadata"] = request.metadata
+        declaration = await service.fs.mkdir(
             uri,
             ctx=_ctx,
             description=request.description,
-            **({"acl": request.acl} if request.acl is not None else {}),
+            **options,
         )
     except AGFSClientError as e:
         mapped = map_exception(e, resource=uri, resource_type="file")
         if mapped is not None:
             raise mapped from e
         raise
-    return Response(status="ok", result={"uri": uri})
+    result = {"uri": uri}
+    if request.as_item and declaration is not None:
+        result.update(declaration)
+    return Response(status="ok", result=result)
 
 
 @router.delete("")
 async def rm(
     uri: str = Query(..., description="Viking URI"),
     recursive: bool = Query(False, description="Remove recursively"),
-    wait: bool = Query(False, description="Wait for semantic refresh to complete"),
+    wait: bool = Query(False, description="Confirm that the deletion task has completed"),
     timeout: Optional[float] = Query(
         None,
         deprecated=True,
@@ -335,6 +405,7 @@ async def rm(
     # Resolve path variables
     uri = validate_request_viking_uri(resolve_path_variables(uri), _ctx)
     _reject_managed_tools_uri("rm", [uri], _ctx)
+    reject_generic_skill_mutation(uri, "rm")
     try:
         result = await service.fs.rm(uri, ctx=_ctx, recursive=recursive, wait=wait)
     except AGFSNotFoundError:
@@ -353,8 +424,6 @@ async def rm(
     response_result = {"uri": uri}
     if isinstance(result, dict) and "estimated_deleted_count" in result:
         response_result["estimated_deleted_count"] = result["estimated_deleted_count"]
-    if isinstance(result, dict) and "memory_cleanup" in result:
-        response_result["memory_cleanup"] = result["memory_cleanup"]
     if isinstance(result, dict) and "semantic_root_uri" in result:
         response_result["semantic_root_uri"] = result["semantic_root_uri"]
     if isinstance(result, dict) and "semantic_status" in result:
@@ -395,6 +464,7 @@ async def cp(
         resolve_path_variables(request.to_uri), _ctx, field_name="to_uri"
     )
     _reject_managed_tools_uri("cp", [from_uri, to_uri], _ctx)
+    reject_generic_skill_mutation(to_uri, "cp")
     try:
         result = await service.fs.cp(
             from_uri,
@@ -437,6 +507,8 @@ async def mv(
         resolve_path_variables(request.to_uri), _ctx, field_name="to_uri"
     )
     _reject_managed_tools_uri("mv", [from_uri, to_uri], _ctx)
+    reject_generic_skill_mutation(from_uri, "mv")
+    reject_generic_skill_mutation(to_uri, "mv")
     try:
         await service.fs.mv(from_uri, to_uri, ctx=_ctx)
     except AGFSNotFoundError:

@@ -14,7 +14,7 @@ const upstreams = {
     confirm: '去确认',
     dismiss: '关闭',
     repeat:
-      '再次导入会按 OpenViking 的配置更新地址和凭证，不会重复创建；你改过的启用状态、优先级和模型设置会保留。',
+      '再次导入会按 OpenViking 的配置更新地址和凭证，不会重复创建；你改过的启用状态、位置和模型设置会保留。',
     reasons: {
       invalid_configuration: '模型配置无效，请检查服务端配置后重新导入。',
       openai_codex:
@@ -45,16 +45,15 @@ const upstreams = {
   columns: {
     name: '名称',
     protocol: '协议',
-    provider: '服务商',
     models: '模型',
     credentials: '凭证',
-    priority: '优先级',
     usedBy: '使用情况',
     enabled: '启用',
     actions: '操作',
   },
   models: {
     any: '不限模型',
+    shadow: '可能接走下方上游的请求',
     more: '+{{count}}',
     aliases_one: '{{count}} 个别名',
     aliases_other: '{{count}} 个别名',
@@ -73,6 +72,27 @@ const upstreams = {
   toggle: {
     enable: '启用 {{name}}',
     disable: '停用 {{name}}',
+  },
+  order: {
+    description:
+      '网关选用列表里第一个匹配的上游。顺序只在同协议的上游之间起作用，也只影响新对话；进行中的对话留在原上游。其他路径（如 embeddings）发给整个列表里第一个启用、拼接接口路径且提供该模型的上游。',
+    handle: '调整 {{name}} 的位置',
+    moveUp: '上移',
+    moveDown: '下移',
+  },
+  fetchModels: {
+    action: '拉取模型',
+    unsaved: '请先保存上游，再拉取模型。',
+    exactEndpoint: '完整请求地址没有模型列表，请手动填写模型名。',
+    savedOnly: '使用已保存的设置。要使用改动后的设置，请先保存。',
+    title: '“{{name}}”的模型',
+    description: '勾选要添加的模型。已有内容会保留，保存上游后才会生效。',
+    loading: '正在拉取模型…',
+    add: '添加所选模型',
+    empty: '服务商没有返回模型，现有列表未变。',
+    unavailable: '该上游不提供模型列表，请手动填写。',
+    invalidResponse: '服务商没有返回有效的模型列表。',
+    truncated: '这里只显示部分模型，其他模型名可手动填写。',
   },
   test: {
     action: '测试',
@@ -97,7 +117,7 @@ const upstreams = {
         '地址可达，但服务商不提供模型列表，API Key 尚未验证；仍可继续测试模型。',
       ok: '所选模型已成功生成回复。',
       auth: '服务商拒绝了 API Key 或某个请求头。',
-      rateLimited: '服务商限制了请求频率，本次模型生成没有完成。',
+      rateLimited: '服务商限制了请求频率，请稍后重试。',
       requestRejected:
         '服务商拒绝了生成请求（HTTP {{status}}）。请检查模型名、协议和完整请求地址。',
       invalidResponse: '服务商返回成功状态，但响应不符合所选模型协议。',
@@ -143,7 +163,7 @@ const upstreams = {
     newTitle: '新建上游',
     newDescription:
       '接入一个模型服务商的接口。签发网关密钥时，再选择每个密钥可以使用哪些上游。',
-    editDescription: '保存后立即生效。优先级只影响之后新开始的对话。',
+    editDescription: '保存后立即生效。位置只影响之后新开始的对话。',
     notFound: {
       title: '这个上游已不存在',
       description: '它可能已被删除。请返回列表查看现有的上游。',
@@ -171,6 +191,25 @@ const upstreams = {
     },
   },
   form: {
+    prices: {
+      label: '价格（可选）',
+      description:
+        '每百万 token 的单价。输入价和输出价必填；缓存价格留空时使用输入价。估算使用当前价格，也适用于旧请求。仅对 API Key 调用计价。',
+      model: '计价模型名',
+      input: '输入单价',
+      output: '输出单价',
+      cache_read: '缓存读取单价',
+      cache_write: '缓存写入单价',
+      inputDefault: '使用输入单价',
+      add: '添加模型价格',
+      remove: '删除模型价格',
+      codingPlan: 'Coding Plan 和订阅调用不计算费用，仅显示 token 用量。',
+    },
+    currency: {
+      label: '币种标签',
+      description:
+        '例如 USD 或 CNY，最多 16 个字符。各币种分别展示，不进行换算。',
+    },
     name: {
       label: '名称',
       placeholder: '例如：OpenAI 生产环境',
@@ -179,29 +218,47 @@ const upstreams = {
     protocol: {
       label: '协议',
       description: '客户端必须用同一种协议调用网关，网关不做协议转换。',
-      unsupported: '{{vendor}} 不提供这种接口',
       options: {
         anthropic: 'Claude Code 和 Anthropic SDK',
         chat: '大多数聊天客户端和 SDK',
         responses: 'Codex CLI，只支持携带完整历史的请求',
       },
     },
-    vendor: {
+    provider: {
       label: '服务商',
+      placeholder: '选择服务商',
       description:
-        '选定服务商后，下方只能选它提供的协议。列表里没有的服务商，以及 LiteLLM 这类兼容代理，请选“通用”。',
+        '选好后会自动填写地址。自建模型或 LiteLLM 这类代理，请选“自定义”。',
+      docs: 'API 文档',
+      custom: '自定义',
+      customHint: '代理、自建服务或未列出的服务商',
+      regions: { cn: '国内', intl: '海外' },
+    },
+    plan: {
+      label: '套餐',
+      description: '选择 API Key 所属的套餐。',
+      codingPlan:
+        '这是订阅套餐，网关默认拒绝发往它的请求。确认条款允许后，请在下方“凭证”中放行。',
+    },
+    vendor: {
+      label: '服务商类型',
+      description:
+        '决定网关如何处理推理内容和提示词缓存。除非这个地址提供的就是列表中某家的服务，否则请选“通用”。',
       hints: {
         deepseek:
           '请求带工具时，DeepSeek 要求回传之前每条回复的推理内容。网关会补回客户端丢掉的部分，所以 OpenViking 工具可以正常使用；如果在下方关闭补全，只有请求关闭了思考模式才会提供这些工具。',
-        ark: 'Chat 和 Responses 填写 https://ark.cn-beijing.volces.com/api/v3，Anthropic 填写 https://ark.cn-beijing.volces.com/api/compatible；Coding Plan 分别填写 https://ark.cn-beijing.volces.com/api/coding/v3 和 https://ark.cn-beijing.volces.com/api/coding。网关会保持每段对话的 prompt_cache_key 不变，让缓存持续命中。',
+        ark: '网关会保持每段对话的 prompt_cache_key 不变，让缓存持续命中。',
         byteplus:
-          'Chat 和 Responses 填写 https://ark.ap-southeast.bytepluses.com/api/v3，Anthropic 填写 https://ark.ap-southeast.bytepluses.com/api/compatible；Coding Plan 分别填写 https://ark.ap-southeast.bytepluses.com/api/coding/v3 和 https://ark.ap-southeast.bytepluses.com/api/coding。网关会保持每段对话的 prompt_cache_key 不变，让缓存持续命中。',
+          '网关会保持每段对话的 prompt_cache_key 不变，让缓存持续命中。',
       },
     },
     baseUrl: {
       label: 'Base URL',
       description:
         '照服务商 SDK 文档填写 base_url，网关在后面拼接 /chat/completions、/responses 或 /v1/messages。同一服务商的不同协议地址不同时，请分别添加上游。地址里可以带查询参数，密钥请写成 {api_key}。',
+      presetDescription:
+        '已按服务商、套餐和协议填好，只有经过代理时才需要修改。',
+      otherDescription: '这不是该服务商的默认地址，只有经过代理时才需要保留。',
       preview: '请求将发往',
       missingPath:
         '这个服务商的 base_url 需要带路径，只填域名会请求到错误地址。',
@@ -210,6 +267,12 @@ const upstreams = {
       removeVersion: '去掉 /v1',
       correctPath: '改用 {{url}}',
       useDefault: '使用默认地址',
+    },
+    modelsUrl: {
+      label: '模型列表地址',
+      description:
+        '拉取模型和测试连接时使用，会带上同一个 API Key。留空则使用 Base URL 下的模型列表。切换服务商或修改 Base URL 后，这里会重置。',
+      useDefault: '使用服务商的列表地址',
     },
     appendEndpointPath: {
       label: '拼接协议接口路径',
@@ -238,10 +301,11 @@ const upstreams = {
     apiKey: {
       label: 'API Key',
       placeholder: '粘贴服务商的 API Key',
+      get: '获取 API Key',
       stored: '已保存',
       description: '加密保存，之后不再显示。',
       addressChanged:
-        '地址已修改，请重新填写 API Key。原来保存的 API Key 不会发往新地址。',
+        'Base URL 或模型列表地址已修改，请重新填写 API Key。原来保存的 API Key 不会发往新地址。',
       storedDescription: '已加密保存。留空则保留原密钥，填写新密钥会替换它。',
     },
     headers: {
@@ -252,13 +316,14 @@ const upstreams = {
       value: '取值',
       add: '添加请求头',
       addressChanged:
-        '地址已修改，请重新填写请求头的取值。原来保存的取值不会发往新地址。',
+        'Base URL 或模型列表地址已修改，请重新填写请求头的取值。原来保存的取值不会发往新地址。',
     },
     codingPlan: {
       label: '这是 Coding Plan 或订阅密钥',
       description: '订阅类密钥通常只授权在服务商自己的工具里使用。',
       warning:
         '网关默认拒绝所有发往这个上游的请求。请改用模型 API Key；如果套餐条款允许在服务商自己的工具之外使用，可以打开下面的选项。',
+      planWarning: '网关默认拒绝发往订阅套餐的请求。',
       allow: '允许通过网关使用这个套餐',
       allowDescription:
         '部分 Coding Plan 只授权在服务商自己的工具里使用。打开前请确认套餐条款允许，否则账号可能被服务商限制。',
@@ -284,14 +349,15 @@ const upstreams = {
       tokens: 'Token 数',
       add: '添加窗口',
     },
-    priority: {
-      label: '优先级',
-      description: '多个上游提供同一模型时，新对话使用优先级最高的上游。',
-    },
     enabled: {
       label: '启用',
       description:
         '停用的上游不再接收请求。正在使用它的对话会转到其他提供该模型的上游，前提是客户端的密钥允许使用。',
+    },
+    failover: {
+      label: '失败时改用下一个上游',
+      description:
+        '在开始回复前，连接失败、HTTP 429、5xx、402，或因账号欠费、订阅失效导致的 403 会转移到下一个匹配的上游。超时不转移。目标上游必须存有密钥；透传鉴权的上游不能作为转移目标。',
     },
     gatewayTools: {
       label: '允许 OpenViking 工具',

@@ -11,7 +11,7 @@ requires-python = ">=3.10"
 authors = [
     {name = "ByteDance", email = "noreply@bytedance.com"},
 ]
-license = "AGPL-3.0"
+license = "Apache-2.0"
 license-files = ["LICENSE", "examples/LICENSE"]
 classifiers = [
     "Development Status :: 3 - Alpha",
@@ -26,7 +26,7 @@ classifiers = [
 ]
 dependencies = [
     "langchain-core>=1.0.0,<2.0.0",
-    "openviking-sdk>=0.1.1",
+    "openviking-sdk>=0.1.18",
     "pydantic>=2.0.0",
 ]
 

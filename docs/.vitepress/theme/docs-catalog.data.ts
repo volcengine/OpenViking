@@ -24,7 +24,7 @@ export default {
       documentationSections(locale).map(section => {
         const pages = collectPages(section.items || [])
           .filter(page => sectionForPage(`${page.href.slice(1)}.md`)?.id === section.id)
-        const { items, text, groups, nextSteps, ...metadata } = section
+        const { items, text, groups, ...metadata } = section
         return { ...metadata, pages }
       })
     ]))

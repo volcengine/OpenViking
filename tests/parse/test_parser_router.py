@@ -191,9 +191,13 @@ def test_should_use_understanding_api_for_feishu_url(monkeypatch):
     router = ParserRouter(parser_registry=object())
 
     assert router.should_use_understanding_api("https://example.larkoffice.com/wiki/wikicnToken")
+    assert not router.should_use_understanding_directly(
+        "https://example.larkoffice.com/wiki/wikicnToken", feishu_access_token="u-test"
+    )
     assert router.should_use_understanding_directly(
         "https://example.larkoffice.com/wiki/wikicnToken",
         feishu_access_token="u-test",
+        _feishu_resolved_type="docx",
     )
     assert not router.should_use_understanding_api(
         "https://larkoffice.com.evil.example/wiki/wikicnToken"
@@ -220,7 +224,8 @@ def test_feishu_url_flag_is_required_even_when_extension_matches(monkeypatch):
     )
 
 
-def test_directories_never_route_to_understanding(monkeypatch, tmp_path):
+@pytest.mark.asyncio
+async def test_directories_never_route_to_understanding(monkeypatch, tmp_path):
     config = SimpleNamespace(
         parser_api=SimpleNamespace(
             enable=True,
@@ -241,6 +246,8 @@ def test_directories_never_route_to_understanding(monkeypatch, tmp_path):
     )
 
     assert not UnifiedResourceProcessor().should_use_understanding_api(resource)
+    with pytest.raises(ValueError, match="DirectoryParser"):
+        await ParserRegistry().parse(tmp_path)
 
 
 @pytest.mark.asyncio

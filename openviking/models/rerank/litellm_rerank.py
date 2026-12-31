@@ -30,7 +30,13 @@ class LiteLLMRerankClient(RerankBase):
     LiteLLM rerank API client.
     """
 
-    def __init__(self, api_key: Optional[str], api_base: Optional[str], model_name: str):
+    def __init__(
+        self,
+        api_key: Optional[str],
+        api_base: Optional[str],
+        model_name: str,
+        timeout: float = 30.0,
+    ):
         """
         Initialize LiteLLM rerank client.
 
@@ -38,12 +44,14 @@ class LiteLLMRerankClient(RerankBase):
             api_key: API key for LiteLLM providers (optional, can come from env)
             api_base: API base for LiteLLM providers (optional, can come from env)
             model_name: Model name to use for reranking
+            timeout: HTTP request timeout in seconds
         """
         super().__init__()
         self.api_key = api_key
         self.api_base = api_base
         self.model_name = model_name
         self.provider = "litellm"
+        self._timeout = timeout
 
     def rerank_batch(self, query: str, documents: List[str]) -> Optional[List[float]]:
         """
@@ -70,6 +78,7 @@ class LiteLLMRerankClient(RerankBase):
                 documents=documents,
                 api_key=self.api_key,
                 api_base=self.api_base,
+                timeout=self._timeout,
             )
 
             # Update token usage tracking (estimate from response or input)
@@ -85,22 +94,27 @@ class LiteLLMRerankClient(RerankBase):
 
             results = response.results
             if not results:
-                logger.warning(f"[LiteLLMRerankClient] Unexpected response format: {response}")
+                logger.info(
+                    "rerank results missing; using vector scores degraded=true",
+                    extra={"degraded": True},
+                )
                 return None
 
             if len(results) != len(documents):
-                logger.warning(
-                    "[LiteLLMRerankClient] Unexpected rerank result length: expected=%s actual=%s",
+                logger.info(
+                    "rerank result count mismatch; using vector scores total=%d returned=%d degraded=true",
                     len(documents),
                     len(results),
+                    extra={"total": len(documents), "degraded": True},
                 )
                 return None
 
             for item in results:
                 idx = _result_field(item, "index")
                 if idx is None or not (0 <= idx < len(documents)):
-                    logger.warning(
-                        "[LiteLLMRerankClient] Out-of-bounds or missing index in result: %s", item
+                    logger.info(
+                        "rerank index invalid; using vector scores degraded=true",
+                        extra={"degraded": True},
                     )
                     return None
 
@@ -108,11 +122,17 @@ class LiteLLMRerankClient(RerankBase):
             sorted_results = sorted(results, key=lambda x: _result_field(x, "index"))
             scores = [_result_field(item, "relevance_score", 0.0) for item in sorted_results]
 
-            logger.debug(f"[LiteLLMRerankClient] Reranked {len(documents)} documents")
+            logger.debug(
+                "rerank completed total=%d", len(documents), extra={"total": len(documents)}
+            )
             return scores
 
         except Exception as e:
-            logger.error(f"[LiteLLMRerankClient] Rerank failed: {e}")
+            logger.info(
+                "rerank failed; using vector scores error_type=%s degraded=true",
+                type(e).__name__,
+                extra={"error_type": type(e).__name__, "degraded": True},
+            )
             return None
 
     @classmethod
@@ -132,4 +152,5 @@ class LiteLLMRerankClient(RerankBase):
             api_key=config.api_key,
             api_base=config.api_base,
             model_name=config.model,
+            timeout=config.timeout,
         )

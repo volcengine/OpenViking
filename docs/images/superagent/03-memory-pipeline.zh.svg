@@ -1,0 +1,84 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1480" height="760" viewBox="0 0 1480 760" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', 'Noto Sans CJK SC', sans-serif">
+<rect x="0.75" y="0.75" width="1478.5" height="758.5" rx="18" fill="#FFFFFF" stroke="#E5E6EB" stroke-width="1.5"/>
+<text x="40" y="48" font-size="24" font-weight="700" fill="#1F2329" text-anchor="start">记忆与上下文流转：24k 滚动提交、48k 原文加载与跨 Runtime 接续</text>
+<text x="40" y="74" font-size="14.5" font-weight="400" fill="#646A73" text-anchor="start">SQLite 记录本地事件与投递状态，OpenViking 存储长期记忆与原文归档，Runtime 原生会话作为可重建的工作缓存</text>
+<rect x="40" y="108" width="250" height="110" rx="10" fill="#F2F7FF" stroke="#3370FF" stroke-width="1.8"/>
+<text x="165.0" y="146.25" font-size="15" font-weight="700" fill="#1F2329" text-anchor="middle">多渠道统一入站</text>
+<text x="165.0" y="167.25" font-size="13" font-weight="400" fill="#646A73" text-anchor="middle">飞书 / 微信 / Slack / 邮件</text>
+<text x="165.0" y="186.25" font-size="13" font-weight="400" fill="#646A73" text-anchor="middle">统一成单行元数据</text>
+<circle cx="42" cy="110" r="12" fill="#3370FF"/>
+<text x="42" y="114.68" font-size="13" font-weight="700" fill="#FFFFFF" text-anchor="middle">1</text>
+<rect x="336" y="108" width="290" height="110" rx="10" fill="#F7F3FF" stroke="#7F3BF5" stroke-width="1.8"/>
+<text x="481.0" y="146.25" font-size="15" font-weight="700" fill="#1F2329" text-anchor="middle">全局 Router 会话（热缓存）</text>
+<text x="481.0" y="167.25" font-size="13" font-weight="400" fill="#646A73" text-anchor="middle">所有群与私聊共用一个会话</text>
+<text x="481.0" y="186.25" font-size="13" font-weight="400" fill="#646A73" text-anchor="middle">不自建中间层摘要压缩</text>
+<circle cx="338" cy="110" r="12" fill="#7F3BF5"/>
+<text x="338" y="114.68" font-size="13" font-weight="700" fill="#FFFFFF" text-anchor="middle">2</text>
+<rect x="672" y="108" width="300" height="110" rx="10" fill="#F5F7FA" stroke="#4E5969" stroke-width="1.8"/>
+<text x="822.0" y="146.25" font-size="15" font-weight="700" fill="#1F2329" text-anchor="middle">cognition_journal (SQLite)</text>
+<text x="822.0" y="167.25" font-size="13" font-weight="400" fill="#646A73" text-anchor="middle">只记可观察入站 / 出站 / 切换</text>
+<text x="822.0" y="186.25" font-size="13" font-weight="400" fill="#646A73" text-anchor="middle">不混入模型思考与冗长工具输出</text>
+<circle cx="674" cy="110" r="12" fill="#4E5969"/>
+<text x="674" y="114.68" font-size="13" font-weight="700" fill="#FFFFFF" text-anchor="middle">3</text>
+<rect x="1018" y="108" width="422" height="110" rx="10" fill="#EDF8FA" stroke="#0A7C93" stroke-width="1.8"/>
+<text x="1229.0" y="146.25" font-size="15" font-weight="700" fill="#1F2329" text-anchor="middle">ov_session_sync → OpenViking</text>
+<text x="1229.0" y="167.25" font-size="13" font-weight="400" fill="#646A73" text-anchor="middle">按 epoch 镜像到实例专属 OV 会话</text>
+<text x="1229.0" y="186.25" font-size="13" font-weight="400" fill="#646A73" text-anchor="middle">持久化 synced_seq 与 HTTP 202 任务回执</text>
+<circle cx="1020" cy="110" r="12" fill="#0A7C93"/>
+<text x="1020" y="114.68" font-size="13" font-weight="700" fill="#FFFFFF" text-anchor="middle">4</text>
+<polyline points="290,163 334,163" fill="none" stroke="#3370FF" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="334.0,163.0 325.0,167.7 325.0,158.3" fill="#3370FF"/>
+<polyline points="626,163 670,163" fill="none" stroke="#7F3BF5" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="670.0,163.0 661.0,167.7 661.0,158.3" fill="#7F3BF5"/>
+<polyline points="972,163 1016,163" fill="none" stroke="#0A7C93" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="1016.0,163.0 1007.0,167.7 1007.0,158.3" fill="#0A7C93"/>
+<rect x="40" y="258" width="1400" height="224" rx="14" fill="#EDF8FA" stroke="#0A7C93" stroke-width="1.6"/>
+<text x="68" y="290" font-size="17" font-weight="700" fill="#0A7C93" text-anchor="start">24,000 token 提交阈值与 48,000 token 读取预算的关系</text>
+<text x="68" y="314" font-size="13.5" font-weight="400" fill="#646A73" text-anchor="start">提交后保留最近 24k 原文，新增满 24k 触发下一次提交 → 活跃原文上限为 48k，重建会话时可一次读全</text>
+<rect x="68" y="356" width="330" height="56" rx="8" fill="#FFFFFF" stroke="#4E5969" stroke-width="1.5" stroke-dasharray="5 3"/>
+<text x="233" y="380" font-size="14" font-weight="700" fill="#4E5969" text-anchor="middle">已归档历史（Archived）</text>
+<text x="233" y="400" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">提取 Profile/Entities/Events · 按需翻阅</text>
+<rect x="412" y="356" width="370" height="56" rx="8" fill="#D8F3F7" stroke="#0A7C93" stroke-width="1.8"/>
+<text x="597" y="380" font-size="14" font-weight="700" fill="#0A7C93" text-anchor="middle" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">RETAINED_TOKENS = 24,000</text>
+<text x="597" y="400" font-size="12" font-weight="400" fill="#1F2329" text-anchor="middle">上次 commit 按完整轮次保留的原文</text>
+<rect x="794" y="356" width="370" height="56" rx="8" fill="#EAF8F0" stroke="#1D9358" stroke-width="1.8"/>
+<text x="979" y="380" font-size="14" font-weight="700" fill="#1D9358" text-anchor="middle" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">COMMIT_TOKENS = 24,000</text>
+<text x="979" y="400" font-size="12" font-weight="400" fill="#1F2329" text-anchor="middle">空闲时待处理 ≥ 24k → 触发 turn_budget 提交</text>
+<rect x="1188" y="352" width="226" height="64" rx="10" fill="#FFF8EB" stroke="#D97706" stroke-width="1.5"/>
+<text x="1301.0" y="368.225" font-size="13.5" font-weight="700" fill="#1F2329" text-anchor="middle">屏蔽 Working Memory</text>
+<text x="1301.0" y="389.225" font-size="11.5" font-weight="400" fill="#646A73" text-anchor="middle">丢弃旧版摘要与 checkpoint</text>
+<text x="1301.0" y="406.725" font-size="11.5" font-weight="400" fill="#646A73" text-anchor="middle">始终只交原始消息</text>
+<line x1="412" y1="426" x2="1164" y2="426" stroke="#0A7C93" stroke-width="2"/>
+<line x1="412" y1="418" x2="412" y2="426" stroke="#0A7C93" stroke-width="2"/>
+<line x1="1164" y1="418" x2="1164" y2="426" stroke="#0A7C93" stroke-width="2"/>
+<text x="788" y="448" font-size="13.5" font-weight="700" fill="#0A7C93" text-anchor="middle">CONTEXT_TOKENS = RETAINED (24k) + COMMIT (24k) = 48,000 token（整段活跃原文无损装入新会话）</text>
+<rect x="40" y="514" width="1400" height="210" rx="14" fill="#F7F3FF" stroke="#7F3BF5" stroke-width="1.5"/>
+<text x="68" y="546" font-size="17" font-weight="700" fill="#7F3BF5" text-anchor="start">换 Runtime（/runtime）或新开会话（/new）时发生了什么？</text>
+<rect x="68" y="568" width="290" height="110" rx="10" fill="#FFFFFF" stroke="#7F3BF5" stroke-width="1.8"/>
+<text x="213.0" y="597.9" font-size="14" font-weight="700" fill="#1F2329" text-anchor="middle">触发重建条件</text>
+<text x="213.0" y="618.9" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">• /runtime 切换（不递增 epoch）</text>
+<text x="213.0" y="636.9" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">• /new（epoch + 1，旧段全量提交）</text>
+<text x="213.0" y="654.9" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">• policyHash 变更或会话中断</text>
+<rect x="414" y="568" width="310" height="110" rx="10" fill="#FFFFFF" stroke="#0A7C93" stroke-width="1.8"/>
+<text x="569.0" y="597.9" font-size="14" font-weight="700" fill="#1F2329" text-anchor="middle">从 OpenViking 拉回 48k 原文</text>
+<text x="569.0" y="618.9" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">GET /sessions/{id}/context</text>
+<text x="569.0" y="636.9" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">token_budget=48000</text>
+<text x="569.0" y="654.9" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">无本地 SQLite 历史回退</text>
+<rect x="780" y="568" width="300" height="110" rx="10" fill="#FFFFFF" stroke="#D97706" stroke-width="1.8"/>
+<text x="930.0" y="597.9" font-size="14" font-weight="700" fill="#1F2329" text-anchor="middle">切换交接提示（若打断进行中轮）</text>
+<text x="930.0" y="618.9" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">附带被打断的原始输入</text>
+<text x="930.0" y="636.9" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">引用旧 runtime 已发出的消息</text>
+<text x="930.0" y="654.9" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">防止换引擎后重复回复</text>
+<rect x="1136" y="568" width="276" height="110" rx="10" fill="#FFFFFF" stroke="#1D9358" stroke-width="1.8"/>
+<text x="1274.0" y="597.9" font-size="14" font-weight="700" fill="#1F2329" text-anchor="middle">新 Runtime 无缝继续</text>
+<text x="1274.0" y="618.9" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">例：Claude Code → Codex</text>
+<text x="1274.0" y="636.9" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">更早记忆用 openviking_find</text>
+<text x="1274.0" y="654.9" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">归档用 read_openviking_session_context</text>
+<polyline points="358,623 412,623" fill="none" stroke="#7F3BF5" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="412.0,623.0 403.0,627.7 403.0,618.3" fill="#7F3BF5"/>
+<polyline points="724,623 778,623" fill="none" stroke="#0A7C93" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="778.0,623.0 769.0,627.7 769.0,618.3" fill="#0A7C93"/>
+<polyline points="1080,623 1134,623" fill="none" stroke="#1D9358" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="1134.0,623.0 1125.0,627.7 1125.0,618.3" fill="#1D9358"/>
+<text x="740" y="704" font-size="13" font-weight="400" fill="#646A73" text-anchor="middle">注：如果 OpenViking 暂时不可用，新会话无历史照常启动不阻塞收发；同步在后台重试，不向运行中的会话中途注入历史。</text>
+</svg>

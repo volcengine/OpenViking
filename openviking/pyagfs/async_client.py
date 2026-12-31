@@ -5,16 +5,26 @@
 from __future__ import annotations
 
 import asyncio
+import logging
+import weakref
 from collections.abc import Iterator
-from typing import Any, BinaryIO, Dict, List, Union
+from threading import Lock
+from typing import Any, BinaryIO, Callable, ClassVar, Dict, List, Tuple, Union
 
-from openviking.service.task_tracker_concurrency import run_to_completion
+from openviking.service.task.tracker_concurrency import run_to_completion
 from openviking.storage.errors import InvalidPathLockRequestError
 
-from .leader import _LOCAL_LEADER_BACKEND, LeaderCandidate, LeaderMode, leader_candidate
-from .protocols import AGFSSyncClientProtocol
+from .leader import LeaderCandidate, leader_candidate
+from .protocols import AGFSSyncClientProtocol, CacheRuntimeHandleProtocol
 
 _SYSTEM_ACCOUNT_ID = "_system"
+_MutationObserver = Callable[[str, Tuple[str, ...]], None]
+_MutationObserverEntry = tuple[
+    weakref.ReferenceType[Any],
+    weakref.ReferenceType[Any] | None,
+    _MutationObserver,
+]
+_logger = logging.getLogger(__name__)
 
 
 def fs_ctx_from_agfs_path(path: str) -> Dict[str, str]:
@@ -90,8 +100,95 @@ class AsyncAGFSClient:
     without occupying that shared executor.
     """
 
+    _mutation_observers: ClassVar[dict[int, list[_MutationObserverEntry]]] = {}
+    _mutation_observers_lock: ClassVar[Lock] = Lock()
+
     def __init__(self, client: AGFSSyncClientProtocol):
         self._client = client
+        self._cache_runtimes: dict[str, CacheRuntimeHandleProtocol] = {}
+        self._cache_runtime_lock = Lock()
+
+    def add_mutation_observer(self, observer: _MutationObserver) -> None:
+        """Observe mutations through wrappers sharing this underlying AGFS client.
+
+        Bound methods are stored as weak references to both the owner and this
+        adapter. The unbound function stays strongly referenced, so a temporary
+        bound-method object cannot be collected immediately after registration.
+        """
+        owner = getattr(observer, "__self__", None)
+        function = getattr(observer, "__func__", observer)
+        owner_ref = weakref.ref(owner) if owner is not None else None
+        wrapper_ref = weakref.ref(self)
+        client_id = id(self._client)
+        with self._mutation_observers_lock:
+            observers = self._mutation_observers.setdefault(client_id, [])
+            live: list[_MutationObserverEntry] = []
+            for entry in observers:
+                existing_wrapper = entry[0]()
+                existing_owner = entry[1]() if entry[1] is not None else None
+                if existing_wrapper is None or (entry[1] is not None and existing_owner is None):
+                    continue
+                live.append(entry)
+                if existing_wrapper._client is not self._client or entry[2] is not function:
+                    continue
+                if (owner is None and entry[1] is None) or (
+                    owner is not None and existing_owner is owner
+                ):
+                    self._mutation_observers[client_id] = live
+                    return
+            live.append((wrapper_ref, owner_ref, function))
+            self._mutation_observers[client_id] = live
+
+    @classmethod
+    def _notify_mutation(cls, client: AGFSSyncClientProtocol, operation: str, *paths: str) -> None:
+        """Notify cache observers without letting observer failures affect I/O."""
+        client_id = id(client)
+        with cls._mutation_observers_lock:
+            entries = list(cls._mutation_observers.get(client_id, ()))
+            if not entries:
+                return
+            live: list[_MutationObserverEntry] = []
+            callbacks: list[_MutationObserver] = []
+            changed = False
+            for entry in entries:
+                wrapper = entry[0]()
+                owner = entry[1]() if entry[1] is not None else None
+                if wrapper is None or wrapper._client is not client:
+                    changed = True
+                    continue
+                if entry[1] is not None and owner is None:
+                    changed = True
+                    continue
+                live.append(entry)
+                callback = entry[2].__get__(owner) if owner is not None else entry[2]
+                callbacks.append(callback)
+            # Keep the registry mutation and callback snapshot under one lock;
+            # otherwise a concurrent registration can be overwritten by this
+            # notification's stale list.
+            if changed:
+                if live:
+                    cls._mutation_observers[client_id] = live
+                else:
+                    cls._mutation_observers.pop(client_id, None)
+        for callback in callbacks:
+            try:
+                callback(operation, tuple(paths))
+            except Exception as exc:
+                _logger.debug("AGFS mutation observer failed: %s", type(exc).__name__)
+
+    def cache_runtime(self, instance: str = "default") -> CacheRuntimeHandleProtocol:
+        """Return the configured cache Runtime selected by instance.
+
+        Pass the owning component's configured instance name. Omitting
+        ``instance`` uses ``default``; an unknown configured name raises
+        ``ValueError``.
+        """
+        with self._cache_runtime_lock:
+            runtime = self._cache_runtimes.get(instance)
+            if runtime is None:
+                runtime = self._client.cache_runtime(instance)
+                self._cache_runtimes[instance] = runtime
+            return runtime
 
     def leader_candidate(
         self,
@@ -101,19 +198,28 @@ class AsyncAGFSClient:
         ttl_secs: float,
         renew_interval_secs: float,
         retry_interval_secs: float,
-        mode: LeaderMode = "distributed",
     ) -> LeaderCandidate:
         """Create a leader candidate whose terms expose only a stop event."""
         return leader_candidate(
             self._client,
-            _LOCAL_LEADER_BACKEND,
             key=key,
             holder_id=holder_id,
             ttl_secs=ttl_secs,
             renew_interval_secs=renew_interval_secs,
             retry_interval_secs=retry_interval_secs,
-            mode=mode,
         )
+
+    async def revision_allocate(self, key: str) -> int:
+        """Reserve a revision without publishing it."""
+        return await self._client.revision_allocate_async(key)
+
+    async def revision_publish(self, key: str, revision: int) -> int:
+        """Publish persisted work; returns the maximum published revision."""
+        return await self._client.revision_publish_async(key, revision)
+
+    async def revision_latest(self, key: str) -> int:
+        """Read the maximum published revision, or zero for an unseen key."""
+        return await self._client.revision_latest_async(key)
 
     async def run(self, method_name: str, /, *args: Any, **kwargs: Any) -> Any:
         """Run a sync method off-thread, settling I/O before propagating cancellation."""
@@ -146,7 +252,10 @@ class AsyncAGFSClient:
         if sort_by is not None:
             kwargs["sort_by"] = sort_by
             kwargs["sort_order"] = sort_order
-        return await self.run("ls", path, **kwargs, ctx=_fs_ctx_or_default(path, fs_ctx))
+        resolved_ctx = _fs_ctx_or_default(path, fs_ctx)
+        return await run_to_completion(
+            lambda: self._client.ls_async(path, ctx=resolved_ctx, **kwargs)
+        )
 
     async def read(
         self,
@@ -157,14 +266,12 @@ class AsyncAGFSClient:
         *,
         fs_ctx: Dict[str, str] | None = None,
     ) -> Any:
-        kwargs: Dict[str, Any] = {}
-        if offset != 0:
-            kwargs["offset"] = offset
-        if size != -1:
-            kwargs["size"] = size
-        if stream:
-            kwargs["stream"] = stream
-        return await self.run("read", path, **kwargs, ctx=_fs_ctx_or_default(path, fs_ctx))
+        resolved_ctx = _fs_ctx_or_default(path, fs_ctx)
+        return await run_to_completion(
+            lambda: self._client.read_async(
+                path, offset=offset, size=size, stream=stream, ctx=resolved_ctx
+            )
+        )
 
     async def cat(
         self,
@@ -175,14 +282,12 @@ class AsyncAGFSClient:
         *,
         fs_ctx: Dict[str, str] | None = None,
     ) -> Any:
-        kwargs: Dict[str, Any] = {}
-        if offset != 0:
-            kwargs["offset"] = offset
-        if size != -1:
-            kwargs["size"] = size
-        if stream:
-            kwargs["stream"] = stream
-        return await self.run("cat", path, **kwargs, ctx=_fs_ctx_or_default(path, fs_ctx))
+        resolved_ctx = _fs_ctx_or_default(path, fs_ctx)
+        return await run_to_completion(
+            lambda: self._client.cat_async(
+                path, offset=offset, size=size, stream=stream, ctx=resolved_ctx
+            )
+        )
 
     async def write(
         self,
@@ -199,24 +304,27 @@ class AsyncAGFSClient:
         2. If automatic PathLock is disabled, the caller must assess the possible data conflict risk.
         """
         ctx = _fs_ctx_with_auto_pathlock(path, fs_ctx, auto_pathlock)
-        if max_retries == 3:
-            return await self.run("write", path, data, ctx=ctx)
-        return await self.run("write", path, data, max_retries=max_retries, ctx=ctx)
+        try:
+            return await run_to_completion(
+                lambda: self._client.write_async(path, data, max_retries, ctx=ctx)
+            )
+        finally:
+            self._notify_mutation(self._client, "write", path)
 
     async def mkdir(
         self, path: str, mode: str = "755", *, fs_ctx: Dict[str, str] | None = None
     ) -> Dict[str, Any]:
-        if mode == "755":
-            return await self.run("mkdir", path, ctx=_fs_ctx_or_default(path, fs_ctx))
-        return await self.run("mkdir", path, mode=mode, ctx=_fs_ctx_or_default(path, fs_ctx))
+        resolved_ctx = _fs_ctx_or_default(path, fs_ctx)
+        return await run_to_completion(
+            lambda: self._client.mkdir_async(path, mode, ctx=resolved_ctx)
+        )
 
     async def ensure_parent_dirs(
         self, path: str, mode: str = "755", *, fs_ctx: Dict[str, str] | None = None
     ) -> Dict[str, Any]:
-        if mode == "755":
-            return await self.run("ensure_parent_dirs", path, ctx=_fs_ctx_or_default(path, fs_ctx))
-        return await self.run(
-            "ensure_parent_dirs", path, mode=mode, ctx=_fs_ctx_or_default(path, fs_ctx)
+        resolved_ctx = _fs_ctx_or_default(path, fs_ctx)
+        return await run_to_completion(
+            lambda: self._client.ensure_parent_dirs_async(path, mode, ctx=resolved_ctx)
         )
 
     async def rm(
@@ -233,27 +341,40 @@ class AsyncAGFSClient:
         1. Automatic PathLock is enabled by default to prevent data conflicts in concurrent scenarios.
         2. If automatic PathLock is disabled, the caller must assess the possible data conflict risk.
         """
-        kwargs: Dict[str, Any] = {}
-        if recursive:
-            kwargs["recursive"] = recursive
-        if not force:
-            kwargs["force"] = force
-        return await self.run(
-            "rm",
-            path,
-            **kwargs,
-            ctx=_fs_ctx_with_auto_pathlock(path, fs_ctx, auto_pathlock),
-        )
+        resolved_ctx = _fs_ctx_with_auto_pathlock(path, fs_ctx, auto_pathlock)
+        try:
+            return await run_to_completion(
+                lambda: self._client.rm_async(
+                    path, recursive=recursive, force=force, ctx=resolved_ctx
+                )
+            )
+        finally:
+            operation = "rm_tree" if recursive else "rm_file"
+            self._notify_mutation(self._client, operation, path)
 
     async def stat(
-        self, path: str, *, fs_ctx: Dict[str, str] | None = None, bypass_cache: bool = False
+        self,
+        path: str,
+        *,
+        fs_ctx: Dict[str, str] | None = None,
+        bypass_cache: bool = False,
+        refresh: bool = False,
     ) -> Dict[str, Any]:
+        """Stat a path; refresh also bypasses application metadata caches.
+
+        On non-Windows LocalFS, refresh uses read-only open + fstat, requiring read
+        permission and adding open/close overhead. Windows keeps path metadata.
+        Refresh depends on mount semantics and does not guarantee an atomic
+        metadata/content snapshot. S3 uses uncached metadata.
+        """
         ctx = dict(_fs_ctx_or_default(path, fs_ctx))
-        if bypass_cache:
+        if bypass_cache or refresh:
             # Force plugin-local metadata caches (e.g. S3FS stat cache) to serve
             # fresh backend state so pollers observe writer-side changes.
             ctx["bypass_cache"] = "true"
-        return await self.run("stat", path, ctx=ctx)
+        if refresh:
+            ctx["refresh"] = "true"
+        return await run_to_completion(lambda: self._client.stat_async(path, ctx=ctx))
 
     async def mv(
         self,
@@ -269,12 +390,13 @@ class AsyncAGFSClient:
         2. If automatic PathLock is disabled, the caller must assess the possible data conflict risk.
         """
         ensure_same_encryption_account(old_path, new_path)
-        return await self.run(
-            "mv",
-            old_path,
-            new_path,
-            ctx=_fs_ctx_with_auto_pathlock(old_path, fs_ctx, auto_pathlock),
-        )
+        resolved_ctx = _fs_ctx_with_auto_pathlock(old_path, fs_ctx, auto_pathlock)
+        try:
+            return await run_to_completion(
+                lambda: self._client.mv_async(old_path, new_path, ctx=resolved_ctx)
+            )
+        finally:
+            self._notify_mutation(self._client, "mv", old_path, new_path)
 
     async def cp(
         self,
@@ -291,27 +413,142 @@ class AsyncAGFSClient:
         1. Automatic PathLock is enabled by default to prevent data conflicts in concurrent scenarios.
         2. If automatic PathLock is disabled, the caller must assess the possible data conflict risk.
         """
-        from .helpers import cp
+        ensure_same_encryption_account(src_path, dst_path)
+        resolved_ctx = _fs_ctx_with_auto_pathlock(src_path, fs_ctx, auto_pathlock)
 
-        return await run_to_completion(
-            lambda: asyncio.to_thread(
-                cp,
-                self._client,
+        async def _copy() -> None:
+            info = await run_to_completion(
+                lambda: self._client.stat_async(src_path, ctx=resolved_ctx)
+            )
+            if info.get("isDir", False):
+                if not recursive:
+                    raise ValueError(
+                        f"Cannot copy directory '{src_path}' without recursive=True"
+                    )
+                await self._copy_directory_async(
+                    src_path,
+                    dst_path,
+                    fs_ctx=resolved_ctx,
+                    allow_same_mount_fast_path=allow_same_mount_fast_path,
+                )
+            else:
+                await self._copy_file_async(
+                    src_path,
+                    dst_path,
+                    fs_ctx=resolved_ctx,
+                    allow_same_mount_fast_path=allow_same_mount_fast_path,
+                )
+
+        try:
+            await run_to_completion(_copy)
+            return None
+        finally:
+            operation = "cp_tree" if recursive else "cp_file"
+            self._notify_mutation(self._client, operation, dst_path)
+
+    async def _copy_file_async(
+        self,
+        src_path: str,
+        dst_path: str,
+        *,
+        fs_ctx: Dict[str, str],
+        allow_same_mount_fast_path: bool = False,
+        parent_prepared: bool = False,
+    ) -> None:
+        ensure_same_encryption_account(src_path, dst_path)
+        if not parent_prepared:
+            await run_to_completion(
+                lambda: self._client.ensure_parent_dirs_async(dst_path, ctx=fs_ctx)
+            )
+        if allow_same_mount_fast_path:
+            copied = await run_to_completion(
+                lambda: self._client.copy_within_mount_async(src_path, dst_path, ctx=fs_ctx)
+            )
+            if isinstance(copied, dict):
+                if copied.get("performed", False):
+                    return
+            elif copied:
+                return
+        data = await run_to_completion(
+            lambda: self._client.cat_async(src_path, ctx=fs_ctx)
+        )
+        await run_to_completion(
+            lambda: self._client.write_async(dst_path, data, 3, ctx=fs_ctx)
+        )
+
+    async def _copy_directory_async(
+        self,
+        src_path: str,
+        dst_path: str,
+        *,
+        fs_ctx: Dict[str, str],
+        allow_same_mount_fast_path: bool = False,
+        parent_prepared: bool = False,
+    ) -> None:
+        if not parent_prepared:
+            await run_to_completion(
+                lambda: self._client.ensure_parent_dirs_async(dst_path, ctx=fs_ctx)
+            )
+        try:
+            await run_to_completion(
+                lambda: self._client.mkdir_async(dst_path, ctx=fs_ctx)
+            )
+        except Exception:
+            pass
+        items = await run_to_completion(
+            lambda: self._client.ls_async(src_path, ctx=fs_ctx)
+        )
+        for item in items:
+            item_name = item["name"]
+            src_item = f"{src_path.rstrip('/')}/{item_name}"
+            dst_item = f"{dst_path.rstrip('/')}/{item_name}"
+            if item.get("isDir", False):
+                await self._copy_directory_async(
+                    src_item,
+                    dst_item,
+                    fs_ctx=fs_ctx,
+                    allow_same_mount_fast_path=allow_same_mount_fast_path,
+                    parent_prepared=True,
+                )
+            else:
+                await self._copy_file_async(
+                    src_item,
+                    dst_item,
+                    fs_ctx=fs_ctx,
+                    allow_same_mount_fast_path=allow_same_mount_fast_path,
+                    parent_prepared=True,
+                )
+
+    async def _copy_file(self, src_path: str, dst_path: str, *, fs_ctx: Dict[str, str]) -> None:
+        """Copy a prevalidated file under a lease after its parent is prepared."""
+        resolved_ctx = _fs_ctx_with_auto_pathlock(src_path, fs_ctx, True)
+        try:
+            await self._copy_file_async(
                 src_path,
                 dst_path,
-                recursive=recursive,
-                stream=True,
-                fs_ctx=_fs_ctx_with_auto_pathlock(src_path, fs_ctx, auto_pathlock),
-                allow_same_mount_fast_path=allow_same_mount_fast_path,
+                fs_ctx=resolved_ctx,
+                parent_prepared=True,
             )
-        )
+        finally:
+            self._notify_mutation(self._client, "_copy_file", dst_path)
 
     async def grep(self, **kwargs: Any) -> Dict[str, Any]:
         if "ctx" not in kwargs or kwargs["ctx"] is None:
             path = kwargs.get("path")
             if isinstance(path, str):
                 kwargs["ctx"] = fs_ctx_from_agfs_path(path)
-        return await self.run("grep", **kwargs)
+        return await run_to_completion(lambda: self._client.grep_async(**kwargs))
+
+    async def grep_files(self, paths: list[str], **kwargs: Any) -> Dict[str, Any]:
+        if "ctx" not in kwargs or kwargs["ctx"] is None:
+            contexts = [fs_ctx_from_agfs_path(path) for path in paths]
+            if contexts and any(ctx != contexts[0] for ctx in contexts[1:]):
+                raise ValueError("grep_files paths must share one filesystem context")
+            if contexts:
+                kwargs["ctx"] = contexts[0]
+        return await run_to_completion(
+            lambda: self._client.grep_files_async(paths=paths, **kwargs)
+        )
 
     async def tree_directory(
         self,
@@ -339,11 +576,11 @@ class AsyncAGFSClient:
         if sort_by is not None:
             kwargs["sort_by"] = sort_by
             kwargs["sort_order"] = sort_order
-        return await self.run(
-            "tree_directory",
-            path,
-            **kwargs,
-            ctx=_fs_ctx_or_default(path, fs_ctx),
+        resolved_ctx = _fs_ctx_or_default(path, fs_ctx)
+        return await run_to_completion(
+            lambda: self._client.tree_directory_async(
+                path, ctx=resolved_ctx, **kwargs
+            )
         )
 
     async def glob_directory(
@@ -357,18 +594,24 @@ class AsyncAGFSClient:
         *,
         fs_ctx: Dict[str, str] | None = None,
     ) -> Dict[str, Any]:
-        return await self.run(
-            "glob_directory",
-            path,
-            pattern,
-            show_hidden=show_hidden,
-            page_size=page_size,
-            level_limit=level_limit,
-            continuation_token=continuation_token,
-            ctx=_fs_ctx_or_default(path, fs_ctx),
+        resolved_ctx = _fs_ctx_or_default(path, fs_ctx)
+        return await run_to_completion(
+            lambda: self._client.glob_directory_async(
+                path,
+                pattern,
+                show_hidden=show_hidden,
+                page_size=page_size,
+                level_limit=level_limit,
+                continuation_token=continuation_token,
+                ctx=resolved_ctx,
+            )
         )
 
     # -- pathlock async wrappers ------------------------------------------------
+
+    def pathlock_handle_mode(self) -> str:
+        """Read the runtime provider's handle mode; this performs no storage I/O."""
+        return self._client.pathlock_handle_mode()
 
     async def pathlock_acquire_exact(
         self,
@@ -542,10 +785,9 @@ class AsyncAGFSClient:
         fs_ctx: Dict[str, str] | None = None,
     ) -> None:
         """Release an owned lease."""
-        await self.run(
-            "pathlock_release",
-            _fs_ctx_or_default("/", fs_ctx),
-            owned_lease_ref,
+        resolved_ctx = _fs_ctx_or_default("/", fs_ctx)
+        await run_to_completion(
+            lambda: self._client.pathlock_release_async(resolved_ctx, owned_lease_ref)
         )
 
     async def pathlock_release_selected(
@@ -587,6 +829,19 @@ class AsyncAGFSClient:
             "pathlock_handoff",
             _fs_ctx_or_default("/", fs_ctx),
             owned_lease_ref,
+        )
+
+    async def pathlock_abandon(
+        self,
+        handoff_ref: Dict[str, Any],
+        *,
+        fs_ctx: Dict[str, str] | None = None,
+    ) -> None:
+        """Abandon local handoff_ref in fs_ctx; return None after native cleanup."""
+        await self.run(
+            "pathlock_abandon",
+            _fs_ctx_or_default("/", fs_ctx),
+            handoff_ref,
         )
 
     async def pathlock_adopt(
@@ -634,4 +889,5 @@ class AsyncAGFSClient:
         return await self.run(
             "pathlock_observe",
             _fs_ctx_or_default("/", fs_ctx),
+            **({"account_scope": True} if fs_ctx is not None else {}),
         )

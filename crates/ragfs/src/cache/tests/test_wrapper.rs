@@ -1,6 +1,6 @@
 use super::super::envelope::QueryCacheEnvelope;
 use super::*;
-use crate::cache_runtime::{CacheRuntime, MemoryMockProvider};
+use crate::cache_runtime::{CacheRuntime, MemoryMockProvider, ScoredMember};
 use crate::core::{FileInfo, FileSystem, WriteFlag};
 use crate::plugins::memfs::MemFileSystem;
 use serde_json::json;
@@ -8,6 +8,81 @@ use std::sync::Arc;
 use std::time::Duration;
 
 const SERVICE_NAME: &str = "query-cache-test";
+
+#[tokio::test]
+async fn grep_cache_separates_matching_lines_and_matching_files() {
+    use crate::core::GrepOptions;
+
+    let backend = MemFileSystem::new();
+    backend
+        .write("/a.txt", b"hit one\nhit two\n", 0, WriteFlag::Create)
+        .await
+        .unwrap();
+    backend
+        .write("/b.txt", b"hit three\n", 0, WriteFlag::Create)
+        .await
+        .unwrap();
+    let runtime = CacheRuntime::memory_with_provider(Arc::new(MemoryMockProvider::new()));
+    let cached = CachedFileSystem::with_runtime(Box::new(backend), runtime, SERVICE_NAME);
+    for files_with_matches in [false, true, false, true] {
+        let result = cached
+            .grep(
+                "/",
+                "hit",
+                GrepOptions {
+                    recursive: true,
+                    files_with_matches,
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(result.count, if files_with_matches { 2 } else { 3 });
+    }
+    let metrics = cached.metrics().snapshot();
+    assert_eq!(metrics.query_misses, 2);
+    assert_eq!(metrics.query_hits, 2);
+}
+
+/// An external write must be visible to an uncached stat, without caching its result.
+#[tokio::test]
+async fn stat_refresh_and_bypass_skip_stale_query_cache() {
+    use crate::core::context::{FsContextInner, FS_CTX};
+    use crate::plugins::localfs::LocalFileSystem;
+
+    for refresh in [false, true] {
+        let dir = tempfile::TempDir::new().unwrap();
+        let path = dir.path().join("file");
+        std::fs::write(&path, b"old").unwrap();
+        let backend = LocalFileSystem::new(dir.path().to_str().unwrap()).unwrap();
+        let runtime = CacheRuntime::memory_with_provider(Arc::new(MemoryMockProvider::new()));
+        let cached = CachedFileSystem::with_runtime(Box::new(backend), runtime, SERVICE_NAME);
+        assert_eq!(cached.stat("/file").await.unwrap().size, 3);
+        std::fs::write(&path, b"new content").unwrap();
+        assert_eq!(cached.stat("/file").await.unwrap().size, 3);
+        let context = if refresh {
+            FsContextInner::new("tenant").with_refresh(true)
+        } else {
+            FsContextInner::new("tenant").with_bypass_cache(true)
+        };
+        FS_CTX
+            .scope(Arc::new(context), async {
+                assert_eq!(cached.stat("/file").await.unwrap().size, 11);
+                std::fs::remove_file(&path).unwrap();
+                assert!(matches!(
+                    cached.stat("/file").await,
+                    Err(crate::core::Error::NotFound(_))
+                ));
+            })
+            .await;
+        // Bypassed responses neither read nor populate the query cache.
+        assert_eq!(cached.stat("/file").await.unwrap().size, 3);
+        let metrics = cached.metrics().snapshot();
+        assert_eq!(metrics.query_misses, 1);
+        assert_eq!(metrics.query_hits, 2);
+        assert_eq!(metrics.puts, 1);
+    }
+}
 
 /// Return a sorted list of entry names for stable assertions.
 fn sorted_names(entries: Vec<FileInfo>) -> Vec<String> {
@@ -103,6 +178,56 @@ async fn query_cache_hits_and_invalidates_after_write() {
         vec!["a.txt", "b.txt"]
     );
     assert_eq!(cached.metrics().snapshot().query_misses, 2);
+}
+
+/// Creating nested parent directories must invalidate every ancestor read_dir bucket.
+#[tokio::test]
+async fn ensure_parent_dirs_invalidates_ancestor_read_dir_cache() {
+    let backend = MemFileSystem::new();
+    backend.mkdir("/acct", 0o755).await.unwrap();
+    let provider = Arc::new(MemoryMockProvider::new());
+    let runtime = CacheRuntime::memory_with_provider(Arc::clone(&provider));
+    let cached = CachedFileSystem::with_runtime(Box::new(backend), runtime, SERVICE_NAME);
+
+    assert!(cached
+        .read_dir("/acct", None, None, None, None)
+        .await
+        .unwrap()
+        .is_empty());
+    assert!(cached
+        .read_dir("/acct", None, None, None, None)
+        .await
+        .unwrap()
+        .is_empty());
+
+    cached
+        .ensure_parent_dirs("/acct/new_dir/sub/file.txt", 0o755)
+        .await
+        .unwrap();
+
+    let mut names = Vec::new();
+    for _ in 0..50 {
+        names = sorted_names(
+            cached
+                .read_dir("/acct", None, None, None, None)
+                .await
+                .unwrap(),
+        );
+        if names == vec!["new_dir"] {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert_eq!(names, vec!["new_dir"]);
+    assert_eq!(
+        sorted_names(
+            cached
+                .read_dir("/acct/new_dir", None, None, None, None)
+                .await
+                .unwrap()
+        ),
+        vec!["sub"]
+    );
 }
 
 /// Verifies invalidation prevents an older backend result from restoring stale cache data.
@@ -244,11 +369,23 @@ async fn query_index_gc_removes_expired_members_after_change_threshold() {
     let fresh_bucket = query_bucket_key(SERVICE_NAME, "/fresh", "read_dir");
 
     runtime
-        .zadd(&index_key, 0.0, &expired_bucket)
+        .zadd(
+            &index_key,
+            vec![ScoredMember {
+                member: expired_bucket.clone(),
+                score: 0.0,
+            }],
+        )
         .await
         .unwrap();
     runtime
-        .zadd(&index_key, u64::MAX as f64, &fresh_bucket)
+        .zadd(
+            &index_key,
+            vec![ScoredMember {
+                member: fresh_bucket.clone(),
+                score: u64::MAX as f64,
+            }],
+        )
         .await
         .unwrap();
 
@@ -267,4 +404,36 @@ async fn query_index_gc_removes_expired_members_after_change_threshold() {
             .unwrap(),
         vec![fresh_bucket]
     );
+}
+
+#[tokio::test]
+async fn query_bucket_expiration_uses_override_or_provider_default() {
+    for (override_seconds, expected_seconds) in [(Some(60), 60), (None, 300)] {
+        let backend = MemFileSystem::new();
+        backend.mkdir("/docs", 0o755).await.unwrap();
+        backend
+            .write("/docs/a.txt", b"a", 0, WriteFlag::Create)
+            .await
+            .unwrap();
+        let provider = Arc::new(MemoryMockProvider::new());
+        let runtime = CacheRuntime::memory_with_provider(Arc::clone(&provider));
+        let cached = CachedFileSystem::with_runtime(Box::new(backend), runtime, SERVICE_NAME)
+            .with_shared_redis_ttl(override_seconds.map(Duration::from_secs));
+
+        cached
+            .read_dir("/docs", None, None, None, None)
+            .await
+            .unwrap();
+
+        let bucket_key = query_bucket_key(SERVICE_NAME, "/docs", "read_dir");
+        let remaining = provider
+            .expiration_remaining(&bucket_key)
+            .await
+            .expect("the read_dir bucket should carry an expiration");
+        assert!(
+            (Duration::from_secs(expected_seconds - 5)..=Duration::from_secs(expected_seconds))
+                .contains(&remaining),
+            "expected TTL near {expected_seconds}s with override {override_seconds:?}, got {remaining:?}"
+        );
+    }
 }

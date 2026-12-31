@@ -8,7 +8,7 @@ import queue
 import time
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Sequence
 
 from openviking.utils.tags import normalize_search_tags
 
@@ -289,6 +289,12 @@ class MatchedContext:
     # Recall-stage vector score and time factor, retained after model rerank.
     origin_score: Optional[float] = None
     time_score: Optional[float] = None
+    # Populated only for declared Item roots; ordinary hits keep their protocol.
+    item_uuid: Optional[str] = None
+    item_attrs: Optional[Dict[str, str]] = None
+    item_extra_info: Optional[Dict[str, Any]] = None
+    size: Optional[int] = None
+    metadata: Optional[Dict[str, Any]] = None
 
 
 @dataclass
@@ -343,17 +349,30 @@ class FindResult:
     def __post_init__(self):
         self.total = len(self.memories) + len(self.resources) + len(self.skills)
 
-    def to_dict(self, include_provenance: bool = False) -> Dict[str, Any]:
+    def to_dict(
+        self,
+        include_provenance: bool = False,
+        *,
+        extra_fields: Optional[Sequence[str]] = None,
+    ) -> Dict[str, Any]:
         """Convert to dictionary format.
 
         Args:
             include_provenance: If True, include query_results with thinking
                 trace and searched_directories for retrieval observability.
+            extra_fields: Optional projection fields (e.g. ``["metadata"]``).
         """
+        include_metadata = bool(extra_fields and "metadata" in extra_fields)
         result: Dict[str, Any] = {
-            "memories": [self._context_to_dict(m) for m in self.memories],
-            "resources": [self._context_to_dict(r) for r in self.resources],
-            "skills": [self._context_to_dict(s) for s in self.skills],
+            "memories": [
+                self._context_to_dict(m, include_metadata=include_metadata) for m in self.memories
+            ],
+            "resources": [
+                self._context_to_dict(r, include_metadata=include_metadata) for r in self.resources
+            ],
+            "skills": [
+                self._context_to_dict(s, include_metadata=include_metadata) for s in self.skills
+            ],
             "total": self.total,
         }
 
@@ -368,7 +387,9 @@ class FindResult:
 
         return result
 
-    def _context_to_dict(self, ctx: MatchedContext) -> Dict[str, Any]:
+    def _context_to_dict(
+        self, ctx: MatchedContext, *, include_metadata: bool = False
+    ) -> Dict[str, Any]:
         """Convert MatchedContext to dict.
 
         Only fields the retrieval pipeline actually populates are exposed.
@@ -382,10 +403,18 @@ class FindResult:
             "score": ctx.score,
             "abstract": ctx.abstract,
             "tags": normalize_search_tags(ctx.search_tags, discard_invalid=True),
+            "size": ctx.size if ctx.item_uuid is None else None,
         }
+        if include_metadata:
+            result["metadata"] = dict(ctx.metadata) if ctx.metadata is not None else {}
         if ctx.origin_score is not None:
             result["origin_score"] = ctx.origin_score
             result["time_score"] = ctx.time_score
+        if ctx.item_uuid is not None:
+            result["item_uuid"] = ctx.item_uuid
+            result["item_attrs"] = ctx.item_attrs or {}
+            if ctx.item_extra_info is not None:
+                result["item_extra_info"] = ctx.item_extra_info
         return result
 
     def _query_to_dict(self, q: TypedQuery) -> Dict[str, Any]:
@@ -428,6 +457,7 @@ class FindResult:
         """Construct FindResult from a dictionary (e.g. HTTP JSON response)."""
 
         def _parse_context(d: Dict[str, Any]) -> MatchedContext:
+            size = d.get("size")
             return MatchedContext(
                 uri=d.get("uri", ""),
                 context_type=ContextType(d.get("context_type", "resource")),
@@ -440,6 +470,11 @@ class FindResult:
                 time_score=d.get("time_score"),
                 match_reason=d.get("match_reason", ""),
                 search_tags=list(d.get("tags") or d.get("search_tags") or []),
+                item_uuid=d.get("item_uuid"),
+                item_attrs=d.get("item_attrs"),
+                item_extra_info=d.get("item_extra_info"),
+                size=size if type(size) is int and size >= 0 else None,
+                metadata=dict(d["metadata"]) if isinstance(d.get("metadata"), dict) else None,
             )
 
         return cls(

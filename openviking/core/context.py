@@ -187,7 +187,6 @@ class Context:
         # Add skill-specific fields from meta
         if self.context_type == "skill":
             data["name"] = self.meta.get("name", "")
-            data["description"] = self.meta.get("description", "")
 
         return data
 

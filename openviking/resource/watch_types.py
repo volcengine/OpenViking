@@ -36,7 +36,7 @@ PAYLOAD_FIELDS = MUTABLE_FIELDS - {
 PRIVATE_PATCH_FIELDS = frozenset(
     {"source_checkpoint", "source_checkpoint_version", "credential_version", "credential_paused"}
 )
-TERMINAL_RUN_STATUSES = frozenset({"completed", "failed", "cancelled", "error"})
+TERMINAL_RUN_STATUSES = frozenset({"completed", "partial", "failed", "cancelled", "error"})
 
 
 def uri_matches_prefix(uri: Optional[str], prefix: str) -> bool:
@@ -263,13 +263,14 @@ class WatchRun:
 
 @dataclass(frozen=True)
 class WatchCandidate:
-    """Watch identity and target location, without execution parameters."""
+    """Watch identity, target and lock requirement, without execution parameters."""
 
     task_id: str
     account_id: str
     user_id: str
     to_uri: Optional[str]
     run_started_at: Optional[float] = None
+    connector: bool = False
 
 
 @dataclass(frozen=True)

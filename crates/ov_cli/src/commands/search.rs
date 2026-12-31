@@ -1,10 +1,11 @@
+use crate::cli::ItemSearchArgs;
 use super::render_utils::{append_profile_lines, wrap_display_text};
 use crate::client::HttpClient;
 use crate::error::Result;
 use crate::output::{OutputFormat, output_success};
 use crate::theme;
 use colored::Colorize;
-use serde_json::Value;
+use serde_json::{Map, Value};
 use std::io::IsTerminal;
 use unicode_width::UnicodeWidthStr;
 
@@ -29,6 +30,7 @@ enum SearchRenderMode {
 struct SearchRenderContext {
     mode: SearchRenderMode,
     node_limit: i32,
+    show_tags: bool,
 }
 
 impl SearchRenderContext {
@@ -36,6 +38,7 @@ impl SearchRenderContext {
         Self {
             mode: SearchRenderMode::Find,
             node_limit,
+            show_tags: false,
         }
     }
 
@@ -43,13 +46,20 @@ impl SearchRenderContext {
         Self {
             mode: SearchRenderMode::Search,
             node_limit,
+            show_tags: false,
         }
+    }
+
+    fn with_tags(mut self, show_tags: bool) -> Self {
+        self.show_tags = show_tags;
+        self
     }
 
     fn skills_list() -> Self {
         Self {
             mode: SearchRenderMode::SkillsList,
             node_limit: 0,
+            show_tags: false,
         }
     }
 
@@ -57,6 +67,7 @@ impl SearchRenderContext {
         Self {
             mode: SearchRenderMode::SkillsFind,
             node_limit,
+            show_tags: false,
         }
     }
 
@@ -64,6 +75,7 @@ impl SearchRenderContext {
         Self {
             mode: SearchRenderMode::McpFind,
             node_limit,
+            show_tags: false,
         }
     }
 
@@ -154,11 +166,17 @@ pub async fn find(
     level: Option<Vec<i32>>,
     context_type: Option<Vec<String>>,
     tags: Option<Vec<String>>,
+    extra_fields: Option<Vec<String>>,
     read_content: bool,
     events_time_decay_protection: Option<String>,
+    item: ItemSearchArgs,
+    args: Option<Map<String, Value>>,
     output_format: OutputFormat,
     compact: bool,
 ) -> Result<()> {
+    let show_tags = extra_fields
+        .as_ref()
+        .is_some_and(|items| items.iter().any(|item| item == "tags"));
     let result = client
         .find(
             query.to_string(),
@@ -172,15 +190,19 @@ pub async fn find(
             level,
             context_type,
             tags,
+            extra_fields,
             read_content,
             events_time_decay_protection,
+            item.filter.as_ref(),
+            item.search_as_item,
+            item.search_args(args).as_ref(),
         )
         .await?;
     output_search_results(
         &result,
         output_format,
         compact,
-        SearchRenderContext::find(node_limit),
+        SearchRenderContext::find(node_limit).with_tags(show_tags),
     );
     Ok(())
 }
@@ -201,11 +223,17 @@ pub async fn search(
     level: Option<Vec<i32>>,
     context_type: Option<Vec<String>>,
     tags: Option<Vec<String>>,
+    extra_fields: Option<Vec<String>>,
     read_content: bool,
     events_time_decay_protection: Option<String>,
+    item: ItemSearchArgs,
+    args: Option<Map<String, Value>>,
     output_format: OutputFormat,
     compact: bool,
 ) -> Result<()> {
+    let show_tags = extra_fields
+        .as_ref()
+        .is_some_and(|items| items.iter().any(|item| item == "tags"));
     let result = client
         .search(
             query.to_string(),
@@ -222,8 +250,12 @@ pub async fn search(
             level,
             context_type,
             tags,
+            extra_fields,
             read_content,
             events_time_decay_protection,
+            item.filter.as_ref(),
+            item.search_as_item,
+            item.search_args(args).as_ref(),
         )
         .await?;
     if mode == "context" {
@@ -242,7 +274,7 @@ pub async fn search(
             &result,
             output_format,
             compact,
-            SearchRenderContext::search(node_limit),
+            SearchRenderContext::search(node_limit).with_tags(show_tags),
         );
     }
     Ok(())
@@ -392,6 +424,7 @@ fn render_search_results_for_table_with_context(
             context
                 .is_some_and(|context| context.mode == SearchRenderMode::McpFind)
                 .then_some("tool"),
+            context.is_some_and(|context| context.show_tags),
             &mut lines,
         );
     }
@@ -529,6 +562,7 @@ fn render_search_result_card(
     split_name_and_description: bool,
     prefer_root_uri: bool,
     kind_override: Option<&str>,
+    show_tags: bool,
     lines: &mut Vec<String>,
 ) {
     let object = item.as_object();
@@ -566,6 +600,12 @@ fn render_search_result_card(
         }
     }
 
+    render_file_size(object, lines);
+
+    if render_item_search_details(object, text_width, lines) {
+        return;
+    }
+
     if split_name_and_description && render_skill_name_and_description(object, text_width, lines) {
         return;
     }
@@ -583,6 +623,8 @@ fn render_search_result_card(
         }
     }
 
+    render_extra_attrs(object, show_tags, lines);
+
     if let Some(content) = object
         .and_then(|object| object.get("content"))
         .and_then(Value::as_str)
@@ -594,6 +636,64 @@ fn render_search_result_card(
             lines.push(format!("{SEARCH_INDENT}{}", theme::body(line)));
         }
     }
+}
+
+fn render_file_size(object: Option<&serde_json::Map<String, Value>>, lines: &mut Vec<String>) {
+    if let Some(size) = object
+        .and_then(|object| object.get("size"))
+        .and_then(Value::as_u64)
+    {
+        lines.push(format!(
+            "{SEARCH_INDENT}{}",
+            theme::muted(format!("size: {size} bytes"))
+        ));
+    }
+}
+
+fn render_item_search_details(
+    object: Option<&serde_json::Map<String, Value>>,
+    text_width: usize,
+    lines: &mut Vec<String>,
+) -> bool {
+    let Some(item) = object.filter(|item| item.contains_key("item_uuid")) else {
+        return false;
+    };
+    let mut attrs: Vec<String> = item
+        .get("item_attrs")
+        .and_then(Value::as_object)
+        .into_iter()
+        .flatten()
+        .map(|(key, value)| format!("{key}={}", value.as_str().unwrap_or_default()))
+        .collect();
+    attrs.sort_unstable();
+    let attrs = if attrs.is_empty() { "{}".to_owned() } else { attrs.join(", ") };
+    let uuid = item["item_uuid"].as_str().unwrap_or_default().trim();
+    let count = item
+        .get("item_extra_info")
+        .and_then(|info| info["candidate_members_count"].as_u64());
+    let values = [
+        ("item_uuid:", uuid.to_owned()),
+        ("item_attrs:", attrs),
+        (
+            "candidate_members:",
+            count.map(|n| n.to_string()).unwrap_or_default(),
+        ),
+    ];
+    for (label, value) in values {
+        let wrapped = wrap_display_text(&value, text_width, SEARCH_MAX_ABSTRACT_LINES);
+        if let Some((first, rest)) = wrapped.split_first() {
+            lines.push(format!(
+                "{SEARCH_INDENT}{} {}",
+                theme::heading(label).bold(),
+                theme::body(first)
+            ));
+            lines.extend(
+                rest.iter()
+                    .map(|line| format!("{SEARCH_INDENT}{}", theme::body(line))),
+            );
+        }
+    }
+    true
 }
 
 fn render_skill_name_and_description(
@@ -784,33 +884,44 @@ fn search_result_text(item: &Value, object: Option<&serde_json::Map<String, Valu
 
 pub async fn grep(
     client: &HttpClient,
-    uri: &str,
+    uri: &[String],
     exclude_uri: Option<String>,
     pattern: &str,
     ignore_case: bool,
-    after_context: i32,
+    tags: &[String],
+    files_with_matches: bool,
     before_context: i32,
+    after_context: i32,
+    fields: Option<Vec<String>>,
     node_limit: i32,
     level_limit: i32,
-    tags: &[String],
-    show_tags: bool,
+    strict: bool,
     output_format: OutputFormat,
     compact: bool,
 ) -> Result<()> {
+    let show_tags = fields.as_ref().is_some_and(|items| items.iter().any(|item| item == "tags"));
     let result = client
         .grep(
             uri,
             exclude_uri,
             pattern,
             ignore_case,
-            after_context,
+            tags,
+            files_with_matches,
             before_context,
+            after_context,
+            false,
+            fields.as_deref(),
             node_limit,
             level_limit,
-            tags,
-            show_tags || !tags.is_empty(),
+            strict,
         )
         .await?;
+    if files_with_matches && !result.get("files").is_some_and(Value::is_array) {
+        return Err(crate::error::Error::Client(
+            "The server did not return matching files. Update the server to support files_with_matches.".to_string(),
+        ));
+    }
     output_grep_results(&result, output_format, compact, show_tags);
     Ok(())
 }
@@ -823,7 +934,9 @@ fn output_grep_results(
 ) {
     if let Some(rendered) = render_grep_output_for_table_with_tags(result, output_format, show_tags)
     {
-        println!("{rendered}");
+        if !rendered.is_empty() {
+            println!("{rendered}");
+        }
     } else {
         output_success(result, output_format, compact);
     }
@@ -844,14 +957,43 @@ fn render_grep_output_for_table_with_tags(
     }
 
     let object = value.as_object()?;
+    if let Some(files) = object.get("files").and_then(Value::as_array) {
+        let mut lines = Vec::new();
+        if let Some(notice) = object
+            .get("notice")
+            .and_then(Value::as_str)
+            .filter(|notice| !notice.trim().is_empty())
+        {
+            lines.push(theme::warning(notice).to_string());
+        }
+        lines.extend(files.iter().filter_map(Value::as_str).map(str::to_owned));
+        append_profile_lines(
+            object.get("profile").filter(|profile| !profile.is_null()),
+            &mut lines,
+        );
+        return Some(lines.join("\n"));
+    }
     let matches = object.get("matches")?.as_array()?;
     let profile = object.get("profile").filter(|profile| !profile.is_null());
     let mut lines = Vec::new();
     let text_width = search_card_text_width();
 
+    let notice = object
+        .get("notice")
+        .and_then(Value::as_str)
+        .filter(|notice| !notice.trim().is_empty());
+    if let Some(notice) = notice {
+        lines.push(theme::warning(notice).to_string());
+        lines.push(String::new());
+    }
+
     if matches.is_empty() {
-        lines.push(theme::muted("No matches found.").to_string());
-        lines.push(theme::body("Try a broader pattern or search a wider --uri.").to_string());
+        if notice.is_some() {
+            lines.push(theme::muted("No matches returned.").to_string());
+        } else {
+            lines.push(theme::muted("No matches found.").to_string());
+            lines.push(theme::body("Try a broader pattern or search a wider --uri.").to_string());
+        }
         append_profile_lines(profile, &mut lines);
         return Some(lines.join("\n"));
     }
@@ -915,6 +1057,8 @@ fn render_grep_match_card(
         }
     }
 
+    render_file_size(object, lines);
+
     let has_context = object.is_some_and(|object| {
         object.contains_key("before_context") || object.contains_key("after_context")
     });
@@ -932,6 +1076,14 @@ fn render_grep_match_card(
             lines.push(format!("{SEARCH_INDENT}{}", theme::body(line)));
         }
     }
+    render_extra_attrs(object, show_tags, lines);
+}
+
+fn render_extra_attrs(
+    object: Option<&serde_json::Map<String, Value>>,
+    show_tags: bool,
+    lines: &mut Vec<String>,
+) {
     if show_tags {
         let tags = object
             .and_then(|object| object.get("tags"))
@@ -948,6 +1100,17 @@ fn render_grep_match_card(
         lines.push(format!(
             "{SEARCH_INDENT}{}",
             theme::muted(format!("tags: {tags}"))
+        ));
+    }
+    if let Some(meta) = object
+        .and_then(|object| object.get("metadata"))
+        .and_then(Value::as_object)
+        .filter(|meta| !meta.is_empty())
+    {
+        let rendered_meta = Value::Object(meta.clone()).to_string();
+        lines.push(format!(
+            "{SEARCH_INDENT}{}",
+            theme::muted(format!("metadata: {rendered_meta}"))
         ));
     }
 }
@@ -1001,7 +1164,7 @@ fn pluralize<'a>(count: u64, singular: &'a str, plural: &'a str) -> &'a str {
 pub async fn glob(
     client: &HttpClient,
     pattern: &str,
-    uri: &str,
+    uri: &[String],
     node_limit: i32,
     output_format: OutputFormat,
     compact: bool,
@@ -1015,10 +1178,8 @@ pub async fn glob(
     } else {
         None
     };
-    let include_tags = fields.as_ref().is_some_and(|items| items.iter().any(|item| item == "tags"))
-        || !tags.is_empty();
     let result = client
-        .glob(pattern, uri, node_limit, extra, tags, include_tags)
+        .glob(pattern, uri, node_limit, extra, tags, false)
         .await?;
     if simple && !has_fields && tags.is_empty() {
         super::filesystem::print_uri_blob_per_line(&result);
@@ -1054,6 +1215,7 @@ mod tests {
                 "score": 0.3805481195449829,
                 "origin_score": 0.8,
                 "time_score": 0.5,
+                "size": 16384,
                 "abstract": "Entity memories from user's world. Each entity has its own subdirectory including projects, people, concepts, etc."
             }
         ]);
@@ -1063,6 +1225,7 @@ mod tests {
         assert!(rendered.starts_with("1 result\nRanked by relevance\n\n"));
         assert!(rendered.contains("1. memory · Level 1 · semantic 0.800 · time 0.500 · final 0.381"));
         assert!(rendered.contains("viking://user/default/memories/entities/.overview.md"));
+        assert!(rendered.contains("size: 16384 bytes"));
         assert!(rendered.contains("Entity memories from user's world."));
         assert!(!rendered.contains("peop\n   le"));
         assert!(!rendered.contains("context_type  uri"));
@@ -1088,6 +1251,7 @@ mod tests {
             .collect();
 
         assert!(!abstract_lines.is_empty());
+        assert!(!rendered.contains("size:"));
         assert!(rendered.contains("..."));
         for line in rendered.lines() {
             assert!(
@@ -1237,19 +1401,23 @@ mod tests {
                 "uri": "viking://user/default/memories/entities/.overview.md",
                 "level": 1,
                 "score": 0.452,
-                "abstract": "Entity memories from user's world."
+                "abstract": "Entity memories from user's world.",
+                "tags": ["team=search"],
+                "metadata": {"doc_id": "m1"}
             }
         ]);
 
         let rendered = strip_ansi(
             &render_search_results_for_table_with_context(
                 &results,
-                Some(SearchRenderContext::find(10)),
+                Some(SearchRenderContext::find(10).with_tags(true)),
             )
             .expect("cards"),
         );
 
         assert!(rendered.starts_with("1 result\nRanked by relevance · limit 10 final results\n\n"));
+        assert!(rendered.contains("tags: team=search"));
+        assert!(rendered.contains(r#"metadata: {"doc_id":"m1"}"#));
     }
 
     #[test]
@@ -1333,6 +1501,7 @@ mod tests {
                     "uri": "viking://user/default/memories/entities/football_player/cristiano_ronaldo.md",
                     "level": 2,
                     "score": 0.5194366574287415,
+                    "size": 0,
                     "abstract": "- 8 major individual awards\n- 35 career trophies"
                 }
             ],
@@ -1344,6 +1513,7 @@ mod tests {
         let rendered = strip_ansi(&render_search_results_for_table(&results).expect("cards"));
 
         assert!(rendered.contains("1. memory · Level 2 · score 0.519"));
+        assert!(rendered.contains("size: 0 bytes"));
         assert!(rendered.contains(
             "viking://user/default/memories/entities/football_player/cristiano_ronaldo.md"
         ));
@@ -1391,11 +1561,13 @@ mod tests {
             "matches": [
                 {
                     "line": 1,
+                    "size": 16384,
                     "uri": "viking://user/haozhe/memories/events/2026/05/26/gent_canoeing.md",
                     "content": "On 2026-05-26, user Haozhe provided a temporary codename and recorded a travel activity of canoeing in Ghent. The assistant noted these details and inquired whether this activity was part of Haozhe's 2025 European trip after Sweden."
                 },
                 {
                     "line": 14,
+                    "size": null,
                     "uri": "viking://user/haozhe/memories/events/2026/05/26/gent_canoeing.md",
                     "content": "\"event_name\": \"gent_canoeing\","
                 }
@@ -1410,6 +1582,9 @@ mod tests {
 
         assert!(rendered.contains("2 matches · 1 file scanned"));
         assert!(rendered.contains("1. line 1"));
+        assert!(rendered.contains("size: 16384 bytes"));
+        assert!(!rendered.contains("size: unknown"));
+        assert_eq!(rendered.matches("size:").count(), 1);
         assert!(
             rendered.contains("viking://user/haozhe/memories/events/2026/05/26/gent_canoeing.md")
         );
@@ -1424,12 +1599,34 @@ mod tests {
     }
 
     #[test]
+    fn grep_file_output_lists_uris_without_line_content() {
+        let result =
+            json!({"files": ["viking://resources/a.md", "viking://resources/b.md"], "count": 2});
+        assert_eq!(
+            render_grep_output_for_table(&result, OutputFormat::Table).unwrap(),
+            "viking://resources/a.md\nviking://resources/b.md"
+        );
+        assert!(render_grep_output_for_table(&result, OutputFormat::Json).is_none());
+        let empty = json!({"files": [], "count": 0});
+        assert_eq!(
+            render_grep_output_for_table(&empty, OutputFormat::Table).unwrap(),
+            ""
+        );
+        let indexed = json!({"files": ["viking://resources/a.md"], "notice": "index-based candidate retrieval"});
+        let rendered =
+            strip_ansi(&render_grep_output_for_table(&indexed, OutputFormat::Table).unwrap());
+        assert!(rendered.starts_with("index-based candidate retrieval"));
+        assert!(rendered.ends_with("viking://resources/a.md"));
+    }
+
+    #[test]
     fn grep_table_output_shows_requested_tags() {
         let result = json!({
             "matches": [{
                 "line": 1,
                 "uri": "viking://resources/a.md",
                 "content": "needle",
+                "size": 0,
                 "tags": ["env=prod", "team=search"]
             }],
             "count": 1,
@@ -1443,6 +1640,7 @@ mod tests {
         );
 
         assert!(rendered.contains("tags: env=prod, team=search"));
+        assert!(rendered.contains("size: 0 bytes"));
     }
 
     #[test]
@@ -1486,6 +1684,23 @@ mod tests {
 
         assert!(rendered.contains("No matches found."));
         assert!(rendered.contains("Try a broader pattern or search a wider --uri."));
+    }
+
+    #[test]
+    fn grep_table_output_shows_notice_for_empty_and_nonempty_matches() {
+        let notice = "This search used index-based candidate retrieval, so results may be incomplete. For strict search, call grep again with the same parameters and set strict=true.";
+        for matches in [json!([]), json!([{"line": 1, "content": "needle"}])] {
+            let result = json!({"matches": matches, "notice": notice});
+            let rendered = strip_ansi(
+                &render_grep_output_for_table(&result, OutputFormat::Table).expect("grep"),
+            );
+            assert!(rendered.starts_with(notice));
+            assert_eq!(rendered.matches(notice).count(), 1);
+            if matches.as_array().unwrap().is_empty() {
+                assert!(rendered.contains("No matches returned."));
+                assert!(!rendered.contains("Try a broader pattern"));
+            }
+        }
     }
 
     #[test]

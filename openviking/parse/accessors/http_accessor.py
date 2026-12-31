@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any, Dict, Mapping, Optional, Tuple, Union
 from urllib.parse import unquote, urlparse
 
+from openviking.observability.log_safety import safe_uri_for_log
 from openviking.parse.base import lazy_import
 from openviking.parse.network import (
     ParserNetworkContext,
@@ -38,7 +39,6 @@ from openviking.parse.parsers.media.constants import (
 from openviking.parse.temp import get_parser_download_temp_dir
 from openviking.utils import is_code_hosting_blob_url
 from openviking.utils.exceptions import error_code_from_http_status
-from openviking.utils.network_guard import build_httpx_request_validation_hooks
 from openviking_cli.exceptions import (
     DeadlineExceededError,
     InvalidArgumentError,
@@ -211,19 +211,12 @@ class URLTypeDetector:
         # === Step 2: Send HEAD request for headers ===
         try:
             httpx = lazy_import("httpx")
-            client_kwargs = {
-                "timeout": timeout if timeout is not None else self.timeout,
-                "follow_redirects": True,
-            }
-            event_hooks = build_httpx_request_validation_hooks(request_validator)
-            if event_hooks:
-                client_kwargs["event_hooks"] = event_hooks
-                client_kwargs["trust_env"] = False
-
             client = create_parser_httpx_client(
                 ParserNetworkContext(ParserNetworkOperation.HTTP_RESOURCE, url),
                 client_cls=httpx.AsyncClient,
-                **client_kwargs,
+                request_validator=request_validator,
+                timeout=timeout if timeout is not None else self.timeout,
+                follow_redirects=True,
             )
             async with client as active_client:
                 response = await active_client.head(url, headers=headers)
@@ -242,7 +235,9 @@ class URLTypeDetector:
             raise
         except Exception as e:
             meta["detection_error"] = str(e)
-            logger.debug(f"[URLTypeDetector] HEAD request failed: {e}, falling back to default")
+            logger.info(
+                "URL HEAD request failed; using default type error_type=%s", type(e).__name__
+            )
 
         # === Step 3: Default behavior ===
         meta["detected_by"] = "default"
@@ -330,7 +325,9 @@ class URLTypeDetector:
             if media_type.suffix:
                 meta["media_type_suffix"] = media_type.suffix
         except Exception as e:
-            logger.debug(f"[URLTypeDetector] Failed to parse media type: {e}")
+            logger.info(
+                "Media type parsing failed; using default type error_type=%s", type(e).__name__
+            )
             meta["media_type_parse_error"] = str(e)
             return URLType.UNKNOWN
 
@@ -585,19 +582,12 @@ class HTTPAccessor(DataAccessor):
 
         try:
             # Download content
-            client_kwargs = {
-                "timeout": self.timeout,
-                "follow_redirects": True,
-            }
-            event_hooks = build_httpx_request_validation_hooks(request_validator)
-            if event_hooks:
-                client_kwargs["event_hooks"] = event_hooks
-                client_kwargs["trust_env"] = False
-
             client = create_parser_httpx_client(
                 ParserNetworkContext(ParserNetworkOperation.HTTP_RESOURCE, url),
                 client_cls=httpx.AsyncClient,
-                **client_kwargs,
+                request_validator=request_validator,
+                timeout=self.timeout,
+                follow_redirects=True,
             )
             async with client as active_client:
                 headers = self._request_headers(tos_signature, tos_access)
@@ -911,9 +901,10 @@ class HTTPAccessor(DataAccessor):
                 return url.replace("/blob/", "/raw/")
 
         except Exception as e:
-            logger.debug(
-                f"[HTTPAccessor] Failed to convert blob URL to raw: {e}, "
-                f"falling back to original URL: {url}"
+            logger.info(
+                "Blob URL conversion failed; using original URL source=%s error_type=%s",
+                safe_uri_for_log(url),
+                type(e).__name__,
             )
 
         return url

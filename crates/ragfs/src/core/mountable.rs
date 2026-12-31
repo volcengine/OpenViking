@@ -16,7 +16,7 @@ use crate::lock::{AutoPathLockAction, PathLockKind, PathLockManager, PathLockReq
 use crate::metrics::{lock_metrics, merge_metrics, operation_metrics, RagfsMetric};
 use crate::multibackend::factory::build_inactive_multi_write_fs;
 use crate::multibackend::types::MultiBackendBuildContext;
-use crate::plugins::QueueFileSystem;
+use crate::plugins::{LocalFileSystem, QueueFileSystem};
 use crate::shape::validate::ensure_backend_shape;
 
 use super::internal_names::is_hidden_internal_name;
@@ -27,12 +27,14 @@ use super::filesystem::{
     apply_read_dir_options, paginate_entries, sort_directory_entries, validate_virtual_path,
     FileSystem,
 };
+use super::grep::LocalGrepCandidate;
 use super::multibackend_wrapper::MultiWriteWrappedFS;
 use super::plugin::ServicePlugin;
 use super::stats::{FilesystemStats, StatsCollector};
 use super::stats_wrapper::StatsWrappedFS;
 use super::types::{
-    BackendsConfig, FileInfo, GlobPage, GrepOptions, GrepResult, PluginConfig, TreeEntry, WriteFlag,
+    BackendsConfig, FileInfo, GlobPage, GrepContentCallback, GrepFilesResult, GrepOptions, GrepResult,
+    PluginConfig, TreeEntry, WriteFlag,
 };
 #[cfg(feature = "cache")]
 use crate::cache::CachedFileSystem;
@@ -57,6 +59,7 @@ struct MountInfo {
 
     /// The plugin that created this filesystem
     plugin_name: String,
+
 }
 
 const DEFAULT_RAW_COPY_CHUNK_SIZE: usize = 8 * 1024 * 1024;
@@ -86,9 +89,9 @@ pub struct MountableFS {
     #[cfg(feature = "cache")]
     cache: Option<MountCacheConfig>,
 
-    /// Optional shared runtime, independent of mount-level CacheFS enablement.
+    /// Named runtimes available to cache-backed mounted modules.
     #[cfg(feature = "cache")]
-    cache_runtime: Option<Arc<CacheRuntime>>,
+    cache_runtimes: HashMap<String, Arc<CacheRuntime>>,
 }
 
 #[cfg(feature = "cache")]
@@ -96,6 +99,7 @@ pub struct MountableFS {
 struct MountCacheConfig {
     runtime: Arc<CacheRuntime>,
     service_name: String,
+    shared_redis_ttl: Option<Duration>,
 }
 
 impl MountableFS {
@@ -236,13 +240,19 @@ impl MountableFS {
             #[cfg(feature = "cache")]
             cache: None,
             #[cfg(feature = "cache")]
-            cache_runtime: None,
+            cache_runtimes: HashMap::new(),
         }
     }
 
     /// Create a MountableFS that shares a runtime without enabling CacheFS.
     #[cfg(feature = "cache")]
     pub fn with_shared_cache_runtime(runtime: Arc<CacheRuntime>) -> Self {
+        Self::with_cache_runtimes(HashMap::from([("default".to_string(), runtime)]))
+    }
+
+    /// Create a MountableFS that shares named runtimes without enabling CacheFS.
+    #[cfg(feature = "cache")]
+    pub fn with_cache_runtimes(cache_runtimes: HashMap<String, Arc<CacheRuntime>>) -> Self {
         Self {
             mounts: Arc::new(RwLock::new(Trie::new())),
             registry: Arc::new(RwLock::new(HashMap::new())),
@@ -250,13 +260,39 @@ impl MountableFS {
             encryption_provider_type: RwLock::new(None),
             pathlock_manager: OnceLock::new(),
             cache: None,
-            cache_runtime: Some(runtime),
+            cache_runtimes,
         }
     }
 
     /// Create a MountableFS backed by the unified CacheRuntime.
     #[cfg(feature = "cache")]
     pub fn with_cache_runtime(runtime: Arc<CacheRuntime>, service_name: impl Into<String>) -> Self {
+        Self::with_cache_runtime_and_shared_redis_ttl(runtime, service_name, None)
+    }
+
+    /// Create a MountableFS backed by the unified CacheRuntime and a shared-Redis TTL.
+    #[cfg(feature = "cache")]
+    pub fn with_cache_runtime_and_shared_redis_ttl(
+        runtime: Arc<CacheRuntime>,
+        service_name: impl Into<String>,
+        shared_redis_ttl: Option<Duration>,
+    ) -> Self {
+        Self::with_cache_runtimes_and_shared_redis_ttl(
+            HashMap::from([("default".to_string(), runtime.clone())]),
+            runtime,
+            service_name,
+            shared_redis_ttl,
+        )
+    }
+
+    /// Create a MountableFS with named runtimes and a selected CacheFS Runtime.
+    #[cfg(feature = "cache")]
+    pub fn with_cache_runtimes_and_shared_redis_ttl(
+        cache_runtimes: HashMap<String, Arc<CacheRuntime>>,
+        runtime: Arc<CacheRuntime>,
+        service_name: impl Into<String>,
+        shared_redis_ttl: Option<Duration>,
+    ) -> Self {
         Self {
             mounts: Arc::new(RwLock::new(Trie::new())),
             registry: Arc::new(RwLock::new(HashMap::new())),
@@ -266,8 +302,9 @@ impl MountableFS {
             cache: Some(MountCacheConfig {
                 runtime: runtime.clone(),
                 service_name: service_name.into(),
+                shared_redis_ttl,
             }),
-            cache_runtime: Some(runtime),
+            cache_runtimes,
         }
     }
 
@@ -412,11 +449,14 @@ impl MountableFS {
                 let arc: Arc<dyn FileSystem> = Arc::new(mw);
                 #[cfg(feature = "cache")]
                 let arc = match &self.cache {
-                    Some(cache) => Arc::new(CachedFileSystem::with_runtime(
-                        Box::new(ArcFileSystem(arc)),
-                        cache.runtime.clone(),
-                        &cache.service_name,
-                    )),
+                    Some(cache) => Arc::new(
+                        CachedFileSystem::with_runtime(
+                            Box::new(ArcFileSystem(arc)),
+                            cache.runtime.clone(),
+                            &cache.service_name,
+                        )
+                        .with_shared_redis_ttl(cache.shared_redis_ttl),
+                    ),
                     None => arc,
                 };
                 (arc, None)
@@ -472,7 +512,7 @@ impl MountableFS {
                 pathlock_manager,
                 backend_prefix: config.mount_path.clone(),
                 #[cfg(feature = "cache")]
-                cache_runtime: self.cache_runtime.clone(),
+                cache_runtimes: self.cache_runtimes.clone(),
             },
         )
         .await
@@ -481,11 +521,14 @@ impl MountableFS {
     #[cfg(feature = "cache")]
     fn maybe_wrap_cache(&self, fs: Arc<dyn FileSystem>) -> Arc<dyn FileSystem> {
         match &self.cache {
-            Some(cache) => Arc::new(CachedFileSystem::with_runtime(
-                Box::new(ArcFileSystem(fs)),
-                cache.runtime.clone(),
-                &cache.service_name,
-            )),
+            Some(cache) => Arc::new(
+                CachedFileSystem::with_runtime(
+                    Box::new(ArcFileSystem(fs)),
+                    cache.runtime.clone(),
+                    &cache.service_name,
+                )
+                .with_shared_redis_ttl(cache.shared_redis_ttl),
+            ),
             None => fs,
         }
     }
@@ -542,6 +585,58 @@ impl MountableFS {
             .iter()
             .map(|(path, info)| (path.clone(), info.plugin_name.clone()))
             .collect()
+    }
+
+    /// Resolve only paths and callbacks; workers open the files on demand.
+    pub(super) async fn prepare_parallel_grep(
+        &self,
+        paths: &[&str],
+    ) -> Option<Vec<LocalGrepCandidate>> {
+        let mut candidates = Vec::with_capacity(paths.len());
+        for path in paths {
+            let (mount, relative) = self.find_mount(path).await.ok()?;
+            let mut decrypt_callbacks = Vec::new();
+            let local = Self::local_grep_backend(mount.fs.as_ref(), &relative, &mut decrypt_callbacks)?;
+            if !local.parallel_grep_enabled() {
+                return None;
+            }
+            candidates.push(LocalGrepCandidate {
+                actual: local.resolve_path(&relative).ok()?,
+                relative,
+                input: (*path).to_owned(),
+                decrypt_callbacks,
+            });
+        }
+        Some(candidates)
+    }
+
+    /// Follow the same wrappers and primary backend as a mounted directory grep.
+    fn local_grep_backend<'a>(
+        fs: &'a dyn FileSystem,
+        path: &str,
+        callbacks: &mut Vec<GrepContentCallback>,
+    ) -> Option<&'a LocalFileSystem> {
+        let any = fs as &dyn std::any::Any;
+        if let Some(stats) = any.downcast_ref::<StatsWrappedFS>() {
+            return Self::local_grep_backend(stats.inner_fs().as_ref(), path, callbacks);
+        }
+        if let Some(encryption) = any.downcast_ref::<EncryptionWrappedFS>() {
+            let local = Self::local_grep_backend(encryption.inner_fs().as_ref(), path, callbacks)?;
+            callbacks.extend(encryption.grep_decrypt_callback(path));
+            return Some(local);
+        }
+        if let Some(multi) = any.downcast_ref::<MultiWriteWrappedFS>() {
+            return Self::local_grep_backend(multi.primary_grep_backend(), path, callbacks);
+        }
+        #[cfg(feature = "cache")]
+        if let Some(cache) = any.downcast_ref::<CachedFileSystem>() {
+            return Self::local_grep_backend(cache.inner_fs(), path, callbacks);
+        }
+        #[cfg(feature = "cache")]
+        if let Some(arc) = any.downcast_ref::<ArcFileSystem>() {
+            return Self::local_grep_backend(arc.0.as_ref(), path, callbacks);
+        }
+        any.downcast_ref::<LocalFileSystem>()
     }
 
     /// Get statistics for a specific mount point
@@ -806,6 +901,10 @@ impl FileSystem for ArcFileSystem {
         self.0.mkdir(path, mode).await
     }
 
+    async fn ensure_parent_dirs(&self, path: &str, mode: u32) -> Result<()> {
+        self.0.ensure_parent_dirs(path, mode).await
+    }
+
     async fn remove(&self, path: &str) -> Result<()> {
         self.0.remove(path).await
     }
@@ -820,6 +919,16 @@ impl FileSystem for ArcFileSystem {
 
     async fn write(&self, path: &str, data: &[u8], offset: u64, flags: WriteFlag) -> Result<u64> {
         self.0.write(path, data, offset, flags).await
+    }
+
+    async fn write_owned(
+        &self,
+        path: &str,
+        data: bytes::Bytes,
+        offset: u64,
+        flags: WriteFlag,
+    ) -> Result<u64> {
+        self.0.write_owned(path, data, offset, flags).await
     }
 
     async fn read_dir(
@@ -838,6 +947,16 @@ impl FileSystem for ArcFileSystem {
     /// List internal directory entries without changing inner filesystem semantics.
     async fn read_internal_dir(&self, path: &str) -> Result<Vec<FileInfo>> {
         self.0.read_internal_dir(path).await
+    }
+
+    /// Forward the grep path, pattern, and options to the wrapped filesystem.
+    async fn grep(
+        &self,
+        path: &str,
+        pattern: &str,
+        options: GrepOptions<'_>,
+    ) -> Result<GrepResult> {
+        self.0.grep(path, pattern, options).await
     }
 
     async fn stat(&self, path: &str) -> Result<FileInfo> {
@@ -883,6 +1002,15 @@ fn normalize_path(path: &str) -> String {
 // Implement FileSystem trait for MountableFS by delegating to mounted filesystems
 #[async_trait]
 impl FileSystem for MountableFS {
+    async fn grep_files(
+        self: Arc<Self>,
+        paths: &[String],
+        pattern: &str,
+        options: GrepOptions<'_>,
+    ) -> Result<GrepFilesResult> {
+        super::grep::grep_files(self.as_ref(), Some(&self), paths, pattern, options).await
+    }
+
     async fn create(&self, path: &str) -> Result<()> {
         let (mount_info, rel_path) = self.find_mount(path).await?;
         mount_info.fs.create(&rel_path).await
@@ -911,6 +1039,20 @@ impl FileSystem for MountableFS {
     async fn write(&self, path: &str, data: &[u8], offset: u64, flags: WriteFlag) -> Result<u64> {
         let (mount_info, rel_path) = self.find_mount(path).await?;
         mount_info.fs.write(&rel_path, data, offset, flags).await
+    }
+
+    async fn write_owned(
+        &self,
+        path: &str,
+        data: bytes::Bytes,
+        offset: u64,
+        flags: WriteFlag,
+    ) -> Result<u64> {
+        let (mount_info, rel_path) = self.find_mount(path).await?;
+        mount_info
+            .fs
+            .write_owned(&rel_path, data, offset, flags)
+            .await
     }
 
     async fn compare_and_write(
@@ -1062,7 +1204,9 @@ impl FileSystem for MountableFS {
     ) -> Result<GrepResult> {
         // Route grep to the mounted plugin so plugin-specific implementations can take effect.
         // Plugins without an override use the trait's default implementation.
-        let (mount_info, rel_path) = self.find_mount(path).await?;
+        let Some((mount_info, rel_path)) = super::grep::read_or_skip(self.find_mount(path).await)? else {
+            return Ok(GrepResult::new());
+        };
 
         // Exclude path only applies when it resolves to the same mount point; otherwise it
         // should not affect searching under `path`.
@@ -1224,6 +1368,42 @@ mod tests {
         PluginConfig::single_backend(name, mount_path, HashMap::new())
     }
 
+    /// Verifies the shared-Redis TTL reaches the mount cache configuration.
+    #[cfg(feature = "cache")]
+    #[test]
+    fn shared_redis_ttl_reaches_the_mount_cache_config() {
+        use crate::cache_runtime::MemoryMockProvider;
+
+        let runtime = CacheRuntime::memory_with_provider(Arc::new(MemoryMockProvider::new()));
+        let mountable = MountableFS::with_cache_runtime_and_shared_redis_ttl(
+            runtime,
+            "cache-ttl-test",
+            Some(Duration::from_secs(60)),
+        );
+
+        assert_eq!(
+            mountable
+                .cache
+                .as_ref()
+                .and_then(|cache| cache.shared_redis_ttl),
+            Some(Duration::from_secs(60))
+        );
+
+        let without_override = MountableFS::with_cache_runtime_and_shared_redis_ttl(
+            CacheRuntime::memory_with_provider(Arc::new(MemoryMockProvider::new())),
+            "cache-ttl-test",
+            None,
+        );
+
+        assert_eq!(
+            without_override
+                .cache
+                .as_ref()
+                .and_then(|cache| cache.shared_redis_ttl),
+            None
+        );
+    }
+
     /// Helper to create a simple multi-write PluginConfig for tests.
     fn multiwrite_test_config(
         primary_backend: &str,
@@ -1236,6 +1416,7 @@ mod tests {
             params: HashMap::new(),
             backups: Some(BackendsConfig {
                 service_name: "mw-test".to_string(),
+                instance: "default".to_string(),
                 initial_partitions: 16,
                 checkpoint_interval_secs: 86_400,
                 reconcile_existing_data: false,
@@ -1394,7 +1575,12 @@ mod tests {
         ) -> Result<GrepResult> {
             let mut out = GrepResult::new();
             // Encode the received rel_path into the match so the test can assert routing worked.
-            out.add_match(path.to_string(), 1, pattern.to_string());
+            out.add_match(
+                path.to_string(),
+                pattern.len() as u64,
+                1,
+                pattern.to_string(),
+            );
             Ok(out)
         }
 
@@ -2185,6 +2371,23 @@ mod tests {
         assert_eq!(result.matches[0].content, "foo");
     }
 
+    /// Verify a cache miss uses the mounted plugin's grep implementation.
+    #[cfg(feature = "cache")]
+    #[tokio::test]
+    async fn test_cached_grep_routes_to_plugin() {
+        let mfs =
+            MountableFS::with_cache_runtime(crate::cache_runtime::CacheRuntime::memory(), "grep");
+        mfs.register_plugin(MockPlugin::new("mock")).await;
+        mfs.mount(test_config("mock", "/mock")).await.unwrap();
+
+        let result = mfs
+            .grep("/mock/a.txt", "foo", GrepOptions::default())
+            .await
+            .unwrap();
+        assert_eq!(result.count, 1);
+        assert_eq!(result.matches[0].content, "foo");
+    }
+
     fn make_tree_entry(path: &str, rel_path: &str, name: &str, is_dir: bool) -> TreeEntry {
         TreeEntry {
             path: path.to_string(),
@@ -2323,6 +2526,151 @@ mod tests {
         assert_eq!(result.len(), 1);
         assert_eq!(result[0].path, "/local/test_account/a/b/c.txt");
         assert_eq!(result[0].rel_path, "a/b/c.txt");
+    }
+
+    async fn mount_local_for_candidate_grep(
+        fs: &MountableFS,
+        path: &str,
+        dir: &std::path::Path,
+        parallel: bool,
+    ) {
+        use crate::core::ConfigValue;
+        fs.mount(PluginConfig::single_backend(
+            "localfs",
+            path,
+            HashMap::from([
+                ("local_dir".to_owned(), ConfigValue::String(dir.to_string_lossy().into_owned())),
+                ("parallel_grep".to_owned(), ConfigValue::Bool(parallel)),
+            ]),
+        ))
+        .await
+        .unwrap();
+    }
+
+    #[tokio::test]
+    async fn grep_files_mixed_mounts_share_one_serial_limit() {
+        use crate::plugins::{LocalFSPlugin, MemFSPlugin};
+
+        let fs = Arc::new(MountableFS::new());
+        fs.register_plugin(LocalFSPlugin::new()).await;
+        fs.register_plugin(MemFSPlugin).await;
+        let root = tempfile::tempdir().unwrap();
+        mount_local_for_candidate_grep(&fs, "/local", root.path(), true).await;
+        fs.mount(test_config("memfs", "/local/remote")).await.unwrap();
+        std::fs::create_dir(root.path().join("sub")).unwrap();
+        std::fs::write(root.path().join("sub/hidden.md"), "hit outside candidates").unwrap();
+        std::fs::write(root.path().join("first.md"), "hit local").unwrap();
+        std::fs::write(root.path().join("last.md"), "hit skipped").unwrap();
+        fs.write("/local/remote/next.md", b"before\nhit remote\nhit extra", 0, WriteFlag::Create)
+            .await.unwrap();
+
+        let candidates = ["/local/sub", "/local/first.md", "/local/remote/next.md", "/local/last.md"]
+            .map(str::to_owned);
+        let out = fs.grep_files(&candidates, r"^hit.*$", GrepOptions {
+            node_limit: Some(2), ..GrepOptions::default()
+        }).await.unwrap();
+        assert_eq!(out.files_scanned, 3);
+        assert_eq!(out.result.count, 2);
+        assert_eq!(out.result.matches[0].file, "/local/first.md");
+        assert_eq!(out.result.matches[1].file, "/local/remote/next.md");
+        assert_eq!(out.result.matches[1].content, "hit remote");
+        assert_eq!(out.result.matches[1].line, 2);
+    }
+
+    #[tokio::test]
+    async fn grep_files_local_uses_native_line_matching() {
+        use crate::plugins::LocalFSPlugin;
+
+        let fs = Arc::new(MountableFS::new());
+        fs.register_plugin(LocalFSPlugin::new()).await;
+        let root = tempfile::tempdir().unwrap();
+        mount_local_for_candidate_grep(&fs, "/local", root.path(), true).await;
+        let candidates = ["/local/a.md", "/local/b.md"].map(str::to_owned);
+        std::fs::write(root.path().join("a.md"), "before\rhit\u{2028}after").unwrap();
+        std::fs::write(root.path().join("b.md"), "before\nhit\nafter").unwrap();
+
+        for max_threads in [1, 2] {
+            let options = GrepOptions {
+                max_threads: Some(max_threads), before_context: 1, after_context: 1,
+                ..GrepOptions::default()
+            };
+            let out = fs.clone().grep_files(&candidates, "^hit$", options).await.unwrap();
+            assert_eq!(out.files_scanned, 2);
+            assert_eq!(out.result.count, 1);
+            let hit = &out.result.matches[0];
+            assert_eq!(hit.file, candidates[1]);
+            assert_eq!(hit.line, 2);
+            assert_eq!(hit.before_context.as_ref().unwrap()[0].content, "before");
+            assert_eq!(hit.after_context.as_ref().unwrap()[0].content, "after");
+            assert!(fs.clone().grep_files(&candidates, r"^hit$|\n", options).await.is_err());
+        }
+    }
+
+    #[tokio::test]
+    async fn grep_files_parallel_local_mounts_decrypt_and_share_limit() {
+        use crate::core::{FsContextInner, FS_CTX};
+        use crate::lock::{MemoryPathLockProvider, PathLockConfig};
+        use crate::plugins::LocalFSPlugin;
+        use std::sync::{Condvar, Mutex};
+
+        let fs = Arc::new(MountableFS::new());
+        fs.register_plugin(LocalFSPlugin::new()).await;
+        fs.set_encryption_config(Some([9; 32]), Some(1)).await;
+        let manager = Arc::new(PathLockManager::new(
+            fs.clone(), Arc::new(MemoryPathLockProvider::new()), PathLockConfig::default(),
+        ));
+        fs.set_pathlock_manager(manager).await;
+        let root = tempfile::tempdir().unwrap();
+        let other = tempfile::tempdir().unwrap();
+        mount_local_for_candidate_grep(&fs, "/local", root.path(), true).await;
+        mount_local_for_candidate_grep(&fs, "/local/other", other.path(), true).await;
+        FS_CTX.scope(Arc::new(FsContextInner::new("tenant")), async {
+            let candidates = ["/local/a.md".to_owned(), "/local/other/b.md".to_owned()];
+            let text = "before\r\nhit\nafter";
+            for path in &candidates {
+                fs.write(path, text.as_bytes(), 0, WriteFlag::Create).await.unwrap();
+            }
+            let gate = Arc::new((Mutex::new(0), Condvar::new()));
+            let callback: GrepContentCallback = Arc::new(move |_, content| {
+                assert_eq!(content, text.as_bytes());
+                let (lock, ready) = &*gate;
+                let mut started = lock.lock().unwrap();
+                *started += 1;
+                ready.notify_all();
+                let (started, _) = ready.wait_timeout_while(
+                    started, Duration::from_secs(5), |n| *n < 2,
+                ).unwrap();
+                assert_eq!(*started, 2, "both scans should run concurrently");
+                Ok(content)
+            });
+            let out = fs.clone().grep_files(&candidates, "^hit$", GrepOptions {
+                node_limit: Some(1), max_threads: Some(2),
+                before_context: 1, after_context: 1,
+                content_callbacks: &[callback], ..GrepOptions::default()
+            }).await.unwrap();
+            assert_eq!(out.files_scanned, 2);
+            assert_eq!(out.result.count, 1);
+            let hit = &out.result.matches[0];
+            assert!(candidates.contains(&hit.file));
+            assert_eq!(hit.line, 2);
+            assert_eq!(hit.before_context.as_ref().unwrap()[0].content, "before");
+            assert_eq!(hit.after_context.as_ref().unwrap()[0].content, "after");
+
+            // Keep the storage envelope recognizable but make authentication fail.
+            let bad_path = other.path().join("b.md");
+            let mut encrypted = std::fs::read(&bad_path).unwrap();
+            *encrypted.last_mut().unwrap() ^= 1;
+            std::fs::write(bad_path, encrypted).unwrap();
+            for max_threads in [1, 2] {
+                let out = fs.clone().grep_files(&candidates, "hit", GrepOptions {
+                    max_threads: Some(max_threads), ..GrepOptions::default()
+                }).await.unwrap();
+                assert_eq!(out.files_scanned, 2);
+                assert_eq!(out.result.count, 1);
+                assert_eq!(out.result.matches[0].file, candidates[0]);
+            }
+            assert!(fs.grep(&candidates[1], "hit", GrepOptions::default()).await.is_err());
+        }).await;
     }
 
     #[tokio::test]

@@ -153,11 +153,15 @@ class VLMEventDataSource(EventMetricDataSource):
         provider: str,
         model_name: str,
         duration_seconds: float,
-        prompt_tokens: int,
-        completion_tokens: int,
+        prompt_tokens: int | None,
+        completion_tokens: int | None,
         error_code: str = "OK",
         account_id: str | None = None,
         source_type: str | None = None,
+        cost_bearer: str | None = None,
+        provider_usage: dict | None = None,
+        prompt_cached_tokens: int | None = None,
+        completion_reasoning_tokens: int = 0,
     ) -> None:
         """
         Emit one VLM call event with model identity, latency, token usage, error code, and account context.
@@ -171,11 +175,19 @@ class VLMEventDataSource(EventMetricDataSource):
                 "provider": str(provider),
                 "model_name": str(model_name),
                 "duration_seconds": float(duration_seconds),
-                "prompt_tokens": int(prompt_tokens),
-                "completion_tokens": int(completion_tokens),
+                "prompt_tokens": None if prompt_tokens is None else int(prompt_tokens),
+                "completion_tokens": None if completion_tokens is None else int(completion_tokens),
                 "error_code": str(error_code or "unknown"),
                 "account_id": None if account_id is None else str(account_id),
                 "source_type": source_type,
+                "cost_bearer": cost_bearer,
+                "completion_reasoning_tokens": completion_reasoning_tokens,
+                **(
+                    {"prompt_cached_tokens": prompt_cached_tokens}
+                    if prompt_cached_tokens is not None
+                    else {}
+                ),
+                **({"provider_usage": provider_usage} if provider_usage else {}),
             },
         )
 
@@ -194,11 +206,13 @@ class EmbeddingEventDataSource(EventMetricDataSource):
         provider: str,
         model_name: str,
         duration_seconds: float,
-        prompt_tokens: int,
-        completion_tokens: int,
+        prompt_tokens: int | None,
+        completion_tokens: int | None,
         error_code: str = "OK",
         account_id: str | None = None,
         source_type: str | None = None,
+        cost_bearer: str | None = None,
+        provider_usage: dict | None = None,
     ) -> None:
         """Emit one embedding provider call with tokens, latency, and optional account context."""
         EventMetricDataSource._emit(
@@ -207,11 +221,13 @@ class EmbeddingEventDataSource(EventMetricDataSource):
                 "provider": str(provider),
                 "model_name": str(model_name),
                 "duration_seconds": float(duration_seconds),
-                "prompt_tokens": int(prompt_tokens),
-                "completion_tokens": int(completion_tokens),
+                "prompt_tokens": None if prompt_tokens is None else int(prompt_tokens),
+                "completion_tokens": None if completion_tokens is None else int(completion_tokens),
                 "error_code": str(error_code or "unknown"),
                 "account_id": None if account_id is None else str(account_id),
                 "source_type": source_type,
+                "cost_bearer": cost_bearer,
+                **({"provider_usage": provider_usage} if provider_usage else {}),
             },
         )
 

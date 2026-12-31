@@ -66,8 +66,12 @@ class AddResourceMsg:
     parse_mode: str = "default"
     tags: Optional[list[str]] = None
     tag_mode: str = "replace"
+    metadata: Optional[Dict[str, Any]] = None
+    metadata_mode: str = "replace"
     acl: Optional[Dict[str, Any]] = None
     internal_task: bool = False
+    as_item: bool = False
+    item_attrs: Optional[Dict[str, str]] = None
 
     def __post_init__(self) -> None:
         inferred = (
@@ -244,5 +248,9 @@ class AddResourceMsg:
             acl=data.get("acl"),
             tags=(list(data["tags"]) if isinstance(data.get("tags"), list) else None),
             tag_mode=str(data.get("tag_mode") or "replace"),
+            metadata=(dict(data["metadata"]) if isinstance(data.get("metadata"), dict) else None),
+            metadata_mode=str(data.get("metadata_mode") or "replace"),
+            as_item=data.get("as_item", False),
+            item_attrs=data.get("item_attrs"),
             internal_task=bool(data.get("internal_task", False)),
         )
