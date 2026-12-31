@@ -13,7 +13,7 @@ const SETTLE_POLL_MS = 1200;
 const ROLE_INFO = localized(() => ({
   colleague: [t("AI 同事"), t("你的 AI 分身：在工作群里像你一样答疑、跟进，和同事及其他机器人协作。")],
   qa: [t("答疑助手"), t("在答疑群里查证后回答问题，注意隐私，无关话题不接。")],
-  keep: [t("用已有的 SOUL.md"), t("内容不变。")],
+  keep: [t("用已有的 SOUL.md")],
 }));
 
 const INSTANCE_ERRORS = localized(() => ({
@@ -281,8 +281,6 @@ export function createInstanceNewPage({
       draft.ovVerified = res;
       draft.identityMode = res.identityChoices[0].mode;
       draft.role = res.soulExists ? 'keep' : 'colleague';
-      // Which soul to use is not left folded away where there is a choice.
-      if (res.soulExists) draft.moreOpen = true;
       if (res.suggestedId && !draft.nameEdited && !draft.idEdited) suggestName(res);
       if (advance) step = 2;
       draw();
@@ -454,6 +452,9 @@ export function createInstanceNewPage({
   const idTaken = (id) => (preflight.takenIds ?? []).includes(id);
   const idReserved = (id) => (preflight.reservedIds ?? []).includes(id);
 
+  // Where a soul of its own goes (ownSoulUri in cli/src/soul.mjs).
+  const ownSoulPath = () => `viking://~/SOUL-${draft.id.trim() || preflight.suggestedId}.md`;
+
   function validateStep2() {
     const errors = {};
     const id = draft.id.trim();
@@ -484,13 +485,38 @@ export function createInstanceNewPage({
     const errors = draft.step2FieldErrors;
     const soulExists = Boolean(draft.ovVerified?.soulExists) && draft.identityMode === 'key';
 
-    const roleOptions = (preflight.roles ?? ['colleague', 'qa', 'keep']).filter((key) => key !== 'keep' || soulExists).map((key) => {
+    const roleOptions = (preflight.roles ?? ['colleague', 'qa', 'keep']).filter((key) => key !== 'keep').map((key) => {
       const [title, desc] = ROLE_INFO[key] ?? [key, ''];
       return h('button', {
         type: 'button', class: 'setup-option', role: 'radio', 'aria-checked': String(draft.role === key),
         onclick: () => { draft.role = key; draw(); },
       }, h('span', { class: 'setup-mark' }), h('span', { class: 'setup-option-text' }, h('b', {}, title), h('small', {}, desc)));
     });
+
+    const roleField = field(errors, 'role', t("角色"), h('div', { class: 'setup-options', role: 'radiogroup', 'aria-label': t("角色") }, roleOptions),
+      { hint: t("接入后在聊天里也能选，或者直接告诉它。") });
+
+    // With a soul there already: that one, or a new file, each by its path.
+    const newSoulPath = h('span', { class: 'mono' }, ownSoulPath());
+    const soulOption = (fresh, title, path, desc) => h('button', {
+      type: 'button', class: 'setup-option', role: 'radio', 'aria-checked': String((draft.role !== 'keep') === fresh),
+      onclick: () => {
+        if (!fresh) draft.role = 'keep';
+        else if (draft.role === 'keep') draft.role = 'colleague';
+        draw();
+      },
+    }, h('span', { class: 'setup-mark' }), h('span', { class: 'setup-option-text' }, h('b', {}, title), h('small', {}, path), h('small', {}, desc)));
+    const soulSection = soulExists ? [
+      h('hr', { class: 'form-divider' }),
+      h('div', { class: 'form-section' },
+        h('div', { class: 'form-section-head' },
+          h('h2', {}, t("角色设定（SOUL）")),
+          h('p', { class: 'muted' }, t("它是谁、怎么说话。OpenViking 里已经有一份。"))),
+        h('div', { class: 'setup-options', role: 'radiogroup', 'aria-label': t("角色设定（SOUL）") },
+          soulOption(false, t("用已有的 SOUL.md"), h('span', { class: 'mono' }, 'viking://~/SOUL.md'), t("内容不变。")),
+          soulOption(true, t("新建一份"), newSoulPath, t("按下面选的角色写入，已有的 SOUL.md 不动。"))),
+        draft.role === 'keep' ? null : roleField),
+    ] : null;
 
     const runtimeCards = h('div', { class: 'setup-options', role: 'radiogroup', 'aria-label': t("Agent 运行时") },
       listed.map((rt) => h('button', {
@@ -568,6 +594,7 @@ export function createInstanceNewPage({
       onInput: (val) => {
         draft.idEdited = true;
         setId(val);
+        newSoulPath.textContent = ownSoulPath();
         workspaceInput.value = draft.workspace;
       },
     });
@@ -582,8 +609,7 @@ export function createInstanceNewPage({
     },
     h('summary', {}, t("更多设置"), h('span', { class: 'muted' }, t("不改也能用"))),
     h('div', { class: 'form-section' },
-      field(errors, 'role', t("角色"), h('div', { class: 'setup-options', role: 'radiogroup', 'aria-label': t("角色") }, roleOptions),
-        { hint: soulExists && draft.role !== 'keep' ? t("单独写到 {0}，不动已有的 SOUL.md。", 'viking://~/SOUL-<id>.md') : t("接入后在聊天里也能选，或者直接告诉它。") }),
+      soulExists ? null : roleField,
       identityChoices.length > 1
         ? field(errors, 'identityMode', t("用谁的身份读写 OpenViking"), h('div', { class: 'setup-options', role: 'radiogroup' },
           identityChoices.map((choice) => h('button', {
@@ -625,6 +651,7 @@ export function createInstanceNewPage({
           const id = val.trim().toLowerCase();
           if (!draft.idEdited) setId(INSTANCE_ID.test(id) && !idTaken(id) && !idReserved(id) ? id : preflight.suggestedId);
           idInput.value = draft.id;
+          newSoulPath.textContent = ownSoulPath();
           workspaceInput.value = draft.workspace;
         },
       }))),
@@ -652,6 +679,7 @@ export function createInstanceNewPage({
       absent.length ? h('div', { class: 'form-hint' }, t("这台机器上没有 {0}，装好并登录后会列在这里。", absent.join(t("、")))) : null,
       draft.step2FieldErrors.runtimeId ? h('div', { class: 'form-error', role: 'alert' }, instErr(draft.step2FieldErrors.runtimeId)) : null,
       dshBlock),
+    soulSection,
     more,
     draft.step2Error ? h('div', { class: 'banner bad', role: 'alert' }, draft.step2Error) : null,
     h('div', { class: 'setup-actions form-actions' },

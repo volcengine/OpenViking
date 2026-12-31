@@ -2833,7 +2833,9 @@ async function setupFlow({
       agent = build();
     }
   } else if (state.soulText) {
-    await ctx.soul.write({ configPath: agent.ovConfig, uri: agent.soulUri, content: state.soulText }).catch((error) => {
+    await ctx.soul.write({ configPath: agent.ovConfig, uri: agent.soulUri, content: state.soulText }).then(() => {
+      if (state.ownSoul) prompter.info(t(`角色设定已写到 ${agent.soulUri}`, `Its role is in ${agent.soulUri}`));
+    }, (error) => {
       prompter.warn(t(`角色没能写进 OpenViking，之后运行 ${cli} setup 再选一次：${error.message}`,
         `Its role could not be written to OpenViking; choose it again later with ${cli} setup: ${error.message}`));
     });
