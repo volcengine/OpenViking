@@ -335,9 +335,9 @@ function defaultDrivers({ fetchImpl = globalThis.fetch, register = undefined } =
         throw new FlowError(400, 'lark_webhook_unsupported');
       }
       const missing = inspected && missingConfig(scopes, inspected);
-      // What a page of ours asked for is kept with the instance, so that nothing
-      // asks for it again (lark-app.mjs).
-      if (missing && !input.app) saveAsked(plan.dataDir, { appId: app.appId, scopes, missing });
+      // What was asked for is kept with the instance, so that nothing asks for it
+      // again (lark-app.mjs).
+      if (missing) saveAsked(plan.dataDir, { appId: app.appId, scopes, missing });
       if (missing && lacksAny(missing)) {
         onWarning(input.app ? 'lark_missing_config' : inspected.online && !inspected.pendingReview ? 'lark_unavailable' : 'lark_awaiting');
       }

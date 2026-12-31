@@ -1512,16 +1512,13 @@ export async function connectLark({
   if (inspected?.callbacks.type === 'webhook') throw new GoBack(webhookRefusal());
   if (!made) await confirmUnshared({ prompter, larkCli, appId: app.appId, others });
   const missing = inspected && missingConfig(scopes, inspected);
-  // For the caller to keep with the instance: what a page asked for (saveAsked),
+  // For the caller to keep with the instance: what the owner was told of (saveAsked),
   // and whether the bot has to wait for an administrator's approval.
   const about = { appId: app.appId, brand: app.brand, name: inspected?.botName ?? inspected?.name ?? null, awaiting: Boolean(inspected && awaitsApproval(inspected, missing)) };
   const profile = resolveProfile ? await resolveProfile(about.name, await larkCli.profiles()) : initialProfile;
-  if (missing && !manual) {
-    about.asked = { appId: app.appId, scopes, missing };
-    reportConfirmed(prompter, inspected, missing);
-  } else if (manual) {
-    reportTyped(prompter, scopes, inspected);
-  }
+  if (missing) about.asked = { appId: app.appId, scopes, missing };
+  if (manual) reportTyped(prompter, scopes, inspected);
+  else if (missing) reportConfirmed(prompter, inspected, missing);
   if (scopes.user.length === 0) {
     // Skipping a new OAuth flow is not enough when setup reuses a profile:
     // remove its saved login while the old app credentials are still

@@ -211,8 +211,9 @@ export function awaitsApproval(inspected, missing) {
   return !inspected.online || (inspected.pendingReview && Boolean(missing.events?.includes(MESSAGE_EVENT)));
 }
 
-// What the app's last confirmed page asked for is kept beside the instance, and
-// what it lacks of that is no longer reported as something to complete. A
+// What the app's last confirmed page asked for, or what setup checked an app typed
+// in for, is kept beside the instance, and what it lacks of that is no longer
+// reported as something to complete: it was said once. A
 // permission can be missing for two reasons, and asking again helps with
 // neither: the page leaves out, without a word, every scope the platform or the
 // organization's policy does not offer the app, and the owner may since have
@@ -222,7 +223,7 @@ export function awaitsApproval(inspected, missing) {
 // event never does: every bot can have it, and is of no use without.
 const askedFile = (dataDir) => path.join(dataDir, 'lark-app.json');
 
-// `missing` (missingConfig): what the app lacked right after the page.
+// `missing` (missingConfig): what the app lacked then.
 export function saveAsked(dataDir, { appId, scopes, missing }) {
   fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
   const asked = { scopes, events: missing.events?.filter((event) => event !== MESSAGE_EVENT) ?? null, callbacks: missing.callbacks };

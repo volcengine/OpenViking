@@ -2527,6 +2527,7 @@ test('connecting an app typed in: no scan for it, and what it lacks is counted, 
   const result = await connectLark({ plan: { displayName: 'OpenViking SuperAgent' }, prompter, larkCli, fetchImpl: pickedApp(granted), profile: 'superagent-new',
     source: 'manual', app: { appId: 'cli_old', appSecret: 's', brand: 'feishu', ownerOpenId: null }, register });
   assert.equal(result.ownerOpenId, 'ou_owner');
+  assert.equal(result.asked.appId, 'cli_old', 'kept, so later setups do not say it again');
   const output = written();
   assert.match(output, /用机器人 小助手\n/);
   assert.match(output, /应用缺 \d+ 个事件，[^\n]*\n[^\n]*怎么补 https:\/\/docs\.openviking\.ai\/zh\/superagent\/lark-permissions#missing\n/);
