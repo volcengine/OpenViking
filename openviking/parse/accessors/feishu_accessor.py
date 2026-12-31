@@ -2676,19 +2676,51 @@ class FeishuAccessor(DataAccessor):
             # 这里用富文本代替元数据请求：既拿到标题，也能看见纯文本中没有的图片。
             rich = self._fetch_legacy_doc_content(doc_token, feishu_access_token, rich_text=True)
             document = json.loads(rich)
-            blocks = document["body"]["blocks"]
+            if not isinstance(document, dict):
+                raise ValueError("Invalid Feishu legacy document")
+            body = document.get("body")
+            blocks = body.get("blocks") if isinstance(body, dict) else None
+
+            def empty_text(element: Any) -> bool:
+                if not isinstance(element, dict) or element.get("type") != "textRun":
+                    return False
+                run = element.get("textRun")
+                if not isinstance(run, dict):
+                    return False
+                text, style = run.get("text"), run.get("style")
+                return (text is None or (isinstance(text, str) and not text.strip())) and (
+                    style is None or (isinstance(style, dict) and not style.get("link"))
+                )
+
+            # 只确认空文字段落；图片、未知元素及不完整正文结构保守保留。
             body_meta["empty_body"] = isinstance(blocks, list) and all(
-                b["type"] == "paragraph"
-                and all(
-                    e["type"] == "textRun"
-                    and not e["textRun"]["text"].strip()
-                    and not (e["textRun"].get("style") or {}).get("link")
-                    for e in b["paragraph"]["elements"]
+                isinstance(b, dict)
+                and b.get("type") == "paragraph"
+                and isinstance(b.get("paragraph"), dict)
+                and (
+                    (elements := b["paragraph"].get("elements")) is None
+                    or (isinstance(elements, list) and all(empty_text(e) for e in elements))
                 )
                 for b in blocks
             )
-            elements = document["title"]["elements"]
-            title = "".join(e["textRun"]["text"] for e in elements) or "Untitled"
+            if body_meta["empty_body"]:
+                return "", "Untitled"
+            title_block = document.get("title")
+            elements = title_block.get("elements") if isinstance(title_block, dict) else None
+            title = ""
+            if isinstance(elements, list) and all(
+                isinstance(e, dict)
+                and e.get("type", "textRun") == "textRun"
+                and isinstance(e.get("textRun"), dict)
+                and isinstance(e["textRun"].get("text"), str)
+                for e in elements
+            ):
+                title = "".join(e["textRun"]["text"] for e in elements)
+            if not title:
+                metadata = self._fetch_legacy_doc_metadata(
+                    doc_token, feishu_access_token=feishu_access_token
+                )
+                title = str(metadata.get("title") or "Untitled")
         else:
             metadata = self._fetch_legacy_doc_metadata(
                 doc_token, feishu_access_token=feishu_access_token
@@ -2758,6 +2790,8 @@ class FeishuAccessor(DataAccessor):
             )
         data = self._raw_response_data(response)
         content = _getattr_safe(data, "content")
+        if not rich_text and content is None:
+            return ""
         if not isinstance(content, str):
             raise ValueError("Invalid Feishu legacy document content")
         return content
