@@ -97,11 +97,18 @@ def _validated_bucket_file_uri(uri: Any, *, item_id: str, bucket_root: str) -> s
     return uri if is_valid_bucket_file_uri(uri) else None
 
 
+def _root_manifest_item_ids(root: Mapping[str, Any]) -> list[str]:
+    ids = root.get("item_uuids")
+    if not isinstance(ids, list):
+        return []
+    return [item_id for item_id in ids if isinstance(item_id, str) and item_id]
+
+
 def _root_bucket_manifest(
     root: Mapping[str, Any], item_id: str
 ) -> tuple[str, dict[str, Any]] | None:
-    ids = root.get("item_uuids") or []
-    if not isinstance(ids, list) or not ids or ids[0] != item_id:
+    ids = _root_manifest_item_ids(root)
+    if item_id not in ids:
         return None
     root_uri = root.get("uri")
     if not isinstance(root_uri, str):
@@ -129,27 +136,86 @@ def _validated_bucket_uris(info: Mapping[str, Any], *, item_id: str, bucket_root
     return result
 
 
-def bucket_uris_from_root(root: Mapping[str, Any], item_id: str) -> list[str]:
-    """Return validated, ordered, deduplicated bucket file URIs registered on this root."""
+def item_bucket_manifest_from_root(
+    root: Mapping[str, Any], item_id: str
+) -> tuple[str, list[str], Any] | None:
+    """Return ``(bucket_root, validated_uris, raw_original_uri)`` with one parse."""
     manifest = _root_bucket_manifest(root, item_id)
     if manifest is None:
-        return []
+        return None
     bucket_root, info = manifest
-    return _validated_bucket_uris(info, item_id=item_id, bucket_root=bucket_root)
+    return (
+        bucket_root,
+        _validated_bucket_uris(info, item_id=item_id, bucket_root=bucket_root),
+        info.get("original_uri"),
+    )
+
+
+def item_bucket_manifest_for_root(
+    root: Mapping[str, Any],
+) -> tuple[str, str, list[str], Any] | None:
+    """Return ``(item_id, bucket_root, validated_uris, raw_original_uri)`` for any root UUID.
+
+    ``item_uuids`` is inherited in union mode, so the own UUID of a nested Item
+    root may not be the first element.  Select the candidate whose manifest
+    actually validates against the bucket paths.
+    """
+    ids = _root_manifest_item_ids(root)
+    root_uri = root.get("uri")
+    if not ids or not isinstance(root_uri, str):
+        return None
+    info = deserialize_index_metadata(root.get("description")).get("item_extra_info")
+    if not isinstance(info, dict):
+        return None
+    fallback: tuple[str, str, list[str], Any] | None = None
+    for item_id in ids:
+        bucket_root = item_bucket_root(root_uri, item_id)
+        if bucket_root is None:
+            continue
+        uris = _validated_bucket_uris(info, item_id=item_id, bucket_root=bucket_root)
+        raw_original_uri = info.get("original_uri")
+        if fallback is None:
+            fallback = (item_id, bucket_root, uris, raw_original_uri)
+        if uris or _validated_bucket_file_uri(
+            raw_original_uri, item_id=item_id, bucket_root=bucket_root
+        ) is not None:
+            return item_id, bucket_root, uris, raw_original_uri
+    return fallback
+
+
+def primary_item_id_from_root(root: Mapping[str, Any]) -> str | None:
+    """Return the root's own Item UUID, using its bucket manifest when present."""
+    manifest = item_bucket_manifest_for_root(root)
+    if manifest is not None:
+        return manifest[0]
+    ids = _root_manifest_item_ids(root)
+    return ids[0] if ids else None
+
+
+def bucket_uris_for_root(root: Mapping[str, Any]) -> list[str]:
+    """Return validated bucket files registered on any UUID owned by this root."""
+    manifest = item_bucket_manifest_for_root(root)
+    return manifest[2] if manifest is not None else []
+
+
+def bucket_uris_from_root(root: Mapping[str, Any], item_id: str) -> list[str]:
+    """Return validated, ordered, deduplicated bucket file URIs registered on this root."""
+    manifest = item_bucket_manifest_from_root(root, item_id)
+    if manifest is None:
+        return []
+    return manifest[1]
 
 
 def original_bucket_uri_from_root(root: Mapping[str, Any], item_id: str) -> str | None:
     """Return the validated original-file bucket URI registered on this root."""
-    manifest = _root_bucket_manifest(root, item_id)
+    manifest = item_bucket_manifest_from_root(root, item_id)
     if manifest is None:
         return None
-    bucket_root, info = manifest
+    bucket_root, bucket_uris, raw_original_uri = manifest
     validated = _validated_bucket_file_uri(
-        info.get("original_uri"), item_id=item_id, bucket_root=bucket_root
+        raw_original_uri, item_id=item_id, bucket_root=bucket_root
     )
-    if validated is None:
-        return None
-    if validated not in _validated_bucket_uris(info, item_id=item_id, bucket_root=bucket_root):
+    if validated is None or validated not in bucket_uris:
         return None
     return validated
 
@@ -251,12 +317,13 @@ async def declare_item(
                 existing_attrs
             ):
                 raise InvalidArgumentError("item_attrs cannot change after an Item is declared")
+            item_uuid = primary_item_id_from_root(existing) or existing_ids[0]
             return {
-                "item_uuid": existing_ids[0],
+                "item_uuid": item_uuid,
                 "uri": canonical_uri,
                 "item_attrs": decode_item_attrs(existing_attrs),
-                "bucket_uris": bucket_uris_from_root(existing, existing_ids[0]),
-                "original_uri": original_bucket_uri_from_root(existing, existing_ids[0]),
+                "bucket_uris": bucket_uris_from_root(existing, item_uuid),
+                "original_uri": original_bucket_uri_from_root(existing, item_uuid),
             }, None
 
         if existing_only:

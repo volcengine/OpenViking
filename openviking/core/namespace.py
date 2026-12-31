@@ -226,6 +226,8 @@ def _resolve_buckets_uri(parts: list[str]) -> ResolvedNamespace:
 
 def is_item_bucket_namespace_uri(uri: str) -> bool:
     """Return whether uri belongs to the Item bucket kind."""
+    if not isinstance(uri, str) or not uri.startswith("viking://buckets/"):
+        return False
     from openviking.core.buckets import classify_bucket_uri
 
     ref = classify_bucket_uri(uri)
@@ -556,7 +558,7 @@ def resolve_current_user_uri(uri: str, ctx: RequestContext) -> str:
 
 
 def is_accessible(uri: str, ctx: RequestContext) -> bool:
-    if is_item_bucket_namespace_uri(uri):
+    if uri.startswith("viking://buckets/") and is_item_bucket_namespace_uri(uri):
         return False
     if getattr(ctx.role, "value", ctx.role) == "root":
         return True

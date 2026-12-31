@@ -1136,6 +1136,7 @@ class ResourceProcessor:
         original_stack = ExitStack()
         held_original: List["LocalResource"] = []
         committed_new_bucket_uris: List[str] = []
+        root_uri: Optional[str] = None
         completed = False
 
         def _hold_original(resource: "LocalResource") -> None:
@@ -1602,7 +1603,14 @@ class ResourceProcessor:
             if committed_new_bucket_uris and not completed:
                 try:
                     fs = get_viking_fs()
+                    checker = getattr(fs, "item_bucket_file_is_registered", None)
                     for bucket_uri in committed_new_bucket_uris:
+                        if checker is not None and root_uri:
+                            try:
+                                if await checker(root_uri, bucket_uri, ctx=ctx):
+                                    continue
+                            except Exception:
+                                pass
                         await fs.remove_item_bucket_file(bucket_uri, ctx=ctx)
                 except Exception as exc:
                     logger.info(

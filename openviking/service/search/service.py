@@ -341,11 +341,14 @@ class SearchService:
 
         root_uris = [g["item_uri"] for g in groups]
         access = await fs._can_access_many(root_uris, ctx) if ctx.data_access is not None else None
-        resource_uris = [
-            group["item_uri"]
-            for group in groups
-            if context_type_for_uri(group["item_uri"]) == ContextType.RESOURCE.value
-        ]
+        resource_uris = list(
+            dict.fromkeys(
+                group["item_uri"]
+                for group in groups
+                if (access is None or access.get(group["item_uri"], False))
+                and context_type_for_uri(group["item_uri"]) == ContextType.RESOURCE.value
+            )
+        )
         item_roots: Dict[str, Dict[str, Any]] = {}
         if resource_uris:
             try:

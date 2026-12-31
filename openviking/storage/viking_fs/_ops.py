@@ -16,10 +16,12 @@ from typing import Any, Dict, List, Literal, Optional, Sequence, Union
 from openviking.concurrency import FILE_TASK_CONCURRENCY, bounded_map
 from openviking.core.buckets import parse_bucket_uri
 from openviking.core.context import ContextLevel
-from openviking.core.index_metadata import deserialize_index_metadata, extract_entry_metadata
+from openviking.core.index_metadata import extract_entry_metadata
 from openviking.core.item_search import (
-    bucket_uris_from_root,
+    bucket_uris_for_root,
+    item_bucket_manifest_for_root,
     item_bucket_root,
+    primary_item_id_from_root,
 )
 from openviking.core.namespace import (
     is_hidden_by_actor_peer_view,
@@ -409,10 +411,10 @@ class _OpsMixin:
             _invalidate_read_cache_prefix(self, uri, ctx)
             if not no_vector:
                 store = self._get_vector_store()
-                iter_fn = getattr(store, "iter_registered_bucket_uris", None) if store else None
-                if iter_fn is not None:
-                    async for bucket_uri in iter_fn(ctx, target_uri, recursive=recursive):
-                        await self.remove_item_bucket_file(bucket_uri, ctx=ctx)
+                if store is not None:
+                    await self._remove_registered_item_bucket_files(
+                        store, ctx, target_uri, recursive=recursive
+                    )
             estimated_count = await _delete_vectors()
             logger.info("rm target not found, cleaned orphan index: %s", safe_uri_for_log(str(uri)))
             return {"estimated_deleted_count": estimated_count}
@@ -473,10 +475,9 @@ class _OpsMixin:
                 if store is not None:
                     # Delete only exact registered files before revoking the
                     # root records, so a failure keeps the manifest for retry.
-                    async for bucket_uri in store.iter_registered_bucket_uris(
-                        ctx, target_uri, recursive=recursive
-                    ):
-                        await self.remove_item_bucket_file(bucket_uri, ctx=ctx)
+                    await self._remove_registered_item_bucket_files(
+                        store, ctx, target_uri, recursive=recursive
+                    )
             estimated_count = await _delete_vectors()
             try:
                 result = await self._async_agfs.rm(
@@ -549,6 +550,51 @@ class _OpsMixin:
                 _invalidate_read_cache_prefix(self, uri, ctx)
             else:
                 _invalidate_read_cache(self, uri, ctx)
+
+    async def _remove_registered_item_bucket_files(
+        self,
+        store: Any,
+        ctx: RequestContext,
+        uri: str,
+        *,
+        recursive: bool,
+    ) -> None:
+        iter_fn = getattr(store, "iter_registered_bucket_uris", None)
+        if iter_fn is None:
+            return
+        bucket_uris = list(
+            dict.fromkeys(
+                [bucket_uri async for bucket_uri in iter_fn(ctx, uri, recursive=recursive)]
+            )
+        )
+        if not bucket_uris:
+            return
+        await bounded_map(
+            bucket_uris,
+            lambda bucket_uri: self.remove_item_bucket_file(bucket_uri, ctx=ctx),
+            concurrency=FILE_TASK_CONCURRENCY,
+        )
+
+    async def item_bucket_file_is_registered(
+        self,
+        root_uri: str,
+        bucket_uri: str,
+        ctx: Optional[RequestContext] = None,
+    ) -> bool:
+        """Return whether the current Item root record still references ``bucket_uri``."""
+        store = self._get_vector_store()
+        get_roots = getattr(store, "get_item_roots", None) if store is not None else None
+        if get_roots is None:
+            return False
+        real_ctx = self._ctx_or_default(ctx)
+        try:
+            roots = await get_roots(real_ctx, [root_uri])
+        except Exception:
+            return False
+        root = roots.get(root_uri.rstrip("/")) or roots.get(root_uri)
+        if not isinstance(root, dict):
+            return False
+        return bucket_uri in bucket_uris_for_root(root)
 
     async def write_item_bucket_file(
         self,
@@ -1112,18 +1158,19 @@ class _OpsMixin:
             root = row.get("uri")
             if not isinstance(root, str):
                 continue
-            ids = row.get("item_uuids") or []
-            item_uuid = ids[0] if isinstance(ids, list) and ids else None
-            bucket_uris = bucket_uris_from_root(row, item_uuid) if item_uuid else []
-            info = deserialize_index_metadata(row.get("description")).get("item_extra_info")
-            original_uri = info.get("original_uri") if isinstance(info, dict) else None
+            manifest = item_bucket_manifest_for_root(row)
+            item_uuid = (
+                manifest[0] if manifest is not None else primary_item_id_from_root(row)
+            )
+            bucket_uris = manifest[2] if manifest is not None else []
+            original_uri = manifest[3] if manifest is not None else None
             target = rewrite_transfer_uri(root, source_uri, target_uri)
             target_id = vector_record_id(ctx.account_id, target, 0)
             if bucket_uris or original_uri is not None or target_id in affected:
                 target_items[target] = (item_uuid or "", bucket_uris)
             if not bucket_uris and original_uri is None:
                 continue
-            expected_root = item_bucket_root(target, item_uuid)
+            expected_root = item_bucket_root(target, item_uuid) if item_uuid else None
             if expected_root is None:
                 raise InvalidArgumentError(
                     "An Item with a registered original must move to a resource directory"
@@ -1168,7 +1215,7 @@ class _OpsMixin:
                 continue
             if vector_record_id(ctx.account_id, target, 0) not in affected:
                 continue
-            target_bucket_uris = bucket_uris_from_root(row, ids[0])
+            target_bucket_uris = bucket_uris_for_root(row)
             if source_bucket_uris or target_bucket_uris:
                 raise ConflictError(
                     f"Cannot overwrite destination Item {target}. To replace it, first run "

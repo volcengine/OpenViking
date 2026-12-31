@@ -91,9 +91,17 @@ class AddResourceProcessor(DequeueHandlerBase):
         bucket_uris = msg.prepared.get("new_item_bucket_uris")
         if not isinstance(bucket_uris, list):
             return
+        checker = getattr(self._viking_fs, "item_bucket_file_is_registered", None)
         for uri in bucket_uris:
-            if isinstance(uri, str):
-                await self._viking_fs.remove_item_bucket_file(uri, ctx=ctx)
+            if not isinstance(uri, str):
+                continue
+            if checker is not None and msg.root_uri:
+                try:
+                    if await checker(msg.root_uri, uri, ctx=ctx):
+                        continue
+                except Exception:
+                    pass
+            await self._viking_fs.remove_item_bucket_file(uri, ctx=ctx)
 
     async def _release_cancelled_resources(
         self,

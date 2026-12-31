@@ -24,6 +24,7 @@ from openviking.parse.accessors.base import LocalResource, SourceType
 from openviking.server.identity import RequestContext, Role
 from openviking.storage.index_action import IndexAction
 from openviking.storage.queuefs.add_resource_msg import AddResourceMsg
+from openviking.storage.queuefs.add_resource_processor import AddResourceProcessor
 from openviking.storage.vector_ids import vector_record_id
 from openviking.storage.vector_migration import rewrite_vector_record
 from openviking.storage.viking_fs import VikingFS
@@ -683,3 +684,113 @@ async def test_non_transfer_item_bucket_move_is_rejected():
 
     fs.vector_store = SimpleNamespace(iter_registered_bucket_uris=_empty_bucket_uris)
     await fs._reject_non_transfer_item_bucket_move(root_uri, _ctx())
+
+
+@pytest.mark.asyncio
+async def test_remove_registered_item_bucket_files_deletes_every_registered_file():
+    root_uri = "viking://resources/books/mathbook"
+    bucket_uris = [
+        "viking://buckets/items/uuid-1/mathbook.pdf",
+        "viking://buckets/items/uuid-1/audio.mp3",
+    ]
+
+    async def _iter(ctx, uri, *, recursive):
+        for bucket_uri in bucket_uris:
+            yield bucket_uri
+
+    fs = VikingFS(
+        agfs=SimpleNamespace(),
+        vector_store=SimpleNamespace(iter_registered_bucket_uris=_iter),
+    )
+    removed: list[str] = []
+
+    async def _remove(uri, ctx=None, lease_ref=None):
+        removed.append(uri)
+
+    fs.remove_item_bucket_file = _remove
+    await fs._remove_registered_item_bucket_files(
+        fs.vector_store, _ctx(), root_uri, recursive=True
+    )
+    assert sorted(removed) == sorted(bucket_uris)
+
+
+@pytest.mark.asyncio
+async def test_nested_item_bucket_manifest_uses_matching_inherited_uuid():
+    root_uri = "viking://resources/books/mathbook/chapter1"
+    bucket_uri = "viking://buckets/items/uuid-child/chapter1.pdf"
+    record = {
+        "uri": root_uri,
+        "item_uuids": ["uuid-parent", "uuid-child"],
+        "description": bucket_uris_description([bucket_uri], original_uri=bucket_uri),
+    }
+    fs = _bucket_fs(record)
+
+    assert bucket_uris_from_root(record, "uuid-child") == [bucket_uri]
+    assert bucket_uris_from_root(record, "uuid-parent") == []
+    assert await fs._can_access_many([bucket_uri], _ctx()) == {bucket_uri: True}
+
+    moved = rewrite_vector_record(
+        {
+            "uri": root_uri,
+            "level": 0,
+            "item_uuids": ["uuid-parent", "uuid-child"],
+            "description": bucket_uris_description([bucket_uri], original_uri=bucket_uri),
+        },
+        source_uri=root_uri,
+        target_uri="viking://resources/books/mathbook/chapter-renamed",
+        ctx=_ctx(),
+        mode="move",
+        timestamp=123,
+    )
+    assert deserialize_index_metadata(moved["description"])["item_extra_info"] == {
+        "bucket_uris": [bucket_uri],
+        "original_uri": bucket_uri,
+    }
+
+
+@pytest.mark.asyncio
+async def test_bucket_authorization_isolates_unsafe_root_uri():
+    root_uri = "viking://resources/C:mathbook"
+    bucket_uri = "viking://buckets/items/uuid-1/mathbook.pdf"
+    record = {
+        "uri": root_uri,
+        "item_uuids": ["uuid-1"],
+        "description": bucket_uris_description([bucket_uri]),
+    }
+    fs = _bucket_fs(record)
+
+    assert await fs._can_access_many([bucket_uri], _ctx()) == {bucket_uri: False}
+
+
+@pytest.mark.asyncio
+async def test_new_item_cleanup_keeps_bucket_file_referenced_by_root():
+    root_uri = "viking://resources/books/mathbook"
+    bucket_uri = "viking://buckets/items/uuid-1/mathbook.pdf"
+    removed: list[str] = []
+
+    async def _remove(uri, ctx=None, lease_ref=None):
+        removed.append(uri)
+
+    fs = SimpleNamespace(
+        item_bucket_file_is_registered=AsyncMock(return_value=True),
+        remove_item_bucket_file=_remove,
+    )
+    processor = AddResourceProcessor(
+        resource_service=SimpleNamespace(),
+        queue_name="AddResource",
+        viking_fs=fs,
+    )
+    msg = AddResourceMsg(
+        task_id="task-1",
+        root_uri=root_uri,
+        account_id="acct",
+        user_id="alice",
+        role="user",
+        path="mathbook.pdf",
+        prepared={"root_uri": root_uri, "new_item_bucket_uris": [bucket_uri]},
+    )
+
+    await processor._cleanup_new_item_bucket_files(msg, _ctx())
+    assert removed == []
+    fs.item_bucket_file_is_registered.assert_awaited_once()
+    assert fs.item_bucket_file_is_registered.await_args.args == (root_uri, bucket_uri)

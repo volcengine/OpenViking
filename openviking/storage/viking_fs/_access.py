@@ -361,7 +361,7 @@ class _AccessMixin:
         for uri in dict.fromkeys(uris):
             try:
                 self._safe_uri_parts(uri)
-            except ValueError:
+            except (ValueError, PermissionDeniedError):
                 result[uri] = None
             else:
                 valid.append(uri)
@@ -378,7 +378,11 @@ class _AccessMixin:
                     ),
                     None,
                 )
-            elif (bucket_ref := parse_bucket_uri(uri)) is not None and bucket_ref.kind == "items":
+            elif (
+                uri.startswith("viking://buckets/")
+                and (bucket_ref := parse_bucket_uri(uri)) is not None
+                and bucket_ref.kind == "items"
+            ):
                 # Bucket files have no ACL of their own; resolve them at the end
                 # through their current Item root declaration and ACL.
                 result[uri] = None
@@ -404,7 +408,13 @@ class _AccessMixin:
         for uri in pending:
             result[uri] = acl_permission(effective[uri], real_ctx)
         if bucket_files:
-            await self._authorize_item_bucket_files(bucket_files, real_ctx, result)
+            try:
+                await self._authorize_item_bucket_files(bucket_files, real_ctx, result)
+            except Exception as exc:
+                logger.warning(
+                    "Item bucket file authorization failed error_type=%s",
+                    type(exc).__name__,
+                )
         if real_ctx.data_access is not None:
             return {
                 uri: AclLevel.READ if permission is not None else None
@@ -453,41 +463,63 @@ class _AccessMixin:
                 )
             )
         )
+        resolved_items: Dict[str, tuple[str, str, set[str]] | None] = {}
+        for item_uuid, record in resolved.items():
+            try:
+                if not record:
+                    resolved_items[item_uuid] = None
+                    continue
+                root_uri = record.get("uri")
+                ids = record.get("item_uuids") or []
+                if (
+                    not isinstance(root_uri, str)
+                    or not isinstance(ids, list)
+                    or item_uuid not in ids
+                ):
+                    resolved_items[item_uuid] = None
+                    continue
+                expected_bucket_root = item_bucket_root(root_uri, item_uuid)
+                if expected_bucket_root is None:
+                    resolved_items[item_uuid] = None
+                    continue
+                if expected_bucket_root.startswith("viking://buckets/items/"):
+                    if not root_uri.startswith("viking://resources/"):
+                        resolved_items[item_uuid] = None
+                        continue
+                else:
+                    try:
+                        resolved_root = resolve_uri(root_uri)
+                    except Exception:
+                        resolved_items[item_uuid] = None
+                        continue
+                    if (
+                        resolved_root.owner_user_id is None
+                        or is_hidden_by_actor_peer_view(root_uri, ctx)
+                        or not self._is_accessible(root_uri, ctx)
+                    ):
+                        resolved_items[item_uuid] = None
+                        continue
+                resolved_items[item_uuid] = (
+                    root_uri,
+                    expected_bucket_root,
+                    set(bucket_uris_from_root(record, item_uuid)),
+                )
+            except Exception as exc:
+                logger.warning(
+                    "Item bucket root authorization failed error_type=%s",
+                    type(exc).__name__,
+                )
+                resolved_items[item_uuid] = None
         validated: Dict[str, str] = {}
         for uri, ref in bucket_files.items():
             item_uuid = ref.bucket_id
             if item_uuid is None:
                 continue
-            record = resolved.get(item_uuid)
-            if not record:
+            item = resolved_items.get(item_uuid)
+            if item is None:
                 continue
-            root_uri = record.get("uri")
-            ids = record.get("item_uuids") or []
-            if (
-                not isinstance(root_uri, str)
-                or not isinstance(ids, list)
-                or not ids
-                or ids[0] != item_uuid
-            ):
-                continue
-            expected_bucket_root = item_bucket_root(root_uri, item_uuid)
-            if expected_bucket_root is None or expected_bucket_root != ref.bucket_root:
-                continue
-            if ref.scope == "shared":
-                if not root_uri.startswith("viking://resources/"):
-                    continue
-            else:
-                try:
-                    resolved_root = resolve_uri(root_uri)
-                except Exception:
-                    continue
-                if resolved_root.owner_user_id != ref.owner_user_id:
-                    continue
-                if is_hidden_by_actor_peer_view(root_uri, ctx) or not self._is_accessible(
-                    root_uri, ctx
-                ):
-                    continue
-            if uri not in bucket_uris_from_root(record, item_uuid):
+            root_uri, expected_bucket_root, registered = item
+            if expected_bucket_root != ref.bucket_root or uri not in registered:
                 continue
             validated[uri] = root_uri
         if not validated:
@@ -1236,7 +1268,7 @@ class _AccessMixin:
     def _is_accessible(self, uri: str, ctx: RequestContext) -> bool:
         """Check whether a URI is visible/accessible under current request context."""
         parts = self._safe_uri_parts(uri)
-        if is_item_bucket_namespace_uri(uri):
+        if uri.startswith("viking://buckets/") and is_item_bucket_namespace_uri(uri):
             # Item bucket namespaces are never listed or traversed; exact file
             # reads are authorized separately in _permissions_many.
             return False

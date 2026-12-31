@@ -30,8 +30,7 @@ from typing import (
 )
 
 from openviking.concurrency import FILE_TASK_CONCURRENCY, bounded_map
-from openviking.core.index_metadata import deserialize_index_metadata
-from openviking.core.item_search import ITEM_ROOT_FIELDS, bucket_uris_from_root
+from openviking.core.item_search import ITEM_ROOT_FIELDS, item_bucket_manifest_for_root
 from openviking.core.namespace import (
     resolve_uri,
     uri_parts,
@@ -1553,11 +1552,10 @@ class VikingVectorIndexBackend:
             return
         scope = And([self._uri_transfer_filter(ctx, uri, recursive=recursive), Eq("level", 0)])
         seen: set[str] = set()
-        candidates: List[str] = []
         async for row in self._strict_scan(
             ctx,
             scope,
-            output_fields=["id", "uri", "description"],
+            output_fields=["id", "uri", "item_uuids", "description"],
             batch_size=100,
             what="Item bucket cleanup",
         ):
@@ -1566,21 +1564,15 @@ class VikingVectorIndexBackend:
                 raise RuntimeError("Duplicate root in Item bucket cleanup")
             seen.add(record_id)
             root = str(row.get("uri") or "")
-            if (root == uri or (recursive and root.startswith(uri.rstrip("/") + "/"))) and (
-                record_id == vector_record_id(ctx.account_id, root, 0)
-                and deserialize_index_metadata(row.get("description")).get("item_extra_info")
-            ):
-                candidates.append(root)
-        for offset in range(0, len(candidates), 100):
-            batch = candidates[offset : offset + 100]
-            roots = await self.get_item_roots(ctx, batch)
-            for root in batch:
-                row = roots.get(root) or {}
-                ids = row.get("item_uuids") or []
-                if not ids:
-                    continue
-                for bucket_uri in bucket_uris_from_root(row, ids[0]):
-                    yield bucket_uri
+            if not (root == uri or (recursive and root.startswith(uri.rstrip("/") + "/"))):
+                continue
+            if record_id != vector_record_id(ctx.account_id, root, 0):
+                continue
+            manifest = item_bucket_manifest_for_root(row)
+            if manifest is None:
+                continue
+            for bucket_uri in manifest[2]:
+                yield bucket_uri
 
     def set_vector_config_resolver(self, resolver) -> None:
         self._vector_config_resolver = resolver
