@@ -15,46 +15,39 @@ import {
   tree,
   workflow,
 } from './file-browser-native-config-fixture.mjs';
+import {
+  localCompileScheduleToUtc,
+  utcCompileScheduleToLocal,
+} from '@openviking/react/client';
 
-for (const { name, frequency, savedWeekday, expectedWeekday, label } of [
-  {
-    name: 'switches daily to Monday',
-    frequency: 'daily',
-    expectedWeekday: 1,
-    label: /Mon/,
-  },
-  {
-    name: 'defaults a missing saved weekday to Monday',
-    frequency: 'weekly',
-    expectedWeekday: 1,
-    label: /Mon/,
-  },
-  {
-    name: 'preserves a saved Tuesday',
-    frequency: 'weekly',
-    savedWeekday: 2,
-    expectedWeekday: 2,
-    label: /Tue/,
-  },
-]) {
+const shortDays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const toWeeklyUtc = (weekday, hour, minute) => ({
+  frequency: 'weekly',
+  ...localCompileScheduleToUtc({ frequency: 'weekly', weekday, hour, minute }),
+});
+const weeklyCases = [
+  ['switches daily to Monday', 'daily', undefined, 1],
+  ['defaults a missing saved weekday to Monday', 'weekly', undefined, 1],
+  ['preserves a saved Tuesday', 'weekly', 2, 2],
+];
+
+for (const [name, frequency, savedWeekday, expectedWeekday] of weeklyCases) {
   test(`weekly compile schedule ${name} and submits the selected day`, async () => {
+    const savedUtc = {
+      frequency,
+      hour: 12,
+      minute: 30,
+      ...(savedWeekday !== undefined ? { weekday: savedWeekday } : {}),
+    };
     const fetch = fixture(
       target,
       true,
-      ({ path, body }) => {
-        if (path.endsWith('/compile/config')) {
-          return ok({
-            ...config,
-            update_schedule: {
-              frequency,
-              hour: 9,
-              minute: 30,
-              weekday: savedWeekday,
-            },
-          });
-        }
-        if (path.endsWith('/compile/config/update')) return ok(body);
-      },
+      ({ path, body }) =>
+        path.endsWith('/compile/config')
+          ? ok({ ...config, update_schedule: savedUtc })
+          : path.endsWith('/compile/config/update')
+            ? ok(body)
+            : undefined,
       [{ to: target }],
     );
     const view = await mount(tree(fetch, target));
@@ -69,21 +62,40 @@ for (const { name, frequency, savedWeekday, expectedWeekday, label } of [
       const editor = document.querySelector(
         '[role="dialog"]:has(.ov-compile-schedule)',
       );
+      const localDay =
+        frequency === 'daily'
+          ? 1
+          : (utcCompileScheduleToLocal({
+              frequency: 'weekly',
+              hour: 12,
+              minute: 30,
+              weekday: expectedWeekday,
+            }).weekday ?? 1);
       assert.match(
         editor.querySelector('.ov-compile-schedule [role="combobox"]')
           .textContent,
-        label,
+        new RegExp(shortDays[localDay - 1]),
       );
       await click(button('Save', editor));
       const write = fetch.calls.find(({ path }) =>
         path.endsWith('/compile/config/update'),
       );
-      assert.deepEqual(write?.body.update_schedule, {
-        frequency: 'weekly',
-        hour: 9,
+      const localDaily = utcCompileScheduleToLocal({
+        frequency: 'daily',
+        hour: 12,
         minute: 30,
-        weekday: expectedWeekday,
       });
+      assert.deepEqual(
+        write?.body.update_schedule,
+        frequency === 'daily'
+          ? toWeeklyUtc(1, localDaily.hour, localDaily.minute)
+          : {
+              frequency: 'weekly',
+              hour: 12,
+              minute: 30,
+              weekday: expectedWeekday,
+            },
+      );
     } finally {
       await view.unmount();
     }
@@ -140,15 +152,12 @@ test('compile configuration uses the nearest registered root and preserves draft
     const writes = fetch.calls.filter((call) =>
       call.path.endsWith('/compile/config/update'),
     );
+    const initialLocalDay =
+      utcCompileScheduleToLocal(config.update_schedule).weekday ?? 1;
     assert.deepEqual(writes[1].body, {
       ...config,
       to: uri,
-      update_schedule: {
-        frequency: 'weekly',
-        hour: 10,
-        minute: 45,
-        weekday: 2,
-      },
+      update_schedule: toWeeklyUtc(initialLocalDay, 10, 45),
     });
     assert.equal(edit(), null);
     assert.match(
