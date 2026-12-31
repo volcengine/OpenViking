@@ -412,6 +412,23 @@
   }
 }
 
+/* The menu is right-aligned, so a squeezed nav pushes it over the brand. Below
+   1500px the sidebar's topic switcher covers the same entries. Above that only
+   a widened rail runs out of room, and the menu scrolls. */
+@media (min-width: 900px) and (max-width: 1499px) {
+  html.ov-assistant-open .VPNavBarMenu {
+    display: none;
+  }
+}
+
+@media (min-width: 1500px) {
+  html.ov-assistant-open .VPNavBarMenu {
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+}
+
 /* A width drag fires on every pointermove; without this each one restarts the
    0.24s ease and the layout trails the pointer. */
 html.ov-assistant-resizing .Layout,
