@@ -56,6 +56,31 @@ function inputMeta(event, { owner = false, mention = null } = {}) {
   };
 }
 
+// Session resets, bursts and SQLite restores may deliver the item without its
+// inbox metadata. Keep timing separate from authority and from the message.
+function groupTiming(event, { idleForMs, botsSinceHuman, undecided = false }) {
+  if (!larkGroup(event)) return {};
+  return { groupDelivery: { undecided, ...(Number.isFinite(idleForMs) && { idleForMs }),
+    ...(Number.isSafeInteger(botsSinceHuman) && { botsSinceHuman }) } };
+}
+
+// Only older items lack structured timing. Read the first daemon header, never
+// a quote or the message body. A stale tag can request a refresh, not a grant.
+function legacyGroupHeader(item) {
+  if (item.groupDelivery) return '';
+  return /^(?:\[Lark edit [^\]\r\n]+\] )?\[chat=([^\]\r\n]*? source=lark chat_type=group [^\]\r\n]*)\] /.exec(item.text)?.[1] ?? '';
+}
+
+function groupHints(item, meta) {
+  if (item.groupDelivery) return item.groupDelivery;
+  const header = legacyGroupHeader(item);
+  const idle = / idle=(\d+)s(?: undecided=1)?$/.exec(header);
+  const bots = / bots_since_human=(\d+)(?: |$)/.exec(header);
+  return { undecided: meta?.undecided ?? header.endsWith(' undecided=1'),
+    ...(idle && { idleForMs: Number(idle[1]) * 1000 }),
+    ...(bots && { botsSinceHuman: Number(bots[1]) }) };
+}
+
 // The harness: canonical Connector EVENT -> persistence -> AgentRuntime.submit.
 // Owns validation, filtering, dedupe and ordered admission. Chat capabilities
 // (slash commands, roster warm-up, burst batching) run only on eligible events.
@@ -379,16 +404,13 @@ export class Harness {
     if (event.chatType === 'group' && event.external == null) {
       event = { ...event, external: groupExternal(this.store.db, inbound.seq) };
     }
-    const line = formatInboundLine(event, null, {
-      ...groupFacts,
+    const options = {
       ...(idleHint ?? {}),
-      owner,
-      mention,
-      replyTo,
       // How long only bots have been talking here: the model's cue to stop.
       ...(BOT_SENDERS.has(event.senderType)
         ? { botsSinceHuman: this.store.botsSincePerson(event.scopeKey, inbound.seq) } : {}),
-    });
+    };
+    const line = formatInboundLine(event, null, { ...groupFacts, ...options, owner, mention, replyTo });
     const hint = event.chatId ? this.taskHint?.(event, { owner, seq: inbound.seq }) ?? '' : '';
     const block = context ? scopeContext(this.store, event, inbound.seq, {
       padding: this.contextPadding, batch,
@@ -397,6 +419,7 @@ export class Harness {
     }) : '';
     this.route(eventDeliveryItem(event, inbound.seq, {
       ...groupFacts,
+      ...groupTiming(event, options),
       text: [line, hint, block].filter(Boolean).join('\n'),
       ...memory,
     }),
@@ -442,19 +465,29 @@ export class Harness {
 
   // A backend can return an input with only its seq identifying the audience.
   // Reuse the persisted connector event without starting another recall.
-  recheckQueuedItem(item, { undecided = false } = {}) {
+  recheckQueuedItem(item, meta) {
     if (item.seq == null || (item.chatType && item.chatType !== 'group')) return item;
-    if (!item.groupReplyOnly && !this.config.governance) return item;
+    if (!this.config.governance && !this.wasReplyOnly(item)) return item;
     const row = this.store.inboundBySeq(item.seq);
     if (!row) return null;
-    return this.recheckResumeItem(row, item, { undecided });
+    return this.recheckResumeItem(row, item, meta);
   }
 
-  recheckResumeItem(row, item, { undecided = false } = {}) {
+  recheckResumeItem(row, item, meta) {
     const event = this.admittedEvent(row);
     if (!event) return null;
-    if (!item.groupReplyOnly && groupAccess(this.config.governance, event) !== 'external_redacted') return item;
-    return this.redelivery(event, { seq: row.seq, undecided }).item;
+    if (!larkGroup(event) || (!this.wasReplyOnly(item)
+        && groupAccess(this.config.governance, event) !== 'external_redacted')) return item;
+    // Do not forward a previous turn's preferences, recall, skills, callbacks
+    // or appended context across an audience boundary.
+    const next = this.redelivery(event, { ...groupHints(item, meta), seq: row.seq });
+    if (!next) return null;
+    if (item.receiptId != null) next.item.receiptId = item.receiptId;
+    return next.item;
+  }
+
+  wasReplyOnly(item) {
+    return item.groupReplyOnly || legacyGroupHeader(item).includes(' chat_type=group group_delegation=denied ');
   }
 
   // What recall attached to a line, for the console's memory page. Nothing was
@@ -520,19 +553,21 @@ export class Harness {
 
   // An accepted line shown again, as redeliverUndecided routes it; a runtime
   // switch hands these to its target itself (AgentRuntime._resumeCut).
-  redelivery(row, { seq = null, undecided = true } = {}) {
+  redelivery(row, { seq = null, undecided = true, idleForMs, botsSinceHuman } = {}) {
     const owner = this.isOwner(row);
     const mention = this.mentionTarget(row);
     const groupFacts = larkGroup(row) ? groupInputFacts(this.config.governance, row) : {};
+    const options = { undecided, idleForMs, botsSinceHuman };
     return {
       item: eventDeliveryItem(row, seq, {
         ...groupFacts,
+        ...groupTiming(row, options),
         text: formatInboundLine(row, null, {
           ...groupFacts,
+          ...options,
           owner,
           mention,
           replyTo: row.messageType === 'card_action' ? { kind: 'me' } : resolveReplyTarget(this.store, row),
-          undecided,
         }),
       }),
       meta: { ...inputMeta(row, { owner, mention }), undecided },

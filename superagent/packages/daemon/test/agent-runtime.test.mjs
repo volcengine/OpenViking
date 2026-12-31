@@ -1591,7 +1591,9 @@ describe('[contract] a new session: a second instance of the same runtime', () =
         preferences: { owner: 'private' }, skills: 'private skills', onAttached: () => assert.fail() });
       const kept = queued(allowed);
       const note = { text: 'notice', seq: null };
-      unstarted.splice(0, unstarted.length, kept, queued(revoked), receipt, queued(changed), note);
+      const reminder = harness.redelivery(changed, { seq: changed.seq, undecided: true, idleForMs: 51000 }).item;
+      unstarted.splice(0, unstarted.length, kept, queued(revoked), receipt,
+        { ...queued(changed), ...reminder, receiptId: 'group-receipt' }, note);
       store.setSetting('claude_model', 'sonnet');
       await runtime.start();
       config.governance.whitelist = [allowed, { ...revoked, tenantKey: 'other' }, changed];
@@ -1612,6 +1614,8 @@ describe('[contract] a new session: a second instance of the same runtime', () =
       assert.deepEqual(batch.map(item => item.seq), [allowed.seq, null, changed.seq, null]);
       assert.deepEqual([batch[0], batch[1], batch[3]], [kept, receipt, note]);
       assert.match(batch[2].text, /external=true/);
+      assert.match(batch[2].text, / idle=51s undecided=1\] /);
+      assert.equal(batch[2].receiptId, 'group-receipt');
       for (const field of ['recall', 'preferences', 'skills', 'onAttached']) assert.equal(batch[2][field], undefined);
     });
   }

@@ -403,7 +403,7 @@ describe('group inputs waiting across a transition', () => {
       };
       if (mode !== 'burst') harness.inbox = new MessageInbox(options);
       for (const row of [denied, changed, allowed]) {
-        const { item, meta } = harness.redelivery(row, { seq: row.seq, undecided: false });
+        const { item, meta } = harness.redelivery(row, { seq: row.seq, undecided: row === changed, idleForMs: 63000 });
         harness.route({ ...item, recall: 'old memory', skills: 'old skill' }, meta);
       }
       if (harness.inbox) {
@@ -425,6 +425,8 @@ describe('group inputs waiting across a transition', () => {
       else harness.inbox[mode]();
       assert.deepEqual(submitted.map(item => item.seq), [changed.seq, allowed.seq]);
       assert.match(submitted[0].text, /external=true/);
+      assert.match(submitted[0].text, / idle=63s undecided=1\] /);
+      assert.match(submitted[1].text, / idle=63s\] /);
       assert.match(submitted[0].text, / group_delegation=denied /);
       assert.doesNotMatch(submitted[1].text, /group_delegation=denied/);
       assert.equal(submitted[0].recall, undefined);

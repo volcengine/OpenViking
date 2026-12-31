@@ -181,10 +181,13 @@ export function withTurnSkills(items, options = {}) {
   return composeTurnInput(items, options).text;
 }
 
-export function deliveryItem({ text, seq = null, receiptId, skills = null, preferences, recall, onAttached }) {
+export function deliveryItem({ text, seq = null, receiptId, skills = null, preferences, recall, onAttached,
+  groupDelivery, groupReplyOnly }) {
   const item = receiptId === null || receiptId === undefined
     ? { text, seq }
     : { text, seq, receiptId };
+  if (groupDelivery) item.groupDelivery = groupDelivery;
+  if (groupReplyOnly) item.groupReplyOnly = true;
   if (preferences) item.preferences = preferences;
   if (recall) item.recall = recall;
   if (onAttached) item.onAttached = onAttached;
@@ -372,6 +375,8 @@ export function formatInboundLine(message, resolveName = null, authenticated = {
   if (message.kind && (!message.kind.startsWith('message.') || !message.chatId || !message.messageId)) {
     return formatEventLine(message);
   }
+  // A queued group input may have acquired a restricted audience since ingress.
+  if (authenticated?.groupReplyOnly && message.attachments?.length) message = { ...message, attachments: [] };
   const idleForMs = Number(authenticated?.idleForMs);
   const idleTag = Number.isFinite(idleForMs) && idleForMs >= 0
     ? ` idle=${Math.max(1, Math.floor(idleForMs / 1_000))}s`
