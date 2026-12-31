@@ -47,7 +47,7 @@ jobs:
         env:
           VITE_COUNTER_URL: ${{ vars.VITE_COUNTER_URL }}
           # Override for the shared widget bundle URL; unset resolves to the
-          # stable openviking.net alias baked into the loader.
+          # stable studio.openviking.ai alias baked into the loader.
           VITE_VIKINGBOT_WIDGET_URL: ${{ vars.VITE_VIKINGBOT_WIDGET_URL }}
           # Zouk embed backend overrides for the retired in-blog client. The
           # widget does not read them, but they stay wired for one soak period
