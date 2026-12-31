@@ -3,6 +3,7 @@
 """One hidden-tool lifecycle shared by native model protocol adapters."""
 
 import asyncio
+import copy
 import re
 import sys
 import time
@@ -17,7 +18,14 @@ from .protocols import SSEDecoder, replays_reasoning, usage_of
 from .records import RecordKind as K
 from .tool_catalog import notice_head
 from .tool_protocols import reply_chain, tool_protocol
-from .tool_protocols.common import PREFIX, ToolLoopError, ToolRound, add_usage
+from .tool_protocols.common import (
+    INPUT_USAGE_KEYS,
+    PREFIX,
+    ToolLoopError,
+    ToolRound,
+    add_usage,
+    client_usage,
+)
 from .windows import ALONE, NEW_CONTEXT, window_number
 
 REFUSED = "OpenViking tools are unavailable for the rest of this request; continue without them."
@@ -83,6 +91,8 @@ class HiddenToolLoop:
         self.deadline = time.monotonic() + seconds if prepared.tools_active and seconds else None
         self.adapter.lead_with(prepared.reply_lead)
         self.transcript, self.usage, self.counted = [], {}, {}
+        # Latest round's usage, for the client reply; ``usage`` sums them all.
+        self.last_usage = {}
         # ``sent`` is ``final`` as the client gets it.
         self.final = self.sent = None
         self.hidden, self.window = False, None
@@ -165,6 +175,10 @@ class HiddenToolLoop:
     def observe(self):
         self.transcript.extend(self.round.output)
         add_usage(self.usage, self.round.usage)
+        if any(key in INPUT_USAGE_KEYS for key in self.round.usage) or (
+            self.round.usage and not self.last_usage
+        ):
+            self.last_usage = copy.deepcopy(self.round.usage)
         normalized = usage_of({"usage": self.round.usage}, self.adapter.usage_excludes_cache)
         if normalized["input_tokens"]:
             # The latest round measures the window best; native tools read it here.
@@ -344,7 +358,7 @@ class HiddenToolLoop:
                     )
         elif self.hidden:
             degrade(self.prepared.metrics, "hidden_reply_without_anchor")
-        self.final = self.adapter.final(self.usage)
+        self.final = self.adapter.final(client_usage(self.usage, self.last_usage))
         # The combined reply reads like any relayed one: calls left for the client
         # hand the turn off, and the continuation that ends it is captured.
         self.capture.nonstream(self.final)

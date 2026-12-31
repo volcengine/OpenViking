@@ -338,7 +338,8 @@ async def test_hidden_tools_mixed_replay_and_usage(running_gateway, streaming, m
                 merge_delta(visible, delta)
         assert response.content.count(b"data: [DONE]") == 1
         assert sum(bool(c.get("finish_reason")) for e in events for c in e.get("choices", [])) == 1
-        assert events[-1]["usage"]["prompt_tokens"] == (100 if mixed else 200)
+        # Client usage reports the last round's prompt, not the hidden sum.
+        assert events[-1]["usage"]["prompt_tokens"] == 100
     else:
         visible = response.json()["choices"][0]["message"]
         assert response.json()["provider_field"] == "keep"

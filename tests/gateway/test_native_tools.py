@@ -550,7 +550,10 @@ async def test_native_hidden_rounds_exact_replay(running_gateway, protocol, stre
     assert shown == expected_output(protocol, upstream, show)
     if streaming and show:
         check_notice_events(protocol, response, 1 if mixed else 2)
-    assert visible["usage"]["input_tokens"] == rounds * 110000
+    # The client's prompt figure is the last round's context, not the sum over
+    # hidden rounds; output still counts every round. The summed figure stays
+    # in the request log (capture usage), checked in the log test below.
+    assert visible["usage"]["input_tokens"] == 110000
     assert visible["usage"]["output_tokens"] == rounds * 20
     field = "input" if protocol == "responses" else "messages"
     output = (
@@ -1805,6 +1808,10 @@ async def test_tool_loop_logs_rounds_read_one_by_one(setup_kernel, credential, p
     await loop.persist()
     assert loop.capture.usage["input_tokens"] == 2100
     assert loop.capture.usage["cached_tokens"] == 1700
+    # The client reply instead carries the last round's prompt figure, so a
+    # client estimating context from usage does not see the hidden rounds.
+    assert loop.final["usage"]["prompt_tokens"] == 1100
+    assert loop.final["usage"]["prompt_tokens_details"] == {"cached_tokens": 900}
     assert prepared.metrics["first_upstream_cached_tokens"] == 800
     assert prepared.metrics["hidden_upstream_cached_tokens"] == 900
 

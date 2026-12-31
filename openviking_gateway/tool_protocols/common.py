@@ -101,6 +101,49 @@ def add_usage(total, usage):
             total[key] = value
 
 
+# Usage fields that measure the prompt one upstream call saw, across wire
+# protocols. Summed over hidden rounds they read as a context several times
+# the real one, so clients estimating context from usage compact early.
+INPUT_USAGE_KEYS = frozenset(
+    {
+        "prompt_tokens",
+        "input_tokens",
+        "prompt_tokens_details",
+        "input_tokens_details",
+        "cache_creation_input_tokens",
+        "cache_read_input_tokens",
+        "cache_creation",
+        "prompt_cache_hit_tokens",
+        "prompt_cache_miss_tokens",
+        "cached_tokens",
+    }
+)
+
+
+def client_usage(total, last):
+    """Usage for the client reply: the last round's prompt, every round's output.
+
+    ``total`` sums all hidden rounds and stays the billing/log figure; only
+    the prompt-side fields come from ``last``, the latest round that reported
+    them, because that round's prompt is the context the reply now occupies.
+    """
+    if not last:
+        return total
+    usage = {
+        **total,
+        **{k: copy.deepcopy(v) for k, v in last.items() if k in INPUT_USAGE_KEYS},
+    }
+    prompt = usage.get("prompt_tokens", usage.get("input_tokens"))
+    output = usage.get("completion_tokens", usage.get("output_tokens"))
+    if (
+        "total_tokens" in usage
+        and isinstance(prompt, (int, float))
+        and isinstance(output, (int, float))
+    ):
+        usage["total_tokens"] = prompt + output
+    return usage
+
+
 def merge_usage(total, usage):
     """Overlay a later usage event; nulls, and zeros over counts, never erase earlier ones."""
     total.update({k: v for k, v in usage.items() if v is not None and (v or not total.get(k))})

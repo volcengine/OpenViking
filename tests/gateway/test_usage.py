@@ -2,7 +2,7 @@ import pytest
 
 from openviking_gateway.protocols import usage_of
 from openviking_gateway.tool_protocols import ResponseCapture
-from openviking_gateway.tool_protocols.common import add_usage
+from openviking_gateway.tool_protocols.common import add_usage, client_usage
 
 
 @pytest.mark.parametrize(
@@ -146,6 +146,56 @@ def test_add_usage_skips_nulls_and_keeps_flags():
         "prompt_tokens_details": {"cached_tokens": 80},
         "is_byok": False,
     }
+
+
+def test_client_usage_reports_last_round_prompt_not_hidden_round_sum():
+    # Three hidden rounds over a ~600k context: the summed prompt figure
+    # (1.8M) reads as a context past a 1M window and triggers client
+    # compaction, so the client gets the last round's prompt fields while
+    # output (and any other summed field) keeps the total.
+    rounds = [
+        {
+            "prompt_tokens": 607457,
+            "completion_tokens": 400,
+            "total_tokens": 607857,
+            "prompt_tokens_details": {"cached_tokens": 605952},
+        },
+        {
+            "prompt_tokens": 610367,
+            "completion_tokens": 433,
+            "total_tokens": 610800,
+            "prompt_tokens_details": {"cached_tokens": 607360},
+        },
+        {
+            "prompt_tokens": 611465,
+            "completion_tokens": 500,
+            "total_tokens": 611965,
+            "prompt_tokens_details": {"cached_tokens": 610304},
+        },
+    ]
+    total = {}
+    for usage in rounds:
+        add_usage(total, usage)
+    assert client_usage(total, rounds[-1]) == {
+        "prompt_tokens": 611465,
+        "completion_tokens": 1333,
+        "total_tokens": 611465 + 1333,
+        "prompt_tokens_details": {"cached_tokens": 610304},
+    }
+    # Anthropic cache fields are prompt-side too; output stays summed.
+    total = {}
+    for usage in (
+        {"input_tokens": 10, "cache_read_input_tokens": 100, "output_tokens": 5},
+        {"input_tokens": 12, "cache_read_input_tokens": 110, "output_tokens": 7},
+    ):
+        add_usage(total, usage)
+    assert client_usage(total, usage) == {
+        "input_tokens": 12,
+        "cache_read_input_tokens": 110,
+        "output_tokens": 12,
+    }
+    # No round reported usage: the total passes through unchanged.
+    assert client_usage(total, {}) is total
 
 
 @pytest.mark.parametrize(
