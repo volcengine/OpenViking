@@ -205,7 +205,7 @@ test('a second instance on the OpenViking user of the first shares its soul, or 
     assert.equal(h.manifest().agents[1].soulUri, uri);
     assert.deepEqual(h.souls.filter(([kind]) => kind === 'write').map(([, input]) => [input.uri, input.content]), written);
     assert.equal(h.manifest().defaultInstance, 'asd');
-    assert.equal(h.written().includes('ASD 也用这个 OpenViking 用户'), Boolean(soulText));
+    assert.equal(h.written().includes('已有角色设定（SOUL.md）'), Boolean(soulText));
   }
 });
 

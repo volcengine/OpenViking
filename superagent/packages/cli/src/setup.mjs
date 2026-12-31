@@ -2505,9 +2505,9 @@ async function setupFlow({
 
   const askSoul = async () => {
     if (!sharedSoul) return;
-    state.ownSoul = await prompter.select(t(`${ov.sharedWith} 也用这个 OpenViking 用户，角色设定（SOUL）怎么放`, `${ov.sharedWith} uses this OpenViking user too. Where should the role (SOUL) live?`), [
-      { label: t('共用一份', 'Share one'), hint: t(`${OV_SOUL_URI}，改了都生效`, `${OV_SOUL_URI}; a change applies to both`), value: false },
-      { label: t('单独一份', 'One of its own'), hint: t(`先复制现有的到 ${ownSoulUri('<id>')}，之后各改各的`, `starts as a copy at ${ownSoulUri('<id>')}, then each changes apart`), value: true },
+    state.ownSoul = await prompter.select(t('OpenViking 里已有角色设定（SOUL.md），怎么用', 'OpenViking already has a role (SOUL.md). How should it be used?'), [
+      { label: t('用已有的', 'Use it'), hint: t(`内容不变；${ov.sharedWith} 也在用，以后改了都生效`, `left as it is; ${ov.sharedWith} uses it too, so a later change applies to both`), value: false },
+      { label: t('单独一份', 'One of its own'), hint: t(`复制到 ${ownSoulUri('<id>')}，不动已有的`, `a copy at ${ownSoulUri('<id>')}; the existing one is left alone`), value: true },
     ], { initial: state.ownSoul ? 1 : 0, label: 'SOUL' });
     state.soulUri = state.ownSoul ? ownSoulUri(state.id) : OV_SOUL_URI;
     state.soulText = state.ownSoul ? withNamePlaceholder(sharedSoul) : null;
