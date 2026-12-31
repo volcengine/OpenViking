@@ -147,6 +147,10 @@ export class HostedSession {
     const source = this.host.binding(sourceId);
     const own = bindingOf(this.spec);
     if (source.role !== own.role || source.policy !== own.policy) throw unavailable('has another role or policy');
+    // Reading a session loads all of it into the host every session shares. The
+    // stored log is compressed: past the bound as it is, it is past it unpacked.
+    const stored = await ctx.get('sessionPersistence')?.stat(sourceId, { signal: this.abort.signal });
+    if (stored?.sizeBytes > maxBytes) throw unavailable('is too large to fork');
     await this.enter(id, async (setup) => {
       const observed = await requireService(ctx, 'sessionQuery')
         .observeSession(sourceId, { signal: this.abort.signal, projectionMode: 'none' });
@@ -158,6 +162,7 @@ export class HostedSession {
         if (!cut) throw unavailable('has no completed turn to fork from');
         let bytes = 0;
         for (const event of events) {
+          if (event.seq > cut.seq) break;
           bytes += Buffer.byteLength(JSON.stringify(event));
           if (bytes > maxBytes) throw unavailable('is too large to fork');
         }

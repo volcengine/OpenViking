@@ -23,7 +23,7 @@ const ROUTE = { provider: 'p', model: 'm' };
 const quiet = { debug() {}, info() {}, warn() {}, error() {} };
 
 // As much of DSH as a session touches. An agent runs until settle() is called.
-function fakeDsh() {
+function fakeDsh(services = {}) {
   const events = new EventEmitter();
   const agents = new Map();
   const disposed = [];
@@ -58,8 +58,8 @@ function fakeDsh() {
   };
   const ctx = {
     on: (name, listener) => events.on(name, listener),
-    get: () => undefined,
-    agents: { create: make, resume: make },
+    get: name => services[name],
+    agents: { create: make, resume: make, createFromData: ({ id, meta }, options) => make({ sessionId: id, meta, ...options }) },
     agentPresets: { mount: async () => {}, presetForSession: session => session.header.agentPreset },
   };
   const dsh = {
@@ -70,14 +70,14 @@ function fakeDsh() {
   return { ctx, dsh, agents, disposed };
 }
 
-async function fixture(t, { service = {} } = {}) {
+async function fixture(t, { service = {}, services } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ovsa-plugin-'));
   const actionSocket = localSocketPath(dir);
   const calls = [];
   const api = await startActionApi({ socketPath: actionSocket, logger: quiet, service: {
     tools: () => [{ name: 'task_check', description: '', inputSchema: {} }, { name: 'send_message', description: '', inputSchema: {}, timeoutMs: 35_000 }],
     call: (tool, input, { authority, via }) => { calls.push({ tool, input, authority, via }); return { text: 'ok' }; }, ...service } });
-  const fake = fakeDsh();
+  const fake = fakeDsh(services);
   const sessions = new SessionHost({ ctx: fake.ctx, dsh: fake.dsh, bindingDir: path.join(dir, 'sessions') });
   const server = new SessionServer({ sessions, models: new ModelControl(fake.ctx) });
   const socketPath = localSocketPath(dir, 'dsh');
@@ -293,4 +293,51 @@ test('Core tools carry their own deadline and answer under the session\'s author
   client.socket.destroy();
   await until(() => sessions.live.size === 0);
   await assert.rejects(tool.call({}, { signal: AbortSignal.timeout(1_000) }), /connection closed/);
+});
+
+test('a fork is measured by what it copies, and one far too large is not read at all', async (t) => {
+  const text = bytes => ({ content: 'x'.repeat(bytes) });
+  const stored = [{ type: 'user/message', seq: 0, data: text(100) }, { type: 'turn/end', seq: 1, data: {} },
+    // A turn that was cut off after the last complete one is not copied.
+    { type: 'turn/start', seq: 2 }, { type: 'tool/result', seq: 3, data: text(5_000) }];
+  const forks = [];
+  let reads = 0;
+  let sizeBytes = 200;
+  const { bound, spec } = await fixture(t, { services: {
+    sessionPersistence: { stat: async () => ({ sizeBytes }) },
+    sessionQuery: { observeSession: async () => { reads += 1; return { cursor: 3, [Symbol.dispose]() {}, data: {
+      readEvents: async (from, to) => stored.slice(from, to),
+      fork: async (id, { at, meta }) => { forks.push(at); return { id, meta }; },
+    } }; } },
+  } });
+  const source = await bound(spec('a'));
+  await source.ask('session/open', { sessionId: 'source', ...ROUTE });
+  const fork = async (sessionId, maxBytes) => (await bound(spec('b'))).ask('session/fork', { sessionId, sourceSessionId: 'source', maxBytes, ...ROUTE });
+  assert.equal((await fork('copy', 1_000)).error, undefined);
+  assert.deepEqual(forks, [1]);
+  assert.equal((await fork('small', 50)).error.data.code, 'FORK_UNAVAILABLE');
+  // The stored log is compressed: past the bound as it is, it is past it unpacked.
+  sizeBytes = 2_000;
+  reads = 0;
+  assert.equal((await fork('huge', 1_000)).error.data.code, 'FORK_UNAVAILABLE');
+  assert.equal(reads, 0);
+  assert.deepEqual(forks, [1]);
+});
+
+test('/compact answers what DSH says of it, and says so when there is none', async (t) => {
+  const seen = [];
+  let result = { kind: 'success', text: 'Compacted 4 history items.' };
+  const services = { commands: { execute: async (agent, line) => { seen.push([agent.id, line]); return result && { result }; } } };
+  const { bound, spec } = await fixture(t, { services });
+  const client = await bound(spec('a'));
+  assert.match((await client.ask('session/compact')).error.message, /not opened/);
+  await client.ask('session/open', { sessionId: 's', ...ROUTE });
+  assert.deepEqual((await client.ask('session/compact')).result, { ok: true, message: 'Compacted 4 history items.' });
+  result = { kind: 'error', text: 'the agent is not idle' };
+  assert.deepEqual((await client.ask('session/compact')).result, { ok: false, message: 'the agent is not idle' });
+  result = undefined;
+  assert.equal((await client.ask('session/compact')).error.code, -32601);
+  delete services.commands;
+  assert.equal((await client.ask('session/compact')).error.code, -32002);
+  assert.deepEqual(seen, Array(3).fill(['s', '/compact']));
 });

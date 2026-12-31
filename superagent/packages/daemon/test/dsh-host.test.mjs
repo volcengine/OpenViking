@@ -17,13 +17,16 @@ import { dshProfilePatchPath } from '../src/dsh-runtime.mjs';
 
 const later = ms => new Promise(resolve => setTimeout(resolve, ms));
 
-function fixture(t, { answer = () => ({}), config: extra = {} } = {}) {
+// `leaves`: how the host takes `shutdown`; by default it exits at once.
+function fixture(t, { answer = () => ({}), leaves = child => child.emit('exit', 0, null), config: extra = {} } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ovsa-host-'));
   const config = { dataDir: dir, workspace: dir, connectors: [], dshSkillRoots: [], actionSocketPath: path.join(dir, 'actions.sock'), ...extra };
   const children = [], sockets = [], servers = [], logged = [];
   const logger = { debug() {}, warn: (event, data) => logged.push([event, data]) };
   const host = new DshHost(config, { logger, spawnHost(command, args, options) {
-    const child = Object.assign(new EventEmitter(), { command, args, options, requests: [], kill() {},
+    const child = Object.assign(new EventEmitter(), { command, args, options, requests: [], signals: [],
+      // No process has this id, so a signal to its group falls back to kill().
+      pid: 2 ** 30, exitCode: null, kill(signal) { this.signals.push(signal); },
       stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough() });
     child.stdin.on('data', async chunk => {
       for (const line of chunk.toString().trim().split('\n')) {
@@ -36,6 +39,7 @@ function fixture(t, { answer = () => ({}), config: extra = {} } = {}) {
           await new Promise(resolve => server.listen(request.params.socketPath, resolve));
         }
         const reply = await answer(request);
+        if (request.method === 'shutdown') { leaves(child); continue; }
         if (reply) child.stdout.write(`${JSON.stringify({ id: request.id, ...(reply.error ? reply : { result: reply }) })}\n`);
       }
     });
@@ -144,7 +148,47 @@ test('a host that refuses to listen, or never answers, fails the start', async t
   assert.equal(refused.host.host, null);
   const silent = fixture(t, { answer: () => null });
   await assert.rejects(silent.host.connect(silent.spec('worker'), { timeoutMs: 30 }), /startup timed out/);
-  assert.ok(silent.host.host, 'a slow host is given a moment to serve the next attempt');
+  // One that had its whole budget is not worth the next session's: kept, each
+  // attempt would keep it alive for another.
+  assert.equal(silent.host.host, null);
+  assert.deepEqual(silent.children[0].signals, ['SIGKILL']);
+  await assert.rejects(silent.host.connect(silent.spec('worker'), { timeoutMs: 30 }), /startup timed out/);
+  assert.equal(silent.children.length, 2);
+});
+
+test('a host nobody needs is asked to leave, and the next one waits until it has', async t => {
+  let leave;
+  const { config, host, children, spec } = fixture(t, { leaves: child => { leave = () => child.emit('exit', 0, null); } });
+  const { socket } = await host.connect(spec('router'));
+  const closed = new Promise(resolve => socket.once('close', resolve));
+  socket.destroy();
+  await closed;
+  const document = dshProfilePatchPath(config);
+  fs.mkdirSync(path.dirname(document), { recursive: true });
+  fs.writeFileSync(document, '[]');
+  const next = host.connect(spec('worker'));
+  await later(30);
+  assert.equal(children[0].requests.at(-1).method, 'shutdown');
+  assert.deepEqual(children[0].signals, []);
+  // Leaving, it removes the socket path both hosts use.
+  assert.equal(children.length, 1);
+  leave();
+  await next;
+  assert.equal(children.length, 2);
+  assert.equal(host.clients.size, 1);
+
+  const stopped = host.close();
+  await later(20);
+  assert.equal(children[1].requests.at(-1).method, 'shutdown');
+  leave();
+  await stopped;
+});
+
+test('a host that does not leave when asked is killed', async t => {
+  const { host, children, spec } = fixture(t, { leaves() {} });
+  await host.connect(spec('router'));
+  await host.close();
+  assert.deepEqual(children[0].signals, ['SIGKILL']);
 });
 
 test('changed settings wait for the sessions there are, then get a host of their own', async t => {

@@ -210,3 +210,20 @@ test('what a worker\'s subagents cost is the worker\'s', live, async t => {
   assert.equal(result.usage.inputTokens, posts().length * 7);
   assert.equal(result.text, 'worked');
 });
+
+test('a host that is stopped leaves by itself, and its session can be resumed on the next one', live, async t => {
+  const { config, host, start, posts } = await fixture(t, { provider: { reply: 'worked' } });
+  const session = await connectDshSession(host, routerSpec(config));
+  await session.request('session/open', { sessionId: 'router-session', ...ROUTE });
+  const { nativeSession } = await start('t1', 'BEFORE').done;
+  const exit = new Promise(resolve => host.host.child.once('exit', (code, signal) => resolve([code, signal])));
+  await closeDshHost(config);
+  assert.deepEqual(await exit, [0, null], 'not killed');
+  await session.closed;
+  assert.equal(fs.existsSync(localSocketPath(config.dataDir, 'dsh')), false);
+
+  dshHost(config, { spawnHost: host.spawnHost });
+  const again = await start('t1', 'AFTER', { task: { native_session: nativeSession } }).done;
+  assert.equal(again.error, null);
+  assert.match(said(posts().at(-1).body), /BEFORE.*AFTER/);
+});

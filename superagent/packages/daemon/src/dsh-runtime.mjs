@@ -294,7 +294,9 @@ export function prepareDshEnvironment(dataDir, { dshHomeMode = 'isolated', homeD
   return {
     root,
     // Never chmod or create the host's shared configuration roots. They belong
-    // to DSH and the other agent CLIs, not to this instance.
+    // to DSH and the other agent CLIs, not to this instance. The one thing
+    // written there is above: the model routes SuperAgent keeps in the profile
+    // it runs on, once, when that profile has none (migrateDshProfile).
     home: dshHomeMode === DSH_HOME_SHARED ? home : preparePrivateDirectory(home),
     agents: dshHomeMode === DSH_HOME_SHARED ? agents : preparePrivateDirectory(agents),
   };

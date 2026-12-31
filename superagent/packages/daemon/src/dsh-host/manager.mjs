@@ -23,6 +23,8 @@ export const DSH_MAX_FRAME_BYTES = 16_000_000;
 const START_TIMEOUT_MS = 30_000;
 const REGISTER_TIMEOUT_MS = 15_000;
 const IDLE_MS = 3_000;
+// How long a host that is asked to leave may take to release what it holds.
+const RETIRE_MS = 2_000;
 const STDERR_LINE_CHARS = 3_000;
 const STDERR_TAIL_LINES = 20;
 // When the loader settles, DSH prints each plugin entry that did not activate
@@ -58,6 +60,8 @@ export class DshHost {
     this.opening = 0;
     // { child, peer, socketPath, ready, isReady, profileHash, failure }
     this.host = null;
+    // The end of the last host that was asked to leave, while it takes.
+    this.retiring = null;
     this.idleTimer = null;
     this.closed = false;
   }
@@ -82,15 +86,24 @@ export class DshHost {
     // settings change waits for old sessions to leave rather than killing them.
     if (this.host?.isReady && this.host.profileHash !== dshProfilePatchHash(this.config)) {
       if (this.clients.size + this.opening > 0) throw new Error('DSH settings changed; finish active sessions before reconnecting');
-      this.end(new Error('configuration changed'));
+      this.retire(new Error('configuration changed'));
     }
     clearTimeout(this.idleTimer);
     this.opening += 1;
     let timer;
     try {
+      // Both hosts would use one socket path and one DSH home.
+      if (!this.host) await this.retiring;
+      if (this.closed) throw new Error('DSH host is stopped');
       const host = this.host ?? this.start();
       await Promise.race([host.ready, new Promise((_resolve, reject) => {
-        timer = setTimeout(() => reject(new Error('DSH shared host startup timed out')), timeoutMs);
+        timer = setTimeout(() => {
+          const error = new Error('DSH shared host startup timed out');
+          // It has had at least this long. Left as it is, the next session
+          // would wait for it too, and keep it from going idle.
+          if (!host.isReady) this.end(error, host);
+          reject(error);
+        }, timeoutMs);
         timer.unref();
       })]);
       const token = randomUUID();
@@ -190,12 +203,39 @@ export class DshHost {
   // what a session started must not outlive it.
   end(error, host = this.host) {
     if (!host || this.host !== host) return;
-    this.host = null;
-    host.failure = error;
-    terminateProcessTree(host.child, 'SIGKILL');
     if (this.clients.size + this.opening > 0) {
       this.logger?.warn('dsh_host_lost', { error: safe(error), sessions: this.clients.size, stderr: host.stderr.join('\n') });
     }
+    this.detach(error);
+    terminateProcessTree(host.child, 'SIGKILL');
+  }
+
+  // The host is not needed any more: it is asked to release its sessions and
+  // exit, and killed when it does not. One that never came up is not asked.
+  retire(error) {
+    const { host } = this;
+    if (!host?.isReady) {
+      this.end(error);
+      return;
+    }
+    const left = new Promise((resolve) => {
+      const grace = setTimeout(resolve, RETIRE_MS);
+      host.child.once('exit', () => { clearTimeout(grace); resolve(); });
+    });
+    host.peer.request('shutdown', {}).catch(() => {});
+    this.detach(error);
+    const retiring = left.then(() => {
+      // The group can outlive its leader.
+      terminateProcessTree(host.child, 'SIGKILL');
+      if (this.retiring === retiring) this.retiring = null;
+    });
+    this.retiring = retiring;
+  }
+
+  detach(error) {
+    const { host } = this;
+    this.host = null;
+    host.failure = error;
     host.peer.close(error);
     for (const socket of this.clients) socket.destroy(error);
   }
@@ -206,7 +246,7 @@ export class DshHost {
     clearTimeout(this.idleTimer);
     if (!this.host || this.clients.size + this.opening > 0) return;
     this.idleTimer = setTimeout(() => {
-      if (this.clients.size + this.opening === 0) this.end(new Error('idle'));
+      if (this.clients.size + this.opening === 0) this.retire(new Error('idle'));
     }, IDLE_MS);
     this.idleTimer.unref();
   }
@@ -215,7 +255,8 @@ export class DshHost {
     this.closed = true;
     clearTimeout(this.idleTimer);
     const { host } = this;
-    this.end(new Error('DSH host is stopped'));
+    this.retire(new Error('DSH host is stopped'));
+    await this.retiring;
     // Killed, it could not remove its socket itself. A named pipe has no file.
     if (host && !isNamedPipe(host.socketPath)) fs.rmSync(host.socketPath, { force: true });
   }
