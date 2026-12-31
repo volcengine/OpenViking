@@ -266,81 +266,36 @@
 
     #[tokio::test]
     async fn racy_clean_same_size_same_mtime_is_not_lost() {
-        // Regression for the "racy clean" data-loss bug: a file changed to the
-        // same byte length within the same filesystem clock tick as the index
-        // write must NOT be skipped by Fast Path 1.
-        //
-        // We simulate "the file's mtime is in (or after) the index's clock
-        // tick" by giving the working-tree file a mtime in the far future
-        // (year 2033), which is guaranteed to be >= the real index file's
-        // save time. Both versions are 2 bytes with the SAME (size, mtime),
-        // exactly the signature Fast Path 1 keys on.
-        let racy_mtime = 2_000_000_000_000_000_000; // ~year 2033, >= index save time
-        let (_dir, vfs, _idx, svc) = make_service_with_index("acct");
+        let racy_mtime = 2_000_000_000_000_000_000;
+        let (_dir, vfs, idx, svc) = make_service_with_index("acct");
 
         vfs.put("a.md", b"v1", racy_mtime);
         let _ = svc.commit(req("acct", "main", None)).await.unwrap();
         let reads_after_v1 = vfs.reads();
 
-        // Change content to a different 2-byte value, keeping (size, mtime)
-        // identical — the pathological case the stat signature cannot detect.
         vfs.put("a.md", b"v2", racy_mtime);
         let resp = svc.commit(req("acct", "main", None)).await.unwrap();
-
-        // The racy-clean guard must force a slow-path read and capture the
-        // change as a real commit. Without the guard this would be a Noop
-        // (Fast Path 1 reusing v1's blob oid) — silently dropping v2.
-        match resp {
-            CommitResponse::Created { .. } => {}
-            other => panic!("expected Created (v2 must be committed), got {other:?}"),
-        }
-        assert_eq!(
-            vfs.reads(),
-            reads_after_v1 + 1,
-            "racy entry (mtime >= index save time) must be re-read, not trusted",
-        );
-
-        // And the committed blob must actually be v2, not the stale v1.
-        let shown = svc
-            .show(ShowRequest {
-                account: "acct".to_string(),
-                target_ref: "main".to_string(),
-                path: Some("a.md".to_string()),
-            })
-            .await
-            .unwrap();
-        match shown {
-            ShowResponse::Blob { bytes, .. } => {
-                assert_eq!(&bytes[..], b"v2", "committed blob must reflect v2, not v1");
-            }
-            other => panic!("expected Blob, got {other:?}"),
-        }
-
-        // Also verify a long-running commit's duration widens the racy window:
-        // even when mtime_ns < index file mtime, a file written during the
-        // commit duration must still be re-read on the next commit.
-        let mut loaded = _idx.load("acct", "main").await.unwrap().unwrap();
-        let saved = loaded.saved_at_ns.unwrap();
-        let in_window_mtime = saved - 5_000_000_000;
-        loaded.commit_duration_ns = 10_000_000_000;
-        loaded.entries.get_mut("a.md").unwrap().mtime_ns = in_window_mtime;
-        _idx.save("acct", "main", &loaded).await.unwrap();
-
-        vfs.put("a.md", b"v3", in_window_mtime);
-        let resp = svc.commit(req("acct", "main", None)).await.unwrap();
         assert!(matches!(resp, CommitResponse::Created { changed: 1, .. }));
-        match svc
-            .show(ShowRequest {
-                account: "acct".to_string(),
-                target_ref: "main".to_string(),
-                path: Some("a.md".to_string()),
-            })
-            .await
-            .unwrap()
-        {
-            ShowResponse::Blob { bytes, .. } => assert_eq!(&bytes[..], b"v3"),
-            other => panic!("expected Blob, got {other:?}"),
-        }
+        assert_eq!(vfs.reads(), reads_after_v1 + 1);
+        let show = || ShowRequest {
+            account: "acct".into(),
+            target_ref: "main".into(),
+            path: Some("a.md".into()),
+        };
+        assert!(matches!(svc.show(show()).await.unwrap(), ShowResponse::Blob { bytes, .. } if &bytes[..] == b"v2"));
+
+        let mut loaded = idx.load("acct", "main").await.unwrap().unwrap();
+        let in_window = loaded.saved_at_ns.unwrap() - 5_000_000_000;
+        loaded.commit_duration_ns = 10_000_000_000;
+        loaded.entries.get_mut("a.md").unwrap().mtime_ns = in_window;
+        idx.save("acct", "main", &loaded).await.unwrap();
+
+        vfs.put("a.md", b"v3", in_window);
+        assert!(matches!(
+            svc.commit(req("acct", "main", None)).await.unwrap(),
+            CommitResponse::Created { changed: 1, .. }
+        ));
+        assert!(matches!(svc.show(show()).await.unwrap(), ShowResponse::Blob { bytes, .. } if &bytes[..] == b"v3"));
     }
 
     #[tokio::test]
@@ -421,30 +376,14 @@
         vfs.put("b.md", b"b", 2_000_000_000_000_000_000);
         let _ = svc.commit(req("acct", "main", None)).await.unwrap();
 
-        // Delete a.md, commit with explicit paths so the deletion is
-        // observed. Commit succeeds; the persisted index must drop a.md
-        // and keep b.md.
         vfs.delete("a.md");
         let _ = svc
-            .commit(req(
-                "acct",
-                "main",
-                Some(vec!["a.md".into(), "b.md".into()]),
-            ))
+            .commit(req("acct", "main", Some(vec!["a.md".into(), "b.md".into()])))
             .await
             .unwrap();
-
         let saved = idx.load("acct", "main").await.unwrap().unwrap();
-        assert!(
-            !saved.entries.contains_key("a.md"),
-            "deleted path must be removed from the index",
-        );
-        assert!(
-            saved.entries.contains_key("b.md"),
-            "surviving path must remain in the index",
-        );
+        assert!(!saved.entries.contains_key("a.md") && saved.entries.contains_key("b.md"));
 
-        // Disappearing between enumeration and slow-path read records a deletion.
         vfs.put("b.md", b"b-updated", 3_000_000_000_000_000_000);
         *vfs.delete_on_read.lock().unwrap() = Some("/local/acct/b.md".into());
         let resp = svc.commit(req("acct", "main", None)).await.unwrap();

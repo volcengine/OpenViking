@@ -68,19 +68,9 @@ pub struct CommitIndex {
     pub parent_oid: ObjectId,
     /// Account-relative path → cached `(size, mtime_ns, oid)`.
     pub entries: HashMap<String, IndexEntry>,
-    /// Wall-clock time (ns since epoch) the index file was written, as
-    /// observed from the backend's own metadata at `load()` time. `None` for
-    /// freshly-built (not-yet-persisted) indexes and when the backend cannot
-    /// report a modification time. Used for the racy-clean guard: a cache
-    /// entry whose `mtime_ns >= saved_at_ns` may have been modified within the
-    /// same clock tick as the last commit and is forced down the slow path.
-    /// Not part of the on-disk wire format — it is derived from the file's own
-    /// timestamp on load.
+    /// Index write time (ns since epoch) derived on `load()` from backend metadata.
     pub saved_at_ns: Option<i128>,
     /// Monotonic elapsed duration (ns) of the commit that produced this index.
-    /// Subtracted from `saved_at_ns` on load so concurrent writes during a
-    /// long-running unlocked commit fall inside the racy-clean window without
-    /// relying on host-vs-storage wall-clock agreement.
     pub commit_duration_ns: u64,
 }
 

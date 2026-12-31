@@ -536,8 +536,6 @@ impl GitService {
                                     && bytes.is_empty()
                                     && expected_size.is_some_and(|size| size > 0)
                                 {
-                                    // Re-read once on unexpected 0-byte read (e.g. O_TRUNC)
-                                    // and skip caching pre-read stat in CommitIndex.
                                     cache_stat = false;
                                     continue;
                                 }
