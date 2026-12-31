@@ -86,9 +86,14 @@ from openviking.utils.git_auth import (
     GitHttpAuthConfig,
     build_git_http_auth_env,
     is_git_https_url,
-    parse_git_http_auth_config,
     raise_git_auth_error,
     reject_git_http_userinfo,
+)
+from openviking.utils.git_credentials import (
+    GitAuthReference,
+    normalize_git_auth_source,
+    parse_git_auth_config,
+    resolve_git_auth,
 )
 from openviking.utils.ingest_options import IngestOptions
 from openviking.utils.media_processor import UnifiedResourceProcessor, _smart_stem
@@ -1285,7 +1290,16 @@ class ResourceService:
             finally:
                 prepared.cleanup()
 
-        git_source = is_git_repo_url(path)
+        auth_value = processor_kwargs.get("auth_config")
+        reference = (
+            parse_git_auth_config(auth_value, path)
+            if isinstance(auth_value, dict)
+            and ("provider" in auth_value or "credential_id" in auth_value)
+            else None
+        )
+        if isinstance(reference, GitAuthReference):
+            path = normalize_git_auth_source(reference, path)
+        git_source = isinstance(reference, GitAuthReference) or is_git_repo_url(path)
         feishu_source = FeishuAccessor._is_feishu_url(path)
         remote_source = is_remote_resource_source(path)
         local_source = False
@@ -1315,7 +1329,7 @@ class ResourceService:
             credential_args = credential_arg_names("git", processor_kwargs)
             if credential_args:
                 raise InvalidArgumentError("Native Git credentials must use args.auth_config.")
-            request_git_auth = parse_git_http_auth_config(processor_kwargs.get("auth_config"), path)
+            request_git_auth = parse_git_auth_config(processor_kwargs.get("auth_config"), path)
             if request_git_auth is not None:
                 task_auth = create_git_http_auth_state(request_git_auth, path)
             preflight_git_auth = request_git_auth
@@ -1878,7 +1892,7 @@ class ResourceService:
         self,
         source: str,
         *,
-        auth_config: Optional[GitHttpAuthConfig] = None,
+        auth_config: Optional[GitHttpAuthConfig | GitAuthReference] = None,
         request_validator: Optional[RequestValidator] = None,
         branch: Optional[str] = None,
         commit: Optional[str] = None,
@@ -1909,6 +1923,7 @@ class ResourceService:
             ref = "HEAD"
             ls_remote_args = ["git", "ls-remote", repo_url, "HEAD"]
 
+        auth_config = await resolve_git_auth(auth_config, repo_url)
         env = build_git_http_auth_env(auth_config, repo_url) if auth_config is not None else None
         env = overlay_parser_subprocess_env(
             ParserNetworkContext(ParserNetworkOperation.GIT_COMMAND, repo_url),
@@ -2197,6 +2212,24 @@ class ResourceService:
             ConnectorDelegate,
         )
 
+        auth_value = (
+            args.get("auth_config")
+            if isinstance(args, dict) and "auth_config" in args
+            else kwargs.get("auth_config")
+        )
+        git_reference = (
+            parse_git_auth_config(auth_value, path)
+            if isinstance(auth_value, dict)
+            and ("provider" in auth_value or "credential_id" in auth_value)
+            else None
+        )
+        if isinstance(git_reference, GitAuthReference):
+            if add_type is not None or connector_auth_config is not None:
+                raise InvalidArgumentError(
+                    "Git credential references require native Git imports without an external Connector."
+                )
+            path = normalize_git_auth_source(git_reference, path)
+
         allowed_reserved_fields = ConnectorDelegate.supported_args(path, add_type).intersection(
             _ADD_RESOURCE_ARGS_RESERVED_FIELDS
         )
@@ -2302,7 +2335,9 @@ class ResourceService:
             acl = AclSpec.model_validate(acl)
 
         connector = self._connector
-        delegate_to_connector = connector.should_delegate(
+        delegate_to_connector = not isinstance(
+            git_reference, GitAuthReference
+        ) and connector.should_delegate(
             path,
             ctx=ctx,
             declared_add_type=add_type,
@@ -2453,7 +2488,9 @@ class ResourceService:
         from openviking.parse.accessors.feishu_accessor import FeishuAccessor
 
         if is_active is False and not (
-            FeishuAccessor._is_feishu_url(path) or is_git_repo_url(path)
+            isinstance(git_reference, GitAuthReference)
+            or FeishuAccessor._is_feishu_url(path)
+            or is_git_repo_url(path)
         ):
             raise InvalidArgumentError(
                 "is_active=false is only supported for Connector, native Feishu, or native Git imports."
@@ -2465,6 +2502,8 @@ class ResourceService:
         async with feishu_auth_scope(
             connector, path=path, ctx=ctx, args=kwargs, state=normalized_args.watch_auth_state
         ) as watch_auth_state:
+            if isinstance(git_reference, GitAuthReference):
+                watch_auth_state = create_git_http_auth_state(git_reference, path)
             if (
                 watch_auth_state is None
                 and watch_interval > 0

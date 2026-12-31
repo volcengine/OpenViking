@@ -51,6 +51,7 @@ from openviking.service.task.tracker import get_task_tracker
 from openviking.service.task.tracker_concurrency import KeyedAsyncLockPool, run_to_completion
 from openviking.storage.errors import LockAcquisitionError, ResourceBusyError
 from openviking.utils.git_auth import GIT_AUTH_FAILED
+from openviking.utils.git_credentials import GitAuthReference, parse_git_auth_config
 from openviking.utils.network_guard import ensure_public_remote_target
 from openviking_cli.exceptions import ConflictError, FailedPreconditionError
 from openviking_cli.session.user_id import UserIdentifier
@@ -773,7 +774,14 @@ class WatchManager:
         from openviking.parse.accessors.git_accessor import GitAccessor
         from openviking.utils.code_hosting_utils import is_git_repo_url
 
-        if not is_git_repo_url(task.path):
+        auth_value = kwargs.get("auth_config")
+        reference = (
+            parse_git_auth_config(auth_value, task.path)
+            if isinstance(auth_value, dict)
+            and ("provider" in auth_value or "credential_id" in auth_value)
+            else None
+        )
+        if not isinstance(reference, GitAuthReference) and not is_git_repo_url(task.path):
             return None
         try:
             probe_kwargs = dict(kwargs)

@@ -45,6 +45,12 @@ from openviking.utils.git_auth import (
     parse_git_http_auth_config,
     raise_git_auth_error,
 )
+from openviking.utils.git_credentials import (
+    GitAuthReference,
+    normalize_git_auth_source,
+    parse_git_auth_config,
+    resolve_git_auth,
+)
 from openviking.utils.network_guard import RequestValidator
 from openviking_cli.exceptions import InvalidArgumentError, PermissionDeniedError
 from openviking_cli.utils.logger import get_logger
@@ -96,6 +102,14 @@ class GitAccessor(DataAccessor):
         """
         source_str = str(source)
 
+        auth_value = kwargs.get("auth_config")
+        if isinstance(auth_value, dict) and (
+            "provider" in auth_value or "credential_id" in auth_value
+        ):
+            reference = parse_git_auth_config(auth_value, source_str)
+            normalize_git_auth_source(reference, source_str)
+            return True
+
         # Git protocol URLs
         if source_str.startswith(("git@", "git://", "ssh://")):
             try:
@@ -130,15 +144,23 @@ class GitAccessor(DataAccessor):
             LocalResource pointing to the local directory
         """
         source_str = str(source)
+        auth_config = parse_git_auth_config(kwargs.get("auth_config"), source_str)
+        if isinstance(auth_config, GitAuthReference):
+            source_str = normalize_git_auth_source(auth_config, source_str)
         temp_local_dir = None
         repo_url = None
         if source_str.startswith(("http://", "https://", "git://", "ssh://")):
-            repo_url, branch, commit = self._parse_repo_source(source_str, **kwargs)
+            if isinstance(auth_config, GitAuthReference):
+                repo_url, branch, commit = self._resolve_probe_target(source_str, **kwargs)
+            else:
+                repo_url, branch, commit = self._parse_repo_source(source_str, **kwargs)
         else:
             commit = _normalize_commit(kwargs.get("commit"))
             branch = None if commit else kwargs.get("branch") or kwargs.get("ref")
-        auth_config = parse_git_http_auth_config(kwargs.get("auth_config"), source_str)
         git_env = None
+        auth_kwargs = (
+            {"auth_reference": auth_config} if isinstance(auth_config, GitAuthReference) else {}
+        )
         request_validator = kwargs.get("request_validator")
         used_git_clone = False
         # Exact immutable revision fetched. Branch tracking resolves this from
@@ -168,14 +190,15 @@ class GitAccessor(DataAccessor):
                     branch=branch,
                     commit=commit,
                     env=git_env,
+                    **auth_kwargs,
                     request_validator=request_validator,
                 )
                 used_git_clone = True
             elif repo_url is not None:
                 github_token = None
-                if auth_config is not None:
+                if auth_config is not None and not isinstance(auth_config, GitAuthReference):
                     git_env = build_git_http_auth_env(auth_config, repo_url)
-                elif self._is_github_url(repo_url):
+                elif auth_config is None and self._is_github_url(repo_url):
                     github_token = kwargs.get("github_token") or os.environ.get("GITHUB_TOKEN")
                     if github_token and is_git_https_url(repo_url):
                         github_auth = parse_git_http_auth_config(
@@ -229,6 +252,7 @@ class GitAccessor(DataAccessor):
                             branch=branch,
                             commit=commit,
                             env=git_env,
+                            **auth_kwargs,
                             request_validator=request_validator,
                         )
                         used_git_clone = True
@@ -264,6 +288,7 @@ class GitAccessor(DataAccessor):
                             branch=branch,
                             commit=commit,
                             env=git_env,
+                            **auth_kwargs,
                             request_validator=request_validator,
                         )
                         used_git_clone = True
@@ -275,6 +300,7 @@ class GitAccessor(DataAccessor):
                         branch=branch,
                         commit=commit,
                         env=git_env,
+                        **auth_kwargs,
                         request_validator=request_validator,
                     )
                     used_git_clone = True
@@ -384,6 +410,9 @@ class GitAccessor(DataAccessor):
         Raises on branch probe failures so callers can apply a fail-open policy.
         """
         source_str = str(source)
+        auth_config = parse_git_auth_config(kwargs.get("auth_config"), source_str)
+        if isinstance(auth_config, GitAuthReference):
+            source_str = normalize_git_auth_source(auth_config, source_str)
         resolved = self._resolve_probe_target(source_str, **kwargs)
         if resolved is None:
             return None
@@ -393,14 +422,20 @@ class GitAccessor(DataAccessor):
             # directly so callers can compare checkpoints without ls-remote.
             return "", commit
 
-        auth_config = parse_git_http_auth_config(kwargs.get("auth_config"), source_str)
-        env = build_git_http_auth_env(auth_config, repo_url) if auth_config is not None else None
+        env = (
+            build_git_http_auth_env(auth_config, repo_url)
+            if auth_config is not None and not isinstance(auth_config, GitAuthReference)
+            else None
+        )
         env = overlay_parser_subprocess_env(
             ParserNetworkContext(ParserNetworkOperation.GIT_COMMAND, repo_url),
             env,
             request_validator=kwargs.get("request_validator"),
         )
-        return await self._git_ls_remote_head(repo_url, branch, env)
+        auth_kwargs = (
+            {"auth_reference": auth_config} if isinstance(auth_config, GitAuthReference) else {}
+        )
+        return await self._git_ls_remote_head(repo_url, branch, env, **auth_kwargs)
 
     def _normalize_repo_url(self, url: str) -> str:
         """Normalize a validated repository URL to a cloneable base form."""
@@ -445,8 +480,14 @@ class GitAccessor(DataAccessor):
         args: list[str],
         cwd: Optional[str] = None,
         env: Optional[dict[str, str]] = None,
+        *,
+        auth_reference: Optional[GitAuthReference] = None,
+        repo_url: Optional[str] = None,
     ) -> str:
         """Run a git command."""
+        if auth_reference is not None:
+            config = await resolve_git_auth(auth_reference, repo_url or "")
+            env = build_git_http_auth_env(config, repo_url or "", base_env=env)
         process_kwargs = {
             "cwd": cwd,
             "stdout": asyncio.subprocess.PIPE,
@@ -574,6 +615,7 @@ class GitAccessor(DataAccessor):
         commit: Optional[str] = None,
         env: Optional[dict[str, str]] = None,
         request_validator: Optional[RequestValidator] = None,
+        auth_reference: Optional[GitAuthReference] = None,
     ) -> str:
         """Clone a repository using a validated commit pin; return the repo name."""
         name = self._get_repo_name(url)
@@ -590,6 +632,11 @@ class GitAccessor(DataAccessor):
             request_validator=request_validator,
         )
 
+        auth_kwargs = (
+            {"auth_reference": auth_reference, "repo_url": url}
+            if auth_reference is not None
+            else {}
+        )
         clone_args = [
             "git",
             "clone",
@@ -600,19 +647,21 @@ class GitAccessor(DataAccessor):
         if branch and not commit:
             clone_args.extend(["--branch", branch])
         clone_args.extend([url, target_dir])
-        await self._run_git(clone_args, env=network_env)
+        await self._run_git(clone_args, env=network_env, **auth_kwargs)
 
         if commit:
             try:
                 await self._run_git(
                     ["git", "-C", target_dir, "fetch", "--", "origin", commit],
                     env=network_env,
+                    **auth_kwargs,
                 )
             except RuntimeError:
                 with contextlib.suppress(RuntimeError):
                     await self._run_git(
                         ["git", "-C", target_dir, "fetch", "--all", "--tags", "--prune"],
                         env=network_env,
+                        **auth_kwargs,
                     )
 
             oid = await self._resolve_commit(target_dir, commit, env=env)
@@ -621,6 +670,7 @@ class GitAccessor(DataAccessor):
                     await self._run_git(
                         ["git", "-C", target_dir, "fetch", "--unshallow", "origin"],
                         env=network_env,
+                        **auth_kwargs,
                     )
                 oid = await self._resolve_commit(target_dir, commit, env=env)
             if oid is None:
@@ -634,6 +684,7 @@ class GitAccessor(DataAccessor):
                         "+refs/heads/*:refs/remotes/origin/*",
                     ],
                     env=network_env,
+                    **auth_kwargs,
                 )
                 oid = await self._resolve_commit(target_dir, commit, env=env)
                 if oid is None:
@@ -672,6 +723,8 @@ class GitAccessor(DataAccessor):
         url: str,
         branch: Optional[str],
         env: Optional[dict[str, str]] = None,
+        *,
+        auth_reference: Optional[GitAuthReference] = None,
     ) -> Tuple[str, str]:
         """Probe a remote for the tip SHA of *branch* (or HEAD if branch is None).
 
@@ -687,7 +740,12 @@ class GitAccessor(DataAccessor):
             # advertises; no --symref dependency.
             ref = "HEAD"
             args = ["git", "ls-remote", url, "HEAD"]
-        stdout = await self._run_git(args, env=env)
+        auth_kwargs = (
+            {"auth_reference": auth_reference, "repo_url": url}
+            if auth_reference is not None
+            else {}
+        )
+        stdout = await self._run_git(args, env=env, **auth_kwargs)
         sha = self._parse_ls_remote_ref(stdout, ref)
         if sha is None:
             raise RuntimeError(f"git ls-remote did not advertise {ref} for {url}")

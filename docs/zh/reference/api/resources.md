@@ -78,6 +78,20 @@ description: 导入资源、临时文件上传、共享资源操作、索引重�
 | 整站导入 | `site`（`true`/`false`）以及 `max_pages` 等 `webfeed` 覆盖参数 |
 | 飞书 / Lark | `feishu_access_token`（用户 token）、`feishu_refresh_token`（用户 token Watch，可同时传入 `feishu_app_id` + `feishu_app_secret`，否则由匹配的服务端 `FEISHU_APP_ID`/`FEISHU_APP_SECRET` 或 `ov.conf` `feishu.*` 刷新）、`feishu_app_id`（请求级应用导入，需宿主提供 Client Assertion）、`lark_file: {"tenant_access_token": "..."}`（一次性单文档，与用户 token 互斥）、`feishu_preflight`（布尔值，默认 `false`；开启入队前远端预检，预检不自动重试）、`feishu_recursive`（递归 Wiki 子节点）、`feishu_expand_mentions`（布尔值，默认 `false`；适用于内置飞书解析器处理的单文档、目录及递归 Wiki，选择 Understanding 后开启此项会报参数错误；开启后将 Docx 人员提及解析为姓名和邮箱，字段/权限不可用时保留原 `@open_id`）、`feishu_max_download_bytes`（默认每次导入 1 GiB） |
 
+可信发行版或扩展可通过
+`openviking.utils.git_credentials.register_git_credential_provider(name, provider)`
+注册动态 Git 凭证 provider，并传入
+`args.auth_config={"provider":"example","credential_id":"repository-app"}`。
+Provider 实现 `normalize_source(reference, source) -> str` 和
+`async resolve(reference, repo_url) -> GitHttpAuthConfig`；前者校验支持的 HTTPS
+仓库地址。引用明确使用原生 Git，不可与显式外部 Connector 组合；所有执行任务或 Watch
+的服务和 Worker 进程都需注册 provider。
+
+来源任务和原生 Watch 在私有 `auth_state` 中只保存绑定仓库的引用。每次
+`ls-remote`、`clone`、`fetch` 启动前重新解析凭证，解析结果不写入队列或持久状态。
+未知 provider、非法结果和解析超时报 `GIT_AUTH_FAILED`。原生 Watch 保留 SHA 未变跳过逻辑。
+原有静态 `username/token` 和 SSH 导入继续可用，静态 Watch 不自动转换成引用。
+
 **契约规则**：
 - **目标作用域**：支持 `viking://resources/...`、个人目录别名 `viking://~/resources/...`、`viking://user/{user_id}/resources/...` 与 `viking://user/{user_id}/peers/{peer_id}/resources/...`（`user_id`/`peer_id` 须为安全单段标识，禁止 `/`, `.`, `..`, `:`, `+`；拒绝无 uid 的 `viking://user/resources/...`）。省略 `to` 与 `parent` 时回退用户或服务端 `add_targets.resource_uri`。写权限在入队前校验；不可读同名冲突自动追加 `_1`、`_2`。
 - **飞书与凭据**：Mindnote 需 `mindnote:node:read`（图片下载需 `docs:document.media:download`，无权限时保留正文与原图链接）；Slides 导出为 PPTX（超时 120 秒）；私有域名须配置 `feishu.oauth_base_url`。Watch 私有凭据保存在服务端私有 Watch 状态中（仅在开启 VikingFS 文件加密时静态加密）。直接编辑纯文本请使用[内容 API](content.md)。
