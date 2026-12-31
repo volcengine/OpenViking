@@ -193,6 +193,10 @@ export function createContext({
       return writeText(file, edit(readText(file)), opts);
     },
     mkdir(dir) { guard("create", dir); fsImpl.mkdirSync(dir, { recursive: true }); },
+    rename(from, to) {
+      guard("rename", from);
+      retryTransient(platform, () => fsImpl.renameSync(from, to));
+    },
     remove(target) {
       guard("remove", target);
       retryTransient(platform, () => fsImpl.rmSync(target, { recursive: true, force: true }));
