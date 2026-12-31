@@ -78,7 +78,7 @@ test('upgrade --wait updates the console first, then follows the job to its end'
     notifyOwners: async () => ['beta'],
   });
   // A key added to secrets.env, or exported here, since the console started.
-  const result = await run(server, ['beta', '--wait'], { ARK_API_KEY: 'sk-exported-here' });
+  const result = await run(server, ['Beta', '--wait'], { ARK_API_KEY: 'sk-exported-here' });
   assert.equal(result.code, 0, result.stderr);
   assert.deepEqual(selfUpdates, [{ upgrade: true }]);
   assert.equal(jobs.length, 1);
@@ -121,7 +121,7 @@ test('restart --wait hands the restart to the console as a job; a bare restart t
   });
   const stdout = sink();
   const options = { socketPath: server.socketPath, stdout, stderr: sink(), pollIntervalMs: 5 };
-  assert.equal(await consoleRestartCommand('beta', { ...options, wait: true }), 0);
+  assert.equal(await consoleRestartCommand('Beta', { ...options, wait: true }), 0);
   assert.match(stdout.text, /Job \S+ succeeded: superagent-beta ready \(\/r\)\n$/);
   await server.idle();
   assert.equal(await consoleRestartCommand(undefined, options), 0);

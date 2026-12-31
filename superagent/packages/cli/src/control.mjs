@@ -284,7 +284,7 @@ export async function restartCommand(target, options) {
 export async function consoleRestartCommand(target, { wait = false, ...options } = {}) {
   if (!capabilities.console) return restartCommand(target, options);
   const context = defaults(options);
-  appsFor(target, loadTargets(context.env));
+  const apps = appsFor(target, loadTargets(context.env));
   const token = await readConsoleToken(homeDir(context.env)).catch(() => '');
   const state = await prepareConsole({
     socketPath: context.socketPath,
@@ -303,7 +303,7 @@ export async function consoleRestartCommand(target, { wait = false, ...options }
     socketPath: context.socketPath,
     token,
     env: context.pm2Env,
-    body: { action: 'restart', target: target ?? 'all' },
+    body: { action: 'restart', target: target === undefined ? 'all' : apps[0].id },
     wait,
     stdout: context.stdout,
     stderr: context.stderr,

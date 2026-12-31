@@ -598,7 +598,13 @@ export function createInstanceNewPage({
         ? field(errors, 'identityMode', t("用谁的身份读写 OpenViking"), h('div', { class: 'setup-options', role: 'radiogroup' },
           identityChoices.map((choice) => h('button', {
             type: 'button', class: 'setup-option', role: 'radio', 'aria-checked': String(draft.identityMode === choice.mode),
-            onclick: () => { draft.identityMode = choice.mode; draw(); },
+            onclick: () => {
+              draft.identityMode = choice.mode;
+              // A user made for this instance has no role yet to keep.
+              if (choice.mode !== 'key' && draft.role === 'keep') draft.role = 'colleague';
+              else if (choice.mode === 'key' && draft.ovVerified?.soulExists) draft.role = 'keep';
+              draw();
+            },
           }, h('span', { class: 'setup-mark' }), h('span', { class: 'setup-option-text' },
             h('b', {}, choice.mode === 'key' ? t("直接用 {0}", choice.user || t("这个 Key 的用户")) : t("给这个实例新建用户")),
             h('small', {}, choice.mode === 'key'
