@@ -1991,13 +1991,12 @@ mod lock_entry_tests {
 
     #[test]
     fn builds_ordered_hierarchical_lock_entries() {
-        let exact = build_lock_entries([(
-            "/local/acct-a/user/u1/memories/a.md",
-            PostgresLockMode::Exact,
-        )]);
         assert_eq!(
-            exact,
-            vec![
+            build_lock_entries([(
+                "/local/acct-a/user/u1/memories/a.md",
+                PostgresLockMode::Exact,
+            )]),
+            [
                 "S/local/acct-a",
                 "S/local/acct-a/user",
                 "S/local/acct-a/user/u1",
@@ -2005,10 +2004,9 @@ mod lock_entry_tests {
                 "P/local/acct-a/user/u1/memories/a.md",
             ]
         );
-        let tree = build_lock_entries([("/local/acct-a/user/u1", PostgresLockMode::Tree)]);
         assert_eq!(
-            tree,
-            vec![
+            build_lock_entries([("/local/acct-a/user/u1", PostgresLockMode::Tree)]),
+            [
                 "S/local/acct-a",
                 "S/local/acct-a/user",
                 "X/local/acct-a/user/u1",
@@ -2017,15 +2015,14 @@ mod lock_entry_tests {
         );
         assert_eq!(
             build_lock_entries([("/a", PostgresLockMode::Release)]),
-            vec!["P/a"]
+            ["P/a"]
         );
-        let batch = build_lock_entries([
-            ("/local/acct-a/user/u1", PostgresLockMode::Tree),
-            ("/local/acct-a/user/u1/memories", PostgresLockMode::Exact),
-        ]);
         assert_eq!(
-            batch,
-            vec![
+            build_lock_entries([
+                ("/local/acct-a/user/u1", PostgresLockMode::Tree),
+                ("/local/acct-a/user/u1/memories", PostgresLockMode::Exact),
+            ]),
+            [
                 "S/local/acct-a",
                 "S/local/acct-a/user",
                 "X/local/acct-a/user/u1",

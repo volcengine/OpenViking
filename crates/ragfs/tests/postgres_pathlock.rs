@@ -89,10 +89,44 @@ async fn cleanup(provider: &PostgresPathLockProvider, paths: &[&str]) {
     }
 }
 
+async fn expect_ok(
+    provider: &PostgresPathLockProvider,
+    path: &str,
+    kind: PathLockKind,
+    owner: &str,
+) {
+    acquire(provider, path, kind, owner, "h").await.unwrap();
+}
+
+async fn expect_conflict(
+    provider: &PostgresPathLockProvider,
+    path: &str,
+    kind: PathLockKind,
+    owner: &str,
+) {
+    assert!(matches!(
+        acquire(provider, path, kind, owner, "h").await,
+        Err(PathLockError::Conflict { .. })
+    ));
+}
+
+async fn expect_busy(
+    provider: &PostgresPathLockProvider,
+    path: &str,
+    kind: PathLockKind,
+    owner: &str,
+) {
+    assert!(matches!(
+        acquire(provider, path, kind, owner, "h").await,
+        Err(PathLockError::Busy { .. })
+    ));
+}
+
 async fn hold_path_locks(
     scoped: String,
-    locks: Vec<String>,
+    locks: &[&'static str],
 ) -> (std::sync::mpsc::Sender<()>, tokio::task::JoinHandle<()>) {
+    let locks: Vec<String> = locks.iter().map(|lock| (*lock).to_string()).collect();
     let (ready_tx, ready_rx) = tokio::sync::oneshot::channel();
     let (release_tx, release_rx) = std::sync::mpsc::channel();
     let blocker = tokio::task::spawn_blocking(move || {
@@ -931,7 +965,7 @@ async fn database_contention_returns_busy_and_recovers() {
     let ns = namespace();
     let p = provider(&ns).await;
     let scoped = scoped_namespace(&ns, "/busy");
-    let (release_tx, blocker) = hold_path_locks(scoped, vec!["P/busy".into()]).await;
+    let (release_tx, blocker) = hold_path_locks(scoped, &["P/busy"]).await;
     let result = acquire(&p, "/busy", PathLockKind::Exact, "owner", "h").await;
     release_tx.send(()).unwrap();
     blocker.await.unwrap();
@@ -1017,67 +1051,27 @@ fn invalid_expiry_is_rejected_before_connecting() {
 #[ignore = "requires OV_TEST_PG_DSN"]
 async fn scope_isolation_separates_accounts_system_and_global() {
     let p = provider(&namespace()).await;
+    let a_child = "/local/account-a/user/u1/memories/a.md";
+    let b_child = "/local/account-b/user/u1/memories/a.md";
+    let system_child = "/local/_system/tasks/other.json";
     // An account root Tree only excludes its own subtree.
-    acquire(&p, "/local/account-a", PathLockKind::Tree, "a-owner", "h")
-        .await
-        .unwrap();
-    assert!(matches!(
-        acquire(
-            &p,
-            "/local/account-a/user/u1/memories/a.md",
-            PathLockKind::Exact,
-            "b-owner",
-            "h"
-        )
-        .await,
-        Err(PathLockError::Conflict { .. })
-    ));
-    acquire(
-        &p,
-        "/local/account-b/user/u1/memories/a.md",
-        PathLockKind::Exact,
-        "b-owner",
-        "h",
-    )
-    .await
-    .unwrap();
+    expect_ok(&p, "/local/account-a", PathLockKind::Tree, "a-owner").await;
+    expect_conflict(&p, a_child, PathLockKind::Exact, "b-owner").await;
+    expect_ok(&p, b_child, PathLockKind::Exact, "b-owner").await;
     // Global exact roots are isolated from account scopes.
-    acquire(&p, "/", PathLockKind::Exact, "b-owner", "h")
-        .await
-        .unwrap();
-    acquire(&p, "/local", PathLockKind::Exact, "b-owner", "h")
-        .await
-        .unwrap();
+    for path in ["/", "/local"] {
+        expect_ok(&p, path, PathLockKind::Exact, "b-owner").await;
+    }
     // The system root Tree excludes system descendants but not accounts.
-    acquire(
-        &p,
-        "/local/_system",
-        PathLockKind::Tree,
-        "system-owner",
-        "h",
-    )
-    .await
-    .unwrap();
-    assert!(matches!(
-        acquire(
-            &p,
-            "/local/_system/tasks/other.json",
-            PathLockKind::Exact,
-            "b-owner",
-            "h"
-        )
-        .await,
-        Err(PathLockError::Conflict { .. })
-    ));
-    acquire(
+    expect_ok(&p, "/local/_system", PathLockKind::Tree, "system-owner").await;
+    expect_conflict(&p, system_child, PathLockKind::Exact, "b-owner").await;
+    expect_ok(
         &p,
         "/local/account-b/other.md",
         PathLockKind::Exact,
         "b-owner",
-        "h",
     )
-    .await
-    .unwrap();
+    .await;
     // Tree locks spanning scopes are rejected.
     for root in ["/", "/local"] {
         assert!(matches!(
@@ -1101,21 +1095,14 @@ async fn scope_isolation_separates_accounts_system_and_global() {
         )
         .await;
     assert!(matches!(result, Err(PathLockError::InvalidRequest(_))));
-    assert!(p
-        .read_token("/local/account-a/new.md")
-        .await
-        .unwrap()
-        .is_none());
-    assert!(p
-        .read_token("/local/account-b/new.md")
-        .await
-        .unwrap()
-        .is_none());
+    for path in ["/local/account-a/new.md", "/local/account-b/new.md"] {
+        assert!(p.read_token(path).await.unwrap().is_none());
+    }
     cleanup(
         &p,
         &[
             "/local/account-a",
-            "/local/account-b/user/u1/memories/a.md",
+            b_child,
             "/local/account-b/other.md",
             "/local/_system",
             "/",
@@ -1128,9 +1115,9 @@ async fn scope_isolation_separates_accounts_system_and_global() {
 #[tokio::test]
 #[ignore = "requires OV_TEST_PG_DSN"]
 async fn legacy_namespace_rows_are_backfilled_to_scopes() {
-    // Ensure the schema exists before seeding pre-scope rows.
-    let _ = provider(&namespace()).await;
     let ns = namespace();
+    // Ensure the schema exists before seeding pre-scope rows.
+    let _ = provider(&ns).await;
     let live_time = database_now().await;
     let live = LockToken::held("legacy-owner", "h", PathLockKind::Exact, live_time);
     let global = LockToken::held("legacy-owner", "h", PathLockKind::Exact, live_time);
@@ -1184,30 +1171,29 @@ async fn legacy_namespace_rows_are_backfilled_to_scopes() {
     })
     .await
     .unwrap();
-    assert!(rows.contains(&(
-        scoped_namespace(&ns, "/local/account-a/file.md"),
-        "/local/account-a/file.md".to_string()
-    )));
-    assert!(rows.contains(&(scoped_namespace(&ns, "/"), "/".to_string())));
+    assert_eq!(
+        rows,
+        vec![
+            (scoped_namespace(&ns, "/"), "/".to_string()),
+            (
+                scoped_namespace(&ns, "/local/account-a/file.md"),
+                "/local/account-a/file.md".to_string()
+            ),
+        ]
+    );
     // Reinitialization is idempotent and keeps backfilled rows visible.
     let p2 = provider(&ns).await;
     assert_eq!(
         p2.read_token("/local/account-a/file.md").await.unwrap(),
         Some(live)
     );
-    let now = now();
-    assert!(matches!(
-        p.try_acquire_holders_atomic(
-            &[request("/local/account-a/file.md", PathLockKind::Exact)],
-            "other-owner",
-            "h2",
-            now,
-            now.saturating_sub(30_000_000_000),
-            None,
-        )
-        .await,
-        Err(PathLockError::Conflict { .. })
-    ));
+    expect_conflict(
+        &p,
+        "/local/account-a/file.md",
+        PathLockKind::Exact,
+        "other-owner",
+    )
+    .await;
     cleanup(&p, &["/local/account-a/file.md", "/"]).await;
 }
 
@@ -1238,113 +1224,51 @@ async fn pool_serves_concurrent_account_scopes() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "requires OV_TEST_PG_DSN"]
-async fn tree_locks_do_not_block_unrelated_paths_in_same_account() {
+async fn hierarchical_locks_only_block_overlapping_paths() {
     let ns = namespace();
     let p = provider(&ns).await;
-    let tree_root = "/local/acct-a/user/u1/memories";
-    let scoped = scoped_namespace(&ns, tree_root);
+    let root = "/local/acct-a/user/u1/memories";
+    let branch = "/local/acct-a/user/u2/memories/b.md";
+    let ancestor = "/local/acct-a/user/u1";
+    let child = "/local/acct-a/user/u1/memories/a.md";
+    let sibling = "/local/acct-a/user/u1/memories/b.md";
+    let exact_path = "/local/acct-a/user/u1/memories/c.md";
     let (release_tx, blocker) = hold_path_locks(
-        scoped,
-        vec![
-            "S/local/acct-a".into(),
-            "S/local/acct-a/user".into(),
-            "S/local/acct-a/user/u1".into(),
-            "X/local/acct-a/user/u1/memories".into(),
-            "P/local/acct-a/user/u1/memories".into(),
-        ],
-    )
-    .await;
-    // A different branch in the same account is not blocked by the Tree lock.
-    acquire(
-        &p,
-        "/local/acct-a/user/u2/memories/b.md",
-        PathLockKind::Exact,
-        "other",
-        "h",
-    )
-    .await
-    .unwrap();
-    // Exact at an ancestor of the Tree root is not covered by the Tree lock.
-    acquire(
-        &p,
-        "/local/acct-a/user/u1",
-        PathLockKind::Exact,
-        "ancestor",
-        "h",
-    )
-    .await
-    .unwrap();
-    // Exact below the Tree root waits for the advisory lock and hits lock_timeout.
-    assert!(matches!(
-        acquire(
-            &p,
-            "/local/acct-a/user/u1/memories/a.md",
-            PathLockKind::Exact,
-            "descendant",
-            "h",
-        )
-        .await,
-        Err(PathLockError::Busy { .. })
-    ));
-    release_tx.send(()).unwrap();
-    blocker.await.unwrap();
-    acquire(
-        &p,
-        "/local/acct-a/user/u1/memories/a.md",
-        PathLockKind::Exact,
-        "descendant",
-        "h",
-    )
-    .await
-    .unwrap();
-    cleanup(
-        &p,
+        scoped_namespace(&ns, root),
         &[
-            "/local/acct-a/user/u2/memories/b.md",
-            "/local/acct-a/user/u1",
-            "/local/acct-a/user/u1/memories/a.md",
+            "S/local/acct-a",
+            "S/local/acct-a/user",
+            "S/local/acct-a/user/u1",
+            "X/local/acct-a/user/u1/memories",
+            "P/local/acct-a/user/u1/memories",
         ],
     )
     .await;
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "requires OV_TEST_PG_DSN"]
-async fn exact_locks_only_serialize_same_path_within_account_scope() {
-    let ns = namespace();
-    let p = provider(&ns).await;
-    let first = "/local/acct-a/user/u1/memories/a.md";
-    let scoped = scoped_namespace(&ns, first);
-    let (release_tx, blocker) = hold_path_locks(
-        scoped,
-        vec![
-            "S/local/acct-a".into(),
-            "S/local/acct-a/user".into(),
-            "S/local/acct-a/user/u1".into(),
-            "S/local/acct-a/user/u1/memories".into(),
-            "P/local/acct-a/user/u1/memories/a.md".into(),
-        ],
-    )
-    .await;
-    // Same account and user, different path: compatible shared ancestor locks.
-    acquire(
-        &p,
-        "/local/acct-a/user/u1/memories/b.md",
-        PathLockKind::Exact,
-        "other",
-        "h",
-    )
-    .await
-    .unwrap();
-    // Same path: the point lock is exclusive and times out.
-    assert!(matches!(
-        acquire(&p, first, PathLockKind::Exact, "same", "h").await,
-        Err(PathLockError::Busy { .. })
-    ));
+    // Different branch and Exact ancestor are not covered by the Tree lock.
+    expect_ok(&p, branch, PathLockKind::Exact, "other").await;
+    expect_ok(&p, ancestor, PathLockKind::Exact, "ancestor").await;
+    // Exact below the Tree root waits for the advisory lock and hits lock_timeout.
+    expect_busy(&p, child, PathLockKind::Exact, "descendant").await;
     release_tx.send(()).unwrap();
     blocker.await.unwrap();
-    acquire(&p, first, PathLockKind::Exact, "same", "h")
-        .await
-        .unwrap();
-    cleanup(&p, &[first, "/local/acct-a/user/u1/memories/b.md"]).await;
+    expect_ok(&p, child, PathLockKind::Exact, "descendant").await;
+
+    // Exact locks share ancestor nodes and only serialize the same path.
+    let (release_tx, blocker) = hold_path_locks(
+        scoped_namespace(&ns, exact_path),
+        &[
+            "S/local/acct-a",
+            "S/local/acct-a/user",
+            "S/local/acct-a/user/u1",
+            "S/local/acct-a/user/u1/memories",
+            "P/local/acct-a/user/u1/memories/c.md",
+        ],
+    )
+    .await;
+    expect_ok(&p, sibling, PathLockKind::Exact, "other").await;
+    expect_busy(&p, exact_path, PathLockKind::Exact, "same").await;
+    release_tx.send(()).unwrap();
+    blocker.await.unwrap();
+    expect_ok(&p, exact_path, PathLockKind::Exact, "same").await;
+    cleanup(&p, &[branch, ancestor, child, sibling, exact_path]).await;
 }
