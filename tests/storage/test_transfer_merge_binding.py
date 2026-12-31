@@ -751,7 +751,7 @@ async def test_directory_transfer_holds_both_subtrees_through_vector_phase(bindi
     class VectorBoundary:
         async def _prepare_uri_transfer(self, *args, **kwargs):
             await self.check_locks()
-            return object()
+            return SimpleNamespace(source_records=())
 
         async def _copy_prepared_uri_mapping(self, *args, **kwargs):
             await self.check_locks()

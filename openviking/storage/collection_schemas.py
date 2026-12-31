@@ -17,7 +17,7 @@ from contextlib import asynccontextmanager, nullcontext
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional
 
-from openviking.core.context import ContextType
+from openviking.core.context import ContextLevel, ContextType
 from openviking.core.index_metadata import (
     deserialize_index_metadata,
     merge_index_metadata,
@@ -26,7 +26,8 @@ from openviking.core.index_metadata import (
 from openviking.models.embedder.base import embed_compat
 from openviking.models.model_error import UNKNOWN_BRIEF, ModelErrorKind, brief_for, model_error_kind
 from openviking.observability.log_safety import safe_log_fields, safe_uri_for_log
-from openviking.server.error_mapping import is_not_found_error, map_upstream_model_error
+from openviking.pyagfs.exceptions import AGFSNotFoundError
+from openviking.server.error_mapping import map_upstream_model_error
 from openviking.server.identity import RequestContext, Role
 from openviking.service.task.domain import make_work_error
 from openviking.service.task.tracker_concurrency import run_to_completion
@@ -708,51 +709,38 @@ class TextEmbeddingHandler(DequeueHandlerBase):
             data, ctx=ctx, options=options, _commit_guard=commit_guard
         )
 
-    @staticmethod
-    async def _memory_leaf_source_matches(
-        uri: str, expected_md5: Optional[str], ctx: RequestContext
-    ) -> bool:
+    async def _file_exists(self, uri: str, ctx: RequestContext) -> bool:
         from openviking.storage.viking_fs import get_viking_fs
-        from openviking.utils.content_hash import content_md5
 
         fs = get_viking_fs()
-        path = fs._uri_to_path(uri, ctx=ctx)
         try:
-            stat = await fs._async_agfs.stat(path)
-        except Exception as exc:
-            if is_not_found_error(exc):
-                return False
-            raise
-        if isinstance(stat, dict) and stat.get("isDir", False):
+            # Not stat: local storage reports each of its errors as a missing path.
+            await fs._async_agfs.read(fs._uri_to_path(uri, ctx=ctx), size=1)
+        except AGFSNotFoundError:
             return False
-        if not expected_md5:
-            return True
-        try:
-            data = await fs.read_file_bytes(uri, ctx=ctx)
         except Exception as exc:
-            if is_not_found_error(exc):
-                return False
-            raise
-        return content_md5(data) == expected_md5
+            logger.debug("File check failed: %s", type(exc).__name__)
+        return True
 
-    async def _delete_stale_memory_record(
-        self, record_id: str, expected_md5: Optional[str], ctx: RequestContext
-    ) -> None:
-        if not expected_md5:
-            await self._vikingdb.strict_delete([record_id], ctx=ctx)
-            return
-        from openviking.storage.expr import And, Eq
+    async def _upsert_file(
+        self, data: Dict[str, Any], ctx: RequestContext, options: UpsertOptions
+    ) -> Optional[str]:
+        """Write one file record, or drop it when the file disappeared.
 
-        backend = await self._vikingdb._get_backend_for_context(ctx)
-        await backend.delete_by_filter(
-            And(
-                [
-                    Eq("account_id", ctx.account_id),
-                    Eq("id", record_id),
-                    Eq("md5", expected_md5),
-                ]
-            )
-        )
+        Takes no lock: writes, moves and deletes would fail when they meet it. They clean
+        the index before they remove the file. A write that slips between the check and
+        the upsert leaves a record, so the existence check runs again after the upsert
+        and removes that record when the file is gone.
+        """
+        uri = data["uri"]
+        if not await self._file_exists(uri, ctx):
+            return None
+        record_id = await self._vikingdb.upsert(data, ctx=ctx, options=options)
+        if not await self._file_exists(uri, ctx):
+            if record_id:
+                await self._vikingdb.strict_delete([record_id], ctx=ctx)
+            return None
+        return record_id
 
     async def on_dequeue(self, data: Optional[Dict[str, Any]]) -> ProcessResult:
         """Process dequeued message and add embedding vector(s)."""
@@ -939,29 +927,6 @@ class TextEmbeddingHandler(DequeueHandlerBase):
                     request_failed_message = error_msg
                     return self._embedding_failed(embedding_msg, error_msg)
 
-                # A queued write can outlive its source file when the file is
-                # deleted or moved after the write commits. Verify the source
-                # before the upsert and again afterwards; a delete may remove
-                # the vector before the upsert lands, so the post-check removes
-                # only the record that still matches this message's md5.
-                prepared_uri = inserted_data.get("uri")
-                memory_leaf = (
-                    inserted_data.get("is_leaf") is True
-                    and inserted_data.get("context_type") == ContextType.MEMORY.value
-                    and isinstance(prepared_uri, str)
-                    and bool(prepared_uri)
-                )
-                expected_md5 = inserted_data.get("md5") if memory_leaf else None
-                if memory_leaf and not await self._memory_leaf_source_matches(
-                    prepared_uri, expected_md5, ctx
-                ):
-                    logger.debug(
-                        "Skipping stale memory embedding for missing source: %s",
-                        safe_uri_for_log(prepared_uri),
-                    )
-                    self._merge_request_stats(embedding_msg.telemetry_id, processed=1)
-                    return ProcessResult.success({"skipped": True})
-
                 # Write to vector database
                 try:
                     preserve_metadata = bool(
@@ -1067,6 +1032,14 @@ class TextEmbeddingHandler(DequeueHandlerBase):
                                 inserted_data, ctx, upsert_options
                             )
                         )
+                    elif uri and inserted_data.get("level") == ContextLevel.DETAIL:
+                        result = await run_to_completion(
+                            lambda: self._upsert_file(inserted_data, ctx, upsert_options)
+                        )
+                        if result is None:
+                            logger.info("Skipped the index write of a deleted file")
+                            self._merge_request_stats(embedding_msg.telemetry_id, processed=1)
+                            return ProcessResult.success()
                     elif inserted_data.get("context_type") == ContextType.SKILL.value:
                         # Cancelling the waiter cannot stop a threaded DB write.
                         # Keep this task active until that write has settled.
@@ -1082,16 +1055,6 @@ class TextEmbeddingHandler(DequeueHandlerBase):
                     record_id = result
                     if not record_id:
                         raise RuntimeError("Vector database upsert returned no record ID")
-                    if memory_leaf and not await self._memory_leaf_source_matches(
-                        prepared_uri, expected_md5, ctx
-                    ):
-                        await self._delete_stale_memory_record(record_id, expected_md5, ctx)
-                        logger.debug(
-                            "Dropped stale memory embedding after source disappeared: %s",
-                            safe_uri_for_log(prepared_uri),
-                        )
-                        self._merge_request_stats(embedding_msg.telemetry_id, processed=1)
-                        return ProcessResult.success({"skipped": True})
                     logger.debug(
                         "Successfully wrote embedding: %s",
                         self._embedding_delivery_log_context(embedding_msg),

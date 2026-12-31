@@ -1,3 +1,4 @@
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
@@ -29,7 +30,7 @@ async def test_mv_preserves_canonical_user_uris_for_vector_update(monkeypatch):
         "owned": True,
     }
     fs._copy_for_mv = AsyncMock()
-    fs._prepare_vector_store_uris = AsyncMock(return_value=object())
+    fs._prepare_vector_store_uris = AsyncMock(return_value=SimpleNamespace(source_records=()))
     fs._update_vector_store_uris = AsyncMock()
 
     await fs.mv(

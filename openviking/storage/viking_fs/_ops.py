@@ -16,6 +16,8 @@ from openviking.concurrency import FILE_TASK_CONCURRENCY, bounded_map
 from openviking.core.context import ContextLevel
 from openviking.core.index_metadata import extract_entry_metadata
 from openviking.core.namespace import (
+    content_owner_context_for_uri,
+    context_type_for_uri,
     is_hidden_by_actor_peer_view,
     is_protected_container_root,
     may_include_hidden_actor_peers,
@@ -1178,6 +1180,9 @@ class _OpsMixin:
                 )
                 raise
 
+            if prepared_vectors is not None and not is_temp:
+                await self._index_moved_files(manifest, prepared_vectors.source_records, ctx)
+
             # Old mv semantics: source deletion is the last step, with no copy-back on failure.
             await self._async_agfs.rm(
                 old_path, recursive=is_dir, fs_ctx=self._pathlock_fs_ctx(ctx, lease)
@@ -1224,6 +1229,64 @@ class _OpsMixin:
                 _invalidate_read_cache(self, old_uri, ctx)
                 _invalidate_read_cache(self, new_uri, ctx)
             await self._async_agfs.pathlock_release(lease)
+
+    async def _index_moved_files(
+        self,
+        manifest: tuple[_TransferEntry, ...],
+        records: Sequence[Dict[str, Any]],
+        ctx: RequestContext,
+    ) -> None:
+        """Queue the usual index job for moved files without an up-to-date record.
+
+        Their index write is still queued for the old name and will be skipped. Runs
+        before the source is removed, so that a crash cannot lose the entry.
+        """
+        from openviking.session.memory.memory_updater import MemoryUpdater
+        from openviking.session.memory.utils.memory_file_utils import MemoryFileUtils
+        from openviking.storage.index_consistency import is_index_source_uri
+        from openviking.utils.summarizer import FileRefreshRequest, Summarizer
+
+        indexed = {r["uri"]: r for r in records if r.get("level") == ContextLevel.DETAIL}
+
+        for entry in manifest:
+            uri = entry.target_uri
+            kind = context_type_for_uri(uri)
+            if entry.is_dir or kind not in ("memory", "resource"):
+                continue
+            # Memory writes index every file, also those that a reindex leaves out.
+            if kind == "resource" and not is_index_source_uri(uri, is_directory=False):
+                continue
+            owner = content_owner_context_for_uri(uri, ctx)
+            record = indexed.get(entry.source_uri)
+            try:
+                if record:
+                    # Only memory writes release the file before their index write is done.
+                    if context_type_for_uri(entry.source_uri) != "memory":
+                        continue
+                    memory = MemoryFileUtils.read(await self.read_file(entry.source_uri, ctx=ctx))
+                    # Reindexed memories keep their links in the record.
+                    texts = (MemoryUpdater.index_text(memory), memory.content)
+                    if record.get("abstract") in texts:
+                        continue
+                if kind == "memory":
+                    await MemoryUpdater.refresh_file_embedding(
+                        viking_fs=self,
+                        vikingdb=self.vector_store,
+                        uri=uri,
+                        memory_type=MemoryUpdater.memory_type_from_uri(uri),
+                        ctx=owner,
+                        strict=True,
+                    )
+                else:
+                    # Merge keeps the tags of a moved record.
+                    action = "merge" if record else "upsert"
+                    await Summarizer(vlm_processor=None).refresh_file_parents(
+                        changes=[FileRefreshRequest(uri, created=True, vector_action=action)],
+                        ctx=owner,
+                        generation_trigger="content_transfer_rebuild",
+                    )
+            except Exception as exc:
+                logger.warning("Indexing a moved file failed: %s", type(exc).__name__)
 
     async def _copy_for_mv(
         self,
