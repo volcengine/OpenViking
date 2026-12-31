@@ -5,6 +5,7 @@ import { resolveSettings, normalizeRewriteMode } from "./shared/plugin-config.mj
 import { KNOBS } from "./shared/config-schema.mjs";
 import { buildUserAgent, readManifestVersion, resolveConnection } from "./shared/credentials.mjs";
 import { resolvePluginPeerId } from "./shared/workspace-peer.mjs";
+import { validateProjectPeerRouting } from "./project-peer.mjs";
 
 const DEFAULT_OVCLI_CONF_PATH = join(homedir(), ".openviking", "ovcli.conf");
 const RESERVED_HEADERS = new Set(["content-type", "authorization", "x-api-key", "host", "content-length", "connection", "transfer-encoding", "accept", "mcp-protocol-version", "mcp-session-id"]);
@@ -103,6 +104,11 @@ export function loadConfig(env = process.env, options = {}) {
   if (!configured.has("recallContextTimeoutMs")) settings.recallContextTimeoutMs = 2000;
   const connection = resolveConnection("magpie", { env: { OPENVIKING_CREDENTIAL_SOURCE: "cli" }, files });
   const peerId = resolvePluginPeerId({ settings, configured, sources, credentials: connection, env: {} });
+  const projectPeerRouting = validateProjectPeerRouting(scoped?.projectPeerRouting);
+  const projectProfileRecall = scoped?.projectProfileRecall ?? false;
+  if (typeof projectProfileRecall !== "boolean") {
+    throw Object.assign(new Error("OpenViking: invalid"), { code: "invalid" });
+  }
   const authorization = clientAuthorization(file);
   const extraHeaders = Object.fromEntries(Object.entries(file.extra_headers || {}).filter(([name]) => {
     const key = name.toLowerCase();
@@ -125,6 +131,8 @@ export function loadConfig(env = process.env, options = {}) {
     // Requests from the model adapter already belong to OV / VikingBot.
     // Never recall or capture their own processing through the memory gateway.
     nativeAgents: [...new Set([...nativeAgents, "openviking-models"])],
+    ...(projectPeerRouting ? { projectPeerRouting } : {}),
+    ...(projectProfileRecall ? { projectProfileRecall: true } : {}),
   };
   for (const knob of KNOBS.filter((knob) => knob.sendOnlyWhenConfigured)) {
     config[`${knob.name}Configured`] = configured.has(knob.name);

@@ -151,6 +151,90 @@ and is skipped without an effective peer; it never falls back to an unscoped
 search. Tools have no client cwd and use only the
 configured peer, so tool writes can have a different peer from captured turns.
 
+### Project-based peer routing (optional)
+
+By default capture attributes a whole session to one workspace peer (from `ctx.cwd`).
+When one chat session discusses or operates on several project directories in turn,
+you can opt into **per-exchange project peer routing** via `ovcli.conf`
+`plugin.magpie` (client file only — not host Options or environment variables):
+
+```json
+{
+  "plugin": {
+    "magpie": {
+      "projectPeerRouting": {
+        "enabled": true,
+        "projects": [
+          { "peerId": "team-backend", "roots": ["E:/work/backend"] },
+          { "peerId": "team-web", "roots": ["E:/work/web", "D:/worktrees/web"] }
+        ],
+        "matchTextPaths": true,
+        "sticky": true,
+        "fallback": "global",
+        "caseSensitive": false
+      },
+      "projectProfileRecall": true,
+      "commitTokenThreshold": 8000
+    }
+  }
+}
+```
+
+How capture works when `projectPeerRouting.enabled` is `true`:
+
+- **Per-peer OpenViking sub-sessions (deterministic server routing).** Messages are
+  grouped into user exchanges (from one user query to the next, including tool
+  calls/results and assistant steps). Each exchange's target peer is resolved and
+  its turns are captured via `runStage` into a dedicated child flow whose OpenViking
+  session id is `<baseSessionId>__ppr-<peer>` (`__ppr-global` for the global `""`
+  bucket). Each child flow has its own flow state file, lock, cursor, offline queue
+  and auto-commit threshold accounting. Splitting sessions matters because OpenViking
+  routes `events` by `ranges` of `role: "user"` messages but `entities`/`preferences`
+  by the extractor's `peer_id` argument (falling back to global `self` memory when
+  unset and `allow_self` is true). The plugin creates each peer sub-session at
+  `POST /sessions` time with `memory_policy: { self: { enabled: false }, peer: { enabled: true } }`,
+  so `allow_self` is false: project memories always resolve to the sole peer in that
+  session, never falling back to global memory or fanning out across projects via
+  broad `ranges`. The global `""` bucket session is created with
+  `{ self: { enabled: true }, peer: { enabled: false } }`, keeping unrouted messages
+  strictly in global memory. If a peer session cannot be confirmed (`POST` neither
+  `200` nor `409`), that bucket's capture is skipped with its cursor unmoved so a
+  later turn retries cleanly and never writes unguarded messages.
+- Priority for each exchange:
+  1. Last `tool_use` input path matching a configured `roots` entry (hard tool-path
+     evidence; paths mentioned only in `tool_result` text never switch projects);
+  2. Last `roots` path mentioned in user text when `matchTextPaths` is `true`;
+  3. When `sticky` is `true`, inherit the previous evidence peer so bare follow-ups
+     ("go with option B") do not fall back to the launch directory;
+  4. `fallback`: `"cwd"` matches `ctx.cwd` against `roots` (then global), `"global"`
+     uses the global `""` bucket, or an explicit `peerId` bucket.
+- Cursor partitioning and seeding: each child bucket keeps a global-prefix cursor
+  (`hashes` prefix of the canonical decoded message list plus `projectPeer`). Its
+  wrapped `decode` emits only turns of its own peer and advances `cursorAfter(k)`
+  past the global position of the `k`-th kept turn; interleaved turns of other peers
+  remain unpassed in their own independent cursors, so nothing is lost or duplicated.
+  A brand-new bucket seeds its initial cursor from the main (non-bucket) flow's
+  already-captured cursor (if any) so enabling routing mid-session does not re-capture
+  history. Messages are captured with `turn.peer` set to the bucket peer, while
+  capture `workspacePeer` and configured `peerId` are cleared in `captureFlowConfig`
+  so no extra default `peer_id` is stamped onto global-bucket messages. The prompt
+  flow (`"prompt"`) and session-start (`"open"`) flow config are unchanged.
+- Matching is case-insensitive unless `caseSensitive: true`, normalizes backslashes
+  (including JSON-escaped ones), requires path-boundary separation so a root never
+  matches a sibling folder with a glued-on suffix, and prefers the longest
+  (most specific) root on nested roots. When `projectPeerRouting` is absent or
+  `enabled` is `false`, `decode` and single-session capture are unchanged.
+- `projectProfileRecall` (default `false`, boolean in `plugin.magpie`) makes fresh
+  prompt recall also read the matching project's `peers/<peerId>/memories/profile.md`
+  and append it inside the existing recall block, bounded by the remaining prompt
+  hook budget. Failures or missing profiles degrade silently to normal recall.
+
+`projectPeerRouting` fields:
+- `enabled` (boolean, default `false`); `projects` (array of `{ peerId, roots, remote? }`,
+  each `roots` non-empty strings, bare drive roots like `"E:"` rejected); `matchTextPaths`
+  (default `true`); `sticky` (default `true`); `caseSensitive` (default `false`);
+  `fallback` (default `"global"`, accepts `"global"`, `"cwd"`, or a valid `peer_id`).
+
 The flow sets a server session policy: by default 100,000 pending tokens or
 1,800 seconds idle. Configure `commitTokenThreshold` / `commitIdleSeconds` to
 change these. **Idle commit requires server setting

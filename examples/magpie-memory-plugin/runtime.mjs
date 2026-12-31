@@ -6,6 +6,9 @@ import { recallDigest, withRecallLedger } from "./recall-ledger.mjs";
 import { bypassedSession, connectionScope, dataDirectory, flowConfig } from "./scope.mjs";
 import { captureContext, nativeOwner, nativeOwnerSignal, prepareCapture, flowPayload, finishMigration } from "./capture.mjs";
 import { describeConversation, isAuxiliaryRequest, memoryBlock, replayContext } from "./conversation.mjs";
+import { buildOvHeaders } from "./shared/ov-http.mjs";
+import { isValidPeerId, resolvePromptPeer } from "./project-peer.mjs";
+import { runProjectBucketCapture } from "./bucket-capture.mjs";
 
 export { loadConfig };
 export function injectContext(body, protocol, memory) {
@@ -40,6 +43,36 @@ function promptBudget(ctx, startedAt) {
 }
 const status = (error) => error.code === "unconfigured" ? "unbound" : ["unauthorized", "invalid"].includes(error.code) ? error.code : "unavailable";
 
+/**
+ * Capture-stage flow config. With projectPeerRouting enabled we clear the
+ * fallback workspace peer (`workspacePeer: false`, `peerId: undefined`) so the
+ * global fallback bucket never gets a default peer stamped onto its messages.
+ * The prompt/recall flow config is left untouched.
+ */
+export function captureFlowConfig(cfg, scope) {
+  const base = flowConfig(cfg, scope);
+  return cfg.projectPeerRouting?.enabled ? { ...base, workspacePeer: false, peerId: undefined } : base;
+}
+
+/** Read one peer's `profile.md` for project-aware recall; never throws. */
+export async function fetchProjectProfile(cfg, peerId, { signal, fetchImpl = globalThis.fetch } = {}) {
+  if (!isValidPeerId(peerId) || !cfg?.baseUrl) return "";
+  try {
+    const user = cfg.user || "default";
+    const uri = `viking://user/${encodeURIComponent(user)}/peers/${encodeURIComponent(peerId)}/memories/profile.md`;
+    const headers = { ...buildOvHeaders(cfg, {}), ...(cfg.authorization ? { Authorization: cfg.authorization } : {}) };
+    const url = `${String(cfg.baseUrl).replace(/\/+$/, "")}/api/v1/content/read?uri=${encodeURIComponent(uri)}`;
+    const res = await fetchImpl(url, { headers, signal });
+    if (!res?.ok) return "";
+    const data = await res.json();
+    const text = typeof data?.result === "string" ? data.result : data?.result?.content;
+    if (typeof text !== "string") return "";
+    return text.replace(/<!--\s*MEMORY_FIELDS\s*\{.*?\}\s*-->/gs, "").trim();
+  } catch {
+    return "";
+  }
+}
+
 async function recall(body, ctx, cfg, payload, conversation, startedAt) {
   if (cfg.recallPeerScope === "actor" && !resolveEffectivePeerId({ cfg, cwd: host.read("prompt", payload).cwd || "" }).peerId) {
     ctx.report?.("unbound", 0);
@@ -51,13 +84,27 @@ async function recall(body, ctx, cfg, payload, conversation, startedAt) {
   const result = conversation.fresh && budget >= 100
     ? await runStage({ ...host, budgets: { prompt: budget } }, "prompt", { ...payload, signal: ctx.signal }, { cfg }) : {};
   ctx.signal?.throwIfAborted();
+  let recallContext = result.context || "";
+  if (cfg.projectProfileRecall && conversation.fresh && budget >= 100) {
+    const remaining = promptBudget(ctx, startedAt) - 30;
+    if (remaining >= 100) {
+      const latestMessage = conversation.messages?.[conversation.latest];
+      const promptText = latestMessage ? JSON.stringify(latestMessage) : "";
+      const peerId = resolvePromptPeer(promptText, payload.cwd || "", cfg.projectPeerRouting);
+      const timeoutSignal = AbortSignal.timeout(remaining);
+      const profile = await fetchProjectProfile(cfg, peerId, {
+        signal: ctx.signal ? AbortSignal.any([ctx.signal, timeoutSignal]) : timeoutSignal,
+      });
+      if (profile) recallContext = recallContext ? `${recallContext}\n\n${profile}` : profile;
+    }
+  }
   const decide = (decisions) => {
     const { users, latest, fresh, anchors } = conversation;
     const required = fresh ? users.slice(0, -1) : users;
     if (required.some((index) => !Object.hasOwn(decisions, anchors[index]))) return { outcome: "unbound" };
     const anchor = anchors[latest];
     if (fresh && !Object.hasOwn(decisions, anchor)) {
-      const block = result.context ? memoryBlock(result.context) : "";
+      const block = recallContext ? memoryBlock(recallContext) : "";
       decisions[anchor] = { block, outcome: block ? "ready" : budget < 100 ? "unavailable" : "empty" };
     }
     const output = replayContext(body, ctx.protocol, conversation, decisions);
@@ -124,13 +171,17 @@ export async function recallRequest(body, original, env = process.env, resolvedC
           if (signal.aborted || !canCapture || await nativeOwner(cfg, ctx, body)) return;
           const current = resolvedConfig || await loadConfig(env, original.options || {});
           if (!current.enabled || !current.autoCapture || connectionScope(current, ctx) !== payload.scope) return;
-          const writeCfg = flowConfig(current, payload.scope);
+          const writeCfg = captureFlowConfig(current, payload.scope);
           const writer = { ...host, budgets: { open: current.captureTimeoutMs || current.timeoutMs, reply: current.captureTimeoutMs || current.timeoutMs } };
           await writeInScope(payload.scope, async (signal) => {
             const writePayload = { ...payload, signal };
             await runStage(writer, "open", writePayload, { cfg: writeCfg });
             if (signal.aborted || await nativeOwner(current, ctx, body)) return;
-            await runStage(writer, "reply", writePayload, { cfg: writeCfg });
+            if (current.projectPeerRouting?.enabled) {
+              await runProjectBucketCapture({ host: writer, stageEvent: "reply", payload: writePayload, cfg: writeCfg });
+            } else {
+              await runStage(writer, "reply", writePayload, { cfg: writeCfg });
+            }
             if (!signal.aborted) await finishMigration(writeCfg, payload.scope);
           });
         } catch (error) { if (!answered) original.report?.(status(error), 0); finish(); }
@@ -156,9 +207,14 @@ export async function captureResponse(reply, ctx, config) {
     if (!conversation) return;
     const scoped = flowConfig(cfg, capture.scope);
     await writeInScope(capture.scope, async (signal) => {
-      await runStage({ ...host, budgets: { reply: cfg.captureTimeoutMs || cfg.timeoutMs } }, "reply", {
-        ...flowPayload(capture.body, request, cfg, conversation), reply, signal,
-      }, { cfg: scoped });
+      const replyCfg = captureFlowConfig(cfg, capture.scope);
+      const replyHost = { ...host, budgets: { reply: cfg.captureTimeoutMs || cfg.timeoutMs } };
+      const replyPayload = { ...flowPayload(capture.body, request, cfg, conversation), reply, signal };
+      if (cfg.projectPeerRouting?.enabled) {
+        await runProjectBucketCapture({ host: replyHost, stageEvent: "reply", payload: replyPayload, cfg: replyCfg });
+      } else {
+        await runStage(replyHost, "reply", replyPayload, { cfg: replyCfg });
+      }
       if (!signal.aborted) await finishMigration(scoped, capture.scope);
     });
   });

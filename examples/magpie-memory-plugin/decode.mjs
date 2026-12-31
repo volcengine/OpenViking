@@ -2,6 +2,7 @@ import { captureMessages, completedReply } from "./capture-messages.mjs";
 import { conversationExchanges, describeConversation } from "./conversation.mjs";
 import { recallAnchors } from "./recall-ledger.mjs";
 import { shapeCapturePayload } from "./shared/capture-utils.mjs";
+import { computeTurnPeerPlan } from "./project-peer.mjs";
 
 // Migration fingerprints reproduce v0.2's delivered hashes, including its
 // configured peer. New turns stay protocol payloads; only the flow shapes them.
@@ -50,9 +51,25 @@ export function decode({ payload, cursor = {}, cfg = {} }) {
   for (const message of messages) for (const part of Array.isArray(message.content) ? message.content : []) {
     if (part.type === "tool_use") toolNames[part.id] = part.name;
   }
+  const newMessages = messages.slice(offset);
+  const peerPlan = computeTurnPeerPlan(newMessages, {
+    cwd: typeof payload.cwd === "string" ? payload.cwd : "",
+    initialSticky: typeof cursor?.projectPeer === "string" ? cursor.projectPeer : "",
+    routing: cfg.projectPeerRouting,
+  });
   return {
-    turns: messages.slice(offset).map((message, i) => ({ role: message.role, content: "", payload: message, turnId: `magpie:${hashes[offset + i]}` })),
+    turns: newMessages.map((message, i) => ({
+      role: message.role, content: "", payload: message, turnId: `magpie:${hashes[offset + i]}`,
+      // `flow/capture.mjs` turnMessages maps `turn.peer` to message `peer_id`, which
+      // addAgentMessages keeps instead of stamping the default workspace peer.
+      ...(peerPlan.enabled && peerPlan.turnPeers[i] ? { peer: peerPlan.turnPeers[i] } : {}),
+    })),
     toolNames,
-    cursorAfter: (count) => ({ hashes: hashes.slice(0, offset + count) }),
+    cursorAfter: (count) => ({
+      hashes: hashes.slice(0, offset + count),
+      // Persist stickiness in the flow cursor only when routing is enabled so
+      // default cursors stay byte-for-byte compatible with earlier versions.
+      ...(peerPlan.enabled ? { projectPeer: peerPlan.stickyAfter(count) } : {}),
+    }),
   };
 }

@@ -123,6 +123,76 @@ Git 子进程。默认 `recallPeerScope: "all"` 搜索用户共享和 peer 上�
 到不限定范围的搜索。工具回调拿不到客户端 cwd，只使用配置 peer，因此工具写入
 与采集可能使用不同 peer。
 
+### 按项目分流采集 peer（可选）
+
+默认采集会把整个会话归到由 `ctx.cwd` 推导的同一个工作区 peer。当一个聊天会话里轮流讨论
+或操作多个项目目录时，可在 `ovcli.conf` 的 `plugin.magpie` 中开启**按对话回合分流 peer**
+（只从客户端文件读取，不读宿主 Options 或环境变量）：
+
+```json
+{
+  "plugin": {
+    "magpie": {
+      "projectPeerRouting": {
+        "enabled": true,
+        "projects": [
+          { "peerId": "team-backend", "roots": ["E:/work/backend"] },
+          { "peerId": "team-web", "roots": ["E:/work/web", "D:/worktrees/web"] }
+        ],
+        "matchTextPaths": true,
+        "sticky": true,
+        "fallback": "global",
+        "caseSensitive": false
+      },
+      "projectProfileRecall": true,
+      "commitTokenThreshold": 8000
+    }
+  }
+}
+```
+
+开启 `projectPeerRouting.enabled: true` 后采集行为：
+
+- **按 peer 拆独立 OV 子会话（服务端确定性归属）**：消息按用户回合分组（从一个用户提问
+  到下一个用户提问之间，含工具调用/结果和助手步骤），每个回合判定目标 peer 后，把属于
+  同一 peer 的回合交给 flow 原生 `runStage` 采集到独立子流，对应 OV session id 为
+  `<主会话id>__ppr-<peer>`（全局桶为 `__ppr-global`）。每个子流有独立的 flow 状态文件、锁、
+  游标、离线队列和 token 提交阈值计数。
+  之所以拆会话而不只是打消息 `peer_id`：服务端 `events` 按 LLM 填的 `ranges` 内 `user` 消息
+  `peer_id` 归属，而 `entities`/`preferences` 没有 `ranges`，靠 LLM 填工具参数 `peer_id`，
+  不填且 `allow_self` 为真时就会兜底写进全局记忆；跨项目混在一个会话里还可能因 `ranges` 跨
+  项目而多份复制或判歧义丢弃。本插件在创建项目子会话（`POST /sessions`）时写入
+  `memory_policy: { self: { enabled: false }, peer: { enabled: true } }`（`allow_self=false`），
+  服务端兜底逻辑因此把该会话所有记忆确定性落到唯一 peer；全局桶子会话创建时写入
+  `{ self: { enabled: true }, peer: { enabled: false } }`，保证只写全局、不写 peer。
+  若建会话未确认成功（既非 200 也非 409），该桶本轮跳过且不推进游标，下一轮干净重试，
+  绝不会让 flow 裸建一个没有保护策略的会话去写消息。
+- 每个回合的判定优先级：
+  1. 最后一个命中 `roots` 的 `tool_use` 输入路径（硬路径证据；仅出现在 `tool_result`
+     文本里的路径不会导致切换项目）；
+  2. `matchTextPaths` 为 true 时，用户文本里最后提到的 `roots` 路径；
+  3. `sticky` 为 true 时继承上一段证据项目 peer，使纯口头追问（如「就用方案二」）不跳回启动目录；
+  4. `fallback` 兜底：`"cwd"` 按 `ctx.cwd` 匹配 `roots`（匹配不到进全局桶），`"global"` 进全局
+     `""` 桶，也可填一个明确的合法 `peerId` 桶。
+- 游标分桶与播种：每个子桶游标保存全局规范消息列表的 `hashes` 前缀加 `projectPeer`。
+  包装后的 `decode` 只输出本桶的 turn，`cursorAfter(k)` 推进到第 `k` 个本桶 turn 的全局位置；
+  中间夹着的其他桶 turn 只在本桶游标里被越过，在它们各自桶的游标里仍待处理，做到不丢不重。
+  新桶首次建立时以主流程已投递游标播种，开启路由前已采集过的历史不会重发。消息带
+  `turn.peer` 供 `turnMessages` 写入 `peer_id`，捕获配置同时清空 `workspacePeer` 和 `peerId`
+  兜底，避免全局桶消息被额外盖上默认 `peer_id`。召回 `"prompt"` 与 `"open"` 流程配置不变。
+- 路径匹配默认大小写不敏感（`caseSensitive: true` 可切敏感），统一反斜杠（含 JSON 转义双反斜杠），
+  校验路径边界（根目录不会被同名加后缀的兄弟目录误配），嵌套目录取最长（最具体）root。
+  未配置或 `enabled: false` 时 `decode` 与单会话采集行为与原版完全一致。
+
+`projectProfileRecall`（默认 `false`，写在 `plugin.magpie` 下）：开启后新鲜用户轮次的召回
+会额外读取匹配项目的 `peers/<peerId>/memories/profile.md` 并拼进现有召回块（受剩余 prompt
+钩子预算约束）；文件不存在或读取失败时静默退回原召回，不影响模型请求。
+
+`projectPeerRouting` 字段：`enabled`（布尔，默认 false）；`projects`（数组，每项
+`{ peerId, roots, remote? }`，`roots` 非空且不允许 `"E:"` 这类裸盘符根目录）；`matchTextPaths`
+（默认 true）；`sticky`（默认 true）；`caseSensitive`（默认 false）；`fallback`（默认
+`"global"`，可选 `"global"`、`"cwd"` 或合法 `peerId`）。
+
 flow 向服务端设置会话策略：默认待处理 100,000 token，或空闲 1,800 秒。
 可用 `commitTokenThreshold` / `commitIdleSeconds` 调整。**空闲提交要求服务端开启
 `memory.session_auto_commit.enabled: true`，默认是关闭的。** 未开启时短对话需等待
