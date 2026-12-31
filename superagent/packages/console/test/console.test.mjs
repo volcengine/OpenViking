@@ -467,8 +467,8 @@ test('console reads an instance\'s status, conversation, tasks, settings, channe
     // A pinned executable takes precedence over the bundled Pi, even when missing.
     const deployment = JSON.parse(fs.readFileSync(manifest, 'utf8'));
     deployment.env.PI_BIN = path.join(dataDir, 'missing-pi');
-    deployment.env.OV_SUPERAGENT_WORKER_SLOTS = '16';
-    deployment.env.OV_SUPERAGENT_WORKER_RESERVED_SLOTS = '0';
+    deployment.env.OV_SUPERAGENT_WORKER_SLOTS = ' 16 ';
+    deployment.env.OV_SUPERAGENT_WORKER_RESERVED_SLOTS = ' 0 ';
     fs.writeFileSync(manifest, JSON.stringify(deployment));
     const { body: runtime } = await get('/api/instances/alpha/runtime');
     assert.equal(runtime.runtimes.find(entry => entry.id === 'pi').available, false);

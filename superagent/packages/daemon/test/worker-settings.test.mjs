@@ -75,6 +75,12 @@ describe('console Worker defaults', () => {
     assert.deepEqual(settings.limits(partial.body.base), { slots: 4, reservedSlots: 0 });
     const cleared = await save(partial.body.revision, null, null);
     assert.deepEqual(settings.limits(cleared.body.base), { slots: 4, reservedSlots: 1 });
+
+    // Unlike environment defaults, stored counts must be plain decimal strings.
+    store.setSetting('worker_slots', ' 16 ');
+    store.setSetting('worker_reserved_slots', ' 0 ');
+    assert.deepEqual(settings.slotOverrides(), { slots: null, reservedSlots: null });
+    assert.deepEqual(settings.limits(cleared.body.base), { slots: 4, reservedSlots: 1 });
   });
 
   it('rejects incompatible explicit and inherited efforts before writing any defaults', async () => {

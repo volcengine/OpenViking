@@ -36,9 +36,11 @@ export function listInstances(env = process.env, manifest = null) {
   if (!manifest && !fs.existsSync(resolveDeploymentManifestPath(env))) return [];
   const deployment = manifest ? parseDeploymentManifest(manifest) : loadDeploymentManifest(env);
   const runtimeConfig = runtimeOverrides(env, deployment.env);
+  // Match the daemon's intEnv only for defaults. SQLite overrides stay strict.
+  const slotDefault = key => Number.parseInt(env[key] ?? deployment.env[key], 10);
   const workerDefaults = workerSlotValues(
-    env.OV_SUPERAGENT_WORKER_SLOTS ?? deployment.env.OV_SUPERAGENT_WORKER_SLOTS,
-    env.OV_SUPERAGENT_WORKER_RESERVED_SLOTS ?? deployment.env.OV_SUPERAGENT_WORKER_RESERVED_SLOTS,
+    slotDefault('OV_SUPERAGENT_WORKER_SLOTS'),
+    slotDefault('OV_SUPERAGENT_WORKER_RESERVED_SLOTS'),
     { slots: 3, reservedSlots: 1 },
   );
   return deployment.agents.map((agent) => ({
