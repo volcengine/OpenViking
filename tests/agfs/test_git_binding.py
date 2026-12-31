@@ -4,6 +4,7 @@ These tests exercise the binding through ragfs_python.RAGFSBindingClient
 directly so they don't require the higher-level VikingFS layer.
 """
 
+import asyncio
 import shutil
 import tempfile
 from pathlib import Path
@@ -80,8 +81,12 @@ def client(git_workspace, ragfs_client_type):
 def _write(client, account: str, rel_path: str, body: bytes) -> str:
     """Write `body` to /local/<account>/<rel_path> via the binding."""
     path = f"/local/{account}/{rel_path}"
-    client.ensure_parent_dirs(path)
-    client.write(path, body)
+
+    async def write_file() -> None:
+        await client.ensure_parent_dirs_async(path)
+        await client.write_async(path, body)
+
+    asyncio.run(write_file())
     return path
 
 
@@ -143,7 +148,10 @@ def test_snapshot_show_preview_and_restore_roundtrip(client):
     assert (blob["bytes"], blob["size"]) == (b"v1-content", len(b"v1-content"))
 
     _write(client, account, "resources/proj/a.md", b"v2-content")
-    client.rm(f"/local/{account}/resources/proj/b.md")
+    async def remove_retained_file() -> None:
+        await client.rm_async(f"/local/{account}/resources/proj/b.md")
+
+    asyncio.run(remove_retained_file())
     _write(client, account, "resources/proj/c.md", b"added in v2")
     _write(client, account, "resources/other/a.md", b"outside project")
     v2 = client.git_commit(
@@ -375,7 +383,10 @@ def test_restore_does_not_apply_current_ovgitignore(client):
     )
 
     _write(client, account, ".ovgitignore", b"*.log\n")
-    client.write(f"/local/{account}/resources/proj/a.log", b"v2")
+    async def write_ignored_update() -> None:
+        await client.write_async(f"/local/{account}/resources/proj/a.log", b"v2")
+
+    asyncio.run(write_ignored_update())
     v2 = client.git_commit(
         account=account,
         branch="main",
