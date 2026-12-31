@@ -46,8 +46,8 @@ _MARKDOWN_URI_SAFE_ASCII = frozenset(
 _MAX_SOURCE_URI_CHARS = 4096
 _MAX_LABEL_CHARS = 128
 _T = TypeVar("_T")
-_VIKING_URI_BODY_DELIMITERS = frozenset(" \t\r\n)]}>,'\"`")
-_VIKING_URI_TRAILING_PUNCTUATION = frozenset(".,;:!?")
+_VIKING_URI_BODY_DELIMITERS = frozenset(" \t\r\n)]}>,'\"`，。；：！？、）】》")
+_VIKING_URI_TRAILING_PUNCTUATION = frozenset(".,;:!?，。；：！？、）】》")
 
 
 class AbstractOverviewFormatError(ValueError):
@@ -341,7 +341,7 @@ def rewrite_viking_uri_references(text: str, source_uri: str, target_uri: str) -
     seen: set[str] = set()
     # Generated summaries contain Markdown links and occasional URI prose.  A
     # boundary is required so moving ``.../foo`` never rewrites ``.../foobar``.
-    suffix_boundary = r"(?=$|[/#\s)\]}>,'\"`.,;:!?])"
+    suffix_boundary = r"(?=$|[/#\s)\]}>,'\"`.,;:!?，。；：！？、）】》])"
     for old, new in variants:
         if old in seen:
             continue

@@ -5,7 +5,10 @@ import pytest
 
 from openviking.server.identity import RequestContext, Role
 from openviking.storage import vector_migration
-from openviking.storage.abstract_overview import parse_abstract_overview
+from openviking.storage.abstract_overview import (
+    parse_abstract_overview,
+    rewrite_viking_uri_references,
+)
 from openviking_cli.session.user_id import UserIdentifier
 
 
@@ -136,3 +139,12 @@ directory: viking://resources/业务域/
     content_doc = parse_abstract_overview(result["content"])
     assert content_doc.metadata["directory"] == "viking://resources/归档域/"
     assert content_doc.body.strip() == "[chapter](viking://resources/归档域/章节.md)"
+
+
+@pytest.mark.parametrize("punct", ["。", "，", "；", "：", "？", "！", "、", "）", "】", "》"])
+def test_rewrite_uri_references_treats_cjk_punctuation_as_boundary(punct):
+    text = f"见 viking://resources/foo{punct}详情"
+    result = rewrite_viking_uri_references(
+        text, "viking://resources/foo", "viking://resources/bar"
+    )
+    assert result == f"见 viking://resources/bar{punct}详情"
