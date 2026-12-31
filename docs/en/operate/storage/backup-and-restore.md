@@ -10,8 +10,8 @@ Standard production runbook for backing up one OpenViking account with OVPack v3
 
 ## 1. Prepare and Drain Queues
 
-- Use the source account's **`ADMIN` key** (`ROOT` cannot call tenant pack APIs in `api_key` mode; keep the same identity for download). Back up account registries, `ov.conf`, and encryption root keys separately (OVPack holds plaintext business data only).
-- Pause all writers across **every instance** (watches, scheduled reindex, session commits, SDK/CLI writes) while **keeping workers running** to drain in-flight tasks:
+- Use the single-user source account's **`ADMIN` key** (`ROOT` cannot call tenant pack APIs in `api_key` mode; keep the same identity for download). Back up account/API-key registrations, `ov.conf`, and encryption root keys separately. Ordinary OVPack includes MCP registries, tool files, persisted Privacy credentials, and complete mount records; the archive is plaintext.
+- Pause all writers across **every instance** (watches, scheduled reindex, session commits, SDK/CLI writes, MCP registrations and mounts, and Privacy updates) while **keeping workers running** to drain in-flight tasks:
 
 ```bash
 ov system wait
@@ -60,7 +60,7 @@ curl -fsS "$OV_BASE_URL/api/v1/tasks/$OV_PACK_TASK_ID" \
 
 ## 5. Run Isolated Restore Drill
 
-Prepare an isolated target account/instance with a matching embedding config, confirm only initial empty scope directories exist, and restore asynchronously with `--vector-mode require` (fails fast instead of silently recomputing):
+Prepare an isolated single-user target account/instance with the same admin `user_id` as the source and a matching embedding config. Restore does not create accounts or reissue original API keys. Confirm only initial empty scope directories exist and restore asynchronously with `--vector-mode require`:
 
 ```bash
 OPENVIKING_CLI_CONFIG_FILE=./restore.ovcli.conf \
@@ -71,8 +71,10 @@ OPENVIKING_CLI_CONFIG_FILE=./restore.ovcli.conf ov task status '<restore-task-id
 ```
 
 After `status=completed`:
-1. Re-register target users with the original `user_id` values (restore does not recreate accounts or API keys).
-2. Spot-check file content, tags, retrieval results, and run `ov system consistency` under each user's new key (`ok=true`).
+1. Spot-check file content, tags, retrieval results, and run `ov system consistency` under the target user's new key (`ok=true`).
+2. Check registrations and mount states with `ov mcps list` and `ov mcps mounts`, then execute an available node. Restore itself does not call remote MCP servers; source orphaned records and `REVIEW` states are preserved.
+
+Registry files and mount JSONL are stored only in the first part and count against its size budget. Legacy ordinary backups without `backup_files` do not restore or clear this metadata; create a new backup for complete recovery. Restore applies files, registries, and mount records in order without a global transaction. Empty JSONL also clears old target records.
 
 ## Troubleshooting
 
@@ -82,7 +84,7 @@ After `status=completed`:
 | Source modified during archive | Discard archive, re-quiesce, and restart from step 1 |
 | Download returns `412` / `404` | `412`: task still running; `404`: check caller identity or 24 h retention expiry |
 | SHA-256 mismatch | Re-download part within retention window; discard corrupt file |
-| Isolated restore fails or times out | Keep target offline, confirm server stopped, reset target and retry |
+| Isolated restore fails or times out | Keep target writes paused, confirm the original task stopped, and retry the same archive with `--on-conflict overwrite` |
 
 ## Related Documentation
 

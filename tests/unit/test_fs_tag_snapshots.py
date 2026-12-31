@@ -47,9 +47,7 @@ async def test_snapshot_uses_content_lease(snapshot_service):
 
     assert result == b"written"
     write.assert_awaited_once()
-    vfs.commit.assert_awaited_once_with(
-        message="content write", paths=[uri], ctx=ctx, lease_ref=lease
-    )
+    vfs.commit.assert_awaited_once_with(message="content write", paths=[uri], ctx=ctx)
 
 
 async def test_snapshot_failure_is_returned_after_write(snapshot_service):
@@ -117,7 +115,9 @@ async def test_file_restore_rechecks_commit_under_content_lock(
         result = await service.restore_file_version(uri, "f" * 40, "a" * 40, ctx)
         assert result == {"uri": uri, "snapshot_id": "b" * 40, "result": "created"}
         write.assert_awaited_once()
-        assert vfs.commit.await_args.kwargs["lease_ref"] == {"owner": "restore"}
+        vfs.commit.assert_awaited_once_with(
+            message=f"restore {uri} to {'f' * 40}", paths=[uri], ctx=ctx
+        )
     service._directory_has_compile_tag.assert_not_awaited()
 
 

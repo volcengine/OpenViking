@@ -86,3 +86,70 @@ test('a broken response body fails the binary download', async () => {
     (error) => isOvClientError(error) && error.code === 'NETWORK_ERROR',
   );
 });
+
+test('bounded blob reads check bytes after decoding, including unknown length and split chunks', async () => {
+  const read = (maxBlobBytes, headers = {}) =>
+    createOvClient({
+      baseUrl: 'https://ov.test',
+      fetch: async () =>
+        new Response(
+          new ReadableStream({
+            start(c) {
+              c.enqueue(Uint8Array.of(255, 1, 2).subarray(1));
+              c.enqueue(Uint8Array.of(3));
+              c.close();
+            },
+          }),
+          { headers },
+        ),
+    }).request({
+      method: 'GET',
+      path: OV_PATHS.contentDownload,
+      responseType: 'blob',
+      maxBlobBytes,
+    });
+  const ok = await read(3, { 'content-type': 'model/step' });
+  assert.equal(ok.type, 'model/step');
+  assert.deepEqual([...new Uint8Array(await ok.arrayBuffer())], [1, 2, 3]);
+  await assert.rejects(read(2), { code: 'BLOB_TOO_LARGE' });
+  await assert.rejects(read(0, { 'content-length': '0' }), {
+    code: 'BLOB_TOO_LARGE',
+  });
+});
+
+test('aborting a pending capped reader releases the underlying stream', async () => {
+  let ready;
+  const reading = new Promise((resolve) => {
+    ready = resolve;
+  });
+  let cancelled = false;
+  const controller = new AbortController();
+  const client = createOvClient({
+    baseUrl: 'https://ov.test',
+    fetch: async () =>
+      new Response(
+        new ReadableStream(
+          {
+            pull() {
+              ready();
+            },
+            cancel() {
+              cancelled = true;
+            },
+          },
+          { highWaterMark: 0 },
+        ),
+      ),
+  });
+  const pending = client.request({
+    method: 'GET',
+    path: OV_PATHS.contentDownload,
+    responseType: 'blob',
+    maxBlobBytes: 8,
+    options: { signal: controller.signal },
+  });
+  await reading;
+  controller.abort();
+  await assert.rejects(pending, { name: 'AbortError' });
+  assert.equal(cancelled, true);
+});

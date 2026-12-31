@@ -1040,32 +1040,23 @@ class TestGatewayWizard:
             assert _wizard_gateway({"host": "127.0.0.1"}) == {"enabled": True}
         assert prompt.call_count == 1
 
-    def test_remote_restricted_generates_key_and_preserves_it_on_update(self):
+    @pytest.mark.parametrize("server", [{"root_api_key": "root-secret"}, {"auth_mode": "api_key"}])
+    def test_api_key_server_generates_key_and_preserves_it_on_update(self, server):
         from openviking_cli.setup_wizard import _wizard_gateway
 
-        server = {"root_api_key": "root-secret"}
         with (
-            patch("openviking_cli.setup_wizard._prompt_confirm", side_effect=[True, False]),
+            patch("openviking_cli.setup_wizard._prompt_confirm", side_effect=[True]),
             patch("builtins.print"),
         ):
             gateway = _wizard_gateway(server)
         assert gateway["management_key"].startswith("ovgm_")
         assert len(gateway["management_key"]) >= 32
         with (
-            patch("openviking_cli.setup_wizard._prompt_confirm", side_effect=[True, False]),
+            patch("openviking_cli.setup_wizard._prompt_confirm", side_effect=[True]),
             patch("builtins.print") as output,
         ):
             assert _wizard_gateway(server, gateway) == gateway
         assert gateway["management_key"] not in str(output.call_args_list)
-
-    def test_open_configuration_removes_management_key(self):
-        from openviking_cli.setup_wizard import _wizard_gateway
-
-        with patch("openviking_cli.setup_wizard._prompt_confirm", side_effect=[True, True]):
-            assert _wizard_gateway(
-                {"auth_mode": "api_key"},
-                {"enabled": True, "management_key": "old-secret", "storage_path": "/gateway"},
-            ) == {"enabled": True, "storage_path": "/gateway"}
 
     def test_gateway_update_preserves_other_sections_and_redacts_summary(self, tmp_path):
         config_path = tmp_path / "ov.conf"
@@ -1133,7 +1124,7 @@ class TestGatewayWizard:
             assert _update_existing_config(config_path, "server") == 0
         assert json.loads(config_path.read_text())["gateway"] == {"enabled": True}
 
-    def test_server_switch_to_remote_asks_who_may_configure(self, tmp_path):
+    def test_server_switch_to_remote_generates_management_key(self, tmp_path):
         config_path = tmp_path / "ov.conf"
         original = _existing_config()
         original["gateway"] = {"enabled": True}
@@ -1143,7 +1134,7 @@ class TestGatewayWizard:
                 "openviking_cli.setup_wizard._wizard_server",
                 return_value={"host": "0.0.0.0", "port": 1933, "root_api_key": "rk"},
             ),
-            patch("openviking_cli.setup_wizard._prompt_confirm", side_effect=[False, True]),
+            patch("openviking_cli.setup_wizard._prompt_confirm", side_effect=[True]),
             patch("openviking_cli.setup_wizard._post_save_actions"),
             patch("builtins.print"),
         ):
@@ -1166,10 +1157,7 @@ class TestGatewayWizard:
                 "openviking_cli.setup_wizard._wizard_server",
                 return_value={"host": "0.0.0.0", "port": 1933, "root_api_key": "root-secret"},
             ),
-            patch(
-                "openviking_cli.setup_wizard._prompt_confirm",
-                side_effect=lambda prompt, default=True: "Allow users" not in prompt,
-            ),
+            patch("openviking_cli.setup_wizard._prompt_confirm", return_value=True),
             patch("openviking_cli.setup_wizard._write_config", return_value=True) as mock_write,
             patch("openviking_cli.setup_wizard._post_save_actions", return_value=None),
             patch("builtins.print") as mock_print,
@@ -1187,6 +1175,29 @@ class TestGatewayWizard:
         assert "root-secret" not in output
         assert written["storage"]["meta_store"]["params"]["encryption_key"] not in output
         assert "Context API:   enabled on server port · management key required" in output
+
+    def test_start_over_keeps_management_key(self, tmp_path):
+        config_path = tmp_path / "ov.conf"
+        server = {"host": "0.0.0.0", "port": 1933, "root_api_key": "root-secret"}
+        gateway = {"enabled": True, "management_key": "$MANAGEMENT_KEY"}
+        config_path.write_text(
+            json.dumps({**_existing_config(), "server": server, "gateway": gateway})
+        )
+        with (
+            patch.dict(os.environ, {"OPENVIKING_CONFIG_FILE": str(config_path)}, clear=False),
+            patch("openviking_cli.setup_wizard._prompt_choice", side_effect=[1, 2]),
+            patch(
+                "openviking_cli.setup_wizard._wizard_ollama",
+                return_value=(_existing_config(), True),
+            ),
+            patch("openviking_cli.setup_wizard._wizard_query_planner"),
+            patch("openviking_cli.setup_wizard._wizard_server", return_value=server),
+            patch("openviking_cli.setup_wizard._prompt_confirm", return_value=True),
+            patch("openviking_cli.setup_wizard._post_save_actions"),
+            patch("builtins.print"),
+        ):
+            assert run_init() == 0
+        assert json.loads(config_path.read_text())["gateway"] == gateway
 
 
 class TestCurrentConfigSeeding:

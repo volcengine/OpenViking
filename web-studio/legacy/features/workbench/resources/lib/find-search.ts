@@ -118,9 +118,11 @@ export function normalizeGlobPattern(pattern: string): string {
   return trimmed.includes('/') ? trimmed : `**/${trimmed}`
 }
 
+export type ResourceSearchEntry = VikingFsEntry & { score?: number }
+
 export function retrievalItemsToEntries(
   result: GroupedFindResult | undefined,
-): Array<VikingFsEntry> {
+): ResourceSearchEntry[] {
   if (!result) return []
   const items = [...result.resources, ...result.memories, ...result.skills]
   return items.map((item) => ({
@@ -130,11 +132,11 @@ export function retrievalItemsToEntries(
       (item.line === undefined ? '' : `:${item.line}`),
     isDir: item.uri.endsWith('/'),
     abstract: item.abstract,
-    // ponytail: reuse the `size` slot to surface the semantic score.
-    size:
+    size: '',
+    score:
       item.result_kind === 'grep' || item.result_kind === 'glob'
-        ? ''
-        : item.score.toFixed(2),
+        ? undefined
+        : item.score,
     sizeBytes: null,
     modTime: '',
     modTimestamp: null,

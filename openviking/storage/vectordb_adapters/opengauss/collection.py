@@ -137,6 +137,8 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
       - Index metadata persisted in ``_ov_index_{collection_name}`` table
     """
 
+    _json_fields: frozenset[str] | set[str] = frozenset()
+
     def __init__(
         self,
         conn,
@@ -180,6 +182,11 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
             for field in meta.get("Fields", [])
             if (field.get("FieldType") or field.get("field_type") or field.get("type"))
             == "date_time"
+        }
+        self._json_fields = {
+            field.get("FieldName") or field.get("field_name") or field.get("name", "")
+            for field in meta.get("Fields", [])
+            if (field.get("FieldType") or field.get("field_type") or field.get("type")) == "json"
         }
         # Verified physical indexes and requested indexes waiting for data.
         self._indexes: Dict[str, Dict[str, Any]] = {}
@@ -460,7 +467,7 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
                 continue
             if column == "vector":
                 record[column] = _coerce_vector(value)
-            elif column == "sparse_vector":
+            elif column == "sparse_vector" or column in self._json_fields:
                 record[column] = _coerce_sparse_vector(value)
             else:
                 record[column] = value
@@ -507,6 +514,11 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
             for field in fields
             if (field.get("FieldType") or field.get("field_type") or field.get("type"))
             == "date_time"
+        }
+        self._json_fields = {
+            field.get("FieldName") or field.get("field_name") or field.get("name", "")
+            for field in fields
+            if (field.get("FieldType") or field.get("field_type") or field.get("type")) == "json"
         }
         self._sparse_maintenance_checks = (
             "sparse_vector" in self._field_names and not self._distributed
@@ -1612,9 +1624,15 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
                     from .retrieval import _validate_sparse_vector
 
                     field_value = _validate_sparse_vector(field_value)
+                if field_name in self._json_fields and field_value is not None:
+                    if not isinstance(field_value, dict):
+                        raise ValueError(
+                            f"json field '{field_name}' must be a dict, got {type(field_value).__name__}"
+                        )
                 if column_type == "jsonb":
                     placeholders.append("%s::jsonb")
-                    field_value = json.dumps(field_value, ensure_ascii=False)
+                    if field_value is not None:
+                        field_value = json.dumps(field_value, ensure_ascii=False, allow_nan=False)
                 else:
                     placeholders.append("%s")
                 values.append(field_value)

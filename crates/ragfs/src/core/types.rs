@@ -659,7 +659,7 @@ fn default_cache_instance() -> String {
 pub struct BackendItemConfig {
     /// Logical name, globally unique
     pub name: String,
-    /// Plugin type (local/s3/memfs/kvfs/...)
+    /// Plugin type (localfs/s3fs/...)
     pub backend: String,
     /// Plugin-specific params (nested JSON)
     #[serde(default)]
@@ -747,7 +747,7 @@ mod tests {
             "backups".to_string(),
             ConfigValue::Json(serde_json::json!({
                 "service_name": "mw-prod",
-                "items": [{"name": "backup1", "backend": "memory"}]
+                "items": [{"name": "backup1", "backend": "local"}]
             })),
         );
         valid_params.insert(

@@ -15,7 +15,9 @@ import { createService } from '../src/console/service.mjs';
 import { createSetupSessions } from '../src/console/setup.mjs';
 import { WebPrompter } from '../../cli/src/web-prompter.mjs';
 import { DEFAULT_PROMPT_DIR, LEGACY_OV_SOUL_URI, OV_SOUL_URI } from '../../daemon/src/conversation-policy.mjs';
-import { createConsoleRouter, CONSOLE_ROUTER_PATH } from '../../daemon/src/console-router.mjs';
+import { Governance } from '../../daemon/src/governance.mjs';
+import { ListenFile } from '../../daemon/src/listen-config.mjs';
+import { createConsoleRouter, CONSOLE_GOVERNANCE_PATH, CONSOLE_ROUTER_PATH } from '../../daemon/src/console-router.mjs';
 import { startHttpApi } from '../../daemon/src/http-api.mjs';
 
 const NOW = Date.now();
@@ -267,6 +269,32 @@ test('mailbox health and recent mail use connector instance IDs without creating
   })) });
 });
 
+test('offline secondary channels expose only account display fields, even when a profile is missing', async () => {
+  await withConsole(async ({ get, manifest, dataDir }) => {
+    const config = JSON.parse(fs.readFileSync(manifest, 'utf8'));
+    config.agents[0].connectors = ['lark', 'telegram', 'slack', 'onebot', 'qq', 'dingtalk', 'weixin'];
+    config.agents[0].channelNames = { weixin: 'Personal' };
+    fs.writeFileSync(manifest, JSON.stringify(config));
+    for (const [id, fields, values] of [
+      ['telegram', 'bot_id', "'100'"], ['slack', 'bot_user_id', "'U200'"],
+      ['qq', 'app_id', "'300'"], ['onebot', 'self_id, self_name', "'400', 'Alice'"],
+    ]) {
+      fs.mkdirSync(path.join(dataDir, id));
+      const db = new DatabaseSync(path.join(dataDir, id, 'state.sqlite3'));
+      try {
+        db.exec(`CREATE TABLE account(singleton, token, ${fields});
+          INSERT INTO account VALUES(1, 'private-test-value', ${values})`);
+      } finally { db.close(); }
+    }
+    fs.writeFileSync(path.join(dataDir, 'dingtalk.json'), JSON.stringify({ robotCode: '500', clientSecret: 'private-test-value' }));
+    const { body } = await get('/api/instances/alpha/channels');
+    assert.deepEqual(body.connectors.slice(1).map((item) => item.account), ['100', 'U200', '400', '300', '500', null]);
+    assert.equal(body.connectors.find((item) => item.id === 'onebot').nickname, 'Alice');
+    assert.equal(body.connectors.at(-1).channelName, 'Personal');
+    assert.doesNotMatch(JSON.stringify(body), /private-test-value/);
+  }, { fetchImpl: async () => { throw new Error('offline'); } });
+});
+
 test('Weixin only uses an explicit nickname for display', async () => {
   for (const nickname of [undefined, '   ', '  Example  ']) {
     await withConsole(async ({ get, manifest }) => {
@@ -379,7 +407,7 @@ test('conversation shows held group messages as context only', async () => {
 });
 
 test('console reads an instance\'s status, conversation, tasks, settings, channels and timers from its database', async () => {
-  await withConsole(async ({ get, dataDir, before }) => {
+  await withConsole(async ({ get, dataDir, before, manifest }) => {
     const { body: list } = await get('/api/instances');
     assert.deepEqual(list.instances.map((item) => item.id), ['alpha']);
     assert.equal(list.instances[0].dataDir, undefined, 'paths stay on the server');
@@ -432,7 +460,12 @@ test('console reads an instance\'s status, conversation, tasks, settings, channe
     const { body: session } = await get('/api/instances/alpha/tasks/t1/session');
     assert.equal(session.state, 'none');
 
+    // A pinned executable takes precedence over the bundled Pi, even when missing.
+    const deployment = JSON.parse(fs.readFileSync(manifest, 'utf8'));
+    deployment.env.PI_BIN = path.join(dataDir, 'missing-pi');
+    fs.writeFileSync(manifest, JSON.stringify(deployment));
     const { body: runtime } = await get('/api/instances/alpha/runtime');
+    assert.equal(runtime.runtimes.find(entry => entry.id === 'pi').available, false);
     assert.equal(runtime.router.runtime, 'codex');
     assert.equal(runtime.basics.workspace, path.join('~', 'ws'));
     assert.deepEqual(runtime.basics.soul, { kind: 'default', uri: null });
@@ -1381,6 +1414,67 @@ test('the soul card and preview use the same legacy sources as the runtime', asy
     assert.match(localPreview.text, /AI counterpart/);
     assert.deepEqual(reads, []);
   }, { fetchImpl });
+});
+
+test('authenticated console saves a persona in the live daemon and rejects stale revisions', async () => {
+  const apiKey = 'console-test-key';
+  const route = '/api/instances/alpha/governance';
+  await withConsole(async ({ get, post, manifest, dataDir }) => {
+    const logger = { info() {}, warn() {}, error() {} };
+    const config = { dataDir, manifestPath: manifest, host: '127.0.0.1', port: 0, instanceId: 'alpha',
+      agentName: 'Alpha', soulUri: OV_SOUL_URI, soulText: 'Old', workerSlots: 3, workerReservedSlots: 1 };
+    const listenFile = new ListenFile({ file: path.join(dataDir, 'listen.json') });
+    let document = config.soulText;
+    let reads = 0;
+    const governance = new Governance({
+      config, listenFile, logger, actions: { routerToolBudget: { limit: 6 },
+        ovClient: { read: async () => { reads++; return document; } },
+        ovToolClient: () => ({ async write({ content, uri }) { assert.equal(uri, OV_SOUL_URI); document = content; } }),
+      },
+      async reloadSoulWhenIdle() { await governance.load(config); },
+    });
+    const daemon = await startHttpApi({
+      config, logger, store: {},
+      consoleRouter: createConsoleRouter({ config, logger, governance, ready: () => true }),
+    });
+    try {
+      const deployment = JSON.parse(fs.readFileSync(manifest, 'utf8'));
+      const { port } = daemon.address();
+      deployment.agents[0].port = port;
+      fs.writeFileSync(manifest, JSON.stringify(deployment));
+      governance.start();
+      assert.equal((await fetch(`http://127.0.0.1:${port}${CONSOLE_GOVERNANCE_PATH}`)).status, 403);
+      assert.equal((await get(route)).status, 401);
+      const headers = { authorization: `Bearer ${apiKey}` };
+      const { body: initial } = await get(route, headers);
+      assert.equal(initial.sections.permissions, undefined);
+      const statusRoute = route + '?view=status';
+      assert.equal((await get(statusRoute)).status, 401);
+      const before = reads;
+      for (let i = 0; i < 6; i++) {
+        const { body: state } = await get(statusRoute, headers);
+        assert.deepEqual(state, { revision: initial.revision, sections: initial.sections,
+          status: initial.status, applied: initial.applied });
+      }
+      assert.equal(reads, before);
+      const change = { ...initial, action: 'persona', expected: initial.revision, role: 'Review changes', mode: 'form' };
+      assert.equal((await post(route, change)).status, 200);
+      await governance.pending;
+      const { body: saved } = await get(route, headers);
+      assert.equal(saved.status, 'applied');
+      assert.equal(saved.soulMarkdown, config.soulText);
+      assert.match(config.soulText, /Review changes/);
+      assert.equal(saved.permissionsEnabled, undefined);
+      assert.equal(JSON.parse(fs.readFileSync(manifest, 'utf8')).agents[0].soulUri, undefined);
+      assert.equal((await post(route, change)).status, 409);
+    } finally {
+      await new Promise(resolve => daemon.close(resolve));
+    }
+  }, { apiKey });
+  await withConsole(async ({ get, post }) => {
+    assert.equal((await get(route)).status, 403);
+    assert.equal((await post(route)).status, 403);
+  });
 });
 
 test('console router controls use the instance daemon, reject stale edits, and gate writes', async () => {

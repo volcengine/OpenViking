@@ -179,7 +179,7 @@ annotations for you. With NGINX:
 ```yaml
 gateway:
   enabled: true
-  existingSecret: ""  # optional: Secret with a management-key entry
+  existingSecret: openviking-gateway  # Secret with a management-key entry, created below
 config:
   server:
     auth_mode: api_key
@@ -211,13 +211,13 @@ setup guides and file upload links are built from it, with `/context` appended. 
 The gateway encrypts its stored data with the server's `config.encryption` settings; with
 server encryption off, it stores them unencrypted.
 
-`gateway.existingSecret` optionally names a Secret. Both entries are optional:
+`gateway.existingSecret` names a Secret with these entries:
 
 - `management-key` (at least 32 characters) is passed as
-  `OPENVIKING_GATEWAY_MANAGEMENT_KEY`. With it, only requests that carry this key can change
-  upstreams and context profiles; see
+  `OPENVIKING_GATEWAY_MANAGEMENT_KEY`. Changing upstreams and context profiles requires this
+  key; without one they are read-only. See
   [Gateway management key](https://docs.openviking.ai/en/guides/22-gateway-operations#gateway-management-key).
-- `encryption-key` is the v0.5.0 gateway key, passed as `OPENVIKING_GATEWAY_ENCRYPTION_KEY`.
+- `encryption-key` (optional) is the v0.5.0 gateway key, passed as `OPENVIKING_GATEWAY_ENCRYPTION_KEY`.
   It is only read once, to migrate data stored by the v0.5.0 gateway.
 
 ```bash
@@ -246,8 +246,8 @@ setting only after switching to a remote vectordb backend such as VikingDB.
   `/api/v1/admin/gateway/...` to `/gateway/admin/...`. The prefix is now `/context`
   (`https://ov.example.com/context/v1` and `/context/admin/...`), and `/gateway` will be
   removed soon; switch to `/context`.
-- The shared admin token is gone and does not act as a management key. To restrict
-  changes to upstreams and context profiles, add a `management-key` entry to
+- The shared admin token is gone and does not act as a management key. To change
+  upstreams and context profiles, add a `management-key` entry to
   `gateway.existingSecret`.
 
 For deployment, Studio management, backups and troubleshooting, see
@@ -267,8 +267,11 @@ then run `PYTHONPATH=. python scripts/gateway_chart_check.py` and the gateway ki
 (`tests/gateway/e2e`) against that release image.
 
 ```bash
+kubectl create secret generic gateway-credentials \
+  --from-literal=management-key="$(openssl rand -base64 32)"
 helm upgrade --install gateway ./deploy/helm/openviking-gateway \
   --set-string image.tag='<gateway-image-tag>' \
+  --set-string existingSecret=gateway-credentials \
   --set-string config.openviking_url=https://ov.example.com
 ```
 
@@ -331,7 +334,7 @@ example, shutdown timing and operations, see the [gateway operations guide](../.
 | `extraVolumes` | Additional pod volumes | `[]` |
 | `extraVolumeMounts` | Additional container volume mounts | `[]` |
 | `gateway.enabled` | Run OpenViking Context API inside the server container, under `/context` on the server port | `false` |
-| `gateway.existingSecret` | Optional Secret with optional entries `management-key` (required to change upstreams and context profiles) and `encryption-key` (v0.5.0 key, read once for migration) | `""` |
+| `gateway.existingSecret` | Secret with entries `management-key` (required to change upstreams and context profiles) and `encryption-key` (v0.5.0 key, read once for migration) | `""` |
 
 ## Upgrading
 

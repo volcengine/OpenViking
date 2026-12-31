@@ -53,7 +53,7 @@ vi.mock('#/features/connection/lib/health', async (original) => ({
       auth_mode: 'api_key',
       ...(key === 'root'
         ? { role: 'root', account_id: 'default', user_id: 'default' }
-        : key === 'admin-a'
+        : key === 'admin-a' || key === 'admin-a-new'
           ? { role: 'admin', account_id: 'a', user_id: 'manager' }
           : key
             ? {
@@ -375,6 +375,27 @@ it('pins an Account Admin to its own management Account without replacing a diff
   await settled('user')
   expect(api.connection).toMatchObject(paired)
 })
+it.each([
+  ['its rotated key', 'admin-a', 'admin-a-new', 'admin-a-new'],
+  ['a rotated key beside a separate Root key', 'root', 'admin-a-new', 'root'],
+  ['another user', 'admin-a', 'bob-key', 'admin-a'],
+])(
+  'keeps a working management credential when an Account Admin switches to %s',
+  async (_, adminApiKey, apiKey, expected) => {
+    const own = { ...base, userId: 'manager', apiKey: 'admin-a', adminApiKey }
+    seed([], own)
+    mocks.path = '/admin/users'
+    render(tree())
+    const role = adminApiKey === 'root' ? 'root' : 'admin'
+    await settled(role)
+    await act(() =>
+      api.switchIdentity(apiKey === 'bob-key' ? bob : { ...own, apiKey }),
+    )
+    await settled(role)
+    expect(api.connection.adminApiKey).toBe(expected)
+    expect(readProfiles().profiles[0].connection.adminApiKey).toBe(expected)
+  },
+)
 const blank = { ...base, userId: '', apiKey: '' }
 const keyless = { id: 'second', name: 'Second', connection: blank }
 const replacement = { ...base, apiKey: 'new' }

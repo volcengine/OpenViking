@@ -224,7 +224,8 @@ def test_feishu_url_flag_is_required_even_when_extension_matches(monkeypatch):
     )
 
 
-def test_directories_never_route_to_understanding(monkeypatch, tmp_path):
+@pytest.mark.asyncio
+async def test_directories_never_route_to_understanding(monkeypatch, tmp_path):
     config = SimpleNamespace(
         parser_api=SimpleNamespace(
             enable=True,
@@ -245,6 +246,8 @@ def test_directories_never_route_to_understanding(monkeypatch, tmp_path):
     )
 
     assert not UnifiedResourceProcessor().should_use_understanding_api(resource)
+    with pytest.raises(ValueError, match="DirectoryParser"):
+        await ParserRegistry().parse(tmp_path)
 
 
 @pytest.mark.asyncio

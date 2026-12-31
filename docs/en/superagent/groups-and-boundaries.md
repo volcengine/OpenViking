@@ -48,7 +48,13 @@ Under `smart`, messages without direct or keyword signals wait for a quiet windo
 
 Each quiet, unmatched batch makes one small-model call carrying up to the newest 50 waiting lines, 10 prior context lines, the agent and owner names, the first paragraph of `SOUL.md`, open task titles, and the group's `focus`.
 
-Configure a judge backend before selecting `smart` (under **Other settings → Judge backend** in setup, or `agents[].listenJudge` in `config.json`). Volcengine Ark System One is a good default:
+Sign in on the instance host with **Instance settings → Persona & chats**. The editor keeps the current SOUL source. A saved persona loads when the Router is idle. The Router tool limit, group behavior and judge have separate save actions.
+
+In the structured form, keep **Writing style** for short tags. Under **Reply guidelines**, enter plain text in **Direct chat**, **Group chat** and **General**, one instruction per line. Saving the persona adds the headings and bullets automatically. Clear one group to remove just that group, or clear all three to omit the section. Edit custom formatting directly in **SOUL.md**.
+
+Choose a custom API, a Pi model, or follow the current Router on a supported Pi runtime. An unsupported runtime cannot receive messages for classification. Configuring a judge does not enable smart listening. Choose the smart level separately. Per-chat overrides keep priority.
+
+You can also configure an API under **Other settings → Judge backend** in `ovsa setup` or in `agents[].listenJudge` in `config.json`. This example uses Volcengine Ark System One.
 
 ```json
 {

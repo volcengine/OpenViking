@@ -92,6 +92,7 @@ async def test_budget_counts_the_window_replayed_and_this_request(setup_kernel, 
     assert (await run.execute(gateway_call("session_history", SEARCH)))["content"] == "x" * 40000
     refused = await run.execute(gateway_call("session_history", SEARCH, "g-2"))
     assert len(calls) == 1 and not refused["failed"] and refused["skipped"]
+    assert refused["reason"] == "history_budget"
     assert refused["content"] == (
         "The session history budget for this context window is used up: earlier results (about "
         "20000 tokens) are still in context above. Work from them and note the ids you need."

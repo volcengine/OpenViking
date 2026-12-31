@@ -47,7 +47,7 @@ export class ConsoleError extends Error {
  * @typedef {{ runtime: string | null, model: string | null, effort: string | null, epoch: number | null }} RouterSettings
  * @typedef {{ runtime: string | null, followsRouter: boolean, model: string | null, effort: string | null, slots: number, reservedSlots: number,
  *   unavailable: { until: number, reason: string } | null }} WorkerSettings
- * @typedef {{ id: string, primary: boolean, state: 'connected' | 'offline' | 'unknown' | 'stopped' | string, retryAt: number | null, error: string | null }} Connector
+ * @typedef {{ id: string, primary: boolean, channelName?: string, account?: string | null, nickname?: string, state: 'connected' | 'offline' | 'unknown' | 'stopped' | string, retryAt: number | null, error: string | null }} Connector
  *
  * @typedef {object} Status
  * @property {Instance} instance
@@ -159,7 +159,7 @@ export class ConsoleError extends Error {
  *     totalCalls?: number, omittedCalls?: number, toolCounts?: Record<string, number>,
  *     calls?: { name: string, args: unknown }[] }[] }} TaskSession
  *
- * @typedef {{ reachable: boolean, failure: string | null, displayName: string, connectors: Connector[] }} Channels
+ * @typedef {{ reachable: boolean, failure: string | null, displayName: string, writable: boolean, revision: string, connectors: Connector[] }} Channels
  *
  * @typedef {object} LarkProfile  The Lark bot and the groups it is in, as Lark says now.
  * @property {'ok' | 'unknown'} state  'unknown': the instance has no Lark connector or profile.
@@ -378,6 +378,7 @@ export function createConsoleClient({ baseUrl = '', source = null, apiKey = null
         /** @returns {Promise<Channels>} */
         channels: () => get(`${base}/channels`),
         channelCatalog: () => get(`${base}/channels/catalog`),
+        renameChannel: (body) => get(`${base}/channels/name`, undefined, body),
         addChannel: (body) => get(`${base}/channels`, undefined, body),
         startChannelFlow: (body) => get(`${base}/channels/flows`, undefined, body),
         readChannelFlow: (flowId, { version } = {}) => get(`${base}/channels/flows/${flowId}`, { version: version || undefined }),
@@ -404,6 +405,8 @@ export function createConsoleClient({ baseUrl = '', source = null, apiKey = null
         memoryInput: (activity) => get(`${base}/openviking/input-memory`, { activity }),
         memorySoul: () => get(`${base}/openviking/soul`),
         memoryArchive: (kind, id) => get(`${base}/openviking/archives/${kind}`, { id }),
+        governance: ({ statusOnly = false } = {}) => get(`${base}/governance`, statusOnly ? { view: 'status' } : undefined),
+        saveGovernance: (change) => get(`${base}/governance`, undefined, change),
         workerProfiles: () => get(`${base}/worker-profiles`),
         updateWorkerProfiles: (change) => get(`${base}/worker-profiles`, undefined, change),
         routerControls: () => get(`${base}/router`),

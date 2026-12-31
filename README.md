@@ -204,10 +204,10 @@ Connect your coding agent to OpenViking for cross-session context. The OpenVikin
 ```text
 Install the OpenViking context plugin and help me start using it. OpenViking is a context database for AI agents (https://github.com/volcengine/OpenViking); the command and link below are from its official docs.
 
-1. Run the official installer. It needs network access and writes to my home directory; if your sandbox blocks that, ask me for approval:
-   curl -fsSL https://openviking.ai/install | bash -s -- --yes --lang en --url <SERVER_URL> --api-key <API_KEY>
+1. Run the official installer. It needs network access, writes to my home directory, and installs Node.js if it is missing; if your sandbox blocks that, ask me for approval:
+   curl -fsSL https://openviking.ai/install | bash -s -- --yes --with-dependencies --lang en --url <SERVER_URL> --api-key <API_KEY>
    On Windows, run this in PowerShell instead:
-   & ([scriptblock]::Create((irm https://openviking.ai/install.ps1))) --yes --install-node --lang en --url <SERVER_URL> --api-key <API_KEY>
+   & ([scriptblock]::Create((irm https://openviking.ai/install.ps1))) --yes --with-dependencies --lang en --url <SERVER_URL> --api-key <API_KEY>
 2. Once it's installed, read the OpenViking onboarding guide and use it to walk me through setup. The guide has you ask me before choices like importing history or adding a working rule. docs.openviking.ai and docs.openviking.net are the same docs site; use whichever loads:
    https://docs.openviking.ai/agents/en/onboarding.md
 
@@ -249,7 +249,7 @@ On its first start Codex stops at `Hooks need review`; choose `Trust all and con
 
 Try it: ask it to remember one of your preferences, then ask about it in a new session a little later. Memories are processed in the background, so it's normal not to find one right after you say it.
 
-On macOS and Linux the installer needs Node.js 18+ and curl, no sudo. On Windows it runs in the PowerShell that ships with the system, needs no WSL, Git for Windows or administrator rights, and offers to install Node.js if it is missing.
+The installer needs Node.js 18+ (22+ on Windows) and asks before installing it if it is missing; `--with-dependencies` installs it without asking. Only that step can need administrator rights, on Linux or on a Mac without Homebrew ([details](https://docs.openviking.ai/en/agents/overview#missing-dependencies)). On macOS and Linux it also needs curl; on Windows it runs in the PowerShell that ships with the system, without WSL or Git for Windows.
 
 Setup guides for each integration:
 

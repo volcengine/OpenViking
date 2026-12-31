@@ -77,7 +77,7 @@ Interactively guides first-time setup and writes `ov.conf`:
 - Embedding and VLM providers (including OpenAI Codex OAuth login/import)
 - Optional local Ollama `query_planner` model pull and configuration
 - Local storage workspace and server listen address / authentication
-- Optional embedded Gateway enablement
+- Optional embedded Gateway enablement (API-key servers get an `ovgm_*` management key)
 
 Pressing `Ctrl+C` exits with status `130` without writing a partial file.
 
@@ -131,7 +131,7 @@ openviking-gateway [--config /path/to/gateway.conf]
 
 | Option / Subcommand | Purpose |
 |---|---|
-| `init` | Interactive wizard creating or updating `gateway.conf` (probes OpenViking `/health`, configures listen host/port, optionally generates an `ovgm_*` management key) |
+| `init` | Interactive wizard creating or updating `gateway.conf` (probes OpenViking `/health`, configures listen host/port, generates an `ovgm_*` management key by default) |
 | `--config <path>` | Override config path (exported to `OPENVIKING_GATEWAY_CONFIG_FILE`; default lookup: `~/.openviking/gateway.conf`, then `/etc/openviking/gateway.conf`) |
 
 `openviking-gateway` accepts no other CLI flags (`--host`, `--port`, etc. are rejected with an error). Configure runtime settings in `gateway.conf` or via `OPENVIKING_GATEWAY_<FIELD>` environment variables; see [Gateway Configuration](../config/gateway.md).

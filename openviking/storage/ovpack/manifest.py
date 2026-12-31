@@ -22,7 +22,7 @@ from openviking.storage.ovpack.format import (
     part_filename,
     validate_ovpack_rel_path,
 )
-from openviking.storage.ovpack.policy import is_backup_package, manifest_root_uri
+from openviking.storage.ovpack.policy import manifest_root_uri
 from openviking_cli.exceptions import InvalidArgumentError
 
 
@@ -411,13 +411,8 @@ def manifest_entries_by_path(manifest: dict[str, Any]) -> dict[str, dict[str, An
                 )
             entry["user_id"] = expected_user_id
         if "live_context_mount" in entry:
-            from openviking.storage.ovpack.live_context import validate_mount_record
-
-            if kind != "file" or not is_backup_package(manifest):
-                raise InvalidArgumentError("Live context mounts require backup node files")
-            validate_mount_record(
-                entry["live_context_mount"],
-                manifest_entry_target_uri("viking://", rel_path, entry),
+            raise InvalidArgumentError(
+                "Unsupported inline live context metadata; create a new backup"
             )
         by_path[rel_path] = entry
 

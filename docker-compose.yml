@@ -28,7 +28,8 @@ services:
     volumes:
       - ~/.openviking:/app/.openviking
     environment:
-      # Set OPENVIKING_GATEWAY_ENABLED=true in .env to run the gateway on this port.
+      # Set OPENVIKING_GATEWAY_ENABLED=true in .env to run the gateway on this port, and
+      # OPENVIKING_GATEWAY_MANAGEMENT_KEY (32+ characters) to change upstreams and context profiles.
       OPENVIKING_GATEWAY_ENABLED: ${OPENVIKING_GATEWAY_ENABLED:-}
       OPENVIKING_GATEWAY_MANAGEMENT_KEY: ${OPENVIKING_GATEWAY_MANAGEMENT_KEY:-}
       # Only read once, to migrate data stored by the v0.5.0 gateway.

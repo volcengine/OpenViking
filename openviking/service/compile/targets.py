@@ -150,7 +150,6 @@ CompileName = Annotated[
 _COMPILE_NAME = TypeAdapter(CompileName)
 HISTORY_RETENTION_SECONDS = 30 * 24 * 3600
 GIT_RETRIES = 3
-SNAPSHOT_BUSY_SECONDS = 30.0
 TERMINAL = frozenset({"completed", "failed", "cancelled"})
 _NULL_OID = "0" * 40
 _RESULT_KEYS = {"added": "created", "modified": "updated", "deleted": "deleted"}
@@ -237,14 +236,14 @@ class HourlySchedule(TypedDict):
 
 @with_config(ConfigDict(extra="forbid"))
 class ScheduleTime(TypedDict, total=False):
-    """Beijing wall-clock time. Omit both parts to assign a minute before 04:00."""
+    """Omit both fields to assign a minute before 04:00 UTC."""
 
     hour: Annotated[StrictInt, Field(ge=0, le=23)]
     minute: Annotated[StrictInt, Field(ge=0, le=59)]
 
 
 class DailySchedule(ScheduleTime):
-    """Run every day at the same Beijing time."""
+    """Run every day at the same UTC time."""
 
     frequency: Literal["daily"]
 
@@ -1634,14 +1633,12 @@ class CompileLifecycle:
         await self._save_run(task, run)
         if meta["start_snapshot"] is None:
             paths = [request["to"], *request["from"]] if compile_name else [request["to"]]
-            async with self._locked_output(request["to"], ctx) as lease:
+            async with self._locked_output(request["to"], ctx):
                 meta["start_snapshot"] = await commit_snapshot(
                     self._fs,
                     paths,
                     f"compile {task.task_id} start",
                     ctx,
-                    wait_busy=False,
-                    lease_ref=lease,
                 )
             if not meta["start_snapshot"]:
                 raise FailedPreconditionError("Compile start snapshot is unavailable")
@@ -1726,9 +1723,7 @@ class CompileLifecycle:
                 # Removing configuration/history does not revoke Runtime's outcome or
                 # remove its outputs. The caller still settles Task, Work, and admission.
                 if self._settled_outcome(task):
-                    return self._finished_snapshot(
-                        self._checkpoint(task)["outcome"], snapshot.error_code
-                    )
+                    return self._finished_snapshot(self._checkpoint(task)["outcome"], snapshot)
                 return snapshot
             raise
 
@@ -1779,17 +1774,21 @@ class CompileLifecycle:
         """Close a run after cleanup fails, preserving the first error and any racing terminal result."""
         run = await self._read_run(task)
         if run["status"] in TERMINAL:
-            return self._finished_snapshot(run, snapshot.error_code)
+            return self._finished_snapshot(run, snapshot)
         code = snapshot.error_code or _FINALIZE_FAILED
         message = sanitize_error(snapshot.error_message or "Compile cleanup failed")
         logger.error("Compile rollback incomplete, task_id=%s", task.task_id)
-        result = {"rollback_incomplete": True, "start_snapshot": run["meta"]["start_snapshot"]}
+        result = {
+            "code": code,
+            "rollback_incomplete": True,
+            "start_snapshot": run["meta"]["start_snapshot"],
+        }
         changes = {
             "status": "failed",
             "finished_at": time.time(),
             "error": message,
             "result": result,
-            "meta": {**run["meta"], **_run_runtime_meta(task, snapshot), "error_code": code},
+            "meta": {**run["meta"], **_run_runtime_meta(task, snapshot)},
         }
         name = self._compile_name(task)
         if name:
@@ -1826,15 +1825,15 @@ class CompileLifecycle:
                     raise NotFoundError(scope[2], "compile configuration")
                 run = new_run(task)
             if self._settled_outcome(task):
-                return self._finished_snapshot(run, snapshot.error_code)
+                return self._finished_snapshot(run, snapshot)
             message = f"Compile rollback incomplete after {ROLLBACK_LOCK_MAX_RETRIES} lock retries"
             if snapshot.error_message:
                 message += f": {snapshot.error_message}"
             result = {
+                "code": snapshot.error_code or _ROLLBACK_LOCK_EXHAUSTED,
                 "rollback_incomplete": True,
                 "start_snapshot": run["meta"]["start_snapshot"],
             }
-            run["meta"]["error_code"] = snapshot.error_code or _ROLLBACK_LOCK_EXHAUSTED
             run.update(status="failed", result=result, error=message, finished_at=time.time())
             run["meta"].update(_run_runtime_meta(task, snapshot))
             run["error"] = sanitize_error(message)
@@ -1847,12 +1846,7 @@ class CompileLifecycle:
                     "outcome": self._run_outcome(task, run),
                 },
             )
-            return ExternalTaskSnapshot(
-                status="failed",
-                error_code=run["meta"]["error_code"],
-                error_message=message,
-                result=result,
-            )
+            return self._finished_snapshot(run, snapshot)
 
         if not scope:
             return await save_outcome()
@@ -1865,16 +1859,21 @@ class CompileLifecycle:
             return ExternalTaskSnapshot(status="cancelling", stage="cancelling")
 
     @staticmethod
-    def _finished_snapshot(run: dict, error_code: str | None = None) -> ExternalTaskSnapshot:
-        """Replay the saved outcome with its original Runtime cause, including incomplete rollback."""
+    def _finished_snapshot(
+        run: dict, snapshot: ExternalTaskSnapshot | None = None
+    ) -> ExternalTaskSnapshot:
+        """Build the Task outcome from a settled Run and any Runtime-only failure details."""
         result = run.get("result")
-        error_code = (run.get("meta") or {}).get("error_code") or error_code
-        if not error_code and isinstance(result, dict) and result.get("rollback_incomplete"):
-            error_code = _ROLLBACK_LOCK_EXHAUSTED
+        if snapshot and snapshot.status == run["status"] and snapshot.result:
+            # Only the Task exposes Runtime details. Run fields take precedence on failure.
+            if run["status"] == "failed":
+                result = {**snapshot.result, **result}
+            elif run["status"] == "completed" and not result:
+                result = snapshot.result
         return ExternalTaskSnapshot(
             status=run["status"],
             result=result,
-            error_code=error_code,
+            error_code=result["code"] if run["status"] == "failed" else None,
             error_message=run.get("error"),
         )
 
@@ -1883,22 +1882,19 @@ class CompileLifecycle:
 
         run = await self._read_run(task)
         if self._settled_outcome(task):
-            return self._finished_snapshot(run, snapshot.error_code)
+            return self._finished_snapshot(run, snapshot)
         if self._published_run_pending(task, run):
             # Old terminal Runs can precede Task settlement. Replay pending progress
             # without recounting outputs, resubmitting Runtime, or guessing missing undo.
             await self._finish_progress(task, run)
             await self._save_checkpoint(task, {"outcome": self._run_outcome(task, run)})
-            return self._finished_snapshot(run, snapshot.error_code)
+            return self._finished_snapshot(run, snapshot)
         target = task.meta["request"]["to"]
         meta = run["meta"]
         # Finalization can replace the Runtime snapshot.
         measured = _run_runtime_meta(task, snapshot)
-        if (
-            not task.has_compile_failure()
-            and await get_task_tracker().is_cancellation_requested(
-                task.task_id, account_id=task.account_id, user_id=task.user_id
-            )
+        if snapshot.status != "failed" and await get_task_tracker().is_cancellation_requested(
+            task.task_id, account_id=task.account_id, user_id=task.user_id
         ):
             snapshot = ExternalTaskSnapshot(status="cancelled")
         try:
@@ -1923,7 +1919,7 @@ class CompileLifecycle:
                 run["status"] = "committing"
                 await self._save_run(task, run)
                 if meta["finish_snapshot"] is None:
-                    async with self._locked_output(target, ctx) as lease:
+                    async with self._locked_output(target, ctx):
                         if await get_task_tracker().is_cancellation_requested(
                             task.task_id, account_id=task.account_id, user_id=task.user_id
                         ):
@@ -1936,8 +1932,6 @@ class CompileLifecycle:
                                 [target],
                                 f"compile {task.task_id} finish",
                                 ctx,
-                                wait_busy=False,
-                                lease_ref=lease,
                             )
                         if snapshot.status == "completed":
                             if not meta["finish_snapshot"]:
@@ -2032,6 +2026,7 @@ class CompileLifecycle:
                 status="failed",
                 error_code=snapshot.error_code or _FINALIZE_FAILED,
                 error_message=message,
+                result=snapshot.result if snapshot.status == "failed" else None,
             )
             run["result"] = (
                 {"rollback_incomplete": True, "start_snapshot": meta["start_snapshot"]}
@@ -2041,7 +2036,7 @@ class CompileLifecycle:
             run["error"] = message
         run["status"] = snapshot.status
         if snapshot.status == "failed":
-            meta["error_code"] = snapshot.error_code or "UNKNOWN"
+            run["result"] = {**(run["result"] or {}), "code": snapshot.error_code or "UNKNOWN"}
         # Publish the terminal Run after progress settles so recovery can still cancel
         # and compensate a baseline whose checkpoint write was interrupted.
         await self._finish_progress(task, run)
@@ -2055,12 +2050,7 @@ class CompileLifecycle:
                 "run_outcome_pending": False,
             },
         )
-        return ExternalTaskSnapshot(
-            status=run["status"],
-            result=run.get("result") or snapshot.result,
-            error_code=meta.get("error_code") or snapshot.error_code,
-            error_message=run.get("error"),
-        )
+        return self._finished_snapshot(run, snapshot)
 
     async def _finish_progress(self, task: Any, run: dict) -> None:
         try:
@@ -2197,8 +2187,6 @@ class CompileLifecycle:
                     [to],
                     f"compile {task.task_id} rollback point",
                     ctx,
-                    lease_ref=lease,
-                    wait_busy=False,
                 )
                 if not head:
                     raise FailedPreconditionError("Compile rollback snapshot is unavailable")
@@ -2240,13 +2228,8 @@ class CompileLifecycle:
         paths: List[str],
         message: str,
         ctx: RequestContext,
-        *,
-        lease_ref: Optional[Dict[str, Any]] = None,
-        wait_busy: bool = True,
     ) -> Optional[str]:
-        return await commit_snapshot(
-            self._fs, paths, message, ctx, lease_ref=lease_ref, wait_busy=wait_busy
-        )
+        return await commit_snapshot(self._fs, paths, message, ctx)
 
 
 async def retry_git(action: Any) -> Any:
@@ -2265,29 +2248,12 @@ async def commit_snapshot(
     paths: List[str],
     message: str,
     ctx: RequestContext,
-    *,
-    lease_ref: Optional[Dict[str, Any]] = None,
-    wait_busy: bool = True,
 ) -> Optional[str]:
-    """Return the snapshot oid, or None when Git cannot provide a snapshot.
-
-    Busy paths wait up to ``SNAPSHOT_BUSY_SECONDS`` unless ``wait_busy=False``
-    lets the caller defer work through its queue.
-    """
-    deadline = time.monotonic() + SNAPSHOT_BUSY_SECONDS
-    kwargs = {"lease_ref": lease_ref} if lease_ref is not None else {}
-    while True:
-        try:
-            result = await retry_git(
-                lambda: viking_fs.commit(message=message, paths=paths, ctx=ctx, **kwargs)
-            )
-            break
-        except AGFSNotSupportedError:
-            return None
-        except ResourceBusyError:
-            if not wait_busy or time.monotonic() >= deadline:
-                raise
-            await asyncio.sleep(0.2)
+    """Return the snapshot oid, or None when Git cannot provide a snapshot."""
+    try:
+        result = await retry_git(lambda: viking_fs.commit(message=message, paths=paths, ctx=ctx))
+    except AGFSNotSupportedError:
+        return None
     oid = result.get("commit_oid")
     return None if not oid or oid == _NULL_OID else oid
 

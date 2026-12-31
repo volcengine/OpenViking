@@ -62,6 +62,14 @@ class FakeAsyncAGFS:
         self.timestamp_version += 1
         return path
 
+    async def append(self, path: str, data, *, fs_ctx=None, auto_pathlock=True) -> str:
+        del fs_ctx, auto_pathlock
+        if path not in self.files:
+            raise AGFSNotFoundError(path)
+        combined = self.files[path] + (data if isinstance(data, bytes) else data.encode("utf-8"))
+        await self.write(path, combined)
+        return f"Appended {len(data)} bytes"
+
     async def ensure_parent_dirs(self, path: str, *args, **kwargs) -> None:
         return None
 
@@ -107,16 +115,60 @@ class SyncMutationAGFS:
         self.operations.append(("write", path, None))
         return path
 
+    async def write_async(self, path: str, data, max_retries: int = 3, *, ctx=None) -> str:
+        del max_retries, ctx
+        return self.write(path, data)
+
+    async def append_async(self, path: str, data, *, ctx=None) -> str:
+        del ctx
+        self.operations.append(("append", path, None))
+        return f"Appended {len(data)} bytes"
+
     def rm(self, path: str, **kwargs) -> dict[str, Any]:
         self.operations.append(("rm", path, None))
         return {}
+
+    async def rm_async(self, path: str, recursive: bool = False, force: bool = True, *, ctx=None):
+        del recursive, force, ctx
+        return self.rm(path)
 
     def mv(self, old_path: str, new_path: str, **kwargs) -> dict[str, Any]:
         self.operations.append(("mv", old_path, new_path))
         return {}
 
+    async def mv_async(self, old_path: str, new_path: str, *, ctx=None):
+        del ctx
+        return self.mv(old_path, new_path)
+
+    async def stat_async(self, path: str, *, ctx=None):
+        del ctx
+        return {"isDir": "srcdir" in path}
+
+    async def cat_async(self, path: str, *, ctx=None):
+        del ctx
+        self.operations.append(("cat", path, None))
+        return b""
+
+    async def ls_async(self, path: str, ctx=None, **options):
+        del path, ctx, options
+        return []
+
+    async def mkdir_async(self, path: str, mode: str = "755", *, ctx=None):
+        del path, mode, ctx
+        return {}
+
+    async def copy_within_mount_async(self, src_path: str, dst_path: str, *, ctx=None):
+        del ctx
+        self.operations.append(("copy", src_path, dst_path))
+        return {"performed": True}
+
     def ensure_parent_dirs(self, path: str, **kwargs) -> None:
         return None
+
+    async def ensure_parent_dirs_async(self, path: str, mode: str = "755", *, ctx=None) -> dict:
+        del mode, ctx
+        self.ensure_parent_dirs(path)
+        return {"message": "parent directories ensured"}
 
 
 def _ctx(user_id: str = "default", account_id: str = "default") -> RequestContext:
@@ -559,6 +611,9 @@ async def test_all_text_write_paths_invalidate_cache(monkeypatch):
     await fs.append_file(uri, "!", ctx=_ctx())
     assert await fs.read_file(uri, ctx=_ctx()) == "two!"
 
+    await fs.append_file_bytes(uri, b"?", ctx=_ctx())
+    assert await fs.read_file(uri, ctx=_ctx()) == "two!?"
+
     await fs.write(uri, "four", ctx=_ctx())
     assert await fs.read_file(uri, ctx=_ctx()) == "four"
 
@@ -570,6 +625,7 @@ async def test_all_text_write_paths_invalidate_cache(monkeypatch):
         ("write_file", RuntimeError),
         ("write_file_bytes", RuntimeError),
         ("append_file", IOError),
+        ("append_file_bytes", RuntimeError),
         ("write", RuntimeError),
     ],
 )
@@ -599,6 +655,8 @@ async def test_failed_write_attempt_invalidates_cached_body(
             await fs.write_file_bytes(uri, b"partial", ctx=ctx)
         elif method == "append_file":
             await fs.append_file(uri, "partial", ctx=ctx)
+        elif method == "append_file_bytes":
+            await fs.append_file_bytes(uri, b"partial", ctx=ctx)
         else:
             await fs.write(uri, "partial", ctx=ctx)
 
@@ -828,22 +886,18 @@ async def test_restore_dry_run_does_not_invalidate_cache():
 
 
 @pytest.mark.asyncio
-async def test_async_agfs_observer_covers_write_rm_cp_and_mv(monkeypatch):
+async def test_async_agfs_observer_covers_write_rm_cp_and_mv():
     calls: list[tuple[str, tuple[str, ...]]] = []
     native = SyncMutationAGFS()
     client = AsyncAGFSClient(native)
     client.add_mutation_observer(lambda operation, paths: calls.append((operation, paths)))
-
-    monkeypatch.setattr(
-        "openviking.pyagfs.helpers.cp",
-        lambda source, src, dst, **kwargs: source.write(dst, b"copied"),
-    )
 
     await client.write("/local/default/a.txt", b"a")
     await client.rm("/local/default/b.txt")
     await client.rm("/local/default/tree", recursive=True)
     await client.cp("/local/default/c.txt", "/local/default/d.txt")
     await client.cp("/local/default/srcdir", "/local/default/dstdir", recursive=True)
+    await client.append("/local/default/a.txt", b"b")
     await client.mv("/local/default/e.txt", "/local/default/f.txt")
 
     assert calls == [
@@ -852,6 +906,7 @@ async def test_async_agfs_observer_covers_write_rm_cp_and_mv(monkeypatch):
         ("rm_tree", ("/local/default/tree",)),
         ("cp_file", ("/local/default/d.txt",)),
         ("cp_tree", ("/local/default/dstdir",)),
+        ("append", ("/local/default/a.txt",)),
         ("mv", ("/local/default/e.txt", "/local/default/f.txt")),
     ]
 

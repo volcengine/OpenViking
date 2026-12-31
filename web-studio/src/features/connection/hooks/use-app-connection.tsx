@@ -837,11 +837,20 @@ export function AppConnectionProvider({
             throw connectionChangedError()
         }
 
+        const nextApiKey =
+          serverMode === 'trusted' || serverMode === 'dev' ? '' : apiKey
+        // Rotating a key revokes it everywhere, including where an Account
+        // Admin manages with the same key.
+        const replacesControlKey =
+          Boolean(nextApiKey && connection.apiKey) &&
+          connection.adminApiKey === connection.apiKey &&
+          accountId === connection.accountId &&
+          userId === connection.userId
         const requested = normalizeConnectionDraft({
           ...connection,
           accountId,
-          apiKey:
-            serverMode === 'trusted' || serverMode === 'dev' ? '' : apiKey,
+          adminApiKey: replacesControlKey ? nextApiKey : connection.adminApiKey,
+          apiKey: nextApiKey,
           userId,
         })
         let resolvedIdentity: Pick<ConnectionDraft, 'accountId' | 'userId'>

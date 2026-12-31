@@ -53,6 +53,7 @@ from vikingbot.compile.pipeline import Pipeline
 from vikingbot.compile.renderer import RenderedBundle
 from vikingbot.compile.sandbox import CompileSandboxManager
 from vikingbot.compile.sources import (
+    IMAGE_ABSTRACT_REPRESENTATION,
     SourceShards,
     UnsupportedSource,
     read_source,
@@ -925,13 +926,17 @@ class BotCompileService:
                         if isinstance(content, str):
                             heads[uri] = content[:2000]
                             sizes[uri] = len(content)
+                        elif content.representation == IMAGE_ABSTRACT_REPRESENTATION:
+                            heads[uri] = content.content[:2000]
+                            sizes[uri] = len(content.content)
                         if recovery and isinstance(content, str):
                             source_hashes[uri] = content_hash(content)
                         for shard in packer.add(uri, content):
                             yield shard
             if unsupported:
                 warning = (
-                    f"Skipped {len(unsupported)} unsupported binary or media sources: "
+                    f"Skipped {len(unsupported)} unsupported sources "
+                    "(binary/media or missing image abstract): "
                     + ", ".join(sorted(unsupported)[:3])
                 )
                 if len(unsupported) == len(ordered) and not deleted:

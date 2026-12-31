@@ -16,7 +16,7 @@ One shared OpenViking pipeline in `examples/agent-hook-plugin/lib/flow/` handles
 | Session start | Inject `<openviking-context>` (user profile, `preferences/` & `entities/` index, `<available-skills>` catalog) and replay offline queue | On (`profileTokenBudget` 10,000; `skillCatalogTokenBudget` 1,200) |
 | Every prompt | Context-mode recall injected with the prompt (stripped before capture to prevent backflow) | On; `dedup_turns=5` (server default is `0`) |
 | Every turn end | Capture new turns past the session cursor in batches (<= 100 messages) | On |
-| During session | Server auto-commit policy registered once after first write (requires server >= 0.4.14) | 100,000 pending tokens (20,000 on Hermes) or 1,800s idle (`memory.session_auto_commit.enabled=true` needed for idle) |
+| During session | Server auto-commit policy set once, before the session's first write (requires server >= 0.4.14) | 100,000 pending tokens (20,000 on Hermes) or 1,800s idle (`memory.session_auto_commit.enabled=true` needed for idle) |
 | Before compaction | Capture and commit; post-compaction/resume injects a `session_history` note | On (`autoCommitOnCompact`) |
 | Session end | Capture and commit | On (where host fires session end) |
 | Write failure | Buffer retryable failures (`408`/`429`/`5xx`/network) on disk (`~/.openviking/pending` for coding hosts; separate state/queue dirs for OpenClaw, Hermes, magpie) and replay at session start (at-least-once delivery) | Retained 7 days (50/start; 2 on Kimi Code; 3 retries) |
@@ -220,7 +220,7 @@ Generated from host modules (`node examples/memory-plugin-shared/host-table.mjs 
 ```
 
 - **Credentials & MCP parity**: Coding hosts resolve via `resolveConnection()` in `credentials.mjs` and build headers with `buildOvHeaders()` (`Authorization: Bearer` only; tenant headers only when `sendIdentityHeaders` is true). OpenClaw and Hermes use host-managed HTTP MCP connections, and magpie bridges the server catalog into Magpie tools at load time; stdio MCP hosts share `servers/mcp-proxy.mjs`, exporting `readProxyConfig(env)`, mapping through `toMcpProxyConfig()`, covering `MCP_PROXY_ENV_VARS` (or `forwardConnectionEnv()`), and adding a row in `mcp-hook-parity.test.mjs`. Workspace hosts normally share hook and MCP identity; counterpart hosts must document where tool identity differs from capture or recall identity. Never allow URLs or API keys in workspace files (`workspace-config.mjs` enforces this) or bake resolved keys into `.mcp.json`. Use `resolveMcpActorPeerId()` for persistent proxies.
-- **URI guards, skills & diagnostics**: Reuse `scripts/uri-guard.mjs` (`isSkillUri()` routes skill writes to `add_skill`). Edit shared skills only in `examples/skills/` and propagate via `SKILL_TARGETS` in `sync.mjs`. Build host doctors on `runDoctor(hostSpec)` in `doctor-core.mjs`; never log API keys or full transcripts by default.
+- **URI guards, skills & diagnostics**: Reuse `scripts/uri-guard.mjs` (`isSkillUri()` routes skill writes to `add_skill`). Edit bundled skills in `examples/skills/en/` and propagate via `SKILL_TARGETS` in `sync.mjs`; keep their Chinese counterparts in `examples/skills/zh/` in sync. Build host doctors on `runDoctor(hostSpec)` in `doctor-core.mjs`; never log API keys or full transcripts by default.
 
 ## Adding a Host, Testing, and Releases
 

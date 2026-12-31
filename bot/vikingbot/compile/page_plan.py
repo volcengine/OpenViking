@@ -11,10 +11,11 @@ from __future__ import annotations
 import asyncio
 import re
 from typing import Any, Awaitable, Callable, Iterable
+from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from vikingbot.agent.tools.ov_file import VikingMultiReadTool
+from openviking.parse.parsers.media.utils import get_media_type
 from vikingbot.compile.hashing import digest
 from vikingbot.compile.models import CompileFailure
 from vikingbot.compile.pipeline_io import bounded_jobs
@@ -133,6 +134,9 @@ def document_id(uri: str, roots: Iterable[str] = ()) -> str:
     return parent if parent else name
 
 
+_GENERIC_IMAGE_TITLES = frozenset({"image summary", "summary", "图片摘要", "图像摘要"})
+
+
 def document_title(head: str, uri: str) -> str:
     """Return the title of a document from the first lines of its first file."""
     frontmatter = _FRONTMATTER.match(head)
@@ -171,9 +175,9 @@ async def describe_documents(
     """Return a description of every document, from its L0 or L1 when it has one.
 
     The description keeps the abstract or overview of the document's directory. A directory
-    without either uses its first text file or, for images alone, a filename. Deleted source
-    URIs are described from their paths alone, as deletion notices for the document they
-    belonged to, without reading the missing files.
+    without either uses its first non-image text head, or a prepared image abstract when no
+    text member exists. Deleted source URIs are described from their paths alone, as deletion
+    notices for the document they belonged to, without reading the missing files.
     """
     roots = (roots,) if isinstance(roots, str) else tuple(roots)
     files: dict[str, list[str]] = {}
@@ -227,8 +231,11 @@ async def describe_documents(
                 overview = text.strip()[:head_chars]
         summary = abstract or overview
         first_text = next(
-            (uri for uri in members if VikingMultiReadTool._media_kind(uri) != "image"), None
+            (uri for uri in members if get_media_type(urlsplit(uri).path, None) != "image"), None
         )
+        image_only = first_text is None
+        if image_only and heads is not None:
+            first_text = next((uri for uri in members if uri in heads), None)
         first_head = ""
         if first_text:
             if heads is not None and first_text in heads:
@@ -249,11 +256,15 @@ async def describe_documents(
             size = sum(sizes[member] for member in members)
         else:
             size = sum(await asyncio.gather(*(chars_of(member) for member in members)))
+        title_source = first_text or members[0]
+        title = document_title(first_head or summary, title_source)
+        if image_only and title.casefold() in _GENERIC_IMAGE_TITLES:
+            title = title_source.rsplit("/", 1)[-1]
         description = {
             "abstract": abstract,
             "overview": overview,
             "head": "" if (abstract or overview) else summary[:head_chars].strip(),
-            "title": document_title(first_head or summary, first_text or members[0]),
+            "title": title,
             "files": len(members),
             "size": size,
         }

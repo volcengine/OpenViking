@@ -4,6 +4,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { migrateActivityBatches } from './activity-batches.mjs';
+import { reviewIndexes } from './review-indexes.mjs';
 import { opaqueRef } from './logger.mjs';
 import {
   activityDefinition,
@@ -300,6 +302,7 @@ export class Store {
         ON outbox(remote_message_id);
       CREATE INDEX IF NOT EXISTS outbox_chat_updated
         ON outbox(chat_id, updated_at_ms);
+      ${reviewIndexes()}
 
       -- One terminal decision state per accepted inbound event: a final
       -- delivery ('delivered'), an explicit stay_silent ('silent'), or
@@ -345,6 +348,8 @@ export class Store {
         recorded_at_ms INTEGER NOT NULL
       );
 
+      CREATE INDEX IF NOT EXISTS activities_prompt_time
+        ON activities(occurred_at_ms, id) WHERE kind IN ('agent.turn_started','agent.steered');
       CREATE INDEX IF NOT EXISTS activities_time
         ON activities(occurred_at_ms DESC, id DESC);
       CREATE INDEX IF NOT EXISTS activities_priority
@@ -401,6 +406,10 @@ export class Store {
         ON cognition_journal(runtime_token, seq);
       CREATE INDEX IF NOT EXISTS cognition_journal_chat_thread
         ON cognition_journal(chat_id, thread_id, seq);
+      -- Quote resolution, thread roots and reactions look up the message
+      -- before checking the connector in its JSON envelope.
+      CREATE INDEX IF NOT EXISTS cognition_journal_message
+        ON cognition_journal(message_id) WHERE message_id IS NOT NULL;
       CREATE INDEX IF NOT EXISTS cognition_journal_inbound
         ON cognition_journal(inbound_seq);
 
@@ -434,6 +443,7 @@ export class Store {
       `);
     });
     migrateMeetingStore(this.db);
+    this.transaction(() => migrateActivityBatches(this.db));
     this.db.exec(`
       CREATE INDEX IF NOT EXISTS activities_source
         ON activities(source_ref, id DESC)
@@ -995,11 +1005,15 @@ export class Store {
     return this.meetings.finishMeeting(meetingId, atMs);
   }
 
-  getCognitionState() {
+  getCognitionEpoch() {
     const epoch = Number.parseInt(this.getMetaStatement.get('global_cognition_epoch')?.value ?? '1', 10);
+    return Number.isSafeInteger(epoch) && epoch > 0 ? epoch : 1;
+  }
+
+  getCognitionState() {
     return {
       runtime: this.getMetaStatement.get('active_runtime')?.value ?? 'codex',
-      epoch: Number.isSafeInteger(epoch) && epoch > 0 ? epoch : 1,
+      epoch: this.getCognitionEpoch(),
       authorityToken: this.getMetaStatement.get('active_runtime_token')?.value ?? null,
     };
   }
@@ -1124,7 +1138,7 @@ export class Store {
     runtimeToken = null,
     dedupeKey = null,
     metadata = {},
-    epoch = this.getCognitionState().epoch,
+    epoch = this.getCognitionEpoch(),
   }) {
     const result = this.insertJournalStatement.run(
       epoch,
@@ -1144,7 +1158,7 @@ export class Store {
     if (number(result.changes) === 0 && dedupeKey) {
       return number(this.db.prepare('SELECT seq FROM cognition_journal WHERE dedupe_key = ?').get(dedupeKey)?.seq);
     }
-    return number(this.db.prepare('SELECT last_insert_rowid() AS seq').get().seq);
+    return number(result.lastInsertRowid);
   }
 
   cognitionJournal(
@@ -1187,12 +1201,12 @@ export class Store {
     `).all(epoch, throughSeq, limit).map(rowToCognitionJournal);
   }
 
-  cognitionJournalHead(epoch = this.getCognitionState().epoch) {
-    const row = this.db.prepare(`
+  cognitionJournalHead(epoch = this.getCognitionEpoch()) {
+    this.getJournalHead ??= this.db.prepare(`
       SELECT MAX(seq) AS seq FROM cognition_journal
       WHERE epoch = ? AND status IN ('PENDING', 'COMMITTED', 'UNCERTAIN')
-    `).get(epoch);
-    return number(row?.seq) || 0;
+    `);
+    return number(this.getJournalHead.get(epoch)?.seq) || 0;
   }
 
   cognitionJournalBeforeInbound(inboundSeq, epoch = this.getCognitionState().epoch) {
@@ -1664,25 +1678,38 @@ export class Store {
     `).get(chatId, sinceMs, connector, threadRootId));
   }
 
+  // Listen.resume reads the waiting scopes at startup, before ingress.
+  // Only stores using the gate need this index. By then even older ledgers
+  // have the listen column, and all three reads can share its predicate.
+  #waitingQueries() {
+    if (this.waitingQueries) return this.waitingQueries;
+    const waiting = "listen IN ('pending', 'judge')";
+    this.db.exec(`CREATE INDEX IF NOT EXISTS connector_events_waiting
+      ON connector_events(scope_key, status, seq) WHERE ${waiting}`);
+    const scope = `scope_key = ? AND status = 'DONE' AND ${waiting}`;
+    this.waitingQueries = {
+      rows: this.db.prepare(`SELECT * FROM connector_events WHERE ${scope} AND seq <= ? ORDER BY seq`),
+      newest: this.db.prepare(`SELECT MAX(seq) AS seq FROM connector_events WHERE ${scope}`),
+      scopes: this.db.prepare(`SELECT DISTINCT scope_key FROM connector_events WHERE ${waiting}`),
+    };
+    return this.waitingQueries;
+  }
+
   // The scope's lines waiting for a quiet chat up to seq `upto`, oldest first:
   // 'pending' lines and 'judge' candidates alike.
   waitingListen(scopeKey, upto) {
-    return this.db.prepare(`SELECT * FROM connector_events
-      WHERE scope_key = ? AND status = 'DONE' AND listen IN ('pending', 'judge') AND seq <= ? ORDER BY seq`)
-      .all(scopeKey, upto).map(rowToInbound);
+    return this.#waitingQueries().rows.all(scopeKey, upto).map(rowToInbound);
   }
 
   // The newest seq waiting in the scope, null when none waits.
   newestWaitingListen(scopeKey) {
-    const row = this.db.prepare(`SELECT MAX(seq) AS seq FROM connector_events
-      WHERE scope_key = ? AND status = 'DONE' AND listen IN ('pending', 'judge')`).get(scopeKey);
+    const row = this.#waitingQueries().newest.get(scopeKey);
     return row?.seq == null ? null : number(row.seq);
   }
 
   // Scopes that still have lines waiting, e.g. after a restart.
   waitingListenScopes() {
-    return this.db.prepare("SELECT DISTINCT scope_key FROM connector_events WHERE listen IN ('pending', 'judge')")
-      .all().map((row) => row.scope_key);
+    return this.#waitingQueries().scopes.all().map((row) => row.scope_key);
   }
 
   // Settles waiting lines: null routes them, 'held' keeps them as context,
@@ -1690,6 +1717,7 @@ export class Store {
   // Only waiting rows change; returns how many did.
   setListen(seqs, value) {
     if (value !== null && value !== 'held' && value !== 'pending') throw new Error(`unknown listen value: ${value}`);
+    if (!seqs.length) return 0;
     const update = this.db.prepare("UPDATE connector_events SET listen = ? WHERE seq = ? AND listen IN ('pending', 'judge')");
     return this.transaction(() => seqs.reduce((changed, seq) => changed + number(update.run(value, seq).changes), 0));
   }

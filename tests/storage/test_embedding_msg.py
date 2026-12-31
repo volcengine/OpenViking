@@ -1,16 +1,15 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
 
-import json
-
 import pytest
 
 from openviking.core.index_metadata import (
-    FileInfo,
-    IndexMetadata,
-    deserialize_index_metadata,
+    EXTERNAL_METADATA_MAX_BYTES,
+    build_internal_metadata,
     file_size_from_metadata,
     merge_index_metadata,
+    read_record_metadata,
+    validate_external_metadata,
 )
 from openviking.storage.index_action import FieldPatch, IndexAction
 from openviking.storage.queuefs.embedding_msg import (
@@ -20,6 +19,7 @@ from openviking.storage.queuefs.embedding_msg import (
     NoopPayload,
     UpdateFieldsPayload,
 )
+from openviking_cli.exceptions import InvalidArgumentError
 
 
 def test_legacy_embedding_msg_without_account_id_is_rejected():
@@ -81,34 +81,54 @@ def test_field_patch_roundtrip_and_resolution():
     [None, "legacy skill description", "[]", '{"file_info":null}'],
 )
 def test_index_metadata_accepts_legacy_descriptions(description):
-    assert file_size_from_metadata(description) is None
-    metadata = IndexMetadata(file_info=FileInfo(size=0))
-    patch = FieldPatch({"description": metadata.model_dump_json()})
-    assert file_size_from_metadata(patch.resolve({"description": description})["description"]) == 0
+    assert file_size_from_metadata(None, fallback_description=description) is None
+    assert file_size_from_metadata({"file_info": {"size": 999}}) is None
+    assert (
+        file_size_from_metadata(
+            {"__file_info": {"size": 7}}, fallback_description='{"file_info":{"size":42}}'
+        )
+        == 7
+    )
+    assert read_record_metadata({"description": '{"file_info":{"size":42}}'}) == {
+        "__file_info": {"size": 42}
+    }
 
 
 @pytest.mark.parametrize("size", [None, -1, True, 1.5, "123"])
 def test_index_metadata_rejects_invalid_sizes(size):
-    assert file_size_from_metadata(json.dumps({"file_info": {"size": size}})) is None
+    assert file_size_from_metadata({"__file_info": {"size": size}}) is None
 
 
 def test_description_patch_preserves_unknown_metadata_and_tags():
-    metadata = IndexMetadata(file_info=FileInfo(size=123))
-    description = merge_index_metadata(
-        metadata.model_dump_json(), '{"other":{"nested":{"change":2},"list":[2]}}'
+    incoming = merge_index_metadata(
+        build_internal_metadata(
+            size=123,
+            created_by="u2",
+            updated_by="u2",
+            source={"kind": "git", "uri": "https://u:p@github.com/org/repo?t=1#f"},
+        ),
+        {"other": {"nested": {"change": 2, "obsolete": None}, "list": [2]}},
     )
-    patch = FieldPatch({"description": description})
     existing = {
-        "description": '{"other":{"nested":{"keep":1,"change":1},"list":[1]},'
-        '"file_info":{"format":"md","size":5}}',
+        "metadata": {
+            "other": {"nested": {"keep": 1, "change": 1}, "list": [1]},
+            "__file_info": {"format": "md", "size": 5, "created_by": "u1", "updated_by": "u1"},
+        },
         "search_tags": ["team=search"],
     }
-    updated = FieldPatch.from_dict(patch.to_dict()).apply(existing)
-    assert deserialize_index_metadata(updated["description"]) == {
+    updated = FieldPatch.from_dict(FieldPatch({"metadata": incoming}).to_dict()).apply(existing)
+    assert updated["metadata"] == {
         "other": {"nested": {"keep": 1, "change": 2}, "list": [2]},
-        "file_info": {"format": "md", "size": 123},
+        "__file_info": {"format": "md", "size": 123, "created_by": "u1", "updated_by": "u2"},
+        "__source": {"kind": "git", "uri": "https://github.com/org/repo"},
     }
     assert updated["search_tags"] == existing["search_tags"]
+    cleared = FieldPatch({"metadata": {}}, {"metadata": "replace"}).apply(updated)
+    assert set(cleared["metadata"]) == {"__file_info", "__source"}
+    assert validate_external_metadata({"file_info": 1}) == {"file_info": 1}
+    for bad in ({"__file_info": {}}, {"__x": 1}, {"big": "x" * (EXTERNAL_METADATA_MAX_BYTES + 1)}):
+        with pytest.raises(InvalidArgumentError):
+            validate_external_metadata(bad)
 
 
 _CONTEXT = {
@@ -190,42 +210,6 @@ def test_embedding_msg_roundtrip_uses_action_specific_payload(
     assert "record_ids" not in serialized
 
 
-def test_embed_payload_rejects_patch_for_upsert():
-    with pytest.raises(ValueError, match="upsert.*field patch"):
-        EmbeddingMsg.for_embed(
-            message="body",
-            context_data={"uri": "viking://resources/demo/a.py", "account_id": "default"},
-            action=IndexAction.UPSERT,
-            field_patch=FieldPatch(values={"search_tags": ["scope=new"]}),
-        )
-
-
-def test_action_specific_payload_rejects_mismatched_action():
-    with pytest.raises(ValueError, match="delete requires DeletePayload"):
-        EmbeddingMsg(
-            action=IndexAction.DELETE,
-            payload=EmbedPayload(
-                "body",
-                {"uri": "viking://resources/demo/a.py"},
-            ),
-        )
-
-
-def test_payload_rejects_legacy_fields_in_same_message():
-    with pytest.raises(ValueError, match="payload cannot be combined"):
-        EmbeddingMsg.from_dict(
-            {
-                "action": "upsert",
-                "payload": {
-                    "type": "embed",
-                    "message": "body",
-                    "context_data": {"uri": "viking://resources/demo/a.py"},
-                },
-                "record_ids": ["silently-ignored-before"],
-            }
-        )
-
-
 @pytest.mark.parametrize(
     "payload",
     [
@@ -251,13 +235,19 @@ def test_action_specific_payload_rejects_cross_action_fields(payload):
                 "payload": payload,
             }
         )
-
-
-def test_update_fields_factory_rejects_duplicate_patch_representations():
+    with pytest.raises(ValueError, match="upsert.*field patch"):
+        EmbeddingMsg.for_embed(
+            message="body",
+            context_data=_CONTEXT,
+            action=IndexAction.UPSERT,
+            field_patch=FieldPatch(values={"search_tags": ["scope=new"]}),
+        )
+    with pytest.raises(ValueError, match="delete requires DeletePayload"):
+        EmbeddingMsg(action=IndexAction.DELETE, payload=EmbedPayload("body", _CONTEXT))
     with pytest.raises(ValueError, match="field_patch cannot be combined"):
         EmbeddingMsg.for_update_fields(
             record_id="record-1",
-            context_data={"uri": "viking://resources/demo/a.py", "account_id": "default"},
+            context_data=_CONTEXT,
             field_patch=FieldPatch({"md5": "new-md5"}),
             fields={"md5": "ignored-md5"},
         )

@@ -1,5 +1,6 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
+import copy
 from enum import Enum
 from typing import Annotated, Any, List, Literal, Optional
 
@@ -58,6 +59,7 @@ class FieldTypeEnum(str, Enum):
     VIDEO = "video"
     DATE_TIME = "date_time"
     GEO_POINT = "geo_point"
+    JSON = "json"
 
 
 class CollectionField(BaseModel):
@@ -365,6 +367,7 @@ REQUIRED_COLLECTION_FIELD_TYPE_CHECK = {
     "date_time": ([str], None, ""),
     "geo_point": ([str], None, ""),
     "sparse_vector": ([dict], None, {}),
+    "json": ([dict], None, {}),
 }
 
 
@@ -422,9 +425,11 @@ def fix_fields_data(field_data_dict: dict, field_meta_dict: dict) -> dict:
                 field_type = field_type.value
 
             if default_val is not None:
-                field_data_dict[field_name] = default_val
+                field_data_dict[field_name] = copy.deepcopy(default_val)
             elif field_name == "AUTO_ID":
                 field_data_dict[field_name] = generate_auto_id()
             else:
-                field_data_dict[field_name] = REQUIRED_COLLECTION_FIELD_TYPE_CHECK[field_type][2]
+                field_data_dict[field_name] = copy.deepcopy(
+                    REQUIRED_COLLECTION_FIELD_TYPE_CHECK[field_type][2]
+                )
     return field_data_dict
