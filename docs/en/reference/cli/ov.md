@@ -96,7 +96,7 @@ ov add-resource -m <manifest.yaml> [--args <k:v|json>] [--wait]
 
 ```bash
 ov find [query] [options]
-ov search [query] [--search-type semantic|keywords] [--mode list|context] [--session-id <id>] [options]
+ov search [query] [--search-type semantic|keywords|hybrid] [--mode list|context] [--session-id <id>] [options]
 ```
 
 | Option | Commands | Values / Default | Purpose |
@@ -113,7 +113,7 @@ ov search [query] [--search-type semantic|keywords] [--mode list|context] [--ses
 | `--events-time-decay-protection` | `find`, `search` | `0` or `<n>m\|h\|d` | Event time-decay protection window |
 | `--filter` | `find`, `search` | JSON object | Metadata filter JSON (`field=item_attrs` for Item attributes) |
 | `--search-as-item` / `--aggregation` | `find`, `search` | flag / `max`, `sum` | Group chunks by Item root (commercial VikingDB only; conflicts with `--read-content` and decay protection) |
-| `--search-type` | `search` | `semantic` (default), `keywords` | Semantic vector search vs BM25 keyword search |
+| `--search-type` | `search` | `semantic` (default), `keywords`, `hybrid` | Semantic vector search, BM25 keyword search, or fused hybrid search |
 | `--mode` | `search` | `list` (default), `context` | Return ranked hits or assembled context payload |
 | `--session-id` | `search` | `<id>` | Enable session-aware intent analysis and query expansion |
 | `--args` | `find`, `search` | JSON string | Extra backend parameters (e.g. BM25 `bm25_k1`/`bm25_b` or Item aggregation) |

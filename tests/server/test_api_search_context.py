@@ -93,16 +93,18 @@ async def test_context_mode_quotas_use_category_ownership_roots(
     assert response.json()["result"]["stats"]["quotas"] == {"events": 2, "skills": 1}
 
 
-async def test_context_mode_forwards_keywords_to_every_internal_search(
+@pytest.mark.parametrize("search_type", ["keywords", "hybrid"])
+async def test_context_mode_forwards_fulltext_search_to_every_internal_search(
     client: httpx.AsyncClient,
     service,
     monkeypatch,
+    search_type,
 ):
     search_types = []
     capability_checks = []
 
-    async def fake_ensure_keywords_search_supported(ctx):
-        capability_checks.append(ctx)
+    async def fake_ensure_keywords_search_supported(ctx, search_type="keywords"):
+        capability_checks.append((ctx, search_type))
 
     async def fake_find(**kwargs):
         search_types.append(("find", kwargs["search_type"]))
@@ -123,7 +125,7 @@ async def test_context_mode_forwards_keywords_to_every_internal_search(
         "/api/v1/search/search",
         json={
             "query": "OAuth token",
-            "search_type": "keywords",
+            "search_type": search_type,
             "mode": "context",
             "purpose": "coding",
             "peer_scope": "actor",
@@ -132,9 +134,10 @@ async def test_context_mode_forwards_keywords_to_every_internal_search(
 
     assert response.status_code == 200
     assert search_types
-    assert {search_type for _, search_type in search_types} == {"keywords"}
+    assert {forwarded for _, forwarded in search_types} == {search_type}
     assert {method for method, _ in search_types} == {"find", "find_skills"}
     assert len(capability_checks) == 1
+    assert capability_checks[0][1] == search_type
 
 
 async def test_coding_purpose_searches_all_domains_and_actor_resource(

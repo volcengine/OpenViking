@@ -18,6 +18,8 @@ OpenViking splits retrieval into three focused workflows (for compliance rule re
 
 For full HTTP/SDK parameters and response schemas, see [Retrieval API](../reference/api/retrieval.md). For intent analysis and reranking internals, see [Retrieval Mechanism](../concepts/retrieval.md).
 
+> `search(mode="list")` also supports `search_type="hybrid"`: it recalls from both ANN and BM25, fuses with normalized RRF, and reranks the merged candidates—useful for mixed exact-term and semantic queries.
+
 ## Choosing Between `find` and `search` (List Mode)
 
 | Aspect | `find` | `search` (`mode="list"`) |

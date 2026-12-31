@@ -4,4 +4,4 @@
 
 from typing import Literal
 
-SearchType = Literal["semantic", "keywords"]
+SearchType = Literal["semantic", "keywords", "hybrid"]

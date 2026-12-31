@@ -238,3 +238,21 @@ async def test_rerank_threshold_does_not_filter_package_vector_scores():
 
     assert [item.score for item in result.matched_contexts] == [0.9, 0.05]
     assert [item.score for item in explicit.matched_contexts] == [0.9]
+
+
+@pytest.mark.asyncio
+async def test_hybrid_package_search_uses_semantic_branch():
+    store = PagedStore([row(f"{SKILLS}/a/SKILL.md", 0.9)])
+
+    result = await SkillPackageRetriever(store).retrieve_skills(
+        query(),
+        ctx(),
+        limit=5,
+        search_type="hybrid",
+        query_vector=[0.1],
+        skill_resolver=SkillResultResolver(Files(), ctx()),
+    )
+
+    assert [item.uri for item in result.matched_contexts] == [f"{SKILLS}/a/SKILL.md"]
+    assert store.calls
+    assert all("query" not in call for call in store.calls)

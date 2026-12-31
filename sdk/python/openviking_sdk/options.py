@@ -37,11 +37,11 @@ class FindOptions(_ExtraOptions, total=False):
 
 
 class SearchOptions(FindOptions, total=False):
-    search_type: Literal["semantic", "keywords"]
+    search_type: Literal["semantic", "keywords", "hybrid"]
 
 
 class SearchContextOptions(_ExtraOptions, total=False):
-    search_type: Literal["semantic", "keywords"]
+    search_type: Literal["semantic", "keywords", "hybrid"]
     image: Any
     node_limit: int
     score_threshold: float

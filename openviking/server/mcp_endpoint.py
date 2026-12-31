@@ -484,7 +484,7 @@ _REWRITE_MAX_BULLETS_DESCRIPTION = (
     "In mode='context' with rewrite='auto', maximum number of bullets in the digest."
 )
 _SEARCH_ARGS_DESCRIPTION = (
-    "Advanced engine options for search_type='keywords' in mode='list': "
+    "Advanced engine options for search_type='keywords' or 'hybrid' in mode='list': "
     '{"bm25_k1": >0, "bm25_b": 0..1, "post_process_input_limit": limit..2000000}.'
 )
 _DETAIL_BY_CATEGORY_DESCRIPTION = (
@@ -732,12 +732,16 @@ async def search(
 
     - mode="list" (default) returns ranked results. Omit detail and detail_by_category.
     - mode="context" returns assembled context. Omit read_content and target_uri.
+    - search_type="semantic" (default) uses vectors, "keywords" uses BM25 full-text,
+      and "hybrid" fuses both recalls before optional reranking.
 
     For Live Context, use mode="list", tags=["node_type=live_context"], and level=[2].
     Call read(uri=...) to execute the node. read_content does not execute it.
     """
     try:
         validate_event_time_decay_request(events_time_decay_protection)
+        if search_type == "hybrid" and search_as_item:
+            raise ValueError("search_as_item is not supported when search_type='hybrid'")
         if search_as_item:
             validate_item_search_options(
                 query=query,
@@ -745,8 +749,8 @@ async def search(
                 read_content=read_content,
                 events_time_decay_protection=events_time_decay_protection,
             )
-        if search_type == "keywords" and not query.strip():
-            raise ValueError("query must not be empty when search_type='keywords'")
+        if search_type in ("keywords", "hybrid") and not query.strip():
+            raise ValueError(f"query must not be empty when search_type='{search_type}'")
         if args is not None and mode != "list":
             raise ValueError("args are only supported in mode='list'")
         args = validate_search_args(

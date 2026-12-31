@@ -31,6 +31,10 @@ def make_fake_search(*, find=None, find_skills=None, **extra):
     """Build a fake SearchService whose find_scopes dispatches to find/find_skills."""
     from types import SimpleNamespace
 
+    async def ensure_keywords_search_supported(ctx, search_type="keywords"):
+        return None
+
+    extra.setdefault("ensure_keywords_search_supported", ensure_keywords_search_supported)
     ns = SimpleNamespace(find=find, find_skills=find_skills, **extra)
 
     async def find_scopes(query, ctx, scopes, *, image_url=None, search_type="semantic"):

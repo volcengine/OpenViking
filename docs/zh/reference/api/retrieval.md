@@ -104,9 +104,9 @@ curl -X POST http://localhost:1933/api/v1/search/find \
 | 参数 | 位置 | 类型 | 必填 | 默认值 | 说明 |
 |---|---|---|---|---|---|
 | `mode` | Body | `string` | 否 | `"list"` | `"list"` 返回排序命中；设为 `"context"` 启用[上下文组装检索](#search-context-mode) |
-| `search_type` | Body | `string` | 否 | `"semantic"` | `"semantic"`（向量召回）或 `"keywords"`（远程 VikingDB BM25 全文召回；须提供非空 `query`，拒绝 `image_url`） |
+| `search_type` | Body | `string` | 否 | `"semantic"` | `"semantic"`（向量召回）、`"keywords"`（远程 VikingDB BM25 全文召回）或 `"hybrid"`（ANN 向量 + BM25 全文双路召回后融合再重排）；`keywords`/`hybrid` 须提供非空 `query` 并拒绝 `image_url`，`hybrid` 另拒绝 `search_as_item` |
 | `session_id` | Body | `string` | 否 | `null` | 用于意图分析与查询扩展的会话 ID（Item 模式忽略） |
-| `args` | Body | `object` | 否 | `null` | `search_type="keywords"` 时支持 `bm25_k1`（`> 0`）、`bm25_b`（`[0, 1]`）、`post_process_input_limit`（`limit`–`2000000`）；或 Item `aggregation`（`"max"`/`"sum"`）。未知键报错 |
+| `args` | Body | `object` | 否 | `null` | `search_type="keywords"` 或 `"hybrid"` 时支持 `bm25_k1`（`> 0`）、`bm25_b`（`[0, 1]`）、`post_process_input_limit`（`limit`–`2000000`）；或 Item `aggregation`（`"max"`/`"sum"`）。未知键报错 |
 
 **请求示例**
 
@@ -153,8 +153,10 @@ curl -X POST http://localhost:1933/api/v1/search/search \
 }
 ```
 
-**返回字段说明**：与 `find` 返回相同的 `memories`、`resources`、`skills` 和 `total`，触发意图分析时额外返回 `query_plan`（`reasoning`、`queries[]`）。列表模式下 `limit` 限制每条规划查询的返回条数（多条扩展查询时 `total` 可超 `limit`；Item 模式下 `limit` 限制总 Item 数）。常见错误：`400 INVALID_ARGUMENT`（`mode="list"` 传入 context 专用字段、`search_type="keywords"` 传入 `image_url`、`args` 含未知键）。
+**返回字段说明**：与 `find` 返回相同的 `memories`、`resources`、`skills` 和 `total`，触发意图分析时额外返回 `query_plan`（`reasoning`、`queries[]`）。列表模式下 `limit` 限制每条规划查询的返回条数（多条扩展查询时 `total` 可超 `limit`；Item 模式下 `limit` 限制总 Item 数）。常见错误：`400 INVALID_ARGUMENT`（`mode="list"` 传入 context 专用字段、`keywords`/`hybrid` 传入 `image_url` 或空 `query`、`hybrid` 传入 `search_as_item`、`args` 含未知键、后端不支持全文索引）。
 **SDK**：Python `client.search(query, session_id=..., options=...)` · TypeScript `client.search(query, options)` · Go `client.Search(ctx, query, opts)`
+
+`search_type="hybrid"` 会并发执行 ANN 向量召回与 BM25 全文召回（每个模态各取 `limit` 条；启用重排时各取 `2×limit` 条），按 URI 去重后用归一化 RRF 融合（`k=60`；两路均命中第 1 名得 `1.0`，仅一路命中第 1 名得 `0.5`），再交给与 `semantic` 相同的重排/阈值/截断流程；未配置重排或重排失败时返回融合分数。需后端支持全文索引（`volcengine`/`vikingdb`/`opengauss`）；`find` 接口仍仅支持 semantic；`events_time_decay_protection` 仅作用于向量召回分支。
 
 ### 上下文组装检索（Context 模式） {#search-context-mode}
 

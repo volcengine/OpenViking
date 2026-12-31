@@ -43,6 +43,9 @@ class SkillPackageRetriever(HierarchicalRetriever):
         if limit <= 0 or not await proxy.collection_exists_bound():
             return QueryResult(query=query, matched_contexts=[], searched_directories=target_dirs)
 
+        # Package pagination walks one ranked list; hybrid falls back to semantic for skills.
+        effective_search_type = "semantic" if search_type == "hybrid" else search_type
+
         # Package search never reranks, so only an explicit threshold filters vector scores.
         threshold = self._resolve_threshold(score_threshold)
 
@@ -53,7 +56,7 @@ class SkillPackageRetriever(HierarchicalRetriever):
         matches = []
         while True:
             with telemetry.measure("search.vector_retrieval"):
-                if search_type == "keywords":
+                if effective_search_type == "keywords":
                     page = await proxy.search_by_keywords_in_tenant(
                         query=query.query,
                         context_type="skill",

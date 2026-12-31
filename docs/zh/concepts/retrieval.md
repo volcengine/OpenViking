@@ -55,12 +55,13 @@ OpenViking 在统一的双层存储（RAGFS + 向量/全文索引）之上执行
 
 - **与 LLM 思考参数无关**：`QUICK` / `THINKING` 是检索层内部模式，不控制大模型的推理参数或意图分析。
 - **Context 模式（`search(mode="context")`）**：通过 `find()` 召回候选（默认按向量分数排序）；当服务端启用 `retrieval.apply_rerank_to_context` 时，会在按配额与 Token 上限裁剪之前，结合原始查询及会话扩展查询，对合并后的候选集统一重排一次。
+- **Hybrid 混合召回（`search_type="hybrid"`）**：同时执行 ANN 向量召回与 BM25 全文召回（各取 `limit` 或重排时的 `2×limit` 条），按 URI 去重后做归一化 RRF 融合（`k=60`），再统一重排；未配置重排或重排失败时返回融合分数。需要后端支持全文索引；`find` 仍只支持 semantic。
 - **图像查询**：跳过文本重排，召回 `limit` 条候选；未显式指定 `level` 时默认搜索 `level=2`。
 
 ## 过滤边界、BM25 召回与事件时间衰减
 
 - **路径前缀与多维过滤**：每条索引记录均绑定规范 `viking://` 路径、租户/ACL 归属、上下文类型、层级（L0/L1/L2）、`k=v` 标签与时间戳。检索先在索引侧按 `target_uri` 前缀、`tags`（AND）、`context_type`、`level`、时间窗及 `actor_peer_id` 边界收窄候选，确保“能搜到”与“能读到”一致。
-- **语义向量 vs BM25 关键词**：`search` 默认走语义向量召回；在远程 VikingDB 上传入 `search_type="keywords"` 切换为 BM25 全文召回，适合精确术语、符号与错误码（`grep` 同样优先复用全文索引候选，或以 `strict=true` 直扫文件系统）。
+- **语义向量 vs BM25 关键词**：`search` 默认走语义向量召回；在远程 VikingDB 上传入 `search_type="keywords"` 切换为 BM25 全文召回，适合精确术语、符号与错误码；传入 `search_type="hybrid"` 则同时使用 ANN 与 BM25 两路召回，归一化 RRF 融合后再重排（`grep` 同样优先复用全文索引候选，或以 `strict=true` 直扫文件系统）。
 - **事件时间衰减时机**：`events_time_decay_protection` 作用于带 `memory_type=events` 的语义命中，在**向量召回阶段、模型重排之前**按已索引 `updated_at` 施加指数衰减（保护期内维持原分），并在 `list` 响应中保留召回阶段的 `origin_score` 与 `time_score`。
 
 ## 重排与分数阈值

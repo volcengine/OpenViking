@@ -104,9 +104,9 @@ Inherits all `find` body parameters, plus:
 | Parameter | In | Type | Required | Default | Description |
 |---|---|---|---|---|---|
 | `mode` | Body | `string` | No | `"list"` | `"list"` for ranked hits; set `"context"` for [Search (Context Mode)](#search-context-mode) |
-| `search_type` | Body | `string` | No | `"semantic"` | `"semantic"` (vector recall) or `"keywords"` (BM25 full-text on remote VikingDB; requires non-empty `query`, rejects `image_url`) |
+| `search_type` | Body | `string` | No | `"semantic"` | `"semantic"` (vector recall), `"keywords"` (BM25 full-text on remote VikingDB), or `"hybrid"` (ANN + BM25 recall fused then reranked); `keywords`/`hybrid` require non-empty `query` and reject `image_url`, and `hybrid` also rejects `search_as_item` |
 | `session_id` | Body | `string` | No | `null` | Session ID for intent analysis and query expansion (ignored in Item mode) |
-| `args` | Body | `object` | No | `null` | For `search_type="keywords"`: `bm25_k1` (`> 0`), `bm25_b` (`[0, 1]`), `post_process_input_limit` (`limit`–`2000000`); or Item `aggregation` (`"max"`/`"sum"`). Unknown keys rejected |
+| `args` | Body | `object` | No | `null` | For `search_type="keywords"` or `"hybrid"`: `bm25_k1` (`> 0`), `bm25_b` (`[0, 1]`), `post_process_input_limit` (`limit`–`2000000`); or Item `aggregation` (`"max"`/`"sum"`). Unknown keys rejected |
 
 **Request**
 
@@ -153,8 +153,10 @@ curl -X POST http://localhost:1933/api/v1/search/search \
 }
 ```
 
-**Response fields**: Same `memories`, `resources`, `skills`, and `total` structure as `find`, plus `query_plan` (`reasoning`, `queries[]`) when intent analysis ran. `limit` caps hits per planned query (so `total` may exceed `limit` across expanded queries; in Item mode `limit` caps total Items). Common errors: `400 INVALID_ARGUMENT` (context-only fields sent under `mode="list"`, `image_url` with `search_type="keywords"`, unknown `args` keys).
+**Response fields**: Same `memories`, `resources`, `skills`, and `total` structure as `find`, plus `query_plan` (`reasoning`, `queries[]`) when intent analysis ran. `limit` caps hits per planned query (so `total` may exceed `limit` across expanded queries; in Item mode `limit` caps total Items). Common errors: `400 INVALID_ARGUMENT` (context-only fields sent under `mode="list"`, `image_url` or empty `query` with `keywords`/`hybrid`, `search_as_item` with `hybrid`, unknown `args` keys, backend without full-text support).
 **SDK**: Python `client.search(query, session_id=..., options=...)` · TypeScript `client.search(query, options)` · Go `client.Search(ctx, query, opts)`
+
+`search_type="hybrid"` recalls concurrently from ANN and BM25 (each modality fetches `limit` hits, or `2×limit` when reranking is active), deduplicates by URI, fuses with normalized RRF (`k=60`: first in both modalities = `1.0`, first in one = `0.5`), then feeds the existing rerank/threshold/limit pipeline; without a usable reranker it returns the fused scores. It requires a full-text-capable backend (`volcengine`/`vikingdb`/`opengauss`); `find` remains semantic-only; `events_time_decay_protection` applies to the vector branch only.
 
 ### Search (Context Mode) {#search-context-mode}
 

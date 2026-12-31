@@ -161,10 +161,14 @@ async def assemble_context(
 ) -> AssembleResult:
     """Run the full assembly pipeline for one request."""
     validate_event_time_decay_request(params.events_time_decay_protection)
-    if params.search_type == "keywords":
+    if params.search_type in ("keywords", "hybrid"):
+        if params.search_type == "hybrid" and not params.query.strip():
+            raise InvalidArgumentError("query must not be empty when search_type='hybrid'")
         if params.image_url:
-            raise InvalidArgumentError("image_url is not supported when search_type='keywords'")
-        await service.search.ensure_keywords_search_supported(ctx)
+            raise InvalidArgumentError(
+                f"image_url is not supported when search_type='{params.search_type}'"
+            )
+        await service.search.ensure_keywords_search_supported(ctx, search_type=params.search_type)
     configured_buckets = None
     quota_config = await load_retrieval_quota_config(service=service, ctx=ctx)
     if quota_config is not None:

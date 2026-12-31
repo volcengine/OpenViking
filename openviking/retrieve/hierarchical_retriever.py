@@ -4,6 +4,7 @@
 Global vector retrieval with optional reranking of the recalled candidates.
 """
 
+import asyncio
 import time
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
@@ -14,6 +15,7 @@ from openviking.core.retrieval_targets import default_target_directories
 from openviking.core.retrieval_types import SearchType
 from openviking.models.rerank import RerankClient
 from openviking.observability.log_safety import safe_uri_for_log, short_hash
+from openviking.retrieve.hybrid_fusion import fuse_hybrid_candidates
 from openviking.retrieve.rerank_scoring import RerankScores, finite_score, rerank_scores
 from openviking.retrieve.retrieval_stats import get_stats_collector
 from openviking.server.identity import RequestContext
@@ -173,7 +175,31 @@ class HierarchicalRetriever:
 
         search_limit = limit * self.RERANK_CANDIDATE_MULTIPLIER if use_rerank else limit
         with telemetry.measure("search.vector_retrieval"):
-            if search_type == "keywords":
+            if search_type == "hybrid":
+                semantic_results, keyword_results = await asyncio.gather(
+                    vector_proxy.search_in_tenant(
+                        query_vector=query_vector,
+                        sparse_query_vector=sparse_query_vector,
+                        context_type=context_type,
+                        target_directories=target_dirs,
+                        extra_filter=scope_dsl,
+                        level=level,
+                        limit=search_limit,
+                        **decay_kwargs,
+                    ),
+                    vector_proxy.search_by_keywords_in_tenant(
+                        query=query.query,
+                        context_type=context_type,
+                        target_directories=target_dirs,
+                        extra_filter=scope_dsl,
+                        level=level,
+                        limit=search_limit,
+                        keywords_args=keywords_args,
+                    ),
+                )
+                recall_count = len(semantic_results) + len(keyword_results)
+                vector_results = fuse_hybrid_candidates(semantic_results, keyword_results)
+            elif search_type == "keywords":
                 vector_results = await vector_proxy.search_by_keywords_in_tenant(
                     query=query.query,
                     context_type=context_type,
@@ -183,6 +209,7 @@ class HierarchicalRetriever:
                     limit=search_limit,
                     keywords_args=keywords_args,
                 )
+                recall_count = len(vector_results)
             else:
                 vector_results = await vector_proxy.search_in_tenant(
                     query_vector=query_vector,
@@ -194,9 +221,10 @@ class HierarchicalRetriever:
                     limit=search_limit,
                     **decay_kwargs,
                 )
-        telemetry.count("vector.searches", 1)
-        telemetry.count("vector.scored", len(vector_results))
-        telemetry.count("vector.scanned", len(vector_results))
+                recall_count = len(vector_results)
+        telemetry.count("vector.searches", 2 if search_type == "hybrid" else 1)
+        telemetry.count("vector.scored", recall_count)
+        telemetry.count("vector.scanned", recall_count)
 
         # Recall scores already include event decay from the vector engine.
         # Keep the highest-scored hit for each URI before model reranking.
