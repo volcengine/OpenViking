@@ -7,6 +7,7 @@ import { safeError as safe } from '../logger.mjs';
 import { compatibleModelEffort, currentModelEntry, getRuntimeDefinition } from '../runtime-catalog.mjs';
 import { deliveryItem, receiptIds, unstartedInfo, withFailure, withReceiptIds } from '../runtime-input.mjs';
 import { RuntimeProcess, probeProcess } from './runtime-process.mjs';
+import { RuntimeSocket } from './runtime-socket.mjs';
 import { SessionLedger, inboundSeqsOf } from './session-ledger.mjs';
 import { Telemetry } from './telemetry.mjs';
 
@@ -73,7 +74,10 @@ function outcomeOf(items, error = null) {
  *   {command: string, args: string[], env: object}} launch  synchronous; may write the files the
  *   command line points at under `dir`, which is this process's alone and removed with it.
  *   `resume` and the settings are what the engine will ask of this process next (`resume`,
- *   else `open`), for a CLI that takes them on its command line
+ *   else `open`), for a CLI that takes them on its command line.
+ *   A driver with `transport: 'socket'` has no process of its own: its `launch` starts at once
+ *   too, and resolves with the connected socket
+ * @property {'socket'} [transport]  absent: a child process
  * @property {(io: {write: (text: string) => void, trace: (dir: 'out'|'in', frame: string) => void}) => void} attach
  *   a process is about to be launched; `write` puts one encoded frame on its stdin and throws when
  *   it cannot; `trace` records each frame sent and received (the driver's JsonRpcPeer takes `...io`)
@@ -357,14 +361,17 @@ export class SessionRuntime {
       systemPrompt: this.systemPrompt,
       authorityToken: this.ledger.authorityToken,
     };
-    const runtimeProcess = new RuntimeProcess({
-      ...this.processOptions,
+    const options = {
       runtime: this.runtime,
       logger: this.logger,
-      cwd: this.config.workspace,
-      onStdout: (chunk) => this.driver.receive(chunk),
+      startTimeoutMs: this.processOptions.startTimeoutMs,
+      startStabilityMs: this.processOptions.startStabilityMs,
       onExit: (exit) => this._processExited(exit),
-    });
+    };
+    const receive = (chunk) => this.driver.receive(chunk);
+    const runtimeProcess = this.driver.transport === 'socket'
+      ? new RuntimeSocket({ ...options, onData: receive })
+      : new RuntimeProcess({ ...this.processOptions, ...options, cwd: this.config.workspace, onStdout: receive });
     this.process = runtimeProcess;
     this.driver.attach({ write: (text) => runtimeProcess.write(text), trace: this.trace });
     let opened;

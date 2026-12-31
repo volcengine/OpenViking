@@ -11,6 +11,7 @@ import {
   spawnDetached,
   terminateProcessTree as platformTerminateProcessTree,
 } from '../platform/index.mjs';
+import { RuntimeTransport } from './runtime-transport.mjs';
 
 const TERMINATE_GRACE_MS = 3_000;
 const STDERR_LINE_CHARS = 3_000;
@@ -58,96 +59,39 @@ export function probeProcess({
   });
 }
 
-// One child process of a coding-agent CLI, from launch to exit. It knows the
-// process, not the protocol: its owner gets the stdout chunks, writes frames,
-// and is told once when a process that had started is gone.
-//
-// States: `new`, then `starting` (spawned, the owner's handshake running),
-// `running`, `ended`. An ended process reports nothing more, so its owner
-// never has to tell a late event of this process from one of the next.
-export class RuntimeProcess {
+// One child process of a coding-agent CLI, from launch to exit, as the
+// transport of its session (runtime-transport.mjs).
+export class RuntimeProcess extends RuntimeTransport {
   constructor({
-    runtime, logger, cwd, onStdout, onExit, startTimeoutMs, startStabilityMs,
+    cwd, onStdout,
     spawn = platformSpawn, terminateProcessTree = platformTerminateProcessTree,
+    ...options
   }) {
-    this.runtime = runtime;
-    this.logger = logger;
+    super(options);
     this.cwd = cwd;
     this.onStdout = onStdout;
-    this.onExit = onExit;
-    this.startTimeoutMs = startTimeoutMs;
-    this.startStabilityMs = startStabilityMs;
     this.spawn = spawn;
     this.terminateProcessTree = terminateProcessTree;
-    this.state = 'new';
     this.child = null;
     this.dir = null;
-    this.failStart = null;
-    this.fault = null;
     this.startupStderr = '';
     this.stderrLine = '';
   }
 
-  get starting() { return this.state === 'starting'; }
-
-  get running() { return this.state === 'running'; }
-
   // `launch(dir)` returns { command, args, env } and may write the files the
   // command line points at into `dir`: a directory of this process alone
-  // (mkdtemp makes it 0700), removed when the process ends. `handshake()` is
-  // the owner's protocol start; it runs as soon as the child is spawned.
-  //
-  // Resolves when the handshake is done and the child then stayed up for the
-  // stability window: a bad config or model fails the start, before authority
-  // is handed to this runtime, instead of killing the first real turn. Until
-  // then an exit, a spawn error, a handshake error or the start timeout
-  // rejects, with the child killed and the directory removed.
-  start(launch, handshake) {
-    return new Promise((resolve, reject) => {
-      this.dir = fs.mkdtempSync(path.join(os.tmpdir(), `superagent-${this.runtime}-`));
-      try {
-        const { command, args, env } = launch(this.dir);
-        this.child = this.spawn(command, args, {
-          cwd: this.cwd,
-          env,
-          shell: false,
-          detached: spawnDetached,
-          stdio: ['pipe', 'pipe', 'pipe'],
-        });
-      } catch (error) {
-        this.state = 'ended';
-        this._removeDir();
-        reject(error);
-        return;
-      }
-      this.state = 'starting';
-      let stabilityTimer = null;
-      const startTimer = setTimeout(
-        () => this.failStart(new Error(`${this.runtime} start timed out`)),
-        this.startTimeoutMs,
-      );
-      startTimer.unref();
-      this.failStart = (error) => {
-        if (this.state !== 'starting') return;
-        this.state = 'ended';
-        clearTimeout(startTimer);
-        clearTimeout(stabilityTimer);
-        this.terminateProcessTree(this.child, 'SIGKILL');
-        this._removeDir();
-        reject(error);
-      };
-      this._wire(this.child);
-      // Called here, not a tick later: the first frame is written before
-      // start() returns.
-      (async () => handshake())().then(() => {
-        stabilityTimer = setTimeout(() => {
-          if (this.state !== 'starting') return;
-          this.state = 'running';
-          clearTimeout(startTimer);
-          resolve();
-        }, this.startStabilityMs);
-      }, this.failStart);
+  // (mkdtemp makes it 0700), removed when the process ends.
+  _open(launch) {
+    this.dir = fs.mkdtempSync(path.join(os.tmpdir(), `superagent-${this.runtime}-`));
+    const { command, args, env } = launch(this.dir);
+    this.child = this.spawn(command, args, {
+      cwd: this.cwd,
+      env,
+      shell: false,
+      detached: spawnDetached,
+      stdio: ['pipe', 'pipe', 'pipe'],
     });
+    this._wire(this.child);
   }
 
   _wire(child) {
@@ -173,12 +117,7 @@ export class RuntimeProcess {
       this.failStart(failure);
       return;
     }
-    if (this.state !== 'running') return;
-    this.state = 'ended';
-    // The process group can outlive its leader: what the child started goes too.
-    this.terminateProcessTree(this.child, 'SIGKILL');
-    this._removeDir();
-    this.onExit({ code, signal, error: error ?? this.fault });
+    this._gone({ code, signal, error });
   }
 
   // stderr is diagnostics only: line by line at debug level, and how it
@@ -209,27 +148,12 @@ export class RuntimeProcess {
     this.child.stdin.write(text);
   }
 
-  // The owner cannot use what the child sends (a frame over the bound): no
-  // grace, and the exit report, or the failed start, carries the reason.
-  kill(error) {
-    if (this.state === 'starting') {
-      this.failStart(error);
-      return;
-    }
-    this.fault = error;
-    this.terminateProcessTree(this.child, 'SIGKILL');
-  }
+  // The process group can outlive its leader: what the child started goes too.
+  _abort() { this.terminateProcessTree(this.child, 'SIGKILL'); }
 
-  // The owner lets the process go, so no exit report follows: SIGTERM to the
-  // tree, and SIGKILL if it is still there after the grace period.
-  async terminate() {
-    if (this.state === 'starting') {
-      this.failStart(new Error(`${this.runtime} stopped during startup`));
-      return;
-    }
-    if (this.state !== 'running') return;
-    this.state = 'ended';
-    const child = this.child;
+  // SIGTERM to the tree, and SIGKILL if it is still there after the grace period.
+  async _close() {
+    const { child } = this;
     await new Promise((resolve) => {
       const grace = setTimeout(resolve, TERMINATE_GRACE_MS);
       child.once('exit', () => {
@@ -239,10 +163,9 @@ export class RuntimeProcess {
       this.terminateProcessTree(child, 'SIGTERM');
     });
     if (child.exitCode === null) this.terminateProcessTree(child, 'SIGKILL');
-    this._removeDir();
   }
 
-  _removeDir() {
+  _release() {
     // A leftover temp directory is not worth failing an exit or a stop for.
     try { fs.rmSync(this.dir, { recursive: true, force: true }); } catch {}
   }
