@@ -569,16 +569,19 @@ async def write_drafts(runtime, system, data, *, stage, worker, attempt_id):
             + writing
             + "with paths relative to the publication destination. Write only .md files and "
             "the optional result.json at the root. Never prefix paths with to/. Read and edit your "
-            "outputs using the same paths. Write one file per response, and only "
-            "deliverables, without scratch files. "
-            f"The current time is {runtime.timestamp}; do not run a command to read it. "
+            "outputs using the same paths. Write multiple independent deliverable files in "
+            "parallel within a single response when convenient, and write only deliverables, "
+            "without scratch files. "
             + skill
             + "Finish with a brief completion message after all writes succeed. "
             "A completion message alone does not produce files.",
         },
         {
             "role": "user",
-            "content": "Process assignment.json and write the requested Markdown files.",
+            "content": (
+                "Process assignment.json and write the requested Markdown files. "
+                f"The current time is {runtime.timestamp}; do not run a command to read it."
+            ),
         },
     ]
     revisions: dict[str, str] = {}

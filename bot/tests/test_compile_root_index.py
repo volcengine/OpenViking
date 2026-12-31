@@ -634,3 +634,78 @@ def test_streaming_wave_packing_skips_base64_bloat_without_double_downloads(tmp_
         assert read_counts == {f1: 1, f2: 1}
 
     asyncio.run(_run())
+
+
+def test_worker_prompt_prefix_caching_and_parallel_writes(tmp_path):
+    """System prompt keeps static Skill prefix before stage guidance, omits dynamic timestamp,
+    and allows parallel multi-file writes within a single response.
+    """
+    import asyncio
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock, MagicMock
+
+    from vikingbot.compile import pipeline_agent
+    from vikingbot.compile.models import CompileLimits, SanitizedCompileRequest
+    from vikingbot.compile.pipeline import Pipeline
+
+    captured_jobs = []
+
+    async def fake_run_agent(job):
+        captured_jobs.append(job)
+        return SimpleNamespace(text="done", target_revisions={})
+
+    sandbox = MagicMock()
+    sandbox.write_file = AsyncMock()
+    sandbox.read_file = AsyncMock(return_value="# Draft\n")
+
+    runtime = MagicMock()
+    runtime.files = SimpleNamespace(sandbox=sandbox)
+    runtime.runner = SimpleNamespace(file_tools=False, tracks_target_reads=True)
+    runtime.request = SanitizedCompileRequest(
+        from_=["viking://resources/src"],
+        to="viking://resources/out",
+        skill="viking://user/default/skills/llm-wiki",
+        instruction="Compile docs",
+    )
+    runtime.timestamp = "2026-12-31T01:00:00Z"
+    runtime.skill_dir = "/tmp/skill"
+    runtime.turn_budget = 10
+    runtime.run_agent = fake_run_agent
+
+    asyncio.run(
+        pipeline_agent.write_drafts(
+            runtime,
+            "Skill:\n# Static Skill\nUser instruction:\nCompile docs\nStage task:\nExtract",
+            {"inputs": [], "documents": [], "draft_only": True},
+            stage="map",
+            worker="drafts-1",
+            attempt_id="a1",
+        )
+    )
+    assert len(captured_jobs) == 1
+    sys_msg = captured_jobs[0].messages[0]["content"]
+    usr_msg = captured_jobs[0].messages[1]["content"]
+    assert "Write one file per response" not in sys_msg
+    assert "in parallel within a single response" in sys_msg
+    assert "2026-12-31T01:00:00Z" not in sys_msg
+    assert "2026-12-31T01:00:00Z" in usr_msg
+
+    # Verify Pipeline.for_next_wave preserves timestamp across waves.
+    loop_mock = MagicMock()
+    loop_mock.workspace = str(tmp_path)
+    p1 = Pipeline(
+        client=MagicMock(),
+        sandbox=sandbox,
+        loop=loop_mock,
+        session_key=MagicMock(),
+        connection=MagicMock(),
+        limits=CompileLimits(),
+        request=runtime.request,
+        skill="# Skill",
+        usage={},
+    )
+    p1.timestamp = "2026-12-31T01:00:00Z"
+    p1.time_unix = 1798678800
+    p2 = p1.for_next_wave()
+    assert p2.timestamp == p1.timestamp
+    assert p2.time_unix == p1.time_unix
