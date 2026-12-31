@@ -174,6 +174,7 @@ fn controls(file: &File, ids: Vec<Id>, weights: Option<Vec<f64>>) -> Result<Vec<
 pub struct Curve {
     axis: Axis,
     controls: Vec<Control>,
+    pub closed: bool,
 }
 
 impl Curve {
@@ -208,8 +209,7 @@ impl Curve {
         if logical(a[4])? == Some(true) {
             return Err(Unsupported);
         }
-        // Validate closed_curve logical field.
-        let _ = logical(a[3])?;
+        let closed_flag = logical(a[3])?;
         let ids = refs(a[1])?;
         let degree = a[0].parse::<usize>().map_err(|_| Invalid)?;
         let axis = if let Some(b) = knots_spec {
@@ -227,9 +227,28 @@ impl Curve {
             }
         };
         let controls = controls(f, ids, weights)?;
-        Ok(Self { axis, controls })
+        let mut curve = Self {
+            axis,
+            controls,
+            closed: false,
+        };
+        if closed_flag == Some(true) && (curve.at(0.) - curve.at(1.)).norm() < 1e-5 {
+            curve.closed = true;
+        }
+        Ok(curve)
+    }
+    pub fn domain_knots(&self) -> &[f64] {
+        self.axis.domain_knots()
+    }
+    fn wrap_t(&self, t: f64) -> f64 {
+        if self.closed {
+            t.rem_euclid(1.)
+        } else {
+            t.clamp(0., 1.)
+        }
     }
     pub fn at(&self, t: f64) -> V {
+        let t = self.wrap_t(t);
         let (i, b) = self.axis.basis(t);
         let (mut v, mut w) = (V::default(), 0.);
         for j in 0..=self.axis.degree {
@@ -240,9 +259,13 @@ impl Curve {
     }
     pub fn tangent(&self, t: f64) -> V {
         let h = 1e-6;
-        let a = (t - h).max(0.);
-        let b = (t + h).min(1.);
-        (self.at(b) - self.at(a)) * (1. / (b - a))
+        if self.closed {
+            (self.at(t + h) - self.at(t - h)) * (0.5 / h)
+        } else {
+            let a = (t - h).max(0.);
+            let b = (t + h).min(1.);
+            (self.at(b) - self.at(a)) * (1. / (b - a))
+        }
     }
     pub fn project(&self, p: V, tol: f64) -> Option<f64> {
         let mut best = (f64::INFINITY, 0.);

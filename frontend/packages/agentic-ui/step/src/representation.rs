@@ -5,16 +5,39 @@ const SHAPE: &str = "SHAPE_REPRESENTATION";
 const LINK: &str = "SHAPE_REPRESENTATION_RELATIONSHIP";
 const BREP: &str = "ADVANCED_BREP_SHAPE_REPRESENTATION";
 const SURFACES: &str = "MANIFOLD_SURFACE_SHAPE_REPRESENTATION";
+const CSG_REP: &str = "CSG_SHAPE_REPRESENTATION";
+
+pub fn has_geometry_mapped_item(f: &File) -> Result<bool> {
+    if f.ids("MAPPED_ITEM").next().is_none() {
+        return Ok(false);
+    }
+    for rep_kind in [SHAPE, BREP, SURFACES, CSG_REP] {
+        for rep in f.ids(rep_kind) {
+            for item in refs(f.args(rep, rep_kind, 3)?[1])? {
+                if f.kind(item)? == "MAPPED_ITEM" {
+                    return Ok(true);
+                }
+            }
+        }
+    }
+    Ok(false)
+}
 
 pub fn standalone(f: &File) -> Result<Option<Mesh>> {
     if f.ids("NEXT_ASSEMBLY_USAGE_OCCURRENCE").next().is_some()
         || f.ids("SHAPE_DEFINITION_REPRESENTATION").next().is_none()
+        || has_geometry_mapped_item(f)?
+        || f.ids("CARTESIAN_TRANSFORMATION_OPERATOR_3D")
+            .next()
+            .is_some()
         || (f.ids(SHAPE).next().is_none()
             && f.ids("ADVANCED_BREP_SHAPE_REPRESENTATION").count() == 1
             && f.ids("MAPPED_ITEM").next().is_none()
             && f.ids("SHAPE_DEFINITION_REPRESENTATION").count() == 1
             && f.ids("VERTEX_LOOP").next().is_none()
-            && f.ids("MANIFOLD_SOLID_BREP").count() == 1)
+            && f.ids("MANIFOLD_SOLID_BREP").count() == 1
+            && f.ids("FACE_BASED_SURFACE_MODEL").next().is_none()
+            && f.ids("CSG_SOLID").next().is_none())
     {
         return Ok(None);
     }
@@ -29,7 +52,7 @@ pub fn standalone_forced(f: &File) -> Result<Mesh> {
         {
             continue;
         }
-        if name.ends_with("_SOLID")
+        if (name.ends_with("_SOLID") && name != "CSG_SOLID")
             || name.ends_with("_SOLID_MODEL")
             || name.ends_with("_ASSEMBLY_USAGE")
             || matches!(
@@ -41,7 +64,7 @@ pub fn standalone_forced(f: &File) -> Result<Mesh> {
                     | "CONTEXT_DEPENDENT_OVER_RIDING_STYLED_ITEM"
                     | "EXTERNALLY_DEFINED_ITEM"
                     | "TESSELLATED_SHAPE_REPRESENTATION"
-                    | "FACE_BASED_SURFACE_MODEL"
+                    | "BOOLEAN_RESULT"
             )
             || body.contains("REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION(")
         {
@@ -86,7 +109,7 @@ pub fn standalone_forced(f: &File) -> Result<Mesh> {
         }
         let kind = f.kind(k)?;
         match kind {
-            SHAPE | BREP | SURFACES => {}
+            SHAPE | BREP | SURFACES | CSG_REP => {}
             "TESSELLATED_SHAPE_REPRESENTATION"
                 if crate::tessellated::is_auxiliary_coord_tess_rep(f, k)? =>
             {
@@ -109,7 +132,11 @@ pub fn standalone_forced(f: &File) -> Result<Mesh> {
                 | "GEOMETRIC_CURVE_SET"
                 | "COMPOSITE_TEXT"
                 | "TEXT_LITERAL" => {}
-                "MANIFOLD_SOLID_BREP" | "BREP_WITH_VOIDS" | "SHELL_BASED_SURFACE_MODEL"
+                "MANIFOLD_SOLID_BREP"
+                | "BREP_WITH_VOIDS"
+                | "SHELL_BASED_SURFACE_MODEL"
+                | "FACE_BASED_SURFACE_MODEL"
+                | "CSG_SOLID"
                     if parts.insert(item) => {}
                 _ => return Err(Unsupported),
             }
@@ -118,6 +145,7 @@ pub fn standalone_forced(f: &File) -> Result<Mesh> {
     if parts.is_empty()
         || f.ids(BREP).any(|k| !seen.contains(&k))
         || f.ids(SURFACES).any(|k| !seen.contains(&k))
+        || f.ids(CSG_REP).any(|k| !seen.contains(&k))
     {
         return Err(Incomplete);
     }
@@ -133,7 +161,11 @@ pub fn standalone_forced(f: &File) -> Result<Mesh> {
         row[8] = 1.;
         row[12] = 1.;
         mesh.instances.push(row);
-        mesh.record_body(part, i, m, f.kind(part)? == "SHELL_BASED_SURFACE_MODEL");
+        let surface = matches!(
+            f.kind(part)?,
+            "SHELL_BASED_SURFACE_MODEL" | "FACE_BASED_SURFACE_MODEL"
+        );
+        mesh.record_body(part, i, m, surface);
     }
     Ok(mesh)
 }

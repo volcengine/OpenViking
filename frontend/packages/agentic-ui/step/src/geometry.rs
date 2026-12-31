@@ -87,6 +87,113 @@ impl Frame {
     }
 }
 
+#[derive(Clone, Copy)]
+pub struct Transform {
+    pub o: V,
+    pub x: V,
+    pub y: V,
+    pub z: V,
+}
+impl Transform {
+    pub fn identity() -> Self {
+        Self {
+            o: V::default(),
+            x: V(1., 0., 0.),
+            y: V(0., 1., 0.),
+            z: V(0., 0., 1.),
+        }
+    }
+    pub fn from_frame(f: Frame) -> Self {
+        Self {
+            o: f.o,
+            x: f.x,
+            y: f.y,
+            z: f.z,
+        }
+    }
+    pub fn det(&self) -> f64 {
+        self.x.dot(self.y.cross(self.z))
+    }
+    pub fn is_rigid(&self) -> bool {
+        [self.x, self.y, self.z]
+            .iter()
+            .all(|a| (a.dot(*a) - 1.).abs() < 1e-6)
+            && [self.x.dot(self.y), self.y.dot(self.z), self.z.dot(self.x)]
+                .iter()
+                .all(|d| d.abs() < 1e-6)
+            && (self.det() - 1.).abs() < 1e-6
+    }
+    pub fn apply(&self, p: V) -> V {
+        self.o + self.x * p.0 + self.y * p.1 + self.z * p.2
+    }
+    pub fn apply_linear(&self, v: V) -> V {
+        self.x * v.0 + self.y * v.1 + self.z * v.2
+    }
+    pub fn compose(&self, rhs: Transform) -> Self {
+        Self {
+            o: self.apply(rhs.o),
+            x: self.apply_linear(rhs.x),
+            y: self.apply_linear(rhs.y),
+            z: self.apply_linear(rhs.z),
+        }
+    }
+    pub fn inverse(&self) -> Result<Self> {
+        let (sx, sy, sz) = (self.x.norm(), self.y.norm(), self.z.norm());
+        if !sx.is_finite()
+            || !sy.is_finite()
+            || !sz.is_finite()
+            || sx <= 1e-12
+            || sy <= 1e-12
+            || sz <= 1e-12
+        {
+            return Err(Invalid);
+        }
+        let c0 = self.y.cross(self.z);
+        let c1 = self.z.cross(self.x);
+        let c2 = self.x.cross(self.y);
+        let d = self.x.dot(c0);
+        if !d.is_finite() || d.abs() <= 1e-12 * sx * sy * sz {
+            return Err(Invalid);
+        }
+        let r0 = c0 * (1. / d);
+        let r1 = c1 * (1. / d);
+        let r2 = c2 * (1. / d);
+        let x = V(r0.0, r1.0, r2.0);
+        let y = V(r0.1, r1.1, r2.1);
+        let z = V(r0.2, r1.2, r2.2);
+        let o = V(-r0.dot(self.o), -r1.dot(self.o), -r2.dot(self.o));
+        Ok(Self { o, x, y, z })
+    }
+    pub fn normal_matrix(&self) -> Result<[V; 3]> {
+        let (sx, sy, sz) = (self.x.norm(), self.y.norm(), self.z.norm());
+        if !sx.is_finite()
+            || !sy.is_finite()
+            || !sz.is_finite()
+            || sx <= 1e-12
+            || sy <= 1e-12
+            || sz <= 1e-12
+        {
+            return Err(Invalid);
+        }
+        let c0 = self.y.cross(self.z);
+        let c1 = self.z.cross(self.x);
+        let c2 = self.x.cross(self.y);
+        let d = self.x.dot(c0);
+        if !d.is_finite() || d.abs() <= 1e-12 * sx * sy * sz {
+            return Err(Invalid);
+        }
+        // Normalized cofactor matrix * sign(det) stays O(1) even under very small
+        // uniform scaling (e.g. 1e-5) so callers' `.unit()` never underflows.
+        let m = sx.max(sy).max(sz);
+        let s = d.signum() / (m * m);
+        Ok([c0 * s, c1 * s, c2 * s])
+    }
+    pub fn scaled_origin(mut self, unit_scale: f64) -> Self {
+        self.o = self.o * unit_scale;
+        self
+    }
+}
+
 fn positive(s: &str) -> Result<f64> {
     let r = number(s)?;
     if r <= 0.0 {
@@ -104,6 +211,27 @@ impl File {
     }
     pub fn vertex(&self, k: Id) -> Result<V> {
         self.vector(id(self.args(k, "VERTEX_POINT", 2)?[1])?, "CARTESIAN_POINT")
+    }
+    pub fn axis1(&self, k: Id) -> Result<Frame> {
+        let a = self.args(k, "AXIS1_PLACEMENT", 3)?;
+        let o = self.vector(id(a[1])?, "CARTESIAN_POINT")?;
+        let z = if a[2] == "$" {
+            V(0., 0., 1.)
+        } else {
+            self.vector(id(a[2])?, "DIRECTION")?.unit()?
+        };
+        let guide = if z.0.abs() > 1. - 1e-12 {
+            V(0., 1., 0.)
+        } else {
+            V(1., 0., 0.)
+        };
+        let y = z.cross(guide).unit()?;
+        Ok(Frame {
+            o,
+            x: y.cross(z),
+            y,
+            z,
+        })
     }
     pub fn frame(&self, k: Id) -> Result<Frame> {
         let a = self.args(k, "AXIS2_PLACEMENT_3D", 4)?;
@@ -125,6 +253,47 @@ impl File {
             y,
             z,
         })
+    }
+    pub fn transform(&self, k: Id) -> Result<Transform> {
+        match self.kind(k)? {
+            "AXIS2_PLACEMENT_3D" => Ok(Transform::from_frame(self.frame(k)?)),
+            "CARTESIAN_TRANSFORMATION_OPERATOR_3D" => {
+                // ISO 10303-42: (name, description, axis1, axis2, local_origin, scale, axis3)
+                let a = self.args(k, "CARTESIAN_TRANSFORMATION_OPERATOR_3D", 7)?;
+                let o = self.vector(id(a[4])?, "CARTESIAN_POINT")?;
+                let s = if a[5] == "$" { 1. } else { positive(a[5])? };
+                let u3 = if a[6] == "$" {
+                    V(0., 0., 1.)
+                } else {
+                    self.vector(id(a[6])?, "DIRECTION")?.unit()?
+                };
+                // base_axis / first_proj_axis
+                let d1 = if a[2] == "$" {
+                    if u3.0.abs() > 1. - 1e-12 {
+                        V(0., 1., 0.)
+                    } else {
+                        V(1., 0., 0.)
+                    }
+                } else {
+                    self.vector(id(a[2])?, "DIRECTION")?.unit()?
+                };
+                let u1 = (d1 - u3 * d1.dot(u3)).unit()?;
+                // second_proj_axis preserves left-handed mirror when axis2 opposes u3 x u1.
+                let u2 = if a[3] == "$" {
+                    u3.cross(u1).unit()?
+                } else {
+                    let d2 = self.vector(id(a[3])?, "DIRECTION")?.unit()?;
+                    (d2 - u3 * d2.dot(u3) - u1 * d2.dot(u1)).unit()?
+                };
+                Ok(Transform {
+                    o,
+                    x: u1 * s,
+                    y: u2 * s,
+                    z: u3 * s,
+                })
+            }
+            _ => Err(Unsupported),
+        }
     }
     pub fn surface(&self, k: Id) -> Result<Surface> {
         self.surface_in(k, 1.)
@@ -258,6 +427,35 @@ impl File {
                     }
                     if i > 0 {
                         out.push(at(t))
+                    }
+                }
+            }
+            "PARABOLA" => {
+                let a = self.args(k, "PARABOLA", 3)?;
+                let f = self.frame(id(a[1])?)?;
+                let focal = number(a[2])?;
+                if !focal.is_finite() || focal == 0. {
+                    return Err(Invalid);
+                }
+                let at = |t: f64| f.o + f.x * (focal * t * t) + f.y * (2. * focal * t);
+                let t0 = f.local(p).1 / (2. * focal);
+                let t1 = f.local(q).1 / (2. * focal);
+                if (at(t0) - p).norm() > tol || (at(t1) - q).norm() > tol || (t1 - t0).abs() < 1e-12
+                {
+                    return Err(Invalid);
+                }
+                let mut stack = vec![(t0, t1, p, q, 0u8)];
+                while let Some((l, r, x, y, depth)) = stack.pop() {
+                    if depth > 14 || out.len() > 1024 {
+                        return Err(Limit);
+                    }
+                    let m = (l + r) * 0.5;
+                    let z = at(m);
+                    if (z - (x + y) * 0.5).norm() > tol * 0.45 {
+                        stack.push((m, r, z, y, depth + 1));
+                        stack.push((l, m, x, z, depth + 1));
+                    } else if (x - p).norm() > 1e-12 {
+                        out.push(x);
                     }
                 }
             }

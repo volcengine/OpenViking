@@ -458,7 +458,11 @@ impl File {
         if raw.len() > 8192
             && !matches!(
                 name,
-                "CLOSED_SHELL" | "B_SPLINE_CURVE_WITH_KNOTS" | "B_SPLINE_SURFACE_WITH_KNOTS"
+                "CLOSED_SHELL"
+                    | "OPEN_SHELL"
+                    | "CONNECTED_FACE_SET"
+                    | "B_SPLINE_CURVE_WITH_KNOTS"
+                    | "B_SPLINE_SURFACE_WITH_KNOTS"
             )
         {
             return Err(Limit);
@@ -475,6 +479,61 @@ impl File {
     pub fn check_forms(&self, assembly: bool) -> Result<usize> {
         self.forms(assembly, false)
     }
+    /// Fail-closed entity check for tessellated / faceted assemblies.
+    /// Rejects unsupported solid/surface/boolean representations and returns
+    /// the total count of `REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION(` records.
+    pub fn tess_assembly_forms(&self, faceted: bool) -> Result<usize> {
+        let mut relations = 0;
+        for &(k, ref range) in &self.records {
+            let v = &self.text[range.clone()];
+            let kind = v.split_once('(').ok_or(Invalid)?.0;
+            if kind == "TESSELLATED_SHAPE_REPRESENTATION"
+                && crate::tessellated::is_auxiliary_coord_tess_rep(self, k)?
+            {
+                continue;
+            }
+            if matches!(
+                kind,
+                "SHAPE_REPRESENTATION"
+                    | "CONTEXT_DEPENDENT_SHAPE_REPRESENTATION"
+                    | "GEOMETRICALLY_BOUNDED_WIREFRAME_SHAPE_REPRESENTATION"
+                    | "GEOMETRICALLY_BOUNDED_SURFACE_SHAPE_REPRESENTATION"
+                    | "GEOMETRICALLY_BOUNDED_2D_WIREFRAME_REPRESENTATION"
+                    | "TESSELLATED_ANNOTATION_OCCURRENCE"
+                    | "TESSELLATED_CURVE_SET"
+                    | "TESSELLATED_GEOMETRIC_SET"
+            ) {
+                // Allowed structural or auxiliary representations.
+            } else if faceted
+                && matches!(kind, "FACETED_BREP_SHAPE_REPRESENTATION" | "FACETED_BREP")
+            {
+                // Allowed faceted B-rep entities.
+            } else if !faceted
+                && matches!(
+                    kind,
+                    "TESSELLATED_SHAPE_REPRESENTATION" | "TESSELLATED_SOLID" | "TESSELLATED_SHELL"
+                )
+            {
+                // Allowed AP242 tessellated entities.
+            } else if kind.ends_with("SHAPE_REPRESENTATION")
+                || kind.ends_with("_SOLID")
+                || kind.ends_with("_SOLID_MODEL")
+                || kind.ends_with("_BREP")
+                || kind.ends_with("_SURFACE_MODEL")
+                || matches!(
+                    kind,
+                    "BOOLEAN_RESULT" | "HALF_SPACE_SOLID" | "BREP_WITH_VOIDS"
+                )
+                || kind.starts_with("TESSELLATED_")
+            {
+                return Err(Unsupported);
+            }
+            if v.contains("REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION(") {
+                relations += 1;
+            }
+        }
+        Ok(relations)
+    }
     pub fn forms(&self, assembly: bool, nested: bool) -> Result<usize> {
         let mut relations = 0;
         for &(k, ref range) in &self.records {
@@ -488,7 +547,16 @@ impl File {
             if nested
                 && matches!(
                     kind,
-                    "BREP_WITH_VOIDS" | "OPEN_SHELL" | "SHELL_BASED_SURFACE_MODEL" | "MAPPED_ITEM"
+                    "BREP_WITH_VOIDS"
+                        | "OPEN_SHELL"
+                        | "CONNECTED_FACE_SET"
+                        | "SHELL_BASED_SURFACE_MODEL"
+                        | "FACE_BASED_SURFACE_MODEL"
+                        | "MANIFOLD_SURFACE_SHAPE_REPRESENTATION"
+                        | "CSG_SOLID"
+                        | "CSG_SHAPE_REPRESENTATION"
+                        | "CARTESIAN_TRANSFORMATION_OPERATOR_3D"
+                        | "MAPPED_ITEM"
                 )
             {
                 continue;

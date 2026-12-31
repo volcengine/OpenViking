@@ -192,6 +192,9 @@ export function decode(kernel, bytes) {
   const opacities = k.step_opacities?.()
     ? new Float32Array(buf, k.step_opacities(), V)
     : null;
+  const materials = k.step_materials?.()
+    ? new Float32Array(buf, k.step_materials(), 2 * V)
+    : null;
   check(
     positions.every(Number.isFinite) && rows.every(Number.isFinite),
     'Non-finite geometry',
@@ -203,6 +206,10 @@ export function decode(kernel, bytes) {
   check(
     !opacities || opacities.every((x) => x >= 0 && x <= 1),
     'Invalid vertex opacity',
+  );
+  check(
+    !materials || materials.every((x) => Number.isFinite(x) && x >= 0 && x <= 1),
+    'Invalid vertex material',
   );
   for (let j = 0; j < V; j++)
     check(
@@ -240,6 +247,12 @@ export function decode(kernel, bytes) {
           );
       if (opacities)
         check(opacities[t] === opacities[v], 'Inconsistent face opacity');
+      if (materials)
+        check(
+          materials[2 * t] === materials[2 * v] &&
+            materials[2 * t + 1] === materials[2 * v + 1],
+          'Inconsistent face material',
+        );
     }
     faceStarts.set(start, i / 4);
     cursor += count;
@@ -254,6 +267,7 @@ export function decode(kernel, bytes) {
     parts,
     colors,
     opacities,
+    materials,
     faces,
     faceStarts,
   };
@@ -270,6 +284,7 @@ export function inspect(kernel, bytes) {
     faces,
     colors,
     opacities,
+    materials,
   } = decode(kernel, bytes);
   const output = createHash('sha256');
   for (const segment of [
@@ -287,6 +302,10 @@ export function inspect(kernel, bytes) {
   if (opacities) {
     output.update('opacity:' + String(opacities.byteLength) + ':');
     output.update(opacities);
+  }
+  if (materials) {
+    output.update('material:' + String(materials.byteLength) + ':');
+    output.update(materials);
   }
   const V = positions.length / 3,
     I = indices.length,

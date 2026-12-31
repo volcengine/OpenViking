@@ -12,13 +12,43 @@ use std::collections::BTreeSet;
 use std::f64::consts::{PI, TAU};
 
 enum ProfileCurve {
-    Line { origin: V, dir: V },
-    Circle { frame: Frame, r: f64 },
-    Ellipse { frame: Frame, rx: f64, ry: f64 },
+    Line {
+        origin: V,
+        dir: V,
+    },
+    Circle {
+        frame: Frame,
+        r: f64,
+    },
+    Ellipse {
+        frame: Frame,
+        rx: f64,
+        ry: f64,
+    },
+    Parabola {
+        frame: Frame,
+        focal: f64,
+    },
+    Hyperbola {
+        frame: Frame,
+        r: f64,
+        b: f64,
+    },
     Spline(spline::Curve),
+    Offset {
+        base: Box<ProfileCurve>,
+        dist: f64,
+        ref_dir: V,
+    },
 }
 impl ProfileCurve {
     fn read(f: &File, k: Id) -> Result<Self> {
+        Self::read_depth(f, k, 0)
+    }
+    fn read_depth(f: &File, k: Id, depth: u8) -> Result<Self> {
+        if depth > 2 {
+            return Err(Unsupported);
+        }
         let k = f.curve(k)?.0;
         match f.kind(k)? {
             "LINE" => {
@@ -51,6 +81,47 @@ impl ProfileCurve {
                     ry,
                 })
             }
+            "PARABOLA" => {
+                let a = f.args(k, "PARABOLA", 3)?;
+                let focal = number(a[2])?;
+                if !focal.is_finite() || focal == 0. {
+                    return Err(Invalid);
+                }
+                Ok(Self::Parabola {
+                    frame: f.frame(id(a[1])?)?,
+                    focal,
+                })
+            }
+            "HYPERBOLA" => {
+                let a = f.args(k, "HYPERBOLA", 4)?;
+                let (r, b) = (number(a[2])?, number(a[3])?);
+                if !r.is_finite() || !b.is_finite() || r <= 0. || b <= 0. {
+                    return Err(Invalid);
+                }
+                Ok(Self::Hyperbola {
+                    frame: f.frame(id(a[1])?)?,
+                    r,
+                    b,
+                })
+            }
+            "OFFSET_CURVE_3D" => {
+                // ISO 10303-42: OFFSET_CURVE_3D(name, basis_curve, distance, self_intersect, ref_direction)
+                let a = f.args(k, "OFFSET_CURVE_3D", 5)?;
+                if logical(a[3])? == Some(true) {
+                    return Err(Unsupported);
+                }
+                let dist = number(a[2])?;
+                if !dist.is_finite() {
+                    return Err(Invalid);
+                }
+                let ref_dir = f.vector(id(a[4])?, "DIRECTION")?.unit()?;
+                let base = Self::read_depth(f, id(a[1])?, depth + 1)?;
+                Ok(Self::Offset {
+                    base: Box::new(base),
+                    dist,
+                    ref_dir,
+                })
+            }
             "B_SPLINE_CURVE_WITH_KNOTS"
             | "QUASI_UNIFORM_CURVE"
             | "UNIFORM_CURVE"
@@ -59,29 +130,278 @@ impl ProfileCurve {
             _ => Err(Unsupported),
         }
     }
-    fn at(&self, v: f64) -> V {
+    fn at_checked(&self, v: f64) -> Result<V> {
         match self {
-            Self::Line { origin, dir } => *origin + *dir * v,
-            Self::Circle { frame, r } => frame.at(v, *r, 0.),
+            Self::Line { origin, dir } => Ok(*origin + *dir * v),
+            Self::Circle { frame, r } => Ok(frame.at(v, *r, 0.)),
             Self::Ellipse { frame, rx, ry } => {
-                frame.o + frame.x * (*rx * v.cos()) + frame.y * (*ry * v.sin())
+                Ok(frame.o + frame.x * (*rx * v.cos()) + frame.y * (*ry * v.sin()))
             }
-            Self::Spline(c) => c.at(v),
+            Self::Parabola { frame, focal } => {
+                Ok(frame.o + frame.x * (*focal * v * v) + frame.y * (2. * *focal * v))
+            }
+            Self::Hyperbola { frame, r, b } => {
+                Ok(frame.o + frame.x * (*r * v.cosh()) + frame.y * (*b * v.sinh()))
+            }
+            Self::Spline(c) => Ok(c.at(v)),
+            Self::Offset {
+                base,
+                dist,
+                ref_dir,
+            } => {
+                let p = base.at_checked(v)?;
+                let t = base.tangent_checked(v)?.unit()?;
+                // ISO 10303-42: offset direction is ref_direction x tangent.
+                let off = ref_dir.cross(t).unit().map_err(|_| Unsupported)?;
+                Ok(p + off * *dist)
+            }
+        }
+    }
+    fn at(&self, v: f64) -> V {
+        self.at_checked(v).unwrap_or_default()
+    }
+    fn tangent_checked(&self, v: f64) -> Result<V> {
+        match self {
+            Self::Line { dir, .. } => Ok(*dir),
+            Self::Circle { frame, r } => Ok((frame.y * v.cos() - frame.x * v.sin()) * *r),
+            Self::Ellipse { frame, rx, ry } => {
+                Ok(frame.y * (*ry * v.cos()) - frame.x * (*rx * v.sin()))
+            }
+            Self::Parabola { frame, focal } => {
+                Ok(frame.x * (2. * *focal * v) + frame.y * (2. * *focal))
+            }
+            Self::Hyperbola { frame, r, b } => {
+                Ok(frame.x * (*r * v.sinh()) + frame.y * (*b * v.cosh()))
+            }
+            Self::Spline(c) => Ok(c.tangent(v)),
+            Self::Offset { base, .. } => {
+                let h = 1e-5;
+                let (a, b) = if self.is_bounded_unit() {
+                    ((v - h).max(0.), (v + h).min(1.))
+                } else {
+                    (v - h, v + h)
+                };
+                if b <= a {
+                    return Err(Invalid);
+                }
+                let dt = (self.at_checked(b)? - self.at_checked(a)?) * (1. / (b - a));
+                let bt = base.tangent_checked(v)?;
+                if dt.dot(bt) <= 0. {
+                    return Err(Unsupported);
+                }
+                Ok(dt)
+            }
         }
     }
     fn tangent(&self, v: f64) -> V {
+        self.tangent_checked(v).unwrap_or_default()
+    }
+    fn period(&self) -> Option<f64> {
         match self {
-            Self::Line { dir, .. } => *dir,
-            Self::Circle { frame, r } => (frame.y * v.cos() - frame.x * v.sin()) * *r,
-            Self::Ellipse { frame, rx, ry } => {
-                frame.y * (*ry * v.cos()) - frame.x * (*rx * v.sin())
-            }
-            Self::Spline(c) => c.tangent(v),
+            Self::Circle { .. } | Self::Ellipse { .. } => Some(TAU),
+            Self::Spline(c) if c.closed => Some(1.),
+            Self::Offset { base, .. } => base.period(),
+            _ => None,
         }
     }
-    fn is_periodic_v(&self) -> bool {
-        matches!(self, Self::Circle { .. } | Self::Ellipse { .. })
+    fn is_bounded_unit(&self) -> bool {
+        match self {
+            Self::Spline(c) => !c.closed,
+            Self::Offset { base, .. } => base.is_bounded_unit(),
+            _ => false,
+        }
     }
+    fn clamp_param(&self, v: f64) -> f64 {
+        if let Some(per) = self.period() {
+            v.rem_euclid(per)
+        } else if self.is_bounded_unit() {
+            v.clamp(0., 1.)
+        } else {
+            v
+        }
+    }
+    fn seed_param(&self, p: V) -> Result<Vec<f64>> {
+        match self {
+            Self::Line { origin, dir } => Ok(vec![(p - *origin).dot(*dir)]),
+            Self::Circle { frame, .. } => Ok(vec![frame.local(p).angle()]),
+            Self::Ellipse { frame, rx, ry } => {
+                let l = frame.local(p);
+                Ok(vec![(l.1 / *ry).atan2(l.0 / *rx)])
+            }
+            Self::Parabola { frame, focal } => Ok(vec![frame.local(p).1 / (2. * *focal)]),
+            Self::Hyperbola { frame, b, .. } => Ok(vec![(frame.local(p).1 / *b).asinh()]),
+            Self::Spline(c) => {
+                let mut cand = Vec::new();
+                for pair in c.domain_knots().windows(2) {
+                    if pair[0] == pair[1] {
+                        continue;
+                    }
+                    for s in 0..=8 {
+                        cand.push(pair[0] + (pair[1] - pair[0]) * (s as f64 / 8.));
+                    }
+                }
+                Ok(cand)
+            }
+            Self::Offset { base, .. } => {
+                let mut cand = base.seed_param(p)?;
+                if let Some(per) = self.period() {
+                    for i in 0..16 {
+                        cand.push(per * (i as f64 / 16.));
+                    }
+                }
+                Ok(cand)
+            }
+        }
+    }
+    fn project_param(&self, p: V, tol: f64) -> Result<f64> {
+        let seeds = self.seed_param(p)?;
+        let mut ranked: Vec<(f64, f64)> = seeds
+            .into_iter()
+            .filter_map(|t| {
+                let q = self.at_checked(t).ok()?;
+                Some(((q - p).dot(q - p), t))
+            })
+            .collect();
+        ranked.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut best = (f64::INFINITY, 0.);
+        for &(_, mut t) in ranked.iter().take(6) {
+            for _ in 0..20 {
+                let Ok(q) = self.at_checked(t) else {
+                    break;
+                };
+                let Ok(d) = self.tangent_checked(t) else {
+                    break;
+                };
+                let dd = d.dot(d);
+                if dd < 1e-24 {
+                    break;
+                }
+                let step = (q - p).dot(d) / dd;
+                let nt = self.clamp_param(t - step);
+                t = nt;
+                if step.abs() < 1e-12 {
+                    break;
+                }
+            }
+            if let Ok(q) = self.at_checked(t) {
+                let d2 = (q - p).dot(q - p);
+                if d2 < best.0 {
+                    best = (d2, t);
+                }
+                if best.0 < 1e-18 {
+                    break;
+                }
+            }
+        }
+        if best.0 <= tol * tol {
+            Ok(best.1)
+        } else {
+            Err(Invalid)
+        }
+    }
+}
+
+pub fn sample_offset_curve_3d(f: &File, k: Id, p: V, q: V, same: bool, tol: f64) -> Result<Vec<V>> {
+    let curve = ProfileCurve::read(f, k)?;
+    let t0 = curve.project_param(p, tol)?;
+    let t1_raw = curve.project_param(q, tol)?;
+    // Verify non-degenerate offset tangent at endpoints (self-intersection guard).
+    curve.tangent_checked(t0)?;
+    curve.tangent_checked(t1_raw)?;
+    let (a, b) = if let Some(per) = curve.period() {
+        let sign = if same { 1. } else { -1. };
+        let span = if (p - q).norm() < 1e-9 {
+            per
+        } else {
+            ((t1_raw - t0) * sign).rem_euclid(per)
+        };
+        if span < 1e-12 {
+            return Err(Invalid);
+        }
+        (t0, t0 + sign * span)
+    } else if curve.is_bounded_unit() && (p - q).norm() < 1e-9 {
+        // Non-periodic closed B-spline offset (e.g. closed_curve = .U./.F.) with coincident endpoints.
+        let p0 = curve.at_checked(0.)?;
+        let p1 = curve.at_checked(1.)?;
+        if (p0 - p).norm() <= tol && (p1 - p).norm() <= tol {
+            curve.tangent_checked(0.)?;
+            curve.tangent_checked(1.)?;
+            if same {
+                (0., 1.)
+            } else {
+                (1., 0.)
+            }
+        } else {
+            return Err(Invalid);
+        }
+    } else {
+        if (t1_raw - t0).abs() < 1e-12 {
+            return Err(Invalid);
+        }
+        (t0, t1_raw)
+    };
+
+    // Build initial segments so closed circles/ellipses, closed B-splines and S-curves never miss mid-chords.
+    let mut knots = vec![a];
+    if curve.period().is_some() || (p - q).norm() < 1e-9 {
+        let segs = 12usize;
+        for i in 1..segs {
+            knots.push(a + (b - a) * (i as f64 / segs as f64));
+        }
+    } else if let ProfileCurve::Offset { base, .. } = &curve {
+        if let ProfileCurve::Spline(sc) = base.as_ref() {
+            let (lo, hi) = (a.min(b), a.max(b));
+            let mut inner: Vec<f64> = sc
+                .domain_knots()
+                .iter()
+                .copied()
+                .filter(|&kv| kv > lo + 1e-12 && kv < hi - 1e-12)
+                .collect();
+            if b < a {
+                inner.reverse();
+            }
+            knots.extend(inner);
+        } else {
+            for i in 1..8 {
+                knots.push(a + (b - a) * (i as f64 / 8.));
+            }
+        }
+    }
+    knots.push(b);
+
+    let mut out = vec![p];
+    for pair in knots.windows(2) {
+        let (l0, r0) = (pair[0], pair[1]);
+        let p0 = if (l0 - a).abs() < 1e-14 {
+            p
+        } else {
+            curve.at_checked(l0)?
+        };
+        let p1 = if (r0 - b).abs() < 1e-14 {
+            q
+        } else {
+            curve.at_checked(r0)?
+        };
+        let mut stack = vec![(l0, r0, p0, p1, 0u8)];
+        while let Some((l, r, x, y, depth)) = stack.pop() {
+            if depth > 14 || out.len() > 1024 {
+                return Err(Limit);
+            }
+            let m = (l + r) * 0.5;
+            let z = curve.at_checked(m)?;
+            curve.tangent_checked(m)?;
+            if (z - (x + y) * 0.5).norm() > tol * 0.45 {
+                stack.push((m, r, z, y, depth + 1));
+                stack.push((l, m, x, z, depth + 1));
+            } else {
+                out.push(y);
+            }
+        }
+    }
+    if let Some(last) = out.last_mut() {
+        *last = q;
+    }
+    Ok(out)
 }
 
 struct Revolution {
@@ -129,6 +449,7 @@ impl Revolution {
                     seeds.push((l.radius(), l.2, v));
                 }
             }
+            _ => return Err(Unsupported),
         }
         Ok(Self {
             frame,
@@ -272,11 +593,330 @@ impl Revolution {
     }
 }
 
+struct Extrusion {
+    curve: ProfileCurve,
+    axis_dir: V,
+    axis_mag: f64,
+    seeds: Vec<f64>,
+}
+impl Extrusion {
+    fn read(f: &File, k: Id) -> Result<Self> {
+        // ISO 10303-42: SURFACE_OF_LINEAR_EXTRUSION(name, swept_curve, extrusion_axis: VECTOR)
+        let a = f.args(k, "SURFACE_OF_LINEAR_EXTRUSION", 3)?;
+        let curve = ProfileCurve::read(f, id(a[1])?)?;
+        let vec = f.args(id(a[2])?, "VECTOR", 3)?;
+        let axis_dir = f.vector(id(vec[1])?, "DIRECTION")?.unit()?;
+        let axis_mag = number(vec[2])?;
+        if !axis_mag.is_finite() || axis_mag <= 0. {
+            return Err(Invalid);
+        }
+        // Reject parallel line extrusion.
+        if let ProfileCurve::Line { dir, .. } = &curve {
+            if dir.cross(axis_dir).norm() < 1e-9 {
+                return Err(Invalid);
+            }
+        }
+        let mut seeds = Vec::new();
+        match &curve {
+            ProfileCurve::Spline(c) => {
+                for pair in c.domain_knots().windows(2) {
+                    if pair[0] == pair[1] {
+                        continue;
+                    }
+                    for s in 0..=8 {
+                        seeds.push(pair[0] + (pair[1] - pair[0]) * (s as f64 / 8.));
+                    }
+                }
+            }
+            ProfileCurve::Offset { .. } => {
+                if let Some(per) = curve.period() {
+                    for i in 0..64 {
+                        seeds.push(per * (i as f64 / 64.));
+                    }
+                } else if curve.is_bounded_unit() {
+                    for i in 0..=64 {
+                        seeds.push(i as f64 / 64.);
+                    }
+                } else {
+                    return Err(Unsupported);
+                }
+            }
+            _ => {}
+        }
+        Ok(Self {
+            curve,
+            axis_dir,
+            axis_mag,
+            seeds,
+        })
+    }
+    fn at(&self, u: f64, v: f64) -> V {
+        self.curve.at(u) + self.axis_dir * (v * self.axis_mag)
+    }
+    fn normal(&self, u: f64) -> Result<V> {
+        self.curve.tangent_checked(u)?.cross(self.axis_dir).unit()
+    }
+    fn project_raw(&self, p: V) -> Result<(f64, f64)> {
+        let d = self.axis_dir;
+        let u = match &self.curve {
+            ProfileCurve::Line { origin, dir } => {
+                // Solve min ||origin + dir * u + d * w - p||^2 via 2x2 normal equations.
+                let r = p - *origin;
+                let a = dir.dot(*dir);
+                let b = dir.dot(d);
+                let c = 1.0;
+                let det = a * c - b * b;
+                if det.abs() < 1e-18 {
+                    return Err(Invalid);
+                }
+                (c * r.dot(*dir) - b * r.dot(d)) / det
+            }
+            ProfileCurve::Circle { frame, .. }
+            | ProfileCurve::Ellipse { frame, .. }
+            | ProfileCurve::Parabola { frame, .. }
+            | ProfileCurve::Hyperbola { frame, .. } => {
+                let denom = d.dot(frame.z);
+                if denom.abs() < 1e-9 {
+                    return Err(Unsupported);
+                }
+                // Intersect ray p + t * d with the curve's plane.
+                let t = (frame.o - p).dot(frame.z) / denom;
+                let q = p + d * t;
+                let l = frame.local(q);
+                match &self.curve {
+                    ProfileCurve::Circle { .. } => l.angle(),
+                    ProfileCurve::Ellipse { rx, ry, .. } => (l.1 / *ry).atan2(l.0 / *rx),
+                    ProfileCurve::Parabola { focal, .. } => l.1 / (2. * *focal),
+                    ProfileCurve::Hyperbola { b, .. } => (l.1 / *b).asinh(),
+                    _ => unreachable!(),
+                }
+            }
+            ProfileCurve::Spline(_) | ProfileCurve::Offset { .. } => {
+                let perp_err = |u: f64| -> Option<f64> {
+                    let diff = self.curve.at_checked(u).ok()? - p;
+                    let proj = diff - d * diff.dot(d);
+                    Some(proj.dot(proj))
+                };
+                let mut ranked: Vec<(f64, f64)> = self
+                    .seeds
+                    .iter()
+                    .filter_map(|&u| Some((perp_err(u)?, u)))
+                    .collect();
+                ranked.sort_by(|a, b| a.0.total_cmp(&b.0));
+                let mut best = (f64::INFINITY, 0.);
+                for &(_, mut u) in ranked.iter().take(6) {
+                    for _ in 0..20 {
+                        let Ok(q) = self.curve.at_checked(u) else {
+                            break;
+                        };
+                        let Ok(t) = self.curve.tangent_checked(u) else {
+                            break;
+                        };
+                        let r = q - p;
+                        let r_perp = r - d * r.dot(d);
+                        let t_perp = t - d * t.dot(d);
+                        let denom = t_perp.dot(t_perp);
+                        if denom < 1e-24 {
+                            break;
+                        }
+                        let step = r_perp.dot(t_perp) / denom;
+                        u = self.curve.clamp_param(u - step);
+                        if step.abs() < 1e-12 {
+                            break;
+                        }
+                    }
+                    if let Some(e2) = perp_err(u) {
+                        if e2 < best.0 {
+                            best = (e2, u);
+                        }
+                        if best.0 < 1e-18 {
+                            break;
+                        }
+                    }
+                }
+                best.1
+            }
+        };
+        let c = self.curve.at_checked(u)?;
+        let v = (p - c).dot(d) / self.axis_mag;
+        Ok((u, v))
+    }
+    fn project(&self, p: V, tol: f64) -> Result<(f64, f64)> {
+        let (u, v) = self.project_raw(p)?;
+        if (self.at(u, v) - p).norm() > tol {
+            return Err(Incomplete);
+        }
+        Ok((u, v))
+    }
+}
+
+struct OffsetSurface {
+    base: Box<Chart>,
+    dist: f64,
+}
+impl OffsetSurface {
+    fn at_checked(&self, u: f64, v: f64) -> Result<V> {
+        let bp = self.base.at(u, v);
+        let n = self.base.normal_at(bp, u, v)?;
+        Ok(bp + n * self.dist)
+    }
+    fn at(&self, u: f64, v: f64) -> V {
+        self.at_checked(u, v).unwrap_or_else(|_| self.base.at(u, v))
+    }
+    fn normal(&self, u: f64, v: f64) -> Result<V> {
+        let bp = self.base.at(u, v);
+        let n_b = self.base.normal_at(bp, u, v)?;
+        let (pu, pv) = self.base.periods();
+        let (bu, bv) = self.base.bounded_uv();
+        let step_u = |t: f64, h: f64| -> (f64, f64) {
+            if pu.is_some() || !bu {
+                (t - h, t + h)
+            } else {
+                ((t - h).max(0.), (t + h).min(1.))
+            }
+        };
+        let step_v = |t: f64, h: f64| -> (f64, f64) {
+            if pv.is_some() || !bv {
+                (t - h, t + h)
+            } else {
+                ((t - h).max(0.), (t + h).min(1.))
+            }
+        };
+        let h = 1e-5;
+        let (u0, u1) = step_u(u, h);
+        let (v0, v1) = step_v(v, h);
+        if u1 <= u0 || v1 <= v0 {
+            return Ok(n_b);
+        }
+        let du_b = (self.base.at(u1, v) - self.base.at(u0, v)) * (1. / (u1 - u0));
+        let dv_b = (self.base.at(u, v1) - self.base.at(u, v0)) * (1. / (v1 - v0));
+        let base_cross = du_b.cross(dv_b);
+        if base_cross.norm() < 1e-12 {
+            // Base surface itself is degenerate at a pole; retain limiting base normal.
+            return Ok(n_b);
+        }
+        let du = (self.at_checked(u1, v)? - self.at_checked(u0, v)?) * (1. / (u1 - u0));
+        let dv = (self.at_checked(u, v1)? - self.at_checked(u, v0)?) * (1. / (v1 - v0));
+        let cross = du.cross(dv);
+        // Reject ridge/cusp singularities (1 - k*d = 0), single-curvature inversions
+        // (cross . n_b <= 0), and double-curvature inversions (both tangents reversed).
+        if cross.norm() < 1e-12 || cross.dot(n_b) <= 0. || du.dot(du_b) + dv.dot(dv_b) <= 0. {
+            return Err(Unsupported);
+        }
+        cross.unit()
+    }
+    fn project_raw(&self, p: V) -> Result<(f64, f64)> {
+        let (pu, pv) = self.base.periods();
+        let (bu, bv) = self.base.bounded_uv();
+        let clamp_u = |t: f64| {
+            if let Some(per) = pu {
+                t.rem_euclid(per)
+            } else if bu {
+                t.clamp(0., 1.)
+            } else {
+                t
+            }
+        };
+        let clamp_v = |t: f64| {
+            if let Some(per) = pv {
+                t.rem_euclid(per)
+            } else if bv {
+                t.clamp(0., 1.)
+            } else {
+                t
+            }
+        };
+        // Two-round base-normal back-projection for initial seed.
+        let (mut u, mut v) = self.base.uv_seed(p)?;
+        for _ in 0..2 {
+            let bp = self.base.at(u, v);
+            if let Ok(n) = self.base.normal_at(bp, u, v) {
+                if let Ok(next) = self.base.uv_seed(p - n * self.dist) {
+                    u = next.0;
+                    v = next.1;
+                }
+            }
+        }
+        let h = 1e-5;
+        for _ in 0..24 {
+            let q = self.at_checked(u, v)?;
+            let r = q - p;
+            if r.dot(r) < 1e-18 {
+                break;
+            }
+            let (u0, u1) = if pu.is_some() || !bu {
+                (u - h, u + h)
+            } else {
+                ((u - h).max(0.), (u + h).min(1.))
+            };
+            let (v0, v1) = if pv.is_some() || !bv {
+                (v - h, v + h)
+            } else {
+                ((v - h).max(0.), (v + h).min(1.))
+            };
+            if u1 <= u0 || v1 <= v0 {
+                break;
+            }
+            let (Ok(qu1), Ok(qu0), Ok(qv1), Ok(qv0)) = (
+                self.at_checked(u1, v),
+                self.at_checked(u0, v),
+                self.at_checked(u, v1),
+                self.at_checked(u, v0),
+            ) else {
+                break;
+            };
+            let du = (qu1 - qu0) * (1. / (u1 - u0));
+            let dv = (qv1 - qv0) * (1. / (v1 - v0));
+            let a = du.dot(du) + 1e-12;
+            let b = du.dot(dv);
+            let c = dv.dot(dv) + 1e-12;
+            let det = a * c - b * b;
+            if det.abs() < 1e-24 {
+                break;
+            }
+            let gu = r.dot(du);
+            let gv = r.dot(dv);
+            let su = (c * gu - b * gv) / det;
+            let sv = (a * gv - b * gu) / det;
+            let mut damp = 1.0;
+            let err0 = r.dot(r);
+            let mut improved = false;
+            for _ in 0..6 {
+                let nu = clamp_u(u - su * damp);
+                let nv = clamp_v(v - sv * damp);
+                if let Ok(nq) = self.at_checked(nu, nv) {
+                    let nr = nq - p;
+                    if nr.dot(nr) <= err0 {
+                        u = nu;
+                        v = nv;
+                        improved = true;
+                        break;
+                    }
+                }
+                damp *= 0.5;
+            }
+            if !improved || (su.abs() + sv.abs()) * damp < 1e-11 {
+                break;
+            }
+        }
+        Ok((u, v))
+    }
+    fn project(&self, p: V, tol: f64) -> Result<(f64, f64)> {
+        let (u, v) = self.project_raw(p)?;
+        if (self.at_checked(u, v)? - p).norm() > tol {
+            return Err(Incomplete);
+        }
+        Ok((u, v))
+    }
+}
+
 enum Chart {
     Analytic(Surface),
     Sphere(Frame, f64),
     Spline(Spline),
     Revolution(Box<Revolution>),
+    Extrusion(Box<Extrusion>),
+    Offset(Box<OffsetSurface>),
 }
 #[derive(Clone, Copy)]
 pub struct Vertex {
@@ -290,7 +930,19 @@ pub struct Patch {
     pub triangles: Vec<[usize; 3]>,
 }
 impl Chart {
-    fn read(f: &File, k: Id, angle: f64) -> Result<Self> {
+    fn read(f: &File, k: Id, angle: f64) -> Result<(Self, bool)> {
+        Self::read_depth(f, k, angle, 0, 0)
+    }
+    fn read_depth(
+        f: &File,
+        k: Id,
+        angle: f64,
+        trim_depth: u8,
+        offset_depth: u8,
+    ) -> Result<(Self, bool)> {
+        if trim_depth > 4 || offset_depth > 2 {
+            return Err(Unsupported);
+        }
         Ok(match f.kind(k)? {
             "SPHERICAL_SURFACE" => {
                 let a = f.args(k, "SPHERICAL_SURFACE", 3)?;
@@ -298,28 +950,158 @@ impl Chart {
                 if r <= 0. {
                     return Err(Invalid);
                 }
-                Self::Sphere(f.frame(id(a[1])?)?, r)
+                (Self::Sphere(f.frame(id(a[1])?)?, r), false)
             }
-            "SURFACE_OF_REVOLUTION" => Self::Revolution(Box::new(Revolution::read(f, k)?)),
+            "SURFACE_OF_REVOLUTION" => (Self::Revolution(Box::new(Revolution::read(f, k)?)), false),
+            "SURFACE_OF_LINEAR_EXTRUSION" => {
+                (Self::Extrusion(Box::new(Extrusion::read(f, k)?)), false)
+            }
+            "RECTANGULAR_TRIMMED_SURFACE" => {
+                // ISO 10303-42: (name, basis_surface, u1, u2, v1, v2, usense, vsense)
+                let a = f.args(k, "RECTANGULAR_TRIMMED_SURFACE", 8)?;
+                let (u1, u2, v1, v2) = (number(a[2])?, number(a[3])?, number(a[4])?, number(a[5])?);
+                if (u2 - u1).abs() < 1e-12 || (v2 - v1).abs() < 1e-12 {
+                    return Err(Invalid);
+                }
+                let usense = flag(a[6])?;
+                let vsense = flag(a[7])?;
+                let (inner, inner_flip) =
+                    Self::read_depth(f, id(a[1])?, angle, trim_depth + 1, offset_depth)?;
+                (inner, inner_flip ^ (usense != vsense))
+            }
+            "OFFSET_SURFACE" => {
+                // ISO 10303-42: OFFSET_SURFACE(name, basis_surface, distance, self_intersect)
+                let a = f.args(k, "OFFSET_SURFACE", 4)?;
+                if logical(a[3])? == Some(true) {
+                    return Err(Unsupported);
+                }
+                let d = number(a[2])?;
+                if !d.is_finite() {
+                    return Err(Invalid);
+                }
+                let (base, flip) =
+                    Self::read_depth(f, id(a[1])?, angle, trim_depth, offset_depth + 1)?;
+                let eff_d = if flip { -d } else { d };
+                // Analytically reduce standard quadrics/planes to preserve exactness & fast paths.
+                let reduced = match base {
+                    Self::Analytic(Surface {
+                        f: mut fr,
+                        form: Form::Plane,
+                    }) => {
+                        fr.o = fr.o + fr.z * eff_d;
+                        Self::Analytic(Surface {
+                            f: fr,
+                            form: Form::Plane,
+                        })
+                    }
+                    Self::Analytic(Surface {
+                        f: fr,
+                        form: Form::Cylinder(r),
+                    }) => {
+                        let nr = r + eff_d;
+                        if nr <= 1e-9 {
+                            return Err(Unsupported);
+                        }
+                        Self::Analytic(Surface {
+                            f: fr,
+                            form: Form::Cylinder(nr),
+                        })
+                    }
+                    Self::Analytic(Surface {
+                        f: fr,
+                        form: Form::Cone(r, t),
+                    }) => {
+                        let cos_a = 1. / (1. + t * t).sqrt();
+                        let nr = r + eff_d / cos_a;
+                        Self::Analytic(Surface {
+                            f: fr,
+                            form: Form::Cone(nr, t),
+                        })
+                    }
+                    Self::Analytic(Surface {
+                        f: fr,
+                        form: Form::Torus(big, small),
+                    }) => {
+                        let ns = small + eff_d;
+                        if ns <= 1e-9 || ns >= big {
+                            return Err(Unsupported);
+                        }
+                        Self::Analytic(Surface {
+                            f: fr,
+                            form: Form::Torus(big, ns),
+                        })
+                    }
+                    Self::Sphere(fr, r) => {
+                        let nr = r + eff_d;
+                        if nr <= 1e-9 {
+                            return Err(Unsupported);
+                        }
+                        Self::Sphere(fr, nr)
+                    }
+                    other => Self::Offset(Box::new(OffsetSurface {
+                        base: Box::new(other),
+                        dist: eff_d,
+                    })),
+                };
+                (reduced, flip)
+            }
             "B_SPLINE_SURFACE_WITH_KNOTS"
             | "QUASI_UNIFORM_SURFACE"
             | "UNIFORM_SURFACE"
             | "BEZIER_SURFACE"
-            | "" => Self::Spline(Spline::read(f, k)?),
-            _ => Self::Analytic(f.surface_in(k, angle)?),
+            | "" => (Self::Spline(Spline::read(f, k)?), false),
+            _ => (Self::Analytic(f.surface_in(k, angle)?), false),
         })
+    }
+    fn periods(&self) -> (Option<f64>, Option<f64>) {
+        match self {
+            Self::Analytic(Surface {
+                form: Form::Plane, ..
+            }) => (None, None),
+            Self::Analytic(Surface {
+                form: Form::Torus(..),
+                ..
+            }) => (Some(TAU), Some(TAU)),
+            Self::Analytic(_) | Self::Sphere(..) => (Some(TAU), None),
+            Self::Revolution(r) => (Some(TAU), r.curve.period()),
+            Self::Extrusion(e) => (e.curve.period(), None),
+            Self::Spline(s) => (s.u_closed.then_some(1.), s.v_closed.then_some(1.)),
+            Self::Offset(o) => o.base.periods(),
+        }
     }
     fn at(&self, u: f64, v: f64) -> V {
         match self {
             Self::Sphere(f, r) => f.at(u, r * v.cos(), r * v.sin()),
             Self::Spline(s) => s.at(u, v),
             Self::Revolution(r) => r.at(u, v),
+            Self::Extrusion(e) => e.at(u, v),
+            Self::Offset(o) => o.at(u, v),
             Self::Analytic(s) => match s.form {
                 Form::Plane => s.f.o + s.f.x * u + s.f.y * v,
                 Form::Cylinder(r) => s.f.at(u, r, v),
                 Form::Cone(r, t) => s.f.at(u, r + t * v, v),
                 Form::Torus(r, t) => s.f.at(u, r + t * v.cos(), t * v.sin()),
             },
+        }
+    }
+    fn uv_seed(&self, p: V) -> Result<(f64, f64)> {
+        match self {
+            Self::Sphere(f, _) => {
+                let a = f.local(p);
+                Ok((a.angle(), a.2.atan2(a.radius())))
+            }
+            Self::Spline(s) => s.project(p, 1e9),
+            Self::Revolution(r) => r.project(p, 1e9),
+            Self::Extrusion(e) => e.project_raw(p),
+            Self::Offset(o) => o.project_raw(p),
+            Self::Analytic(s) => {
+                let a = s.f.local(p);
+                Ok(match s.form {
+                    Form::Plane => (a.0, a.1),
+                    Form::Torus(r, _) => (a.angle(), a.2.atan2(a.radius() - r)),
+                    _ => (a.angle(), a.2),
+                })
+            }
         }
     }
     fn uv(&self, p: V, tol: f64) -> Result<(f64, f64)> {
@@ -330,6 +1112,8 @@ impl Chart {
             }
             Self::Spline(s) => return s.project(p, tol),
             Self::Revolution(r) => return r.project(p, tol),
+            Self::Extrusion(e) => return e.project(p, tol),
+            Self::Offset(o) => return o.project(p, tol),
             Self::Analytic(s) => {
                 let a = s.f.local(p);
                 match s.form {
@@ -344,31 +1128,45 @@ impl Chart {
         }
         Ok((u, v))
     }
-    fn vertex(&self, p: V, u: f64, v: f64) -> Result<Vertex> {
-        let normal = match self {
-            Self::Sphere(f, _) => (p - f.o).unit()?,
-            Self::Revolution(r) => r.normal(u, v)?,
+    fn normal_at(&self, p: V, u: f64, v: f64) -> Result<V> {
+        match self {
+            Self::Sphere(f, _) => (p - f.o).unit(),
+            Self::Revolution(r) => r.normal(u, v),
+            Self::Extrusion(e) => e.normal(u),
+            Self::Offset(o) => o.normal(u, v),
             Self::Spline(s) => {
                 let (a, b) = s.tangent(u, v);
                 a.cross(b).unit().or_else(|_| {
                     // On a collapsed boundary use the limiting interior normal.
                     let (du, dv) = s.tangent(u.clamp(1e-5, 1. - 1e-5), v.clamp(1e-5, 1. - 1e-5));
                     du.cross(dv).unit()
-                })?
+                })
             }
             Self::Analytic(s) => match s.form {
-                Form::Plane => s.f.z,
-                Form::Cylinder(_) => s.f.radial(u),
+                Form::Plane => Ok(s.f.z),
+                Form::Cylinder(_) => Ok(s.f.radial(u)),
                 Form::Cone(_, t) => {
                     if s.f.local(p).radius() < 1e-7 && t.abs() > 1e-12 {
-                        s.f.z * (-t.signum())
+                        Ok(s.f.z * (-t.signum()))
                     } else {
-                        (s.f.radial(u) - s.f.z * t).unit()?
+                        (s.f.radial(u) - s.f.z * t).unit()
                     }
                 }
-                Form::Torus(..) => s.f.radial(u) * v.cos() + s.f.z * v.sin(),
+                Form::Torus(..) => Ok(s.f.radial(u) * v.cos() + s.f.z * v.sin()),
             },
-        };
+        }
+    }
+    fn bounded_uv(&self) -> (bool, bool) {
+        match self {
+            Self::Spline(s) => (!s.u_closed, !s.v_closed),
+            Self::Extrusion(e) => (e.curve.is_bounded_unit(), false),
+            Self::Revolution(r) => (false, r.curve.is_bounded_unit()),
+            Self::Offset(o) => o.base.bounded_uv(),
+            _ => (false, false),
+        }
+    }
+    fn vertex(&self, p: V, u: f64, v: f64) -> Result<Vertex> {
+        let normal = self.normal_at(p, u, v)?;
         Ok(Vertex { p, normal, u, v })
     }
 }
@@ -930,24 +1728,34 @@ pub fn mesh(
         has_outer,
         outward,
     } = bounds;
-    let mut chart = Chart::read(file, key, angle)?;
+    let finish = |mut p: Patch, flip: bool| -> Patch {
+        if flip {
+            for v in &mut p.vertices {
+                v.normal = v.normal * -1.;
+            }
+        }
+        p
+    };
+    let (mut chart, flip) = Chart::read(file, key, angle)?;
     if !poles.is_empty() {
-        return vertex_pole_patch(&chart, &rings, &poles, scale, budget)?.ok_or(Unsupported);
+        return vertex_pole_patch(&chart, &rings, &poles, scale, budget)?
+            .map(|p| finish(p, flip))
+            .ok_or(Unsupported);
     }
     if rings.len() == 1 {
         if let Some(fan) = polar_cap(&chart, &rings[0], scale)? {
             budget.spend(fan.vertices.len())?;
-            return Ok(fan);
+            return Ok(finish(fan, flip));
         }
         if let Some(fan) = cone_apex_patch(&chart, &rings, scale, budget)? {
-            return Ok(fan);
+            return Ok(finish(fan, flip));
         }
         if let Some(fan) = spline_apex_patch(&chart, &rings, scale, budget)? {
-            return Ok(fan);
+            return Ok(finish(fan, flip));
         }
         if let Chart::Sphere(f, r) = chart {
-            if let Some(fan) = sphere_cap_patch(f, r, &rings[0], outward, scale, budget)? {
-                return Ok(fan);
+            if let Some(fan) = sphere_cap_patch(f, r, &rings[0], outward ^ flip, scale, budget)? {
+                return Ok(finish(fan, flip));
             }
         }
         // A full-revolution conical face bounded by a single circular loop
@@ -960,7 +1768,7 @@ pub fn mesh(
             if t.abs() > 1e-12 {
                 let apex = f.at(0., 0., -r0 / t);
                 if let Ok(Some(fan)) = vertex_pole_patch(&chart, &rings, &[apex], scale, budget) {
-                    return Ok(fan);
+                    return Ok(finish(fan, flip));
                 }
             }
         }
@@ -1047,18 +1855,7 @@ pub fn mesh(
             ..
         })
     );
-    let (period_u, period_v) = match &chart {
-        Chart::Analytic(Surface {
-            form: Form::Plane, ..
-        }) => (None, None),
-        Chart::Analytic(Surface {
-            form: Form::Torus(..),
-            ..
-        }) => (Some(TAU), Some(TAU)),
-        Chart::Analytic(_) | Chart::Sphere(..) => (Some(TAU), None),
-        Chart::Revolution(r) => (Some(TAU), r.curve.is_periodic_v().then_some(TAU)),
-        Chart::Spline(s) => (s.u_closed.then_some(1.), s.v_closed.then_some(1.)),
-    };
+    let (period_u, period_v) = chart.periods();
     let periodic = period_u.is_some() || period_v.is_some();
     let swap_uv = matches!(&chart, Chart::Spline(s) if s.along_v());
 
@@ -1721,10 +2518,13 @@ pub fn mesh(
             fits,
         )?;
     }
-    Ok(Patch {
-        vertices,
-        triangles,
-    })
+    Ok(finish(
+        Patch {
+            vertices,
+            triangles,
+        },
+        flip,
+    ))
 }
 
 // A closed latitude and a doubled meridian to a pole do not enclose

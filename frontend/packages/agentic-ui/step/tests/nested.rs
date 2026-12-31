@@ -127,12 +127,22 @@ ENDSEC;\nEND-ISO-10303-21;",
 }
 
 #[test]
-fn refuses_a_face_override_that_cannot_be_encoded_as_one_instance_material() {
-    let face = TREE.replace("#207,#230,(#121)", "#207,#238,(#121)");
-    assert_eq!(
-        parse(face.as_bytes()).err(),
-        Some(ov_step_preview::Error::Unsupported)
-    );
+fn applies_single_face_occurrence_override_only_to_target_face_and_rejects_unrelated() {
+    let face = TREE.replace("(#239),#207,#230,(#121)", "(#231),#207,#238,(#121)");
+    let mesh = parse(face.as_bytes()).unwrap();
+    assert_eq!(mesh.instances.len(), 2);
+    // Instance 0 is baked with red face #21 overridden to green (whole body now green);
+    // instance 1 retains its original red face #21 + green body.
+    let v0 = mesh.instances[0][0] as usize;
+    let n0 = mesh.instances[0][1] as usize;
+    let v1 = mesh.instances[1][0] as usize;
+    let n1 = mesh.instances[1][1] as usize;
+    assert_ne!(v0, v1);
+    assert_eq!(mesh.instances[0][19], 0.);
+    assert!(mesh.colours[v0..v0 + n0].iter().all(|c| *c == [0., 1., 0.]));
+    assert!(mesh.colours[v1..v1 + n1].contains(&[1., 0., 0.]));
+    assert!(mesh.colours[v1..v1 + n1].contains(&[0., 1., 0.]));
+
     let unrelated = TREE.replace("#207,#230,(#121)", "#219,#230,(#221)");
     assert_eq!(
         parse(unrelated.as_bytes()).err(),

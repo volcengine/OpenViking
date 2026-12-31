@@ -171,3 +171,119 @@ test('edge audit distinguishes seams, boundaries, and conflicting uses', async (
   assert.equal(check(0, 1, 2, 4, 3, 5).windingConflicts, 1);
   assert.equal(check(0, 1, 2, 3, 4, 5, 0, 1, 5).nonManifoldEdges, 1);
 });
+
+test('specular reflectance styles transfer roughness and metalness through the worker', async () => {
+  const shinyMetal = source.replace(
+    'ENDSEC;\nEND-ISO-10303-21;',
+    `#902=COLOUR_RGB('',0.8,0.8,0.85);
+#903=COLOUR_RGB('',1.,1.,1.);
+#904=SURFACE_STYLE_REFLECTANCE_AMBIENT_DIFFUSE_SPECULAR(0.1,0.5,0.9,100.,#903);
+#905=SURFACE_STYLE_RENDERING_WITH_PROPERTIES(.NORMAL_SHADING.,#902,(#904));
+#906=SURFACE_SIDE_STYLE('',(#905));
+#907=SURFACE_STYLE_USAGE(.BOTH.,#906);
+#908=PRESENTATION_STYLE_ASSIGNMENT((#907));
+#909=STYLED_ITEM('',(#908),#2);
+ENDSEC;\nEND-ISO-10303-21;`,
+  );
+  const { result } = await run(shinyMetal);
+  assert.equal(result.type, 'loaded', result.message);
+  const mats = result.packet.materials;
+  assert.equal(mats.length, 1);
+  assert.ok(!mats[0].transparent);
+  assert.ok(mats[0].roughness < 0.25, `expected low roughness, got ${mats[0].roughness}`);
+  assert.ok(mats[0].metalness > 0.65, `expected high metalness, got ${mats[0].metalness}`);
+});
+
+test('offline inspection audits CSG primitives, mirrored mapped items, and tessellated assemblies', async () => {
+  const { loadKernel, inspect } = await import('../verify.mjs');
+  const kernel = loadKernel();
+
+  // 1) CSG RIGHT_CIRCULAR_CONE with reflectance material
+  const coneStep = `ISO-10303-21;HEADER;FILE_SCHEMA(('AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF'));ENDSEC;DATA;
+#1=PRODUCT_DEFINITION('','',#2,#3);#2=PRODUCT_DEFINITION_FORMATION('','',#4);
+#3=PRODUCT_DEFINITION_CONTEXT('',#5,'design');#4=PRODUCT('','',$,(#6));
+#5=APPLICATION_CONTEXT('');#6=PRODUCT_CONTEXT('',#5,'');
+#7=PRODUCT_DEFINITION_SHAPE('','',#1);#8=SHAPE_DEFINITION_REPRESENTATION(#7,#9);
+#9=CSG_SHAPE_REPRESENTATION('',(#10),#11);
+#11=(GEOMETRIC_REPRESENTATION_CONTEXT(3)GLOBAL_UNIT_ASSIGNED_CONTEXT((#13,#14))REPRESENTATION_CONTEXT('',''));
+#13=(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.));
+#14=(PLANE_ANGLE_UNIT()NAMED_UNIT(*)SI_UNIT($,.RADIAN.));
+#20=CARTESIAN_POINT('',(0.,0.,10.));#21=DIRECTION('',(0.,0.,1.));#22=DIRECTION('',(1.,0.,0.));
+#23=AXIS1_PLACEMENT('',#20,#21);
+#24=RIGHT_CIRCULAR_CONE('',#23,10.,0.,0.7853981633974483);
+#10=CSG_SOLID('',#24);
+#30=COLOUR_RGB('',0.9,0.5,0.1);
+#31=SURFACE_STYLE_REFLECTANCE_AMBIENT_DIFFUSE_SPECULAR(0.1,0.5,0.7,40.,#30);
+#32=SURFACE_STYLE_RENDERING_WITH_PROPERTIES(.NORMAL_SHADING.,#30,(#31));
+#33=SURFACE_SIDE_STYLE('',(#32));#34=SURFACE_STYLE_USAGE(.BOTH.,#33);
+#35=PRESENTATION_STYLE_ASSIGNMENT((#34));#36=STYLED_ITEM('',(#35),#10);
+ENDSEC;END-ISO-10303-21;`;
+  const cone = inspect(kernel, Buffer.from(coneStep));
+  assert.equal(cone.bodies.length, 1);
+  assert.equal(cone.bodies[0].opposed, 0);
+  assert.equal(cone.bodies[0].boundaryEdges, 0);
+  assert.ok(Math.abs(cone.bodies[0].volume / ((Math.PI * 1000) / 3) - 1) < 0.03);
+
+  // 2) AP242 Tessellated assembly with two transformed occurrences
+  const tessAsm = `ISO-10303-21;HEADER;FILE_SCHEMA(('AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF'));ENDSEC;DATA;
+#1=APPLICATION_CONTEXT('');#2=PRODUCT_CONTEXT('',#1,'');
+#3=PRODUCT('asm','',$,(#2));#4=PRODUCT_DEFINITION_FORMATION('','',#3);
+#5=PRODUCT_DEFINITION_CONTEXT('',#1,'design');#6=PRODUCT_DEFINITION('','',#4,#5);
+#7=PRODUCT_DEFINITION_SHAPE('','',#6);#8=SHAPE_REPRESENTATION('',(#20,#25),#11);
+#9=SHAPE_DEFINITION_REPRESENTATION(#7,#8);
+#11=(GEOMETRIC_REPRESENTATION_CONTEXT(3)GLOBAL_UNIT_ASSIGNED_CONTEXT((#13,#14))REPRESENTATION_CONTEXT('',''));
+#13=(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.));
+#14=(PLANE_ANGLE_UNIT()NAMED_UNIT(*)SI_UNIT($,.RADIAN.));
+#20=AXIS2_PLACEMENT_3D('',#21,#22,#23);
+#21=CARTESIAN_POINT('',(0.,0.,0.));#22=DIRECTION('',(0.,0.,1.));#23=DIRECTION('',(1.,0.,0.));
+#24=CARTESIAN_POINT('',(10.,0.,0.));#25=AXIS2_PLACEMENT_3D('',#24,#22,#23);
+#30=PRODUCT('part','',$,(#2));#31=PRODUCT_DEFINITION_FORMATION('','',#30);
+#32=PRODUCT_DEFINITION('','',#31,#5);#33=PRODUCT_DEFINITION_SHAPE('','',#32);
+#34=TESSELLATED_SHAPE_REPRESENTATION('',(#20,#39),#11);
+#35=SHAPE_DEFINITION_REPRESENTATION(#33,#34);
+#37=COORDINATES_LIST('',4,((0.,0.,0.),(1.,0.,0.),(0.,1.,0.),(0.,0.,1.)));
+#38=TRIANGULATED_FACE('',#37,4,$,$,(),((1,3,2),(1,2,4),(2,3,4),(3,1,4)));
+#39=TESSELLATED_SOLID('',(#38),$);
+#40=NEXT_ASSEMBLY_USAGE_OCCURRENCE('1','','',#6,#32,$);
+#41=PRODUCT_DEFINITION_SHAPE('','',#40);
+#42=ITEM_DEFINED_TRANSFORMATION('','',#20,#20);
+#43=(REPRESENTATION_RELATIONSHIP('','',#34,#8)REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION(#42)SHAPE_REPRESENTATION_RELATIONSHIP());
+#44=CONTEXT_DEPENDENT_SHAPE_REPRESENTATION(#43,#41);
+#50=NEXT_ASSEMBLY_USAGE_OCCURRENCE('2','','',#6,#32,$);
+#51=PRODUCT_DEFINITION_SHAPE('','',#50);
+#52=ITEM_DEFINED_TRANSFORMATION('','',#20,#25);
+#53=(REPRESENTATION_RELATIONSHIP('','',#34,#8)REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION(#52)SHAPE_REPRESENTATION_RELATIONSHIP());
+#54=CONTEXT_DEPENDENT_SHAPE_REPRESENTATION(#53,#51);
+ENDSEC;END-ISO-10303-21;`;
+  const asm = inspect(kernel, Buffer.from(tessAsm));
+  assert.equal(asm.bodies.length, 2);
+  assert.equal(asm.bodies[0].start, asm.bodies[1].start);
+  assert.ok(Math.abs(asm.bodies[0].volume - 1 / 6) < 1e-4);
+  assert.ok(Math.abs(asm.bodies[1].centroid[0] - 10.25) < 1e-4);
+
+  // 3) Left-handed mirrored + scaled MAPPED_ITEM passes closed positive-volume audit
+  const mirrored = `ISO-10303-21;HEADER;FILE_SCHEMA(('AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF'));ENDSEC;DATA;
+#1=APPLICATION_CONTEXT('');#2=PRODUCT_CONTEXT('',#1,'');
+#3=PRODUCT('p','',$,(#2));#4=PRODUCT_DEFINITION_FORMATION('','',#3);
+#5=PRODUCT_DEFINITION_CONTEXT('',#1,'design');#6=PRODUCT_DEFINITION('','',#4,#5);
+#7=PRODUCT_DEFINITION_SHAPE('','',#6);#8=SHAPE_REPRESENTATION('',(#20,#40),#11);
+#9=SHAPE_DEFINITION_REPRESENTATION(#7,#8);
+#11=(GEOMETRIC_REPRESENTATION_CONTEXT(3)GLOBAL_UNIT_ASSIGNED_CONTEXT((#13,#14))REPRESENTATION_CONTEXT('',''));
+#13=(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.));
+#14=(PLANE_ANGLE_UNIT()NAMED_UNIT(*)SI_UNIT($,.RADIAN.));
+#20=AXIS2_PLACEMENT_3D('',#21,#22,#23);
+#21=CARTESIAN_POINT('',(0.,0.,0.));#22=DIRECTION('',(0.,0.,1.));#23=DIRECTION('',(1.,0.,0.));
+#24=DIRECTION('',(0.,-1.,0.));
+#30=CSG_SHAPE_REPRESENTATION('',(#20,#32),#11);
+#31=BLOCK('',#20,2.,3.,4.);#32=CSG_SOLID('',#31);
+#33=REPRESENTATION_MAP(#20,#30);
+#34=CARTESIAN_TRANSFORMATION_OPERATOR_3D('','',#23,#24,#21,2.,#22);
+#40=MAPPED_ITEM('',#33,#34);
+ENDSEC;END-ISO-10303-21;`;
+  const mir = inspect(kernel, Buffer.from(mirrored));
+  assert.equal(mir.bodies.length, 1);
+  assert.equal(mir.bodies[0].opposed, 0);
+  assert.equal(mir.bodies[0].boundaryEdges, 0);
+  assert.ok(Math.abs(mir.bodies[0].volume - 24 * 8) < 1e-3);
+  assert.ok(Math.abs(mir.bodies[0].centroid[1] + 3) < 1e-3);
+});

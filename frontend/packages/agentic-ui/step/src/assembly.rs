@@ -151,7 +151,17 @@ fn placements(
             return Err(Incomplete);
         }
         let fill = match fills.remove(&id(link[0])?) {
-            Some(fill) if fill.part == Some(part.body) => Some(fill.color),
+            Some(list) if list.len() == 1 => {
+                let f = list[0];
+                if f.target == crate::style::OverrideTarget::Part(part.body)
+                    && f.appearance.opacity >= 1.
+                    && !f.appearance.has_custom_material()
+                {
+                    Some(f.appearance.rgb)
+                } else {
+                    return Err(Unsupported);
+                }
+            }
             Some(_) => return Err(Unsupported),
             None => None,
         };
@@ -206,12 +216,46 @@ impl Occurrence {
                 .map(|&[id, v, i, n]| [id, v + offset, i + start, n]),
         );
         if let Some(fill) = self.fill {
+            if out.colours.len() < offset as usize {
+                out.colours
+                    .resize(offset as usize, crate::style::Appearance::default().rgb);
+            }
             out.colours.resize(out.positions.len(), fill);
             if !out.opacities.is_empty() || !part.opacities.is_empty() {
+                if out.opacities.len() < offset as usize {
+                    out.opacities.resize(offset as usize, 1.);
+                }
                 out.opacities.resize(out.positions.len(), 1.);
             }
+            if !out.materials.is_empty() || !part.materials.is_empty() {
+                if out.materials.len() < offset as usize {
+                    out.materials.resize(
+                        offset as usize,
+                        [
+                            crate::style::DEFAULT_ROUGHNESS,
+                            crate::style::DEFAULT_METALNESS,
+                        ],
+                    );
+                }
+                out.materials.resize(
+                    out.positions.len(),
+                    [
+                        crate::style::DEFAULT_ROUGHNESS,
+                        crate::style::DEFAULT_METALNESS,
+                    ],
+                );
+            }
         } else {
-            out.colours.extend_from_slice(&part.colours);
+            if !part.colours.is_empty() {
+                if out.colours.len() < offset as usize {
+                    out.colours
+                        .resize(offset as usize, crate::style::Appearance::default().rgb);
+                }
+                out.colours.extend_from_slice(&part.colours);
+            } else if !out.colours.is_empty() {
+                out.colours
+                    .resize(out.positions.len(), crate::style::Appearance::default().rgb);
+            }
             if !part.opacities.is_empty() {
                 if out.opacities.len() < offset as usize {
                     out.opacities.resize(offset as usize, 1.);
@@ -219,6 +263,26 @@ impl Occurrence {
                 out.opacities.extend_from_slice(&part.opacities);
             } else if !out.opacities.is_empty() {
                 out.opacities.resize(out.positions.len(), 1.);
+            }
+            if !part.materials.is_empty() {
+                if out.materials.len() < offset as usize {
+                    out.materials.resize(
+                        offset as usize,
+                        [
+                            crate::style::DEFAULT_ROUGHNESS,
+                            crate::style::DEFAULT_METALNESS,
+                        ],
+                    );
+                }
+                out.materials.extend_from_slice(&part.materials);
+            } else if !out.materials.is_empty() {
+                out.materials.resize(
+                    out.positions.len(),
+                    [
+                        crate::style::DEFAULT_ROUGHNESS,
+                        crate::style::DEFAULT_METALNESS,
+                    ],
+                );
             }
         }
         out.volume += part.volume;

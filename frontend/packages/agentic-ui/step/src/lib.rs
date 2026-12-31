@@ -1,6 +1,7 @@
 //! Bounded preview of STEP solids and assemblies. No file or network access.
 mod assembly;
 mod band;
+mod csg;
 mod diagonal;
 mod geometry;
 mod part21;
@@ -40,6 +41,8 @@ pub struct Mesh {
     pub colours: Vec<[f32; 3]>,
     /// Optional per-vertex opacity in [0, 1]; empty when every vertex is opaque.
     pub opacities: Vec<f32>,
+    /// Optional per-vertex [roughness, metalness]; empty when all vertices use defaults.
+    pub materials: Vec<[f32; 2]>,
     pub volume: f64,
     /// Shared geometry ranges and occurrence transforms for nested models.
     pub instances: Vec<[f32; 20]>,
@@ -267,25 +270,312 @@ impl Mesh {
         let [x, y, z] = self.positions[i as usize];
         V(x as f64, y as f64, z as f64)
     }
+    /// Copy or bake one body instance from `proto` into `self` with zero orphan
+    /// index segments, enforcing physical 1M-vertex / 3M-index limits and
+    /// preserving `face_ranges`, `colours`, `opacities`, and `materials` invariants.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn commit_proto_instance(
+        &mut self,
+        proto: &Mesh,
+        part_id: Id,
+        proto_range: [usize; 4],
+        surface: bool,
+        pose: Transform,
+        whole_override: Option<style::Appearance>,
+        face_overrides: &BTreeMap<Id, style::Appearance>,
+        shared_ranges: &mut BTreeMap<Id, [usize; 4]>,
+    ) -> Result<()> {
+        if self.instances.len() >= 512 {
+            return Err(Limit);
+        }
+        let [pv, pn, pi, pm] = proto_range;
+        let rigid = pose.is_rigid();
+        let simple_override =
+            whole_override.is_none_or(|a| a.opacity >= 1. && !a.has_custom_material());
+        let can_share = rigid && face_overrides.is_empty() && simple_override;
+
+        let push_raw_copy = |dst: &mut Mesh| -> Result<[usize; 4]> {
+            if dst.positions.len() + pn > 1_000_000 || dst.indices.len() + pm > 3_000_000 {
+                return Err(Limit);
+            }
+            let dv = dst.positions.len();
+            let di = dst.indices.len();
+            let prev_v = dv;
+            dst.positions
+                .extend_from_slice(&proto.positions[pv..pv + pn]);
+            dst.normals.extend_from_slice(&proto.normals[pv..pv + pn]);
+            let need_colors = !dst.colours.is_empty() || !proto.colours.is_empty();
+            if need_colors {
+                if dst.colours.len() < prev_v {
+                    dst.colours.resize(prev_v, style::Appearance::default().rgb);
+                }
+                if !proto.colours.is_empty() {
+                    dst.colours.extend_from_slice(&proto.colours[pv..pv + pn]);
+                } else {
+                    dst.colours
+                        .resize(dst.positions.len(), style::Appearance::default().rgb);
+                }
+            }
+            let need_opac = !dst.opacities.is_empty() || !proto.opacities.is_empty();
+            if need_opac {
+                if dst.opacities.len() < prev_v {
+                    dst.opacities.resize(prev_v, 1.);
+                }
+                if !proto.opacities.is_empty() {
+                    dst.opacities
+                        .extend_from_slice(&proto.opacities[pv..pv + pn]);
+                } else {
+                    dst.opacities.resize(dst.positions.len(), 1.);
+                }
+            }
+            let need_mats = !dst.materials.is_empty() || !proto.materials.is_empty();
+            if need_mats {
+                let def_mat = [style::DEFAULT_ROUGHNESS, style::DEFAULT_METALNESS];
+                if dst.materials.len() < prev_v {
+                    dst.materials.resize(prev_v, def_mat);
+                }
+                if !proto.materials.is_empty() {
+                    dst.materials
+                        .extend_from_slice(&proto.materials[pv..pv + pn]);
+                } else {
+                    dst.materials.resize(dst.positions.len(), def_mat);
+                }
+            }
+            for &idx in &proto.indices[pi..pi + pm] {
+                dst.indices.push((idx as usize - pv + dv) as u32);
+            }
+            for &[fid, fv, fi, fn_cnt] in &proto.face_ranges {
+                let fi_u = fi as usize;
+                if fi_u >= pi && fi_u < pi + pm {
+                    dst.face_ranges.push([
+                        fid,
+                        (fv as usize - pv + dv) as u32,
+                        (fi_u - pi + di) as u32,
+                        fn_cnt,
+                    ]);
+                }
+            }
+            dst.faces += proto
+                .face_ranges
+                .iter()
+                .filter(|r| {
+                    let fi_u = r[2] as usize;
+                    fi_u >= pi && fi_u < pi + pm
+                })
+                .count();
+            Ok([dv, pn, di, pm])
+        };
+
+        // Shared rigid instances accumulate unique prototype buffer volume once;
+        // baked (scaled/mirrored/overridden) instances own distinct vertex buffers
+        // and each contributes its baked volume to `self.volume`.
+        if can_share {
+            let range = if let Some(&cached) = shared_ranges.get(&part_id) {
+                cached
+            } else {
+                let copied = push_raw_copy(self)?;
+                if !surface {
+                    let [_, _, di, dm] = copied;
+                    let origin = self.point(self.indices[di]);
+                    let mut vol = 0.;
+                    for &[a, b, c] in self.indices[di..di + dm].as_chunks::<3>().0 {
+                        let (pa, pb, pc) = (
+                            self.point(a) - origin,
+                            self.point(b) - origin,
+                            self.point(c) - origin,
+                        );
+                        vol += pa.dot(pb.cross(pc)) / 6.;
+                    }
+                    self.volume += vol;
+                }
+                shared_ranges.insert(part_id, copied);
+                copied
+            };
+            let [v, n, i, m] = range;
+            let mut row = [0.; 20];
+            for (j, x) in [v, n, i, m].iter().enumerate() {
+                row[j] = *x as f32;
+            }
+            for (chunk, axis) in row[4..16]
+                .as_chunks_mut::<3>()
+                .0
+                .iter_mut()
+                .zip([pose.x, pose.y, pose.z, pose.o])
+            {
+                chunk.copy_from_slice(&axis.position()?);
+            }
+            if let Some(app) = whole_override {
+                row[16..19].copy_from_slice(&app.rgb);
+                row[19] = 1.;
+            }
+            self.instances.push(row);
+            self.record_body(part_id, i, m, surface);
+            return Ok(());
+        }
+
+        // Bake transformed and/or overridden copy directly into `self`.
+        let [dv, dn, di, dm] = push_raw_copy(self)?;
+        if !rigid {
+            let det = pose.det();
+            let nmat = pose.normal_matrix()?;
+            for k in 0..dn {
+                let p = self.point((dv + k) as u32);
+                self.positions[dv + k] = pose.apply(p).position()?;
+                let [nx, ny, nz] = self.normals[dv + k];
+                let n = nmat[0] * (nx as f64) + nmat[1] * (ny as f64) + nmat[2] * (nz as f64);
+                self.normals[dv + k] = n.unit()?.array();
+            }
+            if det < 0. {
+                for tri in self.indices[di..di + dm].as_chunks_mut::<3>().0 {
+                    tri.swap(1, 2);
+                }
+            }
+            let origin = self.point(self.indices[di]);
+            let mut vol = 0.;
+            for &[a, b, c] in self.indices[di..di + dm].as_chunks::<3>().0 {
+                let (pa, pb, pc) = (self.point(a), self.point(b), self.point(c));
+                let cross = (pb - pa).cross(pc - pa);
+                if cross.norm() <= 1e-15 {
+                    return Err(Incomplete);
+                }
+                let avg_n = [a, b, c].into_iter().fold(V::default(), |s, idx| {
+                    let [nx, ny, nz] = self.normals[idx as usize];
+                    s + V(nx as f64, ny as f64, nz as f64)
+                });
+                if cross.dot(avg_n) <= 0. {
+                    return Err(Incomplete);
+                }
+                if !surface {
+                    vol += (pa - origin).dot(cross) / 6.;
+                }
+            }
+            if !surface && (!vol.is_finite() || vol <= 0.) {
+                return Err(Incomplete);
+            }
+            if !surface {
+                self.volume += vol;
+            }
+        } else if !surface {
+            let origin = self.point(self.indices[di]);
+            let mut vol = 0.;
+            for &[a, b, c] in self.indices[di..di + dm].as_chunks::<3>().0 {
+                let (pa, pb, pc) = (
+                    self.point(a) - origin,
+                    self.point(b) - origin,
+                    self.point(c) - origin,
+                );
+                vol += pa.dot(pb.cross(pc)) / 6.;
+            }
+            self.volume += vol;
+        }
+
+        // Apply whole/part override and per-face overrides onto baked vertices.
+        let need_col = whole_override.is_some() || !face_overrides.is_empty();
+        let need_opac = whole_override.is_some_and(|a| a.opacity < 1.)
+            || face_overrides.values().any(|a| a.opacity < 1.);
+        let need_mat = whole_override.is_some_and(|a| a.has_custom_material())
+            || face_overrides.values().any(|a| a.has_custom_material());
+        if need_col && self.colours.len() < self.positions.len() {
+            self.colours
+                .resize(self.positions.len(), style::Appearance::default().rgb);
+        }
+        if need_opac && self.opacities.len() < self.positions.len() {
+            self.opacities.resize(self.positions.len(), 1.);
+        }
+        if need_mat && self.materials.len() < self.positions.len() {
+            self.materials.resize(
+                self.positions.len(),
+                [style::DEFAULT_ROUGHNESS, style::DEFAULT_METALNESS],
+            );
+        }
+        if let Some(app) = whole_override {
+            for k in dv..dv + dn {
+                self.colours[k] = app.rgb;
+                if !self.opacities.is_empty() {
+                    self.opacities[k] = app.opacity;
+                }
+                if !self.materials.is_empty() {
+                    self.materials[k] = [app.roughness, app.metalness];
+                }
+            }
+        }
+        if !face_overrides.is_empty() {
+            // Find the slice of face_ranges we just pushed for this baked body.
+            let body_end = dv + dn;
+            let mut body_faces = Vec::new();
+            for &[fid, fv, fi, _] in &self.face_ranges {
+                if (fi as usize) >= di && (fi as usize) < di + dm {
+                    body_faces.push((fid, fv as usize));
+                }
+            }
+            for w in 0..body_faces.len() {
+                let (fid, f_start) = body_faces[w];
+                let f_end = if w + 1 < body_faces.len() {
+                    body_faces[w + 1].1
+                } else {
+                    body_end
+                };
+                if let Some(&app) = face_overrides.get(&fid) {
+                    for k in f_start..f_end {
+                        self.colours[k] = app.rgb;
+                        if !self.opacities.is_empty() {
+                            self.opacities[k] = app.opacity;
+                        }
+                        if !self.materials.is_empty() {
+                            self.materials[k] = [app.roughness, app.metalness];
+                        }
+                    }
+                }
+            }
+        }
+
+        let final_pose = if rigid { pose } else { Transform::identity() };
+        let mut row = [0.; 20];
+        for (j, x) in [dv, dn, di, dm].iter().enumerate() {
+            row[j] = *x as f32;
+        }
+        for (chunk, axis) in row[4..16].as_chunks_mut::<3>().0.iter_mut().zip([
+            final_pose.x,
+            final_pose.y,
+            final_pose.z,
+            final_pose.o,
+        ]) {
+            chunk.copy_from_slice(&axis.position()?);
+        }
+        self.instances.push(row);
+        self.record_body(part_id, di, dm, surface);
+        Ok(())
+    }
 }
 
 const MAX_INDICES: usize = 300_000;
 pub fn parse(bytes: &[u8]) -> Result<Mesh> {
     let file = File::read(bytes)?;
-    let mut mesh = if tessellated::applies(&file) {
-        tessellated::build(&file)?
-    } else if let Some(mesh) = representation::standalone(&file)? {
-        mesh
-    } else if file
+    let use_scene = file
         .ids("SHAPE_REPRESENTATION_RELATIONSHIP")
         .next()
         .is_some()
         || file.ids("SHAPE_REPRESENTATION").nth(1).is_some()
-    {
+        || representation::has_geometry_mapped_item(&file)?
+        || file
+            .ids("CARTESIAN_TRANSFORMATION_OPERATOR_3D")
+            .next()
+            .is_some();
+    let mut mesh = if tessellated::applies(&file) {
+        tessellated::build(&file)?
+    } else if let Some(mesh) = representation::standalone(&file)? {
+        mesh
+    } else if use_scene {
         scene::build(&file)?
     } else {
         match assembly::build(&file) {
             Ok(mesh) => mesh,
+            Err(Unsupported)
+                if file.ids("NEXT_ASSEMBLY_USAGE_OCCURRENCE").next().is_some()
+                    && file.ids("SHAPE_DEFINITION_REPRESENTATION").next().is_some() =>
+            {
+                scene::build(&file)?
+            }
             Err(Unsupported)
                 if file.ids("NEXT_ASSEMBLY_USAGE_OCCURRENCE").next().is_none()
                     && file.ids("SHAPE_DEFINITION_REPRESENTATION").next().is_some() =>
@@ -297,6 +587,11 @@ pub fn parse(bytes: &[u8]) -> Result<Mesh> {
     };
     if !mesh.opacities.iter().any(|&a| a < 1.) {
         mesh.opacities.clear();
+    }
+    if !mesh.materials.iter().any(|&[r, m]| {
+        (r - style::DEFAULT_ROUGHNESS).abs() > 1e-4 || (m - style::DEFAULT_METALNESS).abs() > 1e-4
+    }) {
+        mesh.materials.clear();
     }
     Ok(mesh)
 }
@@ -320,6 +615,7 @@ fn solid(
         adjacent: vec![vec![]; faces.len()],
     };
     let has_transparency = colours.values().any(|a| a.opacity < 1.);
+    let has_materials = colours.values().any(|a| a.has_custom_material());
     for &f in faces {
         let vertex = b.mesh.positions.len();
         let index = b.mesh.indices.len();
@@ -330,6 +626,11 @@ fn solid(
             b.mesh.colours.resize(b.mesh.positions.len(), app.rgb);
             if has_transparency {
                 b.mesh.opacities.resize(b.mesh.positions.len(), app.opacity);
+            }
+            if has_materials {
+                b.mesh
+                    .materials
+                    .resize(b.mesh.positions.len(), [app.roughness, app.metalness]);
             }
         }
     }

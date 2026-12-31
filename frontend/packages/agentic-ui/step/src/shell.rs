@@ -65,6 +65,7 @@ fn edge(f: &File, key: Id, scale: f64) -> Result<Edge> {
             v.push(q);
             v
         }
+        "OFFSET_CURVE_3D" => patch::sample_offset_curve_3d(f, k, p, q, same, tol)?,
         _ => f.sample(k, p, q, same, scale)?,
     };
     Ok(Edge {
@@ -86,6 +87,7 @@ struct Body<'a> {
     budget: Budget,
     colors: BTreeMap<Id, Appearance>,
     has_transparency: bool,
+    has_materials: bool,
     faces: BTreeSet<Id>,
     shells: BTreeSet<Id>,
 }
@@ -281,6 +283,9 @@ impl Body<'_> {
             if self.has_transparency {
                 out.opacities.push(app.opacity);
             }
+            if self.has_materials {
+                out.materials.push([app.roughness, app.metalness]);
+            }
         }
         repair_collinear(out, base, &mut m.triangles)?;
         let mut signed = 0.;
@@ -314,7 +319,12 @@ impl Body<'_> {
         if !self.shells.insert(key) {
             return Err(Incomplete);
         }
-        let name = if open { "OPEN_SHELL" } else { "CLOSED_SHELL" };
+        let name = match self.f.kind(key)? {
+            "OPEN_SHELL" if open => "OPEN_SHELL",
+            "CONNECTED_FACE_SET" if open => "CONNECTED_FACE_SET",
+            "CLOSED_SHELL" => "CLOSED_SHELL",
+            _ => return Err(Unsupported),
+        };
         let faces = refs(self.f.args(key, name, 2)?[1])?;
         if faces.is_empty() {
             return Err(Incomplete);
@@ -434,6 +444,26 @@ impl Body<'_> {
                 }
                 Ok(())
             }
+            "FACE_BASED_SURFACE_MODEL" => {
+                for shell in refs(self.f.args(k, "FACE_BASED_SURFACE_MODEL", 2)?[1])? {
+                    self.shell(shell, true, false, appearance)?
+                }
+                Ok(())
+            }
+            "CSG_SOLID" => {
+                crate::csg::build_solid(
+                    self.f,
+                    k,
+                    self.scale,
+                    self.angle,
+                    &self.colors,
+                    true,
+                    self.has_transparency,
+                    self.has_materials,
+                    self.mesh,
+                )?;
+                Ok(())
+            }
             _ => Err(Unsupported),
         }
     }
@@ -447,6 +477,7 @@ pub fn build(
 ) -> Result<BTreeMap<Id, [usize; 4]>> {
     let colors = f.colours()?;
     let has_transparency = colors.values().any(|a| a.opacity < 1.);
+    let has_materials = colors.values().any(|a| a.has_custom_material());
     let mut body = Body {
         adjacent: BTreeMap::new(),
         samples: Budget(1000000),
@@ -456,6 +487,7 @@ pub fn build(
         mesh,
         colors,
         has_transparency,
+        has_materials,
         budget: Budget(160_000_000),
         faces: BTreeSet::new(),
         shells: BTreeSet::new(),
@@ -471,10 +503,6 @@ pub fn build(
         }
         ranges.insert(k, [v, n, i, m]);
     }
-    // Collect explicitly constructive/auxiliary/feature surface models, shells,
-    // and faces referenced only by CONSTRUCTIVE_GEOMETRY_REPRESENTATION or by
-    // non-PRODUCT_DEFINITION SDRs (such as PROPERTY_DEFINITION or SHAPE_ASPECT
-    // machining feature volumes) so they do not trigger false missing-body errors.
     let mut aux_parts = BTreeSet::new();
     let mut aux_shells = BTreeSet::new();
     let mut aux_faces = BTreeSet::new();
@@ -483,7 +511,10 @@ pub fn build(
             |sh: Id, aux_shells: &mut BTreeSet<Id>, aux_faces: &mut BTreeSet<Id>| -> Result<()> {
                 if !body.shells.contains(&sh) && aux_shells.insert(sh) {
                     let sh_kind = f.kind(sh)?;
-                    if matches!(sh_kind, "OPEN_SHELL" | "CLOSED_SHELL") {
+                    if matches!(
+                        sh_kind,
+                        "OPEN_SHELL" | "CLOSED_SHELL" | "CONNECTED_FACE_SET"
+                    ) {
                         for face in refs(f.args(sh, sh_kind, 2)?[1])? {
                             if !body.faces.contains(&face) {
                                 aux_faces.insert(face);
@@ -514,7 +545,16 @@ pub fn build(
                     mark_shell(sh, &mut aux_shells, &mut aux_faces)?;
                 }
             }
-            "OPEN_SHELL" | "CLOSED_SHELL" => {
+            "FACE_BASED_SURFACE_MODEL" if !ranges.contains_key(&item) => {
+                aux_parts.insert(item);
+                for sh in refs(f.args(item, "FACE_BASED_SURFACE_MODEL", 2)?[1])? {
+                    mark_shell(sh, &mut aux_shells, &mut aux_faces)?;
+                }
+            }
+            "CSG_SOLID" if !ranges.contains_key(&item) => {
+                aux_parts.insert(item);
+            }
+            "OPEN_SHELL" | "CLOSED_SHELL" | "CONNECTED_FACE_SET" => {
                 mark_shell(item, &mut aux_shells, &mut aux_faces)?;
             }
             "ADVANCED_FACE" if !body.faces.contains(&item) => {
@@ -558,6 +598,7 @@ pub fn build(
                 "SHAPE_REPRESENTATION"
                     | "ADVANCED_BREP_SHAPE_REPRESENTATION"
                     | "MANIFOLD_SURFACE_SHAPE_REPRESENTATION"
+                    | "CSG_SHAPE_REPRESENTATION"
             ) {
                 for item in refs(f.args(rep, rk, 3)?[1])? {
                     mark_aux_item(item)?;
@@ -567,12 +608,16 @@ pub fn build(
     }
     if body.faces.len() + aux_faces.len() != f.ids("ADVANCED_FACE").count()
         || body.shells.len() + aux_shells.len()
-            != f.ids("CLOSED_SHELL").count() + f.ids("OPEN_SHELL").count()
+            != f.ids("CLOSED_SHELL").count()
+                + f.ids("OPEN_SHELL").count()
+                + f.ids("CONNECTED_FACE_SET").count()
         || ranges.len() + aux_parts.len()
             != [
                 "MANIFOLD_SOLID_BREP",
                 "BREP_WITH_VOIDS",
                 "SHELL_BASED_SURFACE_MODEL",
+                "FACE_BASED_SURFACE_MODEL",
+                "CSG_SOLID",
             ]
             .iter()
             .map(|k| f.ids(k).count())

@@ -181,6 +181,19 @@ fn flat_occurrence_overrides_are_baked_only_into_the_target_body() {
     assert_eq!(mesh.colours.len(), 2 * half);
     assert!(mesh.colours[..half].iter().all(|c| *c == [1., 0., 0.]));
     assert!(mesh.colours[half..].contains(&[0., 1., 0.]));
-    let bad = step.replace("#230,(#121)", "#238,(#121)");
-    assert!(parse(bad.as_bytes()).is_err());
+    // Single-face occurrence override succeeds by baking the overridden occurrence
+    // and recolouring only the targeted face (#21, originally red -> green) on instance 0.
+    let face_override = step.replace("(#239),#1,#230,(#121)", "(#231),#1,#238,(#121)");
+    let face_mesh = parse(face_override.as_bytes()).unwrap();
+    assert_eq!(face_mesh.instances.len(), 2);
+    let inst0_v0 = face_mesh.instances[0][0] as usize;
+    let inst0_n = face_mesh.instances[0][1] as usize;
+    let inst1_v0 = face_mesh.instances[1][0] as usize;
+    let inst1_n = face_mesh.instances[1][1] as usize;
+    assert_ne!(inst0_v0, inst1_v0);
+    assert!(face_mesh.colours[inst0_v0..inst0_v0 + inst0_n]
+        .iter()
+        .all(|c| *c == [0., 1., 0.]));
+    assert!(face_mesh.colours[inst1_v0..inst1_v0 + inst1_n].contains(&[1., 0., 0.]));
+    assert!(face_mesh.colours[inst1_v0..inst1_v0 + inst1_n].contains(&[0., 1., 0.]));
 }

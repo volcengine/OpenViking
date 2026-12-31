@@ -13,6 +13,7 @@ export type Kernel = {
   step_parse_v2: () => number;
   step_colours: () => number;
   step_opacities?: () => number;
+  step_materials?: () => number;
   step_count: () => number;
   step_vertices: () => number;
   step_instances: () => number;
@@ -21,6 +22,16 @@ export type Kernel = {
   step_normals: () => number;
   step_indices: () => number;
 };
+
+type MaterialSlot = {
+  alpha: number;
+  roughness: number;
+  metalness: number;
+};
+
+const DEFAULT_ROUGHNESS = 0.72;
+const DEFAULT_METALNESS = 0.06;
+
 export function build(k: Kernel, bytes: Uint8Array) {
   const ptr = k.step_input_v2(bytes.length);
   if (!ptr) throw new Error('Invalid STEP input');
@@ -48,12 +59,16 @@ export function build(k: Kernel, bytes: Uint8Array) {
   const allOpacities = opacityPtr
     ? new Float32Array(buffer, opacityPtr, vertices)
     : null;
+  const materialPtr = k.step_materials?.() ?? 0;
+  const allMaterials = materialPtr
+    ? new Float32Array(buffer, materialPtr, vertices * 2)
+    : null;
   const group = new Group();
   const geometries = new Map<
     number,
     {
       geometry: BufferGeometry;
-      opacities: number[];
+      slots: MaterialSlot[];
       multiMaterial?: MeshStandardMaterial[];
     }
   >();
@@ -62,13 +77,21 @@ export function build(k: Kernel, bytes: Uint8Array) {
     override: boolean,
     rgb: ArrayLike<number>,
     vertexColors: boolean,
-    opacity: number,
+    slot: MaterialSlot,
   ) => {
-    const clampedOpacity = Number.isFinite(opacity)
-      ? Math.min(1, Math.max(0, opacity))
+    const clampedOpacity = Number.isFinite(slot.alpha)
+      ? Math.min(1, Math.max(0, slot.alpha))
       : 1;
+    const clampedRoughness = Number.isFinite(slot.roughness)
+      ? Math.min(1, Math.max(0, slot.roughness))
+      : DEFAULT_ROUGHNESS;
+    const clampedMetalness = Number.isFinite(slot.metalness)
+      ? Math.min(1, Math.max(0, slot.metalness))
+      : DEFAULT_METALNESS;
     const qAlpha = Math.round(clampedOpacity * 255);
-    const key = `${override ? `${rgb[0]},${rgb[1]},${rgb[2]}` : vertexColors ? 'vc' : 'base'}:${qAlpha}`;
+    const qRough = Math.round(clampedRoughness * 255);
+    const qMetal = Math.round(clampedMetalness * 255);
+    const key = `${override ? `${rgb[0]},${rgb[1]},${rgb[2]}` : vertexColors ? 'vc' : 'base'}:${qAlpha}:${qRough}:${qMetal}`;
     let material = materials.get(key);
     if (!material) {
       const transparent = qAlpha < 255;
@@ -76,8 +99,8 @@ export function build(k: Kernel, bytes: Uint8Array) {
         vertexColors,
         color: vertexColors ? 0xffffff : 0x4f8fba,
         side: DoubleSide,
-        metalness: 0.06,
-        roughness: 0.72,
+        metalness: clampedMetalness,
+        roughness: clampedRoughness,
         transparent,
         opacity: transparent ? clampedOpacity : 1,
         depthWrite: !transparent,
@@ -101,9 +124,21 @@ export function build(k: Kernel, bytes: Uint8Array) {
       length % 3 ||
       first + size > vertices ||
       start + length > count ||
-      !row.every(Number.isFinite)
+      !row.every(Number.isFinite) ||
+      (instances && row[19] !== 0 && row[19] !== 1)
     )
       throw modelLimitError();
+    if (
+      instances &&
+      row[19] === 1 &&
+      (row[16] < 0 ||
+        row[16] > 1 ||
+        row[17] < 0 ||
+        row[17] > 1 ||
+        row[18] < 0 ||
+        row[18] > 1)
+    )
+      throw new Error('Invalid override colour');
     let entry = geometries.get(first);
     if (!entry) {
       const geometry = new BufferGeometry();
@@ -131,55 +166,102 @@ export function build(k: Kernel, bytes: Uint8Array) {
           throw new Error('Invalid mesh index');
         indices[j] -= first;
       }
-      let opacities = [1];
-      if (allOpacities) {
-        const localOpacities = allOpacities.subarray(first, first + size);
-        const buckets = new Map<number, { alpha: number; tris: number[] }>();
+      let slots: MaterialSlot[] = [
+        {
+          alpha: 1,
+          roughness: DEFAULT_ROUGHNESS,
+          metalness: DEFAULT_METALNESS,
+        },
+      ];
+      if (allOpacities || allMaterials) {
+        const localOpacities = allOpacities
+          ? allOpacities.subarray(first, first + size)
+          : null;
+        const localMaterials = allMaterials
+          ? allMaterials.subarray(first * 2, (first + size) * 2)
+          : null;
+        const buckets = new Map<
+          number,
+          { slot: MaterialSlot; tris: number[] }
+        >();
         for (let t = 0; t < indices.length; t += 3) {
-          const alpha = localOpacities[indices[t]];
-          if (!Number.isFinite(alpha) || alpha < 0 || alpha > 1) {
-            throw new Error('Invalid STEP opacity');
+          const v0 = indices[t];
+          const alpha = localOpacities ? localOpacities[v0] : 1;
+          const roughness = localMaterials
+            ? localMaterials[v0 * 2]
+            : DEFAULT_ROUGHNESS;
+          const metalness = localMaterials
+            ? localMaterials[v0 * 2 + 1]
+            : DEFAULT_METALNESS;
+          if (
+            !Number.isFinite(alpha) ||
+            alpha < 0 ||
+            alpha > 1 ||
+            !Number.isFinite(roughness) ||
+            roughness < 0 ||
+            roughness > 1 ||
+            !Number.isFinite(metalness) ||
+            metalness < 0 ||
+            metalness > 1
+          ) {
+            throw new Error('Invalid STEP material');
           }
-          const q = Math.round(alpha * 255);
-          let bucket = buckets.get(q);
+          const qa = Math.round(alpha * 255);
+          const qr = Math.round(roughness * 255);
+          const qm = Math.round(metalness * 255);
+          const bkey = qa * 65536 + qr * 256 + qm;
+          let bucket = buckets.get(bkey);
           if (!bucket) {
-            bucket = { alpha: q === 255 ? 1 : alpha, tris: [] };
-            buckets.set(q, bucket);
+            bucket = {
+              slot: {
+                alpha: qa === 255 ? 1 : alpha,
+                roughness,
+                metalness,
+              },
+              tris: [],
+            };
+            buckets.set(bkey, bucket);
           }
           bucket.tris.push(indices[t], indices[t + 1], indices[t + 2]);
         }
         if (buckets.size === 1) {
-          opacities = [[...buckets.values()][0].alpha];
+          slots = [[...buckets.values()][0].slot];
         } else if (buckets.size > 1) {
+          // Draw opaque groups before translucent groups for clean blending.
           const ordered = [...buckets.entries()].sort((a, b) => b[0] - a[0]);
           let cursor = 0;
-          opacities = [];
+          slots = [];
           for (let g = 0; g < ordered.length; g++) {
-            const { alpha, tris } = ordered[g][1];
+            const { slot, tris } = ordered[g][1];
             indices.set(tris, cursor);
             geometry.addGroup(cursor, tris.length, g);
             cursor += tris.length;
-            opacities.push(alpha);
+            slots.push(slot);
           }
         }
       }
       geometry.setIndex(new BufferAttribute(indices, 1));
-      entry = { geometry, opacities };
+      entry = { geometry, slots };
       geometries.set(first, entry);
     }
-    const { geometry, opacities } = entry;
+    const { geometry, slots } = entry;
     const override = row[19] === 1;
     const vertexColors = !override && geometry.hasAttribute('color');
+    const defaultSlot: MaterialSlot = {
+      alpha: 1,
+      roughness: DEFAULT_ROUGHNESS,
+      metalness: DEFAULT_METALNESS,
+    };
     const material =
-      override || opacities.length === 1
+      override || slots.length === 1
         ? getMaterial(
             override,
             row.subarray(16, 19),
             vertexColors,
-            override ? 1 : opacities[0],
+            override ? defaultSlot : slots[0],
           )
-        : (entry.multiMaterial ??= opacities.map((alpha) =>
-            getMaterial(false, row.subarray(16, 19), vertexColors, alpha),
+        : (entry.multiMaterial ??= slots.map((slot) =>
+            getMaterial(false, row.subarray(16, 19), vertexColors, slot),
           ));
     const mesh = new Mesh(geometry, material);
     if (instances) {

@@ -75,16 +75,23 @@ seconds. Host and GPU memory are separate. These limits are preview safeguards.
   applies under the same cap. Flat assemblies that exceed the expanded
   triangle limit retry once at the original resolution within the same work
   budget. Sampling targets do not guarantee surface accuracy.
-- The nested path follows product links, shape representation relationships
-  and context-dependent rigid placements. It visits the geometry on parent
-  nodes as well as on leaves. Empty coordinate frames and camera-only
-  tessellated coordinate representations carry no mesh. It accepts explicit
-  open surface models, closed bodies with internal voids, `FACE_BOUND`-only
+- The nested path follows product links, shape representation relationships,
+  context-dependent placements, geometric `MAPPED_ITEM` instances, and
+  `CARTESIAN_TRANSFORMATION_OPERATOR_3D` scaling/mirroring (baking non-rigid
+  instances with corrected normals and winding while sharing rigid buffers).
+  It visits the geometry on parent nodes as well as on leaves. Empty coordinate
+  frames and camera-only tessellated coordinate representations carry no mesh.
+  It accepts explicit open surface models (`SHELL_BASED_SURFACE_MODEL`,
+  `FACE_BASED_SURFACE_MODEL`), closed bodies with internal voids, single-primitive
+  `CSG_SOLID` (`BLOCK`, `SPHERE`, `RIGHT_CIRCULAR_CYLINDER`, `RIGHT_CIRCULAR_CONE`,
+  `TORUS`), `FACETED_BREP` and AP242 tessellated assemblies, `FACE_BOUND`-only
   and multi-outer-bound loops, `VERTEX_LOOP` poles, implicit conical/spherical
-  caps, seamless periodic bands, `SURFACE_OF_REVOLUTION`, and polynomial or
-  rational B-splines (clamped, unclamped/periodic, Bezier, uniform and
-  quasi-uniform, with `LOGICAL` `.U.` flags and sub-arc trimming). Boundaries
-  use 3D curves and numerical projection. Adaptive sampling is approximate.
+  caps, seamless periodic bands, `PARABOLA`, `OFFSET_CURVE_3D`,
+  `SURFACE_OF_REVOLUTION`, `SURFACE_OF_LINEAR_EXTRUSION`,
+  `RECTANGULAR_TRIMMED_SURFACE`, `OFFSET_SURFACE`, and polynomial or rational
+  B-splines (clamped, unclamped/periodic, Bezier, uniform and quasi-uniform,
+  with `LOGICAL` `.U.` flags and sub-arc trimming). Boundaries use 3D curves
+  and numerical projection. Adaptive sampling is approximate.
 - Nested graphs are bounded by 2,048 definitions and links of each supported
   kind, 32 levels below the root, 4,096 expanded links, 512 rendered instances,
   and 16,384 unique faces. Stored geometry is capped at one million vertices
@@ -103,14 +110,15 @@ seconds. Host and GPU memory are separate. These limits are preview safeguards.
   ID, first vertex, first index and index count for a stored face.
 - The viewer supports RGB and named fills, single-sided surface usages
   (`.POSITIVE.`/`.NEGATIVE.`/`.BOTH.`), `SURFACE_STYLE_TRANSPARENT` opacity
-  propagation (optional `step_opacities()` export and grouped transparent
-  Three.js materials), and ignores boundary-only or curve-only styles without
-  rejecting geometry. A face-only occurrence override cannot be expressed by
-  this viewer and falls back to download.
+  propagation (optional `step_opacities()` export), specular reflectance
+  roughness/metalness propagation (`SURFACE_STYLE_REFLECTANCE_AMBIENT_DIFFUSE_SPECULAR`,
+  optional `step_materials()` export), per-face and transparent occurrence
+  overrides via baked instance copies, and ignores boundary-only or curve-only
+  styles without rejecting geometry.
   The viewer uses the original part and face fills when available. An explicit
-  occurrence override replaces the material for that occurrence. Otherwise
-  a face fill overrides the part fill. Unstyled geometry uses #4F8FBA.
-  The host viewer's default AgX tone mapping preserves bright detail.
+  occurrence override replaces the material for that occurrence or targeted
+  face. Otherwise a face fill overrides the part fill. Unstyled geometry uses
+  #4F8FBA. The host viewer's default AgX tone mapping preserves bright detail.
 
 Unsupported geometry, missing faces or inconsistent references fall back to
 download. Do not use the preview for measurement or manufacturing. General

@@ -10,11 +10,22 @@ fn one(s: &str) -> Result<Id> {
 }
 
 pub(crate) const OVERRIDE: &str = "CONTEXT_DEPENDENT_OVER_RIDING_STYLED_ITEM";
+pub const DEFAULT_ROUGHNESS: f32 = 0.72;
+pub const DEFAULT_METALNESS: f32 = 0.06;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Appearance {
     pub rgb: [f32; 3],
     pub opacity: f32,
+    pub roughness: f32,
+    pub metalness: f32,
+}
+
+impl Appearance {
+    pub fn has_custom_material(&self) -> bool {
+        (self.roughness - DEFAULT_ROUGHNESS).abs() > 1e-4
+            || (self.metalness - DEFAULT_METALNESS).abs() > 1e-4
+    }
 }
 
 impl Default for Appearance {
@@ -22,20 +33,68 @@ impl Default for Appearance {
         Self {
             rgb: [0.078, 0.275, 0.491],
             opacity: 1.,
+            roughness: DEFAULT_ROUGHNESS,
+            metalness: DEFAULT_METALNESS,
         }
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum OverrideTarget {
+    Whole,
+    Part(Id),
+    Face(Id),
+}
+
 #[derive(Clone, Copy)]
 pub(crate) struct OccurrenceFill {
-    pub link: Id,
-    pub part: Option<Id>,
-    pub color: [f32; 3],
+    pub override_id: Id,
+    pub target: OverrideTarget,
+    pub appearance: Appearance,
 }
 
 impl File {
-    pub(crate) fn occurrence_fills(&self) -> Result<BTreeMap<Id, OccurrenceFill>> {
-        let mut colors = BTreeMap::new();
+    fn rgb_value(&self, k: Id) -> Result<[f32; 3]> {
+        match self.kind(k)? {
+            "COLOUR_RGB" => {
+                let a = self.args(k, "COLOUR_RGB", 4)?;
+                let rgb = [number(a[1])?, number(a[2])?, number(a[3])?];
+                if rgb.iter().any(|v| !(0.0..=1.0).contains(v)) {
+                    return Err(Invalid);
+                }
+                Ok(rgb.map(|x| {
+                    if x <= 0.04045 {
+                        (x / 12.92) as f32
+                    } else {
+                        ((x + 0.055) / 1.055).powf(2.4) as f32
+                    }
+                }))
+            }
+            "DRAUGHTING_PRE_DEFINED_COLOUR" => match self.args(k, self.kind(k)?, 1)?[0] {
+                "~WHITE" => Ok([1.; 3]),
+                "~BLACK" => Ok([0.; 3]),
+                "~RED" => Ok([1., 0., 0.]),
+                "~GREEN" => Ok([0., 1., 0.]),
+                "~BLUE" => Ok([0., 0., 1.]),
+                "~YELLOW" => Ok([1., 1., 0.]),
+                "~MAGENTA" => Ok([1., 0., 1.]),
+                "~CYAN" => Ok([0., 1., 1.]),
+                _ => Err(Unsupported),
+            },
+            _ => Err(Unsupported),
+        }
+    }
+
+    pub(crate) fn occurrence_fills(&self) -> Result<BTreeMap<Id, Vec<OccurrenceFill>>> {
+        let mut colors: BTreeMap<Id, Vec<OccurrenceFill>> = BTreeMap::new();
+        let mut prim_to_csg: BTreeMap<Id, Option<Id>> = BTreeMap::new();
+        for csg_id in self.ids("CSG_SOLID") {
+            let pid = id(self.args(csg_id, "CSG_SOLID", 2)?[1])?;
+            prim_to_csg
+                .entry(pid)
+                .and_modify(|slot| *slot = None)
+                .or_insert(Some(csg_id));
+        }
         for (n, i) in self.ids(OVERRIDE).enumerate() {
             if n >= 2048 {
                 return Err(Limit);
@@ -45,46 +104,96 @@ impl File {
                 refs(s[1])?.try_into().map_err(|_| Unsupported)?,
                 refs(s[4])?.try_into().map_err(|_| Unsupported)?,
             );
-            // A context identifies the occurrence path. The overridden item's
-            // target distinguishes a mapped assembly from a single body within it.
-            let base = self.args(id(s[3])?, "STYLED_ITEM", 3)?;
-            let target = id(base[2])?;
-            let part = match self.kind(target)? {
-                "MAPPED_ITEM" => None,
-                "MANIFOLD_SOLID_BREP" | "BREP_WITH_VOIDS" | "SHELL_BASED_SURFACE_MODEL" => {
-                    Some(target)
+            // Resolve overridden base item (walk chained OVER_RIDING_STYLED_ITEM if present).
+            let mut base_id = id(s[3])?;
+            let mut depth = 0u8;
+            let target_id = loop {
+                depth += 1;
+                if depth > 8 {
+                    return Err(Invalid);
                 }
-                // The instance packet cannot replace a single face's material.
+                match self.kind(base_id)? {
+                    "STYLED_ITEM" => break id(self.args(base_id, "STYLED_ITEM", 3)?[2])?,
+                    "OVER_RIDING_STYLED_ITEM" => {
+                        base_id = id(self.args(base_id, "OVER_RIDING_STYLED_ITEM", 4)?[3])?;
+                    }
+                    OVERRIDE => {
+                        base_id = id(self.args(base_id, OVERRIDE, 5)?[3])?;
+                    }
+                    _ => return Err(Unsupported),
+                }
+            };
+            let target = match self.kind(target_id)? {
+                "MAPPED_ITEM" => OverrideTarget::Whole,
+                "MANIFOLD_SOLID_BREP"
+                | "BREP_WITH_VOIDS"
+                | "SHELL_BASED_SURFACE_MODEL"
+                | "FACE_BASED_SURFACE_MODEL"
+                | "CSG_SOLID"
+                | "FACETED_BREP"
+                | "TESSELLATED_SOLID"
+                | "TESSELLATED_SHELL"
+                | "TRIANGULATED_SURFACE_SET"
+                | "COMPLEX_TRIANGULATED_SURFACE_SET" => OverrideTarget::Part(target_id),
+                "BLOCK"
+                | "SPHERE"
+                | "RIGHT_CIRCULAR_CYLINDER"
+                | "RIGHT_CIRCULAR_CONE"
+                | "TORUS" => {
+                    let solid_id = prim_to_csg
+                        .get(&target_id)
+                        .and_then(|v| *v)
+                        .ok_or(Unsupported)?;
+                    OverrideTarget::Part(solid_id)
+                }
+                "ADVANCED_FACE"
+                | "FACE"
+                | "FACE_SURFACE"
+                | "TRIANGULATED_FACE"
+                | "COMPLEX_TRIANGULATED_FACE" => OverrideTarget::Face(target_id),
                 _ => return Err(Unsupported),
             };
             let appearance = self.fill(style)?.ok_or(Unsupported)?;
-            if appearance.opacity < 1. {
-                return Err(Unsupported);
-            }
-            let fill = OccurrenceFill {
-                link,
-                part,
-                color: appearance.rgb,
+            let item_ref = id(s[2])?;
+            let child_rep = crate::assembly::relation(self, link)?.0;
+            let valid_item = match target {
+                OverrideTarget::Whole => item_ref == child_rep,
+                OverrideTarget::Part(pid) => {
+                    item_ref == child_rep || item_ref == pid || item_ref == target_id
+                }
+                OverrideTarget::Face(fid) => item_ref == child_rep || item_ref == fid,
             };
-            if crate::assembly::relation(self, link)?.0 != id(s[2])?
-                || colors.insert(link, fill).is_some()
-            {
+            if !valid_item {
                 return Err(Invalid);
             }
+            let list = colors.entry(link).or_default();
+            if list.iter().any(|existing| existing.target == target) {
+                return Err(Invalid);
+            }
+            list.push(OccurrenceFill {
+                override_id: i,
+                target,
+                appearance,
+            });
+        }
+        // Sort deterministically from coarsest to finest (Whole < Part < Face)
+        // so same-level overrides do not depend on STEP entity ID ordering.
+        for list in colors.values_mut() {
+            list.sort_by_key(|f| f.target);
         }
         Ok(colors)
     }
 
-    // Resolve surface fill colour and opacity. Boundary-only or curve-only
-    // styles carry no surface fill and return Ok(None) so callers fall back to
-    // the inherited or default material without rejecting valid geometry.
+    // Resolve surface fill colour, opacity, and PBR material properties.
+    // Boundary-only or curve-only styles carry no surface fill and return
+    // Ok(None) so callers fall back to inherited/default material.
     pub fn fill(&self, mut k: Id) -> Result<Option<Appearance>> {
         let mut opacity = 1.0f32;
+        let mut roughness = DEFAULT_ROUGHNESS;
+        let mut metalness = DEFAULT_METALNESS;
         for _ in 0..8 {
             k = match self.kind(k)? {
                 "PRESENTATION_STYLE_ASSIGNMENT" => {
-                    // Edge and surface styles can coexist in the same assignment.
-                    // Multiple surface usages must not conflict.
                     let mut surface = None;
                     for style in refs(self.args(k, self.kind(k)?, 1)?[0])? {
                         match self.kind(style)? {
@@ -120,12 +229,62 @@ impl File {
                                 let props = self.args(s, self.kind(s)?, 3)?;
                                 rendering = Some(id(props[1])?);
                                 for prop in refs(props[2])? {
-                                    if self.kind(prop)? == "SURFACE_STYLE_TRANSPARENT" {
-                                        let t = number(self.args(prop, self.kind(prop)?, 1)?[0])?;
-                                        if !(0.0..=1.0).contains(&t) {
-                                            return Err(Invalid);
+                                    match self.kind(prop)? {
+                                        "SURFACE_STYLE_TRANSPARENT" => {
+                                            let t = number(
+                                                self.args(prop, "SURFACE_STYLE_TRANSPARENT", 1)?[0],
+                                            )?;
+                                            if !(0.0..=1.0).contains(&t) {
+                                                return Err(Invalid);
+                                            }
+                                            opacity = (1.0 - t) as f32;
                                         }
-                                        opacity = (1.0 - t) as f32;
+                                        "SURFACE_STYLE_REFLECTANCE_AMBIENT" => {
+                                            let amb = number(
+                                                self.args(
+                                                    prop,
+                                                    "SURFACE_STYLE_REFLECTANCE_AMBIENT",
+                                                    1,
+                                                )?[0],
+                                            )?;
+                                            if amb < 0. {
+                                                return Err(Invalid);
+                                            }
+                                        }
+                                        "SURFACE_STYLE_REFLECTANCE_AMBIENT_DIFFUSE" => {
+                                            let p = self.args(
+                                                prop,
+                                                "SURFACE_STYLE_REFLECTANCE_AMBIENT_DIFFUSE",
+                                                2,
+                                            )?;
+                                            if number(p[0])? < 0. || number(p[1])? < 0. {
+                                                return Err(Invalid);
+                                            }
+                                        }
+                                        "SURFACE_STYLE_REFLECTANCE_AMBIENT_DIFFUSE_SPECULAR" => {
+                                            let p = self.args(
+                                                prop,
+                                                "SURFACE_STYLE_REFLECTANCE_AMBIENT_DIFFUSE_SPECULAR",
+                                                5,
+                                            )?;
+                                            let amb = number(p[0])?;
+                                            let diff = number(p[1])?;
+                                            let spec = number(p[2])?;
+                                            let exp = number(p[3])?;
+                                            if amb < 0.
+                                                || diff < 0.
+                                                || !(0.0..=1.0).contains(&spec)
+                                                || exp < 0.
+                                            {
+                                                return Err(Invalid);
+                                            }
+                                            // Validate specular_colour (RGB or predefined colour).
+                                            let _spec_rgb = self.rgb_value(id(p[4])?)?;
+                                            roughness = ((2.0 / (exp + 2.0)).sqrt() as f32)
+                                                .clamp(0.08, 0.95);
+                                            metalness = ((spec * 0.85) as f32).clamp(0.0, 0.9);
+                                        }
+                                        _ => {}
                                     }
                                 }
                             }
@@ -147,38 +306,13 @@ impl File {
                 }
                 "FILL_AREA_STYLE" => one(self.args(k, self.kind(k)?, 2)?[1])?,
                 "SURFACE_STYLE_FILL_AREA" => id(self.args(k, self.kind(k)?, 1)?[0])?,
-                "COLOUR_RGB" => {
-                    let a = self.args(k, "COLOUR_RGB", 4)?;
-                    let rgb = [number(a[1])?, number(a[2])?, number(a[3])?];
-                    if rgb.iter().any(|v| !(0.0..=1.0).contains(v)) {
-                        return Err(Invalid);
-                    }
-                    // Match the reference viewer's sRGB interpretation. Three.js
-                    // expects linear components in a vertex colour attribute.
+                "COLOUR_RGB" | "DRAUGHTING_PRE_DEFINED_COLOUR" => {
                     return Ok(Some(Appearance {
-                        rgb: rgb.map(|x| {
-                            if x <= 0.04045 {
-                                (x / 12.92) as f32
-                            } else {
-                                ((x + 0.055) / 1.055).powf(2.4) as f32
-                            }
-                        }),
+                        rgb: self.rgb_value(k)?,
                         opacity,
+                        roughness,
+                        metalness,
                     }));
-                }
-                "DRAUGHTING_PRE_DEFINED_COLOUR" => {
-                    let rgb = match self.args(k, self.kind(k)?, 1)?[0] {
-                        "~WHITE" => [1.; 3],
-                        "~BLACK" => [0.; 3],
-                        "~RED" => [1., 0., 0.],
-                        "~GREEN" => [0., 1., 0.],
-                        "~BLUE" => [0., 0., 1.],
-                        "~YELLOW" => [1., 1., 0.],
-                        "~MAGENTA" => [1., 0., 1.],
-                        "~CYAN" => [0., 1., 1.],
-                        _ => return Err(Unsupported),
-                    };
-                    return Ok(Some(Appearance { rgb, opacity }));
                 }
                 _ => return Err(Unsupported),
             }
@@ -208,6 +342,13 @@ impl File {
                     | "MANIFOLD_SOLID_BREP"
                     | "BREP_WITH_VOIDS"
                     | "SHELL_BASED_SURFACE_MODEL"
+                    | "FACE_BASED_SURFACE_MODEL"
+                    | "CSG_SOLID"
+                    | "BLOCK"
+                    | "SPHERE"
+                    | "RIGHT_CIRCULAR_CYLINDER"
+                    | "RIGHT_CIRCULAR_CONE"
+                    | "TORUS"
             ) {
                 let Some(appearance) = self.fill(one(args[1])?)? else {
                     continue;
