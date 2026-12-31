@@ -22,7 +22,10 @@ for (const lang of ['zh', 'en']) {
 
     // The full list: the permissions to act as the owner, then the bot's own.
     const lists = [...page.matchAll(/<details>\n<summary><b>(.*?)<\/b><\/summary>\n([\s\S]*?)<\/details>/g)];
-    assert.equal(lists.length, 2);
+    assert.equal(lists.length, 3);
+    // To import in the developer console, for an app setup did not make.
+    const { tenant, user } = JSON.parse(lists.shift()[2].match(/```json\n([\s\S]*?)```/)[1]).scopes;
+    assert.deepEqual([tenant.sort(), user.sort()], [[...agreed.tenant].sort(), [...agreed.user].sort()]);
     for (const [index, scopes] of [agreed.user, agreed.tenant].entries()) {
       const [, title, list] = lists[index];
       const groups = list.trim().split('\n').map((line) => ({ said: Number(line.match(/\*\*\s?[（(](\d+)/)[1]), names: [...line.matchAll(/`([^`]+)`/g)].map(([, name]) => name) }));
