@@ -1,6 +1,11 @@
 import { Tooltip, Button } from '@arco-design/web-react';
 import { useCallback, useState } from 'react';
-import { resolveCompileScheduleWeekday } from '../../client/compile-schedule.js';
+import {
+  formatCompileWallClockTime,
+  formatUtcOffsetLabel,
+  resolveCompileScheduleWeekday,
+  utcCompileScheduleToLocal,
+} from '../../client/compile-schedule.js';
 import type { OvClient, OvRequestOptions } from '../../client/types.js';
 
 import ChevronIcon from '../../../../icons/svg/chevron-right.svg?react';
@@ -47,17 +52,32 @@ export function PreviewCompileDetails(props: Props & { compileName?: string }) {
   }
   const { text } = props;
   const rule = config?.auto_update ? config.update_schedule : null;
-  const time = rule
-    ? `${String(rule.hour).padStart(2, '0')}:${String(rule.minute).padStart(2, '0')}`
+  const localSchedule = rule
+    ? utcCompileScheduleToLocal({
+        frequency: rule.frequency,
+        hour: rule.hour ?? 0,
+        minute: rule.minute ?? 0,
+        weekday:
+          rule.frequency === 'weekly'
+            ? resolveCompileScheduleWeekday(rule.weekday)
+            : undefined,
+      })
+    : null;
+  const time = localSchedule
+    ? `${formatCompileWallClockTime(localSchedule.hour, localSchedule.minute)} (${formatUtcOffsetLabel()})`
     : '';
   const weekday =
-    rule?.frequency === 'weekly'
+    rule?.frequency === 'weekly' && localSchedule
       ? new Intl.DateTimeFormat(props.locale, {
           weekday: 'long',
           timeZone: 'UTC',
         }).format(
           new Date(
-            Date.UTC(2024, 0, resolveCompileScheduleWeekday(rule.weekday)),
+            Date.UTC(
+              2024,
+              0,
+              resolveCompileScheduleWeekday(localSchedule.weekday),
+            ),
           ),
         )
       : '';

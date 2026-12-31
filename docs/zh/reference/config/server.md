@@ -288,7 +288,7 @@ openviking-server --config /path/to/ov.conf
       <td class="ov-group" rowspan="9"><code>storage.agfs</code></td>
       <td class="ov-key"><code>backend</code></td>
       <td class="ov-def"><code>"local"</code></td>
-      <td><code>"local"</code>、<code>"local_to_nas"</code>（NAS 并行 grep）、<code>"s3"</code>、<code>"memory"</code></td>
+      <td><code>"local"</code>、<code>"local_to_nas"</code>（NAS 并行 grep）、<code>"s3"</code></td>
     </tr>
     <tr>
       <td class="ov-key"><code>grep_respect_ignore_files</code></td>

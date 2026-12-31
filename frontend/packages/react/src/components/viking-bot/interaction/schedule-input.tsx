@@ -157,7 +157,11 @@ export function ScheduleInput({
         {value.mode !== 'none' ? (
           <InteractionField
             id={`${id}-time`}
-            label={labels.scheduleTime}
+            label={
+              request.timezone
+                ? `${labels.scheduleTime} (${request.timezone})`
+                : labels.scheduleTime
+            }
             config={fields?.time}
             value={value.time}
             onChange={(time) => change({ ...value, time })}
@@ -173,7 +177,6 @@ export function ScheduleInput({
                 value={value.time}
                 disabled={disabled}
                 labels={labels}
-                timezone={request.timezone}
                 invalid={Boolean(field['aria-invalid'])}
                 errorId={field['aria-describedby']}
                 onChange={(time) => change({ ...value, time })}

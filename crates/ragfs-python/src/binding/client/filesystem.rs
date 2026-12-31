@@ -128,24 +128,25 @@ impl RAGFSBindingClient {
     ///
     /// Args:
     ///     path: File path
-    ///     data: File content as bytes
+    ///     data: File content as bytes-like object. Immutable `bytes` payloads
+    ///         are handed to Rust without copying; mutable buffers are copied.
     ///     ctx: Optional FsContext dict (e.g. {"account_id": ...})
     #[pyo3(signature = (path, data, max_retries=3, ctx=None))]
     fn write_async<'py>(
         &self,
         py: Python<'py>,
         path: String,
-        data: Vec<u8>,
+        data: &Bound<'_, PyAny>,
         max_retries: i32,
         ctx: Option<HashMap<String, String>>,
     ) -> PyResult<Bound<'py, PyAny>> {
         let _ = max_retries; // not applicable for local binding
+        let data = extract_write_bytes(data)?;
         self.write_hooks
-            .check(&path, &data)
+            .check(&path, data.as_ref())
             .map_err(|error| global_policy::write_hook_error(py, error))?;
         let fs_ctx = build_fs_context(ctx);
         let top = self.top.clone();
-        let data = bytes::Bytes::from(data);
         let len = data.len();
         let fut = FS_CTX.scope(fs_ctx, async move {
             top.write_owned(&path, data, 0, WriteFlag::Create).await?;
@@ -154,22 +155,45 @@ impl RAGFSBindingClient {
         self.spawn_asyncio_future(py, fut)
     }
 
-    /// Create a new empty file.
-    #[pyo3(signature = (path, ctx=None))]
-    fn create(
+    /// Append data to an existing file on Tokio without blocking a Python worker thread.
+    ///
+    /// Immutable `bytes` payloads are handed to Rust without copying; mutable
+    /// buffers are copied at call time. Backends without native append support
+    /// (such as S3FS) implement this as read-modify-write internally.
+    ///
+    /// Registered write hooks receive only the appended fragment. Appending to
+    /// the reserved `GLOBAL_POLICY.md` path is rejected because that hook
+    /// validates a complete policy document.
+    ///
+    /// Args:
+    ///     path: File path
+    ///     data: File content as bytes-like object.
+    ///     ctx: Optional FsContext dict (e.g. {"account_id": ..., "lease_ref": ...})
+    #[pyo3(signature = (path, data, ctx=None))]
+    fn append_async<'py>(
         &self,
-        py: Python<'_>,
+        py: Python<'py>,
         path: String,
+        data: &Bound<'_, PyAny>,
         ctx: Option<HashMap<String, String>>,
-    ) -> PyResult<HashMap<String, String>> {
+    ) -> PyResult<Bound<'py, PyAny>> {
+        if ragfs::global_policy::is_user_policy_file_path(&path) {
+            return Err(to_py_err(ragfs::core::Error::NotSupported(
+                "append to reserved GLOBAL_POLICY.md is not supported; use write_async with the complete policy document".to_string(),
+            )));
+        }
+        let data = extract_write_bytes(data)?;
+        self.write_hooks
+            .check(&path, data.as_ref())
+            .map_err(|error| global_policy::write_hook_error(py, error))?;
         let fs_ctx = build_fs_context(ctx);
         let top = self.top.clone();
-        self.run_scoped(py, fs_ctx, move || async move { top.create(&path).await })
-            .map_err(to_py_err)?;
-
-        let mut m = HashMap::new();
-        m.insert("message".to_string(), "created".to_string());
-        Ok(m)
+        let len = data.len();
+        let fut = FS_CTX.scope(fs_ctx, async move {
+            top.write_owned(&path, data, 0, WriteFlag::Append).await?;
+            Ok::<_, ragfs::core::Error>(format!("Appended {} bytes", len))
+        });
+        self.spawn_asyncio_future(py, fut)
     }
 
     /// Create a directory on Tokio without blocking a Python worker thread.
@@ -255,57 +279,6 @@ impl RAGFSBindingClient {
         )
     }
 
-    /// Change file permissions.
-    #[pyo3(signature = (path, mode, ctx=None))]
-    fn chmod(
-        &self,
-        py: Python<'_>,
-        path: String,
-        mode: u32,
-        ctx: Option<HashMap<String, String>>,
-    ) -> PyResult<HashMap<String, String>> {
-        let fs_ctx = build_fs_context(ctx);
-        let top = self.top.clone();
-        self.run_scoped(
-            py,
-            fs_ctx,
-            move || async move { top.chmod(&path, mode).await },
-        )
-        .map_err(to_py_err)?;
-
-        let mut m = HashMap::new();
-        m.insert("message".to_string(), "chmod ok".to_string());
-        Ok(m)
-    }
-
-    /// Touch a file (create if not exists, or update timestamp).
-    #[pyo3(signature = (path, ctx=None))]
-    fn touch(
-        &self,
-        py: Python<'_>,
-        path: String,
-        ctx: Option<HashMap<String, String>>,
-    ) -> PyResult<HashMap<String, String>> {
-        let fs_ctx = build_fs_context(ctx);
-        let top = self.top.clone();
-        self.run_scoped(py, fs_ctx, move || async move {
-            // Try create; if already exists, write empty to update mtime
-            match top.create(&path).await {
-                Ok(_) => Ok(()),
-                Err(_) => {
-                    let existing = top.read(&path, 0, 0).await?;
-                    top.write(&path, &existing, 0, WriteFlag::Create).await?;
-                    Ok(())
-                }
-            }
-        })
-        .map_err(to_py_err)?;
-
-        let mut m = HashMap::new();
-        m.insert("message".to_string(), "touched".to_string());
-        Ok(m)
-    }
-
     /// List all mounted plugins.
     fn mounts(&self, py: Python<'_>) -> PyResult<Vec<HashMap<String, String>>> {
         let mountable = self.mountable.clone();
@@ -330,7 +303,7 @@ impl RAGFSBindingClient {
     /// Mount a plugin dynamically.
     ///
     /// Args:
-    ///     fstype: Filesystem type (e.g., "memfs", "sqlfs", "kvfs", "queuefs")
+    ///     fstype: Filesystem type (e.g., "localfs", "s3fs", "queuefs")
     ///     path: Mount path
     ///     config: Plugin configuration as dict. For multi-write, include:
     ///         - "backups": nested dict matching BackendsConfig schema
@@ -385,10 +358,7 @@ impl RAGFSBindingClient {
     fn list_plugins(&self) -> PyResult<Vec<String>> {
         // Return names of built-in plugins
         let mut plugins = vec![
-            "memfs".to_string(),
-            "kvfs".to_string(),
             "queuefs".to_string(),
-            "sqlfs".to_string(),
             "localfs".to_string(),
             "serverinfofs".to_string(),
         ];
@@ -683,14 +653,5 @@ impl RAGFSBindingClient {
                 .await
             }),
         )
-    }
-
-    /// Calculate file digest (not yet implemented in ragfs).
-    #[pyo3(signature = (path, algorithm="xxh3"))]
-    fn digest(&self, path: String, algorithm: &str) -> PyResult<HashMap<String, String>> {
-        let _ = (path, algorithm);
-        Err(PyRuntimeError::new_err(
-            "digest not yet implemented in ragfs-python",
-        ))
     }
 }

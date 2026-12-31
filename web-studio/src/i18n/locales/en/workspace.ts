@@ -1536,7 +1536,7 @@ const workspace = {
       apiKey: 'API key',
       baseUrl: 'Server URL',
       dataApiKey: 'User API key',
-      rootApiKey: 'Root or Admin API Key',
+      rootApiKey: 'Management API key (optional)',
       userApiKey: 'User API Key',
       role: 'Role',
       user: 'User',
@@ -1567,7 +1567,10 @@ const workspace = {
       description:
         'Copy it now. OpenViking may only show a prefix after you leave this state.',
       dismiss: 'Dismiss',
+      signInAs:
+        'This is my own user: sign in as {{user}} and save this key in this browser',
       title: 'New API key',
+      useNewKey: 'Use new key',
     },
     loading: 'Loading identities...',
     userList: {

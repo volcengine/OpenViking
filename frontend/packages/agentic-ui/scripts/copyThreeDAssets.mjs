@@ -25,13 +25,6 @@ const outputRoot = path.join(
 
 rmSync(outputRoot, { recursive: true, force: true });
 mkdirSync(outputRoot, { recursive: true });
-copyFileSync(
-  path.join(
-    packageRoot,
-    "src/components/three-d-file-viewer/worker/step-worker.js",
-  ),
-  path.join(outputRoot, "step-worker.js"),
-);
 for (const [source, target] of assets) {
   const destination = path.join(outputRoot, target);
   mkdirSync(path.dirname(destination), { recursive: true });

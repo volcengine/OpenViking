@@ -126,6 +126,11 @@ export interface OvRequestSpec {
    */
   responseType?: OvResponseType;
   /**
+   * 可选的二进制成功响应上限，按解码后的字节数计算，超限返回 BLOB_TOO_LARGE。
+   * Optional decoded byte cap on successful blob responses. Excess fails with BLOB_TOO_LARGE.
+   */
+  maxBlobBytes?: number;
+  /**
    * 本次请求的身份、作用域与服务地址覆盖，例如切换到另一个库或另一个网关。
    * Identity, scope and service-address override for this request, for example
    * switching to another library or another gateway.

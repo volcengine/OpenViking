@@ -3,7 +3,7 @@
 
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { CONSOLE_GROUP_POLICY, CONSOLE_ROUTER_HEADER, CONSOLE_ROUTER_PATH, CONSOLE_ROUTER_TOKEN } from '../../../daemon/src/console-router.mjs';
+import { CONSOLE_GOVERNANCE_PATH, CONSOLE_GROUP_POLICY, CONSOLE_ROUTER_HEADER, CONSOLE_ROUTER_PATH, CONSOLE_ROUTER_TOKEN } from '../../../daemon/src/console-router.mjs';
 import { ServiceError } from './service.mjs';
 
 async function callDaemonConsole(agent, fetchImpl, routePath, body, { timeoutMs, unavailableCode }) {
@@ -33,6 +33,13 @@ async function callDaemonConsole(agent, fetchImpl, routePath, body, { timeoutMs,
 export function callGroupPolicy(agent, fetchImpl, body) {
   return callDaemonConsole(agent, fetchImpl, CONSOLE_GROUP_POLICY, body, {
     timeoutMs: 5000, unavailableCode: 'router_unavailable',
+  });
+}
+
+export function callGovernance(agent, fetchImpl, body, statusOnly = false) {
+  const route = statusOnly ? CONSOLE_GOVERNANCE_PATH + '?view=status' : CONSOLE_GOVERNANCE_PATH;
+  return callDaemonConsole(agent, fetchImpl, route, body, {
+    timeoutMs: 12_000, unavailableCode: body === undefined ? 'governance_unavailable' : 'router_result_unknown',
   });
 }
 

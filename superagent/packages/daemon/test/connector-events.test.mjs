@@ -45,6 +45,18 @@ function setup(t, databasePath = ':memory:') {
   return { store, harness, delivered };
 }
 
+it('keeps tool-noise settings out of group message prompts', async t => {
+  const { harness, store, delivered } = setup(t);
+  const event = chatEvent({ source: 'slack', chatType: 'group', chatId: 'C123', replyRoute: null });
+  const { inbound } = store.ingest(event);
+  harness.route = item => delivered.push(item);
+  for (const groupPreferences of [undefined, { hideIntermediateToolNoise: true }, { hideIntermediateToolNoise: false }]) {
+    harness.config = { ...config, groupPreferences };
+    await harness.deliver(event, inbound, {}, { context: false });
+    assert.equal(delivered.at(-1).text, delivered[0].text);
+  }
+});
+
 it('uses the latest confirmed group audience when an inbound has no tag, preserving the original event', async (t) => {
   const { harness, store, delivered } = setup(t);
   const group = { source: 'slack', chatType: 'group', chatId: 'C123', replyRoute: null };

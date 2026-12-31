@@ -14,6 +14,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from openviking.pyagfs.exceptions import AGFSNotFoundError, AGFSNotSupportedError
 from openviking.storage import viking_fs
 from openviking.storage.errors import HandoffRecoveryRequired, LockAcquisitionError
 from openviking.storage.pathlock_recovery import adopt_or_reacquire
@@ -55,6 +56,92 @@ class TestVikingFSBindingLocal:
         assert info["isDir"] is False
         with pytest.raises(RuntimeError, match="Streaming not supported"):
             await client.read(path, stream=True)
+
+    async def test_append_async_binding_round_trip_and_snapshot(
+        self, viking_fs_binding_instance
+    ):
+        import gc
+
+        client = viking_fs_binding_instance._async_agfs
+        binding = client._client
+        base = f"/local/default/temp/append_bindings_{uuid.uuid4().hex}"
+        path = f"{base}/file.txt"
+        ctx = {"account_id": "default"}
+
+        await client.ensure_parent_dirs(path)
+        await client.write(path, b"head")
+        assert await client.append(path, b"-tail") == "Appended 5 bytes"
+        assert await client.read(path) == b"head-tail"
+
+        # Immutable bytes append must survive releasing Python references.
+        payload = b"0123456789" * 4096
+        future = binding.append_async(path, payload, ctx=ctx)
+        del payload
+        gc.collect()
+        assert await future == "Appended 40960 bytes"
+        assert await client.read(path) == b"head-tail" + b"0123456789" * 4096
+
+        # Mutable buffers keep call-time snapshot semantics.
+        mutable = bytearray(b"-mutable")
+        future = binding.append_async(path, mutable, ctx=ctx)
+        mutable[:] = b"-changed"
+        assert await future == "Appended 8 bytes"
+        assert (await client.read(path)).endswith(b"-mutable")
+
+        with pytest.raises(AGFSNotFoundError, match="not found"):
+            await client.append(f"{base}/missing.txt", b"x")
+
+    async def test_append_async_rejects_reserved_global_policy_path(
+        self, viking_fs_binding_instance
+    ):
+        binding = viking_fs_binding_instance._async_agfs._client
+        with pytest.raises(AGFSNotSupportedError, match="GLOBAL_POLICY.md"):
+            await binding.append_async(
+                "/local/default/user/alice/GLOBAL_POLICY.md",
+                b"fragment",
+                ctx={"account_id": "default"},
+            )
+
+    async def test_write_async_zero_copy_lifetime_and_mutable_snapshot(
+        self, viking_fs_binding_instance
+    ):
+        import gc
+
+        client = viking_fs_binding_instance._async_agfs
+        binding = client._client
+        base = f"/local/default/temp/zero_copy_{uuid.uuid4().hex}"
+        ctx = {"account_id": "default"}
+
+        # Immutable bytes: release Python references before awaiting the write.
+        payload_path = f"{base}/payload.bin"
+        await client.ensure_parent_dirs(payload_path)
+        payload = b"\x00\x01\x02\x03" * (1024 * 1024)
+        payload_len = len(payload)
+        future = binding.write_async(payload_path, payload, 3, ctx=ctx)
+        del payload
+        gc.collect()
+        assert await future == f"Written {payload_len} bytes"
+        written = await client.read(payload_path)
+        assert len(written) == payload_len
+        assert written[:8] == b"\x00\x01\x02\x03\x00\x01\x02\x03"
+        assert written[-8:] == b"\x00\x01\x02\x03\x00\x01\x02\x03"
+
+        # Mutable buffer: the write must keep the call-time snapshot.
+        mutable_path = f"{base}/mutable.bin"
+        mutable = bytearray(b"before-snapshot")
+        future = binding.write_async(mutable_path, mutable, 3, ctx=ctx)
+        mutable[:] = b"after-mutation!"
+        assert await future == "Written 15 bytes"
+        assert await client.read(mutable_path) == b"before-snapshot"
+
+        # memoryview is accepted and preserves existing content behavior.
+        view_path = f"{base}/view.bin"
+        await client.write(view_path, memoryview(b"view-payload"))
+        assert await client.read(view_path) == b"view-payload"
+
+        sliced_view_path = f"{base}/sliced-view.bin"
+        await client.write(sliced_view_path, memoryview(b"01234567")[::2])
+        assert await client.read(sliced_view_path) == b"0246"
 
     async def test_meta_and_search_async_bindings_round_trip(self, viking_fs_binding_instance):
         client = viking_fs_binding_instance._async_agfs
