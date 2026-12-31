@@ -238,6 +238,7 @@ describe('owner authorization for timer tools', () => {
     assert.deepEqual((await call('timer', { action: 'list', ...decision })).data.timers.map((timer) => timer.timer_id), [id]);
     await assert.rejects(call('timer', { action: 'cancel', ...decision, timer_id: 'tm_other' }), { code: 'timer_scope' });
     await assert.rejects(call('openviking_write', { ...decision, uri: 'viking://~/SOUL.md', content: 'no' }), { code: 'timer_scope' });
+    await assert.rejects(call('openviking_forget', { ...decision, uri: record }), { code: 'timer_scope' });
     await call('openviking_write', { ...decision, uri: record, content: 'One entry.' });
     assert.deepEqual(writes.map((input) => input.uri), [record]);
     service.config.soulUri = record.replace('~/', 'user/test//');

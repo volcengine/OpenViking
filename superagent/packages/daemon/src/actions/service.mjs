@@ -98,6 +98,7 @@ const HANDLERS = {
   openviking_manage_skill: 'openvikingManageSkill',
   openviking_remember: 'openvikingRemember',
   openviking_write: 'openvikingWrite',
+  openviking_forget: 'openvikingForget',
   listen_set: 'listenSet',
 };
 
@@ -2852,6 +2853,14 @@ export class ActionService {
     }
     caller.trace.invoked = true;
     return await this.ovToolClient().write({ uri: input.uri, content: input.content, mode: input.mode });
+  }
+
+  // One file in OpenViking, deleted on the owner's own message.
+  async openvikingForget(input, caller) {
+    const { check } = this.ownerOrTimerDecision(input, caller);
+    if (check) throw blocked('timer_scope', `A reminder cannot delete files. ${NO_ACTION}`);
+    caller.trace.invoked = true;
+    return await this.ovToolClient().forget({ uri: input.uri });
   }
 
   // What wakes the agent in a group (listen.json). Only the owner may change

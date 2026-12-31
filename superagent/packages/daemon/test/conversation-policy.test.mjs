@@ -982,6 +982,7 @@ describe('the workers scheduler', () => {
     const section = text.slice(text.indexOf('## Onboarding'), text.indexOf('\n## ', text.indexOf('## Onboarding') + 1));
     assert.match(section, /viking:\/\/~\/resources\/onboarding\/todo\.md/);
     assert.match(section, /task\(action="create"\)/);
+    assert.match(section, /`openviking_forget`/);
     assert.doesNotMatch(section, /\{\{/);
     // The task notes it spells out fit task_create's limit.
     for (const [, note] of section.matchAll(/as its note: "([^"]+)"/g)) assert.ok(note.length <= 400, note);
@@ -1033,7 +1034,7 @@ describe('what a worker shares with the router', () => {
     assert.match(worker, /put its absolute path in `artifacts`/);
     assert.match(worker, /This reports preparation, not successful publication/);
     assert.doesNotMatch(worker, /Only relay reports\. Ask for Worker write access/);
-    for (const name of ['send_message', 'reply_message', 'notify_owner', 'openviking_write']) {
+    for (const name of ['send_message', 'reply_message', 'notify_owner', 'openviking_write', 'openviking_forget']) {
       const tool = TOOLS.find((item) => item.name === name);
       assert.ok(!tool.worker && !tool.workerShared, name);
     }

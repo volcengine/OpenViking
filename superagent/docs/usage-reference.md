@@ -452,11 +452,11 @@ The selected local lark-cli profile must exist with bot identity `ready`; user O
 
 A new instance gets to know you in its direct chat. This is all prompt ([`agent/onboarding.md`](../packages/daemon/agent/onboarding.md), a section of the system prompt on instances with workers and OpenViking): the daemon keeps no state for it and starts nothing by itself.
 
-- **Where it stands** is one file the agent reads and writes itself, `viking://~/resources/onboarding/todo.md`. It checks the file at your first message in a session and takes up the first open item; once every item is ticked it says nothing more about it. An item you decline or pass over is ticked as skipped.
+- **Where it stands** is one file the agent reads and writes itself, `viking://~/resources/onboarding/todo.md`. It checks the file at your first message in a session and takes up the first open item; an item you decline or pass over is ticked as skipped. When the rest is done it asks whether to delete the list or keep it. It deletes only on your yes, and first remembers that onboarding is finished, so it does not start over; without an answer the list stays.
 - **An AI colleague** offers to look at what you have been working on (only if you agreed that it acts as you; otherwise it asks), then agrees with you on how to answer you and which groups and topics to watch, and tells you how to use it.
 - **A Q&A assistant** asks which product or project it answers questions about, adds that to its soul, reads up on it and tells you what it understood.
 
-What it learns is kept at `viking://~/resources/onboarding/brief.md`. Instances on the same OpenViking user share both files, so a second one does not start over. To run it again, delete `todo.md` and send `/new`; to skip it, tell the agent so.
+What it learns is kept at `viking://~/resources/onboarding/brief.md`. Instances on the same OpenViking user share both files, so a second one does not start over. To run it again or to skip it, tell the agent so.
 
 ## Local development validation
 

@@ -989,6 +989,17 @@ export const TOOLS = [
     annotations: WRITE,
   },
   {
+    name: 'openviking_forget',
+    openviking: true,
+    title: 'Delete an OpenViking file',
+    description: 'Permanently delete one file in OpenViking, once the owner agreed to delete it. Directories are refused. It carries out an undecided owner request in the current turn (see response_to_id). A preference is withdrawn with openviking_remember, a Skill removed with openviking_manage_skill.',
+    inputSchema: schema({
+      uri: { type: 'string', ...VIKING_URI, description: 'The file to delete.' },
+      ...OWNER_FIELDS,
+    }, ['uri', 'decision_id']),
+    annotations: WRITE,
+  },
+  {
     // The owner's listen.json, which decides which group lines wake the
     // agent; the Core checks that the owner sent decision_id.
     name: 'listen_set',

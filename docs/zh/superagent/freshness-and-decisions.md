@@ -60,7 +60,7 @@ SuperAgent 将**新鲜度围栏**与**结算清单**彻底解耦，防止多人�
 
 ### 主人专属工具的校验方式 {#owner-fence}
 
-`create_timer`、`list_timers`、`cancel_timer` 与 `openviking_write` 仅主人可触发：若主人发言后有人插话，将最新消息填 `decision_id`（过围栏）、主人未结算输入填 `response_to_id`（过身份校验），且须**先调工具再发回复**（发回复结算后工具会报 `inactive_decision`）。
+`create_timer`、`list_timers`、`cancel_timer`、`openviking_write` 与 `openviking_forget` 仅主人可触发：若主人发言后有人插话，将最新消息填 `decision_id`（过围栏）、主人未结算输入填 `response_to_id`（过身份校验），且须**先调工具再发回复**（发回复结算后工具会报 `inactive_decision`）。
 
 ### Bot 互答熔断与 Loop Breaker {#fuses}
 
