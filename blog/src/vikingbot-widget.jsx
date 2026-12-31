@@ -3,8 +3,6 @@ import { useEffect, useRef } from 'react';
 /**
  * Mounts the shared VikingBot embed widget on the blog.
  *
- * Not mounted for now: the chat backend is offline.
- *
  * Replaces the blog's own 1500-line chat client. The widget renders its own
  * bottom entry pill and right-edge toggle and pushes the shell aside through
  * the rail contract read in themes.css, so nothing is rendered here — the
@@ -16,7 +14,7 @@ import { useEffect, useRef } from 'react';
 
 const WIDGET_URL =
   import.meta.env.VITE_VIKINGBOT_WIDGET_URL ||
-  'https://openviking.net/studio/embed-widget/vikingbot-widget.js';
+  'https://studio.openviking.ai/embed-widget/vikingbot-widget.js';
 
 /** Idle window before the script is fetched; the article must load first. */
 const IDLE_FALLBACK_MS = 2500;

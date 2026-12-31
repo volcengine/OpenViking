@@ -523,7 +523,8 @@ a.b-tag:hover { color: var(--th-ink); border-color: var(--th-ink); }
   --ovw-inset: var(--th-bg-2);
   --ovw-code-bg: #f0eee6;
   --ovw-fg: var(--th-ink);
-  --ovw-muted: var(--th-mute);
+  /* --th-mute is only 3:1 on the panel; small text needs 4.5:1. */
+  --ovw-muted: #676154;
   --ovw-border: var(--th-line);
   --ovw-accent: var(--th-accent);
   --ovw-accent-fg: #ffffff;
@@ -585,7 +586,7 @@ a.b-tag:hover { color: var(--th-ink); border-color: var(--th-ink); }
   --ovw-inset: var(--th-bg-2);
   --ovw-code-bg: #111110;
   --ovw-fg: var(--th-ink);
-  --ovw-muted: var(--th-mute);
+  --ovw-muted: #a39c8e;
   --ovw-border: var(--th-line);
   --ovw-accent: var(--th-accent);
   --ovw-accent-fg: #111110;
