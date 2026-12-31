@@ -513,13 +513,15 @@ export function createInstanceCreator({
       // Only a connection checked as able to create users is asked to.
       if (identityMode === 'register' && !ovEntry.canRegister) throw new FlowError(400, 'ov_register_unsupported');
       const detectedOv = { ...ovEntry.detected, identity: { mode: identityMode } };
-      // Two instances of this machine on one OpenViking user: the new one gets
-      // a soul of its own, as in the terminal setup.
-      const ownSoul = identityMode === 'key' && Boolean(ovEntry.sharedWith);
+      // Two instances of this machine on one OpenViking user share its soul, or
+      // the new one gets its own: the owner's choice, as in the terminal setup.
+      // Without a soul there to share it starts one of its own.
+      const shared = identityMode === 'key' && Boolean(ovEntry.sharedWith);
+      const ownSoul = shared && (body.ownSoul === true || !ovEntry.soulText);
       // The soul: the role chosen, where that is allowed, or the one that is
       // there, of which an instance with a soul of its own gets a copy.
       const kept = ['register', 'instance'].includes(identityMode) ? '' : ovEntry.soulText;
-      const preset = role && (!kept || ownSoul || soulAction === 'replace') ? role : ownSoul && !kept ? ROLE_PRESETS[0] : null;
+      const preset = role && (!kept || ownSoul || (soulAction === 'replace' && !shared)) ? role : ownSoul && !kept ? ROLE_PRESETS[0] : null;
       const content = preset ? rolePresetText(preset) : ownSoul ? withNamePlaceholder(kept) : null;
 
       const larkCliBin = channelType === 'lark' ? resolveLarkCliBin(env, manifest) : null;

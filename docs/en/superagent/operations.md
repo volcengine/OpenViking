@@ -35,7 +35,7 @@ ovsa upgrade all --wait   # every instance, followed to the end
 
 On macOS / Linux, the console fetches the latest release, verifies SHA-256 and file size, confirms that the bundled Node, Pi, and `ovsa` binaries run, switches `~/.ov-superagent/current`, and retains the previous version at `~/.ov-superagent/rollback`. Instances restart one at a time; if any instance fails to come up, it automatically reverts to `rollback`. User machines run no `npm ci` and require no git.
 
-When the Codex or Claude Code your instances use is not current, the upgrade updates it too and names the version in its notice. If you switched the CLI's own updates off, or the update fails, the version you have stays in use.
+The upgrade does not update Codex or Claude Code. Update them yourself when needed, then restart the instance.
 
 Windows follows the preview channel: the PowerShell installer shipped with the release performs the same checks and switch, reverting everything if an instance fails to start.
 

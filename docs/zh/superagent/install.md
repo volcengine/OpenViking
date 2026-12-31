@@ -19,8 +19,8 @@ description: "安装 OpenViking SuperAgent，了解本机目录结构、Runtime 
 
 | Runtime | 安装与登录要求 |
 | --- | --- |
-| **Claude Code** | 安装并完成登录。最低 2.1.259，太旧时 setup 会更新它 |
-| **Codex** | 安装 Codex CLI 并完成登录。旧版本用不了新模型，setup 会更新它 |
+| **Claude Code** | 安装并完成登录。最低 2.1.259，建议用最新版 |
+| **Codex** | 安装 Codex CLI 并完成登录。建议用最新版，旧版本用不了新模型 |
 | **TRAE CLI（TraeX）** | 安装支持 `app-server` 的版本并完成登录 |
 | **Pi** | 随安装包附带，直接复用 `~/.pi/agent` 下的模型配置；如尚未配置，安装后运行 `ovsa pi` 并执行 `/login` |
 | **OpenCode** | 安装 1.x（1.15.7 或更新版本）并登录，暂不支持 2.x |
@@ -30,7 +30,7 @@ description: "安装 OpenViking SuperAgent，了解本机目录结构、Runtime 
 | **Qoder** | 安装 `qoderclicn`（国际版为 `qodercli`）并完成登录 |
 | **DeepSeek Harness** | 自行安装 `dsh` 0.2.x（需要 Node 24.9+），模型路由通过 `ovsa dsh model` 管理 |
 
-Codex 和 Claude Code 由 setup 和 `ovsa upgrade` 顺带更新到最新版，用的是它们自己的更新方式。已经关掉 CLI 更新的（Claude Code 的 `DISABLE_AUTOUPDATER` 或 `DISABLE_UPDATES`，Codex 的 `check_for_update_on_startup = false`）不会动。
+setup 和 `ovsa upgrade` 不会更新 Codex 和 Claude Code。不是最新版时效果会差一些，setup 会提示，请自己更新（`codex update`、`claude update`，或用安装它的包管理器）。
 
 不要把 API Key 直接写进 `config.json`，也不要提交到代码仓库。
 
@@ -129,7 +129,7 @@ ovsa logs            # 跟踪日志，有多个实例时在后面写实例名
 | --- | --- |
 | OpenViking 验证失败 | 检查服务地址、网络连通性与凭证；若 OpenViking 部署在私有网络，需确保运行 SuperAgent 的机器能直接访问 |
 | setup 说这台机器上的 agent 都用不了 | 确认对应 CLI 已在当前机器完成登录；或按提示登录随包附带的 Pi |
-| 提示某个模型需要更新版本的 Codex | 运行 `ovsa upgrade`，它会一起更新实例在用的 Codex 或 Claude Code 并重启实例 |
+| 提示某个模型需要更新版本的 Codex | 更新 Codex（`codex update`，或用安装它的包管理器），再运行 `ovsa restart <实例>` |
 | Codex 提示 hook 没有 review，担心记忆没存 | 不影响。对话由 SuperAgent 自己写进 OpenViking，不经过 Codex 的 hook |
 | 飞书收不到消息 | 核对应用是否启用长连接、是否已订阅消息事件、应用版本是否发布或通过审批，以及是否有其他机器人服务在监听同一应用 |
 | 能收消息但调用飞书工具报权限错误 | 检查应用权限与个人授权，执行 `ovsa login lark` 会检测并补齐。飞书不开放的权限补不上，它会列出是哪些，见 [飞书权限](./lark-permissions.md#missing) |

@@ -36,6 +36,7 @@ export function withNamePlaceholder(text) {
   return name ? text.replace(SEEDED_SOULS[role], (opening) => opening.replace(name, () => NAME_PLACEHOLDER)) : text;
 }
 
-// Where an instance keeps its soul when another one uses the same OpenViking
-// user, whose soul is at OV_SOUL_URI: a change of role leaves that one alone.
-export const ownSoulUri = (instanceId) => `viking://~/resources/superagent/${instanceId}/SOUL.md`;
+// Where an instance keeps a soul of its own when the owner does not want it to
+// share the one at OV_SOUL_URI with another instance on the same OpenViking
+// user. A setting like that one, so it sits next to it and not in resources.
+export const ownSoulUri = (instanceId) => `viking://~/SOUL-${instanceId}.md`;

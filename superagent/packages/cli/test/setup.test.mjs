@@ -65,7 +65,7 @@ function harness(t, answers, { ov = { configPath: null, url: 'http://127.0.0.1:1
     homeDir: home,
     fetchImpl: async () => { throw new Error('offline'); },
     detect: { search: () => foundRuntimes(runtimes), openViking: async () => ov },
-    updates: { plan: async () => null },
+    newer: async () => null,
     // The first name that is free, instead of any.
     suggest: (manifest, more) => suggestInstance(manifest, { ...more, random: () => 0 }),
     configureOV: async ({ preferredConfigPath, detect, ...options }) => {
@@ -186,17 +186,27 @@ test('a soul that is in OpenViking already is the role, and nothing is written o
   }
 });
 
-test('a second instance on the OpenViking user of the first gets a copy of the soul, so the two can change apart', async (t) => {
-  const h = harness(t, ['1', ''], { soulText: `${rolePresetText('colleague').replaceAll('{{AGENT_NAME}}', 'ASD')}Answer in rhyme.\n`,
-    ov: { configPath: null, url: 'https://ov.example', usable: true, user: 'amy', authMode: 'api_key', identity: { mode: 'key' }, sharedWith: 'ASD' } });
-  existing(h, {});
-  h.options.allocate = async () => 3739;
-  assert.equal(await setupCommand(h.options), 0);
-  const [, bob] = h.manifest().agents;
-  assert.equal(bob.soulUri, 'viking://~/resources/superagent/bob/SOUL.md');
-  assert.deepEqual(h.souls.map(([kind, { uri }]) => [kind, uri]), [['read', OV_SOUL_URI], ['write', bob.soulUri]]);
-  assert.equal(h.souls[1][1].content, `${rolePresetText('colleague')}Answer in rhyme.\n`, 'the other one’s name stays out of it');
-  assert.equal(h.manifest().defaultInstance, 'asd');
+test('a second instance on the OpenViking user of the first shares its soul, or gets a copy next to it, as the owner says', async (t) => {
+  const theirs = `${rolePresetText('colleague').replaceAll('{{AGENT_NAME}}', 'ASD')}Answer in rhyme.\n`;
+  const copy = `${rolePresetText('colleague')}Answer in rhyme.\n`;
+  const own = 'viking://~/SOUL-bob.md';
+  for (const [answers, soulText, uri, written] of [
+    [['1', '', ''], theirs, OV_SOUL_URI, []],
+    // The other one's name stays out of the copy.
+    [['1', '2', ''], theirs, own, [[own, copy]]],
+    // Nothing there to share: not asked, and the first one's place is left alone.
+    [['1', ''], '', own, [[own, rolePresetText('colleague')]]],
+  ]) {
+    const h = harness(t, answers, { soulText,
+      ov: { configPath: null, url: 'https://ov.example', usable: true, user: 'amy', authMode: 'api_key', identity: { mode: 'key' }, sharedWith: 'ASD' } });
+    existing(h, {});
+    h.options.allocate = async () => 3739;
+    assert.equal(await setupCommand(h.options), 0);
+    assert.equal(h.manifest().agents[1].soulUri, uri);
+    assert.deepEqual(h.souls.filter(([kind]) => kind === 'write').map(([, input]) => [input.uri, input.content]), written);
+    assert.equal(h.manifest().defaultInstance, 'asd');
+    assert.equal(h.written().includes('ASD 也用这个 OpenViking 用户'), Boolean(soulText));
+  }
 });
 
 test('a new name is one nobody uses: not an instance of another machine, nor the data of a removed one', async (t) => {
@@ -268,88 +278,21 @@ test('starting with the computer that could not be set up is said with the reaso
   assert.match(h.written(), /没能设成开机自动启动，之后运行 \S+ autostart enable：run sudo loginctl enable-linger "\$USER"\n/);
 });
 
-// An update to 0.120.0 waiting for Codex 0.100.0.
-const codexUpdate = (more = {}) => async (runtime) => ({ runtime, from: '0.100.0', latest: '0.120.0', off: false,
-  command: { command: 'codex', args: ['update'], text: 'codex update' }, ...more });
-
-test('an agent CLI with an update waiting is updated while the owner answers, and the instance starts on the new one', async (t) => {
-  const h = harness(t, ['']);
-  let finish;
-  h.options.updates = { plan: codexUpdate(), run: (plan, { logFile }) => {
-    h.calls.push(['update', path.basename(logFile)]);
-    return new Promise((resolve) => { finish = () => { h.calls.push(['updated']); resolve({ version: '0.120.0', updated: true }); }; });
-  } };
-  const connect = h.options.connect.lark;
-  h.options.connect.lark = async (options) => { setTimeout(finish, 20); return connect(options); };
+test('an agent that is not the latest is pointed out and used as it is', async (t) => {
+  const codex = { ...RUNTIMES[0], version: '0.100.0' };
+  const h = harness(t, [''], { runtimes: [codex] });
+  h.options.newer = async () => '0.120.0';
   assert.equal(await setupCommand(h.options), 0);
-  assert.deepEqual(h.calls.map(([kind]) => kind), ['update', 'lark', 'updated', 'start', ...consoleStart.map(([kind]) => kind), 'greet']);
-  assert.equal(h.calls[0][1], 'update-codex.log');
-  assert.match(h.written(), /Codex 是 0\.100\.0，正在后台更新到 0\.120\.0\n[\s\S]*Codex 已更新到 0\.120\.0\n/);
-
-  // One that fails changes nothing: the instance starts on what there is.
-  const failing = harness(t, ['']);
-  failing.options.updates = { plan: codexUpdate(), run: async () => ({ version: '0.100.0', updated: false }) };
-  assert.equal(await setupCommand(failing.options), 0);
-  assert.match(failing.written(), /Codex 没更新成，先用现在的 0\.100\.0。原因在 ~\/\.ov-superagent\/logs\/update-codex\.log/);
+  assert.match(h.written(), /Codex 是 0\.100\.0，最新是 0\.120\.0；不是最新版本效果会差一些，建议更新\n/);
+  assert.equal(h.manifest().agents[0].model, 'codex:');
 });
 
-test('an update that hangs holds setup up for a while only, less when s is pressed; the instance starts on what there is', async (t) => {
-  const hanging = { plan: codexUpdate(), run: () => new Promise(() => {}) };
-  const limited = harness(t, ['']);
-  limited.options.updates = { ...hanging, waitMs: 20 };
-  assert.equal(await setupCommand(limited.options), 0);
-  assert.match(limited.written(), /Codex 还在后台更新，先用现在的 0\.100\.0\n/);
-  assert.deepEqual(limited.calls.slice(0, -1), [['lark', 'bob', 'superagent-bob'], ['start', 'bob'], ...consoleStart]);
-
-  const pressed = terminalHarness(t);
-  pressed.options.updates = hanging;
-  const driving = pressed.drive([['在哪里和它聊天', '\r'], ['等 Codex 更新完 0:00（按 s 先用现在的）', 's'], ['Codex 还在后台更新，先用现在的 0.100.0']]);
-  assert.equal(await setupCommand(pressed.options), 0);
-  await driving;
-});
-
-test('an update started for an instance that was not made after all is not waited for, nor taken for another agent’s', async (t) => {
-  const h = terminalHarness(t);
-  existing(h, { model: 'pi' });
-  h.options.updates = { plan: codexUpdate(), run: () => new Promise(() => {}) };
-  // Adding an instance looks at Codex; then ← and ASD, which runs on Pi, is changed instead.
-  const driving = h.drive([['要做什么', '\r'], ['在哪里和它聊天', LEFT], ['要做什么', DOWN, '\r'],
-    ['机器人名字', '\r'], ['机器人名字', 'Renamed\r'], ['保存（1 项改动）', ...Array(10).fill(DOWN), '\r']]);
-  assert.equal(await setupCommand(h.options), 0);
-  await driving;
-  assert.equal(h.manifest().agents[0].displayName, 'Renamed');
-  assert.doesNotMatch(stripAnsi(h.screen()), /等 Pi 更新完|Pi 没更新成/);
-});
-
-test('updates the owner switched off, or an install nobody knows how to update, are left alone', async (t) => {
-  const run = async () => { throw new Error('not to be updated'); };
-  const off = harness(t, ['']);
-  off.options.updates = { plan: codexUpdate({ off: true }), run };
-  assert.equal(await setupCommand(off.options), 0);
-  assert.doesNotMatch(off.written(), /0\.120\.0/);
-  const unknown = harness(t, ['']);
-  unknown.options.updates = { plan: codexUpdate({ command: null }), run };
-  assert.equal(await setupCommand(unknown.options), 0);
-  assert.match(unknown.written(), /Codex 是 0\.100\.0，最新是 0\.120\.0，旧版本可能用不了新 model/);
-});
-
-test('an agent too old for the daemon is updated first; still too old, the next one that can run does the work', async (t) => {
+test('an agent too old for the daemon is named with its update command, and the next one that can run does the work', async (t) => {
   const old = [{ ...RUNTIMES[1], bin: '/opt/claude', available: true, version: '2.1.200' }, RUNTIMES[2]];
-  const plan = async (runtime) => (runtime.id === 'claude' ? { runtime, from: '2.1.200', latest: '2.1.300', off: false, command: { command: 'claude', args: ['update'], text: 'claude update' } } : null);
-  for (const [version, model] of [['2.1.300', 'claude:'], ['2.1.200', 'pi']]) {
-    const h = harness(t, [''], { runtimes: old });
-    h.options.updates = { plan, run: async () => ({ version, updated: version !== '2.1.200' }) };
-    assert.equal(await setupCommand(h.options), 0);
-    assert.equal(h.manifest().agents[0].model, model);
-    // Why the one they log in to every day is not the one that works here.
-    if (model === 'pi') assert.match(h.written(), /Claude Code 2\.1\.200 太旧，跑不了，更新用 claude update。这次没更新成，原因在 ~\/\.ov-superagent\/logs\/update-claude\.log\n/);
-  }
-  const h = terminalHarness(t, { runtimes: old });
-  h.options.updates = { plan, run: () => new Promise(() => {}) };
-  const driving = h.drive([['Claude Code 2.1.200 太旧，正在更新 0:00（按 s 不等了）', 's'], ['太旧，跑不了，更新用 claude update'], ['在哪里和它聊天', '\r']]);
+  const h = harness(t, [''], { runtimes: old });
   assert.equal(await setupCommand(h.options), 0);
-  await driving;
   assert.equal(h.manifest().agents[0].model, 'pi');
+  assert.match(h.written(), /Claude Code 2\.1\.200 太旧，跑不了，更新用 claude update\n/);
 });
 
 test('a search for agents still running when setup needs one shows that it is; one that is done shows nothing', async (t) => {
@@ -1860,7 +1803,7 @@ test('a Feishu name gets one free suffix across existing instances, paths, profi
   assert.equal(agent.displayName, 'Cook');
   assert.equal(agent.workspace, path.join(h.home, 'superagent-workspace', agent.id));
   assert.equal(agent.ovConfig, path.join(root, 'ov', 'cook-7.json'));
-  assert.equal(agent.soulUri, 'viking://~/resources/superagent/cook-7/SOUL.md');
+  assert.equal(agent.soulUri, 'viking://~/SOUL-cook-7.md');
   assert.equal(h.souls.at(-1)[1].uri, agent.soulUri);
 });
 
@@ -2781,7 +2724,7 @@ test('while a page waits, m switches to typing the App ID and Secret of a bot th
 const ENGLISH_RUNTIMES = RUNTIMES.map((runtime) => ({ ...runtime, note: 'ok' }));
 
 test('in English, a first setup says it all in English', async (t) => {
-  const h = harness(t, [''], { runtimes: ENGLISH_RUNTIMES });
+  const h = harness(t, [''], { runtimes: ENGLISH_RUNTIMES.map((runtime) => ({ ...runtime, version: '0.100.0' })) });
   h.options.env.OV_SUPERAGENT_LANG = 'en';
   h.options.agree = askConsent;
   // The agreement asked with it, as on a terminal.
@@ -2789,7 +2732,7 @@ test('in English, a first setup says it all in English', async (t) => {
   h.options.prompter.input.end('\n1\n');
   let text = '';
   h.options.prompter.output.on('data', (chunk) => { text += chunk; });
-  h.options.updates = { plan: codexUpdate(), run: async () => ({ version: '0.120.0', updated: true }) };
+  h.options.newer = async () => '0.120.0';
   h.options.control.autostart = async () => 0;
   assert.equal(await setupCommand(h.options), 0);
   assert.doesNotMatch(text, /[一-鿿]|undefined/);

@@ -89,6 +89,7 @@ export function createInstanceNewPage({
     workspace: '',
     workspaceEdited: false,
     role: 'colleague',
+    ownSoul: false,
     runtimeId: '',
     dshSkillRoots: new Set(),
     dshBaseURL: '',
@@ -281,6 +282,8 @@ export function createInstanceNewPage({
       draft.ovVerified = res;
       draft.identityMode = res.identityChoices[0].mode;
       draft.role = res.soulExists ? 'keep' : 'colleague';
+      // Sharing a soul with another instance is not left folded away.
+      if (soulSharer()) draft.moreOpen = true;
       if (res.suggestedId && !draft.nameEdited && !draft.idEdited) suggestName(res);
       if (advance) step = 2;
       draw();
@@ -452,10 +455,15 @@ export function createInstanceNewPage({
   const idTaken = (id) => (preflight.takenIds ?? []).includes(id);
   const idReserved = (id) => (preflight.reservedIds ?? []).includes(id);
 
-  // Whether saving writes the chosen role over one OpenViking has already. An
-  // instance that shares its user with another one gets a soul of its own.
-  const replacesSoul = () => Boolean(draft.ovVerified?.soulExists) && draft.identityMode === 'key' && draft.role !== 'keep'
-    && !draft.ovVerified.identityChoices.some((choice) => choice.mode === 'key' && choice.sharedWith);
+  // The instance whose soul this one could share: it is on the same OpenViking
+  // user, and a soul is there. Null otherwise.
+  const soulSharer = () => (draft.ovVerified?.soulExists && draft.identityMode === 'key'
+    ? draft.ovVerified.identityChoices.find((choice) => choice.mode === 'key')?.sharedWith ?? null : null);
+  // A shared soul is taken as it is; a role is chosen only for one of its own.
+  const chosenRole = () => (soulSharer() && !draft.ownSoul ? 'keep' : draft.role);
+
+  // Whether saving writes the chosen role over one OpenViking has already.
+  const replacesSoul = () => Boolean(draft.ovVerified?.soulExists) && draft.identityMode === 'key' && draft.role !== 'keep' && !soulSharer();
 
   function validateStep2() {
     const errors = {};
@@ -494,6 +502,12 @@ export function createInstanceNewPage({
         onclick: () => { draft.role = key; draw(); },
       }, h('span', { class: 'setup-mark' }), h('span', { class: 'setup-option-text' }, h('b', {}, title), h('small', {}, desc)));
     });
+
+    const sharer = soulSharer();
+    const soulOption = (own, title, desc) => h('button', {
+      type: 'button', class: 'setup-option', role: 'radio', 'aria-checked': String(draft.ownSoul === own),
+      onclick: () => { draft.ownSoul = own; draw(); },
+    }, h('span', { class: 'setup-mark' }), h('span', { class: 'setup-option-text' }, h('b', {}, title), h('small', {}, desc)));
 
     const replacedSoul = replacesSoul()
       ? h('div', { class: 'form-subcard' },
@@ -591,7 +605,10 @@ export function createInstanceNewPage({
     },
     h('summary', {}, t("更多设置"), h('span', { class: 'muted' }, t("不改也能用"))),
     h('div', { class: 'form-section' },
-      field(errors, 'role', t("角色"), h('div', { class: 'setup-options', role: 'radiogroup', 'aria-label': t("角色") }, roleOptions),
+      sharer ? field(errors, 'ownSoul', t("角色设定（SOUL）"), h('div', { class: 'setup-options', role: 'radiogroup', 'aria-label': t("角色设定（SOUL）") },
+        soulOption(false, t("和 {0} 共用一份", sharer), t("放在 {0}，改了都生效。", 'viking://~/SOUL.md')),
+        soulOption(true, t("单独一份"), t("放在 {0}，之后各改各的。", 'viking://~/SOUL-<id>.md')))) : null,
+      sharer && !draft.ownSoul ? null : field(errors, 'role', t("角色"), h('div', { class: 'setup-options', role: 'radiogroup', 'aria-label': t("角色") }, roleOptions),
         { hint: t("接入后在聊天里也能选，或者直接告诉它。") }),
       replacedSoul,
       identityChoices.length > 1
@@ -674,7 +691,7 @@ export function createInstanceNewPage({
 
   function renderStep3Summary() {
     const rt = (preflight.runtimes ?? []).find((item) => item.id === draft.runtimeId);
-    const [roleLabel] = ROLE_INFO[draft.role] ?? [draft.role];
+    const [roleLabel] = ROLE_INFO[chosenRole()] ?? [draft.role];
     return h('section', { class: 'panel form-summary-strip' },
       h('div', { class: 'form-summary-item' }, h('small', {}, t("名字")), h('b', {}, draft.displayName.trim())),
       h('div', { class: 'form-summary-item' }, h('small', {}, 'OpenViking'), h('b', {}, draft.ovVerified ? placeName(draft.ovVerified.place) : '—')),
@@ -690,7 +707,7 @@ export function createInstanceNewPage({
       channels: preflight.channels ?? [],
       consent: preflight.consent,
       // A Q&A assistant is offered less, chosen in step 2 or found there.
-      role: draft.role === 'keep' ? draft.ovVerified?.soulRole : draft.role,
+      role: chosenRole() === 'keep' ? draft.ovVerified?.soulRole : draft.role,
       slack: preflight.slack,
       mailboxes: [],
       onebot: { savedUrl: '' },
@@ -720,7 +737,8 @@ export function createInstanceNewPage({
           id: draft.id.trim(),
           displayName: draft.displayName.trim(),
           workspace: draft.workspace.trim(),
-          role: draft.role === 'keep' ? null : draft.role,
+          role: chosenRole() === 'keep' ? null : draft.role,
+          ownSoul: Boolean(soulSharer()) && draft.ownSoul,
           soulAction: replacesSoul() ? 'replace' : 'keep',
           ovToken: draft.ovVerified?.ovToken,
           identityMode: draft.identityMode,

@@ -119,7 +119,7 @@ function harness(t, { runtimes, detectDsh, script = [], answers = [], onAsk = ()
       openViking: async () => ({ configPath: null, url: 'http://127.0.0.1:1933', usable: true }),
       dsh: async (args) => dsh.probe(args),
     },
-    updates: { plan: async () => null },
+    newer: async () => null,
     suggest: () => ({ id: 'primary', displayName: 'OpenViking SuperAgent' }),
     dshModels: { validate: dsh.validate },
     configureOV: async ({ preferredConfigPath, detect, ...rest }) => {

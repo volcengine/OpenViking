@@ -35,7 +35,7 @@ ovsa upgrade all --wait   # 全部实例，等到完成
 
 在 macOS / Linux 上，升级由控制台进程自动完成：拉取最新发布的版本包、校验 SHA-256 与文件大小、验证随包附带的 Node、Pi 和 `ovsa` 可执行无误后，将 `~/.ov-superagent/current` 切到新版本，同时把上一个版本保留在 `~/.ov-superagent/rollback`。随后按实例逐个重启；如果某个实例启动失败，自动回滚到 `rollback` 指向的旧版本。整套过程在用户机器上不执行 `npm ci`，也不依赖 git。
 
-实例在用的 Codex 或 Claude Code 不是最新版时，升级会一起更新它，并在通知里写明更新到哪个版本。你关掉了 CLI 自己的更新，或者更新没有成功，就继续用现在的版本。
+升级不会更新 Codex 或 Claude Code，需要时请自己更新，再重启实例。
 
 Windows 走预览版通道，由随版本附带的 PowerShell 安装脚本完成同样的校验与切换，实例启动失败时整体退回上一版本。
 

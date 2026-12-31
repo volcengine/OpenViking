@@ -1055,13 +1055,16 @@ test('new-instance OV check: runs as the key it was given; a user of its own is 
   assert.doesNotMatch(JSON.stringify(flow), /made-key|admin-key/);
 });
 
-test('a new instance on the OpenViking user of another one gets a soul of its own, as in the terminal setup', async (t) => {
+test('a new instance on the OpenViking user of another one shares its soul or gets its own, as in the terminal setup', async (t) => {
   const soulThere = `${rolePresetText('colleague').replaceAll('{{AGENT_NAME}}', 'Vika')}Answer in rhyme.\n`;
   for (const { choice, refused, own, content, listens } of [
-    { choice: { role: 'qa' }, own: true, content: rolePresetText('qa'), listens: 'all' },
-    { choice: { role: null }, own: true, content: `${rolePresetText('colleague')}Answer in rhyme.\n`, listens: 'mention' },
+    // Shared: the soul that is there is the role, whatever else is asked for.
+    { choice: { role: null }, own: false, content: null, listens: 'mention' },
+    { choice: { role: 'qa', soulAction: 'replace' }, own: false, content: null, listens: 'mention' },
+    { choice: { role: 'qa', ownSoul: true }, own: true, content: rolePresetText('qa'), listens: 'all' },
+    { choice: { role: null, ownSoul: true }, own: true, content: `${rolePresetText('colleague')}Answer in rhyme.\n`, listens: 'mention' },
     // Not written: it goes on with the one that is there, whatever was picked.
-    { choice: { role: 'qa' }, refused: true, own: false, content: rolePresetText('qa'), listens: 'mention' },
+    { choice: { role: 'qa', ownSoul: true }, refused: true, own: false, content: rolePresetText('qa'), listens: 'mention' },
   ]) {
     const ctx = makeTempEnv(t);
     const { ovConfig } = writeTestManifest(ctx);
@@ -1090,15 +1093,15 @@ test('a new instance on the OpenViking user of another one gets a soul of its ow
     assert.deepEqual(ov.identityChoices, [{ mode: 'key', user: 'amy', sharedWith: 'Vika' }]);
     let flow = await creator.startCreateFlow({
       revision: pre.revision, id: 'work', displayName: 'Work', workspace: path.join(ctx.home, 'superagent-workspace', 'work'),
-      ...choice, soulAction: 'keep', ovToken: ov.ovToken, identityMode: 'key', runtimeId: 'codex', channelType: 'weixin', channelPayload: {},
+      soulAction: 'keep', ...choice, ovToken: ov.ovToken, identityMode: 'key', runtimeId: 'codex', channelType: 'weixin', channelPayload: {},
     });
     for (let i = 0; i < 50 && !['done', 'failed'].includes(flow.state); i += 1) {
       await new Promise((resolve) => { setTimeout(resolve, 10); });
       flow = await creator.readFlow(flow.id);
     }
     assert.equal(flow.state, 'done');
-    const uri = 'viking://~/resources/superagent/work/SOUL.md';
-    assert.deepEqual(written, [[uri, content]], 'nothing is written over the first one’s');
+    const uri = 'viking://~/SOUL-work.md';
+    assert.deepEqual(written, content ? [[uri, content]] : [], 'nothing is written over the first one’s');
     const [, agent] = JSON.parse(fs.readFileSync(ctx.configPath, 'utf8')).agents;
     assert.equal(agent.soulUri, own ? uri : OV_SOUL_URI);
     assert.deepEqual(JSON.parse(fs.readFileSync(path.join(agent.dataDir, 'listen.json'), 'utf8')), { '*': listens });
@@ -1181,7 +1184,7 @@ test('a new instance left with a Q&A assistant’s soul does not read its owner�
     const pre = await creator.preflight({ writable: true });
     const { ovToken } = await creator.checkOv({ mode: 'manual', url: connection.url, apiKey: 'owner-key', instanceId: 'work' });
     let flow = await creator.startCreateFlow({ revision: pre.revision, id: 'work', displayName: 'Work', workspace: path.join(ctx.home, 'superagent-workspace', 'work'),
-      role: 'colleague', ovToken, identityMode: 'key', runtimeId: 'codex', channelType: 'lark', channelPayload: { source: 'create', consent: 'agree' } });
+      role: 'colleague', ownSoul: true, ovToken, identityMode: 'key', runtimeId: 'codex', channelType: 'lark', channelPayload: { source: 'create', consent: 'agree' } });
     for (let i = 0; i < 50 && !['done', 'failed'].includes(flow.state); i += 1) {
       await new Promise((resolve) => { setTimeout(resolve, 10); });
       flow = await creator.readFlow(flow.id);

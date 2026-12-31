@@ -19,8 +19,8 @@ Preparation required per runtime:
 
 | Runtime | Setup Requirement |
 | --- | --- |
-| **Claude Code** | Install it and sign in. The minimum is 2.1.259; setup updates one that is too old |
-| **Codex** | Install Codex CLI and sign in. An old version is refused the newer models, so setup updates it |
+| **Claude Code** | Install it and sign in. The minimum is 2.1.259; the latest version is recommended |
+| **Codex** | Install Codex CLI and sign in. The latest version is recommended: an old one is refused the newer models |
 | **TRAE CLI (TraeX)** | Install a version supporting `app-server` and sign in |
 | **Pi** | Bundled; reuses `~/.pi/agent` model config. Without one, run `ovsa pi` after install and execute `/login` |
 | **OpenCode** | Install 1.x (1.15.7 or later) and sign in; 2.x is not supported yet |
@@ -30,7 +30,7 @@ Preparation required per runtime:
 | **Qoder** | Install `qoderclicn` (`qodercli` for Qoder Global) and sign in |
 | **DeepSeek Harness** | Install `dsh` 0.2.x (requires Node 24.9+); manage model routes with `ovsa dsh model` |
 
-Setup and `ovsa upgrade` bring Codex and Claude Code up to date along the way, each with its own updater. One whose updates you switched off (`DISABLE_AUTOUPDATER` or `DISABLE_UPDATES` for Claude Code, `check_for_update_on_startup = false` for Codex) is left alone.
+Setup and `ovsa upgrade` do not update Codex or Claude Code. An older version works less well; setup points it out, and you update it yourself (`codex update`, `claude update`, or the package manager it came from).
 
 Never place API keys directly in `config.json` or commit them to a repository.
 
@@ -76,7 +76,7 @@ Setup asks at most three things. Everything else starts at a default you can cha
 
 Two Feishu pages then open in your browser: the first creates the bot, and its name and picture can be changed right there; the second lets it read and write Feishu as you, and does not come up if you do not agree. Where no browser opens, over ssh for example, the terminal prints the full link to click, and `c` copies it. In a window of about 150×80 characters, `q` also shows a QR code for your phone.
 
-Setup does the rest by itself: it picks a coding agent that is signed in and brings it up to date, starts the instance, sets it to start with your computer (`ovsa autostart disable` turns that off), and waits for the bot to say hello in Feishu. Answer it, and setup knows that messages get through both ways.
+Setup does the rest by itself: it picks a coding agent that is signed in, starts the instance, sets it to start with your computer (`ovsa autostart disable` turns that off), and waits for the bot to say hello in Feishu. Answer it, and setup knows that messages get through both ways.
 
 What it does not ask, and the defaults:
 
@@ -129,7 +129,7 @@ On Feishu, command responses render as interactive cards; other channels receive
 | --- | --- |
 | OpenViking validation fails | Verify URL, network reachability from this machine, and credentials |
 | Setup says no agent on this machine can run | Confirm the CLI is signed in on this machine, or log in to the bundled Pi when setup offers it |
-| A model asks for a newer version of Codex | Run `ovsa upgrade`: it also updates the Codex or Claude Code your instances use and restarts them |
+| A model asks for a newer version of Codex | Update Codex (`codex update`, or the package manager it came from), then run `ovsa restart <instance>` |
 | Codex says a hook was not reviewed, and you wonder whether the memory is kept | It is. SuperAgent writes conversations to OpenViking itself, not through a hook of Codex |
 | Feishu receives no messages | Confirm long-connection mode, message event subscriptions, published/approved app version, and that no second bot watches the same app |
 | Messages arrive but Feishu tools return permission errors | Run `ovsa login lark` to check and repair missing permissions. What Feishu does not offer cannot be added; it names those, see [Feishu permissions](./lark-permissions.md#missing) |

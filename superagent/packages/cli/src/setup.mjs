@@ -30,7 +30,7 @@ import { OVRegistrationError, OVRegistrations, detectOpenViking, instanceOvConfi
 import { configureOpenViking, knownInstances, prepareInstanceOpenViking, readOVSoul, saveOVConnection, takenIdentities, writeOVSoul } from './ov-setup.mjs';
 import { askOVSwitch, ovSwitchCost, saveOVSwitch } from './ov-switch.mjs';
 import { RUNTIME_LABELS, detectDsh, foundRuntimes, searchRuntimes, which } from './runtimes.mjs';
-import { belowMinimum, planRuntimeUpdate, runRuntimeUpdate } from './runtime-update.mjs';
+import { belowMinimum, newerVersion } from './runtime-update.mjs';
 import {
   collectDshModelDraft, dshSettingsDocument, validateDshModelDraft, writeDshModelDraft,
 } from './dsh-model-wizard.mjs';
@@ -304,22 +304,6 @@ function savedRuntime(agent) {
   return { id, label: RUNTIME_LABELS[id] ?? id, model: agent.model, available: true, kept: true, searched: false };
 }
 
-// How long setup waits at its end for an agent that is still being updated,
-// before it starts the instance on the one that is there.
-const UPDATE_WAIT_MS = 60_000;
-
-// What an update came to (runRuntimeUpdate), or null when it was not waited for
-// any longer: s was pressed, or `waitMs` went by. It then goes on by itself.
-async function updateResult(prompter, updating, { label, stopLabel, waitMs = null }) {
-  const wait = showWait(prompter, { label, stopKey: 's', stopLabel });
-  let timer = null;
-  const enough = new Promise((resolve) => {
-    wait.pressed.then((pressed) => { if (pressed) resolve(null); });
-    if (waitMs) timer = setTimeout(resolve, waitMs, null);
-  });
-  return Promise.race([updating, enough]).finally(() => { clearTimeout(timer); wait.stop(); });
-}
-
 // A runtime that is no longer detected stays selectable as it is.
 function keptRuntime(current, runtimes) {
   if (!current || runtimes.some((runtime) => runtime.available && runtime.model === current.model)) return null;
@@ -366,6 +350,7 @@ function initialState({ current, runtime }) {
     // has there, where its soul is kept, and the text to write there, if any.
     persona: ROLE_PRESETS[0],
     soulUri: null,
+    ownSoul: false,
     soulText: null,
     memoryPage: null,
     workspace: current?.workspace ?? null,
@@ -2323,7 +2308,7 @@ async function setupFlow({
   homeDir = platformHomeDir(env) || os.homedir(),
   fetchImpl = globalThis.fetch,
   detect = { search: searchRuntimes, openViking: detectOpenViking, larkApps: checkLarkApps, dsh: detectDsh },
-  updates = { plan: planRuntimeUpdate, run: runRuntimeUpdate },
+  newer = newerVersion,
   suggest = suggestInstance,
   dshModels = null,
   configureOV = configureOpenViking,
@@ -2456,6 +2441,8 @@ async function setupFlow({
     Object.assign(state, newInstancePaths(id, env, homeDir), { displayName });
   };
   let taken = [];
+  // The soul another instance on the same OpenViking user goes by, if any.
+  let sharedSoul = null;
   // What a new instance is in this OpenViking follows from the connection
   // without a question: its name, its own config, and its role. A soul that is
   // there already is the role; without one it starts as an AI colleague, which
@@ -2476,8 +2463,9 @@ async function setupFlow({
         nameInstance({ taken });
       }
     }
-    // Two instances of this machine on one OpenViking user: the new one gets a
-    // soul of its own, a copy, so that changing its role leaves the other's alone.
+    // Another instance of this machine may be on this OpenViking user. Whether
+    // the two share its soul is the owner's to say (askSoul); without one there
+    // to share, the new instance starts one of its own.
     const shared = Boolean(ov.sharedWith);
     let kept = null;
     try {
@@ -2489,8 +2477,10 @@ async function setupFlow({
     }
     state.persona = kept?.role ?? ROLE_PRESETS[0];
     state.presetRole = kept ? kept.role ?? null : state.persona;
-    state.soulUri = shared ? ownSoulUri(state.id) : OV_SOUL_URI;
-    state.soulText = !kept ? rolePresetText(state.persona) : shared && kept.text ? withNamePlaceholder(kept.text) : null;
+    sharedSoul = shared && kept?.text ? kept.text : null;
+    state.ownSoul = shared && !kept;
+    state.soulUri = state.ownSoul ? ownSoulUri(state.id) : OV_SOUL_URI;
+    state.soulText = kept ? null : rolePresetText(state.persona);
     // The assistant this soul was written for comes back under its own name.
     if (kept?.name && !shared && kept.name !== state.displayName) {
       nameInstance({ taken, name: kept.name });
@@ -2513,46 +2503,37 @@ async function setupFlow({
     }
   };
 
-  const updateLog = ({ id: runtimeId }) => path.join(superagentHome(env), 'logs', `update-${runtimeId}.log`);
+  const askSoul = async () => {
+    if (!sharedSoul) return;
+    state.ownSoul = await prompter.select(t(`${ov.sharedWith} 也用这个 OpenViking 用户，角色设定（SOUL）怎么放`, `${ov.sharedWith} uses this OpenViking user too. Where should the role (SOUL) live?`), [
+      { label: t('共用一份', 'Share one'), hint: t(`${OV_SOUL_URI}，改了都生效`, `${OV_SOUL_URI}; a change applies to both`), value: false },
+      { label: t('单独一份', 'One of its own'), hint: t(`先复制现有的到 ${ownSoulUri('<id>')}，之后各改各的`, `starts as a copy at ${ownSoulUri('<id>')}, then each changes apart`), value: true },
+    ], { initial: state.ownSoul ? 1 : 0, label: 'SOUL' });
+    state.soulUri = state.ownSoul ? ownSoulUri(state.id) : OV_SOUL_URI;
+    state.soulText = state.ownSoul ? withNamePlaceholder(sharedSoul) : null;
+  };
 
   // The agent that does the work is the first one that can run, and is not
-  // asked about. Codex and Claude Code are brought up to date on the way: in the
-  // background, or here and now when the daemon cannot run the one there is.
-  // False when it stays too old.
-  const keepUpdated = async (runtime) => {
-    memo.plan ??= updates.plan(runtime, { env: probeEnv, fetchImpl });
-    const plan = await ready(prompter, memo.plan, t(`看看 ${runtime.label} 是不是最新的`, `Checking whether ${runtime.label} is current`));
-    if (!plan) return true;
-    const { from, latest, command, off } = plan;
-    const old = belowMinimum(runtime);
-    const how = command ? t(`，更新用 ${command.text}`, `; update it with ${command.text}`) : '';
-    const tooOld = t(`${runtime.label} ${from} 太旧，跑不了${how}`, `${runtime.label} ${from} is too old to run${how}`);
-    if (off || !command) {
-      if (old) prompter.warn(tooOld);
-      else if (!off) prompter.info(t(`${runtime.label} 是 ${from}，最新是 ${latest}，旧版本可能用不了新 model`, `${runtime.label} is ${from} and ${latest} is out; an old one may be refused the newer models`));
-      return !old;
+  // asked about. False when it is too old for the daemon; one that is merely
+  // not the latest is only pointed out.
+  const recentEnough = async (runtime) => {
+    const { label, version } = runtime;
+    if (belowMinimum(runtime)) {
+      prompter.warn(t(`${label} ${version} 太旧，跑不了，更新用 ${runtime.id} update`, `${label} ${version} is too old to run; update it with ${runtime.id} update`));
+      return false;
     }
-    const update = () => updates.run(plan, { env: probeEnv, logFile: updateLog(runtime) });
-    if (!old) {
-      prompter.info(t(`${runtime.label} 是 ${from}，正在后台更新到 ${latest}`, `${runtime.label} is ${from}; updating it to ${latest} in the background`));
-      memo.updating ??= new Map();
-      if (!memo.updating.has(runtime.id)) memo.updating.set(runtime.id, { from, done: update() });
-      return true;
+    memo.newer ??= newer(runtime, { env: probeEnv, fetchImpl });
+    const latest = await ready(prompter, memo.newer, t(`看看 ${label} 是不是最新的`, `Checking whether ${label} is current`));
+    if (latest) {
+      prompter.info(t(`${label} 是 ${version}，最新是 ${latest}；不是最新版本效果会差一些，建议更新`,
+        `${label} is ${version} and ${latest} is out; an older version works less well, so updating is recommended`));
     }
-    const result = await updateResult(prompter, update(), { label: t(`${runtime.label} ${from} 太旧，正在更新`, `${runtime.label} ${from} is too old; updating it`),
-      stopLabel: t('不等了', 'do not wait') });
-    if (result && !belowMinimum({ ...runtime, version: result.version })) {
-      prompter.success(t(`${runtime.label} 已更新到 ${result.version}`, `${runtime.label} is now ${result.version}`));
-      return true;
-    }
-    prompter.warn(result ? t(`${tooOld}。这次没更新成，原因在 ${shortenHome(updateLog(runtime), homeDir)}`,
-      `${tooOld}. It could not be updated now; the reason is in ${shortenHome(updateLog(runtime), homeDir)}`) : tooOld);
-    return false;
+    return true;
   };
   const pickRuntime = async () => {
     for (;;) {
       const runtime = await ready(prompter, memo.search.best(), looking());
-      if (runtime && await keepUpdated(runtime)) {
+      if (runtime && await recentEnough(runtime)) {
         state.runtime = runtime;
         break;
       }
@@ -2566,7 +2547,7 @@ async function setupFlow({
         runtimes = ensured.runtimes;
       }
       memo.search = foundRuntimes(runtimes);
-      memo.plan = null;
+      memo.newer = null;
     }
     await ensureDshModel(ctx, state);
     return null;
@@ -2684,6 +2665,7 @@ async function setupFlow({
   };
   const steps = [
     { ask: chooseOV },
+    { ask: askSoul },
     { ask: pickRuntime, once: true },
     { ask: askFirstIm },
     { ask: askAgreement },
@@ -2705,7 +2687,7 @@ async function setupFlow({
       const config = readOVConfig(state.ovConfig);
       const newUser = paths.id !== state.id && ov.identity?.mode !== 'register' && requestNamesUser(ov.authMode, config);
       Object.assign(state, paths);
-      if (ov.sharedWith) state.soulUri = ownSoulUri(state.id);
+      if (state.ownSoul) state.soulUri = ownSoulUri(state.id);
       await prepareOV({ reuse: newUser ? null : config, target });
       if (newUser && state.soulText) {
         const existing = await ctx.soul.read({ configPath: state.ovConfig, uri: state.soulUri });
@@ -2904,21 +2886,6 @@ async function setupFlow({
   if (ov && agent.ovConfig !== current?.ovConfig) saveOVConnection(ov, { env, homeDir });
   for (const mailbox of mail.removed) fs.rmSync(mailbox.config, { force: true });
 
-  // An update of what it runs on is waited for, for a while: the instance then
-  // starts on the new one.
-  const updating = memo.updating?.get(state.runtime.id);
-  if (updating) {
-    const { label } = state.runtime;
-    const result = await updateResult(prompter, updating.done, { label: t(`等 ${label} 更新完`, `Waiting for ${label} to finish updating`),
-      stopLabel: t('先用现在的', 'use the one there is'), waitMs: updates.waitMs ?? UPDATE_WAIT_MS });
-    if (!result) {
-      prompter.info(t(`${label} 还在后台更新，先用现在的 ${updating.from}`, `${label} is still updating in the background; going on with ${updating.from}`));
-    } else if (result.updated) prompter.success(t(`${label} 已更新到 ${result.version}`, `${label} is now ${result.version}`));
-    else {
-      prompter.warn(t(`${label} 没更新成，先用现在的 ${result.version}。原因在 ${shortenHome(updateLog(state.runtime), homeDir)}`,
-        `${label} could not be updated; going on with ${result.version}. The reason is in ${shortenHome(updateLog(state.runtime), homeDir)}`));
-    }
-  }
   // pm2's own progress lines stay out of the way; the spinners say it. A start
   // that reports failures (rather than throwing) is still a failed start: every
   // failing app and its reason has to reach the owner before anything claims

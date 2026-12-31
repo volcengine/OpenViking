@@ -71,7 +71,7 @@ OpenViking 后台自动提取记忆时不会写入偏好，也不会改写 Agent
 
 ## 多个实例 {#multiple-instances}
 
-每个实例都需要独立的 OpenViking 配置（`ovConfig`）。用 API Key 连接时，Key 属于哪个用户，实例就是哪个用户，所以你用同一个 Key 打开 OpenViking 就能看到它的记忆。两个实例用同一个 Key 会共用一份记忆，`ovsa setup` 会说明这一点，角色设定和定时器仍然各是各的。想让记忆分开，给它们不同用户的 Key；手里是管理员 Key 时，也可以在 `ovsa setup` 里给实例单独新建用户。没有开启鉴权或使用 Trusted 模式的服务，每个实例自动有自己的用户。
+每个实例都需要独立的 OpenViking 配置（`ovConfig`）。用 API Key 连接时，Key 属于哪个用户，实例就是哪个用户，所以你用同一个 Key 打开 OpenViking 就能看到它的记忆。两个实例用同一个 Key 会共用一份记忆，`ovsa setup` 会说明这一点，并让你选角色设定是共用 `viking://~/SOUL.md`（默认），还是给新实例单独放一份 `viking://~/SOUL-<实例 ID>.md`。定时器仍然各是各的。想让记忆分开，给它们不同用户的 Key；手里是管理员 Key 时，也可以在 `ovsa setup` 里给实例单独新建用户。没有开启鉴权或使用 Trusted 模式的服务，每个实例自动有自己的用户。
 
 同一个实例和同一个 OpenViking 用户同一时间只应在一台机器上运行；迁移到新机器前请先停掉旧机器上的进程。
 

@@ -23,5 +23,5 @@ test('a name written into a shipped soul is found, and makes way for the placeho
   }
   assert.deepEqual(seededSoul('Hand-written soul.'), { role: null, name: null });
   assert.equal(withNamePlaceholder('Hand-written soul.'), 'Hand-written soul.');
-  assert.equal(ownSoulUri('bob'), 'viking://~/resources/superagent/bob/SOUL.md');
+  assert.equal(ownSoulUri('bob'), 'viking://~/SOUL-bob.md');
 });

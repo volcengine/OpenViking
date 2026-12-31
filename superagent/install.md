@@ -7,7 +7,7 @@ Install OpenViking SuperAgent and verify that it can receive and answer messages
 - **System:** macOS / Linux / WSL2 (x64 or arm64), or Windows 10/11 (x64, preview). macOS / Linux needs sh, curl, tar, and sha256sum (or shasum); musl / Alpine is unsupported. Native Windows needs PowerShell 5.1 or 7 and a normal user account, without administrator rights. Node, npm, PM2, and lark-cli are bundled.
 - **Windows runtimes:** Pi requires Git Bash. Slack needs a separately installed CLI configured with `SLACK_CLI_BIN`.
 - **OpenViking:** an API key for OpenViking on Volcengine, or the address of an OpenViking of your own that this machine can reach. A connection this machine already has is used as it is. It cannot be skipped: it holds the assistant's memory.
-- **Runtime:** one of the coding agents below, installed and signed in. Setup picks the first that works, and brings Codex and Claude Code up to date.
+- **Runtime:** one of the coding agents below, installed and signed in. Setup picks the first that works. Keep Codex and Claude Code up to date: an older version works less well.
 - **Chat account:** Feishu requires a phone-registered or enterprise account; signing in to Feishu through a Doubao account is not supported for this integration. For other channels, prepare the bot or app credentials requested by setup.
 
 | Runtime | Preparation |

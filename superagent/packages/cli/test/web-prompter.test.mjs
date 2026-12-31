@@ -183,7 +183,7 @@ test('a first instance through the web prompter: the CLI flow asks, the page ans
       greet: async (message) => { calls.push(['greet', message.userId]); },
     },
     control: { start: async (target) => { calls.push(['start', target]); return 0; } },
-    updates: { plan: async () => null },
+    newer: async () => null,
     suggest: () => ({ id: 'bob', displayName: 'Bob' }),
     listen: async () => ({ wait: async () => true }),
     allocate: async () => 3738,

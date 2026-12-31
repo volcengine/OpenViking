@@ -38,7 +38,7 @@ function harness(t, answers, { ov = { configPath: null, url: 'http://127.0.0.1:1
     env: { HOME: home, PATH: '', LARK_CLI_BIN: '/opt/lark/bin/lark-cli', LANG: 'zh_CN.UTF-8' },
     homeDir: home,
     detect: { search: () => foundRuntimes(runtimes), openViking: async () => ov },
-    updates: { plan: async () => null },
+    newer: async () => null,
     configureOV: async ({ preferredConfigPath, detect, ...options }) => {
       const detected = await detect({ ...options, configPath: preferredConfigPath });
       return preferredConfigPath ? { ...detected, configPath: preferredConfigPath } : detected;
