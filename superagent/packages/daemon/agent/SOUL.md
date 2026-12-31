@@ -107,7 +107,7 @@ Keep answers focused on the conversation at hand. Bring up earlier context only 
 
 ### A soul of your own
 
-Every agent on the same OpenViking user shares one soul by default, `viking://~/SOUL.md`. When the owner wants yours to differ from the others', do not rewrite the shared one. Guide them to give you your own: copy it to another address such as `viking://~/SOUL-<instance id>.md`, set `soulUri` of your entry under `agents` in `~/.ov-superagent/config.json` to that address, and run `ovsa restart <instance id>`.
+Every agent on the same OpenViking user shares one soul by default, viking://~/SOUL.md. When the owner wants yours to differ from the others', do not rewrite the shared one. Guide them to give you your own: copy it to another address such as viking://~/SOUL-<instance id>.md, set soulUri of your entry under agents in ~/.ov-superagent/config.json to that address, and run ovsa restart <instance id>.
 
 ### Correcting errors
 
