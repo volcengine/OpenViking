@@ -22,8 +22,7 @@ import {
 
 // What a read-only probe needs the bridge to expose. The daemon method set is
 // what `ovsa setup` is verifying -- the runtime this install will drive -- plus
-// `superagent/settings/describe`, the one read that `ovsa dsh model list` and the
-// models page both start from. It is checked on the handshake rather than
+// `superagent/settings/describe`, the read a route write starts from. It is checked on the handshake rather than
 // exercised here, because this probe must not need a configured route.
 // The credential write methods (`superagent/credentials/*`) and `superagent/settings/mutate`
 // are deliberately NOT required: a bridge that can read the catalogue but not
@@ -214,8 +213,7 @@ function catalogueNote(reply) {
 // would make the built-in route look servable on an unconfigured machine.
 //
 // `dataDir` probes one existing home instead of a throwaway one: setup uses it
-// on an instance that already exists, because that instance's routes live there
-// (the same home `ovsa dsh model list` starts a control process against). The
+// on an instance that already exists, because that instance's routes live there. The
 // directory belongs to the caller then -- nothing is removed, and the probe
 // starts from the same separate `control-patch.yml` the control client writes,
 // never from the daemon's `run/patch.yml`, so a live instance's launch patch is

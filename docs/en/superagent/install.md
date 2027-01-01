@@ -28,7 +28,7 @@ Preparation required per runtime:
 | **GitHub Copilot** | Install the `copilot` CLI and run `copilot login` with a signed-in GitHub account |
 | **Factory Droid** | Install `droid` and sign in, or set `FACTORY_API_KEY` |
 | **Qoder** | Install `qoderclicn` (`qodercli` for Qoder Global) and sign in |
-| **DeepSeek Harness** | Install `dsh` 0.2.x (requires Node 24.9+); manage model routes with `ovsa dsh model` |
+| **DeepSeek Harness** | Install `dsh` 0.2.x (requires Node 24.9+); `ovsa setup` adds the model route |
 
 Setup and `ovsa upgrade` do not update Codex or Claude Code. An older version works less well; setup points it out, and you update it yourself (`codex update`, `claude update`, or the package manager it came from).
 

@@ -211,7 +211,7 @@ test('explicit unavailable model fails rather than silently selecting another pr
   } });
   await assert.rejects(f.connected, error => {
     assert.match(error.message, /unknown provider/);
-    assert.match(error.message, /ovsa dsh model list/);
+    assert.match(error.message, /check the instance's DSH model route and credentials in .*home/);
     assert.match(error.message, /No alternate provider/);
     assert.equal(error.code, -32603);
     return true;

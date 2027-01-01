@@ -1,6 +1,6 @@
 # DeepSeek Harness runtime
 
-DSH runtime 用 OpenViking SuperAgent 的常驻会话、历史同步、Agent 工具和投递回执驱动本机的 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)。它支持轮次中插话、原地打断、`/new`、`/model` 和 `/effort`。模型路由和密钥都在实例自己的 DSH home 里，由 `ovsa dsh model` 维护。
+DSH runtime 用 OpenViking SuperAgent 的常驻会话、历史同步、Agent 工具和投递回执驱动本机的 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)。它支持轮次中插话、原地打断、`/new`、`/model` 和 `/effort`。模型路由和密钥都在实例自己的 DSH home 里。
 
 ## 安装与选择
 
@@ -12,20 +12,33 @@ DSH runtime 用 OpenViking SuperAgent 的常驻会话、历史同步、Agent 工
 
 ## 配置模型
 
-```sh
-ovsa dsh model --instance <实例>
+`ovsa setup` 选 DSH 时，如果没有可用 model，会依次问网关地址、protocol（`openai-completions`、`openai-responses`、`anthropic-messages`，默认按地址推断）、model id 和密钥，先在临时 DSH home 里验证一次，保存实例时写入。
+
+模型设置写在 `<dataDir>/dsh/home/profiles/sdk/cordis.patch.yml`，密钥在 `<dataDir>/dsh/home/.credentials.yaml`，都不写进 manifest。manifest 里的 model 写成 `dsh:<route>/<model>`。
+
+实例已有可用 model 时，setup 不再问这些问题。要再加 model、改网关地址或换密钥，直接编辑这两个文件，再运行 `ovsa restart <实例>`：
+
+```yaml
+# cordis.patch.yml
+- id: llm-pi-ai
+  config:
+    providers:
+      example:
+        api: openai-completions
+        baseURL: https://api.example.com/v1
+        apiKeyEnv: EXAMPLE_API_KEY
+        models:
+          - id: model-a
 ```
 
-菜单可以添加、修改、删除 model 或 route，设置或删除 credential。添加 model 依次问网关地址、protocol（`openai-completions`、`openai-responses`、`anthropic-messages`，默认按地址推断）、model id 和密钥，写入前先在临时 DSH home 里验证一次。setup 选 DSH 时如果没有可用 model，会进入同一个向导。
+```yaml
+# .credentials.yaml
+version: 1
+refs:
+  EXAMPLE_API_KEY: "sk-..."
+```
 
-- `list`：看 route、model 和 credential 是否就绪；`/model` 菜单里没出现的 route 在这里能看到原因。
-- `key set` / `key unset`：存或删密钥，值从标准输入或隐藏输入读，不接受命令行明文。
-- `repair`：设置文档被改坏时恢复成最小文档，原文件先备份。
-- `import <models.json>`：一次性迁移旧版 `models.json`。
-
-模型设置写在 `<dataDir>/dsh/home/profiles/sdk/cordis.patch.yml`，密钥在同目录的 `.credentials.yaml`，都不写进 manifest。manifest 里的 model 写成 `dsh:<route>/<model>`。
-
-默认模型是内置的 `deepseek-official/deepseek-flash`，需要 `DEEPSEEK_API_KEY`（进程环境、`~/.ov-superagent/secrets.env` 或 `ovsa dsh model key set`）。`OV_SUPERAGENT_DSH_EFFORT` 设置新实例的初始 effort，默认 `high`；`OV_SUPERAGENT_DSH_START_TIMEOUT_MS` 放宽启动超时（默认 30 秒）。两者都只从进程环境读取。
+默认模型是内置的 `deepseek-official/deepseek-flash`，需要 `DEEPSEEK_API_KEY`（进程环境、`~/.ov-superagent/secrets.env` 或 `.credentials.yaml`）。`OV_SUPERAGENT_DSH_EFFORT` 设置新实例的初始 effort，默认 `high`；`OV_SUPERAGENT_DSH_START_TIMEOUT_MS` 放宽启动超时（默认 30 秒）。两者都只从进程环境读取。
 
 ## 什么时候生效
 

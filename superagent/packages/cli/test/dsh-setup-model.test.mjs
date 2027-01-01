@@ -13,6 +13,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { PassThrough } from 'node:stream';
+import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { DEFAULT_RUNTIME_ID, resolveRuntimeModelTarget } from '../../daemon/src/runtime-catalog.mjs';
 import { defaultDshSkillRoots } from '../../daemon/src/dsh-config.mjs';
@@ -158,11 +159,10 @@ function dshAnswers({ add = true, pasteKey = 'sk-test-only' } = {}) {
   return [
     { match: /Add a model route now\?/, answer: add },
     // The route id is derived from this host (`api.deepseek.com` -> `deepseek`),
-    // so the four answers below are the whole wizard.
+    // so the answers below are the whole wizard.
     { match: /Gateway base URL/, answer: 'https://api.deepseek.com/v1' },
     { match: /^Protocol$/, answer: 'openai-completions' },
     { match: /Model id/, answer: 'deepseek-chat' },
-    { match: /^Credential$/, answer: 'paste' },
     { match: /Key value/, answer: pasteKey },
     { match: /Write it this way\?/, answer: true },
     { match: /Where to chat with it/, answer: 'weixin' },
@@ -186,7 +186,7 @@ test('choosing DSH with no usable route offers the add-model step and writes it 
   // The wizard asked what it needs, in the order the fields are needed.
   const asked = h.prompter.questions;
   assert.ok(asked.some((question) => /Add a model route now\?/.test(question)), asked.join('\n'));
-  const fields = ['Gateway base URL', 'Protocol', 'Model id', 'Credential', 'Key value', 'Write it this way?'];
+  const fields = ['Gateway base URL', 'Protocol', 'Model id', 'Key value', 'Write it this way?'];
   const positions = fields.map((field) => asked.findIndex((question) => new RegExp(field).test(question)));
   assert.deepEqual([...positions].sort((a, b) => a - b), positions, `field order: ${asked.join(' | ')}`);
 
@@ -220,6 +220,21 @@ test('choosing DSH with no usable route offers the add-model step and writes it 
   });
 });
 
+test('the summary confirm is where the derived route can be corrected', async (t) => {
+  let confirms = 0;
+  const script = dshAnswers().map((entry) => (entry.match.test('Write it this way?')
+    ? { ...entry, answer: () => { confirms += 1; return confirms > 1; } } : entry));
+  const h = harness(t, {
+    runtimes: [dshRuntime(), ...OTHER_RUNTIMES], detectDsh: () => null,
+    script: [...script, { match: /^Route id$/, answer: 'gateway2' }],
+  });
+  assert.equal(await setupCommand(h.options), 0);
+  const [, draft] = h.calls.find((call) => call[0] === 'validate');
+  assert.equal(draft.route, 'gateway2');
+  assert.equal(draft.keyEnv, 'GATEWAY2_API_KEY', 'the credential reference follows the route');
+  assert.equal(h.manifest().agents[0].model, 'dsh:gateway2/deepseek-chat');
+});
+
 test('the draft is not written to the instance home before the instance is saved', async (t) => {
   let existingAtSavePrompt;
   const h = harness(t, {
@@ -243,11 +258,7 @@ test('declining the model offer explains the problem and saves nothing', async (
   assert.equal(h.prompter.questions.some((question) => /Gateway base URL/.test(question)), false);
   assert.equal(fs.existsSync(path.join(h.home, '.ov-superagent', 'config.json')), false);
   assert.equal(fs.existsSync(path.join(h.dataDir, 'dsh')), false);
-  // Adding is the menu's job now: the hint is the command that opens it, with
-  // the instance named, not a flag form the CLI no longer has.
-  assert.match(h.written(), /dsh model --instance primary/, 'the command to open the menu is shown');
-  assert.match(h.written(), /"Add a model"/, 'and which menu entry to pick');
-  assert.doesNotMatch(h.written(), /dsh model add /);
+  assert.match(h.written(), /Add a model route: run .* setup/, 'how to add one later is shown');
 });
 
 test('without a terminal, setup prints the hint and refuses to save a model-less DSH', async (t) => {
@@ -258,10 +269,7 @@ test('without a terminal, setup prints the hint and refuses to save a model-less
     answers: [],
   });
   await assert.rejects(setupCommand(h.options), /DeepSeek Harness has no usable model; nothing was saved/);
-  // On Windows the command is the batch launcher, so the hint names
-  // `ov-superagent.cmd`; the arguments after it are the same.
-  assert.match(h.written(), /ov-superagent(?:\.cmd)? dsh model --instance/);
-  assert.doesNotMatch(h.written(), /ovsa dsh model add /);
+  assert.match(h.written(), /Add a model route: run .* setup/);
   assert.equal(fs.existsSync(path.join(h.home, '.ov-superagent', 'config.json')), false);
 });
 
@@ -552,9 +560,7 @@ test('a fresh DSH home is seeded with both documents, and only the route it was 
 
 test('an instance home that already has a settings document keeps every other route', async (t) => {
   // The merge path: once DSH has written the document, setup must not replace
-  // it. It goes through the settings service, the same upsert the model menu
-  // performs, so an existing route and its key survive.
-  const { FAKE_DSH } = await import('../../daemon/test/cli-fixture.mjs');
+  // it. It goes through the settings service, as an upsert, so an existing route and its key survive.
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'superagent-setup-dsh-merge-'));
   t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
   const document = path.join(dataDir, 'dsh', 'home', 'profiles', 'sdk', 'cordis.patch.yml');
@@ -563,7 +569,7 @@ test('an instance home that already has a settings document keeps every other ro
     id: 'llm-pi-ai',
     config: { providers: { existing: { api: 'openai-completions', baseURL: 'http://127.0.0.1:8/v1', apiKeyEnv: 'EXISTING_API_KEY', models: [{ id: 'kept-model' }] } } },
   }])}\n`, { mode: 0o600 });
-  const bin = installNodeCommand(dataDir, 'fake-dsh', { file: FAKE_DSH });
+  const bin = installNodeCommand(dataDir, 'fake-dsh', { file: fileURLToPath(new URL('../../daemon/test/fake-dsh.mjs', import.meta.url)) });
 
   const written = await writeDshModelDraft({
     dataDir,
