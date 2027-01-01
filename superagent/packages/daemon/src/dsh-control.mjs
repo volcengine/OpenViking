@@ -27,7 +27,7 @@ import {
 } from './dsh-runtime.mjs';
 
 // The control patch is kept beside the daemon's own run patch, never on top of
-// it: `ovsa dsh model` must not disturb the process a live instance drives.
+// it: a configuration write must not disturb the process a live instance drives.
 export const CONTROL_PATCH_FILE = 'control-patch.yml';
 
 // A source-tree DSH starts through tsx and takes seconds; the packaged one is
@@ -35,9 +35,6 @@ export const CONTROL_PATCH_FILE = 'control-patch.yml';
 // not: a stuck process is killed rather than waited on.
 export const CONTROL_HELLO_TIMEOUT_MS = 60_000;
 export const CONTROL_REQUEST_TIMEOUT_MS = 30_000;
-// `superagent/llm/models` interrogates every route, each with its own 10s bound in
-// the bridge, so the answer may legitimately take a multiple of that.
-export const CONTROL_MODELS_TIMEOUT_MS = 90_000;
 export const CONTROL_SHUTDOWN_TIMEOUT_MS = 5_000;
 
 // stdout must stay protocol-only; the tail is enough to explain a crash.
@@ -102,11 +99,10 @@ export class DshControlClient {
   constructor(child, {
     helloTimeoutMs = CONTROL_HELLO_TIMEOUT_MS,
     requestTimeoutMs = CONTROL_REQUEST_TIMEOUT_MS,
-    modelsTimeoutMs = CONTROL_MODELS_TIMEOUT_MS,
     shutdownTimeoutMs = CONTROL_SHUTDOWN_TIMEOUT_MS,
   } = {}) {
     this.child = child;
-    this.timeouts = { helloTimeoutMs, requestTimeoutMs, modelsTimeoutMs, shutdownTimeoutMs };
+    this.timeouts = { helloTimeoutMs, requestTimeoutMs, shutdownTimeoutMs };
     this.pending = new Map();
     this.nextId = 0;
     this.stderr = '';
@@ -171,7 +167,6 @@ export class DshControlClient {
     bridgePath = DSH_BRIDGE_PATH,
     helloTimeoutMs = CONTROL_HELLO_TIMEOUT_MS,
     requestTimeoutMs = CONTROL_REQUEST_TIMEOUT_MS,
-    modelsTimeoutMs = CONTROL_MODELS_TIMEOUT_MS,
     shutdownTimeoutMs = CONTROL_SHUTDOWN_TIMEOUT_MS,
   } = {}) {
     if (typeof dataDir !== 'string' || !path.isAbsolute(dataDir)) {
@@ -195,7 +190,7 @@ export class DshControlClient {
       throw new DshControlError(`cannot run the DSH command: ${error.message}`);
     }
     const client = new DshControlClient(child, {
-      helloTimeoutMs, requestTimeoutMs, modelsTimeoutMs, shutdownTimeoutMs,
+      helloTimeoutMs, requestTimeoutMs, shutdownTimeoutMs,
     });
     try {
       await client.hello();
@@ -259,14 +254,6 @@ export class DshControlClient {
    */
   async unsetCredential(ref) {
     return this._bridge('superagent/credentials/unset', { ref });
-  }
-
-  /**
-   * Ask the process for its current provider and model catalogue.
-   * @returns {Promise<{providers: Array<object>}>} the catalogue.
-   */
-  async listModels() {
-    return this._bridge('superagent/llm/models', {}, { timeoutMs: this.timeouts.modelsTimeoutMs });
   }
 
   /**

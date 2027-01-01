@@ -8,7 +8,7 @@ DSH runtime 用 OpenViking SuperAgent 的常驻会话、历史同步、Agent 工
 - 如果新版 DSH 加载不了 OVSA 的宿主插件，启动会立刻失败，报错以 `DSH did not load the OVSA host plugin:` 开头，后面是 DSH 给出的原因和实测过的版本，不会再等满启动超时。遇到这种情况先换回其中一个，例如 `npm i -g @deepseek-ai/dsh@0.3.0-rc.4`。
 - setup 在 PATH 里找 `dsh`，也可以用 `DSH_BIN` 指定（manifest 的 `env` 或 shell 导出，shell 优先）。找不到或握手不通过时不能选 DSH。选好后用 `/runtime dsh` 也能切换。
 - 控制台保留一个独立的 DSH 配置 API（`/api/instances/<id>/dsh`），它会把固定版本下载到 `~/.ov-superagent/runtimes/dsh`，并在实例上写 `agents[].dshVersion`。之后再用 `ovsa setup` 保存这个实例会去掉 `dshVersion`，改用本机 dsh。
-- 每个实例使用独立的 DSH home（`<dataDir>/dsh/home`），不读 `~/.dsh` 里的路由和凭据。
+- 每个实例默认使用独立的 DSH home（`<dataDir>/dsh/home`），不读 `~/.dsh` 里的路由和凭据。
 
 ## 配置模型
 
@@ -16,7 +16,9 @@ DSH runtime 用 OpenViking SuperAgent 的常驻会话、历史同步、Agent 工
 
 模型设置写在 `<dataDir>/dsh/home/profiles/sdk/cordis.patch.yml`，密钥在 `<dataDir>/dsh/home/.credentials.yaml`，都不写进 manifest。manifest 里的 model 写成 `dsh:<route>/<model>`。
 
-实例已有可用 model 时，setup 不再问这些问题。要再加 model、改网关地址或换密钥，直接编辑这两个文件：
+沿用本机共享 DSH 配置的实例（manifest 里 `dshHomeMode` 是 `shared`），这两个文件在 `~/.dsh` 下的同样位置，本机的 DSH 也在用它们。
+
+实例已有可用 model 时，setup 不再问这些问题。要再加 model、改网关地址或换密钥，直接编辑这两个文件，保留里面已有的其他条目：
 
 ```yaml
 # cordis.patch.yml

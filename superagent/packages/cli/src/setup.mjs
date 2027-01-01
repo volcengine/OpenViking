@@ -2525,7 +2525,6 @@ async function setupFlow({
         }),
         (result) => t(`model route 已写入 ${shortenHome(result.settings, homeDir)}`,
           `The model route is in ${shortenHome(result.settings, homeDir)}`));
-      for (const line of written.notes ?? []) prompter.info(line);
       if (!state.dshModel.keyValue) {
         const credentials = shortenHome(dshCredentialsDocument(state.dataDir, { dshHomeMode: state.dshHomeMode, homeDir }), homeDir);
         prompter.info(t(`credential ${written.keyRef} 还没有值：DSH 要能解析它，这个 route 才能服务 model。写进 ${credentials}`,

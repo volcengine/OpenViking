@@ -104,7 +104,7 @@ function settingsFailure(error, { dataDir, dshHomeMode = 'isolated', homeDir } =
  * @param {string} [options.bin] - the dsh executable.
  * @param {object} [options.env] - environment to pass on.
  * @param {Function} [options.spawnImpl] - injectable spawn for tests.
- * @returns {Promise<{profile: object, keyRef: string, notes: string[]}>} what was written.
+ * @returns {Promise<{profile: object, keyRef: string}>} what was written.
  */
 /**
  * The spec a wizard draft translates into.
@@ -126,8 +126,6 @@ export function modelSpecFromDraft(draft) {
 }
 
 export async function writeModelDraft({ dataDir, draft, bin = 'dsh', env = process.env, spawnImpl, dshHomeMode = 'isolated', homeDir = dshHostHome(env) }) {
-  const spec = modelSpecFromDraft(draft);
-  const notes = [];
   const options = { dataDir, bin, env, dshHomeMode, homeDir };
   if (spawnImpl) options.spawnImpl = spawnImpl;
   let profile = null;
@@ -137,13 +135,11 @@ export async function writeModelDraft({ dataDir, draft, bin = 'dsh', env = proce
       dataDir,
       dshHomeMode,
       homeDir,
-      spec,
-      notes,
+      spec: modelSpecFromDraft(draft),
       keyValue: draft.keyValue,
-      build: (state) => addModelOps(state.providers, spec),
     });
   });
-  return { profile, keyRef: text(profile?.apiKeyEnv), notes };
+  return { profile, keyRef: text(profile?.apiKeyEnv) };
 }
 
 /**
@@ -158,12 +154,11 @@ export async function writeModelDraft({ dataDir, draft, bin = 'dsh', env = proce
  * A refused credential therefore leaves the document untouched. A refused
  * settings write removes the value this call stored, but only when it created
  * that reference: an unconfirmed write is kept, because it may have landed.
- * @returns {Promise<object|null>} the written route profile, or null.
+ * @returns {Promise<object>} the written route profile.
  */
-async function writeRouteWithCredential({ client, dataDir, dshHomeMode = 'isolated', homeDir, spec, notes, keyValue, build }) {
+async function writeRouteWithCredential({ client, dataDir, dshHomeMode = 'isolated', homeDir, spec, keyValue }) {
   const state = await describeProviders(client);
-  const ops = build(state);
-  if (ops.length === 0) return null;
+  const ops = addModelOps(state.providers, spec);
   const profile = ops[0].value;
   const ref = text(profile?.apiKeyEnv);
   const wanted = text(keyValue);
@@ -183,15 +178,9 @@ async function writeRouteWithCredential({ client, dataDir, dshHomeMode = 'isolat
     }
     if (wanted && ref && !routeStillNames(state.providers, ref)) {
       // This attempt is what put the value there and no route resolves it, so
-      // removing it restores the state before the call. A failure to remove it
-      // is reported: a stray value is not a write, but it is not nothing either.
-      try {
-        await client.unsetCredential(ref);
-      } catch (cleanupError) {
-        notes.push(t(
-          `credential reference ${ref} 已写入但 route 未写成，且清理失败（${cleanupError.message}）`,
-          `The reference ${ref} was stored but the route was not written, and removing it failed (${cleanupError.message})`));
-      }
+      // removing it restores the state before the call. The refused route is
+      // the failure to report, also when the removal fails.
+      await client.unsetCredential(ref).catch(() => {});
     }
     throw settingsFailure(error, { dataDir, dshHomeMode, homeDir });
   }

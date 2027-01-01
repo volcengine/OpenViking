@@ -89,21 +89,21 @@ function freshDshModelDocuments(draft) {
  * DSH's settings service, as an upsert (`addModelOps`: every other
  * route and key is kept).
  * @param {object} options - `dataDir`, the draft, the dsh `bin` and `env`.
- * @returns {Promise<{via: 'file'|'service', settings: string, credentials: string|null, keyRef: string, notes: string[]}>}
+ * @returns {Promise<{via: 'file'|'service', settings: string, credentials: string|null, keyRef: string}>}
  */
 export async function writeDshModelDraft({ dataDir, draft, bin = 'dsh', env = process.env, dshHomeMode = 'isolated', homeDir = os.homedir() }) {
   const settings = dshSettingsDocument(dataDir, { dshHomeMode, homeDir });
   const credentials = dshCredentialsDocument(dataDir, { dshHomeMode, homeDir });
   if (fs.existsSync(settings) || fs.existsSync(credentials)) {
     const written = await writeModelDraft({ dataDir, draft, bin, env, dshHomeMode, homeDir });
-    return { via: 'service', settings, credentials: null, keyRef: written.keyRef, notes: written.notes };
+    return { via: 'service', settings, credentials: null, keyRef: written.keyRef };
   }
   const documents = freshDshModelDocuments(draft);
   // The value first: a route that lands without its credential would report
   // itself as unusable until somebody stored the key by hand.
   if (documents.credentials) writePrivateFile(credentials, documents.credentials);
   writePrivateFile(settings, documents.settings);
-  return { via: 'file', settings, credentials: documents.credentials ? credentials : null, keyRef: documents.keyRef, notes: [] };
+  return { via: 'file', settings, credentials: documents.credentials ? credentials : null, keyRef: documents.keyRef };
 }
 
 /**

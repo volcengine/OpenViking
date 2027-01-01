@@ -57,14 +57,14 @@ class ScriptedPrompter extends Prompter {
     this.onAsk = onAsk;
   }
 
-  scripted(question, choices = []) {
+  scripted(question, choices = [], options = {}) {
     this.asked += 1;
     this.questions.push(question);
     this.choices.set(question, choices);
     this.onAsk(question);
     const hit = this.script.find((entry) => entry.match.test(question));
     if (!hit) throw new Error(`unscripted question: ${question}`);
-    return typeof hit.answer === 'function' ? hit.answer(choices) : hit.answer;
+    return typeof hit.answer === 'function' ? hit.answer(choices, options) : hit.answer;
   }
 
   async text(question, { initial = '' } = {}) {
@@ -76,8 +76,8 @@ class ScriptedPrompter extends Prompter {
     return Boolean(await this.scripted(question));
   }
 
-  async select(question, choices) {
-    const value = await this.scripted(question, choices);
+  async select(question, choices, options) {
+    const value = await this.scripted(question, choices, options);
     return typeof value === 'number' ? choices[value].value : value;
   }
 
@@ -222,6 +222,37 @@ test('choosing DSH with no usable route offers the add-model step and writes it 
     route: 'deepseek', model: 'deepseek-chat', api: 'openai-completions',
     baseURL: 'https://api.deepseek.com/v1', name: 'deepseek', keyEnv: 'DEEPSEEK_API_KEY', keyValue: 'sk-test-only',
   });
+});
+
+test('a corrected route keeps a typed reference, and a failed check can be kept', async (t) => {
+  let summaries = 0;
+  const h = harness(t, {
+    runtimes: [dshRuntime(), ...OTHER_RUNTIMES],
+    detectDsh: () => null,
+    script: [
+      { match: /Add a model route now\?/, answer: true },
+      { match: /Gateway base URL/, answer: 'https://api.anthropic.com/v1' },
+      // Enter: the protocol the URL implies.
+      { match: /^Protocol$/, answer: (choices, { initial }) => choices[initial].value },
+      { match: /Model id/, answer: 'model-a' },
+      { match: /^Credential$/, answer: 'ref' },
+      { match: /^Credential reference$/, answer: 'ACME_TOKEN' },
+      { match: /Write it this way\?/, answer: () => (summaries += 1) > 1 },
+      { match: /^Route id$/, answer: 'gateway2' },
+      { match: /Keep this route anyway\?/, answer: true },
+      { match: /Where to chat with it/, answer: 'weixin' },
+    ],
+  });
+  h.options.dshModels.validate = async () => ({ ok: false, reason: 'no model', note: '' });
+  assert.equal(await setupCommand(h.options), 0);
+  assert.equal(summaries, 2);
+  assert.equal(h.manifest().agents[0].model, 'dsh:gateway2/model-a');
+  const home = path.join(h.dataDir, 'dsh', 'home');
+  const { providers } = JSON.parse(fs.readFileSync(path.join(home, 'profiles', 'sdk', 'cordis.patch.yml'), 'utf8'))[0].config;
+  assert.deepEqual(Object.keys(providers), ['gateway2']);
+  assert.equal(providers.gateway2.api, 'anthropic-messages');
+  assert.equal(providers.gateway2.apiKeyEnv, 'ACME_TOKEN');
+  assert.equal(fs.existsSync(path.join(home, '.credentials.yaml')), false, 'a reference alone stores no value');
 });
 
 test('the draft is not written to the instance home before the instance is saved', async (t) => {
@@ -684,5 +715,6 @@ dshTest('a concurrent change is reported, and the stored key is kept', async (t)
   await assert.rejects(f.write(), /请重试|try again/);
   const calls = f.calls();
   assert.equal(calls.filter((method) => method === 'superagent/settings/mutate').length, 1);
+  assert.ok(calls.includes('superagent/credentials/set'));
   assert.ok(!calls.includes('superagent/credentials/unset'));
 });
