@@ -111,14 +111,19 @@ export async function saveWorkerProfiles(config, tasks, { profiles, expected }) 
       try { loaded = loadWorkerProfiles(JSON.stringify(profiles)); } catch { refuse('worker_profile_files', 400); }
       if (profiles.length) value.agents[index].workerProfiles = profiles;
       else delete value.agents[index].workerProfiles;
-    }, { verify, stagedConflict: 'router_config_not_saved' });
+    }, {
+      verify, stagedConflict: 'router_config_not_saved',
+      // A task awaiting its model catalog must see the new list as soon as the rename succeeds.
+      publish() {
+        config.workerProfiles = loaded;
+        config.unavailableWorkerProfiles = [];
+      },
+    });
   } catch (error) {
     if (error.message === 'router_settings_changed') return failure('router_settings_changed');
     if (error.code === 'lock_held') return failure('busy');
     return error.response ?? failure('router_config_not_saved');
   }
-  config.workerProfiles = loaded;
-  config.unavailableWorkerProfiles = [];
   return ok({ revision: profileRevision(profiles) });
 }
 

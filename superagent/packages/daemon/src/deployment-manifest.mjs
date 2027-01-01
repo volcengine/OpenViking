@@ -81,7 +81,9 @@ export function updateJudgeManifest(filePath, edit) {
   return updateLiveManifest(filePath, edit, { conflict: 'judge_changed' });
 }
 
-export async function updateLiveManifest(filePath, edit, { conflict = 'router_settings_changed', stagedConflict, verify } = {}) {
+export async function updateLiveManifest(filePath, edit, {
+  conflict = 'router_settings_changed', stagedConflict, verify, publish,
+} = {}) {
   const lock = new InstanceLock(filePath + '.lock');
   lock.acquire();
   let rollback;
@@ -96,12 +98,12 @@ export async function updateLiveManifest(filePath, edit, { conflict = 'router_se
     rollback = await edit(value, deployment);
     verify?.();
     check();
-    if (JSON.stringify(value) === before) return;
+    if (JSON.stringify(value) === before) return publish?.();
     const temporary = stage(filePath, value);
     try {
       fs.copyFileSync(filePath, filePath + '.bak');
       check();
-      await replaceFile(temporary, filePath, { conflict, stagedConflict, verify });
+      await replaceFile(temporary, filePath, { conflict, stagedConflict, verify, publish });
     } finally {
       fs.rmSync(temporary, { force: true });
     }

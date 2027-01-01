@@ -36,16 +36,22 @@ function matches(file, expected) {
 
 // Keep the caller's lock across the delay. Retry only the final rename, never
 // the edit. An external writer need not respect the lock, even for a new file.
+// publish must only swap prepared state synchronously: the file is already committed.
 export async function replaceFile(staged, target, {
-  codes = ['EPERM'], delays = [10, 20, 40], verify, conflict = 'router_settings_changed', stagedConflict = conflict,
+  codes = ['EPERM'], delays = [10, 20, 40], verify, publish,
+  conflict = 'router_settings_changed', stagedConflict = conflict,
 } = {}) {
-  if (!supportsFileReplaceRetry) return fs.renameSync(staged, target);
+  if (!supportsFileReplaceRetry) {
+    fs.renameSync(staged, target);
+    return publish?.();
+  }
   const before = snapshot(target);
   const pending = snapshot(staged);
   if (!pending) throw new Error(stagedConflict);
   for (let attempt = 0; ; attempt++) {
     try {
-      return fs.renameSync(staged, target);
+      fs.renameSync(staged, target);
+      break;
     } catch (error) {
       if (attempt >= delays.length || !isRetryableFileReplace(error, codes)) throw error;
       await delay(delays[attempt]);
@@ -54,4 +60,6 @@ export async function replaceFile(staged, target, {
       if (!matches(target, before)) throw new Error(conflict);
     }
   }
+  // Publish before yielding to pending readers, outside the rename retry loop.
+  publish?.();
 }

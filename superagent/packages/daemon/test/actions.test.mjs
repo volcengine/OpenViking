@@ -11,7 +11,9 @@ import { fileURLToPath } from 'node:url';
 import { EDITABLE_CHARS, approvalCard, approvalNote, approvedText } from '../src/actions/approval.mjs';
 import { TOOLS, isWorkerTool } from '../src/actions/tools.mjs';
 import { ActionService } from '../src/actions/service.mjs';
-import { loadUsableWorkerProfiles } from '../src/worker-profiles.mjs';
+import { loadUsableWorkerProfiles, profileRevision } from '../src/worker-profiles.mjs';
+import { saveWorkerProfiles } from '../src/console-workers.mjs';
+import { supportsFileReplaceRetry } from '../src/platform/index.mjs';
 import { DecisionPolicy } from '../src/decisions.mjs';
 import { startActionApi, stopActionApi, toolCallTimeoutMs } from '../src/actions/api.mjs';
 import { createMcpHandler } from '../src/actions/mcp.mjs';
@@ -3911,6 +3913,45 @@ describe('workers scheduler', () => {
     await assert.rejects(call('task', input), /Worker profile changed/);
     assert.equal(turns.length, 0);
   });
+
+  for (const retry of supportsFileReplaceRetry ? [false, true] : [false]) {
+    it('rejects a pending task when its profile is deleted at rename' + (retry ? ' after a retry' : ''), async t => {
+      const { service, store, workspace, directory, call } = setup(t, { scheduler: 'workers' });
+      const workerProfiles = [{ id: 'dev', description: 'Code', runtime: 'codex', effort: 'high' }];
+      const manifestPath = path.join(directory, 'config.json');
+      const agent = { id: 'primary', channel: 'lark', connectors: ['lark'], displayName: 'tests', port: 3738,
+        profile: 'qa-primary', dataDir: path.join(directory, 'data'), workspace, ovConfig: path.join(directory, 'ov.json'),
+        model: 'codex:', scheduler: 'workers', workerProfiles };
+      fs.writeFileSync(manifestPath, JSON.stringify({ version: 1, env: {}, defaultInstance: agent.id, agents: [agent] }));
+      Object.assign(service.config, { instanceId: agent.id, manifestPath, dataDir: agent.dataDir, workerProfiles });
+      const lookup = Promise.withResolvers();
+      const catalog = Promise.withResolvers();
+      const { tasks, turns } = attachTasks(service, store, workspace, 'codex', {
+        models: () => { lookup.resolve(); return catalog.promise; },
+      });
+      store.ingest(chatEvent({ messageId: 'om_pending', chatType: 'p2p', senderId: OWNER.id }));
+      const creating = call('task', { action: 'create', trigger_ids: ['message:om_pending'], title: 'Code', worker_profile: 'dev' });
+      await lookup.promise;
+      // Observe the first microtask after the rename and resume the pending task lookup.
+      const rename = fs.renameSync;
+      let attempts = 0, afterRename;
+      t.mock.method(fs, 'renameSync', (from, to) => {
+        if (to !== manifestPath) return rename(from, to);
+        attempts++;
+        if (retry && attempts === 1) throw Object.assign(new Error('busy'), { code: 'EPERM' });
+        rename(from, to);
+        queueMicrotask(() => { afterRename = service.config.workerProfiles; });
+        catalog.resolve([]);
+      });
+      const result = await saveWorkerProfiles(service.config, tasks, { expected: profileRevision(workerProfiles), profiles: [] });
+      assert.equal(result.status, 200, result.body.error);
+      assert.equal(attempts, retry ? 2 : 1);
+      assert.deepEqual(afterRename, []);
+      await assert.rejects(creating, /Worker profile changed/);
+      assert.equal(tasks.overview({ recent: 0 }).live.length, 0);
+      assert.equal(turns.length, 0);
+    });
+  }
 
   it('checks the profiles at startup and while it runs: one notice per outage, back on offer once it can run', async (t) => {
     const { service, store, workspace, connectors, logs } = setup(t, { scheduler: 'workers' });
