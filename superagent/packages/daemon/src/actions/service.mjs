@@ -27,7 +27,6 @@ import { toolCallTimeoutMs } from './api.mjs';
 import { unsendableVideoError } from '../lark-video.mjs';
 import { LARK_SENDER_ID, LEGACY_TO_COMPACT_TOOL, TOOLS, dropIgnoredInput, isCompactTools, isWorkerTool, publicTool, toolDefinition, validateActionInput, validateInput } from './tools.mjs';
 import { WORKER_RUNTIMES } from '../worker-executor.mjs';
-import { larkMessageReads } from '../conversation-policy.mjs';
 import { SCAN_TITLE, cleanSubject, scanStartLines, writeSoulSubject } from '../onboarding.mjs';
 import { RouterToolBudget } from '../router-tool-budget.mjs';
 import { getRuntimeDefinition, staticModelEntries } from '../runtime-catalog.mjs';
@@ -899,7 +898,7 @@ export class ActionService {
         .map(([action]) => action)
       : null;
     return toolDefinition(tool, {
-      larkMessageAccess: larkMessageReads(this.config), workers: this.config.scheduler === 'workers' && Boolean(this.tasks),
+      larkMessageAccess: this.config.larkMessageAccess, workers: this.config.scheduler === 'workers' && Boolean(this.tasks),
       taskProgress: Boolean(this.tasks?.progress),
       workerProfiles,
       workerChoice: tool.workerChoiceInput ? this.workerChoiceNote() : null,
@@ -2292,10 +2291,8 @@ export class ActionService {
       throw blocked('unsupported', 'cursor is supported only for Slack queries, Lark chat/thread message history, and OneBot chat history and member lists.');
     }
     // A bot-only Lark instance reads every message as the bot, so only in the
-    // chats it has joined; so does one whose owner did not consent to reads
-    // as them (privacyConsent ownerMessages). The tool schema already offers
-    // no other identity.
-    if (larkMessageReads(this.config) === 'bot' && this.manifest(connector).name === 'lark') {
+    // chats it has joined. The tool schema already offers no other identity.
+    if (this.config.larkMessageAccess === 'bot' && this.manifest(connector).name === 'lark') {
       if (input.as === 'user') {
         throw blocked('unsupported', 'This instance reads only the chats the Lark bot has joined; reading as the owner is turned off.');
       }

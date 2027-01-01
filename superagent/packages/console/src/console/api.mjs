@@ -225,7 +225,9 @@ async function setupRoute(url, { method, body, setup, writable, channelFlows, in
     if (channelFlows?.isBusy?.()) throw new ApiError(409, 'busy');
     const language = body?.language;
     if (language !== undefined && language !== 'en' && language !== 'zh') throw new ApiError(400, 'invalid_language');
-    return setup.start(language);
+    const target = body?.target ?? null;
+    if (target && (Object.keys(target).length !== 1 || typeof (target.change ?? target.remove) !== 'string')) throw new ApiError(400, 'invalid_target');
+    return setup.start(language, target);
   }
   const [, id, action] = SETUP_SESSION.exec(url.pathname) ?? [];
   if (!id || (method === 'POST') !== Boolean(action)) throw new ApiError(404, 'not_found');

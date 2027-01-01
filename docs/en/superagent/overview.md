@@ -37,7 +37,7 @@ For a side-by-side comparison with DeepSeek's Super-agent prototype, see [Compar
 
 ## Runtimes and channels {#runtimes-and-channels}
 
-- **Runtimes (the coding agent doing the work)**: Claude Code, Codex, TRAE CLI (TraeX), Pi (bundled), OpenCode, Antigravity, GitHub Copilot CLI, Factory Droid, Qoder, and DeepSeek Harness. Pick one during `ovsa setup` and switch anytime via `/runtime` in owner DM; foreground replies and background tasks can use different runtimes and models.
+- **Runtimes (the coding agent doing the work)**: Claude Code, Codex, TRAE CLI (TraeX), Pi (bundled), OpenCode, Antigravity, GitHub Copilot CLI, Factory Droid, Qoder, and DeepSeek Harness. `ovsa setup` picks one that works, and `/runtime` in owner DM switches anytime; foreground replies and background tasks can use different runtimes and models.
 - **Channels**: Feishu/Lark, Slack, WeChat, QQ (official bot, or a personal account via OneBot), Telegram, DingTalk groups, email, plus custom external Connectors. One instance can serve multiple channels with shared memory; see [Chat channels](./channels.md).
 - **Platforms**: macOS, Linux, WSL2 (x64 or arm64), and Windows 10/11 x64 (preview).
 

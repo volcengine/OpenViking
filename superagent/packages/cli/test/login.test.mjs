@@ -10,6 +10,7 @@ import test from 'node:test';
 import { loginCommand } from '../src/login.mjs';
 import { connectDingTalk } from '../src/dingtalk.mjs';
 import { Prompter } from '../src/prompt.mjs';
+import { EVENTS } from '../src/lark-app.mjs';
 import { larkScopes } from '../src/setup.mjs';
 import { installNodeCommand } from '../../daemon/test/fake-executable.mjs';
 
@@ -190,6 +191,7 @@ fs.appendFileSync(path.join(here, 'calls.log'), JSON.stringify(args) + '\\n');
 const updated = fs.existsSync(path.join(here, 'updated'));
 const pending = fs.existsSync(path.join(here, 'pending'));
 const scopes = updated ? ${JSON.stringify({ tenant, user })} : ${JSON.stringify(few)};
+if (fs.existsSync(path.join(here, 'botonly'))) scopes.user = [];
 const out = (value) => process.stdout.write(JSON.stringify(value));
 const at = args.indexOf('api');
 if (at >= 0) {
@@ -199,19 +201,23 @@ if (at >= 0) {
       scopes: [...scopes.tenant.map((scope) => ({ scope, token_types: ['tenant'] })), ...scopes.user.map((scope) => ({ scope, token_types: ['user'] }))],
       callback_info: { callback_type: 'websocket', subscribed_callbacks: ['card.action.trigger'] } } } });
   } else if (target.includes('/app_versions/')) {
-    out({ ok: true, data: { app_version: { event_infos: [{ event_type: 'im.message.receive_v1' }] } } });
+    const events = updated ? ${JSON.stringify(EVENTS)} : ['im.message.receive_v1'];
+    out({ ok: true, data: { app_version: { event_infos: events.map((event_type) => ({ event_type })) } } });
   } else {
     out({ ok: true, data: { activate_status: 2, app_name: 'Old' } });
   }
 } else if (args.includes('--no-wait')) {
   out({ verification_uri_complete: 'https://accounts.feishu.cn/oauth?code=1', device_code: 'dc' });
+} else if (args.includes('status')) {
+  const reads = fs.existsSync(path.join(here, 'reads')) && fs.readFileSync(path.join(here, 'calls.log'), 'utf8').includes('--no-wait');
+  out({ identities: { user: { openId: 'ou_owner', scope: reads ? 'search:message' : '' } } });
 }
 ` });
   const calls = () => fs.readFileSync(path.join(dir, 'calls.log'), 'utf8').trim().split('\n').map((line) => JSON.parse(line));
   return { bin, few, calls };
 }
 
-test('Feishu login checks the app first; its owner adds what it lacks with one scan, then authorizes', async (t) => {
+test('Feishu login checks the app first; its owner adds what it lacks on one page, then authorizes', async (t) => {
   const m = machine(t, (home) => [agent(home, 'haha')], { answers: ['y'] });
   const lark = fakeLarkCli(m.home);
   m.options.env.LARK_CLI_BIN = lark.bin;
@@ -226,15 +232,15 @@ test('Feishu login checks the app first; its owner adds what it lacks with one s
   assert.equal('createOnly' in asked, false);
   const output = m.written();
   const { tenant, user } = larkScopes();
-  assert.match(output, new RegExp(`有 ${tenant.length - 3 + user.length - 2} 个权限没开通`));
-  assert.match(output, /扫码把缺的补上？要你是这个应用的所有者或管理员/);
-  assert.match(output, /平台已确认[\s\S]*权限核对通过/);
+  assert.match(output, /有 \d+ 个权限没开通/);
+  assert.match(output, /打开飞书页面补上缺的？要你是这个应用的所有者或管理员 \[Y\/n\]/);
+  assert.match(output, /飞书已确认\n {2}权限和事件都齐了\n/);
   const calls = lark.calls();
   assert.ok(calls.every((args) => args[0] === '--profile' && args[1] === 'superagent-haha'));
   assert.ok(calls.filter((args) => args.includes('api')).every((args) => args.at(-2) === '--as' && args.at(-1) === 'bot'));
   const login = calls.find((args) => args.includes('--no-wait'));
   assert.equal(login[login.indexOf('--scope') + 1], larkScopes().user.join(' '), 'after the update every user scope is there');
-  assert.match(output, /superagent-haha 已重新授权/);
+  assert.match(output, /HAHA 已重新授权/);
   assert.deepEqual(m.calls, [], 'the running instance is not restarted');
 });
 
@@ -248,11 +254,36 @@ test('Feishu login without the update asks the owner only for the user scopes th
   assert.equal(login[login.indexOf('--scope') + 1], lark.few.user.join(' '));
 });
 
-test('Feishu login for a bot-only app never starts user authorization', async (t) => {
-  const m = machine(t, (home) => [agent(home, 'haha', { larkMessageAccess: 'bot' })], { answers: ['n'] });
+test('Feishu login asks for what the owner agreed to, on the app\'s page and in their own login', async (t) => {
+  const m = machine(t, (home) => [agent(home, 'haha')], { answers: ['y'] });
   const lark = fakeLarkCli(m.home);
-  // The app has everything, the owner's message scopes too.
-  fs.writeFileSync(path.join(m.home, 'updated'), '');
+  m.options.env.LARK_CLI_BIN = lark.bin;
+  let asked;
+  m.options.connect.register = async ({ addons }) => {
+    asked = addons.scopes;
+    fs.writeFileSync(path.join(m.home, 'updated'), '');
+    return { client_id: 'cli_old', client_secret: 's', user_info: { open_id: 'ou_owner' } };
+  };
+  assert.equal(await loginCommand(['lark'], m.options), 0);
+  const scopes = larkScopes();
+  assert.deepEqual(asked, scopes);
+  const login = lark.calls().find((args) => args.includes('--no-wait'));
+  assert.equal(login[login.indexOf('--scope') + 1], scopes.user.join(' '));
+});
+
+test('Feishu login that lets the instance read messages as its owner restarts it', async (t) => {
+  const m = machine(t, (home) => [agent(home, 'haha')], { answers: ['n'] });
+  m.options.env.LARK_CLI_BIN = fakeLarkCli(m.home).bin;
+  fs.writeFileSync(path.join(m.home, 'reads'), '');
+  assert.equal(await loginCommand(['lark'], m.options), 0);
+  assert.deepEqual(m.calls, [['restart', 'haha']]);
+});
+
+test('Feishu login for a bot-only app never starts user authorization', async (t) => {
+  const m = machine(t, (home) => [agent(home, 'haha')], { answers: ['n'] });
+  const lark = fakeLarkCli(m.home);
+  // The app has none of the owner's scopes.
+  fs.writeFileSync(path.join(m.home, 'botonly'), '');
   m.options.env.LARK_CLI_BIN = lark.bin;
   assert.equal(await loginCommand(['lark'], m.options), 0);
   const login = lark.calls().find((args) => args.includes('--no-wait'));
@@ -261,16 +292,16 @@ test('Feishu login for a bot-only app never starts user authorization', async (t
   assert.doesNotMatch(m.written(), /重新授权|等待授权/);
 });
 
-test('Feishu login with a version under review says the scan would withdraw it, and does not scan by default', async (t) => {
+test('Feishu login with a version under review says adding what is missing would withdraw it, and does not by default', async (t) => {
   const m = machine(t, (home) => [agent(home, 'haha')], { answers: [''] });
   const lark = fakeLarkCli(m.home);
   fs.writeFileSync(path.join(m.home, 'pending'), '');
   m.options.env.LARK_CLI_BIN = lark.bin;
   m.options.connect.register = async () => { throw new Error('not asked for'); };
   assert.equal(await loginCommand(['lark'], m.options), 0);
-  assert.match(m.written(), /应用有一个版本正在审核：扫码补齐时，飞书会先撤回它再提交新版本，审批要重新排队。/);
-  assert.match(m.written(), /扫码把缺的补上？要你是这个应用的所有者或管理员 \[y\/N\]/);
-  assert.match(m.written(), /superagent-haha 已重新授权/);
+  assert.match(m.written(), /应用有一个版本正在审核：补齐时飞书会先撤回它再提交新版本，审批要重新排队/);
+  assert.match(m.written(), /打开飞书页面补上缺的？要你是这个应用的所有者或管理员 \[y\/N\]/);
+  assert.match(m.written(), /HAHA 已重新授权/);
 });
 
 for (const fail of [false, true]) test(`QQ login stops the receiver and restores the instance after verification (failure=${fail})`, async (t) => {

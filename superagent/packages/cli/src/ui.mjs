@@ -138,6 +138,37 @@ export function rowsOf(text, columns) {
   return String(text).split('\n').reduce((sum, line) => sum + Math.max(1, Math.ceil(width(line) / columns)), 0);
 }
 
+const CODE = '\\x1b(?:\\[[0-9;?]*[A-Za-z]|\\][^\\x07]*\\x07)';
+const CODE_END = '\\x1b(?:\\[(?:0|2[2-9])m|\\]8;;\\x07)';
+const WIDE = '\\u2e80-\\ua4cf\\uac00-\\ud7a3\\uf900-\\ufaff\\ufe30-\\ufe4f\\uff00-\\uffe6';
+// What a row may end after: a word, or a CJK character, with the punctuation
+// that belongs to it.
+const UNIT = new RegExp(`(?:${CODE})*[（「『“]*(?:[${WIDE}]|[^ ${WIDE}\\x1b]+)(?:[，。、；：！？）」』”]|${CODE_END})*| +|${CODE}`, 'gu');
+
+// The text as rows of at most `columns`, broken at a space or beside a CJK
+// character: the terminal would break inside a word or a command. One piece
+// wider than a row, an address say, is left whole for it to wrap.
+export function wrapText(text, columns) {
+  return String(text).split('\n').flatMap((line) => {
+    const rows = [''];
+    let used = 0;
+    let gap = '';
+    for (const unit of line.match(UNIT) ?? []) {
+      if (unit[0] === ' ') { gap = unit; continue; }
+      const wide = width(unit);
+      if (used && used + gap.length + wide > columns) {
+        rows.push(unit);
+        used = wide;
+      } else {
+        rows[rows.length - 1] += gap + unit;
+        used += gap.length + wide;
+      }
+      gap = '';
+    }
+    return rows;
+  });
+}
+
 export function padEnd(text, columns) {
   return `${text}${' '.repeat(Math.max(0, columns - width(text)))}`;
 }
@@ -244,8 +275,8 @@ export function spinner(output, text, { env = process.env, indent = '', commit =
     timer = null;
     unguard();
     if (live) output.write(`\r${ESC}2K${SHOW_CURSOR}`);
-    // A message of several lines keeps its later lines under the first one's text.
-    if (message !== null) commit(`${indent}${symbol} ${String(message ?? label).replace(/\n/g, `\n${indent}  `)}\n`);
+    // A message of several rows keeps the later ones under the first one's text.
+    if (message !== null) commit(`${indent}${symbol} ${wrapText(message ?? label, live && output.columns ? output.columns - width(indent) - 3 : Infinity).join(`\n${indent}  `)}\n`);
   };
   return {
     update(next) { label = next; if (live) draw(); },

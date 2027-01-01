@@ -63,7 +63,7 @@ The role file (Soul) is a plain Markdown document stored by default at `viking:/
 - **Identity and purpose**: Who the agent is, whom it works for, what it owns, how actively it participates in groups, and its tone.
 - **Default behavior**: How it acknowledges requests, reports progress, presents finished work, and behaves in DMs versus groups.
 
-`ovsa setup` initializes one from two built-in templates: **colleague** (`colleague`, an AI teammate in work groups) or **Q&A** (`qa`, answering product questions while keeping strict privacy and topic boundaries). Setup asks before overwriting an existing file, and upgrades never touch your `SOUL.md`.
+There are two built-in templates: **colleague** (`colleague`, an AI teammate in work groups) and **Q&A** (`qa`, answering product questions while keeping strict privacy and topic boundaries). `ovsa setup` does not ask for a new instance's role: it keeps the one your OpenViking has already, and where there is none the answer about Feishu access decides: the colleague if it may act as you, the Q&A assistant if it may not. Other channels get the colleague. Upgrades never touch your `SOUL.md`.
 
 Edit `SOUL.md` directly in OpenViking or ask the agent to update it in owner DM, then restart or send `/new` to apply. Keep factual knowledge about the owner or product in OpenViking memory rather than stuffing it into `SOUL.md`. `SOUL.md` can narrow permissions and disclosure scope, never relax system boundaries (see [Information boundary](./groups-and-boundaries.md#information-boundary) and [Prompt Layering and Prefix Caching](./prompts-and-cache.md)).
 
@@ -71,7 +71,7 @@ Edit `SOUL.md` directly in OpenViking or ask the agent to update it in owner DM,
 
 ## Several instances {#multiple-instances}
 
-Each instance requires its own OpenViking configuration (`ovConfig`). Creating a new instance via `ovsa setup` provisions a separate user identity so instances do not share memory by default. Hosted services authenticated by API key map identity to the key: if another instance already uses that key, setup asks you to explicitly confirm shared memory or provide a separate key.
+Each instance requires its own OpenViking configuration (`ovConfig`). With an API key, the instance is whichever user the key belongs to, so opening OpenViking with the same key shows you its memory. Two instances on one key share one memory, which `ovsa setup` points out. Their timers stay apart. They share `viking://~/SOUL.md` too. To give one instance a role of its own, copy the file to another address such as `viking://~/SOUL-<instance id>.md`, set that instance's `soulUri` to it in `~/.ov-superagent/config.json`, and run `ovsa restart <instance id>`; the agent can guide you through it. To keep memories apart, give them keys of different users, or, with an administrator's key, let `ovsa setup` create a user for the instance. On a server without authentication or in Trusted mode, each instance gets a user of its own.
 
 Run a given instance under a given OpenViking user on only one machine at a time; stop the old host before migrating.
 

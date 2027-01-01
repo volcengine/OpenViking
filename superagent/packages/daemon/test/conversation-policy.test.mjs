@@ -20,8 +20,6 @@ import {
   docCommentNotice,
   draftRules,
   LEGACY_OV_SOUL_URI,
-  larkMessageReads,
-  ownerAllows,
   normalizePolicyText,
   policyHashOf,
   OV_SOUL_URI,
@@ -32,8 +30,6 @@ import {
 } from '../src/conversation-policy.mjs';
 import { agentCliCommands, cliCommandCode } from '../src/agent-clis.mjs';
 import { TOOLS } from '../src/actions/tools.mjs';
-const { PRIVACY_CAPABILITIES } = createRequire(import.meta.url)('../../../deployment-config.cjs');
-
 const { ROLE_PRESETS } = createRequire(import.meta.url)('../../../deployment-config.cjs');
 
 const read = (name) => fs.readFileSync(path.join(DEFAULT_PROMPT_DIR, name), 'utf8').replace(/\r\n?/g, '\n');
@@ -276,28 +272,7 @@ describe('conversation policy assemble', () => {
     const bot = assembleConversationPolicy({ connectors: ['lark'], larkMessageAccess: 'bot' });
     assert.doesNotMatch(bot, /as: "user"|owner's identity where|owner's visibility|\{\{[A-Z_]+\}\}/);
     assert.match(bot, /`messages\(action="search"\)` searches the chats the bot has joined\./);
-    assert.match(bot, /read only chats the bot has joined, as the bot: this instance never reads with the owner's identity/);
-  });
-
-  it('follows the owner\'s privacy consent: message reads as the bot, and no owner identity for what was not allowed', () => {
-    const before = assembleConversationPolicy({ connectors: ['lark'] });
-    assert.equal(assembleConversationPolicy({ connectors: ['lark'], privacyConsent: [...PRIVACY_CAPABILITIES] }), before,
-      'consent to everything reads as an instance set up before the question');
-    assert.equal(ownerAllows({}, 'ownerDocs'), true);
-    assert.equal(larkMessageReads({ privacyConsent: ['ownerMessages'] }), 'owner');
-    assert.equal(larkMessageReads({ privacyConsent: [] }), 'bot');
-    assert.equal(larkMessageReads({ larkMessageAccess: 'bot', privacyConsent: ['ownerMessages'] }), 'bot');
-
-    const none = assembleConversationPolicy({ connectors: ['lark'], privacyConsent: [] });
-    assert.match(none, /`messages\(action="search"\)` searches the chats the bot has joined\./);
-    assert.match(none, /The owner has not allowed their identity for documents, wiki, Base and Drive, or calendar and contacts: for those, run `lark-cli` only with `--as bot`/);
-    assert.doesNotMatch(none, /\{\{[A-Z_]+\}\}/);
-    const docs = assembleConversationPolicy({ connectors: ['lark'], privacyConsent: ['ownerDocs', 'ownerMessages'] });
-    assert.match(docs, /not allowed their identity for calendar and contacts:/);
-    assert.match(docs, /take `as: "user"` to read chats the bot has not joined/);
-    assert.match(assembleWorkerPolicy({ connectors: ['lark'], privacyConsent: [] }), /## Lark\n\n- The owner has not allowed their identity for documents/,
-      'workers, who run lark-cli too, get the same rule');
-    assert.doesNotMatch(assembleWorkerPolicy({ connectors: ['lark'] }), /## Lark/);
+    assert.match(bot, /read only chats the bot has joined, as the bot: this instance never reads messages with the owner's identity/);
   });
 
   it('adds the mail rules only when a mailbox is connected', () => {
@@ -1065,7 +1040,7 @@ describe('what a worker shares with the router', () => {
     { ...base, connectors: ['qq', 'telegram', 'onebot', 'email'] }];
   const marked = (name, marker) => read(name).split('\n').filter((line) => line.endsWith(` <!-- ${marker} -->`))
     .map((line) => line.slice(0, -` <!-- ${marker} -->`.length))
-    // A line that is only a placeholder stands for a rule some configs get (privacy consent).
+    // A line that is only a placeholder stands for text that depends on the config.
     .filter((line) => !/^\{\{[A-Z_]+\}\}$/.test(line));
 
   it('reads the marked lines of the Core, OpenViking and connector sections, and the router reads them without the marker', () => {

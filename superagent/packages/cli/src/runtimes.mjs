@@ -29,10 +29,17 @@ import {
   resolveDeerflowPython,
 } from '../../daemon/src/deerflow-runtime.mjs';
 import { t } from './i18n.mjs';
+import { belowMinimum, cliVersion } from './runtime-update.mjs';
 import { probeAcp, probeAgyAcp, probeAppServer, probeCopilotHeadless, probeDroidJsonRpc, probeDsh } from './runtime-probe.mjs';
 
 // Setup only checks the agent runtimes; installing and logging in to them is
 // the user's business. Pi ships with OpenViking SuperAgent and reuses the user's ~/.pi/agent.
+
+// What people call each runtime, by its id.
+export const RUNTIME_LABELS = Object.freeze({
+  codex: 'Codex', claude: 'Claude Code', pi: 'Pi', traex: 'TraeX', opencode: 'OpenCode', agy: 'Antigravity', qoder: 'Qoder',
+  dsh: 'DeepSeek Harness', copilot: 'GitHub Copilot', droid: 'Factory Droid', deerflow: 'DeerFlow',
+});
 
 const execFile = promisify(execFileCallback);
 const require = createRequire(import.meta.url);
@@ -122,9 +129,11 @@ function codexCustomProvider(env) {
 
 async function detectCodex({ env, execFileImpl }) {
   const bin = which('codex', env);
-  const result = { id: 'codex', label: 'Codex', model: 'codex:', bin, binEnv: 'CODEX_BIN', available: false, note: t('未安装', 'not installed') };
+  const result = { id: 'codex', label: RUNTIME_LABELS.codex, model: 'codex:', bin, binEnv: 'CODEX_BIN', available: false, note: t('未安装', 'not installed') };
   if (!bin) return result;
-  if ((await run(execFileImpl, bin, ['login', 'status'], env)).ok) return { ...result, available: true, note: t('已登录', 'logged in') };
+  const [login, version] = await Promise.all([['login', 'status'], ['--version']].map((args) => run(execFileImpl, bin, args, env)));
+  result.version = cliVersion(version.stdout);
+  if (login.ok) return { ...result, available: true, note: t('已登录', 'logged in') };
   const provider = codexCustomProvider(env);
   if (!provider) {
     return { ...result, note: t('未登录：先运行 codex login（或配置自定义 model provider）',
@@ -155,9 +164,10 @@ function claudeWithoutLogin(env) {
 
 async function detectClaude({ env, execFileImpl }) {
   const bin = which('claude', env);
-  const result = { id: 'claude', label: 'Claude Code', model: 'claude:', bin, binEnv: 'CLAUDE_BIN', available: false, note: t('未安装', 'not installed') };
+  const result = { id: 'claude', label: RUNTIME_LABELS.claude, model: 'claude:', bin, binEnv: 'CLAUDE_BIN', available: false, note: t('未安装', 'not installed') };
   if (!bin) return result;
-  const status = await run(execFileImpl, bin, ['auth', 'status'], env);
+  const [status, version] = await Promise.all([['auth', 'status'], ['--version']].map((args) => run(execFileImpl, bin, args, env)));
+  result.version = cliVersion(version.stdout);
   let loggedIn = false;
   try { loggedIn = JSON.parse(status.stdout || '{}').loggedIn === true; } catch {}
   if (loggedIn) return { ...result, available: true, note: t('已登录', 'logged in') };
@@ -182,7 +192,7 @@ async function detectQoder({ env, execFileImpl }) {
   const config = qoderConfigFromEnv(env);
   const cliName = qoderDefaultCli(config);
   const result = {
-    id: 'qoder', label: 'Qoder', model: 'qoder', bin: null, binEnv: 'QODER_BIN',
+    id: 'qoder', label: RUNTIME_LABELS.qoder, model: 'qoder', bin: null, binEnv: 'QODER_BIN',
     available: false, note: t('未安装', 'not installed'),
   };
   const bin = qoderCliBin(config, env, {
@@ -218,8 +228,25 @@ async function detectQoder({ env, execFileImpl }) {
   };
 }
 
-// [{ id, label, model, bin, binEnv, available, note }], in the order setup offers them.
-export async function detectRuntimes({
+async function detectPi({ env, execFileImpl, piBin }) {
+  const piModels = await run(execFileImpl, process.execPath, [piBin, '--list-models'], { ...env, PI_OFFLINE: '1' });
+  const models = piModels.stdout.split('\n').slice(1).map((line) => line.trim().split(/\s+/))
+    .filter((columns) => columns.length >= 2).map(([provider, model]) => `${provider}/${model}`);
+  return {
+    id: 'pi', label: RUNTIME_LABELS.pi, builtIn: true, model: 'pi', bin: null, binEnv: null,
+    available: models.length > 0,
+    note: models.length > 0 ? t(`用 ~/.pi/agent 里的 ${models[0]}`, `uses ${models[0]} from ~/.pi/agent`)
+      : t('没有可用模型：运行 ovsa pi 后 /login，或编辑 ~/.pi/agent/models.json', 'no model yet: run ovsa pi and /login, or edit ~/.pi/agent/models.json'),
+  };
+}
+
+// Looks for every runtime at once, so the whole search takes as long as the
+// slowest one and nobody has to wait for it: each answer is [{ id, label,
+// model, bin, binEnv, available, note, version? }], in the order setup prefers
+// them. best() is the first one that can work right away, known as soon as the
+// ones before it have answered, and one that still needs a model when there is
+// no other; null when none can run. all() is the whole list.
+export function searchRuntimes({
   env = process.env,
   execFileImpl = execFile,
   piBin = managedPiBin(),
@@ -233,29 +260,47 @@ export async function detectRuntimes({
   // Codex and Claude Code read their login and endpoint from the environment, so
   // they are judged in the one the daemon will start them in.
   const spawnEnv = daemonEnv(env);
-  const runtimes = [await detectCodex({ env: spawnEnv, execFileImpl }), await detectClaude({ env: spawnEnv, execFileImpl })];
+  const answers = [
+    detectCodex({ env: spawnEnv, execFileImpl }),
+    detectClaude({ env: spawnEnv, execFileImpl }),
+    detectPi({ env, execFileImpl, piBin }),
+    detectTraex({ env, execFileImpl, probe }),
+    detectOpencode({ env, execFileImpl, probe: acpProbe }),
+    detectAgy({ env, execFileImpl, probe: agyProbe }),
+    detectQoder({ env: spawnEnv, execFileImpl }),
+    detectDsh({ env, execFileImpl, probe: dshProbe }),
+    detectCopilot({ env, execFileImpl, probe: copilotProbe }),
+    detectDroid({ env, execFileImpl, probe: droidProbe }),
+    detectDeerflow({ env: spawnEnv, execFileImpl }),
+  ];
+  // A search nobody has asked for yet must not end the process by failing.
+  for (const answer of answers) answer.catch(() => {});
+  return {
+    async best() {
+      let unready = null;
+      for (const answer of answers) {
+        const runtime = await answer;
+        if (runtime?.available && !runtime.needsModel) return runtime;
+        if (runtime?.available) unready ??= runtime;
+      }
+      return unready;
+    },
+    // best() leaves one below the daemon's minimum to setup, which names it.
+    async all() {
+      return (await Promise.all(answers)).filter(Boolean).map((runtime) => (belowMinimum(runtime)
+        ? { ...runtime, available: false, note: t(`${runtime.version} 太旧，跑不了，更新用 ${runtime.id} update`, `${runtime.version} is too old to run; update it with ${runtime.id} update`) } : runtime));
+    },
+  };
+}
 
-  const piModels = await run(execFileImpl, process.execPath, [piBin, '--list-models'], { ...env, PI_OFFLINE: '1' });
-  const models = piModels.stdout.split('\n').slice(1).map((line) => line.trim().split(/\s+/))
-    .filter((columns) => columns.length >= 2).map(([provider, model]) => `${provider}/${model}`);
-  runtimes.push({
-    id: 'pi', label: 'Pi', builtIn: true, model: 'pi', bin: null, binEnv: null,
-    available: models.length > 0,
-    note: models.length > 0 ? t(`用 ~/.pi/agent 里的 ${models[0]}`, `uses ${models[0]} from ~/.pi/agent`)
-      : t('没有可用模型：运行 ovsa pi 后 /login，或编辑 ~/.pi/agent/models.json', 'no model yet: run ovsa pi and /login, or edit ~/.pi/agent/models.json'),
-  });
+export async function detectRuntimes(options) {
+  return searchRuntimes(options).all();
+}
 
-  const traex = await detectTraex({ env, execFileImpl, probe });
-  runtimes.push(traex);
-  const opencode = await detectOpencode({ env, execFileImpl, probe: acpProbe });
-  if (opencode) runtimes.push(opencode);
-  runtimes.push(await detectAgy({ env, execFileImpl, probe: agyProbe }));
-  runtimes.push(await detectQoder({ env: spawnEnv, execFileImpl }));
-  runtimes.push(await detectDsh({ env, execFileImpl, probe: dshProbe }));
-  runtimes.push(await detectCopilot({ env, execFileImpl, probe: copilotProbe }));
-  runtimes.push(await detectDroid({ env, execFileImpl, probe: droidProbe }));
-  runtimes.push(await detectDeerflow({ env: spawnEnv, execFileImpl }));
-  return runtimes;
+// The same two answers from runtimes that are found already.
+export function foundRuntimes(runtimes) {
+  const usable = runtimes.filter(({ available }) => available);
+  return { best: async () => usable.find(({ needsModel }) => !needsModel) ?? usable[0] ?? null, all: async () => runtimes };
 }
 
 // TraeX installs under any of these names; the first one that passes is used.
@@ -287,7 +332,7 @@ async function detectTraex({ env, execFileImpl, probe }) {
     if (seen.has(bin)) continue;
     seen.add(bin);
     const result = {
-      id: 'traex', label: 'TraeX', model: 'traex', bin, binEnv: 'TRAECLI_BIN',
+      id: 'traex', label: RUNTIME_LABELS.traex, model: 'traex', bin, binEnv: 'TRAECLI_BIN',
       installed, protocolCompatible: false, loggedIn: false, available: false,
       note: t(`找不到可执行文件：${candidate}`, `Executable not found: ${candidate}`),
     };
@@ -310,7 +355,7 @@ async function detectTraex({ env, execFileImpl, probe }) {
     if (!best || result.protocolCompatible) best = result;
   }
   return best ?? {
-    id: 'traex', label: 'TraeX', model: 'traex', bin: null, binEnv: 'TRAECLI_BIN',
+    id: 'traex', label: RUNTIME_LABELS.traex, model: 'traex', bin: null, binEnv: 'TRAECLI_BIN',
     installed: false, protocolCompatible: false, loggedIn: false, available: false,
     note: t('未安装', 'not installed'),
   };
@@ -330,7 +375,7 @@ export async function detectDsh({
   const explicit = env.DSH_BIN?.trim();
   const bin = explicit ? locateBinary(explicit, env) : which('dsh', env);
   const result = {
-    id: 'dsh', label: 'DeepSeek Harness', model: 'dsh', bin, binEnv: 'DSH_BIN',
+    id: 'dsh', label: RUNTIME_LABELS.dsh, model: 'dsh', bin, binEnv: 'DSH_BIN',
     installed: Boolean(bin), available: false, note: '', route: '', fallbackRoute: '', needsModel: false,
   };
   if (!bin) {
@@ -407,7 +452,7 @@ async function detectOpencode({ env, execFileImpl, probe }) {
   const bin = explicit ? locateBinary(explicit, env) : which('opencode', env);
   if (!bin) {
     return {
-      id: 'opencode', label: 'OpenCode', model: 'opencode', bin: null, binEnv: 'OPENCODE_BIN',
+      id: 'opencode', label: RUNTIME_LABELS.opencode, model: 'opencode', bin: null, binEnv: 'OPENCODE_BIN',
       installed: false, available: false,
       note: explicit
         ? t(`找不到可执行文件：${explicit}（既不是绝对路径，也不在 PATH 里）`,
@@ -416,7 +461,7 @@ async function detectOpencode({ env, execFileImpl, probe }) {
     };
   }
   const result = {
-    id: 'opencode', label: 'OpenCode', model: 'opencode', bin, binEnv: 'OPENCODE_BIN',
+    id: 'opencode', label: RUNTIME_LABELS.opencode, model: 'opencode', bin, binEnv: 'OPENCODE_BIN',
     installed: true, available: false,
     note: '',
   };
@@ -473,7 +518,7 @@ async function detectAgy({ env, execFileImpl, probe }) {
   const explicit = env.AGY_BIN?.trim();
   const bin = explicit ? locateBinary(explicit, env) : which('agy', env);
   const result = {
-    id: 'agy', label: 'Antigravity', model: 'agy', bin: bin ?? null, binEnv: 'AGY_BIN',
+    id: 'agy', label: RUNTIME_LABELS.agy, model: 'agy', bin: bin ?? null, binEnv: 'AGY_BIN',
     installed: Boolean(bin), available: false, note: '',
   };
   if (!bin) {
@@ -543,7 +588,7 @@ async function locateCli({ id, label, command, binEnv, env, execFileImpl }) {
 // GitHub Copilot runs as its headless server; the probe also reads the login.
 export async function detectCopilot({ env = process.env, execFileImpl = execFile, probe = probeCopilotHeadless } = {}) {
   const { result, version } = await locateCli({
-    id: 'copilot', label: 'GitHub Copilot', command: 'copilot', binEnv: 'COPILOT_BIN', env, execFileImpl,
+    id: 'copilot', label: RUNTIME_LABELS.copilot, command: 'copilot', binEnv: 'COPILOT_BIN', env, execFileImpl,
   });
   if (!version) return result;
   const handshake = await probe(result.bin, { env });
@@ -573,7 +618,7 @@ function hasDroidLogin(env) {
 // the environment and the Factory home instead.
 export async function detectDroid({ env = process.env, execFileImpl = execFile, probe = probeDroidJsonRpc } = {}) {
   const { result, version } = await locateCli({
-    id: 'droid', label: 'Factory Droid', command: 'droid', binEnv: 'DROID_BIN', env, execFileImpl,
+    id: 'droid', label: RUNTIME_LABELS.droid, command: 'droid', binEnv: 'DROID_BIN', env, execFileImpl,
   });
   if (!version) return result;
   const handshake = await probe(result.bin, { env });
@@ -593,7 +638,7 @@ export async function detectDroid({ env = process.env, execFileImpl = execFile, 
 export async function detectDeerflow({ env = process.env, execFileImpl = execFile } = {}) {
   const result = {
     id: 'deerflow',
-    label: 'DeerFlow',
+    label: RUNTIME_LABELS.deerflow,
     model: 'deerflow',
     bin: null,
     binEnv: 'DEERFLOW_PYTHON',

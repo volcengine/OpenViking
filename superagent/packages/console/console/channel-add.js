@@ -1,5 +1,5 @@
 import { t } from './i18n.js';
-import { createChannelForm, renderAuthRequiredCard } from './channel-form.js';
+import { createChannelForm, permissionsLine, renderAuthRequiredCard } from './channel-form.js';
 
 // Standalone "Add channel" form page (#/channels/new).
 
@@ -85,6 +85,7 @@ export function createChannelAddPage({
         result.firstMessageHint
           ? h('div', { class: 'banner warn form-done-tip' }, t("最后一步：请用手机微信给该机器人发送一条消息，以建立会话连接。"))
           : null,
+        permissionsLine(h, result),
         Array.isArray(result.groups) && result.groups.length
           ? h('div', { class: 'form-guide' },
             h('div', { class: 'form-guide-title' }, t("已读取到 {0} 个 QQ 群（默认均已接入）", result.groups.length)),

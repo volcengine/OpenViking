@@ -48,7 +48,7 @@ function setup(t, { ids = ['lark'], run = null, roster = null, liveness = null, 
   ovTools = null, openVikingConfigPath = undefined,
   owners = { lark: OWNER }, channel = 'lark', profile = undefined,
   larkMessageAccess = 'owner', onNoProgress = null, connectors: given = null, serverFence = false,
-  onStaleDecision = null, beforeFinalFreshnessCheck = null, scheduler = undefined, privacyConsent = undefined, listen = false, judge = false, onDelivered = null,
+  onStaleDecision = null, beforeFinalFreshnessCheck = null, scheduler = undefined, listen = false, judge = false, onDelivered = null,
   taskWorkerChoice = undefined } = {}) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'actions-'));
   const workspace = path.join(directory, 'workspace');
@@ -63,7 +63,7 @@ function setup(t, { ids = ['lark'], run = null, roster = null, liveness = null, 
   const service = new ActionService({
     hasTurnInput: (seq) => seq === currentInput,
     config: { workspace, tempDir: path.join(directory, 'tmp'), maxReplyChars: 1_000, channel, profile,
-      larkMessageAccess, serverFence, ...(privacyConsent !== undefined ? { privacyConsent } : {}), ...(openVikingConfigPath !== undefined ? { openVikingConfigPath } : {}),
+      larkMessageAccess, serverFence, ...(openVikingConfigPath !== undefined ? { openVikingConfigPath } : {}),
       ...(scheduler !== undefined ? { scheduler } : {}), ...(taskWorkerChoice !== undefined ? { taskWorkerChoice } : {}) },
     store, connectors, roster, liveness, meetingEnabled, ovClient, ovTools, onNoProgress, onStaleDecision,
     onDelivered, listen: listenFile,
@@ -179,24 +179,6 @@ describe('agent tools', () => {
     await real.call('messages', { action: 'search', query: 'release' });
     const args = lark.calls.at(-1).args;
     assert.deepEqual(args.slice(args.indexOf('+messages-search'), args.indexOf('+messages-search') + 3), ['+messages-search', '--as', 'bot']);
-  });
-
-  it('reads Lark messages as the bot when the owner did not consent to reads as them', async (t) => {
-    const empty = async () => ({ messages: [], has_more: false });
-    const { service, call, connectors } = setup(t, { privacyConsent: ['ownerDocs'], run: empty });
-    const tools = new Map(service.tools().map((tool) => [tool.name, tool]));
-    assert.deepEqual(tools.get('messages').inputSchema.properties.as.enum, ['bot']);
-    await assert.rejects(call('messages', { action: 'chat', source: 'lark', chat_id: 'oc_test12345678', as: 'user' }),
-      { code: 'invalid_input', message: /as must be one of bot/ });
-    await call('messages', { action: 'search', query: 'release' });
-    assert.deepEqual(connectors.calls, [{ connector: 'lark', action: 'message.search', input: { query: 'release', as: 'bot' } }]);
-
-    // Consent to it keeps the owner's visibility, as does an instance set up before the question.
-    for (const privacyConsent of [['ownerMessages'], undefined]) {
-      const owner = setup(t, { privacyConsent, run: empty });
-      await owner.call('messages', { action: 'search', query: 'release' });
-      assert.deepEqual(owner.connectors.calls, [{ connector: 'lark', action: 'message.search', input: { query: 'release' } }]);
-    }
   });
 
   it('validates input against the tool schema before any connector call', async (t) => {
@@ -3246,7 +3228,7 @@ describe('workers scheduler', () => {
 
   it('a Q&A assistant\'s reading needs the subject: it goes into the soul, the task note and the owner\'s lines', async (t) => {
     const { service, store, workspace, call, connectors, directory } = setup(t, {
-      scheduler: 'workers', openVikingConfigPath: '/ov.json', privacyConsent: ['ownerDocs'],
+      scheduler: 'workers', openVikingConfigPath: '/ov.json', larkMessageAccess: 'bot',
     });
     const { turns } = attachTasks(service, store, workspace);
     const soul = path.join(directory, 'SOUL.md');
@@ -3293,7 +3275,7 @@ describe('workers scheduler', () => {
   });
 
   it('offers no reading where onboarding shows the owner around instead', (t) => {
-    const { service, store } = setup(t, { scheduler: 'workers', openVikingConfigPath: '/ov.json', privacyConsent: ['ownerDocs'] });
+    const { service, store } = setup(t, { scheduler: 'workers', openVikingConfigPath: '/ov.json', larkMessageAccess: 'bot' });
     service.onboarding = new Onboarding({ store, config: service.config });
     store.setMetaJson('onboarding', { status: 'open', variant: 'colleague-tour', created_at: Date.now() });
     const names = service.tools().map((tool) => tool.name);

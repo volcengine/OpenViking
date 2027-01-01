@@ -11,7 +11,7 @@ import {
   HOSTED_OV_URL, LOCAL_OV_URL, OVRegistrationError, OVRegistrations, canRegisterUser, detectOpenViking, instanceOvConfig, instanceUserName,
   isHostedOV, requestNamesUser, writeInstanceOvConfig,
 } from '../src/ov.mjs';
-import { detectCopilot, detectDroid, detectRuntimes, which } from '../src/runtimes.mjs';
+import { detectCopilot, detectDroid, detectRuntimes, searchRuntimes, which } from '../src/runtimes.mjs';
 
 function tempDir(t, prefix) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -280,6 +280,39 @@ test('runtimes: Codex and Claude Code count only what the daemon process will ge
   assert.equal(gateway.available, true);
   assert.match(gateway.note, /gateway\.example/);
   assert.equal((await detect('claude', { ANTHROPIC_BASE_URL: 'https://api.anthropic.com', ANTHROPIC_API_KEY: 'sk-ant' })).available, true);
+});
+
+test('runtimes: the search starts every check at once, and the preferred one is known before the slow ones answer', async (t) => {
+  const bin = tempDir(t, 'superagent-search-');
+  for (const name of ['codex', 'claude', 'agy']) fs.writeFileSync(path.join(bin, name), '#!/bin/sh\n', { mode: 0o755 });
+  const asked = [];
+  let answerSlow;
+  const slow = new Promise((resolve) => { answerSlow = resolve; });
+  const search = searchRuntimes({ env: { PATH: bin }, piBin: '/managed/pi.js', execFileImpl: async (command, args) => {
+    asked.push([path.basename(command), ...args].join(' '));
+    if (command.endsWith('agy')) { await slow; throw new Error('exit 1'); }
+    if (command.endsWith('codex')) return { stdout: args[0] === '--version' ? 'codex-cli 0.141.0\n' : 'Logged in using ChatGPT\n' };
+    return { stdout: command.endsWith('claude') && args[0] === '--version' ? '2.1.355 (Claude Code)\n' : '' };
+  } });
+  const best = await search.best();
+  assert.deepEqual([best.id, best.version], ['codex', '0.141.0']);
+  assert.ok(asked.includes('agy --version'), 'the slow one was already running');
+  answerSlow();
+  const all = await search.all();
+  assert.deepEqual(all.map(({ id }) => id).slice(0, 3), ['codex', 'claude', 'pi']);
+  assert.equal(all[1].version, '2.1.355');
+});
+
+test('runtimes: a Claude Code below what the daemon runs is listed as not available, with its update command', async (t) => {
+  const bin = tempDir(t, 'superagent-old-claude-');
+  fs.writeFileSync(path.join(bin, 'claude'), '#!/bin/sh\n', { mode: 0o755 });
+  for (const [version, available] of [['2.1.258', false], ['2.1.259', true]]) {
+    const runtimes = await detectRuntimes({ env: { PATH: bin }, piBin: '/managed/pi.js', execFileImpl: async (command, args) => ({
+      stdout: !command.endsWith('claude') ? '' : args[0] === '--version' ? `${version} (Claude Code)\n` : '{"loggedIn":true}' }) });
+    const claude = runtimes.find(({ id }) => id === 'claude');
+    assert.equal(claude.available, available);
+    if (!available) assert.match(claude.note, /2\.1\.258.*claude update/);
+  }
 });
 
 test('runtimes: a Pi with no model points the user at ovsa pi', async () => {

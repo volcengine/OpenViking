@@ -150,7 +150,7 @@ const IDENTITY = {
   type: 'string', enum: ['bot', 'user'], default: 'bot',
   description: 'bot reads chats the bot joined; user reads with the user\'s own visibility (their private data; use only to serve that user).',
 };
-// agents[].larkMessageAccess `bot`: the owner's visibility is not available.
+// config.larkMessageAccess `bot`: the owner's visibility is not available.
 const BOT_IDENTITY = {
   type: 'string', enum: ['bot'], default: 'bot',
   description: 'This instance reads only the chats the bot has joined, as the bot.',
