@@ -529,13 +529,13 @@ Maintainers must publish code before `ovsa upgrade <instance-id>`. The console c
 
 ### Sealed secrets
 
-People can send a key in chat as it is. Before a message is stored, OpenViking replaces the secrets in it with `{{ov_privacy:…}}` references and keeps new ones in the instance user's own Privacy, under `viking://~/privacy/auto/`. The model, the conversation synced to OpenViking, the local message ledger and the results of Core tools hold the reference. The rules are those of the OpenViking plugins ([Seal secrets](../../docs/en/agents/claude-code.md#seal-secrets)), from the same module.
+People can send a key in chat as it is. Before a message is stored, OpenViking replaces the secrets in it with `{{ov_privacy:…}}` references and keeps the values in the instance user's Privacy. The model, the synced conversation and the local message ledger hold the reference. Recognition and storage are OpenViking's ([Seal secrets](../../docs/en/agents/claude-code.md#seal-secrets)); SuperAgent reaches them through [`seal_to_replace`](../packages/seal_to_replace/README.md).
 
-- **Using a secret.** With Claude Code, Codex, TraeX and Pi the runtime's own tools get the value in place of a reference, and the model reads their results with references. On other runtimes the model can pass a reference to `ov privacy run`. Core tools keep references in their arguments, so a message or a task brief never carries a value.
-- **What is recognized.** Values already in Privacy (`credential` and `auto`), and new ones in a token format the server's detector knows. A plain password is not recognized until it is saved in Privacy.
-- **When it is on.** `agents[].sealSecrets` (config file only) is `"auto"` by default: on when the server has the seal route at start (OpenViking 0.5.7 or newer) and the router runs on Claude Code, Codex, TraeX or Pi. `true` seals on every runtime and refuses to start without the route. `false` turns it off.
-- **When OpenViking does not answer.** With `"auto"` the agent keeps working: keys known by their format are cut out locally, and everything else passes as it is. With `true` nothing passes unsealed: messages arrive without their text and tool results are withheld. In both modes a call with references does not run, and slash commands still work.
-- **Limits.** The chat app keeps the original message, and images and files are not scanned. Claude Code does not let a hook rewrite the output of a tool call that failed, so a secret printed by a failing command is not replaced. Codex's own event stream, and so the local activity record, shows the command it ran with the value.
+- **When it is on.** By default, when the server has the seal route at start (OpenViking 0.5.7 or newer) and the runtime is Claude Code, Codex, TraeX or Pi: the ones whose hooks can give a tool the value and the model the reference. Otherwise nothing changes. Set `agents[].sealSecrets` to `false` to turn it off.
+- **What is recognized.** Values already in Privacy, and new ones in a token format the server knows. Save a plain password in Privacy first.
+- **Core tools** keep references in their arguments, so a message or a task brief never carries a value.
+- **When OpenViking does not answer**, the agent keeps working: what looks like a secret is cut out of messages, tool results pass as they are, and a tool call with references does not run.
+- **Limits.** Each message and tool result adds a request to OpenViking. The chat app keeps the original message; images and files are not scanned. Claude Code does not let a hook rewrite the output of a failed tool call. Codex's local activity record shows the command with the value.
 
 ## Timers and console
 

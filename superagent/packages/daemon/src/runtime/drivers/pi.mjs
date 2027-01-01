@@ -1,6 +1,8 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
+import { piExtension } from 'seal_to_replace';
+import { CORE_TOOLS } from '../../sealing.mjs';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -313,7 +315,8 @@ export function createPiDriver({ config, logger, host, timeouts, probe, isolatio
         ...agentToolServer(config, authorityToken),
         timeout: Math.ceil(toolCallTimeoutMs(config.sendTimeoutMs) / 1_000),
       });
-      if (config.sealSecrets) env.PERSONAL_AGENT_SEAL_SECRETS = '1';
+      const sealing = piExtension(config.sealConfig, { keep: CORE_TOOLS });
+      Object.assign(env, sealing.env);
       if (config.scheduler === 'workers') {
         // The router of the workers scheduler must not be held by its own
         // shell: the extension caps its commands and refuses sleep.
@@ -334,6 +337,7 @@ export function createPiDriver({ config, logger, host, timeouts, probe, isolatio
           '--approve',
           ...extensionArgs,
           '--extension', PI_MCP_EXTENSION,
+          ...sealing.args,
           ...piToolArgs(),
           ...(model ? ['--model', model] : []),
         ]),

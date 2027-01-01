@@ -11,8 +11,6 @@ import { agentCliCommands } from '../agent-clis.mjs';
 import { isCompactTools } from './tools.mjs';
 
 const MAX_BODY_BYTES = 300_000;
-// A runtime's own tool result, whole (seal-hook.mjs).
-const MAX_SECRETS_BODY_BYTES = 32_000_000;
 export const AUTHORITY_HEADER = 'x-agent-authority';
 export const CLIENT_HEADER = 'x-agent-client';
 
@@ -26,15 +24,12 @@ function send(response, status, body) {
   response.end(payload);
 }
 
-async function readJson(request, limit = MAX_BODY_BYTES) {
-  const chunks = [];
-  let size = 0;
+async function readJson(request) {
+  let body = '';
   for await (const chunk of request) {
-    chunks.push(chunk);
-    size += chunk.length;
-    if (size > limit) throw new Error('request body too large');
+    body += chunk;
+    if (Buffer.byteLength(body, 'utf8') > MAX_BODY_BYTES) throw new Error('request body too large');
   }
-  const body = Buffer.concat(chunks).toString('utf8');
   const parsed = parseUniqueJson(body);
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('request body must be an object');
   return parsed;
@@ -44,9 +39,6 @@ async function readJson(request, limit = MAX_BODY_BYTES) {
 // relays to it; the ActionService decides and executes.
 //   GET  /v1/tools -> { tools }
 //   POST /v1/call  { tool, input } -> { ok, result: { text, data, media? } } | { ok: false, error }
-//   POST /v1/secrets { op: seal | unseal, tool, value }, with sealing on
-//
-// `sealer` (secret-sealing.mjs) replaces secrets in what a tool answers.
 export async function startActionApi({ socketPath, service, logger, sealer = null }) {
   if (!isNamedPipe(socketPath)) {
     fs.mkdirSync(path.dirname(socketPath), { recursive: true, mode: 0o700 });
@@ -57,12 +49,12 @@ export async function startActionApi({ socketPath, service, logger, sealer = nul
       send(response, 200, { tools: service.tools({ authority: request.headers[AUTHORITY_HEADER] }) });
       return;
     }
-    if (request.method !== 'POST' || !['/v1/call', '/v1/router-tool-check', ...(sealer ? ['/v1/secrets'] : [])].includes(request.url)) {
+    if (request.method !== 'POST' || !['/v1/call', '/v1/router-tool-check'].includes(request.url)) {
       send(response, 404, { ok: false, error: 'not found' });
       return;
     }
     let body;
-    try { body = await readJson(request, request.url === '/v1/secrets' ? MAX_SECRETS_BODY_BYTES : undefined); } catch (error) {
+    try { body = await readJson(request); } catch (error) {
       send(response, 400, { ok: false, error: safeError(error) });
       return;
     }
@@ -72,20 +64,11 @@ export async function startActionApi({ socketPath, service, logger, sealer = nul
         send(response, 200, { ok: true, result });
         return;
       }
-      if (request.url === '/v1/secrets') {
-        service.assertAuthority(request.headers[AUTHORITY_HEADER]);
-        const result = body.op === 'unseal' ? await sealer.unsealInput(body.tool, body.value) : await sealer.sealResult(body.value);
-        send(response, 200, { ok: true, result });
-        return;
-      }
       let result = await service.call(body.tool, body.input ?? {}, {
         authority: request.headers[AUTHORITY_HEADER],
         via: request.headers[CLIENT_HEADER] === 'mcp' ? 'mcp' : 'unknown',
       });
-      if (sealer) {
-        const sealed = await sealer.sealResult({ text: result.text, data: result.data });
-        result = { ...result, ...(sealed.withheld ? { text: sealed.withheld, data: {}, media: undefined } : sealed.value) };
-      }
+      if (sealer) result = { ...result, ...await sealer.seal({ text: result.text, data: result.data }) };
       send(response, 200, { ok: true, result });
     } catch (error) {
       // ActionService.call already logged the refusal with its code. Its detail

@@ -7,7 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { agentCliCommands, cliCommandCode, ripgrepCommand } from './agent-clis.mjs';
 import { safeError } from './logger.mjs';
-import { sealingPolicy } from './secret-sealing.mjs';
+import { HOSTS, POLICY as SEALING_POLICY } from 'seal_to_replace';
 import { PI_SHELL_DEFAULT_S, PI_SHELL_MAX_S } from './pi-runtime.mjs';
 import { isCompactTools } from './actions/tools.mjs';
 
@@ -446,7 +446,7 @@ export function assembleWorkerPolicy(config = {}, { runtime = null, profile = nu
         ...profile.skills.map((file) => `- ${JSON.stringify(file)}`),
       ] : []),
     ].filter(Boolean).join('\n'),
-    sealingPolicy(config, runtime),
+    config.sealConfig && HOSTS.has(runtime) ? SEALING_POLICY : '',
     bundledCliSection(config, { worker: true }),
     shellSection(config, { runtime, worker: true }),
     runtimeCompletionSection(runtime),
@@ -518,7 +518,7 @@ export function assembleConversationPolicy(config = {}, { runtime = null, logger
     ...externalSections(config, logger),
     bundledCliSection(config),
     renderPrompt(config, 'openviking.md'),
-    sealingPolicy(config, runtime),
+    config.sealConfig && HOSTS.has(runtime) ? SEALING_POLICY : '',
     config.meetingNotes ? renderPrompt(config, 'meeting-notes.md') : '',
     EXPLICIT_SILENCE_PROMPT,
     inboxSection(config),

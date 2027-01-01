@@ -19,6 +19,10 @@ export function routerToolHooks() {
   return { PreToolUse: [{ hooks: [{ type: 'command', command: routerToolHookCommand(), timeout: 10 }] }] };
 }
 
+export function routerToolHookArgs() {
+  return ['-c', `hooks.PreToolUse=[{hooks=[{type="command",command=${JSON.stringify(routerToolHookCommand())},timeout=10}]}]`];
+}
+
 export async function routerToolHookOutput(event, check = async (input) => {
   const response = await requestAction(actionEndpoint('hook'), 'POST', '/v1/router-tool-check', input,
     { signal: AbortSignal.timeout(5_000) });

@@ -26,7 +26,6 @@ import {
 import { installDwsCliBinary } from './release/dws.mjs';
 import { installLarkCliBinary } from './release/lark-cli.mjs';
 import { installRipgrepBinary } from './release/ripgrep.mjs';
-import { materializeSharedLib, stageSharedLib } from './release/shared-lib.mjs';
 import { installSlackCliBinary } from './release/slack-cli.mjs';
 
 const REPO = fileURLToPath(new URL('..', import.meta.url));
@@ -79,10 +78,8 @@ function stageApp(ref, stage) {
   execFileSync('git', ['archive', '--format=tar', `--output=${archive}`, ref], { cwd: REPO });
   execFileSync('tar', ['-xf', archive, '-C', stage]);
   fs.rmSync(archive);
-  stageSharedLib({ repo: REPO, ref, app: stage });
   say('installing production dependencies ...');
   execFileSync('npm', ['ci', '--omit=dev', '--ignore-scripts', '--no-audit', '--no-fund'], { cwd: stage, stdio: ['ignore', 'ignore', 'inherit'] });
-  materializeSharedLib(stage);
 }
 
 async function nodeBinary(version, platformId, cache) {

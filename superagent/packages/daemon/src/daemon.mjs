@@ -30,7 +30,7 @@ import { executeTasksCommand, executeWorkerCommand, refreshesCard, taskStatusLin
 import { applyWorkerSetting } from './worker-settings-actions.mjs';
 import { ConnectorManager } from './connectors/process.mjs';
 import { ActionService } from './actions/service.mjs';
-import { SecretSealer, sealsFor } from './secret-sealing.mjs';
+import { HOSTS, SealToReplace } from 'seal_to_replace';
 import { startActionApi, stopActionApi } from './actions/api.mjs';
 import { ChatRoster, registerNameResolver } from './roster.mjs';
 import { ChatNameTracker } from './chat-names.mjs';
@@ -380,13 +380,17 @@ export class PersonalAgentDaemon {
         onDelivered: ({ convKey }) => this.harness?.listen.sent(convKey),
         logger: this.logger.child({ component: 'actions' }),
       });
-      if (this.config.sealSecrets === true && !this.config.openVikingConfigPath) throw new Error('sealSecrets needs an OpenViking connection (ovConfig)');
-      this.sealer = this.config.sealSecrets && this.config.openVikingConfigPath
-        ? new SecretSealer({ configPath: this.config.openVikingConfigPath, logger: this.logger.child({ component: 'sealing' }),
-          auto: this.config.sealSecrets === 'auto', active: () => sealsFor(this.config, this.agentRuntime?.runtime) }) : null;
-      if (this.sealer && !await this.sealer.supported()) this.sealer = null;
+      if (this.config.sealSecrets && this.config.openVikingConfigPath) {
+        const sealer = new SealToReplace({
+          configPath: this.config.openVikingConfigPath,
+          active: () => HOSTS.has(this.agentRuntime?.runtime),
+          onError: (error) => this.logger.warn('seal_failed', { status: error.status ?? null }),
+        });
+        if (await sealer.supported()) this.sealer = sealer;
+        else this.logger.info('sealing_unsupported');
+      }
       // Before the runtime starts: its policy and hooks follow this.
-      if (!this.sealer) this.config.sealSecrets = false;
+      this.config.sealConfig = this.sealer ? this.config.openVikingConfigPath : '';
       this.actionApi = await startActionApi({
         socketPath: this.config.actionSocketPath,
         service: this.actions,
@@ -1263,8 +1267,8 @@ export class PersonalAgentDaemon {
       } catch (error) {
         this.logger.warn('meeting_stop_failed', { error });
       }
-      // Events received but still being sealed are in no store yet.
-      await Promise.race([this.harness?.sealed(), delay(3_000)]);
+      // Events still being sealed are in no store yet.
+      await Promise.race([this.sealer?.tail, delay(3_000)]);
       this.tasks?.shutdown();
       this.harness?.stop();
       // Give an in-flight turn a bounded chance to finish before the backends

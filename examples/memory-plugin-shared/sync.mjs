@@ -61,6 +61,12 @@ export const TARGETS = [
     dir: join(ROOT, "examples", "hermes-plugin", "node", "shared"),
     committed: false,
   },
+  // A SuperAgent workspace package, installed from a checkout of superagent/.
+  {
+    root: join(ROOT, "superagent", "packages", "seal_to_replace"),
+    dir: join(ROOT, "superagent", "packages", "seal_to_replace", "shared"),
+    committed: true,
+  },
 ];
 
 export const GENERATED_HEADER = "// GENERATED FROM examples/agent-hook-plugin/lib. DO NOT EDIT.\n";
