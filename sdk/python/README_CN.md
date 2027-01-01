@@ -242,6 +242,25 @@ client.session(session_id="demo-session").commit(
 print(result)
 ```
 
+### 检查 Session 是否存在
+
+使用 `SyncHTTPClient` 时，`client.session("demo-session", must_exist=True)`
+会向服务端查询该 Session。如果 Session 不存在，调用会抛出 `NotFoundError`。
+
+使用 `AsyncHTTPClient` 时，即使传入 `must_exist=True`，`client.session()`
+也只返回本地句柄，不会发送请求。如需先确认 Session 是否存在，请在异步函数中
+调用 `await client.session_exists()`：
+
+```python
+from openviking_sdk import AsyncHTTPClient
+
+
+async def existing_session(client: AsyncHTTPClient, session_id: str):
+    if not await client.session_exists(session_id):
+        return None
+    return client.session(session_id)
+```
+
 ### 从本地文件添加资源
 
 `add_resource` 默认返回 `task_id`。通过 `client.get_task(result["task_id"])` 查询状态，任务为 `completed` 后再使用处理结果。
