@@ -233,6 +233,8 @@ client = Ark(base_url="https://ov.example.com/context/api/v3", api_key="<gateway
 
 解析顺序：（1）上游 **模型 → 上下文窗口**（立即生效）→（2）配置 **默认上下文窗口** →（3）回退 `1,000,000` Token。**窗口小于 1M 的模型务必手动配置**，避免压缩过晚被服务商拒收。
 
+调用 `GET /context/v1/models?include=context_window`（也支持 `/gateway` 前缀）可查询网关用于压缩的窗口大小。每个模型和别名都返回 `context_window`（单位为 Token）及其来源 `context_window_source`（`upstream`、`profile_default` 或 `fallback`）。多个已启用上游的窗口大小相同但来源不同时，来源为 `mixed`。大小不同时，窗口为 `null`，来源为 `conflict`。省略查询参数时，模型列表保持原样。
+
 ### 压缩如何工作与查找被压缩内容 {#how-compaction-works}
 
 网关向同上游发一次非流式摘要请求（命中提示词缓存；超时 `summary_timeout_seconds` 默认 600 秒），截断点前原文不保留（保护 Claude 思考签名），保留 soul 与用户画像。开启保存时会立即写入截断前历史，并在摘要末尾附带 `openviking_session_history`（或 `grep` + `read`）原文回查指引。

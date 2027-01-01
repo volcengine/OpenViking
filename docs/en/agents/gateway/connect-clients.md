@@ -233,6 +233,8 @@ When estimated usage reaches **0.9** of the context window (**Compact at**), the
 
 Resolution order: (1) upstream **Models → Context windows** (immediate) → (2) profile **Default context window** → (3) fallback `1,000,000` tokens. **Always configure real windows for models under 1M** so compaction fires before provider rejection.
 
+To read the gateway's compaction budget, call `GET /context/v1/models?include=context_window` (also available under `/gateway`). Each model and alias includes `context_window` in tokens and `context_window_source` (`upstream`, `profile_default`, or `fallback`). If enabled upstreams agree on the size but use different sources, the source is `mixed`. If sizes differ, the window is `null` and the source is `conflict`. Omit the query parameter for the original model list.
+
 ### How compaction works and finding what was cut {#how-compaction-works}
 
 The gateway sends one non-streaming summary call to the same upstream/model (hitting the prompt cache; `summary_timeout_seconds` default 600 s). Pre-cut messages are replaced (preserving Claude thinking signatures) while soul and user profile stay intact. With saving enabled, pre-cut history saves immediately and the summary appends `openviking_session_history` (or `grep` + `read`) lookup guidance.
