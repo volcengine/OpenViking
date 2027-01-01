@@ -686,6 +686,15 @@ html[lang="zh"] :is(.b-hero__title, .b-post__title, .b-card__title, .b-post__nav
 
    The topbar keeps the full width and the panel opens below it. An article's
    contents column makes way for the panel. */
+@media (min-width: 900px) {
+  /* The widget's own z-index tops everything. Hold its host element just below
+     the topbar (50), so topbar menus open over the panel. */
+  body > [data-vbw-theme] {
+    position: relative;
+    z-index: 49;
+  }
+}
+
 .b-shell__main,
 .b-footer {
   transition: padding-right 280ms cubic-bezier(0.22, 1, 0.36, 1), padding-bottom 220ms ease;
