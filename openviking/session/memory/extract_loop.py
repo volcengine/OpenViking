@@ -312,6 +312,7 @@ class ExtractLoop:
         tools_used: List[Dict[str, Any]] = []
         # Reset format retry counter for each run
         self._format_retry_count = 0
+        format_hint: dict[str, str] | None = None
         patch_repair_count = 0
         resolution_repair_count = 0
         directory_candidates: list[DirectoryOperation] | None = None
@@ -583,7 +584,6 @@ class ExtractLoop:
                 max_iterations += 1
                 retry_reason = "refusal_text" if failure_kind == "refusal_text" else "format_retry"
                 tracer.info(f"Extended max_iterations to {max_iterations} for {retry_reason}")
-                self._add_format_error_message(messages)
 
             # A failure is only terminal when no retry attempt remains after it.
             retry_remaining = iteration < max_iterations
@@ -629,6 +629,14 @@ class ExtractLoop:
                     f"(failure_kind={failure_kind})"
                 )
 
+            # Refresh consecutive failures in place without replacing intervening tool results.
+            if messages[-1] is format_hint:
+                messages.pop()
+            format_hint = {
+                "role": "user",
+                "content": self._output_protocol.render_format_retry(self._last_parse_error),
+            }
+            messages.append(format_hint)
             self._disable_tools_for_iteration = (
                 not self._output_protocol.keep_tools_enabled_after_parse_error(
                     self._last_parse_error
@@ -1923,15 +1931,6 @@ class ExtractLoop:
                         extra={"error_type": type(e).__name__},
                     )
         return refetch_uris
-
-    def _add_format_error_message(self, messages: List[Dict[str, Any]]) -> None:
-        """Add format error guidance message to prompt."""
-        messages.append(
-            {
-                "role": "user",
-                "content": self._output_protocol.render_format_retry(self._last_parse_error),
-            }
-        )
 
     def _build_final_operations_instruction(self) -> str:
         """Build schema-aware final-iteration instructions for the LLM."""
