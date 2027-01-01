@@ -174,8 +174,7 @@ export function createDshDriver({ config, logger, host, timeouts, probe }) {
   }
 
   function modelSetupError(error) {
-    const instance = config.instanceId ? ` --instance ${JSON.stringify(config.instanceId)}` : '';
-    error.message += `; check the instance DSH route and credentials with ovsa dsh model list${instance} or ovsa dsh model${instance}. No alternate provider was selected.`;
+    error.message += '; check the instance DSH route and credentials. No alternate provider was selected.';
     return error;
   }
 

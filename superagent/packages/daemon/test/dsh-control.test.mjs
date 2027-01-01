@@ -129,26 +129,6 @@ function handle(frame) {
       save(state);
       respond(frame.id, { ok: true });
       return;
-    case 'superagent/llm/models': {
-      const providers = Object.entries(state.providers || {}).map(([route, profile]) => {
-        const ref = profile && typeof profile.apiKeyEnv === 'string' ? profile.apiKeyEnv : null;
-        const present = ref ? Object.hasOwn(state.credentials, ref) : null;
-        const declared = Array.isArray(profile && profile.models) ? profile.models : [];
-        return {
-          provider: route,
-          name: (profile && profile.displayName) || route,
-          models: ref && !present ? [] : declared.map((model) => ({
-            id: model.id,
-            name: model.name || model.id,
-            inputModalities: Array.isArray(model.input) ? model.input : ['text'],
-          })),
-          error: null,
-          credential: ref ? { ref, present } : null,
-        };
-      });
-      respond(frame.id, { providers });
-      return;
-    }
     default:
       fail(frame.id, -32601, 'method not found: ' + frame.method);
   }
@@ -261,22 +241,10 @@ test('the client verifies the bridge, edits settings and credentials, and takes 
   assert.equal(after.descriptor.revision, 1);
   assert.deepEqual(after.descriptor.value.providers.deepseek, profile);
 
-  // A route naming an unresolved reference offers no model: that is the state
-  // the CLI reports as "credential missing".
-  const before = await client.listModels();
-  const beforeDeepSeek = before.providers.find((entry) => entry.provider === 'deepseek');
-  assert.deepEqual(beforeDeepSeek.models, []);
-  assert.deepEqual(beforeDeepSeek.credential, { ref: 'DEEPSEEK_API_KEY', present: false });
-
   await client.setCredential('DEEPSEEK_API_KEY', 'sk-test-value');
-  const withKey = await client.listModels();
-  const deepseek = withKey.providers.find((entry) => entry.provider === 'deepseek');
-  assert.deepEqual(deepseek.credential, { ref: 'DEEPSEEK_API_KEY', present: true });
-  assert.deepEqual(deepseek.models.map((model) => model.id), ['deepseek-chat']);
-
+  assert.deepEqual(fake.state().credentials, { DEEPSEEK_API_KEY: 'sk-test-value' });
   await client.unsetCredential('DEEPSEEK_API_KEY');
-  const withoutKey = await client.listModels();
-  assert.deepEqual(withoutKey.providers.find((entry) => entry.provider === 'deepseek').models, []);
+  assert.deepEqual(fake.state().credentials, {});
 
   const pid = fake.calls().find((call) => call.event === 'start').pid;
   await client.close();

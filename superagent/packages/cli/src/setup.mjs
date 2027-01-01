@@ -32,7 +32,7 @@ import { askOVSwitch, ovSwitchCost, saveOVSwitch } from './ov-switch.mjs';
 import { RUNTIME_LABELS, detectDsh, foundRuntimes, searchRuntimes, which } from './runtimes.mjs';
 import { belowMinimum, newerVersion } from './runtime-update.mjs';
 import {
-  collectDshModelDraft, dshSettingsDocument, validateDshModelDraft, writeDshModelDraft,
+  collectDshModelDraft, dshCredentialsDocument, dshSettingsDocument, validateDshModelDraft, writeDshModelDraft,
 } from './dsh-model-wizard.mjs';
 import { resolveRuntimeModelTarget } from '../../daemon/src/runtime-catalog.mjs';
 import { WORKER_RUNTIMES } from '../../daemon/src/worker-executor.mjs';
@@ -1827,21 +1827,11 @@ function manifestModel(state, current) {
   return runtime.model;
 }
 
-// What to run later when no route was added here. Adding is the menu's job now
-// (the flag form is gone), so the hint is the one command that opens it, plus
-// what to pick once it does. `draft` is only there for the caller that had a
-// draft in hand; the hint no longer prints field values, because the wizard
-// will ask for them.
-function dshModelHint({ env, state }) {
+// What to run later when no route was added here.
+function dshModelHint({ env }) {
   const cli = displayCommand(env);
-  const instance = state.id ? ` --instance ${state.id}` : '';
-  return t(
-    `补一个 model route：${cli} dsh model${instance}\n`
-    + `  在菜单里选「添加 model」，按提示填网关地址、protocol、model id 和 credential`
-    + `（和 ovsa setup 一样，写入前先用临时 DSH 验证）`,
-    `Add a model route: ${cli} dsh model${instance}\n`
-    + `  pick "Add a model" in the menu and answer the same questions ovsa setup asks`
-    + ` (gateway URL, protocol, model id, credential; checked against a temporary DSH first)`);
+  return t(`补一个 model route：在终端里运行 ${cli} setup，选 DeepSeek Harness`,
+    `Add a model route: run ${cli} setup in a terminal and choose DeepSeek Harness`);
 }
 
 // The routes an instance's own DSH home serves, or '' when there are none.
@@ -1863,8 +1853,7 @@ function instanceRouteNote(route) {
   return t(`model route ${route}（实例自己的 DSH 配置）`, `model route ${route} (from the instance’s own DSH configuration)`);
 }
 
-// Re-read one existing instance's DSH routes from its own home, the way
-// `ovsa dsh model list` starts a control process against it. Detection probed a
+// Re-read one existing instance's DSH routes from its own home. Detection probed a
 // throwaway home, so without this a configured instance would report "no route"
 // even though its turns work.
 async function refreshDshRoutes({ prompter, env, homeDir, detect, current, runtimes }) {
@@ -1925,7 +1914,7 @@ async function ensureDshModel(ctx, state) {
     if (route) state.runtime = { ...runtime, route, probedHome: state.dataDir };
   }
   if (route) return;
-  const hint = dshModelHint({ env: ctx.env, state });
+  const hint = dshModelHint({ env: ctx.env });
   if (!prompter.tty) {
     // An unattended run must not save a runtime that cannot serve a turn.
     prompter.info(hint);
@@ -1944,7 +1933,7 @@ async function ensureDshModel(ctx, state) {
     bin: runtime.bin || 'dsh',
     env: ctx.probeEnv,
     validate: ctx.dshTools.validate,
-    onDecline: () => prompter.info(dshModelHint({ env: ctx.env, state })),
+    onDecline: () => prompter.info(dshModelHint({ env: ctx.env })),
   });
   if (!draft) {
     throw new Error(t('DeepSeek Harness 没有可用模型，未保存任何改动。',
@@ -2536,16 +2525,16 @@ async function setupFlow({
         }),
         (result) => t(`model route 已写入 ${shortenHome(result.settings, homeDir)}`,
           `The model route is in ${shortenHome(result.settings, homeDir)}`));
-      for (const line of written.notes ?? []) prompter.info(line);
       if (!state.dshModel.keyValue) {
-        prompter.info(t(`credential ${written.keyRef} 还没有值：DSH 要能解析它，这个 route 才能服务 model。运行 ${cli} dsh model key set ${written.keyRef}`,
-          `The credential ${written.keyRef} has no value yet: DSH can serve this route only once it resolves it. Run ${cli} dsh model key set ${written.keyRef}`));
+        const credentials = shortenHome(dshCredentialsDocument(state.dataDir, { dshHomeMode: state.dshHomeMode, homeDir }), homeDir);
+        prompter.info(t(`credential ${written.keyRef} 还没有值：DSH 要能解析它，这个 route 才能服务 model。写进 ${credentials}`,
+          `The credential ${written.keyRef} has no value yet: DSH can serve this route only once it resolves it. Put it in ${credentials}`));
       }
     } catch (error) {
       // Never fall back to a manifest that names a route which was not written.
       prompter.warn(t(`model route 没能写进实例的 DSH 配置：${error.message}`,
         `Could not write the model route into the instance’s DSH configuration: ${error.message}`));
-      prompter.info(dshModelHint({ env, state }));
+      prompter.info(dshModelHint({ env }));
       throw new Error(t('DSH 配置没有写好，实例未保存。', 'The DSH configuration was not written; the instance was not saved.'));
     }
   }

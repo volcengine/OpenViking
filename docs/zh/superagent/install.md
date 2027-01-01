@@ -28,7 +28,7 @@ description: "安装 OpenViking SuperAgent，了解本机目录结构、Runtime 
 | **GitHub Copilot** | 安装 `copilot` CLI 并执行 `copilot login`，需登录 GitHub 账号 |
 | **Factory Droid** | 安装 `droid` 并登录，或配置环境变量 `FACTORY_API_KEY` |
 | **Qoder** | 安装 `qoderclicn`（国际版为 `qodercli`）并完成登录 |
-| **DeepSeek Harness** | 自行安装 `dsh` 0.2.x（需要 Node 24.9+），模型路由通过 `ovsa dsh model` 管理 |
+| **DeepSeek Harness** | 自行安装 `dsh` 0.2.x（需要 Node 24.9+），模型路由在 `ovsa setup` 里添加 |
 
 setup 和 `ovsa upgrade` 不会更新 Codex 和 Claude Code。不是最新版时效果会差一些，setup 会提示，请自己更新（`codex update`、`claude update`，或用安装它的包管理器）。
 
