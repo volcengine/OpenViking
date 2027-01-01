@@ -272,7 +272,7 @@ describe('conversation policy assemble', () => {
     const bot = assembleConversationPolicy({ connectors: ['lark'], larkMessageAccess: 'bot' });
     assert.doesNotMatch(bot, /as: "user"|owner's identity where|owner's visibility|\{\{[A-Z_]+\}\}/);
     assert.match(bot, /`messages\(action="search"\)` searches the chats the bot has joined\./);
-    assert.match(bot, /read only chats the bot has joined, as the bot: this instance never reads with the owner's identity/);
+    assert.match(bot, /read only chats the bot has joined, as the bot: this instance never reads messages with the owner's identity/);
   });
 
   it('adds the mail rules only when a mailbox is connected', () => {

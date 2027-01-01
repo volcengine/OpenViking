@@ -102,7 +102,7 @@ const READ_IDENTITY = {
   bot: {
     SEARCH_MESSAGES: 'searches the chats the bot has joined',
     OWNER_DATA: '',
-    LARK_READ_IDENTITY: '- `{{TOOL_LIST_CHAT_MESSAGES}}` and `{{TOOL_LIST_THREAD_MESSAGES}}` (by `omt_` or `om_` id) and `{{TOOL_SEARCH_MESSAGES}}` read only chats the bot has joined, as the bot: this instance never reads with the owner\'s identity. A chat the bot has not joined is out of reach; when asked about one, say so and suggest adding the bot to it.',
+    LARK_READ_IDENTITY: '- `{{TOOL_LIST_CHAT_MESSAGES}}` and `{{TOOL_LIST_THREAD_MESSAGES}}` (by `omt_` or `om_` id) and `{{TOOL_SEARCH_MESSAGES}}` read only chats the bot has joined, as the bot: this instance never reads messages with the owner\'s identity; what the owner authorized beyond messages, such as documents or the calendar, still works as them. A chat the bot has not joined is out of reach; when asked about one, say so and suggest adding the bot to it.',
   },
 };
 
