@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
+import { readsAsOwner } from '../../daemon/src/lark-access.mjs';
 import { bundledLarkCli } from '../../daemon/src/lark-cli-bin.mjs';
 import { restartCommand, stopCommand } from './control.mjs';
 import { connectTelegram } from './telegram.mjs';
@@ -122,7 +123,6 @@ export async function loginCommand([connector, requested, ...extra], {
   const inspected = await completeLarkApp({ agent, prompter, larkCli, register: connect.register });
   await reauthorizeOwner({ agent, prompter, larkCli, inspected });
   const has = await larkCli.userScopes({ profile: agent.profile }).catch(() => null);
-  const reads = (scopes) => Boolean(scopes?.includes('search:message'));
-  if (reads(has) !== reads(had) && !await restart({ agent, prompter, env, control })) return 1;
+  if (readsAsOwner(has) !== readsAsOwner(had) && !await restart({ agent, prompter, env, control })) return 1;
   return 0;
 }

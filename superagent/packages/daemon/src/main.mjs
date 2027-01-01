@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { getConfig, publicConfig } from './config.mjs';
-import { larkMessageAccess } from './lark-access.mjs';
+import { applyLarkMessageAccess } from './lark-access.mjs';
 import { createLogger } from './logger.mjs';
 import { PersonalAgentDaemon } from './daemon.mjs';
 
@@ -29,7 +29,7 @@ try {
   applyDeploymentAgentEnv(process.env, deployment);
   await refreshRuntimePath();
   config = getConfig();
-  config.larkMessageAccess = await larkMessageAccess(config);
+  await applyLarkMessageAccess(config);
   config.manifestPath = deployment.manifestPath;
 } catch (error) {
   process.stderr.write(`${JSON.stringify({

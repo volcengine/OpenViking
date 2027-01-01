@@ -4,19 +4,32 @@
 import { execFile } from './platform/index.mjs';
 import { sanitizeNonArkChildEnv } from './process-utils.mjs';
 
+const OWNER_SCOPES = ['search:message', 'im:message.p2p_msg:get_as_user', 'im:message.group_msg:get_as_user'];
+export const readsAsOwner = (scopes) => Boolean(scopes?.some((scope) => OWNER_SCOPES.includes(scope)));
+
 // Whose messages a Lark instance reads (config.larkMessageAccess), by what
 // Feishu/Lark itself has granted: `owner` when the owner's login in its profile
-// may search messages, else `bot`, also when the login cannot be read. Nothing of
-// it is kept in the manifest.
+// may search or read messages, else `bot`. A login whose token is gone (lark-cli
+// drops one it could not refresh) still names its owner, who only has to
+// authorize again; a bot-only profile names nobody. Nothing of it is kept in the
+// manifest. null when lark-cli gives no answer.
 export function larkMessageAccess(config, { exec = execFile } = {}) {
   if (!config.connectors.includes('lark')) return Promise.resolve('owner');
   return new Promise((resolve) => {
     exec(config.larkCliBin, [...(config.profile ? ['--profile', config.profile] : []), 'auth', 'status', '--json'], { timeout: 10_000, env: sanitizeNonArkChildEnv(process.env) }, (error, stdout) => {
       let identities = null;
       try { identities = JSON.parse(stdout).identities; } catch {}
-      if (error || !identities) return resolve('bot');
-      const scopes = String(identities.user?.scope ?? '').split(/\s+/);
-      return resolve(scopes.includes('search:message') ? 'owner' : 'bot');
+      if (error || !identities) return resolve(null);
+      const { scope, openId } = identities.user ?? {};
+      return resolve((scope ? readsAsOwner(scope.split(/\s+/)) : openId) ? 'owner' : 'bot');
     });
-  }).catch(() => 'bot');
+  }).catch(() => null);
+}
+
+// Sets it for the daemon: `bot` while lark-cli gives no answer, which is asked
+// for again until there is one, so that nobody has to restart the instance.
+export async function applyLarkMessageAccess(config, { read = larkMessageAccess, retryMs = 30_000 } = {}) {
+  const access = await read(config);
+  config.larkMessageAccess = access ?? 'bot';
+  if (!access) setTimeout(() => void applyLarkMessageAccess(config, { read, retryMs }), retryMs).unref();
 }
