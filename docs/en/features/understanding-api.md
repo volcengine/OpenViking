@@ -2,7 +2,7 @@
 description: Parse PDFs, Office docs, 3D STEP/STP, CAD DWG, audio/video into Markdown + JSON through the hosted Understanding API, billed by usage.
 ---
 
-# Multimodal Content Understanding
+# Multimodal Understanding
 
 OpenViking ships with lightweight parsers for Markdown, text, and code. For PDFs, Office documents, images, audio/video, and especially **3D models and CAD drawings**, the recommended path is the [Understanding API](https://openviking.ai/understanding-api) — a hosted multimodal parsing service that outputs Markdown + JSON artifacts directly into OpenViking's retrieval and Agent consumption pipeline.
 

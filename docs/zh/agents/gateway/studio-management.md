@@ -2,7 +2,7 @@
 description: 在 Studio 中管理 OpenViking 上下文 API：权限解锁、上游与路由故障转移、上下文配置、网关密钥、概览指标与请求日志。
 ---
 
-# 在 Studio 中管理 OpenViking 上下文 API
+# 在 Studio 中管理上下文 API
 
 用 OpenViking API Key 登录 Studio（本地 dev 免密钥）→ 侧边栏 **上下文 API**（独立网关访问自身 `/studio/`）。同一账号内，**上游**与**上下文配置**共享，**密钥**与**请求日志**归属各自用户（管理员/`root` 可看整账号）。
 

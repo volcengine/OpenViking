@@ -2,7 +2,7 @@
 description: ov CLI 客户端的全部命令、子命令与选项速查参考。
 ---
 
-# `ov` CLI 命令参考
+# ov 命令参考
 
 `ov` 是 OpenViking 的 Rust 命令行客户端（通过 Python 包安装时同时提供 `openviking` 别名，也可通过 `npm install -g @openviking/cli` 独立安装）。HTTP 接口与各语言 SDK 请见[API 概览](../api/overview.md)，`ovcli.conf` 多环境配置与环境变量请见[CLI 配置与多环境管理](./cli-config.md)。
 
@@ -274,5 +274,5 @@ ov search [query] [--search-type semantic|keywords] [--mode list|context] [--ses
 
 - [CLI 配置与多环境管理](./cli-config.md)
 - [`openviking-server` CLI 参考](./openviking-server.md)
-- [客户端配置（`ovcli.conf`）](../config/client.md)
+- [客户端配置（ovcli.conf）](../config/client.md)
 - [CLI 入门](../../getting-started/cli.md)

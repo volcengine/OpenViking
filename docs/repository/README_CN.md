@@ -358,7 +358,7 @@ openviking-server --with-bot
 ov chat   # 在另一个终端运行
 ```
 
-官方 Docker 镜像内置 VikingBot，默认随服务器和控制台 UI 一起启动。详情见 [VikingBot 指南](https://docs.openviking.ai/zh/agents/vikingbot)。
+官方 Docker 镜像内置 VikingBot，默认随服务器和控制台 UI 一起启动。详情见 [VikingBot 指南](https://docs.openviking.ai/zh/superagent/vikingbot)。
 
 ## 生产部署
 

@@ -53,7 +53,7 @@ Root/Admin Key 为可选管理凭据，日常浏览与检索按用户身份范�
 | 页面 | 功能 | 延伸阅读 |
 | --- | --- | --- |
 | **会话** | 浏览对话记录并查看会话提交带来的记忆更新 | [记忆与会话](../features/memory-and-sessions.md) |
-| **VikingBot** | 与内置 Agent 对话并调用资料工具（需启用 `--with-bot`） | [VikingBot](../agents/vikingbot.md) |
+| **VikingBot** | 与内置 Agent 对话并调用资料工具（需启用 `--with-bot`） | [VikingBot](../superagent/vikingbot.md) |
 | **技能** | 浏览与管理可供 Agent 复用的技能（Skill） | [技能管理](../features/skills.md) |
 | **编译** | 将资料整理为 Wiki 等产物（需配置 Compile Runtime） | [上下文编译](../features/context-compilation.md) |
 | **定时同步** | 管理周期性资源同步任务 | [资源与 Watch API](../reference/api/resources.md) |

@@ -351,7 +351,7 @@ openviking-server --with-bot
 ov chat   # 別のターミナルで実行
 ```
 
-公式 Docker イメージには VikingBot が同梱されており、サーバーとコンソール UI とともにデフォルトで起動します。詳細: [VikingBot guide](https://docs.openviking.ai/en/agents/vikingbot)。
+公式 Docker イメージには VikingBot が同梱されており、サーバーとコンソール UI とともにデフォルトで起動します。詳細: [VikingBot guide](https://docs.openviking.ai/en/superagent/vikingbot)。
 
 ## 本番環境へのデプロイ
 

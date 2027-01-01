@@ -2,7 +2,7 @@
 description: "Non-chat triggers in OpenViking SuperAgent: scheduled timers persisted in OpenViking, silent Feishu meeting note archival, and read-only email receive with owner-approved replies."
 ---
 
-# Timers, meeting notes and email
+# Timers, meetings and email
 
 Beyond live chat messages, SuperAgent handles scheduled timers, automatic Feishu meeting note collection, and email ingestion with owner-approved replies. All three store their records in OpenViking so any later conversation can look them up.
 

@@ -2,11 +2,11 @@
 description: Isolate resources, sessions, and memories across teams, users, and counterparts using OpenViking's Account, User, Role, and Peer scoping model.
 ---
 
-# Tenants, Users, and Peer Isolation
+# Tenants, Users, and Peers
 
 OpenViking enforces three isolation layers — **Account → User → Peer** — so multiple teams can share one deployment while individual users can separate resources and memories across distinct counterparts or sub-agents.
 
-For server authentication setup (API Key, OIDC, LDAP, Trusted), see [Authentication Setup](../operate/security/authentication.md). For shared directory permissions, see [Access Control and Knowledge Sharing](access-control.md). For underlying semantics, see [Multi-Tenant & Access Control](../concepts/multi-tenant-and-access.md).
+For server authentication setup (API Key, OIDC, LDAP, Trusted), see [Authentication Setup](../operate/security/authentication.md). For shared directory permissions, see [Access Control and Sharing](access-control.md). For underlying semantics, see [Multi-Tenancy and Access](../concepts/multi-tenant-and-access.md).
 
 ## Three-Layer Isolation and Roles
 
@@ -88,7 +88,7 @@ ov session commit peer-review-a
 ## Related Documentation
 
 - [Memory and Sessions](memory-and-sessions.md) — User and Peer memory extraction, recall, and audit logs
-- [Access Control and Knowledge Sharing](access-control.md) — Shared directory ACLs and group grants
+- [Access Control and Sharing](access-control.md) — Shared directory ACLs and group grants
 - [Authentication Setup](../operate/security/authentication.md) — Enabling API Key, OIDC, LDAP, and Trusted modes
-- [Multi-Tenant & Access Control](../concepts/multi-tenant-and-access.md) — Identity resolution, path rewriting, and ACL inheritance
+- [Multi-Tenancy and Access](../concepts/multi-tenant-and-access.md) — Identity resolution, path rewriting, and ACL inheritance
 - [Admin API](../reference/api/admin.md) — Account, user, group, and key-rotation endpoints

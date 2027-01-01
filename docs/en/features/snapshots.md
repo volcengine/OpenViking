@@ -2,7 +2,7 @@
 description: Save immutable file-tree snapshots, inspect history and diffs, restore earlier versions safely with forward commits, configure .ovgitignore rules, and set up S3 or SQL log indexes.
 ---
 
-# Snapshots and Version Management
+# Snapshots and Versions
 
 Snapshots capture immutable versions of a selected file tree. Multi-version management is enabled by default (`git.enabled: true`) and powered by [gitoxide](https://github.com/Byron/gitoxide) embedded in Rust RAGFS, maintaining one logical Git repository per `account_id` transparently — never run external `git` commands against it.
 

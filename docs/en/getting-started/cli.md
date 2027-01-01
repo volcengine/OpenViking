@@ -4,7 +4,7 @@ description: Install and configure the ov CLI, manage multiple service connectio
 
 # CLI Setup
 
-`ov` is OpenViking's command-line client. It communicates with OpenViking over HTTP and requires no local Python runtime or local model credentials — source processing uses the server's models. For the full command syntax and scripted multi-profile setup, see the [`ov` CLI Reference](../reference/cli/ov.md) and [CLI Configuration and Profiles](../reference/cli/cli-config.md).
+`ov` is OpenViking's command-line client. It communicates with OpenViking over HTTP and requires no local Python runtime or local model credentials — source processing uses the server's models. For the full command syntax and scripted multi-profile setup, see the [ov CLI Reference](../reference/cli/ov.md) and [CLI Config and Profiles](../reference/cli/cli-config.md).
 
 ## Install and Set Language
 
@@ -61,7 +61,7 @@ Search by meaning within a directory (if you have not imported the sample yet, s
 ov find "How should the first version of the Lighthouse project collect user feedback?" --uri viking://resources/lighthouse-demo
 ```
 
-To chat with server-side **VikingBot**, use `ov chat` (requires a server started with `--with-bot`; see [VikingBot](../agents/vikingbot.md)). For managed services without VikingBot, have your local coding agent run `ov find` and `ov read` directly.
+To chat with server-side **VikingBot**, use `ov chat` (requires a server started with `--with-bot`; see [VikingBot](../superagent/vikingbot.md)). For managed services without VikingBot, have your local coding agent run `ov find` and `ov read` directly.
 
 ## Switch Connections and Config Files
 
@@ -94,7 +94,7 @@ Two separate files store client vs. server settings (see [Client Configuration](
 | Check background task | `ov task status <task_id>` |
 | Inspect flags | `ov --help`, `ov <command> --help` |
 
-For the complete command list and scripted profile management, see [`ov` CLI Reference](../reference/cli/ov.md) and [CLI Configuration and Profiles](../reference/cli/cli-config.md).
+For the complete command list and scripted profile management, see [ov CLI Reference](../reference/cli/ov.md) and [CLI Config and Profiles](../reference/cli/cli-config.md).
 
 ## Let an Agent Configure `ov`
 
@@ -155,7 +155,7 @@ Uninstall removes the global `@openviking/cli` package; `~/.openviking/ovcli.con
 
 ## Next Steps
 
-- Look up all subcommands, flags, and scripted profiles: [`ov` CLI Reference](../reference/cli/ov.md) · [CLI Configuration and Profiles](../reference/cli/cli-config.md).
+- Look up all subcommands, flags, and scripted profiles: [ov CLI Reference](../reference/cli/ov.md) · [CLI Config and Profiles](../reference/cli/cli-config.md).
 - Browse context, run queries, and monitor tasks visually in [Web Studio](studio.md).
 - Connect your coding agent in one prompt: [Agent Onboarding](../agents/onboarding.md).
 - Import and organize your own project corpus: [Resources](../features/resources.md).

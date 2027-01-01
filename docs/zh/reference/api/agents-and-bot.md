@@ -2,7 +2,7 @@
 description: 上下文编译（Compile）、Agent Runtime 执行协议与 VikingBot 代理的 HTTP API 参考。
 ---
 
-# Agent Runtime 与 VikingBot API
+# Agent 与 VikingBot API
 
 本页提供上下文编译（`/api/v1/compile/*`）、已停用旧代理路由（`/bot/v1/compile*`）、外部 Agent Runtime 执行协议（`/runtime/v1/*`）以及 VikingBot 代理（`/bot/v1/*`）的 HTTP 接口契约。认证请求头和标准响应格式见 [HTTP API 与 SDK 约定](overview.md)。
 
@@ -1079,7 +1079,7 @@ curl -X POST http://localhost:1933/bot/v1/sessions/session-id/steer \
 ## 相关文档
 
 - [上下文编译指南](../../features/context-compilation.md)
-- [VikingBot 使用指南](../../agents/vikingbot.md)
+- [VikingBot 使用指南](../../superagent/vikingbot.md)
 - [系统状态、任务与可观测 API](system-and-ops.md)
 - [Skill API](skills.md)
 - [HTTP API 与 SDK 约定](overview.md)
