@@ -13,6 +13,67 @@ from openviking.session.memory.utils.streaming_batcher import (
 )
 
 
+class _NewestWaiterFirstLock:
+    """Test-only lock that lets the test force an adversarial waiter order."""
+
+    def __init__(self) -> None:
+        self._locked = False
+        self._waiters: list[asyncio.Future[None]] = []
+
+    def locked(self) -> bool:
+        return self._locked
+
+    @property
+    def waiter_count(self) -> int:
+        return sum(not waiter.done() for waiter in self._waiters)
+
+    async def acquire(self) -> bool:
+        if not self._locked and not self._waiters:
+            self._locked = True
+            return True
+        waiter = asyncio.get_running_loop().create_future()
+        self._waiters.append(waiter)
+        try:
+            await waiter
+        except asyncio.CancelledError:
+            self._waiters.remove(waiter)
+            if not self._locked:
+                self._wake_newest_waiter()
+            raise
+        self._waiters.remove(waiter)
+        self._locked = True
+        return True
+
+    def release(self) -> None:
+        if not self._locked:
+            raise RuntimeError("lock is not acquired")
+        self._locked = False
+        self._wake_newest_waiter()
+
+    def _wake_newest_waiter(self) -> None:
+        while self._waiters:
+            waiter = self._waiters[-1]
+            if not waiter.done():
+                waiter.set_result(None)
+                return
+            self._waiters.pop()
+
+    async def __aenter__(self) -> "_NewestWaiterFirstLock":
+        await self.acquire()
+        return self
+
+    async def __aexit__(self, _exc_type: object, _exc: object, _tb: object) -> None:
+        self.release()
+
+
+async def _wait_for_waiters(lock: _NewestWaiterFirstLock, expected: int) -> None:
+    for _ in range(100):
+        if lock.waiter_count == expected:
+            return
+        await asyncio.sleep(0)
+    raise AssertionError(f"expected {expected} waiters, got {lock.waiter_count}")
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("buffered", [False, True])
 @pytest.mark.parametrize("fail", [False, True])
@@ -291,3 +352,65 @@ async def test_close_drains_failing_timer_flush_without_unhandled_task():
         assert unhandled == []
     finally:
         loop.set_exception_handler(previous_handler)
+
+
+@pytest.mark.asyncio
+async def test_submit_rejected_without_hanging_when_close_wins_buffer_lock_race(monkeypatch):
+    process_calls = []
+
+    async def process_batch(items: list[str], reason: str) -> str:
+        process_calls.append((items, reason))
+        return ",".join(items)
+
+    batcher = StreamingBatcher(
+        name="race-test",
+        process_batch=process_batch,
+        config=StreamingBatcherConfig(
+            max_items_per_batch=10,
+            max_wait_seconds=60,
+            timer_check_interval_seconds=60,
+        ),
+    )
+    lock = _NewestWaiterFirstLock()
+    await lock.acquire()
+    monkeypatch.setattr(batcher, "_buffer_lock", lock)
+    submit = None
+    close = None
+    try:
+        submit = asyncio.create_task(batcher.submit("late"))
+        await _wait_for_waiters(lock, 1)
+
+        close = asyncio.create_task(batcher.close())
+        await _wait_for_waiters(lock, 2)
+        lock.release()
+
+        await asyncio.wait_for(close, timeout=1)
+        done, pending = await asyncio.wait({submit}, timeout=0.2)
+        if pending:
+            submit.cancel()
+            done, pending = await asyncio.wait({submit}, timeout=0.2)
+
+        assert not pending, "submit hung after close won the buffer-lock race"
+        with pytest.raises(RuntimeError, match="race-test is closed"):
+            await submit
+
+        assert batcher._buffer == []
+        assert batcher._timer_task is None
+        with pytest.raises(RuntimeError, match="race-test is closed"):
+            await batcher.submit("after-close")
+        assert batcher._buffer == []
+        assert batcher._timer_task is None
+        assert process_calls == []
+    finally:
+        if lock.locked():
+            lock.release()
+        if close is not None:
+            if not close.done():
+                close.cancel()
+            await asyncio.gather(close, return_exceptions=True)
+        if submit is not None:
+            if not submit.done():
+                submit.cancel()
+                if batcher._buffer:
+                    await batcher.flush("cleanup")
+            await asyncio.gather(submit, return_exceptions=True)

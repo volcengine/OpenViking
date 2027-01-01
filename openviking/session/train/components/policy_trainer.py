@@ -15,6 +15,7 @@ import threading
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any, Hashable
+from weakref import WeakKeyDictionary
 
 from openviking.session.memory.utils.streaming_batcher import (
     StreamingBatcher,
@@ -663,7 +664,9 @@ class _BufferedRolloutTrainingChunk:
     gradients: list[SemanticGradient]
 
 
-_streaming_policy_trainer_registry: dict[Hashable, StreamingPolicyTrainer] = {}
+_streaming_policy_trainer_registry: WeakKeyDictionary[
+    asyncio.AbstractEventLoop, dict[Hashable, StreamingPolicyTrainer]
+] = WeakKeyDictionary()
 _streaming_policy_trainer_registry_lock = threading.RLock()
 
 
@@ -678,10 +681,15 @@ async def get_streaming_policy_trainer(
     context: PipelineContext | Any = None,
     config: StreamingPolicyTrainerConfig | None = None,
 ) -> StreamingPolicyTrainer:
-    """Get or create the process-global streaming trainer for one policy key."""
+    """Get or create the event-loop-scoped streaming trainer for one policy key."""
 
+    loop = asyncio.get_running_loop()
     with _streaming_policy_trainer_registry_lock:
-        existing = _streaming_policy_trainer_registry.get(key)
+        loop_registry = _streaming_policy_trainer_registry.get(loop)
+        if loop_registry is None:
+            loop_registry = {}
+            _streaming_policy_trainer_registry[loop] = loop_registry
+        existing = loop_registry.get(key)
         if existing is not None:
             return existing
         trainer = StreamingPolicyTrainer(
@@ -693,7 +701,7 @@ async def get_streaming_policy_trainer(
             context=context,
             config=config or StreamingPolicyTrainerConfig(),
         )
-        _streaming_policy_trainer_registry[key] = trainer
+        loop_registry[key] = trainer
         return trainer
 
 

@@ -17,6 +17,7 @@ from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Any, Hashable
+from weakref import WeakKeyDictionary
 
 from openviking.config.generation import get_output_language_override
 from openviking.config.vlm import VLMResolver
@@ -2510,7 +2511,9 @@ def _first_uri(uris: list[str] | None) -> str | None:
     return uris[0] if uris else None
 
 
-_streaming_memory_updater_registry: dict[Hashable, StreamingMemoryUpdater] = {}
+_streaming_memory_updater_registry: WeakKeyDictionary[
+    asyncio.AbstractEventLoop, dict[Hashable, StreamingMemoryUpdater]
+] = WeakKeyDictionary()
 _streaming_memory_updater_registry_lock = threading.RLock()
 
 
@@ -2523,10 +2526,15 @@ async def get_streaming_memory_updater(
     vlm_resolver: VLMResolver | None = None,
     runtime_config_manager: Any = None,
 ) -> StreamingMemoryUpdater:
-    """Get or create the process-global streaming updater for one user key."""
+    """Get or create the event-loop-scoped streaming updater for one user key."""
 
+    loop = asyncio.get_running_loop()
     with _streaming_memory_updater_registry_lock:
-        existing = _streaming_memory_updater_registry.get(key)
+        loop_registry = _streaming_memory_updater_registry.get(loop)
+        if loop_registry is None:
+            loop_registry = {}
+            _streaming_memory_updater_registry[loop] = loop_registry
+        existing = loop_registry.get(key)
         if existing is not None:
             # Redo recovery can create the process-global updater before the
             # service compressor is available, using ``vikingdb=None``.  Do
@@ -2546,7 +2554,7 @@ async def get_streaming_memory_updater(
             vlm_resolver=vlm_resolver,
             runtime_config_manager=runtime_config_manager,
         )
-        _streaming_memory_updater_registry[key] = updater
+        loop_registry[key] = updater
         return updater
 
 
