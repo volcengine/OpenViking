@@ -66,6 +66,7 @@ Visible pages and data scopes depend on server configuration and your identity p
 
 | Symptom | Resolution |
 | --- | --- |
+| Unsupported authentication mode (OIDC or LDAP) | Web Studio supports `api_key`, `trusted`, and `dev`. For OIDC or LDAP, use the `ov` CLI and set `auth_mode` and the corresponding credentials in [`ovcli.conf`](../reference/config/client.md). |
 | Cannot connect or authentication fails | Confirm the server URL and verify that your API key matches the configured auth mode in [Authentication](../operate/security/authentication.md). |
 | Directory overview missing | Check processing status in **Task Center**; overview generation depends on processing mode (see [Context Model](../concepts/context-model.md)). |
 | Context API or VikingBot tab unavailable | Set `gateway.enabled: true` in `ov.conf` for Context API, or start `openviking-server --with-bot` for VikingBot. |
