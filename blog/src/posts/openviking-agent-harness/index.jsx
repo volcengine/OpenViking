@@ -61,12 +61,17 @@ function HarnessStyles() {
         box-sizing: border-box;
         min-width: 0;
       }
-      /* Let the comparison screenshot grow into the gutter on the right; never past the TOC column. */
-      @media (min-width: 841px) {
-        .ovah .b-figure--wide { width: min(100% + 240px, 100vw - 64px); }
+      /* Let the comparison screenshot outgrow the text: to both sides when the text is centered,
+         into the gutter on the right when the contents column is there, never past that column. */
+      @container page (min-width: 841px) {
+        .ovah .b-figure--wide {
+          --wide: min(100% + 240px, 100cqw - 48px);
+          width: var(--wide);
+          margin-left: calc((100% - var(--wide)) / 2);
+        }
       }
-      @media (min-width: 1100px) {
-        .ovah .b-figure--wide { width: min(100% + 240px, min(100vw, 1280px) - 340px); }
+      @container page (min-width: 1084px) {
+        .ovah .b-figure--wide { width: min(100% + 240px, min(100cqw, 1280px) - 340px); margin-left: 0; }
       }
       .ovah .b-figure--portrait {
         max-width: 50%;
