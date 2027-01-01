@@ -19,28 +19,16 @@ const ogImageUrl = `${siteRoot}og-openviking-docs-8efb541b.png`
 const gaMeasurementId = 'G-86SNDZ0EY9'
 const languageSource = fs.readFileSync(path.join(docsRoot, '.vitepress/theme/language-preference.js'), 'utf8').replace('export function', 'function')
 const entrySource = fs.readFileSync(path.join(docsRoot, '.vitepress/theme/language-entry.js'), 'utf8').replace('export function', 'function')
+const themeSource = fs.readFileSync(path.join(docsRoot, '.vitepress/theme/theme-preference.js'), 'utf8').replace('export function', 'function')
 const languageBootstrapScript = `${languageSource}\n${entrySource}\n;(() => {
   const target = docsLanguageEntry(location.href, ${JSON.stringify(base)}, createLanguagePreference())
   if (target) location.replace(target)
 })()`
-const preferenceBootstrapScript = `;(() => {
-  const prefix = 'openviking-preferences:'
-  const cookieKey = 'openviking-preferences'
-  const readCookiePreference = () => {
-    const cookie = document.cookie.split('; ').find((item) => item.startsWith(cookieKey + '='))
-    if (!cookie) return {}
-    return JSON.parse(decodeURIComponent(cookie.slice(cookieKey.length + 1)))
-  }
-  const readTransferPreference = () => {
-    if (!window.name.startsWith(prefix)) return {}
-    return JSON.parse(window.name.slice(prefix.length))
-  }
-  try {
-    const preference = { ...readCookiePreference(), ...readTransferPreference() }
-    if (preference.theme !== 'light' && preference.theme !== 'dark') return
-    localStorage.setItem('vitepress-theme-appearance', preference.theme)
-    document.documentElement.classList.toggle('dark', preference.theme === 'dark')
-  } catch {}
+// Runs before VitePress's own check-dark-mode script, which applies this record.
+// Without a saved choice it becomes 'auto', replacing themes stored by older releases.
+const themeBootstrapScript = `${themeSource}
+;(() => {
+  try { localStorage.setItem('vitepress-theme-appearance', createThemePreference().read()) } catch {}
 })()`
 
 const enNav = documentationNav('en')
@@ -276,7 +264,7 @@ export default defineConfig({
 function gtag(){dataLayer.push(arguments);}
 gtag('js', new Date());
 gtag('config', '${gaMeasurementId}', { linker: { domains: ['openviking.ai', 'docs.openviking.ai'] } });`],
-    ['script', {}, preferenceBootstrapScript],
+    ['script', {}, themeBootstrapScript],
     ['script', {}, languageBootstrapScript]
   ],
   transformPageData(pageData, { siteConfig }) {
