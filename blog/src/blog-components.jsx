@@ -482,6 +482,10 @@ export function getAllTags() {
 export function neighbors(slug) {
   const posts = getAllPosts();
   const i = posts.findIndex(p => p.id === slug);
-  if (i < 0) return { prev: null, next: null };
-  return { prev: posts[i + 1] || null, next: posts[i - 1] || null };
+  if (i < 0) return { prev: null, next: null, more: null };
+  const prev = posts[i + 1] || null;
+  const next = posts[i - 1] || null;
+  // The newest and oldest posts have one neighbor; `more` is the post after it.
+  const more = prev && next ? null : posts[prev ? i + 2 : i - 2] || null;
+  return { prev, next, more };
 }
