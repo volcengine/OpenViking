@@ -1225,7 +1225,7 @@ export default {
   "扫不出来的话，在{0}里打开：": "If the code does not scan, open this link in {0}:",
   "打开链接": "Open link",
   "复制链接": "Copy link",
-  "开始": "Start",
+  "修改或删除实例": "Edit or delete an instance",
   "新建、修改或删除实例": "Create, edit or delete an instance",
   "取消向导": "Cancel wizard",
   "和管理台的连接断了，正在重试。": "Lost connection to the console. Retrying.",

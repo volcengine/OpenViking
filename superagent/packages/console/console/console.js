@@ -4356,7 +4356,9 @@ async function reloadInstances(preferredId = null) {
   }
   renderPicker();
 }
-const setupPage = createSetupPage({ h, client, show, pageHead, errorText, onInstancesChanged: reloadInstances });
+const setupPage = createSetupPage({
+  h, client, show, pageHead, errorText, hasInstances: () => state.instances.length > 0, onInstancesChanged: reloadInstances,
+});
 const channelAddPage = createChannelAddPage({
   h, api, show, pageHead, errorText, instanceName, createSelect, channelLogo, onInstancesChanged: reloadInstances,
 });

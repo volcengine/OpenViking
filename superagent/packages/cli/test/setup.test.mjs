@@ -1340,6 +1340,19 @@ test('QQ verification cannot go back after Slack has already bound in the same s
   assert.equal(agent.channel, 'slack');
 });
 
+test('without `create`, setup changes and removes instances but offers no new one', async (t) => {
+  const h = terminalHarness(t);
+  h.options.create = false;
+  assert.equal(await setupCommand(h.options), 0, 'with no instance there is nothing to ask');
+  const before = existing(h, {});
+  const driving = h.drive([
+    ['要做什么', DOWN, '\r'], ['删除哪个实例', LEFT], ['要做什么', '\x03'],
+  ]);
+  await assert.rejects(setupCommand(h.options), { name: 'PromptAborted' });
+  await driving;
+  assert.deepEqual(h.manifest().agents, [before]);
+});
+
 test('back from removal confirmation returns to the setup menu without changing anything', async (t) => {
   const h = terminalHarness(t);
   const before = existing(h, {});

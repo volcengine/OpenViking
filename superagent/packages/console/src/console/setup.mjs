@@ -26,7 +26,8 @@ async function runCliSetup({ env, language }) {
     start: (target, options) => (target === 'console' ? 0 : setupControl.start(target, options)),
     remove: (targets, options) => removeManagedApps(targets.filter((target) => target !== 'console'), options),
   };
-  const done = setupCommand({ prompter, env, connect, control, lang: language, persistLanguage: false }).then(
+  // New instances are made on the console's own form (#/instances/new).
+  const done = setupCommand({ prompter, env, connect, control, create: false, lang: language, persistLanguage: false }).then(
     (code) => ({ state: code === 0 ? 'done' : 'stopped' }),
     (error) => (error instanceof PromptAborted ? { state: 'cancelled' } : { state: 'failed', error: String(error?.message ?? error) }),
   );

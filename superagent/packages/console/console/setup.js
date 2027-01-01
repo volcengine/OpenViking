@@ -3,7 +3,8 @@ import { localized, language, t } from './i18n.js';
 
 // The setup page: `ovsa setup` as the server runs it (src/console/setup.mjs),
 // shown and answered here. The server owns the flow; this page draws what it
-// says, the open question as a form, and a code to scan as an image.
+// says, the open question as a form, and a code to scan as an image. It changes
+// and removes instances; a new one is made on its own form (#/instances/new).
 
 const POLL_MS = 1000;
 const ENTRY_ICON = { info: '·', warn: '!', success: '✓', fail: '✕' };
@@ -15,7 +16,7 @@ const ENDED = localized(() => ({
 }));
 const SVG = 'http://www.w3.org/2000/svg';
 
-export function createSetupPage({ h, client, show, pageHead, errorText, onInstancesChanged }) {
+export function createSetupPage({ h, client, show, pageHead, errorText, hasInstances, onInstancesChanged }) {
   let session = null;
   let timer = null;
   let alive = false;
@@ -242,12 +243,16 @@ export function createSetupPage({ h, client, show, pageHead, errorText, onInstan
 
   function intro(note = null) {
     formFor = null;
-    const begin = h('button', { class: 'btn primary', onclick: () => { begin.disabled = true; send(() => client.setup.start(language)); } }, t("开始"));
+    const any = hasInstances();
+    const create = h('a', { class: any ? 'btn' : 'btn primary', href: '#/instances/new' }, t("+ 新建实例"));
+    const begin = any
+      ? h('button', { class: 'btn primary', onclick: () => { begin.disabled = true; send(() => client.setup.start(language)); } }, t("修改或删除实例"))
+      : null;
     show(head(null), note,
       h('section', { class: 'panel setup-intro' },
         h('div', { class: 'setup-intro-head' }, setupIcon(), h('h2', {}, t("新建、修改或删除实例"))),
-        h('p', { class: 'muted' }, t("一次只能运行一个向导，可随时取消。")),
-        h('div', { class: 'setup-actions' }, begin)));
+        any ? h('p', { class: 'muted' }, t("一次只能运行一个向导，可随时取消。")) : null,
+        h('div', { class: 'setup-actions' }, begin, create)));
   }
 
   function draw({ relabel = false } = {}) {

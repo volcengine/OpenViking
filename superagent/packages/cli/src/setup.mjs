@@ -227,14 +227,14 @@ const larkNeedsHint = ({ message }) => (message ? t('飞书收不到消息，进
 // Which instance to change, or a new one. An instance that Feishu/Lark sends no
 // messages, or that needs its owner to authorize it again, says so, apart from
 // its IMs; its 飞书应用 setting puts that right. `lacking` (a promise, checkLarkApps) asks Feishu/Lark,
-// so the menu does not wait for it.
-async function chooseTarget(prompter, manifest, lacking) {
+// so the menu does not wait for it. `create`: whether a new one is offered.
+async function chooseTarget(prompter, manifest, lacking, create) {
   const agents = manifest?.agents ?? [];
   if (agents.length === 0) return null;
   const choices = (found = []) => {
     const needsOf = (agent) => found.find((needs) => needs.agent.id === agent.id);
     return [
-      { label: t('新建一个实例', 'Add an instance'), value: null },
+      ...(create ? [{ label: t('新建一个实例', 'Add an instance'), value: null }] : []),
       ...agents.map((agent) => ({
         label: t(`修改 ${instanceName(agent)}`, `Change ${instanceName(agent)}`),
         hint: `${tags(imNames(connectorsOf(agent), agent.emailAccounts?.length))}${needsOf(agent) ? `  ${SYMBOLS.warn} ${larkNeedsHint(needsOf(agent))}` : ''}`,
@@ -2047,6 +2047,8 @@ async function setupFlow({
   pendingOV = new Set(),
   registrations,
   agree = askConsent,
+  // False where new instances are made elsewhere: the console has a form for them.
+  create = true,
 }) {
   const out = (text) => prompter.write(text);
   const cli = displayCommand(env);
@@ -2054,6 +2056,10 @@ async function setupFlow({
   // daemon runs, so the probe has to see it too.
   const { path: configPath, value: manifest } = readManifest(env);
   const others = manifest?.agents?.length > 0;
+  if (!create && !others) {
+    prompter.info(t('还没有实例', 'There is no instance yet'));
+    return 0;
+  }
   const probeEnv = detectionEnv(env, manifest);
   // What takes a while starts here and is waited for where its answer is
   // needed, by which time it is mostly there: the agents on this machine, and
@@ -2068,7 +2074,7 @@ async function setupFlow({
   }
   // ← and → move between the questions, until something outside is confirmed.
   prompter.navigable = prompter.tty;
-  const current = await chooseTarget(prompter, manifest, memo.lacking);
+  const current = await chooseTarget(prompter, manifest, memo.lacking, create);
   if (current === 'remove') {
     try {
       return await removeInstance({ prompter, manifest, configPath, env, control });
