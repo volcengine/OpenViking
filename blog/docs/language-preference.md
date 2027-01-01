@@ -10,6 +10,12 @@ Each repository contains the same self-contained `language-preference.js` and `l
 
 Publish the compatible widget before releasing host integrations. Hosts mount it with their current locale, then call `VikingBotWidget.setLocale('en' | 'zh')` to update UI copy in place. Older widget bundles remain mounted when this method is absent. Language changes preserve drafts, panel state, history and connections; they do not change the model's reply policy. Widget assets at `/studio/embed-widget/vikingbot-widget.js` must be routed to the widget's static build even while the Studio page is closed. Verify a JavaScript MIME type and bundle response, not a homepage HTML fallback, before production widget acceptance. These changes do not reopen Studio.
 
+## Theme / 主题
+
+Blog and Docs follow the browser's light or dark theme, including while a page is open. Only a click on the theme toggle is saved, in `openviking-theme-preference` (`auto`, `light` or `dark`; cookie first, then localStorage), and shared between the two sites. Toggling back to the browser's theme saves `auto`. `openviking-preferences.theme` is written on a click for the website but never read, because older releases also stored themes nobody chose. Keep `theme-preference.js` and its contract tests identical in both branches.
+
+Blog 与 Docs 默认跟随浏览器深浅色，页面打开期间也会跟随。只有点击切换按钮才保存选择；切回与浏览器一致的主题即恢复跟随。
+
 ## 中文说明
 
 界面默认只读取浏览器的首选语言；中文标签使用中文。官网还支持繁体中文、日语、韩语和西班牙语，其他站点遇到未支持语言时显示英语。自动判断不使用 IP、所在地区、顶级域名或浏览器第二语言。

@@ -29,6 +29,7 @@
   <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg" />
   <script>
     /* __LANGUAGE_BOOTSTRAP__ */
+    /* __THEME_BOOTSTRAP__ */
     (() => {
       const root = document.documentElement;
       const lang = createLanguagePreference().resolve(undefined, true);
@@ -40,24 +41,9 @@
     })();
     (() => {
       const root = document.documentElement;
-      const cookieKey = 'openviking-preferences';
-      const readCookiePreference = () => {
-        const cookie = document.cookie.split('; ').find((item) => item.startsWith(cookieKey + '='));
-        if (!cookie) return {};
-        return JSON.parse(decodeURIComponent(cookie.slice(cookieKey.length + 1)));
-      };
-      try {
-        const preference = readCookiePreference();
-        const theme = preference.theme === 'dark'
-          ? 'washi'
-          : preference.theme === 'light'
-            ? 'kami'
-            : localStorage.getItem('blog.theme');
-        if (theme === 'kami' || theme === 'washi') {
-          root.setAttribute('data-theme', theme);
-          root.style.colorScheme = theme === 'washi' ? 'dark' : 'light';
-        }
-      } catch {}
+      const theme = createThemePreference().resolve();
+      root.setAttribute('data-theme', theme === 'dark' ? 'washi' : 'kami');
+      root.style.colorScheme = theme;
       requestAnimationFrame(() => {
         requestAnimationFrame(() => root.classList.remove('blog-preference-booting'));
       });

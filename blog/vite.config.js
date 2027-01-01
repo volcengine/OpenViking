@@ -6,10 +6,12 @@ import { ViteImageOptimizer } from 'vite-plugin-image-optimizer';
 export default defineConfig({
   plugins: [
     {
-      name: 'language-bootstrap',
+      name: 'preference-bootstrap',
       transformIndexHtml(html) {
-        const source = readFileSync(new URL('./src/language-preference.js', import.meta.url), 'utf8');
-        return html.replace('/* __LANGUAGE_BOOTSTRAP__ */', source.replace('export function', 'function'));
+        const source = (file) => readFileSync(new URL(file, import.meta.url), 'utf8').replace('export function', 'function');
+        return html
+          .replace('/* __LANGUAGE_BOOTSTRAP__ */', () => source('./src/language-preference.js'))
+          .replace('/* __THEME_BOOTSTRAP__ */', () => source('./src/theme-preference.js'));
       },
     },
     react(),
