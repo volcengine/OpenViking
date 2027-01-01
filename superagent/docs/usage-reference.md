@@ -527,6 +527,15 @@ Setup deletion defaults to cancellation. It removes the instance configuration a
 
 Maintainers must publish code before `ovsa upgrade <instance-id>`. The console can finish a self-upgrade after its caller exits, but the current CLI/model connection may be lost. Verify through `/status` or local health afterward.
 
+### Sealed secrets
+
+With `agents[].sealSecrets` set to `true` (default `false`, config file only), people can send a key in chat as it is. Before a message is stored, OpenViking replaces the secrets in it with `{{ov_privacy:…}}` references and keeps new ones in the instance user's own Privacy, under `viking://~/privacy/auto/`. The model, the conversation synced to OpenViking, the local message ledger and the results of Core tools hold the reference. The rules are those of the OpenViking plugins ([Seal secrets](../../docs/en/agents/claude-code.md#seal-secrets)), from the same module.
+
+- **Using a secret.** With Claude Code, Codex, TraeX and Pi the runtime's own tools get the value in place of a reference, and the model reads their results with references. On other runtimes the model can pass a reference to `ov privacy run`. Core tools keep references in their arguments, so a message or a task brief never carries a value.
+- **What is recognized.** Values already in Privacy (`credential` and `auto`), and new ones in a token format the server's detector knows. A plain password is not recognized until it is saved in Privacy.
+- **When OpenViking cannot seal.** The message reaches the agent without its text, tool results are withheld, and a call with references does not run. Slash commands still work. The daemon does not start when the server has no seal route (OpenViking 0.5.7 or newer is needed).
+- **Limits.** The chat app keeps the original message, and images and files are not scanned. Claude Code does not let a hook rewrite the output of a tool call that failed, so a secret printed by a failing command is not replaced. Codex's own event stream, and so the local activity record, shows the command it ran with the value.
+
 ## Timers and console
 
 Timers complete through `timer(action="finish")` with `occurrence_id` and optional `result_delivery: { tool, input }`, reusing `send_message`, `reply_message`, or `notify_owner`. Core marks completion only after confirmed sending. If no message is needed, omit `result_delivery` and provide `reason`. Ordinary messages can ask the owner or report progress without completing the occurrence. Failed/uncertain/dry-run sends do not complete it. Completion ends this occurrence's checks, not future timer triggers, and the activity ledger retains results/reasons.

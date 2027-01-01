@@ -8,6 +8,7 @@ import { BOT_SENDERS, ContextPadding, formatInboundLine, groupExternal, resolveR
 import { opaqueRef, safeError } from './logger.mjs';
 import { parseProtocolLine } from './connectors/protocol.mjs';
 import { isGated } from './listen.mjs';
+import { sealedLineNote } from './secret-sealing.mjs';
 
 // What to fetch for a line. The owner's standing instructions apply even
 // when deciding whether to speak. The sender's apply to what a person wrote.
@@ -83,6 +84,7 @@ export class Harness {
     taskHint = null,
     listen = null,
     canListMessages = () => false,
+    sealer = null,
   }) {
     this.config = config;
     this.store = store;
@@ -110,6 +112,9 @@ export class Harness {
     // Whether the event's Connector can read the chat history the context
     // block points at.
     this.canListMessages = canListMessages;
+    // agents[].sealSecrets (secret-sealing.mjs); null when off.
+    this.sealer = sealer;
+    this.sealBarrier = Promise.resolve();
     this.ingressBarrier = Promise.resolve();
     this.pendingIngress = 0;
     this.groupBurst = new GroupBurstRouter({
@@ -147,7 +152,36 @@ export class Harness {
       });
       return;
     }
+    return this.sealer ? this.sealThenAccept(parsed) : this.accept(parsed);
+  }
 
+  // Seals events side by side and accepts them in the order they arrived.
+  // Nothing of an event is stored before it is sealed. A slash command goes as
+  // it is: its text is neither stored nor shown to the model, and /status must
+  // answer while OpenViking is down.
+  sealThenAccept(parsed) {
+    const sealing = this.isSlashCommand(parsed) ? parsed : this.sealer.sealEvent(parsed);
+    this.pendingIngress += 1;
+    this.sealBarrier = this.sealBarrier.then(async () => this.accept(await sealing)).catch((error) => {
+      this.logger.error('sealed_event_accept_failed', { error: safeError(error) });
+    }).finally(() => { this.pendingIngress -= 1; });
+    return this.sealBarrier;
+  }
+
+  isSlashCommand(parsed) {
+    try {
+      const event = normalizeEvent(parsed);
+      const text = commandCandidate(event, { mention: this.mentionTarget(event) });
+      return text !== null && parseCommand(text) !== null;
+    } catch { return false; }
+  }
+
+  // Resolves once every event received so far is stored.
+  sealed() {
+    return this.sealBarrier;
+  }
+
+  accept(parsed) {
     let event;
     try {
       event = this.prepareEvent(normalizeEvent(parsed));
@@ -361,7 +395,7 @@ export class Harness {
       isOwner: (message) => this.isOwner(message), canList: this.canListMessages(event), config: this.config,
     }) : '';
     this.route(eventDeliveryItem(event, inbound.seq, {
-      text: [line, hint, block].filter(Boolean).join('\n'),
+      text: [line, this.sealer ? sealedLineNote(event.content) : '', hint, block].filter(Boolean).join('\n'),
       ...memory,
     }),
       inputMeta(event, { owner, mention }));

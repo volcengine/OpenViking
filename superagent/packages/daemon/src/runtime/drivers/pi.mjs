@@ -313,6 +313,7 @@ export function createPiDriver({ config, logger, host, timeouts, probe, isolatio
         ...agentToolServer(config, authorityToken),
         timeout: Math.ceil(toolCallTimeoutMs(config.sendTimeoutMs) / 1_000),
       });
+      if (config.sealSecrets) env.PERSONAL_AGENT_SEAL_SECRETS = '1';
       if (config.scheduler === 'workers') {
         // The router of the workers scheduler must not be held by its own
         // shell: the extension caps its commands and refuses sleep.

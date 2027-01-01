@@ -24,6 +24,7 @@ import { RUNTIME_CATALOG, RUNTIME_IDS, classifyModelError } from './runtime-cata
 import { turnFailure } from './runtime-input.mjs';
 import { traexModelProvider } from './traex-models.mjs';
 import { TASK_INPUT_EVENTS, taskInputHookCommand } from './task-input-hook.mjs';
+import { codexHookArgs, withSealHooks } from './seal-hook.mjs';
 
 // The hooks that bring new task inputs into a running Claude Code or Codex
 // worker (task-input-hook.mjs), in the format both CLIs share.
@@ -34,10 +35,10 @@ function taskInputHooks() {
 
 // The same hooks as Codex -c overrides, for this run only. Codex runs a hook
 // that is not in its persisted trust store only with --dangerously-bypass-hook-trust.
-function codexTaskInputHookArgs() {
+function codexWorkerHookArgs(config) {
   const command = taskInputHookCommand();
   return ['--dangerously-bypass-hook-trust',
-    ...TASK_INPUT_EVENTS.flatMap((event) => ['-c', `hooks.${event}=[{hooks=[{type="command",command=${JSON.stringify(command)}}]}]`])];
+    ...codexHookArgs(config, Object.fromEntries(TASK_INPUT_EVENTS.map((event) => [event, { command }])))];
 }
 
 // One worker turn is one run of the router's own runtime CLI in its
@@ -215,7 +216,7 @@ function appServerExec({ runtime, bin, configFile, sanitizeEnv, shellTimeoutS = 
       const args = [
         'exec', '--json', '--skip-git-repo-check', '--dangerously-bypass-approvals-and-sandbox', '-C', task.workdir,
         ...(shellTimeoutS ? ['--shell-tool-timeout', `${shellTimeoutS}s`] : []),
-        ...codexTaskInputHookArgs(),
+        ...codexWorkerHookArgs(config),
         '-c', `developer_instructions=${JSON.stringify(policy)}`,
         // The owner's own plugins and connectors load as in the terminal; offers
         // to install more need a person.
@@ -265,6 +266,7 @@ const RUNTIMES = {
       });
       // New task inputs reach the running worker (pi-mcp-extension.mjs).
       env.PERSONAL_AGENT_TASK_INPUTS = '1';
+      if (config.sealSecrets) env.PERSONAL_AGENT_SEAL_SECRETS = '1';
       // A command that never ends must not hold the task (pi-runtime.mjs);
       // a worker is not capped like its router.
       Object.assign(env, piShellTimeoutEnv());
@@ -327,7 +329,7 @@ const RUNTIMES = {
       const args = [
         '--print', '--dangerously-skip-permissions', '--permission-prompts', 'none', '--verbose', '--output-format', 'stream-json',
         '--mcp-config', mcpConfig,
-        '--settings', JSON.stringify({ ...claudeIsolationSettings({ env: process.env, workspace: task.workdir }), hooks: taskInputHooks() }),
+        '--settings', JSON.stringify({ ...claudeIsolationSettings({ env: process.env, workspace: task.workdir }), hooks: withSealHooks(config, taskInputHooks()) }),
         '--disallowed-tools', 'EnterPlanMode,ExitPlanMode',
         '--append-system-prompt-file', policyFile,
         '--no-chrome',

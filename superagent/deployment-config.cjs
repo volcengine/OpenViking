@@ -138,6 +138,7 @@ const AGENT_FIELDS = Object.freeze([
   'ovConfig',
   'ovAutoRecall',
   'ovSkillRecall',
+  'sealSecrets',
   'soulUri',
   'groupAddressedOnly',
   'scheduler',
@@ -521,6 +522,9 @@ function parseAgent(value, index, ignored) {
   if (value.ovSkillRecall !== undefined && typeof value.ovSkillRecall !== 'boolean') {
     throw new Error(`${label}.ovSkillRecall must be a boolean`);
   }
+  if (value.sealSecrets !== undefined && typeof value.sealSecrets !== 'boolean') {
+    throw new Error(`${label}.sealSecrets must be a boolean`);
+  }
   if (value.soulUri != null && (typeof value.soulUri !== 'string'
     || !(SOUL_URI.test(value.soulUri) || path.isAbsolute(value.soulUri)))) {
     throw new Error(`${label}.soulUri must be a viking:// address or an absolute file path`);
@@ -588,6 +592,7 @@ function parseAgent(value, index, ignored) {
     ovConfig: manifestAbsolutePath(value.ovConfig, `${label}.ovConfig`),
     ovAutoRecall: value.ovAutoRecall ?? false,
     ovSkillRecall: value.ovSkillRecall ?? false,
+    sealSecrets: value.sealSecrets ?? false,
     soulUri: value.soulUri ?? null,
     scheduler: value.scheduler ?? 'workers',
     // Whether the router may ask a task's own worker runtime, model and
@@ -872,6 +877,7 @@ function openVikingAgentEnv(agent) {
     OPENVIKING_PENDING_DIR: path.join(state, 'pending'),
     OPENVIKING_RECALL_LEDGER_DIR: path.join(state, 'recall-ledger'),
     OV_SUPERAGENT_OV_SKILL_RECALL: agent.ovSkillRecall ? 'true' : 'false',
+    OV_SUPERAGENT_SEAL_SECRETS: agent.sealSecrets ? 'true' : 'false',
   };
 }
 

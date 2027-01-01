@@ -11,8 +11,8 @@ const BATCH_SIZE = 50;
 // Lark message lookups expose the latest text for known IDs. Watch private
 // messages and group messages addressed to, answered by, or assigned by Vika.
 export class LarkMessageEdits {
-  constructor({ store, tasks = null, connectors, router, botId = () => null, logger, maxEventBytes, now = Date.now }) {
-    Object.assign(this, { store, tasks, connectors, router, botId, logger, maxEventBytes, now });
+  constructor({ store, tasks = null, connectors, router, botId = () => null, logger, maxEventBytes, now = Date.now, sealer = null }) {
+    Object.assign(this, { store, tasks, connectors, router, botId, logger, maxEventBytes, now, sealer });
     this.cursor = '';
     // The task tables only exist on instances that have run the workers scheduler.
     const taskJoin = tasks ? `
@@ -105,7 +105,7 @@ export class LarkMessageEdits {
       const edited = this.recentInputs(since, messageIds).filter((row) => versions.has(row.message_id))
         .sort((left, right) => versions.get(left.message_id).updatedAt - versions.get(right.message_id).updatedAt);
       for (const { task_id, seq, message_id } of edited) {
-        this.routeEdit(task_id, this.store.inboundBySeq(seq), versions.get(message_id));
+        await this.routeEdit(task_id, this.store.inboundBySeq(seq), versions.get(message_id));
       }
     } catch (error) {
       // A permission or network failure does not stall the worker or ingress.
@@ -115,10 +115,10 @@ export class LarkMessageEdits {
     }
   }
 
-  routeEdit(taskId, original, { chatId, updatedAt, text, mentions = original.mentions }) {
+  async routeEdit(taskId, original, { chatId, updatedAt, text, mentions = original.mentions }) {
     if (chatId !== original.chatId || updatedAt <= Math.max(original.createTimeMs, original.data.message_updated_at ?? 0)
       || text === original.content) return;
-    const event = normalizeEvent({
+    const edited = {
       ...original.envelope,
       id: `message_edit:${original.messageId}:${updatedAt}`,
       kind: taskId ? 'message.task_edited' : 'message.edited',
@@ -126,7 +126,11 @@ export class LarkMessageEdits {
       content: { text },
       message: { ...original.message, mentions },
       data: { supported: true, message_updated_at: updatedAt },
-    });
+    };
+    // The stored line is sealed: seal this version before comparing the two. A
+    // failure ends this check; a later one looks again.
+    const event = normalizeEvent(this.sealer ? await this.sealer.seal(edited) : edited);
+    if (this.stopped || event.content === original.content) return;
     if (Buffer.byteLength(JSON.stringify(event.envelope)) > this.maxEventBytes) return;
     if (!taskId) {
       this.router(event.envelope);

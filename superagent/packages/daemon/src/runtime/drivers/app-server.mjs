@@ -5,7 +5,8 @@ import { agentToolEnv, agentToolServer, toolCallTimeoutMs } from '../../actions/
 import { parseAppServerModels, turnErrorFailure, turnErrorText } from '../../codex-runtime.mjs';
 import { safeError as safe } from '../../logger.mjs';
 import { codexIsolationArgs } from '../../ov-isolation.mjs';
-import { routerToolHookArgs } from '../../router-tool-hook.mjs';
+import { routerToolHookCommand } from '../../router-tool-hook.mjs';
+import { codexHookArgs } from '../../seal-hook.mjs';
 import { JsonRpcPeer } from '../jsonrpc-peer.mjs';
 
 /**
@@ -160,11 +161,11 @@ export function createAppServerDriver(dialect, { config, logger, host, timeouts 
       cwd: config.workspace,
       approvalPolicy: 'never',
       sandbox: 'danger-full-access',
-      ...(effort || workers ? { config: {
+      ...(effort || workers || config.sealSecrets ? { config: {
         ...(effort ? { model_reasoning_effort: effort } : {}),
         // Headless sessions cannot approve the daemon-installed hook interactively.
         // App-server reads this override on both thread/start and thread/resume.
-        ...(workers ? { bypass_hook_trust: true } : {}),
+        ...(workers || config.sealSecrets ? { bypass_hook_trust: true } : {}),
       } } : {}),
       ...(model ? { model } : {}),
       ...providerParam(attached, model),
@@ -352,7 +353,7 @@ export function createAppServerDriver(dialect, { config, logger, host, timeouts 
         args: [
           'app-server', '--listen', 'stdio://',
           ...dialect.configArgs,
-          ...(config.scheduler === 'workers' ? routerToolHookArgs() : []),
+          ...codexHookArgs(config, config.scheduler === 'workers' ? { PreToolUse: { command: routerToolHookCommand(), timeout: 10 } } : {}),
           // The CLI's own OpenViking plugin stays off (ov-isolation.mjs).
           ...codexIsolationArgs(dialect.configFile(process.env)),
           '-c', `mcp_servers.personal_agent.command=${tomlString(tools.command)}`,

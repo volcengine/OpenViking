@@ -12,6 +12,7 @@ import { BoundedLineReader, lineTypeFromPrefix, stringFieldFromPrefix } from '..
 import { safeError as safe } from '../../logger.mjs';
 import { claudeIsolationSettings, isOpenViking } from '../../ov-isolation.mjs';
 import { routerToolHooks } from '../../router-tool-hook.mjs';
+import { withSealHooks } from '../../seal-hook.mjs';
 import { turnFailure } from '../../runtime-input.mjs';
 
 const MAX_LINE_BYTES = 5_000_000;
@@ -359,7 +360,8 @@ export function createClaudeDriver({ config, logger, host, timeouts, probe }) {
       const settingsFile = path.join(dir, 'settings.json');
       fs.writeFileSync(settingsFile, JSON.stringify({
         ...claudeIsolationSettings({ env: process.env, workspace: config.workspace }),
-        ...(config.scheduler === 'workers' ? { hooks: routerToolHooks() } : {}),
+        ...(config.scheduler === 'workers' || config.sealSecrets
+          ? { hooks: withSealHooks(config, config.scheduler === 'workers' ? routerToolHooks() : {}) } : {}),
       }), { encoding: 'utf8', mode: 0o600 });
       const args = [
         '--print',

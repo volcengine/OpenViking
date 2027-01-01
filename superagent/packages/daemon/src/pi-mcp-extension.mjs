@@ -7,6 +7,9 @@ import path from 'node:path';
 import { actionEndpoint, callTool, listTools } from './actions/client.mjs';
 import { isCompactTools } from './actions/tools.mjs';
 import { PI_MCP_STATUS } from './pi-runtime.mjs';
+import { askSealer } from './seal-hook.mjs';
+import { isCoreTool } from './secret-sealing.mjs';
+import { withheld } from './shared/seal-core.mjs';
 import { RouterToolBudget } from './router-tool-budget.mjs';
 
 // Loaded explicitly only by the daemon's Pi process. Nothing is written to
@@ -61,6 +64,41 @@ export default function personalAgentMcp(pi) {
       const chosen = timeout > 0 ? timeout : shellDefault;
       event.input.timeout = shellMax > 0 ? Math.min(chosen, shellMax) : chosen;
       return undefined;
+    });
+  }
+  // Sealing (secret-sealing.mjs): values into what Pi's own tools run with,
+  // references into what the model reads. Pi runs the tool with this very
+  // `input`, and its transcript keeps what the model wrote.
+  if (process.env.PERSONAL_AGENT_SEAL_SECRETS === '1') {
+    const ask = (body) => askSealer(body, actionEndpoint('hook'));
+    pi.on('tool_call', async (event) => {
+      if (isCoreTool(event.toolName) || !event.input || !JSON.stringify(event.input).includes('{{ov_privacy:')) return undefined;
+      try {
+        const answer = await ask({ op: 'unseal', tool: event.toolName, value: event.input });
+        if (answer.deny) return { block: true, reason: answer.deny };
+        if (answer.replaced) Object.assign(event.input, answer.value);
+        return undefined;
+      } catch {
+        return { block: true, reason: 'The secret values could not be put in place of the references. The tool did not run. Try again later.' };
+      }
+    });
+    pi.on('tool_result', async (event) => {
+      if (isCoreTool(event.toolName)) return undefined;
+      const content = Array.isArray(event.content) ? event.content : [];
+      const value = {
+        texts: content.map((part) => (part?.type === 'text' ? part.text : null)),
+        details: event.details ?? null, structured: event.structuredContent ?? null,
+      };
+      let answer;
+      try { answer = await ask({ op: 'seal', tool: event.toolName, value }); } catch { answer = { withheld: withheld('the daemon did not answer') }; }
+      if (answer.withheld) return { content: [{ type: 'text', text: answer.withheld }], details: {}, isError: true };
+      if (JSON.stringify(answer.value) === JSON.stringify(value)) return undefined;
+      return {
+        content: content.map((part, index) => (part?.type === 'text' ? { ...part, text: answer.value.texts[index] } : part)),
+        ...(event.details == null ? {} : { details: answer.value.details }),
+        // Replaced content drops it unless it comes back too.
+        ...(event.structuredContent === undefined ? {} : { structuredContent: answer.value.structured }),
+      };
     });
   }
   // A worker (workers scheduler) gets what is routed to its task while it

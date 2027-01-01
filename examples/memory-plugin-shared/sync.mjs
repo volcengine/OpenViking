@@ -61,6 +61,12 @@ export const TARGETS = [
     dir: join(ROOT, "examples", "hermes-plugin", "node", "shared"),
     committed: false,
   },
+  // SuperAgent releases are built from committed files.
+  {
+    root: join(ROOT, "superagent", "packages", "daemon", "src"),
+    dir: join(ROOT, "superagent", "packages", "daemon", "src", "shared"),
+    committed: true,
+  },
 ];
 
 export const GENERATED_HEADER = "// GENERATED FROM examples/agent-hook-plugin/lib. DO NOT EDIT.\n";
