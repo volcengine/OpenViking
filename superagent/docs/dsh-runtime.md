@@ -12,7 +12,7 @@ DSH runtime 用 OpenViking SuperAgent 的常驻会话、历史同步、Agent 工
 
 ## 配置模型
 
-`ovsa setup` 选 DSH 时，如果没有可用 model，会依次问网关地址、protocol（`openai-completions`、`openai-responses`、`anthropic-messages`，默认按地址推断）、model id 和密钥，先在临时 DSH home 里验证一次，保存实例时写入。
+`ovsa setup` 选 DSH 时，如果没有可用 model，会依次问网关地址、protocol（`openai-completions`、`openai-responses`、`anthropic-messages`，默认按地址推断）、model id 和 credential，先在临时 DSH home 里验证一次，保存实例时写入。
 
 模型设置写在 `<dataDir>/dsh/home/profiles/sdk/cordis.patch.yml`，密钥在 `<dataDir>/dsh/home/.credentials.yaml`，都不写进 manifest。manifest 里的 model 写成 `dsh:<route>/<model>`。
 

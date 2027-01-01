@@ -32,7 +32,7 @@ import { askOVSwitch, ovSwitchCost, saveOVSwitch } from './ov-switch.mjs';
 import { RUNTIME_LABELS, detectDsh, foundRuntimes, searchRuntimes, which } from './runtimes.mjs';
 import { belowMinimum, newerVersion } from './runtime-update.mjs';
 import {
-  collectDshModelDraft, dshSettingsDocument, validateDshModelDraft, writeDshModelDraft,
+  collectDshModelDraft, dshCredentialsDocument, dshSettingsDocument, validateDshModelDraft, writeDshModelDraft,
 } from './dsh-model-wizard.mjs';
 import { resolveRuntimeModelTarget } from '../../daemon/src/runtime-catalog.mjs';
 import { WORKER_RUNTIMES } from '../../daemon/src/worker-executor.mjs';
@@ -1830,9 +1830,8 @@ function manifestModel(state, current) {
 // What to run later when no route was added here.
 function dshModelHint({ env }) {
   const cli = displayCommand(env);
-  return t(
-    `补一个 model route：在终端里运行 ${cli} setup，选 DeepSeek Harness，按提示填网关地址、protocol、model id 和密钥`,
-    `Add a model route: run ${cli} setup in a terminal, choose DeepSeek Harness, and give the gateway URL, protocol, model id and key`);
+  return t(`补一个 model route：在终端里运行 ${cli} setup，选 DeepSeek Harness`,
+    `Add a model route: run ${cli} setup in a terminal and choose DeepSeek Harness`);
 }
 
 // The routes an instance's own DSH home serves, or '' when there are none.
@@ -1900,7 +1899,8 @@ async function ensureDshModel(ctx, state) {
   if (route === null) return;
   if (route === '' && state.dataDir && fs.existsSync(dshHomePath({ dataDir: state.dataDir, mode: state.dshHomeMode, homeDir: ctx.homeDir }))) {
     // A directory that already served DSH keeps its routes there (an instance
-    // being re-created over an older home). Read once: going
+    // being re-created over an older home, or one configured with
+    // the menu after a setup that had no route). Read once: going
     // back and forth must not start a DSH process per visit, and the runtime
     // entry already carries the answer when the edit flow probed it.
     if (state.dshProbedHome !== state.dataDir && runtime.probedHome !== state.dataDir) {
@@ -2526,6 +2526,11 @@ async function setupFlow({
         (result) => t(`model route 已写入 ${shortenHome(result.settings, homeDir)}`,
           `The model route is in ${shortenHome(result.settings, homeDir)}`));
       for (const line of written.notes ?? []) prompter.info(line);
+      if (!state.dshModel.keyValue) {
+        const credentials = shortenHome(dshCredentialsDocument(state.dataDir, { dshHomeMode: state.dshHomeMode, homeDir }), homeDir);
+        prompter.info(t(`credential ${written.keyRef} 还没有值：DSH 要能解析它，这个 route 才能服务 model。写进 ${credentials}`,
+          `The credential ${written.keyRef} has no value yet: DSH can serve this route only once it resolves it. Put it in ${credentials}`));
+      }
     } catch (error) {
       // Never fall back to a manifest that names a route which was not written.
       prompter.warn(t(`model route 没能写进实例的 DSH 配置：${error.message}`,

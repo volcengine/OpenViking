@@ -164,7 +164,7 @@ export const MODEL_FAULT = {
       };
     },
   },
-  dsh: { blocked: 'its model routes live in a profile inside its own config home, written by `ovsa setup`, and the suite has not pinned the shape of that file' },
+  dsh: { blocked: 'its model routes live in a profile inside its own config home, written by `ovsa dsh model`, and the suite has not pinned the shape of that file' },
   opencode: { blocked: 'its provider options are copied into a daemon-owned config home, and whether a base url planted in the operator\'s survives that copy is unverified' },
   copilot: { blocked: 'the product\'s source shows no provider or base-url setting for it' },
   droid: { blocked: 'its custom-model settings are copied from a home the suite would have to redirect, and which of its files carry the sign-in is not pinned down' },

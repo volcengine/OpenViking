@@ -7,7 +7,7 @@ import { dshHost } from '../../dsh-host/manager.mjs';
 import { randomUUID } from 'node:crypto';
 import { agentToolEnv } from '../../actions/api.mjs';
 import { agentCliCommands } from '../../agent-clis.mjs';
-import { dshHomePath, dshHostHome } from '../../dsh-config.mjs';
+import { dshHostHome } from '../../dsh-config.mjs';
 import {
   assertDshNodeVersion, assertSupportedDshVersion, bridgeHelloSupports, isTestedDshVersion,
   DSH_BRIDGE_DAEMON_METHODS, DSH_DEFAULT_MODEL, DSH_EFFORTS, DSH_TESTED,
@@ -174,7 +174,7 @@ export function createDshDriver({ config, logger, host, timeouts, probe }) {
   }
 
   function modelSetupError(error) {
-    error.message += `; check the instance's DSH model route and credentials in ${dshHomePath({ dataDir: config.dataDir, mode: config.dshHomeMode, homeDir })}. No alternate provider was selected.`;
+    error.message += '; check the instance DSH route and credentials. No alternate provider was selected.';
     return error;
   }
 

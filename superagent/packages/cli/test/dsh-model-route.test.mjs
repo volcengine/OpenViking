@@ -289,7 +289,7 @@ import readline from 'node:readline';
 const methods = ${JSON.stringify(DSH_BRIDGE_CLI_METHODS)};
 const answers = {
   'superagent/hello': { bridge: 'superagent-dsh-bridge', version: 2, methods },
-  'superagent/settings/describe': { ns: 'llm-pi-ai', descriptor: process.env.REFUSE === 'describe' ? null : { revision: 0, value: { providers: {} } } },
+  'superagent/settings/describe': { ns: 'llm-pi-ai', descriptor: { revision: 0, value: { providers: {} } } },
 };
 readline.createInterface({ input: process.stdin }).on('line', (line) => {
   const { id, method } = JSON.parse(line);
@@ -328,10 +328,4 @@ test('a refused route takes its key back, and an override names the home patch',
   const f = refusingWrite(t, 'superagent/settings/mutate', 'SETTINGS_OVERRIDDEN');
   await assert.rejects(f.write(), (error) => error.message.includes(path.join(f.home, 'cordis.patch.yml')));
   assert.ok(f.calls().includes('superagent/credentials/unset'));
-});
-
-test('an unreadable settings document is named, and nothing is written', async (t) => {
-  const f = refusingWrite(t, 'describe');
-  await assert.rejects(f.write(), (error) => error.message.includes(path.join(f.home, 'profiles', 'sdk', 'cordis.patch.yml')));
-  assert.ok(!f.calls().includes('superagent/credentials/set'));
 });

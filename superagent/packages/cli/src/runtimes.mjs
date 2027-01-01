@@ -435,7 +435,7 @@ export async function detectDsh({
     return result;
   }
   // No route served a model. This probe runs in a throwaway DSH home, so it can
-  // never see the routes a real instance has: say
+  // never see the routes the model menu wrote into a real instance: say
   // what was actually verified (the protocol) instead of claiming the instance
   // has no model.
   const detail = handshake.note ? `（${handshake.note}）` : '';
