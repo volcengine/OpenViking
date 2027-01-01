@@ -3302,7 +3302,7 @@ describe('workers scheduler', () => {
     const denied = (error) => error.code === 'not_owner';
     assert.equal(directDelegation(store).ownerOnly, false);
     await create(first);
-    const { revision } = updateDirectDelegation(store, { ownerOnly: true, expected: 'initial' }).body;
+    updateDirectDelegation(store, true);
     await assert.rejects(create(other), denied);
     await assert.rejects(create(owner, other), denied);
     await assert.rejects(route('owner'), denied);
@@ -3313,7 +3313,7 @@ describe('workers scheduler', () => {
     assert.equal(tasks.get('t1').round, 1);
     assert.equal((await create(owner)).data.task_id, 't2');
     assert.equal((await create(group)).data.task_id, 't3');
-    assert.equal(updateDirectDelegation(store, { ownerOnly: false, expected: revision }).status, 200);
+    updateDirectDelegation(store, false);
     assert.equal((await create(other)).data.task_id, 't4');
   });
 
@@ -3326,7 +3326,7 @@ describe('workers scheduler', () => {
     const resolve = service.resolveWorker.bind(service);
     service.resolveWorker = async (...args) => {
       const result = await resolve(...args);
-      updateDirectDelegation(store, { ownerOnly: true, expected: 'initial' });
+      updateDirectDelegation(store, true);
       return result;
     };
     await assert.rejects(call('task', { action: 'create', trigger_ids: ['message:' + id], title: 'Check' }),

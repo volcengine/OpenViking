@@ -371,6 +371,7 @@ describe('/worker delegation', () => {
     const { store, run } = setupCommand(t);
     const allowed = () => allowsDirectDelegation(store, accounts, { ...dm, senderId: 'other' });
     assert.match((await run()).text, /默认/);
+    assert.equal((await run('default')).ok, true);
     assert.equal(directDelegation(store).revision, 'initial');
     assert.equal(allowed(), true);
     assert.match((await run('owner')).text, /仅实例所有者/);
@@ -381,6 +382,7 @@ describe('/worker delegation', () => {
     assert.deepEqual(directDelegation(store), saved);
     assert.equal((await run('default')).ok, true);
     assert.equal(allowed(), true);
+    assert.notEqual(directDelegation(store).revision, saved.revision);
     assert.match(helpText({}), /\/worker delegation/);
     assert.doesNotMatch(helpText({}, { publicView: true }), /delegation/);
   });

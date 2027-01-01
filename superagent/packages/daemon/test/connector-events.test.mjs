@@ -417,7 +417,7 @@ it('marks only restricted Lark direct inputs, including edits, reminders and run
     assert.doesNotMatch((await post(fields))[1], flag);
   }
   store.setSetting('lark_direct_delegation', JSON.stringify({ ownerOnly: false, revision: 'r2' }));
-  assert.doesNotMatch(harness.redelivery(row).item.text, flag);
+  assert.doesNotMatch(harness.redelivery(row).item.text, /worker_delegation=denied|reply_guidance=/);
   store.setSetting('lark_direct_delegation', 'broken');
   assert.match(harness.redelivery(row).item.text, flag);
 });
@@ -463,6 +463,7 @@ it('checks each restored private input when a runtime hands back unstarted work'
   deny(false);
   AgentRuntime.prototype._handOn.call(runtime, received[0]);
   assert.deepEqual(restricted(received[1]), [false, false, false]);
+  assert.deepEqual(received[1].map(item => item.text), inputs.map(item => item.text));
   assert.equal(received[0][2], inputs[2]);
   const row = store.inboundBySeq(inputs[0].seq);
   for (const value of [true, false]) {

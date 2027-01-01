@@ -17,16 +17,14 @@ export function directDelegation(store) {
   return { ownerOnly: value.ownerOnly, revision: value.revision };
 }
 
-export function updateDirectDelegation(store, body) {
-  if (!body || typeof body.ownerOnly !== 'boolean' || typeof body.expected !== 'string'
-    || Object.keys(body).length !== 2) return { status: 400, body: { error: 'invalid_body' } };
+export function updateDirectDelegation(store, ownerOnly) {
   return store.transaction(() => {
-    if (body.expected !== directDelegation(store).revision) {
-      return { status: 409, body: { error: 'delegation_changed' } };
-    }
-    const next = { ownerOnly: body.ownerOnly, revision: randomUUID() };
+    const current = directDelegation(store);
+    // A damaged setting can only be repaired by explicitly restricting access.
+    if (current.revision === 'invalid' ? !ownerOnly : current.ownerOnly === ownerOnly) return current;
+    const next = { ownerOnly, revision: randomUUID() };
     store.setSetting(KEY, JSON.stringify(next));
-    return { status: 200, body: next };
+    return next;
   });
 }
 

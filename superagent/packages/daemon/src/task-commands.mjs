@@ -480,16 +480,11 @@ function workerDelegation(mode, store) {
   if (mode && mode !== 'owner' && mode !== 'default') {
     return { ok: false, text: '用法：/worker delegation [owner | default]' };
   }
-  const current = directDelegation(store);
-  if (current.revision === 'invalid' && mode !== 'owner') {
+  const current = mode ? updateDirectDelegation(store, mode === 'owner') : directDelegation(store);
+  if (current.revision === 'invalid') {
     return { ok: false, text: '飞书私聊委派设置损坏，当前仅允许实例所有者委派。请用 /worker delegation owner 修复。' };
   }
-  const ownerOnly = mode ? mode === 'owner' : current.ownerOnly;
-  if (mode && (ownerOnly !== current.ownerOnly || current.revision === 'invalid')) {
-    const result = updateDirectDelegation(store, { ownerOnly, expected: current.revision });
-    if (result.status !== 200) return { ok: false, text: '权限已变更，请用 /worker delegation 重新查看。' };
-  }
-  const scope = ownerOnly ? '仅实例所有者可委派' : '默认，不限实例所有者';
+  const scope = current.ownerOnly ? '仅实例所有者可委派' : '默认，不限实例所有者';
   return { ok: true, text: `本实例的飞书私聊任务委派：${scope}。不影响群聊。` };
 }
 

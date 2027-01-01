@@ -764,7 +764,11 @@ restriction stays in effect. Use `/worker delegation owner` to repair it.
 When enabled, only the owner verified by the receiving Lark account can
 create, update or reopen Worker tasks in direct messages. This also covers
 shared context and edits. Without a verified owner the restriction still applies.
-For other senders the Router can answer simple questions directly. It should
-decline longer work without trying to do it itself. This guidance does not
-disable tools for the whole turn. Groups, other channels, existing tasks and
-authorized timers keep their own rules.
+The daemon checks each input again before delegating. For restricted senders,
+the Router receives guidance to answer simple questions and decline longer
+work before using tools, even if a tool suggests delegation. This is model
+guidance, not a ban on local tools. It does not change SOUL.md or apply to
+other inputs in the same turn.
+
+Lark groups can still delegate when their own permissions allow it. Other
+channels, existing tasks and authorized timers keep their own rules.

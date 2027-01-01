@@ -100,6 +100,7 @@ describe('conversation policy assemble', () => {
     }
     const restricted = render(guest, 'workers');
     assert.match(restricted, / worker_delegation=denied reply_guidance="[^"]+"/);
+    assert.equal(restricted.split('reply_guidance=').length, 2);
     assert.ok(restricted.endsWith('] ' + guest.content));
     assert.equal(render(guest, 'workers', true), formatInboundLine(guest, null, { owner: true }));
     for (const event of [chatEvent({ chatType: 'group' }), chatEvent({ source: 'slack' })]) {

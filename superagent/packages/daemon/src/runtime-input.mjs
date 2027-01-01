@@ -375,8 +375,8 @@ export function formatInboundLine(message, resolveName = null, authenticated = {
   const ownerTag = authenticated?.owner ? ' owner=1' : '';
   const delegationTag = authenticated?.delegationDenied
     ? ' worker_delegation=denied reply_guidance="For this input only, answer simple questions and chat normally. '
-      + 'For work beyond a direct reply, briefly decline once here. Even if a tool suggests delegation, '
-      + 'do not accept, start, retry, delegate or schedule the work or promise a handoff."'
+      + 'For work beyond a direct reply, briefly decline once here before using tools. '
+      + 'Even if a tool suggests delegation, do not accept, perform, retry, delegate or schedule it or promise a handoff."'
     : '';
   const replyTo = authenticated?.replyTo;
   // A quoted message Core has stored shows how it begins, whoever wrote it. One
