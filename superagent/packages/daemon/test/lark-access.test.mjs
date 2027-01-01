@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { applyLarkMessageAccess, larkMessageAccess } from '../src/lark-access.mjs';
+import { larkMessageAccess, larkMessageAccessAtStart } from '../src/lark-access.mjs';
 
 const config = { connectors: ['lark'], larkCliBin: 'lark-cli', profile: 'superagent-asd' };
 
@@ -27,20 +27,10 @@ test('whose messages are read follows the owner\'s login, and a lost token only 
   assert.equal(await larkMessageAccess({ connectors: ['weixin'] }, { exec: () => assert.fail('no Feishu to ask') }), 'owner');
 });
 
-test('without an answer it reads as the bot, and asks again until there is one', async () => {
-  const answers = [null, null, 'owner'];
-  const config = {};
-  await applyLarkMessageAccess(config, { read: async () => answers.shift(), retryMs: 1 });
-  assert.equal(config.larkMessageAccess, 'bot');
-  for (let waited = 0; answers.length && waited < 1_000; waited += 5) await new Promise((resolve) => { setTimeout(resolve, 5); });
-  assert.equal(config.larkMessageAccess, 'owner');
-});
-
-test('it stops asking after the last retry and stays the bot', async () => {
-  let asked = 0;
-  const config = {};
-  await applyLarkMessageAccess(config, { read: async () => { asked += 1; return null; }, retryMs: 1, retries: 2 });
-  await new Promise((resolve) => { setTimeout(resolve, 100); });
-  assert.equal(asked, 3);
-  assert.equal(config.larkMessageAccess, 'bot');
+test('at start it is asked once more when there is no answer, and no longer after that', async () => {
+  for (const [answers, access, asked] of [[['bot'], 'bot', 1], [[null, 'owner'], 'owner', 2], [[null, null, 'owner'], null, 2]]) {
+    let calls = 0;
+    assert.equal(await larkMessageAccessAtStart(config, { read: async () => answers[calls++], retryMs: 1 }), access);
+    assert.equal(calls, asked);
+  }
 });

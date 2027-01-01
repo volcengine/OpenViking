@@ -13,10 +13,10 @@ export const readsAsOwner = (scopes) => Boolean(scopes?.some((scope) => OWNER_SC
 // drops one it could not refresh) still names its owner, who only has to
 // authorize again; a bot-only profile names nobody. Nothing of it is kept in the
 // manifest. null when lark-cli gives no answer.
-export function larkMessageAccess(config, { exec = execFile } = {}) {
+export function larkMessageAccess(config, { exec = execFile, timeout = 10_000 } = {}) {
   if (!config.connectors.includes('lark')) return Promise.resolve('owner');
   return new Promise((resolve) => {
-    exec(config.larkCliBin, [...(config.profile ? ['--profile', config.profile] : []), 'auth', 'status', '--json'], { timeout: 10_000, env: sanitizeNonArkChildEnv(process.env) }, (error, stdout) => {
+    exec(config.larkCliBin, [...(config.profile ? ['--profile', config.profile] : []), 'auth', 'status', '--json'], { timeout, env: sanitizeNonArkChildEnv(process.env) }, (error, stdout) => {
       let identities = null;
       try { identities = JSON.parse(stdout).identities; } catch {}
       if (error || !identities) return resolve(null);
@@ -26,11 +26,12 @@ export function larkMessageAccess(config, { exec = execFile } = {}) {
   }).catch(() => null);
 }
 
-// Sets it for the daemon: `bot` while lark-cli gives no answer, which is asked
-// for again a limited number of times (ten minutes), so that a passing failure
-// at start needs no restart.
-export async function applyLarkMessageAccess(config, { read = larkMessageAccess, retryMs = 30_000, retries = 20 } = {}) {
+// Asked before the daemon is built, which takes its prompt and its tools from
+// the answer: once more after a moment when there is none, then the start goes
+// on, for the instance's other channels.
+export async function larkMessageAccessAtStart(config, { read = larkMessageAccess, retryMs = 2_000 } = {}) {
   const access = await read(config);
-  config.larkMessageAccess = access ?? 'bot';
-  if (!access && retries > 0) setTimeout(() => void applyLarkMessageAccess(config, { read, retryMs, retries: retries - 1 }), retryMs).unref();
+  if (access) return access;
+  await new Promise((resolve) => { setTimeout(resolve, retryMs); });
+  return read(config, { timeout: 3_000 });
 }
