@@ -1,41 +1,41 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: Apache-2.0
 
-// OpenViking's seal and resolve routes over an in-memory vault, on a local
-// port. `tok_…` is what its detector recognizes.
+// OpenViking's Privacy routes (store and resolve, no seal) over an in-memory
+// vault, on a local port.
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 
-export const SECRET = `tok_${'x1'.repeat(12)}`;
-export const reference = (key) => `{{ov_privacy:bot:viking://~/privacy/auto/${key}#/values/token}}`;
+// Put together here, so that no scanner takes this file for a leak.
+export const SECRET = `ghp_${'x1Yb2Zc3'.repeat(5).slice(0, 36)}`;
+const PREFIX = 'viking://~/privacy/credential/';
+const nameOf = (value) => `github-${createHash('sha256').update(value).digest('hex').slice(0, 12)}`;
+const referenceTo = (name) => `{{ov_privacy:bot:${PREFIX}${name}#/values/token}}`;
+export const reference = (value = SECRET) => referenceTo(nameOf(value));
 
-export async function startVault(t, { stored = {} } = {}) {
-  const state = { values: new Map(Object.entries(stored)), status: 200, calls: [], delay: () => 0 };
+export async function startVault(t, { stored = [] } = {}) {
+  const state = { values: new Map(stored.map((value) => [nameOf(value), value])), status: 200, calls: [], delay: () => 0 };
   const server = http.createServer(async (request, response) => {
     let raw = '';
     for await (const chunk of request) raw += chunk;
     const body = JSON.parse(raw);
     state.calls.push({ route: request.url, key: request.headers['x-api-key'], body });
-    const send = (status, result) => response.writeHead(status, { 'content-type': 'application/json' })
-      .end(JSON.stringify(status === 200 ? { status: 'ok', result } : { status: 'error', error: { message: 'x' } }));
-    if (state.status !== 200) { send(state.status); return; }
-    if (request.url.endsWith('/resolve')) {
-      const value = [...state.values].find(([, key]) => reference(key) === body.selector)?.[0];
-      send(value ? 200 : 404, { value });
-      return;
-    }
     await new Promise((resolve) => setTimeout(resolve, state.delay(body)));
-    for (const { text, enroll } of body.texts) {
-      for (const [value] of enroll ? text.matchAll(/tok_\w{20,}/g) : []) if (!state.values.has(value)) state.values.set(value, `k${state.values.size}`);
-    }
-    send(200, { texts: body.texts.map(({ text }) => {
-      const replaced = [...state.values].flatMap(([value, key]) => [...text.matchAll(new RegExp(value, 'g'))]
-        .map(({ index }) => ({ start: index, end: index + value.length, reference: reference(key), temporary: true })))
-        .sort((left, right) => left.start - right.start);
-      return replaced.length ? { replaced } : null;
-    }) });
+    const send = (status, json) => response.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(json));
+    const route = request.url.replace('/api/v1/privacy-configs/', '');
+    if (state.status !== 200) send(state.status, { status: 'error', error: { message: 'x' } });
+    else if (route === 'resolve') {
+      const name = body.selector.split(PREFIX)[1].split('#')[0];
+      const value = state.values.get(name);
+      if (value) send(200, { status: 'ok', result: { value, reference: referenceTo(name) } });
+      else send(404, { status: 'error', error: { code: 'NOT_FOUND', message: 'x', details: { resource: name, type: 'privacy config' } } });
+    } else if (route.startsWith('credential/')) {
+      state.values.set(route.slice('credential/'.length), body.values.token);
+      send(200, { status: 'ok', result: {} });
+    } else send(404, { detail: 'Not Found' });
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'seal to '));

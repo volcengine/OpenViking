@@ -37,23 +37,23 @@ it('stores the reference of a secret someone sends, never the value', async (t) 
   harness.handleConnectorEvent(envelope('om_2', '[card action]', { interaction: { value: { id: 'tok_button_value_is_left_alone' }, form: { key: SECRET } } }));
   assert.equal(stored.length, 0);
   await sealer.tail;
-  assert.equal(stored[0].content, `密钥是 ${reference('k0')}`);
-  assert.deepEqual(stored[1].data.interaction, { value: { id: 'tok_button_value_is_left_alone' }, form: { key: reference('k0') }, input: undefined });
+  assert.equal(stored[0].content, `密钥是 ${reference()}`);
+  assert.deepEqual(stored[1].data.interaction, { value: { id: 'tok_button_value_is_left_alone' }, form: { key: reference() }, input: undefined });
   vault.status = 503;
   harness.handleConnectorEvent(envelope('om_3', `现在几点 ghp_${'a1'.repeat(18)}`));
   await sealer.tail;
-  assert.match(stored[2].content, /^现在几点 .*REDACTED/);
+  assert.match(stored[2].content, /^现在几点 \[secret removed/);
 });
 
 it('seals what Core tools answer', async (t) => {
-  const vault = await startVault(t, { stored: { [SECRET]: 'k0' } });
+  const vault = await startVault(t, { stored: [SECRET] });
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'seal-'));
   const socketPath = localSocketPath(dir, 'seal');
   const server = await startActionApi({ socketPath, logger: null, sealer: new SealToReplace(vault),
     service: { call: async () => ({ text: `history: ${SECRET}`, data: { count: 1 } }) } });
   t.after(async () => { await stopActionApi(server); fs.rmSync(dir, { recursive: true, force: true }); });
   assert.deepEqual(await callTool({ socketPath, authority: 'x', client: 'mcp' }, 'messages', {}),
-    { text: `history: ${reference('k0')}`, data: { count: 1 } });
+    { text: `history: ${reference()}`, data: { count: 1 } });
 });
 
 it('tells the model only where its runtime can use references', () => {

@@ -529,13 +529,13 @@ Maintainers must publish code before `ovsa upgrade <instance-id>`. The console c
 
 ### Sealed secrets
 
-People can send a key in chat as it is. Before a message is stored, OpenViking replaces the secrets in it with `{{ov_privacy:…}}` references and keeps the values in the instance user's Privacy. The model, the synced conversation and the local message ledger hold the reference. Recognition and storage are OpenViking's ([Seal secrets](../../docs/en/agents/claude-code.md#seal-secrets)); SuperAgent reaches them through [`seal_to_replace`](../packages/seal_to_replace/README.md).
+People can send a key in chat as it is. Before a message is stored, SuperAgent replaces the secrets in it with `{{ov_privacy:…}}` references and keeps the values in the instance user's OpenViking Privacy (`viking://~/privacy/credential/`). The model, the synced conversation and the local message ledger hold the reference. Secrets are recognized locally, with OpenViking's rules, by [`seal_to_replace`](../packages/seal_to_replace/README.md).
 
-- **When it is on.** By default, when the server has the seal route at start (OpenViking 0.5.7 or newer) and the runtime is Claude Code, Codex, TraeX or Pi: the ones whose hooks can give a tool the value and the model the reference. Otherwise nothing changes. Set `agents[].sealSecrets` to `false` to turn it off.
-- **What is recognized.** Values already in Privacy, and new ones in a token format the server knows. Save a plain password in Privacy first.
+- **When it is on.** By default, when the server has Privacy at start and the runtime is Claude Code, Codex, TraeX or Pi: the ones whose hooks can give a tool the value and the model the reference. Otherwise nothing changes. Set `agents[].sealSecrets` to `false` to turn it off.
+- **What is recognized.** Keys and tokens of a known format. A plain password is not, even when it is in Privacy, and reaches the model as it is.
 - **Core tools** keep references in their arguments, so a message or a task brief never carries a value.
-- **When OpenViking does not answer**, the agent keeps working: what looks like a secret is cut out of messages, tool results pass as they are, and a tool call with references does not run.
-- **Limits.** Each message and tool result adds a request to OpenViking. The chat app keeps the original message; images and files are not scanned. Claude Code does not let a hook rewrite the output of a failed tool call. Codex's local activity record shows the command with the value.
+- **When OpenViking does not answer**, the agent keeps working: recognized secrets are cut out of messages, tool results pass as they are, and a tool call with references does not run.
+- **Limits.** The chat app keeps the original message; images and files are not scanned. Claude Code does not let a hook rewrite the output of a failed tool call. Codex's local activity record shows the command with the value.
 
 ## Timers and console
 

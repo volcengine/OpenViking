@@ -1,9 +1,10 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: Apache-2.0
 
-// OpenViking's own sealing (shared/seal-core.mjs, generated from the plugins'
-// library) for a host that holds the messages itself. OpenViking recognizes
-// and stores the secrets; this package asks it, and plugs into agent CLIs:
+// Sealing for a host that holds the messages itself. Secrets are recognized
+// here (local.mjs) and kept in OpenViking Privacy; the plugins' own module
+// (shared/seal-core.mjs) replaces them and puts them back. A host uses only
+// what this file exports, so what is behind it can be rewritten:
 //
 //   const sealer = new SealToReplace({ configPath });
 //   if (await sealer.supported()) text = await sealer.seal(text, { enroll: true });
@@ -12,17 +13,17 @@
 
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { LOCAL_REFERENCE, cutSecrets, localSeal } from './local.mjs';
 import {
-  SESSION_TEXT, isOpenVikingTool, sealNote, sealValue, unsealValue, whyNotSealed,
+  RESOLVE_PATH, SESSION_TEXT, isOpenVikingTool, sealValue, unsealValue, whyNotSealed,
 } from './shared/seal-core.mjs';
 
 // A person waits on each call.
 const TIMEOUT_MS = 5_000;
-// After OpenViking did not answer: how long seal() does not wait for it.
+// After OpenViking did not answer: how long seal() does not ask it again.
 const PAUSE_MS = 30_000;
 // Tools that hand their arguments to another model.
 const AGENT_TOOLS = new Set(['Agent', 'Task', 'SendMessage', 'Workflow', 'Skill', 'spawn_agent', 'send_input', 'subagent', 'agent']);
-const AUTO_REFERENCE = /\{\{ov_privacy:[^\s:{}]+:viking:\/\/~\/privacy\/auto\/[^#\s/{}]+#\/values\/[^{}\s]+\}\}/g;
 const HOOK = fileURLToPath(new URL('./hook.mjs', import.meta.url));
 const PI_EXTENSION = fileURLToPath(new URL('./pi.mjs', import.meta.url));
 
@@ -32,10 +33,10 @@ export const HOSTS = new Set(['claude', 'codex', 'traex', 'pi']);
 // What the model is told for the session.
 export const POLICY = `## Sealed secrets\n\n${SESSION_TEXT}`;
 
-// The note for a sealed text that holds a newly stored secret, else ''.
+// The note for a sealed text that holds a secret stored by seal(), else ''.
 export function noteFor(text) {
-  const references = [...new Set(String(text ?? '').match(AUTO_REFERENCE) ?? [])];
-  return references.length ? sealNote(references) : '';
+  const references = [...new Set(String(text ?? '').match(LOCAL_REFERENCE) ?? [])];
+  return references.length ? `OpenViking Privacy keeps a secret from this message, replaced with a reference: ${references.join(', ')}. You will not see the value. Write the whole reference as it is wherever the secret is needed.` : '';
 }
 
 // Every string of a JSON-like value through `edit`.
@@ -52,9 +53,13 @@ export class SealToReplace {
   constructor({ configPath, active = () => true, onError = () => {}, fetch = globalThis.fetch, now = Date.now }) {
     Object.assign(this, { configPath, active, onError, fetch, now, pausedUntil: 0, tail: Promise.resolve() });
     this.post = this.post.bind(this);
+    this.sealPost = localSeal((route, body) => {
+      if (this.now() < this.pausedUntil) throw new Error('OpenViking did not answer a moment ago');
+      return this.post(route, body);
+    });
   }
 
-  // The `post` seal-core asks for.
+  // One OpenViking request: the `post` seal-core asks for.
   async post(route, body) {
     const config = JSON.parse(fs.readFileSync(this.configPath, 'utf8'));
     const headers = { 'Content-Type': 'application/json' };
@@ -76,28 +81,26 @@ export class SealToReplace {
     }
   }
 
-  // Whether the server, or a gateway in front of it, has the seal route. One
-  // that is merely down counts as having it.
+  // Whether the server has Privacy. One that is merely down counts as having it.
   async supported() {
     try {
-      await sealValue(this.post, 'sealing check');
+      const { status, json } = await this.post(RESOLVE_PATH, { selector: 'viking://~/privacy/credential/sealing-check#/values/token' });
+      return status === 429 || status >= 500 || json?.error?.details?.type === 'privacy config';
+    } catch {
       return true;
-    } catch (error) {
-      return !(error.status < 500 && error.status !== 429) && !/^malformed response/.test(error.message);
     }
   }
 
-  // `value` with its secrets replaced. `enroll` also stores new ones. Without
-  // an answer from OpenViking the value comes back as it is, each text through
-  // `otherwise` when given.
-  async seal(value, { enroll = false, otherwise = null } = {}) {
+  // `value` with its secrets replaced. `enroll` also stores new ones, and cuts
+  // out those that could not be stored. Otherwise, without an answer from
+  // OpenViking, the value comes back as it is.
+  async seal(value, { enroll = false } = {}) {
     if (!this.active()) return value;
     try {
-      if (this.now() < this.pausedUntil) throw new Error('OpenViking did not answer a moment ago');
-      return (await sealValue(this.post, value, { enroll })).value;
+      return (await sealValue(this.sealPost, value, { enroll })).value;
     } catch (error) {
       this.onError(error);
-      return otherwise ? mapText(value, otherwise) : value;
+      return enroll ? mapText(value, cutSecrets) : value;
     }
   }
 
@@ -105,7 +108,7 @@ export class SealToReplace {
   // the reason when a reference could not be resolved.
   async unseal(tool, value) {
     try {
-      return await unsealValue(this.post, value, { skip: isOpenVikingTool(tool) || AGENT_TOOLS.has(tool) });
+      return await unsealValue(localSeal(this.post), value, { skip: isOpenVikingTool(tool) || AGENT_TOOLS.has(tool) });
     } catch (error) {
       this.onError(error);
       return { deny: `OpenViking blocked this tool call: the secret values could not be put back in place of the references, because ${whyNotSealed(error)}. The tool did not run. Try again later.` };

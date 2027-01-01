@@ -133,7 +133,7 @@ export class LarkMessageEdits {
     if (this.stopped || event.content === original.content) return;
     if (Buffer.byteLength(JSON.stringify(event.envelope)) > this.maxEventBytes) return;
     if (!taskId) {
-      this.router(event.envelope);
+      await this.router(event.envelope);
       return;
     }
     this.store.ingest(event, null, this.now());
