@@ -13,7 +13,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { actionEndpoint, requestAction } from './actions/client.mjs';
 import { isCoreTool } from './secret-sealing.mjs';
-import { withheld } from './shared/seal-core.mjs';
+import { withheld } from '@openviking/agent-hook-lib/seal-core.mjs';
 
 export const SEAL_HOOK = fileURLToPath(import.meta.url);
 const HOOK_TIMEOUT_S = 60;

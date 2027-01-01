@@ -9,6 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
+import { materializeSharedLib, stageSharedLib } from './release/shared-lib.mjs';
 import { assertSha256, checksumFor, download, fetchText, sha256File } from '../packages/console/src/artifacts.mjs';
 
 // Same walk and byte layout as the installer's release digest: relative path,
@@ -52,6 +53,7 @@ try {
   const sourceArchive = path.join(work, 'source.tar');
   run('git', ['archive', '--format=tar', `--output=${sourceArchive}`, 'HEAD']);
   run('tar', ['-xf', sourceArchive, '-C', root]);
+  stageSharedLib({ repo: source, ref: 'HEAD', app: root });
   // Install using the same official Node/npm that will be shipped.
   const nodeName = `node-v${pkg.superagent.node}-win-x64`;
   const nodeZip = `${nodeName}.zip`;
@@ -76,6 +78,7 @@ try {
     fs.unlinkSync(link);
     fs.cpSync(workspaceDir, link, { recursive: true });
   }
+  materializeSharedLib(root);
   fs.copyFileSync(path.join(root, 'scripts', 'windows', 'superagent-preview.ps1'), path.join(root, 'superagent-preview.ps1'));
   // Ship the repository license alongside this source-containing preview.
   fs.writeFileSync(path.join(root, 'LICENSE'), git('show', 'HEAD:LICENSE'));

@@ -4,8 +4,8 @@
 // Sealing (agents[].sealSecrets): a secret someone sends is stored in the
 // agent's own OpenViking Privacy, and everything after the Connector (the
 // ledger, the model, the OpenViking session) holds its `{{ov_privacy:…}}`
-// reference. The rules are the plugins' own (shared/seal-core.mjs, generated
-// from examples/agent-hook-plugin/lib); this file says where the daemon
+// reference. The rules are the plugins' own (seal-core.mjs, linked from
+// examples/agent-hook-plugin/lib); this file says where the daemon
 // applies them:
 //
 // - an event, before the harness stores it (harness.mjs), new secrets enrolled;
@@ -28,7 +28,7 @@ import { OVConnection, readOVConfig } from './ov-connection.mjs';
 import { redactKeys } from './logger.mjs';
 import {
   SESSION_TEXT, isOpenVikingTool, sealNote, sealValue, unsealValue, whyNotSealed, withheld,
-} from './shared/seal-core.mjs';
+} from '@openviking/agent-hook-lib/seal-core.mjs';
 
 // A person waits on each call.
 const SEAL_TIMEOUT_MS = 10_000;

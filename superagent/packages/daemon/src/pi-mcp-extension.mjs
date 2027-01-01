@@ -9,7 +9,7 @@ import { isCompactTools } from './actions/tools.mjs';
 import { PI_MCP_STATUS } from './pi-runtime.mjs';
 import { askSealer } from './seal-hook.mjs';
 import { isCoreTool } from './secret-sealing.mjs';
-import { withheld } from './shared/seal-core.mjs';
+import { withheld } from '@openviking/agent-hook-lib/seal-core.mjs';
 import { RouterToolBudget } from './router-tool-budget.mjs';
 
 // Loaded explicitly only by the daemon's Pi process. Nothing is written to

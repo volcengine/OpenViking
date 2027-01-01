@@ -58,6 +58,7 @@ on:
   pull_request:
     paths:
       - "superagent/**"
+      - "examples/agent-hook-plugin/lib/**"
       - ".github/workflows/superagent-release.yml"
 
 permissions:
