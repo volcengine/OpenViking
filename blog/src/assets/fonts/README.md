@@ -1,1 +1,1 @@
-Typography: see tosaki/README.md and reading/README.md for sources and licenses.
+See text/README.md for sources and licenses.
