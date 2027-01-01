@@ -114,6 +114,8 @@ jobs:
         id: upload_tos
         if: steps.tos_config.outputs.configured == 'true'
         continue-on-error: true
+        # A full upload takes about 25 minutes, a normal one a few.
+        timeout-minutes: ${{ inputs.full && 45 || 20 }}
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.TOS_ACCESS_KEY }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.TOS_SECRET_KEY }}

@@ -2,8 +2,8 @@
 """Upload the built docs site to TOS, sending only objects whose content changed.
 
 The bucket is far from GitHub's runners, so bytes are what a deploy waits for.
-One listing returns every object's ETag. Files whose ETag already matches are
-skipped; nothing is ever deleted.
+Files whose published ETag already matches are skipped. ETags are looked up per
+file: old builds are never deleted, so listing the bucket slows down over time.
 
 An ETag covers content, not headers: after changing a header below, run the
 workflow by hand with `full` enabled to rewrite every object.
@@ -21,7 +21,7 @@ from pathlib import Path
 import boto3
 from boto3.s3.transfer import TransferConfig
 from botocore.config import Config
-from botocore.exceptions import BotoCoreError, ClientError
+from botocore.exceptions import ClientError
 
 # The part size decides the ETag of a multipart object, so it must stay the one
 # the published objects were uploaded with (also the AWS CLI's default).
@@ -112,12 +112,26 @@ def etag(path: Path) -> str:
     return f"{hashlib.md5(b''.join(parts)).hexdigest()}-{len(parts)}"
 
 
-def published_etags(client, bucket: str) -> dict[str, str]:
-    etags = {}
-    for page in client.get_paginator("list_objects_v2").paginate(Bucket=bucket):
-        for item in page.get("Contents", []):
-            etags[item["Key"]] = item["ETag"].strip('"')
-    return etags
+def log(message: str) -> None:
+    print(message, flush=True)  # Unbuffered, so a stuck run shows where it is.
+
+
+def find_changed(client, bucket: str, uploads: list[Upload], pool) -> set[str]:
+    """Keys to upload: new, different, or not comparable because the lookup failed."""
+
+    def check(upload: Upload) -> tuple[bool, str | None]:
+        try:
+            published = client.head_object(Bucket=bucket, Key=upload.key)["ETag"]
+        except Exception as error:
+            missing = isinstance(error, ClientError) and error.response["Error"]["Code"] == "404"
+            return True, None if missing else f"{upload.key}: {error}"
+        return published.strip('"') != etag(upload.path), None
+
+    results = list(pool.map(check, uploads))
+    errors = [error for _, error in results if error]
+    if errors:
+        log(f"::warning::{len(errors)} lookups failed, uploading those files. First: {errors[0]}")
+    return {upload.key for upload, (changed, _) in zip(uploads, results, strict=True) if changed}
 
 
 def main() -> int:
@@ -132,25 +146,25 @@ def main() -> int:
     if not (args.dist / "index.html").is_file():
         parser.error(f"{args.dist} is not a built site")
 
-    client = boto3.client(
-        "s3",
-        endpoint_url=args.endpoint_url,
-        config=Config(
-            s3={"addressing_style": "virtual"},
-            max_pool_connections=args.concurrency * 2,
-            retries={"mode": "standard", "max_attempts": 5},
-        ),
+    def client_with(**options):
+        return boto3.client(
+            "s3",
+            endpoint_url=args.endpoint_url,
+            config=Config(
+                s3={"addressing_style": "virtual"},
+                max_pool_connections=args.concurrency * 2,
+                **options,
+            ),
+        )
+
+    client = client_with(retries={"mode": "standard", "max_attempts": 5})
+    # A failed lookup only costs an upload, so give up on it early.
+    lookup_client = client_with(
+        connect_timeout=5, read_timeout=10, retries={"mode": "standard", "max_attempts": 2}
     )
     transfer = TransferConfig(
         multipart_threshold=PART_SIZE, multipart_chunksize=PART_SIZE, max_concurrency=4
     )
-
-    published = {}
-    if not args.full:
-        try:
-            published = published_etags(client, args.bucket)
-        except (BotoCoreError, ClientError) as error:
-            print(f"::warning::Listing the bucket failed, uploading every file: {error}")
 
     def send(upload: Upload) -> str | None:
         try:
@@ -166,19 +180,28 @@ def main() -> int:
         return None
 
     with ThreadPoolExecutor(args.concurrency) as pool:
-        for name, uploads in plan(args.dist):
+        phases = plan(args.dist)
+        everything = [upload for _, uploads in phases for upload in uploads]
+        if args.full:
+            changed_keys = {upload.key for upload in everything}
+        else:
+            log(f"Comparing {len(everything)} files with the published ones")
             started = time.monotonic()
-            changed = [u for u in uploads if published.get(u.key) != etag(u.path)]
-            errors = [error for error in pool.map(send, changed) if error]
-            size = sum(u.path.stat().st_size for u in changed) / 1e6
-            print(
-                f"{name}: uploaded {len(changed)} of {len(uploads)} files, "
-                f"{size:.1f} MB in {time.monotonic() - started:.0f}s",
-                flush=True,
+            changed_keys = find_changed(lookup_client, args.bucket, everything, pool)
+            log(
+                f"{len(changed_keys)} files to upload, compared in {time.monotonic() - started:.0f}s"
             )
+
+        for name, uploads in phases:
+            changed = [upload for upload in uploads if upload.key in changed_keys]
+            size = sum(upload.path.stat().st_size for upload in changed) / 1e6
+            log(f"{name}: uploading {len(changed)} of {len(uploads)} files, {size:.1f} MB")
+            started = time.monotonic()
+            errors = [error for error in pool.map(send, changed) if error]
             if errors:
                 print("\n".join(f"::error::{error}" for error in errors))
                 return 1
+            log(f"{name}: done in {time.monotonic() - started:.0f}s")
     return 0
 
 
