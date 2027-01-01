@@ -8,14 +8,14 @@ import { larkMessageAccess } from '../src/lark-access.mjs';
 
 const config = { connectors: ['lark'], larkCliBin: 'lark-cli', profile: 'superagent-asd' };
 
-test('whose messages are read follows the owner\'s login, and a login that cannot be read takes nothing away', async () => {
+test('whose messages are read follows the owner\'s login, and a login that cannot be read gives no access', async () => {
   const user = (value) => JSON.stringify({ identities: { bot: { status: 'ready' }, user: value } });
   for (const [error, stdout, access] of [
     [null, user({ openId: 'ou_1', scope: 'offline_access search:message' }), 'owner'],
     [null, user({ openId: 'ou_1', scope: 'offline_access docx:document:readonly' }), 'bot'],
     [null, user({ status: 'missing', openId: 'ou_1' }), 'bot'],
-    [new Error('timed out'), '', 'owner'],
-    [null, 'not json', 'owner'],
+    [new Error('timed out'), '', 'bot'],
+    [null, 'not json', 'bot'],
   ]) {
     const calls = [];
     const exec = (bin, args, options, done) => { calls.push([bin, ...args]); done(error, stdout); };
