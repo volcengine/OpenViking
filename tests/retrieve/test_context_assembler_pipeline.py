@@ -11,6 +11,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from openviking.privacy.reference import build_privacy_field_reference
+from openviking.prompts.manager import PromptManager
 from openviking.retrieve.context_assembler import pipeline as pipeline_module
 from openviking.retrieve.context_assembler import rewrite as rewrite_module
 from openviking.retrieve.context_assembler.budget import (
@@ -410,6 +411,31 @@ async def test_rewrite_failure_keeps_rendered_context(monkeypatch):
     assert f'uri="{uri}"' in result.rendered
     assert "Prefers Python" in result.rendered
     assert result.stats["rewrite"] == "timeout"
+
+
+async def test_rewrite_template_failure_keeps_rendered_context(monkeypatch, tmp_path):
+    uri = f"{USER_ROOT}/memories/preferences/language.md"
+    (tmp_path / "retrieval").mkdir()
+    (tmp_path / "retrieval" / "recall_rewrite.yaml").write_text("template: [", encoding="utf-8")
+    monkeypatch.setattr(rewrite_module, "render_prompt", PromptManager(tmp_path).render)
+    monkeypatch.setattr(
+        rewrite_module, "get_openviking_config", lambda: OpenVikingConfig.from_dict({})
+    )
+    complete = AsyncMock()
+    resolver = SimpleNamespace(
+        get_query_planner=AsyncMock(return_value=SimpleNamespace(get_completion_async=complete))
+    )
+    result = await assemble_context(
+        service=_service(hits=[_hit(uri, 0.8, "Prefers Python")], bodies={}, vlm_resolver=resolver),
+        ctx=_ctx(),
+        params=AssembleParams(query="language", rewrite=True, peer_scope="actor"),
+    )
+
+    complete.assert_not_awaited()
+    assert result.stats["rewrite"] == "failed"
+    assert result.digest == ""
+    assert f'uri="{uri}"' in result.rendered
+    assert "Prefers Python" in result.rendered
 
 
 async def test_rewrite_sentinel_marks_a_successful_empty_digest(monkeypatch):

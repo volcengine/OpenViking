@@ -90,16 +90,16 @@ async def rewrite_context(
 
     config = get_openviking_config()
     timeout = timeout_s or config.retrieval.recall_rewrite_timeout_s
-    prompt = render_prompt(
-        "retrieval.recall_rewrite",
-        {
-            "query": query,
-            "rendered": rendered,
-            "max_bullets": max(1, max_bullets),
-        },
-    )
-    before = _usage_snapshot(planner)
     try:
+        prompt = render_prompt(
+            "retrieval.recall_rewrite",
+            {
+                "query": query,
+                "rendered": rendered,
+                "max_bullets": max(1, max_bullets),
+            },
+        )
+        before = _usage_snapshot(planner)
         with bind_dashboard_token_source_type("semantic_search"):
             response = await asyncio.wait_for(
                 planner.get_completion_async(prompt),
