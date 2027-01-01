@@ -353,8 +353,9 @@
     padding-right: var(--ov-rail);
   }
 
-  html.ov-assistant-open .Layout {
-    transition: padding-right 0.24s ease;
+  /* Both ways, and with the panel's own duration and curve. */
+  html.ov-assistant-pill .Layout {
+    transition: padding-right 0.28s cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   html.ov-assistant-open .VPContent .VPDoc > .container > .aside {
@@ -391,15 +392,8 @@
   }
 }
 
-@media (min-width: 1280px) {
-  html.ov-assistant-open .VPSidebar {
-    width: var(--vp-sidebar-width);
-    padding-left: 60px;
-  }
-}
-
 /* A width drag fires on every pointermove; without this each one restarts the
-   0.24s ease and the layout trails the pointer. */
+   0.28s ease and the layout trails the pointer. */
 html.ov-assistant-resizing .Layout {
   transition: none;
 }
