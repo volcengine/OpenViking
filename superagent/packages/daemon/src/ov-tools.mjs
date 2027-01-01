@@ -1393,7 +1393,7 @@ export class OVToolClient {
   // the request timeout, and the file is readable at once anyway.
   async write({ uri, content, mode = 'replace' } = {}) {
     const target = normalizeOVUri(uri);
-    if (managedBoard(target)) throw ovError('openviking_reserved_target', 'Use /tasks to update an OVSA board');
+    if (managedBoard(target)) throw ovError('openviking_reserved_target', 'Use /tasks or the console to update an OVSA board');
     if (!['replace', 'append'].includes(mode)) throw ovError('invalid_input', 'mode must be replace or append');
     const wait = !userRootFile(target);
     const send = (as) => this.conn().json('/api/v1/content/write', { uri: target, content: String(content ?? ''), mode: as, wait });

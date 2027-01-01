@@ -141,6 +141,8 @@ function state(task, now) {
     if (kind === 'queued') return `排队 ${since(task.updated_at_ms, now)}`;
     if (kind === 'active') return `推进中（第 ${goal.turns}/${goal.until} 轮）`;
     if (kind === 'needs_user') return `等你答复 ${since(at, now)}`;
+    if (kind === 'proposed') return `待确认建议 ${since(at, now)}`;
+    if (kind === 'open') return '待办';
     if (kind === 'paused') return `已暂停 · ${since(at, now)}前`;
     if (kind === 'blocked') return `受阻 · ${since(at, now)}前`;
     if (kind === 'done') return `完成 · ${since(task.ended_at_ms ?? at, now)}前`;
@@ -200,16 +202,20 @@ function isQueuedTask(task) {
 }
 
 function isWaitingTask(task) {
-  return task.goal ? goalStateKey(task) === 'needs_user' : task.status === 'waiting' && !task.dormant;
+  return task.goal ? ['needs_user', 'proposed'].includes(goalStateKey(task)) : task.status === 'waiting' && !task.dormant;
 }
 
 function isPausedTask(task) {
   return task.goal ? ['paused', 'blocked', 'sync_error'].includes(goalStateKey(task)) : false;
 }
 
+function isBacklogTask(task) {
+  return task.goal ? goalStateKey(task) === 'open' : false;
+}
+
 // The tasks that have not ended, by what they are doing: a worker on them
 // (running, or queued for a slot), a question waiting for a person, paused or
-// blocked multi-turn tasks, or one nobody answered for days (dormant).
+// blocked multi-turn tasks, backlog items, or one nobody answered for days (dormant).
 function liveCounts(live) {
   const count = (test) => live.filter(test).length;
   return [
@@ -217,6 +223,7 @@ function liveCounts(live) {
     ['排队', count(isQueuedTask)],
     ['等待回复', count(isWaitingTask)],
     ['已暂停', count(isPausedTask)],
+    ['待办', count(isBacklogTask)],
     ['久未回复', count((task) => task.dormant)],
   ];
 }
@@ -253,7 +260,7 @@ function section(lines, title, tasks, now) {
 function overviewParts(view) {
   const { live, ended, total, slots, disk } = view;
   const byUpdated = (a, b) => (b.goal?.updatedAt ?? b.updated_at_ms) - (a.goal?.updatedAt ?? a.updated_at_ms);
-  const optional = new Set(['已暂停', '久未回复']);
+  const optional = new Set(['已暂停', '待办', '久未回复']);
   return {
     counts: liveCounts(live).filter(([label, n]) => n > 0 || !optional.has(label)),
     slots: `共 ${total} 个 · worker 槽位 ${slots.used}/${slots.of}（跟进预留 ${slots.reserved}/${slots.reservedOf}）`,
@@ -262,6 +269,7 @@ function overviewParts(view) {
       ['进行中', [...live.filter(isRunningTask), ...live.filter(isQueuedTask)]],
       ['等待回复', live.filter(isWaitingTask).sort(byUpdated)],
       ['已暂停', live.filter(isPausedTask).sort(byUpdated)],
+      ['待办', live.filter(isBacklogTask).sort(byUpdated)],
       ['最近结束', ended],
     ],
     dormant: live.filter((task) => task.dormant).sort(byUpdated),
@@ -325,6 +333,8 @@ const GOAL_TAG = {
   queued: ['排队', 'wathet'],
   active: ['推进中', 'blue'],
   needs_user: ['等你答复', 'orange'],
+  proposed: ['待确认', 'orange'],
+  open: ['待办', 'wathet'],
   paused: ['已暂停', 'orange'],
   blocked: ['受阻', 'red'],
   done: ['完成', 'green'],
@@ -463,7 +473,7 @@ function clipText(text, max = 3000) {
 
 function goalHeaderTone(goal) {
   if (goal.syncError || goal.status === 'blocked') return TONE.failed;
-  if (['needs_user', 'paused'].includes(goal.status)) return TONE.attention;
+  if (['needs_user', 'proposed', 'paused'].includes(goal.status)) return TONE.attention;
   if (goal.status === 'done') return TONE.done;
   if (goal.status === 'cancelled') return TONE.stopped;
   return TONE.neutral;
@@ -475,6 +485,8 @@ function goalCommandHint(task) {
   if (goal.status === 'active') return `/tasks pause ${task.id} 暂停 · /tasks stop ${task.id} 取消任务`;
   if (goal.status === 'needs_user') return `/tasks answer ${task.id} <答复> 回复并继续 · /tasks stop ${task.id} 取消任务`;
   if (['paused', 'blocked'].includes(goal.status)) return `/tasks resume ${task.id} [说明] 继续 · /tasks stop ${task.id} 取消任务`;
+  if (goal.status === 'proposed') return `/tasks start ${task.id} 开始 · /tasks approve ${task.id} 收入待办 · /tasks stop ${task.id} 驳回`;
+  if (goal.status === 'open') return `/tasks start ${task.id} 开始 · /tasks stop ${task.id} 取消`;
   return '';
 }
 
@@ -531,6 +543,19 @@ function goalControls(task) {
       ],
     }];
   }
+  if (goal.status === 'proposed') {
+    return [goalButtonRow([
+      goalActionButton(`start_${id}`, '开始推进', `start ${id}`, rev, 'primary'),
+      goalActionButton(`approve_${id}`, '收入待办', `approve ${id}`, rev),
+      goalActionButton(`stop_${id}`, '驳回', `stop ${id}`, rev),
+    ])];
+  }
+  if (goal.status === 'open') {
+    return [goalButtonRow([
+      goalActionButton(`start_${id}`, '开始推进', `start ${id}`, rev, 'primary'),
+      goalActionButton(`stop_${id}`, '取消任务', `stop ${id}`, rev),
+    ])];
+  }
   return [];
 }
 
@@ -544,6 +569,7 @@ function goalDetailCard(task, now, { notice = null } = {}) {
     ...(goal.question ? [heading('等你答复'), { tag: 'div', text: plain(clipText(goal.question, 1500)) }] : []),
     ...(goal.reason ? [heading('当前原因'), { tag: 'div', text: plain(clipText(goal.reason, 1500)) }] : []),
     ...(goal.next ? [heading('下一步'), { tag: 'div', text: plain(clipText(goal.next, 1000)) }] : []),
+    ...(goal.rationale ? [factLines([['背景', oneLine(goal.rationale, 600)]])] : []),
     heading('验收条件'),
     { tag: 'div', text: plain(clipText(goal.objective, 3000)) },
   ];
@@ -585,6 +611,7 @@ function goalDetailText(task, now, { notice = null } = {}) {
     ...(goal.question ? [`等你答复：${goal.question}`] : []),
     ...(goal.reason ? [`当前原因：${goal.reason}`] : []),
     ...(goal.next ? [`下一步：${goal.next}`] : []),
+    ...(goal.rationale ? [`背景：${goal.rationale}`] : []),
     '验收条件：',
     ...clipText(goal.objective, 3000).split('\n').map((entry) => `  ${entry}`),
   ];
@@ -804,7 +831,7 @@ export function executeTasksCommand(command, { event, connectors, tasks, now = D
   const [verb = '', ...rest] = arg.split(/\s+/).filter(Boolean);
   if (!verb) return overview(tasks, now);
   if (TASK_ID.test(verb.toLowerCase()) && rest.length === 0) return detail(tasks, verb.toLowerCase(), now);
-  const goalVerb = /^(pause|resume|answer|retry)\s+(t[0-9]{1,6})(?:\s+([\s\S]+))?$/i.exec(arg);
+  const goalVerb = /^(pause|resume|answer|start|approve|retry)\s+(t[0-9]{1,6})(?:\s+([\s\S]+))?$/i.exec(arg);
   if (goalVerb) {
     const action = goalVerb[1].toLowerCase();
     const taskId = goalVerb[2].toLowerCase();

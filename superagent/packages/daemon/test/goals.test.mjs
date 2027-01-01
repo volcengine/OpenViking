@@ -10,10 +10,12 @@ import { parse } from 'yaml';
 import { ActionService } from '../src/actions/service.mjs';
 import { assembleConversationPolicy } from '../src/conversation-policy.mjs';
 import { parseCommand } from '../src/commands.mjs';
+import { normalizeEvent } from '../src/event.mjs';
 import { GoalBoard } from '../src/goals.mjs';
 import { MessageInbox } from '../src/inbox.mjs';
 import { Store } from '../src/store.mjs';
 import { TaskManager } from '../src/tasks.mjs';
+import { TimerRepository } from '../src/timers.mjs';
 import { fakeConnectors } from './action-fixture.mjs';
 import { chatEvent } from './event-fixture.mjs';
 
@@ -130,7 +132,8 @@ function setup(t, { slots = 1 } = {}) {
     return { ...row, event_id: ev.eventId };
   };
   const routerGoal = (input) => service.call('goal', input, { authority: 'router' });
-  return { get board() { return board; }, get tasks() { return tasks; }, store, service, client, db, turns, notices, report, finish, boot, add, inbound, routerGoal, workspace };
+  const setCurrentInput = (seq) => { currentInput = seq; };
+  return { get board() { return board; }, get tasks() { return tasks; }, store, service, client, db, turns, notices, report, finish, boot, add, inbound, routerGoal, setCurrentInput, workspace };
 }
 
 test('core loop advances in fresh sessions, gates closure on evidence, and emits standalone notices', async (t) => {
@@ -359,7 +362,7 @@ test('first offline notice retries with backoff and retires when answered', asyn
   assert.equal(s.board.noticeRetries.has(goal.id), false);
 });
 
-test('Router goal tool enforces owner p2p authority, deduplicates create, and exposes no backlog/handoff actions', async (t) => {
+test('Router goal tool enforces owner p2p authority, deduplicates create, and exposes no handoff action', async (t) => {
   const s = setup(t);
   const ownerRow = s.inbound({ content: '做一个多轮验证目标' });
   const created = await s.routerGoal({ action: 'create', objective: '修好导出并跑完回归', rounds: 3, decision_id: ownerRow.event_id });
@@ -367,15 +370,79 @@ test('Router goal tool enforces owner p2p authority, deduplicates create, and ex
   assert.equal(dup.data.duplicate, true);
   assert.equal(dup.data.goal.id, created.data.goal.id);
 
-  // Group chat and disallowed backlog/handoff actions are refused.
+  // Group chat and disallowed handoff action are refused.
   const groupRow = s.inbound({ messageId: 'om_grp_1', chatType: 'group', chatId: 'oc_grp', content: '查目标' });
   await assert.rejects(() => s.routerGoal({ action: 'list', decision_id: groupRow.event_id }), { code: 'owner_required' });
-  await assert.rejects(() => s.routerGoal({ action: 'propose', objective: 'x', decision_id: ownerRow.event_id }));
   await assert.rejects(() => s.routerGoal({ action: 'handoff_result', goal_id: created.data.goal.id, handoff_id: 'h_000000000000', revision: 1, outcome: 'claimed' }));
 
   const policy = assembleConversationPolicy({ agentName: 'Pizza', scheduler: 'workers', tools: { openviking: true } });
   assert.match(policy, /### Goals \(`goal`\)/);
-  assert.doesNotMatch(policy, /handoff_result|goal_review|\/goal/);
+  assert.match(policy, /goal_review/);
+  assert.doesNotMatch(policy, /handoff_result|\/goal\b/);
+});
+
+test('backlog states (open/proposed), approve, start, and dismissal work without starting early', async (t) => {
+  const s = setup(t);
+  const r1 = s.inbound({ content: '先记进待办' });
+  const open = await s.routerGoal({ action: 'create', status: 'open', objective: '梳理文档链接', rounds: 2, decision_id: r1.event_id });
+  await settle();
+  assert.equal(open.data.goal.status, 'open');
+  assert.equal(s.turns.length, 0);
+
+  const r2 = s.inbound({ messageId: 'om_prop_1', content: '提议一个目标' });
+  const proposed = await s.routerGoal({ action: 'propose', objective: '补全回归用例', rationale: '对齐稳定交付愿景', rounds: 3, decision_id: r2.event_id });
+  await settle();
+  assert.equal(proposed.data.goal.status, 'proposed');
+  assert.equal(proposed.data.goal.rationale, '对齐稳定交付愿景');
+  assert.equal(s.turns.length, 0);
+
+  const r3 = s.inbound({ messageId: 'om_app_1', content: '收入待办' });
+  const approved = await s.routerGoal({ action: 'approve', goal_id: proposed.data.goal.id, revision: proposed.data.goal.revision, decision_id: r3.event_id });
+  assert.equal(approved.data.goal.status, 'open');
+  assert.equal(s.turns.length, 0);
+
+  const r4 = s.inbound({ messageId: 'om_start_1', content: '开跑' });
+  const started = await s.routerGoal({ action: 'start', goal_id: approved.data.goal.id, revision: approved.data.goal.revision, decision_id: r4.event_id });
+  await settle();
+  assert.equal(started.data.goal.status, 'active');
+  assert.equal(s.turns.length, 1);
+  assert.match(s.board.hintFor({ chatType: 'p2p' }, { owner: true }), /\[open rev=/);
+});
+
+test('goal_review timer may only list/get/propose up to 5 candidates while ordinary timers are denied', async (t) => {
+  const s = setup(t);
+  const timers = new TimerRepository(s.db);
+  const attachTimer = (id, { purpose = null, mode = 'owner' } = {}) => {
+    const occurrenceId = `${id}:1`;
+    const envelope = {
+      protocol_version: '0.2', type: 'EVENT', connector: 'timer', instance: 'timer',
+      id: `timer:${occurrenceId}`, kind: 'reminder.due', occurred_at: Date.now(),
+      subject: { type: 'timer', id }, actor: null,
+      content: { title: 'review', text: 'review goals', attachments: [] },
+      conversation: null, message: null, reply_route: null,
+      data: { timer: { id, occurrence_id: occurrenceId, delivery: { mode }, ...(purpose ? { purpose } : {}) } },
+    };
+    const event = normalizeEvent(envelope);
+    s.db.prepare(`INSERT INTO timer_occurrence_checks(occurrence_id, event_id, status, attempt, next_check_at_ms, event_json)
+      VALUES (?, ?, 'pending', 1, ?, ?)`).run(occurrenceId, event.eventId, Date.now() + 60_000, JSON.stringify(envelope));
+    const row = s.store.ingest(event).inbound;
+    s.setCurrentInput(row.seq);
+    return { ...row, event_id: event.eventId };
+  };
+  s.service.timers = timers;
+  const ordinary = attachTimer('tm_ord', { purpose: null, mode: 'owner' });
+  await assert.rejects(() => s.routerGoal({ action: 'list', decision_id: ordinary.event_id }), { code: 'owner_required' });
+  const chatReview = attachTimer('tm_chat', { purpose: 'goal_review', mode: 'chat' });
+  await assert.rejects(() => s.routerGoal({ action: 'propose', objective: 'bad', decision_id: chatReview.event_id }), { code: 'owner_required' });
+
+  const review = attachTimer('tm_rev', { purpose: 'goal_review', mode: 'owner' });
+  assert.equal((await s.routerGoal({ action: 'list', decision_id: review.event_id })).data.goals.length, 0);
+  let last;
+  for (let i = 1; i <= 5; i++) {
+    last = await s.routerGoal({ action: 'propose', objective: `候选目标 ${i}`, rationale: 'vision', decision_id: review.event_id });
+  }
+  await assert.rejects(() => s.routerGoal({ action: 'propose', objective: '候选目标 6', decision_id: review.event_id }), { code: 'goal_proposal_limit' });
+  await assert.rejects(() => s.routerGoal({ action: 'start', goal_id: last.data.goal.id, revision: last.data.goal.revision, decision_id: review.event_id }), { code: 'owner_required' });
 });
 
 test('workdir creation failure blocks only the affected goal', async (t) => {

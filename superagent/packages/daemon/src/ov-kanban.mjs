@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto';
 
 const digest = (text) => createHash('sha256').update(text, 'utf8').digest('hex');
 const stamp = (ms) => new Date(ms).toISOString().replace(/\.\d+Z$/, '+0000');
-const status = { active: 'in_progress', paused: 'blocked', blocked: 'blocked',
+const status = { proposed: 'open', open: 'open', active: 'in_progress', paused: 'blocked', blocked: 'blocked',
   needs_user: 'needs_user', done: 'done', cancelled: 'cancelled' };
 
 // Match Python str.splitlines(keepends=True) line boundaries used by OpenViking /content/read.
@@ -49,6 +49,7 @@ export function taskMarkdown(goal) {
     '## Goal', `- [${goal.status === 'done' ? 'x' : ' '}] ${goal.objective.replaceAll('\n', '\n  ')}`, '',
     '## Context', `OVSA ${goal.instance} / ${goal.id} · ${goal.turns}/${goal.until}`,
     `Archive: ${archive}`,
+    ...(goal.rationale ? [`Rationale: ${goal.rationale.replaceAll('\n', '\n  ')}`] : []),
     ...quote(goal.reason), '',
     '## Decisions', ...goal.decisions.map((entry) => `- ${entry}`), '',
     '## Progress', ...goal.progress.map((entry) => `- ${entry}`),

@@ -103,15 +103,24 @@ function workerSettings(reader, router) {
   };
 }
 
+function hasKanbanColumn(reader) {
+  return reader.all('PRAGMA table_info(tasks)').some(({ name }) => name === 'kanban_id');
+}
+
 function taskCounts(reader) {
   if (!reader.has('tasks')) return {};
-  return Object.fromEntries(reader.all('SELECT status, COUNT(*) AS n FROM tasks GROUP BY status')
+  const where = hasKanbanColumn(reader) ? ' WHERE kanban_id IS NULL' : '';
+  const counts = Object.fromEntries(reader.all(`SELECT status, COUNT(*) AS n FROM tasks${where} GROUP BY status`)
     .map((row) => [row.status, row.n]));
+  // Running goal workers consume normal worker slots alongside chat tasks.
+  counts.running = Number(reader.get("SELECT COUNT(*) AS n FROM tasks WHERE status = 'running'")?.n ?? 0);
+  return counts;
 }
 
 function latestWaitingTask(reader) {
   if (!reader.has('tasks')) return null;
-  const row = reader.get("SELECT id, title, updated_at_ms FROM tasks WHERE status = 'waiting' ORDER BY updated_at_ms DESC LIMIT 1");
+  const filter = hasKanbanColumn(reader) ? 'kanban_id IS NULL AND ' : '';
+  const row = reader.get(`SELECT id, title, updated_at_ms FROM tasks WHERE ${filter}status = 'waiting' ORDER BY updated_at_ms DESC LIMIT 1`);
   return row ? { id: row.id, title: row.title, updatedAt: row.updated_at_ms } : null;
 }
 

@@ -5,12 +5,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { executeCommand } from './commands.mjs';
+import { GoalError } from './goals.mjs';
 import { redactSensitive, safeError } from './logger.mjs';
 import { getRuntimeDefinition, modelIdPattern, resolveRouterModel, RUNTIME_IDS, supportedModelEfforts } from './runtime-catalog.mjs';
 import { parseUniqueJson } from './unique-json.mjs';
 import { refreshRuntimePath } from './runtime-env.mjs';
 
 export const CONSOLE_ROUTER_PATH = '/api/console/router';
+export const CONSOLE_GOALS_PATH = '/api/console/goals';
 export const CONSOLE_TASK_STOP = /^\/api\/console\/tasks\/(t\d{1,6})\/stop$/;
 export const CONSOLE_ROUTER_HEADER = 'x-superagent-router-token';
 export const CONSOLE_ROUTER_TOKEN = 'console-router.token';
@@ -29,7 +31,7 @@ async function readRequest(request, limit = 4096) {
   try { return parseUniqueJson(Buffer.concat(chunks).toString('utf8')); } catch { return null; }
 }
 
-export function createConsoleRouter({ config, runtime, available, ready, record, logger, tasks = null, governance }) {
+export function createConsoleRouter({ config, runtime, available, ready, record, logger, tasks = null, goals = null, governance }) {
   const token = randomBytes(32);
   const generation = randomUUID();
   const file = path.join(config.dataDir, CONSOLE_ROUTER_TOKEN);
@@ -70,6 +72,23 @@ export function createConsoleRouter({ config, runtime, available, ready, record,
     }
     if (!ready()) return { status: 503, body: { error: 'router_unavailable' } };
     const pathname = url?.pathname ?? CONSOLE_ROUTER_PATH;
+    if (pathname === CONSOLE_GOALS_PATH) {
+      if (request.method === 'GET') return { status: 200, body: { enabled: Boolean(goals), goals: goals?.list() ?? [] } };
+      if (request.method !== 'POST') return { status: 405, body: { error: 'method_not_allowed' } };
+      if (!goals) return { status: 409, body: { error: 'goals_disabled' } };
+      const input = await readRequest(request, 16_384);
+      if (!input || (input.action !== 'create' && !Number.isSafeInteger(input.revision))) {
+        return { status: 400, body: { error: 'invalid_goal' } };
+      }
+      try {
+        const goal = await goals.apply(input);
+        record?.(`goal ${input.action} ${goal.id}`, true);
+        return { status: 200, body: { goal } };
+      } catch (error) {
+        if (!(error instanceof GoalError)) throw error;
+        return { status: error.status, body: { error: error.code } };
+      }
+    }
     if (pathname === CONSOLE_GOVERNANCE_PATH) {
       if (!governance) return { status: 503, body: { error: 'governance_unavailable' } };
       if (request.method === 'GET') {
@@ -96,6 +115,7 @@ export function createConsoleRouter({ config, runtime, available, ready, record,
       const task = tasks.get(stopTaskId);
       if (!task) return { status: 404, body: { error: 'task_not_found' } };
       if (!tasks.isLive(task)) return { status: 409, body: { error: 'task_already_ended', status: task.status } };
+      if (task.kanban_id && !goals) return { status: 409, body: { error: 'goals_disabled' } };
       const reason = rawReason.trim();
       const stopped = tasks.stop(stopTaskId, reason ? `console: ${reason}` : 'console');
       record?.(`tasks stop ${stopTaskId}`, true);

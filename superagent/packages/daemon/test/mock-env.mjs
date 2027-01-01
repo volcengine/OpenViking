@@ -243,7 +243,12 @@ function fakeCodexSource(dir, { behavior, failBlob, workerProfile }) {
         ? callTool(endpoint, 'task_report', { state: 'progress', summary: 'halfway', public_progress: 'the first half checks out' })
           .then(sent, logError)
         : Promise.resolve();
-      interim.then(() => callTool(endpoint, 'task_report', { state: 'done', summary: 'checked', draft: 'worker result for: ' + request }))
+      const report = prompt.startsWith('[OV Kanban ') && BEHAVIOR === 'goals'
+        ? prompt.includes('step 1/') ? { state: 'done', summary: 'tested locally', goal: { complete: false, evidence: '12 checks passed', next: 'choose the target' } }
+          : prompt.includes('step 2/') ? { state: 'needs_user', question: 'Which target?' }
+            : { state: 'done', summary: 'checked the target', draft: 'Goal verified', goal: { complete: true, evidence: 'staging checks passed' } }
+        : { state: 'done', summary: 'checked', draft: 'worker result for: ' + request };
+      interim.then(() => callTool(endpoint, 'task_report', report))
         .catch(logError)
         .finally(() => {
           emit({ type: 'thread.started', thread_id: 'th-worker' });
@@ -467,7 +472,9 @@ export async function startMockEnv({
     projectDir,
     dataDir: path.join(dir, 'data'),
     listenFile: path.join(dir, 'data', 'listen.json'),
-    databasePath: path.join(dir, 'data', 'state.sqlite3'),
+    // Match production so a Console attached to the mock daemon can
+    // read worker details and timelines through its read-only connection.
+    databasePath: path.join(dir, 'data', 'superagent.sqlite3'),
     lockPath: path.join(dir, 'data', 'daemon.lock'),
     // getConfig() derives the socket from the live dataDir; binding it would
     // unlink a running daemon's socket.

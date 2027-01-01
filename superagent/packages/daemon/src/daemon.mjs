@@ -695,6 +695,7 @@ export class PersonalAgentDaemon {
             }),
             logger: this.logger,
             tasks: this.tasks,
+            goals: this.goals,
             governance: this.governance,
           });
         } catch (error) {
@@ -811,7 +812,7 @@ export class PersonalAgentDaemon {
       actor: event.senderId,
       // Private goals and answers live in /tasks. Avoid copying their
       // arguments (even rejected ones) into the shared router journal.
-      text: command.name === 'tasks' && /^(?:answer|resume)\s+/i.test(command.arg)
+      text: command.name === 'tasks' && /^(?:answer|resume|start)\s+/i.test(command.arg)
         ? `slash command /tasks ${command.arg.split(/\s+/)[0]}`
         : `slash command ${String(event.content).trim()}`,
       dedupeKey: `command:${event.messageId}`,

@@ -106,7 +106,7 @@ Send these slash commands in a direct chat with your agent:
 - `/help` — list available commands
 - `/status` — inspect runtime, model, and session status
 - `/worker` — see preferences for new worker tasks, fallback runtime, and slot usage in the owner's direct chat
-- `/tasks` — inspect background tasks and private multi-turn goals (managed through the Router's `goal` tool in the owner's direct chat; see [OV Kanban goals](docs/ov-kanban.md)).
+- `/tasks` — inspect background tasks and private multi-turn goals (managed through the Router's `goal` tool in the owner's direct chat and on the Console's **Goals** page; see [OV Kanban goals](docs/ov-kanban.md)).
 - `/model` and `/effort` — inspect or switch model settings
 - `/new` — start a new session
 

@@ -922,7 +922,7 @@ export class TaskManager {
 
   // rows: accepted connector_events rows (oldest first); the first one is the
   // origin the result answers.
-  create({ rows, title, note = '', reportToOwner = false, leads = '', requester = null, runtime = null, parent = null, model = null, effort = null, askedRuntime = null, workerProfile = null, goal = null, goalOriginEvent = null, goalDedupeKey = null }) {
+  create({ rows, title, note = '', reportToOwner = false, leads = '', requester = null, runtime = null, parent = null, model = null, effort = null, askedRuntime = null, workerProfile = null, goal = null, goalOriginEvent = null, goalDedupeKey = null, goalOriginScope = null, goalMaxPerScope = null }) {
     if (!rows.length) throw new Error('a task needs at least one input');
     if (parent) {
       const follows = this.get(parent);
@@ -940,7 +940,7 @@ export class TaskManager {
     let duplicateGoal = null;
     this.transaction(() => {
       if (goal) {
-        const check = this.kanban.reserveInTx({ dedupeKey: goalDedupeKey });
+        const check = this.kanban.reserveInTx({ dedupeKey: goalDedupeKey, originScope: goalOriginScope, maxPerScope: goalMaxPerScope });
         if (check?.duplicate) {
           duplicateGoal = check.row;
           return;
@@ -965,7 +965,7 @@ export class TaskManager {
         this.db.prepare('UPDATE tasks SET kanban_id = ? WHERE id = ?').run(goal.name, id);
         this.db.prepare("INSERT INTO task_inputs(task_id, role, text, created_at_ms) VALUES (?, 'owner', ?, ?)")
           .run(id, goal.objective, time);
-        this.kanban.bind(id, goal, { originEvent: goalOriginEvent, dedupeKey: goalDedupeKey });
+        this.kanban.bind(id, goal, { originEvent: goalOriginEvent, dedupeKey: goalDedupeKey, originScope: goalOriginScope });
       } else {
         for (const row of rows) this.addInput(id, row, 'owner', 1);
       }
@@ -1006,7 +1006,7 @@ export class TaskManager {
   // blocked it. A stopped task stays stopped, and background reopens nothing.
   route(taskId, rows, role, { requester = null } = {}) {
     const task = this.get(taskId);
-    if (task?.kanban_id) throw new Error('Only the owner can change this multi-turn task using /tasks');
+    if (task?.kanban_id) throw new Error('Only the owner can change this multi-turn task using /tasks or the console');
     if (!task) throw new Error(`no task ${taskId}`);
     const ended = ENDED.has(task.status);
     if (task.status === 'stopped') {

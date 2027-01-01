@@ -87,7 +87,7 @@ export function commandCandidate(event, { mention = null } = {}) {
     const arg = value.refresh === true ? value.arg : option;
     if (value.refresh === true && arg === '') return '/tasks';
     const validRev = Number.isSafeInteger(value.rev) && value.rev >= 1;
-    if (value.refresh === true && validRev && /^(?:pause|resume|retry|stop) t[0-9]{1,6}$/.test(arg ?? '')) {
+    if (value.refresh === true && validRev && /^(?:pause|resume|start|approve|retry|stop) t[0-9]{1,6}$/.test(arg ?? '')) {
       return `/tasks ${arg}`;
     }
     if (value.refresh === true && validRev && ['answer', 'resume'].includes(value.action) && /^t[0-9]{1,6}$/.test(value.id ?? '')) {

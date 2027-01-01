@@ -428,14 +428,16 @@ export const TOOLS = [
     goals: true,
     router: true,
     title: 'Manage goals',
-    description: 'Manage private OV Kanban goals for the owner. Use in the owner\'s direct chat (p2p) ONLY for concrete, verification-driven work whose next step depends on the outcome of the previous experiment or check (keep predictable edits, single-pass changes, external operations and ordinary restarts on ordinary tasks). action="list": list goals with id, revision, status (active/needs_user/paused/blocked/done/cancelled), turns/until, question and latest progress. action="get": inspect full details of one goal (objective, decisions, progress, result, artifacts, uri). action="create": create and start an active goal (optional rounds 1-50). action="edit": replace objective and/or rounds; changing a waiting or blocked objective pauses it for explicit resume. action="answer": answer a needs_user goal and resume (requires text, optional rounds). action="pause"|"cancel"|"retry": pause, permanently cancel, or retry OV sync. action="resume": resume a paused or blocked goal (optional text, rounds). All actions require decision_id from the owner\'s direct chat; always pass the exact revision from list/get or [daemon goals]. Never expose private goals in groups.',
+    description: 'Manage private OV Kanban goals and backlog for the owner. Use in the owner\'s direct chat (p2p) ONLY for concrete, verification-driven work whose next step depends on the outcome of the previous experiment or check (keep predictable edits, single-pass changes, external operations and ordinary restarts on ordinary tasks). action="list": list goals with id, revision, status (proposed/open/active/needs_user/paused/blocked/done/cancelled), turns/until, rationale, question and latest progress (requires decision_id; allowed for owner p2p or an owner-configured goal_review timer). action="get": inspect full details of one goal (objective, decisions, progress, result, artifacts, uri; requires goal_id, decision_id; owner p2p or goal_review timer). action="create": create an active goal (default) or open backlog item (status="open") in owner p2p (requires objective, decision_id; optional rounds 1-50, status, rationale). action="propose": create a proposed candidate goal (status="proposed", never auto-starts; requires objective, decision_id; optional rounds, rationale; allowed for owner p2p or a due goal_review timer, max 5 per timer occurrence). action="approve": move a proposed goal into the open backlog without starting it (owner p2p; requires goal_id, revision, decision_id). action="start": start a proposed or open goal (owner p2p; requires goal_id, revision, decision_id; optional text, rounds). action="edit": replace objective and/or rounds; changing a waiting or blocked objective pauses it for explicit resume (owner p2p; requires goal_id, revision, decision_id; at least one of objective or rounds). action="answer": answer a needs_user goal and resume (owner p2p; requires goal_id, revision, text, decision_id; optional rounds). action="pause"|"cancel"|"retry": pause, permanently cancel/dismiss, or retry OV sync (owner p2p; requires goal_id, revision, decision_id). action="resume": resume a paused or blocked goal (owner p2p; requires goal_id, revision, decision_id; optional text, rounds). Always pass the exact revision from list/get or [daemon goals]. Never expose private goals in groups.',
     inputSchema: schema({
-      action: { type: 'string', enum: ['list', 'get', 'create', 'edit', 'answer', 'pause', 'resume', 'cancel', 'retry'] },
-      goal_id: { ...TASK_ID, description: 'get/edit/answer/pause/resume/cancel/retry: goal id such as t1.' },
-      revision: { type: 'integer', minimum: 1, description: 'edit/answer/pause/resume/cancel/retry: exact revision returned by list/get or [daemon goals].' },
-      objective: { type: 'string', minLength: 1, maxLength: 3000, description: 'create/edit: concrete objective and acceptance criteria in the owner\'s language (no credentials).' },
-      text: { type: 'string', minLength: 1, maxLength: 3000, description: 'answer (required) / resume (optional): the owner\'s answer or additional context.' },
-      rounds: { type: 'integer', minimum: 1, maximum: 50, description: 'create/edit/answer/resume: optional max verified steps for this batch (1-50, default 5).' },
+      action: { type: 'string', enum: ['list', 'get', 'create', 'propose', 'approve', 'start', 'edit', 'answer', 'pause', 'resume', 'cancel', 'retry'] },
+      goal_id: { ...TASK_ID, description: 'get/approve/start/edit/answer/pause/resume/cancel/retry: goal id such as t1.' },
+      revision: { type: 'integer', minimum: 1, description: 'approve/start/edit/answer/pause/resume/cancel/retry: exact revision returned by list/get or [daemon goals].' },
+      objective: { type: 'string', minLength: 1, maxLength: 3000, description: 'create/propose/edit: concrete objective and acceptance criteria in the owner\'s language (no credentials).' },
+      rationale: { type: 'string', minLength: 1, maxLength: 600, description: 'create/propose: optional brief reason linking this goal to the owner\'s mission, vision or context.' },
+      status: { type: 'string', enum: ['active', 'open'], description: 'create: "active" (default, start advancing now) or "open" (save to backlog without starting).' },
+      text: { type: 'string', minLength: 1, maxLength: 3000, description: 'answer (required) / start or resume (optional): the owner\'s answer or additional context.' },
+      rounds: { type: 'integer', minimum: 1, maximum: 50, description: 'create/propose/start/edit/answer/resume: optional max verified steps for this batch (1-50, default 5).' },
       ...OWNER_FIELDS,
     }, ['action']),
     actionRules: {
@@ -449,7 +451,19 @@ export const TOOLS = [
       },
       create: {
         required: ['objective', 'decision_id'],
-        allowed: ['action', 'objective', 'rounds', 'decision_id', 'decision_instance', 'response_to_id'],
+        allowed: ['action', 'objective', 'rounds', 'status', 'rationale', 'decision_id', 'decision_instance', 'response_to_id'],
+      },
+      propose: {
+        required: ['objective', 'decision_id'],
+        allowed: ['action', 'objective', 'rounds', 'rationale', 'decision_id', 'decision_instance', 'response_to_id'],
+      },
+      approve: {
+        required: ['goal_id', 'revision', 'decision_id'],
+        allowed: ['action', 'goal_id', 'revision', 'decision_id', 'decision_instance', 'response_to_id'],
+      },
+      start: {
+        required: ['goal_id', 'revision', 'decision_id'],
+        allowed: ['action', 'goal_id', 'revision', 'text', 'rounds', 'decision_id', 'decision_instance', 'response_to_id'],
       },
       edit: {
         required: ['goal_id', 'revision', 'decision_id'],
@@ -815,6 +829,7 @@ export const TOOLS = [
       schedule: TIMER_SCHEDULE,
       max_runs: { type: 'integer', minimum: 1, maximum: 1_000_000 },
       delivery: TIMER_DELIVERY,
+      purpose: { type: 'string', enum: ['goal_review'], description: 'Optional: set "goal_review" (owner p2p request and delivery.mode="owner" only) to allow this reminder to read goals and propose candidate goals.' },
       ...OWNER_FIELDS,
     }, ['title', 'text', 'schedule', 'delivery', 'decision_id']),
     inputNotes: TIMER_NOTES,
@@ -873,6 +888,7 @@ export const TOOLS = [
       schedule: TIMER_SCHEDULE,
       max_runs: { type: 'integer', minimum: 1, maximum: 1_000_000, description: 'create: optional max trigger count.' },
       delivery: TIMER_DELIVERY,
+      purpose: { type: 'string', enum: ['goal_review'], description: 'create: optional; set "goal_review" (owner p2p request and delivery.mode="owner" only) to allow this reminder to read goals and propose candidate goals.' },
       timer_id: { type: 'string', pattern: '^tm_[A-Za-z0-9_-]{1,64}$', description: 'cancel: active timer id.' },
       occurrence_id: { type: 'string', pattern: '^tm_[A-Za-z0-9_-]{1,64}:\\d{1,16}$', description: 'finish: occurrence_id from the due timer event.' },
       result_delivery: {
@@ -889,7 +905,7 @@ export const TOOLS = [
     actionRules: {
       create: {
         required: ['title', 'text', 'schedule', 'delivery', 'decision_id'],
-        allowed: ['action', 'title', 'text', 'timezone', 'schedule', 'max_runs', 'delivery', 'decision_id', 'decision_instance', 'response_to_id'],
+        allowed: ['action', 'title', 'text', 'timezone', 'schedule', 'max_runs', 'delivery', 'purpose', 'decision_id', 'decision_instance', 'response_to_id'],
       },
       list: {
         required: ['decision_id'],

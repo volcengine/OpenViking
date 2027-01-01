@@ -50,16 +50,18 @@ export function readTasks(agent, { limit = 60 } = {}) {
       };
     }
     const hasRounds = reader.has('task_rounds');
+    const hasKanban = reader.all('PRAGMA table_info(tasks)').some(({ name }) => name === 'kanban_id');
+    const chatOnly = hasKanban ? 'kanban_id IS NULL AND ' : '';
+    const running = Number(reader.get("SELECT COUNT(*) AS n FROM tasks WHERE status = 'running'")?.n ?? 0);
     const rows = reader.all(`
       SELECT t.*${hasRounds ? ', (SELECT MAX(opened_at_ms) FROM task_rounds tr WHERE tr.task_id = t.id) AS round_opened_at_ms' : ''}
       FROM (
-        SELECT * FROM tasks WHERE status NOT IN ('done','blocked','dropped','failed','stopped')
+        SELECT * FROM tasks WHERE ${chatOnly}status NOT IN ('done','blocked','dropped','failed','stopped')
         UNION ALL
-        SELECT * FROM (SELECT * FROM tasks WHERE status IN ('done','blocked','dropped','failed','stopped')
+        SELECT * FROM (SELECT * FROM tasks WHERE ${chatOnly}status IN ('done','blocked','dropped','failed','stopped')
           ORDER BY updated_at_ms DESC LIMIT ?)
       ) t
       ORDER BY t.updated_at_ms DESC`, limit);
-    const running = rows.filter((row) => row.status === 'running').length;
     return {
       enabled,
       slots: enabled ? {
@@ -113,6 +115,7 @@ export function readTask(agent, taskId) {
     const request = inputs.find((input) => input.role !== 'context') ?? null;
     return {
       ...taskSummary(task),
+      isGoal: Boolean(task.kanban_id),
       roundOpenedAt: rounds.at(-1)?.opened_at_ms ?? null,
       note: clip(task.note, 2_000),
       request: request?.text ?? '',
