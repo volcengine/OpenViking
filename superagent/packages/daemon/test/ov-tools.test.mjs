@@ -575,6 +575,19 @@ describe('OpenViking tool client', () => {
     );
   });
 
+  it('keeps managed OVSA boards out of generic writes and resource imports', async (t) => {
+    const ov = await fakeOV(t);
+    const one = client(ov);
+    for (const uri of ['viking://~/resources//kanban/ovsa-main/t.md', 'viking://user/alice/resources/kanban/ovsa-a/archive/t.md']) {
+      await assert.rejects(one.write({ uri, content: 'stale' }), { code: 'openviking_reserved_target' });
+      await assert.rejects(one.addResource({ url: 'https://a.example', parent: uri }), { code: 'openviking_reserved_target' });
+    }
+    assert.ok(reservedTarget('viking://~/resources/kanban', { replaces: true }));
+    assert.equal(reservedTarget('viking://~/resources/kanban/team', { replaces: true }), null);
+    assert.equal(reservedTarget('viking://resources/kanban/ovsa-a', { replaces: true }), null);
+    assert.equal(ov.state.requests.length, 0);
+  });
+
   it('rejects add_resource input that is not exactly one URL or one workspace file', async (t) => {
     const ov = await fakeOV(t);
     const one = client(ov);

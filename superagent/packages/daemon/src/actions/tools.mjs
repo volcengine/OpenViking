@@ -424,6 +424,61 @@ export const TOOLS = [
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
   },
   {
+    name: 'goal',
+    goals: true,
+    router: true,
+    title: 'Manage goals',
+    description: 'Manage private OV Kanban goals for the owner. Use in the owner\'s direct chat (p2p) ONLY for concrete, verification-driven work whose next step depends on the outcome of the previous experiment or check (keep predictable edits, single-pass changes, external operations and ordinary restarts on ordinary tasks). action="list": list goals with id, revision, status (active/needs_user/paused/blocked/done/cancelled), turns/until, question and latest progress. action="get": inspect full details of one goal (objective, decisions, progress, result, artifacts, uri). action="create": create and start an active goal (optional rounds 1-50). action="edit": replace objective and/or rounds; changing a waiting or blocked objective pauses it for explicit resume. action="answer": answer a needs_user goal and resume (requires text, optional rounds). action="pause"|"cancel"|"retry": pause, permanently cancel, or retry OV sync. action="resume": resume a paused or blocked goal (optional text, rounds). All actions require decision_id from the owner\'s direct chat; always pass the exact revision from list/get or [daemon goals]. Never expose private goals in groups.',
+    inputSchema: schema({
+      action: { type: 'string', enum: ['list', 'get', 'create', 'edit', 'answer', 'pause', 'resume', 'cancel', 'retry'] },
+      goal_id: { ...TASK_ID, description: 'get/edit/answer/pause/resume/cancel/retry: goal id such as t1.' },
+      revision: { type: 'integer', minimum: 1, description: 'edit/answer/pause/resume/cancel/retry: exact revision returned by list/get or [daemon goals].' },
+      objective: { type: 'string', minLength: 1, maxLength: 3000, description: 'create/edit: concrete objective and acceptance criteria in the owner\'s language (no credentials).' },
+      text: { type: 'string', minLength: 1, maxLength: 3000, description: 'answer (required) / resume (optional): the owner\'s answer or additional context.' },
+      rounds: { type: 'integer', minimum: 1, maximum: 50, description: 'create/edit/answer/resume: optional max verified steps for this batch (1-50, default 5).' },
+      ...OWNER_FIELDS,
+    }, ['action']),
+    actionRules: {
+      list: {
+        required: ['decision_id'],
+        allowed: ['action', 'decision_id', 'decision_instance', 'response_to_id'],
+      },
+      get: {
+        required: ['goal_id', 'decision_id'],
+        allowed: ['action', 'goal_id', 'decision_id', 'decision_instance', 'response_to_id'],
+      },
+      create: {
+        required: ['objective', 'decision_id'],
+        allowed: ['action', 'objective', 'rounds', 'decision_id', 'decision_instance', 'response_to_id'],
+      },
+      edit: {
+        required: ['goal_id', 'revision', 'decision_id'],
+        allowed: ['action', 'goal_id', 'revision', 'objective', 'rounds', 'decision_id', 'decision_instance', 'response_to_id'],
+      },
+      answer: {
+        required: ['goal_id', 'revision', 'text', 'decision_id'],
+        allowed: ['action', 'goal_id', 'revision', 'text', 'rounds', 'decision_id', 'decision_instance', 'response_to_id'],
+      },
+      pause: {
+        required: ['goal_id', 'revision', 'decision_id'],
+        allowed: ['action', 'goal_id', 'revision', 'decision_id', 'decision_instance', 'response_to_id'],
+      },
+      resume: {
+        required: ['goal_id', 'revision', 'decision_id'],
+        allowed: ['action', 'goal_id', 'revision', 'text', 'rounds', 'decision_id', 'decision_instance', 'response_to_id'],
+      },
+      cancel: {
+        required: ['goal_id', 'revision', 'decision_id'],
+        allowed: ['action', 'goal_id', 'revision', 'decision_id', 'decision_instance', 'response_to_id'],
+      },
+      retry: {
+        required: ['goal_id', 'revision', 'decision_id'],
+        allowed: ['action', 'goal_id', 'revision', 'decision_id', 'decision_instance', 'response_to_id'],
+      },
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
+  },
+  {
     name: 'task_list',
     workerShared: true,
     router: true,
@@ -484,6 +539,13 @@ export const TOOLS = [
       artifacts: { type: 'array', maxItems: 20, items: { type: 'string', minLength: 1, maxLength: 300 },
         description: 'What you created or changed: pull request or issue URLs, branch names, file paths, document links. Include absolute paths to complete external-output handoff and payload files for the Router.' },
     }, ['state']),
+    goalInput: {
+      goal: schema({
+        complete: { type: 'boolean', description: 'True only after verifying the whole goal.' },
+        evidence: { type: 'string', minLength: 1, maxLength: 1000, description: 'Concrete check and observed result for this step.' },
+        next: { type: 'string', minLength: 1, maxLength: 1000, description: 'One actionable next step, required unless complete.' },
+      }, ['complete', 'evidence']),
+    },
     progressInput: {
       public_progress: { type: 'string', maxLength: 600,
         description: 'Only with state=progress, and only when your brief asks for interim results: a verified result the requester would want before your final report, in one or two plain sentences for the chat where the request was made. The agent decides whether and how to tell them.' },
@@ -1066,7 +1128,7 @@ function rewriteCompactSchemaText(text) {
 }
 
 export function toolDefinition(tool, {
-  larkMessageAccess = 'owner', workers = false, taskProgress = false,
+  larkMessageAccess = 'owner', workers = false, taskProgress = false, kanban = false,
   workerChoice = null, workerProfiles = [], supportedActions = null, compact = false,
 } = {}) {
   const botOnly = larkMessageAccess === 'bot';
@@ -1084,6 +1146,7 @@ export function toolDefinition(tool, {
     } } : {}),
     ...(workers ? tool.workersInput : {}),
     ...(progress ? tool.progressInput : {}),
+    ...(kanban ? tool.goalInput : {}),
     ...(choice ? tool.workerChoiceInput : {}),
     ...(botOnly && tool.identityInput ? {
       as: tool.actionRules
@@ -1104,6 +1167,7 @@ export function toolDefinition(tool, {
     : (botOnly && tool.botOnlyDescription) || tool.description;
   let description = tool.workerChoiceInput ? `${base} ${choice ? workerChoice : WORKER_CHOICE_OFF}` : base;
   if (progress) description += ` ${tool.progressDescription}`;
+  if (kanban && tool.goalInput) description += ' For OV Kanban, done ends one verified step. Include summary and goal with evidence, complete and next (omit next only for final completion, with draft).';
   if (profiles) {
     description += [
       ' For requests from the owner only, independently select the best matching worker_profile by purpose and difficulty, even when no runtime is named.',

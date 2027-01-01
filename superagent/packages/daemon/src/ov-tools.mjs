@@ -105,6 +105,12 @@ export function userRootFile(uri) {
   return (parts[0] === '~' && parts.length === 2) || (parts[0] === 'user' && parts.length === 3);
 }
 
+// A goal worker may read its board, but only GoalBoard may publish
+// checkpoints. Keep unrelated user-created kanban boards writable.
+function managedBoard(uri) {
+  return /^viking:\/\/(?:~|user\/[^/]+)\/resources\/kanban\/ovsa-[a-z][a-z0-9-]{0,31}(?:\/|$)/.test(uri);
+}
+
 // A target uri add_resource may not write into, or null when it may. A path
 // under the user's own root is checked in both spellings (~ and user/<id>).
 // `replaces` is a `to`: the resource replaces that directory, so its
@@ -114,6 +120,7 @@ export function reservedTarget(uri, { replaces = false } = {}) {
   const own = /^viking:\/\/(?:~|user\/[^/]+)(?:\/(.*))?$/.exec(normalizeOVUri(uri));
   if (!own) return null;
   const rest = own[1] ?? '';
+  if (managedBoard(`viking://~/${rest}`) || (replaces && rest === 'resources/kanban')) return 'resources/kanban/ovsa-*';
   const inside = RESERVED.find((prefix) => rest === prefix || rest.startsWith(`${prefix}/`));
   if (inside || !replaces) return inside ?? null;
   return RESERVED.find((prefix) => rest === '' || prefix.startsWith(`${rest}/`)) ?? null;
@@ -1386,6 +1393,7 @@ export class OVToolClient {
   // the request timeout, and the file is readable at once anyway.
   async write({ uri, content, mode = 'replace' } = {}) {
     const target = normalizeOVUri(uri);
+    if (managedBoard(target)) throw ovError('openviking_reserved_target', 'Use /tasks to update an OVSA board');
     if (!['replace', 'append'].includes(mode)) throw ovError('invalid_input', 'mode must be replace or append');
     const wait = !userRootFile(target);
     const send = (as) => this.conn().json('/api/v1/content/write', { uri: target, content: String(content ?? ''), mode: as, wait });
