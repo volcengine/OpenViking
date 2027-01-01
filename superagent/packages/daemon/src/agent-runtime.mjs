@@ -100,6 +100,7 @@ export class AgentRuntime {
     // Which inputs a /runtime switch cut off go on, as what: ({ inboundSeqs,
     // from, to, failed }) => { items, notice } | null (DecisionPolicy).
     this.resumeInterrupted = options.resumeInterrupted ?? null;
+    this.isolateInput = options.isolateInput;
     this.recheckQueuedItem = options.recheckQueuedItem ?? null;
     this.clock = options.clock ?? (() => Date.now());
     this.loopCancelGraceMs = options.loopCancelGraceMs ?? LOOP_CANCEL_GRACE_MS;
@@ -173,6 +174,7 @@ export class AgentRuntime {
       onTurnFailed: (info) => this._turnEnded('failed', info, source.backend),
       onTurnSucceeded: (info) => this._turnEnded('succeeded', info, source.backend),
       onTurnAbandoned: (info) => this._turnEnded('abandoned', info, source.backend),
+      isolateInput: this.isolateInput,
       onAvailable: () => this._backendAvailable(source.backend),
       onContextCompacted: () => {
         if (source.backend === this.backend) this.onContextCompacted?.();
@@ -330,6 +332,10 @@ export class AgentRuntime {
 
   // Behind the pending notice, if there is one.
   _send(items, { admission = 'enqueue' } = {}) {
+    if (this.isolateInput) {
+      items = items.filter(item => !this.isolateInput(item));
+      if (!items.length) return { accepted: true, disposition: 'started' };
+    }
     const notice = this.notice;
     const result = this.backend.submit(notice ? [{ text: notice, seq: null }, ...items] : items, { admission });
     if (notice && result?.accepted === true) this.notice = null;
@@ -1162,6 +1168,7 @@ export class AgentRuntime {
   // of anything that arrived meanwhile. One the backend does not
   // take ends as failed: its sender is told, its task gets the receipt back.
   _handOn(items) {
+    if (this.isolateInput) items = items.filter(item => !this.isolateInput(item));
     if (items.length === 0 || !this.backend) return;
     if (this.recheckQueuedItem) {
       items = items.map(item => item.seq == null ? item : this.recheckQueuedItem(item)).filter(Boolean);
@@ -1194,10 +1201,11 @@ export class AgentRuntime {
       return 0;
     }
     if (this.stopping || !this.backend) return 0;
-    const items = plan?.items ?? [];
+    const items = (plan?.items ?? []).filter(item => !this.isolateInput?.(item));
     if (items.length === 0) return 0;
     const batches = [items];
-    if (plan.notice) this.notice = plan.notice;
+    const pending = this.notice;
+    if (plan.notice) this.notice = [pending, plan.notice].filter(Boolean).join('\n');
     let resumed = 0;
     for (const batch of batches) {
       let result;
@@ -1210,7 +1218,7 @@ export class AgentRuntime {
       }
       resumed += batch.length;
     }
-    if (resumed === 0) this.notice = null;
+    if (resumed === 0) this.notice = pending;
     this.logger.info('runtime_switch_inputs_resumed', {
       runtime: this.runtime, from, to, failed, resumed, cut: inboundSeqs.length,
     });

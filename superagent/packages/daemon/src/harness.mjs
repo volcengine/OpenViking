@@ -61,7 +61,7 @@ function inputMeta(event, { owner = false, mention = null, delegationDenied = fa
 function queuedAccess(event, facts, line, options) {
   if (event.source !== 'lark' || event.chatType !== 'p2p') return {};
   const { source, chatType, connectorInstance, senderId, senderType } = event;
-  return { directAccess: { ...facts, sender: { source, chatType, connectorInstance, senderId, senderType },
+  return { directAccess: { ...facts, seq: event.seq, sender: { source, chatType, connectorInstance, senderId, senderType },
     lineLength: line.length, options } };
 }
 
@@ -92,6 +92,7 @@ export class Harness {
     recall = null,
     prepareEvent = (event) => event,
     eventHandler = () => null,
+    directReplies = null,
     onSlashCommand,
     approvalReply = () => null,
     onInboundChat = null,
@@ -114,6 +115,7 @@ export class Harness {
     this.recall = recall;
     this.prepareEvent = prepareEvent;
     this.eventHandler = eventHandler;
+    this.directReplies = directReplies;
     this.onSlashCommand = onSlashCommand;
     this.approvalReply = approvalReply;
     this.onInboundChat = onInboundChat;
@@ -201,7 +203,7 @@ export class Harness {
     try {
       result = this.store.ingest(event, command ? 'slash_command' : approval ? 'approval_reply' : filterReason,
         Date.now(), {
-          journal: !handler,
+          journal: !handler && !this.directReplies?.restricted(event),
           // Keep the authenticated address even when a runtime omits, clips
           // or reformats its input. Never persist the quote in activity metadata.
           ...(input && event.chatId ? { address: { mention, replyToBot: replyTo?.kind === 'me' } } : {}),
@@ -348,6 +350,11 @@ export class Harness {
   // Prepares an accepted line and routes it to the runtime. Runs on the
   // ingress queue.
   async deliver(event, inbound, { owner, mention, replyTo }, { context = true, batch } = {}) {
+    // No recall, skill lookup or task context for a text-only message.
+    if (this.directReplies?.restricted(event)) {
+      this.directReplies.handle(inbound);
+      return;
+    }
     const idleHint = event.chatId && event.replyRoute && this.liveness?.beforeInbound(event, inbound, {
       modelBusy: this.runtime.snapshot().work.turnInProgress,
     });
@@ -361,7 +368,9 @@ export class Harness {
       const warming = this.roster?.warm(event.chatId);
       if (!event.senderName) await warming;
     }
+    if (this.directReplies?.restricted(event)) return this.directReplies.handle(inbound);
     const memory = await this.deliveryMemory(event, inbound.seq, { owner, ...recallScope(event, mention) });
+    if (this.directReplies?.restricted(event)) return this.directReplies.handle(inbound);
     if (event.chatType === 'group' && event.external == null) {
       event = { ...event, external: groupExternal(this.store.db, inbound.seq) };
     }
@@ -410,6 +419,7 @@ export class Harness {
   // The receiving runtime may never have seen these inputs. Restore standing
   // preferences without repeating search, Skills, group padding or wake logic.
   async resumeItem(row) {
+    if (this.directReplies?.restricted(row)) return this.redelivery(row, { seq: row.seq, undecided: false }).item;
     const { item, meta } = this.redelivery(row, { seq: row.seq, undecided: false });
     let memory;
     try {

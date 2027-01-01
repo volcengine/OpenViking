@@ -152,6 +152,7 @@ export class SessionRuntime {
   constructor(config, store, logger, options, createDriver) {
     this.config = config;
     this.logger = logger;
+    this.isolateInput = options.isolateInput;
     this.callbacks = {
       onTurnSucceeded: options.onTurnSucceeded,
       onTurnFailed: options.onTurnFailed,
@@ -483,6 +484,10 @@ export class SessionRuntime {
   // catch-up they would carry cannot be composed (cognition.mjs).
   _compose(items, afterSeq, options) {
     try {
+      // A queued turn or dropped steer may wait through a permissions change.
+      // Split before rendering anything, including skills and attachments.
+      if (this.isolateInput) items = items.filter(item => !this.isolateInput(item));
+      if (!items.length) return null;
       return this.ledger.compose(items, afterSeq, options);
     } catch (error) {
       this._failInputs(items, error);

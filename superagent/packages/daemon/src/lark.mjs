@@ -390,7 +390,10 @@ export class LarkClient {
   async deliver(target, content, idempotencyKey) {
     const suffix = ['--idempotency-key', idempotencyKey, '--format', 'json'];
     let data;
-    if (content.type === 'markdown') {
+    if (content.type === 'text') {
+      // A restricted answer is a single literal value, never a rich post or upload.
+      data = await this.im([...target, '--text', content.text, ...suffix], 'send message');
+    } else if (content.type === 'markdown') {
       const flag = larkMessageFormat(content.text) === 'post' ? '--markdown' : '--text';
       data = await this.im([...target, flag, renderMentions(content.text, content.mentions), ...suffix], 'send message');
     } else if (content.type === 'file') {

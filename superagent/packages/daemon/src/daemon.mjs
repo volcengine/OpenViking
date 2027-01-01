@@ -20,6 +20,7 @@ import { WorkerSettings } from './worker-settings.mjs';
 import { formatInboundLine, resolveReplyTarget, senderLabel } from './runtime-input.mjs';
 import { runtimeAvailability } from './runtime-availability.mjs';
 import { runtimePathRevision } from './platform/runtime-path.mjs';
+import { DirectReplies } from './direct-replies.mjs';
 import { executeCommand, skillsCommandReply, statusHeadline } from './commands.mjs';
 import { COMMAND_CARD_ICON, commandFeedback } from './command-cards.mjs';
 import { settingsModels, workerModels } from './settings-models.mjs';
@@ -385,6 +386,10 @@ export class PersonalAgentDaemon {
         logger: this.logger.child({ component: 'action-api' }),
       });
 
+      if (this.config.scheduler === 'workers') {
+        this.directReplies = new DirectReplies(this);
+        this.store.restrictedDirect = event => this.directReplies.restricted(event);
+      }
       this.agentRuntime = new AgentRuntime(this.config, this.store, this.logger.child({ component: 'agent-runtime' }), {
         // A turn that ended leaves no OnIt behind, whatever it delivered, and
         // no repeated calls counted toward the loop breaker.
@@ -435,6 +440,7 @@ export class PersonalAgentDaemon {
         },
         // What a /runtime switch cut off, still undecided, goes on in the runtime that stays.
         resumeInterrupted: (cut) => this.decisionPolicy?.resumeInterrupted(cut) ?? null,
+        isolateInput: this.directReplies && (item => this.directReplies.take(item)),
         recheckQueuedItem: item => this.harness.refreshDirectInput(item),
         persistRuntimePreference: this.config.manifestPath && this.config.instanceId
           ? (runtime) => serializeFileEdit(this.config.manifestPath, () => updateRuntimePreference(this.config, runtime))
@@ -539,6 +545,7 @@ export class PersonalAgentDaemon {
         this.onboarding.watch((seq) => this.actions.startOnboardingScanAfterWait(seq));
       }
       this.harness = new Harness({
+        directReplies: this.directReplies,
         listen: new Listen({
           file: this.listenFile,
           store: this.store,
@@ -1226,6 +1233,7 @@ export class PersonalAgentDaemon {
     if (this.shutdownPromise) return this.shutdownPromise;
     this.shuttingDown = true;
     this.ready = false;
+    this.directReplies?.stop();
     this.decisionPolicy?.stop();
     this.shutdownPromise = (async () => {
       this.logger.info('daemon_stopping', { reason });

@@ -765,10 +765,13 @@ When enabled, only the owner verified by the receiving Lark account can
 create, update or reopen Worker tasks in direct messages. This also covers
 shared context and edits. Without a verified owner the restriction still applies.
 The daemon checks each input again before delegating. For restricted senders,
-the Router receives guidance to answer simple questions and decline longer
-work before using tools, even if a tool suggests delegation. This is model
-guidance, not a ban on local tools. It does not change SOUL.md or apply to
-other inputs in the same turn.
+the daemon keeps the message out of the shared Router turn, including on
+redelivery. For short text questions it uses the selected Pi model or an
+isolated Codex turn with no tools, no shared history and a 15-second deadline.
+The only output is a plain-text reply to the original message. Other runtimes,
+attachments, inputs over 4,096 characters or unavailable isolation get a short
+notice instead. Under overload further messages may be left unanswered.
+This does not change SOUL.md or restrict other inputs in the same turn.
 
 Lark groups can still delegate when their own permissions allow it. Other
 channels, existing tasks and authorized timers keep their own rules.

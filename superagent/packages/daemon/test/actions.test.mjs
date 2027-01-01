@@ -3284,6 +3284,47 @@ describe('workers scheduler', () => {
     assert.ok(!names.includes('onboarding_scan'));
   });
 
+  it('does not settle or resend a private answer on timeout or an inconsistent receipt', async t => {
+    for (const receipt of [null, {}, { message_id: 'om_result', chat_id: 'other' }]) {
+      const sent = [];
+      const { service, store, inbound } = setup(t, { scheduler: 'workers',
+        run: (_connector, _action, input) => {
+          sent.push(input.content.text);
+          if (receipt === null) throw new Error('timeout');
+          return receipt;
+        } });
+      const row = inbound({ chatType: 'p2p', messageId: 'om_private' });
+      await assert.rejects(service.replyDirectText(row, 'one'));
+      await assert.rejects(service.replyDirectText(row, 'two'), { code: 'uncertain_not_retried' });
+      assert.deepEqual(sent, ['one']);
+      assert.equal(store.db.prepare('SELECT status FROM outbox').get().status, 'UNCERTAIN');
+      assert.notEqual(store.decisionOutcome(row.seq), 'delivered');
+    }
+  });
+
+  it('confines an isolated answer to the original direct message as literal text', async (t) => {
+    const commands = [];
+    const client = Object.create(LarkClient.prototype);
+    client.im = async args => { commands.push(args); return { message_id: 'om_answer' }; };
+    const { service, store, inbound, call } = setup(t, { scheduler: 'workers',
+      run: (connector, action, input) => {
+        assert.equal(connector, 'lark');
+        assert.equal(action, 'message.reply');
+        return client.replyMessage(input);
+      } });
+    updateDirectDelegation(store, true);
+    const row = inbound({ messageId: 'om_private', chatType: 'p2p' });
+    const text = '**literal** ![file](./private.txt) --chat-id another-chat';
+    await service.replyDirectText(row, text);
+    assert.equal(commands.length, 1);
+    assert.deepEqual(commands[0].slice(0, 7), ['+messages-reply', '--as', 'bot', '--message-id', 'om_private', '--text', text]);
+    assert.equal(store.decisionOutcome(row.seq), 'delivered');
+    assert.equal(store.resolveMessageAuthor('om_answer').text, undefined);
+    const decision_id = row.eventId;
+    await assert.rejects(call('reply_message', { message_id: row.messageId, decision_id, markdown: 'extra' }), { code: 'not_owner' });
+    assert.equal(commands.length, 1);
+  });
+
   it('limits Lark DM delegation per input, including mixed requests, context and reopens', async (t) => {
     const { service, store, workspace, call } = setup(t, { scheduler: 'workers' });
     const { tasks, turns } = attachTasks(service, store, workspace);
