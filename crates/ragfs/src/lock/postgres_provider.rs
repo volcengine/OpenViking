@@ -68,7 +68,8 @@ impl Drop for PostgresPool {
 
 // Bound network establishment and PostgreSQL waits independently of logical lock wait.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
-const POOL_SIZE: usize = 4;
+/// Per-provider connection cap; keep total connections within PostgreSQL limits.
+const POOL_SIZE: usize = 32;
 const PROTOCOL_MARKER: &str = "ov-pathlock-protocol:4";
 /// Applied once per pooled connection; every statement inherits these bounds.
 const SESSION_SETTINGS: &str = "SET statement_timeout = '5s'; SET lock_timeout = '1s';
