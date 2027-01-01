@@ -173,6 +173,34 @@ Each DSH session maps to `dsh-<session-id>` in OpenViking. IDs that contain Wind
 
 Workspace settings (peer, `recall.*`, `capture.*`) are loaded from `session.header.cwd`, not from the directory DSH was launched in, and the actor peer is resolved per session. Settings are resolved once per directory for the life of the DSH process. A session without a cwd falls back to the process's working directory.
 
+### Turning memory off for one DSH Web workspace
+
+Switching off both `autoRecall` and `autoCapture` can still leave the startup profile enabled.
+The per-session policy introduced in plugin 1.0.8 runs inside DSH and needs no additional server feature.
+Use the [supported DSH versions](#dsh-version-compatibility) and a server with the home aliases listed above.
+
+| Setting | Startup profile | Turn recall | Capture | Explicit OpenViking MCP tools |
+| --- | --- | --- | --- | --- |
+| Both automation switches off | Still enabled by default | Off | Off | Unchanged |
+| Session policy `off` | Off | Off | Off | Blocked |
+
+In a companion Cordis plugin, register a resolver before creating either agent.
+Use the exact directory string from `session.header.cwd` for the workspace to exclude.
+
+```js
+const memory = ctx.get("openvikingMemory");
+const privateDir = "/work/private";
+const unregister = memory.registerPolicyResolver((id, session) =>
+  session?.header?.cwd === privateDir ? "off" : "normal"
+);
+```
+
+With two synthetic sessions in different directories, check `memory.getSessionPolicy(session.id, session)` for each.
+Expect `off` in the excluded directory and `normal` in the other, assuming no overrides or stricter ancestors.
+Policy changes apply immediately. Start a fresh session to test startup injection. Restart DSH after editing cached workspace settings.
+From each directory, `node /path/to/plugin/scripts/ov-memory-doctor.mjs --offline --json` shows local switches only.
+It cannot inspect the running Web process's privacy policy. Call `unregister()` when unloading the companion plugin.
+
 ### Per-session privacy policy
 
 The plugin provides an `openvikingMemory` Cordis service so companion DSH UI or policy plugins can set a per-session mode without patching this bundle:

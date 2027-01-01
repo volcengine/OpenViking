@@ -9,11 +9,11 @@ import { fileURLToPath } from "node:url";
 const DOCTOR = fileURLToPath(new URL("./scripts/ov-memory-doctor.mjs", import.meta.url));
 const PACKAGE = "@openviking/dsh-memory-plugin";
 
-function runDoctor(home, extra = {}) {
+function runDoctor(home, extra = {}, cwd = home) {
   const env = Object.fromEntries(Object.entries(process.env)
     .filter(([key]) => !key.startsWith("OPENVIKING_") && !key.startsWith("DSH_")));
   const run = spawnSync(process.execPath, [DOCTOR, "--offline", "--json"], {
-    cwd: home,
+    cwd,
     // Only node on PATH, so the `dsh --version` probe never starts a real dsh.
     env: { ...env, ...extra, HOME: home, USERPROFILE: home, PATH: dirname(process.execPath) },
     encoding: "utf8",
@@ -55,6 +55,29 @@ test("a profile that loads the plugin is a clean install", () => {
   } finally {
     rmSync(home, { recursive: true, force: true });
   }
+});
+
+test("disabled automation is distinct from the live session privacy policy", (t) => {
+  const home = mkdtempSync(join(tmpdir(), "ov-dsh-doctor-"));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  fakeProfile(home, "web");
+  const cwd = join(home, "workspace");
+  mkdirSync(join(cwd, ".git"), { recursive: true });
+  function settings(extra) {
+    const { out } = runDoctor(home, { OPENVIKING_URL: "http://127.0.0.1:1933", ...extra }, cwd);
+    return out.sections.find(s => s.title === "Configuration").findings.map(f => f.title).join("\n");
+  }
+
+  const disabled = settings({ OPENVIKING_MEMORY_ENABLED: "false" });
+  assert.match(disabled, /auto-recall OFF, auto-capture OFF, MCP tools on/);
+  assert.doesNotMatch(disabled, /startup profile is still enabled/);
+
+  mkdirSync(join(cwd, ".openviking"), { recursive: true });
+  writeFileSync(join(cwd, ".openviking", "config.json"), JSON.stringify({
+    version: 1, recall: { enabled: false }, capture: { enabled: false },
+  }));
+  assert.match(settings({}), /startup profile is still enabled/);
+  assert.doesNotMatch(settings({ OPENVIKING_NO_AUTO_INJECT: "1" }), /startup profile is still enabled/);
 });
 
 test("a dsh shell names its profile, and the doctor checks that one", () => {
