@@ -3,20 +3,20 @@ import { localized, language, t } from './i18n.js';
 
 // The setup page: `ovsa setup` as the server runs it (src/console/setup.mjs),
 // shown and answered here. The server owns the flow; this page draws what it
-// says, the open question as a form, and a code to scan as an image. It changes
-// and removes instances; a new one is made on its own form (#/instances/new).
+// says, the open question as a form, and a code to scan as an image. The page
+// lists the instances itself: setup starts on the one picked there. A new one is
+// made on its own form (#/instances/new).
 
 const POLL_MS = 1000;
 const ENTRY_ICON = { info: '·', warn: '!', success: '✓', fail: '✕' };
 const ENDED = localized(() => ({
-  done: ['ok', t("向导已完成。")],
-  stopped: ['warn', t("向导已结束，没有全部完成，原因见上面的记录。")],
-  cancelled: ['', t("已取消，没有保存任何改动。")],
-  failed: ['bad', t("向导出错中止")],
+  done: ['ok', t("已完成。")],
+  stopped: ['warn', t("没有全部完成，原因见上面的记录。")],
+  failed: ['bad', t("出错中止")],
 }));
 const SVG = 'http://www.w3.org/2000/svg';
 
-export function createSetupPage({ h, client, show, pageHead, errorText, hasInstances, onInstancesChanged }) {
+export function createSetupPage({ h, client, show, pageHead, errorText, instances, channelLogo, channelLabel, onInstancesChanged }) {
   let session = null;
   let timer = null;
   let alive = false;
@@ -26,6 +26,8 @@ export function createSetupPage({ h, client, show, pageHead, errorText, hasInsta
   let lost = false;
   // The end state the instance list was last refreshed for.
   let ended = null;
+  // The session given up from the page: there is nothing to report at its end.
+  let left = null;
   // Whether the code of a page to open is unfolded.
   let phone = false;
 
@@ -96,9 +98,66 @@ export function createSetupPage({ h, client, show, pageHead, errorText, hasInsta
 
   // ---- the open question
 
+  // A menu is a page of settings: each row opens what it names, a switch flips,
+  // and the rows with a role are the buttons under the list.
+  // What a prompt says in brackets at its end is a note under the heading here.
+  const heading = (label) => {
+    const [, title, note] = /^(.+?)\s*[（(]([^（(]+)[）)]$/.exec(label) ?? [null, label];
+    return [h('h2', {}, linked(title)), note ? h('p', { class: 'setup-note' }, linked(note)) : null];
+  };
+
+  function menuForm(question) {
+    const error = h('div', { class: 'setup-error', role: 'alert' }, question.error ?? '');
+    const buttons = [];
+    const button = (props, ...content) => {
+      const node = h('button', { type: 'button', ...props }, content);
+      buttons.push(node);
+      return node;
+    };
+    const submit = (body) => {
+      for (const node of buttons) node.disabled = true;
+      answer({ question: question.id, ...body });
+    };
+    const rows = question.choices.map((choice, value) => ({ ...choice, value }));
+    const role = (name) => rows.find((row) => row.role === name);
+    const groups = rows.filter((row) => !row.role)
+      .reduce((all, row) => all.set(row.group ?? '', [...(all.get(row.group ?? '') ?? []), row]), new Map());
+    const rowNode = (row) => button({
+      class: 'setup-row', onclick: () => submit({ value: row.value }),
+      ...(row.on === undefined ? {} : { role: 'switch', 'aria-checked': String(row.on) }),
+    },
+    h('span', { class: 'setup-row-name' }, h('b', {}, row.label), row.about ? h('small', {}, row.about) : null),
+    row.on === undefined
+      ? [h('span', { class: 'setup-row-value' }, row.now ?? row.hint ?? ''), row.changed ? h('span', { class: 'chip info' }, t("已改")) : null, h('span', { class: 'setup-chevron', 'aria-hidden': 'true' })]
+      : h('span', { class: 'setup-switch', 'aria-hidden': 'true' }));
+    const save = role('save');
+    const done = role('done');
+    const discard = role('discard');
+    const leave = (value) => { left = session.id; submit({ value }); };
+    const form = h('div', { class: 'setup-ask setup-menu' },
+      h('h2', {}, question.short ?? question.label),
+      error,
+      [...groups].map(([name, items]) => h('section', { class: 'setup-group' }, name ? h('h3', {}, name) : null,
+        h('div', { class: 'setup-rows' }, items.map(rowNode)))),
+      h('div', { class: 'setup-actions' },
+        discard ? button({ class: 'btn', onclick: () => leave(discard.value) }, save?.changed ? discard.label : t("← 返回")) : null,
+        done && question.back ? button({ class: 'btn', onclick: () => submit({ back: true }) }, t("取消")) : null,
+        h('span', { class: 'grow' }),
+        save?.changed ? button({ class: 'btn primary', onclick: () => submit({ value: save.value }) }, save.label) : null,
+        done ? button({ class: 'btn primary', onclick: () => submit({ value: done.value }) }, done.label) : null));
+    form.relabel = () => {};
+    form.setChoices = () => {};
+    form.setError = (text) => {
+      error.textContent = text ?? '';
+      for (const node of buttons) node.disabled = false;
+    };
+    return form;
+  }
+
   const optionText = (choice) => h('span', { class: 'setup-option-text' }, h('b', {}, choice.label), choice.hint ? h('small', {}, choice.hint) : null);
 
   function questionForm(question) {
+    if (question.menu) return menuForm(question);
     const error = h('div', { class: 'setup-error', role: 'alert' }, question.error ?? '');
     const buttons = [];
     let read = () => null;
@@ -122,11 +181,13 @@ export function createSetupPage({ h, client, show, pageHead, errorText, hasInsta
       body = input;
       queueMicrotask(() => { input.focus(); input.select(); });
     } else if (question.type === 'confirm') {
-      const yes = h('button', { class: `btn ${question.initial ? 'primary' : ''}`, type: 'button', onclick: () => submit(true) }, t("是"));
-      const no = h('button', { class: `btn ${question.initial ? '' : 'primary'}`, type: 'button', onclick: () => submit(false) }, t("否"));
+      const yes = h('button', { class: `btn ${question.danger ? 'danger' : question.initial ? 'primary' : ''}`, type: 'button', onclick: () => submit(true) }, question.yes ?? t("是"));
+      const no = h('button', { class: `btn ${question.initial || question.danger ? '' : 'primary'}`, type: 'button', onclick: () => { if (question.danger) left = session.id; submit(false); } }, question.danger ? t("取消") : t("否"));
       buttons.length = 0;
-      buttons.push(yes, no);
-      body = null;
+      buttons.push(...(question.danger ? [no, yes] : [yes, no]));
+      // What a removal takes and what it keeps, one thing a line, under the question.
+      body = question.danger ? h('ul', { class: 'setup-rows setup-facts' }, session.entries.filter((entry) => entry.kind === 'info')
+        .flatMap((entry) => entry.text.split(/；|; /)).map((text) => h('li', {}, text.replace(/[。.]$/, '')))) : null;
       queueMicrotask(() => (question.initial ? yes : no).focus());
     } else if (only) {
       body = only.hint ? h('div', { class: 'setup-foot' }, only.hint) : null;
@@ -168,22 +229,23 @@ export function createSetupPage({ h, client, show, pageHead, errorText, hasInsta
       queueMicrotask(() => focus(cursor));
     }
 
-    const back = question.back ? h('button', { class: 'btn', type: 'button', onclick: () => {
+    // 取消 already leaves a removal; ← beside it would be the same button twice.
+    const back = question.back && !question.danger ? h('button', { class: 'btn', type: 'button', onclick: () => {
       for (const button of buttons) button.disabled = true;
       answer({ question: question.id, back: true });
-    } }, t("← 上一步")) : null;
+    } }, t("← 返回")) : null;
     const insecure = question.type === 'secret' && location.protocol !== 'https:' && !['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
-    const form = h('form', { class: 'setup-ask panel', onsubmit: (event) => { event.preventDefault(); if (question.type !== 'confirm') submit(read()); } },
-      h('h3', {}, linked(question.label)),
+    const form = h('form', { class: 'setup-ask setup-form', onsubmit: (event) => { event.preventDefault(); if (question.type !== 'confirm') submit(read()); } },
+      heading(question.label),
       body,
       question.footer ? h('div', { class: 'setup-foot' }, linked(question.footer)) : null,
       insecure ? h('div', { class: 'setup-foot warn' }, t("这个页面不是 HTTPS，填写的密钥会明文经过网络。不放心的话改用 ssh 隧道或终端里的 ovsa setup。")) : null,
       error,
-      h('div', { class: 'setup-actions' }, back, h('span', { class: 'grow' }), question.type === 'confirm' ? buttons : ok));
+      h('div', { class: 'setup-actions' }, question.danger ? buttons[0] : back, h('span', { class: 'grow' }), question.danger ? buttons[1] : question.type === 'confirm' ? buttons : ok));
     form.relabel = () => {
       if (!only) ok.textContent = t("确定");
-      if (back) back.textContent = t("← 上一步");
-      if (question.type === 'confirm') {
+      if (back) back.textContent = t("← 返回");
+      if (question.type === 'confirm' && !question.danger) {
         buttons[0].textContent = t("是");
         buttons[1].textContent = t("否");
       }
@@ -241,26 +303,38 @@ export function createSetupPage({ h, client, show, pageHead, errorText, hasInsta
     return h('span', { class: 'panel-icon info' }, svg);
   }
 
-  function intro(note = null) {
+  const begin = (target) => send(() => client.setup.start(language, target));
+
+  function intro() {
     formFor = null;
-    const any = hasInstances();
-    const create = h('a', { class: any ? 'btn' : 'btn primary', href: '#/instances/new' }, t("+ 新建实例"));
-    const begin = any
-      ? h('button', { class: 'btn primary', onclick: () => { begin.disabled = true; send(() => client.setup.start(language)); } }, t("修改或删除实例"))
-      : null;
-    show(head(null), note,
-      h('section', { class: 'panel setup-intro' },
-        h('div', { class: 'setup-intro-head' }, setupIcon(), h('h2', {}, t("新建、修改或删除实例"))),
-        any ? h('p', { class: 'muted' }, t("一次只能运行一个向导，可随时取消。")) : null,
-        h('div', { class: 'setup-actions' }, begin, create)));
+    const all = instances();
+    const create = h('a', { class: 'btn primary', href: '#/instances/new' }, t("+ 新建实例"));
+    if (!all.length) {
+      show(head(null), h('section', { class: 'setup-page-body setup-empty' }, setupIcon(), h('h2', {}, t("还没有实例")),
+        h('p', {}, t("新建一个实例，选好记忆和聊天渠道就能开始用。")), create));
+      return;
+    }
+    show(head(create), h('section', { class: 'setup-page-body' },
+      h('div', { class: 'setup-rows' }, all.map((item) => h('div', { class: 'setup-instance' },
+        h('div', { class: 'setup-instance-name' },
+          h('b', {}, item.displayName),
+          h('span', { class: 'mono' }, item.id),
+          item.isDefault ? h('span', { class: 'chip' }, t("默认")) : null),
+        h('div', { class: 'setup-instance-channels' }, item.connectors.map((id) => h('span', {}, channelLogo(id, 'sm'), channelLabel(id)))),
+        h('div', { class: 'setup-instance-actions' },
+          h('button', { class: 'btn', type: 'button', onclick: () => begin({ change: item.id }) }, t("修改")),
+          h('button', { class: 'btn quiet-danger', type: 'button', 'aria-label': t("删除 {0}", item.displayName), onclick: () => begin({ remove: item.id }) }, t("删除"))))))));
   }
 
   function draw({ relabel = false } = {}) {
     if (!alive) return;
+    // Given up, here or by going back out of it: the list again, with nothing to say.
+    if (session && (session.state === 'cancelled' || (left === session.id && session.state === 'done'))) session = null;
     if (!session) { intro(); return; }
     const running = session.state === 'running';
-    const cancel = running ? h('button', { class: 'btn', onclick: () => send(() => client.setup.cancel(session.id)) }, t("取消向导")) : null;
-    const record = h('section', { class: 'setup-record' }, session.entries.map(entryNode));
+    // A list of settings and a removal have their own way out, at the foot.
+    const cancel = running && !session.question?.danger && !session.question?.choices?.some((choice) => choice.role) ? h('button', { class: 'btn', onclick: () => send(() => client.setup.cancel(session.id)) }, t("取消")) : null;
+    const record = session.entries.length && !(running && session.question?.danger) ? h('section', { class: 'setup-record' }, session.entries.map(entryNode)) : null;
     const banner = lost ? h('div', { class: 'banner bad' }, t("和管理台的连接断了，正在重试。")) : null;
 
     let active;
@@ -288,8 +362,8 @@ export function createSetupPage({ h, client, show, pageHead, errorText, hasInsta
         active = h('div', { class: 'setup-end' },
           h('div', { class: `banner ${tone}` }, session.state === 'failed' ? `${text}：${session.error ?? ''}` : text),
           h('div', { class: 'setup-actions' },
-            h('a', { class: 'btn primary', href: '#/status' }, t("回到概览")),
-            h('button', { class: 'btn', onclick: () => { session = null; draw(); } }, t("再运行一次"))));
+            h('button', { class: 'btn primary', type: 'button', onclick: () => { session = null; draw(); } }, t("回到实例列表")),
+            h('a', { class: 'btn', href: '#/status' }, t("回到概览"))));
       }
     }
     const prevBody = document.querySelector('#main .page-workspace-body');
@@ -299,7 +373,7 @@ export function createSetupPage({ h, client, show, pageHead, errorText, hasInsta
       ? prevBody.scrollTop + prevBody.clientHeight >= prevBody.scrollHeight - 80
       : window.innerHeight + window.scrollY >= document.body.scrollHeight - 80;
     const focused = document.activeElement;
-    show(head(cancel), banner, record, active);
+    show(head(cancel), h('div', { class: 'setup-page-body' }, banner, record, active));
     // A form that stays was taken out and put back: give it its focus again.
     if (focused && active?.contains?.(focused)) focused.focus();
     // Follow the flow down, unless the reader went back up to read.

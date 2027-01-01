@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 // `ovsa setup` from the console's page. The setup that runs is the CLI's own
-// (packages/cli/src/setup.mjs), asked through a WebPrompter instead of a
+// (packages/cli/src/setup.mjs), asked through a SetupPrompter instead of a
 // terminal: the page shows what it says, answers its questions and draws its
 // codes to scan. One setup runs at a time; it lives in this process only, so a
 // console restart ends it, as closing the terminal would.
@@ -11,12 +11,12 @@ import { randomBytes } from 'node:crypto';
 
 // The CLI is loaded when the first setup starts: the console serves upgrades
 // too, and must come up without it.
-async function runCliSetup({ env, language }) {
-  const [{ setupCommand, setupConnect, setupControl }, { removeManagedApps }, { WebPrompter }, { PromptAborted }] = await Promise.all([
+async function runCliSetup({ env, language, target }) {
+  const [{ setupCommand, setupConnect, setupControl }, { removeManagedApps }, { SetupPrompter }, { PromptAborted }] = await Promise.all([
     import('../../../cli/src/setup.mjs'), import('../../../cli/src/control.mjs'),
-    import('../../../cli/src/web-prompter.mjs'), import('../../../cli/src/prompt.mjs'),
+    import('./setup-prompter.mjs'), import('../../../cli/src/prompt.mjs'),
   ]);
-  const prompter = new WebPrompter({ env });
+  const prompter = new SetupPrompter({ env, target });
   // The built-in Pi logs in from a terminal of its own, which a page is not.
   const { pi, ...connect } = setupConnect;
   // The console is what this setup runs in: it is already up, and removing the
@@ -48,9 +48,9 @@ export function createSetupSessions({ env = process.env, run = runCliSetup, idle
     ...current.prompter.view(),
   });
 
-  async function open(language) {
+  async function open(language, target) {
     const current = { id: randomBytes(8).toString('hex'), state: 'running', seenAt: Date.now() };
-    const { prompter, done } = await run({ env, language });
+    const { prompter, done } = await run({ env, language, target });
     current.prompter = prompter;
     // A page nobody has open any more cannot answer: the setup is cancelled,
     // which also removes what it had only prepared.
@@ -70,10 +70,10 @@ export function createSetupSessions({ env = process.env, run = runCliSetup, idle
   const running = (id) => (session?.id === id && session.state === 'running' ? session : null);
 
   return {
-    // The running setup, or a new one.
-    async start(language) {
+    // The running setup, or a new one: on `target`, `{ change: id }` or `{ remove: id }`.
+    async start(language, target = null) {
       if (session?.state !== 'running') {
-        opening ??= open(language).finally(() => { opening = null; });
+        opening ??= open(language, target).finally(() => { opening = null; });
         await opening;
       }
       session.seenAt = Date.now();
