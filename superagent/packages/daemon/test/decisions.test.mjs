@@ -367,6 +367,18 @@ describe('loop-stopped turn recovery', () => {
 });
 
 describe('inputs a /runtime switch cut off', () => {
+  it('rechecks decisions during preference reads and keeps the input if OV fails', async (t) => {
+    const { policy, ingest, silence } = setup(t);
+    const settled = ingest({ messageId: 'settled' });
+    const pending = ingest({ messageId: 'pending' });
+    policy.harness.recall = { async forEventResult() { throw new Error('offline'); } };
+    const switching = policy.resumeInterrupted({ inboundSeqs: [settled.seq, pending.seq], from: 'pi', to: 'codex' });
+    silence(settled);
+    const plan = await switching;
+    assert.deepEqual(plan.items.map((item) => item.seq), [pending.seq]);
+    assert.match(plan.items[0].text, /message_id=pending/);
+  });
+
   it('hands on every undecided one in order, untagged, and leaves the answered ones answered', async (t) => {
     const { store, policy, submitted, ingest, silence } = setup(t);
     const answered = ingest({ messageId: 'om_answered12345', chatId: 'oc_done12345678' });
@@ -375,7 +387,7 @@ describe('inputs a /runtime switch cut off', () => {
     const second = ingest({ messageId: 'om_second1234567', chatId: 'oc_work12345678' });
     const mail = store.ingest(mailEvent({ uid: 11 })).inbound;
 
-    const plan = policy.resumeInterrupted({ inboundSeqs: [mail.seq, second.seq, answered.seq, first.seq, second.seq],
+    const plan = await policy.resumeInterrupted({ inboundSeqs: [mail.seq, second.seq, answered.seq, first.seq, second.seq],
       from: 'codex', to: 'pi' });
     // Unlike a loop stop, the older line of a scope is shown too: the new
     // session never saw it.
@@ -393,13 +405,13 @@ describe('inputs a /runtime switch cut off', () => {
     store.appendCognitionJournal({ kind: 'outbound', chatId: 'oc_work12345678', text: 'on it, cloning the repo' });
     store.appendCognitionJournal({ kind: 'outbound', status: 'PENDING', chatId: 'oc_work12345678', text: 'cloned' });
 
-    const lines = policy.resumeInterrupted({ inboundSeqs: [cut.seq], from: 'pi', to: 'codex' }).notice.split('\n');
+    const lines = (await policy.resumeInterrupted({ inboundSeqs: [cut.seq], from: 'pi', to: 'codex' })).notice.split('\n');
     assert.equal(lines[1], 'What it sent after the first of these inputs:');
     assert.match(lines[2], /from=me\] on it, cloning the repo$/);
     assert.match(lines[3], /from=me outcome=uncertain\] cloned$/);
     assert.equal(lines.length, 5, 'nothing sent before the first input');
     // The old runtime's own session has what it sent.
-    const failed = policy.resumeInterrupted({ inboundSeqs: [cut.seq], from: 'pi', to: 'codex', failed: true });
+    const failed = await policy.resumeInterrupted({ inboundSeqs: [cut.seq], from: 'pi', to: 'codex', failed: true });
     assert.match(failed.notice, /switch to codex failed, so you stay on pi/);
     assert.doesNotMatch(failed.notice, /cloning/);
   });

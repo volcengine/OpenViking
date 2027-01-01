@@ -6,7 +6,8 @@
 // users for a bot) however large the group. So the Lark Connector reads the
 // name back from the message itself (with_sender_name), which works in any
 // group and for people of other organizations, once per person: a known
-// person's lines go out at once.
+// person's name is reused. Group messages also wait for the audience lookup
+// in parallel, with the same deadline. A timeout leaves the audience unknown.
 //
 // Lines keep their order within a chat. A line whose sender is being read
 // waits for the name, never longer than WAIT_MS; the lines after it in its
@@ -23,7 +24,8 @@ const UNNAMED_TTL_MS = 10 * 60 * 1_000; // Lark gave no name: ask again after th
 const MAX_NAMES = 5_000;
 
 export class LarkSenderNames {
-  constructor({ read, write, logger = null, waitMs = WAIT_MS, now = Date.now }) {
+  constructor({ read, readChat = null, write, logger = null, waitMs = WAIT_MS, now = Date.now }) {
+    this.readChat = readChat;
     this.read = read; // async (messageIds) => Map(messageId -> name)
     this.write = write; // (envelope) => void
     this.logger = logger;
@@ -45,7 +47,7 @@ export class LarkSenderNames {
     const chatId = envelope.kind === 'message.created' ? envelope.conversation?.id ?? null : null;
     const after = chatId ? this.pending.get(chatId)
       : envelope.subject?.type === 'message' ? this.pending.get(envelope.subject.id) : undefined;
-    const named = chatId ? this.named(envelope) : envelope;
+    const named = chatId ? this.enrich(envelope) : envelope;
     if (!after && !(named instanceof Promise)) {
       this.write(named);
       return;
@@ -64,6 +66,17 @@ export class LarkSenderNames {
   async drain() {
     for (const release of [...this.waiting]) release(null);
     await Promise.allSettled([...this.pending.values()]);
+  }
+
+  // Start both lookups together so they share the same deadline and chat ordering.
+  enrich(envelope) {
+    const named = this.named(envelope);
+    if (!this.readChat || envelope.conversation.type !== 'group' || envelope.data?.supported === false) return named;
+    const chat = this.wait(this.readChat(envelope.conversation.id).catch(() => null));
+    return Promise.all([named, chat]).then(([message, info]) => {
+      if (typeof info?.external !== 'boolean') return message;
+      return { ...message, conversation: { ...message.conversation, external: info.external } };
+    });
   }
 
   // The message with its sender's name, or the promise of it.

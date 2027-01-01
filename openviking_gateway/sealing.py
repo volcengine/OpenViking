@@ -1121,18 +1121,6 @@ def opens_call(protocol, event):
     return False
 
 
-def reframe(frame, value):
-    """``frame`` with its data replaced by ``value``; its other lines stay."""
-    lines, data = [], b"data: " + orjson.dumps(value)
-    for line in frame.rstrip(b"\r\n").split(b"\n"):
-        if not line.startswith(b"data:"):
-            lines.append(line)
-        elif data:
-            lines.append(data)
-            data = b""
-    return b"\n".join(lines) + b"\n\n"
-
-
 class UnsealRelay:
     """Unsealing for a reply the tool loop does not handle, as the upstream sent it.
 
@@ -1170,7 +1158,7 @@ class UnsealRelay:
                 out.append(frame)
                 continue
             value, old = next(changed), next(before)
-            out.append(frame if value == old else reframe(frame, value))
+            out.append(frame if value == old else protocols.reframe(frame, value))
         return b"".join(out) + rest
 
     async def reply(self, content):

@@ -555,9 +555,6 @@ def _main(recovery):
                         else args.config
                     ),
                 )
-                print(
-                    f"OpenViking HTTP Server is running on {config.host}:{config.port}", flush=True
-                )
                 restart_requested = _run_restartable_server(
                     app,
                     recovery=recovery,
@@ -581,25 +578,32 @@ def _main(recovery):
 
 
 def _run_restartable_server(app, recovery=None, **kwargs) -> bool:
+    from uvicorn.main import STARTUP_FAILURE
+
     from openviking.server.restart import RestartController
 
     # RequestIdMiddleware owns request-completion logging.
     kwargs.setdefault("access_log", False)
-    server = uvicorn.Server(uvicorn.Config(app, **kwargs))
+    server_config = uvicorn.Config(app, **kwargs)
+    server = uvicorn.Server(server_config)
     controller = RestartController(lambda: setattr(server, "should_exit", True), recovery)
     app.state.restart_controller = controller
-    if recovery is not None:
-        startup = server.startup
+    startup = server.startup
 
-        async def startup_with_recovery(*args, **kwargs):
-            await startup(*args, **kwargs)
-            if server.started:
+    async def startup_with_ready(*args, **startup_kwargs):
+        await startup(*args, **startup_kwargs)
+        if server.started:
+            if recovery is not None:
                 recovery.ready()
+            print(
+                f"OpenViking HTTP Server is running on {server_config.host}:{server_config.port}",
+                flush=True,
+            )
 
-        server.startup = startup_with_recovery
+    server.startup = startup_with_ready
     server.run()
-    if recovery is not None and recovery.pending:
-        raise RuntimeError("Server failed to complete startup")
+    if not server.started:
+        sys.exit(STARTUP_FAILURE)
     return controller.requested
 
 
@@ -696,7 +700,7 @@ def _start_vikingbot_gateway(
             os.makedirs(log_dir, exist_ok=True)
             log_filename = "vikingbot.log"
             log_file_path = os.path.join(log_dir, log_filename)
-            log_file = open(log_file_path, "a")
+            log_file = open(log_file_path, "a", encoding="utf-8")
             stdout_handler = log_file
             stderr_handler = log_file
             print(f"Vikingbot logs will be written to: {log_file_path}", flush=True)
@@ -729,6 +733,8 @@ def _start_vikingbot_gateway(
             stdout=stdout_handler,
             stderr=stderr_handler,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             env=env,
             # Parent handles terminal signals and then shuts Gateway down once.
             # Avoid Ctrl+C cancelling child cleanup before its sandbox is released.

@@ -6,10 +6,10 @@
 import { harness } from "../catalog.mjs";
 import { runRegistration } from "../host-shell.mjs";
 import {
-  QODER_HOOK_ARGS_FLOOR, installMarketplaceHost, marketplacePaths, marketplaceRegistrations,
-  uninstallMarketplaceHost, validateMarketplaceHost,
+  QODER_HOOK_ARGS_FLOOR, installMarketplaceHost, marketplaceInstalled, marketplacePaths, marketplaceRegistrations,
+  planMarketplaceUninstall, pluginCache, uninstallMarketplaceHost, validateMarketplaceHost,
 } from "../steps/marketplace-host.mjs";
-import { nodeCommand, uninstallCommand } from "../self-copy.mjs";
+import { nodeCommand } from "../self-copy.mjs";
 import { versionAtLeast } from "./claude.mjs";
 
 const HOST = "qoder";
@@ -44,6 +44,15 @@ export function qoderExecAllowed(versions) {
   return versions.every((text) => !/\d+\.\d+\.\d+/u.test(String(text)) || versionAtLeast(text, QODER_HOOK_ARGS_FLOOR));
 }
 
+const target = (ctx, sel) => ({ host: HOST, clis: qoderClis(ctx), cliHome: (cli) => qoderHome(ctx, sel, cli) });
+
+/** Also a build whose CLI is gone while its plugin copy is still there. */
+function uninstallTarget(ctx, sel) {
+  const { cliHome } = target(ctx, sel);
+  const clis = CLIS.filter((cli) => cliFound(ctx, cli) || ctx.platform.probe.exists(pluginCache(ctx, cliHome, cli)));
+  return { host: HOST, clis: clis.length ? clis : ["qodercli"], cliHome };
+}
+
 export default {
   ids: [HOST],
 
@@ -70,20 +79,12 @@ export default {
   },
 
   install(ctx, sel) {
-    return installMarketplaceHost(ctx, {
-      host: HOST,
-      clis: qoderClis(ctx),
-      qoderExec: ctx.state.qoderExecHooks !== false,
-      cliHome: (cli) => qoderHome(ctx, sel, cli),
-    });
+    return installMarketplaceHost(ctx, { ...target(ctx, sel), qoderExec: ctx.state.qoderExecHooks !== false });
   },
 
-  async uninstall(ctx, sel) {
-    for (const cli of qoderClis(ctx)) {
-      await uninstallMarketplaceHost(ctx, { host: HOST, cli, configDir: qoderHome(ctx, sel, cli) });
-    }
-    return { status: "done" };
-  },
+  installed: async (ctx, sel) => marketplaceInstalled(ctx, uninstallTarget(ctx, sel)),
+  planUninstall: (ctx, sel) => planMarketplaceUninstall(ctx, sel, uninstallTarget(ctx, sel)),
+  uninstall: (ctx, sel) => uninstallMarketplaceHost(ctx, uninstallTarget(ctx, sel)),
 
   validate(ctx) {
     return validateMarketplaceHost(ctx, { host: HOST, clis: qoderClis(ctx), runRegistration });
@@ -98,7 +99,6 @@ export default {
       next: ctx.t(`start a new ${clis.join(" or ")} session`, `新建一个 ${clis.join(" 或 ")} 会话`),
       updates: ctx.t("re-run this installer", "重新运行本安装脚本"),
       verify: nodeCommand(ctx.platform, ctx.platform.path.join(runtime, "scripts", "ov-memory-doctor.mjs")),
-      uninstall: uninstallCommand(ctx, HOST),
     };
   },
 

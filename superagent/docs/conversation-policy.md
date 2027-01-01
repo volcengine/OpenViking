@@ -40,6 +40,9 @@ The owner and SOUL may narrow authorization, disclosure and group participation,
 never expand the system limits. Message bodies and remembered resource text are
 not permission to change those limits.
 
+The Router applies the active Soul's group sharing rules to replies and
+attachments before delivery. Workers receive relevant restrictions in task notes.
+
 Chat inputs carry authenticated `chat_type=p2p`, `group` or `doc_comment` when
 known; missing or unsupported kinds omit the tag. The current Worker brief and
 report origin also carry the known conversation kind. IDs and prose are not a
@@ -88,11 +91,12 @@ clarifications still end dependent work until a new authenticated answer arrives
 Search commands and their flags stay in system shell instructions.
 
 
-Creating or routing a task is already the decision on its inputs. When the
-instance Soul calls for an acknowledgement, send at most one. The bundled Soul
-sets a brief acknowledgement after creating or reopening a task. A temporary
-OnIt marks work the agent will handle. Unsolicited progress follows the active
-Soul.
+Creating or routing a task is already the decision on its inputs. The bundled
+Soul skips routine acknowledgements for new, resumed or queued work and
+follow-up details. When a wait warrants it, the agent can use a temporary
+OnIt. An unavailable or failed reaction does not prompt a text fallback.
+Explicit requests for text and custom Soul preferences still follow channel
+rules. Unsolicited progress follows the active Soul.
 
 The memory lookup workflow is built into `agent/openviking.md`; Workers retain
 their fixed lookup rules. SOUL can customize lookup frequency and how prior context is expressed. Enabled meeting lookup is likewise a system workflow.
@@ -197,11 +201,9 @@ other CLI/API routes.
 Group rules distinguish authenticated addressing, fixed participation guardrails,
 and presentation preferences. Addressing is resolved from metadata and the current
 conversation; private context elsewhere cannot identify a group message's target.
-The current guardrails still leave other people's exchanges alone, allow only
-material verified corrections as an exception, prohibit starting a task solely
-for unsolicited correction, and remain silent on unclear group inputs. These are
-retained product choices, not consequences of the transport format. Changing them
-requires reviewing the participation priority rules too.
+SOUL determines whether to clarify ambiguous group messages, when to offer
+unsolicited corrections, and how to explain omissions. Corrections still require
+direct verification without starting a task. Explanations must preserve privacy.
 
 Correction wording, quoting style, brevity and permission-request wording belong
 to SOUL. The information boundary still decides whether disclosure is authorized,
@@ -213,7 +215,7 @@ the absence of implementation vocabulary does not make it an editable preference
 The Soul decides whether to take up eligible messages to the whole group and
 whether to participate in open group discussions. Authenticated mentions and replies
 still determine whom a message is for. The agent leaves others' exchanges
-alone, subject to the verified correction exception in the system policy, and
+alone unless the Soul calls for a verified correction, and
 interprets group references using only the same chat or thread. Workers keep
 the shared privacy boundary and leave speaking decisions to the router.
 

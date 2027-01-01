@@ -4,6 +4,8 @@
  * The non-exportable key lives in IndexedDB; plaintext only lives in memory.
  * Same-origin code can still ask Web Crypto to decrypt with that key.
  */
+import { SlotUpdates } from '#/features/connection/lib/slot-updates'
+
 export const CREDENTIAL_SLOTS = [
   'ov_console_connection',
   'ov_console_connection_profiles',
@@ -30,7 +32,11 @@ function reportStorageRecovery() {
 }
 
 /** Merges an incoming whole-slot snapshot into the newest stored record. */
-export type SlotMerger = (stored: string | null, incoming: string) => string
+export type SlotMerger = {
+  (stored: string | null, incoming: string): string
+  // Only idempotent edits of the stored record opt in to retry.
+  retryState?: 'new' | 'pending' | 'saved'
+}
 
 function encode(bytes: Uint8Array): string {
   return btoa(Array.from(bytes, (byte) => String.fromCharCode(byte)).join(''))
@@ -115,6 +121,7 @@ export class CredentialStorage {
   private values = new Map<Slot, string>()
   private pending: Promise<void> = Promise.resolve()
   private initialization?: Promise<void>
+  private updates = new SlotUpdates()
   private failures = new Map<Slot, unknown>()
 
   constructor(
@@ -163,12 +170,16 @@ export class CredentialStorage {
 
   write(slot: Slot, value: string, merge?: SlotMerger): void {
     if (!this.key) throw new Error('Credential storage not initialized')
-    this.values.set(slot, value)
+    if (merge?.retryState !== 'pending') this.values.set(slot, value)
     // Serialize writes, including rapid User switches, so old ciphertext cannot win.
     this.pending = this.pending
       .catch(() => {})
       .then(async () => {
-        const saved = await this.encryptAndStore(slot, value, merge)
+        // A queued save may have satisfied the retry in the meantime.
+        if (merge?.retryState === 'saved') return
+        const apply = this.updates.prepare(slot, merge)
+        const saved = await this.encryptAndStore(slot, value, apply)
+        this.updates.saved(slot)
         if (this.values.get(slot) === value) this.values.set(slot, saved)
         const recovered = this.failures.delete(slot)
         if (recovered && this.failures.size === 0) this.onRecovery()
@@ -253,6 +264,7 @@ class SessionCredentialStorage {
 
 /** Preserve pre-encryption persistence on HTTP origins, with an explicit notice. */
 class PlaintextCredentialStorage extends SessionCredentialStorage {
+  private updates = new SlotUpdates()
   private failures = new Map<Slot, unknown>()
 
   constructor(
@@ -264,6 +276,7 @@ class PlaintextCredentialStorage extends SessionCredentialStorage {
 
   override write(slot: Slot, value: string, merge?: SlotMerger) {
     try {
+      merge = this.updates.prepare(slot, merge)
       const stored = this.disk.getItem(slot)
       // Never downgrade a slot another window already stored encrypted.
       if (stored && isEncrypted(stored))
@@ -272,6 +285,7 @@ class PlaintextCredentialStorage extends SessionCredentialStorage {
         )
       const next = merge ? merge(stored, value) : value
       this.disk.setItem(slot, next)
+      this.updates.saved(slot)
       super.write(slot, next)
       const recovered = this.failures.delete(slot)
       if (recovered && this.failures.size === 0) reportStorageRecovery()

@@ -29,7 +29,7 @@ Trace a typical request in an engineering group: Alice sends `@bot can you check
 
 1. **Connectors receive**: Each channel runs in an isolated subprocess that translates Feishu, Slack, WeChat, email, and other events into a single uniform format. One channel reconnecting does not disrupt the others.
 2. **Core checks and records**: The Core daemon verifies sender identity and conversation type, deduplicates and logs every input, applies the group's wake rules, syncs the conversation asynchronously into OpenViking, and attaches owner and sender preferences before calling the model.
-3. **Router decides**: The foreground global Router processes inputs in order. Quick questions get answered immediately; checking out a branch and reading CI logs goes to a background task while the Router posts a short acknowledgment and stays free for other chats.
+3. **Router decides**: The global Router handles inputs in order and answers simple questions directly. For a CI investigation, it hands off branch checkout, log review and tests to a background task so it can respond to other chats. It skips routine acknowledgments by default. If the wait warrants it, the Router may add a temporary `OnIt` reaction on supported channels.
 4. **Workers execute in isolation**: A background Worker works in its own task directory and CLI session, returning a structured summary, draft, and artifact paths back to the Router.
 5. **Core delivers through one outlet**: Only the Router can message people; Workers have no outbound send tools. Every reply passes through Core's ActionService for authorization, pre-send freshness verification, and duplicate-send protection.
 
@@ -37,7 +37,7 @@ For a side-by-side comparison with DeepSeek's Super-agent prototype, see [Compar
 
 ## Runtimes and channels {#runtimes-and-channels}
 
-- **Runtimes (the coding agent doing the work)**: Claude Code, Codex, TRAE CLI (TraeX), Pi (bundled), OpenCode, Antigravity, GitHub Copilot CLI, Factory Droid, Qoder, and DeepSeek Harness. Pick one during `ovsa setup` and switch anytime via `/runtime` in owner DM; foreground replies and background tasks can use different runtimes and models.
+- **Runtimes (the coding agent doing the work)**: Claude Code, Codex, TRAE CLI (TraeX), Pi (bundled), OpenCode, Antigravity, GitHub Copilot CLI, Factory Droid, Qoder, and DeepSeek Harness. `ovsa setup` picks one that works, and `/runtime` in owner DM switches anytime; foreground replies and background tasks can use different runtimes and models.
 - **Channels**: Feishu/Lark, Slack, WeChat, QQ (official bot, or a personal account via OneBot), Telegram, DingTalk groups, email, plus custom external Connectors. One instance can serve multiple channels with shared memory; see [Chat channels](./channels.md).
 - **Platforms**: macOS, Linux, WSL2 (x64 or arm64), and Windows 10/11 x64 (preview).
 

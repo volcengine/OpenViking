@@ -490,13 +490,22 @@ class AGFSConfig(BaseModel):
     backend: str = Field(
         default="local",
         description=(
-            "RAGFS storage backend: 'local' | 'local_to_nas' | 's3' | 'memory'. "
+            "RAGFS storage backend: 'local' | 'local_to_nas' | 's3'. "
             "'local_to_nas' mounts the same local directory as 'local' but enables "
             "parallel directory grep for NAS-backed volumes."
         ),
     )
 
     timeout: int = Field(default=10, description="RAGFS request timeout (seconds)")
+
+    grep_respect_ignore_files: Optional[bool] = Field(
+        default=True,
+        description=(
+            "Read .ignore and Git ignore rules during ordinary LocalFS grep. "
+            "Both local and local_to_nas treat null as true. "
+            "Hidden-file filtering is independent."
+        ),
+    )
 
     queue_db_path: Optional[str] = Field(
         default=None,
@@ -582,10 +591,10 @@ class AGFSConfig(BaseModel):
                     extra={"degraded": True},
                 )
 
-        if self.backend not in ["local", "local_to_nas", "s3", "memory"]:
+        if self.backend not in ["local", "local_to_nas", "s3"]:
             raise ValueError(
                 f"Invalid RAGFS backend: '{self.backend}'. Must be one of: 'local', "
-                "'local_to_nas', 's3', 'memory'"
+                "'local_to_nas', 's3'"
             )
 
         if self.backend in ("local", "local_to_nas"):

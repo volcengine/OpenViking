@@ -28,7 +28,7 @@ const HELP = [
 ].join('\n');
 const HOST_EVENTS = [
   'modelWorking', 'text', 'note', 'thinking', 'toolCalled', 'toolEnded', 'usage', 'interactionDeclined', 'settingsChanged',
-  'openVikingLoaded', 'fatal',
+  'openVikingLoaded', 'contextCompacted', 'fatal',
 ];
 const LAUNCH = { authorityToken: 'token', systemPrompt: 'POLICY', resume: null, model: 'sonnet', effort: 'medium' };
 const CATALOGUE = [
@@ -340,6 +340,13 @@ describe('Claude driver: a turn', () => {
     driver.receive(`{"type":"assistant","message":"${'A'.repeat(5_000_001)}"}\n`);
     assert.equal(seen.at(-1)[0], 'fatal');
     assert.match(seen.at(-1)[1].message, /claude stdout line exceeded local limit/);
+  });
+
+  it('reports only the main session compact boundary', async () => {
+    const { cli, seen } = await openSession();
+    await cli.feed({ type: 'system', subtype: 'compact_boundary', parent_tool_use_id: 'subagent' });
+    await cli.feed({ type: 'system', subtype: 'compact_boundary', compact_metadata: { trigger: 'auto' } });
+    assert.deepEqual(seen, [['contextCompacted', undefined]]);
   });
 
   it('denies a permission request in its own shape, refuses any other control request, and says so', async () => {

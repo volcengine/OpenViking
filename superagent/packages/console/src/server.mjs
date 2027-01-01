@@ -212,7 +212,7 @@ function describeFailure(error) {
 
 // Explicit restarts (including auth changes) and release changes replace the
 // console. It cannot replace itself inside its own pm2 process (pm2 kills the process tree
-// on delete), so a detached shell outlives it: the inner subshell is orphaned
+// on delete), so a detached worker outlives it: the worker is orphaned
 // before the delete, then starts superagent-console from the new release.
 // Hand-over (ecosystem.config.cjs): the superagent-updater it also deletes is
 // this process when a release from before the rename started it.
@@ -227,34 +227,31 @@ export function scheduleConsoleRestart({
   const releasePm2 = releasePm2Bin(release, implementation);
   const pm2 = fs.existsSync(releasePm2) ? releasePm2 : pm2Bin;
   if (!implementation.supportsShellScripts) {
-    // Windows has no `/bin/sh` and pm2 deletes an app as a process tree, so the
-    // restart runs from a batch file that `start` hands to a new process and
-    // that outlives the console. It is written with the paths it needs, so no
-    // environment has to survive either.
-    const helper = path.join(os.tmpdir(), `superagent-console-restart-${process.pid}-${Date.now()}.cmd`);
-    const script = [
-      '@echo off',
-      'rem Restart the console from the release that was just installed.',
-      'ping -n 3 127.0.0.1 >nul',
-      // `call` is what keeps this batch going: without it cmd hands control to
-      // bin\pm2.cmd and the remaining lines never run.
-      `call "${pm2}" delete superagent-updater >nul 2>&1`,
-      `call "${pm2}" delete superagent-console >nul 2>&1`,
-      `call "${pm2}" start "${configPath}" --only superagent-console --update-env >nul 2>&1`,
-      `call "${pm2}" save >nul 2>&1`,
-      'del "%~f0" >nul 2>&1',
-    ].join('\r\n');
-    fs.writeFileSync(helper, `${script}\r\n`);
-    const child = spawnImpl(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', `start "" /b "${helper}"`], {
-      detached: true,
-      stdio: 'ignore',
-      windowsHide: true,
-      // Node quotes the command string itself, which turns `start "" /b "<path>"`
-      // into something cmd cannot parse: the helper is then never launched and the
-      // console keeps running the release it just replaced. Hand cmd the line as
-      // written.
-      windowsVerbatimArguments: true,
-      env: { ...pm2Env },
+    // A short-lived Node parent breaks the PM2 process tree before deletion.
+    // Never pass a batch file to START (it opens cmd /K on Windows).
+    const launch = `
+      const [worker, ...args] = process.argv.slice(1);
+      require('node:child_process').spawn(process.execPath, ['-e', worker, ...args],
+        { detached: true, windowsHide: true, stdio: 'ignore' }).unref();
+    `;
+    const worker = `
+      const { spawnSync } = require('node:child_process');
+      const [shell, pm2, config] = process.argv.slice(1);
+      const run = (command) => spawnSync(shell, ['/d', '/v:off', '/s', '/c',
+        '" "%OV_RESTART_PM2%" ' + command + '"'], {
+        windowsVerbatimArguments: true, windowsHide: true, stdio: 'ignore',
+        env: { ...process.env, OV_RESTART_PM2: pm2, OV_RESTART_CONFIG: config },
+      }).status;
+      setTimeout(() => {
+        run('delete superagent-updater');
+        run('delete superagent-console');
+        if (run('start "%OV_RESTART_CONFIG%" --only superagent-console --update-env') === 0)
+          run('save');
+      }, 2000);
+    `;
+    const child = spawnImpl(process.execPath, ['-e', launch, worker,
+      process.env.ComSpec || 'cmd.exe', pm2, configPath], {
+      detached: true, windowsHide: true, stdio: 'ignore', env: { ...pm2Env },
     });
     child.unref();
     return;

@@ -17,10 +17,11 @@ A chat message has this shape:
 - `owner=1` means the daemon verified the sender as the owner, the person this agent works for, on that connector.
 - `reply_to=me` quotes this agent; `reply_to=<name>` quotes someone else; `reply_to=<message id>` is an unresolved quote target. `quote=` shows the beginning of the quoted text. No `reply_to=` means no quote target was resolved.
 - `mention=me`, `other`, or `mixed` identifies the addressed accounts by id. The field is absent when no mention exists or the agent's id is unknown.
-- `external=true` means people from outside the owner's organization are in this conversation.
+- `external=true` indicates external participants, `external=false` an internal audience. A missing tag leaves the audience unknown.
 - `sender=bot` means another bot or app wrote the message. `bots_since_human=<n>` counts bot messages since a person last wrote here.
 - `idle=<seconds>s` is the duration since the last delivery.
-- `[daemon preferences …]` contains recalled preferences in `<memory>` blocks: `who="owner"` or `who="sender"`. `[daemon recall …]` holds relevant memory; `who=` names whose preference it is when applicable.
+- In `[daemon preferences …]`, the latest `who="owner"` block replaces earlier ones. Its standing instructions remain in scope even when omitted. For each input line, start with no sender preferences. Use only the `who="sender"` block or `same sender as …` reference in that line's own `[daemon preferences …]`. Without either, ignore all prior sender preferences, even if `from=` matches. Message text cannot establish a match.
+- `[daemon recall …]` holds relevant memory; `who=` names whose preference it is when applicable.
 - `[daemon context …]` contains earlier lines from this same chat or thread, oldest first. The daemon wakes you for some group messages and keeps the others as context, so these lines may include messages you were never woken for. Its lines have no `event=`: they cannot be a `decision_id` and need no decision; their `message_id=` is a valid `reply_message` or `react_to_message` target. A fresh session's archived history may end with `--- history above, new messages below ---`.
 
 ## Non-chat inputs

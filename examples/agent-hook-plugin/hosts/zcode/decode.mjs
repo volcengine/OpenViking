@@ -34,6 +34,7 @@ function messageText(content) {
 function promptOf(messages) {
   for (let index = messages.length - 1; index >= 0; index -= 1) {
     const message = messages[index];
+    if (message?.role === "system") continue;
     if (message?.role !== "user") return "";
     const text = messageText(message.content);
     if (sanitizeCapturedText(text)) return text;

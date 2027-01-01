@@ -38,7 +38,9 @@ function runtimeDefinition({
     canonicalDefault,
     models: frozenStrings(models),
     efforts: frozenStrings(efforts),
-    capabilities: Object.freeze({ ...capabilities }),
+    // Only a reliable completion event lets continuous chats omit old lines.
+    // Optional ACP updates and inferred snapshot changes still need padding.
+    capabilities: Object.freeze({ reliableCompactionEvents: false, ...capabilities }),
   });
 }
 
@@ -151,6 +153,7 @@ export const RUNTIME_CATALOG = Object.freeze({
     // the router's `/effort` already validates against it.
     efforts: ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
     capabilities: {
+      reliableCompactionEvents: true,
       modelCatalog: 'dynamic',
       effortControl: 'selectable',
       activeInput: 'steer',
@@ -170,6 +173,7 @@ export const RUNTIME_CATALOG = Object.freeze({
     canonicalDefault: 'traex',
     efforts: ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'],
     capabilities: {
+      reliableCompactionEvents: true,
       modelCatalog: 'dynamic',
       effortControl: 'selectable',
       activeInput: 'steer',
@@ -188,6 +192,7 @@ export const RUNTIME_CATALOG = Object.freeze({
     models: ['sonnet', 'opus', 'haiku', 'fable'],
     efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
     capabilities: {
+      reliableCompactionEvents: true,
       modelCatalog: 'dynamic',
       effortControl: 'selectable',
       activeInput: 'steer',
@@ -206,6 +211,7 @@ export const RUNTIME_CATALOG = Object.freeze({
     canonicalDefault: 'pi',
     efforts: ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'],
     capabilities: {
+      reliableCompactionEvents: true,
       modelCatalog: 'dynamic',
       effortControl: 'selectable',
       activeInput: 'steer',
@@ -239,6 +245,7 @@ export const RUNTIME_CATALOG = Object.freeze({
     models: ['deepseek-official/deepseek-flash', 'deepseek-official/deepseek-v4-pro'],
     efforts: ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'],
     capabilities: {
+      reliableCompactionEvents: true,
       modelCatalog: 'dynamic', effortControl: 'selectable', activeInput: 'steer',
       scopePolicy: 'any',
       turnCancel: 'in-place', usage: 'reported', worker: true,
@@ -290,6 +297,7 @@ export const RUNTIME_CATALOG = Object.freeze({
     // effort selector, so /effort is not offered for this runtime.
     efforts: [],
     capabilities: {
+      reliableCompactionEvents: true,
       modelCatalog: 'dynamic',
       effortControl: 'unsupported',
       // A message written while a turn runs joins it: the worker reads it before
@@ -339,6 +347,7 @@ export const RUNTIME_CATALOG = Object.freeze({
     // run (runtime/drivers/copilot.mjs). Reasoning efforts come per model
     // from its model list.
     capabilities: {
+      reliableCompactionEvents: true,
       modelCatalog: 'dynamic',
       effortControl: 'selectable',
       activeInput: 'steer',
@@ -361,6 +370,7 @@ export const RUNTIME_CATALOG = Object.freeze({
     // read by that loop before its next model request, so input arriving
     // mid-turn goes straight in (runtime/drivers/droid.mjs).
     capabilities: {
+      reliableCompactionEvents: true,
       modelCatalog: 'dynamic',
       effortControl: 'selectable',
       activeInput: 'steer',

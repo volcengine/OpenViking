@@ -314,7 +314,7 @@ export default {
       const language = [...block.classList].find(name => name.startsWith('language-'))?.slice('language-'.length) ?? ''
       trackEvent('copy-code', { language })
     })
-    initVikingBotWidget()
+    initVikingBotWidget((path) => void router.go(path))
 
     const previousHook = router.onAfterRouteChanged
     router.onAfterRouteChanged = (to: string) => {

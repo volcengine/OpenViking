@@ -14,6 +14,7 @@
     "@openviking/cli-darwin-arm64": "0.0.0",
     "@openviking/cli-darwin-x64": "0.0.0",
     "@openviking/cli-linux-arm64": "0.0.0",
+    "@openviking/cli-linux-riscv64": "0.0.0",
     "@openviking/cli-linux-x64": "0.0.0",
     "@openviking/cli-win32-x64": "0.0.0"
   },

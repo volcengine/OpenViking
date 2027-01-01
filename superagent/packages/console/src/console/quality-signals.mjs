@@ -1,7 +1,8 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
-import { deliveriesFor, isSearch, promptSignals, sameDestination, scopeOf, timedOut, toolName } from './quality-facts.mjs';
+import { deliveriesFor, isSearch, promptSignals, sameDestination, scopeOf, timedOut } from './quality-facts.mjs';
+import { toolName, toolOperation } from '../../console/tool-operation.js';
 import { createHash } from 'node:crypto';
 import { parseJson } from './instance.mjs';
 import { BOT_SENDERS } from '../../../daemon/src/runtime-input.mjs';
@@ -35,6 +36,29 @@ function ovFailure(error) {
   };
 }
 
+// Only use the provider's reply error. A number in a tool argument or
+// another connector's response is not evidence of a withdrawn Lark message.
+function withdrawnReply(o) {
+  if (o.action !== 'message.reply' || !o.last_error || (o.connector && o.connector !== 'lark')) return false;
+  if (o.last_error.startsWith('Lark rejected the reply (230011):')) return true;
+  // Older versions stored the CLI failure, sometimes after an upload notice.
+  if (!/^lark-cli send (?:message|card|attachment|video) failed:/.test(o.last_error)) return false;
+  const result = parseJson(o.last_error.slice(o.last_error.indexOf('{')));
+  return result?.ok === false && String(result.error?.code) === '230011';
+}
+
+// The daemon may report just the field name. Runtime validators can
+// return a list of paths. An unknown key alone doesn't identify its parent.
+function timerArgumentErrors(error) {
+  const fields = [...error.matchAll(/^\s*(?:-\s*)?(\w+)(?=[.:\[]| (?:must |is required|has an invalid format|is too |needs |allows ))/gm)]
+    .map(match => match[1]);
+  const schedule = /^(?:a once schedule needs run_at|weekly schedule needs day_of_week or days|timezone is invalid)$/m.test(error)
+    || fields.some(key => ['schedule','type','run_at','run_at_ms','anchor_at','anchor_at_ms','interval_ms',
+    'every_ms','time','timezone','days','days_of_week','day_of_week'].includes(key));
+  const delivery = fields.some(key => ['delivery','mode','chat_id','source'].includes(key));
+  return schedule || delivery ? {schedule,delivery} : null;
+}
+
 function toolSignals(messages, flag) {
   const pending = new Map(), failures = new Map(), streaks = new Map();
   const emptySearches = new Map(), completed = new Map(), compacted = new Map();
@@ -47,6 +71,7 @@ function toolSignals(messages, flag) {
     const tool = toolName(d.toolName);
     const key = JSON.stringify([d.runtime,d.toolName,d.toolId]);
     if (a.kind === 'agent.tool_called') {
+      pending.delete(key);
       const m = messages.get(a.seq);
       if (!m) return;
       const args = typeof d.input === 'string' ? parseJson(d.input) : d.input;
@@ -54,7 +79,7 @@ function toolSignals(messages, flag) {
       const temporary = tool === 'openviking_remember' && typeof args.preference === 'string'
         && args.decision_id === m.event && /(?:仅限本次|只在这次|就这一次|只限这次|这次就|这一次就|仅这一次|这次先)/.test(m.text)
         && !/(?:以后|今后|每次|记住|长期|一律)/.test(m.text);
-      pending.set(key,{ seq:a.seq, id:a.id, hash:fingerprint(args), temporary });
+      pending.set(key,{ seq:a.seq, id:a.id, hash:fingerprint(args), temporary, operation:toolOperation(tool,args.action) });
       return;
     }
     const call = pending.get(key);
@@ -65,7 +90,7 @@ function toolSignals(messages, flag) {
     const signature = call?.hash && JSON.stringify([seq,d.runtime,d.toolName,call.hash]);
     if (isSearch(tool)) {
       if (a.status === 'FAILED') flag(seq,'searchFailed',a.id);
-      if (a.status === 'COMPLETED' && /^(?:No matching context found|Found 0 item|No results? found)/i.test(String(d.output).trim())) {
+      if (a.status === 'COMPLETED' && /^(?:No matching context found|Found 0 item|No results? found|No grep matches found|No files matched)/i.test(String(d.output).trim())) {
         const prior = emptySearches.get(seq);
         if (prior && a.at-prior.at <= 5*minute) flag(seq,'searchEmpty',{first:prior.id,last:a.id});
         emptySearches.set(seq,a);
@@ -90,8 +115,18 @@ function toolSignals(messages, flag) {
     const evidence = {id:a.id,tool};
     if (!/^Delivery blocked:/i.test(error)) flag(seq,'toolFailure',evidence);
     const ov = ovFailure(error);
-    const invalid = ov ? ov.invalid : /^(?:Validation failed|Invalid (?:arguments|parameters|input)|OpenViking rejected the input)|must (?:be|not have)|schema validation|missing required (?:argument|parameter|field)/i.test(error);
+    const operation = call?.operation ?? tool;
+    const timer = operation === 'create_timer' && timerArgumentErrors(error);
+    const invalid = ov ? ov.invalid : Boolean(timer) || /^(?:Validation failed|Invalid (?:arguments|parameters|input)|OpenViking rejected the input)|must (?:be|not have)|schema validation|missing required (?:argument|parameter|field)/i.test(error);
     if (invalid) flag(seq,'toolArgs',evidence);
+    if (timer?.schedule) flag(seq,'timerSchedule',evidence);
+    if (timer?.delivery) flag(seq,'timerDelivery',evidence);
+    // A range can start after the call. For messages, the CLI still names
+    // the operation in its error. Reject a conflicting recorded operation.
+    const query = /^lark-cli (list chat messages|list thread messages|search messages) (exceeded the output limit\.|returned invalid JSON\b)/.exec(error);
+    if (query && (operation === 'messages' || operation === query[1].replaceAll(' ','_'))) {
+      flag(seq,query[2].startsWith('exceeded') ? 'queryLimit' : 'queryJson',evidence);
+    }
     if (ov ? ov.denied : /permission denied|access denied|unauthorized|forbidden|no permission|insufficient scope|lacks? (?:the )?permission|权限不足|无权限|EACCES|\b403\b/i.test(error)) flag(seq,'toolDenied',evidence);
     if (ov ? ov.unavailable : /tool (?:not found|unavailable|does not exist)|unknown tool|temporarily unavailable|command not found|ECONNREFUSED|MCP server.*disconnected/i.test(error)) flag(seq,'toolUnavailable',evidence);
     if (ov ? ov.timeout : timedOut(error)) flag(seq,'toolTimeout',evidence);
@@ -123,11 +158,13 @@ export function activitySignals(messages,flag) {
     if (['agent.tool_called','agent.tool_completed','agent.context_compacted'].includes(a.kind)) tool(a,d);
     if (a.kind === 'delivery.silent' && a.status === 'SUPERSEDED') {
       const m = messages.get(d.decisionSeq ?? a.seq);
-      if (m) m.covered = true;
+      if (m) m.superseded = true;
     }
     if (a.kind === 'delivery.blocked') {
       const seq = d.decisionSeq ?? a.seq;
       if (d.code === 'stale_decision') {
+        const m = messages.get(seq);
+        if (m && (d.tool === 'reply_message' || d.tool === 'send_message')) m.blockedReply = a.id;
         const count = (stale.get(seq) ?? 0)+1;
         stale.set(seq,count);
         if (count >= 2) flag(seq,'stale',{ count,id:a.id });
@@ -137,6 +174,12 @@ export function activitySignals(messages,flag) {
       }
     }
     if (a.kind === 'agent.turn_completed' && a.status === 'completed') {
+      if (Array.isArray(d.inboundSeqs) && d.inboundSeqs.length > 1) {
+        for (const seq of d.inboundSeqs) {
+          const m = messages.get(seq);
+          if (m?.mention) m.batch = {seqs:d.inboundSeqs,end:a.at};
+        }
+      }
       const batch = Array.isArray(d.inboundSeqs) ? d.inboundSeqs.length : 1;
       if (d.durationMs >= 5*minute) flag(a.seq,'slow',{ id:a.id, seconds:Math.round(d.durationMs/1000), batch });
     }
@@ -218,6 +261,30 @@ export function taskSignals({db,columns,start,end,flag,tasks,reports,unavailable
   }
 }
 
+// Only an explicit covered_by establishes shared handling. A reply to a
+// neighbouring input can help a reviewer, but cannot settle this message.
+function mentionSignals(messages,decisions,tasks,responded,end,flag) {
+  for (const m of messages.values()) {
+    if (!m.mention || m.chat_type !== 'group' || m.sender_type !== 'user' || end-m.received < 10*minute) continue;
+    const decision = decisions.get(m.seq);
+    if (m.shared) {
+      flag(m.seq,'sharedMention',m.shared);
+      continue;
+    }
+    if (m.superseded || responded.has(m.seq) || tasks.has(m.seq) || decision === 'delivered') continue;
+    if (decision === 'silent') {
+      flag(m.seq,'silentMention',m.mention);
+      continue;
+    }
+    const later = m.batch?.seqs.find(seq => {
+      const other = messages.get(seq);
+      return seq > m.seq && other?.replyAt >= m.received && other.replyAt <= m.batch.end
+        && m.conv_key && m.conv_key === other.conv_key && m.connector === other.connector;
+    });
+    flag(m.seq,m.blockedReply ? 'blockedReply' : 'unanswered',{id:m.blockedReply ?? m.mention,later});
+  }
+}
+
 export function deliverySignals({db,columns,start,end,flag,messages,decisions,tasks,flags,blocks}) {
   const sent = new Map(), responded = new Set(), duplicates = new Map();
   const targets = new Map();
@@ -230,6 +297,9 @@ export function deliverySignals({db,columns,start,end,flag,messages,decisions,ta
     const quoted = payload?.message_id && targets.get(JSON.stringify([o.connector,payload.message_id]));
     const target = sameDestination(o,quoted) ? quoted : null;
     const m = messages.get(o.seq);
+    if ((o.status === 'FAILED' || o.status === 'UNCERTAIN') && withdrawnReply(o)) {
+      flag(o.seq,'withdrawnReply',{outbox:o.id,status:o.status});
+    }
     if (o.status === 'UNCERTAIN') {
       if (textAction) {
         flag(o.seq,'uncertain',o.id);
@@ -254,6 +324,7 @@ export function deliverySignals({db,columns,start,end,flag,messages,decisions,ta
       flag(m.seq,'thread',{id:block.id,sent:o.id});
       blocks.delete(m.seq);
     }
+    if (o.caller === 'agent') m.replyAt ??= o.at;
     sent.set(m.seq,o.id);
     const text = payload?.content?.text;
     if (typeof text !== 'string' || !text.trim()) continue;
@@ -269,16 +340,13 @@ export function deliverySignals({db,columns,start,end,flag,messages,decisions,ta
     }
     duplicates.set(key,{ id:o.id, remote:o.remote_message_id, at:o.at });
   }
+  mentionSignals(messages,decisions,tasks,responded,end,flag);
   const prior = new Map();
   for (const m of messages.values()) {
     const decision = decisions.get(m.seq);
     if (sent.has(m.seq) && (decision === 'missing' || flags.get(m.seq)?.missing)) flag(m.seq,'sentMissing',sent.get(m.seq));
     if (BOT_SENDERS.has(m.sender_type) && m.botDepth >= 3 && sent.has(m.seq)) flag(m.seq,'bots',m.botDepth);
     if (m.sender_type !== 'user') continue;
-    if (m.mention && m.chat_type === 'group' && end-m.received >= 10*minute && !m.covered
-        && !responded.has(m.seq) && !tasks.has(m.seq) && decision !== 'delivered') {
-      flag(m.seq,'unanswered',m.mention);
-    }
     if (!m.sender_id || !m.scope_key) continue;
     const key = scopeOf(m);
     const previous = prior.get(key);

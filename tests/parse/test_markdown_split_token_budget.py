@@ -18,9 +18,9 @@ def test_smart_split_character_budget_preserves_content(character):
 
 def test_short_tail_does_not_overflow_character_budget():
     parser = MarkdownParser()
-    parts = parser._smart_split_content("中" * 4000 + "\n\ntail", max_size=2000)
-    assert all(len(part) <= 2000 for part in parts)
-    assert parts[-1] == "tail"
+    for sep in ("\n\n", "\r\n\r\n"):
+        parts = parser._smart_split_content("中" * 3995 + sep + "tail", max_size=2000)
+        assert all(len(part) <= 2000 for part in parts) and parts[-1] == "tail"
 
 
 @pytest.mark.asyncio

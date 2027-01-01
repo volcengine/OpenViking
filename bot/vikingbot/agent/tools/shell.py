@@ -51,11 +51,15 @@ class ExecTool(Tool):
         try:
             sandbox = await tool_context.sandbox_manager.get_sandbox(tool_context.session_key)
 
+            execute_kwargs: dict[str, Any] = {}
             if working_dir:
-                command = f"cd {shlex.quote(working_dir)} && {command}"
+                if getattr(sandbox, "supports_working_dir", False):
+                    execute_kwargs["working_dir"] = working_dir
+                else:
+                    command = f"cd {shlex.quote(working_dir)} && {command}"
             elif command.strip() == "pwd":
                 return sandbox.sandbox_cwd
 
-            return await sandbox.execute(command, timeout=self.timeout)
+            return await sandbox.execute(command, timeout=self.timeout, **execute_kwargs)
         except Exception as e:
             return f"Error executing: {str(e)}"

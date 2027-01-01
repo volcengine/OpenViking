@@ -4,21 +4,21 @@
 // Shared by the rule tree and the task history message picker.
 const feedbackRules = ['complaint','correction','repeatCorrection','takeover','chase'];
 export const isFeedback = flags => feedbackRules.some(key => Object.hasOwn(flags ?? {},key));
-export const semanticRules = new Set([...feedbackRules,'temporary','tablePreference']);
+export const semanticRules = new Set([...feedbackRules,'silentMention','sharedMention','temporary','tablePreference']);
 
 export const auditLimit = 100;
-const priorityRules = ['redispatch','returned','thread','missing'];
+const priorityRules = ['redispatch','returned','thread','missing','blockedReply'];
 export const isPriority = flags => priorityRules.some(key => Object.hasOwn(flags,key));
 
 const groups = [
-  ['speech', ['unanswered','chase','bots']],
+  ['speech', ['unanswered','blockedReply','silentMention','sharedMention','chase','bots']],
   ['feedback', ['correction','repeatCorrection','complaint','takeover']],
   ['decision', ['missing','nudged','stale','sentMissing']],
   ['routing', ['redispatch','returned','repeatReturn','multi','handoffs','sameTitle','reopened']],
   ['execution', ['workerFailure','settingRefused','roundFailed','blocked','runningLong','restarts','switches']],
-  ['delivery', ['thread','scope','uncertain','duplicate','unrelayed','reportUncertain']],
+  ['delivery', ['thread','scope','uncertain','withdrawnReply','duplicate','unrelayed','reportUncertain']],
   ['runtime', ['routerFailure','quota','rateLimit','timeout','interrupted','authFailure','failureRun','fallbackFailed']],
-  ['tools', ['toolFailure','toolArgs','toolDenied','toolUnavailable','toolTimeout','toolBudget','retry','streak','loopStopped']],
+  ['tools', ['toolFailure','toolArgs','timerSchedule','timerDelivery','queryLimit','queryJson','toolDenied','toolUnavailable','toolTimeout','toolBudget','retry','streak','loopStopped']],
   ['memory', ['searchFailed','searchArgs','searchRetry','searchEmpty','writeFailed','readFailed','temporary','tablePreference']],
   ['context', ['compactRepeat']],
   ['performance', ['firstSlow','finalSlow','slow','tokens']],

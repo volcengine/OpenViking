@@ -1,7 +1,7 @@
 /**
- * Run state (a plain object so tests can inspect it): selected (catalog ids, in the user's order; trae-cli only
- * in an uninstall), publicSelected (the names given when trae-cli was rewritten), claudeBins/codexBins (and the
- * *Arg flag values), traecodeCliBin, dshProfile, have, dshDesktopOffered.
+ * Run state (a plain object so tests can inspect it): selected (catalog ids, in the user's order), publicSelected
+ * (the names given when trae-cli was rewritten), claudeBins/codexBins (and the *Arg flag values), traecodeCliBin,
+ * dshProfile, have, dshDesktopOffered.
  */
 
 import { ALIASES, HARNESSES, MENU_ORDER, harness } from "./catalog.mjs";
@@ -21,7 +21,7 @@ const SUPPORTED = new Set([
   "antigravity", "copilot", "mcode", "dsh", "cli",
 ]);
 
-const basename = (bin) => String(bin).split(/[\\/]/u).pop();
+const basename = (bin) => String(bin).split(/[\\/]/u).pop().replace(/\.(exe|cmd|bat|com)$/iu, "");
 
 export function isTraecodeBin(bin) {
   return TRAE_ALIAS.bins.includes(basename(bin));
@@ -81,9 +81,9 @@ function defaultDetect(ctx) {
   return (spec, opts) => detectHarness(ctx.platform, spec, opts);
 }
 
-/** A TraeCode CLI that is present joins the Codex-format commands when nothing was asked for. */
+/** A TraeCode CLI that is present joins the Codex-format commands when nothing was asked for (an uninstall goes by what is installed). */
 export function addDetectedTraecodeAlias(ctx, state, options) {
-  if (state.codexBinsArg || !state.have["trae-cli"] || options.harness) return;
+  if (state.codexBinsArg || !state.have["trae-cli"] || options.harness || options.uninstall) return;
   const bin = resolveTraecodeBin(ctx);
   state.codexBins = appendUnique(state.codexBins, [bin]);
   state.menuCodexBins = appendUnique(state.menuCodexBins, [bin]);
@@ -93,14 +93,13 @@ export function detectedList(state) {
   return DETECTED_ORDER.filter((id) => state.have[id]);
 }
 
-/** `--harness trae-cli` installs through the Codex format with the TraeCode command. */
-function normalizeTraeCli(ctx, state, { uninstall }) {
+/** `--harness trae-cli` is the Codex format with the TraeCode command. */
+function normalizeTraeCli(ctx, state) {
   const list = state.selected;
   if (!list.includes("trae-cli")) return;
   const normalized = [];
   for (const id of list) if (id !== "trae-cli" && !normalized.includes(id)) normalized.push(id);
   state.publicSelected = [...list];
-  if (uninstall) return;
   const bin = resolveTraecodeBin(ctx);
   state.traecodeCliBin = bin;
   if (!state.codexBinsArg && !normalized.includes("codex")) {
@@ -113,22 +112,46 @@ function normalizeTraeCli(ctx, state, { uninstall }) {
   state.selected = normalized.includes("codex") ? normalized : [...normalized, "codex"];
 }
 
-/** --harness, else the picker (raw terminal), else a line prompt, else the detected harnesses (claude,codex when none) plus cli. */
-export async function selectHarnesses(ctx, state, options) {
-  const detected = detectedList(state);
+/**
+ * --harness, else the picker (raw terminal), else a line prompt, else the detected harnesses (claude,codex when
+ * none) plus cli. An uninstall offers what `listInstalled()` returns (cli only on request) and never picks by itself.
+ */
+export async function selectHarnesses(ctx, state, options, listInstalled) {
+  const { t } = ctx;
   if (options.harness) {
     state.selected = splitHarnesses(options.harness);
-    normalizeTraeCli(ctx, state, { uninstall: options.uninstall });
+    normalizeTraeCli(ctx, state);
     return;
   }
-  const fallback = detected.length ? detected : ["claude", "codex"];
-  const defaults = options.uninstall ? fallback : [...fallback, "cli"];
+  if (options.uninstall) {
+    if (!ctx.interactive) {
+      throw new InstallerExit(2, t("--uninstall needs --harness when nothing can be asked (--yes or no terminal).",
+        "--uninstall 在无法询问时（使用 --yes 或没有终端）必须同时指定 --harness。"), { usage: true });
+    }
+    const installed = await listInstalled();
+    if (!installed.length) {
+      ctx.info(t("OpenViking is not installed in any AI tool on this computer.", "这台电脑上的 AI 工具都没有安装 OpenViking。"));
+      return;
+    }
+    if (ctx.ui.raw) {
+      await pickHarnesses(ctx, state, installed);
+      return;
+    }
+    const ids = [...new Set(installed.map((sel) => sel.publicId))];
+    ctx.info(`${t("OpenViking is installed in:", "已安装 OpenViking 的 AI 工具：")} ${ids.join(",")}`);
+    const defaults = ids.filter((id) => id !== "cli");
+    const reply = await ctx.ui.ask(`${t("AI tools to uninstall from", "要卸载的 AI 工具")} [${defaults.join(",")}]: `);
+    state.selected = reply ? splitHarnesses(reply) : defaults;
+    normalizeTraeCli(ctx, state);
+    return;
+  }
+  const detected = detectedList(state);
+  const defaults = [...(detected.length ? detected : ["claude", "codex"]), "cli"];
   if (ctx.interactive && ctx.ui.raw) {
-    await pickHarnesses(ctx, state, options);
+    await pickHarnesses(ctx, state);
   } else if (ctx.interactive) {
-    ctx.info(`${ctx.t("Detected AI tools:", "检测到的 AI 工具：")} ${detected.join(",") || "none"}`);
-    const question = options.uninstall ? ctx.t("AI tools to uninstall from", "要卸载的 AI 工具") : ctx.t("AI tools to install", "要安装的 AI 工具");
-    const reply = await ctx.ui.ask(`${question} [${defaults.join(",")}]: `);
+    ctx.info(`${t("Detected AI tools:", "检测到的 AI 工具：")} ${detected.join(",") || "none"}`);
+    const reply = await ctx.ui.ask(`${t("AI tools to install", "要安装的 AI 工具")} [${defaults.join(",")}]: `);
     state.selected = reply ? splitHarnesses(reply) : defaults;
   } else {
     state.selected = defaults;
@@ -148,7 +171,20 @@ export function menuRows(state) {
   return rows;
 }
 
-export function preselection(ctx, state, { uninstall }) {
+/** The picker's initial checks for an uninstall; the bins OpenViking is in get a row even when they are not on PATH. */
+function installedPreselection(state, installed) {
+  const binsOf = (id) => installed.filter((sel) => sel.id === id).map((sel) => sel.bin);
+  const picked = {
+    claude: binsOf("claude"),
+    codex: binsOf("codex"),
+    ids: new Set(installed.map((sel) => sel.id).filter((id) => !["claude", "codex", "cli"].includes(id))),
+  };
+  state.menuClaudeBins = appendUnique(state.menuClaudeBins, picked.claude);
+  state.menuCodexBins = appendUnique(state.menuCodexBins, picked.codex);
+  return picked;
+}
+
+export function preselection(ctx, state) {
   const picked = {
     claude: state.menuClaudeBins.filter((bin) => ctx.hasCli(bin)),
     codex: state.menuCodexBins.filter((bin) => ctx.hasCli(bin)),
@@ -159,7 +195,7 @@ export function preselection(ctx, state, { uninstall }) {
     if (state.have[id]) picked.ids.add(id);
   }
   const any = picked.claude.length || picked.codex.length || picked.ids.size;
-  if (!uninstall) picked.ids.add("cli");
+  picked.ids.add("cli");
   if (!any) {
     picked.claude = [...state.menuClaudeBins];
     picked.codex = [...state.menuCodexBins];
@@ -179,16 +215,17 @@ export function finishPicked(state, picked) {
   state.selected = selected;
 }
 
-async function pickHarnesses(ctx, state, { uninstall }) {
+/** `installed`: the Selections OpenViking is in, for an uninstall. */
+async function pickHarnesses(ctx, state, installed = null) {
   const { t } = ctx;
-  const picked = preselection(ctx, state, { uninstall });
+  const picked = installed ? installedPreselection(state, installed) : preselection(ctx, state);
   const isChecked = (row) => (row.kind === "claude" ? picked.claude.includes(row.bin)
     : row.kind === "codex" ? picked.codex.includes(row.bin) : picked.ids.has(row.kind));
   const hasNpm = ctx.hasCli("npm");
   const noteFor = (row) => {
-    // --uninstall only prints how to remove these (catalog `uninstall: "printed"`).
-    if (uninstall && harness(row.kind)?.uninstall === "printed") {
-      return { note: t("(prints its uninstall command)", "（只给出卸载命令）"), noteColor: "cyan" };
+    if (installed) {
+      return installed.some((sel) => sel.id === row.kind && (!sel.bin || sel.bin === row.bin))
+        ? { note: t("(OpenViking installed)", "（已安装 OpenViking）"), noteColor: "green" } : {};
     }
     const detected = row.kind === "claude" || row.kind === "codex" || row.kind === "opencode" || row.kind === "pi"
       ? ctx.hasCli(row.bin)
@@ -202,7 +239,7 @@ async function pickHarnesses(ctx, state, { uninstall }) {
   };
   const toggleIn = (list, bin) => (list.includes(bin) ? list.filter((item) => item !== bin) : [...list, bin]);
   await ctx.ui.checklist({
-    title: uninstall ? t("Select the AI tools to uninstall OpenViking from", "选择要卸载 OpenViking 的 AI 工具")
+    title: installed ? t("Select the AI tools to uninstall OpenViking from", "选择要卸载 OpenViking 的 AI 工具")
       : t("Select the AI tools to install for", "选择要安装的 AI 工具"),
     hint: t("(↑/↓ to move, Space to check or uncheck, Enter to confirm)", "（↑/↓ 移动，空格 勾选/取消，回车 确认）"),
     footer: t("a: check all · Enter on +: add another command", "a：全选 · 在 + 上按回车：添加其他命令"),
@@ -252,7 +289,16 @@ async function pickHarnesses(ctx, state, { uninstall }) {
   finishPicked(state, picked);
 }
 
-/** `--dsh-profile desktop` means Desktop; else the flag, the dsh session's profile, or web. */
+/** The npm dsh's profile: the flag, the dsh session's profile, or web. */
+export function dshProfileFor(ctx, options) {
+  // `desktop` means the Desktop app (selectDshProfile).
+  if (options.dshProfile && options.dshProfile !== "desktop") return options.dshProfile;
+  // dsh exports the running session's profile to the shells its agent starts.
+  const session = ctx.platform.getEnv("DSH_SHELL") === "1" ? ctx.platform.getEnv("DSH_PROFILE") || "" : "";
+  return session || harness("dsh").profiles.default;
+}
+
+/** `--dsh-profile desktop` selects Desktop in place of dsh. */
 export function selectDshProfile(ctx, state, options) {
   const route = (list) => {
     const out = [];
@@ -266,17 +312,10 @@ export function selectDshProfile(ctx, state, options) {
     state.selected = route(state.selected);
     if (state.publicSelected) state.publicSelected = route(state.publicSelected);
   }
-  if (!state.selected.includes("dsh")) return;
-  if (options.dshProfile) {
-    state.dshProfile = options.dshProfile;
-    return;
-  }
-  // dsh exports the running session's profile to the shells its agent starts.
-  const session = ctx.platform.getEnv("DSH_SHELL") === "1" ? ctx.platform.getEnv("DSH_PROFILE") || "" : "";
-  state.dshProfile = session || harness("dsh").profiles.default;
+  if (state.selected.includes("dsh")) state.dshProfile = dshProfileFor(ctx, options);
 }
 
-export function validateSelectedHarnesses(ctx, state, { uninstall }) {
+export function validateSelectedHarnesses(ctx, state) {
   let bad = false;
   for (const id of state.selected) {
     if (SUPPORTED.has(id)) continue;
@@ -289,10 +328,6 @@ export function validateSelectedHarnesses(ctx, state, { uninstall }) {
         ));
         bad = true;
       }
-      continue;
-    }
-    if (id === "trae-cli") {
-      if (!uninstall) bad = true;
       continue;
     }
     ctx.error(`Unsupported harness: ${id}`);
@@ -341,9 +376,9 @@ export function validateSelectedBins(ctx, state) {
   if (has("dsh") && state.have.dsh) ok = true;
   // Without its dsh command, Desktop still gets the steps for its Plugins page.
   if (has("dsh-desktop") || has("cli")) ok = true;
-  // Hosts the installer configures (and --uninstall removes) may be set up
-  // before the app itself, so a CLI on PATH is not required for them.
-  if (has("trae-cli") || state.selected.some((id) => harness(id)?.uninstall === "installer")) ok = true;
+  // Hosts set up from OpenViking home may be configured before the app itself,
+  // so a CLI on PATH is not required for them.
+  if (state.selected.some((id) => harness(id)?.integrationDir)) ok = true;
   if (!ok) {
     ctx.error(t("No selected compatible CLI command was found in PATH.", "未在 PATH 中找到任何已选择的兼容 CLI 命令。"));
     throw new InstallerExit(2, "", { quiet: true });
@@ -366,12 +401,39 @@ export function buildSelections(ctx, state, resolvePaths) {
       out.push({ id: spec.id, publicId: spec.id, spec, bin: null, label: spec.label, paths });
     }
   }
-  // An uninstall keeps trae-cli as its own name: the legacy TraeCode hooks, removed by the codex module.
-  if (state.selected.includes("trae-cli")) {
-    const spec = harness("codex");
-    out.push({ id: "codex", publicId: "trae-cli", spec, bin: null, label: TRAE_ALIAS.label, paths: resolvePaths(spec) });
-  }
   return out;
+}
+
+const customBinsFile = (ctx) => ctx.platform.path.join(ctx.paths.agentIntegrations, "custom-commands.json");
+
+/** Records a command only the user can name, so that a later uninstall knows it still has the plugin. */
+export function recordCustomBin(ctx, { id, publicId, bin }) {
+  if (bin === id || publicId !== id) return;
+  const recorded = ctx.readJson(customBinsFile(ctx));
+  ctx.writeJson(customBinsFile(ctx), { ...recorded, [id]: appendUnique(recorded[id] || [], [bin]) });
+}
+
+/**
+ * Everything OpenViking could be installed in here: every harness of this OS, with the commands named in this run,
+ * the default ones and the recorded ones still on this computer.
+ */
+export function everySelection(ctx, state, resolvePaths) {
+  const recorded = ctx.readJson(customBinsFile(ctx));
+  // `claude` and /opt/bin/claude are one install, and so are TraeCode CLI's names.
+  const nameOf = (bin) => (isTraecodeBin(bin) ? TRAE_ALIAS.defaultBin : basename(bin));
+  const binsOf = (id, named, defaults) => {
+    const bins = appendUnique([], named);
+    for (const bin of [...defaults, ...(recorded[id] || []).filter((name) => ctx.hasCli(name))]) {
+      if (!bins.some((have) => nameOf(have) === nameOf(bin))) bins.push(bin);
+    }
+    return bins;
+  };
+  return buildSelections(ctx, {
+    selected: HARNESSES.filter((spec) => spec.os.includes(ctx.platform.os)).map((spec) => spec.id),
+    // The menu lists keep what the picker unticked.
+    claudeBins: binsOf("claude", [...state.menuClaudeBins, ...state.claudeBins], ["claude"]),
+    codexBins: binsOf("codex", [...state.menuCodexBins, ...state.codexBins], ["codex", resolveTraecodeBin(ctx)]),
+  }, resolvePaths);
 }
 
 export function publicNames(state) {

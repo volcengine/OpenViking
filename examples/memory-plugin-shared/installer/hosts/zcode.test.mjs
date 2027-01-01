@@ -19,12 +19,18 @@ test("uninstall stops on a config.json write failure, before the runtime is remo
   const sel = selection(platform, "zcode");
   const configPath = path.join(home, ".zcode", "cli", "config.json");
   fs.mkdirSync(path.dirname(configPath), { recursive: true });
-  fs.writeFileSync(configPath, JSON.stringify({ hooks: { events: { SessionStart: [{ hooks: [{ type: "command", command: "X='1' 'node' 'hook.mjs' session-start zcode # openviking-memory" }] }] } } }));
+  fs.writeFileSync(configPath, JSON.stringify({ hooks: { events: { SessionStart: [{ hooks: [{ type: "command", command: "X='1' 'node' 'hook.mjs' session-start zcode # openviking-memory" }] }] } } }), { mode: 0o600 });
   fs.mkdirSync(ctx.paths.integration("zcode"), { recursive: true });
   ctx.confirm();
+  const { writeText } = ctx;
   ctx.writeText = () => { throw Object.assign(new Error("EPERM: config.json is busy"), { code: "EPERM" }); };
-  assert.deepEqual(await zcode.uninstall(ctx, sel), { status: "failed", fatal: true });
+  await assert.rejects(zcode.uninstall(ctx, sel), /EPERM/u);
   assert.ok(fs.existsSync(ctx.paths.integration("zcode")));
+
+  ctx.writeText = writeText;
+  assert.deepEqual(await zcode.uninstall(ctx, sel), { status: "done" });
+  // It may hold other MCP servers' tokens.
+  if (process.platform !== "win32") assert.equal(fs.statSync(configPath).mode & 0o777, 0o600);
 });
 
 // install.sh's cleanup finds our groups by their `# openviking-memory` tag, which the win32 process form has no room for.

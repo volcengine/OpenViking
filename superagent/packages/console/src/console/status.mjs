@@ -6,6 +6,7 @@
 
 import os from 'node:os';
 import path from 'node:path';
+import { channelIdentities } from './channel-identity.mjs';
 import { isRuntimeDefaultModel, RUNTIME_IDS } from '../../../daemon/src/runtime-catalog.mjs';
 import { runtimeAvailability } from '../../../daemon/src/runtime-availability.mjs';
 import { readOVConfig } from '../../../daemon/src/ov-connection.mjs';
@@ -37,7 +38,9 @@ export function routerSettings(reader, liveRouter = null) {
 export function contextEstimate(reader) {
   if (!reader.has('activities')) return null;
   const row = reader.get(`SELECT detail_json, occurred_at_ms FROM activities
-    WHERE kind = 'agent.turn_completed' ORDER BY id DESC LIMIT 1`);
+    WHERE kind = 'agent.turn_completed'
+      AND id > COALESCE((SELECT MAX(id) FROM activities WHERE kind = 'agent.context_compacted'), 0)
+    ORDER BY id DESC LIMIT 1`);
   if (!row) return null;
   const detail = parseJson(row.detail_json, {});
   const seq = Array.isArray(detail.inboundSeqs) ? detail.inboundSeqs.at(-1) : null;
@@ -121,17 +124,16 @@ function routerState(health) {
   return 'idle';
 }
 
-function connectorStates(agent, health) {
+async function connectorStates(agent, health) {
   const live = health.body?.connectors ?? {};
-  return agent.connectors.map((id) => {
-    const state = live[id];
+  return (await channelIdentities(agent, live)).map((identity) => {
+    const state = live[identity.id];
+    const error = state?.error ?? state?.lastError;
     return {
-      id,
-      primary: id === agent.channel,
-      account: typeof state?.account === 'string' && state.account ? clip(state.account, 120) : null,
+      ...identity,
       state: state ? (state.running ? 'connected' : state.state || 'stopped') : (health.reachable ? 'unknown' : 'offline'),
       retryAt: state?.retryAt ?? null,
-      error: state?.lastError ? clip(state.lastError, 200) : null,
+      error: error ? clip(error, 200) : null,
     };
   });
 }
@@ -200,7 +202,7 @@ export async function readStatus(agent, { fetchImpl = globalThis.fetch } = {}) {
       activeTurns: health.body?.activeTurns ?? null,
     },
     routerState: routerState(health),
-    connectors: connectorStates(agent, health),
+    connectors: await connectorStates(agent, health),
     agentInformation,
     ...data,
   };
@@ -209,7 +211,7 @@ export async function readStatus(agent, { fetchImpl = globalThis.fetch } = {}) {
 // Instance settings: what this instance is (name, workspace, where its soul
 // lives), the router's runtime, what else can start on this machine, and
 // what workers and scheduling use.
-export function readRuntime(agent, { env = process.env, availability = runtimeAvailability({}, { env }) } = {}) {
+export function readRuntime(agent, { env = process.env, availability = runtimeAvailability(agent.runtimeConfig, { env }) } = {}) {
   return withDatabase(agent, (reader) => {
     const router = routerSettings(reader);
     const worker = agent.scheduler === 'workers' ? workerSettings(reader, router) : null;
@@ -274,6 +276,6 @@ export async function readChannels(agent, { fetchImpl = globalThis.fetch } = {})
     reachable: health.reachable,
     failure: health.failure,
     displayName: agent.displayName,
-    connectors: connectorStates(agent, health),
+    connectors: await connectorStates(agent, health),
   };
 }

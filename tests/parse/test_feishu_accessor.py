@@ -24,6 +24,167 @@ from openviking_cli.exceptions import InvalidArgumentError, OpenVikingError
 from openviking_cli.utils.config.parser_config import FeishuConfig
 
 
+@pytest.mark.parametrize(
+    "name,email,expected",
+    [
+        ("张三", "one@example.com", "@张三（one@example.com）"),
+        ("张三", "", "@张三（ou_1）"),
+        ("", "", "@ou_1"),
+        ("", "one@example.com", "@ou_1（one@example.com）"),
+        (
+            " A  [B]_*\n<C>\\ ",
+            " a_b@example.com ",
+            r"@A  \[B\]\_\* &lt;C&gt;\\（a_b@example.com）",
+        ),
+    ],
+)
+def test_docx_mentions_display_rules(name, email, expected):
+    assert FeishuAccessor._format_docx_mention("ou_1", name, email) == expected
+
+
+def _docx_mention_block(block_id, user_ids, attr="text", block_type=2):
+    from lark_oapi.api.docx.v1 import Block
+
+    return Block(
+        {
+            "block_id": block_id,
+            "block_type": block_type,
+            attr: {"elements": [{"mention_user": {"user_id": user_id}} for user_id in user_ids]},
+        }
+    )
+
+
+def _docx_mention_response(employees, abnormals=()):
+    return _FakeMediaResponse(
+        content=json.dumps(
+            {
+                "code": 0,
+                "data": {
+                    "employees": [{"base_info": employee} for employee in employees],
+                    "abnormals": list(abnormals),
+                },
+            }
+        ).encode()
+    )
+
+
+def test_docx_mentions_parse_with_import_identity(monkeypatch):
+    from lark_oapi import AccessTokenType, HttpMethod
+    from lark_oapi.api.docx.v1 import Block
+
+    from openviking.parse.accessors import feishu_accessor
+    from openviking.parse.accessors.feishu_retry import feishu_execution_scope
+
+    feishu_accessor._MENTION_LABEL_CACHE.clear()
+    accessor = FeishuAccessor()._new_operation(
+        "https://example.feishu.cn/docx/doc",
+        config=FeishuConfig(app_id="test-app", app_secret="test-secret"),
+    )
+    monkeypatch.setattr(
+        accessor._session, "tenant_token_cache_scope", lambda: nullcontext("app-token")
+    )
+
+    def employees(request, option):
+        assert request.http_method == HttpMethod.POST
+        assert request.uri == "/open-apis/directory/v1/employees/mget"
+        assert request.token_types == {AccessTokenType.TENANT}
+        assert dict(request.queries) == {"employee_id_type": "open_id"}
+        assert set(request.body["required_fields"]) == {
+            "base_info.employee_id",
+            "base_info.name",
+            "base_info.enterprise_email",
+            "base_info.email",
+        }
+        return _docx_mention_response(
+            [
+                {
+                    "employee_id": user_id,
+                    "name": {"name": {"default_value": "张三"}},
+                    "enterprise_email": f"{user_id}@corp.example" if user_id == "ou0" else "",
+                    "email": "" if user_id == "ou3" else f"{user_id}@example.com",
+                }
+                for user_id in request.body["employee_ids"]
+            ],
+            [{"id": "ou2", "row_error": 1000}],
+        )
+
+    request = MagicMock(side_effect=employees)
+    monkeypatch.setattr(accessor, "_get_client", lambda **kwargs: SimpleNamespace(request=request))
+    board = Block({"block_id": "board", "block_type": 43, "board": {"token": "board"}})
+    monkeypatch.setattr(
+        accessor, "_read_whiteboard", lambda *args: SimpleNamespace(markdown="board text", preview=None)
+    )
+    blocks = [
+        _docx_mention_block("page", ["ou0"], "page", 1),
+        _docx_mention_block("body", ["ou0", "ou1", "ou2", "ou3"]),
+        board,
+    ]
+    monkeypatch.setattr(accessor, "_fetch_all_blocks", lambda *a, **k: blocks)
+
+    with feishu_execution_scope():
+        default_markdown, default_title = accessor._parse_docx("doc", None)
+        assert default_title == "@ou0"
+        assert "@ou1" in default_markdown
+        assert "board text" in default_markdown
+        request.assert_not_called()
+        markdown, title = accessor._parse_docx("doc", None, expand_mentions=True)
+        accessor._parse_docx("doc", None, expand_mentions=True)
+
+    assert title == "@张三（ou0@corp.example）"
+    assert markdown.startswith(f"# {title}\n\n{title}")
+    assert "@张三（ou1@example.com）" in markdown
+    assert "@ou2" in markdown
+    assert request.call_count == 2
+    assert request.call_args_list[1].args[0].body["employee_ids"] == ["ou2", "ou3"]
+
+    # A caller-supplied token has no trusted application cache identity.
+    isolated_cache = MagicMock()
+    monkeypatch.setattr(feishu_accessor, "_MENTION_LABEL_CACHE", isolated_cache)
+    monkeypatch.setattr(accessor._session, "tenant_access_token", "explicit-tenant-token")
+    with feishu_execution_scope():
+        accessor._parse_docx("doc", None, expand_mentions=True)
+    isolated_cache.get.assert_not_called()
+    isolated_cache.put.assert_not_called()
+    assert request.call_args.args[1].tenant_access_token == "explicit-tenant-token"
+
+
+@pytest.mark.parametrize("failure", ["http", "oauth"])
+def test_docx_mentions_failures_preserve_ids_and_import(monkeypatch, failure):
+    from openviking.connector.auth import ExternalFeishuToken, check_feishu_auth, feishu_token_scope
+    from openviking.parse.accessors.feishu_retry import feishu_execution_scope
+    from openviking_cli.exceptions import InternalError
+
+    provider = None
+    if failure == "oauth":
+        client = SimpleNamespace(
+            get_oauth_access_token=MagicMock(side_effect=InternalError("expired"))
+        )
+        monkeypatch.setattr(
+            "openviking.connector.auth.external_auth_url", lambda: "https://oauth.example"
+        )
+        monkeypatch.setattr("openviking.connector.auth.ConnectorClient", lambda *a, **k: client)
+        provider = ExternalFeishuToken({"account_id": "test"}, "key")
+    accessor = FeishuAccessor()._new_operation("https://example.feishu.cn/docx/doc")
+    request = MagicMock(side_effect=[_FakeMediaResponse(status_code=403)])
+    monkeypatch.setattr(accessor, "_get_client", lambda **kwargs: SimpleNamespace(request=request))
+    monkeypatch.setattr(
+        accessor, "_fetch_all_blocks", lambda *a, **k: [_docx_mention_block("body", ["ou0"])]
+    )
+    resource = SimpleNamespace(cleanup=MagicMock())
+
+    with feishu_token_scope(provider), feishu_execution_scope():
+        markdown, _ = accessor._parse_docx("doc", "user-token", expand_mentions=True)
+        assert check_feishu_auth(resource) is resource
+
+    assert markdown == "@ou0"
+    if provider:
+        assert provider._error is None
+        request.assert_not_called()
+    else:
+        request.assert_called_once()
+    resource.cleanup.assert_not_called()
+
+
 class _SuccessResponse:
     def __init__(self, data):
         self.data = data
@@ -237,6 +398,10 @@ class _FakeListDocumentBlockRequestBuilder:
     def document_revision_id(self, _revision_id):
         return self
 
+    def user_id_type(self, user_id_type):
+        self._request.user_id_type = user_id_type
+        return self
+
     def build(self):
         return self._request
 
@@ -306,13 +471,13 @@ def _install_fake_lark_modules(monkeypatch):
 def _use_fake_client(monkeypatch, accessor: FeishuAccessor, client):
     monkeypatch.setattr(accessor, "_get_client", lambda **_kwargs: client)
     accessor._session = SimpleNamespace(
-        tenant_token_cache_scope=lambda: nullcontext(),
+        tenant_token_cache_scope=lambda: nullcontext("test-tenant-token"),
         tenant_access_token=None,
     )
     monkeypatch.setattr(
         FeishuApiSession,
         "tenant_token_cache_scope",
-        lambda _self: nullcontext(),
+        lambda _self: nullcontext("test-tenant-token"),
     )
     monkeypatch.setattr(
         accessor,
@@ -384,7 +549,7 @@ def test_tenant_clients_install_account_scoped_sdk_cache(monkeypatch):
     client = accessor._get_client(use_user_token=False)
 
     assert isinstance(client.cache, ICache)
-    assert client.enable_set_token is False
+    assert client.enable_set_token is True
 
 
 def test_shared_accessor_keeps_concurrent_operation_contexts_isolated(monkeypatch):
@@ -475,6 +640,7 @@ def test_feishu_api_lists_paginated_content_with_user_token(monkeypatch):
     assert [child.token for child in children] == ["doc_token", "file_token"]
     request, option = list_blocks.call_args.args
     assert request.document_id == "doc_token"
+    assert request.user_id_type == "open_id"
     assert option.user_access_token == "u-test"
     assert list_drive.call_args_list[1].args[0].queries["page_token"] == "page-2"
     assert all(call.args[1].user_access_token == "u-test" for call in list_drive.call_args_list)
@@ -668,7 +834,10 @@ def test_resolve_image_refs_falls_back_to_token_only(
             for call in request_media.call_args_list
         )
     else:
-        assert all(len(call.args) == 1 for call in request_media.call_args_list)
+        assert all(
+            call.args[1].tenant_access_token == "test-tenant-token"
+            for call in request_media.call_args_list
+        )
 
 
 def test_resolve_image_refs_bounds_permission_context_attempts(monkeypatch):
@@ -1013,8 +1182,10 @@ def test_access_wiki_without_recursive_keeps_single_document_behavior(monkeypatc
         accessor, "_resolve_wiki_node", lambda *_args: ("docx", "doc_token", "Single Wiki")
     )
     recursive_root = MagicMock()
+    seen = {}
 
-    async def fake_fetch_document(*_args, **_kwargs):
+    async def fake_fetch_document(*_args, **kwargs):
+        seen.update(kwargs)
         return FeishuDocument(
             doc_type="docx",
             token="doc_token",
@@ -1031,11 +1202,16 @@ def test_access_wiki_without_recursive_keeps_single_document_behavior(monkeypatc
         lambda markdown, **_kwargs: (markdown, {}),
     )
 
-    resource = asyncio.run(accessor.access("https://example.feishu.cn/wiki/wiki_token"))
+    resource = asyncio.run(
+        accessor.access(
+            "https://example.feishu.cn/wiki/wiki_token", feishu_expand_mentions=True
+        )
+    )
     try:
         assert resource.path.is_file()
         assert resource.path.read_text(encoding="utf-8") == "# single"
         assert resource.meta["original_filename"] == "Single Wiki"
+        assert seen["expand_mentions"] is True
         recursive_root.assert_not_called()
     finally:
         resource.cleanup()
@@ -1237,7 +1413,7 @@ def test_mindnote_preflight_uses_tenant_token_without_user_token(monkeypatch):
     node_request = request.call_args.args[0]
     assert node_request.uri == "/open-apis/mindnote/v1/mindnotes/mindnote_token/nodes"
     assert node_request.token_types == {"tenant"}
-    assert len(request.call_args.args) == 1
+    assert request.call_args.args[1].tenant_access_token == "test-tenant-token"
 
 
 def test_access_mindnote_preserves_user_token_for_media(monkeypatch):
@@ -1378,6 +1554,7 @@ def test_fetch_document_dispatches_all_supported_types(monkeypatch):
         accessor._fetch_document(
             "https://example.feishu.cn/docx/doc_token",
             feishu_access_token="u-test",
+            expand_mentions=True,
         )
     )
     sheets = asyncio.run(accessor._fetch_document("https://example.feishu.cn/sheets/sht_token"))
@@ -1414,6 +1591,7 @@ def test_fetch_document_dispatches_all_supported_types(monkeypatch):
     assert legacy_doc.markdown_content == "# Legacy Doc\n\ndoc body"
     assert wiki.title == "Wiki Base"
     assert handlers["_parse_docx"].call_args.args == ("doc_token", "u-test")
+    assert handlers["_parse_docx"].call_args.kwargs["expand_mentions"] is True
     assert handlers["_parse_sheets"].call_args.args == ("sht_token", None)
     assert handlers["_parse_sheets"].call_args.kwargs["media_download_extras"] is (
         sheets.media_download_extras
@@ -1866,3 +2044,68 @@ def test_access_keeps_raw_title_but_exposes_safe_original_filename(monkeypatch):
         assert resource.meta["original_filename"] == "API Docs_Overview"
     finally:
         resource.cleanup()
+
+
+async def test_feishu_retry_and_fifo_window_contracts(monkeypatch):
+    from collections import OrderedDict
+
+    from openviking.parse.accessors import feishu_retry
+    from openviking_cli.exceptions import ResourceExhaustedError
+
+    waits = []
+    monkeypatch.setattr(feishu_retry.asyncio, "sleep", AsyncMock(side_effect=waits.append))
+    monkeypatch.setattr(feishu_retry, "_sleep", lambda d, _: waits.append(d))
+    monkeypatch.setattr(feishu_retry.random, "uniform", lambda *_: 0)
+    req = SimpleNamespace(http_method="GET", uri="/open-apis/docx/v1/documents/doc/blocks")
+    for queued, method, status, expected in (
+        (False, "GET", 429, 1),
+        (True, "POST", 429, 1),
+        (True, "GET", 403, 1),
+        (True, "GET", 503, 4),
+    ):
+        calls, waits[:] = [], []
+        r = SimpleNamespace(http_method=method, uri=req.uri)
+        reply = _FakeMediaResponse(success=False, status_code=status)
+        with feishu_retry.feishu_execution_scope() if queued else nullcontext():
+            assert feishu_retry.call_feishu(lambda c=calls, rp=reply: (c.append(1), rp)[1], r) is reply
+        assert len(calls) == expected and waits == ([1, 2, 4] if expected == 4 else [])
+
+    now = [100.0]
+    monkeypatch.setattr(feishu_retry.time, "monotonic", lambda: now[0])
+    win = feishu_retry._ConcurrencyWindow(4)
+    ep1, ep2 = win.acquire(110.0), win.acquire(110.0)
+    win.release(ep1, limited=True)
+    now[0] = 100.5
+    win.release(ep2, limited=True, retry_after=4.0)
+    assert (win.limit, win.epoch, win.blocked_until) == (2, 1, 104.5)
+    now[0] = 104.5
+    a, b = win.acquire(110.0), win.acquire(110.0)
+    win.release(a, success=True)
+    win.release(b, success=True)
+    assert win.limit == 3
+
+    monkeypatch.setattr(feishu_retry, "_registry", OrderedDict())
+    monkeypatch.setattr(
+        feishu_retry._ConcurrencyWindow, "acquire", MagicMock(side_effect=TimeoutError)
+    )
+    invoke = AsyncMock()
+    with feishu_retry.feishu_execution_scope(), pytest.raises(ResourceExhaustedError):
+        await feishu_retry.call_feishu_async(
+            invoke, req, key=("app", "https://open.feishu.cn", "a")
+        )
+    invoke.assert_not_awaited()
+
+    monkeypatch.undo()
+    key = ("app", "https://open.feishu.cn", "cancel-test")
+    w = feishu_retry._get_window(key, 1)
+    held = w.acquire(feishu_retry.time.monotonic() + 5.0)
+    with feishu_retry.feishu_execution_scope():
+        t = asyncio.create_task(
+            feishu_retry.call_feishu_async(AsyncMock(), req, key=key, max_concurrent=1)
+        )
+        await asyncio.sleep(0.02)
+        t.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await asyncio.wait_for(t, 1.0)
+    w.release(held)
+    assert w.active == 0 and not w._waiters

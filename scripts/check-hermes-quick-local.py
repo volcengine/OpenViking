@@ -371,7 +371,7 @@ def main():
                 versions = json.loads(subprocess.check_output(
                     [str(server.paths.runtime_python), "-c",
                      "import json; from importlib.metadata import version; "
-                     "print(json.dumps({k:version(k) for k in ('openviking','volcengine-python-sdk','litellm','llama-cpp-python')}))"],
+                     "print(json.dumps({k:version(k) for k in ('openviking','volcengine-ark-runtime','litellm','llama-cpp-python')}))"],
                     text=True, timeout=30,
                 ))
                 from packaging.requirements import Requirement

@@ -68,7 +68,7 @@ export class SlackClient {
       if (identity.teamId !== this.account.teamId || identity.appId !== this.account.appId
         || identity.botUserId !== this.account.botUserId) throw new Error('Slack bot identity changed; authorize again');
       this.state.prune(Date.now() - this.config.retentionMs);
-      return { version: SLACK_VERSION, self: { id: this.account.botUserId },
+      return { version: SLACK_VERSION, nickname: identity.botName, self: { id: this.account.botUserId },
         owner: { id: this.account.ownerId, target: { chat_id: this.account.ownerChannel } } };
     } catch (error) {
       this.state.release();
@@ -231,7 +231,7 @@ export class SlackClient {
       || page.channels.some(chat => !validChannel(chat?.id))) throw new Error('Slack returned an invalid conversation list');
     const chats = page.channels.filter(chat => !chat.is_im && chat.is_member !== false && !chat.is_archived)
       .map(chat => ({ chat_id: chat.id, name: cleanName(chat.name), chat_status: 'normal',
-        tenant_key: this.account.teamId, external: chat.is_ext_shared === true }))
+        tenant_key: this.account.teamId, ...(typeof chat.is_ext_shared === 'boolean' ? { external: chat.is_ext_shared } : {}) }))
       .filter(chat => (chat.name ?? '').toLocaleLowerCase().includes(query.toLocaleLowerCase()));
     return { chats, ...pagination(page, cursor) };
   }

@@ -497,7 +497,7 @@ exit 0
     assert.match(installed.stdout, /TraeCode CLI 2.0/);
     assert.doesNotMatch(installed.stdout, /trae-cli harness is deprecated/);
     assert.match(installed.stdout, /Removes the deprecated TRAE CLI Hooks integration: ~\/\.trae\/cli\/hooks\.json, ~\/\.trae\/traecli\.toml, ~\/\.openviking\/agent-integrations\/trae-cli\n/);
-    assert.match(installed.stdout, /Uninstall: trae-cli plugin uninstall openviking-memory@openviking && trae-cli plugin marketplace remove openviking\n/);
+    assert.match(installed.stdout, /Uninstall: curl [^\n]* --uninstall --yes --harness trae-cli\n/);
 
     const hooks = JSON.parse(readFileSync(hooksPath, "utf8"));
     assert.ok(hooks.hooks.Stop.some((entry) => JSON.stringify(entry).includes("third-party stop")));

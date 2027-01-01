@@ -48,7 +48,7 @@ function setup(t, { ids = ['lark'], run = null, roster = null, liveness = null, 
   ovTools = null, openVikingConfigPath = undefined,
   owners = { lark: OWNER }, channel = 'lark', profile = undefined,
   larkMessageAccess = 'owner', onNoProgress = null, connectors: given = null, serverFence = false,
-  onStaleDecision = null, beforeFinalFreshnessCheck = null, scheduler = undefined, privacyConsent = undefined, listen = false, judge = false, onDelivered = null,
+  onStaleDecision = null, beforeFinalFreshnessCheck = null, scheduler = undefined, listen = false, judge = false, onDelivered = null,
   taskWorkerChoice = undefined } = {}) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'actions-'));
   const workspace = path.join(directory, 'workspace');
@@ -63,7 +63,7 @@ function setup(t, { ids = ['lark'], run = null, roster = null, liveness = null, 
   const service = new ActionService({
     hasTurnInput: (seq) => seq === currentInput,
     config: { workspace, tempDir: path.join(directory, 'tmp'), maxReplyChars: 1_000, channel, profile,
-      larkMessageAccess, serverFence, ...(privacyConsent !== undefined ? { privacyConsent } : {}), ...(openVikingConfigPath !== undefined ? { openVikingConfigPath } : {}),
+      larkMessageAccess, serverFence, ...(openVikingConfigPath !== undefined ? { openVikingConfigPath } : {}),
       ...(scheduler !== undefined ? { scheduler } : {}), ...(taskWorkerChoice !== undefined ? { taskWorkerChoice } : {}) },
     store, connectors, roster, liveness, meetingEnabled, ovClient, ovTools, onNoProgress, onStaleDecision,
     onDelivered, listen: listenFile,
@@ -179,24 +179,6 @@ describe('agent tools', () => {
     await real.call('messages', { action: 'search', query: 'release' });
     const args = lark.calls.at(-1).args;
     assert.deepEqual(args.slice(args.indexOf('+messages-search'), args.indexOf('+messages-search') + 3), ['+messages-search', '--as', 'bot']);
-  });
-
-  it('reads Lark messages as the bot when the owner did not consent to reads as them', async (t) => {
-    const empty = async () => ({ messages: [], has_more: false });
-    const { service, call, connectors } = setup(t, { privacyConsent: ['ownerDocs'], run: empty });
-    const tools = new Map(service.tools().map((tool) => [tool.name, tool]));
-    assert.deepEqual(tools.get('messages').inputSchema.properties.as.enum, ['bot']);
-    await assert.rejects(call('messages', { action: 'chat', source: 'lark', chat_id: 'oc_test12345678', as: 'user' }),
-      { code: 'invalid_input', message: /as must be one of bot/ });
-    await call('messages', { action: 'search', query: 'release' });
-    assert.deepEqual(connectors.calls, [{ connector: 'lark', action: 'message.search', input: { query: 'release', as: 'bot' } }]);
-
-    // Consent to it keeps the owner's visibility, as does an instance set up before the question.
-    for (const privacyConsent of [['ownerMessages'], undefined]) {
-      const owner = setup(t, { privacyConsent, run: empty });
-      await owner.call('messages', { action: 'search', query: 'release' });
-      assert.deepEqual(owner.connectors.calls, [{ connector: 'lark', action: 'message.search', input: { query: 'release' } }]);
-    }
   });
 
   it('validates input against the tool schema before any connector call', async (t) => {
@@ -1138,6 +1120,62 @@ describe('agent tools', () => {
     await assert.rejects(() => call(tool, { cursor: first.next_cursor, include_past_sessions: false }), /include_past_sessions conflicts/);
   });
 
+  it('exposes OV page metadata and the unescaped search body through MCP', async (t) => {
+    const uri = 'viking://session/s';
+    const first = { line: 1, content: JSON.stringify({ role: 'user', text: 'say "hello"' }) };
+    const second = { line: 2, content: 'hello {broken' };
+    const matches = [
+      { uri, ...first, after_context: [second] },
+      { uri, ...second, before_context: [first] },
+    ];
+    let reads = 0;
+    const state = setup(t, { ovClient: { async grep() { reads++; return { matches }; } } });
+    state.store.ovSessionFor = () => ({ session_id: 's', uri });
+    const socketPath = localSocketPath(state.directory);
+    const server = await startActionApi({ socketPath, service: state.service, logger });
+    t.after(() => stopActionApi(server));
+    const handle = createMcpHandler({ socketPath, authority: TOKEN, client: 'mcp' });
+    let input = { query: 'hello', max_chars: 89 };
+    let body = '';
+    do {
+      const { result } = await handle({ jsonrpc: '2.0', id: 1, method: 'tools/call',
+        params: { name: 'read_openviking_session_context', arguments: input } });
+      const text = result.content[0].text;
+      const split = text.indexOf('\n');
+      const page = JSON.parse(text.slice(0, split));
+      const fragment = text.slice(split + 1);
+      assert.ok(fragment.length <= 89);
+      assert.equal(page.offset, body.length);
+      assert.equal(page.remaining_sessions, 0);
+      body += fragment;
+      if (!page.next_cursor) assert.equal(page.total_chars, body.length);
+      else await assert.rejects(state.service.ovHistory.read(null, { cursor: page.next_cursor }, 'other-task'), /expired/);
+      input = { cursor: page.next_cursor };
+    } while (input.cursor);
+    assert.equal(reads, 1);
+    assert.equal(body, JSON.stringify({ matches, searched_sessions: 1, failed_sessions: 0, truncated: false }));
+  });
+
+  it('keeps emoji intact on every OV page, even with max_chars=1', async (t) => {
+    const context = { messages: ['a😀🚀中'] };
+    const expected = JSON.stringify(context);
+    const { store, call } = setup(t, { ovClient: { async context() { return context; } } });
+    store.ovSessionFor = () => ({ session_id: 's', uri: 'viking://session/s' });
+    for (let size = 1; size <= expected.length; size++) {
+      let input = { max_chars: size };
+      let body = '';
+      do {
+        const { text, data } = await call('read_openviking_session_context', input);
+        assert.ok(text.isWellFormed());
+        assert.equal(data.offset, body.length);
+        assert.ok(data.text.length > 0 && data.text.length <= Math.max(2, size));
+        body += data.text;
+        input = { cursor: data.next_cursor };
+      } while (input.cursor);
+      assert.equal(body, expected);
+    }
+  });
+
   it('skips empty OV batches in one tool call with bounded concurrency and keeps partial failures', async (t) => {
     const sessions = Array.from({ length: 29 }, (_, i) => ({
       epoch: 29 - i, session_id: String(i), uri: 'viking://session/' + i,
@@ -1185,6 +1223,7 @@ describe('agent tools', () => {
     await assert.rejects(() => call(tool, { query: 'release' }), /No OpenViking session/);
     const request = { query: 'release', include_past_sessions: true };
     const result = await call(tool, request);
+    assert.ok(result.text.endsWith('\n' + result.data.text));
     assert.deepEqual(JSON.parse(result.data.text), { matches: [], searched_sessions: 1, failed_sessions: 1, truncated: true });
     sessions.shift();
     await assert.rejects(() => call(tool, request), /OV unavailable/);
@@ -1291,6 +1330,55 @@ describe('OpenViking tools', () => {
     assert.deepEqual(ovNames(setup(t, { ids: ['weixin'], ovTools: fakeOvTools() }).service), OV_TOOLS);
     assert.deepEqual(ovNames(setup(t, { ids: ['weixin'], ovClient: {} }).service), OV_TOOLS);
     assert.deepEqual(ovNames(setup(t, { ids: ['weixin'], openVikingConfigPath: '/nonexistent/ov.conf' }).service), OV_TOOLS);
+  });
+
+  it('exposes openviking_search grep/glob without adding tools', async (t) => {
+    const calls = [];
+    const ovTools = fakeOvTools({
+      search: async (input) => {
+        calls.push(input);
+        return { text: `ok:${input.search_type ?? 'semantic'}`, data: { hits: [], total: 0 } };
+      },
+    });
+    const enabled = setup(t, { ids: ['weixin'], ovTools });
+    assert.deepEqual(ovNames(enabled.service), OV_TOOLS);
+    const enabledTool = enabled.service.tools().find((tool) => tool.name === 'openviking_search');
+    const enabledFind = enabled.service.tools().find((tool) => tool.name === 'openviking_find');
+    assert.deepEqual(enabledTool.inputSchema.properties.search_type.enum, ['semantic', 'keywords', 'grep', 'glob']);
+    assert.equal(enabledTool.inputSchema.properties.case_insensitive.type, 'boolean');
+    assert.equal(enabledTool.inputSchema.properties.limit.default, undefined);
+    assert.equal(enabledTool.inputSchema.properties.limit.maximum, 256);
+    assert.match(enabledTool.inputSchema.properties.limit.description, /Defaults to 10 \(max 50\).*50 \(max 256\)/);
+    assert.match(enabledTool.inputSchema.properties.query.description, /regular expression for grep.*escape/i);
+    assert.match(enabledTool.inputSchema.properties.search_type.description, /unranked regex/i);
+    assert.match(enabledFind.inputSchema.properties.query.description, /grep/);
+    assert.match(enabledFind.inputSchema.properties.query.description, /glob/);
+    await enabled.call('openviking_search', { query: 'ERR_42', search_type: 'grep', case_insensitive: true, limit: 120 });
+    await enabled.call('openviking_search', { query: '**/*.yaml', search_type: 'glob' });
+    assert.deepEqual(calls.map((item) => item.search_type), ['grep', 'glob']);
+    assert.equal((await enabled.call('openviking_search', { query: 'hello' })).text, 'ok:semantic');
+  });
+
+  it('exposes openviking_read level and openviking_list tree/abstract without adding tools', async (t) => {
+    const reads = [];
+    const lists = [];
+    const ovTools = fakeOvTools({
+      read: async (input) => { reads.push(input); return { text: `read:${input.level ?? 'l2'}`, data: { next_offset: null } }; },
+      list: async (input) => { lists.push(input); return { text: `list:${input.view ?? 'ls'}`, data: { entries: [], has_more: false } }; },
+    });
+    const enabled = setup(t, { ids: ['weixin'], ovTools });
+    assert.deepEqual(ovNames(enabled.service), OV_TOOLS);
+    const readTool = enabled.service.tools().find((tool) => tool.name === 'openviking_read');
+    const listTool = enabled.service.tools().find((tool) => tool.name === 'openviking_list');
+    assert.deepEqual(readTool.inputSchema.properties.level.enum, ['l0', 'l1', 'l2', 'meta']);
+    assert.deepEqual(listTool.inputSchema.properties.view.enum, ['ls', 'tree']);
+    assert.equal(listTool.inputSchema.properties.include_abstract.type, 'boolean');
+    await enabled.call('openviking_read', { uri: 'viking://~/resources/a.md', level: 'l1' });
+    await enabled.call('openviking_list', { uri: 'viking://~/resources', view: 'tree', include_abstract: true });
+    assert.equal(reads[0].level, 'l1');
+    assert.equal(lists[0].view, 'tree');
+    assert.equal((await enabled.call('openviking_read', { uri: 'viking://~/resources/a.md' })).text, 'read:l2');
+    assert.equal((await enabled.call('openviking_list', { uri: 'viking://~/resources' })).text, 'list:ls');
   });
 
   it('validates the tool input before any OpenViking call', async (t) => {
@@ -3140,7 +3228,7 @@ describe('workers scheduler', () => {
 
   it('a Q&A assistant\'s reading needs the subject: it goes into the soul, the task note and the owner\'s lines', async (t) => {
     const { service, store, workspace, call, connectors, directory } = setup(t, {
-      scheduler: 'workers', openVikingConfigPath: '/ov.json', privacyConsent: ['ownerDocs'],
+      scheduler: 'workers', openVikingConfigPath: '/ov.json', larkMessageAccess: 'bot',
     });
     const { turns } = attachTasks(service, store, workspace);
     const soul = path.join(directory, 'SOUL.md');
@@ -3187,7 +3275,7 @@ describe('workers scheduler', () => {
   });
 
   it('offers no reading where onboarding shows the owner around instead', (t) => {
-    const { service, store } = setup(t, { scheduler: 'workers', openVikingConfigPath: '/ov.json', privacyConsent: ['ownerDocs'] });
+    const { service, store } = setup(t, { scheduler: 'workers', openVikingConfigPath: '/ov.json', larkMessageAccess: 'bot' });
     service.onboarding = new Onboarding({ store, config: service.config });
     store.setMetaJson('onboarding', { status: 'open', variant: 'colleague-tour', created_at: Date.now() });
     const names = service.tools().map((tool) => tool.name);
@@ -3255,7 +3343,8 @@ describe('workers scheduler', () => {
     store.ingest(chatEvent({ messageId: 'om_followMore1234', chatType: 'group', content: '那你提个 PR 修一下' }));
     const routed = await call('task', { action: 'route', task_id: 't1', trigger_ids: ['message:om_followMore1234'], role: 'owner' });
     assert.match(routed.text, /^Reopened t1 for round 2: its worker takes this request on in its own session and directory\./);
-    assert.match(routed.text, /Acknowledge at most once if the active Soul calls for it/);
+    assert.match(routed.text, /The result comes back as a \[task report\] input with round=2/);
+    assert.doesNotMatch(routed.text, /acknowledge/i);
     assert.equal(routed.data.round, 2);
     assert.equal(tasks.get('t1').status, 'running');
     assert.match(turns[1].prompt, /^\[task t1\] Round 2: a new request on this task, from /);
@@ -3279,7 +3368,8 @@ describe('workers scheduler', () => {
     store.ingest(chatEvent({ messageId: 'om_followDoc12345', chatType: 'group', content: '基于这个分析写份 oncall 手册' }));
     const created = await call('task', { action: 'create', trigger_ids: ['message:om_followDoc12345'], title: '写 oncall 手册', follows: 't1' });
     assert.match(created.text, /^Created t2, following t1: a worker is on it\./);
-    assert.match(created.text, /Acknowledge at most once if the active Soul calls for it/);
+    assert.match(created.text, /The result comes back as a \[task report\] input/);
+    assert.doesNotMatch(created.text, /acknowledge/i);
     assert.match(turns[2].prompt, /This task follows t1 "查 X" \(done\)[\s\S]*Its last request, round 2:\n\| line \d+[\s\S]*Its last answer to the requester:\n\| PR 已提/);
     await assert.rejects(call('task', { action: 'create', trigger_ids: ['message:om_followDoc12345'], title: 'x', follows: 't9' }),
       (error) => ['task_exists', 'unknown_task'].includes(error.code));
@@ -3545,7 +3635,7 @@ describe('workers scheduler', () => {
     assert.equal(tasks.get('t1'), null, 'a refused call creates nothing');
 
     const created = await call('task', { action: 'create', trigger_ids: ['message:om_runtimeOrigin1'], title: '重构', runtime: ' Claude ', model: 'opus', effort: 'max' });
-    assert.match(created.text, /^Created t1 \(runtime claude, model opus, effort max\): a worker is on it\. Acknowledge/);
+    assert.match(created.text, /^Created t1 \(runtime claude, model opus, effort max\): a worker is on it\. The result comes back as a \[task report\] input\.$/);
     assert.deepEqual(['runtime', 'asked_runtime', 'model', 'effort', 'asked_model_runtime'].map((key) => turns[0].task[key]), ['claude', 'claude', 'opus', 'max', 'claude']);
     // A listed model is taken as the list spells it.
     store.ingest(chatEvent({ messageId: 'om_runtimeOrigin2', chatType: 'p2p', senderId: OWNER.id, content: '用 codex 的 GPT-6-Astra' }));
@@ -3922,7 +4012,7 @@ describe('listen_set', () => {
 
 describe('reads as the owner and onboarding', () => {
   const CHATS = [
-    { chat_id: 'oc_team12345678', name: 'Team', chat_status: 'normal', chat_type: 'group' },
+    { chat_id: 'oc_team12345678', name: 'Team', chat_status: 'normal', chat_type: 'group', external: true },
     { chat_id: 'oc_lisi12345678', name: 'Li Si', chat_status: 'normal', chat_type: 'p2p' },
   ];
   const run = (connector, action) => (action === 'chat.list' ? { chats: CHATS, has_more: false } : {});
@@ -3936,6 +4026,7 @@ describe('reads as the owner and onboarding', () => {
     const { call, service, connectors } = setup(t, { run });
     const listed = await call('chats', { action: 'list', as: 'user' });
     assert.equal(connectors.calls[0].input.as, 'user');
+    assert.match(listed.text, /chat_id=oc_team12345678 .*external=true/);
     assert.match(listed.text, /^The user's chats, most recently active first \(2\):\n.*\n- Li Si \| chat_id=oc_lisi12345678 \| normal \| private chat$/);
     assert.equal(service.queryOwner('chat', 'oc_lisi12345678'), null, 'a private chat of the owner is never a target');
     assert.equal(service.queryOwner('chat', 'oc_team12345678'), 'lark');

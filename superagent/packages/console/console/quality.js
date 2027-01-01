@@ -30,12 +30,24 @@ export function explain(key, value) {
     case 'quota': case 'rateLimit': case 'timeout': case 'interrupted': case 'authFailure': return t("{0} 的失败记录匹配此原因，见活动 #{1}。", value.task || 'Router',value.id);
     case 'failureRun': case 'restarts': return t("{0} 连续失败 {1} 次，相邻间隔不超过 10 分钟，见活动 #{2}。", value.task || 'Router',value.count,value.id);
     case 'fallbackFailed': case 'loopStopped': return t("见活动 #{0} 的运行记录。", value);
+    case 'timerSchedule': return t("活动 #{0} 创建定时任务时，执行时间或重复规则未通过校验。",value.id);
+    case 'timerDelivery': return t("活动 #{0} 创建定时任务时，投递目标未通过校验。",value.id);
+    case 'queryLimit': return t("活动 #{0} 的 {1} 查询结果超过输出上限，可减少每页条数。",value.id,value.tool);
+    case 'queryJson': return t("活动 #{0} 的 {1} 返回了无法解析的 JSON，无法确认是否超限。",value.id,value.tool);
+    case 'withdrawnReply': return value.status === 'FAILED'
+      ? t("发送记录 #{0} 中，飞书因原消息已撤回而拒绝回复（230011）。",value.outbox)
+      : t("飞书报告原消息已撤回（230011），发送记录 #{0} 仍标为结果不确定。",value.outbox);
     case 'toolFailure': case 'toolArgs': case 'toolDenied': case 'toolUnavailable': case 'toolTimeout': case 'toolBudget': case 'searchArgs': case 'writeFailed': case 'readFailed': return t("工具 {0} 返回失败，见活动 #{1}。", value.tool,value.id);
     case 'searchEmpty': return t("5 分钟内相邻两次检索均明确返回空结果，见活动 #{0} 和 #{1}。", value.first,value.last);
     case 'compactRepeat': return t("压缩事件 #{0} 前后各 5 分钟内，{1} 使用相同参数成功调用两次。", value.compact,value.tool);
     case 'firstSlow': return t("从收到消息到首次关联的正文或卡片回复用了 {0} 秒，发送记录 #{1}。", value.seconds,value.outbox);
     case 'finalSlow': return t("从收到起始消息到发出 {0} 第 {1} 轮的完成报告用了 {2} 分钟，发送记录 #{3}。", value.task,value.round,value.minutes,value.outbox);
-    case 'unanswered': return t("活动 #{0} 仅提及 Bot。已观察至少 10 分钟，未见关联回复、表情、合并处理或派发。请核对是否需要回应。", value);
+    case 'unanswered': return t("活动 #{0} 中用户单独 @ 了助手。未找到这条消息的处理决定。",value.id ?? value);
+    case 'blockedReply': return t("新消息到达，回复在活动 #{0} 被拦截。之后未找到原消息的处理决定。",value.id);
+    case 'silentMention': return t("Router 决定不回复。请核对是否有人已回答，或用户仍在等结果。");
+    case 'sharedMention': return value.decision === 'silent'
+      ? t("Router 在处理另一条输入时决定不回复这条消息。请核对是否合理。")
+      : t("Router 在处理另一条输入时将这条消息标为已处理。请核对实际回复是否回答了问题。");
     case 'chase': return t("同一用户在 30 分钟内发过 #{0}，本条出现催问用语。", value);
     case 'bots': return t("自上一条真人消息起已连续收到 {0} 条 Bot 消息，本条回复本机 Bot，且本机又有发送记录。", value);
     case 'repeatReturn': return t("{0} 对同一条消息退回 {1} 次。", value.task,value.count);
@@ -67,6 +79,10 @@ export function explain(key, value) {
 
 function ruleHint(key) {
   switch (key) {
+    case 'unanswered': case 'blockedReply':
+      return t("仅看群里单独 @ 助手已满 10 分钟的真人消息。未见关联回复、表情或派发。旧记录可能缺少合并关系，同轮的其他回复仅供核对。");
+    case 'silentMention': case 'sharedMention':
+      return t("仅看群里单独 @ 助手已满 10 分钟的真人消息。这里记录了 Router 的选择，需结合原会话判断是否合理。");
     case 'feedbackAll': return t("汇总可能的不满、纠正、催问和要求停止或接管的消息，每条只算一次。");
     case 'complaint': return t("真人私聊、单独提及助手或回复助手时，检查消息前 500 个字符中的“听不懂”“答非所问”等表达。转述或请求解释也可能命中。");
     case 'feedback': case 'correction': case 'repeatCorrection': case 'takeover':
@@ -151,6 +167,11 @@ export function ruleLabels() {
     failureRun:t("连续运行失败"),
     fallbackFailed:t("运行时切换失败"),
     toolFailure:t("工具调用失败（不含投递拦截）"),
+    timerSchedule:t("定时任务时间参数错误"),
+    timerDelivery:t("定时任务投递参数错误"),
+    queryLimit:t("飞书消息查询结果超限"),
+    queryJson:t("飞书消息查询结果无法解析"),
+    withdrawnReply:t("回复已撤回的飞书消息"),
     toolArgs:t("参数校验失败"),
     toolDenied:t("权限不足"),
     toolUnavailable:t("工具或服务不可用"),
@@ -169,7 +190,10 @@ export function ruleLabels() {
     tools:t("工具调用"),
     memory:t("记忆使用"),
     performance:t("运行性能"),
-    unanswered:t("只 @ Bot 后未见回应或派发"),
+    unanswered:t("单独 @ 后缺少决策记录"),
+    blockedReply:t("回复被拦截后仍缺决策"),
+    silentMention:t("单独 @ 后决定不回复"),
+    sharedMention:t("单独 @ 后合并处理"),
     chase:t("同一用户疑似催问"),
     bots:t("Bot 连续对话"),
     repeatReturn:t("同一任务多次退回"),
@@ -342,7 +366,7 @@ export function qualityView({ h, pageHead, instanceName, reviewSelectionHref, ti
         h('span',{class:'muted'},selected === 'audit' ? t("从其余未命中规则的消息中抽取最多 {0} 条，检查有没有漏掉的问题。",number(auditLimit)) :
           selected === 'feedbackAll' ? t("把可能的反馈和催问放在一起，方便查看之前的请求和回复。") :
           selected === 'controls' ? t("按渠道、会话类型、话题、发送者类型和派发情况匹配，未预设正确。") :
-          t("重点消息包含跨任务再派、退回、缺决策及话题拦截。")));
+          t("重点消息包含跨任务再派、退回、缺决策告警、回复被拦截后仍缺决策及话题拦截。")));
 
     const branches = tree.filter((g) => g.count || showEmpty).map((group) => {
       const max = Math.max(1,group.count);
@@ -389,6 +413,8 @@ export function qualityView({ h, pageHead, instanceName, reviewSelectionHref, ti
     const color = key => 'qa-' + ruleGroup(key);
     const flags = rules.filter(({key}) => Object.hasOwn(row.flags,key));
     const journey = journeyHref(row);
+    const shared = row.flags.sharedMention?.seq;
+    const later = row.flags.blockedReply?.later ?? row.flags.unanswered?.later;
     const task = Object.values(row.flags).find((v) => v?.task && v.round);
     return h('article',{ class:'qa-case' },
       h('div',{class:'qa-case-body'},
@@ -397,6 +423,8 @@ export function qualityView({ h, pageHead, instanceName, reviewSelectionHref, ti
         h('a',{ class:'qa-preview',href:journey },row.text || t("任务历程")),
         flags.map(({key}) => h('div',{ class:'qa-reason '+color(key) },
           h('button',{class:'qa-badge',onclick:() => choose(key)},names[key]),explain(key,row.flags[key]))),
+        shared && h('a',{class:'qa-link',href:'#/activity/'+shared},t("查看关联输入 #{0}",shared)),
+        later && h('a',{class:'qa-link',href:'#/activity/'+later},t("同轮另有回复，查看消息 #{0}",later)),
         row.audit && h('span',{class:'muted'},names.audit),
         row.controlFor && h('div',{class:'muted'},t("与 #{0} 匹配的未命中样本",row.controlFor))),
       h('div',{class:'qa-actions'},

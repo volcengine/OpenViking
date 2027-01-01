@@ -84,7 +84,7 @@ describe("OpenClaw plugin package and install contract", () => {
   it("ships and registers the canonical Experience skill", () => {
     const pluginManifest = readJson("openclaw.plugin.json");
     const packagedSkillPath = join(rootDir, "skills/ov-experience-memory/SKILL.md");
-    const canonicalSkillPath = join(repoRoot, "examples/skills/ov-experience-memory/SKILL.md");
+    const canonicalSkillPath = join(repoRoot, "examples/skills/en/ov-experience-memory/SKILL.md");
 
     expect(pluginManifest.skills).toContain("./skills/ov-experience-memory");
     expect(existsSync(packagedSkillPath)).toBe(true);

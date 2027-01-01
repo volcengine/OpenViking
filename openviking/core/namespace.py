@@ -15,8 +15,11 @@ from openviking_cli.utils.uri import VikingURI
 # Multi-user shared container roots — unified protection declaration
 # ---------------------------------------------------------------------------
 # These URI shapes aggregate data from many user identities.  Non-ROOT users
-# must not perform destructive whole-tree operations (rm -r / cp / mv) on
-# them — doing so would silently wipe or relocate another user's data.
+# must not perform destructive whole-tree operations (rm -r / mv) or
+# unrestricted whole-tree copies on them — doing so could silently wipe,
+# relocate, or expose another user's data.  The one scoped copy exception is
+# copying the shared resources root into the caller's own
+# viking://user/{uid}/resources subtree (enforced in VikingFS).
 #
 # Each pattern is (prefix, max_depth): ``prefix`` must match the path head
 # exactly, and the total segment count of ``uri_parts`` must be <= max_depth.
@@ -42,10 +45,12 @@ _PROTECTED_CONTAINER_ROOT_PATTERNS: tuple[tuple[tuple[str, ...], int], ...] = (
 def is_protected_container_root(parts: list[str]) -> bool:
     """Return True when ``parts`` denotes a multi-user shared container root.
 
-    Non-ROOT callers must not invoke whole-tree rm / cp / mv on these nodes —
-    the tree aggregates data from many user identities, and a destructive
-    operation against the container itself would silently wipe or relocate
-    another user's assets.
+    Non-ROOT callers must not invoke whole-tree rm / mv or unrestricted copies
+    on these nodes — the tree aggregates data from many user identities, and a
+    destructive operation against the container itself would silently wipe or
+    relocate another user's assets. The shared resources root may be copied
+    into the caller's own user resources subtree via the scoped exception in
+    ``VikingFS.cp``.
 
     This function is the single source of truth for the shape check: all
     storage-layer protection points call it so the set of protected roots

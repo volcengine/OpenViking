@@ -11,6 +11,10 @@ import studioI18n from '#/i18n'
 import { Navigate, useNavigate, useRouterState } from '@tanstack/react-router'
 import * as React from 'react'
 
+function isOAuthPath(pathname: string): boolean {
+  return pathname === '/oauth/consent' || pathname === '/oauth/verify'
+}
+
 export function AppShell({ children }: { children: React.ReactNode }) {
   const navigate = useNavigate()
   const pathname = useRouterState({
@@ -49,7 +53,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     return <Navigate replace to={needsSetup ? '/onboarding' : '/settings'} />
   if (pathname === '/onboarding' && !needsSetup)
     return <Navigate replace to="/settings" />
-  if (pathname === '/onboarding')
+  // An OAuth client is waiting for this page. Run the setup in place: a redirect
+  // to /onboarding would drop the pending authorization from the URL.
+  const setupInPlace = needsSetup && isOAuthPath(pathname)
+  if (pathname === '/onboarding' || setupInPlace)
     return (
       <StudioSetup
         canReturnToWorkspace={!needsSetup}
@@ -62,6 +69,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         }}
         onComplete={(connection) => {
           setNeedsSetup(false)
+          if (setupInPlace) return
           void navigate({
             to: studioSetupDestination(connection),
           })

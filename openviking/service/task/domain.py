@@ -309,11 +309,12 @@ class TaskRecord:
             "updated_at_iso": datetime.fromtimestamp(self.updated_at, tz=timezone.utc).isoformat(),
         }
 
-    def has_compile_dependency_failure(self) -> bool:
-        """A checkpointed Runtime failure takes precedence over a Compile cancellation."""
-        return self.task_type == "compile" and self.meta.get("compile_runtime_http_status") in (
-            404,
-            424,
+    def has_compile_failure(self) -> bool:
+        """A recorded Runtime failure takes precedence over a concurrent cancellation."""
+        return (
+            self.task_type == "compile"
+            and (self.meta.get("request") or {}).get("skill") != "memory"
+            and bool((self.result or {}).get("code"))
         )
 
     def is_terminal(self) -> bool:
@@ -343,6 +344,7 @@ class WorkRecord:
     updated_at: float = field(default_factory=time.time)
     account_id: Optional[str] = None
     user_id: Optional[str] = None
+    token_usage: Optional[list[dict[str, Any]]] = None
 
     def is_open(self) -> bool:
         return self.state not in TERMINAL_WORK_STATES
@@ -562,7 +564,7 @@ def finalize_task(task: TaskRecord, works: Iterable[WorkRecord]) -> bool:
         and task.result.get("rollback_incomplete") is True
     )
     if task.status == TaskStatus.CANCELLING and not (
-        task.error and (task.has_compile_dependency_failure() or rollback_failed)
+        task.error and (task.has_compile_failure() or rollback_failed)
     ):
         task.status = TaskStatus.CANCELLED
     else:
@@ -629,4 +631,12 @@ def finalize_task(task: TaskRecord, works: Iterable[WorkRecord]) -> bool:
         # One-off Compile snapshots outlive auth cleanup; task expiry reclaims them by task id.
         task.auth = compile_snapshot_auth(task.task_type, task.auth)
     task.processing_seconds = processing_seconds(works)
+    if any(work.token_usage for work in works):
+        from openviking.observability.task_usage import summarize_usage
+
+        tokens = summarize_usage(row for work in works for row in (work.token_usage or ()))
+        if tokens:
+            if task.result is None:
+                task.result = {}
+            task.result.setdefault("usage", {})["tokens"] = tokens
     return True

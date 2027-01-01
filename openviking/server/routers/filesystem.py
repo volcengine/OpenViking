@@ -5,7 +5,7 @@
 from typing import Any, Literal, Optional
 
 from fastapi import APIRouter, Body, Depends, Query
-from pydantic import BaseModel, StrictBool, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, model_validator
 
 from openviking.core.namespace import canonical_user_root
 from openviking.core.path_variables import resolve_path_variables
@@ -19,9 +19,11 @@ from openviking.server.models import ListingResponse, Response
 from openviking.server.routers.content import SetTagsRequest
 from openviking.server.routers.content import set_tags as content_set_tags
 from openviking.server.skill_history import reject_generic_skill_mutation
+from openviking.server.telemetry import run_operation
 from openviking.storage.acl import AclSpec
 from openviking.storage.vector_ids import is_vector_record_id
-from openviking_cli.exceptions import InvalidArgumentError, NotFoundError
+from openviking.telemetry import TelemetryRequest
+from openviking_cli.exceptions import InvalidArgumentError, NotFoundError, OpenVikingError
 
 router = APIRouter(prefix="/api/v1/fs", tags=["filesystem"])
 
@@ -47,11 +49,17 @@ async def ls(
     recursive: bool = Query(False, description="List all subdirectories recursively"),
     output: str = Query("agent", description="Output format: original or agent"),
     abs_limit: int = Query(256, description="Abstract limit (only for agent output)"),
+    # Legacy compatibility aliases; prefer extra_fields=["abstract", "overview", "tags"].
     include_abstract: Optional[bool] = Query(
         None,
-        description="Include directory L0 abstracts and file abstracts; defaults to the output format",
+        deprecated=True,
+        description="Deprecated compatibility parameter; prefer extra_fields=['abstract'].",
     ),
-    include_overview: Optional[bool] = Query(None, description="Include directory L1 overviews"),
+    include_overview: Optional[bool] = Query(
+        None,
+        deprecated=True,
+        description="Deprecated compatibility parameter; prefer extra_fields=['overview'].",
+    ),
     overview_limit: int = Query(4000, ge=1, description="Maximum overview length"),
     show_all_hidden: bool = Query(False, description="List all hidden files, like -a"),
     node_limit: int = Query(1000, description="Maximum number of nodes to list"),
@@ -63,10 +71,15 @@ async def ls(
     ),
     sort_order: Literal["asc", "desc"] = Query("asc", description="Sort direction"),
     extra_fields: Optional[list[str]] = Query(
-        None, description="Extra fields to include: locked, id, count"
+        None,
+        description="Extra fields to include: locked, id, count, abstract, overview, tags, metadata",
     ),
     tags: list[str] | None = Query(None, description="Only include entries matching all k=v tags"),
-    include_tags: bool = Query(False, description="Include tags in each entry"),
+    include_tags: bool = Query(
+        False,
+        deprecated=True,
+        description="Deprecated compatibility parameter; prefer extra_fields=['tags'].",
+    ),
     _ctx: RequestContext = Depends(get_request_context),
 ):
     """List a directory's children or return the file itself."""
@@ -109,11 +122,17 @@ async def tree(
     uri: str = Query(..., description="File or directory Viking URI"),
     output: str = Query("agent", description="Output format: original or agent"),
     abs_limit: int = Query(256, description="Maximum returned abstract length"),
+    # Legacy compatibility aliases; prefer extra_fields=["abstract", "overview", "tags"].
     include_abstract: Optional[bool] = Query(
         None,
-        description="Include directory L0 abstracts and file abstracts; defaults to the output format",
+        deprecated=True,
+        description="Deprecated compatibility parameter; prefer extra_fields=['abstract'].",
     ),
-    include_overview: Optional[bool] = Query(None, description="Include directory L1 overviews"),
+    include_overview: Optional[bool] = Query(
+        None,
+        deprecated=True,
+        description="Deprecated compatibility parameter; prefer extra_fields=['overview'].",
+    ),
     overview_limit: int = Query(4000, ge=1, description="Maximum overview length"),
     show_all_hidden: bool = Query(False, description="List all hidden files, like -a"),
     directories_only: bool = Query(False, description="Only include directory entries"),
@@ -122,10 +141,15 @@ async def tree(
     limit: Optional[int] = Query(None, ge=1, description="Alias for node_limit"),
     level_limit: int = Query(3, description="Maximum depth level to traverse"),
     extra_fields: Optional[list[str]] = Query(
-        None, description="Extra fields to include: locked, id, count"
+        None,
+        description="Extra fields to include: locked, id, count, abstract, overview, tags, metadata",
     ),
     tags: list[str] | None = Query(None, description="Only include entries matching all k=v tags"),
-    include_tags: bool = Query(False, description="Include tags in each entry"),
+    include_tags: bool = Query(
+        False,
+        deprecated=True,
+        description="Deprecated compatibility parameter; prefer extra_fields=['tags'].",
+    ),
     _ctx: RequestContext = Depends(get_request_context),
 ):
     """List directory descendants or return a file as a single-node tree."""
@@ -175,7 +199,9 @@ async def stat(
     else:
         resolved = validate_request_viking_uri(resolve_path_variables(uri), _ctx)
     try:
-        result = await service.fs.stat(resolved, ctx=_ctx, extra_fields=("id", "count", "locked"))
+        result = await service.fs.stat(
+            resolved, ctx=_ctx, extra_fields=("id", "count", "locked"), refresh=True
+        )
         # URI requests use the canonical validated URI. ID requests are resolved
         # inside VikingFS, which returns the corresponding canonical URI.
         response_uri = result.get("uri", resolved)
@@ -229,6 +255,73 @@ async def attrs_set_tags(
     return await content_set_tags(request, _ctx)
 
 
+class UpdateMetadataRequest(BaseModel):
+    """Update non-indexed external metadata for one or more files/directories.
+
+    Metadata is not indexed and does not support retrieval filtering; use ``tags``
+    when filterable attributes are needed. Top-level ``__*`` keys
+    are reserved for internal read-only metadata.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    uri: str | list[str]
+    metadata: dict[str, Any] | None = Field(
+        default=None,
+        description=(
+            "Non-indexed JSON object attached to the node (max 32KB; not filterable — "
+            "use tags for filtering). Top-level '__*' keys are reserved."
+        ),
+    )
+    mode: Literal["merge", "replace", "clear"] = "merge"
+    recursive: bool = False
+    telemetry: TelemetryRequest = False
+
+
+@router.patch("/attrs/metadata")
+async def attrs_update_metadata(
+    request: UpdateMetadataRequest = Body(...),
+    _ctx: RequestContext = Depends(get_request_context),
+):
+    """Update non-indexed external metadata for one URI or a batch of URIs."""
+    service = get_service()
+    is_single = isinstance(request.uri, str)
+    raw_uris = [request.uri] if is_single else list(request.uri)
+
+    async def _update():
+        if is_single:
+            resolved = validate_request_viking_uri(resolve_path_variables(raw_uris[0]), _ctx)
+            result = await service.fs.batch_set_metadata(
+                uris=[resolved],
+                metadata=request.metadata,
+                mode=request.mode,
+                recursive=request.recursive,
+                ctx=_ctx,
+            )
+            if result["failed"]:
+                error = result["failed"][0]["error"]
+                raise OpenVikingError(error["message"], code=error["code"])
+            return result["items"][0]
+        return await service.fs.batch_set_metadata(
+            uris=raw_uris,
+            metadata=request.metadata,
+            mode=request.mode,
+            recursive=request.recursive,
+            ctx=_ctx,
+        )
+
+    execution = await run_operation(
+        operation="fs.attrs.update_metadata",
+        telemetry=request.telemetry,
+        fn=_update,
+    )
+    return Response(
+        status="ok",
+        result=execution.result,
+        telemetry=execution.telemetry,
+    ).model_dump(exclude_none=True)
+
+
 class MkdirRequest(BaseModel):
     """Request model for mkdir."""
 
@@ -237,6 +330,13 @@ class MkdirRequest(BaseModel):
     acl: AclSpec | None = None
     as_item: StrictBool = False
     item_attrs: Optional[dict[str, str]] = None
+    metadata: Optional[dict[str, Any]] = Field(
+        default=None,
+        description=(
+            "Non-indexed external metadata for the directory (max 32KB; not filterable — "
+            "use tags for filtering). Top-level '__*' keys are reserved."
+        ),
+    )
 
     @model_validator(mode="before")
     @classmethod
@@ -269,6 +369,8 @@ async def mkdir(
             options["as_item"] = True
         if "item_attrs" in request.model_fields_set:
             options["item_attrs"] = request.item_attrs
+        if request.metadata is not None:
+            options["metadata"] = request.metadata
         declaration = await service.fs.mkdir(
             uri,
             ctx=_ctx,

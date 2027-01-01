@@ -93,6 +93,8 @@ def bind_embedding_purpose(purpose):
 
 def event_context(name):
     """Use the existing Task context, including after queue delivery/restart."""
+    if name in {"vlm.usage_missing", "embedding.usage_missing"}:
+        name = name.replace(".usage_missing", ".call")
     if name not in {
         "http.request",
         "vlm.call",

@@ -292,6 +292,11 @@ export function createQoderDriver({ config, logger, host, timeouts, probe }) {
       declineRequest(attached, message);
     } else if (type === 'command_lifecycle') {
       messageLifecycle(attached, message);
+    } else if (type === 'system' && message.subtype === 'compact_boundary') {
+      if (!message.agent_id && !message.parent_tool_use_id
+        && (message.session_id === attached.sessionId || message.session_id === attached.launched.sessionId)) {
+        host.contextCompacted();
+      }
     } else if (type === 'system' && message.subtype === 'init') {
       const turn = attached.turn;
       if (turn) {

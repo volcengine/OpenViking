@@ -24,7 +24,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { t } from './i18n.mjs';
 import { chooseInstance, loadInstances } from './instances.mjs';
-import { GoBack } from './prompt.mjs';
+import { GoBack, KEY_TAIL } from './prompt.mjs';
 import { DshControlError } from '../../daemon/src/dsh-control.mjs';
 import { dshHostHome } from '../../daemon/src/dsh-config.mjs';
 import {
@@ -419,7 +419,7 @@ async function credentialInteractively({ action, env, prompter, stdout, agent, d
     await unsetCredentialRef({ agent, deployment, env, ref, stdout });
     return true;
   }
-  const value = String(await prompter.secret(t(`credential ${ref} 的值（不会回显）`, `Value for ${ref} (not echoed)`)) ?? '').trim();
+  const value = String(await prompter.secret(t(`credential ${ref} 的值`, `Value for ${ref}`), { tail: KEY_TAIL }) ?? '').trim();
   if (!value) {
     prompter.warn(t('没有输入值，什么都没有改', 'No value entered; nothing changed'));
     return false;
@@ -638,7 +638,7 @@ async function readCredentialValue({ ref, stdin, forceStdin, prompter }) {
       throw new Error(t('没有可用的隐藏输入，请改用 --stdin 从标准输入提供密钥',
         'No hidden-input prompt is available; use --stdin to pass the credential on stdin'));
     }
-    const value = String(await prompter.secret(t(`credential ${ref} 的值（不会回显）`, `Value for ${ref} (not echoed)`)) ?? '').trim();
+    const value = String(await prompter.secret(t(`credential ${ref} 的值`, `Value for ${ref}`), { tail: KEY_TAIL }) ?? '').trim();
     return value;
   }
   return (await readStdinText(stdin)).trim();

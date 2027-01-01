@@ -90,6 +90,24 @@ If something is wrong, run `node ~/.config/opencode/plugins/openviking/scripts/o
 
 Recall, capture, commits, offline retries and the rest are shared with the other integrations: see the [Capability Reference](plugin-development.md).
 
+## Upgrade and uninstall
+
+Re-run the install command to upgrade. To uninstall, run:
+
+::: code-group
+
+```bash [macOS / Linux]
+curl -fsSL https://openviking.ai/install | bash -s -- --uninstall --yes --harness opencode
+```
+
+```powershell [Windows PowerShell (Beta)]
+& ([scriptblock]::Create((irm https://openviking.ai/install.ps1))) --uninstall --yes --harness opencode
+```
+
+:::
+
+Uninstall removes the `openviking` directory and `openviking.js` under `~/.config/opencode/plugins/`, and the `openviking` MCP entry in the OpenCode config. `~/.openviking/ovcli.conf` and other configuration are preserved. After a manual npm install, delete `"@openviking/opencode-plugin"` from the `plugin` array yourself.
+
 ## See also
 
 - [Capability Reference](plugin-development.md)

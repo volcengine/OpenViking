@@ -272,6 +272,8 @@ export function createCopilotDriver({ config, logger, host, timeouts }) {
         ...(typeof data.newModel === 'string' ? { model: data.newModel } : {}),
         effort: typeof data.reasoningEffort === 'string' ? data.reasoningEffort : '',
       });
+    } else if (type === 'session.compaction_complete') {
+      if (data.success === true) host.contextCompacted();
     } else if (link.turn) {
       onTurnEvent(link.turn, type, data);
     }

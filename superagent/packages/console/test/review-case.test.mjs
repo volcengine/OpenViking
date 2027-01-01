@@ -191,6 +191,9 @@ test('compact task, chats, and messages tools are attributed in review cases', (
   const add = db.prepare('INSERT INTO activities(kind,inbound_seq,occurred_at_ms,detail_json,turn_id,status) VALUES (?,?,?,?,?,?)');
   add.run('agent.tool_completed', 1, 15, JSON.stringify({ toolId: 'ctx1', toolName: 'messages', output: 'history' }), 'turn1', 'COMPLETED');
   add.run('agent.tool_completed', 1, 16, JSON.stringify({ toolId: 'ctx2', toolName: 'chats', output: 'chat list' }), 'turn1', 'COMPLETED');
+  for (const name of ['list_chats','list_chat_members']) {
+    add.run('agent.tool_completed', 1, 17, JSON.stringify({ toolId:name, toolName:name, output:'chat' }), 'turn1', 'COMPLETED');
+  }
   add.run('agent.tool_called', 1, 25, JSON.stringify({ toolId: 'c1', toolName: 'task', input: JSON.stringify({ action: 'create', trigger_ids: ['e1'] }) }), 'turn1', null);
   add.run('agent.tool', 1, 26, JSON.stringify({ toolId: 'c1', toolName: 'task', output: 'Created t50: compact work' }), 'turn1', 'COMPLETED');
   add.run('agent.tool_called', 2, 35, JSON.stringify({ toolId: 'r1', toolName: 'task', input: JSON.stringify({ action: 'route', task_id: 't50', trigger_ids: ['e2'] }) }), 'turn2', null);
@@ -202,7 +205,9 @@ test('compact task, chats, and messages tools are attributed in review cases', (
   assert.equal(created.decisionPoint.tool?.tool, 'task');
   assert.equal(created.decisionPoint.tool?.toolId, 'c1');
   assert.ok(created.router.observed.some((item) => item.tool === 'messages'));
-  assert.ok(created.router.observed.some((item) => item.tool === 'chats'));
+  for (const name of ['chats','list_chats','list_chat_members']) {
+    assert.ok(created.router.observed.some((item) => item.tool === name));
+  }
   assert.ok(created.router.actionEvidence.some((item) => item.tool === 'task' && item.toolId === 'c1'));
 
   const routed = readReviewCase({ id: 'primary', dataDir }, { seq: 2 });

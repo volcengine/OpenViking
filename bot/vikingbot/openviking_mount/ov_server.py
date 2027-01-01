@@ -595,10 +595,12 @@ class VikingClient:
         await self.client.mkdir(uri, description=description)
 
     async def tree(
-        self, uri: str, *, node_limit: int = 1000, offset: int = 0
+        self, uri: str, *, node_limit: int = 1000, offset: int = 0, level_limit: int = 3
     ) -> List[Dict[str, Any]]:
         """Return one visible tree page; offset skips entries from preceding pages."""
-        return await self.client.tree(uri, node_limit=node_limit, offset=offset)
+        return await self.client.tree(
+            uri, node_limit=node_limit, offset=offset, level_limit=level_limit
+        )
 
     async def read_raw(self, uri: str, offset: int = 0, limit: int = -1) -> str:
         return await self.client.read_raw(uri, offset=offset, limit=limit)

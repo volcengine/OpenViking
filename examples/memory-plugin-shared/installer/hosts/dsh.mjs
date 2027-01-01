@@ -1,5 +1,5 @@
 /**
- * The bundle runs in-process, so nothing but `dsh plugin add` is written.
+ * The bundle runs in-process, so nothing but `dsh plugin add` is written, and `dsh plugin rm` undoes it.
  * Windows: Desktop keeps running in the tray when its window closes, so it is quit from the tray icon, and a
  * running Desktop is found with Win32_Process.
  */
@@ -11,6 +11,7 @@ import { powershellArg } from "../../lib/install/registrations.mjs";
 import { DSH_PACKAGE, harness } from "../catalog.mjs";
 import { detectHarness } from "../detect.mjs";
 import { syncSharedRuntime } from "../steps/agent-integration.mjs";
+import { planRemoval } from "../steps/uninstall.mjs";
 
 const DEFAULT_PROFILE = "web";
 const DESKTOP_PROFILE = "desktop";
@@ -152,8 +153,19 @@ async function readInstallLocations(ctx) {
   return ok(result) ? parseInstallLocations(result.stdout) : [];
 }
 
-function desktopManifest(ctx, sel) {
-  return ctx.platform.path.join(dshHome(ctx, sel), "profiles", DESKTOP_PROFILE, "package.json");
+const profileOf = (ctx, sel) => (sel.id === "dsh" ? dshProfile(ctx) : DESKTOP_PROFILE);
+
+function profileManifest(ctx, sel, profile = profileOf(ctx, sel)) {
+  return ctx.platform.path.join(dshHome(ctx, sel), "profiles", profile, "package.json");
+}
+
+function readProfile(ctx, sel, profile) {
+  try { return JSON.parse(ctx.readText(profileManifest(ctx, sel, profile)) ?? "{}"); } catch { return {}; }
+}
+
+/** Read from the manifest: `dsh plugin ls` creates a profile that does not exist yet. */
+function pluginListed(ctx, sel, profile) {
+  return Boolean(readProfile(ctx, sel, profile).dependencies?.[DSH_PACKAGE]);
 }
 
 function npmDshCommand(ctx) {
@@ -230,11 +242,14 @@ async function desktopRunning(ctx) {
 
 const sleep = (ctx, ms) => (typeof ctx.sleep === "function" ? ctx.sleep(ms) : new Promise((resolve) => setTimeout(resolve, ms)));
 
-async function desktopQuitFirst(ctx, sel) {
+async function desktopQuitFirst(ctx, sel, { uninstall = false } = {}) {
   if (!(await desktopRunning(ctx))) return true;
   const how = quitHow(ctx);
   if (!ctx.interactive) {
-    ctx.warn(ctx.t(
+    ctx.warn(uninstall ? ctx.t(
+      `DeepSeek Harness Desktop is running; uninstalling anyway. Quit it ${how.en} (closing the window only hides it) and reopen it to unload the plugin.`,
+      `DeepSeek Harness Desktop 正在运行，仍继续卸载。请${how.zh}退出（关闭窗口只是隐藏）后重新打开，插件才会停用。`,
+    ) : ctx.t(
       `DeepSeek Harness Desktop is running; installing anyway. Quit it ${how.en} (closing the window only hides it) and reopen it to load the plugin.`,
       `DeepSeek Harness Desktop 正在运行，仍继续安装。请${how.zh}退出（关闭窗口只是隐藏）后重新打开，插件才会加载。`,
     ));
@@ -255,6 +270,29 @@ async function desktopQuitFirst(ctx, sel) {
 
 function pluginsPageSteps(ctx) {
   ctx.info(`${ctx.t("Install it from DeepSeek Harness Desktop instead: Plugins → Add plugin → enter", "也可以在 DeepSeek Harness Desktop 中安装：插件 → 添加插件 → 输入")} ${DSH_PACKAGE} → ${ctx.t("Install, then turn it on if its switch is off", "安装，开关未打开时再打开")}`);
+}
+
+function desktopCliMissing(ctx) {
+  const app = ctx.platform.isWindows ? "DeepSeek Harness" : "DeepSeek Harness.app";
+  return ctx.t(
+    `The dsh command inside ${app} was not found (set OPENVIKING_DSH_DESKTOP_CLI to it).`,
+    `未找到 ${app} 中的 dsh 命令（可用 OPENVIKING_DSH_DESKTOP_CLI 指定）。`,
+  );
+}
+
+function printOutputTail(ctx, result) {
+  const output = `${result.stdout || ""}${result.stderr || ""}`.replace(/\n+$/u, "").split("\n").slice(-5);
+  ctx.stdout(output.map((line) => `      ${line}\n`).join(""));
+}
+
+const pluginsPageUninstall = (ctx) => ctx.t(`Plugins page → ${DSH_PACKAGE} → Uninstall`, `“插件”页 → ${DSH_PACKAGE} → 卸载`);
+
+function manualUninstall(ctx, sel) {
+  if (sel.id === "dsh") return `${npmDshTyped(ctx)} plugin --profile ${dshProfile(ctx)} rm ${DSH_PACKAGE}`;
+  const cli = desktopCli(ctx, sel);
+  if (!cli) return pluginsPageUninstall(ctx);
+  const rm = runQuoted(ctx, cli, `plugin --profile ${DESKTOP_PROFILE} rm ${DSH_PACKAGE}`);
+  return ctx.t(`with Desktop quit, ${rm}; or ${pluginsPageUninstall(ctx)}`, `退出 Desktop 后运行 ${rm}；或在${pluginsPageUninstall(ctx)}`);
 }
 
 async function installNpmDsh(ctx) {
@@ -291,19 +329,15 @@ async function installDesktop(ctx, sel) {
   const cli = desktopCli(ctx, sel);
   const how = quitHow(ctx);
   if (!cli) {
-    const app = ctx.platform.isWindows ? "DeepSeek Harness" : "DeepSeek Harness.app";
-    ctx.notDone(ctx.t(
-      `The dsh command inside ${app} was not found (set OPENVIKING_DSH_DESKTOP_CLI to it).`,
-      `未找到 ${app} 中的 dsh 命令（可用 OPENVIKING_DSH_DESKTOP_CLI 指定）。`,
-    ));
+    ctx.notDone(desktopCliMissing(ctx));
     pluginsPageSteps(ctx);
     return { status: "skipped" };
   }
-  if (!ctx.platform.probe.isFile(desktopManifest(ctx, sel))) {
+  if (!ctx.platform.probe.isFile(profileManifest(ctx, sel))) {
     ctx.notDone(`${ctx.t(
       `DeepSeek Harness Desktop has not set up its profile yet: open it once, quit it ${how.en} and re-run this installer.`,
       `DeepSeek Harness Desktop 尚未初始化其 profile：请先打开一次，${how.zh}退出后重新运行本安装脚本。`,
-    )} (${ctx.t("not found:", "未找到：")} ${ctx.platform.shortPath(desktopManifest(ctx, sel))})`);
+    )} (${ctx.t("not found:", "未找到：")} ${ctx.platform.shortPath(profileManifest(ctx, sel))})`);
     pluginsPageSteps(ctx);
     return { status: "skipped" };
   }
@@ -320,8 +354,7 @@ async function installDesktop(ctx, sel) {
     return { status: "done" };
   }
   ctx.warn(ctx.t("dsh plugin add failed for DeepSeek Harness Desktop:", "DeepSeek Harness Desktop 的 dsh plugin add 失败："));
-  const output = `${result.stdout || ""}${result.stderr || ""}`.replace(/\n+$/u, "").split("\n").slice(-5);
-  ctx.stdout(output.map((line) => `      ${line}\n`).join(""));
+  printOutputTail(ctx, result);
   ctx.notDone(`${ctx.t("With Desktop quit, run it manually:", "退出 Desktop 后手动执行：")} ${runQuoted(ctx, cli, `plugin --profile ${DESKTOP_PROFILE} add ${pasteSpec(ctx, spec)}`)}`);
   pluginsPageSteps(ctx);
   return { status: "failed" };
@@ -359,7 +392,7 @@ export default {
       return;
     }
     const cli = desktopCli(ctx, sel);
-    const line = cli && ctx.platform.probe.isFile(desktopManifest(ctx, sel))
+    const line = cli && ctx.platform.probe.isFile(profileManifest(ctx, sel))
       ? `${runQuoted(ctx, ctx.platform.shortPath(cli), `plugin --profile ${DESKTOP_PROFILE} add ${DSH_PACKAGE}@latest`)} (${ctx.t("DeepSeek Harness Desktop, which must be quit", "DeepSeek Harness Desktop，需先退出")})`
       : `DeepSeek Harness Desktop: ${ctx.t("nothing; the steps for its Plugins page are printed", "不修改；改为给出其“插件”页的安装步骤")}`;
     ctx.plan({ harness: "dsh-desktop", label: sel.label, commands: [line] });
@@ -369,9 +402,45 @@ export default {
     return sel.id === "dsh" ? installNpmDsh(ctx) : installDesktop(ctx, sel);
   },
 
-  /** dsh keeps its plugins in its own profile; next steps print the `plugin rm`. */
-  async uninstall() {
-    return { status: "skipped" };
+  async installed(ctx, sel) {
+    if (!pluginListed(ctx, sel)) return false;
+    await this.prepare(ctx, sel);
+    return true;
+  },
+
+  /** The profiles this run does not look at. */
+  installedElsewhere(ctx, sel) {
+    const profiles = ctx.platform.probe.readdir(ctx.platform.path.join(dshHome(ctx, sel), "profiles"));
+    return profiles.some((name) => name !== dshProfile(ctx) && name !== DESKTOP_PROFILE && pluginListed(ctx, sel, name));
+  },
+
+  planUninstall(ctx, sel) {
+    const cli = sel.id === "dsh" ? null : desktopCli(ctx, sel);
+    const line = cli
+      ? `${runQuoted(ctx, ctx.platform.shortPath(cli), `plugin --profile ${DESKTOP_PROFILE} rm ${DSH_PACKAGE}`)} (${ctx.t("DeepSeek Harness Desktop, which must be quit", "DeepSeek Harness Desktop，需先退出")})`
+      : `${sel.label}: ${manualUninstall(ctx, sel)}`;
+    planRemoval(ctx, sel, { commands: [line] });
+  },
+
+  async uninstall(ctx, sel) {
+    if (!pluginListed(ctx, sel)) return { status: "skipped" };
+    const desktop = sel.id === "dsh-desktop";
+    const failed = { status: "failed", manual: manualUninstall(ctx, sel) };
+    const cli = desktop ? desktopCli(ctx, sel) : npmDshPath(ctx.platform) && npmDshCommand(ctx);
+    if (!cli) {
+      ctx.warn(desktop ? desktopCliMissing(ctx) : ctx.t("The npm dsh CLI was not found.", "未找到 npm 安装的 dsh 命令。"));
+      return failed;
+    }
+    if (desktop && !(await desktopQuitFirst(ctx, sel, { uninstall: true }))) return failed;
+    const profile = profileOf(ctx, sel);
+    const result = await ctx.runCli(cli, ["plugin", "--profile", profile, "rm", DSH_PACKAGE]);
+    if (!ok(result)) {
+      ctx.warn(`${sel.label}: ${ctx.t("dsh plugin rm failed:", "dsh plugin rm 失败：")}`);
+      printOutputTail(ctx, result);
+      return failed;
+    }
+    ctx.info(ctx.t(`Removed the ${sel.label} plugin (profile ${profile}).`, `已移除 ${sel.label} 插件（profile ${profile}）。`));
+    return { status: "done" };
   },
 
   async validate(ctx, sel) {
@@ -393,8 +462,7 @@ export default {
       if (String(listed.stdout).includes(DSH_PACKAGE)) ctx.info(`dsh-desktop: ${DSH_PACKAGE} ${ctx.t("installed in DeepSeek Harness Desktop", "已安装到 DeepSeek Harness Desktop")}`);
       else problem(`dsh-desktop: ${DSH_PACKAGE} ${ctx.t("not found in DeepSeek Harness Desktop", "未在 DeepSeek Harness Desktop 中找到")}`);
       // No dsh boots Desktop's profile; Desktop loads the bundles its manifest lists.
-      let bundles = [];
-      try { bundles = JSON.parse(ctx.readText(desktopManifest(ctx, sel)) ?? "").dsh?.profile?.bundles ?? []; } catch {}
+      const bundles = readProfile(ctx, sel).dsh?.profile?.bundles ?? [];
       if (bundles.includes(DSH_PACKAGE)) ctx.info(`dsh-desktop: ${ctx.t("plugin enabled in the Desktop profile", "插件已在 Desktop profile 中启用")}`);
       else problem(`dsh-desktop: ${ctx.t("plugin not enabled in the Desktop profile; enable it on the Plugins page", "Desktop profile 中未启用该插件；请在“插件”页启用")}`);
     }
@@ -414,13 +482,11 @@ export default {
         updates: rerun,
         // PowerShell does not expand `~` in a native command's argument, so win32 prints the full path.
         verify: ctx.platform.isWindows ? `node ${powershellArg(doctor)}` : `node ${ctx.platform.shortPath(doctor)}`,
-        uninstall: `${npmDshTyped(ctx)} plugin --profile ${profile} rm ${DSH_PACKAGE}`,
       };
     }
     if (ctx.state.dshDesktopInstalled) {
       const cli = desktopCli(ctx, sel);
       const how = quitHow(ctx);
-      const rm = runQuoted(ctx, cli, `plugin --profile ${DESKTOP_PROFILE} rm ${DSH_PACKAGE}`);
       return {
         harness: "dsh-desktop",
         title: "DeepSeek Harness Desktop",
@@ -430,10 +496,6 @@ export default {
         ),
         updates: ctx.t("re-run this installer, or update it on the Plugins page", "重新运行本安装脚本，或在“插件”页更新"),
         verify: runQuoted(ctx, cli, `plugin --profile ${DESKTOP_PROFILE} ls`),
-        uninstall: ctx.t(
-          `with Desktop quit, ${rm}; or Plugins page → ${DSH_PACKAGE} → Uninstall`,
-          `退出 Desktop 后运行 ${rm}；或在“插件”页 → ${DSH_PACKAGE} → 卸载`,
-        ),
       };
     }
     return {
@@ -445,7 +507,6 @@ export default {
       ),
       updates: ctx.t("on the Plugins page", "在“插件”页"),
       verify: null,
-      uninstall: ctx.t(`Plugins page → ${DSH_PACKAGE} → Uninstall`, `“插件”页 → ${DSH_PACKAGE} → 卸载`),
     };
   },
 };

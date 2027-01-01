@@ -12,7 +12,7 @@ to confirm that the target environment supports the corresponding commands and o
 | Inspect path metadata | `ov stat "$URI" -o json` |
 | Create a single directory level | `ov mkdir "$URI" -o json` |
 | Mount a single node | `ov mcps mount "$TOOL_URI" "$NODE_URI" --title "$TITLE" --description "$DESCRIPTION" --args "$ARGS_JSON" --timeout-seconds 60 -o json` |
-| Inspect mount status for a specified tool root | `ov mcps mounts --mcp "$MCP_NAME" --uri "$TOOLS_ROOT" -o json` |
+| Inspect mount status for a node or directory | `ov mcps mounts --mcp "$MCP_NAME" --uri "$NODE_URI" -o json` |
 
 Use `mcps show` to read a registered service's tool catalog. Pass each node's preset arguments to `--args` as one JSON object,
 and omit `--wait` to submit without waiting for asynchronous processing to complete. Use `mcps mounts` to inspect mount status; it requires no `--wait`. The batch script invokes the CLI for each node; discovery, preflight, mounting, and verification all use the same connection and identity.
@@ -49,7 +49,8 @@ If `mkdir` returns `CONFLICT` or `ALREADY_EXISTS`,
 continue only after `stat` confirms `isDir == true`; report an error if a file occupies the directory path.
 Do not interpret permission, authentication, connection, or response-format errors as a missing file. Create nested directories one level at a time.
 
-`mcps mounts` returns `mounts`, `total`, `matched_total`, `counts`, and `root_uri`.
+`mcps mounts` queries both personal and shared tool spaces. `--uri` filters by live context node URI or directory.
+It returns `mounts`, `total`, `matched_total`, `counts`, and `root_uris` (the queried tools roots).
 Mount entries contain `node_uri`, `tool_uri`, `arguments`, `title`, `description`,
 `timeout_seconds`, `input_revision`, `status`, and `reason`.
 

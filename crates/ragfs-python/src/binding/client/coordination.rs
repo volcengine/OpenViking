@@ -128,201 +128,6 @@ impl RAGFSBindingClient {
 
     // ── PathLock API ──
 
-    /// Return the actual provider's handle mode without performing storage I/O.
-    fn pathlock_handle_mode(&self) -> &'static str {
-        match self.pathlock_manager.handle_mode() {
-            PathLockHandleMode::LockPath => "lock_path",
-            PathLockHandleMode::LogicalPath => "logical_path",
-        }
-    }
-
-    /// Acquire an exact lock on a single path.
-    #[pyo3(signature = (ctx, path, timeout_secs=0.0, owner_lease_ref=None))]
-    fn pathlock_acquire_exact(
-        &self,
-        py: Python<'_>,
-        ctx: Option<HashMap<String, String>>,
-        path: String,
-        timeout_secs: f64,
-        owner_lease_ref: Option<Py<PyAny>>,
-    ) -> PyResult<Py<PyAny>> {
-        let mgr = self.clone_pathlock_manager();
-        let fs_ctx = build_fs_context(ctx);
-        let timeout = validate_timeout_secs(timeout_secs)?;
-        let owner_capability = extract_optional_owned_lease_ref(py, owner_lease_ref.as_ref())?;
-        let lease = self
-            .run_scoped(py, fs_ctx, move || {
-                let mgr = mgr.clone();
-                let path = path.clone();
-                let capability = owner_capability.clone();
-                async move {
-                    let capability = capability.as_ref().map(|(lease_ref, ownership_ref)| {
-                        (lease_ref.as_str(), ownership_ref.as_str())
-                    });
-                    mgr.acquire_exact(&path, timeout, capability).await
-                }
-            })
-            .map_err(pathlock_err_to_py)?;
-        Python::attach(|py| owned_lease_to_py_dict(py, &lease))
-    }
-
-    /// Acquire exact locks on multiple paths.
-    #[pyo3(signature = (ctx, paths, timeout_secs=0.0, owner_lease_ref=None))]
-    fn pathlock_acquire_exact_batch(
-        &self,
-        py: Python<'_>,
-        ctx: Option<HashMap<String, String>>,
-        paths: Vec<String>,
-        timeout_secs: f64,
-        owner_lease_ref: Option<Py<PyAny>>,
-    ) -> PyResult<Py<PyAny>> {
-        let mgr = self.clone_pathlock_manager();
-        let fs_ctx = build_fs_context(ctx);
-        let timeout = validate_timeout_secs(timeout_secs)?;
-        let owner_capability = extract_optional_owned_lease_ref(py, owner_lease_ref.as_ref())?;
-        let lease = self
-            .run_scoped(py, fs_ctx, move || {
-                let mgr = mgr.clone();
-                let paths = paths.clone();
-                let capability = owner_capability.clone();
-                async move {
-                    let capability = capability.as_ref().map(|(lease_ref, ownership_ref)| {
-                        (lease_ref.as_str(), ownership_ref.as_str())
-                    });
-                    mgr.acquire_exact_batch(&paths, timeout, capability).await
-                }
-            })
-            .map_err(pathlock_err_to_py)?;
-        Python::attach(|py| owned_lease_to_py_dict(py, &lease))
-    }
-
-    /// Acquire a tree lock on a single path.
-    #[pyo3(signature = (ctx, path, timeout_secs=0.0, owner_lease_ref=None))]
-    fn pathlock_acquire_tree(
-        &self,
-        py: Python<'_>,
-        ctx: Option<HashMap<String, String>>,
-        path: String,
-        timeout_secs: f64,
-        owner_lease_ref: Option<Py<PyAny>>,
-    ) -> PyResult<Py<PyAny>> {
-        let mgr = self.clone_pathlock_manager();
-        let fs_ctx = build_fs_context(ctx);
-        let timeout = validate_timeout_secs(timeout_secs)?;
-        let owner_capability = extract_optional_owned_lease_ref(py, owner_lease_ref.as_ref())?;
-        let lease = self
-            .run_scoped(py, fs_ctx, move || {
-                let mgr = mgr.clone();
-                let path = path.clone();
-                let capability = owner_capability.clone();
-                async move {
-                    let capability = capability.as_ref().map(|(lease_ref, ownership_ref)| {
-                        (lease_ref.as_str(), ownership_ref.as_str())
-                    });
-                    mgr.acquire_tree(&path, timeout, capability).await
-                }
-            })
-            .map_err(pathlock_err_to_py)?;
-        Python::attach(|py| owned_lease_to_py_dict(py, &lease))
-    }
-
-    /// Acquire tree locks on multiple paths.
-    #[pyo3(signature = (ctx, paths, timeout_secs=0.0, owner_lease_ref=None))]
-    fn pathlock_acquire_tree_batch(
-        &self,
-        py: Python<'_>,
-        ctx: Option<HashMap<String, String>>,
-        paths: Vec<String>,
-        timeout_secs: f64,
-        owner_lease_ref: Option<Py<PyAny>>,
-    ) -> PyResult<Py<PyAny>> {
-        let mgr = self.clone_pathlock_manager();
-        let fs_ctx = build_fs_context(ctx);
-        let timeout = validate_timeout_secs(timeout_secs)?;
-        let owner_capability = extract_optional_owned_lease_ref(py, owner_lease_ref.as_ref())?;
-        let lease = self
-            .run_scoped(py, fs_ctx, move || {
-                let mgr = mgr.clone();
-                let paths = paths.clone();
-                let capability = owner_capability.clone();
-                async move {
-                    let capability = capability.as_ref().map(|(lease_ref, ownership_ref)| {
-                        (lease_ref.as_str(), ownership_ref.as_str())
-                    });
-                    mgr.acquire_tree_batch(&paths, timeout, capability).await
-                }
-            })
-            .map_err(pathlock_err_to_py)?;
-        Python::attach(|py| owned_lease_to_py_dict(py, &lease))
-    }
-
-    /// Acquire a mixed batch of exact and tree locks.
-    #[pyo3(signature = (ctx, exact_paths, tree_paths, timeout_secs=0.0, owner_lease_ref=None))]
-    fn pathlock_acquire_exact_tree_batch(
-        &self,
-        py: Python<'_>,
-        ctx: Option<HashMap<String, String>>,
-        exact_paths: Vec<String>,
-        tree_paths: Vec<String>,
-        timeout_secs: f64,
-        owner_lease_ref: Option<Py<PyAny>>,
-    ) -> PyResult<Py<PyAny>> {
-        let mgr = self.clone_pathlock_manager();
-        let fs_ctx = build_fs_context(ctx);
-        let timeout = validate_timeout_secs(timeout_secs)?;
-        let owner_capability = extract_optional_owned_lease_ref(py, owner_lease_ref.as_ref())?;
-        let lease = self
-            .run_scoped(py, fs_ctx, move || {
-                let mgr = mgr.clone();
-                let exact = exact_paths.clone();
-                let tree = tree_paths.clone();
-                let capability = owner_capability.clone();
-                async move {
-                    let capability = capability.as_ref().map(|(lease_ref, ownership_ref)| {
-                        (lease_ref.as_str(), ownership_ref.as_str())
-                    });
-                    mgr.acquire_exact_tree_batch(&exact, &tree, timeout, capability)
-                        .await
-                }
-            })
-            .map_err(pathlock_err_to_py)?;
-        Python::attach(|py| owned_lease_to_py_dict(py, &lease))
-    }
-
-    /// Acquire a batch of locks from a list of request dicts.
-    /// Each request dict: {"path": str, "kind": "exact"|"tree"}
-    #[pyo3(signature = (ctx, requests, timeout_secs=0.0, owner_lease_ref=None))]
-    fn pathlock_acquire_batch(
-        &self,
-        py: Python<'_>,
-        ctx: Option<HashMap<String, String>>,
-        requests: Vec<HashMap<String, String>>,
-        timeout_secs: f64,
-        owner_lease_ref: Option<Py<PyAny>>,
-    ) -> PyResult<Py<PyAny>> {
-        let mgr = self.clone_pathlock_manager();
-        let fs_ctx = build_fs_context(ctx);
-        let timeout = validate_timeout_secs(timeout_secs)?;
-        let owner_capability = extract_optional_owned_lease_ref(py, owner_lease_ref.as_ref())?;
-
-        let lock_requests = parse_pathlock_request_batch(&requests)?;
-
-        let lease = self
-            .run_scoped(py, fs_ctx, move || {
-                let mgr = mgr.clone();
-                let reqs = lock_requests.clone();
-                let capability = owner_capability.clone();
-                async move {
-                    let capability = capability.as_ref().map(|(lease_ref, ownership_ref)| {
-                        (lease_ref.as_str(), ownership_ref.as_str())
-                    });
-                    mgr.acquire_batch(&reqs, timeout, capability).await
-                }
-            })
-            .map_err(pathlock_err_to_py)?;
-        Python::attach(|py| owned_lease_to_py_dict(py, &lease))
-    }
-
     /// Acquire a batch on Tokio; the Python adapter settles cancellation before releasing it.
     #[pyo3(signature = (ctx, requests, timeout_secs=0.0, owner_lease_ref=None))]
     fn pathlock_acquire_batch_async<'py>(
@@ -438,70 +243,35 @@ impl RAGFSBindingClient {
         Ok(status)
     }
 
-    /// Release an owned lease.
+    /// Release an owned lease on Tokio without blocking a Python worker thread.
     #[pyo3(signature = (ctx, owned_lease_ref))]
-    fn pathlock_release(
+    fn pathlock_release_async<'py>(
         &self,
-        py: Python<'_>,
+        py: Python<'py>,
         ctx: Option<HashMap<String, String>>,
         owned_lease_ref: Py<PyAny>,
-    ) -> PyResult<()> {
+    ) -> PyResult<Bound<'py, PyAny>> {
         let mgr = self.clone_pathlock_manager();
         let fs_ctx = build_fs_context(ctx);
         let (lease_ref, ownership_ref) = extract_owned_lease_ref(py, &owned_lease_ref)?;
-        self.run_scoped(py, fs_ctx, move || {
-            let mgr = mgr.clone();
-            let lr = lease_ref.clone();
-            let ownership = ownership_ref.clone();
-            async move {
-                match mgr
-                    .get_releasable_lease_by_capability(&lr, &ownership)
-                    .await
-                {
-                    Some(lease) => mgr.release(&lease).await,
-                    None if mgr.is_retired_lease_capability(&lr, &ownership) => Ok(()),
-                    None => Err(PathLockError::InvalidRequest(format!(
-                        "owned lease capability does not match ref '{lr}'"
-                    ))),
-                }
+        let task = self.rt.spawn(FS_CTX.scope(fs_ctx, async move {
+            match mgr
+                .get_releasable_lease_by_capability(&lease_ref, &ownership_ref)
+                .await
+            {
+                Some(lease) => mgr.release(&lease).await,
+                None if mgr.is_retired_lease_capability(&lease_ref, &ownership_ref) => Ok(()),
+                None => Err(PathLockError::InvalidRequest(format!(
+                    "owned lease capability does not match ref '{lease_ref}'"
+                ))),
             }
+        }));
+        pyo3_async_runtimes::tokio::future_into_py(py, async move {
+            task.await
+                .map_err(|error| PyRuntimeError::new_err(error.to_string()))?
+                .map_err(pathlock_err_to_py)?;
+            Ok(())
         })
-        .map_err(pathlock_err_to_py)?;
-        Ok(())
-    }
-
-    /// Release selected lock paths from an owned lease.
-    #[pyo3(signature = (ctx, owned_lease_ref, lock_paths))]
-    fn pathlock_release_selected(
-        &self,
-        py: Python<'_>,
-        ctx: Option<HashMap<String, String>>,
-        owned_lease_ref: Py<PyAny>,
-        lock_paths: Vec<String>,
-    ) -> PyResult<()> {
-        let mgr = self.clone_pathlock_manager();
-        let fs_ctx = build_fs_context(ctx);
-        let (lease_ref, ownership_ref) = extract_owned_lease_ref(py, &owned_lease_ref)?;
-        self.run_scoped(py, fs_ctx, move || {
-            let mgr = mgr.clone();
-            let lr = lease_ref.clone();
-            let ownership = ownership_ref.clone();
-            let paths = lock_paths.clone();
-            async move {
-                match mgr
-                    .get_releasable_lease_by_capability(&lr, &ownership)
-                    .await
-                {
-                    Some(lease) => mgr.release_selected(&lease, &paths).await,
-                    None if mgr.is_retired_lease_capability(&lr, &ownership) => Ok(()),
-                    None => Err(PathLockError::InvalidRequest(format!(
-                        "owned lease capability does not match ref '{lr}'"
-                    ))),
-                }
-            }
-        })
-        .map_err(pathlock_err_to_py)?;
-        Ok(())
     }
 
     /// Export a handoff ref from an owned lease.

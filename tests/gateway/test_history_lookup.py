@@ -156,7 +156,7 @@ async def test_lookup_before_anything_is_saved_answers_without_openviking(
     assert result["content"] == NOTHING_SAVED
     # The answer is the call's receipt: a retry of it returns the same bytes.
     again = await ToolExecutor(viking, store, prepared, credential, "", 1024).execute(lookup())
-    assert again == result and calls == []
+    assert again == {**result, "reason": "reused_receipt"} and calls == []
     # A session the model names is still looked up.
     await run.execute(lookup({**SEARCH, "session": "other"}, "g-2"))
     assert calls[-1]["arguments"]["session"] == "other"

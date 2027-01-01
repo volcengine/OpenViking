@@ -255,6 +255,8 @@ export function createClaudeDriver({ config, logger, host, timeouts, probe }) {
       declineControl(message);
     } else if (type === 'command_lifecycle') {
       lifecycle(message);
+    } else if (type === 'system' && message.subtype === 'compact_boundary' && !message.parent_tool_use_id) {
+      host.contextCompacted();
     } else if (type === 'system' && message.subtype === 'permission_denied') {
       // --permission-prompts none: the CLI denied a prompt itself and told the
       // model nobody can approve it.

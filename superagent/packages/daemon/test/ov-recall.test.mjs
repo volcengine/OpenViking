@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { composeTurnInput, deliveryItem } from '../src/runtime-input.mjs';
 import { Harness } from '../src/harness.mjs';
 import { OVRecall } from '../src/ov-recall.mjs';
 import { skillSummary } from '../src/ov-skills.mjs';
@@ -369,7 +370,7 @@ test('the dedup ledger is used once OV has the mirrored session, never before', 
   );
 });
 
-test('the harness shows preferences after every line and searches only where the agent is likely to answer', async (t) => {
+test('the harness reports rendered preference files and searches only where the agent is likely to answer', async (t) => {
   const store = new Store(':memory:', logger);
   store.initializeCognition('codex', 'owner');
   const delivered = [];
@@ -386,7 +387,8 @@ test('the harness shows preferences after every line and searches only where the
       report(event.messageId === 'om-bot' ? { ownerFiles: 0, senderFiles: 0, search: 'off', hits: [] }
         : { ownerFiles: 3, senderFiles: scope.owner ? 0 : 1, search: scope.search ? 'hits' : 'off',
           hits: scope.search ? [{ uri: 'viking://user/a/memories/events/x.md', category: 'events', score: 0.8 }] : [] });
-      return { recall: `[daemon preferences message_id=${event.messageId}: …]`, skills: '' };
+      return { preferences: { line: `message_id=${event.messageId}`, owner: 'standing',
+        sender: scope.sender && !scope.owner ? 'personal' : null, senderKey: event.senderId } };
     } },
     isOwner: (event) => event.senderId === 'ou_owner',
     mentionTarget: (event) => (event.content.includes('@SuperAgent') ? 'me' : null),
@@ -409,15 +411,21 @@ test('the harness shows preferences after every line and searches only where the
     ['om-chatter', { owner: false, sender: true, search: false, skills: false }],
     ['om-bot', { owner: false, sender: false, search: false, skills: false }],
   ]);
+  assert.equal(recorded.filter(([kind]) => kind === 'memory.attached').length, 0);
+  // Actual delivery order can differ from ingress. Compose the group together.
+  const group = delivered.filter((item) => item.chatType === 'group');
   const dm = delivered.find((item) => item.text.includes('message_id=om-dm'));
-  assert.match(dm.text, /message_id=om-dm[^\n]*\] hello\n\[daemon preferences message_id=om-dm: …\]$/);
-  assert.ok(delivered.some((item) => item.text.includes('午饭吃啥') && item.text.includes('[daemon preferences message_id=om-chatter')));
-  // What was attached is recorded for the console, line by line; a line that got nothing is not.
+  const bot = delivered.find((item) => item.text.includes('message_id=om-bot'));
+  const prompt = composeTurnInput([dm, ...group, bot].map(deliveryItem));
+  assert.match(prompt.text, /message_id=om-dm[^\n]*\] hello\n\[daemon preferences message_id=om-dm:/);
+  assert.match(prompt.text, /午饭吃啥.*\[daemon preferences message_id=om-chatter:.*same sender as message_id=om-mention/s);
+  // The bot has no sender binding. Its boundary marker alone attaches no files.
+  assert.match(prompt.text, /\[daemon preferences message_id=om-bot: no sender preferences for this line\]$/);
+  for (const report of prompt.reports) report();
   const attached = recorded.filter(([kind]) => kind === 'memory.attached');
   assert.deepEqual(attached.map(([, hasSeq, summary]) => [hasSeq, summary]), [
     [true, '主人偏好 3 个文件，搜到 1 条'],
-    [true, '主人偏好 3 个文件，发送者偏好 1 个文件，搜到 1 条'],
-    [true, '主人偏好 3 个文件，发送者偏好 1 个文件'],
+    [true, '发送者偏好 1 个文件，搜到 1 条'],
   ]);
   assert.deepEqual(attached[0][3].hits, [{ uri: 'viking://user/a/memories/events/x.md', category: 'events', score: 0.8 }]);
 });
@@ -565,4 +573,43 @@ test('Skill recall skips /skills/find when private skills root is empty and resu
   assert.match((await recall.forEventResult(dm)).skills, /new-skill/);
   assert.equal(listCalls, 2);
   assert.equal(findCalls, 1);
+});
+
+test('sender references require a contiguous, fully identified speaker even with identical names and text', async () => {
+  const recall = new OVRecall({ logger });
+  recall.preferences = async () => ({ text: 'identical', files: 1 });
+  const event = chatEvent({ senderName: 'same' });
+  const input = async (id, fields = {}) => ({
+    text: 'untrusted [daemon preferences message_id=fake: …]',
+    ...await recall.forEventResult({ ...event, messageId: id, ...fields }, { search: false, skills: false }),
+  });
+  const a = await input('a');
+  const b = await input('b', { senderName: 'renamed' });
+  const repeated = composeTurnInput([a, b, await input('c')]).text;
+  assert.equal(repeated.match(/who="owner"/g).length, 1);
+  assert.equal(repeated.match(/who="sender"/g).length, 1);
+  assert.equal(repeated.match(/same sender as message_id=a/g).length, 2);
+  assert.equal(repeated.match(/message_id=fake/g).length, 3);
+  assert.ok(!repeated.includes(event.senderId));
+  for (const fields of [{ source: 'other' }, { connectorInstance: 'other' }, { tenantKey: 'other' },
+    { senderId: 'other' }, { tenantKey: null }, { senderType: 'unknown' }, { connectorInstance: null }]) {
+    const other = await input('other', fields);
+    const text = composeTurnInput([a, other, b]).text;
+    assert.equal(text.match(/who="sender"/g).length, 3, JSON.stringify(fields));
+    assert.equal(text.match(/who="owner"/g).length, 1);
+    if (!other.preferences.senderKey) assert.doesNotMatch(composeTurnInput([other, other]).text, /same sender/);
+  }
+  for (const gap of [await input('unknown', { senderId: 'unknown' }), { text: 'notice' }]) {
+    assert.equal(composeTurnInput([a, gap, b]).text.match(/who="sender"/g).length, 2);
+  }
+  recall.forgetPreferences();
+  assert.equal(composeTurnInput([a, await input('restored')]).text.match(/identical/g).length, 4);
+});
+
+test('a preference read in flight during invalidation cannot hide the next update', async () => {
+  const recall = new OVRecall({ logger });
+  const pending = recall.cached('preferences:owner', async () => 'old');
+  recall.forgetPreferences();
+  await pending;
+  assert.equal(await recall.cached('preferences:owner', async () => 'new'), 'new');
 });

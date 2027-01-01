@@ -158,6 +158,7 @@ export class SessionRuntime {
       onTurnAbandoned: options.onTurnAbandoned,
       onAvailable: options.onAvailable,
       onAgentSession: options.onAgentSession,
+      onContextCompacted: options.onContextCompacted,
       onAgentUsage: options.onAgentUsage,
     };
     this.processOptions = {
@@ -189,6 +190,7 @@ export class SessionRuntime {
     // The policy names the runtime where its shell or its turns have rules of their own.
     this.systemPrompt = assembleConversationPolicy(config, { runtime: this.runtime, logger });
     this.ledger = new SessionLedger({
+      reliableCompactionEvents: this.capabilities.reliableCompactionEvents,
       runtime: this.runtime,
       store,
       logger,
@@ -596,8 +598,18 @@ export class SessionRuntime {
   // into it.
   _acknowledged(turn) {
     turn.acknowledged = true;
+    this._reportAttached(turn.prompt);
     this.ledger.acknowledged();
     if (this.queue.length > 0 && this._canSteer()) this._steer(this.queue.splice(0));
+  }
+
+  // Count only rendered files on inputs the CLI took, once even if a
+  // driver acknowledges repeatedly. A later model failure cannot undo that.
+  _reportAttached(prompt) {
+    for (const report of prompt.reports.splice(0)) {
+      try { report(); }
+      catch (error) { this.logger.warn('memory_report_failed', { error: safe(error) }); }
+    }
   }
 
   _canSteer() {
@@ -612,8 +624,9 @@ export class SessionRuntime {
   // with the turn. taken() and dropped() say what the CLI did with it.
   _steer(items) {
     const turn = this.turn;
-    const seenSkills = new Set(promptsOf(turn).flatMap((prompt) => prompt.skillKeys ?? []));
-    const prompt = this._compose(items, throughSeqOf(promptsOf(turn)), { seenSkills });
+    const prompts = promptsOf(turn);
+    const seenSkills = new Set(prompts.flatMap((prompt) => prompt.skillKeys ?? []));
+    const prompt = this._compose(items, throughSeqOf(prompts), { seenSkills, steer: true });
     if (!prompt) return;
     const steer = { prompt, taken: false };
     turn.steers.push(steer);
@@ -657,7 +670,15 @@ export class SessionRuntime {
       for (const prompt of prompts) this.ledger.putBack(prompt);
     } else {
       // Also for a failed turn: its input is in the transcript.
-      this.ledger.accept(throughSeqOf(prompts));
+      const accepted = this.ledger.accept(throughSeqOf(prompts));
+      // Even a taken steer may be dropped until the turn ends.
+      if (!failure && !refused) this._reportAttached(turn.prompt);
+      for (const prompt of prompts.slice(1)) this._reportAttached(prompt);
+      if (!failure && !refused && accepted) {
+        this.ledger.rememberPreferences(prompts.at(-1));
+      } else {
+        this.ledger.resetPreferences();
+      }
     }
     // A steer never seen taken lost the race with the end of the turn.
     this._requeue(turn.steers.filter((steer) => !steer.taken));
@@ -701,6 +722,7 @@ export class SessionRuntime {
   }
 
   _abandonTurn() {
+    this.ledger.resetPreferences();
     const abandoned = outcomeOf(itemsOf(promptsOf(this.turn)));
     this.turn = null;
     this.phase = 'settling';
@@ -886,9 +908,14 @@ export class SessionRuntime {
       // (text): a whole message of the model's, from a CLI that does not
       // stream it; a note row of its own.
       note: inTurn((text) => this.telemetry.note(text)),
+      // Background compaction can finish after the turn is idle.
+      contextCompacted: () => {
+        this.ledger.resetPreferences();
+        if (this.callbacks.onContextCompacted) this._notify('onContextCompacted');
+        this.telemetry.contextCompacted();
+      },
       // (text): one finished block of the model's reasoning; '' when the CLI
       // only says that there was one.
-      contextCompacted: inTurn(() => this.telemetry.contextCompacted()),
       thinking: inTurn((text) => this.telemetry.thinking(text)),
       // ({ id, name, title, label, server, input }): once, when the call has
       // its input.

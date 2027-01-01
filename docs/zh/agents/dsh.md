@@ -62,7 +62,7 @@ bundle 也能在 macOS 和 Windows 上的桌面应用中运行。Desktop 把插�
 2. 运行安装器并选择 **DeepSeek Harness Desktop**（`dsh-desktop`）。在安装命令后加上 `--harness dsh-desktop`，就只安装 Desktop。
 3. 重新打开 Desktop，开始新对话。
 
-安装器需要 Node.js，Desktop 不自带。在 macOS 上，没有 Node.js 18 或更新版本，或找不到 Desktop 的 `dsh` 命令时，安装器会改为打印手动步骤。
+安装器需要 Node.js，Desktop 不自带，[安装器可以代为安装](overview.md#missing-dependencies)。在 macOS 上，仍然没有 Node.js，或找不到 Desktop 的 `dsh` 命令时，安装器会改为打印手动步骤。
 
 ### 手动安装 {#desktop-plugins-page}
 
@@ -96,6 +96,24 @@ bundle 也能在 macOS 和 Windows 上的桌面应用中运行。Desktop 把插�
 ```
 
 召回、捕获、提交、离线重试等与其他集成共用：见 [集成能力参考](plugin-development.md)。
+
+## 升级与卸载
+
+重新运行安装命令即可升级。卸载：
+
+::: code-group
+
+```bash [macOS / Linux]
+curl -fsSL https://openviking.ai/install | bash -s -- --uninstall --yes --harness dsh
+```
+
+```powershell [Windows PowerShell (Beta)]
+& ([scriptblock]::Create((irm https://openviking.ai/install.ps1))) --uninstall --yes --harness dsh
+```
+
+:::
+
+插件装在 `web` 以外的 profile 时，加上 `--dsh-profile <name>`。卸载 Desktop 中的插件时，先退出 Desktop，再把 `dsh` 换成 `dsh-desktop`。卸载只从 profile 中移除 `@openviking/dsh-memory-plugin`；profile 的其他内容和 `~/.openviking/ovcli.conf` 保持不变。
 
 ## 延伸阅读
 

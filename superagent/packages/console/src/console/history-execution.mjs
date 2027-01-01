@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import { parseJson } from './instance.mjs';
-import { fields, toolName } from './quality-facts.mjs';
+import { fields } from './quality-facts.mjs';
+import { parseToolInput, toolName, toolOperation } from '../../console/tool-operation.js';
 import { routerCalls } from './history-actions.mjs';
 import { reportInputs, reportReceipts } from './history-reports.mjs';
 import { maskText, retainedInput, visibleReply } from './history-text.mjs';
@@ -184,6 +185,7 @@ export function executionFacts(reader,source,selected,{start,end}) {
       " FROM activities WHERE occurred_at_ms>=? AND occurred_at_ms<? AND +kind IN ('agent.turn_started','agent.turn_completed',"+
       "'agent.tool_called','agent.tool_completed','agent.tool','delivery.blocked','agent.decision_missing','task.handed_back',"+
       "'task.turn_started','task.turn_completed','task.tool_called','task.tool_completed','task.runtime_switched','task.asked_refused') ORDER BY occurred_at_ms,id";
+    const workerCalls = new Map();
     let turn;
     for (const a of reader.statement(sql).iterate(start,end)) {
       if (a.kind==='agent.turn_completed') { turn=undefined; continue; }
@@ -218,8 +220,19 @@ export function executionFacts(reader,source,selected,{start,end}) {
             const input=events.get('I'+i.id);
             if (input && a.at<=i.at) input.title=title;
           }
+          const tool = d.toolName && label(toolName(d.toolName));
+          if (tool && (type==='workerTool' || type==='workerResult')) {
+            const key = d.toolId && JSON.stringify([r.task,r.round,a.turn_id,tool,d.toolId]);
+            const prior = type==='workerResult' ? workerCalls.get(key) : undefined;
+            const operation = prior ?? toolOperation(tool, parseToolInput(d.input)?.action);
+            if (key) workerCalls.delete(key);
+            if (operation!==tool) {
+              base.operation=operation;
+              if (key && type==='workerTool') workerCalls.set(key,operation);
+            }
+          }
           add({...base,type,task:r.task,round:r.round,state:a.status ? label(a.status) : undefined,
-            tool:d.toolName && label(toolName(d.toolName)),text:title},owners);
+            tool,text:title},owners);
         }
         continue;
       }

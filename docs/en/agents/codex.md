@@ -85,6 +85,24 @@ The plugin reports which OpenViking sources each answer had: automatic recall an
 
 Reporting failures do not block recall or capture.
 
+## Uninstall
+
+Run:
+
+::: code-group
+
+```bash [macOS / Linux]
+curl -fsSL https://openviking.ai/install | bash -s -- --uninstall --yes --harness codex
+```
+
+```powershell [Windows PowerShell (Beta)]
+& ([scriptblock]::Create((irm https://openviking.ai/install.ps1))) --uninstall --yes --harness codex
+```
+
+:::
+
+Replace `codex` with `trae-cli` for TraeCode CLI 2.0. Uninstall removes the `openviking-memory` plugin and the `openviking` marketplace; restart Codex to finish. `~/.openviking/ovcli.conf` and other configuration are preserved.
+
 ## Troubleshooting
 
 | Symptom | Cause | Fix |

@@ -8,7 +8,9 @@ import os
 import queue
 import threading
 import time
+from itertools import count
 from pathlib import Path
+from uuid import uuid4
 
 from openviking.usage_reporter.file_log_sink import ProcessSafeTimedRotatingFileHandler
 
@@ -110,12 +112,27 @@ class FileEventReporter:
         self._handler.setFormatter(logging.Formatter("%(message)s"))
         self.queue: queue.Queue[str] = queue.Queue(maxsize=capacity)
         self.sent = self.failed = self.dropped = 0
+        self._shard = uuid4().hex
+        self._sequence = count(1)
         self._closed = False
         self._lock = threading.Lock()
         self._thread.start()
 
     def report(self, event: dict) -> bool:
         try:
+            if (
+                event.get("execution_namespace") == "ov"
+                or event.get("event_name") == "context_gateway_observation"
+            ):
+                # Count attempts before serialization and enqueue. Gaps can flag
+                # loss after reordering; a clean prefix is not proof of coverage.
+                event = dict(
+                    event,
+                    producer_shard=self._shard,
+                    producer_seq=next(self._sequence),
+                    producer_dropped=self.dropped,
+                    producer_failed=self.failed,
+                )
             payload = json.dumps(event, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
             with self._lock:
                 if self._closed:

@@ -31,10 +31,14 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::core::context::FsContextView;
 use crate::core::filesystem::{
-    grep_file_content, relative_depth, relative_match_file, sort_directory_entries,
+    grep_file_content, grep_file_content_with_read, relative_depth, relative_match_file,
+    sort_directory_entries,
 };
 use crate::core::glob::PreparedGlob;
-use crate::core::grep::{default_grep_concurrency, GrepLineCollector, GrepThreadReservation};
+use crate::core::grep::{
+    candidate_matcher, default_grep_concurrency, is_candidate_scan, read_or_skip, GrepLineCollector,
+    GrepThreadReservation,
+};
 use crate::core::types::GrepContextLine;
 use crate::core::{
     ConfigParameter, Error, FileInfo, FileSystem, GlobEntry, GlobPage, GrepMatch, GrepOptions,
@@ -449,7 +453,7 @@ impl S3FileSystem {
                         remaining
                     };
                     let matches = if options.content_callbacks.is_empty() {
-                        self.grep_one_file(
+                        let read = self.grep_one_file(
                             base_path,
                             &path,
                             file_size,
@@ -458,7 +462,8 @@ impl S3FileSystem {
                             options.before_context,
                             options.after_context,
                         )
-                        .await?
+                        .await;
+                        read_or_skip(read)?.unwrap_or_default()
                     } else {
                         grep_file_content(self, base_path, &path, re, options, remaining).await?
                     };
@@ -489,6 +494,14 @@ impl S3FileSystem {
 
         Ok(final_result)
     }
+
+    async fn invalidate_created_path(&self, normalized: &str) {
+        self.dir_cache.invalidate_parent(normalized).await;
+        self.stat_cache.invalidate(normalized).await;
+        self.stat_cache
+            .invalidate_negative_ancestors(normalized)
+            .await;
+    }
 }
 
 #[async_trait]
@@ -499,15 +512,15 @@ impl FileSystem for S3FileSystem {
 
         // Check if already exists
         if self.client.head_object(&key).await?.is_some() {
+            self.invalidate_created_path(&normalized).await;
             return Err(Error::already_exists(&normalized));
         }
 
         // Create empty file
-        self.client.put_object(&key, Vec::new()).await?;
+        self.client.put_object(&key, bytes::Bytes::new()).await?;
 
         // Invalidate caches
-        self.dir_cache.invalidate_parent(&normalized).await;
-        self.stat_cache.invalidate(&normalized).await;
+        self.invalidate_created_path(&normalized).await;
 
         Ok(())
     }
@@ -517,6 +530,7 @@ impl FileSystem for S3FileSystem {
 
         // Check if already exists
         if self.client.directory_exists(&normalized).await? {
+            self.invalidate_created_path(&normalized).await;
             return Err(Error::already_exists(&normalized));
         }
 
@@ -524,8 +538,7 @@ impl FileSystem for S3FileSystem {
         self.client.create_directory_marker(&normalized).await?;
 
         // Invalidate caches
-        self.dir_cache.invalidate_parent(&normalized).await;
-        self.stat_cache.invalidate(&normalized).await;
+        self.invalidate_created_path(&normalized).await;
 
         Ok(())
     }
@@ -631,27 +644,80 @@ impl FileSystem for S3FileSystem {
         }
     }
 
-    async fn write(&self, path: &str, data: &[u8], _offset: u64, flags: WriteFlag) -> Result<u64> {
+    async fn write(&self, path: &str, data: &[u8], offset: u64, flags: WriteFlag) -> Result<u64> {
+        self.write_owned(path, bytes::Bytes::copy_from_slice(data), offset, flags)
+            .await
+    }
+
+    async fn write_owned(
+        &self,
+        path: &str,
+        data: bytes::Bytes,
+        _offset: u64,
+        flags: WriteFlag,
+    ) -> Result<u64> {
         let normalized = Self::normalize_path(path);
         let key = self.client.build_key(&normalized);
+        let data_len = data.len();
 
         match flags {
             WriteFlag::CreateNew => {
-                self.client
-                    .put_object_create_new(&key, data.to_vec())
-                    .await?;
+                if let Err(err) = self.client.put_object_create_new(&key, data).await {
+                    if matches!(err, Error::AlreadyExists(_)) {
+                        self.invalidate_created_path(&normalized).await;
+                    }
+                    return Err(err);
+                }
+            }
+            WriteFlag::Append => {
+                // S3 objects are immutable; append is read-modify-write with
+                // ETag-guarded writes so concurrent writers cannot lose bytes.
+                // Normal callers are serialized by PathLock; short bounded
+                // backoff only handles writers that bypass that lock.
+                const MAX_APPEND_ATTEMPTS: usize = 8;
+                const MAX_APPEND_BACKOFF_MS: u64 = 50;
+                let append_result: Result<()> = async {
+                    for attempt in 0..MAX_APPEND_ATTEMPTS {
+                        let Some((mut current, etag)) =
+                            self.client.get_object_with_etag(&key).await?
+                        else {
+                            return Err(Error::NotFound(normalized.clone()));
+                        };
+                        // Extend the fetched buffer in place so only one combined
+                        // object remains alive while the conditional PUT uploads.
+                        current.extend_from_slice(&data);
+                        if self
+                            .client
+                            .put_object_if_match(&key, bytes::Bytes::from(current), &etag)
+                            .await?
+                        {
+                            return Ok(());
+                        }
+                        if attempt + 1 < MAX_APPEND_ATTEMPTS {
+                            let delay_ms = (5u64 << attempt.min(4)).min(MAX_APPEND_BACKOFF_MS);
+                            tokio::time::sleep(std::time::Duration::from_millis(delay_ms)).await;
+                        }
+                    }
+                    Err(Error::would_block(format!(
+                        "S3 append contention for {key}"
+                    )))
+                }
+                .await;
+                if let Err(error) = append_result {
+                    self.invalidate_created_path(&normalized).await;
+                    return Err(error);
+                }
             }
             _ => {
                 // S3 always replaces the full object for non-exclusive writes.
-                self.client.put_object(&key, data.to_vec()).await?;
+                self.client.put_object(&key, data).await?;
             }
         }
 
         // Invalidate caches
-        self.dir_cache.invalidate_parent(&normalized).await;
-        self.stat_cache.invalidate(&normalized).await;
+        self.invalidate_created_path(&normalized).await;
 
-        Ok(data.len() as u64)
+        Ok(data_len as u64)
     }
 
     async fn compare_and_write(
@@ -670,11 +736,10 @@ impl FileSystem for S3FileSystem {
         }
         let changed = self
             .client
-            .put_object_if_match(&key, new_data.to_vec(), &etag)
+            .put_object_if_match(&key, bytes::Bytes::copy_from_slice(new_data), &etag)
             .await?;
         if changed {
-            self.dir_cache.invalidate_parent(&normalized).await;
-            self.stat_cache.invalidate(&normalized).await;
+            self.invalidate_created_path(&normalized).await;
         }
         Ok(changed)
     }
@@ -858,9 +923,8 @@ impl FileSystem for S3FileSystem {
                 self.client.delete_object(&old_key).await?;
 
                 self.dir_cache.invalidate_parent(&old_normalized).await;
-                self.dir_cache.invalidate_parent(&new_normalized).await;
                 self.stat_cache.invalidate(&old_normalized).await;
-                self.stat_cache.invalidate(&new_normalized).await;
+                self.invalidate_created_path(&new_normalized).await;
 
                 return Ok(());
             }
@@ -901,6 +965,9 @@ impl FileSystem for S3FileSystem {
             self.dir_cache.invalidate_parent(&new_normalized).await;
             self.stat_cache.invalidate_prefix(&old_normalized).await;
             self.stat_cache.invalidate_prefix(&new_normalized).await;
+            self.stat_cache
+                .invalidate_negative_ancestors(&new_normalized)
+                .await;
 
             return Ok(());
         }
@@ -933,9 +1000,8 @@ impl FileSystem for S3FileSystem {
         self.client.delete_object(&src_key).await?;
 
         self.dir_cache.invalidate_parent(&src_normalized).await;
-        self.dir_cache.invalidate_parent(&dst_normalized).await;
         self.stat_cache.invalidate(&src_normalized).await;
-        self.stat_cache.invalidate(&dst_normalized).await;
+        self.invalidate_created_path(&dst_normalized).await;
 
         Ok(())
     }
@@ -960,7 +1026,7 @@ impl FileSystem for S3FileSystem {
         data.resize(size as usize, 0);
 
         // Write back
-        self.client.put_object(&key, data).await?;
+        self.client.put_object(&key, bytes::Bytes::from(data)).await?;
 
         self.stat_cache.invalidate(&normalized).await;
 
@@ -989,14 +1055,42 @@ impl FileSystem for S3FileSystem {
             return Ok(GrepResult::new());
         }
 
-        let info = self.stat(&normalized).await?;
+        let get_matcher = || match candidate_matcher(pattern, options.case_insensitive) {
+            Some(matcher) => Ok(matcher),
+            None => {
+                let matcher = if options.case_insensitive {
+                    RegexMatcher::new_line_matcher(&format!("(?i){}", pattern))
+                } else {
+                    RegexMatcher::new_line_matcher(pattern)
+                };
+                matcher.map_err(|e| Error::invalid_operation(format!("Invalid regex: {}", e)))
+            }
+        };
 
-        let re = if options.case_insensitive {
-            RegexMatcher::new_line_matcher(&format!("(?i){}", pattern))
-        } else {
-            RegexMatcher::new_line_matcher(pattern)
+        if is_candidate_scan() {
+            let key = self.client.build_key(&normalized);
+            if normalized == "/" || key.ends_with('/') || is_excluded(&normalized) {
+                return Ok(GrepResult::new());
+            }
+            // Candidates are exact keys. Read the current object in one request without
+            // consulting cached sizes or probing for a directory when the key is missing.
+            let matches = grep_file_content_with_read(
+                &normalized,
+                &normalized,
+                &get_matcher()?,
+                normalized_options,
+                limit,
+                self.client.get_object(&key),
+            )
+            .await?;
+            return Ok(GrepResult {
+                count: matches.len(),
+                matches,
+            });
         }
-        .map_err(|e| Error::invalid_operation(format!("Invalid regex: {}", e)))?;
+
+        let info = self.stat(&normalized).await?;
+        let re = get_matcher()?;
 
         if is_excluded(&normalized) {
             return Ok(GrepResult::new());
@@ -1525,7 +1619,7 @@ mod tests {
         let requests = Arc::new(AtomicUsize::new(0));
         let recorded = requests.clone();
         tokio::spawn(async move {
-            let objects = [
+            let mut objects: Vec<(String, String)> = [
                 ("prefix/", "root marker"),
                 ("prefix/file", "abcdef"),
                 ("prefix/empty", ""),
@@ -1537,7 +1631,10 @@ mod tests {
                 ("paged/first.txt", "first\n"),
                 ("paged/second.txt", "second\n"),
                 ("scoped/allowed/visible.txt", "hit\n"),
-            ];
+            ]
+            .into_iter()
+            .map(|(k, v)| (k.into(), v.into()))
+            .collect();
             loop {
                 let (mut stream, _) = listener.accept().await.unwrap();
                 let mut bytes = Vec::new();
@@ -1556,7 +1653,10 @@ mod tests {
                 recorded.fetch_add(1, Ordering::SeqCst);
                 let url = url::Url::parse(&format!("http://localhost{target}")).unwrap();
                 let key = url.path().strip_prefix("/test-bucket/").unwrap_or("");
-                let (mut status, mut body) = if let Some((_, prefix)) =
+                let (mut status, mut body) = if method == "PUT" {
+                    objects.push((key.to_string(), String::new()));
+                    ("200 OK", String::new())
+                } else if let Some((_, prefix)) =
                     url.query_pairs().find(|(name, _)| name == "prefix")
                 {
                     let delimiter = url.query_pairs().find(|(name, _)| name == "delimiter");
@@ -1583,13 +1683,23 @@ mod tests {
                     }
                 } else if key.starts_with("wide/") && key.ends_with("/file.txt") {
                     ("200 OK", "miss\n".to_string())
+                } else if key == "prefix/large" {
+                    // Model an empty object observed by stat, then replaced by another writer.
+                    let body = if method == "HEAD" {
+                        String::new()
+                    } else {
+                        format!("{}hit\n", "miss\n".repeat(40_000))
+                    };
+                    ("200 OK", body)
+                } else if key == "prefix/denied" && method == "HEAD" {
+                    ("200 OK", "metadata available".into())
                 } else if key == "prefix/denied" {
                     (
                         "403 Forbidden",
                         "<Error><Code>AccessDenied</Code></Error>".into(),
                     )
-                } else if let Some((_, content)) = objects.iter().find(|(name, _)| *name == key) {
-                    ("200 OK", content.to_string())
+                } else if let Some((_, content)) = objects.iter().find(|(name, _)| name == key) {
+                    ("200 OK", content.clone())
                 } else {
                     (
                         "404 Not Found",
@@ -1649,6 +1759,41 @@ mod tests {
             assert_eq!(result.matches[0].file, file);
             assert_eq!(requests.load(Ordering::SeqCst), expected_requests, "{pattern}");
         }
+    }
+
+    #[tokio::test]
+    async fn test_s3_grep_files_skips_failed_reads_and_callbacks() {
+        let (fs, requests) = read_fixture("prefix").await;
+        let fs = Arc::new(fs);
+        assert!(fs.grep("/denied", "abc", GrepOptions::default()).await.is_err());
+        assert_eq!(fs.stat("/large").await.unwrap().size, 0);
+        requests.store(0, Ordering::SeqCst);
+        let paths = ["/denied", "/implicit", "/missing", "/file", "/large"].map(str::to_owned);
+        let out = fs.clone().grep_files(&paths, "abc|hit", GrepOptions::default()).await.unwrap();
+        assert_eq!(out.files_scanned, paths.len());
+        assert_eq!(out.result.matches.len(), 2);
+        assert_eq!(out.result.matches[0].file, "/file");
+        assert_eq!(out.result.matches[1].file, "/large");
+        assert_eq!(out.result.matches[1].line, 40_001);
+        assert_eq!(requests.load(Ordering::SeqCst), paths.len(), "one GET per key");
+
+        let fail: crate::core::types::GrepContentCallback = Arc::new(|path, content| {
+            if path == "/file" {
+                return Err(Error::PermissionDenied("callback failed".into()));
+            }
+            Ok(content)
+        });
+        let options = GrepOptions {
+            content_callbacks: &[fail],
+            ..GrepOptions::default()
+        };
+        assert!(matches!(fs.grep("/file", "abc", options).await,
+            Err(Error::PermissionDenied(message)) if message == "callback failed"));
+        let paths = ["/denied", "/file", "/both"].map(str::to_owned);
+        let out = fs.grep_files(&paths, "abc|file", options).await.unwrap();
+        assert_eq!(out.files_scanned, 3);
+        assert_eq!(out.result.matches.len(), 1);
+        assert_eq!(out.result.matches[0].file, "/both");
     }
 
     /// Verify the HTTP default depth needs one flat LIST for 100 shallow directories.
@@ -1956,6 +2101,20 @@ mod tests {
         assert!(stat_cache.get("/parent/child/file.txt").await.is_none());
         assert!(dir_cache.get("/unrelated").await.is_some());
         assert!(stat_cache.get("/unrelated/file.txt").await.is_some());
+
+        // Same-pod write and cross-pod mkdir AlreadyExists must evict stale negative stat cache.
+        let (fs, _) = read_fixture("prefix").await;
+        assert!(matches!(fs.stat("/history/a1").await, Err(Error::NotFound(_))));
+        fs.write("/history/a1/msg", b"", 0, WriteFlag::Create).await.unwrap();
+        assert!(fs.stat("/history/a1").await.unwrap().is_dir);
+
+        assert!(matches!(fs.stat("/history/a2").await, Err(Error::NotFound(_))));
+        fs.client
+            .put_object(&fs.client.build_key("/history/a2/msg"), bytes::Bytes::new())
+            .await
+            .unwrap();
+        assert!(matches!(fs.mkdir("/history/a2", 0o755).await, Err(Error::AlreadyExists(_))));
+        assert!(fs.stat("/history/a2").await.unwrap().is_dir);
     }
 
     #[test]
@@ -2322,6 +2481,250 @@ mod tests {
         );
         assert_eq!(matches[0].content, "world");
         assert_eq!(matches[0].line, 2);
+    }
+
+    async fn read_test_http_request(
+        stream: &mut tokio::net::TcpStream,
+    ) -> Option<(
+        String,
+        String,
+        std::collections::HashMap<String, String>,
+        Vec<u8>,
+    )> {
+        use tokio::io::AsyncReadExt;
+
+        let mut buf = Vec::new();
+        let mut chunk = [0u8; 4096];
+        let header_end = loop {
+            let n = stream.read(&mut chunk).await.ok()?;
+            if n == 0 {
+                return None;
+            }
+            buf.extend_from_slice(&chunk[..n]);
+            if let Some(pos) = buf.windows(4).position(|window| window == b"\r\n\r\n") {
+                break pos;
+            }
+        };
+        let head = String::from_utf8_lossy(&buf[..header_end]).to_string();
+        let mut lines = head.split("\r\n");
+        let request_line = lines.next()?;
+        let mut parts = request_line.split_whitespace();
+        let method = parts.next()?.to_string();
+        let target = parts.next()?.to_string();
+        let mut headers = std::collections::HashMap::new();
+        for line in lines {
+            if let Some((name, value)) = line.split_once(':') {
+                headers.insert(name.trim().to_ascii_lowercase(), value.trim().to_string());
+            }
+        }
+        let content_length = headers
+            .get("content-length")
+            .and_then(|value| value.parse::<usize>().ok())
+            .unwrap_or(0);
+        let body_start = header_end + 4;
+        while buf.len() < body_start + content_length {
+            let n = stream.read(&mut chunk).await.ok()?;
+            if n == 0 {
+                break;
+            }
+            buf.extend_from_slice(&chunk[..n]);
+        }
+        let body_end = (body_start + content_length).min(buf.len());
+        Some((method, target, headers, buf[body_start..body_end].to_vec()))
+    }
+
+    async fn append_fixture(prefix: &str, conflict_once: bool) -> S3FileSystem {
+        use crate::core::ConfigValue;
+        use tokio::io::AsyncWriteExt;
+        use tokio::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let endpoint = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            let mut objects: std::collections::HashMap<String, (Vec<u8>, String)> =
+                std::collections::HashMap::new();
+            let mut etag_counter = 0usize;
+            let mut conditional_puts = 0usize;
+            loop {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let Some((method, target, headers, body)) =
+                    read_test_http_request(&mut stream).await
+                else {
+                    continue;
+                };
+                let url = url::Url::parse(&format!("http://localhost{target}")).unwrap();
+                let key = url
+                    .path()
+                    .strip_prefix("/test-bucket/")
+                    .unwrap_or("")
+                    .to_string();
+                let (status, mut response_headers, response_body): (
+                    String,
+                    Vec<(String, String)>,
+                    Vec<u8>,
+                ) = if method == "GET" {
+                    match objects.get(&key) {
+                        Some((stored, etag)) => (
+                            "200 OK".to_string(),
+                            vec![
+                                ("Content-Length".to_string(), stored.len().to_string()),
+                                ("ETag".to_string(), etag.clone()),
+                            ],
+                            stored.clone(),
+                        ),
+                        None => (
+                            "404 Not Found".to_string(),
+                            vec![(
+                                "Content-Length".to_string(),
+                                "<Error><Code>NoSuchKey</Code></Error>".len().to_string(),
+                            )],
+                            b"<Error><Code>NoSuchKey</Code></Error>".to_vec(),
+                        ),
+                    }
+                } else if method == "HEAD" {
+                    match objects.get(&key) {
+                        Some((stored, etag)) => (
+                            "200 OK".to_string(),
+                            vec![
+                                ("Content-Length".to_string(), stored.len().to_string()),
+                                ("ETag".to_string(), etag.clone()),
+                            ],
+                            Vec::new(),
+                        ),
+                        None => (
+                            "404 Not Found".to_string(),
+                            vec![("Content-Length".to_string(), "0".to_string())],
+                            Vec::new(),
+                        ),
+                    }
+                } else if method == "PUT" {
+                    let if_match = headers.get("if-match").cloned();
+                    let simulate_conflict =
+                        if_match.is_some() && conflict_once && conditional_puts == 0;
+                    conditional_puts += usize::from(if_match.is_some());
+                    let current_etag = objects.get(&key).map(|(_, etag)| etag.clone());
+                    if simulate_conflict {
+                        etag_counter += 1;
+                        objects.insert(
+                            key.clone(),
+                            (b"hello!".to_vec(), format!("\"etag-{etag_counter}\"")),
+                        );
+                        (
+                            "412 Precondition Failed".to_string(),
+                            vec![(
+                                "Content-Length".to_string(),
+                                "<Error><Code>PreconditionFailed</Code></Error>"
+                                    .len()
+                                    .to_string(),
+                            )],
+                            b"<Error><Code>PreconditionFailed</Code></Error>".to_vec(),
+                        )
+                    } else if if_match
+                        .as_ref()
+                        .is_some_and(|value| current_etag.as_deref() != Some(value.as_str()))
+                    {
+                        (
+                            "412 Precondition Failed".to_string(),
+                            vec![(
+                                "Content-Length".to_string(),
+                                "<Error><Code>PreconditionFailed</Code></Error>"
+                                    .len()
+                                    .to_string(),
+                            )],
+                            b"<Error><Code>PreconditionFailed</Code></Error>".to_vec(),
+                        )
+                    } else {
+                        etag_counter += 1;
+                        let etag = format!("\"etag-{etag_counter}\"");
+                        objects.insert(key.clone(), (body, etag.clone()));
+                        (
+                            "200 OK".to_string(),
+                            vec![("ETag".to_string(), etag)],
+                            Vec::new(),
+                        )
+                    }
+                } else {
+                    (
+                        "200 OK".to_string(),
+                        vec![("Content-Length".to_string(), "0".to_string())],
+                        Vec::new(),
+                    )
+                };
+                if !response_headers
+                    .iter()
+                    .any(|(name, _)| name == "Content-Length")
+                {
+                    response_headers.push((
+                        "Content-Length".to_string(),
+                        response_body.len().to_string(),
+                    ));
+                }
+                let mut response = format!("HTTP/1.1 {status}\r\nConnection: close\r\n");
+                for (name, value) in response_headers {
+                    response.push_str(&format!("{name}: {value}\r\n"));
+                }
+                response.push_str("\r\n");
+                stream.write_all(response.as_bytes()).await.unwrap();
+                if !response_body.is_empty() {
+                    stream.write_all(&response_body).await.unwrap();
+                }
+            }
+        });
+        let config = PluginConfig {
+            params: [
+                ("bucket", "test-bucket"),
+                ("endpoint", endpoint.as_str()),
+                ("prefix", prefix),
+                ("access_key_id", "test"),
+                ("secret_access_key", "test"),
+            ]
+            .into_iter()
+            .map(|(key, value)| (key.into(), ConfigValue::String(value.into())))
+            .collect(),
+            ..PluginConfig::default()
+        };
+        S3FileSystem::new(&config).await.unwrap()
+    }
+
+    #[tokio::test]
+    async fn test_s3_append_read_modify_write_and_missing_object() {
+        let fs = append_fixture("append", false).await;
+
+        assert_eq!(
+            fs.write("/file", b"hello", 0, WriteFlag::Create)
+                .await
+                .unwrap(),
+            5
+        );
+        assert_eq!(fs.stat("/file").await.unwrap().size, 5);
+        assert_eq!(
+            fs.write("/file", b" world", 0, WriteFlag::Append)
+                .await
+                .unwrap(),
+            6
+        );
+        assert_eq!(fs.stat("/file").await.unwrap().size, 11);
+        assert_eq!(fs.read("/file", 0, 0).await.unwrap(), b"hello world");
+        assert!(matches!(
+            fs.write("/missing", b"data", 0, WriteFlag::Append).await,
+            Err(Error::NotFound(path)) if path == "/missing"
+        ));
+    }
+
+    #[tokio::test]
+    async fn test_s3_append_retries_after_etag_conflict() {
+        let fs = append_fixture("append_conflict", true).await;
+
+        fs.write("/file", b"hello", 0, WriteFlag::Create)
+            .await
+            .unwrap();
+        assert_eq!(
+            fs.write("/file", b" world", 0, WriteFlag::Append)
+                .await
+                .unwrap(),
+            6
+        );
+        assert_eq!(fs.read("/file", 0, 0).await.unwrap(), b"hello! world");
     }
 
     #[tokio::test]

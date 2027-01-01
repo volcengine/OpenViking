@@ -12,6 +12,8 @@ import { LARK_VIDEO_PREP_MS, LARK_VIDEO_STEP_TIMEOUT_MS, unsendableVideoError } 
 import { LARK_AUDIO_PREP_MS, LARK_AUDIO_CONVERT_TIMEOUT_MS, isLarkAudio, needsOpusConversion, probeVoiceDurationMs } from '../src/lark-audio.mjs';
 import { ConnectorProcess } from '../src/connectors/process.mjs';
 import { normalizeLarkEvent } from '../src/connectors/lark-events.mjs';
+import { normalizeEvent } from '../src/event.mjs';
+import { formatInboundLine } from '../src/runtime-input.mjs';
 import { LarkSenderNames } from '../src/lark-sender-names.mjs';
 
 const quietLogger = { debug() {}, info() {}, warn() {}, error() {} };
@@ -93,6 +95,76 @@ describe('Lark sender names', () => {
       ? [envelope.message.id, envelope.actor.name ?? null] : [`recall:${envelope.subject.id}`, null]));
     return { names, reads, seen };
   }
+
+  it('carries only confirmed group visibility through normalization, sharing chat lookups with name resolution', async () => {
+    for (const external of [true, false, undefined, 'false']) {
+      const client = new LarkClient({}, {}, quietLogger);
+      let calls = 0;
+      client.im = async () => {
+        calls++;
+        return { name: 'Project', external };
+      };
+      const lines = [];
+      const { names } = setup({
+        readChat: (id) => client.chatInfo(id), read: async () => new Map(),
+        write: (event) => lines.push(formatInboundLine(normalizeEvent(event))),
+      });
+      names.emit(line('om_a1', 'oc_a', 'ou_1'));
+      names.emit(line('om_a2', 'oc_a', 'ou_1'));
+      assert.equal(await client.getChatName('oc_a'), 'Project');
+      await tick();
+      assert.equal(calls, 1);
+      assert.equal(lines.length, 2);
+      for (const text of lines) {
+        if (typeof external === 'boolean') assert.ok(text.includes(` external=${external} `));
+        else assert.doesNotMatch(text, / external=/);
+      }
+    }
+  });
+
+  it('caches confirmed group lookups for five minutes but retries failures after 30 seconds', async (t) => {
+    let now = 0;
+    t.mock.method(Date, 'now', () => now);
+    const client = new LarkClient({}, {}, quietLogger);
+    let calls = 0;
+    client.im = async () => {
+      if (++calls === 2) throw new Error('unavailable');
+      return { external: calls > 1 };
+    };
+    assert.equal((await client.chatInfo('oc_a')).external, false);
+    now = 299_999;
+    assert.equal((await client.chatInfo('oc_a')).external, false);
+    now++;
+    await assert.rejects(client.chatInfo('oc_a'), /unavailable/);
+    now += 30_000;
+    assert.equal((await client.chatInfo('oc_a')).external, true);
+    assert.equal(calls, 3);
+  });
+
+  it('keeps group messages ordered on chat lookup failures and skips direct chats', async () => {
+    const written = [];
+    const lookups = [];
+    const { names } = setup({
+      readChat: async (id) => {
+        lookups.push(id);
+        if (id === 'oc_a') throw new Error('denied');
+        return new Promise(() => {});
+      },
+      waitMs: 5, read: async () => new Map(), write: (event) => written.push(event),
+    });
+    names.emit(line('om_a1', 'oc_a', 'ou_1'));
+    names.emit(line('om_a2', 'oc_a', 'ou_1'));
+    names.emit(line('om_b1', 'oc_b', 'ou_1'));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.deepEqual(written.map((event) => event.message.id), ['om_a1', 'om_a2', 'om_b1']);
+    const direct = line('om_dm', 'oc_dm', 'ou_1');
+    direct.conversation.type = 'p2p';
+    names.emit(direct);
+    await names.drain();
+    assert.equal(written.at(-1).message.id, 'om_dm');
+    assert.ok(!lookups.includes('oc_dm'));
+    assert.ok(written.every((event) => event.conversation.external === undefined));
+  });
 
   it('names a sender before the line goes out, reading each person once and holding only their own chat', async () => {
     const { names, reads, seen } = setup();
@@ -712,10 +784,11 @@ describe('Lark IM operations', () => {
     const pages = [
       { chats: [{ chat_id: 'oc_first1234567', name: 'Alpha\nteam', chat_status: 'normal' }], has_more: true, page_token: 'p2' },
       { chats: [{ chat_id: 'oc_second123456', name: 'Beta', chat_status: 'normal' }], has_more: false },
+      { external: false },
     ];
     const { lark, calls } = client(() => pages.shift());
     const result = await lark.listChats({ query: 'alpha' });
-    assert.deepEqual(result, { chats: [{ chat_id: 'oc_first1234567', name: 'Alpha team', chat_status: 'normal', chat_type: 'group' }], has_more: false });
+    assert.deepEqual(result, { chats: [{ chat_id: 'oc_first1234567', name: 'Alpha team', chat_status: 'normal', chat_type: 'group', external: false }], has_more: false });
     assert.ok(calls[1].args.includes('p2'));
     const at = (args, flag) => args[args.indexOf(flag) + 1];
     assert.deepEqual([at(calls[0].args, '--as'), at(calls[0].args, '--types')], ['bot', 'group']);

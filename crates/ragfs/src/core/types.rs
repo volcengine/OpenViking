@@ -185,6 +185,16 @@ pub struct GrepResult {
     pub count: usize,
 }
 
+/// Candidate-file grep results, including attempted scans in the concurrency window.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct GrepFilesResult {
+    /// Matches in submission order; file paths are the full supplied paths.
+    #[serde(flatten)]
+    pub result: GrepResult,
+    /// Attempted candidate scans, including work already in flight when the limit was reached.
+    pub files_scanned: usize,
+}
+
 /// Tree traversal entry.
 ///
 /// Represents one flattened node in a recursive directory traversal.
@@ -649,7 +659,7 @@ fn default_cache_instance() -> String {
 pub struct BackendItemConfig {
     /// Logical name, globally unique
     pub name: String,
-    /// Plugin type (local/s3/memfs/kvfs/...)
+    /// Plugin type (localfs/s3fs/...)
     pub backend: String,
     /// Plugin-specific params (nested JSON)
     #[serde(default)]
@@ -737,7 +747,7 @@ mod tests {
             "backups".to_string(),
             ConfigValue::Json(serde_json::json!({
                 "service_name": "mw-prod",
-                "items": [{"name": "backup1", "backend": "memory"}]
+                "items": [{"name": "backup1", "backend": "local"}]
             })),
         );
         valid_params.insert(

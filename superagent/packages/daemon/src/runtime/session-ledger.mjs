@@ -3,7 +3,7 @@
 
 import { cognitionHistoryPrefix } from '../cognition.mjs';
 import { safeError as safe } from '../logger.mjs';
-import { composeTurnSkills } from '../runtime-input.mjs';
+import { composeTurnInput } from '../runtime-input.mjs';
 
 // The inbound seqs a turn-end callback and an activity row report for `items`.
 export function inboundSeqsOf(items) {
@@ -32,8 +32,10 @@ export function inboundSeqsOf(items) {
 // token, session, epoch): a runtime that lost authority in the meantime
 // changes nothing, which is logged and otherwise ignored.
 export class SessionLedger {
-  constructor({ runtime, store, logger, policyHash, epoch, authorityToken, published, allowResume, syncedThroughSeq }) {
+  constructor({ runtime, reliableCompactionEvents, store, logger, policyHash, epoch, authorityToken, published, allowResume, syncedThroughSeq }) {
     this.runtime = runtime;
+    this.reliableCompactionEvents = reliableCompactionEvents;
+    this.resetPreferences();
     this.store = store;
     this.logger = logger;
     this.policyHash = policyHash;
@@ -99,6 +101,7 @@ export class SessionLedger {
   // or a fresh one. A fresh session, and a resumed one whose transcript is
   // empty, has read none of the journal.
   adoptSession({ sessionId, empty, ready = true }, resumed) {
+    this.resetPreferences();
     this.sessionId = sessionId;
     this.ready = resumed || ready;
     if (!resumed) this.syncedThroughSeq = 0;
@@ -109,6 +112,7 @@ export class SessionLedger {
   // turn's input cannot be known: the session is never resumed, and the fresh
   // one that replaces it reads the journal from the start.
   loseSession() {
+    this.resetPreferences();
     this.markUnresumable();
     this.sessionId = null;
     this.ready = false;
@@ -158,9 +162,20 @@ export class SessionLedger {
       || this.store.advanceOwnedSessionAcceptance({ ...this._owner(), acceptedThroughSeq: throughSeq });
     if (!accepted) {
       this.logger.info(`${this.runtime}_session_acceptance_stale`, { acceptedThroughSeq: throughSeq });
-      return;
+      return false;
     }
     this.syncedThroughSeq = Math.max(this.syncedThroughSeq, throughSeq);
+    return true;
+  }
+
+  // Object identity fences a late turn end after compaction. Nothing here
+  // survives a process restart, even when it resumes the same session id.
+  resetPreferences() {
+    this.preferenceContext = {};
+  }
+
+  rememberPreferences(prompt) {
+    if (prompt.context === this.preferenceContext) this.preferenceContext.last = prompt.preferences;
   }
 
   // ---- prompts ---------------------------------------------------------------
@@ -171,9 +186,13 @@ export class SessionLedger {
   // the journal is already in the session: the watermark for a prompt that
   // opens a turn, and what the turn has been given so far for a steer.
   // Throws, taking nothing, when the journal cannot be read.
-  compose(items, afterSeq, { seenSkills = null } = {}) {
+  compose(items, afterSeq, { seenSkills = null, steer = false } = {}) {
     const seqs = inboundSeqsOf(items);
-    const { text: input, skillKeys } = composeTurnSkills(items, { seen: seenSkills });
+    const context = this.reliableCompactionEvents && this.sessionId ? this.preferenceContext : null;
+    // A CLI may enqueue a steer now and consume it after compaction. There
+    // is no way to amend it then, so each steer batch must stand on its own.
+    const previous = steer ? null : context?.last;
+    const { text: input, skillKeys, preferences, reports } = composeTurnInput(items, { seen: seenSkills, previous });
     const hasSkills = skillKeys.length > 0;
     let throughSeq = afterSeq;
     let history = '';
@@ -186,7 +205,7 @@ export class SessionLedger {
     for (const seq of seqs) {
       throughSeq = Math.max(throughSeq, this.store.cognitionJournalSeqForInbound(seq, this.epoch));
     }
-    const prompt = { items, seqs, input, throughSeq, catchUp: this.catchUpOwed, hasSkills, skillKeys };
+    const prompt = { items, seqs, input, context, preferences, reports, throughSeq, catchUp: this.catchUpOwed, hasSkills, skillKeys };
     this.catchUpOwed = false;
     prompt.body = history ? `${history}\n${input}` : input;
     return prompt;

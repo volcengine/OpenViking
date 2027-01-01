@@ -56,13 +56,18 @@ export function createDshDriver({ config, logger, host, timeouts, probe }) {
     }
     if (frame.params?.sessionId !== attached.sessionId) return;
     const turn = attached.turn;
-    if (!turn) return;
     if (frame.method === 'session.status') {
-      host.modelWorking(frame.params.status === 'running');
+      if (turn) host.modelWorking(frame.params.status === 'running');
       return;
     }
     if (frame.method !== 'session.event') return;
     const { type, data = {} } = frame.params.event ?? {};
+    if (type === 'compaction/end') {
+      // DSH closes both successful and failed compactions with this event.
+      if (data.compactionId && data.error == null) host.contextCompacted();
+      return;
+    }
+    if (!turn) return;
     if (type === 'user/message') {
       turn.seen.add(data.id);
       for (const entry of turn.entries) observed(turn, entry);

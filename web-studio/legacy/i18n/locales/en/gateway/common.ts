@@ -93,11 +93,10 @@ const common = {
       'OpenViking admins and root also need the gateway management key to change them. If you deployed this server, the key is in ov.conf gateway.management_key.',
     shared:
       "You're editing settings shared by everyone in this account. Changes apply to every key that uses them as soon as you save.",
-    publicTitle: 'This gateway is open to every OpenViking Cloud user',
-    publicDescription:
-      'It connects to the public OpenViking service and has no gateway management key, so anyone with an OpenViking Cloud API key can sign in, relay model requests through it and change the upstreams in their account. If this gateway is only for you or your team, set a gateway management key and restart the gateway.',
+    notConfiguredTitle: 'This gateway has no management key',
+    notConfiguredDescription:
+      'Upstreams and profiles are read-only until whoever deployed this gateway sets a gateway management key and restarts it. Set gateway.management_key in ov.conf, management_key in gateway.conf, or this environment variable:',
     generate: 'Generate a key with:',
-    dismiss: 'Dismiss',
   },
   unavailable: {
     notEnabled: {
@@ -121,6 +120,8 @@ const common = {
     },
     fixLabel: 'What to change',
     terminal: 'Terminal',
+    managementKey:
+      'Changing upstreams and profiles needs the gateway management key. Keep the one you already set, or generate one with `openssl rand -base64 32`.',
     environment: 'Environment variable',
     enable: {
       description:
@@ -133,10 +134,8 @@ const common = {
         'Studio writes gateway.enabled: true to ov.conf and restarts the server. Requests are interrupted for a few seconds while it restarts.',
       confirmManualRestart:
         'Studio writes gateway.enabled: true to ov.conf. The gateway turns on after you restart the server.',
-      protect:
-        'Only people with the gateway management key can change upstreams and context profiles',
-      protectHint:
-        'Studio generates the key and saves it as gateway.management_key in ov.conf, then shows it to you once.',
+      confirmKey:
+        'Changing upstreams and context profiles needs the gateway management key. If ov.conf already has gateway.management_key, it stays the same; otherwise Studio generates one, saves it there and shows it to you once.',
       checking: 'Reading ov.conf…',
       saving: 'Saving ov.conf…',
       restarting: 'Saving ov.conf and restarting the server…',
@@ -145,6 +144,7 @@ const common = {
       readOnly:
         "ov.conf on this server is read-only (for example, mounted from a Helm ConfigMap), so Studio can't change it. Turn the gateway on in your deployment, then restart the server:",
       helm: 'Helm values',
+      helmSecret: '<Secret with a management-key entry>',
       stillOff:
         'The server restarted, but the gateway is still off. Check whether OPENVIKING_GATEWAY_ENABLED is set to a false value; it overrides ov.conf.',
       rolledBack:
@@ -171,10 +171,10 @@ const common = {
     reasons: {
       management_key_required:
         'Upstreams and profiles are provided by your gateway admin. Enter the gateway management key to change them.',
+      management_key_not_configured:
+        'This gateway has no management key, so upstreams and profiles are read-only. Whoever deployed it can set one and restart the gateway.',
       management_key_invalid:
         'The gateway management key is incorrect. Unlock again with the current key; “Where can I find it?” in the unlock dialog lists where it is stored.',
-      vlm_import_forbidden:
-        'You do not have permission to import OpenViking model settings.',
       vlm_import_unavailable:
         "This gateway doesn't run inside OpenViking, so it can't read the server's model settings. Add upstreams manually.",
       in_use_one: '{{count}} key still uses this.',

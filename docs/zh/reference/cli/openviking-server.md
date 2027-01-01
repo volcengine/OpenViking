@@ -77,7 +77,7 @@ openviking-server init [--config /path/to/ov.conf]
 - Embedding 与 VLM 提供商及凭据（支持 OpenAI Codex OAuth 登录/导入）
 - 可选拉取并配置本地 Ollama `query_planner` 轻量模型
 - 本地工作目录与服务监听/鉴权参数
-- 可选开启内嵌网关
+- 可选开启内嵌网关（API Key 模式下会生成 `ovgm_*` 管理密钥）
 
 按 `Ctrl+C` 取消时会以退出码 `130` 退出，不会写入半成品配置。
 
@@ -131,7 +131,7 @@ openviking-gateway [--config /path/to/gateway.conf]
 
 | 子命令 / 参数 | 说明 |
 |---|---|
-| `init` | 交互式创建或更新 `gateway.conf`（探测 OpenViking `/health`、配置监听地址与端口，并可选生成 `ovgm_*` 管理密钥） |
+| `init` | 交互式创建或更新 `gateway.conf`（探测 OpenViking `/health`、配置监听地址与端口，并默认生成 `ovgm_*` 管理密钥） |
 | `--config <path>` | 指定配置文件路径（同步写入 `OPENVIKING_GATEWAY_CONFIG_FILE`；默认依次查找 `~/.openviking/gateway.conf` 和 `/etc/openviking/gateway.conf`） |
 
 `openviking-gateway` 不接受 `--host`、`--port` 等其他启动参数（传入会报错提示）。运行配置请写入 `gateway.conf` 或使用 `OPENVIKING_GATEWAY_<字段>` 环境变量，详见[网关配置](../config/gateway.md)。

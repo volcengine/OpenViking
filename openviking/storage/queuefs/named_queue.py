@@ -270,7 +270,16 @@ class NamedQueue:
     async def settle_dequeued(self, message: Dict[str, Any], result: ProcessResult) -> None:
         msg_id = message.get("id", "")
         if result.outcome is ProcessOutcome.RETRY:
-            await self.retry(msg_id)
+            if not msg_id:
+                return
+
+            async def retry_after_backoff() -> None:
+                # Keep the delivery in processing until its backoff and retry write finish.
+                await asyncio.sleep(1.0)
+                await self.retry(msg_id)
+
+            # Shutdown cancellation must not strand a delivery owned by a live backend.
+            await run_to_completion(retry_after_backoff)
         else:
             await self.ack(msg_id, message)
 

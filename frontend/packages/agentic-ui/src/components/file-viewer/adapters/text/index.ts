@@ -9,6 +9,7 @@ import {
 } from "../../core/gate";
 import { defineAdapter } from "../../core/defineAdapter";
 import type { FileViewerAnnotation, TextAnchor } from "../../core/types";
+import { isStep } from "../step";
 import { createT } from "../../shared";
 
 /** 纯文本 Adapter 的持久化高亮类型。 */
@@ -40,7 +41,26 @@ export const text = defineAdapter<TextAdapterOptions>((options = {}) => {
       wrap: options.wrap ?? false,
     };
     return {
-      assess: fileSizePolicy.assess,
+      assess: async (content, ctx) => {
+        const explicitText =
+          content.source.fileType?.trim().toLowerCase() === "text";
+        if (!explicitText && isStep(ctx.fileName, ctx.mimeType)) {
+          return { mode: "download", reason: "unsupported" };
+        }
+        const admission = await fileSizePolicy.assess(content, ctx);
+        if (
+          !explicitText &&
+          admission.mode !== "download" &&
+          !ctx.fileName?.split("/").pop()?.includes(".")
+        ) {
+          const head = admission.mode === "full"
+            ? await (await content.getBlob()).slice(0, 512).arrayBuffer()
+            : await content.getHeadBytes(512);
+          if (/^\s*ISO-10303-21\s*;/i.test(new TextDecoder().decode(head)))
+            return { mode: "download", reason: "unsupported" };
+        }
+        return admission;
+      },
       load: async () => {
         const { createTextViewerComponent } = await import("./TextViewer");
         return {

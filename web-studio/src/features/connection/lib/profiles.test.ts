@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { forgetUser } from '#/features/connection/lib/forget-user'
 import {
   activateIdentityProfile,
   changedProfileIds,
@@ -346,3 +347,83 @@ vi.mock('#/features/connection/lib/credential-storage', () => ({
     localStorage.setItem(key, value),
   flushCredentialStorage: async () => {},
 }))
+
+const alice = normalizeProfileConnection({
+  ...fallback,
+  baseUrl: 'https://studio.test/OV',
+})
+const bob = { ...alice, userId: 'bob', apiKey: 'old' }
+const profile = { id: 'a', name: 'A', connection: alice }
+it('removes only the matching service and account, including rotated and trusted identities', () => {
+  const keep = [
+    alice,
+    { ...bob, accountId: 'other' },
+    { ...bob, baseUrl: alice.baseUrl + '/other' },
+    { ...bob, serviceSelection: 'volcengine' as const },
+  ]
+  const rotated = {
+    ...bob,
+    apiKey: 'rotated',
+    baseUrl: 'https://STUDIO.test:443/OV/',
+  }
+  const trusted = { ...bob, apiKey: '' }
+  const current = {
+    activeId: 'a',
+    profiles: [
+      { ...profile, identities: [bob, rotated, ...keep] },
+      { ...profile, id: 'b', connection: trusted, workbenchIdentity: bob },
+      { ...profile, id: 'c', connection: keep[2], workbenchIdentity: bob },
+    ],
+  }
+  const next = forgetUser(current, alice, rotated, bob)
+  expect(next.active).toBe(alice)
+  expect(next.fallback).toEqual({ ...rotated, userId: '', apiKey: '' })
+  const saved = next.catalog.profiles
+  expect(saved[0].identities).toEqual(keep)
+  expect(saved[1].connection).toEqual({ ...trusted, userId: '' })
+  expect(saved[1].workbenchIdentity).toBeUndefined()
+  expect(saved[2]).toBe(current.profiles[2])
+  expect(
+    savedDataIdentities(saved, alice)
+      .filter((i) => i.accountId === alice.accountId)
+      .map((i) => i.userId),
+  ).toEqual(['alice'])
+  expect(forgetUser(next.catalog, alice, next.fallback, bob).catalog).toBe(
+    next.catalog,
+  )
+})
+it.each(['current', 'workbench', 'history', 'fallback'])(
+  'clears a shared Admin key identified by %s',
+  (source) => {
+    const active = { ...alice, adminApiKey: bob.apiKey }
+    const other = { ...active, baseUrl: active.baseUrl + '/other' }
+    const owner = {
+      ...profile,
+      id: 'b',
+      connection: source === 'current' ? bob : alice,
+      workbenchIdentity: source === 'workbench' ? bob : undefined,
+      identities: source === 'history' ? [bob] : [],
+    }
+    const current = {
+      activeId: 'a',
+      profiles: [
+        { ...profile, connection: active },
+        owner,
+        { ...profile, id: 'c', connection: other },
+      ],
+    }
+    const result = forgetUser(
+      current,
+      active,
+      source === 'fallback' ? bob : active,
+      bob,
+    )
+    expect(result.active).toEqual({ ...alice, adminApiKey: '' })
+    expect(
+      result.catalog.profiles.map((p) => p.connection.adminApiKey),
+    ).toEqual(['', alice.adminApiKey, bob.apiKey])
+    expect(result.fallback.adminApiKey).toBe(
+      source === 'fallback' ? bob.adminApiKey : '',
+    )
+  },
+)

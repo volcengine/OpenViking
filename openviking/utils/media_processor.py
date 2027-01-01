@@ -344,7 +344,7 @@ class UnifiedResourceProcessor:
                     kwargs.get("resource_name") or original_name,
                     original_name=original_name,
                 )
-                return await run_stage(
+                result = await run_stage(
                     "parse_artifact",
                     UnderstandingAPI.import_artifact(
                         local_resource.path,
@@ -353,6 +353,7 @@ class UnifiedResourceProcessor:
                         parse_output_store=kwargs.get("parse_output_store"),
                     ),
                 )
+                return self._attach_source_meta(result, local_resource)
             finally:
                 local_resource.cleanup()
 
@@ -360,7 +361,7 @@ class UnifiedResourceProcessor:
         is_potential_path = (
             allow_local_path_resolution and len(source) <= 1024 and "\n" not in source
         )
-        if not is_potential_path and not self._is_url(source):
+        if prepared_resource is None and not is_potential_path and not self._is_url(source):
             # Treat as raw content
             return await run_stage(
                 "parse_artifact",
@@ -430,6 +431,8 @@ class UnifiedResourceProcessor:
                     ),
                 )
                 kwargs["_feishu_resolved_type"] = preflight.doc_type
+                if not kwargs.get("source_name") and getattr(preflight, "source_name", None):
+                    kwargs["source_name"] = preflight.source_name
                 # Reuse this operation's lookup only during source preparation.
                 feishu_access_kwargs["_feishu_resolved_wiki"] = preflight.resolved_wiki
 
@@ -453,6 +456,16 @@ class UnifiedResourceProcessor:
             explicit_name = kwargs.get("resource_name") or kwargs.get("source_name")
             if explicit_name:
                 parse_kwargs["resource_name"] = _smart_stem(explicit_name)
+            checkpoint = parse_kwargs.pop("_feishu_checkpoint", None)
+            if checkpoint is not None:
+                saved, save = checkpoint
+                if saved.get("url"):
+                    parse_kwargs["understanding_response_id"] = saved["url"]
+
+                async def record(response_id):
+                    await save("url", response_id, source_name=kwargs.get("source_name"))
+
+                parse_kwargs["_response_checkpoint"] = record
             return await run_stage(
                 "parse_artifact", self._get_parser_router().parse(source, **parse_kwargs)
             )
@@ -511,8 +524,9 @@ class UnifiedResourceProcessor:
                     # Prefer original_filename from meta for HTTP downloads
                     original_filename = local_resource.meta.get("original_filename")
                     if original_filename:
-                        parse_kwargs.setdefault("resource_name", _smart_stem(original_filename))
-                        parse_kwargs.setdefault("source_name", original_filename)
+                        if not parse_kwargs.get("resource_name"):
+                            parse_kwargs["resource_name"] = _smart_stem(original_filename)
+                        parse_kwargs["source_name"] = original_filename
                     else:
                         parse_kwargs.setdefault("resource_name", _smart_stem(local_resource.path))
 
@@ -537,7 +551,7 @@ class UnifiedResourceProcessor:
                     result.temp_dir_path = str(local_resource.path)
                     # Mark as non-temporary so context manager doesn't clean it up
                     local_resource.is_temporary = False
-                return result
+                return self._attach_source_meta(result, local_resource)
 
             # For files, use ParserRouter to decide which parser to use
             parser_router = self._get_parser_router()
@@ -560,12 +574,33 @@ class UnifiedResourceProcessor:
                     await save("file", response_id)
 
                 parse_kwargs["_response_checkpoint"] = record
-            return await run_stage(
+            result = await run_stage(
                 "parse_artifact", parser_router.parse(local_resource, **parse_kwargs)
             )
+            return self._attach_source_meta(result, local_resource)
         finally:
             # Clean up temporary resources unless they need to be preserved
             local_resource.cleanup()
+
+    @staticmethod
+    def _attach_source_meta(result: ParseResult, local_resource: LocalResource) -> ParseResult:
+        source_meta = {
+            "source_type": str(local_resource.source_type),
+            "original_source": str(local_resource.original_source),
+        }
+        for key in (
+            "source_kind",
+            "original_filename",
+            "resolved_name",
+            "repo_name",
+            "repo_ref",
+            "repo_commit",
+            "resolved_head_sha",
+        ):
+            if local_resource.meta.get(key):
+                source_meta[key] = local_resource.meta[key]
+        result.source_meta = source_meta
+        return result
 
     def _is_url(self, source: str) -> bool:
         """Check if source is a URL."""

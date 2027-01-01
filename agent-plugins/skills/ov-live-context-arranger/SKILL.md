@@ -138,8 +138,8 @@ After fixing the cause, retry with the same manifest. Do not change titles to by
 
 ### 4. Verify and Report
 
-Set `TOOLS_ROOT` to `tools_root` from the mount manifest and check mount status with
-`ov mcps mounts --mcp "$MCP_NAME" --uri "$TOOLS_ROOT" -o json`.
+Set `NODE_URI` to a live context node URI or target directory from the mount manifest and check mount status with
+`ov mcps mounts --mcp "$MCP_NAME" --uri "$NODE_URI" -o json`.
 Compare the affected URIs against the manifest and use `ov stat` to verify paths as needed. Reading a live node may invoke its bound tool;
 use `ov read` to verify actual results only when the user has authorized querying the bound data.
 `VALID` means the tool's input definition matches the mounted revision; it does not mean query results have been verified.

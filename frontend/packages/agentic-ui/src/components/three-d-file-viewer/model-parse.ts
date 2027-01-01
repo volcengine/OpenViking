@@ -51,6 +51,7 @@ export const parseMeshModel = async (options: {
   configureManager?: (manager: LoadingManager) => void;
 }): Promise<Loaded3DModel> => {
   const format = get3DFileFormat(options.source, options.format);
+  if (format === "step") throw new Error("STEP requires its dedicated worker.");
   const context = createSourceContext(
     options.source,
     options.resources ?? [],

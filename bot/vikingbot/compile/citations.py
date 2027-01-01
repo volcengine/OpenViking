@@ -9,9 +9,7 @@ incremental citations intact.
 from __future__ import annotations
 
 import json
-import posixpath
 import re
-from collections.abc import Iterable
 from dataclasses import dataclass
 
 MARKER = re.compile(r"\[\[\s*s(\d+)\s*\]\]")
@@ -74,45 +72,20 @@ def link_targets(text: str) -> list[str]:
 
 
 def cited_uris(text: str) -> set[str]:
-    """Return the exact source URIs a page cites as links or bare URIs."""
+    """Return the canonical source URIs a page cites as links or bare URIs."""
     return {
-        target.split("#", 1)[0].split("?", 1)[0]
+        _canonical_uri(target.split("#", 1)[0].split("?", 1)[0])
         for target in link_targets(text)
         if target.startswith("viking://")
     }
 
 
-def resolve_source_links(
-    text: str, sources: Iterable[str], roots: Iterable[str] = (), *, relative: bool = True
-) -> set[str]:
-    """Return the source URIs a page cites, mapping unique relative links to source URIs."""
-    known = set(sources)
-    cited = {uri for uri in cited_uris(text) if uri in known}
-    if not relative:
-        return cited
-    normalized_roots = [root.rstrip("/") for root in roots if root]
-    for target in link_targets(text):
-        path = target.split("#", 1)[0].split("?", 1)[0]
-        if path in cited:
-            continue
-        if path in known:
-            cited.add(path)
-            continue
-        if not path or "://" in path:
-            continue
-        relative_path = posixpath.normpath(path.lstrip("/"))
-        if relative_path in ("", ".") or relative_path.startswith(".."):
-            continue
-        candidates = {
-            f"{root}/{relative_path}"
-            for root in normalized_roots
-            if f"{root}/{relative_path}" in known
-        }
-        if not candidates:
-            candidates = {uri for uri in known if uri.endswith("/" + relative_path)}
-        if len(candidates) == 1:
-            cited.add(candidates.pop())
-    return cited
+def _canonical_uri(uri: str) -> str:
+    return uri.replace("%20", " ").replace("%28", "(").replace("%29", ")")
+
+
+def _encode_uri(uri: str) -> str:
+    return uri.replace(" ", "%20").replace("(", "%28").replace(")", "%29")
 
 
 def _label_of(title: str, uri: str) -> str:
@@ -137,7 +110,8 @@ def _extract_sources_section(body: str) -> tuple[str, dict[str, str], bool]:
     section = body[heading.end() : end.start() if end else len(body)]
     existing_titles: dict[str, str] = {}
     for match in _SOURCE_ITEM.finditer(section):
-        title, uri = match.group(1), match.group(2).rstrip(".,;:")
+        title = match.group(1)
+        uri = _canonical_uri(match.group(2).rstrip(".,;:"))
         existing_titles.setdefault(uri, title)
     cleaned = body[: heading.start()].rstrip()
     if end is not None:
@@ -159,7 +133,7 @@ def _ordered_cited_uris(body: str, known: set[str], existing_titles: dict[str, s
     numbered: dict[int, str] = {}
     extra: list[str] = []
     for match in _NUMBERED_LINK.finditer(body):
-        uri = match.group(2).rstrip(".,;:")
+        uri = _canonical_uri(match.group(2).rstrip(".,;:"))
         if uri not in known and uri not in existing_titles:
             continue
         number = int(match.group(1))
@@ -171,7 +145,7 @@ def _ordered_cited_uris(body: str, known: set[str], existing_titles: dict[str, s
     ordered = list(dict.fromkeys(ordered))
     ordered.extend(uri for uri in extra if uri not in ordered)
     for uri in _BARE_URI.findall(body):
-        cleaned = uri.rstrip(".,;:")
+        cleaned = _canonical_uri(uri.rstrip(".,;:"))
         if (cleaned in known or cleaned in existing_titles) and cleaned not in ordered:
             ordered.append(cleaned)
     ordered.extend(uri for uri in existing_titles if uri not in ordered)
@@ -233,18 +207,22 @@ def _rewrite_conflicts(tail: str, replace) -> str:
 def resolve(text: str, sources: dict[int, Source]) -> str:
     """Replace ``[[sN]]`` markers in the page body with numbered links and rebuild Sources.
 
-    Markers in trailing ``CONFLICTS_CONTENT`` records are replaced too. Preserves existing
-    citations and numbering on incremental updates.
+    Pages without any ``[[sN]]`` marker or numbered ``viking://`` citation are returned
+    untouched so custom Skills keep their own layout. Markers in trailing
+    ``CONFLICTS_CONTENT`` records are replaced too, preserving existing citations on
+    incremental updates.
     """
+    if not MARKER.search(text) and not _NUMBERED_LINK.search(text):
+        return text
     body, tail = _split_conflict_tail(text)
     body, existing_titles, had_heading = _extract_sources_section(body)
 
-    by_uri = {source.uri: source for source in sources.values()}
+    by_uri = {_canonical_uri(source.uri): source for source in sources.values()}
     uri_to_num: dict[str, int] = {}
     used_nums: set[int] = set()
-    for match in _NUMBERED_LINK.finditer(body):
+    for match in _NUMBERED_LINK.finditer(body + "\n" + tail):
         num = int(match.group(1))
-        uri = match.group(2).rstrip(".,;:")
+        uri = _canonical_uri(match.group(2).rstrip(".,;:"))
         uri_to_num.setdefault(uri, num)
         used_nums.add(num)
 
@@ -256,9 +234,10 @@ def resolve(text: str, sources: dict[int, Source]) -> str:
         if source is None:
             unknown.append(match.group(0))
             continue
-        if source.uri not in uri_to_num:
+        uri = _canonical_uri(source.uri)
+        if uri not in uri_to_num:
             next_num += 1
-            uri_to_num[source.uri] = next_num
+            uri_to_num[uri] = next_num
             used_nums.add(next_num)
     if unknown:
         raise ValueError(
@@ -269,13 +248,21 @@ def resolve(text: str, sources: dict[int, Source]) -> str:
 
     def replace(match: re.Match) -> str:
         source = sources[int(match.group(1))]
-        return f"[{uri_to_num[source.uri]}]({source.uri})"
+        return f"[{uri_to_num[_canonical_uri(source.uri)]}]({_encode_uri(source.uri)})"
 
     body = MARKER.sub(replace, body)
     tail = _rewrite_conflicts(tail, replace)
+
+    def rewrite_link(match: re.Match) -> str:
+        uri = _canonical_uri(match.group(2).rstrip(".,;:"))
+        num = uri_to_num.get(uri)
+        return f"[{num}]({_encode_uri(match.group(2))})" if num is not None else match.group(0)
+
+    body = _NUMBERED_LINK.sub(rewrite_link, body)
+    tail = _NUMBERED_LINK.sub(rewrite_link, tail)
     cited_uris = _ordered_cited_uris(body, set(by_uri), existing_titles)
     for match in _NUMBERED_LINK.finditer(tail):
-        uri = match.group(2).rstrip(".,;:")
+        uri = _canonical_uri(match.group(2).rstrip(".,;:"))
         if (uri in by_uri or uri in existing_titles) and uri not in cited_uris:
             cited_uris.append(uri)
 
@@ -284,7 +271,7 @@ def resolve(text: str, sources: dict[int, Source]) -> str:
         source = by_uri.get(uri)
         title = (source.title if source and source.title else "") or existing_titles.get(uri, "")
         number = uri_to_num.get(uri, position)
-        lines.append(f"{number}. [{_label_of(title, uri)}]({uri})")
+        lines.append(f"{number}. [{_label_of(title, uri)}]({_encode_uri(uri)})")
 
     if not lines:
         if not had_heading:
@@ -294,19 +281,39 @@ def resolve(text: str, sources: dict[int, Source]) -> str:
 
 
 def to_markers(text: str, sources: dict[int, Source]) -> str:
-    """Return the page with its source links written as markers.
+    """Return the page with numbered source citations written as short markers.
 
-    A link to a known source becomes the marker of that source, so a worker that merges
-    pages copies short markers instead of long URIs. Links to other targets stay as written.
+    Only numbered links such as ``[1](viking://...)`` become markers so Skills that write
+    human-readable links like ``[Title](viking://...)`` keep their link text untouched.
     """
-    by_uri = {source.uri: source for source in sources.values()}
-    link = re.compile(r"\[([^\]\n]*)\]\((viking://[^)\r\n]+)\)")
+    by_uri = {_canonical_uri(source.uri): source for source in sources.values()}
 
     def replace(match: re.Match) -> str:
-        source = by_uri.get(match.group(2).rstrip(".,;:"))
+        source = by_uri.get(_canonical_uri(match.group(2).rstrip(".,;:")))
         return marker(source.number) if source else match.group(0)
 
-    return link.sub(replace, text)
+    return _NUMBERED_LINK.sub(replace, text)
+
+
+def compress_draft(text: str, sources: dict[int, Source]) -> str:
+    """Compress numbered citations in a draft body and drop its Sources list only when used.
+
+    Drafts that do not use numbered citations or ``[[sN]]`` markers in their body—including
+    drafts whose only ``viking://`` links live inside a Sources section—are returned intact.
+    """
+    body, tail = _split_conflict_tail(text)
+    cleaned_body, _, _ = _extract_sources_section(body)
+    compressed_body = to_markers(cleaned_body, sources)
+    compressed_tail = to_markers(tail, sources) if tail else ""
+    if (
+        compressed_body == cleaned_body
+        and not MARKER.search(cleaned_body)
+        and not MARKER.search(tail)
+    ):
+        return text
+    if compressed_tail:
+        return (compressed_body + "\n\n" if compressed_body else "") + compressed_tail
+    return compressed_body + "\n" if compressed_body else ""
 
 
 __all__ = [
@@ -317,10 +324,10 @@ __all__ = [
     "Source",
     "cited_numbers",
     "cited_uris",
+    "compress_draft",
     "link_targets",
     "marker",
     "resolve",
-    "resolve_source_links",
     "sources_of",
     "strip_sources_section",
     "to_markers",

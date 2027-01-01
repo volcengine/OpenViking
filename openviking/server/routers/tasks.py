@@ -7,6 +7,7 @@ with ``wait=false``).  Callers receive a ``task_id`` and can poll these
 endpoints to check completion, results, or errors.
 """
 
+import time
 from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, Query, Request, status
@@ -17,11 +18,14 @@ from openviking.server.auth import get_request_context
 from openviking.server.dependencies import get_service
 from openviking.server.identity import RequestContext, Role
 from openviking.server.models import Response
-from openviking.service.filesystem.directory_expire.scopes import DirectoryTaskScope
 from openviking.service.pack.full_dump import FULL_DUMP_TASK_TYPES
 from openviking.service.task.domain import TaskRecord, TaskStatus
+from openviking.service.task.handlers.directory_expire.targets import (
+    DirectoryTaskScope,
+    DirectoryTaskTarget,
+)
 from openviking.service.task.store_base import SYSTEM_TASK_ACCOUNT_ID, SYSTEM_TASK_USER_ID
-from openviking.service.task.tracker import get_task_tracker
+from openviking.service.task.tracker import TaskTracker, get_task_tracker
 from openviking_cli.exceptions import (
     FailedPreconditionError,
     InvalidArgumentError,
@@ -65,8 +69,12 @@ class DirectoryExpireTaskArgs(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     scope: DirectoryTaskScope = Field(
-        DirectoryTaskScope.ALL,
-        description="Data area to clean: events, sessions, temp, memory_bucket, or all",
+        DirectoryTaskScope.USER,
+        description="Ownership scope: user (caller only) or account (all users, ADMIN only)",
+    )
+    target: DirectoryTaskTarget = Field(
+        DirectoryTaskTarget.ALL,
+        description="Data target to clean: events, sessions, temp, memory_bucket, or all",
     )
     older_than: str = Field(
         ...,
@@ -114,12 +122,56 @@ async def emit_task(
             details={"task_type": body.task_type},
         )
     args = _parse_directory_expire_args(body)
-    task = await get_service().fs.emit_directory_expire(
+    if (
+        args.scope is DirectoryTaskScope.ACCOUNT
+        and _ctx.role == Role.ADMIN
+        and getattr(request.app.state, "api_key_manager", None) is None
+    ):
+        raise FailedPreconditionError(
+            "Account-scoped directory_expire requires an initialized account store"
+        )
+    task = await get_service().task_emitter.emit_directory_expire(
         _ctx,
-        scope=args.scope,
+        target=args.target,
         older_than=args.older_than,
+        scope=args.scope,
     )
     return Response(status="ok", result=task.to_dict())
+
+
+@router.get("/tasks/summary")
+async def summarize_tasks(
+    task_type: Optional[str] = Query(None, description="Filter by task type"),
+    _ctx: RequestContext = Depends(get_request_context),
+):
+    """Summarize completed and failed attempts in the trailing 24 hours.
+
+    Uses the completed-task retention window, independently of list limits,
+    resource folding and status filters. Internal tasks are excluded.
+    """
+    until = time.time()
+    since = until - TaskTracker.TTL_COMPLETED
+    root_scope = _ctx.role == Role.ROOT
+    completed, failed = await get_task_tracker().count_task_outcomes(
+        since=since,
+        until=until,
+        owner=None if root_scope else (_ctx.account_id, _ctx.user.user_id),
+        task_type=task_type,
+        exclude_task_types=() if root_scope else FULL_DUMP_TASK_TYPES,
+    )
+    total = completed + failed
+    return Response(
+        status="ok",
+        result={
+            "window_seconds": TaskTracker.TTL_COMPLETED,
+            "since": since,
+            "until": until,
+            "completed": completed,
+            "failed": failed,
+            "total": total,
+            "success_rate": completed / total * 100 if total else None,
+        },
+    )
 
 
 @router.get("/tasks/{task_id}")

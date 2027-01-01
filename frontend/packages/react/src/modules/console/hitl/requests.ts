@@ -1,3 +1,10 @@
+import {
+  formatCompileWallClockTime,
+  formatUtcOffsetLabel,
+  getTimezoneOffsetMinutes,
+  parseCompileWallClockTime,
+  zonedCompileScheduleToLocal,
+} from '../../../client/compile-schedule.js';
 import type {
   VikingBotInteractionRequest,
   VikingBotScheduleValue,
@@ -79,12 +86,13 @@ export function builtinRequest(
     };
   }
   if (cardType !== 'compile_schedule') return;
+  const localTimezone = formatUtcOffsetLabel();
   if (p.initial_value === undefined)
     return {
       kind: 'schedule',
       question,
       defaultValue: { mode: 'none' },
-      timezone: 'Asia/Shanghai',
+      timezone: localTimezone,
     };
   const initial = object(p.initial_value);
   if (
@@ -92,31 +100,43 @@ export function builtinRequest(
     !['disabled', 'daily', 'weekly'].includes(String(initial.frequency))
   )
     return;
-  const timezone = initial.timezone ?? 'Asia/Shanghai';
-  if (!text(timezone)) return;
-  try {
-    new Intl.DateTimeFormat('en', { timeZone: timezone });
-  } catch {
-    return;
-  }
+  const sourceTimezone = initial.timezone ?? 'UTC';
   if (
-    initial.frequency !== 'disabled' &&
-    (typeof initial.time !== 'string' ||
-      !/^([01]\d|2[0-3]):[0-5]\d$/.test(initial.time))
+    !text(sourceTimezone) ||
+    getTimezoneOffsetMinutes(sourceTimezone) === undefined
   )
     return;
+  const parsedTime =
+    typeof initial.time === 'string'
+      ? parseCompileWallClockTime(initial.time)
+      : undefined;
+  if (initial.frequency !== 'disabled' && !parsedTime) return;
   const weekday =
     weekdays.indexOf(initial.weekday as (typeof weekdays)[number]) + 1;
   if (initial.frequency === 'weekly' && !weekday) return;
-  const defaultValue: VikingBotScheduleValue =
-    initial.frequency === 'disabled'
-      ? { mode: 'none' }
-      : initial.frequency === 'daily'
-        ? { mode: 'daily', time: initial.time as string }
+  let defaultValue: VikingBotScheduleValue;
+  if (initial.frequency === 'disabled') {
+    defaultValue = { mode: 'none' };
+  } else {
+    const local = zonedCompileScheduleToLocal(
+      {
+        frequency: initial.frequency as 'daily' | 'weekly',
+        hour: parsedTime!.hour,
+        minute: parsedTime!.minute,
+        ...(initial.frequency === 'weekly' ? { weekday } : {}),
+      },
+      sourceTimezone,
+    );
+    if (!local) return;
+    const localTime = formatCompileWallClockTime(local.hour, local.minute);
+    defaultValue =
+      initial.frequency === 'daily'
+        ? { mode: 'daily', time: localTime }
         : {
             mode: 'weekly',
-            time: initial.time as string,
-            weekday: weekday as 1 | 2 | 3 | 4 | 5 | 6 | 7,
+            time: localTime,
+            weekday: local.weekday ?? 1,
           };
-  return { kind: 'schedule', question, defaultValue, timezone };
+  }
+  return { kind: 'schedule', question, defaultValue, timezone: localTimezone };
 }

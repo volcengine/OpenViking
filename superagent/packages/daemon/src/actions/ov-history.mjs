@@ -101,7 +101,9 @@ export class OVHistoryReader {
         this.checkLinks(sessions);
       }
     }
-    const end = offset + request.max_chars;
+    let end = offset + request.max_chars;
+    // If a surrogate pair starts at the last unit, defer it unless that would leave an empty page.
+    if (text.codePointAt(end - 1) > 0xffff) end += request.max_chars === 1 ? 1 : -1;
     const remaining = Math.max(0, sessions.length - BATCH);
     let next = null;
     if (end < text.length) next = { task, input: request, sessions, offset: end, text };

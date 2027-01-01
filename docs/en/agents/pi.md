@@ -76,6 +76,24 @@ Neither can be set in a workspace file. When sealing cannot be done (a server ol
 
 Recall, capture, commits, offline retries and the rest are shared with the other integrations: see the [Capability Reference](plugin-development.md).
 
+## Upgrade and uninstall
+
+Re-run the install command to upgrade. To uninstall, run:
+
+::: code-group
+
+```bash [macOS / Linux]
+curl -fsSL https://openviking.ai/install | bash -s -- --uninstall --yes --harness pi
+```
+
+```powershell [Windows PowerShell (Beta)]
+& ([scriptblock]::Create((irm https://openviking.ai/install.ps1))) --uninstall --yes --harness pi
+```
+
+:::
+
+Uninstall removes `~/.pi/agent/extensions/openviking` and, if there is one, the `packages` entry in pi's settings that points to it. `~/.openviking/ovcli.conf` and other configuration are preserved.
+
 ## See also
 
 - [Capability Reference](plugin-development.md)

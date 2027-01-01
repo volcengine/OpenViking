@@ -27,13 +27,15 @@ Configuration defaults to `~/.ov-superagent/config.json`. Editing a local source
 ## Upgrade and rollback {#upgrade-and-rollback}
 
 ```bash
-ovsa upgrade primary
-ovsa upgrade all --wait
+ovsa upgrade bob          # one instance
+ovsa upgrade all --wait   # every instance, followed to the end
 ```
 
 ![Release layout, safe upgrades, and automatic rollback: left shows ~/.ov-superagent with releases, current and rollback symlinks, config.json, and isolated pm2; right shows download/checksum verify, smoke check, symlink switch, sequential restart, and automatic rollback on startup failure](/superagent/21-upgrade-rollback-topology.en.svg)
 
 On macOS / Linux, the console fetches the latest release, verifies SHA-256 and file size, confirms that the bundled Node, Pi, and `ovsa` binaries run, switches `~/.ov-superagent/current`, and retains the previous version at `~/.ov-superagent/rollback`. Instances restart one at a time; if any instance fails to come up, it automatically reverts to `rollback`. User machines run no `npm ci` and require no git.
+
+The upgrade does not update Codex or Claude Code. Update them yourself when needed, then restart the instance.
 
 Windows follows the preview channel: the PowerShell installer shipped with the release performs the same checks and switch, reverting everything if an instance fails to start.
 
@@ -57,11 +59,11 @@ ovsa restart
 ovsa autostart enable
 ```
 
-Autostart installs under your normal user account with no root or administrator privileges: a systemd user unit on Linux, a LaunchAgent on macOS, and a Startup folder script on Windows. On Linux servers that must keep running after SSH logout, also run `loginctl enable-linger`. `ovsa setup` offers to enable autostart if it detects it is off.
+Autostart installs under your normal user account with no root or administrator privileges: a systemd user unit on Linux, a LaunchAgent on macOS, and a Startup folder script on Windows. On Linux servers that must keep running after SSH logout, also run `loginctl enable-linger`. `ovsa setup` turns it on with the first instance. If you do not want it, run `ovsa autostart disable`; setup does not turn it on again.
 
 ## Multiple instances {#multiple-instances}
 
-One machine can host multiple instances with distinct roles—for example `primary` acting as an engineering teammate and `qa` serving product Q&A groups. Run `ovsa setup` and choose to add a new instance.
+One machine can host multiple instances with distinct roles—for example `primary` acting as an engineering teammate and `qa` serving product Q&A groups. Run `ovsa setup`, choose "Add an instance", use the key of another OpenViking user, and do not agree to Feishu access as you: that makes it a Q&A assistant.
 
 Each instance maintains its own ID, port, data directory, workspace, OpenViking configuration and user, and (for Feishu) its own Feishu app, so instances never collide while sharing one installed release, console, and bundled PM2. After editing `agents` in `config.json` manually, run `ovsa start <new-instance>` and `ovsa restart web`.
 

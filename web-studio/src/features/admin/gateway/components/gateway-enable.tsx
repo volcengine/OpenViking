@@ -12,17 +12,18 @@ import {
 } from '#/features/admin/server-configuration/lib/config-file-api'
 import { copyTextToClipboard } from '#/shared/lib/clipboard'
 import { Button } from '#/shared/ui/button'
-import { Checkbox } from '#/shared/ui/checkbox'
 import { Input } from '#/shared/ui/input'
 
 import { CodeBlock } from '#/features/admin/gateway/components/code-block'
 import { ConfirmDialog } from '#/features/admin/gateway/components/confirm-dialog'
+import { CodeText } from '#/features/admin/gateway/components/connect-text'
 import { DocsLink } from '#/features/admin/gateway/components/docs-link'
 import { Notice } from '#/features/admin/gateway/components/notice'
 import { SetupCard } from '#/features/admin/gateway/components/setup-card'
 import {
   enableGatewayContent,
   generateManagementKey,
+  hasManagementKey,
   isRevisionConflict,
 } from '#/features/admin/gateway/lib/enable-gateway'
 import { setManagementKey } from '#/features/admin/gateway/lib/management-key'
@@ -116,8 +117,9 @@ function ManagementKeyReveal({
 
 /**
  * The "not enabled" card for root on an OpenViking server: turns the gateway
- * on by writing `gateway.enabled` to ov.conf and restarting the server, with
- * the same configuration API the settings page uses.
+ * on by writing `gateway.enabled`, and a management key when ov.conf has none,
+ * to ov.conf and restarting the server, with the same configuration API the
+ * settings page uses.
  */
 export function EnableGatewayCard({
   retry,
@@ -154,7 +156,6 @@ export function EnableGatewayCard({
     retry: false,
   })
   const [confirming, setConfirming] = React.useState(false)
-  const [protect, setProtect] = React.useState(false)
   const [issuedKey, setIssuedKey] = React.useState<string | null>(null)
   const [restarted, setRestarted] = React.useState(false)
   const restartAbort = React.useRef<AbortController | null>(null)
@@ -195,7 +196,7 @@ export function EnableGatewayCard({
       // The key is stored only when the reveal is dismissed: storing it
       // changes the gateway query scope, which replaces this card.
       if (key) setIssuedKey(key)
-      else if (outcome === 'restarted') void openGateway()
+      else if (outcome === 'restarted' && !issuedKey) void openGateway()
     },
     onError: (error, { key }) => {
       // ov.conf already holds the key; this is the only chance to show it.
@@ -237,12 +238,15 @@ export function EnableGatewayCard({
       >
         <CodeBlock
           label={t('unavailable.environment')}
-          code="OPENVIKING_GATEWAY_ENABLED=true"
+          code={`OPENVIKING_GATEWAY_ENABLED=true\nOPENVIKING_GATEWAY_MANAGEMENT_KEY=${t('management.keyPlaceholder')}`}
         />
         <CodeBlock
           label={t('unavailable.enable.helm')}
-          code={'gateway:\n  enabled: true'}
+          code={`gateway:\n  enabled: true\n  existingSecret: ${t('unavailable.enable.helmSecret')}`}
         />
+        <p className="text-sm leading-6 text-muted-foreground">
+          <CodeText text={t('unavailable.managementKey')} />
+        </p>
       </SetupCard>
     )
 
@@ -351,23 +355,15 @@ export function EnableGatewayCard({
         onConfirm={() =>
           enable.mutate({
             file,
-            key: protect ? generateManagementKey() : undefined,
+            key: hasManagementKey(file.content)
+              ? undefined
+              : generateManagementKey(),
           })
         }
       >
-        <label className="flex items-start gap-2.5 text-sm leading-6">
-          <Checkbox
-            className="mt-1"
-            checked={protect}
-            onCheckedChange={(checked) => setProtect(checked === true)}
-          />
-          <span className="grid gap-0.5">
-            <span>{t('unavailable.enable.protect')}</span>
-            <span className="text-muted-foreground">
-              {t('unavailable.enable.protectHint')}
-            </span>
-          </span>
-        </label>
+        <p className="text-sm leading-6 text-muted-foreground">
+          {t('unavailable.enable.confirmKey')}
+        </p>
       </ConfirmDialog>
     </SetupCard>
   )

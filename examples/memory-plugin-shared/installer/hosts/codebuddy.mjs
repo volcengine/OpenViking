@@ -9,10 +9,10 @@
 import { UnsafePathError, renderMarketplaceHooks } from "../../lib/install/registrations.mjs";
 import { runRegistration } from "../host-shell.mjs";
 import {
-  installMarketplaceHost, marketplacePaths, marketplaceRegistrations,
+  installMarketplaceHost, marketplaceInstalled, marketplacePaths, marketplaceRegistrations, planMarketplaceUninstall,
   uninstallMarketplaceHost, validateMarketplaceHost,
 } from "../steps/marketplace-host.mjs";
-import { nodeCommand, uninstallCommand } from "../self-copy.mjs";
+import { nodeCommand } from "../self-copy.mjs";
 
 const HOST = "codebuddy";
 const CLI = "codebuddy";
@@ -47,6 +47,8 @@ function unsafeRoot(ctx) {
   return pluginRootIsSafe(ctx.platform, pluginRoot) ? null : pluginRoot;
 }
 
+const target = (ctx, sel) => ({ host: HOST, clis: [CLI], cliHome: () => configDir(ctx.platform, sel) });
+
 export default {
   ids: [HOST],
 
@@ -75,9 +77,9 @@ export default {
     return installMarketplaceHost(ctx, { host: HOST, clis: [CLI] });
   },
 
-  uninstall(ctx, sel) {
-    return uninstallMarketplaceHost(ctx, { host: HOST, cli: CLI, configDir: configDir(ctx.platform, sel) });
-  },
+  installed: async (ctx, sel) => marketplaceInstalled(ctx, target(ctx, sel)),
+  planUninstall: (ctx, sel) => planMarketplaceUninstall(ctx, sel, target(ctx, sel)),
+  uninstall: (ctx, sel) => uninstallMarketplaceHost(ctx, target(ctx, sel)),
 
   validate(ctx) {
     return validateMarketplaceHost(ctx, { host: HOST, clis: [CLI], runRegistration });
@@ -91,7 +93,6 @@ export default {
       next: ctx.t("run /reload-plugins or start a new session", "运行 /reload-plugins 或新建会话"),
       updates: ctx.t("re-run this installer", "重新运行本安装脚本"),
       verify: nodeCommand(ctx.platform, ctx.platform.path.join(runtime, "scripts", "ov-memory-doctor.mjs")),
-      uninstall: uninstallCommand(ctx, HOST),
     };
   },
 

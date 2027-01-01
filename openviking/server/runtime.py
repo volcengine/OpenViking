@@ -95,11 +95,23 @@ class ServerRuntime:
             init_metrics_from_server_config,
             shutdown_metrics_async,
         )
+        from openviking.observability.task_usage import (
+            register_task_usage_subscriber,
+            unregister_task_usage_subscriber,
+        )
         from openviking.observability.usage_audit import (
             init_usage_audit_from_server_config,
             shutdown_usage_audit,
         )
+        from openviking.telemetry.model_usage import (
+            register_telemetry_model_usage_subscriber,
+            unregister_telemetry_model_usage_subscriber,
+        )
 
+        register_task_usage_subscriber()
+        stack.callback(unregister_task_usage_subscriber)
+        register_telemetry_model_usage_subscriber()
+        stack.callback(unregister_telemetry_model_usage_subscriber)
         stack.push_async_callback(shutdown_metrics_async, app=app)
         if config.observability.metrics.enabled:
             from openviking.metrics.core.runtime import (
@@ -151,6 +163,8 @@ class ServerRuntime:
             stack.push_async_callback(self._mcp_stack.aclose)
         gateway = app.state.gateway_app
         if gateway is not None:
+            if app.state.event_reporter is not None:
+                gateway.state.report_observation = app.state.event_reporter.report
             await stack.enter_async_context(gateway.router.lifespan_context(gateway))
         await self.wire()
         await service.recover()

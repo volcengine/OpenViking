@@ -153,6 +153,7 @@ export const sections: DocSection[] = [
         p('superagent/overview'),
         p('superagent/install'),
         p('superagent/channels'),
+        p('superagent/lark-permissions'),
         p('superagent/groups-and-boundaries'),
         p('superagent/memory'),
         p('superagent/timers-meetings-email'),

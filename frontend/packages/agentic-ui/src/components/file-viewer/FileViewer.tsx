@@ -18,6 +18,7 @@ import { model3d } from "./adapters/model-3d";
 import { pdf } from "./adapters/pdf";
 import { powerpoint } from "./adapters/powerpoint";
 import { table } from "./adapters/table";
+import { stepSource } from "./adapters/step";
 import { text } from "./adapters/text";
 import { word } from "./adapters/word";
 import { FileViewerCore } from "./core/shell";
@@ -70,5 +71,6 @@ export const FileViewer: FC<Props> = ({
       ),
     [documentBackdrop, handleLinkClick, hasOnLinkClick, allowedLinkProtocols],
   );
-  return <FileViewerCore {...props} adapters={adapters} />;
+  const source = useMemo(() => stepSource(props.source), [props.source]);
+  return <FileViewerCore {...props} source={source} adapters={adapters} />;
 };

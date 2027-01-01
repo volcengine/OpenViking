@@ -21,7 +21,8 @@ import {
   sharedSteps,
   validationResult,
 } from "./opencode.mjs";
-import { nodeCommand, uninstallCommand } from "../self-copy.mjs";
+import { planRemoval } from "../steps/uninstall.mjs";
+import { nodeCommand } from "../self-copy.mjs";
 
 const PLUGIN_ID = "openviking-memory";
 const CLIENT = "antigravity";
@@ -98,6 +99,7 @@ export function createAntigravityHost({ assembleAgentIntegration = sharedSteps.a
   // Per-run facts prepare() learns for install(); keyed by context so runs never share them.
   const runs = new WeakMap();
   const nodeOnPath = (ctx) => antigravityFindsNode(ctx.platform);
+  const isInstalled = (ctx, sel) => ownsPluginDir(ctx, sel.paths.plugin) || ctx.exists(ctx.paths.integration(CLIENT));
 
   return {
     ids: [CLIENT],
@@ -189,7 +191,15 @@ export function createAntigravityHost({ assembleAgentIntegration = sharedSteps.a
       return { status: "done" };
     },
 
+    installed: async (ctx, sel) => isInstalled(ctx, sel),
+
+    planUninstall(ctx, sel) {
+      const { plugin } = sel.paths;
+      planRemoval(ctx, sel, { deleted: [...(ownsPluginDir(ctx, plugin) ? [plugin] : []), ctx.paths.integration(CLIENT)] });
+    },
+
     async uninstall(ctx, sel) {
+      if (!isInstalled(ctx, sel)) return { status: "skipped" };
       const p = ctx.platform.path;
       const pluginDir = sel.paths.plugin;
       if (ctx.exists(pluginDir)) {
@@ -200,8 +210,7 @@ export function createAntigravityHost({ assembleAgentIntegration = sharedSteps.a
             removeDir(ctx, pluginDir, { aside: p.join(p.dirname(p.dirname(pluginDir)), `.${PLUGIN_ID}.${process.pid}.removed`) });
           } catch (error) {
             if (!(error instanceof BusyDirectoryError)) throw error;
-            ctx.notDone(quitAndRerun(ctx, "Antigravity", pluginDir, { uninstall: true }));
-            return { status: "failed" };
+            return { status: "failed", manual: quitAndRerun(ctx, "Antigravity", pluginDir, { uninstall: true }) };
           }
         }
       }
@@ -266,7 +275,6 @@ export function createAntigravityHost({ assembleAgentIntegration = sharedSteps.a
         next: antigravityNext(ctx),
         updates: rerunText(ctx),
         verify: nodeCommand(ctx.platform, ctx.platform.path.join(ctx.paths.integration(CLIENT), "scripts", "ov-memory-doctor.mjs")),
-        uninstall: uninstallCommand(ctx, CLIENT),
       };
     },
 

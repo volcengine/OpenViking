@@ -15,9 +15,9 @@ import { OVSessionClient } from '../ov-session-context.mjs';
 import { OVHistoryReader } from './ov-history.mjs';
 import { normalizeOVUri, OVToolClient } from '../ov-tools.mjs';
 import { opaqueRef, redactSensitive, safeError } from '../logger.mjs';
-import { BOT_SENDERS, isoMinute, larkEditNotice, metadataTag, oneLine, plainFacts, readMetadataTag, senderLabel, userIdTag } from '../runtime-input.mjs';
+import { BOT_SENDERS, externalTag, isoMinute, larkEditNotice, metadataTag, oneLine, plainFacts, readMetadataTag, senderLabel, userIdTag } from '../runtime-input.mjs';
 import { personDirectory, personId } from '../ov-person.mjs';
-import { TimerSchedule, deferredTaskText, timerRecordUri, zonedDateTime } from '../timers.mjs';
+import { TimerSchedule, defaultTimezone, deferredTaskText, timerRecordUri, zonedDateTime } from '../timers.mjs';
 import {
   APPROVAL_SECONDS, approvalCard, approvalMessage, approvalNote, approvalQuestion, approvalStatusText, approvedText,
   parseApprovalReply, settledApprovalCard,
@@ -27,13 +27,12 @@ import { toolCallTimeoutMs } from './api.mjs';
 import { unsendableVideoError } from '../lark-video.mjs';
 import { LARK_SENDER_ID, LEGACY_TO_COMPACT_TOOL, TOOLS, dropIgnoredInput, isCompactTools, isWorkerTool, publicTool, toolDefinition, validateActionInput, validateInput } from './tools.mjs';
 import { WORKER_RUNTIMES } from '../worker-executor.mjs';
-import { larkMessageReads } from '../conversation-policy.mjs';
 import { SCAN_TITLE, cleanSubject, scanStartLines, writeSoulSubject } from '../onboarding.mjs';
 import { RouterToolBudget } from '../router-tool-budget.mjs';
 import { getRuntimeDefinition, staticModelEntries } from '../runtime-catalog.mjs';
 import { sanitizeMemberName } from '../roster.mjs';
 import { listedModel, workerModelProblem } from '../worker-profiles.mjs';
-import { updateListenFile } from '../listen-config.mjs';
+import { updateListenFileAsync } from '../listen-config.mjs';
 
 const NO_ACTION = 'No action was taken.';
 // Replies to bot messages in one chat/thread with no person writing there,
@@ -600,7 +599,7 @@ export class ActionService {
     const instead = notRun ? ` Worker profile ${input.worker_profile} cannot run here now (${notRun.reason}), so the default worker takes this task. The owner is told why; mention it only if they asked for that role.` : '';
     const delivery = tasks.reportsToOwner(task)
       ? ' Keep its origin chat silent, including reactions. Relay the [task report] privately with notify_owner.'
-      : `${unlike ? ` Its worker starts ${unlike}: tell the person.` : ''} Acknowledge at most once if the active Soul calls for it. The result comes back as a [task report] input.`;
+      : `${unlike ? ` Its worker starts ${unlike}: tell the person.` : ''} The result comes back as a [task report] input.`;
     return {
       text: `Created ${task.id}${task.parent_id ? `, following ${task.parent_id}` : ''}${asked.length ? ` (${asked.join(', ')})` : ''}: ${task.status === 'running' ? 'a worker is on it' : 'it waits for a free worker'}.${instead}${delivery}`,
       data: { task_id: task.id, status: task.status, ...(profile ? { worker_profile: profile.id } : {}) },
@@ -628,7 +627,7 @@ export class ActionService {
     this.routedDecisions(rows);
     if ((task.round ?? 1) > before) {
       return {
-        text: `Reopened ${task.id} for round ${task.round}: its worker takes this request on in its own session and directory. Acknowledge at most once if the active Soul calls for it. The result comes back as a [task report] input with round=${task.round}.`,
+        text: `Reopened ${task.id} for round ${task.round}: its worker takes this request on in its own session and directory. The result comes back as a [task report] input with round=${task.round}.`,
         data: { task_id: task.id, status: task.status, round: task.round },
       };
     }
@@ -899,7 +898,7 @@ export class ActionService {
         .map(([action]) => action)
       : null;
     return toolDefinition(tool, {
-      larkMessageAccess: larkMessageReads(this.config), workers: this.config.scheduler === 'workers' && Boolean(this.tasks),
+      larkMessageAccess: this.config.larkMessageAccess, workers: this.config.scheduler === 'workers' && Boolean(this.tasks),
       taskProgress: Boolean(this.tasks?.progress),
       workerProfiles,
       workerChoice: tool.workerChoiceInput ? this.workerChoiceNote() : null,
@@ -979,9 +978,16 @@ export class ActionService {
       this.assertAuthority(authority);
       if (caller.task) trace.task = caller.task;
       trace.runtime = this.store.getCognitionState().runtime;
-      if (tool.timer && this.timers.needsRefresh) {
-        try { await this.timers.load(); } catch {
-          throw blocked('timer_unavailable', 'Timer state is temporarily unavailable. Try again after OpenViking recovers.');
+      // The shared clock tool has no dependency on the timer state file.
+      if (tool.timer && name !== 'get_time' && (this.timers.needsRefresh || this.timers.unconfirmed)) {
+        try { await this.timers.load(); } catch (error) {
+          this.logger.warn('timer_unavailable', { tool: name, status: error?.httpStatus ?? error?.storageStatus ?? null, error: safeError(error) });
+          throw blocked('timer_unavailable', error?.unsupported
+            ? 'Conditional timer writes need OpenViking 0.5.9 or later. Upgrade OpenViking or turn off OV_SUPERAGENT_OV_TIMER_CAS.'
+            : 'Timer state is temporarily unavailable. Try again after OpenViking recovers.');
+        } finally {
+          // Recovery can reveal due timers; failure must keep the service polling.
+          this.onTimersChanged?.();
         }
       }
       const taskIds = Array.isArray(effectiveInput.task_ids) ? [...new Set(effectiveInput.task_ids)] : [];
@@ -1723,7 +1729,7 @@ export class ActionService {
   }
 
   async deliver({
-    caller, connector, action, input, key, summary, scope, fence = null, inboundSeq = null, metadata = {}, final = true,
+    caller, connector, action, input, key, summary, journalText, scope, fence = null, inboundSeq = null, metadata = {}, final = true,
   }) {
     // Preparing the content may have awaited (a mention lookup), and a newer
     // message or a runtime switch could have landed meanwhile. Re-check right
@@ -1746,6 +1752,21 @@ export class ActionService {
         `Delivery blocked: the ${connector} connector is temporarily unavailable and reconnects on its own. ${NO_ACTION}`);
     }
     const spec = this.actionSpec(connector, action, scope.chatId) ?? {};
+    // The first parts of a final report also carry interim. Only a pending
+    // report for this audience qualifies, never a task ID by itself.
+    const finalOnly = metadata.interim && this.config.groupPreferences?.hideIntermediateToolNoise
+      && this.manifest(connector)?.name === 'lark'
+      && (fence ? fence.chat_type === 'group' : this.store.inboundBySeq(inboundSeq)?.chatType === 'group');
+    const reportIds = caller.taskIds?.length && this.tasks && (action === 'message.send' || action === 'message.reply')
+      ? this.tasks.checkReportDelivery(caller.taskIds, (caller.covers ?? []).map((row) => row.seq), scope, finalOnly) : [];
+    if (finalOnly && !reportIds.length) {
+      throw blocked('intermediate_output_disabled', 'Only final results are enabled in this group. Skip progress; do not resend it as a final reply.');
+    }
+    // A new inbound changes the freshness fence, but not an identical report part.
+    if (metadata.interim && reportIds.length) {
+      key = actionKey('report-part', reportIds, connector, scope.convKey, action, input);
+      metadata = { ...metadata, reportIds };
+    }
     const reservation = this.store.reserveOutbox({
       connector, action, idempotencyKey: key, payload: input, summary,
       caller: caller.authority ? 'agent' : 'daemon', retryUncertain: Boolean(spec.idempotent),
@@ -1778,7 +1799,7 @@ export class ActionService {
       this.store.settleOutbox(reservation.id, rejected ? 'FAILED' : 'UNCERTAIN', { error: safeError(error) });
       throw error;
     }
-    this.store.settleOutbox(reservation.id, 'SENT', { result });
+    this.store.settleOutbox(reservation.id, 'SENT', { result, journalText });
     // The agent answered in this conversation: the listen gate's grace after a
     // release ends, and the chat must be quiet again before the next one. A
     // reaction, a retract or an interim message is not that answer.
@@ -1848,7 +1869,7 @@ export class ActionService {
         caller, connector, action: 'message.send',
         input: { chat_id: input.chat_id, content: content.payload },
         key: this.key(input.idempotency_key, 'send', connector, deliveryRef(fence), deliveryRef(responseTo), input.chat_id, content.canonical),
-        summary: content.summary,
+        summary: content.summary, journalText: content.journalText,
         scope: { chatId: input.chat_id, convKey: responseTo.conv_key },
         fence,
         inboundSeq: responseTo.seq,
@@ -1877,7 +1898,7 @@ export class ActionService {
         caller, connector, action: 'message.send',
         input: { ...owner.target, content: content.payload },
         key: this.key(input.idempotency_key, 'notify', connector, deliveryRef(fence), deliveryRef(responseTo), owner.id, content.canonical),
-        summary: content.summary,
+        summary: content.summary, journalText: content.journalText,
         scope: {},
         fence,
         inboundSeq: responseTo.seq,
@@ -1918,7 +1939,7 @@ export class ActionService {
         input: { message_id: input.message_id, content: content.payload, reply_in_thread: inThread },
         key: this.key(input.idempotency_key, 'reply', connector, deliveryRef(fence), deliveryRef(responseTo),
           input.message_id, inThread, content.canonical),
-        summary: content.summary,
+        summary: content.summary, journalText: content.journalText,
         scope: { chatId, threadId: target?.thread_id ?? null, convKey: target ? target.conv_key : responseTo.conv_key },
         fence,
         inboundSeq: responseTo.seq,
@@ -2270,10 +2291,8 @@ export class ActionService {
       throw blocked('unsupported', 'cursor is supported only for Slack queries, Lark chat/thread message history, and OneBot chat history and member lists.');
     }
     // A bot-only Lark instance reads every message as the bot, so only in the
-    // chats it has joined; so does one whose owner did not consent to reads
-    // as them (privacyConsent ownerMessages). The tool schema already offers
-    // no other identity.
-    if (larkMessageReads(this.config) === 'bot' && this.manifest(connector).name === 'lark') {
+    // chats it has joined. The tool schema already offers no other identity.
+    if (this.config.larkMessageAccess === 'bot' && this.manifest(connector).name === 'lark') {
       if (input.as === 'user') {
         throw blocked('unsupported', 'This instance reads only the chats the Lark bot has joined; reading as the owner is turned off.');
       }
@@ -2308,7 +2327,7 @@ export class ActionService {
 
   async listChats(input, caller) {
     const data = await this.query(caller, 'chat.list', input);
-    const lines = data.chats.map((chat) => `- ${chat.name || '(unnamed)'} | chat_id=${chat.chat_id} | ${chat.chat_status}${chat.chat_type === 'p2p' ? ' | private chat' : ''}`);
+    const lines = data.chats.map((chat) => `- ${chat.name || '(unnamed)'} | chat_id=${chat.chat_id} | ${chat.chat_status}${chat.chat_type === 'p2p' ? ' | private chat' : externalTag(chat.external)}`);
     const title = input.as === 'user' ? `The user's chats, most recently active first (${data.chats.length})`
       : this.manifest(caller.trace.connector)?.name === 'onebot' ? `Group and private chats (${data.chats.length})`
         : `Joined group chats (${data.chats.length})`;
@@ -2607,7 +2626,8 @@ export class ActionService {
     const client = this.ovClient ?? new OVSessionClient(this.config.openVikingConfigPath);
     const data = await this.ovHistory.read(client, input, caller.task);
     this.assertAuthority(caller.authority);
-    return { text: JSON.stringify(data), data };
+    const { text, ...page } = data;
+    return { text: `${JSON.stringify(page)}\n${text}`, data };
   }
 
   readMeetingInbox(input) {
@@ -2623,7 +2643,7 @@ export class ActionService {
 
   getTime() {
     const now = new Date(this.clock());
-    const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const timezone = defaultTimezone();
     const data = {
       now_ms: now.getTime(),
       now: now.toISOString(),
@@ -2673,10 +2693,9 @@ export class ActionService {
       throw blocked('invalid_input', 'max_runs must be a positive integer or null');
     }
     const nowMs = this.clock();
-    const timezone = input.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone;
     let normalized;
     try {
-      normalized = TimerSchedule.normalize(input.schedule, { nowMs, timezone });
+      normalized = TimerSchedule.normalize(input.schedule, { nowMs, timezone: input.timezone });
     } catch (error) {
       throw blocked('invalid_input', error.message);
     }
@@ -2968,7 +2987,7 @@ export class ActionService {
   // What wakes the agent in a group (listen.json). Only the owner may change
   // it, by the connector's authenticated identity as with openviking_remember;
   // the file is the only record and the gate reads it again on its next line.
-  listenSet(input, caller) {
+  async listenSet(input, caller) {
     const row = this.resolveDecision(input, caller, 'Not changed');
     const event = normalizeEvent(JSON.parse(row.event_json));
     if (!this.isOwnerEvent(event)) {
@@ -3000,7 +3019,7 @@ export class ActionService {
       else target[key] = value;
     };
     try {
-      updateListenFile(this.listen.path, (value) => {
+      await updateListenFileAsync(this.listen.path, (value) => {
         if (all) {
           set(value, '*', input.level);
           set(value, 'keywords', input.keywords);
@@ -3017,7 +3036,7 @@ export class ActionService {
         if (keys.length === 0) delete chats[chatId];
         else chats[chatId] = keys.length === 1 && entry.level ? entry.level : entry;
         value.chats = chats;
-      }, { judge: this.listen.judge });
+      }, this.listen);
     } catch (error) {
       throw blocked('invalid_listen', `Not changed: ${error.message}. ${NO_ACTION}`);
     }

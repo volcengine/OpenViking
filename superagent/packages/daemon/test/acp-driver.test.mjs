@@ -28,7 +28,7 @@ const config = {
 const queueDialect = { ...opencodeDialect, steer: 'queue' };
 
 const HOST_EVENTS = [
-  'modelWorking', 'text', 'toolCalled', 'toolEnded', 'usage', 'interactionDeclined', 'settingsChanged', 'fatal',
+  'modelWorking', 'text', 'toolCalled', 'toolEnded', 'usage', 'interactionDeclined', 'settingsChanged', 'contextCompacted', 'fatal',
 ];
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 
@@ -136,7 +136,7 @@ describe('OpenCode dialect', () => {
     const current = connect({ name: 'OpenCode', version: '1.19.6' });
     assert.deepEqual(current.initialize.params, {
       protocolVersion: 1,
-      clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
+      clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false, session: { compaction: {} } },
       clientInfo: { name: 'ov-superagent', version: '1' },
     });
     assert.deepEqual(await current.connected, { version: '1.19.6', steer: true });
@@ -344,6 +344,22 @@ describe('ACP driver: sessions', () => {
 });
 
 describe('ACP driver: the prompts of a turn', () => {
+  it('reports a completed compaction once per ID, also after the turn', async () => {
+    const { driver, cli, seen, turn } = await openSession(opencodeDialect);
+    const update = { sessionUpdate: 'compaction_update', compactionId: 'c', status: 'completed' };
+    const compactions = () => seen.filter(([name]) => name === 'contextCompacted').length;
+    driver.prompt('hello', turn);
+    await cli.update(update, 'other');
+    await cli.update({ ...update, status: 'in_progress' });
+    assert.equal(compactions(), 0);
+    await cli.update(update);
+    await cli.answer(cli.calls('session/prompt')[0], endTurn);
+    await cli.update(update);
+    assert.equal(compactions(), 1);
+    await cli.update({ ...update, compactionId: 'background' });
+    assert.equal(compactions(), 2);
+  });
+
   it('queue: never steers; one prompt, and its answer is the turn\'s ending', async () => {
     const { driver, cli, seen, turn } = await openSession(queueDialect);
     const prompt = async (answer) => {

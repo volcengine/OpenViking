@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import test from "node:test";
 
 import codex, { ensureCodexConfigText } from "./codex.mjs";
-import { WIN_HOME, selection, win32Ctx } from "./support.test.mjs";
+import { WIN_HOME, linuxCtx, selection, win32Ctx } from "./support.test.mjs";
 
 const ID = "openviking-memory@openviking";
 const GIT_URL = "https://docs.openviking.ai/dl/plugins/memory-plugins.git";
@@ -59,8 +61,6 @@ test("win32 Codex app without git: newest codex.exe, the bundle directory, the s
     assert.equal(run.files.get(`${CODEX_HOME}\\config.toml`), ensureCodexConfigText("", ID));
     const next = codex.nextSteps(run.ctx, run.sel);
     assert.equal(next.updates, "re-run this installer");
-    const app = `& '${APP_EXE.replace(/'/gu, "''")}'`;
-    assert.equal(next.uninstall, `${app} plugin remove ${ID}; ${app} plugin marketplace remove openviking`);
   }
 });
 
@@ -110,3 +110,52 @@ test("validate: codex lists only our marketplace, trae-cli has no --marketplace"
     assert.deepEqual(result, { level: "ok", agentFatal: false, problems: [] });
   }
 });
+
+const PLUGIN_TABLES = `[marketplaces.openviking]\nsource_type = "git"\n\n[plugins."${ID}"]\nenabled = true\n`;
+// What Codex itself records once the user trusts a hook; it outlives the plugin.
+const TRUST = `[features]\nplugin_hooks = true\n\n[hooks.state."${ID}:hosts/codex/hooks.json:stop:0:0"]\ntrusted_hash = "sha256:aa"\n`;
+
+test("uninstall: codex is asked for both removals; the hook trust records it keeps are not an installed plugin", async () => {
+  const config = `${CODEX_HOME}\\config.toml`;
+  const run = codexApp({ files: new Map([[config, `${TRUST}\n${PLUGIN_TABLES}`]]) });
+  const { runCli } = run.ctx;
+  assert.equal(await codex.installed(run.ctx, run.sel), true);
+  const app = `& '${APP_EXE.replace(/'/gu, "''")}'`;
+  assert.deepEqual(await codex.uninstall(run.ctx, run.sel), {
+    status: "failed", manual: `${app} plugin remove ${ID}; ${app} plugin marketplace remove openviking`,
+  });
+  run.ctx.runCli = async (bin, args, opts) => {
+    if (args[1] === "marketplace") run.files.set(config, TRUST);
+    return runCli(bin, args, opts);
+  };
+  assert.deepEqual(await codex.uninstall(run.ctx, run.sel), { status: "done" });
+  assert.ok(run.argv().includes(`plugin remove ${ID}`) && run.argv().includes("plugin marketplace remove openviking"));
+  assert.equal(run.files.get(config), TRUST);
+  assert.equal(await codex.installed(run.ctx, run.sel), false);
+  assert.deepEqual(await codex.uninstall(run.ctx, run.sel), { status: "skipped" });
+});
+
+test("uninstall: TraeCode CLI loses its plugin and the hooks of an earlier installer; without the CLI only the hooks",
+  { skip: process.platform === "win32" && "the POSIX branch over a Windows file system" }, async (t) => {
+    for (const hasCli of [true, false]) {
+      const { ctx, home } = linuxCtx(t);
+      const toml = path.join(home, ".trae", "traecli.toml");
+      const integration = ctx.paths.integration("trae-cli");
+      fs.mkdirSync(path.dirname(toml), { recursive: true });
+      fs.mkdirSync(integration, { recursive: true });
+      const own = `[profiles.mine] # own\nmodel = "m"\n\n[[skills.config]]\npath = "p"\n`;
+      fs.writeFileSync(toml, `model = "x"\n\n[mcp_servers."openviking-memory"]\ncommand = "node"\n\n${own}\n${PLUGIN_TABLES}`);
+      ctx.hasCli = () => hasCli;
+      ctx.runCli = async (bin, args) => {
+        if (args.join(" ") === `plugin uninstall ${ID}`) fs.writeFileSync(toml, fs.readFileSync(toml, "utf8").replace(PLUGIN_TABLES, ""));
+        return { status: 0, stdout: "", stderr: "" };
+      };
+      const sel = selection(ctx.platform, "codex", { bin: "trae-cli", publicId: "trae-cli" });
+      await codex.planUninstall(ctx, sel);
+      const commands = [`trae-cli plugin uninstall ${ID}`, "trae-cli plugin marketplace remove openviking"];
+      assert.deepEqual(ctx.records.plan.map((entry) => [entry.paths, entry.commands]), [[[toml], []], [[integration], commands]]);
+      assert.deepEqual(await codex.uninstall(ctx, sel), hasCli ? { status: "done" } : { status: "failed", manual: commands.join(" && ") });
+      assert.equal(fs.readFileSync(toml, "utf8"), `model = "x"\n\n${own}${hasCli ? "" : `\n${PLUGIN_TABLES}`}`);
+      assert.equal(fs.existsSync(integration), false);
+    }
+  });

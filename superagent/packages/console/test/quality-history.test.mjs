@@ -231,6 +231,34 @@ test('a task node links every visible input to its own thread, without guessing 
   assert.deepEqual(eventMessages(visible,{type:'report',seqs:[99]}),[]);
 });
 
+test('task history preserves the compact operation through the return and drops arbitrary arguments', t=>{
+  const f=fixture(t);
+  const labels=['新建任务','转入已有任务','交给 Worker 作参考','叫停任务','任务操作'];
+  const actions=['create','route','route','stop','tool_secret'];
+  for (const [i,action] of actions.entries()) {
+    const tool={toolName:'mcp__personal_agent__task',toolId:'compact'+i};
+    const input={action,task_id:'t1',role:i===2?'context':'owner',reason:'tool_secret'};
+    f.activity(30+i*2,'agent.tool_called',1,120+i*2,{...tool,input:JSON.stringify(input)});
+    f.activity(31+i*2,'agent.tool_completed',1,121+i*2,tool,'COMPLETED');
+  }
+  const worker={task:'t1',round:1,toolName:'messages',toolId:'search'};
+  f.activity(50,'task.tool_called',1,232,{...worker,input:{action:'search',query:'tool_secret'}});
+  f.activity(51,'task.tool_completed',1,233,worker,'COMPLETED');
+  const {rows}=localTimeline(f.plan());
+  const byId=new Map(rows.map(row=>[row.id,row]));
+  for (const [i,label] of labels.entries()) {
+    for (const id of [30+i*2,31+i*2]) {
+      const row=byId.get('A'+id);
+      assert.equal(row.tool,'task');
+      assert.equal(eventSummary(row,byId).title,'Router · '+translate(label));
+    }
+  }
+  for (const id of ['A50','A51']) {
+    assert.equal(eventSummary(byId.get(id),byId).title,'Worker · '+translate('搜索消息'));
+  }
+  assert.doesNotMatch(JSON.stringify(rows),/tool_secret/);
+});
+
 test('join by target, report and Worker round, keep retries, separate parallel activity and old owners',t=>{
   const f=fixture(t),plan=f.plan(),local=localTimeline(plan);
   const main=local.rows.filter(e=>!e.background);

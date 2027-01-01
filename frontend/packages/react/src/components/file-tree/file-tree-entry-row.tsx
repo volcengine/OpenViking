@@ -172,6 +172,11 @@ export const FileTreeRowView = memo(function FileTreeRowView({
       trigger="hover"
       triggerProps={{
         showArrow: !renderRowTooltip,
+        // 指针不动、列表滚动时行会从指针下移走，收不到离开事件，浮层要自己收起。
+        // The row slides out from under a stationary pointer when the list
+        // scrolls, so the surface closes on scroll instead of waiting for a
+        // mouseleave it will never get.
+        containerScrollToClose: true,
         // Trigger measures the mounted row, including its sticky anchor.
         getTargetDOMNode: () => anchorRef.current!,
       }}

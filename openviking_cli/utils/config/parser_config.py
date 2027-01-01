@@ -540,6 +540,7 @@ class FeishuConfig(ParserConfig):
         app_id: Feishu app ID (can also be set via FEISHU_APP_ID env var)
         app_secret: Feishu app secret (can also be set via FEISHU_APP_SECRET env var)
         domain: Feishu API domain
+        max_concurrent: Cluster-owned per-identity in-flight Feishu API request ceiling
         max_rows_per_sheet: Maximum rows per sheet for spreadsheets
         max_records_per_table: Maximum records per table for bitable
         download_images: Whether to download images from documents
@@ -550,6 +551,7 @@ class FeishuConfig(ParserConfig):
     app_secret: str = ""
     domain: str = "https://open.feishu.cn"
     oauth_base_url: Optional[str] = None
+    max_concurrent: int = 4
     max_rows_per_sheet: int = 1000
     max_records_per_table: int = 1000
     download_images: bool = True
@@ -572,6 +574,13 @@ class FeishuConfig(ParserConfig):
         if not isinstance(self.domain, str) or not self.domain.strip():
             raise ValueError("domain cannot be empty")
         self.domain = self.domain.strip()
+
+        if (
+            isinstance(self.max_concurrent, bool)
+            or not isinstance(self.max_concurrent, int)
+            or self.max_concurrent <= 0
+        ):
+            raise ValueError("max_concurrent must be positive")
 
         if (
             isinstance(self.max_rows_per_sheet, bool)

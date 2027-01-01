@@ -4,6 +4,8 @@
 
 from pydantic import BaseModel, Field
 
+DEFAULT_QUEUE_IDLE_POLL_INTERVAL_SECONDS = 0.2
+
 
 class QueueWorkerConfig(BaseModel):
     """Runtime limits for one queue worker."""
@@ -18,6 +20,12 @@ class QueueWorkerConfig(BaseModel):
 class QueueWorkersConfig(BaseModel):
     """Runtime limits for QueueFS consumers."""
 
+    idle_poll_interval_seconds: float = Field(
+        default=DEFAULT_QUEUE_IDLE_POLL_INTERVAL_SECONDS,
+        gt=0,
+        allow_inf_nan=False,
+        description="Seconds to wait after finding no claimable QueueFS message, before jitter",
+    )
     external_parse: QueueWorkerConfig = Field(default_factory=QueueWorkerConfig)
     add_resource: QueueWorkerConfig = Field(default_factory=QueueWorkerConfig)
     reindex: QueueWorkerConfig = Field(default_factory=QueueWorkerConfig)

@@ -19,8 +19,10 @@ import pytest
 from pdfminer.pdftypes import PDFObjRef
 from pdfminer.psparser import LIT
 
+from openviking.parse.output import LocalParseOutputStore
 from openviking.parse.parsers.markdown import MarkdownParser
 from openviking.parse.parsers.pdf import PDFParser
+from tests.parse.test_parser_config_wiring import write_pdf_streams
 
 
 def _make_page(*, pageid=None, objid=None):
@@ -122,7 +124,7 @@ class _FakeFontPage(_FakePage):
     """Minimal page stub with character layout data for font heading detection."""
 
     def __init__(self, *, page_number: int, chars: list[dict], height: int = 1000):
-        super().__init__("")
+        super().__init__(f"Page {page_number}")
         self.page_number = page_number
         self.chars = chars
         self.height = height
@@ -282,6 +284,63 @@ class TestExtractBookmarks:
 
 class TestConvertLocalBookmarks:
     """Test bookmark injection behavior in local PDF conversion."""
+
+    # Reproduce Chromium's radical mappings for 门 and 户.
+    _PORTAL_CMAP = (
+        b"begincmap 1 begincodespacerange <00> <FF> endcodespacerange "
+        b"3 beginbfchar <41> <2ED4> <42> <2F3E> <43> <6587> endbfchar endcmap"
+    )
+
+    def test_local_pdf_prefers_single_glyph_actual_text_for_radicals(self, tmp_path):
+        # Only the first occurrence of B has an unambiguous single-glyph replacement.
+        path = tmp_path / "portal.pdf"
+        write_pdf_streams(
+            path,
+            b"BT /F1 12 Tf 20 TL 50 750 Td "
+            b"/P <</MCID 0>> BDC (A) Tj /Span <</ActualText <FEFF6237>>> BDC (B) Tj EMC EMC "
+            b"T* (AB) Tj "
+            b"T* /Span <</ActualText <FEFF6237>>> BDC (AB) Tj EMC "
+            b"T* /Span <</ActualText <FEFF623795E8>>> BDC (B) Tj EMC "
+            b"T* /Span <</ActualText <FEFFD800>>> BDC (B) Tj EMC "
+            b"T* /Span <</ActualText <FEFF6237>>> BDC (C) Tj EMC ET",
+            cmap=self._PORTAL_CMAP,
+        )
+
+        markdown, _ = PDFParser()._convert_local_sync(path, storage=MagicMock())
+        assert markdown.splitlines() == [
+            "<!-- Page 1 -->",
+            "门户",
+            "门戶",
+            "门戶",
+            "戶",
+            "戶",
+            "文",
+        ]
+
+    @pytest.mark.asyncio
+    async def test_actual_text_restores_font_heading_and_section_filename(self, tmp_path):
+        # Four distinct headings avoid the repeated-header filter. Keep each
+        # section large enough to be saved as its own Markdown file.
+        def page(title: bytes) -> bytes:
+            body = b"T* (additional notes about local pdf parsing and storage) Tj " * 12
+            return b"BT /F1 18 Tf 20 TL 50 750 Td " + title + b" /F1 10 Tf " + body + b"ET"
+
+        path = tmp_path / "guide.pdf"
+        write_pdf_streams(
+            path,
+            page(b"(A) Tj /Span <</ActualText <FEFF6237>>> BDC (B) Tj EMC"),
+            page(b"(Setup) Tj"),
+            page(b"(Notes) Tj"),
+            page(b"(Help) Tj"),
+            cmap=self._PORTAL_CMAP,
+        )
+        store = LocalParseOutputStore(str(tmp_path / "artifacts"))
+        result = await PDFParser().parse(path, parse_output_store=store)
+
+        assert result.meta["heading_source"] == "font_analysis"
+        assert result.artifact_ref is not None
+        section = await store.read_text(result.artifact_ref, "guide/门户.md")
+        assert section.startswith("# 门户\n\n<!-- Page 1 -->\n门户\n")
 
     @pytest.mark.asyncio
     async def test_convert_local_keeps_multiline_cells_in_one_table_row(self):
@@ -507,7 +566,7 @@ class TestConvertLocalBookmarks:
         assert [page.close_count for page in pages] == [1, 1]
         assert [page.flush_count for page in pages] == [1, 1]
 
-    def test_detect_headings_by_font_closes_pages(self):
+    def test_convert_local_places_font_headings_on_their_pages_and_closes_pages(self):
         parser = PDFParser()
 
         def chars(text: str, size: float, top: float) -> list[dict]:
@@ -517,12 +576,8 @@ class TestConvertLocalBookmarks:
 
         pages = [
             _FakeFontPage(
-                page_number=0,
-                chars=chars("Body text repeated", 10, 500) + chars("Heading", 14, 100),
-            ),
-            _FakeFontPage(
                 page_number=1,
-                chars=chars("Another heading", 14, 120),
+                chars=chars("Body text repeated", 10, 500) + chars("Heading", 14, 100),
             ),
             _FakeFontPage(
                 page_number=2,
@@ -532,14 +587,26 @@ class TestConvertLocalBookmarks:
                 page_number=3,
                 chars=chars("More body", 10, 500),
             ),
+            _FakeFontPage(
+                page_number=4,
+                chars=chars("Another heading", 14, 120),
+            ),
         ]
         fake_pdf = SimpleNamespace(pages=pages)
 
-        headings = parser._detect_headings_by_font(fake_pdf)
+        with patch("pdfplumber.open", return_value=nullcontext(fake_pdf)):
+            markdown, _ = parser._convert_local_sync(Path("dummy.pdf"), storage=MagicMock())
 
-        assert [heading["title"] for heading in headings] == ["Heading", "Another heading"]
-        assert [page.close_count for page in pages] == [2, 1, 1, 1]
-        assert [page.flush_count for page in pages] == [2, 1, 1, 1]
+        assert [line for line in markdown.splitlines() if line.startswith(("# ", "<!-- Page"))] == [
+            "# Heading",
+            "<!-- Page 1 -->",
+            "<!-- Page 2 -->",
+            "<!-- Page 3 -->",
+            "# Another heading",
+            "<!-- Page 4 -->",
+        ]
+        assert [page.close_count for page in pages] == [3, 2, 2, 2]
+        assert [page.flush_count for page in pages] == [3, 2, 2, 2]
 
 
 class TestExtractImages:

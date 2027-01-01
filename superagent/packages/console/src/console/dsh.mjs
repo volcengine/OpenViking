@@ -13,15 +13,15 @@ import { probeDsh } from '../../../cli/src/runtime-probe.mjs';
 const revision = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const error = (status, code) => Object.assign(new Error(code), { status, code });
 const busy = new Set();
-function read(id, env) {
-  const file = resolveDeploymentManifestPath(env);
-  const value = JSON.parse(fs.readFileSync(file, 'utf8'));
+function read(id, env, manifest) {
+  const file = manifest == null ? resolveDeploymentManifestPath(env) : null;
+  const value = manifest ?? JSON.parse(fs.readFileSync(file, 'utf8'));
   const agent = value.agents.find(agent => agent.id === id);
   if (!agent) throw error(404, 'instance_not_found');
   return { file, value, agent };
 }
-export function readDshSettings(id, env) {
-  const { value, agent } = read(id, env);
+export function readDshSettings(id, env, manifest) {
+  const { value, agent } = read(id, env, manifest);
   return {
     revision: revision(value), version: agent.dshVersion ?? null, model: agent.model,
     skillRoots: agent.dshSkillRoots ?? defaultDshSkillRoots(agent.dshHomeMode),

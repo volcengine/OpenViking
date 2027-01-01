@@ -101,6 +101,24 @@ Claude Code 具备插件用到的全部事件：会话开始、提交提示、�
 
 记忆按当前所在仓库推导出的 peer 归档，详见[工作区 peer](../reference/config/client.md#工作区-peer)。要让一个不是仓库的目录拥有独立记忆，在其中创建 `.openviking/config.json`，内容为 `{"version": 1, "peer": {"id": "my-project"}}`。
 
+## 卸载
+
+运行：
+
+::: code-group
+
+```bash [macOS / Linux]
+curl -fsSL https://openviking.ai/install | bash -s -- --uninstall --yes --harness claude
+```
+
+```powershell [Windows PowerShell (Beta)]
+& ([scriptblock]::Create((irm https://openviking.ai/install.ps1))) --uninstall --yes --harness claude
+```
+
+:::
+
+卸载会移除 `openviking-memory` 插件、`openviking` marketplace，以及 `~/.claude/settings.json` 中 OpenViking 的状态行和 marketplace 自动更新条目，重启 Claude Code 后生效。`~/.openviking/ovcli.conf` 和其他配置保持不变。
+
 ## 故障排查
 
 | 问题 | 原因 | 解决方法 |

@@ -49,13 +49,16 @@ for (const before of [{}, { enabled: false }]) {
     assert.equal(ours(hooks.hooks.SessionStart).length, 1);
     assert.equal(/"enabled": false/.test(out.join("")), "enabled" in before);
 
+    assert.equal(await mcode.installed(ctx, sel), true);
+    mcode.planUninstall(ctx, sel);
+    assert.deepEqual(ctx.records.plan.map((entry) => entry.paths.length), [2, 6], "two edited files; the runtime and five skills");
     assert.deepEqual(await mcode.uninstall(ctx, sel), { status: "done" });
+    assert.equal(await mcode.installed(ctx, sel), false);
     assert.deepEqual(read(sel.paths.hooks), { theme: "dark", ...before, hooks: { PreToolUse: [FOREIGN_HOOK] }, version: 1 });
     assert.deepEqual(read(sel.paths.mcp), { mcpServers: { other: FOREIGN_SERVER } });
   });
 }
 
-// `--uninstall --yes` picks every detected harness, so it reaches a MiniMax Code OpenViking never touched.
 test("uninstall without an install leaves hooks.json, mcp.json and their .bak files as they were", posixOnly, async (t) => {
   const { ctx, sel } = setup(t);
   const files = {
@@ -66,7 +69,8 @@ test("uninstall without an install leaves hooks.json, mcp.json and their .bak fi
   };
   fs.mkdirSync(path.dirname(sel.paths.hooks), { recursive: true });
   for (const [file, text] of Object.entries(files)) fs.writeFileSync(file, text);
-  assert.deepEqual(await mcode.uninstall(ctx, sel), { status: "done" });
+  assert.equal(await mcode.installed(ctx, sel), false);
+  assert.deepEqual(await mcode.uninstall(ctx, sel), { status: "skipped" });
   for (const [file, text] of Object.entries(files)) assert.equal(fs.readFileSync(file, "utf8"), text, file);
 });
 

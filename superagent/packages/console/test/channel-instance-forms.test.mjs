@@ -8,8 +8,16 @@ import path from 'node:path';
 import test from 'node:test';
 import { createConsoleServer } from '../src/console/server.mjs';
 import { createChannelFlows, validateChannelInput } from '../src/console/channel-flow.mjs';
+import { listInstances } from '../src/console/instance.mjs';
 import { createInstanceCreator } from '../src/console/instance-create.mjs';
 import { createConsoleClient } from '../console/client.js';
+import { createChannelForm, permissionsLine } from '../console/channel-form.js';
+import { language, t as shown } from '../console/i18n.js';
+import { OV_SOUL_URI, rolePresetText } from '../../daemon/src/conversation-policy.mjs';
+import { installNodeCommand } from '../../daemon/test/fake-executable.mjs';
+import { CALLBACKS, EVENTS } from '../../cli/src/lark-app.mjs';
+import { consentPage } from '../../cli/src/privacy-consent.mjs';
+import { larkScopes } from '../../cli/src/setup.mjs';
 
 function makeTempEnv(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ovsa-console-forms-'));
@@ -55,6 +63,9 @@ function writeTestManifest({ configPath, superagentHome, home }, agents = null) 
   fs.writeFileSync(configPath, `${JSON.stringify(manifest, null, 2)}\n`);
   return { manifest, dataDir, workspace, ovConfig };
 }
+
+// No test here reaches an OpenViking of this machine.
+const offline = async () => { throw new Error('offline'); };
 
 function createFakeJobs() {
   const started = [];
@@ -116,15 +127,135 @@ test('validateChannelInput enforces format rules across all 8 channels', () => {
   assert.deepEqual(validateChannelInput('onebot', { url: 'ws://127.0.0.1:3001', token: 'tok' }),
     { url: 'ws://127.0.0.1:3001', token: 'tok' });
 
-  // Lark manual requires cli_ appId & privacy consent when required
-  assert.throws(() => validateChannelInput('lark', { source: 'manual', appId: 'bad', appSecret: 'sec' }, { requireConsent: true }),
-    (e) => e.details.fieldErrors.appId === 'invalid_lark_app_id' && e.details.fieldErrors.privacyConsent === 'privacy_consent_required');
-  const larkOk = validateChannelInput('lark', {
-    source: 'manual', appId: 'cli_a1b2c3', appSecret: 'sec', brand: 'lark',
-    privacyConsent: { accepted: true, capabilities: ['ownerDocs', 'linkAutoGrant'] },
-  }, { requireConsent: true });
-  assert.equal(larkOk.app.brand, 'lark');
-  assert.deepEqual(larkOk.privacyConsent.capabilities, ['ownerDocs', 'linkAutoGrant']);
+  // Lark: an App ID typed in starts with cli_
+  const typed = { source: 'manual', appId: 'cli_a1b2c3', appSecret: 'sec', brand: 'lark' };
+  assert.throws(() => validateChannelInput('lark', { ...typed, appId: 'bad' }),
+    (e) => e.details.fieldErrors.appId === 'invalid_lark_app_id' && e.details.fieldErrors.consent === 'privacy_consent_required');
+  assert.equal(validateChannelInput('lark', { ...typed, consent: 'agree' }).app.brand, 'lark');
+  const answered = (payload) => validateChannelInput('lark', { source: 'create', ...payload }).access;
+  const refused = (payload) => assert.throws(() => validateChannelInput('lark', { source: 'create', ...payload }),
+    (e) => e.details.fieldErrors.consent === 'privacy_consent_required');
+  assert.equal(answered({ consent: 'agree' }), 'owner');
+  assert.equal(answered({ consent: 'decline' }), 'bot');
+  refused({});
+  refused({ consent: 'everything' });
+  // The old shape agrees to nothing.
+  refused({ privacyConsent: { accepted: true, capabilities: ['ownerDocs'] } });
+  // An app that only the owner's login ties to them needs it.
+  refused({ ...typed, consent: 'decline' });
+});
+
+// The form as the page draws it: elements as plain objects.
+function drawnForm(t, options) {
+  const { location } = Object.getOwnPropertyDescriptors(globalThis);
+  globalThis.location = { protocol: 'https:', hostname: 'console.example' };
+  t.after(() => { if (location) Object.defineProperty(globalThis, 'location', location); else delete globalThis.location; });
+  const h = (tag, attributes, ...children) => {
+    const node = { tag, ...attributes, children: children.flat(Infinity).filter(Boolean) };
+    node.replaceChildren = (...next) => { node.children = next; };
+    return node;
+  };
+  const form = createChannelForm({ h, createSelect: () => ({ el: null }), channelLogo: () => null, initialChannel: 'lark', ...options });
+  const all = (node, found = []) => { found.push(node); (node.children ?? []).forEach((child) => all(child, found)); return found; };
+  const text = (node) => (typeof node === 'string' ? node : (node.children ?? []).map(text).join(''));
+  const radios = () => all(form.el).filter(({ role }) => role === 'radio');
+  return {
+    form, text: () => text(form.el),
+    chosen: () => radios().filter((node) => node['aria-checked'] === 'true').map(text),
+    offers: (label) => radios().some((node) => text(node).startsWith(label) && !node.disabled),
+    press: (label) => radios().find((node) => text(node).startsWith(label)).onclick(),
+    submit: () => all(form.el).find(({ tag }) => tag === 'form').onsubmit({ preventDefault() {} }),
+  };
+}
+
+test('the page starts with neither answer chosen, and says what each comes to for the app', async (t) => {
+  const channels = [{ id: 'lark', canBePrimary: true, available: true }];
+  const consent = consentPage();
+  const [agree, decline] = consent[language].choices;
+  const sent = [];
+  const page = drawnForm(t, { mode: 'create', catalog: { channels, consent },
+    onStart: async ({ payload }) => { sent.push(payload); throw Object.assign(new Error('refused'), { code: 'validation_failed', fieldErrors: { consent: 'privacy_consent_required' } }); } });
+  assert.deepEqual(page.chosen(), [shown('新建一个')]);
+  for (const [, text] of consent[language].rows) assert.ok(page.text().includes(text));
+  assert.ok(page.text().includes(decline.hint));
+  assert.ok(!page.text().includes(agree.later));
+  await page.submit();
+  assert.deepEqual(sent, [{ source: 'create', consent: null }], 'sending the form alone agrees to nothing');
+  assert.match(page.text(), /还没选|Choose whether/);
+  // Either answer says what comes next, and where to edit the permissions later.
+  for (const [choice, next] of [[agree, /两个飞书页面|Two pages/], [decline, /一个飞书页面|One Feishu/]]) {
+    page.press(choice.label);
+    assert.deepEqual(page.form.getState().payload, { source: 'create', consent: choice.value });
+    assert.match(page.text(), next);
+    assert.ok(page.text().includes(choice.later));
+  }
+
+  // Whose an app is whose App ID is typed in, only the owner's login tells: the answer is not on offer, nor stays given.
+  assert.equal(page.offers(decline.label), true);
+  page.press(shown('用已有的，填 App ID 和 App Secret'));
+  assert.equal(page.offers(decline.label), false);
+  assert.deepEqual(page.chosen(), [shown('用已有的，填 App ID 和 App Secret'), shown('飞书（国内版）')]);
+  assert.ok(page.text().includes(consent[language].typedChoices[1].hint));
+});
+
+test('once it is connected, the page links to where the permissions of that app are edited', () => {
+  const h = (tag, attributes, ...children) => ({ tag, ...attributes, children: children.flat(Infinity).filter(Boolean) });
+  const line = permissionsLine(h, { permissionsUrl: 'https://open.feishu.cn/app/cli_new1/auth' });
+  assert.equal(line.children.find(({ tag }) => tag === 'a').href, 'https://open.feishu.cn/app/cli_new1/auth');
+  assert.equal(permissionsLine(h, { instanceId: 'work' }), null, 'nothing for another channel');
+});
+
+test('Feishu/Lark added to an instance: its pages ask for what was agreed to, and the answer is not kept', async (t) => {
+  for (const { consent, access } of [{ consent: 'agree' }, { consent: 'decline', access: 'bot' }]) {
+    const ctx = makeTempEnv(t);
+    const { manifest } = writeTestManifest(ctx);
+    Object.assign(manifest.agents[0], { channel: 'weixin', connectors: ['weixin'] });
+    delete manifest.agents[0].profile;
+    fs.writeFileSync(ctx.configPath, JSON.stringify(manifest));
+    // A lark-cli that writes down what it is asked, and an owner who confirms every page.
+    const log = path.join(ctx.root, 'calls.log');
+    ctx.env.LARK_CLI_BIN = installNodeCommand(ctx.root, 'lark-cli', { commonjs: true, body: `#!${process.execPath}
+const args = process.argv.slice(2);
+require('node:fs').appendFileSync(${JSON.stringify(log)}, JSON.stringify(args) + '\\n');
+if (args.includes('--no-wait')) process.stdout.write(JSON.stringify({ verification_uri_complete: 'https://accounts.feishu.cn/x', device_code: 'dc' }));
+if (args.includes('status')) process.stdout.write(JSON.stringify({ identities: { user: { openId: 'ou_1' } } }));
+` });
+    const scopes = larkScopes(access);
+    const pages = [];
+    const flows = createChannelFlows({
+      env: ctx.env,
+      jobs: createFakeJobs(),
+      register: async ({ addons }) => { pages.push(addons.scopes); return { client_id: 'cli_new1', client_secret: 's', user_info: { open_id: 'ou_1' } }; },
+      // The new app with everything it was made with.
+      fetchImpl: async (url) => {
+        if (url.endsWith('/tenant_access_token/internal')) return Response.json({ code: 0, tenant_access_token: 't' });
+        if (url.includes('/applications/me?')) {
+          return Response.json({ code: 0, data: { app: { app_id: 'cli_new1', app_name: 'Vika', online_version_id: 'oav_1', unaudit_version_id: '',
+            scopes: [...scopes.tenant.map((scope) => ({ scope, token_types: ['tenant'] })), ...scopes.user.map((scope) => ({ scope, token_types: ['user'] }))],
+            callback_info: { callback_type: 'websocket', subscribed_callbacks: CALLBACKS } } } });
+        }
+        if (url.includes('/app_versions/')) return Response.json({ code: 0, data: { app_version: { event_infos: EVENTS.map((event_type) => ({ event_type })) } } });
+        return Response.json({ code: 0, bot: { activate_status: 2, app_name: 'Vika' } });
+      },
+    });
+    const [agent] = listInstances(ctx.env);
+    const add = (payload) => flows.startAddChannelFlow(agent, { channelType: 'lark', payload: { source: 'create', ...payload } });
+    await assert.rejects(add({}), (e) => e.details?.fieldErrors?.consent === 'privacy_consent_required');
+    assert.deepEqual(pages, [], 'no page opens before it is answered');
+
+    let flow = await add({ consent });
+    for (let i = 0; i < 200 && !['done', 'failed'].includes(flow.state); i += 1) {
+      await new Promise((resolve) => { setTimeout(resolve, 10); });
+      flow = flows.readFlow(flow.id);
+    }
+    assert.deepEqual([flow.state, flow.error, flow.warnings], ['done', null, []]);
+    assert.equal(flow.result.permissionsUrl, 'https://open.feishu.cn/app/cli_new1/auth');
+    assert.deepEqual(pages, [scopes]);
+    const logins = fs.readFileSync(log, 'utf8').trim().split('\n').map((line) => JSON.parse(line)).filter((args) => args.includes('--no-wait'));
+    assert.deepEqual(logins.map((args) => args[args.indexOf('--scope') + 1]), scopes.user.length ? [scopes.user.join(' ')] : []);
+    const [saved] = JSON.parse(fs.readFileSync(ctx.configPath, 'utf8')).agents;
+    assert.deepEqual([saved.connectors, saved.larkMessageAccess, saved.larkOwnerOpenId], [['weixin', 'lark'], undefined, access === 'bot' ? 'ou_1' : undefined]);
+  }
 });
 
 test('add-channel API gates writes on apiKey and adds sync channels (dingtalk + multiple emails) preserving existing connectors', async (t) => {
@@ -158,7 +289,8 @@ test('add-channel API gates writes on apiKey and adds sync channels (dingtalk + 
 
   // Writable server
   const apiKey = 'test-secret-key';
-  const srv = await createConsoleServer({ env: ctx.env, host: '127.0.0.1', port: 0, apiKey, channelFlows, jobs });
+  const srv = await createConsoleServer({ env: ctx.env, host: '127.0.0.1', port: 0, apiKey, channelFlows, jobs,
+    fetchImpl: async () => { throw new Error('offline'); } });
   t.after(() => srv.close());
   const client = createConsoleClient({ baseUrl: srv.url.replace(/\/$/, ''), apiKey });
   const inst = client.instance('primary');
@@ -181,6 +313,7 @@ test('add-channel API gates writes on apiKey and adds sync channels (dingtalk + 
   const dtRes = await inst.addChannel({
     revision: catalog.revision,
     channelType: 'dingtalk',
+    channelName: 'Team',
     payload: { clientId: 'ding-key', clientSecret: 'ding-sec' },
   });
   assert.equal(dtRes.saved, true);
@@ -207,6 +340,7 @@ test('add-channel API gates writes on apiKey and adds sync channels (dingtalk + 
   const em1 = await inst.addChannel({
     revision: catalog2.revision,
     channelType: 'email',
+    channelName: '  Work  ',
     payload: { address: 'first@gmail.com', password: 'aaaa bbbb cccc dddd' },
   });
   assert.equal(em1.saved, true);
@@ -224,6 +358,54 @@ test('add-channel API gates writes on apiKey and adds sync channels (dingtalk + 
   const savedManifest = JSON.parse(fs.readFileSync(ctx.configPath, 'utf8'));
   assert.deepEqual(savedManifest.agents[0].connectors, ['lark', 'dingtalk', 'email']);
   assert.equal(savedManifest.agents[0].emailAccounts.length, 2);
+
+  const third = await inst.addChannel({
+    channelType: 'email', channelName: 'Work',
+    payload: { address: 'other@gmail.com', password: 'aaaa bbbb cccc dddd' },
+  });
+  const beforeJobs = jobs.started.length;
+  const { connectors, revision } = await inst.channels();
+  assert.equal(connectors.find((item) => item.id === 'dingtalk').channelName, 'Team');
+  const first = connectors.find((item) => item.id === em1.connectorId);
+  assert.equal(first.channelName, 'Work');
+  assert.equal(first.account, 'first@gmail.com');
+  assert.equal(connectors.find((item) => item.id === third.connectorId).account, 'other@gmail.com');
+  assert.doesNotMatch(JSON.stringify(connectors), /aaaa|authcode123/);
+  const rename = { revision, connectorId: em1.connectorId, channelName: 'Personal' };
+  await assert.rejects(roClient.instance('primary').renameChannel(rename), (error) => error.status === 403);
+  for (const connectorId of ['lark', 'email', 'missing', '__proto__']) {
+    await assert.rejects(inst.renameChannel({ ...rename, connectorId }), (error) => error.status === 400);
+  }
+  for (const channelName of ['a'.repeat(41), 'a\nb', 12]) {
+    await assert.rejects(inst.renameChannel({ ...rename, channelName }), (error) => error.status === 400);
+  }
+  await inst.renameChannel(rename);
+  await assert.rejects(inst.renameChannel(rename), (error) => error.code === 'manifest_conflict');
+  const changed = await inst.channels();
+  assert.equal(changed.connectors.find((item) => item.id === em1.connectorId).channelName, 'Personal');
+  assert.equal(changed.connectors.find((item) => item.id === third.connectorId).channelName, 'Work');
+  await inst.renameChannel({ ...rename, revision: changed.revision, channelName: '  ' });
+  const { instances } = await client.instances();
+  assert.doesNotMatch(JSON.stringify(instances), /gmail\.com|Personal/);
+  const identity = (await inst.channels()).connectors.find((item) => item.id === em1.connectorId);
+  assert.equal(identity.channelName, undefined);
+  assert.equal(identity.account, first.account);
+  assert.equal(jobs.started.length, beforeJobs);
+});
+
+test('Weixin can be named during binding without changing the primary channel or allowing a second binding', async (t) => {
+  const ctx = makeTempEnv(t);
+  writeTestManifest(ctx);
+  const flows = createChannelFlows({ env: ctx.env, jobs: createFakeJobs(),
+    drivers: { bindWeixin: async () => ({ firstMessageHint: true }) } });
+  const agent = { id: 'primary', channel: 'lark', connectors: ['lark'], displayName: 'Vika', dataDir: ctx.home };
+  const request = { channelType: 'weixin', channelName: 'Work WeChat', payload: {} };
+  const flow = await flows.startAddChannelFlow(agent, request);
+  assert.equal(flow.state, 'done');
+  const [saved] = JSON.parse(fs.readFileSync(ctx.configPath, 'utf8')).agents;
+  assert.equal(saved.channel, 'lark');
+  assert.deepEqual(saved.channelNames, { weixin: 'Work WeChat' });
+  await assert.rejects(flows.startAddChannelFlow(saved, request), (error) => error.code === 'channel_already_connected');
 });
 
 test('interactive add-channel flow supports QR, input request, version polling, busy lock, cancel, and commit', async (t) => {
@@ -309,7 +491,7 @@ test('new-instance API preflight, check-ov, cancel cleanup, and atomic commit + 
   const ctx = makeTempEnv(t);
   writeTestManifest(ctx);
   const jobs = createFakeJobs();
-  let soulWritten = null;
+  const soulsWritten = [];
   let cancelGate = null;
 
   const channelFlows = createChannelFlows({
@@ -343,6 +525,8 @@ test('new-instance API preflight, check-ov, cancel cleanup, and atomic commit + 
     env: ctx.env,
     jobs,
     channelFlows,
+    // What this OpenViking user keeps for instances (knownInstances).
+    fetchImpl: async () => Response.json({ status: 'ok', result: [{ uri: 'viking://~/resources/superagent/ken', isDir: true }] }),
     allocate: async () => 19955,
     detect: {
       runtimes: async () => [
@@ -361,7 +545,7 @@ test('new-instance API preflight, check-ov, cancel cleanup, and atomic commit + 
     },
     soulTools: {
       read: async () => '# Existing soul\nHello',
-      write: async (args) => { soulWritten = args; },
+      write: async (args) => { soulsWritten.push(args); },
     },
     dshTools: {
       validate: async () => ({ ok: true }),
@@ -376,19 +560,26 @@ test('new-instance API preflight, check-ov, cancel cleanup, and atomic commit + 
 
   // Preflight hides api_key from candidates and exposes only the 6 primary-capable channels
   const pre = await client.newInstance.preflight();
+  assert.ok(pre.reservedIds.includes('console'), 'refused as it is typed, not after everything else is filled in');
   assert.equal(pre.writable, true);
-  assert.equal(pre.suggestedId, 'agent2');
+  assert.equal(pre.suggestedId, pre.suggestedName.toLowerCase());
   assert.equal(pre.ovCandidates.length, 1);
   assert.equal(JSON.stringify(pre.ovCandidates).includes('secret-never-sent'), false);
   assert.equal(pre.channels.some((c) => c.id === 'email' || c.id === 'dingtalk'), false);
-  // Reading chats as the owner starts ticked for an AI colleague (channel-form.js), off otherwise.
-  assert.deepEqual(pre.privacyConsent.capabilities.find((c) => c.value === 'ownerMessages'),
-    { value: 'ownerMessages', owner: true, initial: false, initialRoles: ['colleague'] });
+  // The two answers about a new Feishu/Lark app, in both languages.
+  assert.deepEqual(pre.consent, consentPage());
+
+  // The id a new instance is offered here lives on another machine with this
+  // OpenViking user already: another one is offered instead.
+  const elsewhere = await client.newInstance.checkOv({ mode: 'candidate', candidateId: pre.ovCandidates[0].id, instanceId: 'ken' });
+  assert.notEqual(elsewhere.suggestedId, undefined);
+  assert.notEqual(elsewhere.suggestedId, 'ken');
 
   // Check OV detects legacy 0.5.4 version warning and existing soul
   const ov = await client.newInstance.checkOv({ mode: 'candidate', candidateId: pre.ovCandidates[0].id, instanceId: 'work' });
   assert.equal(ov.usable, true);
   assert.equal(ov.legacySoulWarning, true);
+  assert.equal(ov.suggestedId, undefined);
   assert.equal(ov.soulExists, true);
   assert.ok(ov.ovToken);
 
@@ -408,7 +599,6 @@ test('new-instance API preflight, check-ov, cancel cleanup, and atomic commit + 
     id: 'work',
     displayName: 'Work Bot',
     workspace: path.join(ctx.home, 'superagent-workspace', 'work'),
-    role: 'qa',
     ovToken: ov.ovToken,
     runtimeId: 'codex',
     channelType: 'email',
@@ -423,8 +613,6 @@ test('new-instance API preflight, check-ov, cancel cleanup, and atomic commit + 
     id: 'work',
     displayName: 'Work Bot',
     workspace: path.join(ctx.home, 'superagent-workspace', 'work'),
-    role: 'qa',
-    soulAction: 'replace',
     ovToken: ov.ovToken,
     runtimeId: 'codex',
     channelType: 'telegram',
@@ -448,8 +636,6 @@ test('new-instance API preflight, check-ov, cancel cleanup, and atomic commit + 
     id: 'work',
     displayName: 'Work Bot',
     workspace: path.join(ctx.home, 'superagent-workspace', 'work'),
-    role: 'qa',
-    soulAction: 'replace',
     ovToken: ov.ovToken,
     runtimeId: 'codex',
     channelType: 'telegram',
@@ -465,14 +651,14 @@ test('new-instance API preflight, check-ov, cancel cleanup, and atomic commit + 
   assert.equal(jobs.started.at(-1).action, 'start');
   assert.equal(jobs.started.at(-1).target, 'work');
 
-  // Verify final dataDir received staged telegram db, listen.json set to 'all' for qa, soul written, manifest updated
+  // Verify final dataDir received staged telegram db, listen.json, manifest updated
   const workDataDir = path.join(ctx.superagentHome, 'data', 'work');
   assert.equal(fs.readFileSync(path.join(workDataDir, 'telegram.sqlite3'), 'utf8'), 'staged-db');
   const listenDoc = JSON.parse(fs.readFileSync(path.join(workDataDir, 'listen.json'), 'utf8'));
-  assert.equal(listenDoc['*'], 'all');
-  assert.ok(soulWritten?.content.includes('Work Bot'));
-  // The daemon's first start gets to know the owner as a Q&A assistant (onboarding.mjs).
-  assert.equal(JSON.parse(fs.readFileSync(path.join(workDataDir, 'onboarding.json'), 'utf8')).role, 'qa');
+  assert.equal(listenDoc['*'], 'mention');
+  assert.deepEqual(soulsWritten, [], 'the soul that is there is left as it is');
+  // The daemon's first start goes by the role (onboarding.mjs): none for a soul of the owner's own.
+  assert.equal(JSON.parse(fs.readFileSync(path.join(workDataDir, 'onboarding.json'), 'utf8')).role, null);
   const finalManifest = JSON.parse(fs.readFileSync(ctx.configPath, 'utf8'));
   assert.equal(finalManifest.agents.length, 2);
   assert.equal(finalManifest.agents[1].id, 'work');
@@ -508,6 +694,7 @@ test('new-instance early binding error cleans up staging files and supports firs
     env: ctx.env,
     jobs,
     channelFlows,
+    fetchImpl: offline,
     allocate: async () => 19901,
     detect: {
       runtimes: async () => [
@@ -526,7 +713,6 @@ test('new-instance early binding error cleans up staging files and supports firs
 
   const pre = await client.newInstance.preflight();
   assert.equal(pre.isFirst, true);
-  assert.equal(pre.suggestedId, 'primary');
   const ov = await client.newInstance.checkOv({ mode: 'manual', url: 'http://127.0.0.1:1933', instanceId: 'primary' });
   assert.equal(ov.usable, true);
 
@@ -536,7 +722,6 @@ test('new-instance early binding error cleans up staging files and supports firs
     id: 'primary',
     displayName: 'Vika',
     workspace: path.join(ctx.home, 'superagent-workspace', 'primary'),
-    role: 'colleague',
     ovToken: ov.ovToken,
     runtimeId: 'codex',
     channelType: 'lark',
@@ -545,7 +730,7 @@ test('new-instance early binding error cleans up staging files and supports firs
       appId: 'cli_a1b2c3',
       appSecret: 'bad-secret',
       brand: 'feishu',
-      privacyConsent: { accepted: true, capabilities: [] },
+      consent: 'agree',
     },
   }), (e) => e.status === 400 && e.code === 'lark_credentials_invalid');
   assert.equal(fs.readdirSync(ctx.superagentHome).some((f) => f.startsWith('.staging-')), false);
@@ -557,7 +742,6 @@ test('new-instance early binding error cleans up staging files and supports firs
     id: 'primary',
     displayName: 'Vika',
     workspace: path.join(ctx.home, 'superagent-workspace', 'primary'),
-    role: 'colleague',
     ovToken: ov.ovToken,
     runtimeId: 'codex',
     channelType: 'weixin',
@@ -679,6 +863,7 @@ test('concurrent new-instance creation rejects overlapping starts with busy and 
     env: ctx.env,
     jobs,
     channelFlows: flowsA,
+    fetchImpl: offline,
     allocate: async () => {
       allocCount += 1;
       if (allocCount === 1) await allocGate.promise;
@@ -699,7 +884,6 @@ test('concurrent new-instance creation rejects overlapping starts with busy and 
     id: 'work',
     displayName: 'Work',
     workspace: path.join(ctx.home, 'superagent-workspace', 'work'),
-    role: 'colleague',
     ovToken: ovA.ovToken,
     runtimeId: 'codex',
     channelType: 'weixin',
@@ -725,6 +909,7 @@ test('concurrent new-instance creation rejects overlapping starts with busy and 
     env: ctx.env,
     jobs,
     channelFlows: flowsB,
+    fetchImpl: offline,
     allocate: async () => 19961,
     detect: {
       runtimes: async () => [{ id: 'codex', label: 'Codex', model: 'codex', available: true, builtIn: false, note: 'ready' }],
@@ -752,7 +937,6 @@ test('concurrent new-instance creation rejects overlapping starts with busy and 
     id: 'work',
     displayName: 'Work',
     workspace: path.join(ctx.home, 'superagent-workspace', 'work'),
-    role: 'colleague',
     ovToken: ovB.ovToken,
     runtimeId: 'codex',
     channelType: 'weixin',
@@ -766,26 +950,28 @@ test('concurrent new-instance creation rejects overlapping starts with busy and 
   assert.equal(fs.readdirSync(ctx.superagentHome).some((f) => f.startsWith('.staging-')), false);
 });
 
-test('new-instance OV check: the hosted service offers no user creation and says how to make one in its console; a refused creation is reported', async (t) => {
+test('new-instance OV check: runs as the key it was given; a user of its own is a choice where the server makes them, and a refused one is reported', async (t) => {
   const ctx = makeTempEnv(t);
   writeTestManifest(ctx);
   const jobs = createFakeJobs();
   const posts = [];
+  let refused = true;
   const creator = createInstanceCreator({
     env: ctx.env,
     jobs,
-    channelFlows: createChannelFlows({ env: ctx.env, jobs }),
+    channelFlows: createChannelFlows({ env: ctx.env, jobs, drivers: { async bindWeixin() { return {}; } } }),
     allocate: async () => 19962,
     fetchImpl: async (url, init) => {
-      posts.push(url);
-      return Response.json({ status: 'error', message: 'forbidden' }, { status: 403 });
+      if (init?.method === 'POST') posts.push(url);
+      return refused ? Response.json({ status: 'error', message: 'forbidden' }, { status: 403 })
+        : Response.json({ status: 'ok', result: { user_id: 'alice-work', user_key: 'made-key' } });
     },
     detect: {
       runtimes: async () => [{ id: 'codex', label: 'Codex', model: 'codex', available: true, builtIn: false, note: 'ready' }],
       discoverOV: async () => [],
-      openViking: async ({ config }) => ({
-        usable: true, url: config.url, authMode: 'api_key', version: '0.5.8',
-        ...(config.api_key === 'assistant-key' ? { user: 'alice-assistant', role: 'user', account: 'acct' } : { user: 'alice', role: 'admin', account: 'acct' }),
+      openViking: async ({ config = null }) => ({
+        usable: true, url: config?.url ?? 'https://ov.example', authMode: 'api_key', version: '0.5.8',
+        user: 'alice', role: 'admin', account: 'acct',
       }),
     },
     soulTools: { read: async () => '', write: async () => {} },
@@ -793,29 +979,188 @@ test('new-instance OV check: the hosted service offers no user creation and says
   const pre = await creator.preflight({ writable: true });
 
   const hosted = await creator.checkOv({ mode: 'hosted', apiKey: 'owner-key', instanceId: 'work' });
-  assert.deepEqual(hosted.identityChoices, [{ mode: 'key', user: 'alice', admin: true }]);
-  assert.equal(hosted.hostedUserHint, true);
-  const assistant = await creator.checkOv({ mode: 'hosted', apiKey: 'assistant-key', instanceId: 'work' });
-  assert.deepEqual(assistant.identityChoices, [{ mode: 'key', user: 'alice-assistant', admin: false }]);
-  assert.equal(assistant.hostedUserHint, false, 'a key of its own needs no advice');
+  assert.deepEqual(hosted.identityChoices, [{ mode: 'key', user: 'alice', sharedWith: null }]);
+  const byteplus = await creator.checkOv({ mode: 'byteplus', apiKey: 'owner-key', instanceId: 'work' });
+  assert.equal(byteplus.place, 'BytePlus OpenViking');
+  assert.deepEqual(byteplus.identityChoices, hosted.identityChoices);
 
   const payload = (ovToken) => ({
     revision: pre.revision, id: 'work', displayName: 'Work', workspace: path.join(ctx.home, 'superagent-workspace', 'work'),
-    role: 'colleague', ovToken, identityMode: 'register', runtimeId: 'codex', channelType: 'weixin', channelPayload: {},
+    ovToken, identityMode: 'register', runtimeId: 'codex', channelType: 'weixin', channelPayload: {},
   });
   // A request naming the hidden choice anyway is refused before anything is made.
   await assert.rejects(() => creator.startCreateFlow(payload(hosted.ovToken)), (e) => e.status === 400 && e.code === 'ov_register_unsupported');
+  await assert.rejects(() => creator.startCreateFlow(payload(byteplus.ovToken)), (e) => e.status === 400 && e.code === 'ov_register_unsupported');
   assert.deepEqual(posts, []);
 
   // A self-hosted administrator key may still be refused: reported, nothing left behind.
   const own = await creator.checkOv({ mode: 'manual', url: 'https://ov.example', apiKey: 'admin-key', instanceId: 'work' });
-  assert.equal(own.identityChoices[0].mode, 'register');
-  assert.equal(own.hostedUserHint, false);
+  assert.deepEqual(own.identityChoices.map(({ mode }) => mode), ['key', 'register']);
   await assert.rejects(() => creator.startCreateFlow(payload(own.ovToken)),
     (e) => e.status === 502 && e.code === 'ov_register_failed' && /HTTP 403/.test(e.details?.message));
   assert.deepEqual(posts, ['https://ov.example/api/v1/admin/accounts/acct/users']);
   assert.equal(fs.existsSync(path.join(ctx.superagentHome, 'ov', 'work.json')), false);
   assert.equal(fs.readdirSync(ctx.superagentHome).some((f) => f.startsWith('.staging-')), false);
+
+  // Made: the page is told which user, and which file has its key, not the key.
+  refused = false;
+  let flow = await creator.startCreateFlow(payload(own.ovToken));
+  for (let i = 0; i < 50 && !['done', 'failed'].includes(flow.state); i += 1) {
+    await new Promise((resolve) => { setTimeout(resolve, 10); });
+    flow = await creator.readFlow(flow.id);
+  }
+  const made = JSON.parse(fs.readFileSync(path.join(ctx.superagentHome, 'ov', 'work.json'), 'utf8'));
+  assert.equal(made.api_key, 'made-key');
+  assert.deepEqual(flow.result.memoryUser, { user: made.user, file: '~/.ov-superagent/ov/work.json' });
+  assert.doesNotMatch(JSON.stringify(flow), /made-key|admin-key/);
+});
+
+test('a new instance uses the soul that is there, writes one where there is none, and leaves one it cannot read alone', async (t) => {
+  const soulThere = `${rolePresetText('colleague').replaceAll('{{AGENT_NAME}}', 'Vika')}Answer in rhyme.\n`;
+  for (const { read, refused, content, role } of [
+    { read: async () => soulThere, content: null, role: 'colleague' },
+    // WeChat has no question about its access: an AI colleague.
+    { read: async () => '', content: rolePresetText('colleague'), role: 'colleague' },
+    { read: async () => '', refused: true, content: rolePresetText('colleague'), role: 'colleague' },
+    { read: async () => { throw new Error('HTTP 503'); }, content: null, role: null },
+  ]) {
+    const ctx = makeTempEnv(t);
+    const { ovConfig } = writeTestManifest(ctx);
+    const connection = { url: 'https://ov.example', api_key: 'owner-key', user: 'amy' };
+    fs.writeFileSync(ovConfig, JSON.stringify(connection));
+    const jobs = createFakeJobs();
+    const written = [];
+    const creator = createInstanceCreator({
+      env: ctx.env,
+      jobs,
+      channelFlows: createChannelFlows({ env: ctx.env, jobs, drivers: { async bindWeixin() { return {}; } } }),
+      allocate: async () => 19963,
+      fetchImpl: offline,
+      detect: {
+        runtimes: async () => [{ id: 'codex', label: 'Codex', model: 'codex', available: true, builtIn: false, note: 'ready' }],
+        discoverOV: async () => [],
+        openViking: async () => ({ usable: true, url: connection.url, authMode: 'api_key', version: '0.6.0', user: 'amy', account: 'default' }),
+      },
+      soulTools: {
+        read,
+        write: async ({ uri, content: text }) => { written.push([uri, text]); if (refused) throw new Error('HTTP 503'); },
+      },
+    });
+    const pre = await creator.preflight({ writable: true });
+    const ov = await creator.checkOv({ mode: 'manual', url: connection.url, apiKey: 'owner-key', instanceId: 'work' });
+    assert.deepEqual(ov.identityChoices, [{ mode: 'key', user: 'amy', sharedWith: 'Vika' }]);
+    let flow = await creator.startCreateFlow({
+      revision: pre.revision, id: 'work', displayName: 'Work', workspace: path.join(ctx.home, 'superagent-workspace', 'work'),
+      ovToken: ov.ovToken, identityMode: 'key', runtimeId: 'codex', channelType: 'weixin', channelPayload: {},
+    });
+    for (let i = 0; i < 50 && !['done', 'failed'].includes(flow.state); i += 1) {
+      await new Promise((resolve) => { setTimeout(resolve, 10); });
+      flow = await creator.readFlow(flow.id);
+    }
+    assert.equal(flow.state, 'done');
+    assert.deepEqual(written, content ? [[OV_SOUL_URI, content]] : [], 'nothing is written over one that may be there');
+    const [, agent] = JSON.parse(fs.readFileSync(ctx.configPath, 'utf8')).agents;
+    assert.equal(agent.soulUri, OV_SOUL_URI);
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(agent.dataDir, 'listen.json'), 'utf8')), { '*': 'mention' });
+    assert.equal(JSON.parse(fs.readFileSync(path.join(agent.dataDir, 'onboarding.json'), 'utf8')).role, role);
+  }
+});
+
+test('a new instance made through Feishu/Lark asks for what was agreed to, and goes by the name its page was confirmed with', async (t) => {
+  for (const { consent, soul = '', written, appName, named, agent: kept } of [
+    { consent: 'agree', written: 'colleague', appName: 'Ada', named: 'Ada', agent: {} },
+    // It keeps the soul that is there, which makes it a Q&A assistant.
+    { consent: 'agree', soul: rolePresetText('qa'), appName: 'Ada', named: 'Ada', agent: {} },
+    // With only its own access it is a Q&A assistant.
+    { consent: 'decline', written: 'qa', appName: null, named: 'Work', agent: { larkOwnerOpenId: 'ou_1' } },
+  ]) {
+    const ctx = makeTempEnv(t);
+    const jobs = createFakeJobs();
+    const asked = [];
+    const souls = [];
+    const creator = createInstanceCreator({
+      env: ctx.env,
+      jobs,
+      channelFlows: createChannelFlows({ env: ctx.env, jobs, drivers: {
+        async bindLark({ input, resolveProfile }) {
+          asked.push(input.access);
+          return { profile: await resolveProfile(appName, []), ownerOpenId: 'ou_1', appId: 'cli_a1b2c3', brand: 'lark', appName };
+        },
+      } }),
+      allocate: async () => 19964,
+      fetchImpl: offline,
+      detect: {
+        runtimes: async () => [{ id: 'codex', label: 'Codex', model: 'codex', available: true, builtIn: false, note: 'ready' }],
+        discoverOV: async () => [],
+        openViking: async () => ({ usable: true, url: 'http://127.0.0.1:1933', authMode: 'none', version: '0.6.0' }),
+      },
+      soulTools: { read: async () => soul, write: async ({ content }) => { souls.push(content); } },
+    });
+    const pre = await creator.preflight({ writable: true });
+    const ov = await creator.checkOv({ mode: 'manual', url: 'http://127.0.0.1:1933', instanceId: 'work' });
+    const body = { revision: pre.revision, id: 'work', displayName: 'Work', workspace: path.join(ctx.home, 'superagent-workspace', 'work'),
+      ovToken: ov.ovToken, runtimeId: 'codex', channelType: 'lark' };
+    await assert.rejects(() => creator.startCreateFlow({ ...body, channelPayload: { source: 'create' } }),
+      (e) => e.details?.fieldErrors?.consent === 'privacy_consent_required');
+    assert.deepEqual(asked, [], 'no page opens before it is answered');
+    let flow = await creator.startCreateFlow({ ...body, channelPayload: { source: 'create', consent } });
+    for (let i = 0; i < 50 && !['done', 'failed'].includes(flow.state); i += 1) {
+      await new Promise((resolve) => { setTimeout(resolve, 10); });
+      flow = await creator.readFlow(flow.id);
+    }
+    assert.deepEqual([flow.state, flow.result.displayName], ['done', named]);
+    const [agent] = JSON.parse(fs.readFileSync(ctx.configPath, 'utf8')).agents;
+    assert.deepEqual([agent.displayName, agent.profile, agent.larkMessageAccess, agent.larkOwnerOpenId],
+      [named, 'superagent-work', undefined, kept.larkOwnerOpenId]);
+    assert.deepEqual(asked, [consent === 'agree' ? 'owner' : 'bot'], 'the app asks for that much');
+    assert.deepEqual(souls, written ? [rolePresetText(written)] : []);
+    const listens = !written || written === 'qa' ? 'all' : 'mention';
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(agent.dataDir, 'listen.json'), 'utf8')), { '*': listens });
+  }
+});
+
+test('a new instance whose id was not typed gets one from the name its bot has, and another when OpenViking has that user', async (t) => {
+  const ctx = makeTempEnv(t);
+  writeTestManifest(ctx);
+  const jobs = createFakeJobs();
+  const users = [];
+  const creator = createInstanceCreator({
+    env: ctx.env,
+    jobs,
+    channelFlows: createChannelFlows({ env: ctx.env, jobs, drivers: {
+      async bindLark({ resolveProfile }) {
+        assert.deepEqual(users, [], 'nothing is made before the page is confirmed');
+        return { profile: await resolveProfile('小维', []), ownerOpenId: 'ou_1', appId: 'cli_a1b2c3', brand: 'feishu', appName: '小维' };
+      },
+    } }),
+    allocate: async () => 19965,
+    fetchImpl: async (url, init) => {
+      if (init?.method !== 'POST') return offline();
+      users.push(JSON.parse(init.body).user_id);
+      return users.length === 1 ? Response.json({ status: 'error' }, { status: 409 })
+        : Response.json({ status: 'ok', result: { user_id: users.at(-1), user_key: 'made-key' } });
+    },
+    detect: {
+      runtimes: async () => [{ id: 'codex', label: 'Codex', model: 'codex', available: true, builtIn: false, note: 'ready' }],
+      discoverOV: async () => [],
+      openViking: async () => ({ usable: true, url: 'https://ov.example', authMode: 'api_key', version: '0.6.0', user: 'alice', role: 'admin', account: 'acct' }),
+    },
+    soulTools: { read: async () => '', write: async () => {} },
+  });
+  const pre = await creator.preflight({ writable: true });
+  const ov = await creator.checkOv({ mode: 'manual', url: 'https://ov.example', apiKey: 'admin-key', instanceId: pre.suggestedId });
+  let flow = await creator.startCreateFlow({ revision: pre.revision, displayName: 'Work', ovToken: ov.ovToken, identityMode: 'register',
+    runtimeId: 'codex', channelType: 'lark', channelPayload: { source: 'create', consent: 'agree' } });
+  for (let i = 0; i < 50 && !['done', 'failed'].includes(flow.state); i += 1) {
+    await new Promise((resolve) => { setTimeout(resolve, 10); });
+    flow = await creator.readFlow(flow.id);
+  }
+  assert.deepEqual([flow.state, flow.error], ['done', null]);
+  const agent = JSON.parse(fs.readFileSync(ctx.configPath, 'utf8')).agents.at(-1);
+  assert.deepEqual([agent.id, agent.displayName, agent.profile], ['xiaowei-2', '小维', 'superagent-xiaowei-2']);
+  assert.equal(agent.workspace, path.join(ctx.home, 'superagent-workspace', 'xiaowei-2'));
+  assert.deepEqual(fs.readdirSync(path.join(ctx.superagentHome, 'ov')), ['xiaowei-2.json']);
+  assert.equal(users.length, 2);
 });
 
 test('concurrent manual Lark bindings cannot bypass busy check or orphan the active flow', async (t) => {
@@ -834,6 +1179,7 @@ test('concurrent manual Lark bindings cannot bypass busy check or orphan the act
 
   const channelFlows = createChannelFlows({
     env: ctx.env,
+    fetchImpl: offline,
     jobs,
     drivers: {
       async verifyLarkManualApp() {
@@ -863,7 +1209,7 @@ test('concurrent manual Lark bindings cannot bypass busy check or orphan the act
       appId: 'cli_a1b2c3d4',
       appSecret: 'secret-1',
       brand: 'feishu',
-      privacyConsent: { accepted: true, capabilities: [] },
+      consent: 'agree',
     },
   };
 

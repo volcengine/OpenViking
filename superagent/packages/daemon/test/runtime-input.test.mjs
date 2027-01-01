@@ -217,24 +217,36 @@ describe('daemon context block', () => {
       '[daemon context message_id=om_wake: the last 20 of the 25 lines in this chat since your last input from it, oldest first]');
   });
 
-  it('shows what came since the last input, and never fewer than five lines when the chat has them', () => {
+  it('keeps all new lines when they meet or exceed the return minimum', () => {
     for (let i = 1; i <= 7; i += 1) say({ messageId: `om_r${i}`, content: `routed ${i}` });
     say({ messageId: 'om_h1', content: 'held 1' }, 'held');
     say({ messageId: 'om_h2', content: 'held 2' }, 'held');
     const woken = say({ messageId: 'om_wake', content: 'and now?' });
-    assert.deepEqual(context(woken, { canList: true }), [
-      '[daemon context message_id=om_wake: the last 5 lines before it in this chat, oldest first]',
-      '- 2026-12-01T09:05Z from=ou-qin message_id=om_r5: routed 5', '- 2026-12-01T09:06Z from=ou-qin message_id=om_r6: routed 6',
-      '- 2026-12-01T09:07Z from=ou-qin message_id=om_r7: routed 7', '- 2026-12-01T09:08Z from=ou-qin message_id=om_h1: held 1',
+    assert.deepEqual(context(woken, { padding: { next: () => 2 }, canList: true }), [
+      '[daemon context message_id=om_wake: the last 2 lines before it in this chat, oldest first]',
+      '- 2026-12-01T09:08Z from=ou-qin message_id=om_h1: held 1',
       '- 2026-12-01T09:09Z from=ou-qin message_id=om_h2: held 2']);
 
     // Eight lines since the last input: all of them, more than the floor.
     for (let i = 3; i <= 10; i += 1) say({ messageId: `om_h${i}`, content: `held ${i}` }, 'held');
     const later = say({ messageId: 'om_later', content: 'still there?' });
-    const block = context(later, { canList: true });
+    const block = context(later, { padding: { next: () => 2 }, canList: true });
     assert.equal(block[0], '[daemon context message_id=om_later: the last 8 lines before it in this chat, oldest first]');
+    assert.deepEqual(block.slice(1).map((line) => line.split(': ')[1]),
+      Array.from({ length: 8 }, (_, i) => `held ${i + 3}`));
     assert.equal(block.at(-1), '- 2026-12-01T09:18Z from=ou-qin message_id=om_h10: held 10');
   });
+
+  for (const count of [4, 5]) {
+    it(`${count < 5 ? 'includes' : 'omits'} the root with ${count} thread history lines`, () => {
+      say({ messageId: 'om_root', content: 'root' });
+      const thread = { threadId: 'omt_cu', threadRootId: 'om_root' };
+      for (let i = 1; i <= count; i += 1) say({ ...thread, messageId: `om_t${i}`, content: 'reply' }, 'held');
+      const lines = context(say({ ...thread, messageId: 'om_wake' }), { padding: { next: () => 0 } }).slice(1);
+      assert.equal(lines.length, 5);
+      assert.equal(lines[0].includes('message_id=om_root:'), count < 5);
+    });
+  }
 
   it('opens a short thread with its root and points a long one at the thread\'s history', () => {
     say({ messageId: 'om_root', content: '发版计划' });
@@ -246,16 +258,21 @@ describe('daemon context block', () => {
       '[daemon context message_id=om_t2: the last 2 lines before it in this thread, oldest first]',
       '- 2026-12-01T09:01Z from=ou-qin message_id=om_root: 发版计划', '- 2026-12-01T09:02Z from=ou-qin message_id=om_t1: 周五？']);
 
+    const followup = say({ ...thread, messageId: 'om_followup', content: '还有呢？' });
+    assert.deepEqual(context(followup, { padding: { next: () => 0 } }).slice(1), [
+      '- 2026-12-01T09:01Z from=ou-qin message_id=om_root: 发版计划',
+    ]);
+
     for (let i = 1; i <= 22; i += 1) say({ ...thread, messageId: `om_th${i}`, content: `thread ${i}` }, 'held');
     const long = context(say({ ...thread, messageId: 'om_t3', content: '@bot 然后呢' }), { canList: true });
     assert.equal(long[0], '[daemon context message_id=om_t3: the last 20 of the 22 lines in this thread since your last input from it, '
       + 'oldest first; messages(action="thread") reads the earlier ones]');
-    assert.equal(long[1], '- 2026-12-01T09:07Z from=ou-qin message_id=om_th3: thread 3');
+    assert.equal(long[1], '- 2026-12-01T09:08Z from=ou-qin message_id=om_th3: thread 3');
   });
 
   it('shows OneBot senders and whom they answered by QQ number, the account\'s own lines without one', () => {
     const qq = { source: 'onebot', chatId: 'group:123456789' };
-    say({ ...qq, messageId: 'ob:group:123456789:1', senderId: '30003', senderName: 'Alice', content: 'first' });
+    say({ ...qq, messageId: 'ob:group:123456789:1', senderId: '30003', senderName: 'Alice', content: 'first' }, 'held');
     say({ ...qq, messageId: 'ob:group:123456789:2', senderId: '40004', senderName: 'Bob] user_id=1',
       parentId: 'ob:group:123456789:1', content: 'reply' }, 'held');
     say({ ...qq, messageId: 'ob:group:123456789:3', senderId: '10001', senderType: 'bot', senderName: 'Vika', content: 'gs ok' }, 'held');
