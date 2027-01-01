@@ -2186,6 +2186,19 @@ test('group changes require both credentials, a known tenant and a fresh permiss
       assert.notEqual(saved.body.permissionsRevision, initial.permissionsRevision);
       assert.equal((await post(route, { ...change, permissionsEnabled: false, whitelist: [] })).status, 409);
       assert.deepEqual((await get(route, headers)).body.whitelist, [group]);
+      const chatIds = Array.from({ length: 300 }, (_, i) => 'oc_' + String(i).padStart(32, '0'));
+      const tenantKey = 't'.repeat(128);
+      for (const chatId of chatIds) store.ingest(chatEvent({ chatType: 'group', chatId, messageId: 'om_' + chatId, tenantKey, external: false }));
+      const directory = await post(route, { action: 'group_scopes', chatIds });
+      assert.equal(directory.status, 200);
+      assert.equal(directory.body.groups.length, 300);
+      const whitelist = chatIds.map(chatId => ({ ...group, chatId, tenantKey }));
+      const large = await post(route, { ...change, expected: saved.body.permissionsRevision, whitelist });
+      assert.equal(large.status, 200);
+      assert.deepEqual(large.body.whitelist, whitelist);
+      const oversized = { ...change, expected: 'a'.repeat(256 * 1024) };
+      assert.equal((await post(route, oversized)).status, 413);
+      assert.equal((await post('/api/instances/alpha/router', { padding: 'a'.repeat(65536) })).status, 413);
     } finally {
       await new Promise(resolve => daemon.close(resolve));
       store.close();

@@ -113,7 +113,17 @@ export class GroupPolicy {
 
   prime() {
     Object.defineProperty(this.config, 'governance', { configurable: true, get: () => this.current() });
-    if (this.current()?.invalid) throw new Error('Invalid SuperAgent group policy');
+    this.required = this.store.getSetting(configured) === '1';
+    if (this.current(true)?.invalid) throw new Error('Invalid SuperAgent group policy');
+    this.persistRequirement();
+  }
+
+  // Only startup and committed edits update the restart guard. Reads, even
+  // after an administrator changes the file, never write to the journal DB.
+  persistRequirement() {
+    const enabled = this.state.permissionsEnabled;
+    if (enabled !== (this.store.getSetting(configured) === '1')) this.store.setSetting(configured, enabled ? '1' : '0');
+    this.required = enabled;
   }
 
   current(force = false) {
@@ -123,14 +133,13 @@ export class GroupPolicy {
         const raw = key === null ? null : fs.readFileSync(this.file, 'utf8');
         valid(key === stamp(this.file));
         // Once enabled, disappearance (even across restarts) is not an opt-out.
-        const required = this.store.getSetting(configured) === '1';
-        valid(raw !== null || !required);
+        valid(raw !== null || !this.required);
         const data = raw === null ? { permissionsEnabled: false, internalAccess: 'observe_only', whitelist: [] }
           : parseUniqueJson(raw);
         valid(data && Object.keys(data).every(key => ['permissionsEnabled', 'internalAccess', 'whitelist', 'externalRules'].includes(key)));
         const state = checked(data);
         if (Object.hasOwn(data, 'externalRules')) state.externalRules = checkedRules(data.externalRules);
-        if (state.permissionsEnabled !== required) this.store.setSetting(configured, state.permissionsEnabled ? '1' : '0');
+        if (state.permissionsEnabled) this.required = true;
         state.whitelist = Object.freeze(state.whitelist.map(g => Object.freeze(g)));
         this.revision = createHash('sha256').update(JSON.stringify([raw, state.whitelist])).digest('hex');
         this.state = state;
@@ -147,8 +156,7 @@ export class GroupPolicy {
     }
   }
 
-  view() {
-    const active = this.current();
+  view(active = this.current()) {
     const { permissionsEnabled, internalAccess, whitelist } = this.state ?? { ...denied, permissionsEnabled: true };
     return { permissionsEnabled, internalAccess, whitelist, whitelistCount: whitelist.length,
       permissionsRevision: this.revision, effective: { internalAccess: active?.internalAccess },
@@ -182,8 +190,10 @@ export class GroupPolicy {
       } finally {
         fs.rmSync(staged, { force: true });
       }
-      if (this.current(true)?.invalid) throw new Error('router_settings_changed');
-      return this.view();
+      const active = this.current(true);
+      if (active?.invalid) throw new Error('router_settings_changed');
+      this.persistRequirement();
+      return this.view(active);
     } finally {
       lock.release();
     }

@@ -188,7 +188,7 @@ export class Harness {
       });
       return;
     }
-    const policy = larkGroup(event) ? this.config.governance : null;
+    const policy = this.groupPolicy(event);
     if (policy) event = resolveAudience(this.store.db, event);
     const access = groupAccess(policy, event);
     const filterReason = deterministicFilter(event, this.config) ?? (access === 'observe_only' ? 'governance_observe_only' : null);
@@ -325,13 +325,15 @@ export class Harness {
   async releaseWaiting(scope, upto, trigger = null) {
     const waiting = [];
     const denied = [];
-    for (const row of this.store.waitingListen(scope, upto)) {
-      const event = this.admittedEvent(row);
+    const rows = this.store.waitingListen(scope, upto);
+    const policy = rows.some(larkGroup) || larkGroup(trigger?.event) ? this.config.governance : null;
+    for (const row of rows) {
+      const event = this.admittedEvent(row, row.seq, policy);
       if (event) waiting.push(event);
       else denied.push(row.seq);
     }
     if (denied.length) this.store.setListen(denied, 'held');
-    if (trigger && !this.admittedEvent(trigger.event, trigger.inbound.seq)) trigger = null;
+    if (trigger && !this.admittedEvent(trigger.event, trigger.inbound.seq, policy)) trigger = null;
     if (!trigger && !waiting.length) return;
     const candidates = waiting.filter((row) => row.listen === 'judge');
     if (!trigger && candidates.length === waiting.length) {
@@ -366,12 +368,14 @@ export class Harness {
     return { owner: this.isOwner(event), mention: this.mentionTarget(event), replyTo: resolveReplyTarget(this.store, event) };
   }
 
+  groupPolicy(event) {
+    return larkGroup(event) ? this.config.governance : null;
+  }
+
   // A queued row contains the original envelope, not the audience inferred
   // at ingress. Its sequence also lets newer external observations take effect.
-  admittedEvent(event, seq = event.seq) {
-    if (!larkGroup(event)) return event;
-    const policy = this.config.governance;
-    if (!policy) return event;
+  admittedEvent(event, seq = event.seq, policy = this.groupPolicy(event)) {
+    if (!policy || !larkGroup(event)) return event;
     const current = resolveAudience(this.store.db, { ...event, seq });
     return groupAccess(policy, current) === 'observe_only' ? null : current;
   }
@@ -392,14 +396,18 @@ export class Harness {
       const warming = this.roster?.warm(event.chatId);
       if (!event.senderName) await warming;
     }
-    event = this.admittedEvent(event, inbound.seq);
+    let policy = this.groupPolicy(event);
+    event = this.admittedEvent(event, inbound.seq, policy);
     if (!event) return;
-    let memory = await this.deliveryMemory(event, inbound.seq, { owner, ...recallScope(event, mention) });
-    // Access can change while OV is reading. Drop the whole attachment,
-    // including preferences, skills and its onAttached callback.
-    event = this.admittedEvent(event, inbound.seq);
-    if (!event) return;
-    const groupFacts = larkGroup(event) ? groupInputFacts(this.config.governance, event) : {};
+    let memory = {};
+    if (this.recall && groupAccess(policy, event) !== 'external_redacted') {
+      memory = await this.deliveryMemory(event, inbound.seq, { owner, ...recallScope(event, mention) });
+      // Refresh after the async boundary, before attaching any private context.
+      policy = this.groupPolicy(event);
+      event = this.admittedEvent(event, inbound.seq, policy);
+      if (!event) return;
+    }
+    const groupFacts = groupInputFacts(policy, event);
     if (groupFacts.groupReplyOnly) memory = {};
     if (event.chatType === 'group' && event.external == null) {
       event = { ...event, external: groupExternal(this.store.db, inbound.seq) };
@@ -427,8 +435,6 @@ export class Harness {
   }
 
   async deliveryMemory(event, seq, scope) {
-    const access = groupAccess(this.config.governance, event);
-    if (!this.recall || access === 'observe_only' || access === 'external_redacted') return {};
     let candidates;
     const { recall, skills, preferences } = await this.recall.forEventResult(event, {
       ...scope, report: (attached) => { candidates = attached; },
@@ -449,9 +455,11 @@ export class Harness {
   // The receiving runtime may never have seen these inputs. Restore standing
   // preferences without repeating search, Skills, group padding or wake logic.
   async resumeItem(row) {
-    const event = this.admittedEvent(row);
+    const policy = this.groupPolicy(row);
+    const event = this.admittedEvent(row, row.seq, policy);
     if (!event) return null;
-    const { item, meta } = this.redelivery(event, { seq: row.seq, undecided: false });
+    const { item, meta } = this.redelivery(event, { seq: row.seq, undecided: false }, policy);
+    if (!this.recall || item.groupReplyOnly) return item;
     let memory;
     try {
       memory = await this.deliveryMemory(event, row.seq, {
@@ -467,20 +475,21 @@ export class Harness {
   // Reuse the persisted connector event without starting another recall.
   recheckQueuedItem(item, meta) {
     if (item.seq == null || (item.chatType && item.chatType !== 'group')) return item;
-    if (!this.config.governance && !this.wasReplyOnly(item)) return item;
+    const policy = this.config.governance;
+    if (!policy && !this.wasReplyOnly(item)) return item;
     const row = this.store.inboundBySeq(item.seq);
     if (!row) return null;
-    return this.recheckResumeItem(row, item, meta);
+    return this.recheckResumeItem(row, item, meta, policy);
   }
 
-  recheckResumeItem(row, item, meta) {
-    const event = this.admittedEvent(row);
+  recheckResumeItem(row, item, meta, policy = this.groupPolicy(row)) {
+    const event = this.admittedEvent(row, row.seq, policy);
     if (!event) return null;
     if (!larkGroup(event) || (!this.wasReplyOnly(item)
-        && groupAccess(this.config.governance, event) !== 'external_redacted')) return item;
+        && groupAccess(policy, event) !== 'external_redacted')) return item;
     // Do not forward a previous turn's preferences, recall, skills, callbacks
     // or appended context across an audience boundary.
-    const next = this.redelivery(event, { ...groupHints(item, meta), seq: row.seq });
+    const next = this.redelivery(event, { ...groupHints(item, meta), seq: row.seq }, policy);
     if (!next) return null;
     if (item.receiptId != null) next.item.receiptId = item.receiptId;
     return next.item;
@@ -543,9 +552,10 @@ export class Harness {
   redeliverUndecided(row, { seq = null, undecided = true } = {}) {
     return this.enqueueIngress(async () => {
       if (undecided && this.store.decisionOutcome(row.seq)) return false;
-      const event = this.admittedEvent(row);
+      const policy = this.groupPolicy(row);
+      const event = this.admittedEvent(row, row.seq, policy);
       if (!event) return false;
-      const { item, meta } = this.redelivery(event, { seq, undecided });
+      const { item, meta } = this.redelivery(event, { seq, undecided }, policy);
       this.route(item, meta);
       return true;
     });
@@ -553,10 +563,10 @@ export class Harness {
 
   // An accepted line shown again, as redeliverUndecided routes it; a runtime
   // switch hands these to its target itself (AgentRuntime._resumeCut).
-  redelivery(row, { seq = null, undecided = true, idleForMs, botsSinceHuman } = {}) {
+  redelivery(row, { seq = null, undecided = true, idleForMs, botsSinceHuman } = {}, policy = this.groupPolicy(row)) {
     const owner = this.isOwner(row);
     const mention = this.mentionTarget(row);
-    const groupFacts = larkGroup(row) ? groupInputFacts(this.config.governance, row) : {};
+    const groupFacts = groupInputFacts(policy, row);
     const options = { undecided, idleForMs, botsSinceHuman };
     return {
       item: eventDeliveryItem(row, seq, {

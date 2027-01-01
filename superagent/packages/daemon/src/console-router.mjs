@@ -75,7 +75,7 @@ export function createConsoleRouter({ config, runtime, available, ready, record,
       if (!groupPolicy) return { status: 503, body: { error: 'group_policy_unavailable' } };
       if (request.method === 'GET') return groupPolicy.handle();
       if (request.method !== 'POST') return { status: 405, body: { error: 'method_not_allowed' } };
-      return groupPolicy.handle(await readRequest(request));
+      return groupPolicy.handle(await readRequest(request, 256 * 1024));
     }
     if (pathname === CONSOLE_GOVERNANCE_PATH) {
       if (!governance) return { status: 503, body: { error: 'governance_unavailable' } };

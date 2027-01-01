@@ -25,7 +25,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { gzip as gzipCallback } from 'node:zlib';
-import { createConsoleApi } from './api.mjs';
+import { createConsoleApi, GROUP_POLICY } from './api.mjs';
 import { historyRoute } from './history-service.mjs';
 import { createRemoteSources } from './remote-sources.mjs';
 
@@ -215,12 +215,13 @@ export async function createConsoleServer({
       }
       if (request.method === 'POST') {
         if (!/^application\/json(?:;|$)/i.test(request.headers['content-type'] || '')) return { status: 415, body: { error: 'json_required' } };
+        const limit = GROUP_POLICY.test(url.pathname) ? 256 * 1024 : BODY_LIMIT;
         const chunks = [];
         let size = 0;
         for await (const chunk of request) {
           chunks.push(chunk);
           size += chunk.length;
-          if (size > BODY_LIMIT) return { status: 413, body: { error: 'body_too_large' } };
+          if (size > limit) return { status: 413, body: { error: 'body_too_large' } };
         }
         let body;
         try { body = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { return { status: 400, body: { error: 'invalid_json' } }; }

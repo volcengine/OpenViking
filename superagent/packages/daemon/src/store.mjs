@@ -3,7 +3,6 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { isDeepStrictEqual } from 'node:util';
 import { DatabaseSync } from 'node:sqlite';
 import { migrateActivityBatches } from './activity-batches.mjs';
 import { reviewIndexes } from './review-indexes.mjs';
@@ -1468,7 +1467,7 @@ export class Store {
   // activity. An existing key reports its state instead; an UNCERTAIN one is
   // reclaimed only when the provider honours the idempotency key.
   reserveOutbox({
-    connector, action, idempotencyKey, payload, summary = '', caller, retryUncertain = false,
+    connector, action, idempotencyKey, payload, summary = '', caller, retryUncertain = false, canRetry = null,
     chatId = null, threadId = null, convKey = null, inboundSeq = null, runtimeToken = null, metadata = {},
   }, now = Date.now()) {
     return this.transaction(() => {
@@ -1482,14 +1481,7 @@ export class Store {
           return { id, claimed: false, status: existing.status,
             result: existing.result_json ? JSON.parse(existing.result_json) : null };
         }
-        // A retry may reuse a provider key only on the original account
-        // and route. Never rewrite the first attempt's delivery evidence.
-        const journal = this.db.prepare('SELECT detail_json FROM cognition_journal WHERE dedupe_key = ?')
-          .get('outbox:' + id);
-        // A retry cannot add, drop or change a binding. Two unbound
-        // attempts still use ordinary provider idempotency.
-        const prior = parseJsonObject(journal?.detail_json).larkDelivery;
-        if (!isDeepStrictEqual(prior, metadata.larkDelivery)) {
+        if (canRetry && !canRetry(id)) {
           return { id, claimed: false, status: existing.status, result: null };
         }
         attempt = number(existing.attempt_count) + 1;

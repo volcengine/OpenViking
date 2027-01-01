@@ -30,7 +30,8 @@ import { WORKER_RUNTIMES } from '../worker-executor.mjs';
 import { larkMessageReads } from '../conversation-policy.mjs';
 import { SCAN_TITLE, cleanSubject, scanStartLines, writeSoulSubject } from '../onboarding.mjs';
 import { GROUP_WORK_DENIED, canDelegate, groupAccess, larkGroup, sameGroup } from '../lark-group-access.mjs';
-import { externalRule, guardDelivery, redactExternal, resolveAudience, sameTaskGroup, larkSentScope, larkTarget, needsOwnerCardCheck } from '../governance-policy.mjs';
+import { externalRule, guardDelivery, redactExternal, resolveAudience, sameTaskGroup } from '../governance-policy.mjs';
+import { cardConversation, deliveryBinding, larkSentScope, larkTarget, sameDelivery } from '../lark-delivery.mjs';
 import { RouterToolBudget } from '../router-tool-budget.mjs';
 import { getRuntimeDefinition, staticModelEntries } from '../runtime-catalog.mjs';
 import { sanitizeMemberName } from '../roster.mjs';
@@ -1590,7 +1591,7 @@ export class ActionService {
     this.deliver({
       caller: { trace: { purpose } }, connector, action: 'message.send',
       input: { ...owner.target, content: { type: 'markdown', text } },
-      key: actionKey('daemon', purpose, ...key), summary: text, scope: {},
+      key: actionKey('daemon', purpose, ...key), summary: text, scope: {}, metadata: { notify: 'owner' },
     }).catch((error) => {
       if (error.code !== 'in_progress') this.logger.warn('owner_notice_failed', { purpose, error: safeError(error) });
     });
@@ -1804,14 +1805,12 @@ export class ActionService {
     const account = lark && this.connectors.connector?.(connector)?.self?.id;
     const sending = action === 'message.send' || action === 'message.reply';
     let target = null;
-    const ownerCard = lark && !policy && ['message.reply', 'message.react', 'message.retract'].includes(action)
-      && needsOwnerCardCheck(this.store, connector, input.message_id, this.config.profile);
-    if (lark && (policy || ownerCard || (account && sending))) {
+    if (lark && (policy || input.message_id || (account && sending))) {
       const owner = this.connectors.owner?.(connector);
       if (action !== 'message.send' || chatId || input.chat_id) {
         target = larkTarget(this.store, { connector, chatId, action, messageId: input.message_id,
-          account, profile: this.config.profile, owner });
-        if ((policy || ownerCard) && (!target || (action === 'message.send' && input.chat_id !== chatId))) {
+          account, profile: this.config.profile, owner, fence, enabled: Boolean(policy) });
+        if (target === false || (policy && (!target || (action === 'message.send' && input.chat_id !== chatId)))) {
           throw blocked('unverified_target', 'Cannot verify the destination. No delivery.');
         }
       }
@@ -1882,6 +1881,7 @@ export class ActionService {
     const reservation = this.store.reserveOutbox({
       connector, action, idempotencyKey: key, payload: input, summary,
       caller: caller.authority ? 'agent' : 'daemon', retryUncertain: Boolean(spec.idempotent),
+      canRetry: lark ? id => sameDelivery(this.store, id, metadata.larkDelivery) : null,
       chatId: scope.chatId ?? null, threadId: scope.threadId ?? null, convKey: scope.convKey ?? null,
       inboundSeq, runtimeToken: caller.authority ?? null, metadata,
     });
@@ -1922,6 +1922,10 @@ export class ActionService {
     return { ...result, outbox_id: reservation.id };
   }
 
+  cardConversation(scope, profile, messageId, operator) {
+    return cardConversation(this, scope, profile, messageId, operator);
+  }
+
   sentScope(connector, messageId) {
     const delivered = this.store.deliveredMessage(messageId, connector);
     if (delivered?.chat_id || this.manifest(connector)?.name !== 'lark') return delivered;
@@ -1959,7 +1963,8 @@ export class ActionService {
       registerCard(this.store.db, {
         messageId: result.message_id, profile: this.config.profile, question: content.question ?? null,
         instance: connector, chatId: destination, inbound, chat: inbound ?? this.store.chatContext(connector, destination),
-        recipient, replyInThread, replyTarget, data: result,
+        recipient, account: recipient && deliveryBinding(this.store, result.outbox_id)?.account,
+        replyInThread, replyTarget, data: result,
       });
       return null;
     } catch {

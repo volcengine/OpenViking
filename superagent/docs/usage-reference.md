@@ -284,6 +284,10 @@ Each allowlist entry must contain a connector instance, tenant and chat ID. A ba
 
 With group access enabled, replies and reactions require a verified target message. A group retraction also requires a decision in that group, a confirmed send or reply in the outbox, and a matching bot account. Messages without that evidence cannot be retracted. Editing a task request checks current permissions again. A follow-up can use the task's stored group identity after old input events expire.
 
+The group settings endpoint accepts up to 256 KiB per request. The group picker checks up to 300 IDs at a time. Other endpoints keep their own limits.
+
+Owner cards use the registered recipient and connector while the bot reconnects. A historical card incorrectly recorded as a group requires a matching receipt, verified owner chat and sending account. Without an account record, recovery requires an echo of that exact card from the current bot. A legacy private send without a recorded account can only be retracted from the same verified direct chat. This exception does not apply to groups or user-addressed cards.
+
 The daemon checks `group-policy.json` in the instance data directory on use. Invalid permissions restrict access, even when `listen.json` is healthy. Fixing a broken listen file does not grant group access. Each save checks the current group policy revision.
 
 With group access enabled, external groups cannot delegate tasks. The Router is instructed to answer simple questions, decline longer work and avoid taking it over locally. Replies use text with sensitive values masked. Valid calendar dates are retained. An administrator can add an `externalRules` array in the policy file. Each entry requires `connectorInstance`, `tenantKey` and `chatId`. Optional fields are `publicDocuments` (exact, individually approved HTTPS URLs), `allowTicketNumber` (eight digits following the explicit label `工单号：`) and `allowSenderMention` (a direct reply to that message's sender only). Leave them unset to keep the defaults. Verify that each document is publicly shareable. The console preserves these exceptions but cannot grant them.

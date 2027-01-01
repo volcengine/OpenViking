@@ -170,7 +170,7 @@ const ROUTES = [
 
 // POST /api/instances/:id/service/start|stop|restart|upgrade starts the job and
 // answers { job }; upgrade with { all: true } upgrades every instance.
-const GROUP_POLICY = /^\/api\/instances\/([a-z][a-z0-9-]{0,31})\/channels\/lark\/group-policy$/;
+export const GROUP_POLICY = /^\/api\/instances\/([a-z][a-z0-9-]{0,31})\/channels\/lark\/group-policy$/;
 const GOVERNANCE = /^\/api\/instances\/([a-z][a-z0-9-]{0,31})\/governance$/;
 const PROFILES = /^\/api\/instances\/([a-z][a-z0-9-]{0,31})\/worker-profiles$/;
 const ROUTER = /^\/api\/instances\/([a-z][a-z0-9-]{0,31})\/router(?:\/(scheduler))?$/;
