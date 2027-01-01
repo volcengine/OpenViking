@@ -42,7 +42,7 @@ These coding agents share one OpenViking plugin flow and [unified installer](#in
 | **QwenPaw** | [QwenPaw](qwenpaw.md) | Long-term memory plugin with automatic recall, the `memory_search` tool, and two commit policies |
 | **pi** | [pi](pi.md) | Native extension with `/viking`, optional compaction takeover, and secret sealing |
 | **LangChain / LangGraph** | [LangChain / LangGraph](langchain-langgraph.md) | `langchain-openviking` retriever, tools, store, middleware, and session recorder |
-| **VikingBot** | [VikingBot](vikingbot.md) | OpenViking's built-in agent runtime, including `openviking_rule_search` |
+| **VikingBot** | [VikingBot](../superagent/vikingbot.md) | OpenViking's built-in agent runtime, including `openviking_rule_search` |
 | **AstrBot / Open WebUI / others** | [Community Plugins](community-plugins.md) | Community-maintained integrations and standalone examples |
 
 ### Zero-Plugin & Tooling Paths
@@ -60,7 +60,7 @@ Agents that support plugins can also connect through OpenViking Context API inst
 
 ## How the Integrations Work
 
-The coding agents above, plus [OpenClaw](openclaw.md), [Hermes](hermes.md), [pi](pi.md), and [magpie](plugin-development.md#magpie), share one OpenViking plugin flow for recall, session-start context, capture, commits, and offline retries. Each host connects its own events and uses the shared `viking://` URI guard when its tool hooks support it. Installation, identity, tools, and available lifecycle events still differ by host—see [Plugin Architecture & Development](plugin-development.md#capability-baseline) and [Host Differences](plugin-development.md#host-differences).
+The coding agents above, plus [OpenClaw](openclaw.md), [Hermes](hermes.md), [pi](pi.md), and [magpie](plugin-development.md#magpie), share one OpenViking plugin flow for recall, session-start context, capture, commits, and offline retries. Each host connects its own events and uses the shared `viking://` URI guard when its tool hooks support it. Installation, identity, tools, and available lifecycle events still differ by host—see [Plugin Development](plugin-development.md#capability-baseline) and [Host Differences](plugin-development.md#host-differences).
 
 After verifying your integration, tune query expansion, result compression, and timeouts in [Retrieval & Recall Tuning](../features/retrieval.md).
 

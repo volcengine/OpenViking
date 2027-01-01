@@ -508,12 +508,9 @@ export function getConfig() {
     // leaves the working set the router's task hints draw on: only a reply
     // to its messages, its thread or its id still finds it. 0 turns it off.
     taskDormantDays: intEnv('OV_SUPERAGENT_TASK_DORMANT_DAYS', 5, { min: 0, max: 3_650 }),
-    // agents[].larkMessageAccess: `bot` keeps every Lark read (history and
-    // search) inside the chats the bot has joined, read as the bot.
-    larkMessageAccess: enumEnv('OV_SUPERAGENT_LARK_MESSAGE_ACCESS', 'owner', ['owner', 'bot']),
-    // agents[].privacyConsent.capabilities: what the owner switched on at
-    // setup (conversation-policy.mjs ownerAllows); null for an instance set up before the question.
-    privacyConsent: jsonStringArrayEnv('OV_SUPERAGENT_PRIVACY_CONSENT_JSON', null),
+    // `bot` keeps every Lark read (history and search) inside the chats the bot
+    // has joined, read as the bot. Told by the owner's login (lark-access.mjs).
+    larkMessageAccess: 'owner',
     // agents[].larkOwnerOpenId: the owner of a bot-only instance, which has no
     // user login to tell them by (setup keeps who confirmed the app's scan).
     larkOwnerOpenId: openIdEnv('OV_SUPERAGENT_LARK_OWNER_OPEN_ID'),

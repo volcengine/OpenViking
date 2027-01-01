@@ -19,28 +19,16 @@ const ogImageUrl = `${siteRoot}og-openviking-docs-8efb541b.png`
 const gaMeasurementId = 'G-86SNDZ0EY9'
 const languageSource = fs.readFileSync(path.join(docsRoot, '.vitepress/theme/language-preference.js'), 'utf8').replace('export function', 'function')
 const entrySource = fs.readFileSync(path.join(docsRoot, '.vitepress/theme/language-entry.js'), 'utf8').replace('export function', 'function')
+const themeSource = fs.readFileSync(path.join(docsRoot, '.vitepress/theme/theme-preference.js'), 'utf8').replace('export function', 'function')
 const languageBootstrapScript = `${languageSource}\n${entrySource}\n;(() => {
   const target = docsLanguageEntry(location.href, ${JSON.stringify(base)}, createLanguagePreference())
   if (target) location.replace(target)
 })()`
-const preferenceBootstrapScript = `;(() => {
-  const prefix = 'openviking-preferences:'
-  const cookieKey = 'openviking-preferences'
-  const readCookiePreference = () => {
-    const cookie = document.cookie.split('; ').find((item) => item.startsWith(cookieKey + '='))
-    if (!cookie) return {}
-    return JSON.parse(decodeURIComponent(cookie.slice(cookieKey.length + 1)))
-  }
-  const readTransferPreference = () => {
-    if (!window.name.startsWith(prefix)) return {}
-    return JSON.parse(window.name.slice(prefix.length))
-  }
-  try {
-    const preference = { ...readCookiePreference(), ...readTransferPreference() }
-    if (preference.theme !== 'light' && preference.theme !== 'dark') return
-    localStorage.setItem('vitepress-theme-appearance', preference.theme)
-    document.documentElement.classList.toggle('dark', preference.theme === 'dark')
-  } catch {}
+// Runs before VitePress's own check-dark-mode script, which applies this record.
+// Without a saved choice it becomes 'auto', replacing themes stored by older releases.
+const themeBootstrapScript = `${themeSource}
+;(() => {
+  try { localStorage.setItem('vitepress-theme-appearance', createThemePreference().read()) } catch {}
 })()`
 
 const enNav = documentationNav('en')
@@ -276,7 +264,7 @@ export default defineConfig({
 function gtag(){dataLayer.push(arguments);}
 gtag('js', new Date());
 gtag('config', '${gaMeasurementId}', { linker: { domains: ['openviking.ai', 'docs.openviking.ai'] } });`],
-    ['script', {}, preferenceBootstrapScript],
+    ['script', {}, themeBootstrapScript],
     ['script', {}, languageBootstrapScript]
   ],
   transformPageData(pageData, { siteConfig }) {
@@ -346,7 +334,7 @@ gtag('config', '${gaMeasurementId}', { linker: { domains: ['openviking.ai', 'doc
       { icon: 'github', link: githubRepositoryUrl }
     ],
     footer: {
-      message: `Open source under the AGPL-3.0 License. <a href="${base}en/about-us" target="_self">About Us</a> · <a href="https://github.com/${repo}/releases" target="_blank" rel="noreferrer">Releases</a> · <a href="${base}font-licenses.html" target="_self">Font licenses</a>`,
+      message: `Open source under <a href="https://github.com/${repo}/blob/main/LICENSE" target="_blank" rel="noreferrer">AGPLv3</a>. <a href="${base}en/about-us" target="_self">About Us</a> · <a href="https://github.com/${repo}/releases" target="_blank" rel="noreferrer">Releases</a>`,
       copyright: 'Copyright OpenViking contributors'
     }
   },
@@ -387,7 +375,7 @@ gtag('config', '${gaMeasurementId}', { linker: { domains: ['openviking.ai', 'doc
         returnToTopLabel: '返回顶部',
         langMenuLabel: '切换语言',
         footer: {
-          message: `基于 AGPL-3.0 协议开源。<a href="${base}zh/about-us" target="_self">关于我们</a> · <a href="https://github.com/${repo}/releases" target="_blank" rel="noreferrer">发布日志</a> · <a href="${base}font-licenses.html" target="_self">字体许可</a>`,
+          message: `基于 <a href="https://github.com/${repo}/blob/main/LICENSE" target="_blank" rel="noreferrer">AGPLv3</a> 协议开源。<a href="${base}zh/about-us" target="_self">关于我们</a> · <a href="https://github.com/${repo}/releases" target="_blank" rel="noreferrer">发布日志</a>`,
           copyright: 'Copyright OpenViking contributors'
         }
       }

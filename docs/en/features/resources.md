@@ -2,7 +2,7 @@
 description: Import documents and repositories into OpenViking, organize Resource directories, configure Watch refreshes, and manage reproducible multi-repo sets with OpenViking Assets.
 ---
 
-# Resources and Data Organization
+# Resources and Organization
 
 OpenViking stores documents, websites, code repositories, datasets, and compiled knowledge bases as **Resources** under `viking://`. This guide covers four related workflows:
 
@@ -17,7 +17,7 @@ For supported formats, full HTTP/SDK parameters, Watch endpoints, and Assets res
 
 - **OpenViking service and CLI**: Connect via the [Quickstart](../getting-started/quickstart.md). Your account needs write and read permissions on the target directory.
 - **Model configuration**: Resource ingestion, semantic indexing, and answer generation call your configured embedding and VLM models.
-- **Optional agent (`ov chat`)**: To run the answer-verification step with VikingBot, enable it in [VikingBot](../agents/vikingbot.md) against the same OpenViking service.
+- **Optional agent (`ov chat`)**: To run the answer-verification step with VikingBot, enable it in [VikingBot](../superagent/vikingbot.md) against the same OpenViking service.
 
 ## Import and Verify Resources
 

@@ -2,7 +2,7 @@
 description: openviking-server 与 openviking-gateway 的完整命令、子命令、启动参数、服务角色与环境变量参考。
 ---
 
-# `openviking-server` CLI 命令参考
+# openviking-server 命令参考
 
 `openviking-server` 是 OpenViking 服务端可执行入口，用于启动 HTTP/MCP 服务、运行配置向导、执行离线诊断以及导入本地对话日志。独立网关部署另提供 `openviking-gateway` 命令。客户端 CLI 请见[`ov` CLI 参考](./ov.md)，`ov.conf` 字段说明请见[服务端配置](../config/server.md)。
 
@@ -155,8 +155,8 @@ openviking-gateway [--config /path/to/gateway.conf]
 
 ## 相关文档
 
-- [服务端配置（`ov.conf`）](../config/server.md)
+- [服务端配置（ov.conf）](../config/server.md)
 - [网关配置](../config/gateway.md)
 - [`ov` CLI 参考](./ov.md)
 - [自托管部署](../../operate/deployment/self-hosted.md)
-- [VikingBot 使用指南](../../agents/vikingbot.md)
+- [VikingBot 使用指南](../../superagent/vikingbot.md)

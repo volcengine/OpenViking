@@ -2,7 +2,7 @@
 description: 客户端配置文件（ovcli.conf）、Agent 记忆插件配置、工作区配置层与工作区 Peer 规则的完整字段参考。
 ---
 
-# 客户端配置（`ovcli.conf`）
+# 客户端配置（ovcli.conf）
 
 `ovcli.conf` 是 `ov` CLI 与 Python HTTP SDK 共用的客户端配置文件，用于保存服务端连接、鉴权身份、命令默认行为和上传过滤规则。
 

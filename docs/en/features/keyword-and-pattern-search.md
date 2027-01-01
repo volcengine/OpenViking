@@ -2,7 +2,7 @@
 description: Locate exact symbols, error codes, config keys, and file paths with OpenViking BM25 keyword search, Rust regex grep (index-accelerated or strict scan), and multi-root path globbing.
 ---
 
-# Keyword, Regex, and Path Search
+# Keyword and Pattern Search
 
 Semantic embeddings excel at conceptual recall, while **exact function names, error codes, config keys, log fragments, and file paths** are best served by lexical and pattern matching. OpenViking provides three exact-search tools that all enforce path prefixes, explicit tags (`--tags k=v`), and ACL / Peer isolation:
 
@@ -33,7 +33,7 @@ ov search "SessionCompressorV3" --search-type keywords \
 Key boundaries:
 - Requires a non-empty `query` and rejects `--image` (multimodal queries require semantic search).
 - `--args` accepts `bm25_k1` (term-frequency saturation, `> 0`), `bm25_b` (length normalization, `[0, 1]`), and `post_process_input_limit` (`limit`–`2000000`); unknown keys return `400 INVALID_ARGUMENT`.
-- Pair with [Semantic Retrieval and Filtering](retrieval.md): use `keywords` for exact identifiers/codes and `semantic` for conceptual questions.
+- Pair with [Semantic Retrieval](retrieval.md): use `keywords` for exact identifiers/codes and `semantic` for conceptual questions.
 
 ## Regex Content Search (`grep`)
 
@@ -92,7 +92,7 @@ ov glob "**/*.md" -u viking://resources/docs \
 
 ## Related Documentation
 
-- [Semantic Retrieval and Filtering](retrieval.md) — `find`, `search`, path prefixes, tags, time decay, and multimodal search
-- [Context Assembly and Recall Tuning](context-assembly.md) — Token-budgeted `search --mode context` and plugin latency tuning
+- [Semantic Retrieval](retrieval.md) — `find`, `search`, path prefixes, tags, time decay, and multimodal search
+- [Context Assembly & Recall](context-assembly.md) — Token-budgeted `search --mode context` and plugin latency tuning
 - [Filesystem](filesystem.md) — `ov ls`, `ov tree`, `ov read`, and `ov attrs set-tags`
 - [Retrieval API](../reference/api/retrieval.md) — Complete BM25, `grep`, and `glob` contracts

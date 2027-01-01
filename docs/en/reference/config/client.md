@@ -2,7 +2,7 @@
 description: Complete field reference for ovcli.conf, agent memory plugin settings, workspace configuration layers, and workspace peer rules.
 ---
 
-# Client Configuration (`ovcli.conf`)
+# Client Config (ovcli.conf)
 
 `ovcli.conf` is the shared client configuration file for the `ov` CLI and Python HTTP SDK. It stores server connection details, authentication identity, command defaults, and upload filters.
 
@@ -10,7 +10,7 @@ description: Complete field reference for ovcli.conf, agent memory plugin settin
 
 Agent memory plugins built on the shared configuration loader also read the `plugin` section of `ovcli.conf`, repository workspace files, and `OPENVIKING_*` environment variables for recall, capture, and diagnostics. See [Agent Integrations](../../agents/overview.md) for host-specific support.
 
-Use `ov config` to manage CLI profiles and `ov config show` to inspect the active file with secrets masked. Editing or renaming a profile preserves extra top-level keys such as `plugin`; switching profiles preserves the active file's `plugin` section whenever the incoming profile omits it. See [CLI Configuration and Profiles](../cli/cli-config.md) for profile management and environment-variable precedence.
+Use `ov config` to manage CLI profiles and `ov config show` to inspect the active file with secrets masked. Editing or renaming a profile preserves extra top-level keys such as `plugin`; switching profiles preserves the active file's `plugin` section whenever the incoming profile omits it. See [CLI Config and Profiles](../cli/cli-config.md) for profile management and environment-variable precedence.
 
 Default path:
 
@@ -445,4 +445,4 @@ The reference must occupy the entire field value (`url` must resolve to an HTTP(
 
 High-frequency Agent plugin environment overrides (highest precedence; restart the host after changing): `OPENVIKING_AUTO_RECALL` (`1`/`0`, default `1`, toggle per-prompt recall), `OPENVIKING_AUTO_CAPTURE` (`1`/`0`, default `1`, toggle turn capture), and `OPENVIKING_DEBUG_LOG` (diagnostic log path used with `ov-memory-doctor`).
 
-For the full list of CLI environment variables, profile storage (`~/.openviking/ovcli.conf.<name>`), and scripted `ov config` commands, see [CLI Configuration and Profiles](../cli/cli-config.md). For an interactive CLI walkthrough, see [CLI Setup](../../getting-started/cli.md).
+For the full list of CLI environment variables, profile storage (`~/.openviking/ovcli.conf.<name>`), and scripted `ov config` commands, see [CLI Config and Profiles](../cli/cli-config.md). For an interactive CLI walkthrough, see [CLI Setup](../../getting-started/cli.md).

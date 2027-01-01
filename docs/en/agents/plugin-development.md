@@ -2,7 +2,7 @@
 description: Shared hook/recall/capture capability baseline, Agent Plugins 1.0 portable package, and the standard for developing and maintaining OpenViking agent plugins.
 ---
 
-# Plugin Architecture & Development
+# Plugin Development
 
 This guide defines the shared capability contract across OpenViking agent integrations, the portable [Agent Plugins 1.0](#agent-plugins) package, and the engineering standard for adding or maintaining Hook + MCP plugins.
 

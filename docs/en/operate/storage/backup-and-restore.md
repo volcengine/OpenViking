@@ -2,7 +2,7 @@
 description: Maintenance-window runbook for OVPack v3 account backup, verified download, and isolated restore drills.
 ---
 
-# Backup and Restore Runbook (OVPack)
+# Backup & Restore (OVPack)
 
 Standard production runbook for backing up one OpenViking account with OVPack v3 and verifying it in an isolated restore target. For archive format, scope rules, and CLI flags, see [OVPack Import and Export](../../features/ovpack.md) and [OVPack API](../../reference/api/ovpack.md).
 

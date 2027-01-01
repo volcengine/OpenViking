@@ -1610,6 +1610,7 @@ test('an app already on the published release is left running', async () => {
   assert.equal(result.restartsConsole, false);
   assert.ok(!calls.some(({ args }) => args[0] === 'start'), 'nothing was started again');
 });
+
 test('an app on the published release is left running when the console reaches it through a link', async () => {
   const fixture = await fixtureRelease();
   const base = path.dirname(fixture.releaseLink);

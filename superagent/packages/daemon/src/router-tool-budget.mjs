@@ -33,7 +33,7 @@ export class RouterToolBudget {
     if (this.used >= this.limit) {
       const createCall = (typeof this.compact === 'boolean' ? this.compact : isCompactTools())
         ? 'task(action="create")' : 'task_create';
-      return `You have used your own tools ${this.limit} times in this turn: what still needs work is a task. Hand it to a worker with ${createCall}. Acknowledge at most once if the active Soul calls for it, then go on with your other inputs.`;
+      return `You have used your own tools ${this.limit} times in this turn: what still needs work is a task. Hand it to a worker with ${createCall}, then go on with your other inputs.`;
     }
     this.used += 1;
     return null;

@@ -42,7 +42,7 @@ OpenViking 可以作为编程 Agent、Agent 框架和聊天客户端的统一上
 | **QwenPaw** | [QwenPaw](qwenpaw.md) | 长期记忆后端插件，支持自动召回、`memory_search` 工具和两种提交策略 |
 | **pi** | [pi](pi.md) | 原生扩展，支持 `/viking`、可选压缩接管与密钥封存 |
 | **LangChain / LangGraph** | [LangChain / LangGraph](langchain-langgraph.md) | `langchain-openviking` 检索器、工具、Store、中间件与会话记录器 |
-| **VikingBot** | [VikingBot](vikingbot.md) | OpenViking 内置 Agent，提供 `openviking_rule_search` 等工具 |
+| **VikingBot** | [VikingBot](../superagent/vikingbot.md) | OpenViking 内置 Agent，提供 `openviking_rule_search` 等工具 |
 | **AstrBot / Open WebUI 等** | [社区插件](community-plugins.md) | 社区维护的集成和独立工具服务示例 |
 
 ### 零插件与辅助工具

@@ -2,7 +2,7 @@
 description: SuperAgent's five-layer Prompt architecture, Worker policy split, and cache-bust fixes restoring 97%–99% prefix cache hit rates across runtimes.
 ---
 
-# Prompt Layers and Prefix Caching
+# Prompts and Prefix Caching
 
 Long-lived Router sessions and Workers routinely send 50k–400k tokens per turn. Because provider prefix caches match byte-for-byte from token 0, any early mutation invalidates the entire tail. SuperAgent maintains **97%–99%** cache hit rates via a fixed five-layer prompt and tail-placed dynamic context.
 

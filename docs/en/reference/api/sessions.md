@@ -652,9 +652,9 @@ curl --get http://localhost:1933/api/v1/sessions/a1b2c3d4/tool-results/tr_search
 
 ## Related Documentation
 
-- [Memory & Agent Evolution API](memory.md)
+- [Memory & Evolution API](memory.md)
 - [HTTP API & SDK Conventions](overview.md)
-- [System, Tasks & Observability API](system-and-ops.md)
+- [System & Observability API](system-and-ops.md)
 - [Content API](content.md)
 - [Memory and Sessions Guide](../../features/memory-and-sessions.md)
 - [CLI Command Reference](../cli/ov.md)
