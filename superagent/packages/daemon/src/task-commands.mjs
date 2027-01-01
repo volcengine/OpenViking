@@ -140,6 +140,7 @@ function state(task, now) {
     if (kind === 'running') return `运行 ${task.turnStartedAt ? since(task.turnStartedAt, now) : ''}（第 ${task.turns}/${goal.until} 轮）`.replace(' （', '（');
     if (kind === 'queued') return `排队 ${since(task.updated_at_ms, now)}`;
     if (kind === 'active') return `推进中（第 ${goal.turns}/${goal.until} 轮）`;
+    if (kind === 'handing_off') return goal.handoff?.status === 'restarting' ? '重启交接中' : '交接中';
     if (kind === 'needs_user') return `等你答复 ${since(at, now)}`;
     if (kind === 'proposed') return `待确认建议 ${since(at, now)}`;
     if (kind === 'open') return '待办';
@@ -194,7 +195,7 @@ function line(task, now) {
 }
 
 function isRunningTask(task) {
-  return task.goal ? ['running', 'active'].includes(goalStateKey(task)) : task.status === 'running';
+  return task.goal ? ['running', 'active', 'handing_off'].includes(goalStateKey(task)) : task.status === 'running';
 }
 
 function isQueuedTask(task) {
@@ -332,6 +333,7 @@ const GOAL_TAG = {
   running: ['运行中', 'blue'],
   queued: ['排队', 'wathet'],
   active: ['推进中', 'blue'],
+  handing_off: ['交接中', 'wathet'],
   needs_user: ['等你答复', 'orange'],
   proposed: ['待确认', 'orange'],
   open: ['待办', 'wathet'],
@@ -482,7 +484,7 @@ function goalHeaderTone(goal) {
 function goalCommandHint(task) {
   const goal = task.goal;
   if (goal.syncError) return `/tasks retry ${task.id} 重试同步 · /tasks stop ${task.id} 取消任务`;
-  if (goal.status === 'active') return `/tasks pause ${task.id} 暂停 · /tasks stop ${task.id} 取消任务`;
+  if (goal.status === 'active' || goal.status === 'handing_off') return `/tasks pause ${task.id} 暂停 · /tasks stop ${task.id} 取消任务`;
   if (goal.status === 'needs_user') return `/tasks answer ${task.id} <答复> 回复并继续 · /tasks stop ${task.id} 取消任务`;
   if (['paused', 'blocked'].includes(goal.status)) return `/tasks resume ${task.id} [说明] 继续 · /tasks stop ${task.id} 取消任务`;
   if (goal.status === 'proposed') return `/tasks start ${task.id} 开始 · /tasks approve ${task.id} 收入待办 · /tasks stop ${task.id} 驳回`;
@@ -515,7 +517,7 @@ function goalControls(task) {
       goalActionButton(`stop_${id}`, '取消任务', `stop ${id}`, rev),
     ])];
   }
-  if (goal.status === 'active') {
+  if (goal.status === 'active' || goal.status === 'handing_off') {
     return [goalButtonRow([
       goalActionButton(`pause_${id}`, '暂停', `pause ${id}`, rev, 'default'),
       goalActionButton(`stop_${id}`, '取消任务', `stop ${id}`, rev),
@@ -523,6 +525,7 @@ function goalControls(task) {
   }
   if (goal.status === 'needs_user' || ['paused', 'blocked'].includes(goal.status)) {
     const isAnswer = goal.status === 'needs_user';
+    const isHandoffApproval = isAnswer && goal.handoff?.status === 'awaiting_approval';
     const action = isAnswer ? 'answer' : 'resume';
     return [{
       tag: 'form', name: `goal_${action}_${id}`,
@@ -530,11 +533,11 @@ function goalControls(task) {
         {
           tag: 'input', name: 'reply', input_type: 'multiline_text', rows: 2, auto_resize: true, max_rows: 6,
           max_length: 3000, width: 'fill',
-          placeholder: plain(isAnswer ? '输入你的答复…' : '可选：补充说明…'),
+          placeholder: plain(isHandoffApproval ? '输入答复（如：同意执行）…' : isAnswer ? '输入你的答复…' : '可选：补充说明…'),
         },
         goalButtonRow([
           {
-            tag: 'button', name: `submit_${action}`, text: plain(isAnswer ? '答复并继续' : '继续推进'),
+            tag: 'button', name: `submit_${action}`, text: plain(isHandoffApproval ? '答复并交接' : isAnswer ? '答复并继续' : '继续推进'),
             type: 'primary', size: 'medium', form_action_type: 'submit',
             behaviors: [{ type: 'callback', value: { [CARD_COMMAND]: '/tasks', action, id, rev, refresh: true } }],
           },
@@ -559,13 +562,33 @@ function goalControls(task) {
   return [];
 }
 
+const HANDOFF_STATUS_LABELS = {
+  awaiting_approval: '等你确认',
+  pending_router: '待交接',
+  dispatched: '已交接给主对话',
+  executing: '执行中',
+  restarting: '正在重启，启动后自动核验',
+  succeeded: '已完成',
+  failed: '失败',
+  cancelled: '已取消',
+};
+
+function handoffSummaryLine(handoff) {
+  if (!handoff) return '';
+  const kindLabel = handoff.kind === 'restart' ? '重启' : '外部操作';
+  const statusLabel = HANDOFF_STATUS_LABELS[handoff.status] ?? handoff.status;
+  return `${kindLabel} · ${handoff.target} · ${statusLabel}${handoff.action ? `（${oneLine(handoff.action, 160)}）` : ''}`;
+}
+
 function goalDetailCard(task, now, { notice = null } = {}) {
   const goal = task.goal;
   const syncProblem = goalSyncMessage(goal.syncError);
+  const handoffLine = handoffSummaryLine(goal.handoff);
   const elements = [
     factStrip([['类型', '多轮任务'], ['轮数', `${goal.turns}/${goal.until} 轮`], ['状态', goalLabel(task)]]),
     ...(notice ? [{ tag: 'div', text: plain(notice, { text_size: 'notation', text_color: 'orange' }) }] : []),
     ...(syncProblem ? [{ tag: 'div', text: plain(`同步受阻：${syncProblem}`, { text_color: 'red' }) }] : []),
+    ...(handoffLine ? [factLines([['交接', handoffLine]])] : []),
     ...(goal.question ? [heading('等你答复'), { tag: 'div', text: plain(clipText(goal.question, 1500)) }] : []),
     ...(goal.reason ? [heading('当前原因'), { tag: 'div', text: plain(clipText(goal.reason, 1500)) }] : []),
     ...(goal.next ? [heading('下一步'), { tag: 'div', text: plain(clipText(goal.next, 1000)) }] : []),
@@ -603,11 +626,13 @@ function goalDetailCard(task, now, { notice = null } = {}) {
 function goalDetailText(task, now, { notice = null } = {}) {
   const goal = task.goal;
   const syncProblem = goalSyncMessage(goal.syncError);
+  const handoffLine = handoffSummaryLine(goal.handoff);
   const lines = [
     `${task.id}「${task.title}」`,
     `状态：${state(task, now)} · 多轮任务（${goal.turns}/${goal.until} 轮）`,
     ...(notice ? [`提示：${notice}`] : []),
     ...(syncProblem ? [`同步受阻：${syncProblem}`] : []),
+    ...(handoffLine ? [`交接：${handoffLine}`] : []),
     ...(goal.question ? [`等你答复：${goal.question}`] : []),
     ...(goal.reason ? [`当前原因：${goal.reason}`] : []),
     ...(goal.next ? [`下一步：${goal.next}`] : []),

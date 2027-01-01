@@ -18,8 +18,10 @@ test('goal lanes and controls distinguish backlog, questions, pauses, conflicts 
   assert.equal(goalLane({ status: 'open', syncError: 'goal_storage' }), 'attention');
   assert.equal(goalLane({ status: 'active' }), 'active');
   assert.equal(goalLane({ status: 'active', syncError: 'goal_conflict' }), 'attention');
+  assert.equal(goalLane({ status: 'handing_off' }), 'active');
   assert.deepEqual(goalActions({ status: 'proposed' }), ['start', 'approve', 'cancel']);
   assert.deepEqual(goalActions({ status: 'open' }), ['start', 'cancel']);
+  assert.deepEqual(goalActions({ status: 'handing_off' }), ['pause', 'cancel']);
   assert.deepEqual(goalActions({ status: 'needs_user' }), ['answer', 'cancel']);
   assert.deepEqual(goalActions({ status: 'paused' }), ['resume', 'cancel']);
   assert.deepEqual(goalActions({ status: 'blocked' }), ['resume', 'cancel']);

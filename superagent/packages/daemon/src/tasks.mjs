@@ -265,6 +265,7 @@ const COLUMNS = [
   ['tasks', 'kanban_criteria_version', 'INTEGER'],
   ['task_reports', 'kanban_json', 'TEXT'],
   ['task_reports', 'kanban_turn', 'INTEGER'],
+  ['task_reports', 'kanban_handoff_json', 'TEXT'],
   ['tasks', 'parent_id', 'TEXT'],
   // What the router's memory lookups turned up, for the worker to start from.
   ['tasks', 'leads', "TEXT NOT NULL DEFAULT ''"],
@@ -1453,19 +1454,19 @@ export class TaskManager {
     return { task, round: this.roundOf(task), turn: slot.turn, origin };
   }
 
-  report(taskId, { state, summary = '', draft = '', question = '', artifacts = [], publicProgress = '', goal = null }) {
+  report(taskId, { state, summary = '', draft = '', question = '', artifacts = [], publicProgress = '', goal = null, handoff = null }) {
     if (!REPORT_STATES.includes(state)) throw new Error(`state must be one of ${REPORT_STATES.join(', ')}`);
     const task = this.get(taskId);
     if (!task) throw new Error(`no task ${taskId}`);
     if (task.kanban_id) {
       const slot = this.running.get(taskId);
       if (!slot || slot.interrupted || slot.finalReported || task.status !== 'running') throw new Error('Goal step already closed');
-      validateGoalReport({ state, goal, summary, draft, question });
-    } else if (goal) throw new Error('A goal checkpoint requires a goal worker');
+      validateGoalReport({ state, goal, handoff, summary, draft, question });
+    } else if (goal || handoff) throw new Error('A goal checkpoint requires a goal worker');
     const reportArtifacts = [...new Set(artifacts.map((item) => clip(item, 300)))];
-    this.db.prepare(`INSERT INTO task_reports(task_id, state, summary, draft, question, structured, created_at_ms, round, artifacts_json, worker, kanban_json, kanban_turn)
-      VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?)`).run(taskId, state, clip(summary, 4_000), clip(draft, 20_000), clip(question, 2_000), this.now(), task.round ?? 1,
-      JSON.stringify(reportArtifacts), this.workerLine(task), goal ? JSON.stringify(goal) : null, task.kanban_id ? task.turns : null);
+    this.db.prepare(`INSERT INTO task_reports(task_id, state, summary, draft, question, structured, created_at_ms, round, artifacts_json, worker, kanban_json, kanban_turn, kanban_handoff_json)
+      VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?)`).run(taskId, state, clip(summary, 4_000), clip(draft, 20_000), clip(question, 2_000), this.now(), task.round ?? 1,
+      JSON.stringify(reportArtifacts), this.workerLine(task), goal ? JSON.stringify(goal) : null, task.kanban_id ? task.turns : null, handoff ? JSON.stringify(handoff) : null);
     const known = JSON.parse(task.artifacts_json);
     const merged = [...new Set([...known, ...artifacts.map((item) => clip(item, 300))])].slice(0, 50);
     this.db.prepare(`UPDATE tasks SET summary = ?, question = ?, draft = ?, artifacts_json = ?, updated_at_ms = ? WHERE id = ?`)

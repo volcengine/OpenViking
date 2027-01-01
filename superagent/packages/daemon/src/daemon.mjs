@@ -367,6 +367,7 @@ export class PersonalAgentDaemon {
         listen: this.listenFile,
         onboarding: this.onboarding,
         hasTurnInput: (seq) => this.agentRuntime?.hasTurnInput(seq) === true,
+        hasTurnReceipt: (receiptId) => this.agentRuntime?.hasTurnReceipt(receiptId) === true,
         onTimersChanged: () => this.timerConnector?.wakeForChange(),
         // A stored or removed preference shows from the person's next line.
         onPreferencesChanged: () => this.harness?.recall?.forgetPreferences(),
@@ -649,10 +650,12 @@ export class PersonalAgentDaemon {
         void this.onboarding.findExample(() => this.actions.workerChoiceExample());
       }
       // Inputs the previous daemon accepted but never handed to the model,
-      // and tasks whose worker it was running.
-      this.inbox?.restore();
+      // and tasks whose worker it was running. Reconcile goal handoffs against
+      // inbox_pending BEFORE inbox.restore() can wake an idle Router and delete them.
       this.harness.listen.resume();
       this.tasks?.restore();
+      this.goals?.restore({ wake: false });
+      this.inbox?.restore();
       this.tasks?.startSweeps();
       this.timerConnector = new TimerConnector({
         repository: this.timers,

@@ -7664,6 +7664,9 @@ html.kbd-nav .task-artifact-link:focus-visible {
 .goal-card p { margin: 7px 0; white-space: pre-wrap; line-height: 1.6; }
 .goal-card .goal-warning { color: var(--amber); }
 .goal-next strong { color: var(--muted); font-weight: 600; }
+.goal-handoff { margin: 10px 0; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface-inset); font-size: 12px; }
+.goal-handoff-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
+.goal-handoff p { margin: 3px 0; }
 .goal-budget { margin: 14px 0; font-variant-numeric: tabular-nums; }
 .goal-budget progress { flex: 1; min-width: 0; height: 6px; accent-color: var(--goal-color); }
 .goal-card details { padding-top: 10px; border-top: 1px solid var(--line); }

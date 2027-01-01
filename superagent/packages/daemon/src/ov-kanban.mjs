@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto';
 
 const digest = (text) => createHash('sha256').update(text, 'utf8').digest('hex');
 const stamp = (ms) => new Date(ms).toISOString().replace(/\.\d+Z$/, '+0000');
-const status = { proposed: 'open', open: 'open', active: 'in_progress', paused: 'blocked', blocked: 'blocked',
+const status = { proposed: 'open', open: 'open', active: 'in_progress', handing_off: 'blocked', paused: 'blocked', blocked: 'blocked',
   needs_user: 'needs_user', done: 'done', cancelled: 'cancelled' };
 
 // Match Python str.splitlines(keepends=True) line boundaries used by OpenViking /content/read.
@@ -56,6 +56,18 @@ export function taskMarkdown(goal) {
     ...(goal.artifacts ?? []).map((uri) => `- ${uri}`), ...quote(goal.result), '',
     '## Next', ...(goal.next ? [`- [ ] ${goal.next}`] : []), '',
     '## Questions', ...quote(goal.question), '',
+    ...(goal.handoff ? [
+      '## Handoff',
+      `- id: ${goal.handoff.id}`,
+      `- status: ${goal.handoff.status}`,
+      `- kind: ${goal.handoff.kind}`,
+      `- target: ${goal.handoff.target}`,
+      `- action: ${goal.handoff.action}`,
+      ...(goal.handoff.payload ? [`- payload: ${goal.handoff.payload.replaceAll('\n', '\n  ')}`] : []),
+      ...(goal.handoff.approval ? [`- approval: ${goal.handoff.approval.replaceAll('\n', '\n  ')}`] : []),
+      ...(goal.handoff.outcome ? [`- outcome: ${goal.handoff.outcome}`] : []),
+      '',
+    ] : []),
     '## Log', ...log, '',
   ].join('\n');
 }

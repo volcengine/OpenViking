@@ -7,7 +7,7 @@ import { t } from './i18n.js';
 export function goalLane(goal) {
   if (goal.syncError) return 'attention';
   if (['proposed', 'open'].includes(goal.status)) return 'backlog';
-  if (goal.status === 'active') return 'active';
+  if (['active', 'handing_off'].includes(goal.status)) return 'active';
   return ['done', 'cancelled'].includes(goal.status) ? 'finished' : 'attention';
 }
 
@@ -15,7 +15,8 @@ export function goalActions(goal) {
   if (goal.syncError) return ['retry', ...(['done', 'cancelled'].includes(goal.status) ? [] : ['cancel'])];
   return {
     proposed: ['start', 'approve', 'cancel'], open: ['start', 'cancel'],
-    active: ['pause', 'cancel'], paused: ['resume', 'cancel'], blocked: ['resume', 'cancel'],
+    active: ['pause', 'cancel'], handing_off: ['pause', 'cancel'],
+    paused: ['resume', 'cancel'], blocked: ['resume', 'cancel'],
     needs_user: ['answer', 'cancel'],
   }[goal.status] ?? [];
 }
@@ -24,11 +25,25 @@ function label(goal) {
   if (goal.syncError) return t("同步受阻");
   if (goal.pending) return t("正在同步");
   if (goal.status === 'active') return goal.worker === 'running' ? t("执行中") : t("排队中");
+  if (goal.status === 'handing_off') return goal.handoff?.status === 'restarting' ? t("重启交接中") : t("交接中");
   return {
     proposed: t("待确认建议"), open: t("待办"),
     paused: t("已暂停"), blocked: t("受阻"), needs_user: t("等待答复"),
     done: t("已完成"), cancelled: t("已取消"),
   }[goal.status];
+}
+
+function handoffStatusLabel(status) {
+  return {
+    awaiting_approval: t("等你确认"),
+    pending_router: t("待交接"),
+    dispatched: t("已交接给主对话"),
+    executing: t("执行中"),
+    restarting: t("正在重启，启动后自动核验"),
+    succeeded: t("已完成"),
+    failed: t("失败"),
+    cancelled: t("已取消"),
+  }[status] ?? status;
 }
 
 function explain(code) {
@@ -47,7 +62,7 @@ function explain(code) {
 
 const buttons = () => ({
   start: t("开始推进"), approve: t("收入待办"),
-  pause: t("暂停"), resume: t("继续推进"), answer: t("答复并继续"), cancel: t("取消目标"), retry: t("重试同步"),
+  pause: t("暂停"), resume: t("继续推进"), answer: t("答复并继续"), answerHandoff: t("答复并交接"), cancel: t("取消目标"), retry: t("重试同步"),
 });
 
 // Keep the composer outside the polling region. Per-card edits retain their
@@ -129,7 +144,8 @@ export function goalView({ api, initial, alive, time, openTask, errorText, onUna
         controls.querySelector('button')?.focus();
       } }, t("返回"));
       const submit = h('button', { class: `btn small ${cancel ? 'danger' : 'primary'}`, type: 'submit' },
-        dismiss ? t("确认驳回") : cancel ? t("确认取消") : buttons()[action]);
+        dismiss ? t("确认驳回") : cancel ? t("确认取消")
+          : answer && goal.handoff?.status === 'awaiting_approval' ? buttons().answerHandoff : buttons()[action]);
       const fields = cancel ? [h('p', {}, dismiss ? t("驳回后此建议将移入已结束，不再推进。") : t("取消后将停止执行，保留历史，无法再恢复。"))]
         : [text, h('div', { class: 'goal-controls' }, h('label', {}, t("每批最多"), limit, t("轮")))];
       editor.replaceChildren(...fields, h('div', { class: 'goal-buttons' }, back, submit));
@@ -149,7 +165,8 @@ export function goalView({ api, initial, alive, time, openTask, errorText, onUna
     }
     for (const action of goalActions(goal)) {
       const primary = ['start', 'resume', 'answer', 'retry'].includes(action);
-      const caption = action === 'cancel' && goal.status === 'proposed' ? t("驳回") : buttons()[action];
+      const caption = action === 'cancel' && goal.status === 'proposed' ? t("驳回")
+        : action === 'answer' && goal.handoff?.status === 'awaiting_approval' ? buttons().answerHandoff : buttons()[action];
       controls.append(h('button', { type: 'button', class: `btn small${primary ? ' primary' : ''}`,
         onclick: () => select(action) }, caption));
     }
@@ -180,6 +197,13 @@ export function goalView({ api, initial, alive, time, openTask, errorText, onUna
         h('time', { class: 'muted num', datetime: new Date(goal.updatedAt).toISOString() }, time(goal.updatedAt))),
       h('h3', {}, goal.title),
       goal.rationale ? h('p', { class: 'muted' }, goal.rationale) : null,
+      goal.handoff ? h('div', { class: 'goal-handoff' },
+        h('div', { class: 'goal-handoff-head' },
+          h('strong', {}, goal.handoff.kind === 'restart' ? t("重启交接") : t("外部交接")),
+          h('span', { class: 'muted' }, handoffStatusLabel(goal.handoff.status))),
+        h('p', { class: 'mono' }, goal.handoff.target),
+        goal.handoff.action ? h('p', {}, goal.handoff.action) : null,
+        goal.handoff.outcome ? h('p', { class: 'muted' }, goal.handoff.outcome) : null) : null,
       goal.syncError ? h('p', { class: 'goal-warning' }, explain(goal.syncError)) : null,
       goal.question || goal.reason ? h('p', { class: 'goal-warning' }, goal.question || goal.reason) : null,
       text ? h('p', { class: 'goal-summary' }, text.length > 300 ? text.slice(0, 300) + '…' : text) : null,

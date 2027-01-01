@@ -166,7 +166,7 @@ export class MessageInbox {
       // A finished task's result must survive a long outage too. A worker's
       // interim result (task.progress) never does: what it answered to lived
       // in the previous generation's memory.
-      if ((row.created_at_ms < cutoff && meta.kind !== 'task.report') || meta.kind === 'task.progress') {
+      if ((row.created_at_ms < cutoff && meta.kind !== 'task.report' && meta.kind !== 'goal.handoff') || meta.kind === 'task.progress') {
         this.deleteRow.run(row.id);
         continue;
       }

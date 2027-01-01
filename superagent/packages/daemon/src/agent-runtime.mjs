@@ -133,6 +133,10 @@ export class AgentRuntime {
     return !this.stopping && !this.switching && !this.transitioning && this.backend?.hasTurnInput(seq) === true;
   }
 
+  hasTurnReceipt(receiptId) {
+    return !this.stopping && !this.switching && !this.transitioning && this.backend?.hasTurnReceipt(receiptId) === true;
+  }
+
   get threadId() { return this.backend?.threadId ?? null; }
   get capabilities() { return this.backend?.capabilities ?? getRuntimeDefinition(this.runtime)?.capabilities; }
   // `null` is a real value now: it means the model has no effort override. Only

@@ -86,16 +86,24 @@ function setup(t, { slots = 1 } = {}) {
     },
   };
   let currentInput = null;
+  let activeReceipts = new Set();
   const owner = { id: 'ou_owner12345678', target: { user_id: 'ou_owner12345678' } };
   const service = new ActionService({
     config, store, connectors: fakeConnectors({ owners: { lark: owner } }), logger, ovClient: client,
     hasTurnInput: (seq) => seq === currentInput,
+    hasTurnReceipt: (receiptId) => activeReceipts.has(receiptId),
   });
-  let tasks, board;
-  const boot = () => {
-    board?.stop();
-    tasks?.shutdown();
-    const inbox = new MessageInbox({ db, runtime: { snapshot: () => ({ work: { turnInProgress: true } }) } });
+  let tasks, board, inbox;
+  const boot = ({ stopPrevious = true, consumeInboxBeforeRestore = false } = {}) => {
+    if (stopPrevious) {
+      board?.stop();
+      tasks?.shutdown();
+    } else {
+      board?.lifecycle.abort();
+      for (const id of board?.noticeRetries.keys() ?? []) board.clearNoticeRetry(id);
+      tasks?.shutdown();
+    }
+    inbox = new MessageInbox({ db, runtime: { snapshot: () => ({ work: { turnInProgress: true } }) } });
     tasks = new TaskManager({ config, db, executor, inbox, slots, lineFor: (row) => row.content, logger });
     service.attachTasks(tasks, { runtime: () => 'codex', supports: () => true });
     board = new GoalBoard({ tasks, client, instanceId: 'primary', resolveWorker: () => service.resolveWorker(),
@@ -105,6 +113,13 @@ function setup(t, { slots = 1 } = {}) {
       }, logger });
     service.attachGoals(board);
     tasks.restore();
+    if (consumeInboxBeforeRestore) {
+      board.restore({ wake: false });
+      inbox.restore();
+      db.prepare('DELETE FROM inbox_pending').run();
+      board.restore();
+      return;
+    }
     board.restore();
   };
   boot();
@@ -133,7 +148,8 @@ function setup(t, { slots = 1 } = {}) {
   };
   const routerGoal = (input) => service.call('goal', input, { authority: 'router' });
   const setCurrentInput = (seq) => { currentInput = seq; };
-  return { get board() { return board; }, get tasks() { return tasks; }, store, service, client, db, turns, notices, report, finish, boot, add, inbound, routerGoal, setCurrentInput, workspace };
+  const setActiveReceipts = (...ids) => { activeReceipts = new Set(ids); };
+  return { get board() { return board; }, get tasks() { return tasks; }, get inbox() { return inbox; }, store, service, client, db, turns, notices, report, finish, boot, add, inbound, routerGoal, setCurrentInput, setActiveReceipts, workspace };
 }
 
 test('core loop advances in fresh sessions, gates closure on evidence, and emits standalone notices', async (t) => {
@@ -362,7 +378,7 @@ test('first offline notice retries with backoff and retires when answered', asyn
   assert.equal(s.board.noticeRetries.has(goal.id), false);
 });
 
-test('Router goal tool enforces owner p2p authority, deduplicates create, and exposes no handoff action', async (t) => {
+test('Router goal tool enforces owner p2p authority, deduplicates create, and binds handoff_result to active turn inbox_id', async (t) => {
   const s = setup(t);
   const ownerRow = s.inbound({ content: '做一个多轮验证目标' });
   const created = await s.routerGoal({ action: 'create', objective: '修好导出并跑完回归', rounds: 3, decision_id: ownerRow.event_id });
@@ -370,15 +386,118 @@ test('Router goal tool enforces owner p2p authority, deduplicates create, and ex
   assert.equal(dup.data.duplicate, true);
   assert.equal(dup.data.goal.id, created.data.goal.id);
 
-  // Group chat and disallowed handoff action are refused.
+  // Group chat and unbound handoff_result calls are refused without leaking private summary.
   const groupRow = s.inbound({ messageId: 'om_grp_1', chatType: 'group', chatId: 'oc_grp', content: '查目标' });
   await assert.rejects(() => s.routerGoal({ action: 'list', decision_id: groupRow.event_id }), { code: 'owner_required' });
-  await assert.rejects(() => s.routerGoal({ action: 'handoff_result', goal_id: created.data.goal.id, handoff_id: 'h_000000000000', revision: 1, outcome: 'claimed' }));
+  await assert.rejects(
+    () => s.routerGoal({ action: 'handoff_result', goal_id: created.data.goal.id, handoff_id: 'h_000000000000', inbox_id: 1, revision: 1, outcome: 'claimed' }),
+    { code: 'owner_required' },
+  );
 
   const policy = assembleConversationPolicy({ agentName: 'Pizza', scheduler: 'workers', tools: { openviking: true } });
   assert.match(policy, /### Goals \(`goal`\)/);
   assert.match(policy, /goal_review/);
-  assert.doesNotMatch(policy, /handoff_result|\/goal\b/);
+  assert.match(policy, /handoff_result/);
+  assert.doesNotMatch(policy, /\/goal\b/);
+});
+
+test('external handoff enforces active-turn inbox_id binding, omits private summary, and survives startup order', async (t) => {
+  const s = setup(t);
+  const goal = await s.add(4);
+  await s.finish({
+    state: 'done', summary: 'prepared PR',
+    goal: { complete: false, evidence: 'tests green', next: 'verify published PR' },
+    handoff: { kind: 'external_action', target: 'https://github.com/org/repo/pull/1', action: 'publish draft PR', needs_approval: false },
+  });
+  const h = s.board.openHandoff(goal.id);
+  assert.equal(s.board.current(goal.id).status, 'handing_off');
+  assert.equal(h.status, 'dispatched');
+  assert.ok(Number.isSafeInteger(h.inbox_id) && h.inbox_id >= 1);
+  const receiptId = `goal-handoff:${h.id}:${h.inbox_id}`;
+  const inboxRow = JSON.parse(s.db.prepare('SELECT item_json FROM inbox_pending WHERE id = ?').get(h.inbox_id).item_json);
+  assert.equal(inboxRow.receiptId, receiptId);
+  assert.match(inboxRow.text, new RegExp(`inbox_id=${h.inbox_id}`));
+
+  // Fix #1: early restore({ wake: false }) reconciles before inbox consumption deletes the row.
+  s.boot({ consumeInboxBeforeRestore: true });
+  assert.equal(s.board.current(goal.id).status, 'handing_off');
+  assert.equal(s.board.openHandoff(goal.id).status, 'dispatched');
+
+  // Fix #2: wrong turn (no receipt) or wrong inbox_id is refused; valid turn returns minimal non-leaky metadata.
+  await assert.rejects(
+    () => s.routerGoal({ action: 'handoff_result', goal_id: goal.id, handoff_id: h.id, inbox_id: h.inbox_id, revision: s.board.current(goal.id).revision, outcome: 'claimed' }),
+    { code: 'owner_required' },
+  );
+  s.setActiveReceipts(receiptId);
+  await assert.rejects(
+    () => s.routerGoal({ action: 'handoff_result', goal_id: goal.id, handoff_id: h.id, inbox_id: h.inbox_id + 99, revision: s.board.current(goal.id).revision, outcome: 'claimed' }),
+    { code: 'owner_required' },
+  );
+  assert.throws(
+    () => s.board.settleHandoff({ id: goal.id, handoffId: h.id, inboxId: h.inbox_id + 99, revision: s.board.current(goal.id).revision, outcome: 'claimed' }),
+    { code: 'goal_stale' },
+  );
+  const claimed = await s.routerGoal({ action: 'handoff_result', goal_id: goal.id, handoff_id: h.id, inbox_id: h.inbox_id, revision: s.board.current(goal.id).revision, outcome: 'claimed' });
+  assert.equal(claimed.data.handoff_status, 'executing');
+  assert.equal(claimed.data.title, undefined);
+  assert.equal(claimed.data.objective, undefined);
+  assert.equal(claimed.data.next, undefined);
+  assert.equal(claimed.data.progress, undefined);
+  assert.doesNotMatch(claimed.text, /发布并验证|verify published PR/);
+
+  const doneRes = await s.routerGoal({ action: 'handoff_result', goal_id: goal.id, handoff_id: h.id, inbox_id: h.inbox_id, revision: s.board.current(goal.id).revision, outcome: 'succeeded', detail: 'published' });
+  assert.equal(doneRes.data.status, 'active');
+  await settle();
+  assert.equal(s.turns.length, 2);
+});
+
+test('restart handoff notifies owner via Core outbox and only auto-succeeds for clean self restart', async (t) => {
+  const s = setup(t);
+  const gSelf = await s.add(4);
+  await s.finish({
+    state: 'done', summary: 'ready to restart',
+    goal: { complete: false, evidence: 'config valid', next: 'verify after reboot' },
+    handoff: { kind: 'restart', target: 'primary', action: 'restart instance', needs_approval: false },
+  });
+  const hSelf = s.board.openHandoff(gSelf.id);
+  const noticesBefore = s.notices.length;
+  s.setActiveReceipts(`goal-handoff:${hSelf.id}:${hSelf.inbox_id}`);
+  const r1 = await s.routerGoal({ action: 'handoff_result', goal_id: gSelf.id, handoff_id: hSelf.id, inbox_id: hSelf.inbox_id, revision: s.board.current(gSelf.id).revision, outcome: 'restarting' });
+  assert.equal(r1.data.notified, true);
+  assert.equal(s.notices.length, noticesBefore + 1);
+  // Clean shutdown + same instance -> auto-succeeded for verification.
+  s.boot({ stopPrevious: true });
+  await settle();
+  assert.equal(s.board.current(gSelf.id).status, 'active');
+  assert.equal(s.turns.length, 2);
+
+  // Unexpected crash (stop() never ran) on self restart -> blocked, never falsely succeeded.
+  const sCrash = setup(t);
+  const gCrash = await sCrash.add(4);
+  await sCrash.finish({
+    state: 'done', summary: 'ready',
+    goal: { complete: false, evidence: 'ok', next: 'verify' },
+    handoff: { kind: 'restart', target: 'ovsa-primary', action: 'restart instance', needs_approval: false },
+  });
+  const hCrash = sCrash.board.openHandoff(gCrash.id);
+  sCrash.setActiveReceipts(`goal-handoff:${hCrash.id}:${hCrash.inbox_id}`);
+  await sCrash.routerGoal({ action: 'handoff_result', goal_id: gCrash.id, handoff_id: hCrash.id, inbox_id: hCrash.inbox_id, revision: sCrash.board.current(gCrash.id).revision, outcome: 'restarting' });
+  sCrash.boot({ stopPrevious: false });
+  assert.equal(sCrash.board.current(gCrash.id).status, 'blocked');
+
+  // External target restart across clean reboot -> blocked, never falsely succeeded.
+  const sExt = setup(t);
+  const gExt = await sExt.add(4);
+  await sExt.finish({
+    state: 'done', summary: 'ready',
+    goal: { complete: false, evidence: 'ok', next: 'verify' },
+    handoff: { kind: 'restart', target: 'primary-staging', action: 'restart external service', needs_approval: false },
+  });
+  const hExt = sExt.board.openHandoff(gExt.id);
+  sExt.setActiveReceipts(`goal-handoff:${hExt.id}:${hExt.inbox_id}`);
+  await sExt.routerGoal({ action: 'handoff_result', goal_id: gExt.id, handoff_id: hExt.id, inbox_id: hExt.inbox_id, revision: sExt.board.current(gExt.id).revision, outcome: 'restarting' });
+  sExt.boot({ stopPrevious: true });
+  assert.equal(sExt.board.current(gExt.id).status, 'blocked');
 });
 
 test('backlog states (open/proposed), approve, start, and dismissal work without starting early', async (t) => {

@@ -428,11 +428,15 @@ export const TOOLS = [
     goals: true,
     router: true,
     title: 'Manage goals',
-    description: 'Manage private OV Kanban goals and backlog for the owner. Use in the owner\'s direct chat (p2p) ONLY for concrete, verification-driven work whose next step depends on the outcome of the previous experiment or check (keep predictable edits, single-pass changes, external operations and ordinary restarts on ordinary tasks). action="list": list goals with id, revision, status (proposed/open/active/needs_user/paused/blocked/done/cancelled), turns/until, rationale, question and latest progress (requires decision_id; allowed for owner p2p or an owner-configured goal_review timer). action="get": inspect full details of one goal (objective, decisions, progress, result, artifacts, uri; requires goal_id, decision_id; owner p2p or goal_review timer). action="create": create an active goal (default) or open backlog item (status="open") in owner p2p (requires objective, decision_id; optional rounds 1-50, status, rationale). action="propose": create a proposed candidate goal (status="proposed", never auto-starts; requires objective, decision_id; optional rounds, rationale; allowed for owner p2p or a due goal_review timer, max 5 per timer occurrence). action="approve": move a proposed goal into the open backlog without starting it (owner p2p; requires goal_id, revision, decision_id). action="start": start a proposed or open goal (owner p2p; requires goal_id, revision, decision_id; optional text, rounds). action="edit": replace objective and/or rounds; changing a waiting or blocked objective pauses it for explicit resume (owner p2p; requires goal_id, revision, decision_id; at least one of objective or rounds). action="answer": answer a needs_user goal and resume (owner p2p; requires goal_id, revision, text, decision_id; optional rounds). action="pause"|"cancel"|"retry": pause, permanently cancel/dismiss, or retry OV sync (owner p2p; requires goal_id, revision, decision_id). action="resume": resume a paused or blocked goal (owner p2p; requires goal_id, revision, decision_id; optional text, rounds). Always pass the exact revision from list/get or [daemon goals]. Never expose private goals in groups.',
+    description: 'Manage private OV Kanban goals and backlog for the owner. Use in the owner\'s direct chat (p2p) ONLY for concrete, verification-driven work whose next step depends on the outcome of the previous experiment or check (keep predictable edits, single-pass changes, external operations and ordinary restarts on ordinary tasks). action="list": list goals with id, revision, status (proposed/open/active/handing_off/needs_user/paused/blocked/done/cancelled), turns/until, rationale, question, handoff and latest progress (requires decision_id; allowed for owner p2p or an owner-configured goal_review timer). action="get": inspect full details of one goal (objective, decisions, progress, handoff, result, artifacts, uri; requires goal_id, decision_id; owner p2p or goal_review timer). action="create": create an active goal (default) or open backlog item (status="open") in owner p2p (requires objective, decision_id; optional rounds 1-50, status, rationale). action="propose": create a proposed candidate goal (status="proposed", never auto-starts; requires objective, decision_id; optional rounds, rationale; allowed for owner p2p or a due goal_review timer, max 5 per timer occurrence). action="approve": move a proposed goal into the open backlog without starting it (owner p2p; requires goal_id, revision, decision_id). action="start": start a proposed or open goal (owner p2p; requires goal_id, revision, decision_id; optional text, rounds). action="edit": replace objective and/or rounds. Changing a waiting, blocked or handing_off objective cancels pending handoffs and pauses it for explicit resume (owner p2p; requires goal_id, revision, decision_id; at least one of objective or rounds). action="answer": answer a needs_user goal and resume (or dispatch its awaiting_approval handoff to the Router; owner p2p; requires goal_id, revision, text, decision_id; optional rounds). action="pause"|"cancel"|"retry": pause (active/handing_off), permanently cancel/dismiss, or retry OV sync (owner p2p; requires goal_id, revision, decision_id). action="resume": resume a paused or blocked goal (owner p2p; requires goal_id, revision, decision_id; optional text, rounds). action="handoff_result": Router-only transition/settlement bound to the active turn carrying that exact [goal handoff] item (requires goal_id, handoff_id, inbox_id, revision, outcome; optional detail; no decision_id). Always pass the exact revision from list/get, [daemon goals] or [goal handoff]. Never expose private goals in groups.',
     inputSchema: schema({
-      action: { type: 'string', enum: ['list', 'get', 'create', 'propose', 'approve', 'start', 'edit', 'answer', 'pause', 'resume', 'cancel', 'retry'] },
-      goal_id: { ...TASK_ID, description: 'get/approve/start/edit/answer/pause/resume/cancel/retry: goal id such as t1.' },
-      revision: { type: 'integer', minimum: 1, description: 'approve/start/edit/answer/pause/resume/cancel/retry: exact revision returned by list/get or [daemon goals].' },
+      action: { type: 'string', enum: ['list', 'get', 'create', 'propose', 'approve', 'start', 'edit', 'answer', 'pause', 'resume', 'cancel', 'retry', 'handoff_result'] },
+      goal_id: { ...TASK_ID, description: 'get/approve/start/edit/answer/pause/resume/cancel/retry/handoff_result: goal id such as t1.' },
+      handoff_id: { type: 'string', pattern: '^h_[a-f0-9]{12}$', description: 'handoff_result: exact handoff id from [goal handoff].' },
+      inbox_id: { type: 'integer', minimum: 1, description: 'handoff_result: exact inbox_id from the active turn\'s [goal handoff].' },
+      outcome: { type: 'string', enum: ['claimed', 'restarting', 'succeeded', 'failed', 'cancelled'], description: 'handoff_result: execution state or final result for the handoff.' },
+      detail: { type: 'string', maxLength: 1000, description: 'handoff_result: optional brief outcome note.' },
+      revision: { type: 'integer', minimum: 1, description: 'approve/start/edit/answer/pause/resume/cancel/retry/handoff_result: exact revision returned by list/get, [daemon goals] or [goal handoff].' },
       objective: { type: 'string', minLength: 1, maxLength: 3000, description: 'create/propose/edit: concrete objective and acceptance criteria in the owner\'s language (no credentials).' },
       rationale: { type: 'string', minLength: 1, maxLength: 600, description: 'create/propose: optional brief reason linking this goal to the owner\'s mission, vision or context.' },
       status: { type: 'string', enum: ['active', 'open'], description: 'create: "active" (default, start advancing now) or "open" (save to backlog without starting).' },
@@ -488,6 +492,10 @@ export const TOOLS = [
       retry: {
         required: ['goal_id', 'revision', 'decision_id'],
         allowed: ['action', 'goal_id', 'revision', 'decision_id', 'decision_instance', 'response_to_id'],
+      },
+      handoff_result: {
+        required: ['goal_id', 'handoff_id', 'inbox_id', 'revision', 'outcome'],
+        allowed: ['action', 'goal_id', 'handoff_id', 'inbox_id', 'revision', 'outcome', 'detail'],
       },
     },
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
@@ -559,6 +567,13 @@ export const TOOLS = [
         evidence: { type: 'string', minLength: 1, maxLength: 1000, description: 'Concrete check and observed result for this step.' },
         next: { type: 'string', minLength: 1, maxLength: 1000, description: 'One actionable next step, required unless complete.' },
       }, ['complete', 'evidence']),
+      handoff: schema({
+        kind: { type: 'string', enum: ['restart', 'external_action'], description: 'Type of Router-executed external action.' },
+        target: { type: 'string', minLength: 1, maxLength: 200, description: 'Exact target (instance id, PR/issue URL, doc id).' },
+        action: { type: 'string', minLength: 1, maxLength: 1000, description: 'Specific operation the Router should execute once authorized.' },
+        payload: { type: 'string', maxLength: 3000, description: 'Optional payload or handoff file path (no secrets).' },
+        needs_approval: { type: 'boolean', description: 'True with state=needs_user when owner approval is still needed; false only with state=done and goal.complete=false when already authorized.' },
+      }, ['kind', 'target', 'action', 'needs_approval']),
     },
     progressInput: {
       public_progress: { type: 'string', maxLength: 600,
@@ -1183,7 +1198,7 @@ export function toolDefinition(tool, {
     : (botOnly && tool.botOnlyDescription) || tool.description;
   let description = tool.workerChoiceInput ? `${base} ${choice ? workerChoice : WORKER_CHOICE_OFF}` : base;
   if (progress) description += ` ${tool.progressDescription}`;
-  if (kanban && tool.goalInput) description += ' For OV Kanban, done ends one verified step. Include summary and goal with evidence, complete and next (omit next only for final completion, with draft).';
+  if (kanban && tool.goalInput) description += ' For OV Kanban, done ends one verified step. Include summary and goal with evidence, complete and next (omit next only for final completion, with draft). For a Router-executed action (restart, external write/publish), attach handoff (kind, target, action, optional payload, needs_approval): use needs_approval=true with state=needs_user, or needs_approval=false with state=done and goal.complete=false only when already authorized.';
   if (profiles) {
     description += [
       ' For requests from the owner only, independently select the best matching worker_profile by purpose and difficulty, even when no runtime is named.',
