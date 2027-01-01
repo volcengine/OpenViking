@@ -3285,7 +3285,8 @@ describe('workers scheduler', () => {
   });
 
   it('does not settle or resend a private answer on timeout or an inconsistent receipt', async t => {
-    for (const receipt of [null, {}, { message_id: 'om_result', chat_id: 'other' }]) {
+    for (const receipt of [null, {}, { message_id: 'om_result', chat_id: 'other' },
+      { ok: false, message_id: 'om_result' }, { message_id: 'om_result', error: { code: 1 } }]) {
       const sent = [];
       const { service, store, inbound } = setup(t, { scheduler: 'workers',
         run: (_connector, _action, input) => {
@@ -3300,6 +3301,30 @@ describe('workers scheduler', () => {
       assert.equal(store.db.prepare('SELECT status FROM outbox').get().status, 'UNCERTAIN');
       assert.notEqual(store.decisionOutcome(row.seq), 'delivered');
     }
+  });
+
+  it('checks the actual CLI envelope and direct text result before accepting a private reply', async t => {
+    const client = Object.create(LarkClient.prototype);
+    client.config = {};
+    let reply;
+    client.registry = { run: async () => ({ code: 0, stdout: JSON.stringify(reply) }) };
+    const { service, store, inbound } = setup(t, { scheduler: 'workers',
+      run: (_, __, input) => client.replyMessage(input) });
+    const data = { message_id: 'om_result' };
+    let n = 0;
+    for (reply of [{ error: data }, { ok: false, data }, { code: 3, data }, { error: {}, data },
+      { ok: true, data: { ok: false, ...data } }, { data: { success: false, ...data } },
+      { data: { code: 2, ...data } }, { data: { quoted: data } },
+      { data, chat_id: 'other' }, { data: { ...data, chat_id: 'other' } }]) {
+      const row = inbound({ chatType: 'p2p', messageId: 'om_bad' + n++ });
+      await assert.rejects(service.replyDirectText(row, 'answer'));
+      assert.notEqual(store.decisionOutcome(row.seq), 'delivered');
+    }
+    assert.equal(store.db.prepare("SELECT COUNT(*) AS n FROM outbox WHERE status='UNCERTAIN'").get().n, n);
+    const row = inbound({ chatType: 'p2p', messageId: 'om_good' });
+    reply = { ok: true, data: { ...data, chat_id: row.chatId } };
+    await service.replyDirectText(row, 'answer');
+    assert.equal(store.decisionOutcome(row.seq), 'delivered');
   });
 
   it('confines an isolated answer to the original direct message as literal text', async (t) => {

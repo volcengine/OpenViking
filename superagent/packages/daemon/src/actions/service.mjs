@@ -1839,7 +1839,9 @@ export class ActionService {
     let result;
     try {
       result = await this.connectors.invoke(connector, action, { ...input, idempotency_key: key });
-      if (metadata.replyOnly && (typeof result?.message_id !== 'string' || !result.message_id.trim()
+      if (metadata.replyOnly && (result?.error || result?.ok === false || result?.success === false
+          || (result?.code != null && ![0, '0'].includes(result.code))
+          || typeof result?.message_id !== 'string' || !result.message_id.trim()
           || (result.chat_id != null && result.chat_id !== scope.chatId))) {
         throw blocked('uncertain_not_retried', 'Private reply receipt could not be verified.');
       }
