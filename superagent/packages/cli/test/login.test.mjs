@@ -140,7 +140,7 @@ test('usage, and nothing to renew before setup', async (t) => {
   const empty = machine(t, () => []);
   await assert.rejects(loginCommand(['weixin'], empty.options), /先运行 ovsa setup/);
   assert.equal(await loginCommand(['setup'], empty.options), 2);
-  assert.match(empty.written(), /用法：ovsa login <lark\|weixin\|email\|telegram\|slack\|qq\|onebot\|dingtalk> \[实例\]\n  登录过期或改了密码后重新授权；要接入新的 IM，运行 ovsa setup 修改实例/);
+  assert.match(empty.written(), /用法：ovsa login <lark\|weixin\|email\|telegram\|slack\|qq\|onebot\|dingtalk\|外部渠道> \[实例\]\n  登录过期或改了密码后重新授权；要接入新的 IM，运行 ovsa setup 修改实例/);
 });
 
 test('Telegram login stops the poller before verification and restarts with the new key', async (t) => {

@@ -131,14 +131,17 @@ describe('configuration safety', { concurrency: false }, () => {
     setEnv('OV_SUPERAGENT_CHANNEL', 'mattermost');
     setEnv('OV_SUPERAGENT_CONNECTORS_JSON', '["mattermost","lark"]');
     setEnv('OV_SUPERAGENT_EXTERNAL_CONNECTORS_JSON', JSON.stringify([
-      { id: 'mattermost', command: '/usr/local/bin/ovsa-mattermost', args: ['--once'] },
+      { id: 'mattermost', command: '/usr/local/bin/ovsa-mattermost', args: ['--once'], cwd: '/srv/mattermost', variables: 'mattermost-1/variables.json', env: ['TOKEN'] },
     ]));
     const config = getConfig();
     assert.equal(config.channel, 'mattermost');
     assert.deepEqual(config.connectors, ['mattermost', 'lark']);
     assert.deepEqual(config.externalConnectors, [{
-      id: 'mattermost', command: path.normalize('/usr/local/bin/ovsa-mattermost'), args: ['--once'], prompt: null,
+      id: 'mattermost', command: path.normalize('/usr/local/bin/ovsa-mattermost'), args: ['--once'],
+      cwd: path.normalize('/srv/mattermost'), variables: 'mattermost-1/variables.json', env: ['TOKEN'], prompt: null,
     }]);
+    setEnv('OV_SUPERAGENT_EXTERNAL_CONNECTORS_JSON', JSON.stringify([{ id: 'mattermost', command: '/bin/true', variables: '../other/variables.json' }]));
+    assert.throws(() => getConfig(), /variables/);
     setEnv('OV_SUPERAGENT_CHANNEL', 'lark');
     setEnv('OV_SUPERAGENT_CONNECTORS_JSON', '["lark"]');
     setEnv('OV_SUPERAGENT_EXTERNAL_CONNECTORS_JSON', JSON.stringify([{ id: 'lark', command: '/bin/true' }]));

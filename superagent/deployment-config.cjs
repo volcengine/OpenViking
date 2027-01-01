@@ -393,6 +393,16 @@ function readablePromptFile(filePath, label) {
   }
 }
 
+// How an external connector starts, for one `ovsa connector on` turned on:
+// its directory, its variables file under <dataDir>/connectors and the names it
+// gets from there. The file is relative, so a copied instance never runs with
+// another's login.
+function connectorStart({ cwd, variables, env = [] }, label) {
+  if (variables != null && (typeof variables !== 'string' || !/^[a-z0-9-]+\/[a-z0-9-]+\.json$/.test(variables))) throw new Error(`${label}.variables must be <directory>/<name>.json`);
+  if (!Array.isArray(env) || env.some((name) => !/^[A-Z][A-Z0-9_]*$/.test(name))) throw new Error(`${label}.env must list variable names`);
+  return { ...(cwd == null ? {} : { cwd: manifestAbsolutePath(cwd, `${label}.cwd`) }), ...(variables == null ? {} : { variables, env }) };
+}
+
 // A Connector the operator supplies: an absolute command that speaks protocol
 // 0.2. Its id is listed in `connectors` like a built-in one.
 function manifestExternalConnectors(value, label, ignored) {
@@ -402,7 +412,7 @@ function manifestExternalConnectors(value, label, ignored) {
   return value.map((entry, index) => {
     const entryLabel = `${label}[${index}]`;
     if (!entry || typeof entry !== 'object' || Array.isArray(entry)) throw new Error(`${entryLabel} must be an object`);
-    ignoreUnknownFields(entry, ['id', 'command', 'args', 'prompt'], `${entryLabel}.`, ignored);
+    ignoreUnknownFields(entry, ['id', 'command', 'args', 'cwd', 'variables', 'env', 'prompt'], `${entryLabel}.`, ignored);
     const id = manifestString(entry.id, `${entryLabel}.id`, { maxLength: 64 });
     if (!EXTERNAL_CONNECTOR_ID.test(id)) throw new Error(`${entryLabel}.id is invalid`);
     if (BUILTIN_CONNECTORS.includes(id)) throw new Error(`${entryLabel}.id must not reuse a built-in connector`);
@@ -417,7 +427,7 @@ function manifestExternalConnectors(value, label, ignored) {
     }
     const prompt = entry.prompt == null ? null : manifestAbsolutePath(entry.prompt, `${entryLabel}.prompt`);
     if (prompt !== null) readablePromptFile(prompt, `${entryLabel}.prompt`);
-    return Object.freeze({ id, command, args: Object.freeze(args), prompt });
+    return Object.freeze({ id, command, args: Object.freeze(args), ...connectorStart(entry, entryLabel), prompt });
   });
 }
 
@@ -961,10 +971,13 @@ module.exports = {
   AGENT_FIELDS,
   BUILTIN_CHANNELS,
   BUILTIN_CONNECTORS,
+  EXTERNAL_CONNECTOR_ID,
   INSTANCE_ID,
   LISTEN_JUDGE_APIS,
+  connectorStart,
   parseRuntimeJudge,
   LISTEN_JUDGE_KEY_ENV,
+  RESERVED_CONNECTOR_IDS,
   RESERVED_INSTANCE_IDS,
   ROLE_PRESETS,
   SCHEDULERS,

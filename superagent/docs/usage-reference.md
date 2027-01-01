@@ -33,7 +33,7 @@ Connectors establish the owner during self-check: Feishu's lark-cli user account
 
 ### A connector you run yourself
 
-For an IM that is not built in, add `externalConnectors` with an absolute `command`. Core starts that program as the connector. It speaks protocol 0.2 and keeps its own credentials. The id is listed in `connectors` and may be `channel`. Details and the config fields are in [External Connector](external-connector.md). Setup leaves an existing external connector in place when you change the built-in IMs.
+For an IM that is not built in, add `externalConnectors` with an absolute `command`. Core starts that program as the connector. It speaks protocol 0.2 and keeps its own credentials. The id is listed in `connectors` and may be `channel`. `ovsa connector add <Git repository>` installs one for the machine, and each instance turns it on or off in `ovsa setup`. Details and the config fields are in [External Connector](external-connector.md).
 
 ## Installation
 

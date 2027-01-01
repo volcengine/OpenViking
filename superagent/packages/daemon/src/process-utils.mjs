@@ -4,6 +4,7 @@
 import { spawnDetached as defaultDetached } from './platform/index.mjs';
 
 import { spawn, normalizeEnvironment } from './platform/index.mjs';
+import fs from 'node:fs';
 import path from 'node:path';
 import { agentCliCommands } from './agent-clis.mjs';
 import { applyDwsEnv } from './dws-env.mjs';
@@ -21,6 +22,27 @@ export function sanitizeNonArkChildEnv(environment) {
       || key === 'SESSION_ID') delete safeEnv[key];
   }
   return safeEnv;
+}
+
+const SYSTEM_ENV = new Set(['PATH', 'HOME', 'USERPROFILE', 'LANG', 'LC_ALL', 'TERM', 'TMPDIR', 'TEMP', 'TMP', 'SYSTEMROOT', 'PATHEXT']);
+
+// A connector with a variables file gets the ones it declares and basic system
+// variables, and nothing else the daemon or another channel was given.
+export function connectorEnv(variables, declared, parent = process.env) {
+  return {
+    ...Object.fromEntries(Object.entries(parent).filter(([key]) => SYSTEM_ENV.has(key.toUpperCase()))),
+    // Python on Windows does not assume UTF-8 for a pipe, and Python holds back what it prints to one.
+    PYTHONUTF8: '1',
+    PYTHONUNBUFFERED: '1',
+    ...Object.fromEntries(declared.filter((name) => variables[name]).map((name) => [name, variables[name]])),
+  };
+}
+
+// The variables of a connector. A parse error would quote the file, keys and all.
+export function readConnectorVariables(file) {
+  try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch {
+    throw new Error(`${file} is missing or broken; remove it if it is there, then run ovsa connector on for this instance`);
+  }
 }
 
 // Agent runtimes reach the Core's tools through the local action socket; the

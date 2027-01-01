@@ -76,4 +76,4 @@ ovsa login <渠道> [实例]   # 例如 ovsa login lark、ovsa login weixin bob
 
 ## 接入其他聊天工具 {#external-connector}
 
-如需接入内置渠道之外的自研 IM 或内部系统，可以按协议编写一个独立的 Connector 可执行程序：在实例配置的 `externalConnectors` 中填写它的绝对路径，SuperAgent 就会将其作为独立渠道子进程启动并按 NDJSON 协议收发事件，凭证由该程序自行管理。具体协议字段见源码仓库 `superagent/docs/external-connector.md`。
+如需接入内置渠道之外的自研 IM 或内部系统，可以按协议编写一个独立的 Connector 可执行程序：在实例配置的 `externalConnectors` 中填写它的绝对路径，SuperAgent 就会将其作为独立渠道子进程启动并按 NDJSON 协议收发事件，凭证由该程序自行管理。Connector 放在 Git 仓库里时，用 `ovsa connector add <仓库>` 在本机安装一次，再在 `ovsa setup` 里给每个实例分别勾选。协议字段和仓库清单的写法见源码仓库 `superagent/docs/external-connector.md`。

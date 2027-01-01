@@ -1757,6 +1757,7 @@ export default {
   "已读取到 {0} 个 QQ 群（默认均已接入）": "Loaded {0} QQ groups (all enabled by default)",
   "如需排除特定群，可编辑策略文件：{0}": "To exclude specific groups, edit the policy file: {0}",
   "继续添加其他渠道": "Add another channel",
+  "接入 {0}": "Connect {0}",
   "返回消息渠道": "Back to channels",
   "查看该渠道 ›": "View channel ›",
   "在网页上添加渠道会修改实例配置并重启服务，只对配置了 API key 的管理台开放。在运行 SuperAgent 的机器上执行：": "Adding a channel from the web edits the instance configuration and restarts the service, so Console requires an API key. Run on the machine hosting SuperAgent:",

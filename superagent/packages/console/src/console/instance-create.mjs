@@ -64,6 +64,7 @@ import {
   typedConfigPath,
   writeOVSoul,
 } from '../../../cli/src/ov-setup.mjs';
+import { offeredConnectors } from '../../../cli/src/connectors.mjs';
 import { larkDisplayName, placeInstance } from '../../../cli/src/new-instance.mjs';
 import { consentPage } from '../../../cli/src/privacy-consent.mjs';
 import { detectRuntimes } from '../../../cli/src/runtimes.mjs';
@@ -244,6 +245,7 @@ export function createInstanceCreator({
         canBePrimary: true,
         available: id === 'lark' ? larkCliAvailable : true,
       })),
+      externalConnectors: offeredConnectors({}, env).map(({ id }) => id),
       consent: consentPage(),
       slack: {
         createUrl: createAppUrl('OpenViking SuperAgent'),

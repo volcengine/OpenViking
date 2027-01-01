@@ -76,4 +76,4 @@ Note that a OneBot account connects to every group it belongs to by default, all
 
 ## Other chat apps {#external-connector}
 
-To integrate a chat tool that is not built in, write a standalone Connector executable and register its absolute path under `externalConnectors` in instance config. SuperAgent launches it as an isolated channel subprocess over NDJSON while the Connector manages its own credentials. Protocol fields are documented in `superagent/docs/external-connector.md` in the source repository.
+To integrate a chat tool that is not built in, write a standalone Connector executable and register its absolute path under `externalConnectors` in instance config. SuperAgent launches it as an isolated channel subprocess over NDJSON while the Connector manages its own credentials. For a Connector in a Git repository, `ovsa connector add <repository>` installs it once for the machine, and each instance turns it on or off in `ovsa setup`. Protocol fields and the repository's manifest are documented in `superagent/docs/external-connector.md` in the source repository.
