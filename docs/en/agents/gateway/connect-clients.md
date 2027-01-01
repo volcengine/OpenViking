@@ -2,7 +2,7 @@
 description: Connect Claude Code, Codex, chat apps, and SDKs to OpenViking Context API, configure built-in OpenViking tools, and manage long-conversation compaction.
 ---
 
-# Connect clients & built-in tools
+# Connect clients and tools
 
 Every client needs three things: the **gateway address** (`<server>/context`), a **gateway key** (`ovgw_…`, or a user's OpenViking API key if `openviking_keys: true`), and an enabled **upstream** speaking the client's API and model.
 

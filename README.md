@@ -361,7 +361,7 @@ openviking-server --with-bot
 ov chat   # in another terminal
 ```
 
-The official Docker image bundles VikingBot and starts it by default alongside the server and console UI. Details: [VikingBot guide](https://docs.openviking.ai/en/agents/vikingbot).
+The official Docker image bundles VikingBot and starts it by default alongside the server and console UI. Details: [VikingBot guide](https://docs.openviking.ai/en/superagent/vikingbot).
 
 ## Deploy in production
 

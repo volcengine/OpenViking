@@ -2,7 +2,7 @@
 description: HTTP API reference for health checks, system status, background tasks, runtime observer, and Prometheus metrics.
 ---
 
-# System, Tasks & Observability API
+# System & Observability API
 
 HTTP reference for liveness/readiness probes, system status, consistency checks, background tasks, component observers, and Prometheus metrics. See [HTTP API & SDK Conventions](overview.md) for authentication headers, SDK initialization, and the standard JSON envelope.
 

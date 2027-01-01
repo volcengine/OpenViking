@@ -42,6 +42,8 @@ jobs:
 
       - name: Build UI
         uses: ./.github/actions/build-ui
+        with:
+          checks: 'false'
 
       - name: Include UI docs in site
         run: |

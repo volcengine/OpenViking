@@ -2,7 +2,7 @@
 description: Assemble prompt-ready agent context in one server call with search --mode context (token budgets, six-bucket quotas, tier fallback, cross-turn dedup, digest rewrite) and tune plugin auto-recall latency.
 ---
 
-# Context Assembly and Recall Tuning
+# Context Assembly & Recall
 
 In real agent loops, a raw ranked list of hits is rarely enough: you need **token budgeting**, **balanced quotas across memories, resources, and skills**, **cross-turn deduplication** so the same items are not repeated every turn, and **predictable hook latency**.
 
@@ -134,8 +134,8 @@ Query expansion, retrieval, and digest rewrite run sequentially:
 
 ## Related Documentation
 
-- [Semantic Retrieval and Filtering](retrieval.md) — `find`, `search(list)`, path prefixes, tags, and event decay
-- [Keyword, Regex, and Path Search](keyword-and-pattern-search.md) — BM25 keywords, `grep`, and `glob`
+- [Semantic Retrieval](retrieval.md) — `find`, `search(list)`, path prefixes, tags, and event decay
+- [Keyword and Pattern Search](keyword-and-pattern-search.md) — BM25 keywords, `grep`, and `glob`
 - [Retrieval API (Context Mode)](../reference/api/retrieval.md#search-context-mode) — Full request parameters, `stats`, and errors
 - [Plugin Development and Capabilities](../agents/plugin-development.md) — Recall compression and hook behavior per host
 - [Client Configuration](../reference/config/client.md) — Complete `ovcli.conf` plugin settings

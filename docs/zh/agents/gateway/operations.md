@@ -2,7 +2,7 @@
 description: 部署 OpenViking 上下文 API（嵌入 Server、Docker Compose、Helm 或独立部署），配置 Redis 多副本、观测日志与排障速查。
 ---
 
-# OpenViking 上下文 API 运维与排障
+# 上下文 API 运维与排障
 
 面向运维人员，覆盖部署、反代、管理密钥与加密、Redis 多副本、观测与排障。完整字段见[网关配置参考](../../reference/config/gateway.md)，接口见[网关管理 API](../../reference/api/gateway.md)。
 

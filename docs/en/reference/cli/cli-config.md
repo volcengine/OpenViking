@@ -2,7 +2,7 @@
 description: Reference for ovcli.conf file resolution, multi-profile management with ov config, credential precedence, and CLI environment variables.
 ---
 
-# CLI Configuration and Profiles
+# CLI Config and Profiles
 
 This page documents how the `ov` CLI locates `ovcli.conf`, manages named connection profiles with `ov config`, resolves credentials and display language, and reads environment variables. For the full `ovcli.conf` JSON schema, `plugin` settings, and repository workspace layers, see [Client Configuration](../config/client.md).
 
@@ -163,7 +163,7 @@ In non-interactive environments (CI, containers, agent shells), if `~/.openvikin
 
 ## Related Pages
 
-- [`ov` CLI Reference](./ov.md)
-- [Client Configuration (`ovcli.conf`)](../config/client.md)
-- [`openviking-server` CLI Reference](./openviking-server.md)
+- [ov CLI Reference](./ov.md)
+- [Client Config (ovcli.conf)](../config/client.md)
+- [openviking-server Reference](./openviking-server.md)
 - [CLI Setup](../../getting-started/cli.md)

@@ -19,7 +19,7 @@ By default:
 
 Two guards keep concurrent groups predictable:
 
-- **Checks again before sending**: If a newer message arrives in the same chat or thread while the model is thinking, Core blocks the outdated send and returns the new lines so the model can reconsider. For example, if a colleague answers "December 16" while it is still looking up the 0.6.0 release date, it drops the redundant reply. See [Freshness Fence and Per-Message Decisions](./freshness-and-decisions.md).
+- **Checks again before sending**: If a newer message arrives in the same chat or thread while the model is thinking, Core blocks the outdated send and returns the new lines so the model can reconsider. For example, if a colleague answers "December 16" while it is still looking up the 0.6.0 release date, it drops the redundant reply. See [Freshness and Decisions](./freshness-and-decisions.md).
 - **Handles several people in parallel**: The front-line Router settles each line in turn—answering quick ones directly and delegating log debugging or coding to background Workers (3 regular slots plus 1 reserved follow-up slot by default)—returning each result to whoever asked. Run `/tasks` in owner DM to view all background tasks. See [Router and Worker Scheduling](./router-and-workers.md).
 
 ## What wakes it {#what-wakes-it}
@@ -49,6 +49,8 @@ Under `smart`, messages without direct or keyword signals wait for a quiet windo
 Each quiet, unmatched batch makes one small-model call carrying up to the newest 50 waiting lines, 10 prior context lines, the agent and owner names, the first paragraph of `SOUL.md`, open task titles, and the group's `focus`.
 
 Sign in on the instance host with **Instance settings → Persona & chats**. The editor keeps the current SOUL source. A saved persona loads when the Router is idle. The Router tool limit, group behavior and judge have separate save actions.
+
+In the structured form, keep **Writing style** for short tags. Under **Reply guidelines**, enter plain text in **Direct chat**, **Group chat** and **General**, one instruction per line. Saving the persona adds the headings and bullets automatically. Clear one group to remove just that group, or clear all three to omit the section. Edit custom formatting directly in **SOUL.md**.
 
 Choose a custom API, a Pi model, or follow the current Router on a supported Pi runtime. An unsupported runtime cannot receive messages for classification. Configuring a judge does not enable smart listening. Choose the smart level separately. Per-chat overrides keep priority.
 

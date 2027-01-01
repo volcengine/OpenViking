@@ -2,7 +2,7 @@
 description: 总览 OpenViking SuperAgent 的整体架构与三层状态划分，并逐项对照 DeepSeek Super-agent 原型的实现取舍。
 ---
 
-# 与 DeepSeek Super-agent 原型的对比
+# 对比 DeepSeek SuperAgent
 
 OpenViking SuperAgent（`ovsa`）采用与 [`deepseek-ai/dsh-superagent-prototype`](https://github.com/deepseek-ai/dsh-superagent-prototype)（[设计探索文章](https://mp.weixin.qq.com/s/zoS7GlReWPhfCjENGxXCdg)）相同的 **Router / Worker** 双层事件驱动模型，并针对多平台工作群、本机多 Runtime 与长期记忆做了工程重构。
 

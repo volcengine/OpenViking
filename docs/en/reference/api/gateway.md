@@ -2,7 +2,7 @@
 description: HTTP API reference for managing gateway upstreams, context profiles, keys, usage overview, and request logs.
 ---
 
-# OpenViking Context API Management
+# Context API Management
 
 HTTP contract for configuring gateway upstreams, context profiles (`policies`), gateway keys, permissions, usage overview, and request logs. Endpoints live under `/context/admin/` on the embedded OpenViking Server port (`1933`) or standalone gateway port (`1935`), and return direct JSON payloads (not the `{status, result}` envelope). Model clients instead call `/context/v1/*`, `/context/api/v3/*`, or `/context/api/compatible/v1/*` (see [Connect Clients](../../agents/gateway/connect-clients.md)).
 

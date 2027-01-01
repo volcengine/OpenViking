@@ -49,7 +49,7 @@ function setup(t, { ids = ['lark'], run = null, roster = null, liveness = null, 
   ovTools = null, openVikingConfigPath = undefined,
   owners = { lark: OWNER }, channel = 'lark', profile = undefined,
   larkMessageAccess = 'owner', onNoProgress = null, connectors: given = null, serverFence = false,
-  onStaleDecision = null, beforeFinalFreshnessCheck = null, scheduler = undefined, privacyConsent = undefined, listen = false, judge = false, onDelivered = null,
+  onStaleDecision = null, beforeFinalFreshnessCheck = null, scheduler = undefined, listen = false, judge = false, onDelivered = null,
   taskWorkerChoice = undefined } = {}) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'actions-'));
   const workspace = path.join(directory, 'workspace');
@@ -64,7 +64,7 @@ function setup(t, { ids = ['lark'], run = null, roster = null, liveness = null, 
   const service = new ActionService({
     hasTurnInput: (seq) => seq === currentInput,
     config: { workspace, tempDir: path.join(directory, 'tmp'), maxReplyChars: 1_000, channel, profile,
-      larkMessageAccess, serverFence, ...(privacyConsent !== undefined ? { privacyConsent } : {}), ...(openVikingConfigPath !== undefined ? { openVikingConfigPath } : {}),
+      larkMessageAccess, serverFence, ...(openVikingConfigPath !== undefined ? { openVikingConfigPath } : {}),
       ...(scheduler !== undefined ? { scheduler } : {}), ...(taskWorkerChoice !== undefined ? { taskWorkerChoice } : {}) },
     store, connectors, roster, liveness, meetingEnabled, ovClient, ovTools, onNoProgress, onStaleDecision,
     onDelivered, listen: listenFile,
@@ -180,24 +180,6 @@ describe('agent tools', () => {
     await real.call('messages', { action: 'search', query: 'release' });
     const args = lark.calls.at(-1).args;
     assert.deepEqual(args.slice(args.indexOf('+messages-search'), args.indexOf('+messages-search') + 3), ['+messages-search', '--as', 'bot']);
-  });
-
-  it('reads Lark messages as the bot when the owner did not consent to reads as them', async (t) => {
-    const empty = async () => ({ messages: [], has_more: false });
-    const { service, call, connectors } = setup(t, { privacyConsent: ['ownerDocs'], run: empty });
-    const tools = new Map(service.tools().map((tool) => [tool.name, tool]));
-    assert.deepEqual(tools.get('messages').inputSchema.properties.as.enum, ['bot']);
-    await assert.rejects(call('messages', { action: 'chat', source: 'lark', chat_id: 'oc_test12345678', as: 'user' }),
-      { code: 'invalid_input', message: /as must be one of bot/ });
-    await call('messages', { action: 'search', query: 'release' });
-    assert.deepEqual(connectors.calls, [{ connector: 'lark', action: 'message.search', input: { query: 'release', as: 'bot' } }]);
-
-    // Consent to it keeps the owner's visibility, as does an instance set up before the question.
-    for (const privacyConsent of [['ownerMessages'], undefined]) {
-      const owner = setup(t, { privacyConsent, run: empty });
-      await owner.call('messages', { action: 'search', query: 'release' });
-      assert.deepEqual(owner.connectors.calls, [{ connector: 'lark', action: 'message.search', input: { query: 'release' } }]);
-    }
   });
 
   it('validates input against the tool schema before any connector call', async (t) => {
@@ -3247,7 +3229,7 @@ describe('workers scheduler', () => {
 
   it('a Q&A assistant\'s reading needs the subject: it goes into the soul, the task note and the owner\'s lines', async (t) => {
     const { service, store, workspace, call, connectors, directory } = setup(t, {
-      scheduler: 'workers', openVikingConfigPath: '/ov.json', privacyConsent: ['ownerDocs'],
+      scheduler: 'workers', openVikingConfigPath: '/ov.json', larkMessageAccess: 'bot',
     });
     const { turns } = attachTasks(service, store, workspace);
     const soul = path.join(directory, 'SOUL.md');
@@ -3294,7 +3276,7 @@ describe('workers scheduler', () => {
   });
 
   it('offers no reading where onboarding shows the owner around instead', (t) => {
-    const { service, store } = setup(t, { scheduler: 'workers', openVikingConfigPath: '/ov.json', privacyConsent: ['ownerDocs'] });
+    const { service, store } = setup(t, { scheduler: 'workers', openVikingConfigPath: '/ov.json', larkMessageAccess: 'bot' });
     service.onboarding = new Onboarding({ store, config: service.config });
     store.setMetaJson('onboarding', { status: 'open', variant: 'colleague-tour', created_at: Date.now() });
     const names = service.tools().map((tool) => tool.name);
@@ -3362,7 +3344,8 @@ describe('workers scheduler', () => {
     store.ingest(chatEvent({ messageId: 'om_followMore1234', chatType: 'group', content: '那你提个 PR 修一下' }));
     const routed = await call('task', { action: 'route', task_id: 't1', trigger_ids: ['message:om_followMore1234'], role: 'owner' });
     assert.match(routed.text, /^Reopened t1 for round 2: its worker takes this request on in its own session and directory\./);
-    assert.match(routed.text, /Acknowledge at most once if the active Soul calls for it/);
+    assert.match(routed.text, /The result comes back as a \[task report\] input with round=2/);
+    assert.doesNotMatch(routed.text, /acknowledge/i);
     assert.equal(routed.data.round, 2);
     assert.equal(tasks.get('t1').status, 'running');
     assert.match(turns[1].prompt, /^\[task t1\] Round 2: a new request on this task, from /);
@@ -3386,7 +3369,8 @@ describe('workers scheduler', () => {
     store.ingest(chatEvent({ messageId: 'om_followDoc12345', chatType: 'group', content: '基于这个分析写份 oncall 手册' }));
     const created = await call('task', { action: 'create', trigger_ids: ['message:om_followDoc12345'], title: '写 oncall 手册', follows: 't1' });
     assert.match(created.text, /^Created t2, following t1: a worker is on it\./);
-    assert.match(created.text, /Acknowledge at most once if the active Soul calls for it/);
+    assert.match(created.text, /The result comes back as a \[task report\] input/);
+    assert.doesNotMatch(created.text, /acknowledge/i);
     assert.match(turns[2].prompt, /This task follows t1 "查 X" \(done\)[\s\S]*Its last request, round 2:\n\| line \d+[\s\S]*Its last answer to the requester:\n\| PR 已提/);
     await assert.rejects(call('task', { action: 'create', trigger_ids: ['message:om_followDoc12345'], title: 'x', follows: 't9' }),
       (error) => ['task_exists', 'unknown_task'].includes(error.code));
@@ -3652,7 +3636,7 @@ describe('workers scheduler', () => {
     assert.equal(tasks.get('t1'), null, 'a refused call creates nothing');
 
     const created = await call('task', { action: 'create', trigger_ids: ['message:om_runtimeOrigin1'], title: '重构', runtime: ' Claude ', model: 'opus', effort: 'max' });
-    assert.match(created.text, /^Created t1 \(runtime claude, model opus, effort max\): a worker is on it\. Acknowledge/);
+    assert.match(created.text, /^Created t1 \(runtime claude, model opus, effort max\): a worker is on it\. The result comes back as a \[task report\] input\.$/);
     assert.deepEqual(['runtime', 'asked_runtime', 'model', 'effort', 'asked_model_runtime'].map((key) => turns[0].task[key]), ['claude', 'claude', 'opus', 'max', 'claude']);
     // A listed model is taken as the list spells it.
     store.ingest(chatEvent({ messageId: 'om_runtimeOrigin2', chatType: 'p2p', senderId: OWNER.id, content: '用 codex 的 GPT-6-Astra' }));

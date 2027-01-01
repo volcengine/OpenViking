@@ -2,7 +2,7 @@
 description: Enable at-rest encryption with Volcengine KMS, Local, or HashiCorp Vault, configure Argon2id API key hashing, and expose OpenViking over HTTPS with Caddy or nginx.
 ---
 
-# Encryption and Public Access
+# Encryption & Public Access
 
 Before exposing OpenViking to shared networks or the public internet, protect stored data at rest and terminate TLS in front of port `1933`. For encryption internals and key hierarchy architecture, see [Security & Privacy](../../concepts/security-and-privacy.md).
 

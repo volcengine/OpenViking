@@ -2,7 +2,7 @@
 description: Deploy, validate, upgrade, and troubleshoot enterprise private VikingDB and OpenViking on Kubernetes using ovadmin and Operators.
 ---
 
-# Enterprise Private Deployment
+# Private Deployment
 
 <p><VPButton text="Contact us for deployment packages" href="https://github.com/volcengine/openviking/#commercial-editions" /></p>
 

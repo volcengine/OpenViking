@@ -13,8 +13,8 @@
 | `getting-started/` | 从 0 跑通第一个结果的最小路径（严格 ≤ 5 篇） | 单功能完整手册、团队权限管理、生产部署细节 |
 | `concepts/` | 架构、上下文模型、提取与检索机制、租户与安全（严格 ≤ 8 篇） | 命令行操作步骤、完整字段表、Beta/外围组件说明书 |
 | `features/` | 核心功能详介与实操（五类上下文、文件系统、快照、OVPack、检索、编译、多租户与 Peer、ACL、隐私脱敏、Prompt） | Agent 宿主接入、全量配置字段枚举、全量 API 参数表 |
-| `agents/` | Agent 生态：各编程工具与框架独立接入页、MCP 接入、插件开发、`gateway/` 网关与 `vikingbot.md` | 核心服务端通用能力教程、全量 API 参数表、SuperAgent |
-| `superagent/` | SuperAgent 使用指南与架构设计实现 | 普通编程 Agent 插件接入 |
+| `agents/` | Agent 生态：各编程工具与框架独立接入页、MCP 接入、插件开发与 `gateway/` 网关 | 核心服务端通用能力教程、全量 API 参数表、SuperAgent |
+| `superagent/` | SuperAgent 使用指南与架构设计实现，以及 `vikingbot.md` | 普通编程 Agent 插件接入 |
 | `operate/` | 生产部署、安全权限、存储后端、可观测性、版本升级迁移 | 云厂商控制台购买充值教程、一次性压测或验证记录 |
 | `reference/` | 查表手册：`api/`（HTTP 与 SDK 入口）、`cli/`（命令速查）、`config/`（配置字段） | 长篇背景介绍、跨语言完整初始化样板代码（归各自 `sdk/*/README`） |
 
@@ -25,6 +25,7 @@
 ## 命名、层级与 Frontmatter
 
 - **文件名**：全部使用 `kebab-case`（如 `viking-uri.md`），**禁止使用 `01-` 数字前缀**；展示顺序在 `docs/.vitepress/theme/docs-sections.ts` 中统一维护。
+- **标题长度**：H1 会直接显示在侧边栏，中文约 14 个字、英文约 27 个字符以内，保证单行。
 - **目录深度**：最多 2 级（`<section>/<topic>/<page>.md`），禁止更深嵌套。
 - **Frontmatter**：所有非 `index.md` 页面必须包含 `description`：
   ```yaml

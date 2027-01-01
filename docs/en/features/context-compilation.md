@@ -18,7 +18,7 @@ For the full HTTP contract, scheduling options, and task schema, see [Agents and
 
 ## Prerequisites
 
-- **Skill-based compile**: An OpenViking server with a configured Compile Runtime (locally, install `openviking[bot]` and start with `--with-bot`; see [Quickstart](../getting-started/quickstart.md) and [VikingBot](../agents/vikingbot.md)).
+- **Skill-based compile**: An OpenViking server with a configured Compile Runtime (locally, install `openviking[bot]` and start with `--with-bot`; see [Quickstart](../getting-started/quickstart.md) and [VikingBot](../superagent/vikingbot.md)).
 - **Memory consolidation**: Runs in-process inside the OpenViking server; VikingBot is not required.
 - **CLI connection**: `ov` CLI configured via `~/.openviking/ovcli.conf` or `OPENVIKING_CLI_CONFIG_FILE`.
 

@@ -2,7 +2,7 @@
 description: OpenViking 服务端配置（ov.conf）的最小示例、各模块 JSON 配置与分组字段列表参考。
 ---
 
-# 服务端配置（`ov.conf`）
+# 服务端配置（ov.conf）
 
 OpenViking 服务端在启动时读取 JSON 配置文件 `ov.conf`。首次配置推荐运行 `openviking-server init`，保存后运行 `openviking-server doctor` 校验环境与模型连通性。
 
@@ -749,6 +749,6 @@ openviking-server --config /path/to/ov.conf
 
 ## 相关文档
 
-- [客户端配置（`ovcli.conf`）](./client.md) · [网关配置](./gateway.md) · [完整 JSON Schema](/schemas/ov.conf.schema.json)
+- [客户端配置（ovcli.conf）](./client.md) · [网关配置](./gateway.md) · [完整 JSON Schema](/schemas/ov.conf.schema.json)
 - [`openviking-server` CLI 参考](../cli/openviking-server.md) · [云服务接入](../../operate/deployment/cloud-providers.md)
 - [向量后端](../../operate/storage/vector-backends.md) · [存储与缓存](../../operate/storage/storage-and-cache.md) · [加密与公网代理](../../operate/security/encryption-and-proxy.md)

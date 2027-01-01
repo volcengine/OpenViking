@@ -2,9 +2,9 @@
 description: Complete command, subcommand, and flag reference for the ov CLI client.
 ---
 
-# `ov` CLI Reference
+# ov CLI Reference
 
-`ov` is the Rust command-line client for OpenViking Server (also aliased as `openviking` when installed via the Python package, or installed standalone with `npm install -g @openviking/cli`). For HTTP endpoints and language SDKs, see [API Overview](../api/overview.md). For `ovcli.conf` profiles and environment variables, see [CLI Configuration and Profiles](./cli-config.md).
+`ov` is the Rust command-line client for OpenViking Server (also aliased as `openviking` when installed via the Python package, or installed standalone with `npm install -g @openviking/cli`). For HTTP endpoints and language SDKs, see [API Overview](../api/overview.md). For `ovcli.conf` profiles and environment variables, see [CLI Config and Profiles](./cli-config.md).
 
 ## Usage and Global Flags
 
@@ -34,7 +34,7 @@ Legacy pre-command upload flags (`--progress`, `--no-progress`, `-v`/`--verbose`
 
 | Command | Signature & Key Options | Purpose |
 |---|---|---|
-| `ov config` | `ov config [show \| validate \| list \| switch [name] \| add ov-service\|custom \| edit <name> \| delete <name>]` | Manage `ovcli.conf` profiles (run without subcommand for interactive wizard). Full options in [CLI Configuration and Profiles](./cli-config.md) |
+| `ov config` | `ov config [show \| validate \| list \| switch [name] \| add ov-service\|custom \| edit <name> \| delete <name>]` | Manage `ovcli.conf` profiles (run without subcommand for interactive wizard). Full options in [CLI Config and Profiles](./cli-config.md) |
 | `ov language` (`lang`) | `ov language [en\|zh-CN]` | Set CLI display language in `~/.openviking/ovcli.settings.conf` (interactive picker when omitted on TTY) |
 | `ov version` | `ov version` | Print CLI version (does not require `ovcli.conf`) |
 | `ov tui` | `ov tui [uri]` (default `/`) | Launch interactive terminal file explorer |
@@ -272,7 +272,7 @@ Requires ROOT (`ov --sudo admin ...`) or Account ADMIN credentials depending on 
 
 ## Related Pages
 
-- [CLI Configuration and Profiles](./cli-config.md)
-- [`openviking-server` CLI Reference](./openviking-server.md)
-- [Client Configuration (`ovcli.conf`)](../config/client.md)
+- [CLI Config and Profiles](./cli-config.md)
+- [openviking-server Reference](./openviking-server.md)
+- [Client Config (ovcli.conf)](../config/client.md)
 - [CLI Setup](../../getting-started/cli.md)

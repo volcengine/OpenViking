@@ -2,7 +2,7 @@
 description: Look up every OpenViking Context API configuration field, environment variable, storage provider, context profile setting, and upstream setting.
 ---
 
-# OpenViking Context API Configuration
+# Context API Configuration
 
 This reference covers every field in embedded (`ov.conf` `gateway` section) and standalone (`gateway.conf`) OpenViking Context API deployments, environment-variable overrides, context profile fields, and upstream settings. For conceptual workflows and Studio instructions, see [Gateway Overview](../../agents/gateway/overview.md), [Studio Management](../../agents/gateway/studio-management.md), and [Gateway Operations](../../agents/gateway/operations.md).
 

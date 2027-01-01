@@ -396,7 +396,7 @@ curl "http://localhost:1933/api/v1/fs/ls?uri=viking://" -H "Authorization: Beare
 
 ## 相关文档
 
-- [客户端配置（`ovcli.conf`）](../config/client.md)
-- [服务端配置（`ov.conf`）](../config/server.md)
+- [客户端配置（ovcli.conf）](../config/client.md)
+- [服务端配置（ov.conf）](../config/server.md)
 - [CLI 参考（`ov`）](../cli/ov.md)
 - [身份认证](../../operate/security/authentication.md)

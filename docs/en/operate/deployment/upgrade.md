@@ -4,7 +4,7 @@ description: Safe upgrade checklist and recent action-required migration notes f
 
 # Upgrade and Migration Guide
 
-Use this guide for safe upgrade procedures and recent action-required migration items. For full per-release changelogs and older version history, see [GitHub Releases](https://github.com/volcengine/OpenViking/releases). For enterprise `ovadmin` / Operator upgrades, see [Enterprise Private Deployment](private-deployment.md).
+Use this guide for safe upgrade procedures and recent action-required migration items. For full per-release changelogs and older version history, see [GitHub Releases](https://github.com/volcengine/OpenViking/releases). For enterprise `ovadmin` / Operator upgrades, see [Private Deployment](private-deployment.md).
 
 ## Safe Upgrade Checklist
 
@@ -62,6 +62,6 @@ Working Memory now defaults to `working_memory.enabled=false` (commits still arc
 
 ## Related Documentation
 
-- [Self-Hosted Deployment](self-hosted.md) and [Enterprise Private Deployment](private-deployment.md)
+- [Self-Hosted Deployment](self-hosted.md) and [Private Deployment](private-deployment.md)
 - [Backup & Restore Runbook](../storage/backup-and-restore.md)
 - [Encryption & Public Access](../security/encryption-and-proxy.md)

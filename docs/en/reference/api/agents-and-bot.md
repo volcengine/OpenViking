@@ -2,7 +2,7 @@
 description: HTTP API reference for Context Compilation, Agent Runtime execution protocol, and VikingBot proxy endpoints.
 ---
 
-# Agent Runtime & VikingBot API
+# Agent & VikingBot API
 
 HTTP reference for OpenViking Context Compilation (`/api/v1/compile/*`), retired Compile proxy routes (`/bot/v1/compile*`), the external Agent Runtime execution protocol (`/runtime/v1/*`), and the VikingBot proxy (`/bot/v1/*`). See [HTTP API & SDK Conventions](overview.md) for authentication headers and the standard `{status, result}` response envelope.
 
@@ -1079,7 +1079,7 @@ curl -X POST http://localhost:1933/bot/v1/sessions/session-id/steer \
 ## Related Documentation
 
 - [Context Compilation Guide](../../features/context-compilation.md)
-- [VikingBot Guide](../../agents/vikingbot.md)
-- [System, Tasks & Observability API](system-and-ops.md)
+- [VikingBot Guide](../../superagent/vikingbot.md)
+- [System & Observability API](system-and-ops.md)
 - [Skills API](skills.md)
 - [HTTP API & SDK Conventions](overview.md)

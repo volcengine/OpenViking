@@ -4,7 +4,7 @@
 import { loginQQ } from '../../daemon/src/qq/auth.mjs';
 import { QQError } from '../../daemon/src/qq/api.mjs';
 import { QQState } from '../../daemon/src/qq/state.mjs';
-import { GoBack, PromptAborted } from './prompt.mjs';
+import { GoBack, KEY_TAIL, PromptAborted } from './prompt.mjs';
 import { t } from './i18n.mjs';
 
 function explain(error) {
@@ -21,8 +21,8 @@ function explain(error) {
   return t('QQ 连接失败，请检查网络和机器人配置后重试。', 'QQ could not connect; check the network and bot settings, then retry.');
 }
 
-export async function connectQQ({ plan, prompter, fetchImpl = globalThis.fetch, gatewayFactory, canGoBack = false }) {
-  prompter.section('QQ');
+export async function connectQQ({ plan, prompter, fetchImpl = globalThis.fetch, gatewayFactory, canGoBack = false, heading = 'QQ' }) {
+  if (heading) prompter.section(heading);
   prompter.info(t('1. 还没有 QQ 开放平台开发者账号的，先在 https://q.qq.com/#/ 按页面引导注册；没有开发者账号无法创建机器人。',
     '1. Without a QQ Open Platform developer account, first register one at https://q.qq.com/#/ by following its steps; a bot cannot be created without it.'));
   prompter.info(t('2. 再到 https://q.qq.com/qqbot/openclaw/ 创建机器人，复制 AppID 和 AppSecret，并用 QQ 添加这个机器人。',
@@ -35,7 +35,7 @@ export async function connectQQ({ plan, prompter, fetchImpl = globalThis.fetch, 
     for (;;) {
       prompter.navigable = canGoBack;
       const appId = (await prompter.text('QQ AppID')).trim();
-      const appSecret = await prompter.secret('QQ AppSecret');
+      const appSecret = await prompter.secret('QQ AppSecret', { tail: KEY_TAIL });
       prompter.navigable = false;
       try {
         await verify({ plan, prompter, appId, appSecret, fetchImpl, gatewayFactory, canGoBack });

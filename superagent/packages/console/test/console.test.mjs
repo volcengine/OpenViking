@@ -856,8 +856,8 @@ test('the key and the listen address come from the environment or secrets.env', 
 function fakeSetup({ idleMs = 60_000, onStart } = {}) {
   return createSetupSessions({
     idleMs,
-    run: async ({ language }) => {
-      onStart?.(language);
+    run: async ({ language, target }) => {
+      onStart?.(language, target);
       const prompter = new WebPrompter();
       const done = (async () => {
         try {
@@ -957,6 +957,20 @@ test('a new wizard uses the requested language and an existing session keeps its
     await client.setup.cancel(second.id);
     assert.deepEqual(languages, ['en', 'zh']);
   }, { apiKey, setup: fakeSetup({ onStart: (language) => languages.push(language) }) });
+});
+
+test('the page starts a setup on one instance, to change or to remove it', async () => {
+  const targets = [];
+  const apiKey = 'k'.repeat(24);
+  const { createConsoleClient } = await import('../console/client.js');
+  await withConsole(async ({ server }) => {
+    const client = createConsoleClient({ baseUrl: server.url.replace(/\/$/, ''), apiKey });
+    for (const target of [{}, { change: 1 }, { change: 'alpha', remove: 'alpha' }, { start: 'alpha' }, 'alpha']) {
+      await assert.rejects(client.setup.start('zh', target), { status: 400, code: 'invalid_target' });
+    }
+    for (const target of [{ change: 'alpha' }, { remove: 'beta' }, undefined]) await client.setup.cancel((await client.setup.start('zh', target)).id);
+    assert.deepEqual(targets, [{ change: 'alpha' }, { remove: 'beta' }, null]);
+  }, { apiKey, setup: fakeSetup({ onStart: (language, target) => targets.push(target) }) });
 });
 
 test('a setup whose page went away is cancelled', async () => {
