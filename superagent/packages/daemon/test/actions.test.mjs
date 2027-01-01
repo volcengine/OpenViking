@@ -33,6 +33,7 @@ import { rolePresetText } from '../src/conversation-policy.mjs';
 import { ConnectorProcess } from '../src/connectors/process.mjs';
 import { resultMessage } from '../src/connectors/protocol.mjs';
 import { LarkClient } from '../src/lark.mjs';
+import { LarkMessageEdits } from '../src/lark-message-edits.mjs';
 import { ChatRoster } from '../src/roster.mjs';
 import { chatEvent, mailEvent, subjectEvent } from './event-fixture.mjs';
 import { fakeConnectors, larkConnectors } from './action-fixture.mjs';
@@ -3299,6 +3300,130 @@ describe('workers scheduler', () => {
     await assert.rejects(call('task', { action: 'route', task_id: 't9', trigger_ids: ['message:om_taskMore123456'], role: 'owner' }),
       (error) => error.code === 'unknown_task');
     await assert.rejects(call('task', { action: 'create', trigger_ids: ['message:om_neverSeen12345'], title: 'x' }), (error) => error.code === 'unknown_decision');
+  });
+
+  for (const compactTools of [true, false]) {
+    const tool = compactTools ? 'task' : 'task_create';
+    it(`${tool} includes selected earlier context in the first and rebuilt briefs without claiming it`, async (t) => {
+      const { service, store, workspace, call, inbound } = setup(t, { scheduler: 'workers' });
+      service.config.compactTools = compactTools;
+      const { tasks, turns } = attachTasks(service, store, workspace);
+      const earlier = inbound({ messageId: 'om_format', content: 'Use JSON' });
+      const detail = inbound({ messageId: 'om_fields', content: 'Include units' });
+      const request = inbound({ messageId: 'om_export', content: 'Export it as agreed' });
+      const { data } = await call(tool, {
+        ...(compactTools ? { action: 'create' } : {}), title: 'Export',
+        trigger_ids: ['message:om_export'], context_ids: ['message:om_fields', 'message:om_format', 'message:om_fields'],
+      });
+      const task = tasks.get(data.task_id);
+      assert.equal(task.origin_seq, request.seq);
+      assert.equal(store.decisionOutcome(request.seq), 'silent');
+      assert.equal(store.decisionOutcome(earlier.seq), null);
+      assert.equal(tasks.liveHolder(detail.seq), null);
+      for (const brief of [turns[0].prompt, tasks.brief({ ...task, turns: 1, native_session: null }, [])]) {
+        assert.deepEqual(brief.split('\n').filter((line) => /^(line \d+|Context:)$/.test(line)),
+          [`line ${request.seq}`, 'Context:', `line ${earlier.seq}`, `line ${detail.seq}`]);
+      }
+    });
+  }
+
+  it('keeps a correction after its original line when that reference is later routed as context', async (t) => {
+    const { service, store, workspace, call, inbound } = setup(t, { scheduler: 'workers' });
+    const { tasks } = attachTasks(service, store, workspace);
+    tasks.lineFor = (row) => row.content;
+    inbound({ messageId: 'om_first', content: 'Use XML' });
+    inbound({ messageId: 'om_correction', content: 'Use JSON instead' });
+    inbound({ messageId: 'om_export', content: 'Export the data' });
+    await call('task', { action: 'create', title: 'Export', trigger_ids: ['message:om_export'],
+      context_ids: ['message:om_first', 'message:om_correction'] });
+    await call('task', { action: 'route', task_id: 't1', role: 'context', trigger_ids: ['message:om_first'] });
+    assert.equal(tasks.taskForMessage('om_first'), 't1');
+    assert.deepEqual(tasks.check('t1'), [], 'task_check must not resend the superseded line');
+    const lines = (rows) => rows.filter((row) => row.role !== 'owner').map((row) => row.text);
+    assert.deepEqual(lines(tasks.detail('t1').inputs), ['Use XML', 'Use JSON instead']);
+    tasks.settleInputs(tasks.get('t1'), { error: 'interrupted' });
+    assert.deepEqual(lines(tasks.undelivered('t1')), ['Use XML', 'Use JSON instead']);
+    const rebuilt = tasks.brief(tasks.get('t1'), []);
+    assert.deepEqual(rebuilt.split('\n').filter((line) => line.startsWith('Use ')), ['Use XML', 'Use JSON instead']);
+  });
+
+  it('lets the router assign an earlier reference as work after the first brief', async (t) => {
+    const { service, store, workspace, call, inbound } = setup(t, { scheduler: 'workers' });
+    const { tasks } = attachTasks(service, store, workspace);
+    const setupLine = inbound({ messageId: 'om_prepare', content: 'Prepare the data' });
+    inbound({ messageId: 'om_check', content: 'Check the format' });
+    await call('task', { action: 'create', title: 'Check', trigger_ids: ['message:om_check'], context_ids: ['message:om_prepare'] });
+    assert.equal(tasks.taskForMessage('om_prepare'), null);
+    await call('task', { action: 'route', task_id: 't1', role: 'owner', trigger_ids: ['message:om_prepare'] });
+    assert.equal(store.decisionOutcome(setupLine.seq), 'silent');
+    assert.equal(tasks.liveHolder(setupLine.seq), 't1');
+    assert.deepEqual(tasks.undelivered('t1').map((row) => [row.role, row.seq]), [['owner', setupLine.seq]]);
+    const rebuilt = tasks.brief({ ...tasks.get('t1'), turns: 1, native_session: null }, []);
+    assert.deepEqual(rebuilt.split('\n').filter((line) => line === `line ${setupLine.seq}`), [`line ${setupLine.seq}`]);
+  });
+
+  it('keeps replies associated with the original task until a line is explicitly routed to another', async (t) => {
+    const { service, store, workspace, call, inbound } = setup(t, { scheduler: 'workers' });
+    const { tasks } = attachTasks(service, store, workspace);
+    inbound({ messageId: 'om_plan', content: 'Write a plan' });
+    const plan = await call('task', { action: 'create', title: 'Plan', trigger_ids: ['message:om_plan'] });
+    assert.equal(tasks.taskForMessage('om_plan'), plan.data.task_id);
+    inbound({ messageId: 'om_review', content: 'Review the requirements' });
+    await call('task', { action: 'create', title: 'Review', trigger_ids: ['message:om_review'], context_ids: ['message:om_plan'] });
+    assert.equal(tasks.taskForMessage('om_plan'), plan.data.task_id);
+    inbound({ messageId: 'om_third', content: 'Check the budget' });
+    await call('task', { action: 'create', title: 'Budget', trigger_ids: ['message:om_third'] });
+    await call('task', { action: 'route', task_id: 't3', role: 'context', trigger_ids: ['message:om_plan'] });
+    assert.equal(tasks.taskForMessage('om_plan'), 't3');
+    await call('task', { action: 'route', task_id: 't2', role: 'context', trigger_ids: ['message:om_plan'] });
+    assert.equal(tasks.taskForMessage('om_plan'), 't2');
+    assert.equal(tasks.taskForMessage('om_plan', { ownOnly: true }), null);
+  });
+
+  it('does not treat a referenced Lark edit as routed until it is explicitly assigned', async (t) => {
+    const { service, store, workspace, call, inbound } = setup(t, { scheduler: 'workers' });
+    const { tasks } = attachTasks(service, store, workspace);
+    const original = inbound({ messageId: 'om_doc', createTimeMs: 100 });
+    const edit = inbound({ messageId: 'om_doc', eventId: 'message_edit:om_doc:200',
+      kind: 'message.task_edited', createTimeMs: 200, content: 'revised' });
+    inbound({ messageId: 'om_review' });
+    await call('task', { action: 'create', title: 'Review', trigger_ids: ['message:om_review'], context_ids: [edit.eventId] });
+    const assign = (row) => call('task', { action: 'route', task_id: 't1', role: 'owner', trigger_ids: [row.eventId] });
+    await assign(original);
+    const edits = new LarkMessageEdits({ store, tasks });
+    assert.equal(edits.recentInputs(0, ['om_doc'])[0].seq, original.seq);
+    await assign(edit);
+    assert.equal(edits.recentInputs(0, ['om_doc'])[0].seq, edit.seq);
+  });
+
+  it('resolves context only on the request instance, even with colliding event IDs', async (t) => {
+    const { service, store, workspace, call } = setup(t, { scheduler: 'workers' });
+    const { turns } = attachTasks(service, store, workspace);
+    store.ingest(subjectEvent({ instance: 'personal', eventId: 'private' }));
+    store.ingest(subjectEvent({ instance: 'personal', eventId: 'details' }));
+    const details = store.ingest(subjectEvent({ instance: 'work', eventId: 'details' })).inbound;
+    const request = store.ingest(subjectEvent({ instance: 'work', eventId: 'request' })).inbound;
+    const create = (id) => call('task', { action: 'create', title: 'Prepare', trigger_ids: ['request'], context_ids: [id] });
+    await assert.rejects(create('private'), { code: 'unknown_decision', message: /context_ids/ });
+    assert.equal(turns.length, 0);
+    assert.equal(store.decisionOutcome(request.seq), null);
+    await create('details');
+    assert.deepEqual(turns[0].prompt.split('\n').filter((line) => /^line \d+$/.test(line)),
+      [`line ${request.seq}`, `line ${details.seq}`]);
+  });
+
+  it('rejects context outside the request thread or at or after the request before starting a worker', async (t) => {
+    const { service, store, workspace, call, inbound } = setup(t, { scheduler: 'workers' });
+    const { turns } = attachTasks(service, store, workspace);
+    inbound({ messageId: 'om_other', threadId: 'thread-2' });
+    const request = inbound({ messageId: 'om_request', threadId: 'thread-1' });
+    inbound({ messageId: 'om_later', threadId: 'thread-1' });
+    for (const id of ['om_other', 'om_request', 'om_later']) {
+      await assert.rejects(call('task', { action: 'create', title: 'Export',
+        trigger_ids: ['message:om_request'], context_ids: [`message:${id}`] }), { code: 'invalid_input', message: /earlier inputs/ });
+    }
+    assert.equal(turns.length, 0);
+    assert.equal(store.decisionOutcome(request.seq), null);
   });
 
   it('stops repeated unknown parent errors and resets on successful task creation', async (t) => {

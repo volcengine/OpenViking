@@ -507,12 +507,12 @@ export class ActionService {
   }
 
   // The accepted inputs a router names by event=, oldest first.
-  taskInputs(ids, instance) {
+  taskInputs(ids, instance, field = 'trigger_ids') {
     const rows = ids.map((id) => {
       const found = this.inputEvents(id, instance ?? null);
       if (found.length !== 1) {
         throw blocked(found.length ? 'decision_ambiguous' : 'unknown_decision',
-          `trigger_ids must be event= values of accepted inputs, each on one instance (${id}). ${NO_ACTION}`);
+          `${field} must be event= values of accepted inputs, each on one instance (${id}). ${NO_ACTION}`);
       }
       return found[0];
     });
@@ -538,6 +538,11 @@ export class ActionService {
   async taskCreate(input) {
     const tasks = this.requireTasks();
     const rows = this.taskInputs(input.trigger_ids, input.decision_instance);
+    const [origin] = rows;
+    const context = this.taskInputs(input.context_ids ?? [], origin.connector_instance, 'context_ids');
+    if (context.some((row) => row.scope_key !== origin.scope_key || row.seq >= origin.seq)) {
+      throw blocked('invalid_input', `context_ids must name earlier inputs in the same chat or thread as the request. ${NO_ACTION}`);
+    }
     // The runtime, model and effort asked for this task's worker, over the
     // workers' settings (agents[].taskWorkerChoice; call() refuses them where
     // it is off). They spend the owner's quota: only the owner's request
@@ -587,7 +592,7 @@ export class ActionService {
       throw blocked('unknown_task', `No task ${input.follows} to follow. ${NO_ACTION} Use a task ID from task_list or omit follows for independent work.`);
     }
     const requester = senderLabel(this.store.inboundBySeq(rows[0].seq));
-    const task = tasks.create({ rows, title: input.title, note: input.note ?? '', reportToOwner: input.report_to_owner === true,
+    const task = tasks.create({ rows, context, title: input.title, note: input.note ?? '', reportToOwner: input.report_to_owner === true,
       leads: input.leads ?? '', requester, runtime, parent: input.follows ?? null,
       model: model || null, effort: effort || null, askedRuntime: askedRuntime || null, workerProfile: profile?.id ?? null });
     this.routedDecisions(rows);
