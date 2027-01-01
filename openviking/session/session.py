@@ -99,6 +99,7 @@ from openviking.utils.token_estimation import (
     truncate_text_to_token_budget,
 )
 from openviking_cli.exceptions import (
+    ConflictError,
     FailedPreconditionError,
     InternalError,
     NotFoundError,
@@ -923,25 +924,78 @@ class Session:
             role == "user" and len(parts) > 1 and all(isinstance(part, ToolPart) for part in parts)
         )
 
-    async def _append_messages_authoritatively(self, messages: List[Message]) -> None:
+    async def _archived_deliveries(self) -> dict[str, str]:
+        if not self._viking_fs:
+            return {}
+        try:
+            raw = await self._viking_fs.read_file(
+                f"{self._session_uri}/.archived-deliveries.json", ctx=self.ctx
+            )
+        except Exception as exc:
+            if _is_storage_not_found(exc):
+                return {}
+            raise
+        return json.loads(raw)
+
+    async def _index_archived_deliveries(self, messages: List[Message]) -> None:
+        # Publish before dropping live rows, under the same Session lock. If the
+        # root rewrite fails, both copies describe an already accepted message.
+        moved = dict(m.delivery for m in messages if m.delivery is not None)
+        if moved and self._viking_fs:
+            index = await self._archived_deliveries()
+            index.update(moved)
+            await self._viking_fs.write_file(
+                uri=f"{self._session_uri}/.archived-deliveries.json",
+                content=json.dumps(index).encode(),
+                ctx=self.ctx,
+            )
+
+    async def _new_messages(self, groups: List[List[Message]]) -> List[Message]:
+        # One input can expand into several physical tool messages. Accept or
+        # skip that entire group, and validate all keys before mutating state.
+        if not any(group and group[0].delivery for group in groups):
+            return [message for group in groups for message in group]
+        seen = await self._archived_deliveries()
+        seen.update(m.delivery for m in self._messages if m.delivery is not None)
+        accepted = []
+        for group in groups:
+            if not group:
+                continue
+            if group[0].delivery is not None:
+                key, fingerprint = group[0].delivery
+                if key in seen:
+                    if seen[key] != fingerprint:
+                        raise ConflictError("client_message_id reused with a different message")
+                    continue
+                seen[key] = fingerprint
+            accepted.extend(group)
+        return accepted
+
+    async def _append_messages_authoritatively(self, groups: List[List[Message]]) -> List[Message]:
         """Reload and append under the session path lock.
 
         Different workers can hold stale Session objects. Without sharing the
         commit lock, an append between commit's root read and root rewrite can
         be overwritten even though add_message already returned successfully.
         """
-        if not messages:
+        if not groups:
             if self._viking_fs:
                 await self.load()
-            return
+            return []
         if not self._viking_fs:
-            await self._apply_appended_messages_to_state(messages)
-            return
+            messages = await self._new_messages(groups)
+            if messages:
+                await self._apply_appended_messages_to_state(messages)
+            return messages
 
         snapshot: Optional[SessionExpirySnapshot] = None
         snapshot_error: Optional[Exception] = None
         async with self._state_lock("messages.jsonl", ".meta.json") as lease:
             content = await self._reload()
+            messages = await self._new_messages(groups)
+            if not messages:
+                self._loaded = True
+                return []
             await self._apply_appended_messages_to_state(messages)
             # Payloads are already protected. Bytes bypass the generic sanitizer
             # so it cannot rewrite JSON keys or identity fields.
@@ -969,6 +1023,8 @@ class Session:
                 await self._expiry_reporter.report_after_append(snapshot)
             else:
                 self._expiry_reporter.record_report_failure("snapshot_build_failed", snapshot_error)
+
+        return messages
 
     def _build_expiry_snapshot_locked(self) -> SessionExpirySnapshot:
         if not self._meta.last_message_at:
@@ -1038,6 +1094,7 @@ class Session:
                 msgs = [
                     Message(
                         id=f"msg_{uuid4().hex}",
+                        delivery=spec.get("delivery"),
                         role=role,
                         parts=[part],
                         peer_id=peer_id,
@@ -1054,6 +1111,7 @@ class Session:
             else:
                 msg = Message(
                     id=f"msg_{uuid4().hex}",
+                    delivery=spec.get("delivery"),
                     role=role,
                     parts=parts,
                     peer_id=peer_id,
@@ -1098,8 +1156,7 @@ class Session:
             ctx=self.ctx,
             logger=logger,
         )
-        await self._append_messages_authoritatively(messages)
-        return messages
+        return await self._append_messages_authoritatively(message_groups)
 
     async def add_message_async(
         self,
@@ -1782,6 +1839,7 @@ class Session:
                     )
 
                 phase1_stage = "phase1_persist"
+                await self._index_archived_deliveries(messages_to_archive)
                 self._messages = retained_messages
                 await self._write_to_agfs_async(messages=self._messages)
                 self._meta.message_count = len(self._messages)
