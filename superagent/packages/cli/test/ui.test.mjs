@@ -112,11 +112,12 @@ test('the banner is the 85-column shadow-font wordmark, and a 79-column cut of i
   assert.match(bannerLines({ depth: 1, columns: 80 })[2], /^███████╗██╗  ██╗/);
 });
 
-test('openingBanner adapts cleanly across 80-col, 100-col, and 256-colour terminals', async () => {
-  for (const [cols, depth, expectedMax, ansiPattern] of [
+test('openingBanner adapts to terminal width and uses solid blocks at 16 colours', async () => {
+  for (const [cols, depth, expectedMax, pattern] of [
     [80, 24, 80, /\x1b\[38;2;/],
     [100, 24, 85, /\x1b\[38;2;/],
     [100, 8, 85, /\x1b\[38;5;/],
+    [100, 4, 85, /█+/],
   ]) {
     const { output, written } = screen({ columns: cols, rows: 30, depth });
     const banner = await openingBanner({ output, input: new PassThrough(), env: {}, version: '1.0.0' });
@@ -125,34 +126,14 @@ test('openingBanner adapts cleanly across 80-col, 100-col, and 256-colour termin
     assert.match(plain, /OPENVIKING/);
     assert.doesNotMatch(plain, /DAEMON|SETUP/);
     assert.ok(plain.split('\n').every((line) => width(line) <= expectedMax));
-    assert.match(written(), ansiPattern);
+    assert.match(written(), pattern);
     assert.doesNotMatch(plain, /aboard|带上船/);
     assert.match(plain, /v1\.0\.0/);
     assert.doesNotMatch(written(), /VIKA/);
   }
 });
 
-test('only openingBanner uses candidate A at 256 colours and solid blocks at 16 colours', async () => {
-  async function render(show, depth) {
-    const { output, written } = screen({ depth });
-    await show({ output, env: {}, version: '1.0.0' });
-    return written();
-  }
-  const backgrounds = (banner, row) => Array.from(banner.split('\n')[3 + row].matchAll(/\x1b\[48;5;(\d+)m/g),
-    (match) => Number(match[1]));
-  const setup = await render(openingBanner, 8);
-  const regular = await render(playBanner, 8);
-  assert.equal(stripAnsi(setup), stripAnsi(regular));
-  assert.deepEqual(backgrounds(setup, 0).slice(-6), [111, 147, 147, 141, 141, 177]);
-  assert.equal(backgrounds(setup, 4).at(-1), 213);
-  assert.equal(backgrounds(regular, 0).at(-1), 212);
-
-  assert.equal(await render(openingBanner, 4), `\n${bannerLines({ depth: 1, version: '1.0.0' }).join('\n')}\n\n`);
-  assert.equal(stripAnsi(await render(playBanner, 4)), '\n▲ OpenViking SuperAgent  v1.0.0\n\n');
-  assert.equal(await render(openingBanner, 24), await render(playBanner, 24));
-});
-
-test('narrow, colourless, CI and short terminals get one title line', async () => {
+test('narrow, colourless, 16-colour, CI and short terminals get one title line outside setup', async () => {
   const expected = () => '▲ OpenViking SuperAgent  v1.0.0';
   for (const [size, env, tag] of [
     [{ columns: 40 }, {}, false],
@@ -162,6 +143,7 @@ test('narrow, colourless, CI and short terminals get one title line', async () =
     [{ columns: 100 }, { NO_COLOR: '1' }, true],
     [{ columns: 100 }, { CI: '1' }, true],
     [{ columns: 100, rows: 6 }, {}, true],
+    [{ columns: 100, depth: 4 }, {}, true],
     [{ columns: 100, depth: 1 }, {}, true],
   ]) {
     const { output, written } = screen(size);

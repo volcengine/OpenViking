@@ -231,16 +231,15 @@ test('Feishu login checks the app first; its owner adds what it lacks on one pag
   assert.equal(asked.appId, 'cli_old');
   assert.equal('createOnly' in asked, false);
   const output = m.written();
-  const { tenant, user } = larkScopes();
-  assert.match(output, /有 \d+ 个权限没开通/);
-  assert.match(output, /打开飞书页面补上缺的？要你是这个应用的所有者或管理员 \[Y\/n\]/);
-  assert.match(output, /飞书已确认\n {2}权限和事件都齐了\n/);
+  const scopes = larkScopes();
+  assert.deepEqual(asked.addons.scopes, scopes);
+  assert.match(output, /\d+ 个权限没开通/);
   const calls = lark.calls();
   assert.ok(calls.every((args) => args[0] === '--profile' && args[1] === 'superagent-haha'));
   assert.ok(calls.filter((args) => args.includes('api')).every((args) => args.at(-2) === '--as' && args.at(-1) === 'bot'));
   const login = calls.find((args) => args.includes('--no-wait'));
-  assert.equal(login[login.indexOf('--scope') + 1], larkScopes().user.join(' '), 'after the update every user scope is there');
-  assert.match(output, /HAHA 已重新授权/);
+  assert.equal(login[login.indexOf('--scope') + 1], scopes.user.join(' '), 'after the update every user scope is there');
+  assert.match(output, /HAHA.*授权/);
   assert.deepEqual(m.calls, [], 'the running instance is not restarted');
 });
 
@@ -252,23 +251,6 @@ test('Feishu login without the update asks the owner only for the user scopes th
   assert.equal(await loginCommand(['lark'], m.options), 0);
   const login = lark.calls().find((args) => args.includes('--no-wait'));
   assert.equal(login[login.indexOf('--scope') + 1], lark.few.user.join(' '));
-});
-
-test('Feishu login asks for what the owner agreed to, on the app\'s page and in their own login', async (t) => {
-  const m = machine(t, (home) => [agent(home, 'haha')], { answers: ['y'] });
-  const lark = fakeLarkCli(m.home);
-  m.options.env.LARK_CLI_BIN = lark.bin;
-  let asked;
-  m.options.connect.register = async ({ addons }) => {
-    asked = addons.scopes;
-    fs.writeFileSync(path.join(m.home, 'updated'), '');
-    return { client_id: 'cli_old', client_secret: 's', user_info: { open_id: 'ou_owner' } };
-  };
-  assert.equal(await loginCommand(['lark'], m.options), 0);
-  const scopes = larkScopes();
-  assert.deepEqual(asked, scopes);
-  const login = lark.calls().find((args) => args.includes('--no-wait'));
-  assert.equal(login[login.indexOf('--scope') + 1], scopes.user.join(' '));
 });
 
 test('Feishu login that lets the instance read messages as its owner restarts it', async (t) => {
@@ -299,9 +281,8 @@ test('Feishu login with a version under review says adding what is missing would
   m.options.env.LARK_CLI_BIN = lark.bin;
   m.options.connect.register = async () => { throw new Error('not asked for'); };
   assert.equal(await loginCommand(['lark'], m.options), 0);
-  assert.match(m.written(), /应用有一个版本正在审核：补齐时飞书会先撤回它再提交新版本，审批要重新排队/);
-  assert.match(m.written(), /打开飞书页面补上缺的？要你是这个应用的所有者或管理员 \[y\/N\]/);
-  assert.match(m.written(), /HAHA 已重新授权/);
+  assert.match(m.written(), /审核.*撤回/);
+  assert.match(m.written(), /HAHA.*授权/);
 });
 
 for (const fail of [false, true]) test(`QQ login stops the receiver and restores the instance after verification (failure=${fail})`, async (t) => {

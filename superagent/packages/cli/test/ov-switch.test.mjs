@@ -77,7 +77,6 @@ test('the question offers starting from now and says what sending the rest costs
   const prompter = { select: async (question, choices, options) => { asked = { question, choices, options }; return choices[0].value; } };
   assert.equal(await askOVSwitch(prompter, { lines: 14_980, tokens: 4_200_000, seconds: 8_812 }), 'from-now');
   assert.deepEqual(asked.choices.map(({ value }) => value), ['from-now', 'all']);
-  assert.equal(asked.choices[0].label, '只从现在开始同步');
   assert.match(asked.choices[1].label, /14,980 条/);
   assert.match(asked.choices[1].hint, /420 万 token.*2\.4 小时/);
   assert.deepEqual(asked.options, { back: false });

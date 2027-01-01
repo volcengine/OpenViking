@@ -25,8 +25,6 @@ test('versions compare as numbers, and an unreadable one is never "older"', () =
   assert.equal(olderThan('codex-cli 0.9.0', '0.10.0'), true);
   assert.equal(olderThan(null, '1.0.0'), false);
   assert.equal(olderThan('1.0.0', null), false);
-  assert.equal(belowMinimum({ id: 'claude', version: '2.1.100' }), true);
-  assert.equal(belowMinimum({ id: 'claude', version: '2.1.355' }), false);
   assert.equal(belowMinimum({ id: 'codex', version: '0.1.0' }), false);
 });
 

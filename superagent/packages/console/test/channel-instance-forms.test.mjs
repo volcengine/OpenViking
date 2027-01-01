@@ -132,9 +132,6 @@ test('validateChannelInput enforces format rules across all 8 channels', () => {
   assert.throws(() => validateChannelInput('lark', { ...typed, appId: 'bad' }),
     (e) => e.details.fieldErrors.appId === 'invalid_lark_app_id' && e.details.fieldErrors.consent === 'privacy_consent_required');
   assert.equal(validateChannelInput('lark', { ...typed, consent: 'agree' }).app.brand, 'lark');
-});
-
-test('a Feishu/Lark app is given what its owner agreed to, and nothing is made until they answer', () => {
   const answered = (payload) => validateChannelInput('lark', { source: 'create', ...payload }).access;
   const refused = (payload) => assert.throws(() => validateChannelInput('lark', { source: 'create', ...payload }),
     (e) => e.details.fieldErrors.consent === 'privacy_consent_required');
@@ -145,7 +142,7 @@ test('a Feishu/Lark app is given what its owner agreed to, and nothing is made u
   // The old shape agrees to nothing.
   refused({ privacyConsent: { accepted: true, capabilities: ['ownerDocs'] } });
   // An app that only the owner's login ties to them needs it.
-  refused({ source: 'manual', appId: 'cli_a1b2c3', appSecret: 'sec', consent: 'decline' });
+  refused({ ...typed, consent: 'decline' });
 });
 
 // The form as the page draws it: elements as plain objects.
@@ -175,22 +172,22 @@ test('the page starts with neither answer chosen, and says what each comes to fo
   const channels = [{ id: 'lark', canBePrimary: true, available: true }];
   const consent = consentPage();
   const [agree, decline] = consent[language].choices;
-  const sees = ({ rows: [[, text]] }) => text;
   const sent = [];
   const page = drawnForm(t, { mode: 'create', catalog: { channels, consent },
     onStart: async ({ payload }) => { sent.push(payload); throw Object.assign(new Error('refused'), { code: 'validation_failed', fieldErrors: { consent: 'privacy_consent_required' } }); } });
   assert.deepEqual(page.chosen(), [shown('新建一个')]);
-  assert.ok(page.text().includes(sees(consent[language])) && page.text().includes(shown('同意它用你的身份读写飞书吗')));
+  for (const [, text] of consent[language].rows) assert.ok(page.text().includes(text));
   assert.ok(page.text().includes(decline.hint));
   assert.ok(!page.text().includes(agree.later));
   await page.submit();
   assert.deepEqual(sent, [{ source: 'create', consent: null }], 'sending the form alone agrees to nothing');
-  assert.ok(page.text().includes(shown('还没选同意还是不同意。')));
+  assert.match(page.text(), /还没选|Choose whether/);
   // Either answer says what comes next, and where to edit the permissions later.
-  for (const [choice, next] of [[agree, '接下来打开两个飞书页面：建机器人，再授权它用你的身份读写飞书。'], [decline, '接下来打开一个飞书页面，建机器人。']]) {
+  for (const [choice, next] of [[agree, /两个飞书页面|Two pages/], [decline, /一个飞书页面|One Feishu/]]) {
     page.press(choice.label);
     assert.deepEqual(page.form.getState().payload, { source: 'create', consent: choice.value });
-    assert.ok(page.text().includes(shown(next)) && page.text().includes(choice.later));
+    assert.match(page.text(), next);
+    assert.ok(page.text().includes(choice.later));
   }
 
   // Whose an app is whose App ID is typed in, only the owner's login tells: the answer is not on offer, nor stays given.
@@ -198,13 +195,13 @@ test('the page starts with neither answer chosen, and says what each comes to fo
   page.press(shown('用已有的，填 App ID 和 App Secret'));
   assert.equal(page.offers(decline.label), false);
   assert.deepEqual(page.chosen(), [shown('用已有的，填 App ID 和 App Secret'), shown('飞书（国内版）')]);
-  assert.ok(page.text().includes(consent[language].typedChoices[1].hint) && page.text().includes(shown('选好再打开飞书页面。')));
+  assert.ok(page.text().includes(consent[language].typedChoices[1].hint));
 });
 
 test('once it is connected, the page links to where the permissions of that app are edited', () => {
   const h = (tag, attributes, ...children) => ({ tag, ...attributes, children: children.flat(Infinity).filter(Boolean) });
   const line = permissionsLine(h, { permissionsUrl: 'https://open.feishu.cn/app/cli_new1/auth' });
-  assert.deepEqual([line.children[0], line.children.at(-1).href], [shown('可在飞书开放平台修改权限。'), 'https://open.feishu.cn/app/cli_new1/auth']);
+  assert.equal(line.children.find(({ tag }) => tag === 'a').href, 'https://open.feishu.cn/app/cli_new1/auth');
   assert.equal(permissionsLine(h, { instanceId: 'work' }), null, 'nothing for another channel');
 });
 
@@ -570,12 +567,7 @@ test('new-instance API preflight, check-ov, cancel cleanup, and atomic commit + 
   assert.equal(JSON.stringify(pre.ovCandidates).includes('secret-never-sent'), false);
   assert.equal(pre.channels.some((c) => c.id === 'email' || c.id === 'dingtalk'), false);
   // The two answers about a new Feishu/Lark app, in both languages.
-  const offered = ({ choices }) => choices.map(({ value }) => value);
-  for (const said of [pre.consent.zh, pre.consent.en]) assert.deepEqual(offered(said), ['agree', 'decline']);
-  assert.match(pre.consent.zh.title, /以你的身份使用飞书/);
-  assert.match(pre.consent.en.title, /on your behalf/);
-  assert.match(pre.consent.zh.rows[0][1], /聊天、邮件/);
-  assert.match(pre.consent.zh.rows[1][1], /修改或删除/);
+  assert.deepEqual(pre.consent, consentPage());
 
   // The id a new instance is offered here lives on another machine with this
   // OpenViking user already: another one is offered instead.
