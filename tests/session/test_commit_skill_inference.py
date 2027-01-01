@@ -2,6 +2,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+import yaml
 
 from openviking.core.skill_loader import SkillLoader
 from openviking.message import Message, TextPart
@@ -366,8 +367,10 @@ async def test_skill_operation_updater_sanitizes_existing_skill_updates(monkeypa
     existing_skill_md = """---
 name: code-review
 description: Review code carefully
-allowed-tools:
-- Read
+allowed-tools: ""
+metadata: {vikingbot: {requires: {bins: [git]}}}
+extra_fields: {enabled: false, levels: [1, 2]}
+content: custom value
 tags:
 - session-derived
 ---
@@ -436,6 +439,9 @@ tags:
     written = await viking_fs.read_file(uri, ctx=ctx)
     current = await privacy_config_service.get_current(ctx, "skill", "code-review")
     assert list(current.values.values()) == [secret]
+    expected = yaml.safe_load(existing_skill_md.split("---", 2)[1])
+    expected["description"] = "Review code from evidence"
+    assert yaml.safe_load(written.split("---", 2)[1]) == expected
     assert secret not in written
     assert "{{ov_privacy:skill:code-review:" in written
 

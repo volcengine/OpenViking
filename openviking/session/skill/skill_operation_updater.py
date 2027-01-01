@@ -141,6 +141,7 @@ class SkillOperationUpdater:
             raise ValueError(f"Unknown session skill schema: {operation.memory_type}")
 
         skill = {
+            **(existing_skill or {}),
             "name": (existing_skill or {}).get("name")
             or operation.memory_fields.get("skill_name", ""),
             "description": (existing_skill or {}).get("description", ""),
