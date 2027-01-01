@@ -7,10 +7,9 @@ import {
   getAllPosts, getAllTags, getPostBySlug, neighbors,
 } from './blog-components';
 import {
-  LANGS, THEME_LIGHT, THEME_DARK, languagePreference,
-  useSiteRouter, useShellStrings, makeFormatDate, applyTheme, getInitialTheme, isDark,
-  buildPath, postPath, estimateReadingMinutes, getInitialLang, readPersistedPreferences,
-  sharedThemeToBlogTheme, blogThemeToSharedTheme, writeCookiePreferences,
+  LANGS, languagePreference, themePreference,
+  useSiteRouter, useShellStrings, makeFormatDate, applyTheme, currentTheme, isDark,
+  buildPath, postPath, estimateReadingMinutes, getInitialLang,
 } from './shell-core';
 import { VikingBotWidget } from './vikingbot-widget';
 import { trackPageView } from './track';
@@ -390,14 +389,14 @@ export function BlogShell({ router, lang, preference = 'auto', theme, onLang = (
 export default function App() {
   const router = useSiteRouter();
   const [lang, setLang] = useState(() => getInitialLang(router.query.lang));
-  const [theme, setTheme] = useState(getInitialTheme);
+  const [theme, setTheme] = useState(currentTheme);
   const [preference, setPreference] = useState(languagePreference.read);
 
   useEffect(() => {
     applyTheme(theme);
-    try { localStorage.setItem('blog.theme', theme); } catch { /* Optional persistence. */ }
-    writeCookiePreferences({ theme: blogThemeToSharedTheme(theme) });
   }, [theme]);
+
+  useEffect(() => themePreference.subscribe(() => setTheme(currentTheme())), []);
 
   useEffect(() => {
     document.documentElement.lang = lang;
@@ -408,8 +407,6 @@ export default function App() {
     const sync = () => {
       setLang(getInitialLang(languagePreference.query()));
       setPreference(languagePreference.read());
-      const nextTheme = sharedThemeToBlogTheme(readPersistedPreferences().theme);
-      if (nextTheme) setTheme(nextTheme);
     };
     sync();
     return languagePreference.subscribe(sync);
@@ -422,7 +419,10 @@ export default function App() {
     setPreference(languagePreference.read());
     router.setQuery({ lang: null });
   };
-  const onToggleTheme = () => setTheme(t => t === THEME_LIGHT ? THEME_DARK : THEME_LIGHT);
+  const onToggleTheme = () => {
+    themePreference.toggle();
+    setTheme(currentTheme());
+  };
 
   useEffect(() => { window.scrollTo({ top: 0, behavior: 'instant' in window ? 'instant' : 'auto' }); }, [router.route.name, router.route.slug, router.route.path]);
 
