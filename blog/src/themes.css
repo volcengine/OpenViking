@@ -687,7 +687,7 @@ html[lang="zh"] :is(.b-hero__title, .b-post__title, .b-card__title, .b-post__nav
    contents column makes way for the panel. */
 .b-shell__main,
 .b-footer {
-  transition: padding-right 220ms ease, padding-bottom 220ms ease;
+  transition: padding-right 280ms cubic-bezier(0.22, 1, 0.36, 1), padding-bottom 220ms ease;
 }
 
 @media (min-width: 900px) {
@@ -705,7 +705,7 @@ html[lang="zh"] :is(.b-hero__title, .b-post__title, .b-card__title, .b-post__nav
 }
 
 /* A width drag fires on every pointermove; without this each one restarts the
-   220ms ease and the page trails the pointer. */
+   280ms ease and the page trails the pointer. */
 html.ov-assistant-resizing .b-shell__main,
 html.ov-assistant-resizing .b-footer {
   transition: none;
