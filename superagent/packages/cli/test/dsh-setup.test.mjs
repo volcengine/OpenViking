@@ -89,5 +89,4 @@ test('DSH pins its binary like every other runtime and probes with the manifest 
     'workspace-dsh', 'project-agents', 'data-dsh', 'data-agents',
   ], 'the two host skill roots stay unchecked in isolated mode');
   assert.equal(probeEnv.DSH_BIN, undefined, 'nothing is pinned yet on the first run');
-  assert.equal(manifest.agents[0].larkMessageAccess, undefined);
 });

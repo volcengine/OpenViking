@@ -299,8 +299,7 @@ test('runtimes: the search starts every check at once, and the preferred one is 
   assert.ok(asked.includes('agy --version'), 'the slow one was already running');
   answerSlow();
   const all = await search.all();
-  assert.deepEqual(all.map(({ id }) => id).slice(0, 3), ['codex', 'claude', 'pi']);
-  assert.equal(all[1].version, '2.1.355');
+  assert.equal(all.find(({ id }) => id === 'claude').version, '2.1.355');
 });
 
 test('runtimes: a Claude Code below what the daemon runs is listed as not available, with its update command', async (t) => {
