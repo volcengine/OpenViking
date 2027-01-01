@@ -7,6 +7,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import threading
 import zipfile
 from contextlib import asynccontextmanager
 from dataclasses import asdict, replace
@@ -1082,6 +1083,30 @@ async def test_pack_backup_restore_distinguish_account_permission_errors(monkeyp
             store.resolve_for_consume.assert_not_awaited()
     finally:
         await mgr.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("bundle", [False, True])
+async def test_backup_keeps_the_event_loop_responsive_during_index_compression(
+    request_ctx: RequestContext, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, bundle: bool
+):
+    loop = asyncio.get_running_loop()
+    original = zipfile.ZipFile.write
+    progressed = threading.Event()
+
+    def write(archive, filename, *args, **kwargs):
+        if Path(filename).name == "index_records.jsonl":
+            loop.call_soon_threadsafe(progressed.set)
+            assert progressed.wait(timeout=2), "index compression blocked the event loop"
+        return original(archive, filename, *args, **kwargs)
+
+    monkeypatch.setattr(zipfile.ZipFile, "write", write)
+    fs = FakeBackupVikingFS()
+    if bundle:
+        await operations.backup_ovpack_bundle(fs, request_ctx, output_dir=str(tmp_path))
+    else:
+        await backup_ovpack(fs, str(tmp_path / "backup.ovpack"), ctx=request_ctx)
+    assert progressed.is_set()
 
 
 @pytest.mark.asyncio

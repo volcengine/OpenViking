@@ -12,7 +12,7 @@
 // instance's database is not there, or the console cannot run jobs now).
 // console/client.js is the client for it.
 
-import { createChannelFlows, FlowError } from './channel-flow.mjs';
+import { channelRevision, createChannelFlows, FlowError } from './channel-flow.mjs';
 import { createInstanceCreator } from './instance-create.mjs';
 import { readDshSettings, saveDshSettings } from './dsh.mjs';
 import { qualityReader } from './quality.mjs';
@@ -26,7 +26,7 @@ import { createLarkReader } from './lark.mjs';
 import { SERVICE_ACTIONS, ServiceError, createService, workerProfileSettings } from './service.mjs';
 import { createSetupSessions } from './setup.mjs';
 import { listMemoryArchive, readMemoryArchive, readMemorySoul, readOpenViking, readInputMemoryDetail } from './openviking.mjs';
-import { callRouter, stopTask } from './router.mjs';
+import { callGovernance, callRouter, stopTask } from './router.mjs';
 import { readReviewCase, readReviewFlow, readReviewInbox } from './review-cases.mjs';
 import { readChannels, readRuntime, readStatus } from './status.mjs';
 import { WINDOWS_CODEX_APP, refreshCodexApp } from '../../../daemon/src/platform/codex-app.mjs';
@@ -124,7 +124,9 @@ const ROUTES = [
       || !['before', 'after'].includes(phase)) throw new ApiError(400, 'invalid_query');
     return found(readReviewCase(agent, { seq, task, round, offset, phase }), 'review_case_not_found');
   }],
-  ['channels', ({ agent, fetchImpl }) => readChannels(agent, { fetchImpl })],
+  ['channels', async ({ agent, fetchImpl, writable }) => ({
+    ...await readChannels(agent, { fetchImpl }), writable, revision: channelRevision(agent),
+  })],
   ['channels/lark', ({ agent, lark }) => lark.read(agent)],
   // The bot's avatar, or with ?chat= that group's.
   ['channels/lark/avatar', async ({ agent, query, lark, fetchImpl }) => {
@@ -172,11 +174,12 @@ const ROUTES = [
 
 // POST /api/instances/:id/service/start|stop|restart|upgrade starts the job and
 // answers { job }; upgrade with { all: true } upgrades every instance.
+const GOVERNANCE = /^\/api\/instances\/([a-z][a-z0-9-]{0,31})\/governance$/;
 const PROFILES = /^\/api\/instances\/([a-z][a-z0-9-]{0,31})\/worker-profiles$/;
 const ROUTER = /^\/api\/instances\/([a-z][a-z0-9-]{0,31})\/router(?:\/(scheduler))?$/;
 const TASK_STOP = /^\/api\/instances\/([a-z][a-z0-9-]{0,31})\/tasks\/(t\d{1,6})\/stop$/;
 const SERVICE_ACTION = new RegExp(`^/api/instances/([a-z][a-z0-9-]{0,31})/service/(${SERVICE_ACTIONS.join('|')})$`);
-const CHANNEL_WRITE = /^\/api\/instances\/([a-z][a-z0-9-]{0,31})\/channels(?:\/(catalog|flows)(?:\/([0-9a-f]{16})(?:\/(input|cancel))?)?)?$/;
+const CHANNEL_WRITE = /^\/api\/instances\/([a-z][a-z0-9-]{0,31})\/channels(?:\/(catalog|flows|name)(?:\/([0-9a-f]{16})(?:\/(input|cancel))?)?)?$/;
 const NEW_INSTANCE = /^\/api\/setup\/new-instance\/(preflight|check-ov|check-dsh|flows)(?:\/([0-9a-f]{16})(?:\/(input|cancel))?)?$/;
 
 // handle(url) answers { status, body } for JSON and { status, type, body } for
@@ -226,7 +229,9 @@ async function setupRoute(url, { method, body, setup, writable, channelFlows, in
     if (channelFlows?.isBusy?.()) throw new ApiError(409, 'busy');
     const language = body?.language;
     if (language !== undefined && language !== 'en' && language !== 'zh') throw new ApiError(400, 'invalid_language');
-    return setup.start(language);
+    const target = body?.target ?? null;
+    if (target && (Object.keys(target).length !== 1 || typeof (target.change ?? target.remove) !== 'string')) throw new ApiError(400, 'invalid_target');
+    return setup.start(language, target);
   }
   const [, id, action] = SETUP_SESSION.exec(url.pathname) ?? [];
   if (!id || (method === 'POST') !== Boolean(action)) throw new ApiError(404, 'not_found');
@@ -272,6 +277,7 @@ export function createConsoleApi({
         return channelFlows.readCatalog(agent, { writable });
       }
       if (!writable) throw new ApiError(403, 'api_key_required');
+      if (section === 'name' && !flowId && method === 'POST') return channelFlows.renameChannel(agent, body);
       if (!section && method === 'POST') return channelFlows.addSyncChannel(agent, body);
       if (section === 'flows') {
         if (!flowId && method === 'POST') return channelFlows.startAddChannelFlow(agent, body);
@@ -286,6 +292,15 @@ export function createConsoleApi({
         }
       }
       throw new ApiError(404, 'not_found');
+    }
+    const governanceId = GOVERNANCE.exec(url.pathname)?.[1];
+    if (governanceId) {
+      if (!writable) throw new ApiError(403, 'api_key_required');
+      const agent = found(listInstances(env).find(item => item.id === governanceId), 'instance_not_found');
+      if (method === 'GET') return callGovernance(agent, fetchImpl, undefined, url.searchParams.get('view') === 'status');
+      if (method !== 'POST' || !body || typeof body !== 'object' || Array.isArray(body)) throw new ApiError(400, 'invalid_body');
+      if (jobs?.busy?.()) throw new ApiError(409, 'busy');
+      return callGovernance(agent, fetchImpl, body);
     }
     const profileId = PROFILES.exec(url.pathname)?.[1];
     if (profileId) {

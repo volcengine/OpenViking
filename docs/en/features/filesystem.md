@@ -83,5 +83,5 @@ ov reindex viking://resources/project-x --mode semantic_and_vectors --wait
 - [Viking URI](../concepts/viking-uri.md) — Scopes, `~` home alias, and canonical paths
 - [Context Extraction](../concepts/extraction.md) — How filesystem writes trigger semantic and vector updates
 - [Snapshots and Versioning](snapshots.md) — Commit, diff, and restore directory versions
-- [Access Control and Knowledge Sharing](access-control.md) — Shared directory ACLs and publishing workflows
+- [Access Control and Sharing](access-control.md) — Shared directory ACLs and publishing workflows
 - [Filesystem and WebDAV API](../reference/api/filesystem.md) — Full HTTP and SDK contracts

@@ -2,98 +2,22 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { describe, it } from 'node:test';
-import { ActionService } from '../src/actions/service.mjs';
+import { fileURLToPath } from 'node:url';
 import { normalizeEvent } from '../src/event.mjs';
-import { Store } from '../src/store.mjs';
-import { TimerConnector, TimerRepository, TimerSchedule } from '../src/timers.mjs';
+import { TimerConnector, TimerSchedule } from '../src/timers.mjs';
 import { chatEvent, mailEvent } from './event-fixture.mjs';
-import { fakeConnectors } from './action-fixture.mjs';
+import { OWNER, TOKEN, logger, setup } from './timer-fixture.mjs';
 
-const TOKEN = 'runtime-token';
-const OWNER = { id: 'ou_owner12345678', target: { user_id: 'ou_owner12345678' } };
-const logger = { debug() {}, info() {}, warn() {}, error() {}, child() { return this; } };
-
-function setup(t, { now = 1_790_000_000_000, run = null, ids = ['lark'], channel = 'lark' } = {}) {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'timers-'));
-  const store = new Store(path.join(directory, 'state.sqlite3'), logger);
-  store.initializeCognition('codex', TOKEN);
-  const connectors = fakeConnectors({ run, ids, owners: { [channel]: OWNER } });
-  const repository = new TimerRepository(store.db);
-  let wakeups = 0;
-  let currentInput;
-  const service = new ActionService({
-    config: {
-      workspace: path.join(directory, 'workspace'),
-      tempDir: path.join(directory, 'tmp'),
-      maxReplyChars: 1_000,
-      channel,
-    },
-    store,
-    connectors,
-    logger,
-    timers: repository,
-    hasTurnInput: (seq) => seq === currentInput,
-    clock: typeof now === 'function' ? now : () => now,
-    onTimersChanged: () => { wakeups += 1; },
-  });
-  fs.mkdirSync(path.join(directory, 'workspace'));
-  t.after(() => { store.close(); fs.rmSync(directory, { recursive: true, force: true }); });
-  const call = (tool, input = {}) => service.call(tool, input, { authority: TOKEN });
-  const admit = (event) => {
-    const row = store.ingest(event).inbound;
-    currentInput = row.seq;
-    return row;
-  };
-  const acceptChat = (fields = {}) => admit(chatEvent({
-    messageId: 'om_timer_request123',
-    eventId: 'evt-timer-request',
-    chatId: 'oc_timer_setup123',
-    chatType: 'p2p',
-    senderId: OWNER.id,
-    ...fields,
-  }));
-  return { store, connectors, repository, service, call, acceptChat, admit, wakeups: () => wakeups };
-}
-
-it('get_time reports the daemon local date and offset at the requested instant', async (t) => {
-  const original = process.env.TZ;
-  t.after(() => {
-    if (original === undefined) delete process.env.TZ;
-    else process.env.TZ = original;
-  });
-  let now = 0;
-  const { call } = setup(t, { now: () => now });
-  for (const [zone, utc, local] of [
-    ['UTC', '2030-01-02T01:00:00.000Z', '2030-01-02T01:00:00+00:00'],
-    ['Asia/Shanghai', '2030-01-01T17:00:00.123Z', '2030-01-02T01:00:00.123+08:00'],
-    ['Asia/Kolkata', '2030-01-02T01:00:00.000Z', '2030-01-02T06:30:00+05:30'],
-    ['America/New_York', '2026-03-08T06:59:59.000Z', '2026-03-08T01:59:59-05:00'],
-    ['America/New_York', '2026-03-08T07:00:00.000Z', '2026-03-08T03:00:00-04:00'],
-  ]) {
-    process.env.TZ = zone;
-    now = Date.parse(utc);
-    const { text, data } = await call('get_time');
-    assert.deepEqual(JSON.parse(text), data);
-    assert.equal(data.local_time, local);
-    assert.equal(data.now, utc);
-    assert.equal(data.now_ms, now);
-    assert.equal(Date.parse(data.local_time), now);
-  }
-  // A POSIX TZ that libc and ICU read differently: local_time follows the
-  // reported timezone, which timers default to.
-  for (const zone of ['GMT+8', '<+08>-8']) {
-    process.env.TZ = zone;
-    now = Date.parse('2030-01-02T01:00:00.000Z');
-    const { data } = await call('get_time');
-    const offset = new Intl.DateTimeFormat('en-US', { timeZone: data.timezone, timeZoneName: 'longOffset' })
-      .formatToParts(new Date(now)).find((part) => part.type === 'timeZoneName').value;
-    assert.ok(data.local_time.endsWith(offset === 'GMT' ? '+00:00' : offset.slice(3)), `${zone}: ${data.local_time} in ${data.timezone}`);
-    assert.equal(Date.parse(data.local_time), now);
-  }
+it('get_time reports the daemon local date and offset at the requested instant', () => {
+  // Deleting TZ does not reliably restore ICU's process-wide default.
+  const fixture = fileURLToPath(new URL('./timer-timezone-fixture.mjs', import.meta.url));
+  const env = { ...process.env, TZ: '<+08>-8' };
+  delete env.NODE_TEST_CONTEXT;
+  const child = spawnSync(process.execPath, [fixture], { env, encoding: 'utf8' });
+  assert.ifError(child.error);
+  assert.equal(child.status, 0, child.stdout + child.stderr);
 });
 
 it('reads a run_at or anchor_at without an offset as wall time in the schedule time zone', () => {

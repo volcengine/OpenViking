@@ -42,7 +42,7 @@ OpenViking 可以作为编程 Agent、Agent 框架和聊天客户端的统一上
 | **QwenPaw** | [QwenPaw](qwenpaw.md) | 长期记忆后端插件，支持自动召回、`memory_search` 工具和两种提交策略 |
 | **pi** | [pi](pi.md) | 原生扩展，支持 `/viking`、可选压缩接管与密钥封存 |
 | **LangChain / LangGraph** | [LangChain / LangGraph](langchain-langgraph.md) | `langchain-openviking` 检索器、工具、Store、中间件与会话记录器 |
-| **VikingBot** | [VikingBot](vikingbot.md) | OpenViking 内置 Agent，提供 `openviking_rule_search` 等工具 |
+| **VikingBot** | [VikingBot](../superagent/vikingbot.md) | OpenViking 内置 Agent，提供 `openviking_rule_search` 等工具 |
 | **AstrBot / Open WebUI 等** | [社区插件](community-plugins.md) | 社区维护的集成和独立工具服务示例 |
 
 ### 零插件与辅助工具
@@ -82,4 +82,14 @@ irm https://openviking.ai/install.ps1 | iex
 
 卸载用同一个安装器，加上 `--uninstall` 即可（`curl -fsSL https://openviking.ai/install | bash -s -- --uninstall`）：它会预先勾选已安装 OpenViking 的 Agent，列出将移除的内容，确认后执行。各 Agent 页面给出了无需交互的卸载命令。
 
-Windows（Beta）上直接使用系统自带的 PowerShell 即可运行，无需 WSL 或 Git for Windows；缺少 Node.js 22+ 时会主动提示安装。如果希望通过桌面界面统一管理工作台、多个编程 Agent 与实时召回轨迹，请查看 [OpenViking Desktop](openviking-desktop.md)。
+Windows（Beta）上直接使用系统自带的 PowerShell 即可运行，无需 WSL 或 Git for Windows。如果希望通过桌面界面统一管理工作台、多个编程 Agent 与实时召回轨迹，请查看 [OpenViking Desktop](openviking-desktop.md)。
+
+### 缺少依赖时 {#missing-dependencies}
+
+安装器需要 Node.js 18+（Windows 上为 22+）。缺少或版本过低时，安装器会列出将要执行的安装命令，确认后再执行。加上 `--with-dependencies` 则不询问，直接安装；使用 `--yes` 或没有终端时，只有加上这个选项才会安装依赖。
+
+| 平台 | 依赖的安装方式 |
+|---|---|
+| macOS | 使用 Homebrew；没有 Homebrew 时安装 Node.js 官方安装包，需要输入管理员密码（没有终端时由系统对话框询问） |
+| Linux | 使用系统包管理器（`apt-get`、`dnf`、`pacman` 或 `apk`）安装 Node.js 和 `unzip`；没有终端时需要 root 或免密 `sudo` |
+| Windows | 为当前用户安装 Node.js LTS，不需要管理员权限 |

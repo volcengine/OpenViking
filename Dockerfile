@@ -105,7 +105,7 @@ RUN --mount=type=cache,target=/root/.cache/uv,id=uv-${TARGETPLATFORM} \
             exit 2 \
             ;; \
     esac; \
-    uv sync --locked --no-editable --reinstall-package openviking --extra bot --extra gemini --extra opengauss --extra expiry --extra mysql --extra reporting
+    uv sync --locked --no-editable --reinstall-package openviking --extra bot --extra gemini --extra opengauss --extra pgvector --extra expiry --extra mysql --extra reporting
 
 # Preload every tree-sitter grammar at build time. The build network can reach
 # GitHub, while production usually cannot, so the populated cache is copied into
@@ -166,6 +166,8 @@ RUN /app/.venv/bin/python -I -c "import inspect, typing; from importlib.metadata
 RUN /app/.venv/bin/python -I -c "from importlib.util import find_spec; from pathlib import Path; spec = find_spec('openviking.web_studio'); locations = list(spec.submodule_search_locations or ()) if spec else []; root = Path('/app/.venv').resolve(); p = (Path(locations[0]).resolve() / 'dist/index.html').resolve() if len(locations) == 1 else None; valid = p is not None and p.is_file() and p.is_relative_to(root); raise SystemExit(0 if valid else f'missing or misplaced Studio bundle: spec_found={spec is not None}, locations={locations!r}, resource={p}')"
 # Redis and the gateway Lua scripts must survive wheel packaging.
 RUN /app/.venv/bin/python -I -c "import redis; from importlib.resources import files; assert any(p.name.endswith('.lua') for p in files('openviking_gateway').joinpath('lua').iterdir()), 'gateway Lua scripts missing from installed package'"
+# Verify the pgvector backend drivers are importable in the runtime image.
+RUN /app/.venv/bin/python -I -c "import psycopg, psycopg_pool"
 COPY deploy/docker/openviking-entrypoint.sh /usr/local/bin/openviking-entrypoint
 COPY deploy/docker/pending_health_server.py /usr/local/bin/openviking-pending-health
 RUN mkdir -p /app/.openviking \

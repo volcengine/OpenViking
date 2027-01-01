@@ -106,6 +106,10 @@ class ChatProtocol(ToolProtocol):
         # Whether the first completion arrived, and how many a nonstreaming response held.
         self.chosen, self.choices = False, 1
 
+    @property
+    def stop_reason(self):
+        return self.finish
+
     def encode(self, value):
         return super().encode(value) if value is None else sse(value)
 

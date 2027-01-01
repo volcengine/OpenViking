@@ -509,7 +509,7 @@ async def test_batch_snapshots_tagged_files_once(service, monkeypatch):
     )
     commit.assert_awaited_once()
     assert commit.await_args.kwargs["paths"] == sorted(operation["uri"] for operation in ops)
-    assert commit.await_args.kwargs["lease_ref"] is not None
+    assert "lease_ref" not in commit.await_args.kwargs
 
 
 @pytest.mark.asyncio
@@ -520,7 +520,7 @@ async def test_deferred_writes_commit_snapshots_and_complete_tasks_without_queue
     uri = f"{root}/page.md"
     vfs = _VFS(root)
 
-    async def snapshot(*, paths, lease_ref, **kwargs):
+    async def snapshot(*, paths, **kwargs):
         assert vfs._async_agfs.held
         assert all(vfs.files[path] == "draft" for path in paths)
         return {"commit_oid": "a" * 40}
@@ -539,9 +539,7 @@ async def test_deferred_writes_commit_snapshots_and_complete_tasks_without_queue
 
     assert "task_id" not in result
     assert result["semantic_status"] == result["vector_status"] == "deferred"
-    vfs.commit.assert_awaited_once_with(
-        message="content write", paths=[uri], ctx=ctx, lease_ref={"lease_ref": "lock-1"}
-    )
+    vfs.commit.assert_awaited_once_with(message="content write", paths=[uri], ctx=ctx)
     assert not vfs._async_agfs.held
 
     vfs.commit.reset_mock()
@@ -557,9 +555,7 @@ async def test_deferred_writes_commit_snapshots_and_complete_tasks_without_queue
     assert "task_id" not in result
     assert result["updated"] == [uri]
     assert result["semantic_status"] == result["vector_status"] == "deferred"
-    vfs.commit.assert_awaited_once_with(
-        message="content batch write", paths=[uri], ctx=ctx, lease_ref={"lease_ref": "lock-1"}
-    )
+    vfs.commit.assert_awaited_once_with(message="content batch write", paths=[uri], ctx=ctx)
     _coordinator_queue_for_unit_tests.content_write.enqueue.assert_not_awaited()
     _coordinator_queue_for_unit_tests.semantic.enqueue.assert_not_awaited()
     assert not vfs._async_agfs.held

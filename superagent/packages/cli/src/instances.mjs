@@ -47,11 +47,11 @@ export function imList(connectors, mailboxes = 0) {
   return list(imNames(connectors, mailboxes));
 }
 
-// An instance as people see it: the bot's name, then the id commands take.
-// Half-width brackets around the id (always ASCII): full-width ones leave a
-// gap inside them in a terminal.
+// An instance as people see it: the bot's name, then the id commands take when
+// that is another word. Half-width brackets around the id (always ASCII):
+// full-width ones leave a gap inside them in a terminal.
 export function instanceName({ displayName, id }) {
-  return `${displayName} (${id})`;
+  return displayName.toLowerCase() === id ? displayName : `${displayName} (${id})`;
 }
 
 // The loaded manifest, or null while OpenViking SuperAgent has no instance yet.
@@ -86,13 +86,13 @@ export async function chooseInstance({ deployment, requested, prompter, question
   if (!deployment) throw new Error(t('还没有任何实例：先运行 ovsa setup', 'No instance yet: run ovsa setup first'));
   const { agents } = deployment;
   if (requested) {
-    const agent = agents.find((candidate) => candidate.id === requested);
+    const agent = agents.find((candidate) => candidate.id === requested.toLowerCase());
     if (!agent) throw new Error(t(`没有叫 ${requested} 的实例。现有实例：`, `No instance named ${requested}. The instances are:`) + `\n${describeInstances(deployment)}`);
     return agent;
   }
   if (agents.length === 1) return agents[0];
   if (!prompter?.tty) throw new Error(t('有多个实例，请在命令后面写上实例名：', 'There are several instances; name one after the command:') + `\n${describeInstances(deployment)}`);
   return prompter.select(question, agents.map((agent) => ({
-    label: t(`${agent.displayName}（${agent.id}）`, `${agent.displayName} (${agent.id})`), hint: imList(agent.connectors, agent.emailAccounts?.length), value: agent,
+    label: instanceName(agent), hint: imList(agent.connectors, agent.emailAccounts?.length), value: agent,
   })), { initial: Math.max(0, agents.findIndex((agent) => agent.id === deployment.defaultInstance)) });
 }

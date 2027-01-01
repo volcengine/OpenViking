@@ -88,7 +88,7 @@ ov glob "**/*.md" -u viking://resources/docs \
   -f uri,size,mtime,tags
 ```
 
-- 默认返回匹配 URI 字符串列表；传入 `--tags`、`include_tags` 或 `-f/--fields`（支持 `name,uri,path,type,size,mode,mtime,locked,id,tags`）后返回包含所请求字段的条目对象数组。
+- 默认返回匹配 URI 字符串列表；传入 `--tags` 或 `-f/--fields` / `extra_fields`（支持 `name,uri,path,type,size,mode,mtime,locked,id,tags,metadata`）后返回包含所请求字段的条目对象数组。
 
 ## 相关文档
 

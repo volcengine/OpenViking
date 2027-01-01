@@ -51,6 +51,7 @@ description: OpenViking 服务端、网关、SDK 与 Agent 插件的安全升级
 
 | 变更项 | 影响与必做操作 |
 | --- | --- |
+| **Compile 定时调度时区** | 每日、每周计划从北京时间（UTC+8）改为使用 UTC，按小时间隔执行的计划不受影响。服务端会自动换算升级前已开启的计划，保持实际触发时间不变。升级前已暂停的计划无法自动识别原时区。重新开启时，请将原计划换算为 UTC 并显式提交 `update_schedule`。每周计划换算后若跨天，还需调整 `weekday`。原样回传旧计划会使实际执行时间推迟 8 小时。 |
 | **火山引擎 KMS `key_file`** | `encryption.volcengine_kms.key_file` 现对服务端和网关均生效；配置了自定义路径时，升级前需将原有 `~/.openviking/openviking-volcengine-root-key.enc` 移至该路径，否则拒绝启动。 |
 | **Watch API 语义** | 带 `watch_interval > 0` 重新导入不再更新或恢复已有 Watch（冲突返回 `409`）；请改用 `PATCH /api/v1/watches/{task_id}` 或先删后建，Connector 共享目标统一按 `task_id` 管理。 |
 | **OpenViking 上下文 API（原名 OpenViking 网关）** | 地址前缀改为 `/context`；`/gateway` 将在不久后删除，请将客户端改用 `/context`。按路径分流的反代须转发 `/context`，上传和下载链接已改用该前缀。密钥、命令与配置名不变。 |

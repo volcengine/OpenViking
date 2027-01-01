@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import { registerApp } from '@larksuiteoapi/node-sdk';
+import { MEETING_EVENT_TYPES } from '../../daemon/src/meeting/events.mjs';
 
 // Get a Feishu/Lark bot app by QR scan, then read back what it has. The scan
 // goes through the official SDK's registerApp (the device flow of the app
@@ -15,14 +16,17 @@ import { registerApp } from '@larksuiteoapi/node-sdk';
 // drops unknown scope names silently, so the caller compares the granted
 // scopes with the request.
 
-// Messages to the bot, their recalls and reactions, and comments on documents
-// that mention it or answer it (drive.notice.comment_add_v1).
+// Messages to the bot, their recalls and reactions, comments on documents that
+// mention it or answer it (drive.notice.comment_add_v1), and the meetings it is
+// invited to. These are the events the daemon listens for on the long
+// connection: one the app does not have never arrives.
 export const EVENTS = Object.freeze([
   'im.message.receive_v1', 'im.message.recalled_v1', 'im.message.reaction.created_v1', 'im.message.reaction.deleted_v1',
-  'drive.notice.comment_add_v1',
+  'drive.notice.comment_add_v1', ...MEETING_EVENT_TYPES,
 ]);
 export const MESSAGE_EVENT = 'im.message.receive_v1';
 export const COMMENT_EVENT = 'drive.notice.comment_add_v1';
+export const MEETING_EVENTS = MEETING_EVENT_TYPES;
 export const CALLBACKS = Object.freeze(['card.action.trigger']);
 
 export class LarkRegistrationError extends Error {
@@ -58,6 +62,9 @@ const POLICY_REFUSED = 21001;
 export function openApiBase(brand) {
   return brand === 'lark' ? 'https://open.larksuite.com' : 'https://open.feishu.cn';
 }
+
+// Where whoever manages an app adds and takes off its permissions.
+export const permissionsUrl = ({ appId, brand }) => `${openApiBase(brand)}/app/${appId}/auth`;
 
 // scopes: { tenant: [...], user: [...] }. onQRCode({ url, expiresIn }) shows
 // the code; onStatus gets polling / slow_down / domain_switched. `appId` is
@@ -179,20 +186,49 @@ export function missingScopes(scopes, granted) {
   };
 }
 
+// Scopes Feishu/Lark is known not to offer: its console takes them for unknown
+// or disabled, whatever the app. They are asked for all the same, should that
+// change, but nobody is told they are missing.
+const NOT_OFFERED = Object.freeze(['docs:secure_label:write_only', 'mail:user_mailbox.mail_contact:write', 'mail:user_mailbox:readonly']);
+
 // What the app lacks of the request: scopes per token type, the events
 // (null when the online version could not be read) and the card callback,
 // which counts only on the long connection.
 export function missingConfig(scopes, inspected) {
   const { type, items } = inspected.callbacks;
+  const { tenant, user } = missingScopes(scopes, inspected.granted);
+  const offered = (scope) => !NOT_OFFERED.includes(scope);
   return {
-    scopes: missingScopes(scopes, inspected.granted),
+    scopes: { tenant: tenant.filter(offered), user: user.filter(offered) },
     events: inspected.events ? EVENTS.filter((event) => !inspected.events.includes(event)) : null,
     callbacks: CALLBACKS.filter((callback) => type !== 'websocket' || !items.includes(callback)),
   };
 }
 
+// What the bot is of no use without, by what goes: each by any one of its
+// scopes. Everything else only takes the feature it is for.
+const CORE_SCOPES = Object.freeze({
+  direct: ['im:message.p2p_msg:readonly', 'im:message.p2p_msg'],
+  send: ['im:message:send_as_bot', 'im:message', 'im:message:send'],
+  group: ['im:message.group_at_msg:readonly', 'im:message.group_at_msg', 'im:message.group_at_msg.include_bot:readonly', 'im:message.group_msg'],
+});
+
+// Which of these the app lacks; `receive` is the message event, without which
+// neither `direct` nor `group` arrives.
+export function missingCore({ granted, events }) {
+  const has = (scopes) => granted.some(({ scope, tokenTypes }) => scopes.includes(scope) && tokenTypes.includes('tenant'));
+  const receives = !events || events.includes(MESSAGE_EVENT);
+  return [...(receives ? [] : ['receive']),
+    ...Object.keys(CORE_SCOPES).filter((kind) => (receives || kind === 'send') && !has(CORE_SCOPES[kind]))];
+}
+
 export function lacksAny(missing) {
   return missing.scopes.tenant.length + missing.scopes.user.length + (missing.events?.length ?? 0) + missing.callbacks.length > 0;
+}
+
+// Whether the bot gets no messages until an administrator approves its version.
+export function awaitsApproval(inspected, missing) {
+  return !inspected.online || (inspected.pendingReview && Boolean(missing.events?.includes(MESSAGE_EVENT)));
 }
 
 // The user scopes to ask the owner for: those the app has, when it has any.

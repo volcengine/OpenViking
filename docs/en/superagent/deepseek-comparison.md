@@ -2,7 +2,7 @@
 description: Overview of OpenViking SuperAgent's architecture, three-layer state split, and side-by-side tradeoffs against the DeepSeek Super-agent prototype.
 ---
 
-# Comparison with DeepSeek Super-agent Prototype
+# Comparison with DeepSeek
 
 OpenViking SuperAgent (`ovsa`) uses the same **Router / Worker** event-driven split as [`deepseek-ai/dsh-superagent-prototype`](https://github.com/deepseek-ai/dsh-superagent-prototype), adapted for multi-channel team chats, local multi-runtime execution, and long-term OpenViking memory.
 

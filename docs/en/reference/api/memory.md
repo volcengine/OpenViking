@@ -2,7 +2,7 @@
 description: HTTP API reference for long-term memory storage, extraction diff schema, rules entry points, and Agent Evolution endpoints.
 ---
 
-# Memory & Agent Evolution API
+# Memory & Evolution API
 
 Long-term memories are produced by [session commits](sessions.md), stored under canonical URI `viking://user/{user_id}/memories/` (URI-based APIs also accept the `viking://~/memories/` home alias; peer-enabled categories also store under `viking://user/{user_id}/peers/{peer_id}/memories/`), and read, edited, deleted, or searched via the [Content](content.md), [Filesystem](filesystem.md), and [Retrieval](retrieval.md) APIs.
 

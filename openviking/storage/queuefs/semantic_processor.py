@@ -1157,10 +1157,23 @@ class SemanticProcessor(DequeueHandlerBase):
             return {"name": file_name, "summary": summary}
 
         config = get_openviking_config()
+        max_chars = config.semantic.max_file_content_chars
+        # 仅完整小文件走标题快路径；超限回退，不能截断后再判空。
+        if file_name.lower().endswith((".md", ".markdown", ".mdown", ".mkd")) and len(
+            content
+        ) <= min(max_chars, 4096):
+            source = content.removeprefix("\ufeff")
+            # 用完整原文识别标题，保留缩进以排除代码块。
+            if re.fullmatch(r"#{1,6}[ \t][^\r\n]*|[^\r\n]+\r?\n {0,3}(?:=+|-+)", source.strip()):
+                from markdown_it import MarkdownIt
+
+                tokens = MarkdownIt("commonmark").disable("inline").parse(source)
+                if len(tokens) == 3 and tokens[0].type == "heading_open" and tokens[1].content:
+                    return result(tokens[1].content)
+
         live_context = self._parse_live_context_metadata(content)
 
         # Limit content length
-        max_chars = config.semantic.max_file_content_chars
         if len(content) > max_chars:
             content = content[:max_chars] + "\n...(truncated)"
 
@@ -1510,6 +1523,8 @@ class SemanticProcessor(DequeueHandlerBase):
         include_overview: bool = True,
         telemetry_id: str | None = None,
         md5s: Optional[Dict[int, str]] = None,
+        source: Optional[Dict[str, Any]] = None,
+        record_actor: bool = True,
     ) -> set[int]:
         """Create directory Context and enqueue to EmbeddingQueue."""
 
@@ -1543,6 +1558,8 @@ class SemanticProcessor(DequeueHandlerBase):
             include_overview=include_overview,
             telemetry_id=telemetry_id,
             md5s=md5s,
+            source=source,
+            record_actor=record_actor,
         )
 
     async def _load_indexed_file_summaries(
@@ -1613,6 +1630,8 @@ class SemanticProcessor(DequeueHandlerBase):
         action: str = "merge",
         telemetry_id: str | None = None,
         use_content: bool = False,
+        source: Optional[Dict[str, Any]] = None,
+        record_actor: bool = True,
     ) -> bool:
         """Vectorize a single file using its content or summary."""
         from openviking.utils.embedding_utils import vectorize_file
@@ -1635,4 +1654,6 @@ class SemanticProcessor(DequeueHandlerBase):
             action=action,
             telemetry_id=telemetry_id,
             use_content=use_content,
+            source=source,
+            record_actor=record_actor,
         )

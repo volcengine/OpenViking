@@ -2,7 +2,7 @@
 description: 部署 OpenViking 上下文 API（嵌入 Server、Docker Compose、Helm 或独立部署），配置 Redis 多副本、观测日志与排障速查。
 ---
 
-# OpenViking 上下文 API 运维与排障
+# 上下文 API 运维与排障
 
 面向运维人员，覆盖部署、反代、管理密钥与加密、Redis 多副本、观测与排障。完整字段见[网关配置参考](../../reference/config/gateway.md)，接口见[网关管理 API](../../reference/api/gateway.md)。
 
@@ -194,7 +194,7 @@ X-OpenViking-Profile: {"max_tokens":3000,"client_overrides":false}
 
 ## 排障速查 {#troubleshooting}
 
-优先看三处：Studio **概览 → OpenViking** 卡片、筛选**异常**的**请求日志**、Server/网关日志。
+优先看三处：Studio **概览 → OpenViking** 卡片、筛选**异常**的**请求日志**、Server/网关日志。调用方也可[在回复中取得诊断信息](connect-clients.md#response-diagnostics)。
 
 ### 启动失败与 Studio 设置卡片 {#startup-and-studio}
 

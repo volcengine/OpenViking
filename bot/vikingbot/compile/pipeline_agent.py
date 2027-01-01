@@ -25,6 +25,7 @@ from vikingbot.compile.renderer import (
     validate_resource_markdown,
 )
 from vikingbot.compile.skill_resources import EvidenceReader
+from vikingbot.compile.sources import IMAGE_ABSTRACT_REPRESENTATION
 
 LONG_WRITE_GUIDANCE = (
     "Write only the next one or two Markdown sections per tool call. For a new long page, "
@@ -314,7 +315,9 @@ def assigned_sources(runtime, inputs, drafts) -> dict[str, citations.Source]:
         if "id" in item and item["payload"].get("change_type") != "deleted"
     ]
     if not uris:
-        uris = [uri for draft in drafts for uri in _SOURCE_LINK.findall(draft)]
+        uris = [
+            citations._canonical_uri(uri) for draft in drafts for uri in _SOURCE_LINK.findall(draft)
+        ]
     uris = list(dict.fromkeys(uris))
     groups: dict[str, list[str]] = {}
     for uri in uris:
@@ -328,10 +331,7 @@ def assigned_sources(runtime, inputs, drafts) -> dict[str, citations.Source]:
 
 
 async def _write_bundle(runtime, root, inputs, sources) -> str | None:
-    """Write a shard's text sources into one line-numbered file, so a worker reads its shard once.
-
-    Image sources cannot be bundled; the file names the read_evidence ID that shows each one.
-    """
+    """Write a shard's text sources into one line-numbered file, so a worker reads its shard once."""
     if not inputs or not all("id" in item for item in inputs):
         return None
     sections = []
@@ -349,12 +349,9 @@ async def _write_bundle(runtime, root, inputs, sources) -> str | None:
             continue
         if sources and uri in sources:
             header += f"\nCite it as {citations.marker(sources[uri].number)}."
-        if source.get("image"):
-            sections.append(
-                f'{header}\nImage source: view it with read_evidence(source_range="{item["id"]}").'
-            )
-            continue
-        position = f"Lines {source['start_line']}-{source['end_line']} of the original file."
+        image_abstract = source.get("representation") == IMAGE_ABSTRACT_REPRESENTATION
+        source_kind = "image abstract" if image_abstract else "original file"
+        position = f"Lines {source['start_line']}-{source['end_line']} of the {source_kind}."
         if source.get("continues_before"):
             position = "This source continues an earlier one. " + position
         if source.get("continues_after"):
@@ -363,6 +360,12 @@ async def _write_bundle(runtime, root, inputs, sources) -> str | None:
             f"L{source['start_line'] + index}: {line}"
             for index, line in enumerate(source["text"].splitlines())
         )
+        if image_abstract:
+            header += (
+                "\nSource type: VLM image abstract"
+                f"\nParent document: {document_id(uri, runtime.request.from_)}"
+                f"\nImage URI: {uri}"
+            )
         sections.append(
             "\n".join(part for part in (header, position, source.get("context"), body) if part)
         )
@@ -467,13 +470,7 @@ async def write_drafts(runtime, system, data, *, stage, worker, attempt_id):
         assignment["bundle"] = bundle
         readonly_paths[bundle] = f"{root}/{bundle}"
     bundle_refs = (
-        [
-            item["id"]
-            for item in inputs
-            if isinstance(item, dict)
-            and "id" in item
-            and (item.get("payload") or {}).get("media_kind") != "image"
-        ]
+        [item["id"] for item in inputs if isinstance(item, dict) and "id" in item]
         if bundle
         else ()
     )
@@ -494,7 +491,7 @@ async def write_drafts(runtime, system, data, *, stage, worker, attempt_id):
     )
     reading = (
         "Read assignment.json with read_file, then read the whole shard bundle it names with "
-        "one read_file call. View image sources with read_evidence. "
+        "one read_file call. "
         if bundle
         else "Read assignment.json and its draft_bundle once with read_file. "
         "The bundle contains all assigned Markdown drafts. "

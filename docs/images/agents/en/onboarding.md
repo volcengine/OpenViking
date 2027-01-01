@@ -84,7 +84,7 @@ Take these when you explain the value, and put them in terms of the user's own w
 - **There is no connection yet and the user gave no install command**: confirm which service they want to connect to; for BytePlus, follow the step above. For other services, ask for the server URL and their own API key (Volcengine: OpenViking console, User Management → API Key), then run the command below with `<value>` from the `--harness` column of [Appendix A](#appendix-a-hosts), and start at Step 1. Keep `cli` in the list.
 
   ```bash
-  curl -fsSL https://openviking.ai/install | bash -s -- --yes --lang en --harness <value>,cli --url <server URL> --api-key <the user's key>
+  curl -fsSL https://openviking.ai/install | bash -s -- --yes --with-dependencies --lang en --harness <value>,cli --url <server URL> --api-key <the user's key>
   ```
 
 - **The user only wants to import more history or save material**: do Step 3 only.

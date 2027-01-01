@@ -5,7 +5,7 @@
 # What it downloads and changes:
 #   - Node.js, only when no node.exe 22 or newer is on PATH or in
 #     %LOCALAPPDATA%\OpenViking\node and you agree (with --yes or without a
-#     terminal: only with --install-node). The newest LTS zip from nodejs.org
+#     terminal: only with --with-dependencies). The newest LTS zip from nodejs.org
 #     (OPENVIKING_NODE_DIST names another site), checked against the release's
 #     SHASUMS256.txt, goes to %LOCALAPPDATA%\OpenViking\node, which is put
 #     first on the user PATH.
@@ -28,7 +28,7 @@
 # From PowerShell, a CI step or bash, in single quotes (in double quotes that shell expands $LASTEXITCODE first):
 #   powershell -NoProfile -Command 'irm https://openviking.ai/install.ps1 | iex; exit $LASTEXITCODE'
 # --help lists every option; a plain `irm | iex` run reads OPENVIKING_YES=1, OPENVIKING_HARNESS,
-# OPENVIKING_URL, OPENVIKING_API_KEY, OPENVIKING_LANG and OPENVIKING_INSTALL_NODE=1 from the environment.
+# OPENVIKING_URL, OPENVIKING_API_KEY, OPENVIKING_LANG and OPENVIKING_WITH_DEPENDENCIES=1 from the environment.
 #
 # Kept to ASCII and Windows PowerShell 5.1 syntax: the download hosts serve .ps1 without a charset, so 5.1
 # misreads UTF-8 (Chinese text is written as \u escapes), and 5.1 has no &&, ||, ?: or ??.
@@ -88,8 +88,8 @@ $OpenVikingInstallResult = @(& {
 
   # Walks the arguments the way the engine does, so `--api-key -y` passes "-y" as the key, not --yes.
   function Get-LauncherOptions {
-    param([string[]]$ArgList, [string]$EnvYes, [string]$EnvInstallNode)
-    $options = @{ Lang = ''; Yes = (Test-EnvSwitch $EnvYes); InstallNode = (Test-EnvSwitch $EnvInstallNode); Help = $false }
+    param([string[]]$ArgList, [string]$EnvYes, [string]$EnvWithDependencies)
+    $options = @{ Lang = ''; Yes = (Test-EnvSwitch $EnvYes); WithDependencies = (Test-EnvSwitch $EnvWithDependencies); Help = $false }
     $list = @($ArgList)
     for ($i = 0; $i -lt $list.Count; $i++) {
       $token = $list[$i]
@@ -100,8 +100,9 @@ $OpenVikingInstallResult = @(& {
         if ($token -ceq '--lang') { $options.Lang = $value }
         continue
       }
+      # --install-node is the earlier name of --with-dependencies, still in published commands.
       if (($token -ceq '--yes') -or ($token -ceq '-y')) { $options.Yes = $true }
-      elseif ($token -ceq '--install-node') { $options.InstallNode = $true }
+      elseif (($token -ceq '--with-dependencies') -or ($token -ceq '--install-node')) { $options.WithDependencies = $true }
       elseif (($token -ceq '--help') -or ($token -ceq '-h')) { $options.Help = $true }
     }
     return $options
@@ -344,10 +345,24 @@ $OpenVikingInstallResult = @(& {
     return [IO.Path]::Combine($destination, 'node.exe')
   }
 
+  # What installing Node.js does; printed before it is done or offered.
+  function Write-NodePlan {
+    param([string]$DistBase, [string]$Indent = '')
+    Write-Host ($Indent + ((T 'This installs the official Node.js LTS zip from {0} for your user in {1} and adds it to your user PATH; no administrator rights are needed.' '\u5c06\u4ece {0} \u4e0b\u8f7d\u5b98\u65b9 Node.js LTS zip\uff0c\u4e3a\u5f53\u524d\u7528\u6237\u5b89\u88c5\u5230 {1} \u5e76\u52a0\u5165\u7528\u6237 PATH\uff0c\u4e0d\u9700\u8981\u7ba1\u7406\u5458\u6743\u9650\u3002') -f $DistBase, (Get-PrivateNodeDir)))
+  }
+
+  # Also printed after a failed install, so it does not name --with-dependencies: an agent would retry forever.
+  function Write-NodeManual {
+    param([string]$Indent = '')
+    Write-Host ($Indent + (T 'To install Node.js yourself, run: winget install OpenJS.NodeJS.LTS (or get it from https://nodejs.org/en/download), then open a new PowerShell window and run this command again.' '\u81ea\u884c\u5b89\u88c5 Node.js\uff1a\u8fd0\u884c winget install OpenJS.NodeJS.LTS\uff08\u6216\u4ece https://nodejs.org/en/download \u4e0b\u8f7d\uff09\uff0c\u7136\u540e\u6253\u5f00\u65b0\u7684 PowerShell \u7a97\u53e3\u91cd\u65b0\u8fd0\u884c\u672c\u547d\u4ee4\u3002'))
+  }
+
   function Write-NodeHelp {
+    param([string]$DistBase)
     Write-Host (T 'Two ways to get Node.js:' '\u83b7\u53d6 Node.js \u6709\u4e24\u79cd\u65b9\u5f0f\uff1a')
-    Write-Host (T '  1. Run: winget install OpenJS.NodeJS.LTS, then open a new PowerShell window and run this command again.' '  1. \u8fd0\u884c winget install OpenJS.NodeJS.LTS\uff0c\u7136\u540e\u6253\u5f00\u65b0\u7684 PowerShell \u7a97\u53e3\u91cd\u65b0\u8fd0\u884c\u672c\u547d\u4ee4\u3002')
-    Write-Host ((T '  2. To install Node.js for your user in {0}, run  $env:OPENVIKING_INSTALL_NODE = ''1''  and then this command again (when you pass options, add --install-node instead).' '  2. \u5982\u9700\u4e3a\u5f53\u524d\u7528\u6237\u628a Node.js \u5b89\u88c5\u5230 {0}\uff0c\u5148\u8fd0\u884c  $env:OPENVIKING_INSTALL_NODE = ''1''  \u518d\u91cd\u65b0\u8fd0\u884c\u672c\u547d\u4ee4\uff08\u5e26\u9009\u9879\u8fd0\u884c\u65f6\uff0c\u6539\u4e3a\u52a0\u4e0a --install-node\uff09\u3002') -f (Get-PrivateNodeDir))
+    Write-Host (T '  1. Run the same command again with --with-dependencies added (for a plain irm | iex, first set $env:OPENVIKING_WITH_DEPENDENCIES = ''1'').' '  1. \u5728\u540c\u4e00\u6761\u547d\u4ee4\u540e\u52a0\u4e0a --with-dependencies \u91cd\u65b0\u8fd0\u884c\uff08\u76f4\u63a5\u7528 irm | iex \u65f6\uff0c\u5148\u8bbe\u7f6e $env:OPENVIKING_WITH_DEPENDENCIES = ''1''\uff09\u3002')
+    Write-NodePlan $DistBase '     '
+    Write-NodeManual '  2. '
   }
 
   # A prompt needs a console on stdin, and Read-Host fails under -NonInteractive.
@@ -369,24 +384,28 @@ $OpenVikingInstallResult = @(& {
     } else {
       Write-Err (T 'OpenViking needs Node.js 22 or newer.' 'OpenViking \u9700\u8981 Node.js 22 \u6216\u66f4\u9ad8\u7248\u672c\u3002')
     }
-    # The usage comes from the core, so --help without Node.js says where it
-    # is and offers no install unless --install-node asks for one.
-    if ($Options.Help -and -not $Options.InstallNode) {
-      Write-Host (T 'The full option list comes from the installer, which runs on Node.js 22 or newer. Settings also read from the environment: OPENVIKING_YES, OPENVIKING_HARNESS, OPENVIKING_URL, OPENVIKING_API_KEY, OPENVIKING_LANG, OPENVIKING_INSTALL_NODE.' '\u5b8c\u6574\u7684\u9009\u9879\u5217\u8868\u7531\u5b89\u88c5\u811a\u672c\u7ed9\u51fa\uff0c\u5b83\u5728 Node.js 22 \u6216\u66f4\u9ad8\u7248\u672c\u4e0a\u8fd0\u884c\u3002\u4ee5\u4e0b\u8bbe\u7f6e\u4e5f\u53ef\u4ee5\u4ece\u73af\u5883\u53d8\u91cf\u8bfb\u53d6\uff1aOPENVIKING_YES\u3001OPENVIKING_HARNESS\u3001OPENVIKING_URL\u3001OPENVIKING_API_KEY\u3001OPENVIKING_LANG\u3001OPENVIKING_INSTALL_NODE\u3002')
-      Write-NodeHelp
-      return @{ Help = $true }
-    }
-    $install = $Options.InstallNode
-    if ((-not $install) -and (-not $Options.Yes) -and (Test-InteractiveConsole)) {
-      $answer = Read-Host (T 'Install Node.js LTS now? [Y/n]' '\u73b0\u5728\u5b89\u88c5 Node.js LTS \u5417\uff1f[Y/n]')
-      $install = -not ($answer -match '^\s*(n|no)\s*$')
-    }
-    if (-not $install) {
-      Write-NodeHelp
-      return $null
-    }
     $dist = $env:OPENVIKING_NODE_DIST
     if ([string]::IsNullOrEmpty($dist)) { $dist = $DefaultNodeDist }
+    # The usage comes from the core, so --help without Node.js says where it
+    # is and offers no install unless --with-dependencies asks for one.
+    if ($Options.Help -and -not $Options.WithDependencies) {
+      Write-Host (T 'The full option list comes from the installer, which runs on Node.js 22 or newer. Settings also read from the environment: OPENVIKING_YES, OPENVIKING_HARNESS, OPENVIKING_URL, OPENVIKING_API_KEY, OPENVIKING_LANG, OPENVIKING_WITH_DEPENDENCIES.' '\u5b8c\u6574\u7684\u9009\u9879\u5217\u8868\u7531\u5b89\u88c5\u811a\u672c\u7ed9\u51fa\uff0c\u5b83\u5728 Node.js 22 \u6216\u66f4\u9ad8\u7248\u672c\u4e0a\u8fd0\u884c\u3002\u4ee5\u4e0b\u8bbe\u7f6e\u4e5f\u53ef\u4ee5\u4ece\u73af\u5883\u53d8\u91cf\u8bfb\u53d6\uff1aOPENVIKING_YES\u3001OPENVIKING_HARNESS\u3001OPENVIKING_URL\u3001OPENVIKING_API_KEY\u3001OPENVIKING_LANG\u3001OPENVIKING_WITH_DEPENDENCIES\u3002')
+      Write-NodeHelp $dist
+      return @{ Help = $true }
+    }
+    $interactive = (-not $Options.Yes) -and (Test-InteractiveConsole)
+    if (-not $Options.WithDependencies -and -not $interactive) {
+      Write-NodeHelp $dist
+      return $null
+    }
+    Write-NodePlan $dist
+    if (-not $Options.WithDependencies) {
+      $answer = Read-Host (T 'Install Node.js LTS now? [Y/n]' '\u73b0\u5728\u5b89\u88c5 Node.js LTS \u5417\uff1f[Y/n]')
+      if ($answer -match '^\s*(n|no)\s*$') {
+        Write-NodeManual
+        return $null
+      }
+    }
     $path = Install-NodeZip $dist $WorkDir
     $version = Get-NodeVersion $path
     if (($null -eq $version) -or ($version -lt $NodeFloor)) {
@@ -572,7 +591,7 @@ $OpenVikingInstallResult = @(& {
         $node = Initialize-Node $Options $workDir
       } catch {
         Write-Err ((T 'Could not install Node.js: {0}' '\u65e0\u6cd5\u5b89\u88c5 Node.js\uff1a{0}') -f $_.Exception.Message)
-        Write-NodeHelp
+        Write-NodeManual
         return 1
       }
       if ($null -eq $node) { return 1 }
@@ -604,7 +623,10 @@ $OpenVikingInstallResult = @(& {
 
   try {
     $argList = ConvertTo-LauncherArgs $RawArgs
-    $options = Get-LauncherOptions $argList $env:OPENVIKING_YES $env:OPENVIKING_INSTALL_NODE
+    # OPENVIKING_INSTALL_NODE is the earlier name; first set wins, as in the core.
+    $withDependencies = $env:OPENVIKING_WITH_DEPENDENCIES
+    if ([string]::IsNullOrEmpty($withDependencies)) { $withDependencies = $env:OPENVIKING_INSTALL_NODE }
+    $options = Get-LauncherOptions $argList $env:OPENVIKING_YES $withDependencies
     $culture = ''
     try { $culture = [System.Globalization.CultureInfo]::CurrentUICulture.Name } catch { }
     # Read by T from this scope.

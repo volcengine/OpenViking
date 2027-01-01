@@ -2,7 +2,7 @@
 description: Deploy OpenViking Context API (embedded, Docker Compose, Helm, or standalone), scale with Redis, configure logging, and troubleshoot issues.
 ---
 
-# OpenViking Context API operations & troubleshooting
+# Context API operations
 
 Operations guide covering deployment, reverse proxies, management keys, encryption, Redis scaling, logging, and troubleshooting. See [Gateway configuration](../../reference/config/gateway.md) for all fields and [Gateway API](../../reference/api/gateway.md) for endpoints.
 
@@ -194,7 +194,7 @@ Enable `snapshot_interval_seconds: 60` for periodic status summaries. Alert on: 
 
 ## Troubleshooting {#troubleshooting}
 
-Check three places first: Studio **Overview → OpenViking** card, **Requests** filtered to **Issues**, and server/gateway logs.
+Check three places first: Studio **Overview → OpenViking** card, **Requests** filtered to **Issues**, and server/gateway logs. A caller can also get [diagnostics in the reply](connect-clients.md#response-diagnostics).
 
 ### Startup failures and Studio setup cards {#startup-and-studio}
 

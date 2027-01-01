@@ -9,7 +9,7 @@ OpenViking provides native OAuth 2.1 authorization built on `mcp.server.auth` wi
 ## Prerequisites and Production Setup
 
 1. Configure **API Key mode** and create a registered User or Admin key (see [Authentication and Tenants](authentication.md)). OAuth consent requires a per-user key; enabling OAuth does not create accounts or users.
-2. Set up **public HTTPS** (mandatory for non-localhost issuers under OAuth 2.1 and the MCP SDK; see [Encryption and Public Access](encryption-and-proxy.md)).
+2. Set up **public HTTPS** (mandatory for non-localhost issuers under OAuth 2.1 and the MCP SDK; see [Encryption & Public Access](encryption-and-proxy.md)).
 3. Enable OAuth in `~/.openviking/ov.conf`:
    ```json
    {
@@ -153,6 +153,6 @@ Security invariants:
 
 ## Related Documentation
 
-- [Encryption and Public Access](encryption-and-proxy.md) — HTTPS, Caddy, nginx, `OPENVIKING_PUBLIC_BASE_URL`
+- [Encryption & Public Access](encryption-and-proxy.md) — HTTPS, Caddy, nginx, `OPENVIKING_PUBLIC_BASE_URL`
 - [MCP Integration](../../agents/mcp.md)
 - [MCP Authorization Spec](https://modelcontextprotocol.io/specification/2025-03-26/basic/authorization) · [RFC 8414](https://datatracker.ietf.org/doc/html/rfc8414) · [RFC 9728](https://datatracker.ietf.org/doc/html/rfc9728) · [RFC 7591](https://datatracker.ietf.org/doc/html/rfc7591) · [RFC 7636](https://datatracker.ietf.org/doc/html/rfc7636)

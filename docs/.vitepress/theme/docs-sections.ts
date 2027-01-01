@@ -1,5 +1,6 @@
 // Physical directory layout matches site navigation 1:1.
 // This manifest owns grouping and display order; article labels come from Markdown H1.
+// Keep H1s short enough for one sidebar line: about 27 Latin or 14 Chinese characters.
 // Top navigation, sidebars, breadcrumbs, the homepage and llms.txt share this structure.
 export type Locale = 'en' | 'zh'
 export type DocPage = { path: string; reference?: boolean; en?: string; zh?: string }
@@ -81,7 +82,7 @@ export const sections: DocSection[] = [
         p('features/team-experiences'),
         p('features/memory-consolidation')
       ]),
-      g('Multimodal Content Understanding', '多模态内容理解', [
+      g('Multimodal Understanding', '多模态内容理解', [
         p('features/understanding-api')
       ]),
       g('Tenancy, access, and privacy', '多租户、权限与隐私', [
@@ -96,8 +97,8 @@ export const sections: DocSection[] = [
   },
   {
     id: 'agents', en: 'Agents', zh: 'Agent 生态',
-    enNote: 'Connect coding tools, agent frameworks, MCP clients, OpenViking Context API, and VikingBot.',
-    zhNote: '接入编程工具、Agent 框架、MCP 客户端、OpenViking 上下文 API 与 VikingBot。',
+    enNote: 'Connect coding tools, agent frameworks, MCP clients, and the OpenViking Context API.',
+    zhNote: '接入编程工具、Agent 框架、MCP 客户端与 OpenViking 上下文 API。',
     entry: 'agents/overview', aliases: ['agent-integrations', 'gateway'],
     groups: [
       g('Agent integrations', 'Agent 接入', [
@@ -137,22 +138,20 @@ export const sections: DocSection[] = [
         p('agents/gateway/studio-management'),
         p('agents/gateway/operations'),
         reference('reference/config/gateway', 'Gateway configuration', '网关配置参考')
-      ]),
-      g('VikingBot', 'VikingBot', [
-        p('agents/vikingbot')
       ])
     ]
   },
   {
     id: 'superagent', en: 'SuperAgent', zh: 'SuperAgent',
-    enNote: 'A team agent on your own machine that remembers what the team said and knows when to speak.',
-    zhNote: '跑在你自己机器上的团队 Agent：记得住团队的事，也懂得何时开口。',
+    enNote: 'A team agent on your own machine that remembers what the team said and knows when to speak, plus the built-in VikingBot.',
+    zhNote: '跑在你自己机器上的团队 Agent：记得住团队的事，也懂得何时开口。另含内置的 VikingBot。',
     entry: 'superagent/overview', aliases: [],
     groups: [
       g('SuperAgent', 'SuperAgent', [
         p('superagent/overview'),
         p('superagent/install'),
         p('superagent/channels'),
+        p('superagent/lark-permissions'),
         p('superagent/groups-and-boundaries'),
         p('superagent/memory'),
         p('superagent/timers-meetings-email'),
@@ -165,6 +164,9 @@ export const sections: DocSection[] = [
         p('superagent/router-and-workers'),
         p('superagent/message-gating'),
         p('superagent/prompts-and-cache')
+      ]),
+      g('VikingBot', 'VikingBot', [
+        p('superagent/vikingbot')
       ])
     ]
   },
@@ -185,7 +187,7 @@ export const sections: DocSection[] = [
         p('operate/security/oauth'),
         p('operate/security/encryption-and-proxy'),
         reference('features/tenancy-and-peers', 'Tenants, users, and peers', '租户、用户与 Peer 隔离'),
-        reference('features/access-control', 'Access control and sharing', '访问控制与知识共享')
+        reference('features/access-control', 'Access control', '访问控制与知识共享')
       ]),
       g('Storage and backup', '存储与备份', [
         p('operate/storage/vector-backends'),

@@ -1,3 +1,8 @@
+import {
+  isStep,
+  STEP_BYTES,
+} from '@openviking/agentic-ui/file-viewer/adapters/step/detect';
+import { isOvClientError } from '../../client/errors.js';
 import { OV_PATHS } from '../../client/paths.js';
 import type { OvClient, OvRequestOptions } from '../../client/types.js';
 import type { FilePreviewFileTab } from '../../components/file-preview/index.js';
@@ -52,6 +57,32 @@ export async function readFile(
 }> {
   const name = nameFromUri(uri);
   const icon = fileTypeIcon(name);
+
+  if (isStep(name)) {
+    const unsupported: FilePreviewFileTab = {
+      kind: 'file',
+      key: uri,
+      title: name,
+      icon,
+      operations: { openParent },
+      source: { fileName: name, path: uri },
+    };
+    try {
+      const file = await client.request<Blob>({
+        method: 'GET',
+        path: OV_PATHS.contentDownload,
+        query: { uri },
+        responseType: 'blob',
+        maxBlobBytes: STEP_BYTES,
+        options,
+      });
+      return { tab: toBinaryTab(uri, name, file, icon, openParent) };
+    } catch (error) {
+      if (isOvClientError(error) && error.code === 'BLOB_TOO_LARGE')
+        return { tab: unsupported };
+      throw error;
+    }
+  }
 
   if (isBinaryFile(name)) {
     const mimeType = mimeTypeOf(name);

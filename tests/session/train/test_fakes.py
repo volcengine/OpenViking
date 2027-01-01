@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import threading
 from types import SimpleNamespace
 from typing import Any
@@ -169,6 +170,65 @@ class InMemoryAGFS:
     ) -> list[dict[str, Any]]:
         del show_hidden, node_limit, level_limit, ctx
         return self.ls(path)
+
+    async def ls_async(
+        self, path: str = "/", ctx=None, *, offset=0, limit=None, sort_by=None, sort_order="asc"
+    ) -> list[dict[str, Any]]:
+        del offset, limit, sort_by, sort_order
+        return self.ls(path, ctx=ctx)
+
+    async def read_async(
+        self, path: str, offset: int = 0, size: int = -1, stream: bool = False, *, ctx=None
+    ):
+        return self.read(path, offset=offset, size=size, stream=stream, ctx=ctx)
+
+    async def cat_async(
+        self, path: str, offset: int = 0, size: int = -1, stream: bool = False, *, ctx=None
+    ):
+        return self.cat(path, offset=offset, size=size, stream=stream, ctx=ctx)
+
+    async def write_async(self, path: str, data, max_retries: int = 3, *, ctx=None) -> str:
+        return self.write(path, data, max_retries=max_retries, ctx=ctx)
+
+    async def mkdir_async(self, path: str, mode: str = "755", *, ctx=None) -> dict[str, Any]:
+        return self.mkdir(path, mode=mode, ctx=ctx)
+
+    async def ensure_parent_dirs_async(
+        self, path: str, mode: str = "755", *, ctx=None
+    ) -> dict[str, Any]:
+        return self.ensure_parent_dirs(path, mode=mode, ctx=ctx)
+
+    async def rm_async(
+        self, path: str, recursive: bool = False, force: bool = True, *, ctx=None
+    ) -> dict[str, Any]:
+        return self.rm(path, recursive=recursive, force=force, ctx=ctx)
+
+    async def stat_async(self, path: str, *, ctx=None) -> dict[str, Any]:
+        return self.stat(path, ctx=ctx)
+
+    async def mv_async(self, old_path: str, new_path: str, *, ctx=None) -> dict[str, Any]:
+        return self.mv(old_path, new_path, ctx=ctx)
+
+    async def grep_async(self, **kwargs: Any) -> dict[str, Any]:
+        return self.grep(**kwargs)
+
+    async def tree_directory_async(
+        self,
+        path: str,
+        show_hidden: bool = False,
+        node_limit: int | None = None,
+        level_limit: int | None = None,
+        ctx=None,
+        *,
+        offset: int = 0,
+        sort_by: str | None = None,
+        sort_order: str = "asc",
+        directories_only: bool = False,
+    ) -> list[dict[str, Any]]:
+        del offset, sort_by, sort_order, directories_only
+        return await asyncio.to_thread(
+            self.tree_directory, path, show_hidden, node_limit, level_limit, ctx
+        )
 
 
 class InMemoryVikingFS:

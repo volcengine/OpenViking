@@ -2,7 +2,7 @@
 description: "OpenViking SuperAgent's memory and continuity architecture: global Router session, 24k/48k rolling archive, per-sender hashed preferences, email/meeting ingestion, and disclosure boundaries."
 ---
 
-# Memory and Context Continuity
+# Memory Continuity
 
 SuperAgent splits working context from long-term memory: all channels share **one global Router session**, while **OpenViking** owns long-term storage and Core performs zero intermediate summarization.
 

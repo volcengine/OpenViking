@@ -62,7 +62,7 @@ The bundle also runs in the Desktop app on macOS and Windows. Desktop keeps its 
 2. Run the installer and select **DeepSeek Harness Desktop** (`dsh-desktop`). Adding `--harness dsh-desktop` to the install command installs Desktop alone.
 3. Reopen Desktop and start a new conversation.
 
-The installer needs Node.js, which Desktop does not provide. On macOS, without Node.js 18 or later, or when the installer cannot find Desktop's `dsh` command, it prints the manual steps instead.
+The installer needs Node.js, which Desktop does not provide, and [can install it](overview.md#missing-dependencies). On macOS, when Node.js is still missing or the installer cannot find Desktop's `dsh` command, it prints the manual steps instead.
 
 ### Manual setup {#desktop-plugins-page}
 

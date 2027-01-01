@@ -185,10 +185,10 @@ pub(crate) struct CompileChanges {
     /// Remove a top-level key shown in the saved args. Repeat for multiple keys
     #[arg(long = "unset-arg", value_name = "key")]
     pub(crate) unset_args: Vec<String>,
-    /// Enable or disable automatic updates without removing the schedule
+    /// Enable or disable automatic updates. Enabling a disabled schedule requires --update-schedule
     #[arg(long)]
     pub(crate) auto_update: Option<bool>,
-    /// Replace the schedule with an hourly, daily, or weekly JSON object (Beijing time)
+    /// Replace the schedule with an hourly, daily, or weekly JSON object (UTC)
     #[arg(
         long,
         value_name = "json",

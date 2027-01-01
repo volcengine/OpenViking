@@ -61,7 +61,7 @@ ov read "<文件 URI>"
 ov find "灯塔项目第一版怎样收集用户反馈？" --uri viking://resources/lighthouse-demo
 ```
 
-若服务端已通过 `--with-bot` 启用 **VikingBot**，可用 `ov chat` 直接提问（见 [VikingBot](../agents/vikingbot.md)）；托管云服务默认由本地 Agent 调用 `ov find` 与 `ov read` 完成问答。
+若服务端已通过 `--with-bot` 启用 **VikingBot**，可用 `ov chat` 直接提问（见 [VikingBot](../superagent/vikingbot.md)）；托管云服务默认由本地 Agent 调用 `ov find` 与 `ov read` 完成问答。
 
 ## 多连接切换与配置文件
 

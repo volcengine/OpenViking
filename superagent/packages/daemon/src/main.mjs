@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { getConfig, publicConfig } from './config.mjs';
+import { larkMessageAccessAtStart } from './lark-access.mjs';
 import { createLogger } from './logger.mjs';
 import { PersonalAgentDaemon } from './daemon.mjs';
 
@@ -22,12 +23,15 @@ const {
 
 let config;
 let deployment;
+let larkAccess;
 try {
   deployment = loadDeploymentManifest(process.env);
   applyDeploymentDaemonEnv(process.env, deployment);
   applyDeploymentAgentEnv(process.env, deployment);
   await refreshRuntimePath();
   config = getConfig();
+  larkAccess = await larkMessageAccessAtStart(config);
+  config.larkMessageAccess = larkAccess ?? 'bot';
   config.manifestPath = deployment.manifestPath;
 } catch (error) {
   process.stderr.write(`${JSON.stringify({
@@ -40,6 +44,7 @@ try {
 }
 
 const logger = createLogger(config.logLevel, { service: 'personal-agent-core' });
+if (!larkAccess) logger.warn('lark_access_unknown', { larkMessageAccess: config.larkMessageAccess, hint: 'lark-cli gave no answer; restart the instance once it works' });
 if (deployment.ignoredFields.length > 0) {
   logger.warn('config_fields_ignored', { fields: deployment.ignoredFields, manifest: deployment.manifestPath });
 }

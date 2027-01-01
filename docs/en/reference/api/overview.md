@@ -137,6 +137,7 @@ Catalog of all routes mounted by `openviking-server`. Each heading links to its 
 | GET | `/api/v1/fs/tree` | Get a directory tree |
 | GET | `/api/v1/fs/stat` | Get resource status |
 | GET | `/api/v1/fs/attrs` | Get logical extended attributes |
+| PATCH | `/api/v1/fs/attrs/metadata` | Update non-indexed external metadata (single or batch) |
 | POST | `/api/v1/fs/attrs/set_tags` | Set retrieval tags (compatibility alias) |
 | POST | `/api/v1/fs/mkdir` | Create a directory |
 | DELETE | `/api/v1/fs` | Delete a resource |
@@ -395,7 +396,7 @@ Rule compilation requires the current user's rules root. Other modes cannot writ
 
 ## Related Pages
 
-- [Client Configuration (`ovcli.conf`)](../config/client.md)
-- [Server Configuration (`ov.conf`)](../config/server.md)
+- [Client Config (ovcli.conf)](../config/client.md)
+- [Server Config (ov.conf)](../config/server.md)
 - [CLI Reference (`ov`)](../cli/ov.md)
 - [Authentication](../../operate/security/authentication.md)

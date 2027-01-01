@@ -69,10 +69,51 @@ export async function readText(
 export async function readBlob(
   response: Response,
   signal?: AbortSignal,
+  maxBytes?: number,
 ): Promise<Blob> {
+  if (
+    maxBytes !== undefined &&
+    (!Number.isSafeInteger(maxBytes) || maxBytes < 0)
+  )
+    throw new RangeError('Invalid blob byte limit');
   try {
-    return await response.blob();
+    if (maxBytes === undefined) return await response.blob();
+    const reader = response.body?.getReader();
+    const parts: BlobPart[] = [];
+    let size = 0;
+    if (reader) {
+      const cancel = () => {
+        void reader.cancel().catch(() => {});
+      };
+      signal?.addEventListener('abort', cancel, { once: true });
+      try {
+        while (true) {
+          signal?.throwIfAborted();
+          const { done, value } = await reader.read();
+          signal?.throwIfAborted();
+          if (done) break;
+          size += value.byteLength;
+          if (size > maxBytes) {
+            throw new OvClientError({
+              code: 'BLOB_TOO_LARGE',
+              message: 'Binary response exceeded its byte limit',
+            });
+          }
+          if (value.length) parts.push(Uint8Array.from(value));
+        }
+      } catch (error) {
+        cancel();
+        throw error;
+      } finally {
+        signal?.removeEventListener('abort', cancel);
+        reader.releaseLock();
+      }
+    }
+    return new Blob(parts, {
+      type: response.headers.get('content-type') ?? '',
+    });
   } catch (error) {
+    if (error instanceof OvClientError) throw error;
     normalizeTransportError(error, signal);
   }
 }

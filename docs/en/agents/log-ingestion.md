@@ -125,5 +125,5 @@ Each harness adapter parses native logs into normalized messages and hands them 
 ## See Also
 
 - [Choose an Agent Integration](overview.md)
-- [Plugin Architecture & Development](plugin-development.md)
+- [Plugin Development](plugin-development.md)
 - [Server Configuration](../reference/config/server.md)

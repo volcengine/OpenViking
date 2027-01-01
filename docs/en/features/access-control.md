@@ -2,11 +2,11 @@
 description: Enable resource ACLs, manage user and group permissions under viking://resources/, and publish curated knowledge safely across users and accounts.
 ---
 
-# Access Control and Knowledge Sharing
+# Access Control and Sharing
 
 Access Control Lists (ACLs) govern who can read, edit, or manage shared resources (`viking://resources/...`) within a single Account. Personal memories, private resources, and Peer directories keep their User isolation boundary and do not accept shared-resource ACLs; to share insights from them, the owner publishes curated content into an authorized shared directory.
 
-For inheritance semantics and directory-move behavior, see [Multi-Tenant & Access Control](../concepts/multi-tenant-and-access.md). For full HTTP/SDK endpoints, see [Admin & ACL API](../reference/api/acl.md).
+For inheritance semantics and directory-move behavior, see [Multi-Tenancy and Access](../concepts/multi-tenant-and-access.md). For full HTTP/SDK endpoints, see [Admin & ACL API](../reference/api/acl.md).
 
 ## Sharing Patterns
 
@@ -19,7 +19,7 @@ For inheritance semantics and directory-move behavior, see [Multi-Tenant & Acces
 
 ## Prerequisites
 
-Complete [Tenants, Users, and Peer Isolation](tenancy-and-peers.md) (with [Authentication Setup](../operate/security/authentication.md) enabled) so you have an account admin (`acme-admin`) and ordinary users (`acme-alice`, `acme-bob`). Account administrators always retain implicit `manage` access to shared resources, so test ACL enforcement with ordinary `USER` identities.
+Complete [Tenants, Users, and Peers](tenancy-and-peers.md) (with [Authentication Setup](../operate/security/authentication.md) enabled) so you have an account admin (`acme-admin`) and ordinary users (`acme-alice`, `acme-bob`). Account administrators always retain implicit `manage` access to shared resources, so test ACL enforcement with ordinary `USER` identities.
 
 ## 1. Enable Account ACL
 
@@ -153,7 +153,7 @@ Each account maintains its own independent copy. If subteams need to co-maintain
 ## Related Documentation
 
 - [Authentication Setup](../operate/security/authentication.md)
-- [Tenants, Users, and Peer Isolation](tenancy-and-peers.md)
+- [Tenants, Users, and Peers](tenancy-and-peers.md)
 - [Multi-Tenant & Access Control Concepts](../concepts/multi-tenant-and-access.md)
 - [Admin & ACL API Reference](../reference/api/acl.md)
 - [OVPack Import & Export](ovpack.md)

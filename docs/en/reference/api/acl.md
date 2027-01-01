@@ -8,7 +8,7 @@ Query and manage access control lists (ACLs) on shared resources under `viking:/
 
 - **Prerequisite**: Account-level `acl.enabled` defaults to `false`. While disabled, shared resources follow namespace rules and ACLs are ignored; enable it via `PATCH /api/v1/admin/accounts/{account_id}/configuration` in the [Admin API](admin.md). When enabled, the shared root `viking://resources` permanently grants `user:* = manage`.
 - **Authorization & Scoping**: Every `/api/v1/acl` endpoint requires `manage` on the target URI (`403 PERMISSION_DENIED` otherwise); account `ADMIN` has implicit `manage`. Principals (`user:{id}`, `group:{id}`, `user:*`) are scoped to the resource's account and never share resources across accounts. In `api_key` mode, explicit users and groups must exist in that account (`400 INVALID_ARGUMENT` for unknown or foreign principals).
-- **Conventions**: Responses follow the standard JSON envelope in [HTTP API & SDK Conventions](overview.md). Standalone mutations require an existing context record and propagate asynchronously to the index. For inheritance concepts, see [Multi-Tenant & Access Control](../../concepts/multi-tenant-and-access.md); for CLI commands, see the [CLI Reference](../cli/ov.md).
+- **Conventions**: Responses follow the standard JSON envelope in [HTTP API & SDK Conventions](overview.md). Standalone mutations require an existing context record and propagate asynchronously to the index. For inheritance concepts, see [Multi-Tenancy and Access](../../concepts/multi-tenant-and-access.md); for CLI commands, see the [CLI Reference](../cli/ov.md).
 
 ## ACL Operations
 
@@ -278,4 +278,4 @@ When `localfs` runs on a case-insensitive filesystem, ACL checks evaluate the re
 - [Content API](content.md)
 - [Filesystem API](filesystem.md)
 - [CLI Command Reference](../cli/ov.md)
-- [Multi-Tenant & Access Control](../../concepts/multi-tenant-and-access.md)
+- [Multi-Tenancy and Access](../../concepts/multi-tenant-and-access.md)

@@ -1248,6 +1248,7 @@ async def test_preparation_past_its_limit_forwards_without_memory(
     assert prepared is None and forwarded == body
     assert metrics["degradation"] == "prepare_timeout"
     assert metrics["degradations"] == ["prepare_timeout"]
+    assert metrics["context_skip_reason"] == "prepare_timeout"
 
 
 async def test_summary_time_does_not_count_against_the_limit(setup_kernel, credential, policy):

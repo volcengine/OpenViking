@@ -9,7 +9,7 @@ import path from 'node:path';
 import test from 'node:test';
 import * as posix from '../../daemon/src/platform/posix.mjs';
 import * as windows from '../../daemon/src/platform/win32.mjs';
-import { autostartCommand, autostartEnabled, startupEntry, systemUnitName } from '../src/autostart.mjs';
+import { autostartCommand, autostartDeclined, autostartEnabled, startupEntry, systemUnitName } from '../src/autostart.mjs';
 
 function home(t) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'superagent-autostart-'));
@@ -55,9 +55,15 @@ test('Linux: a systemd user unit that runs ovsa start with the enabling shell PA
   ]);
   assert.match(enabled.output, /开机自启已开启|Autostart is on/);
 
+  // Turned off by the owner it is not turned on for them again (setup.mjs).
+  const declined = () => autostartDeclined({ env: {}, homeDir: directory });
+  assert.equal(declined(), false);
   const disabled = await run(directory, { ...posix, loginService: 'systemd' }, 'disable');
   assert.equal(disabled.code, 0);
   assert.equal(fs.existsSync(path.join(directory, '.config', 'systemd', 'user', 'superagent.service')), false);
+  assert.equal(declined(), true);
+  await run(directory, { ...posix, loginService: 'systemd' }, 'enable', async () => ({ stdout: 'yes\n' }));
+  assert.equal(declined(), false);
 });
 
 test('Linux: an already lingering user needs no enable-linger call', async (t) => {

@@ -39,8 +39,13 @@ use crate::core::types::{
 const SERIAL_METADATA_THRESHOLD: usize = 64;
 const METADATA_CHUNK_SIZE: usize = 64;
 const METADATA_IO_BUDGET: usize = 64;
+/// Bound blocking LocalFS syscalls so slow EFS / JuiceFS FUSE mounts cannot
+/// exhaust Tokio's shared blocking pool and starve SQLite/crypto/git work.
+const DATA_IO_BUDGET: usize = 128;
 static METADATA_IO: LazyLock<Arc<Semaphore>> =
     LazyLock::new(|| Arc::new(Semaphore::new(METADATA_IO_BUDGET)));
+static DATA_IO: LazyLock<Arc<Semaphore>> =
+    LazyLock::new(|| Arc::new(Semaphore::new(DATA_IO_BUDGET)));
 
 /// Hold completed listings or entries awaiting parallel metadata reads.
 enum DirectoryListing {
@@ -521,9 +526,13 @@ impl LocalFileSystem {
         T: Send + 'static,
         F: FnOnce() -> Result<T> + Send + 'static,
     {
-        tokio::task::spawn_blocking(job)
-            .await
-            .map_err(|e| Error::Internal(format!("spawn_blocking failed: {}", e)))?
+        if tokio::runtime::Handle::try_current().is_ok() {
+            tokio::task::spawn_blocking(job)
+                .await
+                .map_err(|e| Error::Internal(format!("spawn_blocking failed: {}", e)))?
+        } else {
+            job()
+        }
     }
 
     /// Run `job` under the shared metadata budget and return its result.
@@ -534,6 +543,20 @@ impl LocalFileSystem {
     {
         let permit = METADATA_IO.clone().acquire_owned().await
             .map_err(|e| Error::Internal(format!("metadata I/O budget closed: {}", e)))?;
+        Self::run_blocking_fs(move || {
+            let _permit = permit;
+            job()
+        }).await
+    }
+
+    /// Run content read/write work under its own bounded blocking budget.
+    async fn run_data_io<T, F>(job: F) -> Result<T>
+    where
+        T: Send + 'static,
+        F: FnOnce() -> Result<T> + Send + 'static,
+    {
+        let permit = DATA_IO.clone().acquire_owned().await
+            .map_err(|e| Error::Internal(format!("data I/O budget closed: {}", e)))?;
         Self::run_blocking_fs(move || {
             let _permit = permit;
             job()
@@ -1213,180 +1236,227 @@ impl LocalFileSystem {
     }
 }
 
+/// Write bytes to a resolved local path; executed on a blocking worker.
+fn write_local_file(
+    local_path: &Path,
+    path: &str,
+    data: &[u8],
+    offset: u64,
+    flags: WriteFlag,
+) -> Result<u64> {
+    // Check if it's a directory
+    if local_path.exists() && local_path.is_dir() {
+        return Err(Error::plugin(format!("is a directory: {}", path)));
+    }
+
+    // Check if parent directory exists
+    if let Some(parent) = local_path.parent() {
+        if !parent.exists() {
+            return Err(Error::NotFound(parent.to_string_lossy().to_string()));
+        }
+    }
+
+    let mut options = fs::OpenOptions::new();
+    match flags {
+        WriteFlag::Create => {
+            options.write(true).create(true).truncate(true);
+        }
+        WriteFlag::CreateNew => {
+            options.write(true).create_new(true);
+        }
+        WriteFlag::Append => {
+            options.append(true);
+        }
+        WriteFlag::Truncate => {
+            options.write(true).truncate(true);
+        }
+        WriteFlag::None => {
+            options.write(true);
+        }
+    }
+    let mut file = options.open(local_path).map_err(|e| {
+        if e.kind() == std::io::ErrorKind::NotFound {
+            Error::NotFound(path.to_string())
+        } else if e.kind() == std::io::ErrorKind::AlreadyExists {
+            Error::AlreadyExists(path.to_string())
+        } else {
+            Error::plugin(format!("failed to open file: {}", e))
+        }
+    })?;
+
+    use std::io::{Seek, SeekFrom, Write};
+    if matches!(flags, WriteFlag::None) && offset > 0 {
+        file.seek(SeekFrom::Start(offset))
+            .map_err(|e| Error::plugin(format!("failed to seek: {}", e)))?;
+    }
+    file.write_all(data)
+        .map_err(|e| Error::plugin(format!("failed to write: {}", e)))?;
+    Ok(data.len() as u64)
+}
+
 #[async_trait]
 impl FileSystem for LocalFileSystem {
     async fn create(&self, path: &str) -> Result<()> {
         let local_path = self.resolve_path(path)?;
+        let path = path.to_string();
 
-        // Check if file already exists
-        if local_path.exists() {
-            return Err(Error::AlreadyExists(path.to_string()));
-        }
-
-        // Check if parent directory exists
-        if let Some(parent) = local_path.parent() {
-            if !parent.exists() {
-                return Err(Error::NotFound(parent.to_string_lossy().to_string()));
+        Self::run_metadata_io(move || {
+            // Check if file already exists
+            if local_path.exists() {
+                return Err(Error::AlreadyExists(path.clone()));
             }
-        }
 
-        // Create empty file
-        fs::File::create(&local_path)
-            .map_err(|e| Error::plugin(format!("failed to create file: {}", e)))?;
+            // Check if parent directory exists
+            if let Some(parent) = local_path.parent() {
+                if !parent.exists() {
+                    return Err(Error::NotFound(parent.to_string_lossy().to_string()));
+                }
+            }
 
-        Ok(())
+            // Create empty file
+            fs::File::create(&local_path)
+                .map_err(|e| Error::plugin(format!("failed to create file: {}", e)))?;
+
+            Ok(())
+        })
+        .await
     }
 
     async fn mkdir(&self, path: &str, _mode: u32) -> Result<()> {
         let local_path = self.resolve_path(path)?;
+        let path = path.to_string();
 
-        // Check if directory already exists
-        if local_path.exists() {
-            return Err(Error::AlreadyExists(path.to_string()));
-        }
-
-        // Check if parent directory exists
-        if let Some(parent) = local_path.parent() {
-            if !parent.exists() {
-                return Err(Error::NotFound(parent.to_string_lossy().to_string()));
+        Self::run_metadata_io(move || {
+            // Check if directory already exists
+            if local_path.exists() {
+                return Err(Error::AlreadyExists(path.clone()));
             }
-        }
 
-        match fs::create_dir(&local_path) {
-            Ok(()) => Ok(()),
-            Err(e) if e.kind() == ErrorKind::AlreadyExists => {
-                Err(Error::AlreadyExists(path.to_string()))
+            // Check if parent directory exists
+            if let Some(parent) = local_path.parent() {
+                if !parent.exists() {
+                    return Err(Error::NotFound(parent.to_string_lossy().to_string()));
+                }
             }
-            Err(e) => Err(Error::plugin(format!("failed to create directory: {}", e))),
-        }
+
+            match fs::create_dir(&local_path) {
+                Ok(()) => Ok(()),
+                Err(e) if e.kind() == ErrorKind::AlreadyExists => {
+                    Err(Error::AlreadyExists(path.clone()))
+                }
+                Err(e) => Err(Error::plugin(format!("failed to create directory: {}", e))),
+            }
+        })
+        .await
     }
 
     async fn remove(&self, path: &str) -> Result<()> {
         let local_path = self.resolve_path(path)?;
-        let map_remove_error = |error: io::Error| match error.kind() {
-            ErrorKind::NotFound => Error::NotFound(path.to_string()),
-            ErrorKind::NotADirectory => Error::NotADirectory(path.to_string()),
-            ErrorKind::DirectoryNotEmpty => Error::DirectoryNotEmpty(path.to_string()),
-            _ => Error::plugin(format!("failed to remove: {}", error)),
-        };
-        let file_type = fs::symlink_metadata(&local_path)
-            .map_err(map_remove_error)?
-            .file_type();
-        let is_dir = file_type.is_dir();
-        #[cfg(windows)]
-        let is_dir = {
-            use std::os::windows::fs::FileTypeExt;
-            is_dir || file_type.is_symlink_dir()
-        };
+        let path = path.to_string();
 
-        // The entry can disappear after the metadata lookup. Keep the deletion's
-        // original error so callers can distinguish a missing entry from bad paths.
-        if is_dir {
-            // POSIX permits EEXIST as well as ENOTEMPTY for a non-empty directory.
-            fs::remove_dir(&local_path).map_err(|error| match error.kind() {
-                ErrorKind::AlreadyExists => Error::DirectoryNotEmpty(path.to_string()),
-                _ => map_remove_error(error),
-            })
-        } else {
-            fs::remove_file(&local_path).map_err(map_remove_error)
-        }
+        Self::run_metadata_io(move || {
+            let map_remove_error = |error: io::Error| match error.kind() {
+                ErrorKind::NotFound => Error::NotFound(path.clone()),
+                ErrorKind::NotADirectory => Error::NotADirectory(path.clone()),
+                ErrorKind::DirectoryNotEmpty => Error::DirectoryNotEmpty(path.clone()),
+                _ => Error::plugin(format!("failed to remove: {}", error)),
+            };
+            let file_type = fs::symlink_metadata(&local_path)
+                .map_err(map_remove_error)?
+                .file_type();
+            let is_dir = file_type.is_dir();
+            #[cfg(windows)]
+            let is_dir = {
+                use std::os::windows::fs::FileTypeExt;
+                is_dir || file_type.is_symlink_dir()
+            };
+
+            // The entry can disappear after the metadata lookup. Keep the deletion's
+            // original error so callers can distinguish a missing entry from bad paths.
+            if is_dir {
+                // POSIX permits EEXIST as well as ENOTEMPTY for a non-empty directory.
+                fs::remove_dir(&local_path).map_err(|error| match error.kind() {
+                    ErrorKind::AlreadyExists => Error::DirectoryNotEmpty(path.clone()),
+                    _ => map_remove_error(error),
+                })
+            } else {
+                fs::remove_file(&local_path).map_err(map_remove_error)
+            }
+        })
+        .await
     }
 
     async fn remove_all(&self, path: &str) -> Result<()> {
         let local_path = self.resolve_path(path)?;
+        let path = path.to_string();
 
-        // Check if exists
-        if !local_path.exists() {
-            return Err(Error::NotFound(path.to_string()));
-        }
+        Self::run_metadata_io(move || {
+            // Check if exists
+            if !local_path.exists() {
+                return Err(Error::NotFound(path));
+            }
 
-        // Remove recursively
-        fs::remove_dir_all(&local_path)
-            .map_err(|e| Error::plugin(format!("failed to remove: {}", e)))?;
+            // Remove recursively
+            fs::remove_dir_all(&local_path)
+                .map_err(|e| Error::plugin(format!("failed to remove: {}", e)))?;
 
-        Ok(())
+            Ok(())
+        })
+        .await
     }
 
     /// Read bytes for path, offset and size; return legacy filesystem errors on failure.
     async fn read(&self, path: &str, offset: u64, size: u64) -> Result<Vec<u8>> {
         let local_path = self.resolve_path(path)?;
+        let path = path.to_string();
 
-        let data = if offset == 0 && size == 0 {
-            fs::read(&local_path)
-        } else {
-            Self::read_file_range(&local_path, offset, size)
-        };
+        Self::run_data_io(move || {
+            let data = if offset == 0 && size == 0 {
+                fs::read(&local_path)
+            } else {
+                Self::read_file_range(&local_path, offset, size)
+            };
 
-        data.map_err(|error| {
-            if matches!(
-                error.kind(),
-                ErrorKind::NotFound | ErrorKind::IsADirectory | ErrorKind::NotADirectory
-            ) {
-                return Self::map_error(path, error);
-            }
-            match fs::metadata(&local_path) {
-                Err(metadata_error) if metadata_error.kind() == ErrorKind::NotFound => {
-                    Error::NotFound(path.to_string())
+            data.map_err(|error| {
+                if matches!(
+                    error.kind(),
+                    ErrorKind::NotFound | ErrorKind::IsADirectory | ErrorKind::NotADirectory
+                ) {
+                    return Self::map_error(&path, error);
                 }
-                Ok(metadata) if metadata.is_dir() => {
-                    Error::plugin(format!("is a directory: {}", path))
+                match fs::metadata(&local_path) {
+                    Err(metadata_error) if metadata_error.kind() == ErrorKind::NotFound => {
+                        Error::NotFound(path.clone())
+                    }
+                    Ok(metadata) if metadata.is_dir() => {
+                        Error::plugin(format!("is a directory: {}", path))
+                    }
+                    _ => Self::map_error(&path, error),
                 }
-                _ => Self::map_error(path, error),
-            }
+            })
         })
+        .await
     }
 
     async fn write(&self, path: &str, data: &[u8], offset: u64, flags: WriteFlag) -> Result<u64> {
         let local_path = self.resolve_path(path)?;
+        let path = path.to_string();
+        let data = data.to_vec();
 
-        // Check if it's a directory
-        if local_path.exists() && local_path.is_dir() {
-            return Err(Error::plugin(format!("is a directory: {}", path)));
-        }
+        Self::run_data_io(move || write_local_file(&local_path, &path, &data, offset, flags)).await
+    }
 
-        // Check if parent directory exists
-        if let Some(parent) = local_path.parent() {
-            if !parent.exists() {
-                return Err(Error::NotFound(parent.to_string_lossy().to_string()));
-            }
-        }
+    async fn write_owned(
+        &self,
+        path: &str,
+        data: bytes::Bytes,
+        offset: u64,
+        flags: WriteFlag,
+    ) -> Result<u64> {
+        let local_path = self.resolve_path(path)?;
+        let path = path.to_string();
 
-        let mut options = fs::OpenOptions::new();
-        match flags {
-            WriteFlag::Create => {
-                options.write(true).create(true).truncate(true);
-            }
-            WriteFlag::CreateNew => {
-                options.write(true).create_new(true);
-            }
-            WriteFlag::Append => {
-                options.append(true);
-            }
-            WriteFlag::Truncate => {
-                options.write(true).truncate(true);
-            }
-            WriteFlag::None => {
-                options.write(true);
-            }
-        }
-        let mut file = options.open(&local_path).map_err(|e| {
-            if e.kind() == std::io::ErrorKind::NotFound {
-                Error::NotFound(path.to_string())
-            } else if e.kind() == std::io::ErrorKind::AlreadyExists {
-                Error::AlreadyExists(path.to_string())
-            } else {
-                Error::plugin(format!("failed to open file: {}", e))
-            }
-        })?;
-
-        use std::io::{Seek, SeekFrom, Write};
-        if matches!(flags, WriteFlag::None) && offset > 0 {
-            file.seek(SeekFrom::Start(offset))
-                .map_err(|e| Error::plugin(format!("failed to seek: {}", e)))?;
-        }
-        file.write_all(data)
-            .map_err(|e| Error::plugin(format!("failed to write: {}", e)))?;
-        Ok(data.len() as u64)
+        Self::run_data_io(move || write_local_file(&local_path, &path, &data, offset, flags)).await
     }
 
     /// Atomically replace a local file when its current content exactly matches `expected`.
@@ -1399,7 +1469,7 @@ impl FileSystem for LocalFileSystem {
         let local_path = self.resolve_path(path)?;
         let expected = expected.to_vec();
         let new_data = new_data.to_vec();
-        Self::run_blocking_fs(move || {
+        Self::run_metadata_io(move || {
             Self::compare_and_write_locked(local_path, expected, new_data)
         })
         .await
@@ -1409,7 +1479,7 @@ impl FileSystem for LocalFileSystem {
     async fn compare_and_remove(&self, path: &str, expected: &[u8]) -> Result<bool> {
         let local_path = self.resolve_path(path)?;
         let expected = expected.to_vec();
-        Self::run_blocking_fs(move || Self::compare_and_remove_locked(local_path, expected)).await
+        Self::run_metadata_io(move || Self::compare_and_remove_locked(local_path, expected)).await
     }
 
     /// List `path` entries with `offset`, `limit`, `sort_by`, and `sort_order`.
@@ -1508,7 +1578,7 @@ impl FileSystem for LocalFileSystem {
         // Task-local context is not inherited by spawn_blocking.
         let refresh = FsContextView::current().refresh();
 
-        Self::run_blocking_fs(move || {
+        Self::run_metadata_io(move || {
             // Get file metadata
             let metadata = if refresh && !cfg!(windows) {
                 // Inspect the read-only handle; it closes automatically on drop.
@@ -1542,117 +1612,130 @@ impl FileSystem for LocalFileSystem {
     async fn rename(&self, old_path: &str, new_path: &str) -> Result<()> {
         let old_local = self.resolve_path(old_path)?;
         let new_local = self.resolve_path(new_path)?;
+        let old_path = old_path.to_string();
 
-        // Check if old path exists
-        if !old_local.exists() {
-            return Err(Error::NotFound(old_path.to_string()));
-        }
-
-        // Check if new path parent directory exists
-        if let Some(parent) = new_local.parent() {
-            if !parent.exists() {
-                return Err(Error::NotFound(parent.to_string_lossy().to_string()));
+        Self::run_metadata_io(move || {
+            // Check if old path exists
+            if !old_local.exists() {
+                return Err(Error::NotFound(old_path));
             }
-        }
 
-        // Rename/move
-        fs::rename(&old_local, &new_local)
-            .map_err(|e| Error::plugin(format!("failed to rename: {}", e)))?;
+            // Check if new path parent directory exists
+            if let Some(parent) = new_local.parent() {
+                if !parent.exists() {
+                    return Err(Error::NotFound(parent.to_string_lossy().to_string()));
+                }
+            }
 
-        Ok(())
+            // Rename/move
+            fs::rename(&old_local, &new_local)
+                .map_err(|e| Error::plugin(format!("failed to rename: {}", e)))?;
+
+            Ok(())
+        })
+        .await
     }
 
     async fn replace(&self, src_path: &str, dst_path: &str) -> Result<()> {
         let src_local = self.resolve_path(src_path)?;
         let dst_local = self.resolve_path(dst_path)?;
+        let src_path = src_path.to_string();
+        let dst_path = dst_path.to_string();
 
-        if !src_local.exists() {
-            return Err(Error::NotFound(src_path.to_string()));
-        }
-
-        if src_local.is_dir() {
-            return Err(Error::invalid_operation(
-                "replace only supports files in localfs",
-            ));
-        }
-
-        if dst_local.is_dir() {
-            return Err(Error::IsADirectory(dst_path.to_string()));
-        }
-
-        if let Some(parent) = dst_local.parent() {
-            if !parent.exists() {
-                return Err(Error::NotFound(parent.to_string_lossy().to_string()));
-            }
-        }
-
-        // Keep replace semantics explicit instead of inheriting rename behavior:
-        // encrypted publish needs an overwrite-on-destination move.
-        #[cfg(windows)]
-        {
-            use std::ffi::OsStr;
-            use std::io;
-            use std::os::windows::ffi::OsStrExt;
-
-            type BOOL = i32;
-            type DWORD = u32;
-            type LPCWSTR = *const u16;
-
-            const MOVEFILE_REPLACE_EXISTING: DWORD = 0x1;
-            const MOVEFILE_WRITE_THROUGH: DWORD = 0x8;
-
-            unsafe extern "system" {
-                fn MoveFileExW(
-                    lpExistingFileName: LPCWSTR,
-                    lpNewFileName: LPCWSTR,
-                    dwFlags: DWORD,
-                ) -> BOOL;
+        Self::run_metadata_io(move || {
+            if !src_local.exists() {
+                return Err(Error::NotFound(src_path));
             }
 
-            let src_wide: Vec<u16> = OsStr::new(src_local.as_os_str())
-                .encode_wide()
-                .chain(std::iter::once(0))
-                .collect();
-            let dst_wide: Vec<u16> = OsStr::new(dst_local.as_os_str())
-                .encode_wide()
-                .chain(std::iter::once(0))
-                .collect();
-
-            let replaced = unsafe {
-                MoveFileExW(
-                    src_wide.as_ptr(),
-                    dst_wide.as_ptr(),
-                    MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
-                )
-            };
-            if replaced == 0 {
-                return Err(Error::plugin(format!(
-                    "failed to replace: {}",
-                    io::Error::last_os_error()
-                )));
+            if src_local.is_dir() {
+                return Err(Error::invalid_operation(
+                    "replace only supports files in localfs",
+                ));
             }
-        }
 
-        #[cfg(not(windows))]
-        {
-            fs::rename(&src_local, &dst_local)
-                .map_err(|e| Error::plugin(format!("failed to replace: {}", e)))?;
-        }
+            if dst_local.is_dir() {
+                return Err(Error::IsADirectory(dst_path));
+            }
 
-        Ok(())
+            if let Some(parent) = dst_local.parent() {
+                if !parent.exists() {
+                    return Err(Error::NotFound(parent.to_string_lossy().to_string()));
+                }
+            }
+
+            // Keep replace semantics explicit instead of inheriting rename behavior:
+            // encrypted publish needs an overwrite-on-destination move.
+            #[cfg(windows)]
+            {
+                use std::ffi::OsStr;
+                use std::io;
+                use std::os::windows::ffi::OsStrExt;
+
+                type BOOL = i32;
+                type DWORD = u32;
+                type LPCWSTR = *const u16;
+
+                const MOVEFILE_REPLACE_EXISTING: DWORD = 0x1;
+                const MOVEFILE_WRITE_THROUGH: DWORD = 0x8;
+
+                unsafe extern "system" {
+                    fn MoveFileExW(
+                        lpExistingFileName: LPCWSTR,
+                        lpNewFileName: LPCWSTR,
+                        dwFlags: DWORD,
+                    ) -> BOOL;
+                }
+
+                let src_wide: Vec<u16> = OsStr::new(src_local.as_os_str())
+                    .encode_wide()
+                    .chain(std::iter::once(0))
+                    .collect();
+                let dst_wide: Vec<u16> = OsStr::new(dst_local.as_os_str())
+                    .encode_wide()
+                    .chain(std::iter::once(0))
+                    .collect();
+
+                let replaced = unsafe {
+                    MoveFileExW(
+                        src_wide.as_ptr(),
+                        dst_wide.as_ptr(),
+                        MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
+                    )
+                };
+                if replaced == 0 {
+                    return Err(Error::plugin(format!(
+                        "failed to replace: {}",
+                        io::Error::last_os_error()
+                    )));
+                }
+            }
+
+            #[cfg(not(windows))]
+            {
+                fs::rename(&src_local, &dst_local)
+                    .map_err(|e| Error::plugin(format!("failed to replace: {}", e)))?;
+            }
+
+            Ok(())
+        })
+        .await
     }
 
     async fn chmod(&self, path: &str, _mode: u32) -> Result<()> {
         let local_path = self.resolve_path(path)?;
+        let path = path.to_string();
 
-        // Check if exists
-        if !local_path.exists() {
-            return Err(Error::NotFound(path.to_string()));
-        }
+        Self::run_metadata_io(move || {
+            // Check if exists
+            if !local_path.exists() {
+                return Err(Error::NotFound(path));
+            }
 
-        // Note: chmod is not fully implemented on all platforms
-        // For now, just return success
-        Ok(())
+            // Note: chmod is not fully implemented on all platforms
+            // For now, just return success
+            Ok(())
+        })
+        .await
     }
 
     async fn ensure_parent_dirs(&self, path: &str, _mode: u32) -> Result<()> {
@@ -1660,10 +1743,14 @@ impl FileSystem for LocalFileSystem {
 
         // Get parent directory
         if let Some(parent) = local_path.parent() {
+            let parent = parent.to_path_buf();
             // Create all parent directories if they don't exist
-            tokio::fs::create_dir_all(parent).await.map_err(|e| {
-                Error::plugin(format!("failed to create parent directories: {}", e))
-            })?;
+            Self::run_metadata_io(move || {
+                fs::create_dir_all(&parent).map_err(|e| {
+                    Error::plugin(format!("failed to create parent directories: {}", e))
+                })
+            })
+            .await?;
         }
 
         Ok(())
@@ -1682,9 +1769,6 @@ impl FileSystem for LocalFileSystem {
 
         let local_path = self.resolve_path(path)?;
         let candidate_scan = is_candidate_scan();
-        if !candidate_scan && !local_path.exists() {
-            return Err(Error::NotFound(path.to_string()));
-        }
         let matcher = if candidate_scan {
             Some(match candidate_matcher(pattern, options.case_insensitive) {
                 Some(matcher) => matcher,
@@ -1710,7 +1794,10 @@ impl FileSystem for LocalFileSystem {
         // Directory walking and file reads are blocking I/O.
         let parallel_grep = self.parallel_grep_enabled();
         let respect_ignore_files = self.grep_respect_ignore_files;
-        Self::run_blocking_fs(move || {
+        Self::run_data_io(move || {
+            if !candidate_scan && !local_path.exists() {
+                return Err(Error::NotFound(path_owned.clone()));
+            }
             let options = GrepOptions {
                 recursive,
                 case_insensitive,
@@ -1781,7 +1868,7 @@ impl FileSystem for LocalFileSystem {
         let path_owned = path.to_string();
         let pattern_owned = pattern.to_string();
 
-        Self::run_blocking_fs(move || {
+        Self::run_data_io(move || {
             LocalFileSystem::glob_via_walk(
                 base_path.as_path(),
                 &path_owned,

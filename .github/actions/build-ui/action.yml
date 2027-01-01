@@ -1,5 +1,9 @@
 name: Build UI
 description: Install, lint, type-check, and build the UI library and documentation
+inputs:
+  checks:
+    description: Lint, type-check, and test before building. Deploys turn this off; the UI workflow runs the checks.
+    default: 'true'
 runs:
   using: composite
   steps:
@@ -15,10 +19,12 @@ runs:
       run: npm ci --prefix frontend
 
     - name: Lint and type-check UI
+      if: inputs.checks == 'true'
       shell: bash
       run: npm run lint --prefix frontend && npm run typecheck --prefix frontend
 
     - name: Test UI library
+      if: inputs.checks == 'true'
       shell: bash
       run: npm test --prefix frontend
 

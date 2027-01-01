@@ -173,10 +173,10 @@ Agent 对每条返回规则应执行：
 
 ## 接入已有 Agent
 
-- **VikingBot**：连接 OpenViking 后内置按需调用的 `openviking_rule_search` 工具（Beta），见 [VikingBot](../agents/vikingbot.md)。
+- **VikingBot**：连接 OpenViking 后内置按需调用的 `openviking_rule_search` 工具（Beta），见 [VikingBot](../superagent/vikingbot.md)。
 - **其他 Agent**：可结合 HTTP API / Python HTTP SDK 安装配套 Skill（将完整目录放入 Agent 的 Skills 目录）：
-  - [add-rules](https://github.com/volcengine/OpenViking/tree/main/examples/skills/add-rules) — 准备来源、编译并检查产物。
-  - [openviking-rule-search](https://github.com/volcengine/OpenViking/tree/main/examples/skills/openviking-rule-search) — 构造 `task_context`、召回并逐条核验规则。
+  - [add-rules](https://github.com/volcengine/OpenViking/tree/main/examples/skills/zh/add-rules) — 准备来源、编译并检查产物。
+  - [openviking-rule-search](https://github.com/volcengine/OpenViking/tree/main/examples/skills/zh/openviking-rule-search) — 构造 `task_context`、召回并逐条核验规则。
 
 ## 相关文档
 
@@ -184,4 +184,4 @@ Agent 对每条返回规则应执行：
 - [服务端配置](../reference/config/server.md) — `rules.compiler`、Jev 与归档清理配置
 - [系统与运维 API](../reference/api/system-and-ops.md) — 轮询编译与索引后台任务
 - [上下文模型](../concepts/context-model.md) — Resource、Memory 与 Skill 概览
-- [VikingBot](../agents/vikingbot.md) — 在 VikingBot 中使用 `openviking_rule_search`
+- [VikingBot](../superagent/vikingbot.md) — 在 VikingBot 中使用 `openviking_rule_search`

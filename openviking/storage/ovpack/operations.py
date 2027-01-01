@@ -724,6 +724,16 @@ class _PartArchiveBuilder:
             self.manifest["scopes"] = [
                 scope for scope in OVPACK_SCOPES if scope in self.scopes_seen
             ]
+        embedding = None
+        if self._index_writer.dense_count:
+            if vector_config_resolver is None:
+                raise RuntimeError("OVPack requires a vector config resolver")
+            settings = await vector_config_resolver.resolve(ctx.account_id)
+            embedding = settings.embedding
+
+        return await run_to_completion(lambda: asyncio.to_thread(self._finish_archive, embedding))
+
+    def _finish_archive(self, embedding) -> dict[str, Any]:
         self.manifest["content_sha256"] = manifest_content_sha256(self.manifest_file_entries)
         records_info, dense_info = self._index_writer.finish()
         self.manifest["index"] = {"records": records_info}
@@ -735,10 +745,7 @@ class _PartArchiveBuilder:
         )
 
         if dense_info is not None:
-            if vector_config_resolver is None:
-                raise RuntimeError("OVPack requires a vector config resolver")
-            settings = await vector_config_resolver.resolve(ctx.account_id)
-            dense_info = attach_dense_embedding_metadata(dense_info, settings.embedding)
+            dense_info = attach_dense_embedding_metadata(dense_info, embedding)
             self.manifest["index"]["dense"] = dense_info
             self._zf.write(
                 self._index_writer.dense_path,

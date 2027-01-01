@@ -21,7 +21,7 @@ import { qrMatrix } from '../../../cli/src/qr-code.mjs';
 import { readManifest } from '../../../cli/src/manifest.mjs';
 import { emailAccountPath, emailInstanceId, mailboxesOf, providerFor, readEmailAccount } from '../../../cli/src/email.mjs';
 import { appManifest, createAppUrl } from '../../../cli/src/slack.mjs';
-import { consentChoices, consentOutdated, PRIVACY_CAPABILITIES, PRIVACY_CONSENT_VERSION } from '../../../cli/src/privacy-consent.mjs';
+import { consentPage, consentTo } from '../../../cli/src/privacy-consent.mjs';
 import { which } from '../../../cli/src/runtimes.mjs';
 
 const require = createRequire(import.meta.url);
@@ -47,6 +47,25 @@ export class FlowError extends Error {
 export function manifestRevision(value) {
   if (!value) return 'empty';
   return createHash('sha256').update(JSON.stringify(value)).digest('hex');
+}
+
+export function channelRevision(agent) {
+  return manifestRevision([agent.id, agent.dataDir, agent.channel, agent.connectors, agent.emailAccounts, agent.channelNames]);
+}
+
+function channelName(value) {
+  if (typeof value !== 'string' || value.trim().length > 40 || /[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/.test(value)) {
+    throw new FlowError(400, 'validation_failed', { fieldErrors: { channelName: 'invalid_channel_name' } });
+  }
+  return value.trim();
+}
+
+function setChannelName(agent, id, name) {
+  if (name) (agent.channelNames ??= {})[id] = name;
+  else if (agent.channelNames) {
+    delete agent.channelNames[id];
+    if (!Object.keys(agent.channelNames).length) delete agent.channelNames;
+  }
 }
 
 export function qrRows(url) {
@@ -92,7 +111,6 @@ function validOneBotUrl(raw) {
 
 export function validateChannelInput(type, payload = {}, {
   takenEmails = [],
-  requireConsent = true,
   larkCliAvailable = true,
 } = {}) {
   if (!BUILTIN_CONNECTORS.includes(type) || capabilities.connectors[type] === false) {
@@ -192,8 +210,8 @@ export function validateChannelInput(type, payload = {}, {
 
   if (type === 'lark') {
     if (!larkCliAvailable) throw new FlowError(503, 'lark_cli_missing');
-    const source = payload.source === 'manual' ? 'manual' : 'select';
-    const access = source === 'manual' ? 'owner' : (payload.access === 'bot' ? 'bot' : 'owner');
+    // A new bot, one picked on the Feishu/Lark page, or one typed in.
+    const source = ['manual', 'create'].includes(payload.source) ? payload.source : 'select';
     let app = null;
     if (source === 'manual') {
       const appId = trimString(payload.appId);
@@ -203,30 +221,16 @@ export function validateChannelInput(type, payload = {}, {
       if (!appSecret) fieldErrors.appSecret = 'required';
       app = { appId, appSecret, brand, ownerOpenId: null };
     }
-    let privacyConsent = null;
-    if (requireConsent) {
-      const consent = payload.privacyConsent;
-      if (!consent || typeof consent !== 'object' || consent.accepted !== true) {
-        fieldErrors.privacyConsent = 'privacy_consent_required';
-      } else {
-        const rawCaps = Array.isArray(consent.capabilities) ? consent.capabilities : [];
-        const allowed = new Set(consentChoices({ botOnly: access === 'bot' }).filter((item) => !item.disabled).map((item) => item.value));
-        const filtered = PRIVACY_CAPABILITIES.filter((cap) => allowed.has(cap) && rawCaps.includes(cap));
-        privacyConsent = {
-          version: PRIVACY_CONSENT_VERSION,
-          acceptedAt: new Date().toISOString(),
-          capabilities: filtered,
-        };
-      }
-    }
+    const access = consentTo(payload.consent, { typed: source === 'manual' });
+    if (!access) fieldErrors.consent = 'privacy_consent_required';
     if (Object.keys(fieldErrors).length) throw new FlowError(400, 'validation_failed', { fieldErrors });
-    return { source, access, app, privacyConsent };
+    return { source, app, access };
   }
 
   throw new FlowError(400, 'unsupported_channel');
 }
 
-function defaultDrivers({ fetchImpl = globalThis.fetch } = {}) {
+function defaultDrivers({ fetchImpl = globalThis.fetch, register = undefined } = {}) {
   return {
     async verifyDingTalk(credentials, dataDir) {
       const { DingTalkClient } = await import('../../../daemon/src/dingtalk/client.mjs');
@@ -265,9 +269,9 @@ function defaultDrivers({ fetchImpl = globalThis.fetch } = {}) {
       return { token, inspected };
     },
 
-    async bindLark({ plan, input, profile, larkCliBin, signal, onScan, onStep, onWarning }) {
-      const [{ inspectApp, grantedUserScopes, lacksAny, LarkCredentialsError, LarkPolicyError, LarkRegistrationError, missingConfig, scanApp },
-        { LarkCli }, { larkScopes }] = await Promise.all([
+    async bindLark({ plan, input, profile: initialProfile, resolveProfile, larkCliBin, signal, onScan, onStep, onWarning }) {
+      const [{ inspectApp, grantedUserScopes, lacksAny, LarkCredentialsError, LarkPolicyError, LarkRegistrationError, missingConfig, missingCore, permissionsUrl, scanApp },
+        { LarkCli }, { endOwnerLogin, larkScopes, readSettled }] = await Promise.all([
         import('../../../cli/src/lark-app.mjs'),
         import('../../../cli/src/lark-cli.mjs'),
         import('../../../cli/src/setup.mjs'),
@@ -278,21 +282,23 @@ function defaultDrivers({ fetchImpl = globalThis.fetch } = {}) {
 
       let app = input.app;
       if (!app) {
-        onStep(1, totalSteps, 'lark_scan_app');
+        onStep(1, totalSteps, 'lark_app');
         try {
           app = await scanApp({
-            mode: 'select',
+            mode: input.source,
             name: plan.displayName,
             description: 'https://openviking.ai/superagent Your local coding agent in Agent IM',
             scopes,
             signal,
+            register,
             onQRCode: ({ url, expiresIn }) => {
               onScan({
-                titleKey: totalSteps === 1 ? 'lark_scan_app_single' : 'lark_scan_app_first',
+                titleKey: input.source === 'create' ? 'lark_create' : 'lark_select',
+                titleArgs: [plan.displayName],
+                page: true,
                 where: 'lark',
                 url,
                 matrix: qrRows(url),
-                statusKey: 'waiting_scan',
                 expiresAt: Date.now() + (Number(expiresIn) || 300) * 1000,
                 notes: [],
               });
@@ -312,7 +318,8 @@ function defaultDrivers({ fetchImpl = globalThis.fetch } = {}) {
 
       let inspected = null;
       try {
-        inspected = await inspectApp(app, { fetchImpl });
+        const read = () => inspectApp(app, { fetchImpl });
+        inspected = input.app ? await read() : await readSettled(read, scopes);
       } catch (error) {
         if (error instanceof LarkPolicyError) throw new FlowError(400, 'lark_policy_refused', { message: error.message });
         if (error instanceof LarkCredentialsError) throw new FlowError(400, 'lark_credentials_invalid', { message: error.message });
@@ -321,15 +328,19 @@ function defaultDrivers({ fetchImpl = globalThis.fetch } = {}) {
       if (inspected?.callbacks.type === 'webhook') {
         throw new FlowError(400, 'lark_webhook_unsupported');
       }
-      if (inspected && lacksAny(missingConfig(scopes, inspected))) {
-        onWarning('lark_missing_config');
+      const missing = inspected && missingConfig(scopes, inspected);
+      if (missing && lacksAny(missing)) {
+        const awaiting = !input.app && (!inspected.online || inspected.pendingReview);
+        onWarning(awaiting ? 'lark_awaiting' : missingCore(inspected).length ? 'lark_missing_core' : input.app ? 'lark_missing_config' : 'lark_unavailable');
       }
 
+      const about = { appId: app.appId, brand: app.brand, appName: inspected?.botName ?? inspected?.name ?? null, permissionsUrl: permissionsUrl(app) };
+      const profile = resolveProfile ? await resolveProfile(about.appName, await larkCli.profiles()) : initialProfile;
       if (scopes.user.length === 0) {
-        await larkCli.logoutUser({ profile }).catch(() => {});
+        await endOwnerLogin({ larkCli, profile });
         await larkCli.configureProfile({ profile, ...app });
-        await larkCli.logoutUser({ profile }).catch(() => {});
-        return { profile, ownerOpenId: app.ownerOpenId ?? null, appName: inspected?.botName ?? inspected?.name ?? null };
+        await endOwnerLogin({ larkCli, profile });
+        return { profile, ownerOpenId: app.ownerOpenId ?? null, ...about };
       }
 
       if (signal.aborted) throw signal.reason ?? new Error('aborted');
@@ -337,13 +348,14 @@ function defaultDrivers({ fetchImpl = globalThis.fetch } = {}) {
       if (signal.aborted) throw signal.reason ?? new Error('aborted');
       const login = await larkCli.beginUserLogin({ profile, scopes: grantedUserScopes(scopes, inspected) });
       if (signal.aborted) throw signal.reason ?? new Error('aborted');
-      onStep(totalSteps, totalSteps, 'lark_scan_user');
+      onStep(totalSteps, totalSteps, 'lark_authorize');
       onScan({
-        titleKey: input.source === 'manual' ? 'lark_scan_user_single' : 'lark_scan_user_second',
+        titleKey: 'lark_authorize',
+        titleArgs: [inspected?.botName ?? plan.displayName],
+        page: true,
         where: 'lark',
         url: login.url,
         matrix: qrRows(login.url),
-        statusKey: 'waiting_auth',
         expiresAt: Date.now() + 15 * 60_000,
         notes: [],
       });
@@ -363,7 +375,7 @@ function defaultDrivers({ fetchImpl = globalThis.fetch } = {}) {
       if (app.ownerOpenId && ownerOpenId !== app.ownerOpenId) {
         onWarning('lark_different_owner_accounts');
       }
-      return { profile, ownerOpenId, appName: inspected?.botName ?? inspected?.name ?? null };
+      return { profile, ownerOpenId, ...about };
     },
 
     async bindWeixin({ dataDir, signal, onScan, onStatus, onInputRequest }) {
@@ -600,9 +612,10 @@ export function createChannelFlows({
   jobs = null,
   setup = null,
   drivers: customDrivers = null,
+  register = undefined,
   idleMs = DEFAULT_IDLE_MS,
 } = {}) {
-  const drivers = { ...defaultDrivers({ fetchImpl }), ...(customDrivers ?? {}) };
+  const drivers = { ...defaultDrivers({ fetchImpl, register }), ...(customDrivers ?? {}) };
   let active = null;
   let starting = false;
   const syncLocks = new Map();
@@ -694,7 +707,7 @@ export function createChannelFlows({
     flow.seenAt = Date.now();
   }
 
-  function readCatalog(agent, { writable = false } = {}) {
+  async function readCatalog(agent, { writable = false } = {}) {
     const { value: manifest } = readManifest(env);
     const revision = manifestRevision(manifest);
     const larkCliAvailable = Boolean(resolveLarkCliBin(env, manifest));
@@ -710,12 +723,7 @@ export function createChannelFlows({
         connectors: [...agent.connectors],
       },
       larkCliAvailable,
-      privacyConsent: {
-        version: PRIVACY_CONSENT_VERSION,
-        outdated: consentOutdated(agent.privacyConsent),
-        current: agent.privacyConsent ?? null,
-        capabilities: consentChoices({ botOnly: false }).map(({ value, owner, initial }) => ({ value, owner, initial })),
-      },
+      consent: consentPage(),
       mailboxes: mailboxes.map((item) => ({ id: item.id, address: item.address })),
       slack: {
         createUrl: createAppUrl(agent.displayName),
@@ -735,10 +743,29 @@ export function createChannelFlows({
     };
   }
 
+  function renameChannel(agent, body) {
+    assertNotBusy();
+    const name = channelName(body?.channelName);
+    const id = body.connectorId;
+    updateManifest(resolveDeploymentManifestPath(env), (value, deployment) => {
+      const index = deployment.agents.findIndex((item) => item.id === agent.id);
+      const current = deployment.agents[index];
+      if (!current) throw new FlowError(404, 'instance_not_found');
+      if (body.revision !== channelRevision(current)) throw new FlowError(409, 'manifest_conflict');
+      if (id === current.channel || id === 'email' ||
+          (!current.connectors.includes(id) && !current.emailAccounts.some((mailbox) => mailbox.id === id))) {
+        throw new FlowError(400, 'invalid_channel');
+      }
+      setChannelName(value.agents[index], id, name);
+    });
+    return { saved: true, connectorId: id, channelName: name };
+  }
+
   async function addSyncChannel(agent, body) {
     assertNotBusy();
     if (!body || typeof body !== 'object' || Array.isArray(body)) throw new FlowError(400, 'invalid_body');
     const type = trimString(body.channelType);
+    const name = channelName(body.channelName ?? '');
     if (type !== 'dingtalk' && type !== 'email') throw new FlowError(400, 'async_channel_required');
 
     const { path: configPath, value: manifest } = readManifest(env);
@@ -772,6 +799,7 @@ export function createChannelFlows({
           const list = Array.isArray(current.connectors) ? [...current.connectors] : [current.channel || 'lark'];
           if (list.includes('dingtalk')) throw new FlowError(409, 'channel_already_connected');
           list.push('dingtalk');
+          setChannelName(current, type, name);
           current.connectors = list;
         });
       });
@@ -817,6 +845,7 @@ export function createChannelFlows({
             current.connectors = list;
             accounts.push({ id: mailboxId, config: accountPath });
             current.emailAccounts = accounts;
+            setChannelName(current, mailboxId, name);
           });
           return allocatedId;
         } catch (error) {
@@ -849,6 +878,7 @@ export function createChannelFlows({
     channelType,
     validated,
     profile = null,
+    resolveProfile = null,
     larkCliBin = null,
     onCommit,
     onCleanup = null,
@@ -942,7 +972,7 @@ export function createChannelFlows({
         let bound = {};
         if (channelType === 'lark') {
           bound = await drivers.bindLark({
-            plan, input: validated, profile: profile || `superagent-${instanceId}`, larkCliBin,
+            plan, input: validated, profile: profile || `superagent-${instanceId}`, resolveProfile, larkCliBin,
             signal: controller.signal, ...callbacks,
           });
         } else if (channelType === 'weixin') {
@@ -999,6 +1029,7 @@ export function createChannelFlows({
     assertNotBusy();
     if (!body || typeof body !== 'object' || Array.isArray(body)) throw new FlowError(400, 'invalid_body');
     const type = trimString(body.channelType);
+    const name = channelName(body.channelName ?? '');
     if (type === 'dingtalk' || type === 'email') throw new FlowError(400, 'sync_channel_required');
 
     const { path: configPath, value: manifest } = readManifest(env);
@@ -1008,7 +1039,6 @@ export function createChannelFlows({
     const larkCliBin = type === 'lark' ? resolveLarkCliBin(env, manifest) : null;
     const setPrimary = body.setPrimary === true && BUILTIN_CHANNELS.includes(type);
     const validated = validateChannelInput(type, body.payload ?? {}, {
-      requireConsent: type === 'lark' && consentOutdated(agent.privacyConsent),
       larkCliAvailable: Boolean(larkCliBin),
     });
     const profile = type === 'lark' ? (agent.profile || `superagent-${agent.id}`) : null;
@@ -1032,16 +1062,13 @@ export function createChannelFlows({
           if (!list.includes(type)) list.push(type);
           current.connectors = list;
           if (setPrimary) current.channel = type;
+          else setChannelName(current, type, name);
           if (type === 'lark') {
             current.profile = bound.profile || profile;
-            if (validated.access === 'bot') {
-              current.larkMessageAccess = 'bot';
-              if (bound.ownerOpenId) current.larkOwnerOpenId = bound.ownerOpenId;
-            } else {
-              delete current.larkMessageAccess;
-              delete current.larkOwnerOpenId;
-            }
-            if (validated.privacyConsent) current.privacyConsent = validated.privacyConsent;
+            if (validated.access === 'bot' && bound.ownerOpenId) current.larkOwnerOpenId = bound.ownerOpenId;
+            else delete current.larkOwnerOpenId;
+            delete current.larkMessageAccess;
+            delete current.privacyConsent;
           }
         });
         const restart = startServiceJob('restart', agent.id);
@@ -1100,6 +1127,7 @@ export function createChannelFlows({
   return {
     readCatalog,
     addSyncChannel,
+    renameChannel,
     startAddChannelFlow,
     startBindingFlow,
     readFlow,

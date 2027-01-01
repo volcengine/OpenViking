@@ -53,6 +53,20 @@ impl PathLockWrappedFS {
         )
     }
 
+    /// Append requires an existing target. Check before auto-locking so a
+    /// missing path returns NotFound without creating lock metadata or ancestor
+    /// directories in the lock filesystem.
+    async fn ensure_append_target_exists(
+        &self,
+        path: &str,
+        flags: WriteFlag,
+    ) -> crate::core::Result<()> {
+        if flags == WriteFlag::Append && self.is_missing(path).await {
+            return Err(crate::core::Error::NotFound(path.to_string()));
+        }
+        Ok(())
+    }
+
     /// Return true for virtual control paths and lock metadata that must not be auto-locked.
     fn should_bypass_auto_lock(path: &str) -> bool {
         path == "/queue"
@@ -208,11 +222,39 @@ impl FileSystem for PathLockWrappedFS {
         if self.should_skip_auto_lock(&requests).await? {
             return self.inner.write(path, data, offset, flags).await;
         }
+        self.ensure_append_target_exists(path, flags).await?;
         let lease = self
             .manager
             .acquire_exact(path, self.manager.default_lock_timeout(), None)
             .await?;
         let result = self.inner.write(path, data, offset, flags).await;
+        let release = self.manager.release(&lease).await;
+        Self::merge_operation_and_release(result, release)
+    }
+
+    async fn write_owned(
+        &self,
+        path: &str,
+        data: bytes::Bytes,
+        offset: u64,
+        flags: WriteFlag,
+    ) -> crate::core::Result<u64> {
+        if Self::should_bypass_auto_lock(path) || self.encryption_handles_pathlock(path).await {
+            return self.inner.write_owned(path, data, offset, flags).await;
+        }
+        let requests = [PathLockRequest {
+            path: path.to_string(),
+            kind: PathLockKind::Exact,
+        }];
+        if self.should_skip_auto_lock(&requests).await? {
+            return self.inner.write_owned(path, data, offset, flags).await;
+        }
+        self.ensure_append_target_exists(path, flags).await?;
+        let lease = self
+            .manager
+            .acquire_exact(path, self.manager.default_lock_timeout(), None)
+            .await?;
+        let result = self.inner.write_owned(path, data, offset, flags).await;
         let release = self.manager.release(&lease).await;
         Self::merge_operation_and_release(result, release)
     }
@@ -400,7 +442,7 @@ mod tests {
     use super::super::manager::PathLockConfig;
     use super::*;
     use crate::core::Error;
-    use crate::lock::provider::MemoryPathLockProvider;
+    use crate::lock::provider::{FilesystemPathLockProvider, MemoryPathLockProvider};
     use crate::plugins::memfs::MemFileSystem;
 
     /// Missing at stat time; any subsequent mutation would be a bug.
@@ -534,6 +576,36 @@ mod tests {
         assert!(matches!(
             fs.stat("/data/a.md").await,
             Err(Error::NotFound(_))
+        ));
+    }
+
+    #[tokio::test]
+    async fn append_missing_path_does_not_create_lock_ancestors() {
+        let fs: Arc<dyn FileSystem> = Arc::new(MissingFS);
+        let provider = Arc::new(FilesystemPathLockProvider::new(fs.clone(), 30.0));
+        let manager = Arc::new(PathLockManager::new(
+            fs.clone(),
+            provider,
+            PathLockConfig::default(),
+        ));
+        let wrapped = PathLockWrappedFS::new(manager, fs);
+
+        assert!(matches!(
+            wrapped
+                .write("/data/gone/file.md", b"x", 0, WriteFlag::Append)
+                .await,
+            Err(Error::NotFound(path)) if path == "/data/gone/file.md"
+        ));
+        assert!(matches!(
+            wrapped
+                .write_owned(
+                    "/data/gone/file.md",
+                    bytes::Bytes::from_static(b"x"),
+                    0,
+                    WriteFlag::Append,
+                )
+                .await,
+            Err(Error::NotFound(path)) if path == "/data/gone/file.md"
         ));
     }
 }
