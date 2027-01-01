@@ -7,7 +7,7 @@
 //! # Architecture
 //!
 //! - **Core**: Fundamental traits and types (FileSystem, ServicePlugin, etc.)
-//! - **Plugins**: Filesystem implementations (MemFS, KVFS, QueueFS, etc.)
+//! - **Plugins**: Filesystem implementations (LocalFS, S3FS, QueueFS, etc.)
 //!
 //! # Example
 //!
@@ -20,7 +20,7 @@
 //!     let mut registry = PluginRegistry::new();
 //!
 //!     // Register plugins
-//!     // registry.register(MemFSPlugin);
+//!     // registry.register(LocalFSPlugin::new());
 //!
 //!     Ok(())
 //! }

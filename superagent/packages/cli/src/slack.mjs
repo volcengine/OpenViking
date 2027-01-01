@@ -7,7 +7,7 @@ import { SlackApi, SlackError, validToken } from '../../daemon/src/slack/api.mjs
 import { loginSlack } from '../../daemon/src/slack/auth.mjs';
 import { SlackState } from '../../daemon/src/slack/state.mjs';
 import { t } from './i18n.mjs';
-import { GoBack, PromptAborted } from './prompt.mjs';
+import { GoBack, KEY_TAIL, PromptAborted } from './prompt.mjs';
 import { showScan } from './qr.mjs';
 
 // Slack has no scan-to-create: the owner creates an app in their own
@@ -54,7 +54,7 @@ function explain(error) {
 
 async function askToken(prompter, label, kind) {
   for (;;) {
-    const token = (await prompter.secret(label)).trim();
+    const token = (await prompter.secret(label, { tail: KEY_TAIL })).trim();
     if (validToken(token, kind)) return token;
     prompter.warn(kind === 'app'
       ? t('App-Level Token 以 xapp- 开头，请完整复制，不要包含空格。', 'An app-level token starts with xapp-; copy all of it, without spaces.')
@@ -65,8 +65,8 @@ async function askToken(prompter, label, kind) {
 }
 
 export async function connectSlack({ plan, prompter, fetchImpl = globalThis.fetch, WebSocketImpl = globalThis.WebSocket,
-  canGoBack = false, receiver = {} }) {
-  prompter.section('Slack');
+  canGoBack = false, heading = 'Slack', receiver = {} }) {
+  if (heading) prompter.section(heading);
   // Also as a file, for pasting into "From a manifest" when the link is too long to open.
   const manifestFile = path.join(plan.dataDir, 'slack', 'app-manifest.json');
   fs.mkdirSync(path.dirname(manifestFile), { recursive: true, mode: 0o700 });

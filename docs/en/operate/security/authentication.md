@@ -4,7 +4,7 @@ description: Configure OpenViking server authentication modes (API Key, OIDC, LD
 
 # Authentication Setup
 
-OpenViking Server authenticates callers and maps each request to `(account_id, user_id, role)`. For Account, User, Role, and Peer workflows, see [Tenants, Users, and Peer Isolation](../../features/tenancy-and-peers.md).
+OpenViking Server authenticates callers and maps each request to `(account_id, user_id, role)`. For Account, User, Role, and Peer workflows, see [Tenants, Users, and Peers](../../features/tenancy-and-peers.md).
 
 ## Authentication Modes
 
@@ -127,5 +127,5 @@ Built-in modes use `AuthPlugin`. Subclass and decorate with `@register_auth_plug
 
 ## Related Documentation
 
-- [Tenants, Users, and Peer Isolation](../../features/tenancy-and-peers.md) · [Access Control and Knowledge Sharing](../../features/access-control.md)
+- [Tenants, Users, and Peers](../../features/tenancy-and-peers.md) · [Access Control and Sharing](../../features/access-control.md)
 - [OAuth 2.1 for MCP Clients](oauth.md) · [Encryption & Public Access](encryption-and-proxy.md) · [Admin API](../../reference/api/admin.md)

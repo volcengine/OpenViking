@@ -1638,11 +1638,11 @@ async def write(
     """Write text to a viking:// file. Use this for files you author yourself (notes, profiles, state), the same way you would use a working directory. To change part of an existing file, prefer the edit tool over a full rewrite. To store a file, document, URL, or repo the user gives you, use add_resource; for a skill, use add_skill. Do not copy its text into a file here instead.
 
     - mode="replace" (default): overwrite the file; creates it and any missing parent directories if needed.
-    - mode="create": compatibility alias for replace; overwrite an existing file or create it if missing.
+    - mode="create": create only if the file is missing; an existing file returns ALREADY_EXISTS.
     - Any new file (whether created by "replace", "append", or "create") must end in one of: .md .txt .json .yaml .yml .toml .py .js .ts
     - mode="append": append to the end of an existing file; use the supplied content as the initial body if it is missing.
     - resolve_conflicts: mark this edit as conflict resolution for an existing resource
-      Markdown file in replace mode (including its create alias); defaults to false.
+      Markdown file in replace mode; defaults to false.
     - defer_processing: save content without semantic or vector processing. Run reindex
       for this URI before relying on search; defaults to false.
     - expected_timestamp_version: require a nonnegative integer version from HTTP

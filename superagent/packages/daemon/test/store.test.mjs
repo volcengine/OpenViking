@@ -604,6 +604,7 @@ describe('listen gate rows', () => {
     store.settleOutbox(id, 'UNCERTAIN', { error: 'timeout' });
     store.settleOutbox(id, 'SENT', { result: { message_id: 'first' }, journalText: 'Published' });
     store.settleOutbox(id, 'UNCERTAIN', { error: 'late timeout' });
+    store.settleOutbox(id, 'FAILED', { error: 'late rejection' });
     store.settleOutbox(id, 'SENT', { result: { message_id: 'late' }, journalText: 'Wrong' });
     assert.deepEqual({ ...row(id) }, { status: 'SENT', remote_message_id: 'first', text: 'Published', journal: 'COMMITTED' });
     const failed = create('rejected');
@@ -742,6 +743,20 @@ describe('listen gate rows', () => {
     say('c', { senderId: 'ou_anon' });
     say('d', { senderId: 'ou_far', senderName: 'Far', chatId: 'oc_else' });
     assert.deepEqual(store.chatPeople('oc_room'), [{ id: 'ou_wang', name: '老王' }, { id: 'ou_zoe', name: 'Zoe' }]);
+  });
+
+  it('uses the message and waiting indexes for quotes and group listening', () => {
+    store.waitingListenScopes(); // Initializes the three queries after the listen migration.
+    const plan = (statement) => store.db.prepare(`EXPLAIN QUERY PLAN ${statement.sourceSQL}`)
+      .all().map((row) => row.detail).join('\n');
+    assert.match(plan(store.getJournalActorByMessage),
+      /SEARCH cognition_journal USING (?:COVERING )?INDEX cognition_journal_message\b/);
+    const { rows, newest, scopes } = store.waitingQueries;
+    for (const query of [rows, newest]) {
+      assert.match(plan(query), /SEARCH connector_events USING (?:COVERING )?INDEX connector_events_waiting\b/);
+    }
+    // Restoring all scopes may scan the entire partial index.
+    assert.match(plan(scopes), /USING (?:COVERING )?INDEX connector_events_waiting\b/);
   });
 
   it('serves stickiness, catch-up, held counts and sender names from indexes', () => {

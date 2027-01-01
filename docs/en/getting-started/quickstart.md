@@ -201,7 +201,7 @@ As a boundary check, ask when the pilot ends and confirm that the agent states t
 | --- | --- |
 | `uv`, `node`, or `ov` not found | Reopen your terminal and verify the tool's directory is on `PATH`. |
 | `ov health` cannot connect | Inspect URL and credentials via `ov config`; for local services, confirm `openviking-server` is running. |
-| Bot health returns `503` | Confirm the server was started with `--with-bot` and inspect [VikingBot](../agents/vikingbot.md) logs. |
+| Bot health returns `503` | Confirm the server was started with `--with-bot` and inspect [VikingBot](../superagent/vikingbot.md) logs. |
 | Import fails or `ov find` returns empty | Check `ov task status <task_id>`, verify model connectivity, and confirm the target URI matches the import path. |
 | Model returns `UnsupportedModel` | Verify model name, endpoint, and plan in `ov.conf`; see [Cloud Providers Guide](../operate/deployment/cloud-providers.md). |
 | Agent cannot invoke `ov` | Run `ov --version` and `ov health` inside the agent's shell environment and configure `ov` there if needed. |

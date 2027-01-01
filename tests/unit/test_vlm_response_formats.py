@@ -150,6 +150,7 @@ async def test_openai_async_completion_from_str_with_tools(monkeypatch):
 )
 @pytest.mark.parametrize("details", ["missing", "empty", "populated"])
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("telemetry_model_usage_subscriber")
 async def test_async_completion_with_empty_tools_preserves_usage(
     monkeypatch, vlm_type, provider, details
 ):

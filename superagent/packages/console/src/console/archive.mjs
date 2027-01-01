@@ -1,9 +1,11 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
-import { access, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { access, readFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { archiveIndex } from './archive-index.mjs';
 import { createConsoleServer } from './server.mjs';
 
 const [archiveArg, portArg = '3740'] = process.argv.slice(2);
@@ -23,9 +25,15 @@ if (typeof source !== 'string' || !source.trim() || !Number.isSafeInteger(cutoff
 await access(path.join(dataDir, 'superagent.sqlite3'));
 const snapshotDate = new Date(cutoff).toISOString().slice(0, 10);
 const displayName = `${source.trim().slice(0, 18)} · ${snapshotDate} 只读归档`;
-const stateDir = await mkdtemp(path.join(os.tmpdir(), 'ovsa-archive-console-'));
-const config = path.join(stateDir, 'console.json');
+// Keep transcript and config lookups away from the operator's real home.
+// No files or directories are needed for this in-memory deployment.
+const stateDir = path.join(os.tmpdir(), `ovsa-archive-console-${randomUUID()}`);
+const stopping = new Promise((resolve) => {
+  process.once('SIGINT', resolve);
+  process.once('SIGTERM', resolve);
+});
 
+let db;
 try {
   const manifest = {
     version: 1,
@@ -36,14 +44,19 @@ try {
       dataDir, workspace: path.join(stateDir, 'workspace'), ovConfig: path.join(stateDir, 'openviking.json'),
     }],
   };
-  await writeFile(config, JSON.stringify(manifest), { mode: 0o600 });
-
+  try {
+    db = archiveIndex(dataDir);
+  } catch (error) {
+    if (error.code !== 'ERR_SQLITE_ERROR') throw error;
+    // A partial or nonstandard export can still serve the original readers.
+    console.error('Could not index this archive. Using direct read-only queries.');
+  }
   const consoleServer = await createConsoleServer({
     host: '127.0.0.1', port, apiKey: null, readOnly: true,
     qualityAnalysis: {},
     archiveWindow: { start, end: cutoff },
-    // Runtime transcript lookups stay within the snapshot's private state directory.
-    env: { HOME: stateDir, OV_SUPERAGENT_CONFIG: config, OV_SUPERAGENT_TIMER_STORAGE: 'sqlite' },
+    archive: { manifest, db },
+    env: { HOME: stateDir, OV_SUPERAGENT_TIMER_STORAGE: 'sqlite' },
     fetchImpl: async () => { throw new Error('No live services in an archive'); },
     larkReader: {
       read: async () => ({ state: 'unknown', bot: null, chats: { state: 'unknown', items: [], hasMore: false } }),
@@ -62,13 +75,10 @@ try {
   console.log(`${displayName}\n${consoleServer.url}#/quality`);
 
   try {
-    await new Promise((resolve) => {
-      process.once('SIGINT', resolve);
-      process.once('SIGTERM', resolve);
-    });
+    await stopping;
   } finally {
     await consoleServer.close();
   }
 } finally {
-  await rm(stateDir, { recursive: true, force: true });
+  db?.close();
 }

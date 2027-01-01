@@ -15,7 +15,7 @@
 //
 // How it goes is decided once, at the first start, from the role setup seeded
 // the soul with (ONBOARDING_SEED_FILE) and from what the owner let it read at
-// setup (privacyConsent ownerMessages): the VARIANTS.
+// setup (larkMessageAccess): the VARIANTS.
 // - colleague-scan: an AI colleague that reads the owner's chats as them. One
 //   reading task (agent/onboarding-scan.md) learns what they are busy with,
 //   and the agent tells them in three messages (agent/onboarding.md). The
@@ -37,7 +37,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { isCompactTools } from './actions/tools.mjs';
 import {
-  DEFAULT_PROMPT_DIR, OV_SOUL_URI, isLocalSoul, larkMessageReads, normalizePolicyText, readOpenVikingSoul,
+  DEFAULT_PROMPT_DIR, OV_SOUL_URI, isLocalSoul, normalizePolicyText, readOpenVikingSoul,
   resolveLocalSoulPath, substitutePromptPlaceholders,
 } from './conversation-policy.mjs';
 
@@ -135,7 +135,7 @@ export function onboardingApplies(config) {
 // owner's chats as them.
 export function onboardingVariant(config, role = null) {
   if (role === 'qa') return 'qa';
-  return larkMessageReads(config) === 'owner' ? 'colleague-scan' : 'colleague-tour';
+  return config.larkMessageAccess === 'bot' ? 'colleague-tour' : 'colleague-scan';
 }
 
 // Setup and the console leave the role whose soul they seeded for the new
@@ -377,7 +377,7 @@ export class Onboarding {
 
   // Whether the reading may take in the owner's chats (their tick at setup).
   readsChats() {
-    return larkMessageReads(this.config) === 'owner';
+    return this.config.larkMessageAccess !== 'bot';
   }
 
   // Rendered scan guide path: substitute tool placeholders into an
@@ -441,13 +441,10 @@ export class Onboarding {
     if (this.guides.has(variant)) return this.guides.get(variant).replaceAll('{{RUNTIME_TIP}}', this.tip());
     const dir = this.config.promptDir || DEFAULT_PROMPT_DIR;
     const text = normalizePolicyText(fs.readFileSync(path.join(dir, VARIANTS[variant].guide), 'utf8')).replace(/<!--[\s\S]*?-->\n?/g, '');
-    const botOnly = this.config.larkMessageAccess === 'bot';
     const guide = substitutePromptPlaceholders(text, this.config)
       .replaceAll('{{LISTEN_FOCUS}}', this.config.listenJudge
         ? ', `level` "smart" and `focus` = one line on what the owner wants watched there'
         : '')
-      // The tour's tip on letting it read their chats, for an owner who can.
-      .replace(/^.*\{\{CHAT_READING\}\}.*(?:\n|$)/gm, (line) => (botOnly ? '' : line.replace('{{CHAT_READING}}', '')))
       .replaceAll('{{QA_CHATS}}', this.readsChats()
         ? 'and in their chats only the messages about it (they let you read their chats at setup)'
         : 'and no chat messages: they did not let you read their chats at setup')

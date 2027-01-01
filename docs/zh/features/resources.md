@@ -17,7 +17,7 @@ OpenViking 将文档、网站、代码仓库、数据集和编译产出的知识
 
 - **OpenViking 服务与 CLI**：按[快速开始](../getting-started/quickstart.md)完成连接配置，当前账号需具备目标目录的写入和读取权限。
 - **模型配置**：资源处理、语义索引和回答生成会调用已配置的 Embedding 与 VLM 模型。
-- **可选 Agent（`ov chat`）**：如需用 VikingBot 验证端到端回答，按 [VikingBot](../agents/vikingbot.md) 启用并连接同一 OpenViking 服务。
+- **可选 Agent（`ov chat`）**：如需用 VikingBot 验证端到端回答，按 [VikingBot](../superagent/vikingbot.md) 启用并连接同一 OpenViking 服务。
 
 ## 导入并验证资源
 

@@ -26,6 +26,8 @@ class SandboxFileInfo:
 class SandboxBackend(ABC):
     """Abstract base class for sandbox backends."""
 
+    supports_working_dir: bool = False
+
     def __init__(self):
         pass
 

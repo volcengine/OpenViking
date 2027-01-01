@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import re
 from bisect import bisect_right
 from dataclasses import asdict, dataclass
@@ -11,11 +10,10 @@ from urllib.parse import urlsplit
 
 from loguru import logger
 
-from openviking.parse.parsers.media.utils import get_media_type
+from openviking.parse.parsers.media.utils import get_media_type, is_degraded_image_summary
 from openviking.service.filesystem.service import is_binary_read_error
 from openviking.utils.compile_recovery import source_set_digest
-from openviking_cli.exceptions import InvalidArgumentError
-from vikingbot.agent.tools.ov_file import VikingMultiReadTool
+from openviking_cli.exceptions import InvalidArgumentError, NotFoundError
 from vikingbot.compile.hashing import content_hash
 from vikingbot.compile.models import CompileFailure, CompileLimits
 
@@ -24,18 +22,20 @@ _FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
 _FRONTMATTER = re.compile(r"\A---\r?\n.*?\r?\n(?:---|\.\.\.)(?:\r?\n|$)", re.DOTALL)
 _TABLE_SEPARATOR = re.compile(r"\s*\|(?:\s*:?-{3,}:?\s*\|)+\s*")
 
+IMAGE_ABSTRACT_REPRESENTATION = "index_abstract"
+
 
 @dataclass(frozen=True)
 class CompileSourceRange:
-    """An exact excerpt of one original source, with separately repeated reading context.
+    """A prepared representation of one source, with separately repeated reading context.
 
     ``start_char``/``end_char`` are zero-based, half-open Unicode character offsets;
     ``start_line``/``end_line`` are inclusive, one-based line numbers. ``content``
-    preserves the original text, including line endings. ``context`` repeats source
-    frontmatter, enclosing headings and a table header when they fit the repeat budget.
+    preserves original source text, including line endings; image abstracts instead carry
+    derived VLM-generated text and an ``index_abstract`` representation. ``context`` repeats
+    source frontmatter, enclosing headings and a table header when they fit the repeat budget.
     Continuation flags identify cuts inside an oversized line or table row;
     these fragments require their adjacent ranges for complete interpretation.
-    Images keep zero offsets and carry their original bytes and hash instead of text.
     """
 
     uri: str
@@ -47,20 +47,15 @@ class CompileSourceRange:
     context: str = ""
     continues_before: bool = False
     continues_after: bool = False
-    image: dict | None = None
-    sha256: str | None = None
+    representation: str | None = None
 
     def as_assignment(self) -> dict:
-        """Attach exact text ranges or bounded references to original images."""
-        if self.image:
-            return {"uri": self.uri, "sha256": self.sha256, "media_kind": "image"}
+        """Return this range as an assignment payload."""
         return asdict(self)
 
     @property
     def input_chars(self) -> int:
         """Count source text and repeated context against the batch character budget."""
-        if self.image:
-            return len(json.dumps(self.as_assignment(), ensure_ascii=False))
         return len(self.content) + len(self.context)
 
 
@@ -69,26 +64,42 @@ class UnsupportedSource(CompileFailure):
 
 
 async def read_source(client, uri) -> str | CompileSourceRange:
-    """Keep text reads intact; consume image sources through multi-read's native reader."""
-    if get_media_type(urlsplit(uri).path, None) != "image":
+    """Keep text reads intact and use stored VLM abstracts for image sources."""
+    if get_media_type(urlsplit(uri).path, None) == "image":
         try:
-            text = await client.read_raw(uri)
-        except InvalidArgumentError as exc:
-            if not is_binary_read_error(exc):
+            abstract = await client.read_content(uri, level="abstract", raise_on_error=True)
+        except NotFoundError as exc:
+            if exc.details.get("type") != "index":
                 raise
-            raise UnsupportedSource(exc.code, str(exc), stage="pipeline") from exc
-        # The storage decoder can return arbitrary bytes as Latin-1 for unknown formats.
-        if "\x00" in text:
-            raise UnsupportedSource("INVALID_ARGUMENT", f"Binary content: {uri}", stage="pipeline")
-        return text
-    if VikingMultiReadTool._media_kind(uri) != "image":
-        raise UnsupportedSource(
-            "INVALID_ARGUMENT", f"Unsupported Compile image format: {uri}", stage="pipeline"
+            abstract = ""
+        except InvalidArgumentError as exc:
+            if "abstract is not supported for namespace" not in str(exc):
+                raise
+            abstract = ""
+        if is_degraded_image_summary(abstract):
+            raise UnsupportedSource(
+                "IMAGE_ABSTRACT_UNAVAILABLE",
+                f"Image abstract is unavailable: {uri}",
+                stage="pipeline",
+            )
+        return CompileSourceRange(
+            uri=uri,
+            start_char=0,
+            end_char=len(abstract),
+            start_line=1,
+            end_line=max(1, len(abstract.splitlines())),
+            content=abstract,
+            representation=IMAGE_ABSTRACT_REPRESENTATION,
         )
-    result = await VikingMultiReadTool._read_image(client, uri, for_compile=True)
-    if not result["success"]:
-        raise CompileFailure("SOURCE_READ_FAILED", f"{uri}: {result['content']}", stage="pipeline")
-    return CompileSourceRange(uri, 0, 0, 0, 0, "", image=result["image"], sha256=result["sha256"])
+    try:
+        text = await client.read_raw(uri)
+    except InvalidArgumentError as exc:
+        if not is_binary_read_error(exc):
+            raise
+        raise UnsupportedSource(exc.code, str(exc), stage="pipeline") from exc
+    if "\x00" in text:
+        raise UnsupportedSource("INVALID_ARGUMENT", f"Binary content: {uri}", stage="pipeline")
+    return text
 
 
 async def verify_recovery_sources(
@@ -128,12 +139,10 @@ def split_source(
     frontmatter/headings/table headers use at most one quarter of the budget; their
     original text remains in the source ranges. Empty files retain one empty range.
     """
+    representation = None
     if isinstance(content, CompileSourceRange):
-        return [content]
-    if get_media_type(urlsplit(uri).path, None) == "image":
-        raise CompileFailure(
-            "INVALID_ARGUMENT", "Image evidence must not be split as text", stage="pipeline"
-        )
+        representation = content.representation
+        content = content.content
     if max_chars < 1:
         raise ValueError("Source character budget must be positive")
     lines = content.splitlines(keepends=True)
@@ -212,6 +221,7 @@ def split_source(
                 continues_before=start != offsets[start_line - 1],
                 continues_after=end < len(content)
                 and end != offsets[bisect_right(offsets, end) - 1],
+                representation=representation,
             )
         )
         start = end
@@ -219,52 +229,33 @@ def split_source(
 
 
 class SourceShards:
-    """Pack exact source ranges and image references into shards.
+    """Pack exact source ranges into shards.
 
     A shard is one Map worker's assignment. It holds at most ``shard_chars`` of source text
-    and repeated context, within the inline image limits. Sources join the open shard in
-    reading order, so small files share a worker and files of one directory stay together.
-    Original URIs remain the citation targets for all ranges.
+    and repeated context. Sources join the open shard in reading order, so small files share
+    a worker and files of one directory stay together. Original URIs remain the citation
+    targets for all ranges.
     """
 
     def __init__(self, limits: CompileLimits):
         self.limits = limits
         self.shard: list[CompileSourceRange] = []
         self.size = 0
-        self.image_count = 0
-        self.media_bytes = 0
 
-    def _fits(self, chars: int, part_bytes: int, is_image: bool) -> bool:
+    def _fits(self, chars: int) -> bool:
         """Report whether a range fits the open shard."""
-        return not self.shard or (
-            self.size + chars <= self.limits.shard_chars
-            and self.image_count + is_image <= VikingMultiReadTool._MAX_INLINE_IMAGES
-            and self.media_bytes + part_bytes <= VikingMultiReadTool._MAX_INLINE_MEDIA_BYTES
-        )
+        return not self.shard or self.size + chars <= self.limits.shard_chars
 
     def add(self, uri, content) -> list[list[CompileSourceRange]]:
         """Add one source and return every shard that filled up to make room for it."""
         closed = []
         for part in split_source(uri, content, self.limits.shard_chars):
-            chars, part_bytes = part.input_chars, 0
-            if part.image:
-                from vikingbot.agent.loop import _inline_media_bytes
-
-                part_bytes = _inline_media_bytes([{"content": [part.image]}])
-                if (
-                    chars > self.limits.shard_chars
-                    or part_bytes > VikingMultiReadTool._MAX_INLINE_MEDIA_BYTES
-                ):
-                    raise CompileFailure(
-                        "MEDIA_LIMIT", "Image exceeds the shard budget", stage="pipeline"
-                    )
-            if not self._fits(chars, part_bytes, bool(part.image)):
+            chars = part.input_chars
+            if not self._fits(chars):
                 closed.append(self.shard)
-                self.shard, self.size, self.image_count, self.media_bytes = [], 0, 0, 0
+                self.shard, self.size = [], 0
             self.shard.append(part)
             self.size += chars
-            self.image_count += bool(part.image)
-            self.media_bytes += part_bytes
         return closed
 
     def flush(self) -> list[list[CompileSourceRange]]:

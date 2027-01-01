@@ -2697,7 +2697,10 @@ async def test_context_loads_profiles_for_memory_peers(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_openviking_memory_commit_prefers_sender_in_static_multi_user_bot(monkeypatch):
+@pytest.mark.parametrize("chat_id", ["chat", "user:vikingbot-web-1", "user%3Avikingbot-web-1"])
+async def test_openviking_memory_commit_prefers_sender_in_static_multi_user_bot(
+    monkeypatch, chat_id
+):
     tool = VikingMemoryCommitTool()
     calls = []
 
@@ -2713,10 +2716,11 @@ async def test_openviking_memory_commit_prefers_sender_in_static_multi_user_bot(
 
     monkeypatch.setattr(tool, "_get_client", _fake_get_client)
 
+    key = SessionKey(type="cli", channel_id="default", chat_id=chat_id)
     tool_context = SimpleNamespace(
         workspace_id="workspace",
         sender_id="alice",
-        session_key=SimpleNamespace(safe_name=lambda: "session-1"),
+        session_key=key,
         openviking_connection=None,
     )
     result = await tool.execute(
@@ -2743,10 +2747,13 @@ async def test_openviking_memory_commit_prefers_sender_in_static_multi_user_bot(
         "alice",
     )
     assert payload["session_id"] == payload["memory_commit_session_id"]
-    assert payload["source_session_id"] == "session-1"
-    assert payload["memory_commit_session_id"].startswith("session-1__memory_commit__")
-    assert second_payload["source_session_id"] == "session-1"
-    assert second_payload["memory_commit_session_id"].startswith("session-1__memory_commit__")
+    expected_prefix = (
+        make_openviking_storage_session_id(key.safe_name()) if ":" in chat_id else key.safe_name()
+    )
+    for commit in (payload, second_payload):
+        assert commit["source_session_id"] == key.safe_name()
+        assert commit["memory_commit_session_id"].startswith(f"{expected_prefix}__memory_commit__")
+        assert ":" not in commit["memory_commit_session_id"]
     assert second_payload["memory_commit_session_id"] != payload["memory_commit_session_id"]
 
 

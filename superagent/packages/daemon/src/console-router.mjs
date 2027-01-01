@@ -8,26 +8,28 @@ import { executeCommand } from './commands.mjs';
 import { redactSensitive, safeError } from './logger.mjs';
 import { getRuntimeDefinition, modelIdPattern, resolveRouterModel, RUNTIME_IDS, supportedModelEfforts } from './runtime-catalog.mjs';
 import { parseUniqueJson } from './unique-json.mjs';
+import { refreshRuntimePath } from './runtime-env.mjs';
 
 export const CONSOLE_ROUTER_PATH = '/api/console/router';
 export const CONSOLE_TASK_STOP = /^\/api\/console\/tasks\/(t\d{1,6})\/stop$/;
 export const CONSOLE_ROUTER_HEADER = 'x-superagent-router-token';
 export const CONSOLE_ROUTER_TOKEN = 'console-router.token';
+export const CONSOLE_GOVERNANCE_PATH = '/api/console/governance';
 const COMMANDS = new Set(['runtime', 'model', 'effort']);
 
-async function readRequest(request) {
+async function readRequest(request, limit = 4096) {
   if (!/^application\/json\b/i.test(request.headers['content-type'] ?? '')) return null;
   const chunks = [];
   let size = 0;
   for await (const chunk of request) {
     size += chunk.length;
-    if (size > 4096) return null;
+    if (size > limit) return null;
     chunks.push(chunk);
   }
   try { return parseUniqueJson(Buffer.concat(chunks).toString('utf8')); } catch { return null; }
 }
 
-export function createConsoleRouter({ config, runtime, available, ready, record, logger, tasks = null }) {
+export function createConsoleRouter({ config, runtime, available, ready, record, logger, tasks = null, governance }) {
   const token = randomBytes(32);
   const generation = randomUUID();
   const file = path.join(config.dataDir, CONSOLE_ROUTER_TOKEN);
@@ -39,11 +41,18 @@ export function createConsoleRouter({ config, runtime, available, ready, record,
     fs.rmSync(temporary, { force: true });
   }
 
-  function settings(snapshot) {
+  // Only concurrent requests share the scan. The next read sees installs
+  // and removals even when the search path itself has not changed.
+  let pending;
+  function discover() {
+    pending ??= refreshRuntimePath({ force: true }).then(() => available()).finally(() => { pending = null; });
+    return pending;
+  }
+
+  function settings(snapshot, local) {
     const { runtime: id, effort, revision } = snapshot;
     const { model, resolvedModel, defaultEffort } = resolveRouterModel(snapshot);
     const pattern = modelIdPattern(id);
-    const local = available();
     return {
       runtime: id, model, resolvedModel, effort, defaultEffort, revision, generation, scheduler: config.scheduler,
       runtimes: RUNTIME_IDS.filter((key) => key === id || local[key]?.available),
@@ -61,6 +70,17 @@ export function createConsoleRouter({ config, runtime, available, ready, record,
     }
     if (!ready()) return { status: 503, body: { error: 'router_unavailable' } };
     const pathname = url?.pathname ?? CONSOLE_ROUTER_PATH;
+    if (pathname === CONSOLE_GOVERNANCE_PATH) {
+      if (!governance) return { status: 503, body: { error: 'governance_unavailable' } };
+      if (request.method === 'GET') {
+        if (url?.searchParams?.get('view') !== 'status') return governance.handle();
+        // Poll only the live snapshot. Explicit reloads still read the source.
+        const { revision, sections, status, applied } = governance.view();
+        return { status: 200, body: { revision, sections, status, applied } };
+      }
+      if (request.method !== 'POST') return { status: 405, body: { error: 'method_not_allowed' } };
+      return governance.handle(await readRequest(request, 64 * 1024));
+    }
     const stopTaskId = CONSOLE_TASK_STOP.exec(pathname)?.[1] ?? null;
     if (stopTaskId) {
       if (request.method !== 'POST') return { status: 405, body: { error: 'method_not_allowed' } };
@@ -82,7 +102,9 @@ export function createConsoleRouter({ config, runtime, available, ready, record,
       return { status: 200, body: { ok: true, id: stopped.id, status: stopped.status, endedAt: stopped.ended_at_ms } };
     }
     if (request.method === 'GET') {
-      return { status: 200, body: settings(await runtime.snapshot({ catalog: 'refresh' }).catch(() => runtime.snapshot({ catalog: 'cached' }))) };
+      const local = await discover();
+      const snapshot = await runtime.snapshot({ catalog: 'refresh' }).catch(() => runtime.snapshot({ catalog: 'cached' }));
+      return { status: 200, body: settings(snapshot, local) };
     }
     if (request.method !== 'POST') return { status: 405, body: { error: 'method_not_allowed' } };
     const body = await readRequest(request);
@@ -94,8 +116,11 @@ export function createConsoleRouter({ config, runtime, available, ready, record,
     if (body.generation !== generation || body.revision !== current.revision) {
       return { status: 409, body: { error: 'router_settings_changed' } };
     }
+    // Only a runtime switch needs a fresh installation check. Model and effort
+    // edits still validate the model catalogue in executeCommand.
+    const local = body.command === 'runtime' ? await discover() : await (pending ?? available());
     if (body.command === 'runtime' && (getRuntimeDefinition(body.value)?.id !== body.value
-      || (body.value !== current.runtime && !available()[body.value]?.available))) {
+      || (body.value !== current.runtime && !local[body.value]?.available))) {
       return { status: 400, body: { error: 'runtime_unavailable' } };
     }
     let outcome;
@@ -109,6 +134,6 @@ export function createConsoleRouter({ config, runtime, available, ready, record,
     }
     record(body.command, outcome.ok);
     const latest = await runtime.snapshot({ catalog: 'cached' });
-    return { status: 200, body: { ok: outcome.ok, code: outcome.code ?? 'apply_failed', details: outcome.details, message: redactSensitive(outcome.text), settings: settings(latest) } };
+    return { status: 200, body: { ok: outcome.ok, code: outcome.code ?? 'apply_failed', details: outcome.details, message: redactSensitive(outcome.text), settings: settings(latest, local) } };
   };
 }

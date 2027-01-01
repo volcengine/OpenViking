@@ -29,6 +29,7 @@ import {
   vi,
 } from 'vitest'
 
+import type { TaskSummary } from '@ov-server/api/v1/tasks'
 import { commitSession } from '#/features/workbench/sessions/lib/api'
 import { TasksRoute } from '#/features/workbench/tasks/page'
 import { ovClient } from '#/shared/api/ov-client/index'
@@ -38,7 +39,10 @@ import { postResources } from '#/gen/ov-client'
 import { Route } from '#/routes/tasks/route'
 import { toast } from 'sonner'
 
-const clientMocks = vi.hoisted(() => ({ getTasks: vi.fn() }))
+const clientMocks = vi.hoisted(() => ({
+  getTasks: vi.fn(),
+  getTaskSummary: vi.fn(),
+}))
 const uploadMocks = vi.hoisted(() => ({ tasks: [] as ResourceUploadTask[] }))
 vi.mock('#/features/workbench/resources/resource-upload', () => ({
   useResourceUpload: () => uploadMocks,
@@ -87,6 +91,7 @@ vi.mock('#/shared/api/ov-client/index', () => ({
   ovClient: {
     getOptions: () => ({ baseUrl: 'http://localhost:1933' }),
     instance: { post: vi.fn() },
+    client: { get: clientMocks.getTaskSummary },
   },
 }))
 
@@ -211,6 +216,16 @@ beforeEach(() => {
     user_id: 'space-admin',
   }))
   records = runningTasks(12)
+  clientMocks.getTaskSummary.mockReset()
+  clientMocks.getTaskSummary.mockResolvedValue({
+    completed: 240,
+    failed: 60,
+    total: 300,
+    success_rate: 80,
+    window_seconds: 86400,
+    since: 0,
+    until: 86400,
+  } satisfies TaskSummary)
   clientMocks.getTasks.mockReset()
   // Model the API contract: filtering precedes ordering and the result limit.
   clientMocks.getTasks.mockImplementation(({ query }) =>
@@ -272,6 +287,76 @@ describe('task status presentation', () => {
     )
   })
 
+  it('keeps the full-window success rate when list status and grouping change', async () => {
+    const user = await renderPage()
+    await screen.findByText('80.0%')
+    await screen.findByRole('row', { name: 'View details for task task-12' })
+
+    await user.click(
+      screen.getByRole('button', { name: 'Latest per Resource' }),
+    )
+    expect(screen.getByText('80.0%')).toBeDefined()
+
+    await user.click(screen.getByRole('combobox', { name: 'Task status' }))
+    await user.click(await screen.findByRole('option', { name: 'Pending' }))
+    await screen.findByText('No matching tasks')
+    expect(screen.getByText('80.0%')).toBeDefined()
+    expect(clientMocks.getTaskSummary).toHaveBeenCalledExactlyOnceWith({
+      url: '/api/v1/tasks/summary',
+      query: {},
+    })
+  })
+
+  it('scopes the summary by task type and refreshes it with the list', async () => {
+    const user = await renderPage()
+    await screen.findByText('80.0%')
+
+    clientMocks.getTaskSummary.mockResolvedValue({
+      completed: 1,
+      failed: 1,
+      total: 2,
+      success_rate: 50,
+      window_seconds: 86400,
+      since: 0,
+      until: 86400,
+    } satisfies TaskSummary)
+    await user.click(screen.getByRole('combobox', { name: 'Task type' }))
+    await user.click(
+      await screen.findByRole('option', { name: 'Resource processing' }),
+    )
+    await screen.findByText('50.0%')
+    expect(clientMocks.getTaskSummary).toHaveBeenLastCalledWith({
+      url: '/api/v1/tasks/summary',
+      query: { task_type: 'add_resource' },
+    })
+
+    clientMocks.getTaskSummary.mockClear()
+    clientMocks.getTasks.mockClear()
+    await user.click(screen.getByRole('button', { name: 'Refresh' }))
+    expect(clientMocks.getTaskSummary).toHaveBeenCalledTimes(1)
+    expect(clientMocks.getTasks).toHaveBeenCalledTimes(1)
+  })
+
+  it('renders placeholder states for empty and failed summaries', async () => {
+    clientMocks.getTaskSummary.mockResolvedValue({
+      completed: 0,
+      failed: 0,
+      total: 0,
+      success_rate: null,
+      window_seconds: 86400,
+      since: 0,
+      until: 86400,
+    } satisfies TaskSummary)
+    await renderPage()
+    await screen.findByText('0 completed / 0 failed attempts')
+    expect(screen.getByText('—')).toBeDefined()
+
+    cleanup()
+    clientMocks.getTaskSummary.mockRejectedValue(new Error('network error'))
+    await renderPage()
+    await screen.findByText('Could not load summary')
+    expect(screen.getByText('—')).toBeDefined()
+  })
   it('keeps all twelve running tasks running in both rows and the count', async () => {
     await renderPage()
     await screen.findByRole('row', { name: 'View details for task task-12' })
@@ -626,6 +711,11 @@ describe('management task scope', () => {
       headers: { 'X-API-Key': 'other-management-key' },
       query: { limit: 200 },
     })
+    expect(clientMocks.getTaskSummary).toHaveBeenLastCalledWith({
+      url: '/api/v1/tasks/summary',
+      headers: { 'X-API-Key': 'other-management-key' },
+      query: {},
+    })
   })
 
   it('uses the same trusted admin identity to list and retry resource tasks', async () => {
@@ -652,6 +742,11 @@ describe('management task scope', () => {
     expect(clientMocks.getTasks).toHaveBeenCalledWith({
       headers,
       query: { limit: 200 },
+    })
+    expect(clientMocks.getTaskSummary).toHaveBeenCalledWith({
+      url: '/api/v1/tasks/summary',
+      headers,
+      query: {},
     })
     expect(ovClient.instance.post).toHaveBeenCalledWith(
       '/api/v1/content/reindex',

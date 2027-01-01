@@ -73,6 +73,7 @@ export function createTaskHistoryDrawer({
   reviewSelectionHref,
   renderReviewPage,
   historyView,
+  agentName,
   ruleLabels,
   datePicker,
   openRawDrawer,
@@ -290,6 +291,7 @@ export function createTaskHistoryDrawer({
         client,
         isCurrent: alive,
         reviewSelectionHref,
+        agentName,
         actions,
         embedded: true,
         onUrlChange: (updatedHref) => {

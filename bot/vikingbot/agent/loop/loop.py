@@ -353,6 +353,7 @@ class AgentLoop(LoopToolMixin, LoopEventMixin, LoopSessionMixin, LoopCompactionM
             "completion_tokens",
             "total_tokens",
             "cache_read_input_tokens",
+            "cache_creation_input_tokens",
         )
         for name in usage_fields:
             token_usage.setdefault(name, 0)

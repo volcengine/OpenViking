@@ -108,6 +108,6 @@ Restoration affects only the read response without modifying stored files. Becau
 ## Related Documents
 
 - [Encryption & Proxy Guide](../operate/security/encryption-and-proxy.md) — Setting up Volcengine KMS, Local, and Vault providers
-- [Multi-Tenant & Access Control](multi-tenant-and-access.md) — Account, user, and ACL isolation
+- [Multi-Tenancy and Access](multi-tenant-and-access.md) — Account, user, and ACL isolation
 - [Admin & ACL API](../reference/api/privacy.md) — Privacy config and user settings APIs
 - [Architecture & Storage](architecture.md) — Dual-layer RAGFS and vector storage boundaries

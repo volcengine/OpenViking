@@ -140,7 +140,7 @@ export async function createConsoleServer({
   apiKey = consoleAccess(env).apiKey,
   host = consoleAccess(env).host,
   // Offline snapshots reuse the web server and API without enabling actions.
-  readOnly = false, archiveWindow = null,
+  readOnly = false, archiveWindow = null, archive = null,
   qualityAnalysis = readOnly ? null : {},
   fetchImpl = globalThis.fetch,
   gzipImpl = gzip,
@@ -157,7 +157,7 @@ export async function createConsoleServer({
   remoteSources = createRemoteSources({ env, file: env.OV_SUPERAGENT_CONSOLE_SOURCES_FILE ||
     path.join(path.dirname(resolveDeploymentManifestPath(env)), 'console-sources.json') }),
 } = {}) {
-  const api = createConsoleApi({ env, archiveWindow, qualityAnalysis, fetchImpl, lark: larkReader, writable: !readOnly && Boolean(apiKey), jobs,
+  const api = createConsoleApi({ env, archiveWindow, archive, qualityAnalysis, fetchImpl, lark: larkReader, writable: !readOnly && Boolean(apiKey), jobs,
     ...(setup ? { setup } : {}), ...(service ? { service } : {}),
     ...(channelFlows ? { channelFlows } : {}), ...(instanceCreator ? { instanceCreator } : {}) });
   const frontendDir = path.join(path.resolve(publicDir), path.sep);

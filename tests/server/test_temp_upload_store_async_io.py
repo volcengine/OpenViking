@@ -30,7 +30,7 @@ from openviking.service.task.handlers.directory_expire.targets import (
 from openviking.service.task.handlers.directory_expire.temp import TempBucketCleanup
 from openviking.service.task.store_file import FileTaskWorkStore
 from openviking.service.task.tracker import TaskTracker, set_task_tracker
-from openviking_cli.exceptions import ConflictError, PermissionDeniedError
+from openviking_cli.exceptions import ConflictError, InvalidArgumentError, PermissionDeniedError
 from openviking_cli.session.user_id import UserIdentifier
 from tests.utils.watch_fixtures import local_viking_fs
 
@@ -67,6 +67,22 @@ async def test_save_local_writes_owner_metadata(monkeypatch: pytest.MonkeyPatch,
     assert meta["user"] == "alice"
     resolved = await store.resolve_for_consume(temp_file_id, ctx)
     assert resolved.local_path == str(tmp_path / temp_file_id)
+
+    handles = []
+    real_open, real_unlink = temp_upload_store._open_binary_for_write, temp_upload_store.os.unlink
+
+    def checked_unlink(path):
+        assert handles and handles[-1].closed
+        return real_unlink(path)
+
+    monkeypatch.setattr(
+        temp_upload_store, "_open_binary_for_write", lambda p: handles.append(h := real_open(p)) or h
+    )
+    monkeypatch.setattr(temp_upload_store.os, "unlink", checked_unlink)
+    before_files = set(tmp_path.iterdir())
+    with pytest.raises(InvalidArgumentError, match="size limit"):
+        await store.save_upload(_UploadFile([b"x" * 600, b"y" * 600]), "local", ctx)
+    assert set(tmp_path.iterdir()) == before_files
 
 
 @pytest.mark.asyncio

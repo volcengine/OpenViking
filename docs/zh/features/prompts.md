@@ -2,7 +2,7 @@
 description: 自定义 OpenViking 普通 Prompt 模板与记忆 Schema YAML，查阅生效模板键、变量契约与安全校验方法。
 ---
 
-# Prompt 与记忆 Schema 自定义
+# Prompt 与 Schema 自定义
 
 OpenViking 将模型指令与记忆数据结构分为两类模板：
 

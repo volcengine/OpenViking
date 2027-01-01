@@ -29,7 +29,8 @@ use crate::shape::validate::ensure_backend_shape;
 /// (`replace(temp, final)`), so unsupported backends must be rejected before
 /// the encrypted wrapper is built.
 fn supports_encrypted_publish(backend_name: &str) -> bool {
-    matches!(backend_name, "localfs" | "s3fs" | "memfs")
+    matches!(backend_name, "localfs" | "s3fs")
+        || (cfg!(any(test, feature = "test-utils")) && backend_name == "memfs")
 }
 
 /// Initialize one backend plugin instance from config params.

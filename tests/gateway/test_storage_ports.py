@@ -854,6 +854,7 @@ async def test_evicted_tool_receipt_returns_unknown_without_repeating(
         "tool_call_id": "write-1",
         "content": UNKNOWN_OUTCOME,
         "failed": True,
+        "reason": {1: "receipt_missing", 2: "timeout"}[evicted_read],
     }
     assert reads == evicted_read
     execute.assert_not_called()

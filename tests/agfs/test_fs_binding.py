@@ -14,6 +14,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from openviking.pyagfs.exceptions import AGFSNotFoundError, AGFSNotSupportedError
 from openviking.storage import viking_fs
 from openviking.storage.errors import HandoffRecoveryRequired, LockAcquisitionError
 from openviking.storage.pathlock_recovery import adopt_or_reacquire
@@ -39,6 +40,148 @@ async def viking_fs_binding_instance(tmp_path, monkeypatch):
 @pytest.mark.asyncio
 class TestVikingFSBindingLocal:
     """Test VikingFS operations with binding mode (local backend)."""
+
+    async def test_data_plane_async_bindings_round_trip(self, viking_fs_binding_instance):
+        client = viking_fs_binding_instance._async_agfs
+        base = f"/local/default/temp/async_bindings_{uuid.uuid4().hex}"
+        path = f"{base}/nested/file.txt"
+
+        assert await client.mkdir(base) == {"message": "created"}
+        assert await client.ensure_parent_dirs(path) == {"message": "parent directories ensured"}
+        assert await client.write(path, b"hello") == "Written 5 bytes"
+        assert await client.read(path) == b"hello"
+        assert await client.cat(path, offset=1, size=3) == b"ell"
+        info = await client.stat(path)
+        assert info["size"] == 5
+        assert info["isDir"] is False
+        with pytest.raises(RuntimeError, match="Streaming not supported"):
+            await client.read(path, stream=True)
+
+    async def test_append_async_binding_round_trip_and_snapshot(
+        self, viking_fs_binding_instance
+    ):
+        import gc
+
+        client = viking_fs_binding_instance._async_agfs
+        binding = client._client
+        base = f"/local/default/temp/append_bindings_{uuid.uuid4().hex}"
+        path = f"{base}/file.txt"
+        ctx = {"account_id": "default"}
+
+        await client.ensure_parent_dirs(path)
+        await client.write(path, b"head")
+        assert await client.append(path, b"-tail") == "Appended 5 bytes"
+        assert await client.read(path) == b"head-tail"
+
+        # Immutable bytes append must survive releasing Python references.
+        payload = b"0123456789" * 4096
+        future = binding.append_async(path, payload, ctx=ctx)
+        del payload
+        gc.collect()
+        assert await future == "Appended 40960 bytes"
+        assert await client.read(path) == b"head-tail" + b"0123456789" * 4096
+
+        # Mutable buffers keep call-time snapshot semantics.
+        mutable = bytearray(b"-mutable")
+        future = binding.append_async(path, mutable, ctx=ctx)
+        mutable[:] = b"-changed"
+        assert await future == "Appended 8 bytes"
+        assert (await client.read(path)).endswith(b"-mutable")
+
+        with pytest.raises(AGFSNotFoundError, match="not found"):
+            await client.append(f"{base}/missing.txt", b"x")
+
+    async def test_append_async_rejects_reserved_global_policy_path(
+        self, viking_fs_binding_instance
+    ):
+        binding = viking_fs_binding_instance._async_agfs._client
+        with pytest.raises(AGFSNotSupportedError, match="GLOBAL_POLICY.md"):
+            await binding.append_async(
+                "/local/default/user/alice/GLOBAL_POLICY.md",
+                b"fragment",
+                ctx={"account_id": "default"},
+            )
+
+    async def test_write_async_zero_copy_lifetime_and_mutable_snapshot(
+        self, viking_fs_binding_instance
+    ):
+        import gc
+
+        client = viking_fs_binding_instance._async_agfs
+        binding = client._client
+        base = f"/local/default/temp/zero_copy_{uuid.uuid4().hex}"
+        ctx = {"account_id": "default"}
+
+        # Immutable bytes: release Python references before awaiting the write.
+        payload_path = f"{base}/payload.bin"
+        await client.ensure_parent_dirs(payload_path)
+        payload = b"\x00\x01\x02\x03" * (1024 * 1024)
+        payload_len = len(payload)
+        future = binding.write_async(payload_path, payload, 3, ctx=ctx)
+        del payload
+        gc.collect()
+        assert await future == f"Written {payload_len} bytes"
+        written = await client.read(payload_path)
+        assert len(written) == payload_len
+        assert written[:8] == b"\x00\x01\x02\x03\x00\x01\x02\x03"
+        assert written[-8:] == b"\x00\x01\x02\x03\x00\x01\x02\x03"
+
+        # Mutable buffer: the write must keep the call-time snapshot.
+        mutable_path = f"{base}/mutable.bin"
+        mutable = bytearray(b"before-snapshot")
+        future = binding.write_async(mutable_path, mutable, 3, ctx=ctx)
+        mutable[:] = b"after-mutation!"
+        assert await future == "Written 15 bytes"
+        assert await client.read(mutable_path) == b"before-snapshot"
+
+        # memoryview is accepted and preserves existing content behavior.
+        view_path = f"{base}/view.bin"
+        await client.write(view_path, memoryview(b"view-payload"))
+        assert await client.read(view_path) == b"view-payload"
+
+        sliced_view_path = f"{base}/sliced-view.bin"
+        await client.write(sliced_view_path, memoryview(b"01234567")[::2])
+        assert await client.read(sliced_view_path) == b"0246"
+
+    async def test_meta_and_search_async_bindings_round_trip(self, viking_fs_binding_instance):
+        client = viking_fs_binding_instance._async_agfs
+        base = f"/local/default/temp/async_meta_{uuid.uuid4().hex}"
+
+        await client.ensure_parent_dirs(f"{base}/sub/b.py")
+        await client.write(f"{base}/a.txt", b"hello world\nsecond line\n")
+        await client.write(f"{base}/sub/b.py", b"def hello():\n    return 1\n")
+
+        entries = await client.ls(base)
+        assert {entry["name"] for entry in entries} == {"a.txt", "sub"}
+
+        tree = await client.tree_directory(base)
+        assert {entry["rel_path"] for entry in tree} == {"a.txt", "sub", "sub/b.py"}
+
+        page = await client.glob_directory(base, "**/*.py")
+        assert [entry["rel_path"] for entry in page["entries"]] == ["sub/b.py"]
+
+        grep_result = await client.grep(path=base, pattern="hello", recursive=True)
+        assert grep_result["count"] == 2
+        assert {match["file"] for match in grep_result["matches"]} == {"a.txt", "sub/b.py"}
+
+        grep_files = await client.grep_files(
+            [f"{base}/a.txt", f"{base}/sub/b.py"], pattern="hello"
+        )
+        assert grep_files["count"] == 2
+        assert grep_files["files_scanned"] == 2
+
+        await client.cp(f"{base}/a.txt", f"{base}/copy.txt", allow_same_mount_fast_path=True)
+        assert await client.cat(f"{base}/copy.txt") == b"hello world\nsecond line\n"
+
+        await client.mv(f"{base}/copy.txt", f"{base}/moved.txt")
+        names = {entry["name"] for entry in await client.ls(base)}
+        assert "copy.txt" not in names
+        assert "moved.txt" in names
+
+        assert await client.rm(f"{base}/moved.txt") == {"message": "deleted"}
+        assert await client.rm(base, recursive=True) == {"message": "deleted"}
+        with pytest.raises(Exception, match="not found"):
+            await client.stat(base)
 
     async def test_native_metrics_and_legacy_stats(self, viking_fs_binding_instance):
         """Use the binding fixture to check flat metrics and legacy stats; return None."""

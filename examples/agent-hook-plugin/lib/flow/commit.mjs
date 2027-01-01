@@ -6,6 +6,8 @@
  * Needs a server that can set a policy on an existing session (0.4.14 or later).
  */
 
+import { createHash } from "node:crypto";
+
 import { commitAgentSession } from "../agent-hook-runtime.mjs";
 
 // The shortest idle timeout the server accepts; 0 turns the idle commit off.
@@ -29,33 +31,53 @@ export function sessionCommitPolicy(cfg) {
   };
 }
 
+/** Which server and user a session's policy was set for: a session can outlive a change of connection. */
+function policyTarget(cfg) {
+  const target = [cfg.baseUrl || cfg.endpoint, cfg.apiKey, cfg.account, cfg.user];
+  return createHash("sha256").update(JSON.stringify(target)).digest("hex").slice(0, 12);
+}
+
 /**
- * After a capture that sent `sent` messages and settled `captured` of them:
- * commit at a boundary ("compact" or "end"), otherwise make sure the session
- * holds the policy. Returns the state fields that changed.
+ * Give the session this config's auto-commit policy before its messages are
+ * written. A server that runs the idle commit on a timer sets the timer when
+ * messages arrive, from the policy the session has then; changing the policy
+ * later does not move it. So the session is created with the policy, and one
+ * that exists already gets it before the next write. Returns the state fields
+ * that changed: a policy the server did not take is offered again next time.
  */
-export async function commitWhenDue(ctx, state, { boundary, sent, captured }) {
+export async function ensureCommitPolicy(ctx, state) {
   const { cfg, fetchJSON, sessionId, log } = ctx;
-  const next = { capturedSinceCommit: Number(state.capturedSinceCommit || 0) + captured };
-  if (boundary) {
-    if (next.capturedSinceCommit > 0 && (boundary !== "compact" || cfg.autoCommitOnCompact !== false)) {
-      const committed = await commitAgentSession(fetchJSON, sessionId, log, COMMIT_BODY, ctx.cfg);
-      if (committed.ok || committed.pendingQueued) next.capturedSinceCommit = 0;
-      if (committed.ok) ctx.outcome.committed = true;
-    }
-    return next;
-  }
-  // The session exists once a message reached the server; a changed config
-  // sends its policy again.
   const policy = sessionCommitPolicy(cfg);
-  const key = JSON.stringify(policy);
-  if (sent > 0 && state.commitPolicy !== key) {
-    const result = await fetchJSON(`/api/v1/sessions/${encodeURIComponent(sessionId)}/config`, {
+  const commitPolicy = JSON.stringify(policy);
+  const commitPolicyTarget = policyTarget(cfg);
+  if (state.commitPolicy === commitPolicy && state.commitPolicyTarget === commitPolicyTarget) return {};
+  // The write that follows matters more, so a slow server cannot spend its time here.
+  const options = { timeoutMs: ctx.budgetMs ? Math.min(cfg.timeoutMs, ctx.budgetMs / 4) : cfg.timeoutMs };
+  let result = await fetchJSON("/api/v1/sessions", {
+    method: "POST",
+    body: JSON.stringify({ session_id: sessionId, auto_commit_policy: policy }),
+  }, options);
+  if (result.status === 409) {
+    result = await fetchJSON(`/api/v1/sessions/${encodeURIComponent(sessionId)}/config`, {
       method: "PATCH",
       body: JSON.stringify({ auto_commit_policy: policy }),
-    });
-    log("commit_policy", { ok: result.ok, status: result.status });
-    if (result.ok) next.commitPolicy = key;
+    }, options);
+  }
+  log("commit_policy", { ok: result.ok, status: result.status });
+  return result.ok ? { commitPolicy, commitPolicyTarget } : {};
+}
+
+/**
+ * After a capture that settled `captured` messages: count them, and commit at
+ * a boundary ("compact" or "end"). Returns the state fields that changed.
+ */
+export async function commitWhenDue(ctx, state, { boundary, captured }) {
+  const { cfg, fetchJSON, sessionId, log } = ctx;
+  const next = { capturedSinceCommit: Number(state.capturedSinceCommit || 0) + captured };
+  if (boundary && next.capturedSinceCommit > 0 && (boundary !== "compact" || cfg.autoCommitOnCompact !== false)) {
+    const committed = await commitAgentSession(fetchJSON, sessionId, log, COMMIT_BODY, ctx.cfg);
+    if (committed.ok || committed.pendingQueued) next.capturedSinceCommit = 0;
+    if (committed.ok) ctx.outcome.committed = true;
   }
   return next;
 }

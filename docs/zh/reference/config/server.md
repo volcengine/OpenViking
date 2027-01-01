@@ -2,7 +2,7 @@
 description: OpenViking 服务端配置（ov.conf）的最小示例、各模块 JSON 配置与分组字段列表参考。
 ---
 
-# 服务端配置（`ov.conf`）
+# 服务端配置（ov.conf）
 
 OpenViking 服务端在启动时读取 JSON 配置文件 `ov.conf`。首次配置推荐运行 `openviking-server init`，保存后运行 `openviking-server doctor` 校验环境与模型连通性。
 
@@ -252,6 +252,8 @@ openviking-server --config /path/to/ov.conf
 
 ## 存储与缓存（`storage` / `cache`）
 
+实时上下文挂载记录仅在 `storage.meta_store.provider=http` 时通过 HTTP Metastore 保存。未配置或使用其他 provider 时，仍使用工作区的 `_system/live_context/live_context_nodes.db`，首次挂载时建库。
+
 默认本地部署使用 `local` 文件/向量存储，并通过统一的 `storage.meta_store`（`sqlite`）托管 Account / Task / Watch / Compile 四类元数据（配置 `meta_store` 后无需再单独配置各独立 Store）：
 
 ```json
@@ -286,7 +288,7 @@ openviking-server --config /path/to/ov.conf
       <td class="ov-group" rowspan="9"><code>storage.agfs</code></td>
       <td class="ov-key"><code>backend</code></td>
       <td class="ov-def"><code>"local"</code></td>
-      <td><code>"local"</code>、<code>"local_to_nas"</code>（NAS 并行 grep）、<code>"s3"</code>、<code>"memory"</code></td>
+      <td><code>"local"</code>、<code>"local_to_nas"</code>（NAS 并行 grep）、<code>"s3"</code></td>
     </tr>
     <tr>
       <td class="ov-key"><code>grep_respect_ignore_files</code></td>
@@ -747,6 +749,6 @@ openviking-server --config /path/to/ov.conf
 
 ## 相关文档
 
-- [客户端配置（`ovcli.conf`）](./client.md) · [网关配置](./gateway.md) · [完整 JSON Schema](/schemas/ov.conf.schema.json)
+- [客户端配置（ovcli.conf）](./client.md) · [网关配置](./gateway.md) · [完整 JSON Schema](/schemas/ov.conf.schema.json)
 - [`openviking-server` CLI 参考](../cli/openviking-server.md) · [云服务接入](../../operate/deployment/cloud-providers.md)
 - [向量后端](../../operate/storage/vector-backends.md) · [存储与缓存](../../operate/storage/storage-and-cache.md) · [加密与公网代理](../../operate/security/encryption-and-proxy.md)

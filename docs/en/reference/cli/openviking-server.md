@@ -2,9 +2,9 @@
 description: Complete command, subcommand, flag, role, and environment variable reference for openviking-server and openviking-gateway.
 ---
 
-# `openviking-server` CLI Reference
+# openviking-server Reference
 
-`openviking-server` runs the OpenViking HTTP/MCP server, interactive setup wizard, pre-flight diagnostics, and local conversation-log ingestion. For standalone Gateway deployments, OpenViking also ships the `openviking-gateway` CLI. For the `ov` client CLI, see [`ov` CLI Reference](./ov.md). For `ov.conf` fields, see [Server Configuration](../config/server.md).
+`openviking-server` runs the OpenViking HTTP/MCP server, interactive setup wizard, pre-flight diagnostics, and local conversation-log ingestion. For standalone Gateway deployments, OpenViking also ships the `openviking-gateway` CLI. For the `ov` client CLI, see [ov CLI Reference](./ov.md). For `ov.conf` fields, see [Server Configuration](../config/server.md).
 
 ## Entrypoints Overview
 
@@ -77,7 +77,7 @@ Interactively guides first-time setup and writes `ov.conf`:
 - Embedding and VLM providers (including OpenAI Codex OAuth login/import)
 - Optional local Ollama `query_planner` model pull and configuration
 - Local storage workspace and server listen address / authentication
-- Optional embedded Gateway enablement
+- Optional embedded Gateway enablement (API-key servers get an `ovgm_*` management key)
 
 Pressing `Ctrl+C` exits with status `130` without writing a partial file.
 
@@ -131,7 +131,7 @@ openviking-gateway [--config /path/to/gateway.conf]
 
 | Option / Subcommand | Purpose |
 |---|---|
-| `init` | Interactive wizard creating or updating `gateway.conf` (probes OpenViking `/health`, configures listen host/port, optionally generates an `ovgm_*` management key) |
+| `init` | Interactive wizard creating or updating `gateway.conf` (probes OpenViking `/health`, configures listen host/port, generates an `ovgm_*` management key by default) |
 | `--config <path>` | Override config path (exported to `OPENVIKING_GATEWAY_CONFIG_FILE`; default lookup: `~/.openviking/gateway.conf`, then `/etc/openviking/gateway.conf`) |
 
 `openviking-gateway` accepts no other CLI flags (`--host`, `--port`, etc. are rejected with an error). Configure runtime settings in `gateway.conf` or via `OPENVIKING_GATEWAY_<FIELD>` environment variables; see [Gateway Configuration](../config/gateway.md).
@@ -155,8 +155,8 @@ Any `${NAME}` placeholder in `ov.conf` is expanded from the process environment 
 
 ## Related Pages
 
-- [Server Configuration (`ov.conf`)](../config/server.md)
+- [Server Config (ov.conf)](../config/server.md)
 - [Gateway Configuration](../config/gateway.md)
-- [`ov` CLI Reference](./ov.md)
+- [ov CLI Reference](./ov.md)
 - [Self-Hosted Deployment](../../operate/deployment/self-hosted.md)
-- [VikingBot Guide](../../agents/vikingbot.md)
+- [VikingBot Guide](../../superagent/vikingbot.md)

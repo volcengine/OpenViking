@@ -27,6 +27,7 @@
         // path -> (bytes, mtime_ns)
         files: Arc<Mutex<HashMap<String, (Vec<u8>, i128)>>>,
         reads: AtomicU64,
+        delete_on_read: Mutex<Option<String>>,
     }
 
     impl CountingVfs {
@@ -35,6 +36,7 @@
                 account: account.to_string(),
                 files: Arc::new(Mutex::new(HashMap::new())),
                 reads: AtomicU64::new(0),
+                delete_on_read: Mutex::new(None),
             })
         }
 
@@ -80,7 +82,10 @@
         }
 
         async fn read(&self, path: &str, _offset: u64, _size: u64) -> Result<Vec<u8>> {
-            let g = self.files.lock().unwrap();
+            let mut g = self.files.lock().unwrap();
+            if self.delete_on_read.lock().unwrap().as_deref() == Some(path) {
+                g.remove(path);
+            }
             match g.get(path) {
                 Some((bytes, _)) => {
                     self.reads.fetch_add(1, Ordering::SeqCst);
@@ -261,55 +266,43 @@
 
     #[tokio::test]
     async fn racy_clean_same_size_same_mtime_is_not_lost() {
-        // Regression for the "racy clean" data-loss bug: a file changed to the
-        // same byte length within the same filesystem clock tick as the index
-        // write must NOT be skipped by Fast Path 1.
-        //
-        // We simulate "the file's mtime is in (or after) the index's clock
-        // tick" by giving the working-tree file a mtime in the far future
-        // (year 2033), which is guaranteed to be >= the real index file's
-        // save time. Both versions are 2 bytes with the SAME (size, mtime),
-        // exactly the signature Fast Path 1 keys on.
-        let racy_mtime = 2_000_000_000_000_000_000; // ~year 2033, >= index save time
-        let (_dir, vfs, _idx, svc) = make_service_with_index("acct");
+        let racy_mtime = 2_000_000_000_000_000_000;
+        let (_dir, vfs, idx, svc) = make_service_with_index("acct");
 
         vfs.put("a.md", b"v1", racy_mtime);
         let _ = svc.commit(req("acct", "main", None)).await.unwrap();
         let reads_after_v1 = vfs.reads();
 
-        // Change content to a different 2-byte value, keeping (size, mtime)
-        // identical — the pathological case the stat signature cannot detect.
         vfs.put("a.md", b"v2", racy_mtime);
         let resp = svc.commit(req("acct", "main", None)).await.unwrap();
+        assert!(matches!(resp, CommitResponse::Created { changed: 1, .. }));
+        assert_eq!(vfs.reads(), reads_after_v1 + 1);
+        let show = || ShowRequest {
+            account: "acct".into(),
+            target_ref: "main".into(),
+            path: Some("a.md".into()),
+        };
+        assert!(matches!(svc.show(show()).await.unwrap(), ShowResponse::Blob { bytes, .. } if &bytes[..] == b"v2"));
 
-        // The racy-clean guard must force a slow-path read and capture the
-        // change as a real commit. Without the guard this would be a Noop
-        // (Fast Path 1 reusing v1's blob oid) — silently dropping v2.
-        match resp {
-            CommitResponse::Created { .. } => {}
-            other => panic!("expected Created (v2 must be committed), got {other:?}"),
-        }
-        assert_eq!(
-            vfs.reads(),
-            reads_after_v1 + 1,
-            "racy entry (mtime >= index save time) must be re-read, not trusted",
-        );
+        let mut loaded = idx.load("acct", "main").await.unwrap().unwrap();
+        let in_window = loaded.saved_at_ns.unwrap() - 5_000_000_000;
+        loaded.commit_duration_ns = 10_000_000_000;
+        loaded.entries.get_mut("a.md").unwrap().mtime_ns = in_window;
+        idx.save("acct", "main", &loaded).await.unwrap();
 
-        // And the committed blob must actually be v2, not the stale v1.
-        let shown = svc
-            .show(ShowRequest {
-                account: "acct".to_string(),
-                target_ref: "main".to_string(),
-                path: Some("a.md".to_string()),
-            })
+        vfs.put("a.md", b"v3", in_window);
+        vfs.put("other.md", b"ok", 1_000_000_000_000_000_000);
+        let _ = svc
+            .commit(req("acct", "main", Some(vec!["other.md".into()])))
             .await
             .unwrap();
-        match shown {
-            ShowResponse::Blob { bytes, .. } => {
-                assert_eq!(&bytes[..], b"v2", "committed blob must reflect v2, not v1");
-            }
-            other => panic!("expected Blob, got {other:?}"),
-        }
+        assert!(matches!(
+            svc.commit(req("acct", "main", Some(vec!["a.md".into()])))
+                .await
+                .unwrap(),
+            CommitResponse::Created { changed: 1, .. }
+        ));
+        assert!(matches!(svc.show(show()).await.unwrap(), ShowResponse::Blob { bytes, .. } if &bytes[..] == b"v3"));
     }
 
     #[tokio::test]
@@ -368,6 +361,7 @@
             parent_oid: bogus,
             entries: HashMap::new(), // doesn't matter; whole file is rejected
             saved_at_ns: None,
+            commit_duration_ns: 0,
         };
         idx.save("acct", "main", &stale).await.unwrap();
         let _ = dir; // keep tempdir alive
@@ -389,28 +383,19 @@
         vfs.put("b.md", b"b", 2_000_000_000_000_000_000);
         let _ = svc.commit(req("acct", "main", None)).await.unwrap();
 
-        // Delete a.md, commit with explicit paths so the deletion is
-        // observed. Commit succeeds; the persisted index must drop a.md
-        // and keep b.md.
         vfs.delete("a.md");
         let _ = svc
-            .commit(req(
-                "acct",
-                "main",
-                Some(vec!["a.md".into(), "b.md".into()]),
-            ))
+            .commit(req("acct", "main", Some(vec!["a.md".into(), "b.md".into()])))
             .await
             .unwrap();
-
         let saved = idx.load("acct", "main").await.unwrap().unwrap();
-        assert!(
-            !saved.entries.contains_key("a.md"),
-            "deleted path must be removed from the index",
-        );
-        assert!(
-            saved.entries.contains_key("b.md"),
-            "surviving path must remain in the index",
-        );
+        assert!(!saved.entries.contains_key("a.md") && saved.entries.contains_key("b.md"));
+
+        vfs.put("b.md", b"b-updated", 3_000_000_000_000_000_000);
+        *vfs.delete_on_read.lock().unwrap() = Some("/local/acct/b.md".into());
+        let resp = svc.commit(req("acct", "main", None)).await.unwrap();
+        assert!(matches!(resp, CommitResponse::Created { changed: 1, .. }));
+        assert!(!idx.load("acct", "main").await.unwrap().unwrap().entries.contains_key("b.md"));
     }
 
     #[tokio::test]
@@ -436,33 +421,20 @@
 
     #[tokio::test]
     async fn partial_paths_preserves_uncovered_entries() {
-        // First commit covers a + b.
-        // Second commit lists ONLY [a]; b is never enumerated. The new
-        // index must still contain b's entry so a future full-enum commit
-        // can still hit the cache for b.
         let (_dir, vfs, idx, svc) = make_service_with_index("acct");
         vfs.put("a.md", b"a", 1_000_000_000_000_000_000);
-        vfs.put("b.md", b"b", 2_000_000_000_000_000_000);
+        vfs.put("b.md", b"b", 1_100_000_000_000_000_000);
         let _ = svc.commit(req("acct", "main", None)).await.unwrap();
 
-        // Touch a (mtime change) — partial commit on a.md alone.
-        vfs.put("a.md", b"a", 3_000_000_000_000_000_000);
+        vfs.put("a.md", b"a", 1_200_000_000_000_000_000);
         let _ = svc
             .commit(req("acct", "main", Some(vec!["a.md".into()])))
             .await
             .unwrap();
 
         let saved = idx.load("acct", "main").await.unwrap().unwrap();
-        let a = saved
-            .entries
-            .get("a.md")
-            .expect("a.md must be in the index");
-        let b = saved.entries.get("b.md").expect(
-            "b.md was uncovered by paths=[a.md] but must be preserved \
-             from the previous index",
-        );
-        assert_eq!(a.mtime_ns, 3_000_000_000_000_000_000);
-        assert_eq!(b.mtime_ns, 2_000_000_000_000_000_000);
+        assert_eq!(saved.entries["a.md"].mtime_ns, 1_200_000_000_000_000_000);
+        assert_eq!(saved.entries["b.md"].mtime_ns, 1_100_000_000_000_000_000);
     }
 
     #[tokio::test]
@@ -509,7 +481,14 @@
         std::fs::create_dir_all(acct_root.join("other")).unwrap();
         std::fs::write(acct_root.join("docs/a.md"), b"AA").unwrap();
         std::fs::write(acct_root.join("docs/b.md"), b"BB").unwrap();
-        std::fs::write(acct_root.join("other/c.md"), b"CC").unwrap();
+        let other = acct_root.join("other/c.md");
+        std::fs::write(&other, b"CC").unwrap();
+        std::fs::File::options()
+            .write(true)
+            .open(&other)
+            .unwrap()
+            .set_modified(SystemTime::now() - Duration::from_secs(10))
+            .unwrap();
 
         let vfs: Arc<dyn FileSystem> =
             Arc::new(LocalFileSystem::new(work_dir.path().to_str().unwrap()).unwrap());

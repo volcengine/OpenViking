@@ -375,7 +375,7 @@ function safeDecodeUri(value: string): string {
 function resolveMarkdownAssetTarget(
   assetPath: string,
   fileUri: string,
-): MarkdownAssetTarget {
+): MarkdownAssetTarget | null {
   const trimmed = assetPath.trim()
   if (!trimmed || trimmed.startsWith('#')) {
     return { kind: 'raw', value: trimmed }
@@ -383,6 +383,17 @@ function resolveMarkdownAssetTarget(
 
   if (/^(https?:|data:|blob:|mailto:|tel:)/i.test(trimmed)) {
     return { kind: 'external', value: trimmed }
+  }
+
+  if (trimmed.startsWith('//')) {
+    return { kind: 'external', value: trimmed }
+  }
+
+  if (
+    !trimmed.startsWith(vikingPrefix) &&
+    /^[a-z][a-z\d+.-]*:/i.test(trimmed)
+  ) {
+    return null
   }
 
   // Split URL components before decoding; %23 is literal filename data.
@@ -455,8 +466,11 @@ function DirectoryMarkdownLink({
   href?: string
   onNavigate?: (uri: string) => void
 }) {
-  const decodedHref = href ? safeDecodeUri(href.trim()) : ''
-  if (!decodedHref.startsWith(vikingPrefix)) {
+  const target =
+    href && !/^[?/]/.test(href.trim())
+      ? resolveMarkdownAssetTarget(href, fileUri)
+      : null
+  if (target?.kind !== 'viking') {
     return <a href={href}>{children}</a>
   }
 
@@ -1399,26 +1413,36 @@ export function FilePreview({
   showCloseButton = true,
 }: FilePreviewProps) {
   const { t } = useTranslation('resources')
-  const isJsonPath = Boolean(
-    file && !file.isDir && file.name.toLowerCase().endsWith('.json'),
+  const fileName = file ? fileNameFromUri(file.uri) : ''
+  const isJsonFile = Boolean(
+    file && !file.isDir && fileName.toLowerCase().endsWith('.json'),
   )
   const needsMetadata = Boolean(
-    isJsonPath && file && (file.sizeBytes === null || !file.modTime),
+    file && !file.isDir && (file.sizeBytes === null || !file.modTime),
   )
   const statQuery = useVikingFsStat(needsMetadata ? file?.uri : undefined)
+  // A stale stat can still have data while a newer size is being fetched.
+  const metadataLoading =
+    isJsonFile &&
+    needsMetadata &&
+    (statQuery.isPending || statQuery.fetchStatus !== 'idle')
   const resolvedFile = useMemo(() => {
     if (!file || !statQuery.data || statQuery.data.uri !== file.uri) {
       return file
     }
+    const { size, sizeBytes, modTime } = statQuery.data
     return {
       ...file,
-      ...statQuery.data,
+      size: size || file.size,
+      sizeBytes: sizeBytes ?? file.sizeBytes,
+      modTime: modTime || file.modTime,
     }
   }, [file, statQuery.data])
-  const isJsonFile = isJsonPath
+  const previewSourceFile = isJsonFile ? resolvedFile : file
   const previewQuery = useVikingFilePreview(
-    resolvedFile,
+    previewSourceFile,
     {
+      enabled: !metadataLoading,
       maxAutoReadBytes: LARGE_FILE_PREVIEW_BYTES,
       defaultReadLimit: defaultReadLimit ?? (readOnly ? 10000 : -1),
       requireKnownSize: isJsonFile,
@@ -1428,10 +1452,10 @@ export function FilePreview({
     },
   )
   const preview = previewQuery.preview
-  const metadataLoading = needsMetadata && statQuery.isPending
   const hasPreviewContent =
     Boolean(preview?.shouldAutoRead) || previewQuery.isContentLoaded
-  const previewLoading = metadataLoading || previewQuery.isLoading
+  const previewLoading =
+    (metadataLoading && !previewQuery.isContentLoaded) || previewQuery.isLoading
   const displayContent = useMemo(
     () => memoryFieldsDisplayContent(preview?.content || ''),
     [preview?.content],
@@ -1470,6 +1494,7 @@ export function FilePreview({
 
   const canEdit =
     !readOnly &&
+    !metadataLoading &&
     !file?.isDir &&
     preview?.shouldAutoRead &&
     (preview.fileType === 'code' ||
@@ -1665,11 +1690,9 @@ export function FilePreview({
   const sizeLabel = formatSize(previewFile.sizeBytes ?? previewFile.size, {
     fallback: '',
   })
-  const modTimeLabel =
-    previewFile.modTime && previewFile.modTime !== '-'
-      ? previewFile.modTime
-      : ''
-  const fileMetadata = [sizeLabel, modTimeLabel].filter(Boolean).join(' · ')
+  const fileMetadata = [sizeLabel, previewFile.modTime]
+    .filter(Boolean)
+    .join(' · ')
   const showJsonPreview =
     !editing &&
     !previewLoading &&
@@ -1812,7 +1835,7 @@ export function FilePreview({
                           ? jsonFormat.content
                           : displayContent
                       }
-                      filename={previewFile.name}
+                      filename={fileName}
                       isDark={isDark}
                       readOnly
                       appearance={jsonMode === 'preview' ? 'plain' : 'editor'}
@@ -1933,7 +1956,7 @@ export function FilePreview({
                                 a: ({ href, children }) => (
                                   <DirectoryMarkdownLink
                                     href={href}
-                                    fileUri={file.uri}
+                                    fileUri={`${normalizeDirUri(file.uri)}.${level.id}.md`}
                                     onNavigate={onNavigate}
                                   >
                                     {children}

@@ -105,8 +105,7 @@ watch(
 .ov-sidebar-group { margin-inline: -8px; padding: 16px 0 4px; }
 .ov-sidebar-group + .ov-sidebar-group { padding-top: 20px; }
 .ov-sidebar-group:last-of-type { padding-bottom: 24px; }
-.ov-sidebar-heading { margin: 0 0 8px; padding: 0 10px; color: #6d706b; font-size: 12px; font-weight: 700; line-height: 20px; letter-spacing: .06em; cursor: default; }
-.dark .ov-sidebar-heading { color: #a3a59e; }
+.ov-sidebar-heading { margin: 0 0 8px; padding: 0 10px; color: var(--vp-c-text-3); font-size: 12px; font-weight: 700; line-height: 20px; letter-spacing: .06em; cursor: default; }
 .ov-sidebar-toggle { display: flex; width: 100%; align-items: center; justify-content: space-between; border: 0; border-radius: 4px; background: transparent; padding: 4px 10px; text-align: left; cursor: pointer; }
 .ov-sidebar-toggle:hover { background: var(--vp-c-bg-soft); color: var(--vp-c-text-1); }
 .ov-sidebar-toggle:focus-visible { outline: 2px solid var(--vp-c-brand-1); outline-offset: 2px; }

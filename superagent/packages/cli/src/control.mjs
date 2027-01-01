@@ -31,7 +31,6 @@ import { JOB_ID, followJob, prepareConsole, runConsoleJob } from './console-clie
 import { ignoredFieldsNotice, imList, loadInstances, migratedFieldsNotice } from './instances.mjs';
 import { manifestPath } from './manifest.mjs';
 import { t } from './i18n.mjs';
-import { consentOutdated, consentShown } from './privacy-consent.mjs';
 import { padEnd, spinner, styler } from './ui.mjs';
 
 // start / stop / restart / status / logs run the release already installed
@@ -75,14 +74,15 @@ function defaults(options = {}) {
 }
 
 // The apps a target names: one instance, `console`, or (no target) every
-// instance plus the console.
+// instance plus the console. An instance is named by its id in any case, so the
+// name people see (Bob) works too.
 export function appsFor(target, targets = loadTargets()) {
   const instances = Object.entries(targets).map(([id, spec]) => ({ id, ...spec }));
   const consoleApp = { id: 'console', app: CONSOLE_APP };
   if (target === undefined) return [...instances, ...(capabilities.console ? [consoleApp] : [])];
   if (target === 'console' && !capabilities.console) throw new Error('The console is not available on this platform.');
   if (target === 'console') return [consoleApp];
-  const instance = instances.find((spec) => spec.id === target);
+  const instance = instances.find((spec) => spec.id === target.toLowerCase());
   if (!instance) {
     throw new Error(`unknown instance ${target}; configured: ${[...instances.map((spec) => spec.id), 'console'].join(', ')}`);
   }
@@ -183,18 +183,6 @@ async function awaitAppReady(spec, context) {
 // Starts every app without waiting for readiness, snapshots the whole list, and
 // only then reports readiness. An instance that cannot come up must not keep the
 // others out of PM2, and must not stop this command from saving the list.
-// The Feishu/Lark instances among `apps` whose owner has not confirmed the
-// current privacy notice (agents[].privacyConsent): `setup` asks them.
-function consentLines(apps, env) {
-  let deployment = null;
-  try { deployment = loadInstances(env); } catch { return []; }
-  const names = new Set(apps.map(({ app }) => app));
-  return (deployment?.agents ?? [])
-    .filter((agent) => agent.connectors.includes('lark') && names.has(`superagent-${agent.id}`) && consentOutdated(agent.privacyConsent))
-    .map((agent) => t(`${agent.id} 的隐私授权${agent.privacyConsent ? '说明已更新' : '还没确认'}：运行 setup，修改 ${agent.id} 时会先确认`,
-      `${agent.id}: ${agent.privacyConsent ? 'the privacy notice changed' : 'privacy consent is not confirmed yet'}; run setup and change ${agent.id} to confirm it`));
-}
-
 export async function startCommand(target, options) {
   const context = defaults(options);
   const apps = appsFor(target, loadTargets(context.env));
@@ -245,7 +233,6 @@ export async function startCommand(target, options) {
     }
   }
 
-  for (const line of consentLines(apps, context.env)) context.stdout.write(`${s.yellow('⚠')} ${line}\n`);
   if (failures.length === 0) return 0;
   // Why a daemon did not come up is in its own record, not in pm2's exit code.
   let deployment = null;
@@ -283,7 +270,7 @@ export async function restartCommand(target, options) {
 export async function consoleRestartCommand(target, { wait = false, ...options } = {}) {
   if (!capabilities.console) return restartCommand(target, options);
   const context = defaults(options);
-  appsFor(target, loadTargets(context.env));
+  const apps = appsFor(target, loadTargets(context.env));
   const token = await readConsoleToken(homeDir(context.env)).catch(() => '');
   const state = await prepareConsole({
     socketPath: context.socketPath,
@@ -302,7 +289,7 @@ export async function consoleRestartCommand(target, { wait = false, ...options }
     socketPath: context.socketPath,
     token,
     env: context.pm2Env,
-    body: { action: 'restart', target: target ?? 'all' },
+    body: { action: 'restart', target: target === undefined ? 'all' : apps[0].id },
     wait,
     stdout: context.stdout,
     stderr: context.stderr,
@@ -459,9 +446,6 @@ export async function statusCommand(options = {}) {
   const processes = new Map((await pm2Processes(context)).map((processInfo) => [processInfo?.name, processInfo]));
   const deployment = loadInstances(context.env);
   const ims = new Map((deployment?.agents ?? []).map((agent) => [`superagent-${agent.id}`, imList(agent.connectors)]));
-  // What each Feishu/Lark instance's owner allowed at setup.
-  const consents = new Map((deployment?.agents ?? []).filter((agent) => agent.connectors.includes('lark'))
-    .map((agent) => [`superagent-${agent.id}`, consentShown(agent.privacyConsent, { botOnly: agent.larkMessageAccess === 'bot' })]));
   const s = styler(context.stdout, context.env);
   const width = Math.max(...apps.map(({ app }) => app.length));
   for (const spec of apps) {
@@ -516,7 +500,6 @@ export async function statusCommand(options = {}) {
       }
       if (env.pm_err_log_path) detail.push(t(`日志 ${env.pm_err_log_path}`, `log ${env.pm_err_log_path}`));
     }
-    if (consents.has(app)) detail.push(t(`隐私授权：${consents.get(app)}`, `privacy consent: ${consents.get(app)}`));
     for (const line of detail) context.stdout.write(`  ${' '.repeat(width)}  ${s.gray(line)}\n`);
   }
   const notice = ignoredFieldsNotice(deployment?.ignoredFields, deployment?.manifestPath);

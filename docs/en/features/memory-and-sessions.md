@@ -16,7 +16,7 @@ For the underlying memory schema and extraction pipeline, see [Context Extractio
 
 ## Prerequisites
 
-- **Service, CLI, and agent**: Connect to OpenViking via the [Quickstart](../getting-started/quickstart.md) and enable [VikingBot](../agents/vikingbot.md) if you want to test recall with `ov chat`.
+- **Service, CLI, and agent**: Connect to OpenViking via the [Quickstart](../getting-started/quickstart.md) and enable [VikingBot](../superagent/vikingbot.md) if you want to test recall with `ov chat`.
 - **Shared identity**: Connect the CLI and the agent to the **same service and user identity** so the second session can read memories saved by the first.
 - **Models**: The server requires working VLM (memory extraction) and embedding models. Using a dedicated demo account makes cleanup easier.
 
@@ -93,7 +93,7 @@ To clean up demo data, inspect `memory_diff.json` to locate newly added URIs (an
 
 ## User and Peer Memory Scopes
 
-Memories are isolated across two scopes (see [Tenants, Users, and Peer Isolation](tenancy-and-peers.md) for the full account and user model):
+Memories are isolated across two scopes (see [Tenants, Users, and Peers](tenancy-and-peers.md) for the full account and user model):
 
 | Scope | Path | Purpose |
 | --- | --- | --- |
@@ -231,4 +231,4 @@ Default behavior across integrations:
 - [Sessions and Memory API](../reference/api/sessions.md) — commit, archive, context, and memory CRUD APIs
 - [Retrieval](retrieval.md) — Path scoping, tag filters, event time decay, and context assembly
 - [Plugin Development and Capabilities](../agents/plugin-development.md) — how each agent plugin handles capture, commit, and recall
-- [VikingBot](../agents/vikingbot.md) — session context mode and CLI chat setup
+- [VikingBot](../superagent/vikingbot.md) — session context mode and CLI chat setup

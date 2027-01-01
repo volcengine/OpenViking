@@ -6,6 +6,7 @@ import { promisify } from 'node:util';
 import path from 'node:path';
 import { createHash, randomBytes } from 'node:crypto';
 import os from 'node:os';
+import { runtimeDirectories } from './runtime-path.mjs';
 import { spawn as nodeSpawn, execFile as nodeExecFile, execFileSync } from 'node:child_process';
 
 // Object spreads can retain Windows' inherited `Path` beside an explicit
@@ -31,12 +32,12 @@ export function findExecutable(command, env = process.env) {
     ? [...String(env.PATHEXT || '.COM;.EXE;.BAT;.CMD').split(';').filter(Boolean), ''] : [''];
   const directories = paths.isAbsolute(command) || command.includes(paths.sep) || command.includes('/')
     ? [''] : String(env.PATH || '').split(';').filter(Boolean);
+  if (paths.basename(command) === command) directories.push(...runtimeDirectories(command, env.PATH));
   for (const directory of directories) {
     for (const extension of extensions) {
       const candidate = paths.join(directory.replace(/^"|"$/g, ''), command + extension);
       try {
-        fs.accessSync(candidate, fs.constants.F_OK);
-        if (fs.statSync(candidate).isFile()) return candidate;
+        if (fs.statSync(candidate, { throwIfNoEntry: false })?.isFile()) return candidate;
       } catch {}
     }
   }
@@ -167,12 +168,16 @@ execFile[promisify.custom] = (command, args, options = {}) => {
 
 export const spawnDetached = false;
 export const processOptions = Object.freeze({ windowsHide: true });
+export function localtimeZone() { return null; }
 export function homeDir(env = process.env) { return env.HOME || env.USERPROFILE; }
 export function binName(name) { return name + '.exe'; }
 export function expandHome(value, home) { return value === '~' ? home : /^~[\\/]/.test(value) ? path.join(home, value.slice(2)) : value; }
 export function linkConfig(from, to) {
   if (fs.statSync(from).isDirectory()) fs.symlinkSync(path.resolve(from), to, 'junction');
   else fs.copyFileSync(from, to, fs.constants.COPYFILE_EXCL);
+}
+export function isRetryableFileReplace(error, codes) {
+  return typeof error?.code === 'string' && Array.isArray(codes) && codes.includes(error.code);
 }
 export function onShutdown(handler) {
   process.on('message', message => {
@@ -229,6 +234,7 @@ export function urlOpenCommand() { return 'explorer.exe'; }
 export const maxCommandLineLength = 32767;
 export const supportsPosixSignals = false;
 export const supportsFileModes = false;
+export const supportsFileReplaceRetry = true;
 export const supportsShellScripts = false;
 export const pathDelimiter = ';';
 // No service manager to register with: `ovsa autostart` writes the user's own

@@ -6,6 +6,7 @@ local deployment via Ollama for macOS / Apple Silicon beginners.
 
 from __future__ import annotations
 
+import base64
 import importlib
 import json
 import os
@@ -2116,7 +2117,7 @@ def _wizard_server(current: dict[str, Any] | None = None) -> dict[str, Any] | No
 def _wizard_gateway(
     server: dict[str, Any], current: dict[str, Any] | None = None
 ) -> dict[str, Any]:
-    """Enable the gateway on the server port and choose who may configure it."""
+    """Enable the gateway on the server port, with a management key for API-key servers."""
     from openviking_gateway.config import EmbeddedGatewayConfig
 
     # Settings the embedded gateway no longer reads are dropped on save.
@@ -2128,7 +2129,7 @@ def _wizard_gateway(
     )
     if gateway["enabled"]:
         _check_gateway_public_url(server, gateway)
-        _prompt_gateway_access(server, gateway)
+        _ensure_gateway_management_key(server, gateway)
     return gateway
 
 
@@ -2145,17 +2146,11 @@ def _check_gateway_public_url(server: dict[str, Any], gateway: dict[str, Any]) -
         gateway.pop("public_url")
 
 
-def _prompt_gateway_access(server: dict[str, Any], gateway: dict[str, Any]) -> None:
-    """Remote servers choose whether users may configure upstreams themselves."""
+def _ensure_gateway_management_key(server: dict[str, Any], gateway: dict[str, Any]) -> None:
+    """API-key servers need a management key to change upstreams and profiles."""
     if not (server.get("root_api_key") or server.get("auth_mode") == "api_key"):
         return
-    allow_users = _prompt_confirm(
-        "Allow users to configure their own gateway upstreams?",
-        default=not bool(gateway.get("management_key")),
-    )
-    if allow_users:
-        gateway.pop("management_key", None)
-    elif not gateway.get("management_key"):
+    if not gateway.get("management_key"):
         gateway["management_key"] = "ovgm_" + secrets.token_urlsafe(32)
         print(f"\n  {_green('Generated gateway management key — copy it to unlock editing:')}")
         print(f"\n    {_bold(gateway['management_key'])}\n")
@@ -2377,11 +2372,11 @@ def _update_existing_config(config_path: Path, section: str) -> int:
         data["server"] = updated_server
         gateway = _config_section(data, "gateway")
         if gateway.get("enabled"):
-            # Local dev has no restricted configuration; remote asks who may configure.
+            # Local dev needs no management key; API-key servers do.
             if server_dict.get("host") == "127.0.0.1":
                 gateway.pop("management_key", None)
             else:
-                _prompt_gateway_access(updated_server, gateway)
+                _ensure_gateway_management_key(updated_server, gateway)
             data["gateway"] = gateway
 
     print(f"\n  {_bold('Change:')} {old_summary}")
@@ -2453,7 +2448,7 @@ def _summarize_server(server: dict[str, Any]) -> str:
 def _summarize_gateway(gateway: dict[str, Any]) -> str:
     if not gateway.get("enabled"):
         return "disabled"
-    access = "management key required" if gateway.get("management_key") else "users can configure"
+    access = "management key required" if gateway.get("management_key") else "no management key"
     return f"enabled on server port · {access}"
 
 
@@ -2489,14 +2484,13 @@ def _print_current_config(data: dict[str, Any]) -> None:
 def run_init() -> int:
     """Run the interactive setup wizard."""
     config_path = _config_path()
-    workspace = _workspace_path()
-
     _print_banner()
-    print(f"  {_dim(f'Data will be stored under {workspace} unless you edit ov.conf later.')}\n")
 
     # Existing config: show what is configured and offer section-level updates
     # instead of forcing a redo.
-    if config_path.exists():
+    config_exists = config_path.exists()
+    data = None
+    if config_exists:
         print(f"  {_yellow('Existing config found:')} {config_path}")
         data = _load_config_data(config_path)
         vlm_now = emb_now = server_now = gateway_now = ""
@@ -2509,7 +2503,7 @@ def run_init() -> int:
         action = _prompt_choice(
             "What would you like to do?",
             [
-                ("Start over", "(full setup, current config backed up as .bak)"),
+                ("Start over", "(keep existing storage, back up current config as .bak)"),
                 ("Update VLM", vlm_now),
                 ("Update embedding", emb_now),
                 ("Update server & auth", server_now),
@@ -2524,6 +2518,8 @@ def run_init() -> int:
         if action in (2, 3, 4, 5):
             section = {2: "vlm", 3: "embedding", 4: "server", 5: "gateway"}[action]
             return _update_existing_config(config_path, section)
+    else:
+        print(f"  {_dim(f'Default workspace: {_workspace_path()}')}\n")
 
     config_dict: dict[str, Any] | None = None
     # Tracks whether Ollama was already set up by the chosen mode, so the query
@@ -2550,6 +2546,9 @@ def run_init() -> int:
             default=1,
         )
 
+        if mode != 3 and config_exists and data is None:
+            print(f"  {_red('Cannot read existing config as JSON. Choose Manual to edit it.')}")
+            return 1
         if mode == 1:
             result, ollama_running = _wizard_two_step()
             if result is _GO_BACK:
@@ -2580,7 +2579,10 @@ def run_init() -> int:
         print("\n  Setup cancelled.\n")
         return 0
     config_dict["server"] = server_dict
-    config_dict["gateway"] = _wizard_gateway(server_dict)
+    gateway = _config_section(data or {}, "gateway")
+    if server_dict.get("host") == "127.0.0.1":
+        gateway.pop("management_key", None)
+    config_dict["gateway"] = _wizard_gateway(server_dict, gateway)
 
     # Summary — providers/models/dimensions are shown, secrets never are.
     emb = config_dict.get("embedding", {}).get("dense", {})
@@ -2604,7 +2606,31 @@ def run_init() -> int:
         print("\n  Setup cancelled.\n")
         return 0
 
-    # Write
+    if data is None:
+        config_dict.setdefault("storage", {})["meta_store"] = {
+            "provider": "sqlite",
+            "params": {"encryption_key": base64.b64encode(secrets.token_bytes(32)).decode("ascii")},
+        }
+    else:
+        # 保留账户库策略，以及哪些节点负责调度 Watch 和清理历史任务。
+        old_server = _config_section(data, "server")
+        for key in (
+            "account_store",
+            "api_key_watch_enabled",
+            "api_key_watch_interval_seconds",
+            "roles",
+            "enable_task_history_cleanup",
+        ):
+            if key in old_server:
+                server_dict[key] = old_server[key]
+        # 只替换本轮重选的配置；旧文件省略 storage 时也沿用原来的默认行为。
+        for section in ("embedding", "vlm", "query_planner", "server", "gateway"):
+            if section in config_dict:
+                data[section] = config_dict[section]
+            else:
+                data.pop(section, None)
+        config_dict = data
+
     if not _write_config(config_dict, config_path):
         return 1
 

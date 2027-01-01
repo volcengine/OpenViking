@@ -7,7 +7,7 @@ logger = get_logger(__name__)
 
 def touch_file(file_path: str) -> None:
     try:
-        with open(file_path, "a"):
+        with open(file_path, "a", encoding="utf-8"):
             pass
     except Exception as e:
         logger.error("touch_file failed error_type=%s", type(e).__name__)
