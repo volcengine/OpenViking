@@ -205,6 +205,23 @@ export function missingConfig(scopes, inspected) {
   };
 }
 
+// What the bot is of no use without, by what goes: each by any one of its
+// scopes. Everything else only takes the feature it is for.
+const CORE_SCOPES = Object.freeze({
+  direct: ['im:message.p2p_msg:readonly', 'im:message.p2p_msg'],
+  send: ['im:message:send_as_bot', 'im:message', 'im:message:send'],
+  group: ['im:message.group_at_msg:readonly', 'im:message.group_at_msg', 'im:message.group_at_msg.include_bot:readonly', 'im:message.group_msg'],
+});
+
+// Which of these the app lacks; `receive` is the message event, without which
+// neither `direct` nor `group` arrives.
+export function missingCore({ granted, events }) {
+  const has = (scopes) => granted.some(({ scope, tokenTypes }) => scopes.includes(scope) && tokenTypes.includes('tenant'));
+  const receives = !events || events.includes(MESSAGE_EVENT);
+  return [...(receives ? [] : ['receive']),
+    ...Object.keys(CORE_SCOPES).filter((kind) => (receives || kind === 'send') && !has(CORE_SCOPES[kind]))];
+}
+
 export function lacksAny(missing) {
   return missing.scopes.tenant.length + missing.scopes.user.length + (missing.events?.length ?? 0) + missing.callbacks.length > 0;
 }

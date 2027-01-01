@@ -2084,7 +2084,7 @@ test('connecting a picked app: another instance on it is a warning, its new vers
   assert.deepEqual(hooked.calls, []);
 });
 
-test('what an app still lacks after its page was confirmed is said once, and only the message event counts at the next setup', async () => {
+test('what an app still lacks after its page was confirmed is said once, and only what messages need counts at the next setup', async () => {
   const { completeLarkApp, larkNeeds } = await import('../src/setup.mjs');
   const scopes = larkScopes();
   const granted = [...scopes.tenant.map((scope) => ({ scope, token_types: ['tenant'] })),
@@ -2092,10 +2092,10 @@ test('what an app still lacks after its page was confirmed is said once, and onl
   const callbacks = { callback_type: 'websocket', subscribed_callbacks: CALLBACKS };
   const register = async () => ({ client_id: 'cli_old', client_secret: 's', user_info: { open_id: 'ou_owner' } });
   for (const [pending, events, said, left] of [
-    [false, EVENTS, /飞书没有开放 \d+ 个权限（邮箱），用到它们的功能会用不了，其他不受影响/, false],
-    [true, EVENTS, /新加的权限在等管理员审核，通过后自动生效\n/, false],
+    [false, EVENTS, /飞书没有开放 \d+ 个权限（邮箱），用到它们的功能会用不了，其他不受影响/, []],
+    [true, EVENTS, /新加的权限在等管理员审核，通过后自动生效\n/, []],
     // Without the message event it hears nothing: that stays something to complete.
-    [true, EVENTS.filter((event) => event !== MESSAGE_EVENT), /机器人在等管理员审核，通过后就能收消息，不用重新 setup\n/, true],
+    [true, EVENTS.filter((event) => event !== MESSAGE_EVENT), /机器人在等管理员审核，通过后就能收消息，不用重新 setup\n/, ['receive']],
   ]) {
     const platform = pickedApp(granted, { pending, events, callbacks });
     const larkCli = { ...fakeLarkCli(), get: async ({ pathname }) => {
@@ -2107,7 +2107,7 @@ test('what an app still lacks after its page was confirmed is said once, and onl
     assert.equal((await completeLarkApp({ agent, prompter, larkCli, register, settleMs: 0 })).appId, 'cli_old');
     assert.match(written().split('飞书已确认')[1], said);
     assert.doesNotMatch(written().split('飞书已确认')[1], /mail:/, 'named once, before the page');
-    assert.deepEqual(await larkNeeds({ agent, larkCli }), { message: left, login: false });
+    assert.deepEqual(await larkNeeds({ agent, larkCli }), { core: left, login: false });
   }
 });
 
@@ -2240,7 +2240,7 @@ test('the pages ask Feishu for what was agreed to: a new app, one that lacks som
 
     // An instance goes by what its app was granted.
     const agent = { id: 'asd', displayName: 'ASD', profile: 'superagent-asd' };
-    assert.deepEqual(await larkNeeds({ agent, larkCli: cli() }), { message: false, login: false }, 'what it was not given is not missing');
+    assert.deepEqual(await larkNeeds({ agent, larkCli: cli() }), { core: [], login: false }, 'what it was not given is not missing');
     await completeLarkApp({ agent, prompter: pipePrompter(['y']).prompter, larkCli: cli(), register, settleMs: 0 });
     assert.deepEqual(pages.splice(0), [scopes]);
     const renewed = cli();
@@ -2494,14 +2494,14 @@ test('an instance that Feishu sends no messages says so; its 飞书应用 settin
   //                   change asd  feishu app  add what is missing  save
   const h = harness(t, ['2',        '5',        '1',                 '10']);
   const before = existing(h, {});
-  h.options.detect.larkApps = async ({ manifest }) => [{ agent: manifest.agents[0], message: true, login: false }];
+  h.options.detect.larkApps = async ({ manifest }) => [{ agent: manifest.agents[0], core: ['receive'], login: false }];
   h.options.connect.larkSync = async ({ agent }) => { h.calls.push(['larkSync', agent.id]); };
   assert.equal(await setupCommand(h.options), 0);
   const text = h.written();
   assert.match(text, /1\) 新建一个实例\n  2\) 修改 ASD\s+飞书  ▲ 飞书收不到消息，进去补齐\n/);
-  assert.match(text, /5\) 飞书应用\s+现在的应用（缺接收消息事件）\n/);
-  assert.match(text, /1\) 补齐接收消息事件\s+保存时打开飞书页面确认，你要是这个应用的所有者或管理员\n  2\) 不换，用现在的应用/);
-  assert.match(text, /5\) 飞书应用\s+现在的应用，保存时补齐接收消息事件（已改）/);
+  assert.match(text, /5\) 飞书应用\s+现在的应用（缺收发消息的权限和事件）\n/);
+  assert.match(text, /1\) 补齐收发消息的权限和事件\s+保存时打开飞书页面确认，你要是这个应用的所有者或管理员\n  2\) 不换，用现在的应用/);
+  assert.match(text, /5\) 飞书应用\s+现在的应用，保存时补齐收发消息的权限和事件（已改）/);
   assert.match(text, /将修改 ASD：\n  补齐飞书应用和你的授权（在浏览器里确认）\n/);
   assert.deepEqual(h.calls, [['larkSync', 'asd'], ['restart', 'asd']], 'completed before the instance restarts');
   assert.deepEqual(h.manifest().agents, [before], 'the manifest is as it was');
@@ -2511,7 +2511,7 @@ test('an instance whose app has everything but whose owner has to authorize agai
   //                   change asd  save (nothing changed)
   const h = harness(t, ['2',        '10']);
   existing(h, {});
-  h.options.detect.larkApps = async ({ manifest }) => [{ agent: manifest.agents[0], message: false, login: true }];
+  h.options.detect.larkApps = async ({ manifest }) => [{ agent: manifest.agents[0], core: [], login: true }];
   assert.equal(await setupCommand(h.options), 0);
   assert.match(h.written(), /2\) 修改 ASD\s+飞书  ▲ 飞书需重新授权\n/);
 });
@@ -2551,9 +2551,9 @@ test('what stops an instance is a message event it does not get or a login short
   });
   const { completeLarkApp, larkNeeds } = await import('../src/setup.mjs');
   const agent = { id: 'asd', displayName: 'ASD', profile: 'superagent-asd' };
-  assert.deepEqual(await larkNeeds({ agent: { ...agent, meetingNotes: true }, larkCli: larkCli(scopes.user) }), { message: false, login: false },
+  assert.deepEqual(await larkNeeds({ agent: { ...agent, meetingNotes: true }, larkCli: larkCli(scopes.user) }), { core: [], login: false },
     'storing meeting notes needs nothing of the app beyond the permission list');
-  assert.deepEqual(await larkNeeds({ agent, larkCli: larkCli(['search:message'], lacking) }), { message: false, login: true });
+  assert.deepEqual(await larkNeeds({ agent, larkCli: larkCli(['search:message'], lacking) }), { core: [], login: true });
 
   const { prompter, written } = pipePrompter(['n']);
   await completeLarkApp({ agent, prompter, larkCli: larkCli(scopes.user, lacking), register: async () => { throw new Error('not asked for'); } });

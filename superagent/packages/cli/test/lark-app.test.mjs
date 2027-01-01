@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import {
-  CALLBACKS, EVENTS, LarkCredentialsError, LarkPolicyError, MESSAGE_EVENT, grantedUserScopes, inspectApp, lacksAny, missingConfig, missingScopes, permissionsUrl, scanApp,
+  CALLBACKS, EVENTS, LarkCredentialsError, LarkPolicyError, MESSAGE_EVENT, grantedUserScopes, inspectApp, lacksAny, missingConfig, missingCore, missingScopes, permissionsUrl, scanApp,
 } from '../src/lark-app.mjs';
 
 const SCOPES = { tenant: ['im:message:send_as_bot', 'im:message.group_msg'], user: ['search:message'] };
@@ -164,4 +164,15 @@ test('a permission Feishu is known not to offer is asked for but never reported 
 test('the permissions of an app are edited in the developer console of its own platform', () => {
   assert.equal(permissionsUrl({ appId: 'cli_a', brand: 'feishu' }), 'https://open.feishu.cn/app/cli_a/auth');
   assert.equal(permissionsUrl({ appId: 'cli_a', brand: 'lark' }), 'https://open.larksuite.com/app/cli_a/auth');
+});
+
+test('what messages need is the event, direct messages, sending and group mentions, each by any scope that gives it', () => {
+  const app = (events, ...scopes) => ({ events, granted: scopes.map((scope) => ({ scope, tokenTypes: ['tenant'] })) });
+  const direct = 'im:message.p2p_msg:readonly';
+  const group = 'im:message.group_at_msg:readonly';
+  assert.deepEqual(missingCore(app(EVENTS, direct, group, 'im:message:send_as_bot')), []);
+  assert.deepEqual(missingCore(app(null, direct, 'im:message.group_msg', 'im:message')), [], 'events that could not be read are not missing');
+  assert.deepEqual(missingCore(app(EVENTS, 'im:chat:read')), ['direct', 'send', 'group']);
+  assert.deepEqual(missingCore(app([])), ['receive', 'send'], 'without the event the others say nothing new');
+  assert.deepEqual(missingCore({ events: EVENTS, granted: [{ scope: direct, tokenTypes: ['user'] }] }), ['direct', 'send', 'group']);
 });

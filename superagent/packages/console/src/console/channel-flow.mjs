@@ -270,7 +270,7 @@ function defaultDrivers({ fetchImpl = globalThis.fetch, register = undefined } =
     },
 
     async bindLark({ plan, input, profile: initialProfile, resolveProfile, larkCliBin, signal, onScan, onStep, onWarning }) {
-      const [{ inspectApp, grantedUserScopes, lacksAny, LarkCredentialsError, LarkPolicyError, LarkRegistrationError, missingConfig, permissionsUrl, scanApp },
+      const [{ inspectApp, grantedUserScopes, lacksAny, LarkCredentialsError, LarkPolicyError, LarkRegistrationError, missingConfig, missingCore, permissionsUrl, scanApp },
         { LarkCli }, { endOwnerLogin, larkScopes, readSettled }] = await Promise.all([
         import('../../../cli/src/lark-app.mjs'),
         import('../../../cli/src/lark-cli.mjs'),
@@ -330,7 +330,8 @@ function defaultDrivers({ fetchImpl = globalThis.fetch, register = undefined } =
       }
       const missing = inspected && missingConfig(scopes, inspected);
       if (missing && lacksAny(missing)) {
-        onWarning(input.app ? 'lark_missing_config' : inspected.online && !inspected.pendingReview ? 'lark_unavailable' : 'lark_awaiting');
+        const awaiting = !input.app && (!inspected.online || inspected.pendingReview);
+        onWarning(awaiting ? 'lark_awaiting' : missingCore(inspected).length ? 'lark_missing_core' : input.app ? 'lark_missing_config' : 'lark_unavailable');
       }
 
       const about = { appId: app.appId, brand: app.brand, appName: inspected?.botName ?? inspected?.name ?? null, permissionsUrl: permissionsUrl(app) };

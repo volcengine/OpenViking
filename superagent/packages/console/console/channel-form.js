@@ -79,6 +79,7 @@ const WARNING_TEXT = localized(() => ({
   lark_domain_switched: t("已识别为国际版 Lark 租户。"),
   lark_inspect_skipped: t("未能读取飞书应用完整配置，已跳过权限核对。"),
   lark_missing_config: t("飞书应用缺少部分权限或事件，相关功能用不了。"),
+  lark_missing_core: t("飞书应用缺少收发消息的核心权限或事件，机器人可能收不到或发不出消息。"),
   lark_unavailable: t("飞书没有开放其中几个权限，用到它们的功能会用不了，其他不受影响。"),
   lark_awaiting: t("机器人在等管理员审核，通过后自动生效，不用重新绑定。"),
   lark_different_owner_accounts: t("两个页面确认的不是同一个飞书账号，机器人把授权的那个当作主人。"),

@@ -19,7 +19,7 @@ import { LarkCli } from './lark-cli.mjs';
 import { larkDisplayName, placeInstance } from './new-instance.mjs';
 import {
   COMMENT_EVENT, LarkCredentialsError, LarkPolicyError, LarkRegistrationError, MEETING_EVENTS, MESSAGE_EVENT, awaitsApproval, grantedUserScopes, inspectApp,
-  lacksAny, missingConfig, missingScopes, permissionsUrl, readApp, scanApp, tenantToken,
+  lacksAny, missingConfig, missingCore, missingScopes, permissionsUrl, readApp, scanApp, tenantToken,
 } from './lark-app.mjs';
 import {
   ROLE_PRESETS, WEB_PORT, allocatePort, dataLeftBehind, detectionEnv, instanceIdProblem, readManifest, suggestInstance, validateManifest, superagentCommand,
@@ -171,8 +171,8 @@ function larkAppSource(state, current, needs) {
 }
 
 // What larkNeeds found missing, in a few words.
-const needsShown = ({ message, login }) => list([
-  ...(message ? [t('接收消息事件', 'the message event')] : []),
+const needsShown = ({ core, login }) => list([
+  ...(core.length ? [t('收发消息的权限和事件', 'what messages need')] : []),
   ...(login ? [t('你的授权', 'your authorization')] : []),
 ]);
 
@@ -220,8 +220,14 @@ const policyRefusal = (appId, error, { made = false, typed = false } = {}) => t(
 const ims = (state) => state.connectors.filter((connector) => connector !== 'email');
 const primaryIms = (state) => ims(state).filter((connector) => connector !== 'dingtalk');
 
+// What a bot without these cannot do (missingCore).
+const coreShown = (core) => list(core.map((kind) => ({
+  receive: t('收不到消息', 'gets no messages'), direct: t('收不到私聊', 'gets no direct messages'),
+  send: t('发不出消息', 'cannot send messages'), group: t('收不到群里 @ 它的消息', 'gets no group messages that @ it'),
+})[kind]));
+
 // The same in the first menu, said as what it comes to.
-const larkNeedsHint = ({ message }) => (message ? t('飞书收不到消息，进去补齐', 'Feishu/Lark messages do not arrive; open to fix it')
+const larkNeedsHint = ({ core }) => (core.length ? t(`飞书${coreShown(core)}，进去补齐`, `The Feishu/Lark bot ${coreShown(core)}; open to fix it`)
   : t('飞书需重新授权', 'Feishu/Lark needs authorizing again'));
 
 // Which instance to change, or a new one. An instance that Feishu/Lark sends no
@@ -553,7 +559,7 @@ async function askLarkApp(ctx, state) {
   const needs = connected ? ctx.larkNeeds : null;
   const choices = [
     ...(needs ? [{ value: 'repair', label: t(`补齐${needsShown(needs)}`, `Add ${needsShown(needs)}`),
-      hint: needs.message ? t('保存时打开飞书页面确认，你要是这个应用的所有者或管理员', 'confirmed on a Feishu/Lark page on saving, by an owner or administrator of the app')
+      hint: needs.core.length ? t('保存时打开飞书页面确认，你要是这个应用的所有者或管理员', 'confirmed on a Feishu/Lark page on saving, by an owner or administrator of the app')
         : t('保存时打开飞书页面确认', 'confirmed on a Feishu/Lark page on saving') }] : []),
     ...(connected ? [{ value: 'keep', label: t('不换，用现在的应用', 'Keep the current app') }] : []),
     ...larkSources(),
@@ -1237,6 +1243,12 @@ function reportConfirmed(prompter, inspected, missing) {
     ...(scopes.length ? [t(`${scopes.length} 个权限（${list(scopeFeatures(scopes))}）`, `${scopes.length} ${scopes.length === 1 ? 'permission' : 'permissions'} (${list(scopeFeatures(scopes))})`)] : []),
     ...(events.length + missing.callbacks.length ? [t(`${events.length + missing.callbacks.length} 个事件`, `${events.length + missing.callbacks.length} ${events.length + missing.callbacks.length === 1 ? 'event' : 'events'}`)] : []),
   ];
+  const core = missingCore(inspected);
+  if (core.length) {
+    prompter.warn(t(`飞书没有开放 ${list(parts)}，机器人${coreShown(core)}`, `Feishu/Lark does not offer ${list(parts)}: the bot ${coreShown(core)}`));
+    prompter.info(`${t('怎么补', 'How to add them')} ${consentUrl()}#missing`);
+    return;
+  }
   prompter.info(t(`飞书没有开放 ${list(parts)}，用到它们的功能会用不了，其他不受影响。运行 ovsa login lark 可以看是哪些`,
     `Feishu/Lark does not offer ${list(parts)}: what needs them will not work, the rest is not affected. ovsa login lark names them`));
 }
@@ -1253,7 +1265,8 @@ function reportTyped(prompter, scopes, inspected) {
       ...(permissions ? [t(`${permissions} 个权限`, `${permissions} ${permissions === 1 ? 'permission' : 'permissions'}`)] : []),
       ...(events ? [t(`${events} 个事件`, `${events} ${events === 1 ? 'event' : 'events'}`)] : []),
     ]);
-    prompter.warn(missing.events?.includes(MESSAGE_EVENT) ? t(`应用缺 ${parts}，收不到消息`, `The app lacks ${parts} and gets no messages`)
+    const core = missingCore(inspected);
+    prompter.warn(core.length ? t(`应用缺 ${parts}，机器人${coreShown(core)}`, `The app lacks ${parts}: the bot ${coreShown(core)}`)
       : t(`应用缺 ${parts}，相关功能用不了`, `The app lacks ${parts}; what needs them will not work`));
   }
   prompter.info(`${t('怎么补', 'How to add them')} ${consentUrl()}#missing`);
@@ -1274,6 +1287,8 @@ export function reportApp(prompter, scopes, inspected) {
     prompter.warn(t(`有 ${absent.length} 个权限没开通（${list(scopeFeatures(absent))}）：${list(absent)}`,
       `${absent.length} permissions are not granted (${list(scopeFeatures(absent))}): ${list(absent)}`));
   }
+  const core = missingCore(inspected).filter((kind) => kind !== 'receive');
+  if (core.length) prompter.warn(t(`缺核心权限：机器人${coreShown(core)}`, `Core permissions are missing: the bot ${coreShown(core)}`));
   if (missing.events?.includes(MESSAGE_EVENT)) {
     prompter.warn(t(`没有订阅接收消息事件（${MESSAGE_EVENT}）：机器人收不到消息`,
       `The message event (${MESSAGE_EVENT}) is not subscribed: the bot gets no messages`));
@@ -1439,8 +1454,8 @@ export async function connectLark({
 // The app as its bot reads it, through the instance's profile.
 const readInstanceApp = (larkCli, agent) => readApp((pathname, query) => larkCli.get({ profile: agent.profile, pathname, query }));
 
-// What stops a Feishu/Lark instance, for setup's menu to point out: the app gets
-// no messages, or the owner's login is short of what the app has, as after a
+// What stops a Feishu/Lark instance, for setup's menu to point out: the app lacks
+// what messages need (missingCore), or the owner's login is short of what the app has, as after a
 // release that asks for more. Anything else an app lacks was said when it was
 // connected, and `ovsa login lark` names it. A login that cannot be read counts
 // as none short. Rejects when the app cannot be read.
@@ -1449,7 +1464,7 @@ export async function larkNeeds({ agent, larkCli }) {
   const scopes = appScopes(inspected);
   const login = scopes.user.length ? await larkCli.userScopes({ profile: agent.profile }).catch(() => null) : null;
   return {
-    message: Boolean(missingConfig(scopes, inspected).events?.includes(MESSAGE_EVENT)),
+    core: missingCore(inspected),
     login: Boolean(login && grantedUserScopes(scopes, inspected).some((scope) => !login.includes(scope))),
   };
 }
@@ -1526,7 +1541,7 @@ export async function checkLarkApps({ env, manifest }) {
   if (!bin) return [];
   const larkCli = new LarkCli(bin);
   const checked = await Promise.all(agents.map((agent) => larkNeeds({ agent, larkCli }).then(
-    (needs) => (needs.message || needs.login ? { agent, ...needs } : null), () => null)));
+    (needs) => (needs.core.length || needs.login ? { agent, ...needs } : null), () => null)));
   return checked.filter(Boolean);
 }
 

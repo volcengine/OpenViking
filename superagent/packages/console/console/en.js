@@ -2149,6 +2149,7 @@ export default {
   "飞书页面上没有完成创建，请重试。": "The bot was not created on the Feishu/Lark page. Please try again.",
   "飞书没有返回授权人的身份，请重新授权。": "Feishu/Lark did not say who authorized it. Please authorize again.",
   "机器人在等管理员审核，通过后自动生效，不用重新绑定。": "The bot awaits an administrator's approval and works once approved; there is no need to connect it again.",
+  "飞书应用缺少收发消息的核心权限或事件，机器人可能收不到或发不出消息。": "The Lark app lacks core permissions or events for messages; the bot may not receive or send them.",
   "飞书没有开放其中几个权限，用到它们的功能会用不了，其他不受影响。": "Feishu/Lark does not offer a few of the permissions. What needs them will not work; the rest is not affected.",
   "两个页面确认的不是同一个飞书账号，机器人把授权的那个当作主人。": "The two pages were confirmed by different Feishu/Lark accounts; the bot takes the one that authorized it as its owner.",
   "创建飞书机器人 {0}": "Create the Feishu/Lark bot {0}",
