@@ -79,6 +79,7 @@ Compare the generated answer against the source facts:
 - When the parent directory may not exist yet, pass `--parent-auto-create` in the CLI or `create_parent=true` in the SDK/API (MCP's `parent` creates it automatically).
 - Use `reason` to describe why the resource is added; pass `tags` only when explicitly required by policy.
 - Account admins can configure a default target via `user_config_defaults.add_targets.resource_uri`, and an identity can override it with `add_targets.resource_uri`. Explicit `to` or `parent` always takes precedence.
+- **Subversion (SVN):** Import a local working copy with `ov add-resource ./project-docs --ignore-dirs .svn --to viking://resources/project-docs`. This skips SVN metadata but includes local edits and unversioned files. To refresh, update the working copy and rerun the command. Watch cannot poll SVN from an uploaded directory.
 
 ## Organize Resource Directories
 
