@@ -366,6 +366,13 @@ body { font-synthesis: style weight; }
    The navbar keeps the full width and the panel opens below it. The page
    outline makes way for the panel, so the reading column keeps its room. */
 @media (min-width: 900px) {
+  /* The widget's own z-index tops everything. Hold its host element just below
+     the navbar, so navbar menus and the search dialog open over the panel. */
+  body > [data-vbw-theme] {
+    position: relative;
+    z-index: calc(var(--vp-z-index-nav) - 1);
+  }
+
   html.ov-assistant-open .Layout {
     padding-right: var(--ov-rail);
   }
