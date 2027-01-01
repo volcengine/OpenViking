@@ -190,23 +190,35 @@ test('Windows setup stores the desktop source and never replaces an explicit CLI
   const file = path.join(dir, 'codex.exe');
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(file, '');
+  const standalone = path.join(home, 'codex.exe');
+  fs.writeFileSync(standalone, '');
+  let reads = 0;
   t.mock.method(childProcess, 'execFile', (_command, _args, _opts, done) => {
+    reads++;
     done(null, JSON.stringify({ PackageFamilyName: 'OpenAI.Codex_2p2nqsd0c76g0', PackageFullName, InstallLocation }));
   });
-  const probe = async overrides => (await detectRuntimes({
-    env: { HOME: home, SYSTEMROOT: process.env.SystemRoot, PATH: '', ...overrides },
+  const probe = async (overrides, loggedIn = true) => (await detectRuntimes({
+    env: { HOME: home, SYSTEMROOT: process.env.SystemRoot, PATH: '', PATHEXT: '.exe', ...overrides },
     execFileImpl: async (bin, args) => {
-      if (bin !== file || args[0] !== 'login') throw new Error('not installed');
-      return { stdout: 'Logged in' };
+      if (bin !== file && bin !== standalone) throw new Error('not installed');
+      if (args[0] === '--version') return { stdout: bin === file ? 'codex-cli 0.180.0' : 'codex-cli 0.170.0' };
+      if (loggedIn && args.join(' ') === 'login status') return { stdout: 'Logged in' };
+      throw new Error('not logged in');
     },
   }))[0];
-  for (const env of [{}, { PATH: dir }, { CODEX_BIN: 'codex:windows-app' }]) {
+  assert.equal((await probe({ CODEX_BIN: file, PATH: home })).bin, file);
+  assert.equal((await probe({ CODEX_BIN: 'missing', PATH: dir })).available, false);
+  assert.equal((await probe({ PATH: home })).version, '0.170.0');
+  assert.equal(reads, 0);
+  for (const env of [{}, { PATH: dir }, { CODEX_BIN: 'codex:windows-app', PATH: home }]) {
     const result = await probe(env);
     assert.equal(result.available, true);
+    assert.equal(result.version, '0.180.0');
     assert.equal(result.bin, 'codex:windows-app');
   }
-  assert.equal((await probe({ CODEX_BIN: file })).bin, file);
-  assert.equal((await probe({ CODEX_BIN: 'missing', PATH: dir })).available, false);
+  assert.equal((await probe({}, false)).available, false);
+  fs.unlinkSync(file);
+  assert.equal((await probe({ CODEX_BIN: 'codex:windows-app', PATH: home })).available, false);
 });
 
 test('Codex setup preserves explicit commands and follows a standalone CLI upgrade', async t => {

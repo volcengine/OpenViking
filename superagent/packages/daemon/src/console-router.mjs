@@ -8,7 +8,6 @@ import { executeCommand } from './commands.mjs';
 import { redactSensitive, safeError } from './logger.mjs';
 import { getRuntimeDefinition, modelIdPattern, resolveRouterModel, RUNTIME_IDS, supportedModelEfforts } from './runtime-catalog.mjs';
 import { parseUniqueJson } from './unique-json.mjs';
-import { WINDOWS_CODEX_APP, refreshCodexApp } from './platform/codex-app.mjs';
 import { refreshRuntimePath } from './runtime-env.mjs';
 
 export const CONSOLE_ROUTER_PATH = '/api/console/router';
@@ -46,10 +45,7 @@ export function createConsoleRouter({ config, runtime, available, ready, record,
   // and removals even when the search path itself has not changed.
   let pending;
   function discover() {
-    pending ??= Promise.all([
-      refreshRuntimePath({ force: true }),
-      config.codexBin === WINDOWS_CODEX_APP && refreshCodexApp({ force: true }),
-    ]).then(() => available()).finally(() => { pending = null; });
+    pending ??= refreshRuntimePath({ force: true, codexBin: config.codexBin }).then(() => available()).finally(() => { pending = null; });
     return pending;
   }
 

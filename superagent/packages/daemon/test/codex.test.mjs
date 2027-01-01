@@ -266,6 +266,11 @@ describe('Codex runtime: start', () => {
       await Promise.all([refreshCodexApp({ force: true }), refreshCodexApp({ force: true })]);
       assert.equal(reads, 5);
       assert.equal(runtimeAvailability(config).codex.available, false);
+      const invalid = newAgent(makeStore(), {}, config);
+      t.after(() => invalid.agent.stop());
+      await assert.rejects(invalid.agent.start(), /unavailable/);
+      assert.equal(reads, 6, 'an unrelated package is not a pending update');
+      assert.equal(invalid.spawnCalls.length, 0);
       assert.equal(runtimeAvailability({ codexBin: a.file }).codex.available, true);
     });
 

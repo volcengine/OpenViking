@@ -629,8 +629,6 @@ export class PersonalAgentDaemon {
       });
       this.meeting.attachHarness({ runtime: this.agentRuntime });
       await this.agentRuntime.start();
-      // A different router may still use Codex for workers.
-      if (this.config.codexBin === WINDOWS_CODEX_APP) await refreshCodexApp();
       // The example onboarding's tip on what it runs on names: looked up now
       // that the router runs on its own runtime, which new work follows (until
       // start it reports a placeholder), and while nothing waits on it (the

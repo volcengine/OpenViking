@@ -71,8 +71,10 @@ export function cachedCodexApp() {
 export async function refreshCodexApp({ force = false, env = process.env, read = readPackage } = {}) {
   if (process.platform !== 'win32' || !(env.SystemRoot || env.SYSTEMROOT)) return null;
   if (pending) return pending;
-  const cached = cachedCodexApp();
-  if (!force && snapshot && Date.now() < snapshot.until) return cached;
+  if (!force) {
+    const file = cachedCodexApp(); // Invalidates the snapshot if an update removed the file.
+    if (snapshot && Date.now() < snapshot.until) return file;
+  }
   pending = Promise.resolve().then(read).then(executable).catch(() => null).then(file => {
     snapshot = { file, until: Date.now() + 30_000 };
     if (cachedCodexApp()) return file;
@@ -82,17 +84,19 @@ export async function refreshCodexApp({ force = false, env = process.env, read =
   return pending;
 }
 
-// A package may disappear briefly during replacement. Retry discovery only,
-// before any child is started. Never replay a command or a failed session.
+// Only a missing registration during a router restart warrants a short wait.
+// Do not repeat a denied query or accept a package with the wrong identity.
+async function readAtStartup() {
+  const pkg = await readPackage();
+  if (pkg) return pkg;
+  await delay(500);
+  return readPackage();
+}
+
 export async function codexAppCommand({ force = false } = {}) {
-  const file = await refreshCodexApp({ force });
-  if (file) return file;
-  if (force && process.platform === 'win32') {
-    await delay(500);
-    const updated = await refreshCodexApp({ force: true });
-    if (updated) return updated;
-  }
-  throw new Error('Codex Windows app CLI unavailable. Check the current user’s Codex installation or configure CODEX_BIN.');
+  const file = await refreshCodexApp({ force, read: force ? readAtStartup : readPackage });
+  if (!file) throw new Error('Codex Windows app CLI unavailable. Check the current user’s Codex installation or configure CODEX_BIN.');
+  return file;
 }
 
 function removedExecutable(file, cwd) {
