@@ -6,9 +6,9 @@
 @import "./fonts.css";
 
 :root {
-  --font-body: 'Inter', 'Inter Fallback', 'Noto Sans SC', sans-serif;
-  --font-display: 'Halant', 'Halant Fallback', 'Noto Sans SC', serif;
-  --font-mono: 'Paper Mono', 'OV Code', monospace;
+  --font-body: 'Inter', 'Inter Fallback', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --font-display: 'Halant', 'Halant Fallback', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 
 /* ===========================================================
@@ -486,31 +486,33 @@ a.b-tag:hover { color: var(--th-ink); border-color: var(--th-ink); }
 .b-footer__link:hover { color: var(--th-ink); text-decoration: underline; }
 
 /* ===========================================================
-   KAMI — 纸 (light)
+   KAMI (light)
+   Colors follow the OpenViking UI baseline on main, in
+   frontend/packages/react/src/theme.css. Change them there first.
    =========================================================== */
 [data-theme="kami"] {
-  --th-bg: #f5f4ed;
-  --th-bg-2: #eceae0;
-  --th-ink: #1a1a1a;
+  --th-bg: #ffffff;
+  --th-bg-2: #f6f7fa;
+  --th-ink: #0b0b0f;
   --th-fg: var(--th-ink);
-  --th-mute: #8c8578;
-  --th-line: #d8d4c8;
-  --th-accent: #1B365D;
-  --th-accent-2: #6b4c3b;
-  --th-warn: #c14a3a;
-  --th-tip: #4a8c5a;
+  --th-mute: #6e718c;
+  --th-line: #e1e4f2;
+  --th-accent: #5252ff;
+  --th-accent-2: #3f3f51;
+  --th-warn: #c43838;
+  --th-tip: #1f9d55;
   --th-font-display: var(--font-display);
   --th-font-body: var(--font-body);
   --th-font-mono: var(--font-mono);
   --th-radius: 2px;
-  --th-shadow: 0 4px 12px rgba(26, 26, 26, 0.06);
+  --th-shadow: 0 4px 12px rgba(0, 0, 0, 0.06);
   --th-measure: 720px;
   --th-prose: 660px;
-  --th-tk-st: #6b4c3b;
-  --th-tk-kw: #1B365D;
-  --th-mark-bg: color-mix(in oklab, #c1d7ff 58%, transparent);
-  --th-mark-color: #163255;
-  --th-mark-border: color-mix(in oklab, #1B365D 18%, transparent);
+  --th-tk-st: #a85400;
+  --th-tk-kw: #5252ff;
+  --th-mark-bg: #f5f7ff;
+  --th-mark-color: #3833d2;
+  --th-mark-border: #acb4ff;
 
   /* Embed-widget theming. The widget lives in a shadow root whose :host does
      `all: initial`, which resets inherited properties but NOT custom
@@ -521,51 +523,50 @@ a.b-tag:hover { color: var(--th-ink); border-color: var(--th-ink); }
   --ovw-bg: var(--th-bg);
   --ovw-raised: var(--th-bg-2);
   --ovw-inset: var(--th-bg-2);
-  --ovw-code-bg: #f0eee6;
+  --ovw-code-bg: #fbfbfc;
   --ovw-fg: var(--th-ink);
-  /* --th-mute is only 3:1 on the panel; small text needs 4.5:1. */
-  --ovw-muted: #676154;
+  --ovw-muted: var(--th-mute);
   --ovw-border: var(--th-line);
   --ovw-accent: var(--th-accent);
   --ovw-accent-fg: #ffffff;
-  --ovw-accent-soft: rgba(27, 54, 93, 0.1);
-  --ovw-accent-border: rgba(27, 54, 93, 0.28);
+  --ovw-accent-soft: #f5f7ff;
+  --ovw-accent-border: #acb4ff;
   --ovw-ok: var(--th-tip);
   --ovw-danger: var(--th-warn);
   --ovw-shadow: var(--th-shadow);
   --ovw-launcher-shadow: var(--th-shadow);
-  --ovw-rail-bg: var(--th-bg-2);
+  --ovw-rail-bg: var(--th-bg);
   /* Measured height of the sticky topbar (66.25px); without it the rail
      would cover its right end. */
   --ovw-rail-top: 67px;
 }
-[data-theme="kami"] .b-lead { color: #5a554a; }
-[data-theme="kami"] .b-pre { background: #f0eee6; color: #1a1a1a; border-color: var(--th-line); }
-[data-theme="kami"] .b-pre__bar { background: #e6e3d9; color: #8c8578; border-color: var(--th-line); }
-[data-theme="kami"] .b-pre__file { color: #1a1a1a; }
-[data-theme="kami"] .b-pre .tk-id { color: #1a1a1a; }
-[data-theme="kami"] .b-pre .tk-cm { color: #8c8578; }
-[data-theme="kami"] .b-pre .tk-st { color: #8b4513; }
-[data-theme="kami"] .b-pre .tk-kw { color: #1B365D; }
-[data-theme="kami"] .b-pre .tk-nu { color: #8b4513; }
-[data-theme="kami"] .b-pre .tk-pn { color: #8c8578; }
-[data-theme="kami"] .b-pre .tk-op { color: #5a554a; }
-[data-theme="kami"] .b-pre .tk-ty { color: #1B365D; }
+[data-theme="kami"] .b-lead { color: #3f3f51; }
+[data-theme="kami"] .b-pre { background: #fbfbfc; color: var(--th-ink); border-color: var(--th-line); }
+[data-theme="kami"] .b-pre__bar { background: var(--th-bg-2); color: var(--th-mute); border-color: var(--th-line); }
+[data-theme="kami"] .b-pre__file { color: var(--th-ink); }
+[data-theme="kami"] .b-pre .tk-id { color: var(--th-ink); }
+[data-theme="kami"] .b-pre .tk-cm { color: var(--th-mute); }
+[data-theme="kami"] .b-pre .tk-st { color: var(--th-tk-st); }
+[data-theme="kami"] .b-pre .tk-kw { color: var(--th-tk-kw); }
+[data-theme="kami"] .b-pre .tk-nu { color: #722ed1; }
+[data-theme="kami"] .b-pre .tk-pn { color: var(--th-mute); }
+[data-theme="kami"] .b-pre .tk-op { color: #3f3f51; }
+[data-theme="kami"] .b-pre .tk-ty { color: var(--th-tk-kw); }
 
 /* ===========================================================
-   WASHI — 和纸 (dark)
+   WASHI (dark)
    =========================================================== */
 [data-theme="washi"] {
-  --th-bg: #1a1917;
-  --th-bg-2: #242320;
-  --th-ink: #e8e4da;
+  --th-bg: #131416;
+  --th-bg-2: #202227;
+  --th-ink: #c7ccd6;
   --th-fg: var(--th-ink);
-  --th-mute: #8c8578;
-  --th-line: #3a3834;
-  --th-accent: #7b9ec4;
-  --th-accent-2: #c9956b;
-  --th-warn: #e5796b;
-  --th-tip: #7bba6b;
+  --th-mute: #9da3af;
+  --th-line: #2e3138;
+  --th-accent: #8086ff;
+  --th-accent-2: #9da3af;
+  --th-warn: #ff9595;
+  --th-tip: #1f9d55;
   --th-font-display: var(--font-display);
   --th-font-body: var(--font-body);
   --th-font-mono: var(--font-mono);
@@ -573,44 +574,44 @@ a.b-tag:hover { color: var(--th-ink); border-color: var(--th-ink); }
   --th-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
   --th-measure: 720px;
   --th-prose: 660px;
-  --th-tk-st: #c9956b;
-  --th-tk-kw: #7b9ec4;
-  --th-mark-bg: color-mix(in oklab, var(--th-accent) 18%, #1a1917);
-  --th-mark-color: #d9e7ff;
-  --th-mark-border: color-mix(in oklab, var(--th-accent) 34%, transparent);
+  --th-tk-st: #d08d06;
+  --th-tk-kw: #787dff;
+  --th-mark-bg: #1a1632;
+  --th-mark-color: #949cff;
+  --th-mark-border: #3f3a89;
 
   --ovw-font: var(--th-font-body);
   --ovw-mono: var(--th-font-mono);
   --ovw-bg: var(--th-bg);
   --ovw-raised: var(--th-bg-2);
   --ovw-inset: var(--th-bg-2);
-  --ovw-code-bg: #111110;
+  --ovw-code-bg: #1b1d21;
   --ovw-fg: var(--th-ink);
-  --ovw-muted: #a39c8e;
+  --ovw-muted: var(--th-mute);
   --ovw-border: var(--th-line);
-  --ovw-accent: var(--th-accent);
-  --ovw-accent-fg: #111110;
-  --ovw-accent-soft: rgba(123, 158, 196, 0.14);
-  --ovw-accent-border: rgba(123, 158, 196, 0.34);
+  --ovw-accent: #5f5fff;
+  --ovw-accent-fg: #ffffff;
+  --ovw-accent-soft: #1a1632;
+  --ovw-accent-border: #3f3a89;
   --ovw-ok: var(--th-tip);
   --ovw-danger: var(--th-warn);
   --ovw-shadow: var(--th-shadow);
   --ovw-launcher-shadow: var(--th-shadow);
-  --ovw-rail-bg: var(--th-bg-2);
+  --ovw-rail-bg: var(--th-bg);
   --ovw-rail-top: 67px;
 }
-[data-theme="washi"] .b-lead { color: #a9a49a; }
-[data-theme="washi"] .b-pre { background: #111110; color: #e8e4da; border-color: #2a2927; }
-[data-theme="washi"] .b-pre__bar { background: #0d0d0c; color: #8c8578; border-color: #2a2927; }
-[data-theme="washi"] .b-pre__file { color: #e8e4da; }
-[data-theme="washi"] .b-pre .tk-id { color: #e8e4da; }
-[data-theme="washi"] .b-pre .tk-cm { color: #666; }
-[data-theme="washi"] .b-pre .tk-st { color: #c9956b; }
-[data-theme="washi"] .b-pre .tk-kw { color: #7b9ec4; }
-[data-theme="washi"] .b-pre .tk-nu { color: #c9956b; }
-[data-theme="washi"] .b-pre .tk-pn { color: #555; }
-[data-theme="washi"] .b-pre .tk-op { color: #8c8578; }
-[data-theme="washi"] .b-pre .tk-ty { color: #7b9ec4; }
+[data-theme="washi"] .b-lead { color: #9da3af; }
+[data-theme="washi"] .b-pre { background: #1b1d21; color: var(--th-ink); border-color: var(--th-line); }
+[data-theme="washi"] .b-pre__bar { background: var(--th-bg-2); color: var(--th-mute); border-color: var(--th-line); }
+[data-theme="washi"] .b-pre__file { color: var(--th-ink); }
+[data-theme="washi"] .b-pre .tk-id { color: var(--th-ink); }
+[data-theme="washi"] .b-pre .tk-cm { color: #737a87; }
+[data-theme="washi"] .b-pre .tk-st { color: var(--th-tk-st); }
+[data-theme="washi"] .b-pre .tk-kw { color: var(--th-tk-kw); }
+[data-theme="washi"] .b-pre .tk-nu { color: #b37feb; }
+[data-theme="washi"] .b-pre .tk-pn { color: #737a87; }
+[data-theme="washi"] .b-pre .tk-op { color: var(--th-mute); }
+[data-theme="washi"] .b-pre .tk-ty { color: var(--th-tk-kw); }
 [data-theme="washi"] .b-card:hover { box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4); }
 
 html[lang="zh"][data-theme="kami"],
@@ -647,7 +648,7 @@ html[lang="zh"] .b-card__excerpt {
 /* The index deck is one short sentence; keep its two lines even. */
 html[lang="zh"] .b-hero__lede { text-wrap: balance; }
 
-/* Chinese titles are set in Noto Sans SC; one step heavier than Latin titles. */
+/* Chinese titles are set in the system sans; one step heavier than Latin titles. */
 html[lang="zh"] :is(.b-h, .b-hero__title, .b-post__title, .b-card__title, .b-post__navcard__title, .b-pull) {
   font-weight: 600;
   letter-spacing: 0;
