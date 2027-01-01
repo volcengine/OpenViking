@@ -287,7 +287,7 @@ function defaultDrivers({ fetchImpl = globalThis.fetch, register = undefined } =
           app = await scanApp({
             mode: input.source,
             name: plan.displayName,
-            description: 'https://openviking.ai/superagent Your local coding agent in Agent IM',
+            description: 'I am https://openviking.ai/superagent',
             scopes,
             signal,
             register,
