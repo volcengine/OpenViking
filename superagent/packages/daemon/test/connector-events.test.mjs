@@ -467,7 +467,7 @@ it('checks each restored private input when a runtime hands back unstarted work'
   assert.equal(received[0][2], inputs[2]);
   const row = store.inboundBySeq(inputs[0].seq);
   for (const value of [true, false]) {
-    harness.deliveryMemory = async () => { deny(value); return { skills: ['skill'] }; };
+    harness.recall = { async forEventResult() { deny(value); return { skills: ['skill'] }; } };
     const replay = await harness.resumeItem(row);
     assert.deepEqual(replay.skills, ['skill']);
     assert.equal(restricted([replay])[0], value);
