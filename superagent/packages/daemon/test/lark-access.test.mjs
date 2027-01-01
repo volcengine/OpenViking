@@ -35,3 +35,12 @@ test('without an answer it reads as the bot, and asks again until there is one',
   for (let waited = 0; answers.length && waited < 1_000; waited += 5) await new Promise((resolve) => { setTimeout(resolve, 5); });
   assert.equal(config.larkMessageAccess, 'owner');
 });
+
+test('it stops asking after the last retry and stays the bot', async () => {
+  let asked = 0;
+  const config = {};
+  await applyLarkMessageAccess(config, { read: async () => { asked += 1; return null; }, retryMs: 1, retries: 2 });
+  await new Promise((resolve) => { setTimeout(resolve, 100); });
+  assert.equal(asked, 3);
+  assert.equal(config.larkMessageAccess, 'bot');
+});

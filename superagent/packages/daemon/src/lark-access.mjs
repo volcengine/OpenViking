@@ -27,9 +27,10 @@ export function larkMessageAccess(config, { exec = execFile } = {}) {
 }
 
 // Sets it for the daemon: `bot` while lark-cli gives no answer, which is asked
-// for again until there is one, so that nobody has to restart the instance.
-export async function applyLarkMessageAccess(config, { read = larkMessageAccess, retryMs = 30_000 } = {}) {
+// for again a limited number of times (ten minutes), so that a passing failure
+// at start needs no restart.
+export async function applyLarkMessageAccess(config, { read = larkMessageAccess, retryMs = 30_000, retries = 20 } = {}) {
   const access = await read(config);
   config.larkMessageAccess = access ?? 'bot';
-  if (!access) setTimeout(() => void applyLarkMessageAccess(config, { read, retryMs }), retryMs).unref();
+  if (!access && retries > 0) setTimeout(() => void applyLarkMessageAccess(config, { read, retryMs, retries: retries - 1 }), retryMs).unref();
 }

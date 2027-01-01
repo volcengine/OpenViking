@@ -415,7 +415,7 @@ The basic messaging path requires:
 
 ### Message access
 
-Whether an instance searches and reads Feishu messages as you follows from what Feishu has granted: at each start it checks whether your login in its lark-cli profile carries `search:message` or the scopes to read your messages. Nothing about it is saved in the manifest. A login that expired or was dropped still counts as yours: reading as you fails until you run `ovsa login lark`. When lark-cli gives no answer, the instance reads as the bot and asks again every 30 seconds.
+Whether an instance searches and reads Feishu messages as you follows from what Feishu has granted: at each start it checks whether your login in its lark-cli profile carries `search:message` or the scopes to read your messages. Nothing about it is saved in the manifest. A login that expired or was dropped still counts as yours: reading as you fails until you run `ovsa login lark`. When lark-cli gives no answer, the instance reads as the bot and asks again every 30 seconds for ten minutes; after that, restart the instance once lark-cli works again.
 
 - **It does**: a full authorization covers `search:message`, `im:message:readonly`, `im:message.group_msg:get_as_user`, and `im:message.p2p_msg:get_as_user`. `messages(action="search")` defaults to your identity (pass `as: "bot"` to restrict search to chats the bot has joined); history can use `as: "user"`, including your direct chats and groups the bot has not joined.
 - **It does not**: search and history run as the bot and return only its joined groups and its own direct chats. An app made for the bot alone requests bot `search:message` for that.
