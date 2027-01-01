@@ -1,5 +1,6 @@
 import { docsLanguageEntry } from './language-entry.js'
 import { createLanguagePreference } from './language-preference.js'
+import { createThemePreference } from './theme-preference.js'
 import { h, defineAsyncComponent, nextTick } from 'vue'
 import DefaultTheme, { VPButton } from 'vitepress/theme-without-fonts'
 import DocBreadcrumb from './components/DocBreadcrumb.vue'
@@ -33,13 +34,7 @@ import './custom.css'
 import './reading.css'
 import './header.css'
 
-type OpenVikingPreference = {
-  theme?: 'light' | 'dark'
-}
-
-const PREFERENCE_SESSION_KEY = 'openviking-preferences'
-const PREFERENCE_COOKIE_KEY = 'openviking-preferences'
-const PREFERENCE_TRANSFER_PREFIX = 'openviking-preferences:'
+const themePreference = createThemePreference()
 const VITEPRESS_THEME_KEY = 'vitepress-theme-appearance'
 const LOCAL_PLAYGROUND_URL = 'http://localhost:8080/'
 const MAIN_SITE_HOSTS = new Set([
@@ -51,156 +46,21 @@ const MAIN_SITE_HOSTS = new Set([
   '127.0.0.1:8080'
 ])
 
-function normalizeTheme(value: string | null): OpenVikingPreference['theme'] {
-  if (value === 'light' || value === 'dark') return value
-  return undefined
-}
-
-function readStoredPreference(): OpenVikingPreference {
+// Adopt a choice made on a peer site. VitePress keeps its theme in a ref that
+// follows this record through storage events, which the browser only sends to other tabs.
+function syncThemeFromPeerSite() {
   try {
-    const rawPreference = sessionStorage.getItem(PREFERENCE_SESSION_KEY)
-    if (!rawPreference) return {}
-    const preference = JSON.parse(rawPreference) as OpenVikingPreference
-    return {
-      theme: normalizeTheme(preference.theme ?? null)
-    }
-  } catch {
-    return {}
-  }
+    const newValue = themePreference.read()
+    const oldValue = localStorage.getItem(VITEPRESS_THEME_KEY)
+    if (newValue === oldValue) return
+    localStorage.setItem(VITEPRESS_THEME_KEY, newValue)
+    window.dispatchEvent(new StorageEvent('storage', {
+      key: VITEPRESS_THEME_KEY, oldValue, newValue, storageArea: localStorage
+    }))
+  } catch { /* Without storage there is no peer choice to adopt. */ }
 }
 
-function cookieDomain() {
-  const hostname = window.location.hostname
-  if (hostname === 'localhost' || hostname === '127.0.0.1') return ''
-  if (hostname.endsWith('.openviking.ai') || hostname === 'openviking.ai') {
-    return 'Domain=.openviking.ai'
-  }
-  if (hostname.endsWith('.openviking.net') || hostname === 'openviking.net') {
-    return 'Domain=.openviking.net'
-  }
-  return ''
-}
-
-function readCookiePreference(): OpenVikingPreference {
-  let cookies = ''
-  try { cookies = document.cookie } catch { return {} }
-  const cookie = cookies
-    .split('; ')
-    .find((item) => item.startsWith(`${PREFERENCE_COOKIE_KEY}=`))
-
-  if (!cookie) return {}
-
-  try {
-    const rawPreference = decodeURIComponent(cookie.slice(PREFERENCE_COOKIE_KEY.length + 1))
-    const preference = JSON.parse(rawPreference) as OpenVikingPreference
-    return {
-      theme: normalizeTheme(preference.theme ?? null)
-    }
-  } catch {
-    return {}
-  }
-}
-
-function writeCookiePreference(preference: OpenVikingPreference) {
-  const nextPreference = mergePreferences(readCookiePreference(), preference)
-  document.cookie = [
-    `${PREFERENCE_COOKIE_KEY}=${encodeURIComponent(JSON.stringify(nextPreference))}`,
-    'Path=/',
-    'Max-Age=31536000',
-    'SameSite=Lax',
-    cookieDomain()
-  ]
-    .filter(Boolean)
-    .join('; ')
-}
-
-function mergePreferences(
-  base: OpenVikingPreference,
-  incoming: OpenVikingPreference
-): OpenVikingPreference {
-  return {
-    theme: incoming.theme ?? base.theme
-  }
-}
-
-function writeStoredPreference(preference: OpenVikingPreference) {
-  const nextPreference = mergePreferences(readStoredPreference(), preference)
-  try { sessionStorage.setItem(PREFERENCE_SESSION_KEY, JSON.stringify(nextPreference)) } catch { /* Optional theme persistence. */ }
-  try { writeCookiePreference(nextPreference) } catch { /* Optional theme persistence. */ }
-}
-
-function readTransferredPreference(): OpenVikingPreference {
-  if (typeof window === 'undefined') return {}
-  if (!window.name.startsWith(PREFERENCE_TRANSFER_PREFIX)) return {}
-
-  try {
-    const preference = JSON.parse(
-      window.name.slice(PREFERENCE_TRANSFER_PREFIX.length)
-    ) as OpenVikingPreference
-    return {
-      theme: normalizeTheme(preference.theme ?? null)
-    }
-  } catch {
-    return {}
-  }
-}
-
-function writeTransferredPreference(preference: OpenVikingPreference) {
-  if (!preference.theme) return
-
-  window.name = `${PREFERENCE_TRANSFER_PREFIX}${JSON.stringify(preference)}`
-}
-
-function readPersistedPreference() {
-  return mergePreferences(
-    mergePreferences(readStoredPreference(), readCookiePreference()),
-    readTransferredPreference()
-  )
-}
-
-function applyPreference(preference: OpenVikingPreference) {
-  const normalizedPreference: OpenVikingPreference = {
-    theme: normalizeTheme(preference.theme ?? null)
-  }
-
-  if (normalizedPreference.theme) {
-    writeStoredPreference(normalizedPreference)
-    writeTransferredPreference(mergePreferences(readStoredPreference(), normalizedPreference))
-  }
-
-  if (normalizedPreference.theme) {
-    try { localStorage.setItem(VITEPRESS_THEME_KEY, normalizedPreference.theme) } catch { /* Still apply the theme. */ }
-    document.documentElement.classList.toggle('dark', normalizedPreference.theme === 'dark')
-  }
-}
-
-function syncPreferenceFromPeerSite() {
-  if (typeof window === 'undefined') return
-
-  applyPreference(readPersistedPreference())
-}
-
-function currentDocsTheme(): OpenVikingPreference['theme'] {
-  return document.documentElement.classList.contains('dark') ? 'dark' : 'light'
-}
-
-function syncCurrentDocsPreference() {
-  const preference = mergePreferences(readPersistedPreference(), {
-    theme: currentDocsTheme()
-  })
-  writeStoredPreference(preference)
-  writeTransferredPreference(preference)
-}
-
-function watchThemePreference() {
-  const observer = new MutationObserver(syncCurrentDocsPreference)
-  observer.observe(document.documentElement, {
-    attributes: true,
-    attributeFilter: ['class']
-  })
-}
-
-function mainSiteUrlWithPreference(href: string, useLocalPreview = true) {
+function mainSiteUrl(href: string, useLocalPreview = true) {
   const url = new URL(href, window.location.href)
   const isLocalDocs = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1'
   const isMainSite = MAIN_SITE_HOSTS.has(url.host)
@@ -223,21 +83,15 @@ function mainSiteUrlWithPreference(href: string, useLocalPreview = true) {
   return url
 }
 
-function syncPreferenceToMainSiteLinks() {
+function rewriteMainSiteLinks() {
   document.addEventListener(
     'click',
     (event) => {
       const link = event.target instanceof Element ? event.target.closest('a') : null
       if (!link) return
 
-      const url = mainSiteUrlWithPreference(link.href, !link.closest('.ov-site-switcher'))
+      const url = mainSiteUrl(link.href, !link.closest('.ov-site-switcher'))
       if (!url) return
-
-      const preference = mergePreferences(readPersistedPreference(), {
-        theme: currentDocsTheme()
-      })
-      writeStoredPreference(preference)
-      writeTransferredPreference(preference)
 
       link.href = url.toString()
     },
@@ -245,22 +99,10 @@ function syncPreferenceToMainSiteLinks() {
   )
 }
 
-function startPreferenceSync() {
-  syncPreferenceFromPeerSite()
-  syncCurrentDocsPreference()
-  watchThemePreference()
-  syncPreferenceToMainSiteLinks()
-  window.addEventListener('pageshow', syncPreferenceFromPeerSite)
-}
-
-syncPreferenceFromPeerSite()
-
 if (typeof window !== 'undefined') {
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', startPreferenceSync, { once: true })
-  } else {
-    startPreferenceSync()
-  }
+  rewriteMainSiteLinks()
+  window.addEventListener('focus', syncThemeFromPeerSite)
+  window.addEventListener('pageshow', syncThemeFromPeerSite)
 }
 
 export default {
