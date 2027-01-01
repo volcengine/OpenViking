@@ -476,24 +476,42 @@ a.b-tag:hover { color: var(--th-ink); border-color: var(--th-ink); }
   .b-post__body .b-article { padding-bottom: 72px; }
 }
 
-.b-post__foot { padding: 0 24px 96px; }
+.b-post__foot { padding: 0 24px 72px; }
 /* The rule sits inside the padding, in line with the byline's. */
 .b-post__foot::before { content: ''; display: block; margin-bottom: 48px; border-top: 1px solid var(--th-line); }
 @media (max-width: 720px) {
-  .b-post__foot { padding: 0 16px 72px; }
+  .b-post__foot { padding: 0 16px 48px; }
   .b-post__foot::before { margin-bottom: 36px; }
 }
-.b-post__nav { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 32px; }
-@media (max-width: 640px) { .b-post__nav { grid-template-columns: 1fr; } }
-.b-post__navcard { display: block; text-decoration: none; color: inherit; padding: 20px; border: 1px solid var(--th-line); border-radius: var(--th-radius); cursor: pointer; transition: border-color 0.15s, transform 0.15s; }
-.b-post__navcard:only-child { grid-column: 1 / -1; }
-.b-post__navcard:hover { border-color: var(--th-ink); transform: translateY(-1px); }
-.b-post__navcard--next { text-align: right; }
-.b-post__navcard__dir { font-family: var(--th-font-mono); font-size: 11px; letter-spacing: 0.18em; text-transform: uppercase; color: var(--th-mute); margin-bottom: 6px; }
-.b-post__navcard__title { font-family: var(--th-font-display); font-size: 18px; font-weight: 500; line-height: 1.3; }
+.b-post__nav { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin-top: 32px; }
+.b-post__navcard { display: flex; min-width: 0; text-decoration: none; color: inherit; border: 1px solid var(--th-line); border-radius: var(--th-radius); overflow: hidden; cursor: pointer; transition: transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease; }
+.b-post__navcard:hover { transform: translateY(-2px); border-color: var(--th-accent); box-shadow: var(--th-shadow); }
+.b-post__navcard__cover { position: relative; flex: 0 0 38%; min-height: 148px; background: var(--th-bg-2); }
+/* Out of flow, so the title sets the card's height and the cover fills it. */
+.b-post__navcard__cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.b-post__navcard__body { flex: 1; min-width: 0; padding: 20px 22px; display: flex; flex-direction: column; justify-content: center; gap: 10px; }
+.b-post__navcard__meta { display: flex; flex-wrap: wrap; gap: 4px 12px; font-family: var(--th-font-mono); font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--th-mute); }
+.b-post__navcard__title { font-family: var(--th-font-display); font-size: 19px; font-weight: 500; line-height: 1.35; text-wrap: balance; }
+/* Side by side in the one-column layout, the cover goes on top. */
+@container page (max-width: 1083.98px) {
+  .b-post__navcard { flex-direction: column; }
+  .b-post__navcard__cover { flex: none; min-height: 0; aspect-ratio: 16 / 9; }
+  .b-post__navcard__body { justify-content: flex-start; }
+}
+/* Stacked on a phone, it goes back beside the title. */
+@container page (max-width: 640px) {
+  .b-post__nav { grid-template-columns: 1fr; gap: 12px; }
+  .b-post__navcard { flex-direction: row; }
+  .b-post__navcard__cover { flex: 0 0 34%; aspect-ratio: auto; min-height: 112px; }
+  .b-post__navcard__body { padding: 14px 16px; gap: 8px; justify-content: center; }
+  .b-post__navcard__title { font-size: 16px; }
+}
 
 /* Icons stay beside the text: the chat's entry pill floats over the right corner. */
-.b-footer { width: 100%; border-top: 1px solid var(--th-line); padding: 48px 24px; max-width: 1280px; margin: 0 auto; display: flex; gap: 24px; flex-wrap: wrap; font-family: var(--th-font-mono); font-size: 12px; color: var(--th-mute); letter-spacing: 0.06em; }
+.b-footer { width: calc(100% - 48px); border-top: 1px solid var(--th-line); padding: 40px 0; max-width: 1232px; margin: 0 auto; display: flex; gap: 24px; flex-wrap: wrap; font-family: var(--th-font-mono); font-size: 12px; color: var(--th-mute); letter-spacing: 0.06em; }
+/* Under a post it follows the post's column. */
+@container page (max-width: 1083.98px) { .b-post ~ .b-footer { max-width: var(--th-measure); } }
+@media (max-width: 720px) { .b-footer { width: calc(100% - 32px); } }
 .b-footer__icons { display: flex; gap: 16px; align-items: center; }
 .b-footer__icons a { color: var(--th-mute); transition: color 0.15s; display: inline-flex; }
 .b-footer__icons a:hover { color: var(--th-ink); }
@@ -673,7 +691,7 @@ html[lang="zh"] :is(.b-h2, .b-h3) { line-height: 1.4; }
 html[lang="zh"] .b-post__title { font-size: max(min(8vw, 31px), min(4.2vw, 56px)); line-height: 1.25; }
 
 /* Wide tracking is a Latin small-caps device; CJK labels only need a little. */
-html[lang="zh"] :is(.b-eyebrow, .b-hero__eyebrow, .b-hero__meta, .b-post__eyebrow, .b-post__times, .b-post__navcard__dir, .b-card__meta, .b-callout__label, .b-footer) {
+html[lang="zh"] :is(.b-eyebrow, .b-hero__eyebrow, .b-hero__meta, .b-post__eyebrow, .b-post__times, .b-post__navcard__meta, .b-card__meta, .b-callout__label, .b-footer) {
   letter-spacing: 0.04em;
 }
 
@@ -690,6 +708,9 @@ html[lang="zh"] :is(.b-hero__title, .b-post__title, .b-card__title, .b-post__nav
   word-break: normal;
   word-break: auto-phrase;
 }
+
+/* Balancing these short titles splits words such as 密钥 across lines. */
+html[lang="zh"] .b-post__navcard__title { text-wrap: pretty; }
 
 /* ===========================================================
    VIKINGBOT RAIL — host half of the embed widget's push contract
@@ -731,6 +752,13 @@ html.ov-assistant-pill .b-shell__main {
   html.ov-assistant-pill .b-shell__main {
     padding-bottom: calc(86px + env(safe-area-inset-bottom, 0px));
   }
+}
+
+/* A post ends in cards, so the clearance goes below the site footer instead. On
+   wide screens the pill sits beside the footer's text and needs none. */
+html.ov-assistant-pill .b-shell__main.b-post { padding-bottom: 0; }
+@media (max-width: 899.98px) {
+  html.ov-assistant-pill .b-post ~ .b-footer { padding-bottom: calc(110px + env(safe-area-inset-bottom, 0px)); }
 }
 
 /* Language choices remain actionable even when the current URL overrides them. */

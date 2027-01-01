@@ -216,7 +216,7 @@ export function PostView({ slug, lang, theme, navigate, S, formatDate, t }) {
     postSlug: slug,
   };
 
-  const { prev, next } = neighbors(slug);
+  const { prev, next, more } = neighbors(slug);
 
   return (
     <main className="b-shell__main b-post">
@@ -283,21 +283,29 @@ export function PostView({ slug, lang, theme, navigate, S, formatDate, t }) {
           </div>
         ) : null}
         <div className="b-post__nav">
-          {prev ? <NavCard post={prev} dir="prev" lang={effectiveLang} S={S} navigate={navigate} /> : null}
-          {next ? <NavCard post={next} dir="next" lang={effectiveLang} S={S} navigate={navigate} /> : null}
+          {[[prev, postS.prev], [next, postS.next], [more, postS.more]].map(([p, label]) => p
+            ? <NavCard key={p.id} post={p} label={label} lang={effectiveLang} formatDate={ctx.formatDate} navigate={navigate} />
+            : null)}
         </div>
       </footer>
     </main>
   );
 }
 
-function NavCard({ post, dir, lang, S, navigate }) {
+function NavCard({ post, label, lang, formatDate, navigate }) {
+  const m = post.meta;
   const href = postPath(post.id);
+  const cover = m.cardCover || m.cover;
   return (
-    <a className={`b-post__navcard b-post__navcard--${dir}`} href={href}
+    <a className="b-post__navcard" href={href}
        onClick={(e) => { e.preventDefault(); navigate(href); }}>
-      <div className="b-post__navcard__dir">{dir === 'prev' ? `← ${S.prev}` : `${S.next} →`}</div>
-      <div className="b-post__navcard__title">{pickLocale(post.meta.title, lang)}</div>
+      {cover ? (
+        <div className="b-post__navcard__cover"><img src={cover} alt="" loading="lazy" decoding="async" /></div>
+      ) : null}
+      <div className="b-post__navcard__body">
+        <div className="b-post__navcard__meta"><span>{label}</span><span>{formatDate(m.publishedAt)}</span></div>
+        <div className="b-post__navcard__title">{pickLocale(m.title, lang)}</div>
+      </div>
     </a>
   );
 }
