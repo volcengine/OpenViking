@@ -10,9 +10,11 @@ description: "为 DeepSeek Harness（dsh）及 DeepSeek Harness Desktop 应用�
 
 ## 安装
 
-前置条件：DSH 0.1.7-rc.2 或更新版本；使用 `dsh` CLI 时 `PATH` 中还需有 [pnpm](https://pnpm.io/installation)，`dsh plugin add` 通过它安装插件。没有的话，先运行 `npm install -g pnpm`。
+插件接受的 DSH 版本范围为 `>=0.1.7-rc.2 <1.0.0-0`，包括 Windows 上的 `0.2.x`，不包括 DSH 1.0 预发布版。已测试的版本见 [DSH 版本兼容性说明](https://github.com/volcengine/OpenViking/blob/main/examples/dsh-memory-plugin/README.md#dsh-version-compatibility)。
 
-> **从 DSH 0.1.5 或更早版本升级：** 当前 bundle 需要 DSH 0.1.7-rc.2 或更新版本，请升级 DSH。继续使用旧版 DSH 的用户可以保留 `@openviking/dsh-memory-plugin@0`，该版本不再获得修复。
+`dsh` CLI 通过 `dsh plugin add` 安装插件时，需要在 `PATH` 中找到 [pnpm](https://pnpm.io/installation)。如果尚未安装，请先运行 `npm install -g pnpm`。
+
+> **使用低于 `0.1.7-rc.2` 的 DSH 版本？** 请升级 DSH，或保留已停止维护的 `@openviking/dsh-memory-plugin@0`。
 
 连接托管服务时选择 **OpenViking Managed Service**，然后：
 
@@ -40,7 +42,7 @@ irm https://openviking.ai/install.ps1 | iex
 
 1. **配置连接** —— 写 `~/.openviking/ovcli.conf`（`url`、`api_key`，可选 `account`/`user`），或设置 `OPENVIKING_URL` 和 `OPENVIKING_API_KEY`。本地无鉴权服务（`http://127.0.0.1:1933`）可跳过。
 2. **把 bundle 加到 profile：** `dsh plugin --profile web add @openviking/dsh-memory-plugin`。除 `desktop`（属于桌面应用）外任何 profile 名都可以。
-3. **检查：** `dsh --profile web --dump-config` 的输出中应有 `openviking-memory-runtime` 条目。
+3. **检查：** `dsh --profile web --dump-config` 的输出中应有 `openviking-memory-runtime` 条目。在 Windows PowerShell 中，运行 `dsh --profile web --dump-config | Select-String -SimpleMatch 'openviking-memory-runtime' -Quiet`，如果存在该条目，结果为 `True`。
 
 卸载：`dsh plugin --profile web rm @openviking/dsh-memory-plugin`。
 
@@ -81,7 +83,6 @@ bundle 也能在 macOS 和 Windows 上的桌面应用中运行。Desktop 把插�
 
 ## DSH 上的不同之处
 
-- **版本：** DSH 0.1.7-rc.2 及以后。
 - **Cordis patch：** 除 `ovcli.conf`（`plugin.dsh` 覆盖 `plugin`）外，行为键也可以写在 profile 的 `cordis.patch.yml` 中 `openviking-memory-runtime` 条目的 `config` 下；`ovcli.conf` 和环境变量优先于 patch。凭据相反：patch 中写明的凭据优先于其他所有来源。
 - **事件：** 在 `agent/pre-step` 召回，在 `session/event` 捕获，在 `compaction/start` 和 `session/dispose` 时提交，`session/dispose` 的预算为 3 秒。压缩把 session-start 块摘要掉后，下一步会重新发送。
 - **注入方式：** 注入的上下文是一条插件消息：会话开始时是指引，step 之前是召回。Agent 忙碌时，会话开始的上下文随下一个 step 发送。

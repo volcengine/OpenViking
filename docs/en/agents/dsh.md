@@ -10,9 +10,11 @@ Source: [examples/dsh-memory-plugin](https://github.com/volcengine/OpenViking/tr
 
 ## Install
 
-Requirements: DSH 0.1.7-rc.2 or later, and [pnpm](https://pnpm.io/installation) on `PATH` for the `dsh` CLI: `dsh plugin add` installs plugins with it. Without it, run `npm install -g pnpm` first.
+The plugin accepts DSH `>=0.1.7-rc.2 <1.0.0-0`, including `0.2.x` on Windows. This range excludes DSH 1.0 prereleases. See [DSH version compatibility](https://github.com/volcengine/OpenViking/blob/main/examples/dsh-memory-plugin/README.md#dsh-version-compatibility) for the releases tested with the plugin.
 
-> **Upgrading from DSH 0.1.5 or earlier:** current bundles require DSH 0.1.7-rc.2 or later; upgrade DSH. To stay on an older DSH, keep `@openviking/dsh-memory-plugin@0`, which gets no further fixes.
+The `dsh` CLI needs [pnpm](https://pnpm.io/installation) on `PATH` for `dsh plugin add`. If needed, run `npm install -g pnpm` first.
+
+> **Using DSH older than `0.1.7-rc.2`?** Upgrade DSH or keep `@openviking/dsh-memory-plugin@0`, which no longer receives fixes.
 
 For a managed connection, select **OpenViking Managed Service**, then:
 
@@ -40,7 +42,7 @@ The installer puts the plugin into the `web` profile. To use another profile, ad
 
 1. **Configure the connection** — write `~/.openviking/ovcli.conf` (`url`, `api_key`, optional `account`/`user`), or set `OPENVIKING_URL` and `OPENVIKING_API_KEY`. For a local server at `http://127.0.0.1:1933` without authentication, skip this.
 2. **Add the bundle to a profile:** `dsh plugin --profile web add @openviking/dsh-memory-plugin`. Any profile name works except `desktop`, which belongs to the Desktop app.
-3. **Check:** `dsh --profile web --dump-config` should contain an `openviking-memory-runtime` entry.
+3. **Check:** `dsh --profile web --dump-config` should contain an `openviking-memory-runtime` entry. In Windows PowerShell, `dsh --profile web --dump-config | Select-String -SimpleMatch 'openviking-memory-runtime' -Quiet` returns `True` when the entry is present.
 
 To remove it: `dsh plugin --profile web rm @openviking/dsh-memory-plugin`.
 
@@ -81,7 +83,6 @@ The installer needs Node.js, which Desktop does not provide, and [can install it
 
 ## What is different on DSH
 
-- **Versions:** DSH 0.1.7-rc.2 and later.
 - **Cordis patch:** besides `ovcli.conf` (`plugin.dsh` overrides `plugin`), behaviour keys can go in the profile's `cordis.patch.yml` entry `openviking-memory-runtime` under `config`; `ovcli.conf` and environment variables take precedence over the patch. Credentials work the other way: credentials named in the patch override every other source.
 - **Events:** recall at `agent/pre-step`, capture at `session/event`, commit at `compaction/start` and at `session/dispose`, which has a 3-second budget. When a compaction summarizes the session-start block away, the next step sends it again.
 - **Injection:** injected context is a plugin message: instructions at session start, recall before a step. While the agent is busy, the session-start context goes with the next step.
