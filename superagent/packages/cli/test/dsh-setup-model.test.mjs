@@ -13,15 +13,19 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { PassThrough } from 'node:stream';
+import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { DEFAULT_RUNTIME_ID, resolveRuntimeModelTarget } from '../../daemon/src/runtime-catalog.mjs';
 import { defaultDshSkillRoots } from '../../daemon/src/dsh-config.mjs';
 import { supportsFileModes } from '../../daemon/src/platform/index.mjs';
+import { DSH_BRIDGE_CLI_METHODS } from '../../daemon/src/dsh-runtime.mjs';
+import { test as dshTest } from '../../daemon/test/dsh-node-gate.mjs';
 import { installNodeCommand } from '../../daemon/test/fake-executable.mjs';
+import { addModelOps, modelIdProblem } from '../src/dsh-model-plan.mjs';
 import { Prompter } from '../src/prompt.mjs';
 import { foundRuntimes } from '../src/runtimes.mjs';
 import { setupCommand } from '../src/setup.mjs';
-import { validateDshModelDraft, writeDshModelDraft } from '../src/dsh-model-wizard.mjs';
+import { guessProtocol, routeFromGateway, validateDshModelDraft, writeDshModelDraft } from '../src/dsh-model-wizard.mjs';
 
 // A DeepSeek Harness detected in a throwaway home: the protocol works, no route
 // serves a model. This is the state setup used to accept silently.
@@ -547,7 +551,6 @@ test('an instance home that already has a settings document keeps every other ro
   // The merge path: once DSH has written the document, setup must not replace
   // it. It goes through the settings service, the same upsert the model menu
   // performs, so an existing route and its key survive.
-  const { FAKE_DSH } = await import('../../daemon/test/cli-fixture.mjs');
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'superagent-setup-dsh-merge-'));
   t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
   const document = path.join(dataDir, 'dsh', 'home', 'profiles', 'sdk', 'cordis.patch.yml');
@@ -556,7 +559,7 @@ test('an instance home that already has a settings document keeps every other ro
     id: 'llm-pi-ai',
     config: { providers: { existing: { api: 'openai-completions', baseURL: 'http://127.0.0.1:8/v1', apiKeyEnv: 'EXISTING_API_KEY', models: [{ id: 'kept-model' }] } } },
   }])}\n`, { mode: 0o600 });
-  const bin = installNodeCommand(dataDir, 'fake-dsh', { file: FAKE_DSH });
+  const bin = installNodeCommand(dataDir, 'fake-dsh', { file: fileURLToPath(new URL('../../daemon/test/fake-dsh.mjs', import.meta.url)) });
 
   const written = await writeDshModelDraft({
     dataDir,
@@ -571,4 +574,115 @@ test('an instance home that already has a settings document keeps every other ro
   assert.equal(providers.deepseek.api, 'openai-completions');
   assert.equal(written.keyRef, 'DEEPSEEK_API_KEY');
   assert.match(fs.readFileSync(path.join(dataDir, 'dsh', 'home', '.credentials.yaml'), 'utf8'), /DEEPSEEK_API_KEY: "?sk-test-only"?/);
+});
+
+test('adding a route keeps the fields and models it does not name', () => {
+  const spec = { route: 'deepseek', model: 'deepseek-chat', api: 'openai-completions', baseURL: 'http://one.test/v1', keyEnv: 'DEEPSEEK_API_KEY', name: 'DeepSeek' };
+  const existing = { api: 'openai-completions', baseURL: 'http://old.test/v1', apiKeyEnv: 'DEEPSEEK_API_KEY', transport: 'sse', models: [{ id: 'legacy', name: 'Legacy' }] };
+  const [{ path: at, value }] = addModelOps({ deepseek: existing }, spec);
+  assert.deepEqual(at, ['providers', 'deepseek']);
+  assert.deepEqual(value, { ...existing, baseURL: 'http://one.test/v1', models: [...existing.models, { id: 'deepseek-chat', name: 'DeepSeek' }] });
+  assert.deepEqual(addModelOps({ deepseek: value }, spec)[0].value, value, 'the same write again changes nothing');
+});
+
+test('a route write refuses a shared reference and the shapes the prompts refuse', () => {
+  const base = { route: 'r', model: 'm', api: 'openai-completions', baseURL: 'http://one.test/v1', keyEnv: 'R_API_KEY', name: null };
+  const providers = { other: { apiKeyEnv: 'R_API_KEY', models: [] } };
+  assert.throws(() => addModelOps(providers, base), (error) => /R_API_KEY/.test(error.message) && /other/.test(error.message));
+  for (const wrong of [{ route: 'has space' }, { route: 'a/b' }, { model: 'has space' }, { baseURL: 'ftp://one.test/v1' }, { keyEnv: 'BAD KEY' }]) {
+    assert.throws(() => addModelOps({}, { ...base, ...wrong }), undefined, JSON.stringify(wrong));
+  }
+  assert.equal(addModelOps({}, base)[0].value.apiKeyEnv, 'R_API_KEY');
+});
+
+test('a model id follows the /model grammar, measured with its route', () => {
+  for (const id of ['model@2026-01', 'm+v1', 'group/model', 'x'.repeat(247)]) assert.equal(modelIdProblem('deepseek', id), null, id);
+  for (const id of ['has space', 'model\x01', 'x'.repeat(248)]) assert.ok(modelIdProblem('deepseek', id), id);
+});
+
+test('a gateway route id comes from the registry label, not from a public suffix', () => {
+  // Two unrelated registries under the same public suffix must not collide: the
+  // route id is also the model id prefix the operator types.
+  assert.equal(routeFromGateway('https://api.example.co.uk/v1'), 'example');
+  assert.equal(routeFromGateway('https://api.example.com.cn/v1'), 'example');
+  assert.equal(routeFromGateway('https://gw.example.com.au/v1'), 'example');
+  assert.equal(routeFromGateway('https://a.b.c.d.example.co.uk/v1'), 'example');
+  assert.equal(routeFromGateway('https://api.corp.example.com.cn/v1'), 'example');
+  // The plain single-label suffix keeps its existing answer.
+  assert.equal(routeFromGateway('https://api.deepseek.com/v1'), 'deepseek');
+  // A host that is only a suffix has no registry label; the leftmost stands in
+  // rather than producing an empty id.
+  assert.equal(routeFromGateway('https://co.uk/v1'), 'co');
+  // Non-DNS hosts keep the generic answer.
+  assert.equal(routeFromGateway('http://192.0.2.10:3425/v1'), 'gateway');
+  assert.equal(routeFromGateway('http://[2001:db8::1]:8080/v1'), 'gateway');
+  assert.equal(routeFromGateway('not a url'), 'gateway');
+});
+
+test('the protocol defaults to what the gateway URL implies', () => {
+  assert.equal(guessProtocol('https://api.deepseek.com/v1'), 'openai-completions');
+  assert.equal(guessProtocol('https://api.anthropic.com/v1'), 'anthropic-messages');
+  assert.equal(guessProtocol('https://gateway.test/anthropic'), 'anthropic-messages');
+  assert.equal(guessProtocol('https://api.openai.com/v1'), 'openai-responses');
+  assert.equal(guessProtocol('https://gateway.test/codex/v1'), 'openai-responses');
+});
+
+// A bridge that answers the handshake and the read, and refuses one method.
+const REFUSING_DSH = `#!/usr/bin/env node
+import fs from 'node:fs';
+import readline from 'node:readline';
+const methods = ${JSON.stringify(DSH_BRIDGE_CLI_METHODS)};
+const answers = {
+  'superagent/hello': { bridge: 'superagent-dsh-bridge', version: 2, methods },
+  'superagent/settings/describe': { ns: 'llm-pi-ai', descriptor: { revision: 0, value: { providers: {} } } },
+};
+readline.createInterface({ input: process.stdin }).on('line', (line) => {
+  const { id, method } = JSON.parse(line);
+  fs.appendFileSync(process.env.CALLS, method + '\\n');
+  const reply = method === process.env.REFUSE
+    ? { error: { code: -32603, message: 'refused', data: { code: process.env.REFUSE_CODE } } }
+    : { result: answers[method] ?? {} };
+  process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id, ...reply }) + '\\n', () => { if (method === 'shutdown') process.exit(0); });
+});
+`;
+
+function refusingWrite(t, refuse, code = '') {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'superagent-dsh-route-'));
+  t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
+  const calls = path.join(dataDir, 'calls');
+  const home = path.join(dataDir, 'dsh', 'home');
+  // An existing document is what sends the write through DSH.
+  const settings = path.join(home, 'profiles', 'sdk', 'cordis.patch.yml');
+  fs.mkdirSync(path.dirname(settings), { recursive: true, mode: 0o700 });
+  fs.writeFileSync(settings, '[]\n', { mode: 0o600 });
+  return {
+    home,
+    calls: () => fs.readFileSync(calls, 'utf8').trim().split('\n'),
+    write: () => writeDshModelDraft({
+      dataDir,
+      draft: { route: 'newroute', model: 'm1', api: 'openai-completions', baseURL: 'http://new.test/v1', name: 'New', keyEnv: 'NEWROUTE_API_KEY', keyValue: 'sk-test' },
+      bin: installNodeCommand(dataDir, 'fake-dsh', { body: REFUSING_DSH }),
+      env: { PATH: process.env.PATH, CALLS: calls, REFUSE: refuse, REFUSE_CODE: code },
+    }),
+  };
+}
+
+dshTest('a refused key leaves the route unwritten', async (t) => {
+  const f = refusingWrite(t, 'superagent/credentials/set');
+  await assert.rejects(f.write(), /refused/);
+  assert.ok(!f.calls().includes('superagent/settings/mutate'));
+});
+
+dshTest('a refused route takes its key back, and an override names the home patch', async (t) => {
+  const f = refusingWrite(t, 'superagent/settings/mutate', 'SETTINGS_OVERRIDDEN');
+  await assert.rejects(f.write(), (error) => error.message.includes(path.join(f.home, 'cordis.patch.yml')));
+  assert.ok(f.calls().includes('superagent/credentials/unset'));
+});
+
+dshTest('a concurrent change is reported, and the stored key is kept', async (t) => {
+  const f = refusingWrite(t, 'superagent/settings/mutate', 'SETTINGS_CONFLICT');
+  await assert.rejects(f.write(), /请重试|try again/);
+  const calls = f.calls();
+  assert.equal(calls.filter((method) => method === 'superagent/settings/mutate').length, 1);
+  assert.ok(!calls.includes('superagent/credentials/unset'));
 });

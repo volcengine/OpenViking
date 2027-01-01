@@ -12,7 +12,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { t } from './i18n.mjs';
 import {
-  PROTOCOLS, addModelOps, credentialRefProblem, deriveKeyRef, modelIdProblem, routeIdProblem,
+  addModelOps, credentialRefProblem, deriveKeyRef, modelIdProblem, routeIdProblem,
 } from './dsh-model-plan.mjs';
 import { modelSpecFromDraft, writeModelDraft } from './dsh-model-store.mjs';
 import { KEY_TAIL } from './prompt.mjs';
@@ -21,7 +21,7 @@ import { dshHomePath } from '../../daemon/src/dsh-config.mjs';
 
 // The namespace row of DSH's settings document; the settings service is the
 // document's writer, and its global `ns` for the model plugin is this same id.
-export const DSH_MODEL_NAMESPACE = 'llm-pi-ai';
+const DSH_MODEL_NAMESPACE = 'llm-pi-ai';
 
 // The document paths of one instance's DSH home.
 export function dshSettingsDocument(dataDir, { dshHomeMode = 'isolated', homeDir = os.homedir() } = {}) {
@@ -39,7 +39,7 @@ export function dshCredentialsDocument(dataDir, { dshHomeMode = 'isolated', home
  * @param {{route: string, model: string}} draft - the route and model.
  * @returns {string} the canonical id.
  */
-export function canonicalModelId(draft) {
+function canonicalModelId(draft) {
   return `${draft.route}/${draft.model}`;
 }
 
@@ -63,12 +63,11 @@ function writePrivateFile(file, contents) {
  *
  * The profile patch is a top-level YAML array and JSON is a YAML subset, so a
  * fresh home needs no YAML writer here. The provider profile comes from
- * `addModelOps`, the same builder the model menu's wizard uses, so the fields are
- * exactly the ones the flag form writes.
+ * `addModelOps`, the builder the settings-service write uses too.
  * @param {object} draft - `{route, model, api, baseURL, name, keyEnv, keyValue}`.
  * @returns {{settings: string, credentials: string, keyRef: string}} the bytes.
  */
-export function freshDshModelDocuments(draft) {
+function freshDshModelDocuments(draft) {
   const [{ value: profile }] = addModelOps({}, modelSpecFromDraft(draft));
   const keyRef = typeof profile.apiKeyEnv === 'string' ? profile.apiKeyEnv.trim() : '';
   const settings = `${JSON.stringify([{ id: DSH_MODEL_NAMESPACE, config: { providers: { [draft.route]: profile } } }])}\n`;
@@ -87,8 +86,8 @@ export function freshDshModelDocuments(draft) {
  * to merge with, and the directory may not be created yet (setup calls this
  * where it persists the instance, so cancelling leaves nothing behind). Once a
  * settings document exists it belongs to DSH, so the route goes in through
- * DSH's settings service, exactly the upsert the add wizard performs
- * (`addModelOps`: every other route and key is kept).
+ * DSH's settings service, as an upsert (`addModelOps`: every other
+ * route and key is kept).
  * @param {object} options - `dataDir`, the draft, the dsh `bin` and `env`.
  * @returns {Promise<{via: 'file'|'service', settings: string, credentials: string|null, keyRef: string, notes: string[]}>}
  */
@@ -204,7 +203,7 @@ const PROTOCOL_OPTIONS = Object.freeze([
  * the normal answer. An unknown URL is the OpenAI-compatible case, which is
  * what almost every self-hosted gateway serves.
  * @param {string} baseURL - the gateway address.
- * @returns {string} one of {@link PROTOCOLS}.
+ * @returns {string} one of the `PROTOCOL_OPTIONS` values.
  */
 export function guessProtocol(baseURL) {
   let url;
@@ -220,49 +219,13 @@ export function guessProtocol(baseURL) {
 
 // The protocol question: every option says what it is, and the default comes
 // from the URL just typed.
-async function askProtocol({ prompter, baseURL, seed }) {
-  const detected = seed?.api && PROTOCOLS.includes(seed.api) ? seed.api : guessProtocol(baseURL);
+async function askProtocol({ prompter, baseURL }) {
+  const detected = guessProtocol(baseURL);
   const initial = Math.max(0, PROTOCOL_OPTIONS.findIndex((option) => option.value === detected));
   return prompter.select(t('protocol', 'Protocol'), PROTOCOL_OPTIONS.map((option) => ({ ...option })), {
     initial,
     label: t('protocol', 'Protocol'),
   });
-}
-
-// Two gateway addresses name the same entry when they differ only by trailing
-// slashes: `add` is an upsert keyed by route, so this decides whether a second
-// run updates the entry the first one made.
-function sameGateway(left, right) {
-  const normalize = (value) => String(value ?? '').trim().replace(/\/+$/, '').toLowerCase();
-  return normalize(left) === normalize(right);
-}
-
-// Settle the route id the gateway address implies.
-//
-// One implementation of the "re-adding the same URL updates it" rule: a route
-// that already points at this URL is reused (the settings write is an upsert,
-// so nothing is duplicated), and a route that points elsewhere is only
-// repointed after the operator says so. Declining asks for another route id
-// instead of silently overwriting another model's endpoint.
-async function settleRoute({ prompter, baseURL, route, known }) {
-  for (;;) {
-    const existing = known.find((entry) => entry.route === route);
-    if (!existing) return route;
-    if (sameGateway(existing.baseURL, baseURL)) {
-      prompter.info(t(`route ${route} 已经存在并指向这个地址：这次只更新它包含的 model，不会新建一个。`,
-        `Route ${route} already exists at this URL: its models are updated in place, no second route is added.`));
-      return route;
-    }
-    const current = existing.baseURL || t('（没有声明地址）', 'no declared base URL');
-    prompter.warn(t(`route ${route} 现在指向 ${current}，继续会把它改成 ${baseURL}`,
-      `Route ${route} currently points at ${current}; continuing would repoint it to ${baseURL}`));
-    if (await prompter.confirm(t(`把 ${route} 改到新地址？`, `Repoint ${route} to the new URL?`), false)) return route;
-    route = await prompter.text(t('换一个 route id', 'Another route id'), {
-      label: t('route id', 'Route id'),
-      initial: '',
-      validate: (value) => routeIdProblem(value),
-    });
-  }
 }
 
 // What is about to be written, in the operator's terms, right before the
@@ -291,45 +254,31 @@ function showDraft(prompter, draft, { derived }) {
  * DSH's document and the prefix of the model id, so it is derived from the
  * gateway host. It is shown in the summary before the write, and the only field
  * the operator can correct there is that route -- everything else is a rerun.
- *
- * `seed` pre-answers the fields a caller already knows (`--base-url`, `--api`,
- * `--name`, `--key-env` on the interactive `add`); each question is still
- * asked, with the seeded value as its default. `known` is the instance's
- * current routes, used to update in place instead of duplicating a gateway.
- * @param {object} options - `prompter`, an optional `seed`, and `known` routes.
+ * @param {object} options - `prompter`.
  * @returns {Promise<object>} the draft.
  */
-export async function askDshModelDraft({ prompter, seed = null, known = [] }) {
+async function askDshModelDraft({ prompter }) {
   const baseURL = await prompter.text(t('网关地址（例如 https://api.deepseek.com/v1）', 'Gateway base URL (e.g. https://api.deepseek.com/v1)'), {
     label: t('网关地址', 'Gateway URL'),
-    initial: seed?.baseURL || 'http://127.0.0.1:8080/v1',
+    initial: 'http://127.0.0.1:8080/v1',
     validate: (value) => baseUrlProblem(value),
   });
-  const api = await askProtocol({ prompter, baseURL, seed });
-  // Editing an existing entry seeds its route: the route is a local key with no
-  // relation to the URL, so re-deriving it would move the model to another
-  // route (or invent one) when only the endpoint changed.
+  const api = await askProtocol({ prompter, baseURL });
   const derivedRoute = routeFromGateway(baseURL);
-  let route = await settleRoute({ prompter, baseURL, route: seed?.route || derivedRoute, known });
+  let route = derivedRoute;
   let model = await prompter.text(t('model id（可以带 /）', 'Model id (may contain /)'), {
     label: t('model id', 'Model id'),
-    initial: seed?.model || '',
+    initial: '',
     validate: (value) => modelIdProblem(route, value),
   });
-  // The reference follows the route that was actually settled on: a repoint
-  // declined at the dedupe step may have handed out a different route id. A route
-  // that already resolves a reference keeps it -- an imported route may hold
-  // `_2` after a rotation, and re-deriving `_1` here would silently change which
-  // secret the route sends (and leave it unconfigured when only `_2` has a value).
-  const existingRef = known.find((entry) => entry.route === route)?.keyEnv ?? null;
-  const namedRef = seed?.keyEnv || existingRef || deriveKeyRef(route);
+  const namedRef = deriveKeyRef(route);
   const credential = await prompter.select(t('credential', 'Credential'), [
     { label: t('现在粘贴密钥（写进实例的 DSH credential 库）', 'Paste the key now (stored in the instance’s DSH credential store)'), value: 'paste' },
     { label: t(`只写 reference ${namedRef}，稍后存值`, `Only name the reference ${namedRef}; store its value later`), value: 'ref' },
   ], { initial: 0, label: t('credential', 'Credential') });
   let keyValue = null;
   let keyEnv = namedRef;
-  let keyRefDerived = !seed?.keyEnv;
+  let keyRefDerived = true;
   if (credential === 'paste') {
     keyValue = String(await prompter.secret(t('密钥值', 'Key value'), { tail: KEY_TAIL }) ?? '').trim() || null;
   } else {
@@ -338,35 +287,21 @@ export async function askDshModelDraft({ prompter, seed = null, known = [] }) {
       initial: namedRef,
       validate: (value) => credentialRefProblem(value),
     });
-    keyRefDerived = keyRefDerived && keyEnv === namedRef;
+    keyRefDerived = keyEnv === namedRef;
   }
   // The summary is the last question. "No" is not "start over": it is the one
-  // place the field the tool guessed can be corrected. Adding fresh, that field
-  // is the derived route; editing, the route was not guessed, so the field worth
-  // a second thought is the model id (a rename on the same route).
-  const fixedName = seed?.name || null;
-  let routeIsDerived = !seed?.route && route === derivedRoute;
+  // place the route the tool guessed can be corrected.
   for (;;) {
-    const draft = { route, model, api, baseURL, name: fixedName || route, keyEnv, keyValue };
-    showDraft(prompter, draft, { derived: routeIsDerived });
+    const draft = { route, model, api, baseURL, name: route, keyEnv, keyValue };
+    showDraft(prompter, draft, { derived: route === derivedRoute });
     if (await prompter.confirm(t('按这样写入？', 'Write it this way?'), true)) return draft;
-    if (seed?.route) {
-      prompter.info(t('这里只能改 model id；其他项重新运行一次命令即可。',
-        'The model id is the only field to correct here (a rename inside the same route); rerun the command for anything else.'));
-      model = await prompter.text(t('model id', 'Model id'), {
-        label: t('model id', 'Model id'), initial: model, validate: (value) => modelIdProblem(route, value),
-      });
-      continue;
-    }
     prompter.info(t('这里只能改 route id；其他项重新运行一次命令即可。',
       'The route id is the only field to correct here (a local key, also the model id prefix); rerun the command for anything else.'));
-    const corrected = await prompter.text(t('route id', 'Route id'), {
+    route = await prompter.text(t('route id', 'Route id'), {
       label: t('route id', 'Route id'),
       initial: route,
       validate: (value) => routeIdProblem(value),
     });
-    route = await settleRoute({ prompter, baseURL, route: corrected, known });
-    routeIsDerived = !seed?.route && route === derivedRoute;
     if (keyRefDerived) keyEnv = deriveKeyRef(route);
     const problem = modelIdProblem(route, model);
     if (problem) {
@@ -384,12 +319,12 @@ export async function askDshModelDraft({ prompter, seed = null, known = [] }) {
  * A route whose credential is only a reference and whose value is not in this
  * environment cannot answer yet; the message says so instead of claiming the
  * gateway works. A failure is not fatal: the caller decides whether to keep the
- * draft anyway (setup and the interactive `add` both ask).
+ * draft anyway.
  * @param {object} options - `prompter`, the dsh `bin`/`env`, the draft, and the
  *   injectable `validate` (defaults to {@link validateDshModelDraft}).
  * @returns {Promise<{ok: boolean, route: string, reason: string, note: string}>}
  */
-export async function verifyDshModelDraft({ prompter, validate = validateDshModelDraft, bin = 'dsh', env = process.env, draft }) {
+async function verifyDshModelDraft({ prompter, validate = validateDshModelDraft, bin = 'dsh', env = process.env, draft }) {
   const spinning = prompter.spin(t('用临时 DSH 检查这个 route', 'Checking the route against a temporary DSH'));
   let result;
   try {
@@ -416,18 +351,14 @@ export async function verifyDshModelDraft({ prompter, validate = validateDshMode
 /**
  * Ask for a draft, check it, and let the operator keep it when the check fails.
  *
- * The two entry points share this so "ask, verify, keep anyway?" is the same
- * sequence everywhere; only what happens to an accepted draft differs (setup
- * keeps it in memory, the model command writes it). `onDecline` is how the
- * caller says what to run instead -- setup prints the command, the model
- * command just goes back to its menu.
- * @param {object} options - `prompter`, `bin`, `env`, `seed`, `validate`, and `onDecline`.
+ * `onDecline` is how the caller says what to run instead.
+ * @param {object} options - `prompter`, `bin`, `env`, `validate`, and `onDecline`.
  * @returns {Promise<object|null>} the accepted draft, or null when skipped.
  */
 export async function collectDshModelDraft({
-  prompter, bin = 'dsh', env = process.env, seed = null, known = [], validate = validateDshModelDraft, onDecline = null,
+  prompter, bin = 'dsh', env = process.env, validate = validateDshModelDraft, onDecline = null,
 }) {
-  const draft = await askDshModelDraft({ prompter, seed, known });
+  const draft = await askDshModelDraft({ prompter });
   const checked = await verifyDshModelDraft({ prompter, validate, bin, env, draft });
   if (!checked.ok && !await prompter.confirm(t('仍然保存这个 route？', 'Keep this route anyway?'), true)) {
     onDecline?.(draft);

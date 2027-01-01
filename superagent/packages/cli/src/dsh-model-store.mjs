@@ -10,7 +10,7 @@ import { CONTROL_PATCH_FILE, withDshControl } from '../../daemon/src/dsh-control
 import { addModelOps, plainObject, text } from './dsh-model-plan.mjs';
 import { dshHomePath, dshHostHome } from '../../daemon/src/dsh-config.mjs';
 
-export async function describeProviders(client) {
+async function describeProviders(client) {
   const { descriptor } = await client.describeSettings();
   if (!descriptor) {
     // v2.1 answers `descriptor: null` (not an error) when the settings
@@ -27,19 +27,18 @@ export async function describeProviders(client) {
   };
 }
 
-export function isConcurrentWrite(error) {
+function isConcurrentWrite(error) {
   // Bridge v2.1 names the taxonomy in `data.code`; the message match is the
   // fallback for a v2 bridge, where the numeric code is all that survives.
   if (error?.data?.code === 'SETTINGS_CONFLICT') return true;
   // `no longer configurable` is deliberately absent: the bridge classifies that
-  // text as SETTINGS_NOT_CONFIGURABLE, a state retrying cannot fix. Matching it
-  // here would spend the one retry on it before the real instruction was shown.
+  // text as SETTINGS_NOT_CONFIGURABLE, a state trying again cannot fix.
   return /no longer available|changed since it was read|SETTINGS_CONFLICT/i.test(String(error?.message ?? ''));
 }
 
 // The three refusals a settings write can answer with, each with the action
 // that actually fixes it. Anything else is passed through unchanged.
-export function settingsFailure(error, { dataDir, dshHomeMode = 'isolated', homeDir } = {}) {
+function settingsFailure(error, { dataDir, dshHomeMode = 'isolated', homeDir } = {}) {
   const message = String(error?.message ?? error);
   // v2.1 answers with `data.code`; classify on it when it is there and fall
   // back to the message for an older bridge, which forwards only the numeric
@@ -83,8 +82,8 @@ export function settingsFailure(error, { dataDir, dshHomeMode = 'isolated', home
   }
   if (isConcurrentWrite(error)) {
     return new Error(t(
-      '配置在读取后被其他进程改写，重试一次仍然冲突；请重新运行命令。',
-      'The configuration changed after it was read and still conflicted on retry; run the command again.'));
+      '配置在读取后被其他进程改写，请重试。',
+      'The configuration changed after it was read; try again.'));
   }
   return error;
 }
@@ -94,7 +93,7 @@ export function settingsFailure(error, { dataDir, dshHomeMode = 'isolated', home
  *
  * This is the write `ovsa setup` uses for an instance whose DSH home already
  * exists: the settings service owns that document, so the merge into the
- * existing `providers` map is the same upsert `add` performs (`addModelOps`),
+ * existing `providers` map is an upsert (`addModelOps`),
  * never a second YAML writer. A literal credential captured by the caller is
  * stored under the reference the route ends up resolving; a route that names a
  * reference with no value is written as-is and DSH reports it as unusable
@@ -110,12 +109,9 @@ export function settingsFailure(error, { dataDir, dshHomeMode = 'isolated', home
 /**
  * The spec a wizard draft translates into.
  *
- * Every field the wizard accepts travels with the draft: it asks only the
- * setup questions, but a caller that already knows `--input`, a size or
- * `--no-reasoning` must not have them dropped on the way to `addModelOps`. The
- * setup wizard's fresh-home seeding uses this too, so a directly seeded
+ * The setup wizard's fresh-home seeding uses this too, so a directly seeded
  * document and a service write cannot disagree about the fields.
- * @param {object} draft - `{route, model, api, baseURL, name, keyEnv, input, ...}`.
+ * @param {object} draft - `{route, model, api, baseURL, name, keyEnv}`.
  * @returns {object} the spec `addModelOps` takes.
  */
 export function modelSpecFromDraft(draft) {
@@ -124,12 +120,8 @@ export function modelSpecFromDraft(draft) {
     model: draft.model,
     api: draft.api,
     baseURL: draft.baseURL,
-    keyEnv: draft.keyEnv ?? null,
+    keyEnv: draft.keyEnv,
     name: draft.name ?? null,
-    input: Array.isArray(draft.input) && draft.input.length ? [...draft.input] : null,
-    contextWindow: Number.isSafeInteger(draft.contextWindow) ? draft.contextWindow : null,
-    maxTokens: Number.isSafeInteger(draft.maxTokens) ? draft.maxTokens : null,
-    noReasoning: draft.noReasoning === true,
   };
 }
 
@@ -148,7 +140,7 @@ export async function writeModelDraft({ dataDir, draft, bin = 'dsh', env = proce
       spec,
       notes,
       keyValue: draft.keyValue,
-      build: (state) => addModelOps(state.providers, spec, { notes }),
+      build: (state) => addModelOps(state.providers, spec),
     });
   });
   return { profile, keyRef: text(profile?.apiKeyEnv), notes };
@@ -157,8 +149,7 @@ export async function writeModelDraft({ dataDir, draft, bin = 'dsh', env = proce
 /**
  * One route write, with its credential stored first.
  *
- * The order is the import path's invariant I2 applied to the interactive path:
- * at the instant the route lands, the reference it names already holds its
+ * At the instant the route lands, the reference it names already holds its
  * value. Writing it the other way round leaves a route pointing at a reference
  * with nothing behind it whenever the credential write is refused -- the
  * instance then looks configured and serves nothing, and `ovsa setup` reports a

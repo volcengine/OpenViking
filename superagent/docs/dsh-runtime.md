@@ -16,7 +16,7 @@ DSH runtime 用 OpenViking SuperAgent 的常驻会话、历史同步、Agent 工
 
 模型设置写在 `<dataDir>/dsh/home/profiles/sdk/cordis.patch.yml`，密钥在 `<dataDir>/dsh/home/.credentials.yaml`，都不写进 manifest。manifest 里的 model 写成 `dsh:<route>/<model>`。
 
-实例已有可用 model 时，setup 不再问这些问题。要再加 model、改网关地址或换密钥，直接编辑这两个文件，再运行 `ovsa restart <实例>`：
+实例已有可用 model 时，setup 不再问这些问题。要再加 model、改网关地址或换密钥，直接编辑这两个文件：
 
 ```yaml
 # cordis.patch.yml
