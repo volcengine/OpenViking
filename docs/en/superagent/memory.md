@@ -22,7 +22,7 @@ Each SuperAgent instance owns a dedicated user identity in OpenViking, organizin
 | **Timer state** | Timer definitions and execution check logs | `viking://~/resources/superagent/<instance-id>/timers-state.json` |
 | **Saved materials** | Links or workspace files someone asked it to store | `viking://~/resources/inbox` by default |
 
-See [Timers, meeting notes and email](./timers-meetings-email.md) for scheduled triggers, meeting sync, and email workflows.
+See [Timers, meetings and email](./timers-meetings-email.md) for scheduled triggers, meeting sync, and email workflows.
 
 ## Per-person preferences {#preferences}
 
@@ -54,7 +54,7 @@ During normal operation, each CLI keeps its native session and compaction. When 
 
 ![Memory and context pipeline: multi-channel events enter the single global Router session and cognition_journal, mirror per epoch to OpenViking, trigger turn_budget commit at 24k uncommitted tokens retaining 24k active raw turns, and load up to 48k raw tokens on runtime switch or session rebuild](/superagent/03-memory-pipeline.en.svg)
 
-For the 24k rolling commit / 48k load budget and isolation internals, see [Memory and Context Continuity](./memory-continuity.md).
+For the 24k rolling commit / 48k load budget and isolation internals, see [Memory Continuity](./memory-continuity.md).
 
 ## The role: SOUL.md {#soul}
 

@@ -2,7 +2,7 @@
 description: Understand OpenViking's multi-tenant identity model (account, user, peer, roles), authentication modes, and hierarchical resource ACLs.
 ---
 
-# Multi-Tenant & Access Control
+# Multi-Tenancy and Access
 
 A single OpenViking Server serves multiple teams or applications through two layered identity boundaries—`account` and `user`—combined with optional in-account **Resource Access Control (ACL)** for fine-grained sharing under `viking://resources/`.
 
@@ -117,7 +117,7 @@ Key inheritance boundaries:
 
 - [Viking URI](viking-uri.md) — Canonical paths for accounts, users, peers, and shared scopes
 - [Authentication Guide](../operate/security/authentication.md) — Configuring `api_key`, `trusted` mode, accounts, and keys
-- [Tenants, Users, and Peer Isolation](../features/tenancy-and-peers.md) — Managing accounts, users, roles, and Peer scoping
+- [Tenants, Users, and Peers](../features/tenancy-and-peers.md) — Managing accounts, users, roles, and Peer scoping
 - [Access Control Guide](../features/access-control.md) — Managing groups, grants, and restricted folders
 - [Admin & ACL API](../reference/api/acl.md) — HTTP, SDK, and CLI interfaces
 - [Security & Privacy](security-and-privacy.md) — At-rest encryption and privacy masking in multi-tenant deployments

@@ -53,7 +53,7 @@ Once a task shows **Completed**, return to **Filesystem** and **Retrieval** to v
 | Page | Purpose | Learn More |
 | --- | --- | --- |
 | **Sessions** | Browse conversation records and memory changes from commits | [Memory and Sessions](../features/memory-and-sessions.md) |
-| **VikingBot** | Chat with the built-in agent (requires `--with-bot`) | [VikingBot](../agents/vikingbot.md) |
+| **VikingBot** | Chat with the built-in agent (requires `--with-bot`) | [VikingBot](../superagent/vikingbot.md) |
 | **Skills** | Browse and manage reusable Agent Skills | [Skills](../features/skills.md) |
 | **Compile** | Compile sources into Wikis or other outputs (requires Compile Runtime) | [Context Compilation](../features/context-compilation.md) |
 | **Scheduled Sync** | Manage periodic resource watch jobs | [Resources & Watches API](../reference/api/resources.md) |

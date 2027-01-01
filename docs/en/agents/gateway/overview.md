@@ -162,5 +162,5 @@ Sealing is **fail-closed** — requests that cannot be sealed are refused:
 
 ## Next steps {#next-steps}
 
-- [Connect clients & built-in tools](connect-clients.md) · [Manage in Studio](studio-management.md) · [Operations & troubleshooting](operations.md)
+- [Connect clients and tools](connect-clients.md) · [Manage in Studio](studio-management.md) · [Operations & troubleshooting](operations.md)
 - [Gateway configuration reference](../../reference/config/gateway.md) · [Gateway Management API](../../reference/api/gateway.md)

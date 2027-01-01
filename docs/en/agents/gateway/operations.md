@@ -2,7 +2,7 @@
 description: Deploy OpenViking Context API (embedded, Docker Compose, Helm, or standalone), scale with Redis, configure logging, and troubleshoot issues.
 ---
 
-# OpenViking Context API operations & troubleshooting
+# Context API operations
 
 Operations guide covering deployment, reverse proxies, management keys, encryption, Redis scaling, logging, and troubleshooting. See [Gateway configuration](../../reference/config/gateway.md) for all fields and [Gateway API](../../reference/api/gateway.md) for endpoints.
 

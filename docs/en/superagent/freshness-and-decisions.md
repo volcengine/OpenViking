@@ -2,7 +2,7 @@
 description: "SuperAgent's group-chat consistency guarantees: double Freshness Fence, per-message decision_id and covers ledger, explicit silence, and loop fuses."
 ---
 
-# Freshness Fence and Per-Message Decisions
+# Freshness and Decisions
 
 Concurrent group chats fail in two ways: sending an **outdated reply** after newer messages arrived during inference, or **silently dropping earlier questions** in a multi-person burst. ActionService enforces both guarantees in Core code via **Freshness Fence** and a **per-message decision ledger (`decisions` + `covers`)**.
 

@@ -442,5 +442,5 @@ curl "http://localhost:1933/api/v1/skills/search-web/audit?target_uri=viking://a
 - [Content API](content.md)
 - [Filesystem & WebDAV API](filesystem.md)
 - [Sessions API](sessions.md)
-- [System, Tasks & Observability API](system-and-ops.md)
+- [System & Observability API](system-and-ops.md)
 - [MCP Integration](../../agents/mcp.md)

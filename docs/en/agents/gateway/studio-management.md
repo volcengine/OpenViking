@@ -2,7 +2,7 @@
 description: "Manage OpenViking Context API in Studio: permissions, upstreams and failover, context profiles, gateway keys, overview metrics, and request logs."
 ---
 
-# Manage OpenViking Context API in Studio
+# Context API in Studio
 
 Sign in to Studio with your OpenViking API key (none in local dev) and open **Context API** (standalone serves `/studio/`). Within an account, **Upstreams** and **Profiles** are shared; **Keys** and **Requests** are per user (admins/`root` see the whole account).
 
@@ -146,4 +146,4 @@ Shows latest 1,000 records (30 s auto-refresh) with filters (**Issues**, **Reque
 
 ## Next steps {#next-steps}
 
-- [Operations & troubleshooting](operations.md) · [Connect clients & built-in tools](connect-clients.md) · [Gateway configuration reference](../../reference/config/gateway.md)
+- [Operations & troubleshooting](operations.md) · [Connect clients and tools](connect-clients.md) · [Gateway configuration reference](../../reference/config/gateway.md)

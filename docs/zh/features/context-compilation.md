@@ -18,7 +18,7 @@ description: 使用 ov compile 创建命名编译配置、推进增量基线、�
 
 ## 前置条件
 
-- **Skill 编译模式**：需要已配置 Compile Runtime 的 OpenViking 服务（本地安装 `openviking[bot]` 并通过 `--with-bot` 启动，详见[快速开始](../getting-started/quickstart.md)与 [VikingBot](../agents/vikingbot.md)）。
+- **Skill 编译模式**：需要已配置 Compile Runtime 的 OpenViking 服务（本地安装 `openviking[bot]` 并通过 `--with-bot` 启动，详见[快速开始](../getting-started/quickstart.md)与 [VikingBot](../superagent/vikingbot.md)）。
 - **记忆整理模式**：直接在服务端进程内执行，无需启用 VikingBot。
 - **CLI 与连接**：`ov` CLI 已配置连接（`~/.openviking/ovcli.conf` 或 `OPENVIKING_CLI_CONFIG_FILE`）。
 

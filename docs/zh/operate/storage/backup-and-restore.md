@@ -2,7 +2,7 @@
 description: 面向维护窗口的 OVPack v3 账号备份、校验下载与隔离恢复演练标准运维手册。
 ---
 
-# 备份与恢复运维手册（OVPack）
+# 备份与恢复（OVPack）
 
 本手册用于生产维护窗口内执行单账号 OVPack v3 备份与隔离恢复演练。归档格式、打包范围与 CLI 选项见 [OVPack 导入导出](../../features/ovpack.md) 与 [OVPack API](../../reference/api/ovpack.md)。
 

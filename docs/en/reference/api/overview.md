@@ -396,7 +396,7 @@ Rule compilation requires the current user's rules root. Other modes cannot writ
 
 ## Related Pages
 
-- [Client Configuration (`ovcli.conf`)](../config/client.md)
-- [Server Configuration (`ov.conf`)](../config/server.md)
+- [Client Config (ovcli.conf)](../config/client.md)
+- [Server Config (ov.conf)](../config/server.md)
 - [CLI Reference (`ov`)](../cli/ov.md)
 - [Authentication](../../operate/security/authentication.md)

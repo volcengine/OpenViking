@@ -33,7 +33,7 @@ OpenViking SuperAgent（命令 `ovsa`）是 OpenViking 面向团队协作场景�
 4. **Worker 隔离干活**：后台 Worker 在独立目录和独立 CLI 会话中完成排查，把结论、草稿和产物路径通过结构化报告交回 Router。
 5. **Core 统一发出回复**：只有 Router 能对外发言，Worker 没有发消息权限。无论结果来自哪个后台 Worker，最终回复都经过 Core 的同一个出口（ActionService），统一完成权限检查、发送前新鲜度核对以及防重发占位。
 
-想了解整体架构与 DeepSeek Super-agent 原型的详细对比，见 [与 DeepSeek Super-agent 原型的对比](./deepseek-comparison.md)。
+想了解整体架构与 DeepSeek Super-agent 原型的详细对比，见 [对比 DeepSeek SuperAgent](./deepseek-comparison.md)。
 
 ## 支持的 runtime 和渠道 {#runtimes-and-channels}
 
