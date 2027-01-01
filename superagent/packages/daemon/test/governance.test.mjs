@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { OVSessionClient } from '../src/ov-session-context.mjs';
 import { fakeOV } from './ov-server-fixture.mjs';
-import { loadSoul, OV_SOUL_URI, LEGACY_OV_SOUL_URI } from '../src/conversation-policy.mjs';
+import { loadSoul, rolePresetText, OV_SOUL_URI, LEGACY_OV_SOUL_URI } from '../src/conversation-policy.mjs';
 import { Governance } from '../src/governance.mjs';
 import { ListenFile } from '../src/listen-config.mjs';
 import { RouterToolBudget } from '../src/router-tool-budget.mjs';
@@ -267,6 +267,65 @@ test('persona uses the existing OpenViking URI and leaves the listen file untouc
   assert.deepEqual(ctl.view().standingRules, saved.standingRules);
 });
 
+test('form edits preserve multiline reply guidance separately from writing style and rules', async t => {
+  const { host, ctl, persona } = fixture(t);
+  const guidance = '### 私聊\n- 用中文，简短回答。  \n\n### 群聊\n- Wait / ask first.\n\n### 通用原则\n' + '保留原文。'.repeat(40);
+  const section = '\n\n## 回复与沟通策略\n\n' + guidance;
+  const original = '# 测试助理\n\n## 角色定位\n核对信息\n\n## 表达风格\n简洁' + section
+    + '\n\n## 常驻行为约束 (Standing Rules)\n- 按授权执行\n- 复核后交付\n';
+  host.document = original;
+  host.config.agentName = saved.displayName;
+  const page = (await ctl.handle()).body;
+  assert.equal(page.sections.persona, 'external');
+  assert.equal(page.mode, 'form');
+  assert.deepEqual(page.styleTags, saved.styleTags);
+  assert.deepEqual(page.standingRules, saved.standingRules);
+  assert.equal(page.replyGuidance, guidance);
+  assert.deepEqual(host.writes, []);
+
+  await assert.rejects(persona(), /invalid_governance/);
+  const edited = await persona({ ...page, role: 'Review' });
+  await ctl.pending;
+  assert.equal(host.document, original.replace('核对信息', 'Review'));
+  assert.equal(ctl.view().revision, edited.revision);
+  assert.equal(ctl.view().sections.persona, 'applied');
+
+  await persona({ replyGuidance: 'New guidance' });
+  await ctl.pending;
+  assert.equal(host.document, original.replace(guidance, 'New guidance'));
+  await persona({ replyGuidance: '' });
+  await ctl.pending;
+  assert.equal(host.document, original.replace(section, ''));
+  assert.equal(ctl.view().replyGuidance, '');
+});
+
+test('unknown or repeated sections and shipped Souls stay editable as exact Markdown', async t => {
+  const { ctl, host, persona } = fixture(t);
+  const prefix = '# 测试助理\n\n## 角色定位\n核对信息\n\n## 表达风格\n简洁\n\n';
+  const suffix = '\n\n## 常驻行为约束 (Standing Rules)\n- 复核后交付\n';
+  const replies = '## 回复与沟通策略\n\nText';
+  for (const raw of [rolePresetText('colleague'), rolePresetText('qa'), prefix + '## 自定义\n\nText' + suffix,
+    prefix + replies + '\n\n' + replies + suffix, prefix + replies + '\n\n## More\n\nText' + suffix,
+    prefix + 'two\nlines' + suffix]) {
+    await persona({ mode: 'markdown', soulMarkdown: raw });
+    await ctl.pending;
+    const page = ctl.view();
+    assert.equal(page.mode, 'markdown');
+    assert.equal(page.soulMarkdown, raw);
+    assert.equal(page.replyGuidance, '');
+    assert.deepEqual(page.styleTags, []);
+    assert.equal(host.document, raw);
+  }
+});
+
+test('form validation rejects injected sections, invalid guidance and an oversized Soul before writing', async t => {
+  const { host, persona } = fixture(t);
+  for (const replyGuidance of [null, 1, ['text'], 'bad\0value', 'text\n## New section', '界'.repeat(16384)]) {
+    await assert.rejects(persona({ replyGuidance }), /invalid_governance/);
+  }
+  assert.deepEqual(host.writes, []);
+});
+
 test('a manifest with no explicit URI keeps its root or resolved legacy source, even across a restart', async t => {
   for (const source of [OV_SOUL_URI, LEGACY_OV_SOUL_URI]) {
     const { host } = fixture(t);
@@ -339,6 +398,10 @@ test('OpenViking errors cannot redirect a write to local storage', async t => {
   await assert.rejects(persona(), /soul_unavailable/);
   assert(!fs.existsSync(path.join(host.config.dataDir, 'SOUL.md')));
   assert(!fs.existsSync(ctl.file));
+  const limits = await ctl.handle({ action: 'limits', expected: ctl.view().revision, routerToolLimit: 9 });
+  assert.equal(limits.status, 200);
+  assert.equal(limits.body.routerToolLimit, 9);
+  assert.equal(limits.body.sections.persona, 'unavailable');
   assert.deepEqual(host.writes, []);
 });
 

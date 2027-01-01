@@ -3,6 +3,7 @@
 
 import { h } from './dom.js';
 import { t } from './i18n.js';
+import { formSelect } from './select.js';
 
 const button = (text, onclick, attrs = {}) => h('button', { type: 'button', class: 'btn small', onclick, ...attrs }, text);
 const field = (title, control) => h('label', {}, title, control);
@@ -84,7 +85,15 @@ function editorDialog(title, content, footer, apply, canClose) {
 const ruleLimit = 4096;
 
 // Match the daemon's formSoul serialization when checking the UTF-8 document limit.
-export function editRules(rules, index, text, { displayName, role, styleTags }) {
+function formTooLarge({ displayName, role, styleTags, replyGuidance }, rules) {
+  const soul = ['# ' + displayName, '', '## 角色定位', role, '', '## 表达风格', styleTags.join(' / '),
+    ...(replyGuidance?.trim() ? ['', '## 回复与沟通策略', '', replyGuidance] : []),
+    '', '## 常驻行为约束 (Standing Rules)', ...rules.map(rule => '- ' + rule), '',
+  ].join('\n');
+  return new TextEncoder().encode(soul).length > 48 * 1024;
+}
+
+export function editRules(rules, index, text, form) {
   const lines = text.split(/\r\n?|\n/);
   const batch = [];
   for (const [i, line] of lines.entries()) {
@@ -95,10 +104,7 @@ export function editRules(rules, index, text, { displayName, role, styleTags }) 
   }
   if (!batch.length) return { error: t("请填写规则内容。") };
   const next = rules.slice(0, index).concat(batch, rules.slice(index + 1));
-  const soul = ['# ' + displayName, '', '## 角色定位', role, '', '## 表达风格', styleTags.join(' / '),
-    '', '## 常驻行为约束 (Standing Rules)', ...next.map(rule => '- ' + rule), '',
-  ].join('\n');
-  if (new TextEncoder().encode(soul).length > 48 * 1024) {
+  if (formTooLarge(form, next)) {
     return { error: t("人设全文超过 48 KiB，请缩短内容后重试。") };
   }
   return { rules: next };
@@ -168,22 +174,81 @@ export function personaSavePlan(savedMode, view, { formChanged, sourceChanged })
   };
 }
 
+const replyTitles = ['私聊', '群聊', '通用原则'];
+const englishTitles = ['Direct chats', 'Group chats', 'General principles'];
+
+// Only unpack known, unambiguous sections. A role-only edit must preserve
+// spelling, spacing, order and any existing unbulleted paragraphs verbatim.
+export function replyDraft(source = '') {
+  const sections = new Map();
+  for (const block of source ? source.split(/\n\n(?=### )/) : []) {
+    const heading = /^### ([^\n]+)\n/.exec(block);
+    if (!heading && block !== source) return null;
+    const title = heading?.[1] ?? '通用原则';
+    const index = replyTitles.findIndex((name, i) => name === title || englishTitles[i] === title);
+    const body = heading ? block.slice(heading[0].length) : block;
+    if (index < 0 || sections.has(index) || !body.trim() || /^ {0,3}#{1,6}(?:[ \t]|$)/m.test(body)) return null;
+    const lines = body.split('\n');
+    const listed = lines.every(line => !line || line.startsWith('- '));
+    if (!listed && /^ {0,3}[-*+] /m.test(body)) return null;
+    const plain = listed ? lines.map(line => line.slice(2)).join('\n') : body;
+    if (!plain.trim()) return null;
+    sections.set(index, { title, body, plain });
+  }
+  const initial = replyTitles.map((_, i) => sections.get(i)?.plain ?? '');
+  function format(values) {
+    if (values.every((value, i) => value === initial[i])) return source;
+    const order = [...sections.keys()];
+    for (const i of values.keys()) {
+      if (!sections.has(i)) order.splice(order.filter(j => j < i).length, 0, i);
+    }
+    return order.filter(i => values[i].trim()).map(i => {
+      const old = sections.get(i);
+      const body = old && values[i] === old.plain ? old.body
+        : values[i].split('\n').map(line => line ? '- ' + line : '').join('\n');
+      return '### ' + (old?.title ?? replyTitles[i]) + '\n' + body;
+    }).join('\n\n');
+  }
+  return { values: initial.slice(), format };
+}
+
+function replyEditor(source, showSource) {
+  const title = t("回复与沟通策略");
+  const draft = replyDraft(source);
+  if (!draft) {
+    return {
+      node: h('div', { class: 'gov-line' }, title, button(t("在 SOUL.md 中编辑自定义策略"), showSource)),
+      value: () => source,
+    };
+  }
+  const labels = [t("私聊"), t("群聊"), t("通用原则")];
+  const inputs = draft.values.map((value, i) => area(value, i === 2 ? 5 : 3));
+  return {
+    node: h('div', { class: 'gov-replies', role: 'group', 'aria-label': title },
+      h('div', { class: 'gov-line' }, title, hint(t("每行一条"))),
+      h('div', { class: 'gov-reply-fields' }, inputs.map((control, i) =>
+        field(h('span', {}, labels[i]), control)))),
+    value: () => draft.format(inputs.map(input => input.value)), inputs,
+  };
+}
+
 function personaFields(data, changed, modal) {
   const name = input(data.displayName, { required: true, maxlength: 40 });
-  const role = area(data.role, 4, { maxlength: 8192 });
+  const role = area(data.role, 3, { maxlength: 8192 });
   const tags = input(data.styleTags.join('，'), { title: t("用逗号分隔多个标签"), placeholder: t("用逗号分隔多个标签") });
+  const replies = replyEditor(data.replyGuidance, () => setMode('markdown'));
   const markdown = area(data.soulMarkdown, 15, { spellcheck: 'false', class: 'mono' });
   // Preserve source bytes on policy-only edits, including CRLF normalized by the textarea.
   const originalText = markdown.value;
   const form = () => ({
     role: role.value.trim(),
+    replyGuidance: replies.value(),
     styleTags: tags.value === data.styleTags.join('，') ? data.styleTags : split(tags.value, /[,，\n]/),
   });
-  const rules = ruleEditor(data.standingRules, changed, modal, () => ({
-    displayName: name.value.trim(), ...form(),
-  }));
+  const fields = () => ({ displayName: name.value.trim(), ...form() });
+  const rules = ruleEditor(data.standingRules, changed, modal, fields);
   const tagField = field(t("表达风格"), tags);
-  const structured = h('div', { class: 'gov-stack' }, field(t("角色定位"), role), rules.nodes);
+  const structured = h('div', { class: 'gov-stack' }, field(t("角色定位"), role), replies.node, rules.nodes);
   const raw = h('div', { class: 'gov-source' }, field(t("SOUL.md 原文"), markdown));
   let view = data.mode;
   const formButton = button(t("结构化表单"), () => setMode('form'));
@@ -220,7 +285,19 @@ function personaFields(data, changed, modal) {
       h('div', { class: 'gov-identity' }, field(t("显示名称"), name), tagField), structured, raw, note),
     updateNote,
     confirmMode() {
-      const { discardForm, replaceSource } = plan();
+      const { mode, discardForm, replaceSource } = plan();
+      if (mode === 'form') {
+        const invalid = /^ {0,3}#{1,2}(?:[ \t]|$)/m.test(role.value);
+        if (invalid || formTooLarge(fields(), rules.values())) {
+          const control = invalid ? role : replies.inputs?.find(input => input.value !== input.defaultValue) ?? role;
+          control.setCustomValidity(invalid
+            ? t("角色定位只需填写正文。要编辑章节，请切换到 SOUL.md。")
+            : t("人设全文超过 48 KiB，请缩短内容后重试。"));
+          control.reportValidity();
+          control.setCustomValidity('');
+          return false;
+        }
+      }
       if (discardForm) {
         return window.confirm(t("表单中的人设修改将被丢弃，仍要保存原文吗？"));
       }
@@ -237,7 +314,7 @@ function personaFields(data, changed, modal) {
         }),
       };
     },
-    draft: () => [name.value, role.value, tags.value, rules.values(), markdown.value],
+    draft: () => [name.value, role.value, tags.value, replies.value(), rules.values(), markdown.value],
   };
 }
 
@@ -281,8 +358,8 @@ function judgeDialog(data, client, modal, refresh, smartSelected, { runtimeIcon,
     runtimeGroup.append(control);
     return [id, control];
   });
-  const modelChoice = h('select', { required: true });
-  const effort = h('select', {});
+  const modelChoice = formSelect({ label: t("判定模型"), options: [], value: '', placeholder: t("选择已有模型") });
+  const effort = formSelect({ label: t("推理强度"), options: [['', t("模型默认")]] });
   const pair = h('div', { class: 'gov-judge-pair' }, field(t("判定模型"), modelChoice), field(t("推理强度"), effort));
   const independent = h('div', { class: 'gov-judge-fields' }, runtimeRow, pair);
   const selections = new Map();
@@ -293,8 +370,8 @@ function judgeDialog(data, client, modal, refresh, smartSelected, { runtimeIcon,
     const choice = catalog.find(entry => entry.id === modelChoice.value);
     const stored = selections.get(runtime);
     const selected = stored?.model === modelChoice.value ? stored.effort : '';
-    effort.replaceChildren(h('option', { value: '' }, t("模型默认")),
-      ...(choice?.efforts ?? []).map(level => h('option', { value: level, selected: level === selected }, level)));
+    const efforts = choice?.efforts ?? [];
+    effort.setOptions([['', t("模型默认")], ...efforts.map(level => [level, level])], efforts.includes(selected) ? selected : '');
     effort.disabled = !choice?.efforts?.length;
   };
   async function loadModels() {
@@ -318,9 +395,7 @@ function judgeDialog(data, client, modal, refresh, smartSelected, { runtimeIcon,
     loading = false;
     catalog = byRuntime.get(id) ?? [];
     const chosen = selections.get(id)?.model;
-    modelChoice.replaceChildren(h('option', { value: '', disabled: true, selected: true }, t("选择已有模型")),
-      ...catalog.map(entry => h('option', { value: entry.id }, entry.id)));
-    if (catalog.some(entry => entry.id === chosen)) modelChoice.value = chosen;
+    modelChoice.setOptions(catalog.map(entry => [entry.id, entry.id]), catalog.some(entry => entry.id === chosen) ? chosen : '');
     fillEfforts();
     update();
   }
@@ -328,10 +403,9 @@ function judgeDialog(data, client, modal, refresh, smartSelected, { runtimeIcon,
   const runtimeNotice = t("启用后将独立判定，不调用工具。判定会使用对应 Runtime 的模型额度。保存设置不会开启旁听。");
   const dataNotice = t("判定内容可能包括群消息、近期上下文、群名、称呼、人设摘要和进行中的任务标题。");
   const notice = h('p', { class: 'gov-judge-notice' });
-  const provider = h('select', { required: true },
-    h('option', { value: '', disabled: true, selected: savedMode !== 'api' }, t("选择判定接口")),
-    options.providers.map(item => h('option', { value: item.api, selected: item.api === current?.api },
-      ({ systemone: 'System One', decisions: 'OpenAI Decisions', chat: t("OpenAI 兼容 Chat") })[item.api])));
+  const provider = formSelect({ label: t("判定接口"), placeholder: t("选择判定接口"), value: savedMode === 'api' ? current.api : '',
+    options: options.providers.map(item => [item.api,
+      ({ systemone: 'System One', decisions: 'OpenAI Decisions', chat: t("OpenAI 兼容 Chat") })[item.api]]) });
   const model = input(savedMode === 'api' ? current.model : '', { required: true, maxlength: 128, autocomplete: 'off', placeholder: t("填写模型或接入点 ID") });
   const url = input(current?.baseUrl ?? '', { type: 'url', required: true, maxlength: 2048, spellcheck: false, autocomplete: 'off' });
   const key = input('', { type: 'password', autocomplete: 'new-password', maxlength: 4096 });
@@ -354,7 +428,10 @@ function judgeDialog(data, client, modal, refresh, smartSelected, { runtimeIcon,
   const initial = snapshot();
   const edited = () => snapshot() !== initial || !!key.value;
   let pending = false;
-  const save = button(t("保存判定模型"), () => submit(false), { class: 'btn primary', disabled: true });
+  const saveLabel = h('span', {}, t("保存判定模型"));
+  const save = button(saveLabel, () => submit(false), {
+    class: 'btn primary gov-judge-save', 'data-label': saveLabel.textContent, disabled: true,
+  });
   const remove = current && button(t("移除配置"), () => submit(true), { class: 'btn gov-remove' });
   const dialog = editorDialog(t("静默旁听判定模型"), panel, remove, save,
     reason => !pending && (reason === 'cancel' || !edited() || window.confirm(t("放弃本次编辑吗？"))));
@@ -439,7 +516,7 @@ function judgeDialog(data, client, modal, refresh, smartSelected, { runtimeIcon,
         threshold.setCustomValidity(t("阈值必须大于 0 且不超过 1。"));
       }
       if (key.value && !/^[\x21-\x7e]+$/.test(key.value)) key.setCustomValidity(t("请检查密钥是否包含空格或换行。"));
-      for (const field of [provider, model, url, threshold, key]) if (!field.reportValidity()) return;
+      for (const field of [model, url, threshold, key]) if (!field.reportValidity()) return;
     }
     const judge = removing ? null : mode === 'router' ? { source: 'router' }
       : mode === 'independent' ? { source: runtime, model: modelChoice.value, ...(effort.value ? { effort: effort.value } : {}) }
@@ -450,8 +527,8 @@ function judgeDialog(data, client, modal, refresh, smartSelected, { runtimeIcon,
       };
     pending = true;
     warning.textContent = '';
-    save.textContent = t("正在保存…");
-    for (const control of dialog.querySelectorAll('button, input, select')) control.disabled = true;
+    saveLabel.textContent = t("正在保存…");
+    for (const control of dialog.querySelectorAll('button, input')) control.disabled = true;
     try {
       const fresh = await client.saveGovernance({
         action: 'listen_judge', expected: data.revision, judgeRevision: options.revision, judge,
@@ -466,8 +543,8 @@ function judgeDialog(data, client, modal, refresh, smartSelected, { runtimeIcon,
     } catch (error) {
       pending = false;
       if (!dialog.open) return;
-      for (const control of dialog.querySelectorAll('button, input, select')) control.disabled = false;
-      save.textContent = t("保存判定模型");
+      for (const control of dialog.querySelectorAll('button, input')) control.disabled = false;
+      saveLabel.textContent = t("保存判定模型");
       update();
       warning.textContent = ({
         judge_router_unavailable: t("当前 Router 无法用于隔离判定，请选择可用的独立模型或自定义 API。"),
@@ -606,6 +683,13 @@ export function createGovernancePage({ client, errorText, runtimeUI }) {
     let unsubscribe = () => {};
     let focusRead = 0;
     const message = h('div', { class: 'gov-message', role: 'status' });
+    const judgeToast = h('div', { class: 'console-toast gov-judge-toast', role: 'status', 'aria-atomic': 'true' });
+    let judgeTimer;
+    function clearJudgeToast() {
+      clearTimeout(judgeTimer);
+      judgeToast.classList.remove('show');
+      judgeToast.replaceChildren();
+    }
     const draft = h('span', { class: 'gov-draft', hidden: true }, t("有未保存的修改"));
     const reload = button([icon('reload'), t("重新读取")], async () => {
       if (dirty && !window.confirm(t("重新读取将放弃当前草稿，继续吗？"))) return;
@@ -621,6 +705,7 @@ export function createGovernancePage({ client, errorText, runtimeUI }) {
       }
     });
     function modal(node, edited) {
+      clearJudgeToast();
       focusRead++;
       dialog = node;
       dialogChanged = edited;
@@ -641,11 +726,14 @@ export function createGovernancePage({ client, errorText, runtimeUI }) {
     const buttons = Object.fromEntries(Object.keys(labels).map(id =>
       [id, button(labels[id], () => submit(id), { class: 'btn primary small', 'data-save': id, disabled: true })]));
     const policy = policyFields(data, client, modal, (text, fresh) => {
-      if (!conflict) message.textContent = text;
-      if (fresh) {
-        status(fresh);
-        watch();
-      }
+      status(fresh);
+      watch();
+      if (conflict || fresh.sections.judge === 'error') return;
+      // Keep model confirmations out of the editor flow and preserve page-level warnings.
+      clearJudgeToast();
+      judgeToast.replaceChildren(h('span', { class: 'dot ok' }), text);
+      judgeToast.classList.add('show');
+      judgeTimer = setTimeout(clearJudgeToast, 3500);
     }, runtimeUI);
     policy.judge.firstElementChild.after(badges.judge);
     for (const id of Object.keys(policy.values)) {
@@ -692,6 +780,7 @@ export function createGovernancePage({ client, errorText, runtimeUI }) {
       changed();
     }
     function showConflict() {
+      clearJudgeToast();
       unsubscribe();
       conflict = true;
       message.textContent = t("其他窗口已修改配置。请先复制要保留的内容，再重新读取。");
@@ -756,7 +845,7 @@ export function createGovernancePage({ client, errorText, runtimeUI }) {
       }
     }
     actions.replaceChildren(draft, reload);
-    slot.replaceChildren(message, fields);
+    slot.replaceChildren(message, fields, judgeToast);
     status(data);
     watch();
     async function refreshOnFocus() {
@@ -787,6 +876,7 @@ export function createGovernancePage({ client, errorText, runtimeUI }) {
     };
     stop = () => {
       stopped = true;
+      clearJudgeToast();
       unsubscribe();
       window.removeEventListener('focus', refreshOnFocus);
     };
