@@ -199,66 +199,83 @@ function library(t, { hz = () => 120, dir = fs.mkdtempSync(path.join(os.tmpdir()
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const made = [];
   const fillers = new Fillers({ speech: {}, logger, dir, seeds: [['嗯', '平和'], ['啊', '平和'], ['好，没问题。', '轻快']],
-    neutral: [['嗯', '平和'], ['啊', '平和']], async* synthesizer(text, { speaker, tone }) {
+    async* synthesizer(text, { speaker, tone }) {
       if (tone) made.push(speaker + text);
       yield hum(tone ? hz(text) : 120);
     }, ...options });
   return { fillers, made, dir };
 }
 
-test('openers are made once per voice, kept on disk, and a neutral one is not repeated in a row', async (t) => {
+test('openers are made once per voice, kept on disk, and made again when the way to make them changes', async (t) => {
   const { fillers, made, dir } = library(t);
   await fillers.load('a');
   await fillers.load('a');
-  assert.equal(fillers.pick('b'), null, 'another voice has none yet');
-  await sleep(150);
-  assert.deepEqual(made, ['a嗯', 'a啊', 'a好，没问题。', 'b嗯', 'b啊', 'b好，没问题。']);
-  const picks = Array.from({ length: 6 }, () => fillers.pick('a').text);
-  assert.ok(picks.every((text, index) => text !== picks[index - 1] && text !== '好，没问题。'), 'only neutral ones without words');
+  assert.deepEqual(made, ['a嗯', 'a啊', 'a好，没问题。']);
   const again = library(t, { dir });
   assert.equal(again.fillers.pick('a', '好没问题', '轻快').text, '好，没问题。');
   assert.deepEqual(again.made, [], 'not made again after a restart');
+  const file = path.join(dir, 'a', 'index.json');
+  fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')), making: undefined }));
+  const dropped = [];
+  const later = library(t, { dir, hz: (text) => (text === '啊' ? 240 : 120), records: { put: async () => {}, drop: async (_, id) => dropped.push(id) } });
+  assert.equal(later.fillers.pick('a', '好没问题', '轻快'), null, 'not the old recording');
+  await sleep(200);
+  assert.ok(later.fillers.pick('a', '好没问题', '轻快'));
+  assert.equal(dropped.length, 1, 'the one that came out wrong is gone');
 });
 
-test('a new opener is stood in for by a close one, and is there the next time', async (t) => {
+test('only the very opener asked for is said; a new one is there the next time', async (t) => {
   const { fillers, made } = library(t);
   await fillers.load('a');
-  assert.equal(fillers.pick('a', '好的，没问题。', '轻快').text, '好，没问题。');
-  assert.ok(['嗯', '啊'].includes(fillers.pick('a', '哎呀，记错了。', '抱歉').text), 'nothing close: a neutral one');
+  assert.equal(fillers.pick('a'), null, 'none asked for');
+  assert.equal(fillers.pick('a', '好的，没问题。', '轻快'), null, 'a close one does not stand in');
+  assert.equal(fillers.pick('a', '好，没问题。', '抱歉'), null, 'nor one in another tone');
   await sleep(150);
-  assert.deepEqual(made.slice(3), ['a好的，没问题。', 'a哎呀，记错了。']);
-  assert.equal(fillers.pick('a', '哎呀记错了', '抱歉').text, '哎呀，记错了。');
+  assert.deepEqual(made.slice(3), ['a好的，没问题。', 'a好，没问题。']);
+  assert.equal(fillers.pick('a', '好的没问题', '轻快').text, '好的，没问题。');
   fillers.pick('a', '这一句实在是太长了不能算是开头的话', '平和');
   fillers.pick('a', '哈', '没有这种语气');
   await sleep(50);
   assert.equal(made.length, 5, 'neither is an opener');
 });
 
-test('the least used openers make room, a worn one is made again, and OpenViking follows', async (t) => {
+test('a voice that can follow on says an opener right after a sentence, in a session of its own', async (t) => {
+  const calls = [];
+  const { fillers } = library(t, { seeds: [['嗯', '平和']], async* synthesizer(text, { session }) { calls.push([text, session]); yield hum(120); } });
+  await fillers.load('x_v3_y');
+  const [, [before, session], opener] = calls;
+  assert.ok(session && before.length > 12);
+  assert.deepEqual(opener, ['嗯', session]);
+  calls.length = 0;
+  await fillers.load('x_v2_y');
+  assert.deepEqual(calls.map(([, id]) => id), [undefined, undefined]);
+});
+
+test('the least used openers make room, and OpenViking follows', async (t) => {
   const log = [];
   const records = { put: async (_, clip) => log.push(`+${clip.text}`), drop: async (_, id) => log.push(`-${id}`) };
-  const { fillers, made, dir } = library(t, { keep: 4, records });
+  const { fillers, dir } = library(t, { keep: 4, records });
   await fillers.load('a');
-  const { id } = fillers.pick('a', '好没问题', '轻快');
+  const { id: unused } = JSON.parse(fs.readFileSync(path.join(dir, 'a', 'index.json'), 'utf8')).clips[0];
+  fillers.pick('a', '好没问题', '轻快');
   await sleep(5);
   for (const text of ['明白', '记下了']) { fillers.pick('a', text, '轻快'); await sleep(120); }
-  assert.deepEqual(log, ['+嗯', '+啊', '+好，没问题。', '+明白', '+记下了', `-${id}`]);
+  assert.deepEqual(log, ['+嗯', '+啊', '+好，没问题。', '+明白', '+记下了', `-${unused}`]);
   assert.equal(fs.readdirSync(path.join(dir, 'a')).filter((name) => name.endsWith('.pcm')).length, 4);
-  const count = made.length;
-  for (let n = 0; n < 8; n += 1) fillers.pick('a', '明白', '轻快');
-  await sleep(120);
-  assert.deepEqual(made.slice(count), ['a明白']);
-  assert.equal(log.at(-1), '+明白');
 });
 
 test('of several takes, the one closest to the pitch of the voice is kept', async (t) => {
   assert.ok(Math.abs(pitch(hum(120)) - 120) < 3 && Math.abs(pitch(hum(220)) - 220) < 6);
   assert.equal(pitch(Buffer.alloc(48_000)), 0);
   const takes = [240, 125, 200];
-  const { fillers, made } = library(t, { seeds: [['嗯', '平和']], neutral: [['嗯', '平和']], hz: () => takes.shift() });
+  const { fillers, made } = library(t, { seeds: [['嗯', '平和']], hz: () => takes.shift() });
   await fillers.load('a');
   assert.equal(made.length, 2, 'the second is close enough');
-  assert.ok(Math.abs(pitch(fillers.pick('a').pcm) - 125) < 4);
+  assert.ok(Math.abs(pitch(fillers.pick('a', '嗯').pcm) - 125) < 4);
+  const off = library(t, { seeds: [['嗯', '平和']], hz: () => 240 });
+  await off.fillers.load('a');
+  assert.equal(off.made.length, 3);
+  assert.equal(off.fillers.pick('a', '嗯'), null, 'none is close: rather no opener');
 });
 
 test('an opener is recorded in OpenViking with its tone and where its sound is', async () => {

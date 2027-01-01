@@ -151,12 +151,15 @@ async function* lines(body) {
   if (buffer.trim()) yield buffer;
 }
 
+// Whether what a voice says in one session follows on in manner and pitch.
+export const followsOn = (speaker) => speaker.includes('_v3_');
+
 // The request for one sentence. A voice belongs to one model: 3.0 voices have
 // _v3_ in their id and an API of their own.
 // `tone` ({ instruction, tag }) is how a 3.0 voice says it; a 2.0 one goes without both.
 // Requests of one `session` follow on from each other in manner and pitch.
 function ttsRequest(text, speaker, apiKey, tone, session) {
-  if (speaker.includes('_v3_')) {
+  if (followsOn(speaker)) {
     return [`${TTS3_URL}/${encodeURIComponent(speaker)}/streaming`, { 'X-Api-Key': apiKey, 'X-Request-Id': randomUUID() },
       { model_id: 'doubao-seed-tts-3.0', text: tone?.tag ? `[${tone.tag}]${text}` : text, output_format: { format: 'pcm', sample_rate: 24_000 },
         ...(session ? { session_id: session } : {}), ...(tone ? { voice_settings: { instructions: [tone.instruction] } } : {}), enable_inline_tag: Boolean(tone?.tag), enable_subtitle: true }];

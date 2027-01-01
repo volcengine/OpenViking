@@ -227,7 +227,7 @@ const VOICE = {
   voice: { type: 'string', pattern: '^[A-Za-z0-9_-]{1,128}$',
     description: 'Only for source=lark-meeting: the Volcengine voice id that speaks this one message. Leave it out for the configured voice.' },
   filler: { type: 'string', maxLength: 30,
-    description: 'Only for source=lark-meeting: the opener of this message, a few spoken words (at most 12 characters) heard while the rest is still being made into speech. The message continues from it; do not repeat it there.' },
+    description: 'Only for source=lark-meeting: an opener, only when one fits this message exactly: a few spoken words (at most 12 characters) heard while the rest is still being made into speech. The message continues from it; do not repeat it there.' },
   filler_tone: { type: 'string', enum: Object.keys(TONES),
     description: 'Only for source=lark-meeting: how the opener is said.' },
 };

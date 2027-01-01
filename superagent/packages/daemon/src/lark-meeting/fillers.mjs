@@ -2,16 +2,15 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 // Short openers, said at once while the first sentence of a reply is still
-// being synthesized. The agent writes one with each reply, words and tone. One
+// being synthesized. The agent writes one where it fits, words and tone. One
 // that was said before is on disk and plays now; a new one is made for the next
-// time, and the closest one there is stands in. The least used make room.
-import { createHash } from 'node:crypto';
+// time, and this reply goes without. The least used make room.
+import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { OVArchive } from '../ov-archive.mjs';
 import { OVConnection, readOVConfig } from '../ov-connection.mjs';
-import { DEFAULT_SPEAKER, synthesize } from './speech.mjs';
-import { overlap } from './text.mjs';
+import { DEFAULT_SPEAKER, followsOn, synthesize } from './speech.mjs';
 
 // How each tone is asked for. A direction in words keeps the voice closer to
 // its own pitch than an audio tag does; only a tag makes a sound without words.
@@ -26,21 +25,19 @@ export const TONES = {
   认真: { instruction: '认真、慎重' },
   轻笑: { instruction: '轻快，带一点笑意', tag: 'chuckles' },
 };
-const NEUTRAL = [['嗯，是这样。', '平和'], ['那个，是这样。', '平和']]; // any reply may follow these
-const SEEDS = [...NEUTRAL, ['嗯，我想想。', '思考'], ['嗯，怎么说呢。', '思考'], ['我看看啊。', '专注'], ['OK，我看一下。', '专注'],
+const SEEDS = [['嗯，是这样。', '平和'], ['那个，是这样。', '平和'], ['嗯，我想想。', '思考'], ['嗯，怎么说呢。', '思考'], ['我看看啊。', '专注'], ['OK，我看一下。', '专注'],
   ['好，没问题。', '轻快'], ['行，明白了。', '轻快'], ['哦，你说这个啊。', '恍然'], ['啊，不好意思。', '抱歉'], ['呃，这个嘛。', '为难']];
 
 const bare = (text) => text.replace(/[^\p{L}\p{N}]+/gu, '').toLowerCase();
 const idOf = (text, tone) => createHash('sha256').update(`${bare(text)}|${tone}`).digest('hex').slice(0, 16);
 const MAX_CHARS = 12; // longer than this, it is no opener
-const ALIKE = 0.6; // of the words asked for, for another opener of that tone to stand in
 const KEEP = 40; // openers per voice
-const STALE_USES = 8; // heard this often, the same recording is noticed: make another
 const TAKES = 3;
 const MAX_OFF = 3; // semitones from the voice's own pitch; its sentences stay within two
 const MAX_SECONDS = 1.8;
 const REFERENCE = '我刚查完了，结果已经发到你的私聊里。';
 const RETRY_MS = 60_000;
+const MAKING = 2; // how openers are made; those made another way are made again
 
 const QUIET = 100; // of 32768: nothing below this is a word, not even its end
 const LEAD = 24 * 20; // samples kept before the words
@@ -128,60 +125,66 @@ export class FillerRecords extends OVArchive {
 }
 
 export class Fillers {
-  constructor({ speech, logger, dir, records = null, synthesizer = synthesize, seeds = SEEDS, neutral = NEUTRAL, keep = KEEP }) {
+  constructor({ speech, logger, dir, records = null, synthesizer = synthesize, seeds = SEEDS, keep = KEEP }) {
     Object.assign(this, { speech, logger, dir, records, synthesizer, seeds, keep });
-    this.neutral = new Set(neutral.map(([text, tone]) => idOf(text, tone)));
-    this.voices = new Map(); // speaker => { reference, clips, gone, wanted, last }
+    this.voices = new Map(); // speaker => { reference, clips, gone, wanted }
   }
 
   voice(speaker) {
     const key = speaker || DEFAULT_SPEAKER;
     let voice = this.voices.get(key);
     if (voice) return voice;
-    voice = { key, dir: path.join(this.dir, key), reference: 0, clips: [], gone: [], wanted: [], last: null, failedAt: -Infinity };
+    voice = { key, dir: path.join(this.dir, key), reference: 0, clips: [], gone: [], wanted: [], failedAt: -Infinity };
     this.voices.set(key, voice);
     try {
-      const { reference, clips, gone } = JSON.parse(fs.readFileSync(path.join(voice.dir, 'index.json'), 'utf8'));
+      const { making, reference, clips, gone } = JSON.parse(fs.readFileSync(path.join(voice.dir, 'index.json'), 'utf8'));
+      if (making !== MAKING) {
+        for (const { id, text, tone } of clips) {
+          fs.rmSync(path.join(voice.dir, `${id}.pcm`), { force: true });
+          voice.wanted.push({ id, text, tone });
+        }
+        voice.gone = [...gone, ...clips.map((clip) => clip.id)]; // but for those made again
+        return voice;
+      }
       const there = clips.flatMap((clip) => {
         try { return [{ ...clip, pcm: fs.readFileSync(path.join(voice.dir, `${clip.id}.pcm`)) }]; } catch { return []; }
       });
       Object.assign(voice, { reference, gone, clips: there });
     } catch (error) { if (error.code !== 'ENOENT') this.logger.warn('meeting_fillers_unreadable', { error }); }
-    // The first ones; later only those that any reply may follow, should they be lost.
-    for (const [text, tone] of this.seeds) {
-      const id = idOf(text, tone);
-      if ((!voice.clips.length || this.neutral.has(id)) && !voice.clips.some((clip) => clip.id === id)) voice.wanted.push({ id, text, tone });
-    }
+    if (!voice.clips.length) voice.wanted = this.seeds.map(([text, tone]) => ({ id: idOf(text, tone), text, tone }));
     return voice;
   }
 
   save(voice) {
     fs.mkdirSync(voice.dir, { recursive: true, mode: 0o700 });
     const file = path.join(voice.dir, 'index.json');
-    fs.writeFileSync(`${file}.tmp`, JSON.stringify({ reference: voice.reference, gone: voice.gone, clips: voice.clips.map(({ pcm, ...clip }) => clip) }), { mode: 0o600 });
+    fs.writeFileSync(`${file}.tmp`, JSON.stringify({ making: MAKING, reference: voice.reference, gone: voice.gone, clips: voice.clips.map(({ pcm, ...clip }) => clip) }), { mode: 0o600 });
     fs.renameSync(`${file}.tmp`, file);
   }
 
-  async speak(voice, text, tone) {
+  async speak(voice, text, options) {
     const parts = [];
-    for await (const chunk of this.synthesizer(text, { ...this.speech, speaker: voice.key, tone })) parts.push(chunk);
+    for await (const chunk of this.synthesizer(text, { ...this.speech, speaker: voice.key, ...options })) parts.push(chunk);
     return Buffer.concat(parts);
   }
 
-  // The take closest to how the voice speaks a sentence: on so few words, its
-  // pitch wanders far enough to sound like somebody else.
+  // The take closest to how the voice speaks a sentence, null when none is close:
+  // on so few words alone, it wanders far enough to sound like somebody else.
+  // Said right after a sentence, as in a meeting, it stays closer.
   async take(voice, { text, tone }) {
     voice.reference ||= pitch(await this.speak(voice, REFERENCE));
     let best = null;
     for (let count = 0; count < TAKES && !(best?.off <= MAX_OFF); count += 1) {
-      const pcm = shape(await this.speak(voice, text, TONES[tone]));
+      const session = followsOn(voice.key) ? randomUUID() : undefined;
+      if (session) await this.speak(voice, REFERENCE, { session });
+      const pcm = shape(await this.speak(voice, text, { session, tone: TONES[tone] }));
       if (!pcm.length) continue;
       const hz = pitch(pcm);
       const long = Math.max(0, (pcm.length / 2 - PAUSE) / 24_000 - MAX_SECONDS);
       const off = (hz && voice.reference ? Math.abs(12 * Math.log2(hz / voice.reference)) : MAX_OFF) + long * 5;
       if (!best || off < best.off) best = { pcm, off };
     }
-    return best;
+    return best?.off <= MAX_OFF ? best : null;
   }
 
   // Makes what is wanted, one at a time, so that a reply never lacks a slot.
@@ -197,7 +200,7 @@ export class Fillers {
         if (!made) continue;
         voice.clips = voice.clips.filter((clip) => clip.id !== id);
         voice.clips.push({ id, text, tone, uses: 0, madeAt: Date.now(), usedAt: Date.now(), pcm: made.pcm });
-        const spare = voice.clips.filter((clip) => clip.id !== id && !this.neutral.has(clip.id)).sort((a, b) => a.usedAt - b.usedAt);
+        const spare = voice.clips.filter((clip) => clip.id !== id).sort((a, b) => a.usedAt - b.usedAt);
         const gone = spare.slice(0, Math.max(0, voice.clips.length - this.keep));
         voice.clips = voice.clips.filter((clip) => !gone.includes(clip));
         voice.gone = [...voice.gone.filter((item) => item !== id), ...gone.map((clip) => clip.id)];
@@ -231,26 +234,18 @@ export class Fillers {
     } catch (error) { this.logger.warn('meeting_fillers_unrecorded', { error }); }
   }
 
-  // The opener asked for, or the closest one there is; null before any is made.
+  // The opener asked for; null when it is not there, and it is made for the next time.
   pick(speaker, text = '', tone = '平和') {
-    const voice = this.voice(speaker);
     const words = bare(text);
-    const asked = words && [...words].length <= MAX_CHARS && Object.hasOwn(TONES, tone);
-    const id = asked && idOf(text, tone);
-    const alike = (clip) => overlap(words, bare(clip.text)) / Math.max(words.length, bare(clip.text).length);
-    const choice = asked && (voice.clips.find((clip) => clip.id === id) ?? voice.clips.find((clip) => bare(clip.text) === words)
-      ?? voice.clips.filter((clip) => clip.tone === tone && alike(clip) >= ALIKE).sort((a, b) => alike(b) - alike(a))[0]);
-    const neutral = voice.clips.filter((clip) => this.neutral.has(clip.id));
-    const others = neutral.filter((clip) => clip !== voice.last || neutral.length === 1);
-    const clip = choice || others[Math.floor(Math.random() * others.length)] || null;
-    const want = (item) => { if (!voice.wanted.some((other) => other.id === item.id)) voice.wanted.push(item); };
-    if (asked && clip?.id !== id) want({ id, text: text.replace(/[[\]<>\n]+/g, '').trim(), tone });
+    if (!words || [...words].length > MAX_CHARS || !Object.hasOwn(TONES, tone)) return null;
+    const voice = this.voice(speaker);
+    const id = idOf(text, tone);
+    const clip = voice.clips.find((item) => item.id === id) ?? null;
     if (clip) {
-      voice.last = clip;
       clip.uses += 1;
       clip.usedAt = Date.now();
-      if (clip.uses >= STALE_USES) want({ id: clip.id, text: clip.text, tone: clip.tone });
     }
+    if (!clip && !voice.wanted.some((item) => item.id === id)) voice.wanted.push({ id, text: text.replace(/[[\]<>\n]+/g, '').trim(), tone });
     void this.load(speaker);
     return clip;
   }
