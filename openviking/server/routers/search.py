@@ -397,6 +397,7 @@ async def find(
     """Semantic search without session context."""
     service = get_service()
     actual_limit = _resolve_search_limit(request.limit, request.node_limit)
+    check_options(_ctx, extra_fields=request.extra_fields)
     effective_filter = resolve_search_filter(
         request.filter,
         request.context_type,
@@ -513,7 +514,13 @@ async def search(
     actual_limit = _resolve_search_limit(request.limit, request.node_limit)
     # Recall only uses a session it can read, so its session_id adds no requirement.
     session_id = request.session_id if request.mode == "list" else None
-    check_options(_ctx, tags=request.tags, filter=request.filter, session_id=session_id)
+    check_options(
+        _ctx,
+        tags=request.tags,
+        extra_fields=request.extra_fields,
+        filter=request.filter,
+        session_id=session_id,
+    )
     effective_filter = resolve_search_filter(
         request.filter,
         request.context_type,

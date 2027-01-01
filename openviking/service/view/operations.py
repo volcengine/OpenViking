@@ -108,8 +108,11 @@ def check_options(
 
 def _tag_filter(expr):
     if isinstance(expr, dict):
+        # The local index also takes a list of fields.
         return any(
-            k == "search_tags" or (k in ("field", "key") and v == "search_tags") or _tag_filter(v)
+            k == "search_tags"
+            or (k in ("field", "key") and "search_tags" in (v if isinstance(v, list) else [v]))
+            or _tag_filter(v)
             for k, v in expr.items()
         )
     return isinstance(expr, list) and any(map(_tag_filter, expr))

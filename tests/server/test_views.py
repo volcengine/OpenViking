@@ -556,6 +556,12 @@ async def test_session_search_matches_the_same_files_without_a_view(mixed, servi
 
     native, view = await run([HOME, copy], False), await run([HOME, work], True)
     assert view == native
+    # No search in a view can filter by tags, however the filter names the field, or ask for them.
+    condition = {"op": "must", "conds": ["a=b"]}
+    filters = [{"filter": dict(condition, field=name)} for name in ("search_tags", ["search_tags"])]
+    for options in (*filters, {"extra_fields": ["tags"]}):
+        for path in ("/search/find", "/search/search"):
+            await api("POST", path, json={"query": "ViewToken", **options}, status=400)
     found, prompts, queries = view
     assert len(prompts) == 1 and queries == ["ViewToken a", "b"]
     assert found["resources"] and found["provenance"]
