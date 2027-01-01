@@ -346,7 +346,7 @@ gtag('config', '${gaMeasurementId}', { linker: { domains: ['openviking.ai', 'doc
       { icon: 'github', link: githubRepositoryUrl }
     ],
     footer: {
-      message: `Open source under the AGPL-3.0 License. <a href="${base}en/about-us" target="_self">About Us</a> · <a href="https://github.com/${repo}/releases" target="_blank" rel="noreferrer">Releases</a> · <a href="${base}font-licenses.html" target="_self">Font licenses</a>`,
+      message: `Open source under <a href="https://github.com/${repo}/blob/main/LICENSE" target="_blank" rel="noreferrer">AGPLv3</a>. <a href="${base}en/about-us" target="_self">About Us</a> · <a href="https://github.com/${repo}/releases" target="_blank" rel="noreferrer">Releases</a>`,
       copyright: 'Copyright OpenViking contributors'
     }
   },
@@ -387,7 +387,7 @@ gtag('config', '${gaMeasurementId}', { linker: { domains: ['openviking.ai', 'doc
         returnToTopLabel: '返回顶部',
         langMenuLabel: '切换语言',
         footer: {
-          message: `基于 AGPL-3.0 协议开源。<a href="${base}zh/about-us" target="_self">关于我们</a> · <a href="https://github.com/${repo}/releases" target="_blank" rel="noreferrer">发布日志</a> · <a href="${base}font-licenses.html" target="_self">字体许可</a>`,
+          message: `基于 <a href="https://github.com/${repo}/blob/main/LICENSE" target="_blank" rel="noreferrer">AGPLv3</a> 协议开源。<a href="${base}zh/about-us" target="_self">关于我们</a> · <a href="https://github.com/${repo}/releases" target="_blank" rel="noreferrer">发布日志</a>`,
           copyright: 'Copyright OpenViking contributors'
         }
       }
