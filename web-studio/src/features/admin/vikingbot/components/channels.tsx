@@ -205,7 +205,7 @@ export function Channels({
                 <div className="flex min-w-0 items-center gap-3">
                   <PlatformIcon platform={name} />
                   <h3 className="text-sm font-medium text-muted-foreground">
-                    {name === 'DingTalk' ? t('dingtalk') : name}
+                    {name}
                   </h3>
                 </div>
                 <span className="rounded-full bg-muted px-3 py-1 text-xs text-muted-foreground">
@@ -269,7 +269,9 @@ export function Channels({
               {(!connection.enabled ||
                 connection.status.state !== 'connected') && (
                 <span className={styles.connectionState}>
-                  {t(`state.${connection.enabled ? 'connecting' : 'paused'}`)}
+                  {t(
+                    `state.${!connection.enabled ? 'paused' : connection.status.state === 'error' ? 'error' : 'connecting'}`,
+                  )}
                 </span>
               )}
               <details className={styles.actions}>

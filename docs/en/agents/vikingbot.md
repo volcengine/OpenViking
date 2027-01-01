@@ -169,19 +169,24 @@ Security boundaries:
 - Binding `bot.gateway.host` to `0.0.0.0` or any non-localhost address requires `bot.gateway.token` (and matching client `gateway_token`). A Gateway Token protects only Gateway ingress and does **not** replace OpenViking user authentication.
 - Configure channel `allow_from` policies and an isolated Sandbox before exposing Gateway to external users. See [Chat Channel Configuration](https://github.com/volcengine/OpenViking/blob/main/bot/docs/en/concepts/05-channel.md).
 
-## Manage Feishu Connections in Web Studio
+## Manage Feishu and DingTalk Connections in Web Studio
 
-Open Studio's `/vikingbot` page to chat on the web or manage Feishu connections for a Server-managed Bot. Connection management and Feishu history require **ROOT** access (account-isolated; an account ADMIN key is insufficient).
+Open Studio's `/vikingbot` page to chat on the web or manage Feishu and DingTalk connections for a Server-managed Bot. Connection management and platform history require **ROOT** access (account-isolated; an account ADMIN key is insufficient).
 
 Feishu QR onboarding in three steps:
 1. Pick a regular user in the selected account as the connection's runtime identity (the server binds a credential without sending the user's API key to the browser).
 2. Scan the Feishu QR code to create, configure permissions/events, and publish the app (existing apps can use manual credentials).
 3. Add the bot to a group and verify both receipt and a visible reply in the group.
 
+DingTalk uses manual setup:
+1. In the DingTalk developer console, create an internal app, add the Bot capability, set message receiving to Stream mode, and publish a version. The app needs only the permission to send messages as an internal app robot.
+2. In Studio, enter the AppKey and AppSecret, pick a regular user as the runtime identity, and list the allowed senders by DingTalk staff ID. Use `*` to allow everyone in the organization. Each allowed sender can query the resources and memories of the selected user.
+3. Add the bot to a group and @mention it, or send it a direct message. Group replies are posted in the group. Each sender has a separate session, also inside the same group.
+
 Operational notes:
 - Connections and captured messages live in `studio.sqlite3` (`0600`) inside the Bot data directory and hold bound credentials — back up with the same care as `ov.conf`.
-- Studio-managed Feishu sessions expose **only** OpenViking query/memory tools permitted for the bound identity (Shell, local files, Cron, and unapproved MCP tools are disabled).
-- Pausing retains history and context; deleting removes local records (not the Feishu app or messages); recreating starts a new context. Existing `ov.conf` channels are not auto-migrated.
+- Studio-managed sessions expose **only** OpenViking query/memory tools permitted for the bound identity (Shell, local files, Cron, and unapproved MCP tools are disabled).
+- Pausing retains history and context; deleting removes local records (not the platform app or messages); recreating starts a new context. Existing `ov.conf` channels are not auto-migrated.
 
 ## Troubleshooting
 
