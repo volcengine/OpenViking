@@ -16,16 +16,28 @@
 // The arguments of Core tools keep their references: a message, a timer or a
 // task brief would carry the value to a chat, the ledger or another model.
 //
-// When sealing cannot be done nothing passes unsealed. Nothing here logs a
-// text, a value or a server answer.
+// `sealSecrets` is 'auto' unless the instance says otherwise: on where the
+// server has the seal route and the router's runtime can take values back into
+// its tools. While OpenViking cannot answer, 'auto' keeps the agent working:
+// keys known by their format are cut out here, and the rest passes. With
+// `true`, nothing passes unsealed.
+//
+// Nothing here logs a text, a value or a server answer.
 
 import { OVConnection, readOVConfig } from './ov-connection.mjs';
+import { redactKeys } from './logger.mjs';
 import {
   SESSION_TEXT, isOpenVikingTool, sealNote, sealValue, unsealValue, whyNotSealed, withheld,
 } from './shared/seal-core.mjs';
 
 // A person waits on each call.
 const SEAL_TIMEOUT_MS = 10_000;
+const AUTO_TIMEOUT_MS = 5_000;
+// 'auto' after a failure: how long the next calls do not wait for OpenViking.
+const AUTO_PAUSE_MS = 30_000;
+// Runtimes whose own tools get the value of a reference (seal-hook.mjs,
+// pi-mcp-extension.mjs). On another one a pasted key would stop working.
+const UNSEALING_RUNTIMES = new Set(['claude', 'codex', 'traex', 'pi']);
 // Tools that hand their arguments to another model, in the runtimes with hooks.
 const AGENT_TOOLS = new Set(['Agent', 'Task', 'SendMessage', 'Workflow', 'Skill', 'spawn_agent', 'send_input', 'subagent', 'agent']);
 // An automatically stored secret, as opposed to one saved under a name.
@@ -35,8 +47,12 @@ export function isCoreTool(name) {
   return /personal[_-]agent/.test(String(name ?? ''));
 }
 
-export function sealingPolicy(config) {
-  return config?.sealSecrets ? `## Sealed secrets\n\n${SESSION_TEXT}` : '';
+export function sealsFor(config, runtime) {
+  return config?.sealSecrets === true || (config?.sealSecrets === 'auto' && UNSEALING_RUNTIMES.has(runtime));
+}
+
+export function sealingPolicy(config, runtime) {
+  return sealsFor(config, runtime) ? `## Sealed secrets\n\n${SESSION_TEXT}` : '';
 }
 
 // The plugins' note for a line that brought a new secret, else ''.
@@ -45,13 +61,27 @@ export function sealedLineNote(content) {
   return references.length ? sealNote(references) : '';
 }
 
+const KEY_REMOVED = '[OpenViking could not store a secret in this message, so it was removed. Ask the sender to send it again later.]';
+
 function withheldMessage(error) {
   return `[OpenViking withheld this message: ${whyNotSealed(error)}. Its text is not shown so that no secret reaches the model. `
     + 'Tell the sender it could not be read, and ask them to send it again later.]';
 }
 
+// A value with the keys in it cut out, for 'auto' without OpenViking.
+function withoutKeys(value) {
+  if (typeof value === 'string') return redactKeys(value);
+  if (Array.isArray(value)) return value.map(withoutKeys);
+  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, withoutKeys(item)]));
+  return value;
+}
+
 export class SecretSealer {
-  constructor({ configPath, logger = null, connect = () => new OVConnection(readOVConfig(configPath), { timeoutMs: SEAL_TIMEOUT_MS }) }) {
+  // `auto`: the lenient mode above. `active()`: whether the router's current
+  // runtime is sealed for; it can change with /runtime.
+  constructor({ configPath, logger = null, auto = false, active = () => true, now = Date.now,
+    connect = () => new OVConnection(readOVConfig(configPath), { timeoutMs: auto ? AUTO_TIMEOUT_MS : SEAL_TIMEOUT_MS }) }) {
+    Object.assign(this, { auto, active, now, pausedUntil: 0 });
     this.connect = connect;
     this.logger = logger;
     this.post = this.post.bind(this);
@@ -70,28 +100,46 @@ export class SecretSealer {
     }
   }
 
-  // Refuses a start that would withhold every message: a server, or a gateway
+  // sealValue, without a wait for an OpenViking that just failed ('auto').
+  async sealed(value, options) {
+    if (this.auto && this.now() < this.pausedUntil) throw new Error('OpenViking did not answer a moment ago');
+    try {
+      return await sealValue(this.post, value, options);
+    } catch (error) {
+      if (this.auto) this.pausedUntil = this.now() + AUTO_PAUSE_MS;
+      throw error;
+    }
+  }
+
+  // Whether to seal at all, asked once at start. `true` refuses a start that would withhold every message: a server, or a gateway
   // in front of it, without the seal route. An OpenViking that is merely down
   // does not stop the daemon.
-  async assertSupported() {
+  async supported() {
     try {
       await sealValue(this.post, 'sealing check');
     } catch (error) {
+      // An answer that is not the route's: absent, refused, or something else's.
+      if (this.auto && (error?.status < 500 || /^malformed response/.test(error?.message))) {
+        this.logger?.info('sealing_off', { status: error.status ?? null });
+        return false;
+      }
       if (error?.status === 404) throw new Error(`sealSecrets is on, but ${whyNotSealed(error)}. It needs OpenViking 0.5.7 or newer, reachable at /api/v1/privacy-configs/seal; or turn sealSecrets off.`);
       this.logger?.warn('sealing_check_failed', { status: error?.status ?? null });
     }
+    return true;
   }
 
   // A Connector EVENT with its secrets replaced; rejects when that fails.
   async seal(envelope) {
+    if (!this.active()) return envelope;
     const { title, text } = envelope.content ?? {};
     const data = envelope.data ?? {};
     const { form, input } = data.interaction ?? {};
     // What a person typed: new secrets are enrolled. Identifiers and button
     // values in `data` only have registered ones replaced.
-    const typed = await sealValue(this.post, { title, text, form, input }, { enroll: true });
+    const typed = await this.sealed({ title, text, form, input }, { enroll: true });
     const interaction = data.interaction && { ...data.interaction, form: typed.value.form, input: typed.value.input };
-    const facts = await sealValue(this.post, interaction ? { ...data, interaction } : data);
+    const facts = await this.sealed(interaction ? { ...data, interaction } : data);
     if (typed.sealed || facts.sealed) {
       this.logger?.info('event_sealed', { stored: typed.temporary.length, sealed: typed.sealed + facts.sealed });
     }
@@ -102,6 +150,18 @@ export class SecretSealer {
     };
   }
 
+  // The same for an edited version of a stored line, which is compared with it.
+  // 'auto' lets an edit through without OpenViking when neither holds a secret.
+  async sealEdit(envelope, stored) {
+    try {
+      return await this.seal(envelope);
+    } catch (error) {
+      const text = String(envelope.content?.text ?? '');
+      if (this.auto && redactKeys(text) === text && !String(stored).includes('{{ov_privacy:')) return envelope;
+      throw error;
+    }
+  }
+
   // The same for an event on its way in. Never rejects: one that cannot be
   // sealed comes back without its text, so the agent can say so.
   async sealEvent(envelope) {
@@ -109,6 +169,13 @@ export class SecretSealer {
       return await this.seal(envelope);
     } catch (error) {
       this.logger?.warn('event_seal_failed', { reason: error?.reason ?? 'seal_failed', status: error?.status ?? null });
+      if (this.auto) {
+        const { title, text, ...rest } = envelope.content ?? {};
+        const typed = withoutKeys({ title, text, data: envelope.data ?? {} });
+        const cut = JSON.stringify(typed) !== JSON.stringify({ title, text, data: envelope.data ?? {} });
+        return { ...envelope, data: typed.data, content: { ...rest, title: typed.title,
+          text: cut ? `${typed.text ?? ''}\n${KEY_REMOVED}` : typed.text } };
+      }
       return {
         ...envelope,
         content: { text: withheldMessage(error) },
@@ -121,10 +188,12 @@ export class SecretSealer {
 
   // What the model reads of a tool result. Never rejects.
   async sealResult(value) {
+    if (!this.active()) return { value };
     try {
-      return { value: (await sealValue(this.post, value)).value };
+      return { value: (await this.sealed(value)).value };
     } catch (error) {
       this.logger?.warn('tool_result_seal_failed', { status: error?.status ?? null });
+      if (this.auto) return { value: withoutKeys(value) };
       return { withheld: withheld(whyNotSealed(error)) };
     }
   }

@@ -38,20 +38,27 @@ function maskField(match, label, value, offset, text) {
   return label + quote + '[REDACTED]' + (value.endsWith(quote) ? quote : '') + (fragment ?? '');
 }
 
-function redactText(text) {
+// Only what is a key by its own format, whatever stands around it: safe on
+// source code, where `token = next()` is no secret.
+export function redactKeys(text) {
   return text
+    .replace(privateKey, '[REDACTED]')
+    .replace(arkKey, '[REDACTED]')
+    .replace(/\b(?:AKLT[A-Za-z0-9_-]{12,}={0,2}|(?:AKIA|ASIA)[A-Z0-9]{16}\b)/g, '[REDACTED]')
+    .replace(/\b(?:sk-|t-|oc_sk_|ovgm_|apikey_(?!id_))[A-Za-z0-9_-]{12,}\b/g, '[REDACTED]')
+    .replace(/\b(?:github_pat_|gh[pousr]_|xox[baprs]-)[A-Za-z0-9_-]{12,}/g, '[REDACTED]')
+    .replace(/\beyJ[\w-]{8,}\.eyJ[\w-]{8,}\.[\w-]{8,}/g, '[REDACTED]');
+}
+
+function redactText(text) {
+  return redactKeys(text
     .replace(privateKey, '[REDACTED]')
     .replace(/(\bBearer\s+)[A-Za-z0-9._~+/=-]+/gi, '$1[REDACTED]')
     .replace(/(\bauthorization[ \t]*:[ \t]*(?:Basic|Token)[ \t]+)[^\s"']+/gi, '$1[REDACTED]')
     .replace(cookieHeader, '$1[REDACTED]')
     .replace(credential, maskField)
     .replace(/(\b[a-z][\w+.-]{0,31}:\/\/[^:/?#@\s]*:)[^/?#@\s]+@/gi, '$1[REDACTED]@')
-    .replace(arkKey, '[REDACTED]')
-    .replace(legacyArkKey, '$1[REDACTED]')
-    .replace(/\b(?:AKLT[A-Za-z0-9_-]{12,}={0,2}|(?:AKIA|ASIA)[A-Z0-9]{16}\b)/g, '[REDACTED]')
-    .replace(/\b(?:sk-|t-|oc_sk_|ovgm_|apikey_(?!id_))[A-Za-z0-9_-]{12,}\b/g, '[REDACTED]')
-    .replace(/\b(?:github_pat_|gh[pousr]_|xox[baprs]-)[A-Za-z0-9_-]{12,}/g, '[REDACTED]')
-    .replace(/\beyJ[\w-]{8,}\.eyJ[\w-]{8,}\.[\w-]{8,}/g, '[REDACTED]');
+    .replace(legacyArkKey, '$1[REDACTED]'));
 }
 
 export function redactSensitive(value) {

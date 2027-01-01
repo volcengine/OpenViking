@@ -51,7 +51,7 @@
       "ovConfig": "/Users/you/.openviking/ovcli.conf.primary",
       "ovAutoRecall": false,
       "ovSkillRecall": false,
-      "sealSecrets": false,
+      "sealSecrets": "auto",
       "larkVoiceExactDuration": false,
       "larkVoiceFileFallback": false,
       "scheduler": "workers",

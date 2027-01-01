@@ -344,10 +344,9 @@ export function getConfig() {
     // a round. Without it, Skills still show where the work looks things up
     // (an openviking_find).
     ovSkillRecall: boolEnv('OV_SUPERAGENT_OV_SKILL_RECALL', false),
-    // Opt-in per instance (agents[].sealSecrets): secrets people send go to
-    // the agent's OpenViking Privacy and the model works with references
-    // (secret-sealing.mjs).
-    sealSecrets: boolEnv('OV_SUPERAGENT_SEAL_SECRETS', false),
+    // agents[].sealSecrets: secrets people send go to the agent's OpenViking
+    // Privacy and the model works with references (secret-sealing.mjs).
+    sealSecrets: process.env.OV_SUPERAGENT_SEAL_SECRETS === 'auto' ? 'auto' : boolEnv('OV_SUPERAGENT_SEAL_SECRETS', 'auto'),
     // One OpenViking tool request, bounded for the model-facing tools (the
     // faster read/list paths get half of it).
     openVikingToolTimeoutMs: intEnv('OV_SUPERAGENT_OV_TOOL_TIMEOUT_MS', 20_000, { min: 1_000, max: 120_000 }),

@@ -30,7 +30,7 @@ import { executeTasksCommand, executeWorkerCommand, refreshesCard, taskStatusLin
 import { applyWorkerSetting } from './worker-settings-actions.mjs';
 import { ConnectorManager } from './connectors/process.mjs';
 import { ActionService } from './actions/service.mjs';
-import { SecretSealer } from './secret-sealing.mjs';
+import { SecretSealer, sealsFor } from './secret-sealing.mjs';
 import { startActionApi, stopActionApi } from './actions/api.mjs';
 import { ChatRoster, registerNameResolver } from './roster.mjs';
 import { ChatNameTracker } from './chat-names.mjs';
@@ -380,10 +380,13 @@ export class PersonalAgentDaemon {
         onDelivered: ({ convKey }) => this.harness?.listen.sent(convKey),
         logger: this.logger.child({ component: 'actions' }),
       });
-      if (this.config.sealSecrets && !this.config.openVikingConfigPath) throw new Error('sealSecrets needs an OpenViking connection (ovConfig)');
-      this.sealer = this.config.sealSecrets
-        ? new SecretSealer({ configPath: this.config.openVikingConfigPath, logger: this.logger.child({ component: 'sealing' }) }) : null;
-      await this.sealer?.assertSupported();
+      if (this.config.sealSecrets === true && !this.config.openVikingConfigPath) throw new Error('sealSecrets needs an OpenViking connection (ovConfig)');
+      this.sealer = this.config.sealSecrets && this.config.openVikingConfigPath
+        ? new SecretSealer({ configPath: this.config.openVikingConfigPath, logger: this.logger.child({ component: 'sealing' }),
+          auto: this.config.sealSecrets === 'auto', active: () => sealsFor(this.config, this.agentRuntime?.runtime) }) : null;
+      if (this.sealer && !await this.sealer.supported()) this.sealer = null;
+      // Before the runtime starts: its policy and hooks follow this.
+      if (!this.sealer) this.config.sealSecrets = false;
       this.actionApi = await startActionApi({
         socketPath: this.config.actionSocketPath,
         service: this.actions,

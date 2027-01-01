@@ -158,8 +158,37 @@ describe('sealing secrets (agents[].sealSecrets)', () => {
 
   it('refuses to start on a server without the seal route, not on one that is down', async () => {
     const missing = { json: async () => { throw Object.assign(new Error('x'), { httpStatus: 404 }); } };
-    await assert.rejects(sealerOver(missing).assertSupported(), /sealSecrets is on, but .*0\.5\.7/);
-    await sealerOver(vault({ down: true })).assertSupported();
+    await assert.rejects(sealerOver(missing).supported(), /sealSecrets is on, but .*0\.5\.7/);
+    assert.equal(await sealerOver(vault({ down: true })).supported(), true);
+    assert.equal(await new SecretSealer({ connect: () => missing, auto: true }).supported(), false);
+  });
+
+  it('keeps working by default while OpenViking is down, without the keys it can tell by format', async () => {
+    const ov = vault({ down: true });
+    let time = 0;
+    const sealer = new SecretSealer({ connect: () => ov, auto: true, now: () => time });
+    const key = `ghp_${'a1'.repeat(12)}`;
+    const ordinary = envelope('om_1', '明天几点开会');
+    assert.deepEqual((await sealer.sealEvent(ordinary)).content, { title: undefined, text: '明天几点开会' });
+    const cut = await sealer.sealEvent(envelope('om_2', `用 ${key}`));
+    assert.match(cut.content.text, /^用 \[REDACTED\]\n\[OpenViking could not store a secret/);
+    assert.deepEqual(await sealer.sealResult({ stdout: `token = next() ${key}` }), { value: { stdout: 'token = next() [REDACTED]' } });
+    assert.equal(ov.calls.length, 1, 'no wait on a server that just failed');
+    assert.equal(await sealer.sealEdit(ordinary, '明天开会'), ordinary);
+    await assert.rejects(sealer.sealEdit(envelope('om_1', key), 'x'));
+    await assert.rejects(sealer.sealEdit(ordinary, reference('k0')));
+    time = 60_000;
+    ov.down = false;
+    assert.equal((await sealer.sealEvent(envelope('om_3', SECRET))).content.text, reference('k0'));
+  });
+
+  it('by default leaves a runtime that cannot use references alone', async () => {
+    const auto = { sealSecrets: 'auto' };
+    assert.match(assembleConversationPolicy(auto, { runtime: 'claude' }), /## Sealed secrets/);
+    assert.doesNotMatch(assembleConversationPolicy(auto, { runtime: 'opencode' }), /Sealed secrets/);
+    const sealer = new SecretSealer({ connect: () => vault(), auto: true, active: () => false });
+    const sent = envelope('om_1', SECRET);
+    assert.equal(await sealer.sealEvent(sent), sent);
   });
 
   it('does the same for Pi\'s own tools through the extension', async (t) => {

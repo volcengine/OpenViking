@@ -129,11 +129,11 @@ export class LarkMessageEdits {
     };
     // The stored line is sealed: seal this version before comparing the two. A
     // failure ends this check; a later one looks again.
-    const event = normalizeEvent(this.sealer ? await this.sealer.seal(edited) : edited);
+    const event = normalizeEvent(this.sealer ? await this.sealer.sealEdit(edited, original.content) : edited);
     if (this.stopped || event.content === original.content) return;
     if (Buffer.byteLength(JSON.stringify(event.envelope)) > this.maxEventBytes) return;
     if (!taskId) {
-      this.router(event.envelope);
+      await this.router(event.envelope);
       return;
     }
     this.store.ingest(event, null, this.now());
