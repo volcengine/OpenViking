@@ -1879,7 +1879,7 @@ class MemoryUpdater:
                         and patch_value
                         and source_content is not None
                         and source_content.uri == uri
-                        and current_value != patch_value
+                        and current_value != patch_value.strip()
                         and current_value != source_content.plain_content()
                     ):
                         raise ConflictError(

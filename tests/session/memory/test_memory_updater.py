@@ -2374,6 +2374,7 @@ class TestApplyEditWithSearchReplacePatch:
         [
             ("A", "A\nC", True),
             ("A", "A\nB", False),
+            ("A", "A\nB\n", False),
             ("A\nB", "A\nB\nC", False),
         ],
     )
@@ -2383,7 +2384,7 @@ class TestApplyEditWithSearchReplacePatch:
         uri = "viking://user/test/memories/notes.md"
         updater = self._make_updater_with_registry()
         fs = MagicMock()
-        fs.read_file = AsyncMock(return_value=MemoryFileUtils.write(MemoryFile(content="A\nB")))
+        fs.read_file = AsyncMock(return_value=MemoryFileUtils.write(MemoryFile(content="A\nB\n")))
         fs.write_file = AsyncMock()
         updater._get_viking_fs = MagicMock(return_value=fs)
         updater._sync_resource_refs_for_result = AsyncMock()
@@ -2404,7 +2405,10 @@ class TestApplyEditWithSearchReplacePatch:
         if not conflict:
             assert not result.errors
             assert result.edited_uris == [uri]
-            assert MemoryFileUtils.read(fs.write_file.await_args.args[1]).content == replacement
+            assert (
+                MemoryFileUtils.read(fs.write_file.await_args.args[1]).content
+                == replacement.strip()
+            )
             return
 
         fs.write_file.assert_not_awaited()
