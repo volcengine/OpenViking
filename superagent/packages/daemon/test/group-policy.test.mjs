@@ -107,6 +107,22 @@ test('startup rejects corrupt or incomplete policy and a hot reload fails closed
   assert.throws(() => new GroupPolicy(host).prime(), /Invalid SuperAgent/);
 });
 
+test('manual enable and explicit disable survive file loss across restarts', t => {
+  const { ctl, host, inbound } = fixture(t);
+  const row = inbound('manual');
+  const set = permissionsEnabled => fs.writeFileSync(ctl.file, JSON.stringify({ ...saved, permissionsEnabled }));
+  set(true);
+  assert.equal(groupAccess(host.config.governance, row), 'delegate');
+  fs.unlinkSync(ctl.file);
+  assert.equal(host.config.governance.invalid, true);
+  assert.throws(() => new GroupPolicy(host).prime(), /Invalid SuperAgent/);
+  set(false);
+  assert.equal(host.config.governance, null);
+  fs.unlinkSync(ctl.file);
+  new GroupPolicy(host).prime();
+  assert.equal(host.config.governance, null);
+});
+
 test('real task scheduler accepts only whitelisted internal group triggers and owner direct requests', async t => {
   const { host, save, inbound, call } = fixture(t);
   const { store, actions, config } = host;

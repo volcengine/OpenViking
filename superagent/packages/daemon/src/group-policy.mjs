@@ -115,14 +115,14 @@ export class GroupPolicy {
     Object.defineProperty(this.config, 'governance', { configurable: true, get: () => this.current() });
     this.required = this.store.getSetting(configured) === '1';
     if (this.current(true)?.invalid) throw new Error('Invalid SuperAgent group policy');
-    this.persistRequirement();
   }
 
-  // Only startup and committed edits update the restart guard. Reads, even
-  // after an administrator changes the file, never write to the journal DB.
-  persistRequirement() {
-    const enabled = this.state.permissionsEnabled;
-    if (enabled !== (this.store.getSetting(configured) === '1')) this.store.setSetting(configured, enabled ? '1' : '0');
+  // A manual opt-in must survive loss of the file even if the process
+  // immediately exits. Commit only an actual transition, never a cache hit,
+  // a whitelist edit or a repeated revision check.
+  rememberActivation(enabled) {
+    if (enabled === this.required) return;
+    this.store.setSetting(configured, enabled ? '1' : '0');
     this.required = enabled;
   }
 
@@ -139,7 +139,7 @@ export class GroupPolicy {
         valid(data && Object.keys(data).every(key => ['permissionsEnabled', 'internalAccess', 'whitelist', 'externalRules'].includes(key)));
         const state = checked(data);
         if (Object.hasOwn(data, 'externalRules')) state.externalRules = checkedRules(data.externalRules);
-        if (state.permissionsEnabled) this.required = true;
+        this.rememberActivation(state.permissionsEnabled);
         state.whitelist = Object.freeze(state.whitelist.map(g => Object.freeze(g)));
         this.revision = createHash('sha256').update(JSON.stringify([raw, state.whitelist])).digest('hex');
         this.state = state;
@@ -192,7 +192,6 @@ export class GroupPolicy {
       }
       const active = this.current(true);
       if (active?.invalid) throw new Error('router_settings_changed');
-      this.persistRequirement();
       return this.view(active);
     } finally {
       lock.release();
