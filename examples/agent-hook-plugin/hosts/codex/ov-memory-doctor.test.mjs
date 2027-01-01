@@ -1,5 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { assessHooksFeature, parseFeaturesList } from "./ov-memory-doctor.mjs";
 
@@ -99,4 +104,40 @@ test("assessHooksFeature: unset in toml and CLI probe unavailable (fallback to i
   const resUndef = assessHooksFeature(undefined, null);
   assert.equal(resUndef.status, "info");
   assert.match(resUndef.message, /\[features\] hooks is not set/);
+});
+
+const sqlite = process.getBuiltinModule?.("node:sqlite");
+test("offline doctor warns about recent Codex plugin failures without printing logs", { skip: !sqlite }, t => {
+  const home = mkdtempSync(join(tmpdir(), "ov-doctor-"));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const doctor = fileURLToPath(new URL("./ov-memory-doctor.mjs", import.meta.url));
+  function activity() {
+    const result = spawnSync(process.execPath, [doctor, "--offline", "--json"], {
+      cwd: home, encoding: "utf8",
+      env: { HOME: home, USERPROFILE: home, CODEX_HOME: home, PATH: home },
+    });
+    assert.doesNotMatch(result.stdout + result.stderr, /private-marker/);
+    return JSON.parse(result.stdout).sections.find(s => s.title === "Recent activity").findings
+      .filter(f => f.level === "warn" && /Codex plugin hook/.test(f.title));
+  }
+
+  assert.deepEqual(activity(), []);
+  const db = new sqlite.DatabaseSync(join(home, "logs_2.sqlite"));
+  t.after(() => db.close());
+  db.exec("CREATE TABLE logs (id INTEGER PRIMARY KEY, ts INTEGER, target TEXT, feedback_log_body TEXT)");
+  const insert = db.prepare("INSERT INTO logs (ts, target, feedback_log_body) VALUES (?, 'codex_hook_timing', ?)");
+  const now = Math.floor(Date.now() / 1000);
+  const failed = "hook_timing event=Stop source=plugin status=Failed failed=true private-marker";
+  insert.run(now - 90000, failed);
+  insert.run(now, failed.replace("source=plugin", "source=user"));
+  insert.run(now, failed.replace("source=plugin", "source=plugin plugin=other"));
+  insert.run(now, "hook_timing event=Stop source=plugin status=Completed failed=false");
+  assert.deepEqual(activity(), []);
+  insert.run(now, failed);
+  assert.equal(activity().length, 1);
+  db.exec("DELETE FROM logs");
+  insert.run(now, failed.replace("source=plugin", 'source="plugin" plugin="openviking-memory"'));
+  assert.equal(activity().length, 1);
+  db.exec("DROP TABLE logs");
+  assert.deepEqual(activity(), []);
 });
