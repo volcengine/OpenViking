@@ -12,7 +12,7 @@ pip install openviking-sdk
 
 Requirements:
 
-- Python 3.10+
+- Python 3.8+
 - A reachable OpenViking HTTP server, for example `http://127.0.0.1:1933`
 
 ## Package Name vs Import Name
@@ -109,6 +109,30 @@ credential-bound client for each OpenViking user, and derive actor peer values
 only from authenticated application state. The server applies the actor peer
 only to endpoints that accept an actor-peer view; session APIs remain
 user-scoped.
+
+## Request-Scoped Request ID
+
+Reuse one initialized client and create a lightweight view for each incoming
+business request that needs log correlation:
+
+```python
+request_client = client.with_options(request_id=business_request_id)
+result = request_client.find(query="deployment preference")
+```
+
+For `AsyncHTTPClient`, await the SDK operation as usual:
+
+```python
+request_client = client.with_options(request_id=business_request_id)
+result = await request_client.find(query="deployment preference")
+```
+
+The view sends the value as `X-Request-ID` on every OpenViking call. It shares
+the parent client's HTTP connection pool, does not mutate the parent, and does
+not need to be initialized or closed separately. Keep the parent client alive
+for the application lifetime and close only the parent.
+If `request_id` is omitted, empty, or whitespace-only, the view adds no
+request-level override and retains any `X-Request-ID` configured on the parent.
 
 ## Quick Start: Sync Client
 
@@ -225,6 +249,8 @@ print(result)
 
 ### Add a Resource from a Local File
 
+`add_resource` returns a `task_id` by default. Query `client.get_task(result["task_id"])` and use the processed output after the task reaches `completed`.
+
 `add_resource` handles file upload for local paths automatically.
 
 ```python
@@ -236,7 +262,6 @@ client.initialize()
 result = client.add_resource(
     path="/path/to/notes.md",
     to="viking://resources/demo-notes",
-    wait=True,
     options={
         "reason": "knowledge import",
     },
@@ -252,7 +277,6 @@ or refresh `.abstract.md` / `.overview.md`.
 result = client.add_resource(
     path="/path/to/notes.md",
     to="viking://resources/demo-notes",
-    wait=True,
     options={
         "processing_mode": "vectors_only",
     },
@@ -270,6 +294,11 @@ client.initialize()
 client.mkdir(uri="viking://resources/demo-dir")
 print(client.ls(uri="viking://resources"))
 print(client.read(uri="viking://resources/demo-dir/example.md"))
+print(client.batch_set_tags(
+    ["viking://resources/demo-dir/a.md", "viking://resources/demo-dir/b.md"],
+    ["used_count+=1"],
+    mode="append",
+))
 ```
 
 ### Retrieval
@@ -283,6 +312,69 @@ client.initialize()
 result = client.find(query="hello", limit=5)
 print(result)
 ```
+
+`client.grep(uri, pattern)` returns `matches` with a `size` field containing the complete file size in bytes after decryption. Unknown sizes are `None`; older servers may omit the field. Use `match.get("size")` to decide whether to read the whole file or selected lines.
+
+### MCP Servers and Live Context
+
+```python
+from openviking_sdk import SyncHTTPClient
+
+client = SyncHTTPClient(url="http://127.0.0.1:1933", api_key="your-user-key")
+client.initialize()
+
+client.add_mcp(
+    name="weather",
+    url="https://mcp.example.com/api",
+    headers={"Authorization": "Bearer token"},
+    target_uri="viking://agent/tools",
+)
+# Tool summaries and indexing continue in the background by default.
+# Pass wait=True when they must finish before this call returns.
+tools = client.find_mcp_tools("current weather", limit=5)
+mounted = client.mount_mcp_tool(
+    tool_uri="viking://agent/tools/weather/current.json",
+    node_uri="viking://resources/arranger/beijing-weather.md",
+    title="Beijing Weather",
+    description="Current weather for the Beijing region.",
+    timeout_seconds=60,
+    arguments={"city": "Beijing"},
+    tags=["project=weather", "kind=live-context"],
+    wait=True,
+)
+batch_result = client.batch_mount_mcp_tools(
+    [
+        {
+            "tool_uri": "viking://agent/tools/weather/current.json",
+            "node_uri": "viking://resources/arranger/shanghai-weather.md",
+            "title": "Shanghai Weather",
+            "arguments": {"city": "Shanghai"},
+        }
+    ],
+    wait=True,
+)
+client.batch_unmount_mcp_tools(
+    ["viking://resources/arranger/shanghai-weather.md"],
+    wait=True,
+)
+sync_result = client.sync_mcp("weather", target_uri="viking://agent/tools")
+print(sync_result["changes"])
+print(sync_result["affected_mounts"])
+```
+
+The async client exposes the same methods. MCP operations include `add_mcp`,
+`remove_mcp`, `list_mcps`, `get_mcp`, `validate_mcp`, `sync_mcp`,
+`get_mcp_status`, `find_mcp_tools`, `invoke_mcp_tool`, `mount_mcp_tool`,
+`batch_mount_mcp_tools`, `unmount_mcp_tool`, `batch_unmount_mcp_tools`, and
+`list_mcp_mounts`.
+
+`remove_mcp("weather", unmount=True)` removes all associated live context nodes before
+the server. Without `unmount=True`, existing mounts prevent removal. If any unmount
+fails, the server is retained and error details identify the failed nodes.
+
+Registration defaults to `viking://~/tools`. Pass `target_uri="viking://agent/tools"`
+for account-shared servers. `list_mcps` and `find_mcp_tools` merge both spaces
+when `target_uri` is omitted; name-based operations default to the user space.
 
 ### Core Parameters and Options
 
@@ -331,7 +423,9 @@ If you connect with a root key, the SDK also exposes admin APIs such as:
 - `admin_create_account`
 - `admin_register_user`
 - `admin_list_accounts`
+- `admin_get_account`
 - `admin_list_users`
+- `admin_get_user`
 - `admin_regenerate_key`
 - `admin_delete_account`
 

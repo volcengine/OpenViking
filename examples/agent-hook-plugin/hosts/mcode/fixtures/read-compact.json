@@ -1,0 +1,18 @@
+{
+  "what": "SessionStart(compact), before the first prompt after /compact, answers the compaction",
+  "read": {
+    "event": "session-start",
+    "payload": {
+      "source": "compact",
+      "hook_event_name": "SessionStart",
+      "session_id": "mvs_00000000000000000000000000000008",
+      "transcript_path": "/tmp/minimax-plugin-hooks/transcripts/4e4f3299109f26f5b081336bce15b742.compatible.jsonl"
+    }
+  },
+  "expect": {
+    "sessionId": "mvs_00000000000000000000000000000008",
+    "prompt": "",
+    "transcript": "/tmp/minimax-plugin-hooks/transcripts/4e4f3299109f26f5b081336bce15b742.compatible.jsonl",
+    "resumed": "compact"
+  }
+}

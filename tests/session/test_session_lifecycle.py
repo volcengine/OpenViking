@@ -5,6 +5,8 @@
 
 import re
 from functools import partial
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 from openviking.server.identity import RequestContext
 from openviking.service.core import OpenVikingService
@@ -103,14 +105,9 @@ class TestSessionLoad:
         loaded = client(session_id=session.session_id)
         await loaded.load()
 
-        assert loaded.compression.compression_index == 2
+        assert loaded._compression_index == 2
+        assert loaded.meta.commit_count == 2
         assert loaded.stats.compression_count == 2
-
-    async def test_session_properties(self, session: Session):
-        """Test session properties"""
-        assert hasattr(session, "uri")
-        assert hasattr(session, "messages")
-        assert hasattr(session, "session_id")
 
 
 class TestSessionServiceGet:
@@ -153,6 +150,18 @@ class TestSessionServiceGet:
 
 class TestSessionExists:
     """Test persisted session existence."""
+
+    async def test_session_exists_skips_directory_vector_count(self):
+        session = Session.__new__(Session)
+        session._viking_fs = SimpleNamespace(stat_raw=AsyncMock(return_value={"isDir": True}))
+        session._session_uri = "viking://user/alice/sessions/session-1"
+        session.ctx = SimpleNamespace()
+
+        assert await session.exists() is True
+        session._viking_fs.stat_raw.assert_awaited_once_with(
+            session._session_uri,
+            ctx=session.ctx,
+        )
 
     async def test_session_exists_true_after_create(
         self,

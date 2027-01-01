@@ -1,0 +1,77 @@
+/*!
+ * Copyright (c) 2026 Bytedance, Inc. and its affiliates.
+ * SPDX-License-Identifier: MIT
+ */
+@import (reference) "../token.less";
+
+.file-viewer-code-palette() {
+  --code-bg: var(--color-bg-1);
+  --code-border: var(--color-border-2);
+  --code-gutter: var(--color-text-3);
+  --code-text: var(--color-text-1);
+  --code-comment: var(--color-text-3);
+  --code-punctuation: var(--color-text-2);
+  --code-keyword: rgb(var(--primary-6));
+  --code-number: rgb(var(--purple-6));
+  --code-string: rgb(var(--success-6));
+  --code-operator: var(--color-text-2);
+  --code-function: rgb(var(--danger-6));
+}
+
+.file-viewer-code-font() {
+  font-family: @agentic-font-family-mono;
+  font-size: @agentic-file-viewer-code__line-font-size;
+  line-height: @agentic-file-viewer-code__line-line-height;
+  letter-spacing: 0;
+}
+
+.file-viewer-code-tokens() {
+  .token.comment,
+  .token.prolog,
+  .token.doctype,
+  .token.cdata {
+    color: var(--code-comment);
+    font-style: italic;
+  }
+
+  .token.punctuation {
+    color: var(--code-punctuation);
+  }
+
+  .token.property,
+  .token.tag,
+  .token.constant,
+  .token.symbol,
+  .token.deleted,
+  .token.keyword {
+    color: var(--code-keyword);
+  }
+
+  .token.boolean,
+  .token.number {
+    color: var(--code-number);
+  }
+
+  .token.selector,
+  .token.attr-name,
+  .token.string,
+  .token.char,
+  .token.builtin,
+  .token.inserted {
+    color: var(--code-string);
+  }
+
+  .token.operator,
+  .token.entity,
+  .token.url,
+  .token.variable {
+    color: var(--code-operator);
+  }
+
+  .token.atrule,
+  .token.attr-value,
+  .token.function,
+  .token.class-name {
+    color: var(--code-function);
+  }
+}

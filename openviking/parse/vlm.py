@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, List, Union
 
+from openviking.config.vlm import VLMHandle
 from openviking.prompts import render_prompt
 from openviking_cli.utils.extractor import ImageInfo, TableInfo
 from openviking_cli.utils.llm import parse_json_from_response
@@ -43,18 +44,23 @@ class VLMProcessor:
 
     def __init__(
         self,
+        *,
+        vlm: VLMHandle,
         max_images_per_call: int = 10,
         max_sections_per_call: int = 20,
     ):
         """Initialize VLM processor."""
+        if vlm is None:
+            raise ValueError("VLMProcessor requires an explicitly resolved VLM")
         self.max_images_per_call = max_images_per_call
         self.max_sections_per_call = max_sections_per_call
+        self._vlm = vlm
 
     def _get_vlm(self):
-        """Get VLM singleton."""
-        from openviking_cli.utils.config import get_openviking_config
-
-        return get_openviking_config().vlm
+        """Return the explicitly resolved VLM configuration."""
+        if self._vlm is None:
+            raise RuntimeError("VLMProcessor requires an explicitly resolved VLM")
+        return self._vlm
 
     async def understand_image(
         self,
@@ -86,7 +92,10 @@ class VLMProcessor:
                 )
 
         except Exception as e:
-            logger.error(f"Error understanding image: {e}")
+            logger.info(
+                "Image understanding failed; using default content error_type=%s degraded=true",
+                type(e).__name__,
+            )
 
         return VLMResult(
             abstract="[Image]",
@@ -179,7 +188,10 @@ class VLMProcessor:
                 )
 
         except Exception as e:
-            logger.error(f"Error understanding table: {e}")
+            logger.info(
+                "Table understanding failed; using default content error_type=%s degraded=true",
+                type(e).__name__,
+            )
 
         return VLMResult(
             abstract="[Table]",
@@ -222,7 +234,11 @@ class VLMProcessor:
                 )
 
         except Exception as e:
-            logger.error(f"Error understanding page {page_num}: {e}")
+            logger.info(
+                "Page understanding failed; using default content page=%d error_type=%s degraded=true",
+                page_num,
+                type(e).__name__,
+            )
 
         return VLMResult(
             abstract=f"Page {page_num}",
@@ -420,7 +436,10 @@ class VLMProcessor:
                 return self._parse_batch_result(data, images, tables, sections)
 
         except Exception as e:
-            logger.error(f"Error in batch analysis: {e}")
+            logger.info(
+                "Batch analysis failed; using default content error_type=%s degraded=true",
+                type(e).__name__,
+            )
 
         # Return default result on failure
         return DocumentAnalysisResult(
@@ -504,7 +523,10 @@ Please output in JSON format:
                 )
 
         except Exception as e:
-            logger.error(f"Error in text-only analysis: {e}")
+            logger.info(
+                "Text analysis failed; using default content error_type=%s degraded=true",
+                type(e).__name__,
+            )
 
         return DocumentAnalysisResult(
             document={"abstract": title, "overview": "", "meta_extracted": {}},
@@ -660,7 +682,10 @@ Please output in JSON format:
                 return batch_results
 
         except Exception as e:
-            logger.error(f"Error filtering image batch: {e}")
+            logger.info(
+                "Image batch filtering failed; keeping all images error_type=%s degraded=true",
+                type(e).__name__,
+            )
 
         # On error, keep all images by default
         return [
@@ -701,7 +726,10 @@ Please output in JSON format:
                 ]
 
         except Exception as e:
-            logger.error(f"Error filtering image: {e}")
+            logger.info(
+                "Image filtering failed; keeping image error_type=%s degraded=true",
+                type(e).__name__,
+            )
 
         # On error, keep image by default
         return [{"is_meaningful": True, "reason": "Filtering failed", "image_type": "Unknown"}]

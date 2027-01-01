@@ -1,0 +1,47 @@
+/*!
+ * Copyright (c) 2026 Bytedance, Inc. and its affiliates.
+ * SPDX-License-Identifier: MIT
+ */
+@import (reference) '../token.less';
+
+.@{agentic-prefix}-upload-drop-wrapper--wrapper {
+  position: relative;
+  width: 100%;
+}
+.@{agentic-prefix}-upload-drop-wrapper--overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: color-mix(in srgb, var(--color-bg-1) 60%, transparent);
+  backdrop-filter: blur(2px);
+  pointer-events: none;
+  animation: ~'@{agentic-prefix}-upload-drop-overlay-fade' 0.16s ease-out;
+}
+.@{agentic-prefix}-upload-drop-wrapper--card {
+  display: inline-flex;
+  align-items: center;
+  gap: @agentic-upload-drop-wrapper--card-gap;
+  padding: @agentic-upload-drop-wrapper--card-padding;
+  border-radius: @agentic-upload-drop-wrapper--card-border-radius;
+  border: @agentic-border-width solid var(--color-border-2);
+  background: var(--color-bg-1);
+  color: var(--color-text-2);
+  font-size: @agentic-upload-drop-wrapper--card-font-size;
+  line-height: @agentic-upload-drop-wrapper--card-line-height;
+  box-shadow: @agentic-upload-shadow-geometry-2 var(--color-border-1);
+}
+.@{agentic-prefix}-upload-drop-wrapper--icon {
+  display: inline-flex;
+  color: var(--color-text-3);
+}
+@keyframes ~"@{agentic-prefix}-upload-drop-overlay-fade" {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}

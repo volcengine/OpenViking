@@ -12,7 +12,7 @@ from typing import List, Literal, Optional
 
 from openviking.core.peer_id import normalize_peer_id
 from openviking.message.part import ContextPart, ImagePart, Part, TextPart, ToolPart, part_from_dict
-from openviking.utils.token_estimation import estimate_text_tokens
+from openviking.utils.token_estimation import estimate_text_token_units
 
 
 @dataclass
@@ -29,6 +29,7 @@ class Message:
         Literal["user_query", "assistant_step", "tool_transport", "checkpoint"]
     ] = None
     source_message_ids: Optional[List[str]] = None
+    interrupted: bool = False
 
     @property
     def content(self) -> str:
@@ -37,6 +38,24 @@ class Message:
             if isinstance(p, TextPart):
                 return p.text
         return ""
+
+    @property
+    def estimated_token_units(self) -> int:
+        """Estimate additive quarter-token units from all prompt-visible parts."""
+        units = 0
+        for p in self.parts:
+            if isinstance(p, TextPart):
+                units += estimate_text_token_units(p.text)
+            elif isinstance(p, ContextPart):
+                units += estimate_text_token_units(p.abstract)
+            elif isinstance(p, ToolPart):
+                units += estimate_text_token_units(p.tool_id)
+                units += estimate_text_token_units(p.tool_name)
+                if p.tool_input:
+                    units += estimate_text_token_units(json.dumps(p.tool_input, ensure_ascii=False))
+                if p.tool_output:
+                    units += estimate_text_token_units(p.tool_output)
+        return units
 
     @property
     def estimated_tokens(self) -> int:
@@ -57,19 +76,7 @@ class Message:
         (8k/16k) or tool-dense sessions, consider adding a conservative per-tool
         buffer instead of mirroring the full convertToAgentMessages logic.
         """
-        token_text = []
-        for p in self.parts:
-            if isinstance(p, TextPart):
-                token_text.append(p.text)
-            elif isinstance(p, ContextPart):
-                token_text.append(p.abstract)
-            elif isinstance(p, ToolPart):
-                token_text.extend([p.tool_id, p.tool_name])
-                if p.tool_input:
-                    token_text.append(json.dumps(p.tool_input, ensure_ascii=False))
-                if p.tool_output:
-                    token_text.append(p.tool_output)
-        return estimate_text_tokens("".join(token_text))
+        return (self.estimated_token_units + 3) // 4
 
     def to_dict(self) -> dict:
         """Serialize to JSONL."""
@@ -94,6 +101,8 @@ class Message:
             data["message_kind"] = self.message_kind
         if self.source_message_ids is not None:
             data["source_message_ids"] = list(self.source_message_ids)
+        if self.role == "assistant" and self.interrupted:
+            data["interrupted"] = True
         return data
 
     def _part_to_dict(self, part: Part) -> dict:
@@ -123,7 +132,7 @@ class Message:
                 "skill_uri": part.skill_uri,
                 "tool_status": part.tool_status,
             }
-            if part.tool_input:
+            if part.tool_input is not None:
                 d["tool_input"] = part.tool_input
             if part.tool_output:
                 d["tool_output"] = part.tool_output
@@ -193,6 +202,7 @@ class Message:
             created_at=data.get("created_at"),
             turn_id=data.get("turn_id"),
             message_kind=data.get("message_kind"),
+            interrupted=data.get("role") == "assistant" and data.get("interrupted") is True,
             source_message_ids=(
                 list(data.get("source_message_ids"))
                 if isinstance(data.get("source_message_ids"), list)

@@ -1,0 +1,132 @@
+# ScopeCascade
+
+Pass `levels` to display one to three host-controlled levels. To load libraries, spaces and users automatically, pass `loaders` instead.
+
+## Quick start
+
+Switch between Alice and Bob in the Research space under Alpha. Selecting Beta clears the result because it has no users. Forward each loader’s abort signal to fetch.
+
+```tsx file="../../_demos/scope-cascade-local.tsx" preview
+
+```
+
+### When to use
+
+- You need to pick a library, a space and a user in turn, then load business data for the selected identity.
+- Your data comes from your own APIs: the component fetches through the three load functions in `loaders` and manages requests, cascading, cancellation and retries itself. It does not call the OpenViking native API and does not need `OpenVikingProvider`; for how the other blocks send requests, see the [blocks overview](../modules/).
+- Use controlled levels when the host already has a selection or needs to confirm a change.
+
+## More examples
+
+### Existing selection and optional levels
+
+Research is fixed. Open Space 3, search for Space 8, then use an arrow key and Enter to select it. Filtering keeps Space 3 active. Omit the first step for a single level.
+
+```tsx file="../../_demos/scope-cascade-controlled.tsx" preview
+
+```
+
+### Switch libraries, spaces and users
+
+Switch the library to see the space and user levels clear and reload. The example uses mock APIs with a 450 ms delay, and after mounting each level selects its first option.
+
+```tsx file="../../_demos/scope-cascade-basic.tsx" preview
+
+```
+
+### Selection result
+
+`onSelectionChange` returns the complete identity when all three levels are selected and `null` while it is incomplete; the example prints what it receives, and your app loads business data once the value is non-null.
+
+```tsx file="../../_demos/scope-cascade-selection.tsx" preview
+
+```
+
+:::details Rendering failure
+
+### Rendering failure
+
+When host content fails to render, the block shows the default fallback: an illustration, a message and a Retry display button. Pass `slots.errorFallback` to replace it.
+
+```tsx file="../../_demos/scope-cascade-crash.tsx" preview
+
+```
+
+:::
+
+## API
+
+### Controlled selection
+
+Pass one to three `ScopeCascadeStep` entries in display order through `levels`. The host commits each choice after success and retains the previous value on failure or cancellation. No automatic loading, selection or descendant reset occurs. Change the React `key` when the identity or meaning of a level changes. Omit `loaders`.
+
+| Task             | Inputs                                                                                                                                                                                                                                                                                     |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Fixed value      | `trigger: { label }` with an optional `icon`.                                                                                                                                                                                                                                              |
+| Selectable level | `options`, `selectedKey` and `onSelectionChange(id, option)`. Use `trigger` for the current value while options load.                                                                                                                                                                      |
+| Lazy loading     | Supply `open` and `onOpenChange`. Pass `loading`, `error`, `busy` or `disabled` under `state`. Use `slots.errorFallback` for retry.                                                                                                                                                        |
+| Custom panel     | Use a stable component for `slots.panel`. It receives `search`, `list`, `query` and `onQueryChange`. Search appears above 10 options and matches labels and descriptions. Name the level with `aria-label`.                                                                                |
+| Existing panel   | Supply one selectable level with `inline: true` and visible options. Use `query` for highlighting, `renderItem` and `optionClassName` for rows, `busy` to pause selection and `onScroll` for paging. Pass `aria-label` and `className` to the block. The host handles filtering and focus. |
+
+### Automatic selection
+
+`loaders` is required only in automatic mode. Root attributes and `slots.errorFallback` work in both modes.
+
+| Property          | Description                                                                                                                                                                    | Type                                                                | Default                                                                            |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| loaders           | Object of the three async loaders (`loadLibraries`, `loadSpaces`, `loadUsers`); see `ScopeCascadeApi` below. Changing any function reference resets and reloads all levels     | `ScopeCascadeApi`                                                   | Required                                                                           |
+| levelNames        | Names of the three levels: library, space, user. Shown on a trigger that has no selection, and used as the trigger's accessible name                                           | `readonly [string, string, string]`                                 | `en-US`: `['Library', 'Space', 'User']`; `zh-CN`: `['知识库', '数据空间', '用户']` |
+| onSelectionChange | Called when the selection changes: a `ScopeCascadeSelection` when all three levels are selected, `null` while the identity is incomplete; never repeated for the same identity | `(selection: ScopeCascadeSelection \| null) => void`                | -                                                                                  |
+| slots             | Replaces rendering-error content; see [error display slots](../guide/getting-started#custom-error-display)                                                                     | `{ errorFallback?: ComponentType<ErrorFallbackSlotProps> \| null }` | -                                                                                  |
+| className, style  | Root style and layout with accessibility, focus and keyboard attributes                                                                                                        | HTML attributes                                                     | -                                                                                  |
+
+:::details Related types
+
+### ScopeCascadeApi
+
+The three async loaders passed through `loaders`.
+
+| Property      | Description                                                                             | Type                                                                                                  | Default  |
+| ------------- | --------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- | -------- |
+| loadLibraries | Loads the library list, called on mount; `signal` aborts when the request becomes stale | `(signal: AbortSignal) => Promise<readonly ScopeCascadeOption[]>`                                     | Required |
+| loadSpaces    | Loads the spaces of a library, called after a library is selected                       | `(libraryId: string, signal: AbortSignal) => Promise<readonly ScopeCascadeOption[]>`                  | Required |
+| loadUsers     | Loads the users of a space, called after a space is selected                            | `(libraryId: string, spaceId: string, signal: AbortSignal) => Promise<readonly ScopeCascadeOption[]>` | Required |
+
+### ScopeCascadeOption
+
+An option returned by the load functions.
+
+| Property    | Description                                                                                                                                                  | Type        | Default  |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------- | -------- |
+| id          | Unique identifier of the option; a parent's `id` is passed to the next level's loader, and the three `id`s form the identity returned by `onSelectionChange` | `string`    | Required |
+| label       | Display text; search filters by it and highlights the matching part                                                                                          | `string`    | Required |
+| icon        | Icon at the start of the option row; the level's default icon is used when omitted                                                                           | `ReactNode` | -        |
+| description | Secondary text below the label                                                                                                                               | `string`    | -        |
+| disabled    | Disables the option: it is dimmed, cannot be clicked and is never selected automatically                                                                     | `boolean`   | `false`  |
+
+### ScopeCascadeSelection
+
+| Property  | Description                | Type     | Default  |
+| --------- | -------------------------- | -------- | -------- |
+| libraryId | Id of the selected library | `string` | Required |
+| spaceId   | Id of the selected space   | `string` | Required |
+| userId    | Id of the selected user    | `string` | Required |
+
+:::
+
+## Notes
+
+These loading rules apply to automatic mode only.
+
+- Keep the load functions referentially stable, for example by defining them outside the component or wrapping them in `useCallback`. A new reference for any of them cancels in-flight requests, clears every selection and reloads from the library level.
+- When the account changes, set `key={accountId}` on the component so the selection state resets with it.
+- After mounting, libraries load first; each level selects its first enabled option and then loads the next level. A level stays disabled until its parent has a selection, and when a level has no options the levels below stay disabled and `onSelectionChange` receives `null`.
+- When a parent changes, its descendants are cleared before they reload. A late response is discarded even if your load function ignores `signal`.
+- When a level fails to load, only that level shows the error and a retry button, the levels below stay disabled, and retrying reloads just that level.
+- Each level loads its complete list in one call; server-side search and pagination are not supported. With more than 10 options, a search box filters them locally by label and description.
+- An option without `icon` gets the level's default icon: [LibraryIcon](../components/icons) (a round gradient swatch picked by `id`) for libraries, and `SpaceIcon` and `UserIcon` for spaces and users. An `icon` returned by your load function is used as is.
+- Import the block and its types (`ScopeCascadeProps`, `ScopeCascadeStep`, `ScopeCascadePanelSlotProps`, `ScopeCascadeApi`, `ScopeCascadeSelection` and `ScopeCascadeOption`) from `@openviking/react/modules/scope-cascade`.
+
+## Analytics
+
+Configure analytics through the Provider. See the [integration guide and event catalogue](../guide/analytics) for supported events and their semantics.

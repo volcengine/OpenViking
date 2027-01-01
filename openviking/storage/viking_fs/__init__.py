@@ -7,7 +7,6 @@ Encapsulates the AGFS binding client, providing file operation interface based o
 Responsibilities:
 - URI conversion (viking:// <-> /local/)
 - L0/L1 reading (.abstract.md, .overview.md)
-- Semantic search (vector retrieval + rerank)
 - Vector sync (sync vector store on rm/mv)
 
 This package is assembled from mixin submodules. The ``VikingFS`` class
@@ -52,13 +51,11 @@ from openviking.resource.watch_storage import is_watch_task_control_uri
 from openviking.server.error_mapping import is_not_found_error, map_exception
 from openviking.server.identity import RequestContext, Role
 from openviking.storage.expr import And, PathScope, RawDSL
-from openviking.storage.internal_names import STORAGE_INTERNAL_ENTRY_NAMES
 
 # Import mixins
 from openviking.storage.viking_fs import _base as _base_mod
 from openviking.storage.viking_fs._access import _AccessMixin
 from openviking.storage.viking_fs._base import (
-    _ABSTRACT_WORKER_COUNT,
     _DEFAULT_GREP_FILE_CONCURRENCY,
     _T,
     LS_ALL_NODES,
@@ -67,8 +64,6 @@ from openviking.storage.viking_fs._base import (
     SNAPSHOT_DIFF_MAX_OUTPUT_BYTES,
     SNAPSHOT_DIFF_TIMEOUT_MS,
     _ensure_non_empty_search_query,
-    _get_abstract_worker_count,
-    _get_cpu_count,
     _is_directory_not_empty_error,
     _prepare_snapshot_diff,
     _snapshot_line_count,
@@ -79,7 +74,7 @@ from openviking.storage.viking_fs._base import (
 )
 from openviking.storage.viking_fs._grep import _GrepMixin
 from openviking.storage.viking_fs._ops import _OpsMixin
-from openviking.storage.viking_fs._semantic import _SemanticMixin
+from openviking.storage.viking_fs._read_cache import ReadContentCache
 from openviking.storage.viking_fs._snapshot import _SnapshotMixin
 from openviking.storage.viking_fs._sync import SyncDiff, _SyncMixin
 from openviking.storage.viking_fs._vector import _VectorMixin
@@ -99,8 +94,10 @@ from openviking_cli.utils.logger import get_logger
 from openviking_cli.utils.uri import VikingURI
 
 if TYPE_CHECKING:
+    from openviking.config.vlm import VLMResolver
+    from openviking.storage.acl import AclManager
     from openviking.storage.viking_vector_index_backend import VikingVectorIndexBackend
-    from openviking_cli.utils.config import GrepConfig, RerankConfig, RetrievalConfig
+    from openviking_cli.utils.config import GlobConfig, GrepConfig, RerankConfig, RetrievalConfig
 
 
 # ========== VikingFS Main Class ==========
@@ -111,7 +108,6 @@ class VikingFS(
     _OpsMixin,
     _SyncMixin,
     _GrepMixin,
-    _SemanticMixin,
     _SnapshotMixin,
     _VectorMixin,
 ):
@@ -119,7 +115,7 @@ class VikingFS(
 
     APIs are divided into two categories:
     - RAGFS basic commands (direct forwarding): read, ls, write, mkdir, rm, mv, grep, stat
-    - VikingFS specific capabilities: abstract, overview, find, search
+    - VikingFS specific capabilities: abstract, overview, write_context
 
     Uses Rust binding mode: Use RAGFSBindingClient to directly use RAGFS implementation
     """
@@ -130,27 +126,68 @@ class VikingFS(
         query_embedder: Optional[Any] = None,
         rerank_config: Optional["RerankConfig"] = None,
         vector_store: Optional["VikingVectorIndexBackend"] = None,
+        acl_manager: Optional["AclManager"] = None,
         retrieval_config: Optional["RetrievalConfig"] = None,
         grep_config: Optional["GrepConfig"] = None,
+        glob_config: Optional["GlobConfig"] = None,
         timeout: int = 10,
         encryptor: Optional[Any] = None,
+        vlm_resolver: Optional["VLMResolver"] = None,
+        embedding_provider: Optional[Any] = None,
+        vector_config_resolver: Optional[Any] = None,
+        content_cache_config: Optional[Any] = None,
     ):
         self.agfs = agfs
         self._async_agfs = AsyncAGFSClient(agfs)
         self.query_embedder = query_embedder
         self.rerank_config = rerank_config
         self.vector_store = vector_store
+        self.acl_manager = acl_manager
         self.retrieval_config = retrieval_config
         self.grep_config = grep_config
+        self.glob_config = glob_config
         self._encryptor = encryptor
+        self._vlm_resolver = vlm_resolver
+        self._embedding_provider = embedding_provider
+        self._vector_config_resolver = vector_config_resolver
+        if content_cache_config is None:
+            self._read_cache = ReadContentCache()
+        else:
+            self._read_cache = ReadContentCache(
+                enabled=bool(content_cache_config.enabled),
+                ttl_seconds=content_cache_config.ttl_seconds,
+                max_entries=content_cache_config.max_entries,
+                max_entry_bytes=content_cache_config.max_entry_bytes,
+            )
+        if self._read_cache.enabled:
+            # Cover trusted direct-write paths that share this AGFS client, such
+            # as system asset sync, account rollback, and compile-state persistence.
+            self._async_agfs.add_mutation_observer(self._read_cache.observe_mutation)
         self._count_cache: Dict[str, tuple] = {}  # cache_key → (count, timestamp)
         self._count_cache_max_size = 1024
-        self._fulltext_available: Optional[bool] = None  # cached result of _collection_has_fulltext
+        self._fulltext_available: Dict[tuple[str, str, str, str], tuple[bool, Optional[float]]] = {}
+        self._glob_uri_field_available: Dict[
+            tuple[str, str, str, str], tuple[bool, Optional[float]]
+        ] = {}
         self._bound_ctx: contextvars.ContextVar[Optional[RequestContext]] = contextvars.ContextVar(
             "vikingfs_bound_ctx", default=None
         )
         self._background_tasks: set = set()
-        self._user_deletion_guard: Optional[Callable[[str, str], bool]] = None
+        self._deletion_guard: Optional[Callable[[str, str], bool]] = None
+        self._privacy_sanitizer: Optional[Any] = None
+        self._data_policy_service: Optional[Any] = None
+
+    def set_vlm_resolver(self, resolver: "VLMResolver") -> None:
+        """Set the VLM resolver supplied by the owning service."""
+        self._vlm_resolver = resolver
+
+    def set_privacy_sanitizer(self, sanitizer: Optional[Any]) -> None:
+        """Install the account service's text sanitizer for direct writes."""
+        self._privacy_sanitizer = sanitizer
+
+    def set_data_policy_service(self, service: Any) -> None:
+        """Install the owner policy registry supplied by the account service."""
+        self._data_policy_service = service
 
 
 VikingFS.__module__ = __name__

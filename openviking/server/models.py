@@ -25,10 +25,29 @@ class Response(BaseModel):
     profile: Optional[list[str]] = None
 
 
+class ListingResponse(Response):
+    """Filesystem listing response with pagination metadata."""
+
+    has_more: bool
+
+
+class ReadMeta(BaseModel):
+    """Stored read metadata."""
+
+    timestamp_version: int | None = None
+
+
+class ReadResponse(Response):
+    """File content with an optional stored modification time in epoch milliseconds."""
+
+    meta: ReadMeta | None = None
+
+
 # Error code to HTTP status code mapping
 ERROR_CODE_TO_HTTP_STATUS = {
     "OK": 200,
     "INVALID_ARGUMENT": 400,
+    "GIT_AUTH_FAILED": 400,
     "INVALID_URI": 400,
     "NOT_FOUND": 404,
     "ALREADY_EXISTS": 409,

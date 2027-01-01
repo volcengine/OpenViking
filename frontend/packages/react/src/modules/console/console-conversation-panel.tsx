@@ -1,0 +1,159 @@
+import { ConversationBot } from '../../components/viking-bot/viking-bot.js';
+import { useEffect, useState, type ReactNode, type RefObject } from 'react';
+import {
+  isRequestErrorReported,
+  markRequestErrorReported,
+  useExternalRequestErrorHandler,
+} from '../../client/provider.js';
+import { ViewActivity } from '../../shared/view-activity.js';
+import { NotificationScope } from '../../shared/feedback/notification-scope.js';
+import { type VikingBotLabels } from '../../components/viking-bot/index.js';
+import { type ConversationViewProps } from '../../components/viking-bot/types.js';
+
+import {
+  ErrorNotification,
+  errorMessage,
+} from '../../shared/feedback/error-notification.js';
+import {
+  ConsoleActivationCard,
+  ConsoleActivationStatus,
+} from './activation-card/activation-card.js';
+import { consoleLabels } from './labels.js';
+import type { useBotActivation } from './use-bot-activation.js';
+import { useConsoleFocusRecovery } from './use-console-focus-recovery.js';
+
+export function ConsoleConversationPanel({
+  id,
+  active,
+  commandPanelRef,
+  commandInputRef,
+  activation,
+  media,
+  activationActions,
+  activationStartDisabled,
+  onBeforeActivationStart,
+  conversation,
+  draftOwner,
+  onOpenUri,
+  labels,
+}: {
+  id: string;
+  active: boolean;
+  commandPanelRef: RefObject<HTMLDivElement | null>;
+  commandInputRef: RefObject<HTMLTextAreaElement | null>;
+  activation: ReturnType<typeof useBotActivation>;
+  media?: ReactNode;
+  activationActions?: ReactNode;
+  activationStartDisabled?: boolean;
+  onBeforeActivationStart?: () => boolean;
+  conversation: Partial<ConversationViewProps>;
+  draftOwner: object;
+  onOpenUri?: (uri: string) => void;
+  labels: VikingBotLabels;
+}) {
+  const { state } = activation;
+  const recoverFocus = useConsoleFocusRecovery(
+    commandPanelRef,
+    commandInputRef,
+  );
+  const [visited, setVisited] = useState(active);
+  if (active && !visited) setVisited(true);
+  const externalErrorHandler = useExternalRequestErrorHandler();
+  const hasExternalErrorHandler = Boolean(externalErrorHandler);
+  const failed =
+    state.status === 'collection-error' ||
+    state.status === 'load-error' ||
+    state.status === 'start-error';
+  useEffect(() => {
+    if (!failed || !externalErrorHandler) {
+      return;
+    }
+    if (isRequestErrorReported(state.error)) {
+      return;
+    }
+    markRequestErrorReported(state.error);
+    externalErrorHandler({
+      error: state.error,
+      request: { method: 'POST', path: 'VikingBotActivation' },
+    });
+  }, [failed, state, externalErrorHandler]);
+  return (
+    <div
+      id={id}
+      ref={recoverFocus}
+      className="ov-console__panel ov-console__panel--conversation"
+      tabIndex={-1}
+      hidden={!active}
+    >
+      <ConsoleActivationStatus
+        status={state.status}
+        identity={state}
+        active={active}
+      />
+      {visited && state.status === 'ready' ? (
+        <ViewActivity active={active}>
+          <NotificationScope active={active}>
+            <ConversationBot
+              {...conversation}
+              onOpenUri={onOpenUri}
+              messages={conversation.messages ?? []}
+              draftOwner={draftOwner}
+              slots={{
+                ...conversation.slots,
+                headerActions: undefined,
+              }}
+
+              labels={labels}
+            />
+          </NotificationScope>
+        </ViewActivity>
+      ) : null}
+      {active && state.status !== 'ready' && state.status !== 'disabled' ? (
+        <ConsoleActivationCard
+          status={
+            state.status === 'checking' || state.status === 'cancelled'
+              ? state.status
+              : state.status === 'starting'
+                ? 'activating'
+                : failed
+                  ? 'error'
+                  : 'inactive'
+          }
+          onAction={(event) => {
+            if (
+              (state.status === 'not-started' ||
+                state.status === 'start-error') &&
+              onBeforeActivationStart?.() === false
+            )
+              return;
+            const action = event.currentTarget;
+            // Keep keyboard focus in this stable panel before its action is removed.
+            if (action.ownerDocument.activeElement === action)
+              action
+                .closest<HTMLElement>('.ov-console__panel--conversation')
+                ?.focus({ preventScroll: true });
+            if (failed) activation.retry();
+            else activation.start();
+          }}
+          actionDisabled={
+            activationStartDisabled &&
+            (state.status === 'not-started' || state.status === 'start-error')
+          }
+          actions={activationActions}
+          media={media}
+        />
+      ) : null}
+      {failed && !hasExternalErrorHandler ? (
+        <NotificationScope active={active}>
+          <ErrorNotification
+            title={consoleLabels().conversation}
+            error={state.error}
+            identity={state}
+          >
+            {errorMessage(state.error)}
+          </ErrorNotification>
+        </NotificationScope>
+      ) : null}
+    </div>
+  );
+}

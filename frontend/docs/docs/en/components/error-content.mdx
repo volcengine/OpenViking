@@ -1,0 +1,53 @@
+# ErrorContent
+
+Unified local error display component supporting four layout sizes (`default`, `compact`, `inline`, and `inline-card`) plus an optional expandable, copyable technical details drawer.
+
+## Interactive demo
+
+Switch `size` to compare the four layout modes, and toggle technical details to inspect expanding and copying diagnostic output.
+
+```tsx file="../../_demos/error-content-basic.tsx" preview
+
+```
+
+## Import and stylesheet
+
+```tsx
+import { ErrorContent } from '@openviking/react/components/error-content';
+import '@openviking/react/components/error-content/style.css';
+```
+
+## API
+
+### ErrorContent
+
+| Property         | Description                                                                                            | Type                                                  | Default     |
+| ---------------- | ------------------------------------------------------------------------------------------------------ | ----------------------------------------------------- | ----------- |
+| title            | Primary heading                                                                                        | `ReactNode`                                           | Required    |
+| description      | Secondary explanation; omitted when not passed                                                         | `ReactNode`                                           | -           |
+| details          | Technical details text; renders an expandable details drawer with a copy button when passed            | `string`                                              | -           |
+| size             | Layout size: `default` page block, `compact` modal/panel, `inline` text line, `inline-card` tinted bar | `'default' \| 'compact' \| 'inline' \| 'inline-card'` | `'default'` |
+| illustration     | Built-in illustration name (`default`/`compact`), custom `ReactNode`, or `null` to hide                | `ErrorContentIllustration`                            | By `size`   |
+| actions          | Action controls such as retry buttons                                                                  | `ReactNode`                                           | -           |
+| labels           | Override built-in details and copy control labels                                                      | `ErrorContentLabels`                                  | From i18n   |
+| role             | Accessibility role; pass `'status'` for neutral states (e.g. 404 or unsupported preview)               | `'alert' \| 'status'`                                 | `'alert'`   |
+| className, style | Additional CSS class and inline styles                                                                 | `string`, `CSSProperties`                             | -           |
+
+:::details Built-in illustration names & ErrorContentLabels
+
+**Built-in illustration names** (applies to `size="default"` and `size="compact"`; defaults to `'load-failed'`):
+
+`'load-failed'`, `'network-error'`, `'forbidden'`, `'unavailable'`, `'crash'`, `'documents'`, `'folder'`, `'chart'`, `'conversation'`, `'people'`, `'search'`, `'tray'`.
+
+**ErrorContentLabels**:
+
+| Field        | Description                      | Type     |
+| ------------ | -------------------------------- | -------- |
+| details      | Expand details button label      | `string` |
+| hideDetails  | Collapse details button label    | `string` |
+| detailsTitle | Heading inside the details panel | `string` |
+| copyDetails  | Copy details button label        | `string` |
+| copied       | Feedback label after copying     | `string` |
+| copyFailed   | Feedback label when copy fails   | `string` |
+
+:::

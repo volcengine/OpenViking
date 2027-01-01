@@ -1,0 +1,12 @@
+{
+  "what": "userPromptSubmitted context is a top-level additionalContext",
+  "emit": {
+    "event": "userPromptSubmitted",
+    "output": {
+      "context": "<openviking-context>recall</openviking-context>"
+    }
+  },
+  "expect": {
+    "additionalContext": "<openviking-context>recall</openviking-context>"
+  }
+}

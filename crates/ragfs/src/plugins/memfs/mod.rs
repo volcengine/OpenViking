@@ -17,7 +17,7 @@ use crate::core::{
 #[derive(Clone)]
 struct FileEntry {
     /// File data
-    data: Vec<u8>,
+    data: bytes::Bytes,
     /// File mode/permissions
     mode: u32,
     /// Last modification time
@@ -30,7 +30,7 @@ impl FileEntry {
     /// Create a new file entry
     fn new_file(mode: u32) -> Self {
         Self {
-            data: Vec::new(),
+            data: bytes::Bytes::new(),
             mode,
             mod_time: SystemTime::now(),
             is_dir: false,
@@ -40,7 +40,7 @@ impl FileEntry {
     /// Create a new directory entry
     fn new_dir(mode: u32) -> Self {
         Self {
-            data: Vec::new(),
+            data: bytes::Bytes::new(),
             mode,
             mod_time: SystemTime::now(),
             is_dir: true,
@@ -268,7 +268,19 @@ impl FileSystem for MemFileSystem {
     }
 
     async fn write(&self, path: &str, data: &[u8], offset: u64, flags: WriteFlag) -> Result<u64> {
+        self.write_owned(path, bytes::Bytes::copy_from_slice(data), offset, flags)
+            .await
+    }
+
+    async fn write_owned(
+        &self,
+        path: &str,
+        data: bytes::Bytes,
+        offset: u64,
+        flags: WriteFlag,
+    ) -> Result<u64> {
         let normalized = Self::normalize_path(path);
+        let data_len = data.len();
         let mut entries = self.entries.write().await;
 
         match entries.get_mut(&normalized) {
@@ -278,28 +290,45 @@ impl FileSystem for MemFileSystem {
 
                 match flags {
                     WriteFlag::Create | WriteFlag::Truncate => {
-                        entry.data = data.to_vec();
+                        entry.data = data;
                     }
                     WriteFlag::CreateNew => {
                         return Err(Error::AlreadyExists(normalized));
                     }
                     WriteFlag::Append => {
-                        entry.data.extend_from_slice(data);
+                        // Bytes is immutable/refcounted; appending requires a new buffer.
+                        if entry.data.is_empty() {
+                            entry.data = data;
+                        } else {
+                            let mut merged = Vec::with_capacity(entry.data.len() + data_len);
+                            merged.extend_from_slice(&entry.data);
+                            merged.extend_from_slice(&data);
+                            entry.data = bytes::Bytes::from(merged);
+                        }
                     }
                     WriteFlag::None => {
                         let offset = offset as usize;
-                        let end = offset + data.len();
-
-                        // Extend if necessary
-                        if end > entry.data.len() {
-                            entry.data.resize(end, 0);
+                        let old = entry.data.as_ref();
+                        if offset == 0 && data_len >= old.len() {
+                            entry.data = data;
+                        } else {
+                            let end = offset + data_len;
+                            let new_len = std::cmp::max(old.len(), end);
+                            let mut updated = Vec::with_capacity(new_len);
+                            updated.extend_from_slice(&old[..offset.min(old.len())]);
+                            if offset > old.len() {
+                                updated.resize(offset, 0);
+                            }
+                            updated.extend_from_slice(&data);
+                            if end < old.len() {
+                                updated.extend_from_slice(&old[end..]);
+                            }
+                            entry.data = bytes::Bytes::from(updated);
                         }
-
-                        entry.data[offset..end].copy_from_slice(data);
                     }
                 }
 
-                Ok(data.len() as u64)
+                Ok(data_len as u64)
             }
             None => {
                 // Create file if Create or CreateNew flag is set
@@ -314,9 +343,9 @@ impl FileSystem for MemFileSystem {
                     }
 
                     let mut entry = FileEntry::new_file(0o644);
-                    entry.data = data.to_vec();
+                    entry.data = data;
                     entries.insert(normalized, entry);
-                    Ok(data.len() as u64)
+                    Ok(data_len as u64)
                 } else {
                     Err(Error::not_found(&normalized))
                 }
@@ -336,10 +365,10 @@ impl FileSystem for MemFileSystem {
         let Some(entry) = entries.get_mut(&normalized) else {
             return Ok(false);
         };
-        if entry.is_dir || entry.data != expected {
+        if entry.is_dir || entry.data.as_ref() != expected {
             return Ok(false);
         }
-        entry.data = new_data.to_vec();
+        entry.data = bytes::Bytes::copy_from_slice(new_data);
         entry.touch();
         Ok(true)
     }
@@ -350,14 +379,21 @@ impl FileSystem for MemFileSystem {
         let mut entries = self.entries.write().await;
         let matches = entries
             .get(&normalized)
-            .is_some_and(|entry| !entry.is_dir && entry.data == expected);
+            .is_some_and(|entry| !entry.is_dir && entry.data.as_ref() == expected);
         if matches {
             entries.remove(&normalized);
         }
         Ok(matches)
     }
 
-    async fn read_dir(&self, path: &str) -> Result<Vec<FileInfo>> {
+    async fn read_dir(
+        &self,
+        path: &str,
+        offset: Option<usize>,
+        limit: Option<usize>,
+        sort_by: Option<crate::core::ListSortBy>,
+        sort_order: Option<crate::core::SortOrder>,
+    ) -> Result<Vec<FileInfo>> {
         let normalized = Self::normalize_path(path);
         let entries = self.entries.read().await;
 
@@ -385,7 +421,9 @@ impl FileSystem for MemFileSystem {
             }
         }
 
-        Ok(result)
+        Ok(crate::core::filesystem::apply_read_dir_options(
+            result, offset, limit, sort_by, sort_order,
+        ))
     }
 
     async fn stat(&self, path: &str) -> Result<FileInfo> {
@@ -495,7 +533,10 @@ impl FileSystem for MemFileSystem {
             }
         }
 
-        if entries.get(&dst_normalized).is_some_and(|entry| entry.is_dir) {
+        if entries
+            .get(&dst_normalized)
+            .is_some_and(|entry| entry.is_dir)
+        {
             return Err(Error::IsADirectory(dst_normalized));
         }
 
@@ -526,7 +567,22 @@ impl FileSystem for MemFileSystem {
         match entries.get_mut(&normalized) {
             Some(entry) if entry.is_dir => Err(Error::IsADirectory(normalized)),
             Some(entry) => {
-                entry.data.resize(size as usize, 0);
+                let target = size as usize;
+                if target == 0 {
+                    entry.data = bytes::Bytes::new();
+                } else if target < entry.data.len() {
+                    // Avoid pinning a large original payload when keeping only a small prefix.
+                    entry.data = if target.saturating_mul(2) < entry.data.len() {
+                        bytes::Bytes::copy_from_slice(&entry.data[..target])
+                    } else {
+                        entry.data.slice(0..target)
+                    };
+                } else if target > entry.data.len() {
+                    let mut resized = Vec::with_capacity(target);
+                    resized.extend_from_slice(&entry.data);
+                    resized.resize(target, 0);
+                    entry.data = bytes::Bytes::from(resized);
+                }
                 entry.touch();
                 Ok(())
             }
@@ -641,7 +697,10 @@ mod tests {
         fs.create("/testdir/file2.txt").await.unwrap();
 
         // List directory
-        let entries = fs.read_dir("/testdir").await.unwrap();
+        let entries = fs
+            .read_dir("/testdir", None, None, None, None)
+            .await
+            .unwrap();
         assert_eq!(entries.len(), 2);
     }
 

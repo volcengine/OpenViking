@@ -1,6 +1,8 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
 
+from dataclasses import replace
+
 import pytest
 
 from openviking.server.identity import RequestContext, Role
@@ -14,35 +16,14 @@ _MOD_TIME = "2026-01-01T00:00:00Z"
 class _MemoryAGFS:
     def __init__(self):
         self.files = {
-            "/local/acct/agent/customer-wang-yue/memories/profile.md": b"legacy-wang",
-            "/local/acct/agent/customer-zhang-xiaoxiao/memories/profile.md": b"legacy-zhang",
+            "/local/acct/agent/skills/demo/SKILL.md": b"shared skill",
+            "/local/acct/agent/tools/search/config.json": b"{}",
+            "/local/acct/agent/workflows/daily.md": b"shared workflow",
             "/local/acct/user/support_bot/peers/customer-wang-yue/memories/profile.md": b"wang",
             "/local/acct/user/support_bot/peers/customer-zhang-xiaoxiao/memories/profile.md": (
                 b"zhang"
             ),
             "/local/acct/user/support_bot/resources/guide.md": b"guide",
-            "/local/acct/user/support_bot/sessions/duplicate/messages.jsonl": (
-                b'{"role":"user","content":"new"}\n'
-            ),
-            "/local/acct/user/support_bot/sessions/new-session/messages.jsonl": (
-                b'{"role":"user","content":"new only"}\n'
-            ),
-            "/local/acct/session/duplicate/messages.jsonl": (
-                b'{"role":"user","content":"legacy duplicate"}\n'
-            ),
-            "/local/acct/session/legacy-session/messages.jsonl": (
-                b'{"role":"user","content":"legacy"}\n'
-            ),
-            "/local/acct/session/legacy-session/.meta.json": (
-                b'{"created_by_user_id":"support_bot"}'
-            ),
-            "/local/acct/session/other-owned/.meta.json": b'{"created_by_user_id":"other"}',
-            "/local/acct/session/other-owned/messages.jsonl": (
-                b'{"role":"user","content":"other"}\n'
-            ),
-            "/local/acct/session/support_bot/nested-session/messages.jsonl": (
-                b'{"role":"user","content":"nested"}\n'
-            ),
         }
         self.dirs = set()
         for path in self.files:
@@ -54,7 +35,7 @@ class _MemoryAGFS:
         self.writes = []
         self.removed = []
 
-    def ls(self, path, ctx=None):
+    def ls(self, path, ctx=None, *, offset=0, limit=None):
         if path not in self.dirs:
             raise FileNotFoundError(path)
         prefix = path.rstrip("/") + "/"
@@ -65,7 +46,11 @@ class _MemoryAGFS:
             rest = candidate[len(prefix) :]
             if rest and "/" not in rest:
                 names.add(rest)
-        return [self._entry(f"{prefix}{name}") for name in sorted(names)]
+        entries = [self._entry(f"{prefix}{name}") for name in sorted(names)]
+        return entries[offset : offset + limit if limit is not None else None]
+
+    async def ls_async(self, path, ctx=None, **options):
+        return self.ls(path, ctx=ctx, **options)
 
     def tree_directory(
         self,
@@ -105,19 +90,46 @@ class _MemoryAGFS:
             return self._entry(path)
         raise FileNotFoundError(path)
 
+    async def stat_async(self, path, *, ctx=None):
+        return self.stat(path, ctx=ctx)
+
     def read(self, path, *args, ctx=None):
         if path not in self.files:
             raise FileNotFoundError(path)
         return self.files[path]
 
+    async def read_async(self, path, offset=0, size=-1, stream=False, *, ctx=None):
+        del offset, size, stream
+        return self.read(path, ctx=ctx)
+
     def write(self, path, data, ctx=None):
         self.files[path] = data if isinstance(data, bytes) else data.encode("utf-8")
         self.writes.append(path)
+
+    async def write_async(self, path, data, max_retries=3, *, ctx=None):
+        del max_retries
+        self.write(path, data, ctx=ctx)
+        return f"Written {len(data)} bytes"
+
+    async def tree_directory_async(
+        self, path, show_hidden=False, node_limit=None, level_limit=None, ctx=None, **options
+    ):
+        return self.tree_directory(
+            path,
+            show_hidden=show_hidden,
+            node_limit=node_limit,
+            level_limit=level_limit,
+            ctx=ctx,
+        )
 
     def rm(self, path, recursive=False, ctx=None):
         self.removed.append(path)
         self.files.pop(path, None)
         return {}
+
+    async def rm_async(self, path, recursive=False, force=True, *, ctx=None):
+        del force
+        return self.rm(path, recursive=recursive, ctx=ctx)
 
     def grep(self, **kwargs):
         return {
@@ -135,6 +147,9 @@ class _MemoryAGFS:
             ],
             "files_scanned": 2,
         }
+
+    async def grep_async(self, **kwargs):
+        return self.grep(**kwargs)
 
     def _entry(self, path):
         is_dir = path in self.dirs
@@ -188,50 +203,23 @@ async def test_actor_peer_view_filters_ls_peer_collection(fs, actor_ctx):
 
 
 @pytest.mark.asyncio
-async def test_actor_peer_view_filters_legacy_agent_collection(fs, actor_ctx):
-    entries = await fs.ls("viking://agent", ctx=actor_ctx)
-
-    assert [entry["uri"] for entry in entries] == ["viking://agent/customer-wang-yue"]
-    assert (
-        await fs.read_file(
-            "viking://agent/customer-wang-yue/memories/profile.md",
-            ctx=actor_ctx,
-        )
-        == "legacy-wang"
-    )
-    with pytest.raises(PermissionDeniedError):
-        await fs.read_file(
-            "viking://agent/customer-zhang-xiaoxiao/memories/profile.md",
-            ctx=actor_ctx,
+async def test_agent_directories_are_shared_within_account(fs, actor_ctx):
+    for ctx in (actor_ctx, replace(actor_ctx, actor_peer_id="another-peer")):
+        entries = await fs.ls("viking://agent", ctx=ctx)
+        assert [entry["uri"] for entry in entries] == [
+            "viking://agent/skills",
+            "viking://agent/tools",
+            "viking://agent/workflows",
+        ]
+        assert await fs.read_file("viking://agent/skills/demo/SKILL.md", ctx=ctx) == "shared skill"
+        await fs.write_file("viking://agent/workflows/daily.md", "updated workflow", ctx=ctx)
+        assert (
+            await fs.read_file("viking://agent/workflows/daily.md", ctx=ctx) == "updated workflow"
         )
 
-
-@pytest.mark.asyncio
-async def test_legacy_session_scope_merges_new_and_unmigrated_sessions(fs, actor_ctx):
-    session_root = "viking://user/support_bot/sessions"
-    entries = await fs.ls(session_root, ctx=actor_ctx)
-
-    assert [entry["uri"] for entry in entries] == [
-        f"{session_root}/duplicate",
-        f"{session_root}/new-session",
-        f"{session_root}/legacy-session",
-        f"{session_root}/nested-session",
-    ]
-
-    assert (
-        await fs.read_file(f"{session_root}/duplicate/messages.jsonl", ctx=actor_ctx)
-        == '{"role":"user","content":"new"}\n'
-    )
-    assert (
-        await fs.read_file(f"{session_root}/legacy-session/messages.jsonl", ctx=actor_ctx)
-        == '{"role":"user","content":"legacy"}\n'
-    )
-    assert (
-        await fs.read_file(f"{session_root}/nested-session/messages.jsonl", ctx=actor_ctx)
-        == '{"role":"user","content":"nested"}\n'
-    )
+    other_account = replace(actor_ctx, user=UserIdentifier("other-acct", "support_bot"))
     with pytest.raises(NotFoundError):
-        await fs.read_file(f"{session_root}/other-owned/messages.jsonl", ctx=actor_ctx)
+        await fs.read_file("viking://agent/skills/demo/SKILL.md", ctx=other_account)
 
 
 @pytest.mark.asyncio
@@ -266,9 +254,13 @@ async def test_actor_peer_view_stat_does_not_count_hidden_peer_roots(actor_ctx):
     vector_store = _CountingVectorStore()
     fs = VikingFS(agfs=_MemoryAGFS(), vector_store=vector_store)
 
-    user_root = await fs.stat("viking://user/support_bot", ctx=actor_ctx)
-    peer_collection = await fs.stat("viking://user/support_bot/peers", ctx=actor_ctx)
-    user_resources = await fs.stat("viking://user/support_bot/resources", ctx=actor_ctx)
+    user_root = await fs.stat("viking://user/support_bot", ctx=actor_ctx, extra_fields=("count",))
+    peer_collection = await fs.stat(
+        "viking://user/support_bot/peers", ctx=actor_ctx, extra_fields=("count",)
+    )
+    user_resources = await fs.stat(
+        "viking://user/support_bot/resources", ctx=actor_ctx, extra_fields=("count",)
+    )
 
     assert "count" not in user_root
     assert "count" not in peer_collection

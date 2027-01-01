@@ -1,0 +1,14 @@
+# Business components
+
+Choose a component below if your app owns the data or actions. Use [FileBrowser](../modules/file-browser) for a connected tree and preview, [Console](../modules/console) for managed chat or commands, or [ScopeCascade](../modules/scope-cascade) for automatic or host-controlled scope selection.
+
+| Task                             | Component                                    | Data and actions                                                                 |
+| -------------------------------- | -------------------------------------------- | -------------------------------------------------------------------------------- |
+| Display a tree                   | [FileTree](./file-tree)                      | Supply rows and handle expansion.                                                |
+| View or edit a file              | [FilePreview](./file-preview)                | Supply content and handle saves.                                                 |
+| Send and display messages        | [VikingBot](./viking-bot)                    | Own messages and requests. The composer can manage drafts.                       |
+| Run custom commands              | [CommandConsole](./command-console)          | Run commands in your application and supply the history.                         |
+| Show connection steps            | [AgentConnect](./agent-connect)              | The component fetches the public catalogue. Supply the endpoint and credentials. |
+| Collapse long paths in narrow UI | [MiddleEllipsisPath](./middle-ellipsis-path) | Supply the full path; segments collapse automatically with a full-path tooltip.  |
+| Show local errors and details    | [ErrorContent](./error-content)              | Supply a title, optional technical details, and retry actions.                   |
+| Choose an icon                   | [Icons](./icons)                             | Choose by name or file type. No stylesheet is required.                          |

@@ -6,10 +6,10 @@ from __future__ import annotations
 from typing import Any
 
 from openviking.metrics.core.base import ReadEnvelope
-from openviking.storage.viking_fs import get_viking_fs
 from openviking_cli.utils import run_async
 
 from .base import DomainStatsMetricDataSource, StateMetricDataSource
+from .vikingdb import VikingDBEventDataSource
 
 
 class ObserverStateDataSource(DomainStatsMetricDataSource):
@@ -50,40 +50,15 @@ class ObserverStateDataSource(DomainStatsMetricDataSource):
                 self.normalize_str("lock"): observer.lock,
                 self.normalize_str("retrieval"): observer.retrieval,
             }
-            try:
-                components[self.normalize_str("vikingdb")] = observer.vikingdb(ctx=None)
-            except Exception:
-                components[self.normalize_str("vikingdb")] = None
+            config = getattr(self._service, "_config", None)
+            if config is None or config.storage.vectordb is not None:
+                try:
+                    components[self.normalize_str("vikingdb")] = observer.vikingdb(ctx=None)
+                except Exception:
+                    components[self.normalize_str("vikingdb")] = None
             return self.as_dict(components)
 
         return self.safe_read(_read, default={})
-
-
-class LockStateDataSource(StateMetricDataSource):
-    """
-    Read lock-manager counters from the pathlock observe snapshot.
-
-    The datasource reads the ``pathlock_observe()`` snapshot to derive active,
-    waiting, and stale lock counts.
-    """
-
-    def read_lock_state(self) -> ReadEnvelope[tuple[int, int, int]]:
-        """
-        Read active, waiting, and stale lock counts from the pathlock observe snapshot.
-
-        Returns:
-            A tuple of ``(active_locks, waiting_locks, stale_locks_removed)``.
-        """
-
-        def _read() -> tuple[int, int, int]:
-            viking_fs = get_viking_fs()
-            snapshot = run_async(viking_fs._async_agfs.pathlock_observe())
-            active = int(snapshot.get("active_locks", 0))
-            waiting = int(snapshot.get("waiting_locks", 0))
-            stale = int(snapshot.get("stale_locks_removed", 0))
-            return active, waiting, stale
-
-        return self.safe_read(_read, default=(0, 0, 0))
 
 
 class VikingDBStateDataSource(StateMetricDataSource):
@@ -122,16 +97,17 @@ class VikingDBStateDataSource(StateMetricDataSource):
         collection = self.normalize_str(
             getattr(vikingdb, "collection_name", "default"), default="default"
         )
-        ok_env = self.safe_read_async(
-            lambda: vikingdb.health_check(),
-            default=False,
-            runner=run_async,
-        )
-        count_env = self.safe_read_async(
-            lambda: vikingdb.count(filter=None, ctx=None),
-            default=0,
-            runner=run_async,
-        )
+        with VikingDBEventDataSource.suppress_operations():
+            ok_env = self.safe_read_async(
+                lambda: vikingdb.health_check(),
+                default=False,
+                runner=run_async,
+            )
+            count_env = self.safe_read_async(
+                lambda: vikingdb.count(filter=None, ctx=None),
+                default=0,
+                runner=run_async,
+            )
         ok = bool(ok_env.value)
         count = self.as_int(count_env.value, default=0)
         envelope_ok = bool(ok_env.ok and count_env.ok)

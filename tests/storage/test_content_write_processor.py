@@ -1,0 +1,184 @@
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+import pytest
+
+from openviking.server.identity import RequestContext, Role
+from openviking.service.filesystem.service import FSService
+from openviking.service.task.store_file import FileTaskWorkStore
+from openviking.service.task.tracker import TaskTracker, set_task_tracker
+from openviking.storage.errors import LockAcquisitionError
+from openviking.storage.queuefs import compile_target_tag_processor as tag_module
+from openviking.storage.queuefs.content_write_msg import ContentWriteMsg
+from openviking.storage.queuefs.content_write_processor import ContentWriteProcessor
+from openviking.storage.queuefs.process_result import ProcessOutcome
+from openviking_cli.exceptions import InvalidArgumentError
+from openviking_cli.session.user_id import UserIdentifier
+from tests.test_task_tracker import _FakeAgfs
+
+
+def _ctx() -> RequestContext:
+    return RequestContext(user=UserIdentifier.the_default_user(), role=Role.USER)
+
+
+@pytest.mark.asyncio
+async def test_content_write_processor_recovers_checkpoint():
+    tracker = TaskTracker(FileTaskWorkStore(_FakeAgfs()))
+    set_task_tracker(tracker)
+    ctx = _ctx()
+    task = await tracker.create(
+        "content_write",
+        account_id=ctx.account_id,
+        user_id=ctx.user.user_id,
+        resource_id="viking://resources/output",
+    )
+    await tracker.start(task.task_id, account_id=ctx.account_id, user_id=ctx.user.user_id)
+    await tracker.register_work(
+        task.task_id,
+        "root-work-1",
+        "ContentWrite",
+        account_id=ctx.account_id,
+        user_id=ctx.user.user_id,
+    )
+    msg = ContentWriteMsg(
+        task_id=task.task_id,
+        _task_work_id="root-work-1",
+        operation="content_write",
+        resource_id="viking://resources/output",
+        result={"overview_status": "queued", "vector_status": "queued"},
+        refresh={"kind": "none"},
+        account_id=ctx.account_id,
+        user_id=ctx.user.user_id,
+        role="user",
+    )
+    processor = ContentWriteProcessor(SimpleNamespace(_async_agfs=SimpleNamespace()))
+    processor._execute_refresh = AsyncMock(
+        return_value=({"overview_status": "skipped", "vector_status": "skipped"}, False)
+    )
+    data = {"data": msg.to_dict()}
+
+    try:
+        await processor._on_dequeue_bound(data)
+        await processor._on_dequeue_bound(data)
+        await tracker.mark_work_done(
+            task.task_id, "root-work-1", account_id=ctx.account_id, user_id=ctx.user.user_id
+        )
+
+        restored = await tracker.get(
+            task.task_id,
+            account_id=ctx.account_id,
+            user_id=ctx.user.user_id,
+        )
+        assert restored is not None
+        assert restored.result is not None
+        assert restored.result["overview_status"] == "skipped"
+        assert restored.result["vector_status"] == "skipped"
+        assert processor._execute_refresh.await_count == 1
+    finally:
+        set_task_tracker(None)
+
+
+@pytest.mark.parametrize("pending", [False, OSError("index offline"), LockAcquisitionError("busy")])
+async def test_compile_tag_retry_preserves_work_and_progress(monkeypatch, pending):
+    """A restarted processor completes the same Work after lag or a transient failure."""
+    fs = SimpleNamespace(finalize_compile_directories=AsyncMock(side_effect=[pending, True]))
+    manager = SimpleNamespace(enqueue=AsyncMock())
+    monkeypatch.setattr(tag_module, "get_queue_manager", lambda: manager)
+    monkeypatch.setattr(tag_module, "sleep", AsyncMock())
+    payload = {
+        "uri": "viking://resources/output",
+        "account_id": "account",
+        "user_id": "user",
+        "task_id": "tag-task",
+        "_task_work_id": "tag-work",
+        "last_index_enqueue": 42,
+    }
+    if isinstance(pending, LockAcquisitionError):
+        payload.update(retry_count=2)
+    result = await tag_module.CompileTargetTagProcessor(fs).on_dequeue(payload)
+    assert result.outcome is ProcessOutcome.REQUEUED
+    retry = manager.enqueue.await_args.args[1]
+    assert retry == {**payload, "retry_count": payload.get("retry_count", 0) + 1}
+    tag_module.sleep.assert_awaited_once_with(10.0 if "retry_count" in payload else 5.0)
+    result = await tag_module.CompileTargetTagProcessor(fs).on_dequeue(retry)
+    assert result.outcome is ProcessOutcome.SUCCESS
+    manager.enqueue.assert_awaited_once()
+
+
+@pytest.mark.parametrize(
+    "error,retry_count,outcome,needle",
+    [
+        (InvalidArgumentError("Directory summary is empty"), 0, ProcessOutcome.FAILED, "empty"),
+        (OSError("store offline"), tag_module.MAX_RETRY_ATTEMPTS - 1, ProcessOutcome.FAILED, "limit"),
+        (LockAcquisitionError("busy"), tag_module.MAX_RETRY_ATTEMPTS + 10, ProcessOutcome.REQUEUED, None),
+    ],
+)
+async def test_compile_tag_failure_policy(monkeypatch, error, retry_count, outcome, needle):
+    """Business errors fail, other transient errors are bounded, locks keep waiting."""
+    fs = SimpleNamespace(finalize_compile_directories=AsyncMock(side_effect=error))
+    manager = SimpleNamespace(enqueue=AsyncMock())
+    monkeypatch.setattr(tag_module, "get_queue_manager", lambda: manager)
+    monkeypatch.setattr(tag_module, "sleep", AsyncMock())
+    payload = {
+        "uri": "viking://resources/output", "account_id": "account", "user_id": "user",
+        "task_id": "tag-task", "_task_work_id": "tag-work", "retry_count": retry_count,
+    }
+    result = await tag_module.CompileTargetTagProcessor(fs).on_dequeue(payload)
+    assert result.outcome is outcome
+    if needle:
+        assert needle in result.error
+        manager.enqueue.assert_not_awaited()
+    else:
+        assert manager.enqueue.await_args.args[1]["retry_count"] == retry_count + 1
+
+
+async def test_finalize_regenerates_empty_abstract():
+    agfs = SimpleNamespace(pathlock_acquire_tree=AsyncMock(return_value={}), pathlock_release=AsyncMock())
+    vfs = SimpleNamespace(
+        stat_raw=AsyncMock(return_value={"isDir": True}), _ensure_access=AsyncMock(),
+        _async_agfs=agfs, _uri_to_path=lambda *a, **k: "/p", write_file=AsyncMock(),
+        read_file=AsyncMock(side_effect=["---\ndirectory: viking://resources/out/\n---\n", FileNotFoundError()]),
+    )
+    svc = SimpleNamespace(
+        _ensure_initialized=lambda: vfs, _reject_storage_internal_target=lambda u: None,
+        _directory_index_records=AsyncMock(side_effect=RuntimeError("stop")),
+    )
+    with pytest.raises(RuntimeError, match="stop"):
+        await FSService.finalize_compile_directories(svc, "viking://resources/out", _ctx(), progress={})
+    assert "compile generated folder" in vfs.write_file.await_args.args[1]
+
+
+async def test_compile_tag_requeues_and_reacquires_stale_lease(monkeypatch):
+    stale = ValueError("invalid lock request: owned lease capability does not match ref 'old'")
+    scope = [{"path": "/local/_system/compile_locks/account/output", "kind": "tree"}]
+    handoff = {"owner_id": "owner", "covered_paths": scope}
+    agfs = AsyncMock()
+    agfs.pathlock_adopt.side_effect = [{"lease_ref": "old"}, stale]
+    agfs.pathlock_to_handoff.side_effect = stale
+    agfs.pathlock_reacquire_batch.return_value = {"lease_ref": "fresh"}
+    vfs = SimpleNamespace(_async_agfs=agfs, stat_raw=AsyncMock(return_value={"isDir": True}))
+    fs = SimpleNamespace(
+        _ensure_initialized=lambda: vfs,
+        _compile_target_lock_scope=lambda uri, ctx: (scope, "owner"),
+        finalize_compile_directories=AsyncMock(side_effect=[False, True]),
+    )
+    manager = SimpleNamespace(enqueue=AsyncMock())
+    monkeypatch.setattr(tag_module, "get_queue_manager", lambda: manager)
+    monkeypatch.setattr(tag_module, "sleep", AsyncMock(side_effect=[None, None]))
+    payload = {
+        "uri": "viking://resources/output",
+        "account_id": "account",
+        "user_id": "user",
+        "task_id": "tag-task",
+        "_task_work_id": "tag-work",
+        "target_lock": handoff,
+    }
+    worker = tag_module.CompileTargetTagProcessor(fs)
+    assert (await worker.on_dequeue(payload)).outcome is ProcessOutcome.REQUEUED
+    agfs.pathlock_to_handoff.assert_awaited_once_with({"lease_ref": "old"})
+    manager.enqueue.assert_awaited_once()
+    retry = manager.enqueue.await_args.args[1]
+    assert retry["target_lock"] == handoff
+    assert (await worker.on_dequeue(retry)).outcome is ProcessOutcome.SUCCESS
+    agfs.pathlock_reacquire_batch.assert_awaited_once_with(scope, "owner", timeout_secs=1.0)
+    agfs.pathlock_release.assert_awaited_once_with({"lease_ref": "fresh"})

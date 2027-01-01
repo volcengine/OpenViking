@@ -1,0 +1,157 @@
+import { Button, Tooltip } from '@arco-design/web-react';
+
+import { createContext, useContext } from 'react';
+import type { RefObject } from 'react';
+import type { SenderInstance } from '@openviking/agentic-ui/sender';
+
+import type {
+  VikingBotReferences,
+  VikingBotReference,
+} from './capabilities.js';
+import type { VikingBotLabels } from './model.js';
+import { BotPopover } from './bot-popover.js';
+import { ReferencePicker } from './reference-picker.js';
+import type { MentionConfig } from './reference-picker.js';
+
+export function selectReference(
+  config: VikingBotReferences,
+  item: VikingBotReference,
+) {
+  if (!config.value.some((entry) => entry.uri === item.uri)) {
+    config.onChange([
+      ...config.value,
+      { uri: item.uri, name: item.name, type: item.type },
+    ]);
+  }
+}
+
+export const ComposerReferenceContext = createContext<{
+  config?: VikingBotReferences;
+  disabled: boolean;
+  labels: VikingBotLabels;
+} | null>(null);
+
+function MentionReferencePicker({
+  editor,
+  query,
+  command,
+}: Parameters<NonNullable<MentionConfig['render']>>[0]) {
+  const context = useContext(ComposerReferenceContext);
+  if (!context?.config || context.disabled) {
+    return null;
+  }
+  return (
+    <ReferencePicker
+      config={context.config}
+      editor={editor}
+      query={query}
+      labels={context.labels}
+      onSelect={(item) =>
+        command({ tagType: 'file', label: item.name, value: item.uri })
+      }
+    />
+  );
+}
+
+export function composerMention(
+  config: VikingBotReferences | undefined,
+  disabled: boolean,
+): MentionConfig {
+  return {
+    option: [],
+    shouldShow: ({ editor }) =>
+      Boolean(config && !disabled && editor.isFocused),
+    onSelect: (item, { editor, range }) => {
+      if (disabled || !config) {
+        return;
+      }
+      const reference = config.rows.find(
+        (row) => row.kind === 'entry' && row.uri === item.value,
+      );
+      if (
+        !reference ||
+        reference.kind !== 'entry' ||
+        reference.disabled ||
+        reference.selectable === false
+      ) {
+        return;
+      }
+      selectReference(config, reference);
+      editor.chain().focus().deleteRange(range).run();
+    },
+    // Ark captures this renderer when the mention opens. The React portal
+    // still receives later reference rows, loading state and labels via context.
+    render: (props) => <MentionReferencePicker {...props} />,
+  };
+}
+
+export function ReferenceButton({
+  config,
+  disabled,
+  labels,
+  senderRef,
+}: {
+  config: VikingBotReferences;
+  disabled?: boolean;
+  labels: Required<VikingBotLabels>;
+  senderRef: RefObject<SenderInstance | null>;
+}) {
+  return (
+    <BotPopover
+      disabled={disabled}
+      label={labels.reference}
+      placement="top"
+      alignment="start"
+      trigger={({ onClick, ...triggerProps }) => {
+        const button = (
+          <Button
+            {...triggerProps}
+            onClick={(event) =>
+              onClick?.(event as unknown as React.MouseEvent<HTMLButtonElement>)
+            }
+            size="mini"
+            type="text"
+            iconOnly
+            className="ov-viking-bot__attach ov-viking-bot__attach--reference"
+            htmlType="button"
+            aria-label={labels.reference}
+            disabled={disabled}
+          >
+            <span className="ov-viking-bot__attach-glyph" aria-hidden="true">
+              @
+            </span>
+          </Button>
+        );
+        return (
+          <Tooltip
+            trigger={['hover', 'focus']}
+            triggerProps={{ mouseEnterDelay: 0 }}
+            disabled={triggerProps['aria-expanded'] === true}
+            content={labels.reference}
+          >
+            {disabled ? (
+              <span className="ov-viking-bot__attach-trigger">{button}</span>
+            ) : (
+              button
+            )}
+          </Tooltip>
+        );
+      }}
+    >
+      {(close) => (
+        <ReferencePicker
+          config={config}
+          labels={labels}
+          onSelect={(item) => {
+            if (disabled) {
+              return;
+            }
+            selectReference(config, item);
+            close();
+            senderRef.current?.getEditor()?.commands.focus();
+          }}
+        />
+      )}
+    </BotPopover>
+  );
+}

@@ -12,7 +12,7 @@
 
 const WIDGET_URL =
   import.meta.env.VITE_VIKINGBOT_WIDGET_URL ||
-  'https://openviking.net/studio/embed-widget/vikingbot-widget.js'
+  'https://studio.openviking.ai/embed-widget/vikingbot-widget.js'
 const WIDGET_SITE = 'vikingbot'
 
 type WidgetLocale = 'en' | 'zh'
@@ -26,6 +26,8 @@ type WidgetMountOptions = {
   layout?: 'push' | 'overlay'
   conversation?: 'thread' | 'channel'
   open?: boolean
+  /** Follows links to other pages of this site without closing the chat. */
+  navigate?: (path: string) => void
 }
 
 type WidgetApi = {
@@ -34,6 +36,7 @@ type WidgetApi = {
   toggle: () => void
   close: () => void
   unmount: () => void
+  setLocale?: (locale: WidgetLocale) => void
 }
 
 declare global {
@@ -45,6 +48,7 @@ declare global {
 let scriptPromise: Promise<void> | null = null
 let mountedLocale: WidgetLocale | null = null
 let started = false
+let navigate: WidgetMountOptions['navigate']
 
 function loadScriptOnce(): Promise<void> {
   if (!scriptPromise) {
@@ -90,7 +94,8 @@ function mount(locale: WidgetLocale) {
     site: WIDGET_SITE,
     locale,
     trigger: 'composer',
-    layout: 'push'
+    layout: 'push',
+    navigate
   })
   mountedLocale = locale
 }
@@ -111,9 +116,10 @@ function whenIdle(run: () => void) {
 }
 
 /** Mounts the widget once per page load. Safe to call on every enhanceApp. */
-export function initVikingBotWidget() {
+export function initVikingBotWidget(go: (path: string) => void) {
   if (started) return
   started = true
+  navigate = go
 
   whenIdle(() => {
     void loadScriptOnce()
@@ -128,17 +134,12 @@ export function initVikingBotWidget() {
   })
 }
 
-/**
- * Switching locale is a client-side route change, so a widget mounted in the
- * other language would keep its old strings for the rest of the session.
- * Remount it — the visitor just asked for a different language, and their
- * conversation is keyed on the browser, not on this mount.
- */
+/** Update a compatible widget in place, leaving older instances intact. */
 export function syncVikingBotLocale() {
   const locale = currentLocale()
   if (!mountedLocale || mountedLocale === locale) return
   const widget = window.VikingBotWidget
   if (!widget) return
-  widget.unmount()
-  mount(locale)
+  widget.setLocale?.(locale)
+  mountedLocale = locale
 }

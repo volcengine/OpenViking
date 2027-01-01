@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
+// SPDX-License-Identifier: Apache-2.0
+
 package openviking
 
 import (
@@ -20,15 +23,30 @@ type Config struct {
 	UploadMode   string
 }
 
+// ClientOptions configures a request-scoped client view.
+type ClientOptions struct {
+	// RequestID is sent as X-Request-ID on every request made through the view.
+	// Empty or whitespace-only values leave the base client's headers unchanged.
+	RequestID string
+	// User overrides X-OpenViking-User on every request made through the view.
+	// Empty or whitespace-only values leave the base client's User unchanged.
+	User string
+	// ActorPeerID overrides X-OpenViking-Actor-Peer on every request made through the view.
+	// Empty or whitespace-only values leave the base client's ActorPeerID unchanged.
+	ActorPeerID string
+}
+
 // AddResourceOptions controls AddResource.
 type AddResourceOptions struct {
-	To                  string
-	Parent              string
-	CreateParent        *bool
-	AddType             string
-	Reason              string
-	Instruction         string
-	Wait                bool
+	ACL          *ACLSpec
+	To           string
+	Parent       string
+	CreateParent *bool
+	AddType      string
+	Reason       string
+	Instruction  string
+	Wait         bool
+	// Deprecated: Timeout is accepted for compatibility and ignored.
 	Timeout             *float64
 	Strict              bool
 	IgnoreDirs          string
@@ -47,7 +65,8 @@ type AddResourceOptions struct {
 
 // AddSkillOptions controls AddSkill.
 type AddSkillOptions struct {
-	Wait      bool
+	Wait bool
+	// Deprecated: Timeout is accepted for compatibility and ignored.
 	Timeout   *float64
 	Telemetry any
 	Extra     map[string]any
@@ -55,6 +74,25 @@ type AddSkillOptions struct {
 	// "viking://agent/skills" (account-shared) or a per-user root. A nil
 	// value omits target_uri and lets the server use its default root.
 	TargetURI any
+}
+
+// CompileInput contains full compilation inputs. Args may contain scheduling
+// controls only when creating a persistent configuration.
+type CompileInput struct {
+	FromURIs    []string       `json:"from,omitempty"`
+	To          string         `json:"to,omitempty"`
+	Skill       string         `json:"skill"`
+	Instruction string         `json:"instruction,omitempty"`
+	Args        map[string]any `json:"args,omitempty"`
+}
+
+// CompileRequest selects one saved configuration or supplies independent full inputs.
+// CompileName and Input are mutually exclusive.
+type CompileRequest struct {
+	CompileName string
+	Input       *CompileInput
+	// Args configures a named run. Full runs use Input.Args.
+	Args map[string]any
 }
 
 // AdminCreateAccountOptions controls AdminCreateAccountWithOptions.
@@ -67,6 +105,27 @@ type AdminCreateAccountOptions struct {
 type AdminRegisterUserOptions struct {
 	UserConfig map[string]any
 	Seed       *string
+}
+
+// AdminListAccountsOptions controls AdminListAccountsWithOptions.
+// Name uses wildcard (* and ?) matching against account IDs. Results are in
+// creation order. Pagination is opt-in: set Limit to page the result; Page is
+// 1-based and only applies when Limit is set.
+type AdminListAccountsOptions struct {
+	Name  string
+	Limit *int
+	Page  *int
+}
+
+// AdminListUsersOptions controls AdminListUsersWithOptions.
+// Name uses wildcard (* and ?) matching against user IDs. Results are in
+// creation order. Pagination is opt-in: set Limit to page the result; Page is
+// 1-based and only applies when Limit is set.
+type AdminListUsersOptions struct {
+	Limit *int
+	Name  string
+	Role  string
+	Page  *int
 }
 
 // AdminRegenerateKeyOptions controls AdminRegenerateKeyWithOptions.
@@ -108,7 +167,8 @@ type GetSkillOptions struct {
 
 // UpdateSkillOptions controls UpdateSkill.
 type UpdateSkillOptions struct {
-	Wait           bool
+	Wait bool
+	// Deprecated: Timeout is accepted for compatibility and ignored.
 	Timeout        *float64
 	SourceMetadata map[string]any
 	Telemetry      any
@@ -121,9 +181,57 @@ type DeleteSkillOptions struct {
 	TargetURI any
 }
 
+// ListMCPMountsOptions filters and paginates mounts. A zero Limit uses the server default.
+type ListMCPMountsOptions struct {
+	TargetURI string
+	Status    string
+	Offset    int
+	Limit     int
+}
+
+// RemoveMCPOptions controls server removal and associated live context cleanup.
+type RemoveMCPOptions struct {
+	TargetURI string
+	Unmount   bool
+}
+
+// MountMCPToolOptions controls a live context mount backed by an MCP tool.
+type MountMCPToolOptions struct {
+	Description    *string
+	TimeoutSeconds int
+	Arguments      map[string]any
+	Tags           []string
+	Wait           bool
+}
+
+// WaitOptions controls whether an asynchronous operation waits for processing.
+type WaitOptions struct {
+	Wait      bool
+	TargetURI string
+}
+
+// MCPToolMount describes one live context mount in a batch request.
+type MCPToolMount struct {
+	ToolURI        string
+	NodeURI        string
+	Title          string
+	Description    *string
+	TimeoutSeconds int
+	Arguments      map[string]any
+	Tags           []string
+}
+
 // WaitProcessedOptions controls WaitProcessed.
+//
+// Deprecated: Waiting-specific timeout options are ignored.
 type WaitProcessedOptions struct {
+	// Deprecated: Timeout is accepted for compatibility and ignored.
 	Timeout *float64 `json:"timeout,omitempty"`
+}
+
+// ObserverStatusOptions controls observer status formatting.
+type ObserverStatusOptions struct {
+	Format string
 }
 
 // ListWatchesOptions controls ListWatches.
@@ -150,56 +258,112 @@ type UpdateWatchOptions struct {
 
 // ListOptions controls List.
 type ListOptions struct {
-	Simple        bool
-	Recursive     bool
-	Output        string
-	AbsLimit      int
-	ShowAllHidden bool
-	NodeLimit     int
-	SortBy        string
-	SortOrder     string
+	Simple          bool
+	Recursive       bool
+	Output          string
+	AbsLimit int
+	// Deprecated: prefer ExtraFields with "abstract".
+	IncludeAbstract *bool
+	// Deprecated: prefer ExtraFields with "overview".
+	IncludeOverview *bool
+	OverviewLimit   int
+	ShowAllHidden   bool
+	NodeLimit       int
+	Offset          int
+	Limit           int
+	SortBy          string
+	SortOrder       string
+	ExtraFields     []string
+	Tags            []string
+	// Deprecated: prefer ExtraFields with "tags".
+	IncludeTags bool
+}
+
+// ListPage contains a page of directory entries and pagination metadata.
+type ListPage struct {
+	Result  []any
+	HasMore bool
 }
 
 // TreeOptions controls Tree.
 type TreeOptions struct {
-	Output        string
-	AbsLimit      int
-	ShowAllHidden bool
-	NodeLimit     int
-	LevelLimit    *int
+	Output   string
+	AbsLimit int
+	// Deprecated: prefer ExtraFields with "abstract".
+	IncludeAbstract *bool
+	// Deprecated: prefer ExtraFields with "overview".
+	IncludeOverview *bool
+	OverviewLimit   int
+	ShowAllHidden   bool
+	DirectoriesOnly bool
+	NodeLimit       int
+	LevelLimit      *int
+	Offset          int
+	Limit           int
+	ExtraFields     []string
+	Tags            []string
+	// Deprecated: prefer ExtraFields with "tags".
+	IncludeTags bool
+}
+
+// TreePage contains a page of tree nodes and pagination metadata.
+type TreePage struct {
+	Result  []map[string]any
+	HasMore bool
 }
 
 // RemoveOptions controls Remove.
 type RemoveOptions struct {
 	Recursive bool
 	Wait      bool
-	Timeout   *float64
+	// Deprecated: Timeout is accepted for compatibility and ignored.
+	Timeout *float64
 }
 
 // WriteOptions controls Write.
 type WriteOptions struct {
-	Mode           string
-	Wait           bool
-	Timeout        *float64
-	Telemetry      any
-	ProcessingMode string
-	Extra          map[string]any
+	ExpectedTimestampVersion *int64
+	ACL                      *ACLSpec
+	Mode                     string
+	Wait                     bool
+	// Deprecated: Timeout is accepted for compatibility and ignored.
+	Timeout          *float64
+	Telemetry        any
+	ProcessingMode   string
+	Tags             []string
+	TagMode          string
+	UseSnapshot      bool
+	ResolveConflicts bool
+	DeferProcessing  bool
+	Extra            map[string]any
 }
 
 // BatchWriteOperation is one file write in a batch.
 type BatchWriteOperation struct {
-	URI           string  `json:"uri"`
-	Content       *string `json:"content,omitempty"`
-	ContentBase64 *string `json:"content_base64,omitempty"`
-	Mode          string  `json:"mode,omitempty"`
+	URI                      string   `json:"uri"`
+	Content                  *string  `json:"content,omitempty"`
+	ContentBase64            *string  `json:"content_base64,omitempty"`
+	Mode                     string   `json:"mode,omitempty"`
+	ExpectedSHA256           *string  `json:"expected_sha256,omitempty"`
+	ExpectedTimestampVersion *int64   `json:"expected_timestamp_version,omitempty"`
+	IfAbsent                 bool     `json:"if_absent,omitempty"`
+	ResolveConflicts         bool     `json:"resolve_conflicts,omitempty"`
+	Tags                     []string `json:"tags,omitempty"`
+	TagMode                  string   `json:"tag_mode,omitempty"`
+	ACL                      *ACLSpec `json:"acl,omitempty"`
 }
 
 // BatchWriteOptions controls BatchWrite.
 type BatchWriteOptions struct {
-	Wait      *bool
-	Timeout   *float64
-	Telemetry any
-	Extra     map[string]any
+	UseSnapshot     bool
+	DeferProcessing bool
+	Wait            *bool
+	// Deprecated: Timeout is accepted for compatibility and ignored.
+	Timeout        *float64
+	Telemetry      any
+	ProcessingMode string
+	SkipConflicts  bool
+	Extra          map[string]any
 }
 
 // SetTagsOptions controls SetTags.
@@ -216,7 +380,7 @@ type SetTagsOptions struct {
 type ReindexOptions struct {
 	Mode      string
 	Wait      bool
-	DryRun    bool
+	Force     bool
 	Recursive *bool
 	Tags      []string
 	TagMode   string
@@ -225,72 +389,79 @@ type ReindexOptions struct {
 
 // FindOptions controls Find.
 type FindOptions struct {
-	TargetURI         any
-	Image             string
-	Limit             int
-	NodeLimit         *int
-	ScoreThreshold    *float64
-	Filter            map[string]any
-	ContextType       any
-	IncludeProvenance *bool
-	ReadContent       *bool
-	Telemetry         any
-	Since             string
-	Until             string
-	TimeField         string
-	Level             []int
-	Tags              []string
-	Extra             map[string]any
+	EventsTimeDecayProtection string
+	TargetURI                 any
+	Image                     string
+	Limit                     int
+	NodeLimit                 *int
+	ScoreThreshold            *float64
+	Filter                    map[string]any
+	ContextType               any
+	IncludeProvenance         *bool
+	ReadContent               *bool
+	Telemetry                 any
+	Since                     string
+	Until                     string
+	TimeField                 string
+	Level                     []int
+	Tags                      []string
+	ExtraFields               []string
+	Extra                     map[string]any
 }
 
 // SearchOptions controls Search.
 type SearchOptions struct {
-	TargetURI         any
-	Image             string
-	SessionID         string
-	Limit             int
-	NodeLimit         *int
-	ScoreThreshold    *float64
-	Filter            map[string]any
-	ContextType       any
-	IncludeProvenance *bool
-	ReadContent       *bool
-	Telemetry         any
-	Since             string
-	Until             string
-	TimeField         string
-	Level             []int
-	Tags              []string
-	Extra             map[string]any
+	EventsTimeDecayProtection string
+	SearchType                string
+	TargetURI                 any
+	Image                     string
+	SessionID                 string
+	Limit                     int
+	NodeLimit                 *int
+	ScoreThreshold            *float64
+	Filter                    map[string]any
+	ContextType               any
+	IncludeProvenance         *bool
+	ReadContent               *bool
+	Telemetry                 any
+	Since                     string
+	Until                     string
+	TimeField                 string
+	Level                     []int
+	Tags                      []string
+	ExtraFields               []string
+	Extra                     map[string]any
 }
 
 // SearchContextOptions controls server-side context assembly.
 type SearchContextOptions struct {
-	Image             string
-	SessionID         string
-	Limit             *int
-	NodeLimit         *int
-	ScoreThreshold    *float64
-	Filter            map[string]any
-	ContextType       any
-	IncludeProvenance *bool
-	Tags              []string
-	Since             string
-	Until             string
-	TimeField         string
-	QueryExpansion    string
-	MaxTokens         *int
-	Quotas            map[string]int
-	Purpose           string
-	Detail            any
-	DedupTurns        *int
-	ExcludeURIs       []string
-	PeerScope         string
-	OtherPeerPenalty  any
-	Rewrite           any
-	RewriteMaxBullets *int
-	Telemetry         any
-	Extra             map[string]any
+	Image                     string
+	SessionID                 string
+	SearchType                string
+	Limit                     *int
+	NodeLimit                 *int
+	ScoreThreshold            *float64
+	Filter                    map[string]any
+	ContextType               any
+	IncludeProvenance         *bool
+	Tags                      []string
+	Since                     string
+	Until                     string
+	TimeField                 string
+	EventsTimeDecayProtection string
+	QueryExpansion            string
+	MaxTokens                 *int
+	Quotas                    map[string]int
+	Purpose                   string
+	Detail                    any
+	DedupTurns                *int
+	ExcludeURIs               []string
+	PeerScope                 string
+	OtherPeerPenalty          any
+	Rewrite                   any
+	RewriteMaxBullets         *int
+	Telemetry                 any
+	Extra                     map[string]any
 }
 
 // GrepOptions controls Grep.
@@ -299,11 +470,19 @@ type GrepOptions struct {
 	NodeLimit       *int
 	LevelLimit      *int
 	ExcludeURI      string
+	Tags            []string
+	ExtraFields     []string
+	// Deprecated: prefer ExtraFields with "tags".
+	IncludeTags bool
 }
 
 // GlobOptions controls Glob.
 type GlobOptions struct {
-	NodeLimit *int
+	NodeLimit   *int
+	ExtraFields []string
+	Tags        []string
+	// Deprecated: prefer ExtraFields with "tags".
+	IncludeTags bool
 }
 
 // CreateSessionOptions controls CreateSession.
@@ -421,17 +600,13 @@ type ListTasksOptions struct {
 // PackOptions controls ovpack export/backup.
 type PackOptions struct {
 	IncludeVectors bool
+	MaxPartSize    int64
 }
 
 // ImportPackOptions controls ovpack import/restore.
 type ImportPackOptions struct {
 	OnConflict string
 	VectorMode string
-}
-
-// AdminMigrateOptions controls AdminMigrate.
-type AdminMigrateOptions struct {
-	Cleanup bool
 }
 
 // FindResult is the structured retrieval response returned by Find and Search.
@@ -473,9 +648,13 @@ type MatchedContext struct {
 	Content     string   `json:"content,omitempty"`
 	Overview    string   `json:"overview,omitempty"`
 	Category    string   `json:"category,omitempty"`
+	OriginScore *float64 `json:"origin_score,omitempty"`
+	TimeScore   *float64 `json:"time_score,omitempty"`
 	Score       float64  `json:"score,omitempty"`
 	MatchReason string   `json:"match_reason,omitempty"`
-	Tags        []string `json:"tags,omitempty"`
+	Tags        []string       `json:"tags,omitempty"`
+	Size        *int64         `json:"size"`
+	Metadata    map[string]any `json:"metadata,omitempty"`
 }
 
 // QueryPlan describes search query expansion details when the server returns them.

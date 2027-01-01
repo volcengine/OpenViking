@@ -1,0 +1,18 @@
+{
+  "what": "sessionStart with source resume reports the resume",
+  "read": {
+    "event": "sessionStart",
+    "payload": {
+      "source": "resume",
+      "initialPrompt": "usetool usedeny please",
+      "sessionId": "22222222-2222-4222-8222-222222222222",
+      "timestamp": 1796271870425,
+      "cwd": "/home/dev/proj"
+    }
+  },
+  "expect": {
+    "prompt": "",
+    "transcript": "22222222-2222-4222-8222-222222222222",
+    "resumed": "resume"
+  }
+}

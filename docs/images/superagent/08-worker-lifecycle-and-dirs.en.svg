@@ -1,0 +1,93 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1480" height="820" viewBox="0 0 1480 820" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', 'Noto Sans CJK SC', sans-serif">
+<rect x="0.75" y="0.75" width="1478.5" height="818.5" rx="18" fill="#FFFFFF" stroke="#E5E6EB" stroke-width="1.5"/>
+<text x="40" y="48" font-size="24" font-weight="700" fill="#1F2329" text-anchor="start">Worker State Machine, Task Rounds &amp; Three-Stage Directory Sweep</text>
+<text x="40" y="74" font-size="14.5" font-weight="400" fill="#646A73" text-anchor="start">Top: 8-state lifecycle and deliverable-based reopening (Round N+1); Bottom: Age/budget directory cleanup with git protection</text>
+<rect x="40" y="102" width="1400" height="392" rx="14" fill="#F5F7FA" stroke="#4E5969" stroke-width="1.5"/>
+<text x="68" y="134" font-size="16.5" font-weight="700" fill="#1F2329" text-anchor="start">1. Worker 8-State Machine &amp; Task Rounds</text>
+<rect x="74" y="214" width="166" height="78" rx="10" fill="#FFF8EB" stroke="#D97706" stroke-width="1.8"/>
+<text x="157.0" y="246.0" font-size="15" font-weight="700" fill="#1F2329" text-anchor="middle">queued</text>
+<text x="157.0" y="267.0" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">Waiting for slot</text>
+<rect x="316" y="214" width="186" height="78" rx="10" fill="#EAF8F0" stroke="#1D9358" stroke-width="1.8"/>
+<text x="409.0" y="246.0" font-size="15" font-weight="700" fill="#1F2329" text-anchor="middle">running</text>
+<text x="409.0" y="267.0" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">CLI turn executing</text>
+<rect x="586" y="152" width="224" height="92" rx="10" fill="#F2F7FF" stroke="#3370FF" stroke-width="1.8"/>
+<text x="698.0" y="181.9" font-size="14" font-weight="700" fill="#1F2329" text-anchor="middle">waiting (Only Live Wait)</text>
+<text x="698.0" y="202.9" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">Asked 1 concrete question</text>
+<text x="698.0" y="220.9" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">5d idle → dormant</text>
+<rect x="890" y="146" width="514" height="232" rx="12" fill="#FFFFFF" stroke="#7F3BF5" stroke-width="1.6"/>
+<text x="1147" y="174" font-size="14.5" font-weight="700" fill="#7F3BF5" text-anchor="middle">Ended Statuses (Release Slot &amp; Working Set)</text>
+<rect x="914" y="192" width="220" height="74" rx="10" fill="#EAF8F0" stroke="#1D9358" stroke-width="1.8"/>
+<text x="1024.0" y="222.325" font-size="14.5" font-weight="700" fill="#1F2329" text-anchor="middle">done</text>
+<text x="1024.0" y="243.325" font-size="11.5" font-weight="400" fill="#646A73" text-anchor="middle">Delivered; reopenable</text>
+<rect x="1162" y="192" width="220" height="74" rx="10" fill="#FFF8EB" stroke="#D97706" stroke-width="1.8"/>
+<text x="1272.0" y="222.325" font-size="14.5" font-weight="700" fill="#1F2329" text-anchor="middle">blocked</text>
+<text x="1272.0" y="243.325" font-size="11.5" font-weight="400" fill="#646A73" text-anchor="middle">Missing prereq; reopenable</text>
+<rect x="914" y="286" width="220" height="74" rx="10" fill="#F5F7FA" stroke="#4E5969" stroke-width="1.8"/>
+<text x="1024.0" y="316.325" font-size="14.5" font-weight="700" fill="#1F2329" text-anchor="middle">dropped</text>
+<text x="1024.0" y="337.325" font-size="11.5" font-weight="400" fill="#646A73" text-anchor="middle">No-op / full handback</text>
+<rect x="1162" y="286" width="220" height="74" rx="10" fill="#FEF2F2" stroke="#E53935" stroke-width="1.8"/>
+<text x="1272.0" y="316.325" font-size="14.5" font-weight="700" fill="#1F2329" text-anchor="middle">failed</text>
+<text x="1272.0" y="337.325" font-size="11.5" font-weight="400" fill="#646A73" text-anchor="middle">Failed; checks state on retry</text>
+<rect x="586" y="286" width="224" height="86" rx="10" fill="#FEF2F2" stroke="#E53935" stroke-width="1.8"/>
+<text x="698.0" y="313.4" font-size="14" font-weight="700" fill="#1F2329" text-anchor="middle">stopped (Permanent)</text>
+<text x="698.0" y="334.4" font-size="11.5" font-weight="400" fill="#646A73" text-anchor="middle">Explicitly stopped</text>
+<text x="698.0" y="351.9" font-size="11.5" font-weight="400" fill="#646A73" text-anchor="middle">No route; new work follows</text>
+<polyline points="240,253 314,253" fill="none" stroke="#1D9358" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="314.0,253.0 305.0,257.7 305.0,248.3" fill="#1D9358"/>
+<text x="277" y="242" font-size="12" font-weight="400" fill="#1D9358" text-anchor="middle">slot</text>
+<polyline points="502,236 584,200" fill="none" stroke="#3370FF" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="584.0,200.0 577.6,207.9 573.9,199.3" fill="#3370FF"/>
+<text x="544" y="198" font-size="11.5" font-weight="400" fill="#3370FF" text-anchor="middle" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">needs_user</text>
+<polyline points="586,174 157,174 157,212" fill="none" stroke="#3370FF" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="5 3"/>
+<polygon points="157.0,212.0 152.3,203.0 161.7,203.0" fill="#3370FF"/>
+<text x="370" y="165" font-size="12" font-weight="400" fill="#3370FF" text-anchor="middle">User answers → resume same round (reserved slot)</text>
+<polyline points="502,258 888,258" fill="none" stroke="#7F3BF5" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="888.0,258.0 879.0,262.7 879.0,253.3" fill="#7F3BF5"/>
+<text x="720" y="274" font-size="11.5" font-weight="400" fill="#7F3BF5" text-anchor="middle" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">task_report(done/blocked/dropped/failed)</text>
+<polyline points="502,276 584,326" fill="none" stroke="#E53935" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="584.0,326.0 573.9,325.3 578.8,317.3" fill="#E53935"/>
+<text x="534" y="322" font-size="11.5" font-weight="400" fill="#E53935" text-anchor="middle" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">task_stop</text>
+<polyline points="1147,378 1147,434 157,434 157,294" fill="none" stroke="#7F3BF5" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="157.0,294.0 161.7,303.0 152.3,303.0" fill="#7F3BF5"/>
+<rect x="280" y="412" width="780" height="42" rx="8" fill="#F7F3FF" stroke="#7F3BF5" stroke-width="1.5"/>
+<text x="670" y="438" font-size="12.5" font-weight="700" fill="#7F3BF5" text-anchor="middle">More work on same deliverable (fix PR/CI) → task_route(owner) reopens Round N+1 (reuses session &amp; dir)</text>
+<text x="68" y="476" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="start">Note: On restart, running tasks return to queued (recovering=1). A separate deliverable starts a new task with follows=tN.</text>
+<rect x="40" y="520" width="1400" height="268" rx="14" fill="#EDF8FA" stroke="#0A7C93" stroke-width="1.6"/>
+<text x="68" y="552" font-size="16.5" font-weight="700" fill="#0A7C93" text-anchor="start">2. Preventing Disk Bloat: Three-Stage Age &amp; Budget Sweep (1 min after boot, then hourly)</text>
+<rect x="68" y="576" width="320" height="184" rx="12" fill="#FFFFFF" stroke="#1D9358" stroke-width="1.7"/>
+<rect x="68" y="576" width="320" height="42" rx="12" fill="#EAF8F0"/>
+<rect x="68" y="606" width="320" height="12" rx="0" fill="#EAF8F0"/>
+<text x="228" y="603" font-size="14" font-weight="700" fill="#1D9358" text-anchor="middle">Stage 1 · After 3 Days</text>
+<text x="228" y="642" font-size="14" font-weight="700" fill="#1F2329" text-anchor="middle">Prune Rebuilt Deps</text>
+<text x="228" y="668" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">Delete node_modules / venv /</text>
+<text x="228" y="691" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">__pycache__ / .next / target</text>
+<text x="228" y="714" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">Keeps source, .git &amp; artifacts</text>
+<polyline points="388,668 408,668" fill="none" stroke="#0A7C93" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="408.0,668.0 399.0,672.7 399.0,663.3" fill="#0A7C93"/>
+<rect x="410" y="576" width="320" height="184" rx="12" fill="#FFFFFF" stroke="#D97706" stroke-width="1.7"/>
+<rect x="410" y="576" width="320" height="42" rx="12" fill="#FFF8EB"/>
+<rect x="410" y="606" width="320" height="12" rx="0" fill="#FFF8EB"/>
+<text x="570" y="603" font-size="14" font-weight="700" fill="#D97706" text-anchor="middle">Stage 2 · After 14 Days</text>
+<text x="570" y="642" font-size="14" font-weight="700" fill="#1F2329" text-anchor="middle">Remove Dir &amp; Sessions</text>
+<text x="570" y="668" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">Removes clean dir &amp; sessions</text>
+<text x="570" y="691" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">Protects uncommitted/unpushed git</text>
+<text x="570" y="714" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">(read-only git check, no locks)</text>
+<polyline points="730,668 750,668" fill="none" stroke="#0A7C93" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="750.0,668.0 741.0,672.7 741.0,663.3" fill="#0A7C93"/>
+<rect x="752" y="576" width="320" height="184" rx="12" fill="#FFFFFF" stroke="#E53935" stroke-width="1.7"/>
+<rect x="752" y="576" width="320" height="42" rx="12" fill="#FEF2F2"/>
+<rect x="752" y="606" width="320" height="12" rx="0" fill="#FEF2F2"/>
+<text x="912" y="603" font-size="14" font-weight="700" fill="#E53935" text-anchor="middle">Stage 3 · Over 20 GB Budget</text>
+<text x="912" y="642" font-size="14" font-weight="700" fill="#1F2329" text-anchor="middle">Oldest-First Eviction</text>
+<text x="912" y="668" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">1. Prune all idle deps first</text>
+<text x="912" y="691" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">2. Remove oldest clean dirs</text>
+<text x="912" y="714" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">3. Unsaved dirs last + warn</text>
+<rect x="1094" y="576" width="320" height="184" rx="12" fill="#FFFFFF" stroke="#7F3BF5" stroke-width="1.7"/>
+<rect x="1094" y="576" width="320" height="42" rx="12" fill="#F7F3FF"/>
+<rect x="1094" y="606" width="320" height="12" rx="0" fill="#F7F3FF"/>
+<text x="1254" y="603" font-size="14" font-weight="700" fill="#7F3BF5" text-anchor="middle">Atomic Safety Guards</text>
+<text x="1254" y="642" font-size="14" font-weight="700" fill="#1F2329" text-anchor="middle">Never Half-Deleted</text>
+<text x="1254" y="668" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">Sync renameSync into .trash</text>
+<text x="1254" y="691" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">Async rm after; never follow links</text>
+<text x="1254" y="714" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">Live &amp; parent dirs untouched</text>
+</svg>

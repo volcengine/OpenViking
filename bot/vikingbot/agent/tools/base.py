@@ -7,6 +7,20 @@ from typing import Any
 from vikingbot.config.schema import SessionKey
 from vikingbot.sandbox.manager import SandboxManager
 
+# Task-relative storage for complete tool results; these files are not deliverables.
+TOOL_RESULT_DIRECTORY = ".tool-results"
+
+
+@dataclass(frozen=True)
+class MultimodalToolResult:
+    """A tool result with model-facing content and a text-only representation."""
+
+    text: str
+    content: list[dict[str, Any]]
+
+    def __str__(self) -> str:
+        return self.text
+
 
 @dataclass
 class ToolContext:
@@ -151,8 +165,13 @@ class Tool(ABC):
         """
         return {}
 
+    @property
+    def preserve_complete_result(self) -> bool:
+        """Whether the Rule delivery budget applies to this tool's result."""
+        return False
+
     @abstractmethod
-    async def execute(self, tool_context: ToolContext, **kwargs: Any) -> str:
+    async def execute(self, tool_context: ToolContext, **kwargs: Any) -> str | MultimodalToolResult:
         """
         Execute the tool with given parameters.
 
@@ -161,7 +180,7 @@ class Tool(ABC):
             **kwargs: Tool-specific parameters.
 
         Returns:
-            String result of the tool execution.
+            Text result, optionally with model-facing multimodal content.
         """
         pass
 

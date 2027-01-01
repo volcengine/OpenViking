@@ -1,0 +1,44 @@
+/*!
+ * Copyright (c) 2026 Bytedance, Inc. and its affiliates.
+ * SPDX-License-Identifier: MIT
+ */
+@import (reference) '../../token.less';
+
+.@{agentic-prefix}-sender-params-config-slider-config--slider-config {
+  display: flex;
+  align-items: center;
+  gap: @agentic-sender-params-config-slider-config--slider-config-gap;
+  width: 100%;
+}
+.@{agentic-prefix}-sender-params-config-slider-config--slider {
+  flex: 1 1 auto;
+}
+.@{agentic-prefix}-sender-params-config-slider-config--slider
+  .@{arco-prefix}-slider-bar {
+  background-color: var(--color-text-1);
+}
+.@{agentic-prefix}-sender-params-config-slider-config--slider
+  .@{arco-prefix}-slider-button {
+  top: calc(50% - 2px) !important;
+  width: 14px !important;
+  height: 14px !important;
+  border-radius: @agentic-sender-params-config-slider-config--slider-border-radius !important;
+  border: @agentic-border-width solid var(--color-text-4) !important;
+  background: var(--color-bg-1) !important;
+  box-shadow:
+    @agentic-sender-shadow-geometry-3
+      color-mix(in srgb, var(--color-black) 15%, transparent),
+    @agentic-sender-shadow-geometry-4
+      color-mix(in srgb, var(--color-black) 10%, transparent) !important;
+}
+.@{agentic-prefix}-sender-params-config-slider-config--slider
+  .@{arco-prefix}-slider-button::after {
+  display: none;
+}
+.@{agentic-prefix}-sender-params-config-slider-config--input-number {
+  flex: none;
+  max-width: 60px;
+}
+.lang__en .@{agentic-prefix}-sender-params-config-slider-config--input-number {
+  max-width: 100px;
+}

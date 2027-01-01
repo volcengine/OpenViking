@@ -211,6 +211,10 @@ class MemoryIsolationHandler:
         ]
         return list(dict.fromkeys(targets))
 
+    def has_writable_message_target(self) -> bool:
+        """Whether any message in the current window resolves to a writable owner."""
+        return bool(self._target_ids_in_messages())
+
     def _range_is_fully_in_bounds(self, ranges: Any) -> bool:
         parts = str(ranges).split(",")
         if not parts or any(not part.strip() for part in parts):
@@ -271,7 +275,7 @@ class MemoryIsolationHandler:
         try:
             msg_range = self._extract_context.read_message_ranges(str(ranges))
         except Exception:
-            logger.warning("Failed to parse memory ranges for peer memory: %s", ranges)
+            logger.info("memory ranges invalid; skipping range_type=%s", type(ranges).__name__)
             return _TargetResolution(skip_code=MemoryOperationSkipCode.INVALID_RANGES)
 
         target_ids = []
@@ -369,7 +373,17 @@ class MemoryIsolationHandler:
         target_ids: List[str] = []
         skip_code: Optional[MemoryOperationSkipCode] = None
         has_ranges = operation.memory_fields.get("ranges") is not None
-        if not getattr(memory_type_schema, "peer_enabled", True):
+        if (
+            memory_type_schema.memory_type == "events"
+            and operation.memory_fields.get("no_conversation_source") is True
+        ):
+            # Historical self-profile facts must not inherit a date or peer from this window.
+            operation.memory_fields["ranges"] = ""
+            operation.memory_fields.pop("peer_id", None)
+            resolution = self._resolve_operation_target(_SELF_PEER_ID)
+            target_ids = resolution.target_ids
+            skip_code = resolution.skip_code
+        elif not getattr(memory_type_schema, "peer_enabled", True):
             operation.memory_fields.pop("peer_id", None)
             if self.allow_self:
                 target_ids = [_SELF_PEER_ID]

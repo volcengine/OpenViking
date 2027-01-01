@@ -4,6 +4,8 @@
 
 from pydantic import BaseModel, Field
 
+DEFAULT_QUEUE_IDLE_POLL_INTERVAL_SECONDS = 0.2
+
 
 class QueueWorkerConfig(BaseModel):
     """Runtime limits for one queue worker."""
@@ -14,28 +16,22 @@ class QueueWorkerConfig(BaseModel):
         description="Maximum number of jobs processed concurrently",
     )
 
-    model_config = {"extra": "forbid"}
-
-
-class AddResourceQueueWorkerConfig(QueueWorkerConfig):
-    """Runtime limits for add-resource queue workers."""
-
-    file_vectorization_concurrency: int = Field(
-        default=8,
-        gt=0,
-        description="Maximum number of files read, prepared, and enqueued concurrently within one vectors-only job",
-    )
-
 
 class QueueWorkersConfig(BaseModel):
     """Runtime limits for QueueFS consumers."""
 
-    external_parse: QueueWorkerConfig = Field(default_factory=QueueWorkerConfig)
-    add_resource: AddResourceQueueWorkerConfig = Field(
-        default_factory=AddResourceQueueWorkerConfig
+    idle_poll_interval_seconds: float = Field(
+        default=DEFAULT_QUEUE_IDLE_POLL_INTERVAL_SECONDS,
+        gt=0,
+        allow_inf_nan=False,
+        description="Seconds to wait after finding no claimable QueueFS message, before jitter",
     )
+    external_parse: QueueWorkerConfig = Field(default_factory=QueueWorkerConfig)
+    add_resource: QueueWorkerConfig = Field(default_factory=QueueWorkerConfig)
+    reindex: QueueWorkerConfig = Field(default_factory=QueueWorkerConfig)
     session_commit: QueueWorkerConfig = Field(
         default_factory=lambda: QueueWorkerConfig(max_concurrent=8)
     )
-
-    model_config = {"extra": "forbid"}
+    external_task: QueueWorkerConfig = Field(
+        default_factory=lambda: QueueWorkerConfig(max_concurrent=10)
+    )

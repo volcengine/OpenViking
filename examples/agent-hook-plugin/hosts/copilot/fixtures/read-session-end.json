@@ -1,0 +1,17 @@
+{
+  "what": "sessionEnd has no transcriptPath, so the session id is the reference locate resolves",
+  "read": {
+    "event": "sessionEnd",
+    "payload": {
+      "sessionId": "c285a019-a144-4f74-8b8f-fb04514beea2",
+      "timestamp": 1796272266517,
+      "cwd": "/home/dev/proj",
+      "reason": "complete"
+    }
+  },
+  "expect": {
+    "prompt": "",
+    "transcript": "c285a019-a144-4f74-8b8f-fb04514beea2",
+    "resumed": ""
+  }
+}

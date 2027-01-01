@@ -58,6 +58,13 @@ def _maybe_offer_init() -> None:
 
 def main():
     """Bootstrap the server while binding a stable execution-level log trace ID."""
+    # Force UTF-8 stdio on Windows so redirected output (e.g. setup wizard "✓")
+    # does not crash with UnicodeEncodeError under GBK/CP936 locales.
+    if sys.platform == "win32":
+        for _stream in (sys.stdout, sys.stderr):
+            if hasattr(_stream, "reconfigure"):
+                _stream.reconfigure(encoding="utf-8")
+
     # Pre-parse --config from sys.argv before any openviking imports,
     # so the env var is visible when the config singleton first initialises.
     # This is done for all subcommands (init, doctor, server) to ensure
@@ -98,10 +105,21 @@ def main():
     if not any(arg in ("-h", "--help", "--version") for arg in sys.argv[1:]):
         _maybe_offer_init()
 
-    from openviking.server.bootstrap import main as _real_main
+    from openviking_cli.utils.logger import configure_server_logging
 
-    with bind_log_execution_trace():
-        _real_main()
+    configure_server_logging(bootstrap=True)
+    try:
+        from openviking.server.bootstrap import main as _real_main
+
+        with bind_log_execution_trace():
+            _real_main()
+    except Exception as exc:
+        print(
+            f"OpenViking server startup failed ({type(exc).__name__}).",
+            file=sys.stderr,
+            flush=True,
+        )
+        raise SystemExit(1) from None
 
 
 if __name__ == "__main__":

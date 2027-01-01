@@ -1,0 +1,74 @@
+.ov-file-preview__image-dialog-close {
+  position: fixed;
+  top: 20px;
+  right: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--ov-ui-lightbox-control-background-default);
+  color: var(--ov-ui-lightbox-control-text-default);
+  backdrop-filter: blur(8px);
+  cursor: pointer;
+}
+
+.ov-file-preview__image-dialog-close:hover {
+  background: var(--ov-ui-lightbox-control-hover-default);
+}
+
+.ov-file-preview__image-dialog-close:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
+.ov-file-preview__image-dialog-arrow {
+  position: fixed;
+  top: 50%;
+  translate: 0 -50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--ov-ui-lightbox-control-background-default);
+  color: var(--ov-ui-lightbox-control-text-default);
+  backdrop-filter: blur(8px);
+  cursor: pointer;
+}
+
+.ov-file-preview__image-dialog-arrow svg path {
+  stroke-width: 1.2;
+}
+
+.ov-file-preview__image-dialog-arrow--previous {
+  left: 20px;
+}
+
+.ov-file-preview__image-dialog-arrow--previous svg {
+  rotate: 180deg;
+}
+
+.ov-file-preview__image-dialog-arrow--next {
+  right: 20px;
+}
+
+.ov-file-preview__image-dialog-arrow[aria-disabled='true'] {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.ov-file-preview__image-dialog-arrow:not([aria-disabled='true']):hover {
+  background: var(--ov-ui-lightbox-control-hover-default);
+}
+
+.ov-file-preview__image-dialog-arrow:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}

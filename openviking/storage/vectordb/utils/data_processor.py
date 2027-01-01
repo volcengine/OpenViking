@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from datetime import datetime, timezone
 from typing import Annotated, Any, Dict, List, Optional, Tuple, Type
 
@@ -21,6 +22,8 @@ from openviking.storage.vectordb.utils.json_safety import (
     safe_json_dumps,
     sanitize_unicode_for_json,
 )
+
+logger = logging.getLogger(__name__)
 
 
 def get_pydantic_type(field_type: str) -> Type:
@@ -40,6 +43,7 @@ def get_pydantic_type(field_type: str) -> Type:
         "video": Dict[str, Any],
         "date_time": str,  # Input is string, parsed later
         "geo_point": str,  # Input is string "lon,lat"
+        "json": Dict[str, Any],
     }
     return mapping.get(field_type, Any)
 
@@ -67,6 +71,7 @@ class DataProcessor:
         "video": None,
         "date_time": "int64",
         "geo_point": "geo_point",
+        "json": None,
     }
 
     GEO_POINT_LON_SUFFIX = "_lon"
@@ -101,6 +106,7 @@ class DataProcessor:
             "date_time": "",
             "geo_point": "",
             "sparse_vector": {},
+            "json": {},
         }
 
         # Define validators capturing self for configuration
@@ -116,6 +122,15 @@ class DataProcessor:
             self.parse_geo_point(v)
             return v
 
+        def validate_json(v: Any) -> Any:
+            if not isinstance(v, dict):
+                raise ValueError(f"json field must be a dict, got {type(v).__name__}")
+            try:
+                json.dumps(v, allow_nan=False)
+            except TypeError as exc:
+                raise ValueError(str(exc)) from exc
+            return v
+
         for name, meta in self.fields_dict.items():
             field_type_str = self.normalize_field_type(meta.get("FieldType"))
             py_type = get_pydantic_type(field_type_str)
@@ -128,6 +143,8 @@ class DataProcessor:
                 py_type = Annotated[py_type, AfterValidator(validate_gp)]
             elif field_type_str in ("list<string>", "list<int64>"):
                 py_type = Annotated[py_type, BeforeValidator(_split_str_list)]
+            elif field_type_str == "json":
+                py_type = Annotated[py_type, BeforeValidator(validate_json)]
 
             field_args = {}
             if default_val is not None:
@@ -333,12 +350,23 @@ class DataProcessor:
                     converted[field_name] = value
                 else:
                     raise ValueError("list<int64> must be list or ';' joined string")
+            elif field_type == "json":
+                converted.pop(field_name, None)
         return converted
 
     def convert_fields_for_index(self, fields_json: str) -> str:
         if not fields_json:
             return fields_json
-        data = sanitize_unicode_for_json(json.loads(fields_json))
+        try:
+            parsed = json.loads(fields_json)
+        except json.JSONDecodeError as _log_error:
+            logger.info(
+                "convert_fields_for_index: skipping corrupted JSON payload (%d chars) and returning raw value error_type=%s",
+                len(fields_json),
+                type(_log_error).__name__,
+            )
+            return fields_json
+        data = sanitize_unicode_for_json(parsed)
         converted = self.convert_fields_dict_for_index(data)
         return safe_json_dumps(converted, ensure_ascii=False)
 

@@ -5,18 +5,43 @@ on:
     branches: [ main ]
     paths:
       - 'docs/**'
+      - 'frontend/**'
+      - '.github/actions/build-ui/**'
       - '.github/workflows/docs-tos.yml'
+      # The deploy also publishes the plugin downloads under /dl.
+      - 'examples/.claude-plugin/**'
+      - 'examples/.agents/**'
+      - 'examples/agent-hook-plugin/**'
+      - 'examples/opencode-plugin/**'
+      - 'examples/pi-coding-agent-extension/**'
+      - 'examples/memory-plugin-shared/**'
+      - '.github/scripts/**'
   workflow_dispatch:
+    inputs:
+      full:
+        description: 'Upload every file, also those already published unchanged (needed after changing response headers)'
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
+# A newer push to main cancels the deploy still running for an older one.
+# A manual run only queues behind a running deploy; it never cancels one.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
+
 env:
   DOCS_BASE: /
+  # Parallel uploads to TOS: the docs upload script and the AWS CLI transfer pool.
+  TOS_UPLOAD_CONCURRENCY: 32
 
 jobs:
   deploy:
     name: Build and Upload Docs to TOS
+    if: github.repository == 'volcengine/OpenViking'
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout repository
@@ -38,6 +63,20 @@ jobs:
         working-directory: docs
         env:
           VITE_COUNTER_URL: ${{ vars.VITE_COUNTER_URL }}
+          VITE_DOCS_SEARCH_URL: ${{ vars.VITE_DOCS_SEARCH_URL }}
+
+      - name: Build UI
+        uses: ./.github/actions/build-ui
+        with:
+          checks: 'false'
+
+      - name: Include UI docs in site
+        run: |
+          mkdir -p docs/.vitepress/dist/ui
+          cp -a frontend/docs/doc_build/. docs/.vitepress/dist/ui/
+
+      - name: Build plugin downloads
+        run: bash .github/scripts/build-plugin-downloads.sh docs/.vitepress/dist/dl https://docs.openviking.net/dl
 
       - name: Check TOS configuration
         id: tos_config
@@ -67,19 +106,23 @@ jobs:
         id: install_aws_cli
         continue-on-error: true
         run: |
-          python -m pip install --upgrade awscli
+          python -m pip install --upgrade awscli boto3
           aws configure set default.s3.addressing_style virtual
+          aws configure set default.s3.max_concurrent_requests "${TOS_UPLOAD_CONCURRENCY}"
 
       - name: Upload docs dist to TOS
         id: upload_tos
         if: steps.tos_config.outputs.configured == 'true'
         continue-on-error: true
+        # A full upload takes about 25 minutes, a normal one a few.
+        timeout-minutes: ${{ inputs.full && 45 || 20 }}
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.TOS_ACCESS_KEY }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.TOS_SECRET_KEY }}
           AWS_DEFAULT_REGION: ${{ secrets.TOS_REGION }}
           TOS_BUCKET: ${{ secrets.TOS_BUCKET }}
           TOS_ENDPOINT: ${{ secrets.TOS_ENDPOINT }}
+          FULL_UPLOAD: ${{ inputs.full }}
         run: |
           set -euo pipefail
           : "${AWS_ACCESS_KEY_ID:?Missing TOS_ACCESS_KEY secret}"
@@ -96,69 +139,68 @@ jobs:
             *) TOS_S3_ENDPOINT="${TOS_ENDPOINT}" ;;
           esac
 
-          DIST_DIR="docs/.vitepress/dist"
-          HTML_CACHE_CONTROL="public, max-age=0, must-revalidate"
-          STATIC_CACHE_CONTROL="public, max-age=31536000, immutable"
+          args=()
+          if [ "${FULL_UPLOAD}" = "true" ]; then
+            args+=(--full)
+          fi
+          python .github/scripts/upload-docs-to-tos.py docs/.vitepress/dist \
+            --bucket "${TOS_BUCKET}" \
+            --endpoint-url "https://${TOS_S3_ENDPOINT}" \
+            --concurrency "${TOS_UPLOAD_CONCURRENCY}" \
+            ${args[@]+"${args[@]}"}
+
+      - name: Upload plugin downloads to TOS
+        id: upload_downloads
+        if: steps.tos_config.outputs.configured == 'true'
+        continue-on-error: true
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.TOS_ACCESS_KEY }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.TOS_SECRET_KEY }}
+          AWS_DEFAULT_REGION: ${{ secrets.TOS_REGION }}
+          TOS_BUCKET: ${{ secrets.TOS_BUCKET }}
+          TOS_ENDPOINT: ${{ secrets.TOS_ENDPOINT }}
+        run: |
+          set -euo pipefail
+
+          TOS_ENDPOINT="${TOS_ENDPOINT#https://}"
+          TOS_ENDPOINT="${TOS_ENDPOINT#http://}"
+          case "${TOS_ENDPOINT}" in
+            tos-s3-*) TOS_S3_ENDPOINT="${TOS_ENDPOINT}" ;;
+            tos-*) TOS_S3_ENDPOINT="tos-s3-${TOS_ENDPOINT#tos-}" ;;
+            *) TOS_S3_ENDPOINT="${TOS_ENDPOINT}" ;;
+          esac
+
+          DL_DIR="docs/.vitepress/dist/dl"
           NO_CACHE_CONTROL="no-store, no-cache, must-revalidate, max-age=0"
 
-          aws s3 cp "${DIST_DIR}" "s3://${TOS_BUCKET}/" \
-            --endpoint-url "https://${TOS_S3_ENDPOINT}" \
-            --recursive \
-            --exclude ".git/*" \
-            --exclude "assets/*" \
-            --cache-control "${HTML_CACHE_CONTROL}" \
-            --only-show-errors
-
-          while IFS= read -r -d '' html_file; do
-            rel_path="${html_file#${DIST_DIR}/}"
-            case "${rel_path}" in
-              index.html|404.html) continue ;;
-            esac
-
-            clean_path="${rel_path%.html}"
-            aws s3 cp "${html_file}" "s3://${TOS_BUCKET}/${clean_path}" \
+          upload() {
+            aws s3 cp "${DL_DIR}/$1" "s3://${TOS_BUCKET}/dl/$1" \
               --endpoint-url "https://${TOS_S3_ENDPOINT}" \
-              --content-type "text/html; charset=utf-8" \
-              --cache-control "${HTML_CACHE_CONTROL}" \
-              --only-show-errors
-          done < <(find "${DIST_DIR}" -type f -name "*.html" -print0)
-
-          aws s3 cp "${DIST_DIR}/assets" "s3://${TOS_BUCKET}/assets/" \
-            --endpoint-url "https://${TOS_S3_ENDPOINT}" \
-            --recursive \
-            --cache-control "${STATIC_CACHE_CONTROL}" \
-            --only-show-errors
-
-          if [ -d "${DIST_DIR}/agents" ]; then
-            aws s3 cp "${DIST_DIR}/agents" "s3://${TOS_BUCKET}/agents/" \
-              --endpoint-url "https://${TOS_S3_ENDPOINT}" \
-              --recursive \
+              --content-type "$2" \
               --cache-control "${NO_CACHE_CONTROL}" \
               --only-show-errors
+          }
 
-            while IFS= read -r -d '' json_file; do
-              rel_path="${json_file#${DIST_DIR}/agents/}"
-              aws s3 cp "${json_file}" "s3://${TOS_BUCKET}/agents/${rel_path}" \
-                --endpoint-url "https://${TOS_S3_ENDPOINT}" \
-                --content-type "application/json; charset=utf-8" \
-                --content-disposition "inline" \
-                --cache-control "${NO_CACHE_CONTROL}" \
-                --only-show-errors
-            done < <(find "${DIST_DIR}/agents" -type f -name "*.json" -print0)
-
-            while IFS= read -r -d '' markdown_file; do
-              rel_path="${markdown_file#${DIST_DIR}/agents/}"
-              aws s3 cp "${markdown_file}" "s3://${TOS_BUCKET}/agents/${rel_path}" \
-                --endpoint-url "https://${TOS_S3_ENDPOINT}" \
-                --content-type "text/markdown; charset=utf-8" \
-                --content-disposition "inline" \
-                --cache-control "${NO_CACHE_CONTROL}" \
-                --only-show-errors
-            done < <(find "${DIST_DIR}/agents" -type f -name "*.md" -print0)
-          fi
+          upload memory-plugin-shared/import-history.mjs "text/javascript; charset=utf-8"
+          upload releases/latest/memory-plugin-marketplace.zip application/zip
+          # Each goes up after what it fetches: installer.zip installs the bundle,
+          # both launchers fetch installer.zip and each bootstrap fetches its launcher.
+          upload memory-plugin-shared/installer.zip application/zip
+          upload memory-plugin-shared/install.sh "text/plain; charset=utf-8"
+          upload memory-plugin-shared/install.ps1 "text/plain; charset=utf-8"
+          upload memory-plugin-shared/bootstrap.sh "text/plain; charset=utf-8"
+          upload memory-plugin-shared/bootstrap.ps1 "text/plain; charset=utf-8"
+          # The manifest and the refs go up after the files they point to.
+          for zip in "${DL_DIR}"/plugins/claude/*.zip; do
+            upload "plugins/claude/$(basename "${zip}")" application/zip
+          done
+          upload plugins/claude/marketplace.json application/json
+          bash .github/scripts/publish-dumb-git-repo.sh "${DL_DIR}/plugins/memory-plugins.git" \
+            "s3://${TOS_BUCKET}/dl/plugins/memory-plugins.git" --endpoint-url "https://${TOS_S3_ENDPOINT}"
+          upload releases/latest/channels.json application/json
 
       - name: Report TOS deployment failure
-        if: steps.setup_python.outcome == 'failure' || steps.install_aws_cli.outcome == 'failure' || steps.upload_tos.outcome == 'failure'
+        if: steps.setup_python.outcome == 'failure' || steps.install_aws_cli.outcome == 'failure' || steps.upload_tos.outcome == 'failure' || steps.upload_downloads.outcome == 'failure'
         run: |
           echo "::warning::Docs were built, but deploying to TOS failed. This deployment is non-blocking."
           echo "## TOS deployment failed" >> "$GITHUB_STEP_SUMMARY"

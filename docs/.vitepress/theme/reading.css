@@ -1,0 +1,137 @@
+:root { --vp-sidebar-width: 280px; --vp-sidebar-bg-color: var(--vp-c-bg); }
+.VPHome { margin-bottom: 0 !important; }
+.VPNavBarTitle .title { font-size: 16px; letter-spacing: -.035em; }
+.VPNavBarTitle .logo { width: 136px; height: auto; aspect-ratio: 500.05 / 92.94; object-fit: contain; margin-right: 0; }
+.VPNavBarTitle .title::after { content: ' / docs'; font-family: var(--vp-font-family-mono); font-size: 11px; color: var(--vp-c-text-2); margin-left: 10px; letter-spacing: 0; font-weight: 400; }
+.VPNavBarMenuLink { font-size: 14px !important; }
+.doc-breadcrumb { display: flex; flex-wrap: wrap; align-items: baseline; gap: 9px; margin-bottom: 22px; font-size: 13px; line-height: 1.6; color: var(--vp-c-text-2); }
+.doc-breadcrumb a:hover { color: var(--vp-c-brand-1); }
+.doc-breadcrumb [aria-current] { color: var(--vp-c-text-1); }
+.doc-breadcrumb > span:not([aria-current]) { opacity: .4; }
+.sidebar-footer-links { position: sticky; bottom: 0; z-index: 2; display: flex; flex-shrink: 0; align-items: center; justify-content: space-between; gap: 12px; margin-top: auto; min-height: 64px; padding: 12px 0; background: var(--vp-sidebar-bg-color); border-top: 1px solid var(--vp-c-divider); font-size: 12px; line-height: 18px; }
+.sidebar-footer-links a { color: var(--vp-c-text-3); transition: color 0.25s; }
+.sidebar-footer-links a:hover { color: var(--vp-c-text-2); }
+.sidebar-footer-links a:focus-visible { outline: 2px solid var(--vp-c-brand-1); outline-offset: 3px; }
+.VPSidebarItem.level-0 > .item .text { font-size: 14px; letter-spacing: 0; }
+.VPSidebarItem.level-1 > .item .text { font-size: 14px; }
+.VPSidebarItem.is-active > .item > .link { background: var(--vp-c-brand-soft); border-radius: 4px; padding-inline: 8px; margin-inline: -8px; }
+/* Proportional text for reading; editorial headings; monospace stays in code. */
+/* Hierarchy comes from spacing first: headings sit far from the section they
+   end and close to the text they open, so size steps can stay small and no
+   divider is needed. Prose keeps a readable measure; code, tables and figures
+   use the full column. */
+.vp-doc { --ov-measure: 680px; --ov-leading: 1.7; font-size: 17px; line-height: var(--ov-leading); text-autospace: normal; }
+.vp-doc:lang(zh) { --ov-leading: 1.8; }
+.vp-doc :is(pre, code, kbd) { text-autospace: no-autospace; font-variant: no-common-ligatures no-contextual slashed-zero; }
+.vp-doc > div > :is(p, ul, ol):not(:has(img)) { max-width: var(--ov-measure); }
+.vp-doc h1, .vp-doc h2, .vp-doc h3, .vp-doc h4 {
+  font-family: var(--vp-font-family-display);
+  font-optical-sizing: auto;
+  font-weight: 600;
+  letter-spacing: -.01em;
+  text-wrap: balance;
+}
+.vp-doc:lang(zh) :is(h1, h2, h3, h4) { letter-spacing: 0; }
+.vp-doc h1 { font-size: 36px; line-height: 1.25; }
+.vp-doc h2 { font-size: 26px; line-height: 1.35; margin: 56px 0 12px; padding-top: 0; border-top: 0; }
+.vp-doc h2 .header-anchor { top: 0; }
+.vp-doc h3 { font-size: 20px; line-height: 1.4; margin: 36px 0 8px; }
+.vp-doc h4 { font-size: 17px; line-height: 1.5; margin: 24px 0 6px; }
+.vp-doc h2 + :is(p, ul, ol) { margin-top: 12px; }
+.vp-doc h3 + :is(p, ul, ol) { margin-top: 8px; }
+.vp-doc h4 + :is(p, ul, ol) { margin-top: 6px; }
+.vp-doc h2 + h3 { margin-top: 20px; }
+.vp-doc h3 + h4 { margin-top: 12px; }
+.vp-doc p, .vp-doc li { line-height: var(--ov-leading); text-wrap: pretty; }
+.vp-doc p { color: var(--vp-c-text-1); }
+.vp-doc table { font-size: 15px; line-height: 1.6; font-variant-numeric: tabular-nums; }
+/* Keep short CJK labels from collapsing to two characters a line. Tables with
+   four or more columns are left to the browser to avoid forcing a scrollbar. */
+.vp-doc:lang(zh) tr:not(:has(> :nth-child(4))) > :is(th, td) { min-width: 8.5em; }
+.vp-doc table.ov-grouped-table { display: table; width: 100%; font-size: 14px; line-height: 1.55; border-collapse: collapse; }
+.vp-doc table.ov-grouped-table tr:nth-child(2n) { background: transparent; }
+.vp-doc table.ov-grouped-table th, .vp-doc table.ov-grouped-table td { padding: 7px 10px; vertical-align: top; }
+.vp-doc table.ov-grouped-table td.ov-group { font-weight: 600; background: var(--vp-c-bg-soft); white-space: nowrap; vertical-align: middle; }
+.vp-doc table.ov-grouped-table td.ov-key { white-space: nowrap; }
+.vp-doc table.ov-grouped-table td.ov-def { white-space: nowrap; color: var(--vp-c-text-2); }
+@media (max-width: 767px) { .vp-doc table.ov-grouped-table { display: block; overflow-x: auto; } }
+.vp-doc blockquote > p { font-size: 16px; }
+.vp-doc a { text-underline-offset: .18em; text-decoration-thickness: 1px; }
+.vp-doc div[class*='language-'] code { font-size: 14px; line-height: 1.75; }
+.vp-doc :not(pre) > code { font-size: .875em; }
+.VPDocAsideOutline .outline-link { font-size: 14px; }
+
+.vp-doc p strong { color: var(--vp-c-text-1); }
+.vp-doc div[class*='language-'] { border: 1px solid var(--vp-c-divider); border-radius: 6px; }
+.vp-doc :not(pre) > code { border-radius: 3px; }
+.VPDocFooter .pager-link { border-radius: 6px; }
+.VPFooter { background: var(--vp-c-bg-alt); }
+.VPFooter .message, .VPFooter .copyright { font-size: 13px; }
+@media (min-width: 960px) { .VPDoc .content-container { max-width: 760px !important; } }
+@media (max-width: 767px) { .VPNavBarTitle .title::after { display: none; } .vp-doc { font-size: 16px; } .vp-doc h1 { font-size: 30px; } .vp-doc h2 { font-size: 23px; margin-top: 48px; } .vp-doc h3 { font-size: 19px; margin-top: 32px; } .vp-doc h4 { font-size: 16px; } .doc-breadcrumb { font-size: 12px; } }
+
+/* Use identical geometry before hydration and on every route. VitePress adds
+   .has-sidebar after rendering; it must not reposition the header children. */
+.VPNav { background: transparent; border: 0; }
+.VPNav .VPNavBar {
+  background: color-mix(in srgb, var(--vp-c-bg) 72%, transparent) !important;
+  -webkit-backdrop-filter: blur(20px) saturate(145%);
+  backdrop-filter: blur(20px) saturate(145%);
+  border-bottom: 1px solid var(--vp-c-divider);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--vp-c-bg-elv) 45%, transparent);
+  transition: none;
+}
+.VPNav .VPNavBar .wrapper { padding: 0; }
+.VPNav .VPNavBar > .wrapper > .container { width: min(1200px, calc(100% - 96px)); max-width: none; margin-inline: auto; }
+.VPNav .VPNavBar > .wrapper > .container > .title { position: static; inset: auto; width: auto; padding: 0; height: var(--vp-nav-height); background: transparent; transition: none; }
+.VPNav .VPNavBar > .wrapper > .container > .content { position: static; padding: 0 0 0 24px; min-width: 0; }
+.VPNav .VPNavBar .content-body { background: transparent !important; transition: none; }
+.VPNav .VPNavBar .VPNavBarTitle .title { border-bottom: 0; }
+.VPNav .VPNavBar .divider { display: none; }
+.VPNav .VPNavBarTranslations,
+.VPNav .VPNavScreenTranslations,
+.VPNav .VPNavBarExtra .translations { display: none !important; }
+.VPNav .ov-docs-search { order: 0; }
+.VPNav .VPNavBarMenu { order: 1; }
+.VPNav .ov-locale-switch { order: 2; margin-left: 16px; }
+.VPNav .VPNavBarAppearance { order: 3; }
+.VPNav .VPNavBarSocialLinks { order: 4; }
+.VPNav .VPNavBarExtra { order: 5; }
+.VPNav .VPNavBarHamburger { order: 6; }
+@media (max-width: 800px) {
+  .VPNav .VPNavBar > .wrapper > .container { width: calc(100% - 48px); }
+}
+@media (max-width: 767px) {
+  .VPNav .VPNavBar .content-body { gap: 8px; }
+  .VPNav .VPNavBar > .wrapper > .container > .content { padding-left: 12px; }
+  .VPNav .ov-docs-search { margin-right: 0; }
+  .VPNav .ov-locale-switch { margin-left: 0; }
+  .VPNav .VPNavBarHamburger { width: 24px; }
+}
+@media (max-width: 374px) {
+  .VPNav .VPNavBarTitle .title { font-size: 13px; }
+  .VPNav .VPNavBarTitle .logo { width: 112px; height: auto; margin-right: 0; }
+  .VPNav .VPNavBar .content-body { gap: 5px; }
+}
+
+.vp-doc a.VPButton { text-decoration: none; }
+
+/* Cross-section exits stay in the current tab; the icon signals a sidebar-context change. */
+.ov-sidebar-cross-link { display: inline-flex; vertical-align: -1px; margin-left: 5px; color: var(--vp-c-text-3); }
+.ov-sidebar-cross-link svg { flex-shrink: 0; }
+
+/* The sidebar scrolls; its footer remains at the bottom on short and long pages. */
+.VPSidebar { padding-bottom: 0 !important; }
+.VPSidebar > .nav { display: flex; flex-direction: column; min-height: 100%; }
+.VPSidebar > .nav > .group { flex-shrink: 0; }
+.sidebar-github-link { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: 6px; }
+.sidebar-github-link svg { width: 18px; height: 18px; }
+.sidebar-github-link:hover { background: var(--vp-c-bg-soft); }
+/* GitHub-style Markdown checklists are status indicators, not editable forms. */
+.vp-doc .contains-task-list { list-style: none; padding-left: 0; }
+.vp-doc .task-list-item { position: relative; padding-left: 26px; }
+.vp-doc .task-list-item-checkbox { position: absolute; left: 0; top: .48em; width: 15px; height: 15px; margin: 0; accent-color: var(--vp-c-brand-1); }
+.vp-doc .task-list-item > p { margin-block: 0; }
+.vp-doc img[data-ov-zoomable='true'] { cursor: zoom-in; border-radius: 10px; transition: box-shadow 0.2s ease, transform 0.2s ease; }
+.vp-doc img[data-ov-zoomable='true']:hover { box-shadow: 0 8px 24px rgba(0, 0, 0, 0.1); }
+.dark .vp-doc img[data-ov-zoomable='true']:hover { box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35); }

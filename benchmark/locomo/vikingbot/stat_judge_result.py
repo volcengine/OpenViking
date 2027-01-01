@@ -3,6 +3,8 @@ import csv
 import json
 import os
 
+from chat_worker import is_valid_answer
+
 
 def make_table(title: str, rows: list[tuple[str, str]]) -> list[str]:
     metric_width = max(len("Metric"), *(len(metric) for metric, _ in rows))
@@ -60,6 +62,11 @@ def main():
             if category == "5":
                 continue
 
+            if "response" in row and not is_valid_answer(row["response"]):
+                parser.error(
+                    "Incomplete answers. Resume run_eval.py with --skip-done before grading."
+                )
+
             valid_rows += 1
 
             is_invalid = row.get("is_invalid", "").lower() == "true"
@@ -75,9 +82,11 @@ def main():
                 if is_valid:
                     valid_only_wrong += 1
 
-            total_iteration += int(row.get("iteration", "0"))
+            # Older rows may have an empty iteration cell after a partial rerun.
+            iteration = int(row.get("iteration") or 0)
+            total_iteration += iteration
             if is_valid:
-                valid_only_total_iteration += int(row.get("iteration", "0"))
+                valid_only_total_iteration += iteration
 
             time_cost = row.get("time_cost", "")
             if time_cost:

@@ -15,9 +15,11 @@ from openviking_cli.exceptions import InvalidURIError, PermissionDeniedError
 from openviking_cli.utils.uri import VikingURI
 
 _PUBLIC_API_SCOPES = frozenset(
-    {"", *VikingURI.PUBLIC_SCOPES, *VikingURI.LEGACY_SCOPES, *VikingURI.ALIAS_SCOPES}
+    {"", *VikingURI.PUBLIC_SCOPES, *VikingURI.ALIAS_SCOPES}
 )
-_ALL_API_SCOPES = frozenset({"", *VikingURI.VISITABLE_SCOPES})
+_ALL_API_SCOPES = frozenset(
+    {"", *VikingURI.PUBLIC_SCOPES, *VikingURI.INTERNAL_SCOPES, *VikingURI.ALIAS_SCOPES}
+)
 
 
 def _allowed_api_scopes(
@@ -99,7 +101,7 @@ def validate_content_target_uri(
 
     canonical_uri = validate_request_viking_uri(raw_uri, ctx, field_name=field_name)
 
-    if _matches_content_kind(canonical_uri, kind):
+    if matches_content_kind(canonical_uri, kind):
         if is_accessible(canonical_uri, ctx):
             return canonical_uri
         raise PermissionDeniedError(f"Access denied for {canonical_uri}", resource=canonical_uri)
@@ -107,7 +109,7 @@ def validate_content_target_uri(
     raise InvalidURIError(raw_uri, f"{field_name} must target {kind} content")
 
 
-def _matches_content_kind(uri: str, kind: str) -> bool:
+def matches_content_kind(uri: str, kind: str) -> bool:
     if kind not in {"resource", "skill"}:
         raise ValueError(f"Unsupported content target kind: {kind}")
     parts = uri_parts(uri)

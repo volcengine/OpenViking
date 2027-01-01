@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
+// SPDX-License-Identifier: Apache-2.0
+
 package openviking
 
 import (
@@ -9,6 +12,15 @@ import (
 
 // List lists directory contents.
 func (c *Client) List(ctx context.Context, uri string, opts *ListOptions) ([]any, error) {
+	page, err := c.ListPage(ctx, uri, opts)
+	if err != nil {
+		return nil, err
+	}
+	return page.Result, nil
+}
+
+// ListPage lists directory contents with pagination metadata.
+func (c *Client) ListPage(ctx context.Context, uri string, opts *ListOptions) (*ListPage, error) {
 	if opts == nil {
 		opts = &ListOptions{Output: "original", AbsLimit: 256, NodeLimit: 1000}
 	}
@@ -20,6 +32,10 @@ func (c *Client) List(ctx context.Context, uri string, opts *ListOptions) ([]any
 	if absLimit == 0 {
 		absLimit = 256
 	}
+	overviewLimit := opts.OverviewLimit
+	if overviewLimit == 0 {
+		overviewLimit = 4000
+	}
 	nodeLimit := opts.NodeLimit
 	if nodeLimit == 0 {
 		nodeLimit = 1000
@@ -30,21 +46,55 @@ func (c *Client) List(ctx context.Context, uri string, opts *ListOptions) ([]any
 	queryBool(query, "recursive", opts.Recursive)
 	query.Set("output", output)
 	queryInt(query, "abs_limit", absLimit)
+	if opts.IncludeAbstract != nil {
+		queryBool(query, "include_abstract", *opts.IncludeAbstract)
+	}
+	if opts.IncludeOverview != nil {
+		queryBool(query, "include_overview", *opts.IncludeOverview)
+	}
+	queryInt(query, "overview_limit", overviewLimit)
 	queryBool(query, "show_all_hidden", opts.ShowAllHidden)
 	queryInt(query, "node_limit", nodeLimit)
+	if opts.Offset != 0 {
+		queryInt(query, "offset", opts.Offset)
+	}
+	if opts.Limit != 0 {
+		queryInt(query, "limit", opts.Limit)
+	}
+	if opts.Tags != nil {
+		query["tags"] = opts.Tags
+	}
+	if opts.IncludeTags {
+		query.Set("include_tags", "true")
+	}
 	if opts.SortBy != "" {
 		query.Set("sort_by", opts.SortBy)
 	}
 	if opts.SortOrder != "" {
 		query.Set("sort_order", opts.SortOrder)
 	}
+	if opts.ExtraFields != nil {
+		query["extra_fields"] = opts.ExtraFields
+	}
 	var result []any
-	err := c.doJSON(ctx, http.MethodGet, "/api/v1/fs/ls", query, nil, &result)
-	return result, err
+	env, err := c.doJSONEnvelope(ctx, http.MethodGet, "/api/v1/fs/ls", query, nil, &result)
+	if err != nil {
+		return nil, err
+	}
+	return &ListPage{Result: result, HasMore: env.HasMore}, nil
 }
 
 // Tree returns a directory tree.
 func (c *Client) Tree(ctx context.Context, uri string, opts *TreeOptions) ([]map[string]any, error) {
+	page, err := c.TreePage(ctx, uri, opts)
+	if err != nil {
+		return nil, err
+	}
+	return page.Result, nil
+}
+
+// TreePage returns a directory tree with pagination metadata.
+func (c *Client) TreePage(ctx context.Context, uri string, opts *TreeOptions) (*TreePage, error) {
 	if opts == nil {
 		opts = &TreeOptions{Output: "original", AbsLimit: 128, NodeLimit: 1000}
 	}
@@ -55,6 +105,10 @@ func (c *Client) Tree(ctx context.Context, uri string, opts *TreeOptions) ([]map
 	absLimit := opts.AbsLimit
 	if absLimit == 0 {
 		absLimit = 128
+	}
+	overviewLimit := opts.OverviewLimit
+	if overviewLimit == 0 {
+		overviewLimit = 4000
 	}
 	nodeLimit := opts.NodeLimit
 	if nodeLimit == 0 {
@@ -68,12 +122,40 @@ func (c *Client) Tree(ctx context.Context, uri string, opts *TreeOptions) ([]map
 	query.Set("uri", NormalizeURI(uri))
 	query.Set("output", output)
 	queryInt(query, "abs_limit", absLimit)
+	if opts.IncludeAbstract != nil {
+		queryBool(query, "include_abstract", *opts.IncludeAbstract)
+	}
+	if opts.IncludeOverview != nil {
+		queryBool(query, "include_overview", *opts.IncludeOverview)
+	}
+	queryInt(query, "overview_limit", overviewLimit)
 	queryBool(query, "show_all_hidden", opts.ShowAllHidden)
+	if opts.DirectoriesOnly {
+		query.Set("directories_only", "true")
+	}
 	queryInt(query, "node_limit", nodeLimit)
 	queryInt(query, "level_limit", levelLimit)
+	if opts.Offset != 0 {
+		queryInt(query, "offset", opts.Offset)
+	}
+	if opts.Limit != 0 {
+		queryInt(query, "limit", opts.Limit)
+	}
+	if opts.ExtraFields != nil {
+		query["extra_fields"] = opts.ExtraFields
+	}
+	if opts.Tags != nil {
+		query["tags"] = opts.Tags
+	}
+	if opts.IncludeTags {
+		query.Set("include_tags", "true")
+	}
 	var result []map[string]any
-	err := c.doJSON(ctx, http.MethodGet, "/api/v1/fs/tree", query, nil, &result)
-	return result, err
+	env, err := c.doJSONEnvelope(ctx, http.MethodGet, "/api/v1/fs/tree", query, nil, &result)
+	if err != nil {
+		return nil, err
+	}
+	return &TreePage{Result: result, HasMore: env.HasMore}, nil
 }
 
 // Stat returns metadata for a URI.
@@ -92,15 +174,20 @@ func (c *Client) Attrs(ctx context.Context, uri string) (map[string]any, error) 
 	return result, err
 }
 
-// Mkdir creates a directory.
-func (c *Client) Mkdir(ctx context.Context, uri string, description string) error {
+// Mkdir creates a directory and returns the server result.
+func (c *Client) Mkdir(ctx context.Context, uri string, description string, acl ...ACLSpec) (map[string]any, error) {
 	payload := map[string]any{"uri": NormalizeURI(uri)}
 	setString(payload, "description", description)
-	return c.doJSON(ctx, http.MethodPost, "/api/v1/fs/mkdir", nil, payload, nil)
+	if len(acl) > 0 {
+		payload["acl"] = acl[0]
+	}
+	var result map[string]any
+	err := c.doJSON(ctx, http.MethodPost, "/api/v1/fs/mkdir", nil, payload, &result)
+	return result, err
 }
 
-// Remove deletes a URI.
-func (c *Client) Remove(ctx context.Context, uri string, opts *RemoveOptions) error {
+// Remove deletes a URI and returns the server result, including task_id when present.
+func (c *Client) Remove(ctx context.Context, uri string, opts *RemoveOptions) (map[string]any, error) {
 	if opts == nil {
 		opts = &RemoveOptions{}
 	}
@@ -108,18 +195,19 @@ func (c *Client) Remove(ctx context.Context, uri string, opts *RemoveOptions) er
 	query.Set("uri", NormalizeURI(uri))
 	queryBool(query, "recursive", opts.Recursive)
 	queryBool(query, "wait", opts.Wait)
-	if opts.Timeout != nil {
-		queryFloat(query, "timeout", *opts.Timeout)
-	}
-	return c.doJSON(ctx, http.MethodDelete, "/api/v1/fs", query, nil, nil)
+	var result map[string]any
+	err := c.doJSON(ctx, http.MethodDelete, "/api/v1/fs", query, nil, &result)
+	return result, err
 }
 
-// Move moves a URI to another URI.
-func (c *Client) Move(ctx context.Context, fromURI, toURI string) error {
-	return c.doJSON(ctx, http.MethodPost, "/api/v1/fs/mv", nil, map[string]any{
+// Move moves a URI to another URI and returns the server result.
+func (c *Client) Move(ctx context.Context, fromURI, toURI string) (map[string]any, error) {
+	var result map[string]any
+	err := c.doJSON(ctx, http.MethodPost, "/api/v1/fs/mv", nil, map[string]any{
 		"from_uri": NormalizeURI(fromURI),
 		"to_uri":   NormalizeURI(toURI),
-	}, nil)
+	}, &result)
+	return result, err
 }
 
 // Read reads file content.
@@ -131,6 +219,30 @@ func (c *Client) Read(ctx context.Context, uri string, offset int, limit int) (s
 	var result string
 	err := c.doJSON(ctx, http.MethodGet, "/api/v1/content/read", query, nil, &result)
 	return result, err
+}
+
+// ReadResult contains text and stored metadata, including a timestamp version or nil.
+type ReadResult struct {
+	Content string   `json:"content"`
+	Meta    ReadMeta `json:"meta"`
+}
+
+// ReadMeta contains the stored timestamp version, or nil when unavailable.
+type ReadMeta struct {
+	TimestampVersion *int64 `json:"timestamp_version"`
+}
+
+// ReadMeta reads current content with stored metadata, including its timestamp version.
+func (c *Client) ReadMeta(ctx context.Context, uri string, offset int, limit int) (*ReadResult, error) {
+	query := url.Values{"uri": {NormalizeURI(uri)}, "with_meta": {"true"}}
+	queryInt(query, "offset", offset)
+	queryInt(query, "limit", limit)
+	var content string
+	env, err := c.doJSONEnvelope(ctx, http.MethodGet, "/api/v1/content/read", query, nil, &content)
+	if err != nil {
+		return nil, err
+	}
+	return &ReadResult{Content: content, Meta: env.Meta}, nil
 }
 
 // DownloadBytes downloads raw stored bytes.
@@ -166,7 +278,7 @@ func (c *Client) DownloadBytes(ctx context.Context, uri string) ([]byte, error) 
 	return data, nil
 }
 
-// Abstract reads L0 abstract content.
+// Abstract reads a directory's L0 summary or a file's stored index abstract.
 func (c *Client) Abstract(ctx context.Context, uri string) (string, error) {
 	query := url.Values{"uri": []string{NormalizeURI(uri)}}
 	var result string
@@ -197,9 +309,33 @@ func (c *Client) Write(ctx context.Context, uri string, content string, opts *Wr
 		"mode":    mode,
 		"wait":    opts.Wait,
 	}
-	setFloatPtr(payload, "timeout", opts.Timeout)
+	if opts.UseSnapshot {
+		payload["use_snapshot"] = true
+	}
+	if opts.ExpectedTimestampVersion != nil {
+		payload["expected_timestamp_version"] = *opts.ExpectedTimestampVersion
+	}
 	setAny(payload, "telemetry", opts.Telemetry)
 	setString(payload, "processing_mode", opts.ProcessingMode)
+	if opts.ResolveConflicts {
+		payload["resolve_conflicts"] = true
+	}
+	if opts.DeferProcessing {
+		payload["defer_processing"] = true
+	}
+	if opts.ACL != nil {
+		payload["acl"] = opts.ACL
+	}
+	if opts.Tags != nil || opts.TagMode == "clear" {
+		if opts.Tags != nil {
+			payload["tags"] = opts.Tags
+		}
+		tagMode := opts.TagMode
+		if tagMode == "" {
+			tagMode = "replace"
+		}
+		payload["tag_mode"] = tagMode
+	}
 	if err := mergeExtra(payload, opts.Extra); err != nil {
 		return nil, err
 	}
@@ -225,10 +361,19 @@ func (c *Client) BatchWrite(
 		"operations": normalized,
 	}
 	if opts != nil {
-		setAny(payload, "wait", opts.Wait)
-		setFloatPtr(payload, "timeout", opts.Timeout)
+		if opts.Wait != nil {
+			payload["wait"] = *opts.Wait
+		}
+		if opts.UseSnapshot {
+			payload["use_snapshot"] = true
+		}
+		setAny(payload, "defer_processing", opts.DeferProcessing)
 		setAny(payload, "telemetry", opts.Telemetry)
-		if err := mergeExtra(payload, opts.Extra); err != nil {
+		setString(payload, "processing_mode", opts.ProcessingMode)
+		if opts.SkipConflicts {
+			payload["skip_conflicts"] = true
+		}
+		if err := mergeExtraProtected(payload, opts.Extra, "wait"); err != nil {
 			return nil, err
 		}
 	}
@@ -238,8 +383,9 @@ func (c *Client) BatchWrite(
 }
 
 // SetTags sets explicit k=v retrieval tags metadata for a file or directory.
-// Valid modes are "replace" (default) and "append"; Recursive applies the tags
-// to every file under a directory URI.
+// Valid modes are "replace" (default), "append", and "clear". An empty
+// replace request is a no-op; clear removes existing tags. Recursive applies
+// the update to every file under a directory URI.
 func (c *Client) SetTags(ctx context.Context, uri string, tags []string, opts *SetTagsOptions) (map[string]any, error) {
 	if opts == nil {
 		opts = &SetTagsOptions{Mode: "replace"}
@@ -248,9 +394,8 @@ func (c *Client) SetTags(ctx context.Context, uri string, tags []string, opts *S
 	if mode == "" {
 		mode = "replace"
 	}
-	// The server contract is tags:list[str]; a nil slice would marshal to JSON
-	// null and fail validation, so normalize to an empty list. With mode
-	// "replace" an empty list clears all tags.
+	// Normalize nil to an empty list. The server treats replace + [] as a no-op
+	// and clear as the explicit request to remove existing tags.
 	if tags == nil {
 		tags = []string{}
 	}
@@ -269,6 +414,37 @@ func (c *Client) SetTags(ctx context.Context, uri string, tags []string, opts *S
 	return result, err
 }
 
+// BatchSetTags updates retrieval tags for multiple URIs.
+func (c *Client) BatchSetTags(ctx context.Context, uris []string, tags []string, opts *SetTagsOptions) (map[string]any, error) {
+	if opts == nil {
+		opts = &SetTagsOptions{Mode: "replace"}
+	}
+	mode := opts.Mode
+	if mode == "" {
+		mode = "replace"
+	}
+	if tags == nil {
+		tags = []string{}
+	}
+	normalized := make([]string, len(uris))
+	for index, uri := range uris {
+		normalized[index] = NormalizeURI(uri)
+	}
+	payload := map[string]any{
+		"uris":      normalized,
+		"tags":      tags,
+		"mode":      mode,
+		"recursive": opts.Recursive,
+	}
+	setAny(payload, "telemetry", opts.Telemetry)
+	if err := mergeExtraProtected(payload, opts.Extra, "uris", "tags", "mode", "recursive", "telemetry"); err != nil {
+		return nil, err
+	}
+	var result map[string]any
+	err := c.doJSON(ctx, http.MethodPost, "/api/v1/content/batch_set_tags", nil, payload, &result)
+	return result, err
+}
+
 // Reindex triggers reindexing for a URI.
 func (c *Client) Reindex(ctx context.Context, uri string, opts *ReindexOptions) (map[string]any, error) {
 	if opts == nil {
@@ -282,18 +458,22 @@ func (c *Client) Reindex(ctx context.Context, uri string, opts *ReindexOptions) 
 		"uri":       NormalizeURI(uri),
 		"mode":      mode,
 		"wait":      opts.Wait,
-		"dry_run":   opts.DryRun,
 		"recursive": boolValue(opts.Recursive, true),
 	}
-	if opts.Tags != nil {
-		payload["tags"] = opts.Tags
+	if opts.Force {
+		payload["force"] = true
+	}
+	if opts.Tags != nil || opts.TagMode == "clear" {
+		if opts.Tags != nil {
+			payload["tags"] = opts.Tags
+		}
 		tagMode := opts.TagMode
 		if tagMode == "" {
 			tagMode = "replace"
 		}
 		payload["tag_mode"] = tagMode
 	}
-	if err := mergeExtraProtected(payload, opts.Extra, "tags", "tag_mode"); err != nil {
+	if err := mergeExtraProtected(payload, opts.Extra, "force", "tags", "tag_mode"); err != nil {
 		return nil, err
 	}
 	var result map[string]any

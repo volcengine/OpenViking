@@ -9,12 +9,13 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Sequence
 
 from openviking.session.memory.dataclass import MemoryFile
+from openviking.session.memory.utils.link_renderer import LinkRenderer
 
 RESOURCE_REF_SOURCE_CONTENT_WRITE = "content.write"
 RESOURCE_REF_SOURCE_SESSION_COMMIT = "session.commit"
 
-_RESOURCE_URI_PATH_CHARS = r"[^\s<>\]\)\"'，。；：！？、,;:!?）】》]+"
-_RESOURCE_URI_BOUNDARY = r"(?=$|[\s<>\]\)\"'，。；：！？、,;:!?.）】》])"
+_RESOURCE_URI_PATH_CHARS = r"[^\s<>\]\)\"'，。；：！？、,;:!?（）【】《》]+"
+_RESOURCE_URI_BOUNDARY = r"(?=$|[\s<>\]\)\"'，。；：！？、,;:!?.（）【】《》])"
 _RESOURCE_URI_PATTERN = (
     r"viking://(?:"
     rf"resources(?:/{_RESOURCE_URI_PATH_CHARS})?"
@@ -32,6 +33,10 @@ _INLINE_CODE_RE = re.compile(r"`[^`\n]+`")
 _TRAILING_URI_PUNCTUATION = ".,;:!?，。；：！？、）】》"
 _SENTENCE_BOUNDARIES = "。！？.!?\n"
 _MAX_LINKIFIED_SENTENCE_CHARS = 160
+_MARKDOWN_CONTAINER_PREFIX_RE = re.compile(
+    r" {0,3}(?:>[ \t]?|(?:[-+*]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?)"
+)
+_MARKDOWN_HEADING_PREFIX_RE = re.compile(r" {0,3}#{1,6}(?:[ \t]+|$)")
 
 
 def sync_memory_resource_refs(
@@ -75,89 +80,6 @@ def contains_resource_uri(content: str) -> bool:
     return bool(_RESOURCE_URI_RE.search(content or ""))
 
 
-def content_references_resource(
-    content: str,
-    resource_uri: str,
-    *,
-    recursive: bool = False,
-) -> bool:
-    """Return whether visible memory content references a resource URI."""
-    return any(
-        resource_ref_matches(uri, resource_uri, recursive=recursive)
-        for uri in extract_resource_uris(content)
-    )
-
-
-def extract_resource_uris(content: str) -> List[str]:
-    """Extract visible resource URIs from markdown links or bare URI text."""
-    uris: List[str] = []
-    for match in _MARKDOWN_RESOURCE_LINK_RE.finditer(content or ""):
-        uri = _trim_resource_uri(match.group(2).strip())
-        if uri:
-            uris.append(uri)
-    for match in _RESOURCE_URI_RE.finditer(content or ""):
-        uri = _trim_resource_uri(match.group(0))
-        if uri:
-            uris.append(uri)
-    return list(dict.fromkeys(uris))
-
-
-def unlink_resource_references_from_memory(
-    mf: MemoryFile,
-    resource_uri: str,
-    *,
-    recursive: bool = False,
-) -> bool:
-    """Remove stale resource link targets while preserving visible memory text."""
-    before_content = mf.content
-    before_refs = _coerce_resource_refs(mf.extra_fields.get("resource_refs"))
-
-    mf.content = unlink_resource_references_from_content(
-        mf.content,
-        resource_uri,
-        recursive=recursive,
-    )
-    refs = [
-        ref
-        for ref in before_refs
-        if not resource_ref_matches(ref.get("resource_uri"), resource_uri, recursive=recursive)
-    ]
-    if refs:
-        mf.extra_fields["resource_refs"] = refs
-    else:
-        mf.extra_fields.pop("resource_refs", None)
-
-    return before_content != mf.content or before_refs != refs
-
-
-def unlink_resource_references_from_content(
-    content: str,
-    resource_uri: str,
-    *,
-    recursive: bool = False,
-) -> str:
-    """Turn matching resource links into plain text and remove bare resource URIs."""
-    text = content or ""
-    text = _unlink_matching_markdown_resource_links(text, resource_uri, recursive=recursive)
-    text = _remove_matching_bare_resource_uris(text, resource_uri, recursive=recursive)
-    return _normalize_unlinked_reference_text(text)
-
-
-def resource_ref_matches(
-    ref_uri: Any,
-    target_uri: str,
-    *,
-    recursive: bool,
-) -> bool:
-    if not isinstance(ref_uri, str) or not ref_uri:
-        return False
-    normalized_ref = _trim_resource_uri(ref_uri).rstrip("/")
-    normalized_target = _trim_resource_uri(target_uri).rstrip("/")
-    if normalized_ref == normalized_target:
-        return True
-    return recursive and normalized_ref.startswith(normalized_target + "/")
-
-
 def _protected_code_spans(content: str) -> List[tuple[int, int]]:
     spans = [(match.start(), match.end()) for match in _CODE_BLOCK_RE.finditer(content or "")]
     spans.extend((match.start(), match.end()) for match in _INLINE_CODE_RE.finditer(content or ""))
@@ -174,7 +96,9 @@ def _extract_markdown_resource_refs(
         if _overlaps_spans(match.start(), match.end(), protected_spans):
             continue
         label = match.group(1).strip()
-        resource_uri = _trim_resource_uri(match.group(2).strip())
+        resource_uri = LinkRenderer.normalize_markdown_target(
+            _trim_resource_uri(match.group(2).strip())
+        )
         link_spans.append((match.start(), match.end()))
         refs.append(
             {
@@ -183,39 +107,6 @@ def _extract_markdown_resource_refs(
             }
         )
     return refs, link_spans
-
-
-def _unlink_matching_markdown_resource_links(
-    content: str,
-    resource_uri: str,
-    *,
-    recursive: bool,
-) -> str:
-    def replacement(match: re.Match[str]) -> str:
-        label = match.group(1).strip()
-        linked_uri = match.group(2)
-        if resource_ref_matches(linked_uri, resource_uri, recursive=recursive):
-            return label
-        return match.group(0)
-
-    return _MARKDOWN_RESOURCE_LINK_RE.sub(replacement, content or "")
-
-
-def _remove_matching_bare_resource_uris(
-    content: str,
-    resource_uri: str,
-    *,
-    recursive: bool,
-) -> str:
-    text = content or ""
-    for match in reversed(list(_RESOURCE_URI_RE.finditer(text))):
-        matched_uri = _trim_resource_uri(match.group(0))
-        if not resource_ref_matches(matched_uri, resource_uri, recursive=recursive):
-            continue
-        start = match.start()
-        end = start + len(matched_uri)
-        text = text[:start] + text[end:]
-    return text
 
 
 def _linkify_bare_resource_uris(
@@ -249,7 +140,7 @@ def _linkify_bare_resource_uris(
         if contains_resource_uri(anchor) or "](" in anchor:
             continue
         refs[-1]["match_text"] = anchor
-        replacement = f"[{anchor}]({resource_uri})"
+        replacement = f"[{anchor}]({LinkRenderer.encode_markdown_target(resource_uri)})"
         updated = updated[:anchor_start] + replacement + updated[end:]
         covered_start = anchor_start
 
@@ -264,12 +155,25 @@ def _previous_sentence_span(content: str, uri_start: int) -> Optional[tuple[int,
     if sentence_end <= 0:
         return None
 
+    line_start = content.rfind("\n", 0, sentence_end) + 1
+    sentence_start = _skip_markdown_line_prefix(content, line_start, uri_start)
+    table_start = sentence_start
+    while table_start < sentence_end and content[table_start].isspace():
+        table_start += 1
+    is_pipe_table = table_start < sentence_end and content[table_start] == "|"
     boundary_search_end = sentence_end
     if content[sentence_end - 1] in _SENTENCE_BOUNDARIES:
         boundary_search_end = sentence_end - 1
-    sentence_start = 0
-    for idx in range(boundary_search_end - 1, -1, -1):
-        if content[idx] in _SENTENCE_BOUNDARIES:
+    for idx in range(boundary_search_end - 1, sentence_start - 1, -1):
+        is_boundary = content[idx] in _SENTENCE_BOUNDARIES
+        if is_pipe_table and content[idx] == "|":
+            backslashes = 0
+            cursor = idx - 1
+            while cursor >= table_start and content[cursor] == "\\":
+                backslashes += 1
+                cursor -= 1
+            is_boundary = backslashes % 2 == 0
+        if is_boundary:
             sentence_start = idx + 1
             break
     while sentence_start < sentence_end and content[sentence_start].isspace():
@@ -279,6 +183,15 @@ def _previous_sentence_span(content: str, uri_start: int) -> Optional[tuple[int,
     if not anchor or len(anchor) > _MAX_LINKIFIED_SENTENCE_CHARS:
         return None
     return sentence_start, sentence_end
+
+
+def _skip_markdown_line_prefix(content: str, start: int, end: int) -> int:
+    position = start
+    while match := _MARKDOWN_CONTAINER_PREFIX_RE.match(content, position, end):
+        position = match.end()
+    if match := _MARKDOWN_HEADING_PREFIX_RE.match(content, position, end):
+        position = match.end()
+    return position
 
 
 def _merge_resource_refs(
@@ -354,13 +267,6 @@ def _coerce_resource_refs(value: Any) -> List[Dict[str, Any]]:
 
 def _trim_resource_uri(resource_uri: str) -> str:
     return (resource_uri or "").rstrip(_TRAILING_URI_PUNCTUATION)
-
-
-def _normalize_unlinked_reference_text(content: str) -> str:
-    text = re.sub(r"[ \t]+([，。；：！？,.!?;:])", r"\1", content)
-    text = re.sub(r"[ \t]{2,}", " ", text)
-    text = re.sub(r"\n{3,}", "\n\n", text)
-    return text.strip()
 
 
 def _overlaps_spans(

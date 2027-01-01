@@ -4,17 +4,59 @@
 
 import asyncio
 import multiprocessing
+import os
 import queue
+from contextlib import contextmanager
+from typing import Iterator, Mapping
+from urllib.parse import urlparse
 
 from openviking.parse.accessors.web_crawler.config import CrawlConfig
+from openviking.parse.accessors.web_crawler.middlewares import _proxy_value
 from openviking.parse.accessors.web_crawler.models import (
     CrawledDownload,
     CrawledPage,
     CrawlResult,
 )
+from openviking.parse.network import (
+    ParserNetworkContext,
+    ParserNetworkOperation,
+    overlay_parser_subprocess_env,
+)
+from openviking.utils.network_guard import ensure_public_remote_target
 
 
-def _run_crawl_worker(root_url: str, config: CrawlConfig, result_queue) -> None:
+@contextmanager
+def _temporary_environment(overlay: Mapping[str, str]) -> Iterator[None]:
+    """Install child-only network variables without leaking across worker reuse."""
+
+    previous = {name: os.environ.get(name) for name in overlay}
+    os.environ.update(overlay)
+    try:
+        yield
+    finally:
+        for name, value in previous.items():
+            if value is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = value
+
+
+def _run_crawl_worker(
+    root_url: str,
+    config: CrawlConfig,
+    result_queue,
+    network_env: Mapping[str, str] | None = None,
+) -> None:
+    with _temporary_environment(network_env or {}):
+        _run_crawl_worker_with_environment(root_url, config, result_queue, network_env or {})
+
+
+def _run_crawl_worker_with_environment(
+    root_url: str,
+    config: CrawlConfig,
+    result_queue,
+    network_env: Mapping[str, str],
+) -> None:
     from scrapy.utils.reactor import install_reactor
 
     install_reactor("twisted.internet.asyncioreactor.AsyncioSelectorReactor")
@@ -25,7 +67,7 @@ def _run_crawl_worker(root_url: str, config: CrawlConfig, result_queue) -> None:
 
     pages: list[CrawledPage] = []
     downloads: list[CrawledDownload] = []
-    process = CrawlerProcess(_build_settings(config))
+    process = CrawlerProcess(_build_settings(config, network_env))
     crawler = process.create_crawler(OpenVikingWebSpider)
     process.crawl(
         crawler,
@@ -33,6 +75,7 @@ def _run_crawl_worker(root_url: str, config: CrawlConfig, result_queue) -> None:
         config=config,
         collector=pages,
         download_collector=downloads,
+        network_env=network_env,
     )
     try:
         process.start()
@@ -42,36 +85,52 @@ def _run_crawl_worker(root_url: str, config: CrawlConfig, result_queue) -> None:
     result_queue.put((pages, downloads, None))
 
 
-def _build_settings(config: CrawlConfig):
-    from scrapy.settings import Settings
+def _build_settings(config: CrawlConfig, network_env: Mapping[str, str] | None = None):
+    from scrapy.settings import Settings, default_settings
 
     depth_limit = 0 if config.depth < 0 else config.depth
-    return Settings(
-        {
-            "TWISTED_REACTOR": "twisted.internet.asyncioreactor.AsyncioSelectorReactor",
-            "DEPTH_LIMIT": depth_limit,
-            # max_pages is enforced inside the spider by successful-resource count
-            # (OpenVikingWebSpider._success_at_limit). Scrapy's
-            # CLOSESPIDER_PAGECOUNT counts every response, including failed and
-            # skipped ones, so enabling it would stop the crawl on a different
-            # metric and yield fewer successful pages than requested. Keep it
-            # disabled so the spider is the single source of truth.
-            "CLOSESPIDER_PAGECOUNT": 0,
-            "CONCURRENT_REQUESTS": config.concurrency,
-            "DOWNLOAD_TIMEOUT": config.timeout,
-            "DOWNLOAD_DELAY": config.download_delay,
-            "RETRY_ENABLED": True,
-            "RETRY_TIMES": config.retry_times,
-            "ROBOTSTXT_OBEY": True,
-            "LOG_ENABLED": False,
-            "TELNETCONSOLE_ENABLED": False,
-            "USER_AGENT": "OpenViking/0.4 (+recursive-web-crawler)",
-            "DOWNLOADER_MIDDLEWARES": {
-                "openviking.parse.accessors.web_crawler.middlewares."
-                "RequestValidatorMiddleware": 50,
-            },
+    values = {
+        "TWISTED_REACTOR": "twisted.internet.asyncioreactor.AsyncioSelectorReactor",
+        "DEPTH_LIMIT": depth_limit,
+        # max_pages is enforced inside the spider by successful-resource count
+        # (OpenVikingWebSpider._success_at_limit). Scrapy's
+        # CLOSESPIDER_PAGECOUNT counts every response, including failed and
+        # skipped ones, so enabling it would stop the crawl on a different
+        # metric and yield fewer successful pages than requested. Keep it
+        # disabled so the spider is the single source of truth.
+        "CLOSESPIDER_PAGECOUNT": 0,
+        "CONCURRENT_REQUESTS": config.concurrency,
+        "DOWNLOAD_TIMEOUT": config.timeout,
+        "DOWNLOAD_DELAY": config.download_delay,
+        "RETRY_ENABLED": True,
+        "RETRY_TIMES": config.retry_times,
+        "ROBOTSTXT_OBEY": True,
+        "LOG_ENABLED": False,
+        "TELNETCONSOLE_ENABLED": False,
+        "USER_AGENT": "OpenViking/0.4 (+recursive-web-crawler)",
+        "DOWNLOADER_MIDDLEWARES": {
+            "openviking.parse.accessors.web_crawler.middlewares.RequestValidatorMiddleware": 50,
+            "openviking.parse.accessors.web_crawler.middlewares.ParserNetworkProxyMiddleware": 100,
+            "scrapy.downloadermiddlewares.httpproxy.HttpProxyMiddleware": 750,
+        },
+    }
+    if config.request_validator is ensure_public_remote_target:
+        resolver_key = (
+            "TWISTED_DNS_RESOLVER"
+            if hasattr(default_settings, "TWISTED_DNS_RESOLVER")
+            else "DNS_RESOLVER"
+        )
+        proxy_hosts = {
+            parsed.hostname.rstrip(".").lower()
+            for scheme in ("http", "https", "all")
+            if (raw := _proxy_value(network_env or {}, scheme))
+            and (parsed := urlparse(raw if "://" in raw else f"http://{raw}")).hostname
         }
-    )
+        values[resolver_key] = (
+            "openviking.parse.accessors.web_crawler.middlewares.PinnedPublicTwistedResolver"
+        )
+        values["OPENVIKING_ALLOWED_PROXY_HOSTS"] = sorted(proxy_hosts)
+    return Settings(values)
 
 
 class ScrapyWebCrawler:
@@ -81,9 +140,13 @@ class ScrapyWebCrawler:
     async def crawl(self, root_url: str) -> CrawlResult:
         context = multiprocessing.get_context("spawn")
         result_queue = context.Queue()
+        network_env = overlay_parser_subprocess_env(
+            ParserNetworkContext(ParserNetworkOperation.WEB_CRAWL, root_url),
+            {},
+        )
         process = context.Process(
             target=_run_crawl_worker,
-            args=(root_url, self.config, result_queue),
+            args=(root_url, self.config, result_queue, network_env),
         )
         process.start()
         try:

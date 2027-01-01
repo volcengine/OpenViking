@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="258" height="140" viewBox="0 0 258 140" fill="none">
+  <g
+    opacity=".36"
+    stroke="var(--ov-ui-color-border-2, var(--ov-ui-border-2-default, #e1e4f2))"
+    stroke-dasharray="2 2"
+    style="
+      mask-image: radial-gradient(
+        ellipse at center,
+        currentColor,
+        transparent 72%
+      );
+    "
+  >
+    <path
+      d="M0 28H258M0 56H258M0 84H258M0 112H258M37 0V140M75 0V140M117 0V140M159 0V140M199 0V140M235 0V140"
+    />
+  </g>
+  <g transform="translate(94.5 35)">
+    <path
+      d="M13.4629 10.2572C13.4629 5.83894 17.0446 2.25452 21.4629 2.25452H25.1614H33.0386C38.8188 2.25452 42.6789 2.25452 47.5224 2.25452C50.7519 2.25452 53.8191 3.67373 55.9091 6.13578L61.8856 13.1762C63.5733 15.1642 64.4997 17.6871 64.4997 20.2949V51.3142C64.4997 55.7325 60.918 59.3142 56.4997 59.3142H54.8548"
+      stroke="var(--ov-ui-color-empty-art-muted, var(--ov-ui-empty-art-muted-default, rgb(63 63 81 / 30%)))"
+      stroke-width="1.5"
+    />
+    <path
+      d="M46.8232 14.3527L52.7997 21.3931C54.4873 23.3811 55.4138 25.904 55.4138 28.5118V59.5312C55.4138 63.9494 51.8321 67.5312 47.4138 67.5312H12.377C7.95868 67.5312 4.37695 63.9494 4.37695 59.5311V18.4714C4.37695 14.0532 7.95868 10.4714 12.377 10.4714H38.4373C41.6668 10.4714 44.7332 11.8906 46.8232 14.3527Z"
+      stroke="currentColor"
+      stroke-width="1.5"
+      stroke-linecap="round"
+    />
+    <path
+      d="M42.1504 10.853V15.0145C42.1504 21.0896 47.0753 26.0145 53.1504 26.0145H55.1474"
+      stroke="currentColor"
+      stroke-width="1.5"
+      stroke-linecap="round"
+    />
+    <rect
+      x="18.8942"
+      y="36.8153"
+      width="22.0024"
+      height="14.8924"
+      rx="3.55249"
+      stroke="currentColor"
+      stroke-width="1.5"
+      stroke-linecap="round"
+    />
+    <path
+      d="M35.1107 36.8154V31.5097C35.1107 28.6295 32.7759 26.2947 29.8957 26.2947C27.0156 26.2947 24.6808 28.6295 24.6808 31.5097V36.8154"
+      stroke="currentColor"
+      stroke-width="1.5"
+      stroke-linecap="round"
+    />
+    <line
+      x1="30.6456"
+      y1="42.3434"
+      x2="30.6456"
+      y2="46.1802"
+      stroke="currentColor"
+      stroke-width="1.5"
+      stroke-linecap="round"
+    />
+  </g>
+</svg>

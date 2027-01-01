@@ -1,0 +1,86 @@
+/*!
+ * Copyright (c) 2026 Bytedance, Inc. and its affiliates.
+ * SPDX-License-Identifier: MIT
+ */
+@import (reference) '../../../styles/theme/global.less';
+
+@agentic-bubble-gap: @agentic-space-2;
+@agentic-bubble-avatar-size: 32px;
+@agentic-bubble-avatar-radius: 50%;
+@agentic-bubble-content-font-size: 15px;
+@agentic-bubble-content-line-height: @agentic-line-height;
+@agentic-bubble-content-padding-block: @agentic-space-3;
+@agentic-bubble-content-padding-inline: @agentic-space-4;
+@agentic-bubble-content-max-width: 450px;
+@agentic-bubble-content-radius-default: @agentic-radius-large;
+@agentic-bubble-content-radius-round: 52px;
+@agentic-bubble-content-radius-corner: 2px;
+@agentic-bubble-loading-dot-size: 6px;
+@agentic-bubble-loading-dot-gap: @agentic-space-1;
+@agentic-bubble-collapsed-max-height: 216px;
+@agentic-bubble-overlay-height: 76px;
+@agentic-bubble-overlay-padding-block-end: @agentic-space-4;
+@agentic-bubble-toggle-height: 28px;
+@agentic-bubble-toggle-font-size: 13px;
+@agentic-bubble-edit-action-min-width: 48px;
+@agentic-bubble-mask-height: calc(
+    var(
+        --agentic-bubble-current-max-height,
+        var(--agentic-bubble-collapsed-max-height)
+      ) -
+      var(--agentic-bubble-content-padding-block)
+  );
+@agentic-bubble-list-gap: 32px;
+
+@agentic-bubble-tools-button-size: 28px;
+@agentic-bubble-tools-icon-size: 16px;
+@agentic-bubble-tools-gap: 4px;
+@agentic-bubble-tools-radius: 9px;
+@agentic-bubble-tools-font-size: 14px;
+@agentic-bubble-tools-time-gap: 8px;
+@agentic-bubble-tools-tooltip-radius: 12px;
+@agentic-bubble-tools-tooltip-padding: 6px 12px;
+@agentic-bubble-tools-menu-radius: 16px;
+@agentic-bubble-tools-menu-padding: 6px;
+@agentic-bubble-tools-menu-min-width: 156px;
+@agentic-bubble-tools-menu-item-padding: 8px 10px;
+@agentic-bubble-tools-menu-item-gap: 10px;
+@agentic-bubble-tools-shadow: 0 8px 24px;
+
+@agentic-bubble__header-gap: @agentic-space-2;
+@agentic-bubble__header-font-size: @agentic-font-size;
+@agentic-bubble__header-line-height: 22px;
+@agentic-bubble__header-margin: 4px 0 8px 0;
+@agentic-bubble__footer-font-size: @agentic-font-size;
+@agentic-bubble__footer-line-height: 22px;
+@agentic-bubble__footer-margin-block-start: @agentic-space-1;
+@agentic-bubble__quote-gap: @agentic-space-2;
+@agentic-bubble__quote-margin-block-end: @agentic-space-2;
+@agentic-bubble__quote-inner-gap: @agentic-space-1;
+@agentic-bubble__quote-inner-font-size: @agentic-font-size;
+@agentic-bubble__quote-inner-font-weight: 400;
+@agentic-bubble__quote-inner-line-height: 22px;
+@agentic-bubble__content--expanded-margin-block-start: @agentic-space-1;
+@agentic-bubble__edit-gap: @agentic-space-3;
+@agentic-bubble__edit-actions-gap: @agentic-space-2;
+@agentic-bubble__edit-btn-padding-block: 3px;
+@agentic-bubble__edit-btn-padding-inline: @agentic-space-3;
+@agentic-bubble__edit-btn-font-size: @agentic-font-size;
+@agentic-bubble__edit-btn-font-weight: 400;
+@agentic-bubble-divider-font-weight: 400;
+@agentic-bubble-divider--divider-padding-block: @agentic-space-1;
+@agentic-bubble-divider--notice-gap: 6px;
+@agentic-bubble-divider--notice-padding-block: @agentic-space-2;
+@agentic-bubble-divider--notice-padding-inline: @agentic-space-3;
+@agentic-bubble-divider__label-padding-inline: @agentic-space-2;
+@agentic-bubble-divider__label-font-size: @agentic-font-size-small;
+@agentic-bubble-divider__label-font-weight: 400;
+@agentic-bubble-divider__label-line-height: 1.5;
+@agentic-bubble-divider__body-gap: 6px;
+@agentic-bubble-divider__message-font-size: @agentic-font-size;
+@agentic-bubble-divider__message-font-weight: 400;
+@agentic-bubble-divider__message-line-height: 22px;
+@agentic-bubble-divider__action-padding-block: 3px;
+@agentic-bubble-divider__action-padding-inline: @agentic-space-2;
+@agentic-bubble-divider__action-font-size: @agentic-font-size;
+@agentic-bubble-divider__action-line-height: 22px;

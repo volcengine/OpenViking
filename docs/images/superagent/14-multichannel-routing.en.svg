@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1480" height="660" viewBox="0 0 1480 660" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', 'Noto Sans CJK SC', sans-serif">
+<rect x="0.75" y="0.75" width="1478.5" height="658.5" rx="18" fill="#FFFFFF" stroke="#E5E6EB" stroke-width="1.5"/>
+<text x="40" y="48" font-size="24" font-weight="700" fill="#1F2329" text-anchor="start">Multi-Channel Ingestion, Shared Session, and Primary Channel Routing</text>
+<text x="40" y="74" font-size="14.5" font-weight="400" fill="#646A73" text-anchor="start">Isolated subprocess per channel feeding one shared session and memory; replies return to origin while proactive alerts go to the primary channel</text>
+<rect x="40" y="108" width="380" height="512" rx="14" fill="#F2F7FF" stroke="#3370FF" stroke-width="1.6"/>
+<text x="230" y="138" font-size="15.5" font-weight="700" fill="#3370FF" text-anchor="middle">Isolated Connector Subprocesses</text>
+<text x="230" y="158" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">One channel reconnecting never blocks others</text>
+<rect x="62" y="174" width="336" height="60" rx="8" fill="#FFFFFF" stroke="#3370FF" stroke-width="1.3"/>
+<text x="230.0" y="196.975" font-size="13.5" font-weight="700" fill="#1F2329" text-anchor="middle">Feishu / Lark</text>
+<text x="230.0" y="217.975" font-size="11.5" font-weight="400" fill="#646A73" text-anchor="middle">DM · Groups · Doc comments · Cards · Meetings</text>
+<rect x="62" y="246" width="336" height="60" rx="8" fill="#FFFFFF" stroke="#3370FF" stroke-width="1.3"/>
+<text x="230.0" y="268.975" font-size="13.5" font-weight="700" fill="#1F2329" text-anchor="middle">Slack</text>
+<text x="230.0" y="289.975" font-size="11.5" font-weight="400" fill="#646A73" text-anchor="middle">DM · Channels · Socket Mode (Slack Connect)</text>
+<rect x="62" y="318" width="336" height="60" rx="8" fill="#FFFFFF" stroke="#0A7C93" stroke-width="1.3"/>
+<text x="230.0" y="340.975" font-size="13.5" font-weight="700" fill="#1F2329" text-anchor="middle">WeChat / QQ Official / Telegram</text>
+<text x="230.0" y="361.975" font-size="11.5" font-weight="400" fill="#646A73" text-anchor="middle">DM · QR scan, bind code, or Start</text>
+<rect x="62" y="390" width="336" height="60" rx="8" fill="#FFFFFF" stroke="#D97706" stroke-width="1.3"/>
+<text x="230.0" y="412.975" font-size="13.5" font-weight="700" fill="#1F2329" text-anchor="middle">QQ (OneBot) / DingTalk</text>
+<text x="230.0" y="433.975" font-size="11.5" font-weight="400" fill="#646A73" text-anchor="middle">Group chat · DingTalk is group-only secondary</text>
+<rect x="62" y="462" width="336" height="60" rx="8" fill="#FFFFFF" stroke="#7F3BF5" stroke-width="1.3"/>
+<text x="230.0" y="484.975" font-size="13.5" font-weight="700" fill="#1F2329" text-anchor="middle">Email (IMAP / SMTP)</text>
+<text x="230.0" y="505.975" font-size="11.5" font-weight="400" fill="#646A73" text-anchor="middle">Read-only receive + approved send · needs primary</text>
+<rect x="62" y="534" width="336" height="60" rx="8" fill="#FFFFFF" stroke="#4E5969" stroke-width="1.3"/>
+<text x="230.0" y="556.975" font-size="13.5" font-weight="700" fill="#1F2329" text-anchor="middle">Custom External Connector</text>
+<text x="230.0" y="577.975" font-size="11.5" font-weight="400" fill="#646A73" text-anchor="middle">Local executable via externalConnectors</text>
+<rect x="476" y="158" width="454" height="412" rx="14" fill="#F7F3FF" stroke="#7F3BF5" stroke-width="1.8"/>
+<text x="703" y="192" font-size="16.5" font-weight="700" fill="#7F3BF5" text-anchor="middle">Single Shared Session &amp; Memory</text>
+<rect x="504" y="214" width="398" height="108" rx="10" fill="#FFFFFF" stroke="#7F3BF5" stroke-width="1.8"/>
+<text x="703.0" y="242.9" font-size="14" font-weight="700" fill="#1F2329" text-anchor="middle">Normalized Events &amp; Owner Check</text>
+<text x="703.0" y="263.9" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">NDJSON normalizes every channel event</text>
+<text x="703.0" y="281.9" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">Owner bound by channel auth, never display name</text>
+<text x="703.0" y="299.9" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">All group channels share one listen.json gate</text>
+<rect x="504" y="340" width="398" height="96" rx="10" fill="#EDF8FA" stroke="#0A7C93" stroke-width="1.8"/>
+<text x="703.0" y="371.9" font-size="14" font-weight="700" fill="#1F2329" text-anchor="middle">Cross-Channel Context Continuity</text>
+<text x="703.0" y="392.9" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">Ex: ask about a build failure in Feishu group</text>
+<text x="703.0" y="410.9" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">follow up in WeChat DM that evening seamlessly</text>
+<rect x="504" y="454" width="398" height="92" rx="10" fill="#FFFFFF" stroke="#0A7C93" stroke-width="1.8"/>
+<text x="703.0" y="483.9" font-size="14" font-weight="700" fill="#1F2329" text-anchor="middle">OpenViking Long-Term Memory</text>
+<text x="703.0" y="504.9" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">Conversations, preferences, mail &amp; meetings</text>
+<text x="703.0" y="522.9" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">Survives channel switches, restarts, and /new</text>
+<polyline points="420,364 474,364" fill="none" stroke="#7F3BF5" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="474.0,364.0 465.0,368.7 465.0,359.3" fill="#7F3BF5"/>
+<rect x="986" y="108" width="454" height="240" rx="14" fill="#EAF8F0" stroke="#1D9358" stroke-width="1.8"/>
+<text x="1213" y="140" font-size="15.5" font-weight="700" fill="#1D9358" text-anchor="middle">Path A · Normal Replies: Back to Origin</text>
+<rect x="1014" y="162" width="398" height="162" rx="10" fill="#FFFFFF" stroke="#1D9358" stroke-width="1.8"/>
+<text x="1213.0" y="207.9" font-size="14" font-weight="700" fill="#1F2329" text-anchor="middle">Reply Returns to the Exact Chat &amp; Thread</text>
+<text x="1213.0" y="228.9" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">Feishu group ask → same Feishu group/thread</text>
+<text x="1213.0" y="247.4" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">Slack channel ask → same Slack channel</text>
+<text x="1213.0" y="265.9" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">Feishu doc comment → replies inline in comment</text>
+<text x="1213.0" y="284.4" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">Independent of which channel is primary</text>
+<rect x="986" y="376" width="454" height="244" rx="14" fill="#FFF8EB" stroke="#D97706" stroke-width="1.8"/>
+<text x="1213" y="408" font-size="15.5" font-weight="700" fill="#D97706" text-anchor="middle">Path B · Proactive Notices: Primary Channel DM</text>
+<rect x="1014" y="430" width="398" height="168" rx="10" fill="#FFFFFF" stroke="#D97706" stroke-width="1.8"/>
+<text x="1213.0" y="478.9" font-size="14" font-weight="700" fill="#1F2329" text-anchor="middle">Set Anytime via /primary in Owner DM</text>
+<text x="1213.0" y="499.9" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">• Important incoming email alerts</text>
+<text x="1213.0" y="518.4" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">• Outgoing email approval cards / commands</text>
+<text x="1213.0" y="536.9" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">• Restart, upgrade &amp; health alerts</text>
+<text x="1213.0" y="555.4" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">• Owner confirmation for others&#x27; timers</text>
+<polyline points="930,250 984,250" fill="none" stroke="#1D9358" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="984.0,250.0 975.0,254.7 975.0,245.3" fill="#1D9358"/>
+<polyline points="930,480 984,480" fill="none" stroke="#D97706" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="984.0,480.0 975.0,484.7 975.0,475.3" fill="#D97706"/>
+</svg>

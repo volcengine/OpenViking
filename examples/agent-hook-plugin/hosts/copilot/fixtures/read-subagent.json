@@ -1,0 +1,18 @@
+{
+  "what": "a hook fired inside a subagent (agentId, parentAgentId) is skipped",
+  "read": {
+    "event": "userPromptSubmitted",
+    "payload": {
+      "sessionId": "8d478348-06ec-4682-a7bb-0197680f54ee",
+      "prompt": "subagent hello",
+      "timestamp": 1796272134569,
+      "agentId": "8d478348-06ec-4682-a7bb-0197680f54ee",
+      "agentType": "explore",
+      "parentAgentId": "debf5d83-72f8-4300-af0e-f088143c09a7",
+      "cwd": "/home/dev/proj"
+    }
+  },
+  "expect": {
+    "skip": "subagent"
+  }
+}

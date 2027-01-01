@@ -9,11 +9,12 @@
     "postinstall": "node bin/postinstall.mjs"
   },
   "type": "module",
-  "files": ["bin", "README.md"],
+  "files": ["bin", "LICENSE", "README.md"],
   "optionalDependencies": {
     "@openviking/cli-darwin-arm64": "0.0.0",
     "@openviking/cli-darwin-x64": "0.0.0",
     "@openviking/cli-linux-arm64": "0.0.0",
+    "@openviking/cli-linux-riscv64": "0.0.0",
     "@openviking/cli-linux-x64": "0.0.0",
     "@openviking/cli-win32-x64": "0.0.0"
   },

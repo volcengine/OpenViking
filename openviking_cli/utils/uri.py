@@ -10,6 +10,26 @@ viking://<scope>/<path>
 import re
 from typing import Dict, Optional
 
+# Win32 reserved device names. A URI segment whose stem matches one of these
+# collides with a Windows device name and causes a silent write failure, so
+# sanitize_segment defuses it with a leading underscore. Mirrors the guard PR
+# #4517 added to the memory path (openviking/session/memory/utils/uri.py).
+_WINDOWS_RESERVED_STEMS = frozenset(
+    {
+        "CON",
+        "PRN",
+        "AUX",
+        "NUL",
+        *(f"COM{index}" for index in range(1, 10)),
+        *(f"LPT{index}" for index in range(1, 10)),
+    }
+)
+
+
+def _windows_reserved_stem(segment: str) -> str:
+    """Return the Win32 device-name stem used for portability checks."""
+    return segment.split(".", 1)[0].rstrip(" .").upper()
+
 
 class VikingURI:
     """
@@ -21,8 +41,10 @@ class VikingURI:
     - resources: Independent resource scope (viking://resources/{project}/...)
     - user: Explicit user scope (viking://user/{user_id}/...), including sessions under
       viking://user/{user_id}/sessions/{session_id}.
-    - session: Legacy alias for user sessions (viking://session/{session_id}/...)
-    - agent: Agent capabilities scope (viking://agent/skills/..., viking://agent/endpoints/...)
+    - session: Historical scope parsed only for explicit data migration
+    - agent: Agent capabilities scope (viking://agent/skills/..., viking://agent/tools/...)
+    - buckets: User-domain bucket storage (viking://buckets/temp/{user_id}/...)
+    - system: Account-level system assets (viking://system/...)
     - queue: Queue scope (viking://queue/...)
     - ~: Server-side alias for the caller's user root, expanded to viking://user/{user_id}
 
@@ -39,6 +61,8 @@ class VikingURI:
         "resources",
         "user",
         "agent",
+        "buckets",
+        "system",
     }
     PUBLIC_SCOPES = frozenset(LISTABLE_SCOPES)
     LEGACY_SCOPES = frozenset({"session"})
@@ -260,6 +284,11 @@ class VikingURI:
         safe = re.sub(r"_+", "_", safe)
         # Strip leading/trailing underscores and dots, limit length
         safe = safe.strip("_.")[:50]
+        # Defuse Win32 reserved device names (CON/PRN/NUL/AUX/COM1../LPT9..)
+        # so the segment is a valid path component on Windows, mirroring PR
+        # #4517's guard on the memory path.
+        if _windows_reserved_stem(safe) in _WINDOWS_RESERVED_STEMS:
+            safe = f"_{safe}"
         return safe or "unnamed"
 
     def __str__(self) -> str:
@@ -281,18 +310,18 @@ class VikingURI:
         """Create temp directory URI.
 
         When ``space`` is provided, generate a user-scoped temp URI like
-        ``viking://temp/<space>/MMDDHHMM_XXXXXX``. This preserves isolation
+        ``viking://temp/<space>/MMDDHHMM_<16hex>``. This preserves isolation
         between users sharing the same account while keeping temp data in the
         temp scope.
 
         When ``space`` is omitted, fall back to the legacy shape
-        ``viking://temp/MMDDHHMM_XXXXXX`` for compatibility with callers that
+        ``viking://temp/MMDDHHMM_<16hex>`` for compatibility with callers that
         do not have a user context.
         """
         import datetime
         import uuid
 
-        temp_id = uuid.uuid4().hex[:6]
+        temp_id = uuid.uuid4().hex[:16]
         temp_leaf = f"{datetime.datetime.now().strftime('%m%d%H%M')}_{temp_id}"
         if space:
             return f"viking://temp/{space}/{temp_leaf}"

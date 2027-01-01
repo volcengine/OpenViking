@@ -9,13 +9,10 @@ Availability summary:
 
 | Tool | Server requirement | Managed cloud service |
 |---|---|---|
+| `rm`, `mv` | Current open-source server | Check the registered tools. Older deployments may only offer `forget` for deletion |
 | `tree` | ≥ 0.4.14 | after the cloud rolls to 0.4.14 |
 | `write`, `edit` | ≥ 0.4.14 | after the cloud rolls to 0.4.14 |
-| `list_watches`, `cancel_watch` | ≥ 0.3.18, self-hosted / private | not exposed |
-
-The managed cloud runs stateless multi-instance serving, so account-level
-stateful tools (`list_watches`, `cancel_watch`) are trimmed there even when
-the underlying version has them.
+| `list_watches`, `cancel_watch` | Legacy deployments only, if registered | not exposed |
 
 ## `tree(uri, level_limit?)`
 
@@ -34,14 +31,28 @@ lets the server file extracted memories on its own):
   `edit` over rewriting whole files, and re-`read` the file first if your copy
   of its content might be stale.
 
-Use them for curated notes under `viking://~/` (your own user root) and shared
-reference material under `viking://resources/`. When neither is registered,
-fall back to `remember` as SKILL.md describes.
+Use them for notes you author under `viking://~/` (your own user root) or
+`viking://resources/`. A file, URL, or repo the user hands you goes through
+`add_resource`, and a skill through `add_skill`: `write` skips parsing and
+installation. When neither tool is registered, fall back to `remember` as
+SKILL.md describes.
 
-## `list_watches()` and `cancel_watch(to_uri)`
+## `rm(uri, recursive=false)` and `mv(from_uri, to_uri)`
 
-Manage auto-refresh subscriptions created by `add_resource` with a watch
-interval (private / self-hosted deployments only). `list_watches` shows the
-account's active subscriptions; `cancel_watch` stops one by its target URI.
-Only touch watches the user asked about — cancelling someone's subscription is
-destructive.
+`rm` follows the caller’s filesystem permissions. `mv` accepts only paths
+below resource and memory roots. For installed skills, follow the
+`openviking-skills` deletion steps to verify the exact installation.
+
+- Verify the exact URI with a read-only tool if needed. Show the user the URI
+  and deletion scope. Only call `rm` (or `forget` on older servers) after
+  approval. Both delete immediately. Set `recursive=true` only with explicit
+  approval to delete the entire subtree. Never retry automatically.
+- To move or rename an item, pass the full destination URI, including the
+  final name, as `to_uri`. Like `ov mv`, this merges directories and overwrites
+  files at matching paths.
+
+## Legacy watch tools
+
+On older deployments, `list_watches()` lists auto-refresh subscriptions and
+`cancel_watch(to_uri)` stops one by its target URI. Use these tools only if
+registered and cancel only the specific watch the user requested.

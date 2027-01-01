@@ -1,0 +1,271 @@
+# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
+# SPDX-License-Identifier: AGPL-3.0
+"""Shared mount database persistence, account isolation, and concurrency."""
+
+import asyncio
+import sqlite3
+from contextlib import closing
+from dataclasses import replace
+
+import pytest
+
+from openviking.server.identity import RequestContext, Role
+from openviking.storage.live_context_mount_store import (
+    LiveContextMountRecord,
+    SQLiteLiveContextMountStore,
+    resolve_mount_database_path,
+)
+from openviking.storage.ovpack.live_context import parse_mounts, serialize_mounts
+from openviking_cli.session.user_id import UserIdentifier
+
+URI = "viking://resources/live.md"
+TOOL = "viking://agent/tools/weather/current.json"
+
+
+@pytest.fixture
+def db_path(tmp_path):
+    return resolve_mount_database_path(tmp_path / "agfs")
+
+
+@pytest.fixture
+async def store(db_path):
+    store = SQLiteLiveContextMountStore(db_path)
+    await store.initialize()
+    return store
+
+
+async def test_missing_database_queries_and_removal_do_not_create_files(db_path, monkeypatch):
+    ctx = RequestContext(user=UserIdentifier("default", "alice"), role=Role.ROOT)
+
+    def unexpected_connect(*args, **kwargs):
+        pytest.fail("An unused mount database must not be opened or created")
+
+    monkeypatch.setattr(sqlite3, "connect", unexpected_connect)
+    store = SQLiteLiveContextMountStore(db_path)
+    assert await store.get(URI, ctx) is None
+    assert await store.list(ctx, tools_roots=("viking://agent/tools",)) == []
+    assert await store.snapshot(ctx) == []
+    await store.restore_snapshot([], ["resources"], ctx)
+    await store.remove(URI, ctx, recursive=True)
+    assert not db_path.parent.exists()
+
+
+async def test_first_concurrent_mounts_initialize_database_once(db_path, monkeypatch):
+    store = SQLiteLiveContextMountStore(db_path)
+    initialize = store._initialize_sync
+    calls = []
+
+    def track_initialize():
+        calls.append(True)
+        initialize()
+
+    monkeypatch.setattr(store, "_initialize_sync", track_initialize)
+
+    async def mount(account):
+        ctx = RequestContext(user=UserIdentifier(account, "alice"), role=Role.ROOT)
+        record = LiveContextMountRecord(
+            URI, "weather", "current", TOOL, "v1", "{}", "{}", "original", "alice"
+        )
+        await store.upsert(record, ctx)
+        return ctx, record
+
+    records = await asyncio.gather(mount("first"), mount("second"))
+    assert len(calls) == 1
+    for ctx, record in records:
+        assert await store.get(URI, ctx) == record
+    with closing(sqlite3.connect(db_path)) as connection:
+        assert connection.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
+
+
+async def test_existing_database_queries_only_use_read_only_connections(
+    store, db_path, monkeypatch
+):
+    ctx = RequestContext(user=UserIdentifier("default", "alice"), role=Role.ROOT)
+    other = RequestContext(user=UserIdentifier("other", "alice"), role=Role.ROOT)
+    record = LiveContextMountRecord(
+        URI, "weather", "current", TOOL, "v1", "{}", "{}", "original", "alice"
+    )
+    # Keep the database open so reader queries must see committed WAL contents.
+    with closing(sqlite3.connect(db_path)):
+        await store.upsert(record, ctx)
+        reader = SQLiteLiveContextMountStore(db_path)
+        connect = sqlite3.connect
+
+        def read_only_connect(database, **kwargs):
+            assert database.endswith("?mode=ro")
+            return connect(database, **kwargs)
+
+        monkeypatch.setattr(sqlite3, "connect", read_only_connect)
+        assert await reader.get(URI, ctx) == record
+        assert await reader.get(URI, other) is None
+        assert await reader.list(ctx, tools_roots=("viking://agent/tools",)) == [record]
+        assert await reader.list(other, tools_roots=("viking://agent/tools",)) == []
+        assert await reader.snapshot(ctx) == [record]
+        assert await reader.snapshot(other) == []
+        with reader._database() as connection:
+            with pytest.raises(sqlite3.OperationalError, match="readonly"):
+                connection.execute("DELETE FROM live_context_nodes")
+
+
+async def test_failed_initialization_can_be_retried(db_path, monkeypatch):
+    store = SQLiteLiveContextMountStore(db_path)
+    initialize = store._initialize_sync
+    calls = []
+
+    def fail_once():
+        calls.append(True)
+        if len(calls) == 1:
+            raise sqlite3.OperationalError("unable to open database file")
+        initialize()
+
+    monkeypatch.setattr(store, "_initialize_sync", fail_once)
+    ctx = RequestContext(user=UserIdentifier("default", "alice"), role=Role.ROOT)
+    record = LiveContextMountRecord(
+        URI, "weather", "current", TOOL, "v1", "{}", "{}", "original", "alice"
+    )
+    with pytest.raises(sqlite3.OperationalError, match="unable to open"):
+        await store.upsert(record, ctx)
+    await store.upsert(record, ctx)
+    assert await store.get(URI, ctx) == record
+
+
+@pytest.mark.parametrize("previous_user_id", ["alice", None])
+async def test_reads_shared_mount_database(store, db_path, previous_user_id):
+    ctx = RequestContext(user=UserIdentifier("default", "alice"), role=Role.ROOT)
+    assert db_path.parts[-3:] == ("_system", "live_context", "live_context_nodes.db")
+    with closing(sqlite3.connect(db_path)) as connection, connection:
+        assert connection.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
+        connection.execute(
+            "INSERT INTO live_context_nodes VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                ctx.account_id,
+                URI,
+                "weather",
+                "current",
+                "viking://user/alice/tools/weather/current.json",
+                "v1",
+                '{"city":"北京"}',
+                '{"title":"Weather","description":null,"timeout_seconds":60}',
+                "original",
+                previous_user_id,
+            ),
+        )
+    record = await store.get(URI, ctx)
+    assert record is not None
+    assert record.created_at == "original"
+    assert record.args_json == '{"city":"北京"}'
+    assert record.user_id == previous_user_id
+    editor = RequestContext(user=UserIdentifier("default", "bob"), role=Role.ROOT)
+    updated = replace(
+        record,
+        input_revision="v2",
+        tool_uri="viking://user/bob/tools/weather/current.json",
+        user_id="bob",
+    )
+    async with store.lock(editor):
+        await store.upsert(updated, editor)
+    reopened = SQLiteLiveContextMountStore(db_path)
+    await reopened.initialize()
+    assert await reopened.get(URI, ctx) == updated
+    assert parse_mounts(serialize_mounts(await reopened.snapshot(editor))) == [updated]
+
+
+async def test_same_uri_is_isolated_by_account(store):
+    first = RequestContext(user=UserIdentifier("first", "alice"), role=Role.ROOT)
+    second = RequestContext(user=UserIdentifier("second", "alice"), role=Role.ROOT)
+    record = LiveContextMountRecord(
+        URI, "weather", "current", TOOL, "v1", "{}", "{}", "original", "alice"
+    )
+    for ctx in (first, second):
+        async with store.lock(ctx):
+            await store.upsert(record, ctx)
+    await store.upsert(replace(record, input_revision="v2"), first)
+    assert (await store.get(URI, first)).input_revision == "v2"
+    assert await store.get(URI, second) == record
+    for ctx in (first, second):
+        records = await store.list(
+            ctx, tools_roots=("viking://agent/tools",), mcp_name="weather", tool_name="current"
+        )
+        assert len(records) == 1
+        assert records[0].input_revision == ("v2" if ctx == first else "v1")
+        assert records[0].user_id == "alice"
+    async with store.lock(first):
+        await store.remove(URI, first, recursive=False)
+    assert await store.get(URI, first) is None
+    assert await store.get(URI, second) == record
+
+
+async def test_recursive_remove_is_scoped_to_account(store):
+    first = RequestContext(user=UserIdentifier("first", "alice"), role=Role.ROOT)
+    second = RequestContext(user=UserIdentifier("second", "alice"), role=Role.ROOT)
+    root = "viking://resources/live_%"
+    uris = (root, root + "/nested/live.md", root + "-sibling/live.md")
+    for ctx in (first, second):
+        for uri in uris:
+            await store.upsert(
+                LiveContextMountRecord(
+                    uri, "weather", "current", TOOL, "v1", "{}", "{}", "old", "alice"
+                ),
+                ctx,
+            )
+    await store.remove(root, first, recursive=True)
+    assert await store.get(uris[0], first) is None
+    assert await store.get(uris[1], first) is None
+    assert await store.get(uris[2], first) is not None
+    assert len(await store.list(second, tools_roots=("viking://agent/tools",))) == 3
+
+
+@pytest.mark.parametrize("suffix", ["", "/", "/nested/live.md"])
+async def test_list_filters_node_paths_and_combines_tool_filters(store, suffix):
+    ctx = RequestContext(user=UserIdentifier("default", "alice"), role=Role.ROOT)
+    root = "viking://resources/监控_%"
+    uris = (root + "/nested/live.md", root + "-sibling/live.md", root + "/other.md")
+    for index, uri in enumerate(uris):
+        await store.upsert(
+            LiveContextMountRecord(
+                uri,
+                "weather",
+                "current" if index < 2 else "forecast",
+                TOOL,
+                "v1",
+                "{}",
+                "{}",
+                "old",
+                "alice",
+            ),
+            ctx,
+        )
+    records = await store.list(
+        ctx,
+        tools_roots=("viking://agent/tools",),
+        mcp_name="weather",
+        tool_name="current",
+        node_uri=root + suffix,
+    )
+    assert [record.node_uri for record in records] == [uris[0]]
+    assert (
+        await store.list(ctx, tools_roots=("viking://agent/tools",), node_uri=uris[0] + "-missing")
+        == []
+    )
+
+
+async def test_concurrent_accounts_and_store_instances_preserve_all_records(store, db_path):
+    second = SQLiteLiveContextMountStore(db_path)
+    await second.initialize()
+    stores = (store, second)
+
+    async def write(index):
+        ctx = RequestContext(user=UserIdentifier(f"account-{index}", "alice"), role=Role.ROOT)
+        record = LiveContextMountRecord(
+            URI, "weather", "current", TOOL, str(index), "{}", "{}", "original", "alice"
+        )
+        await asyncio.to_thread(lambda: asyncio.run(stores[index % 2].upsert(record, ctx)))
+        return ctx, record
+
+    records = await asyncio.gather(*(write(index) for index in range(8)))
+    for ctx, record in records:
+        assert await store.get(URI, ctx) == record
+    with closing(sqlite3.connect(db_path)) as connection:
+        assert connection.execute("SELECT COUNT(*) FROM live_context_nodes").fetchone()[0] == 8
+        columns = connection.execute("PRAGMA index_info(idx_live_context_nodes_tool)").fetchall()
+        assert [column[2] for column in columns] == ["account_id", "mcp_name", "tool_name"]

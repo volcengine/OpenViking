@@ -1,39 +1,12 @@
-import { fileURLToPath } from "node:url";
 import * as mcpClient from "@deepseek-ai/dsh-mcp-client";
 
 import { MCP_SERVER_NAME } from "./config.mjs";
+import { buildMcpConfig } from "./mcp-env.mjs";
+import { historySessionIds } from "./session-id.mjs";
 
-/** The same stdio proxy every other OpenViking memory integration starts. */
-export const PROXY_PATH = fileURLToPath(new URL("./servers/mcp-proxy.mjs", import.meta.url));
+export { buildMcpConfig, PROXY_PATH } from "./mcp-env.mjs";
 
-/**
- * Build the dsh-mcp-client config for the OpenViking stdio proxy.
- *
- * The bundle's own credential resolution (`OPENVIKING_*` → `ovcli.conf` →
- * `ov.conf`, plus anything set in the Cordis patch) is forwarded through the
- * child environment: DSH scrubs credential-shaped names out of the inherited
- * env, and the patch is invisible to a subprocess, so values the runtime
- * already resolved have to be passed explicitly.
- */
-export function buildMcpConfig(config) {
-  // In DSH Desktop, process.execPath is Electron's executable rather than a
-  // standalone Node binary. This tells Electron to run the proxy script as
-  // Node instead of attempting to launch a second Desktop instance.
-  const env = { ELECTRON_RUN_AS_NODE: "1" };
-  if (config.endpoint) env.OPENVIKING_URL = config.endpoint;
-  if (config.apiKey) env.OPENVIKING_API_KEY = config.apiKey;
-  if (config.account) env.OPENVIKING_ACCOUNT = config.account;
-  if (config.user) env.OPENVIKING_USER = config.user;
-  if (config.peerId) env.OPENVIKING_PEER_ID = config.peerId;
-  return {
-    transport: "stdio",
-    serverName: MCP_SERVER_NAME,
-    command: process.execPath,
-    args: [PROXY_PATH],
-    env,
-    toolCallTimeoutMs: config.mcpToolCallTimeoutMs,
-  };
-}
+const SESSION_HISTORY_TOOL = `mcp__${MCP_SERVER_NAME}__session_history`;
 
 /**
  * Mount the tool surface. The bridge ships with dsh itself, so it resolves
@@ -43,4 +16,33 @@ export function buildMcpConfig(config) {
  */
 export function mountOpenVikingMcp(ctx, config) {
   return ctx.plugin(mcpClient, buildMcpConfig(config));
+}
+
+/**
+ * `tools/execute` wrapper that defaults `session_history`'s `session` to the
+ * calling agent's OpenViking session. The proxy is shared by every session and
+ * the bridge forwards no caller identity, while DSH freezes call arguments, so
+ * a call without `session` is answered here by running the bridged tool with it
+ * added. A session the model passed is left alone.
+ */
+export async function fillHistorySession(tools, exec, next, sessions) {
+  const args = exec.arguments && typeof exec.arguments === "object" ? exec.arguments : {};
+  const given = args.session;
+  const session = exec.agent?.session;
+  if (
+    exec.name !== SESSION_HISTORY_TOOL
+    || session?.id == null
+    || (given != null && (typeof given !== "string" || given.trim()))
+  ) {
+    return next();
+  }
+  const tool = tools.get(exec.name, exec.agent);
+  if (!tool) return next();
+  try {
+    const value = await tool.execute({ ...args, session: historySessionIds(session, sessions) }, exec);
+    return { isError: false, value, content: [] };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    return { isError: true, error: { message }, content: [{ type: "text", text: `Error: ${message}` }] };
+  }
 }

@@ -1,3 +1,5 @@
+use std::path::Path;
+
 use colored::Colorize;
 use unicode_width::UnicodeWidthStr;
 
@@ -19,6 +21,25 @@ pub(crate) struct SwitchConfigRow {
     pub name: String,
     pub kind: ConfigKind,
     pub is_active: bool,
+}
+
+pub(crate) fn render_config_show_hint(config_path: &Path) -> String {
+    render_config_show_hint_with_language(config_path, Language::current())
+}
+
+pub(crate) fn render_config_show_hint_with_language(
+    config_path: &Path,
+    language: Language,
+) -> String {
+    let path = config_path.display();
+    match language {
+        Language::En => format!(
+            "Tip: to temporarily switch the CLI config file, run `export OPENVIKING_CLI_CONFIG_FILE={path}` (replace it with the new path); to switch permanently, run `ov config switch` (this also applies to other local agents)."
+        ),
+        Language::ZhCn => format!(
+            "提示：如需临时切换 CLI 配置文件，可执行 `export OPENVIKING_CLI_CONFIG_FILE={path}`（将等号后的路径改为新地址）；如需永久切换，请执行 `ov config switch`（对其他本地 Agent 同样生效）。"
+        ),
+    }
 }
 
 pub(crate) fn render_validate_success(config: &Config, active_name: Option<&str>) -> String {
@@ -474,6 +495,20 @@ impl ValidationFailureKind {
 #[cfg(test)]
 mod tests {
     use crate::{config::Config, config_wizard::ConfigKind, error::Error};
+
+    #[test]
+    fn config_show_hint_names_path_and_switch_modes() {
+        let path = std::path::Path::new("/tmp/ovcli.conf");
+        let zh = super::render_config_show_hint_with_language(path, crate::i18n::Language::ZhCn);
+        assert!(zh.contains("export OPENVIKING_CLI_CONFIG_FILE=/tmp/ovcli.conf"));
+        assert!(zh.contains("ov config switch"));
+        assert!(zh.contains("其他本地 Agent"));
+
+        let en = super::render_config_show_hint_with_language(path, crate::i18n::Language::En);
+        assert!(en.contains("export OPENVIKING_CLI_CONFIG_FILE=/tmp/ovcli.conf"));
+        assert!(en.contains("ov config switch"));
+        assert!(en.contains("other local agents"));
+    }
 
     #[test]
     fn validate_success_rendering_is_styled_and_actionable() {

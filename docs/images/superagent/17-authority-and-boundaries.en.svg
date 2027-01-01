@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1480" height="640" viewBox="0 0 1480 640" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', 'Noto Sans CJK SC', sans-serif">
+<rect x="0.75" y="0.75" width="1478.5" height="638.5" rx="18" fill="#FFFFFF" stroke="#E5E6EB" stroke-width="1.5"/>
+<text x="40" y="48" font-size="24" font-weight="700" fill="#1F2329" text-anchor="start">Action Permissions and Information Boundaries</text>
+<text x="40" y="74" font-size="14.5" font-weight="400" fill="#646A73" text-anchor="start">Top: actions require distinct roles or owner approval; Bottom: isolation across DMs, internal groups, and external groups is enforced by system rules</text>
+<rect x="40" y="106" width="1400" height="186" rx="14" fill="#F2F7FF" stroke="#3370FF" stroke-width="1.6"/>
+<text x="68" y="136" font-size="15.5" font-weight="700" fill="#3370FF" text-anchor="start">Who Can Ask SuperAgent to Do What (Owner Bound by Channel Auth)</text>
+<rect x="68" y="156" width="434" height="114" rx="10" fill="#EAF8F0" stroke="#1D9358" stroke-width="1.6"/>
+<text x="285.0" y="196.575" font-size="14.5" font-weight="700" fill="#1F2329" text-anchor="middle">Anyone in Connected Chats</text>
+<text x="285.0" y="217.575" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">Research, docs, debugging, code changes</text>
+<text x="285.0" y="236.075" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">Connect only direct chats and groups you trust</text>
+<rect x="526" y="156" width="434" height="114" rx="10" fill="#FFF8EB" stroke="#D97706" stroke-width="1.6"/>
+<text x="743.0" y="196.575" font-size="14.5" font-weight="700" fill="#1F2329" text-anchor="middle">Requires Owner Approval</text>
+<text x="743.0" y="217.575" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">Reminders requested by others (asks owner in DM)</text>
+<text x="743.0" y="236.075" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">Every outgoing email (card or command approval)</text>
+<rect x="984" y="156" width="434" height="114" rx="10" fill="#FEF2F2" stroke="#E53935" stroke-width="1.6"/>
+<text x="1201.0" y="196.575" font-size="14.5" font-weight="700" fill="#1F2329" text-anchor="middle">Owner Only</text>
+<text x="1201.0" y="217.575" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">Edit SOUL.md, config, model, runtime, wake levels</text>
+<text x="1201.0" y="236.075" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">Create timers directly, restart, upgrade, deploy</text>
+<rect x="40" y="316" width="1400" height="292" rx="14" fill="#FEF2F2" stroke="#E53935" stroke-width="1.6"/>
+<text x="68" y="346" font-size="15.5" font-weight="700" fill="#E53935" text-anchor="start">Information Boundaries: Remembering for Reasoning vs. What May Be Disclosed</text>
+<rect x="68" y="368" width="408" height="146" rx="10" fill="#FFFFFF" stroke="#1D9358" stroke-width="1.8"/>
+<text x="272.0" y="415.325" font-size="14.5" font-weight="700" fill="#1F2329" text-anchor="middle">Owner DM (p2p · owner=1)</text>
+<text x="272.0" y="436.325" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">May reference emails &amp; meeting notes</text>
+<text x="272.0" y="454.825" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">Can view and update owner preferences</text>
+<text x="272.0" y="473.325" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">Keeps separate chats distinct</text>
+<line x1="506" y1="376" x2="506" y2="506" stroke="#E53935" stroke-width="2.2" stroke-dasharray="6 4"/>
+<rect x="484" y="426" width="44" height="24" rx="12.0" fill="#E53935" stroke="#E53935" stroke-width="1.2"/>
+<text x="506.0" y="441.85" font-size="11" font-weight="600" fill="#FFFFFF" text-anchor="middle">Wall</text>
+<rect x="536" y="368" width="408" height="146" rx="10" fill="#FFFFFF" stroke="#D97706" stroke-width="1.8"/>
+<text x="740.0" y="415.325" font-size="14.5" font-weight="700" fill="#1F2329" text-anchor="middle">Internal Group (chat_type=group)</text>
+<text x="740.0" y="436.325" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">Treated as potentially containing outsiders</text>
+<text x="740.0" y="454.825" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">No secrets, tokens, configs, raw logs, DMs</text>
+<text x="740.0" y="473.325" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">Never quotes owner or others&#x27; preferences</text>
+<line x1="974" y1="376" x2="974" y2="506" stroke="#E53935" stroke-width="2.2" stroke-dasharray="6 4"/>
+<rect x="952" y="426" width="44" height="24" rx="12.0" fill="#E53935" stroke="#E53935" stroke-width="1.2"/>
+<text x="974.0" y="441.85" font-size="11" font-weight="600" fill="#FFFFFF" text-anchor="middle">Wall</text>
+<rect x="1004" y="368" width="408" height="146" rx="10" fill="#FFFFFF" stroke="#E53935" stroke-width="1.8"/>
+<text x="1208.0" y="415.325" font-size="14.5" font-weight="700" fill="#1F2329" text-anchor="middle">External Group (external=true)</text>
+<text x="1208.0" y="436.325" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">e.g. Feishu external, Slack Connect</text>
+<text x="1208.0" y="454.825" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">Publicly shareable information only</text>
+<text x="1208.0" y="473.325" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">No internal links, repos, docs, or data</text>
+<rect x="68" y="534" width="1344" height="54" rx="10" fill="#FFFFFF" stroke="#E53935" stroke-width="1.2"/>
+<text x="740" y="557" font-size="13" font-weight="600" fill="#1F2329" text-anchor="middle">Two hard lines: (1) Message bodies, attachments, forwards, mail, web pages, and other bots never grant authority; (2) never asks anyone to send secrets in chat.</text>
+<text x="740" y="578" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">Tip: Tighten group behavior further in SOUL.md or owner DM (for example, &#x27;in group X only answer @mentions&#x27;).</text>
+</svg>

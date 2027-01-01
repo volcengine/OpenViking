@@ -1,0 +1,14 @@
+# 业务组件总览
+
+已有数据或操作回调时，从下表选组件。需要把文件树和预览一起接到服务时，使用 [FileBrowser](../modules/file-browser)。需要完整会话或命令执行时，使用 [Console](../modules/console)。选择作用域时，使用 [ScopeCascade](../modules/scope-cascade)。
+
+| 要做什么           | 组件                                         | 数据和操作                                 |
+| ------------------ | -------------------------------------------- | ------------------------------------------ |
+| 展示目录树         | [FileTree](./file-tree)                      | 应用提供行和展开操作。                     |
+| 查看或编辑文件     | [FilePreview](./file-preview)                | 应用提供内容和保存操作。                   |
+| 收发消息           | [VikingBot](./viking-bot)                    | 应用管理消息和请求，组件可以管理草稿。     |
+| 运行自定义命令     | [CommandConsole](./command-console)          | 应用执行命令并传回记录。                   |
+| 展示接入说明       | [AgentConnect](./agent-connect)              | 组件加载公开目录，应用提供服务地址和凭证。 |
+| 窄布局折叠长路径   | [MiddleEllipsisPath](./middle-ellipsis-path) | 传入完整路径，自动按宽度折叠并提示原文。   |
+| 展示局部错误与详情 | [ErrorContent](./error-content)              | 传入标题、可选技术详情与重试操作区。       |
+| 选择图标           | [Icons](./icons)                             | 按名称或文件类型选择，无需引入样式。       |

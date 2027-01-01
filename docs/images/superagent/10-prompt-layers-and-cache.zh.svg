@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1480" height="880" viewBox="0 0 1480 880" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', 'Noto Sans CJK SC', sans-serif">
+<rect x="0.75" y="0.75" width="1478.5" height="878.5" rx="18" fill="#FFFFFF" stroke="#E5E6EB" stroke-width="1.5"/>
+<text x="40" y="48" font-size="24" font-weight="700" fill="#1F2329" text-anchor="start">五层 Prompt 分层架构与前缀缓存（Prefix Cache）机制</text>
+<text x="40" y="74" font-size="14.5" font-weight="400" fill="#646A73" text-anchor="start">上：固定系统规则留在前缀、动态偏好与任务路径放在消息尾部；下：修复工作目录导致的缓存失效前后对比</text>
+<rect x="40" y="104" width="830" height="382" rx="14" fill="#F7F3FF" stroke="#7F3BF5" stroke-width="1.6"/>
+<text x="68" y="134" font-size="15.5" font-weight="700" fill="#7F3BF5" text-anchor="start">Router 五层 Prompt（启动 / /new 时拼装，sha256 计入 policyHash）</text>
+<rect x="68" y="152" width="774" height="52" rx="8" fill="#FFFFFF" stroke="#3370FF" stroke-width="1.6"/>
+<rect x="68" y="152" width="290" height="52" rx="8" fill="#F2F7FF"/>
+<rect x="348" y="152" width="10" height="52" rx="0" fill="#F2F7FF"/>
+<text x="84" y="183" font-size="13.5" font-weight="700" fill="#3370FF" text-anchor="start">L1 · Facts (facts.md)</text>
+<text x="372" y="183" font-size="13" font-weight="400" fill="#1F2329" text-anchor="start">输入语法、认证元数据字段（owner=1 / chat_type= / event=）</text>
+<rect x="68" y="214" width="774" height="52" rx="8" fill="#FFFFFF" stroke="#E53935" stroke-width="1.6"/>
+<rect x="68" y="214" width="290" height="52" rx="8" fill="#FEF2F2"/>
+<rect x="348" y="214" width="10" height="52" rx="0" fill="#FEF2F2"/>
+<text x="84" y="245" font-size="13.5" font-weight="700" fill="#E53935" text-anchor="start">L2 · Boundaries (boundaries.md)</text>
+<text x="372" y="245" font-size="13" font-weight="400" fill="#1F2329" text-anchor="start">最高优先级：身份权限、信息边界、群聊参与红线、Shell 范围</text>
+<rect x="68" y="276" width="774" height="52" rx="8" fill="#FFFFFF" stroke="#0A7C93" stroke-width="1.6"/>
+<rect x="68" y="276" width="290" height="52" rx="8" fill="#EDF8FA"/>
+<rect x="348" y="276" width="10" height="52" rx="0" fill="#EDF8FA"/>
+<text x="84" y="307" font-size="13.5" font-weight="700" fill="#0A7C93" text-anchor="start">L3 · Mechanisms (mechanisms.md)</text>
+<text x="372" y="307" font-size="13" font-weight="400" fill="#1F2329" text-anchor="start">投递与 covers 协议、OV 记忆查法、连接器与 inbox / workers</text>
+<rect x="68" y="338" width="774" height="52" rx="8" fill="#FFFFFF" stroke="#D97706" stroke-width="1.6"/>
+<rect x="68" y="338" width="290" height="52" rx="8" fill="#FFF8EB"/>
+<rect x="348" y="338" width="10" height="52" rx="0" fill="#FFF8EB"/>
+<text x="84" y="369" font-size="13.5" font-weight="700" fill="#D97706" text-anchor="start">L4 · Concepts (concepts.md)</text>
+<text x="372" y="369" font-size="13" font-weight="400" fill="#1F2329" text-anchor="start">自然语言到工具映射（如“提醒我”→ timer），不授予新权限</text>
+<rect x="68" y="400" width="774" height="52" rx="8" fill="#FFFFFF" stroke="#1D9358" stroke-width="1.6"/>
+<rect x="68" y="400" width="290" height="52" rx="8" fill="#EAF8F0"/>
+<rect x="348" y="400" width="10" height="52" rx="0" fill="#EAF8F0"/>
+<text x="84" y="431" font-size="13.5" font-weight="700" fill="#1D9358" text-anchor="start">L5 · SOUL.md（唯一可编辑文档）</text>
+<text x="372" y="431" font-size="13" font-weight="400" fill="#1F2329" text-anchor="start">存于 OpenViking：身份与目的 + 默认行为；只能收紧不能放宽</text>
+<rect x="906" y="104" width="534" height="382" rx="14" fill="#EDF8FA" stroke="#0A7C93" stroke-width="1.6"/>
+<text x="934" y="134" font-size="15.5" font-weight="700" fill="#0A7C93" text-anchor="start">Worker 独立固定策略 &amp; 动态尾部（不碰前缀）</text>
+<rect x="934" y="154" width="478" height="128" rx="10" fill="#FFFFFF" stroke="#0A7C93" stroke-width="1.8"/>
+<text x="1173.0" y="192.15" font-size="14" font-weight="700" fill="#1F2329" text-anchor="middle">Worker 固定策略（不加载 SOUL.md）</text>
+<text x="1173.0" y="213.15" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">• agent/worker.md + 带 &lt;!-- worker --&gt; 标记的共享边界</text>
+<text x="1173.0" y="231.65" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">• 产出中立完整结论，由 Router 按 SOUL 口吻对外转述</text>
+<text x="1173.0" y="250.15" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">• cwd 统一写死抽象占位，真实路径放进 Brief</text>
+<rect x="934" y="304" width="478" height="160" rx="10" fill="#EAF8F0" stroke="#1D9358" stroke-width="1.8"/>
+<text x="1173.0" y="348.9" font-size="14" font-weight="700" fill="#1F2329" text-anchor="middle">动态信息一律放消息尾部（保住 97%+ 缓存前缀）</text>
+<text x="1173.0" y="369.9" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">• [daemon preferences]：随每行附带，改偏好不破坏前缀</text>
+<text x="1173.0" y="388.4" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">• [daemon context] &amp; [daemon tasks]：按消息追加</text>
+<text x="1173.0" y="406.9" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">• listen.json：程序层热加载，完全不进 System Prompt</text>
+<text x="1173.0" y="425.4" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">• 权限校验下沉 ActionService 代码，减少规则膨胀</text>
+<rect x="40" y="514" width="1400" height="330" rx="14" fill="#FFFFFF" stroke="#E5E6EB" stroke-width="1.8"/>
+<text x="68" y="548" font-size="17" font-weight="700" fill="#1F2329" text-anchor="start">Fork 任务首轮缓存失效原因与修复对比（基于 221 个任务线上回放）</text>
+<text x="68" y="640" font-size="15" font-weight="700" fill="#E53935" text-anchor="start">修复前</text>
+<text x="68" y="660" font-size="13" font-weight="700" fill="#E53935" text-anchor="start">命中 4%</text>
+<rect x="170" y="612" width="140" height="52" rx="6" fill="#EAF8F0" stroke="#1D9358" stroke-width="1.6"/>
+<text x="240.0" y="643" font-size="12.5" font-weight="600" fill="#1F2329" text-anchor="middle">固定前缀 (2k)</text>
+<rect x="316" y="612" width="176" height="52" rx="6" fill="#FEF2F2" stroke="#E53935" stroke-width="1.6"/>
+<text x="404.0" y="643" font-size="12.5" font-weight="600" fill="#1F2329" text-anchor="middle">cwd=/tasks/t43 ≠ t42</text>
+<rect x="498" y="612" width="220" height="52" rx="6" fill="#FEF2F2" stroke="#E53935" stroke-width="1.6"/>
+<text x="608.0" y="643" font-size="12.5" font-weight="600" fill="#1F2329" text-anchor="middle">系统策略与工具声明</text>
+<rect x="724" y="612" width="420" height="52" rx="6" fill="#FEF2F2" stroke="#E53935" stroke-width="1.6"/>
+<text x="934.0" y="643" font-size="12.5" font-weight="600" fill="#1F2329" text-anchor="middle">复制的父任务历史（约 45k token 原价重算）</text>
+<rect x="1150" y="612" width="260" height="52" rx="6" fill="#F5F7FA" stroke="#4E5969" stroke-width="1.6"/>
+<text x="1280.0" y="643" font-size="12.5" font-weight="600" fill="#1F2329" text-anchor="middle">本轮新 Brief (5k)</text>
+<line x1="316" y1="600" x2="1144" y2="600" stroke="#E53935" stroke-width="1.8"/>
+<line x1="316" y1="600" x2="316" y2="607" stroke="#E53935" stroke-width="1.8"/>
+<line x1="1144" y1="600" x2="1144" y2="607" stroke="#E53935" stroke-width="1.8"/>
+<text x="730" y="593" font-size="12.5" font-weight="700" fill="#E53935" text-anchor="middle">cwd 变更折入首条 system 消息 → 后续约 50k 前缀缓存失效</text>
+<text x="68" y="744" font-size="15" font-weight="700" fill="#1D9358" text-anchor="start">修复后</text>
+<text x="68" y="764" font-size="13" font-weight="700" fill="#1D9358" text-anchor="start">97–99%</text>
+<rect x="170" y="716" width="140" height="52" rx="6" fill="#EAF8F0" stroke="#1D9358" stroke-width="1.6"/>
+<text x="240.0" y="747" font-size="12.5" font-weight="600" fill="#1F2329" text-anchor="middle">固定前缀</text>
+<rect x="316" y="716" width="176" height="52" rx="6" fill="#EAF8F0" stroke="#1D9358" stroke-width="1.6"/>
+<text x="404.0" y="747" font-size="12.5" font-weight="600" fill="#1F2329" text-anchor="middle">固定 WORKER_CWD</text>
+<rect x="498" y="716" width="220" height="52" rx="6" fill="#EAF8F0" stroke="#1D9358" stroke-width="1.6"/>
+<text x="608.0" y="747" font-size="12.5" font-weight="600" fill="#1F2329" text-anchor="middle">系统策略与工具声明</text>
+<rect x="724" y="716" width="420" height="52" rx="6" fill="#EAF8F0" stroke="#1D9358" stroke-width="1.6"/>
+<text x="934.0" y="747" font-size="12.5" font-weight="600" fill="#1F2329" text-anchor="middle">继承的完整历史（逐字节一致，命中缓存）</text>
+<rect x="1150" y="716" width="260" height="52" rx="6" fill="#FFFFFF" stroke="#4E5969" stroke-width="1.6"/>
+<text x="1280.0" y="747" font-size="12.5" font-weight="600" fill="#1F2329" text-anchor="middle">新 Brief（含真实路径）</text>
+<line x1="170" y1="704" x2="1144" y2="704" stroke="#1D9358" stroke-width="1.8"/>
+<line x1="170" y1="704" x2="170" y2="711" stroke="#1D9358" stroke-width="1.8"/>
+<line x1="1144" y1="704" x2="1144" y2="711" stroke="#1D9358" stroke-width="1.8"/>
+<text x="657" y="697" font-size="12.5" font-weight="700" fill="#1D9358" text-anchor="middle">实测首轮缓存命中：Pi 97% · TRAE CLI 98% · Claude Code 整段命中 · Codex 同线程续轮 99%</text>
+<text x="68" y="810" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="start">补充：turn 中途中断留下的悬空 tool call 会触发 CLI 自动修补并破坏前缀（曾记录到单次 17 次重写、890 万 cache-write token），因此中断会话标记为不可 resume，改从 OV 重建。</text>
+</svg>

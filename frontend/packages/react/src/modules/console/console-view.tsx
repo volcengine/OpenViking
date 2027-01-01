@@ -1,0 +1,147 @@
+import { pickRootAttributes } from '../../shared/root-attributes.js';
+import { clearCommand } from './clear-command.js';
+import { useConsoleActivation } from './use-console-activation.js';
+import { useConversationMode } from './use-conversation-mode.js';
+import { ConsoleTrackedTasks } from './tracked-tasks.js';
+import { consoleLabels, useRenderErrors } from './labels.js';
+import { ErrorBoundary } from '../../shared/error-boundary/error-boundary.js';
+import { ConsoleTaskNotifications } from './task-notifications.js';
+import { TaskNoticeCenterPresence } from './task-notice-center.js';
+import { useLocale } from '../../shared/locale-context.js';
+import { useContext, useId, useRef } from 'react';
+import { VikingBotSessionActions } from '../../components/viking-bot/session-actions.js';
+import { useConsole } from './use-console.js';
+import { useConversation } from './use-conversation.js';
+import { ConsoleToolbar } from './console-toolbar.js';
+import { ConsoleCommandPanel } from './console-command-panel.js';
+import { ConsoleConversationPanel } from './console-conversation-panel.js';
+import { useConsoleCommandInput } from './use-console-focus-recovery.js';
+import { useConversationDraftIdentity } from './use-conversation-draft-identity.js';
+import type { ConsoleMode, ConsoleProps } from './types.js';
+
+const defaultModes: readonly ConsoleMode[] = ['conversation', 'command'];
+
+export function ConsoleView(props: ConsoleProps) {
+  const {
+    modes = defaultModes,
+    scopeKey,
+    onOpenUri,
+    chatOptions,
+    tasks,
+    slots,
+    className,
+  } = props;
+  const locale = useLocale();
+  const renderErrors = useRenderErrors();
+  const { activation, chatReady, visibleModes } = useConsoleActivation(props, [
+    ...new Set(modes),
+  ]);
+  const showConversation = visibleModes.includes('conversation');
+  const draftIdentity = useConversationDraftIdentity(props);
+  const state = useConsole({ ...props, modes: visibleModes }, draftIdentity);
+  const labels = consoleLabels();
+  const managedConversation = useConversation(
+    { ...props, modes: chatReady ? modes : [] },
+    state.setConversationDraft,
+    state.conversationDraft,
+  );
+  const { sessions, feedback, leaveConversation, ...conversationProps } =
+    managedConversation;
+  useConversationMode(state.mode, leaveConversation);
+  const botLabels = {
+    welcomeDescription: labels.description,
+    ...conversationProps.labels,
+  };
+
+  const hasNoticeCenter = useContext(TaskNoticeCenterPresence);
+  const id = useId();
+  const commandPanel = useRef<HTMLDivElement>(null);
+  const [commandInput, attachCommandInput] =
+    useConsoleCommandInput(commandPanel);
+  const fillCommand = (command: string) => {
+    state.setCommand(command);
+    commandInput.current?.focus({ preventScroll: true });
+  };
+  return (
+    <div
+      {...pickRootAttributes(props)}
+      className={['ov-console', className].filter(Boolean).join(' ')}
+    >
+      {tasks?.tracked?.length ? (
+        <ConsoleTrackedTasks
+          tasks={tasks.tracked}
+          scopeKey={scopeKey}
+          taskService={tasks.service}
+        />
+      ) : null}
+      {feedback}
+      {!hasNoticeCenter && (
+        <ConsoleTaskNotifications
+          onOpenMemoryUri={onOpenUri}
+          notices={tasks?.notices}
+        />
+      )}
+      {state.mode ? (
+        <ErrorBoundary message={renderErrors.toolbar} resetKeys={[scopeKey]}>
+          <ConsoleToolbar
+            mode={state.mode}
+            modes={visibleModes}
+            panelId={id}
+            commandPanelRef={commandPanel}
+            commandInputRef={commandInput}
+            locale={locale}
+            labels={labels}
+            history={state.history}
+            isExecuting={state.isExecuting}
+            onModeChange={state.setMode}
+            onClear={() => clearCommand(state.clear, fillCommand)}
+            onRecall={fillCommand}
+            conversationActions={
+              chatReady ? (
+                <VikingBotSessionActions
+                  sessions={sessions}
+                  extra={managedConversation.slots?.headerActions}
+                  onOpenUri={onOpenUri}
+                  onCopy={conversationProps.onCopy}
+                  labels={botLabels}
+                />
+              ) : undefined
+            }
+          >
+            {slots?.toolbar}
+          </ConsoleToolbar>
+        </ErrorBoundary>
+      ) : null}
+      {showConversation ? (
+        <ConsoleConversationPanel
+          id={`${id}-conversation`}
+          commandPanelRef={commandPanel}
+          commandInputRef={commandInput}
+          active={state.mode === 'conversation' || state.mode === undefined}
+          activation={activation}
+          media={chatOptions?.activation?.media}
+          activationActions={slots?.activationActions}
+          activationStartDisabled={chatOptions?.activation?.startDisabled}
+          onBeforeActivationStart={chatOptions?.activation?.onBeforeStart}
+          conversation={conversationProps}
+          draftOwner={draftIdentity}
+          onOpenUri={onOpenUri}
+          labels={botLabels}
+        />
+      ) : null}
+      <ConsoleCommandPanel
+        id={`${id}-command`}
+        panelRef={commandPanel}
+        inputRef={attachCommandInput}
+        visible={visibleModes.includes('command')}
+        state={state}
+        locale={locale}
+        labels={labels}
+        scopeKey={scopeKey}
+        onOpenUri={onOpenUri}
+        help={slots?.commandHelp}
+        errorMessage={renderErrors.command}
+      />
+    </div>
+  );
+}

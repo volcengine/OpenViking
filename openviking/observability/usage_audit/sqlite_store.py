@@ -134,12 +134,12 @@ class SQLiteUsageAuditStore:
             self._conn.close()
             self._conn = None
 
-    async def delete_user_data(self, *, account_id: str, user_id: str) -> dict[str, int]:
-        """Delete all usage/audit rows for an account/user pair."""
+    async def delete_data(self, *, account_id: str, user_id: str | None = None) -> dict[str, int]:
+        """Delete all usage/audit rows for an account, or one user within it."""
         async with self._lock:
-            return await asyncio.to_thread(self._delete_user_data_sync, account_id, user_id)
+            return await asyncio.to_thread(self._delete_data_sync, account_id, user_id)
 
-    def _delete_user_data_sync(self, account_id: str, user_id: str) -> dict[str, int]:
+    def _delete_data_sync(self, account_id: str, user_id: str | None = None) -> dict[str, int]:
         assert self._conn is not None
         tables = (
             "usage_token_hourly",
@@ -147,12 +147,14 @@ class SQLiteUsageAuditStore:
             "usage_context_write_bucket",
             "request_audit",
         )
+        predicate = "account_id = ?" + (" AND user_id = ?" if user_id is not None else "")
+        params = (account_id, user_id) if user_id is not None else (account_id,)
         self._conn.execute("BEGIN")
         try:
             deleted = {
                 table: self._conn.execute(
-                    f"DELETE FROM {table} WHERE account_id = ? AND user_id = ?",
-                    (account_id, user_id),
+                    f"DELETE FROM {table} WHERE {predicate}",
+                    params,
                 ).rowcount
                 for table in tables
             }
@@ -280,19 +282,20 @@ class SQLiteUsageAuditStore:
         if self._audit_retention_per_account <= 0:
             return
         for account_id in accounts:
-            conn.execute(
+            row = conn.execute(
                 """
-                DELETE FROM request_audit
+                SELECT id FROM request_audit
                 WHERE account_id = ?
-                  AND id NOT IN (
-                    SELECT id FROM request_audit
-                    WHERE account_id = ?
-                    ORDER BY id DESC
-                    LIMIT ?
-                  )
+                ORDER BY id DESC
+                LIMIT 1 OFFSET ?
                 """,
-                (account_id, account_id, self._audit_retention_per_account),
-            )
+                (account_id, self._audit_retention_per_account),
+            ).fetchone()
+            if row is not None:
+                conn.execute(
+                    "DELETE FROM request_audit WHERE account_id = ? AND id <= ?",
+                    (account_id, row["id"]),
+                )
 
     def _trim_usage_rows(self, conn, max_dates_by_account: dict[str, str]) -> None:
         cutoff_by_account = self._cutoff_dates(
@@ -385,9 +388,7 @@ class SQLiteUsageAuditStore:
         assert self._conn is not None
         day = date.fromisoformat(user_date)
         utc_start, utc_end = _user_day_window_utc(day, tz)
-        rows = self._fetch_hourly_token_rows(
-            account_id, utc_start, utc_end, user_id=user_id
-        )
+        rows = self._fetch_hourly_token_rows(account_id, utc_start, utc_end, user_id=user_id)
         result = {"vlm_input": 0, "vlm_output": 0, "embedding_input": 0}
         for source, token_type, _, _, total in rows:
             key = f"{source}_{token_type}"

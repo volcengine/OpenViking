@@ -7,8 +7,8 @@
   "plugins": [
     {
       "name": "openviking-memory",
-      "description": "Long-term semantic memory for Claude Code, powered by OpenViking",
-      "source": "./claude-code-memory-plugin",
+      "description": "Persistent context for Claude Code, powered by OpenViking",
+      "source": "./agent-hook-plugin",
       "category": "productivity"
     }
   ]

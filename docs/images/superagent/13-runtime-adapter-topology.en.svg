@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1480" height="580" viewBox="0 0 1480 580" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', 'Noto Sans CJK SC', sans-serif">
+<rect x="0.75" y="0.75" width="1478.5" height="578.5" rx="18" fill="#FFFFFF" stroke="#E5E6EB" stroke-width="1.5"/>
+<text x="40" y="48" font-size="24" font-weight="700" fill="#1F2329" text-anchor="start">Multi-Runtime Driver and Foreground/Background Split</text>
+<text x="40" y="74" font-size="14.5" font-weight="400" fill="#646A73" text-anchor="start">One instance switches engines live with /runtime; foreground replies and background coding tasks can run on separate runtimes and models</text>
+<rect x="40" y="108" width="360" height="428" rx="14" fill="#F7F3FF" stroke="#7F3BF5" stroke-width="1.6"/>
+<text x="220" y="140" font-size="15.5" font-weight="700" fill="#7F3BF5" text-anchor="middle">Live Controls in Owner DM</text>
+<rect x="64" y="166" width="312" height="116" rx="10" fill="#FFFFFF" stroke="#7F3BF5" stroke-width="1.8"/>
+<text x="220.0" y="198.15" font-size="14" font-weight="700" fill="#1F2329" text-anchor="middle">/runtime</text>
+<text x="220.0" y="219.15" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">List installed runtimes</text>
+<text x="220.0" y="237.65" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">Set Router &amp; Worker separately</text>
+<text x="220.0" y="256.15" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">Reloads recent history from OV</text>
+<rect x="64" y="296" width="312" height="98" rx="10" fill="#FFFFFF" stroke="#3370FF" stroke-width="1.8"/>
+<text x="220.0" y="328.4" font-size="14" font-weight="700" fill="#1F2329" text-anchor="middle">/model · /effort</text>
+<text x="220.0" y="349.4" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">Change model &amp; reasoning effort</text>
+<text x="220.0" y="367.9" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">Applies next turn, keeps session</text>
+<rect x="64" y="408" width="312" height="98" rx="10" fill="#FFFFFF" stroke="#0A7C93" stroke-width="1.8"/>
+<text x="220.0" y="440.4" font-size="14" font-weight="700" fill="#1F2329" text-anchor="middle">/new · /tasks</text>
+<text x="220.0" y="461.4" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">/new starts fresh (OV memory stays)</text>
+<text x="220.0" y="479.9" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">/tasks inspects or stops jobs</text>
+<rect x="448" y="108" width="430" height="428" rx="14" fill="#F5F7FA" stroke="#4E5969" stroke-width="1.6"/>
+<text x="663" y="140" font-size="15.5" font-weight="700" fill="#1F2329" text-anchor="middle">SuperAgent Core Unified Driver</text>
+<rect x="476" y="168" width="374" height="134" rx="10" fill="#FFFFFF" stroke="#7F3BF5" stroke-width="1.8"/>
+<text x="663.0" y="209.5" font-size="15" font-weight="700" fill="#1F2329" text-anchor="middle">Foreground Router Session</text>
+<text x="663.0" y="230.5" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">Fast replies, routing &amp; task dispatch</text>
+<text x="663.0" y="249.0" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">Best on fast, cost-efficient models</text>
+<text x="663.0" y="267.5" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">Talks to Core via standard MCP tools</text>
+<rect x="476" y="322" width="374" height="134" rx="10" fill="#FFFFFF" stroke="#1D9358" stroke-width="1.8"/>
+<text x="663.0" y="363.5" font-size="15" font-weight="700" fill="#1F2329" text-anchor="middle">Background Worker Pool (3 + 1 Slots)</text>
+<text x="663.0" y="384.5" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">Repo edits, tests &amp; log investigations</text>
+<text x="663.0" y="403.0" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">Supports heavy coding models per task</text>
+<text x="663.0" y="421.5" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">Isolated dirs; reports back via Router</text>
+<rect x="476" y="476" width="374" height="38" rx="19.0" fill="#FFF8EB" stroke="#D97706" stroke-width="1.2"/>
+<text x="663.0" y="499.2" font-size="12" font-weight="600" fill="#D97706" text-anchor="middle">Disables each CLI&#x27;s own OV plugin to avoid duplicate writes</text>
+<polyline points="400,235 446,235" fill="none" stroke="#7F3BF5" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="446.0,235.0 437.0,239.7 437.0,230.3" fill="#7F3BF5"/>
+<polyline points="400,390 446,390" fill="none" stroke="#3370FF" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="446.0,390.0 437.0,394.7 437.0,385.3" fill="#3370FF"/>
+<rect x="926" y="108" width="514" height="428" rx="14" fill="#EAF8F0" stroke="#1D9358" stroke-width="1.6"/>
+<text x="1183" y="140" font-size="15.5" font-weight="700" fill="#1D9358" text-anchor="middle">Signed-In Local Coding Agents (BYOM)</text>
+<text x="1183" y="162" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">Reuses existing CLI sign-in; keep API keys out of config.json</text>
+<rect x="950" y="182" width="224" height="54" rx="8" fill="#FFFFFF" stroke="#1D9358" stroke-width="1.2"/>
+<text x="1062.0" y="202.05" font-size="13" font-weight="700" fill="#1F2329" text-anchor="middle">Claude Code</text>
+<text x="1062.0" y="223.05" font-size="11" font-weight="400" fill="#646A73" text-anchor="middle">≥ 2.1.259</text>
+<rect x="1188" y="182" width="224" height="54" rx="8" fill="#FFFFFF" stroke="#1D9358" stroke-width="1.2"/>
+<text x="1300.0" y="202.05" font-size="13" font-weight="700" fill="#1F2329" text-anchor="middle">Codex</text>
+<text x="1300.0" y="223.05" font-size="11" font-weight="400" fill="#646A73" text-anchor="middle">Codex CLI</text>
+<rect x="950" y="248" width="224" height="54" rx="8" fill="#FFFFFF" stroke="#1D9358" stroke-width="1.2"/>
+<text x="1062.0" y="268.05" font-size="13" font-weight="700" fill="#1F2329" text-anchor="middle">TRAE CLI (TraeX)</text>
+<text x="1062.0" y="289.05" font-size="11" font-weight="400" fill="#646A73" text-anchor="middle">app-server</text>
+<rect x="1188" y="248" width="224" height="54" rx="8" fill="#FFFFFF" stroke="#1D9358" stroke-width="1.2"/>
+<text x="1300.0" y="268.05" font-size="13" font-weight="700" fill="#1F2329" text-anchor="middle">Pi</text>
+<text x="1300.0" y="289.05" font-size="11" font-weight="400" fill="#646A73" text-anchor="middle">Bundled</text>
+<rect x="950" y="314" width="224" height="54" rx="8" fill="#FFFFFF" stroke="#1D9358" stroke-width="1.2"/>
+<text x="1062.0" y="334.05" font-size="13" font-weight="700" fill="#1F2329" text-anchor="middle">OpenCode</text>
+<text x="1062.0" y="355.05" font-size="11" font-weight="400" fill="#646A73" text-anchor="middle">1.x (≥ 1.15.7)</text>
+<rect x="1188" y="314" width="224" height="54" rx="8" fill="#FFFFFF" stroke="#1D9358" stroke-width="1.2"/>
+<text x="1300.0" y="334.05" font-size="13" font-weight="700" fill="#1F2329" text-anchor="middle">Antigravity</text>
+<text x="1300.0" y="355.05" font-size="11" font-weight="400" fill="#646A73" text-anchor="middle">agy CLI</text>
+<rect x="950" y="380" width="224" height="54" rx="8" fill="#FFFFFF" stroke="#1D9358" stroke-width="1.2"/>
+<text x="1062.0" y="400.05" font-size="13" font-weight="700" fill="#1F2329" text-anchor="middle">GitHub Copilot</text>
+<text x="1062.0" y="421.05" font-size="11" font-weight="400" fill="#646A73" text-anchor="middle">copilot CLI</text>
+<rect x="1188" y="380" width="224" height="54" rx="8" fill="#FFFFFF" stroke="#1D9358" stroke-width="1.2"/>
+<text x="1300.0" y="400.05" font-size="13" font-weight="700" fill="#1F2329" text-anchor="middle">Factory Droid</text>
+<text x="1300.0" y="421.05" font-size="11" font-weight="400" fill="#646A73" text-anchor="middle">droid / Key</text>
+<rect x="950" y="446" width="224" height="54" rx="8" fill="#FFFFFF" stroke="#1D9358" stroke-width="1.2"/>
+<text x="1062.0" y="466.05" font-size="13" font-weight="700" fill="#1F2329" text-anchor="middle">Qoder</text>
+<text x="1062.0" y="487.05" font-size="11" font-weight="400" fill="#646A73" text-anchor="middle">qodercli(cn)</text>
+<rect x="1188" y="446" width="224" height="54" rx="8" fill="#FFFFFF" stroke="#1D9358" stroke-width="1.2"/>
+<text x="1300.0" y="466.05" font-size="13" font-weight="700" fill="#1F2329" text-anchor="middle">DeepSeek Harness</text>
+<text x="1300.0" y="487.05" font-size="11" font-weight="400" fill="#646A73" text-anchor="middle">dsh 0.2.x</text>
+<polyline points="878,235 924,235" fill="none" stroke="#1D9358" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="924.0,235.0 915.0,239.7 915.0,230.3" fill="#1D9358"/>
+<polyline points="878,390 924,390" fill="none" stroke="#1D9358" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="924.0,390.0 915.0,394.7 915.0,385.3" fill="#1D9358"/>
+</svg>

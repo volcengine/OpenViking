@@ -1,0 +1,55 @@
+/*!
+ * Copyright (c) 2026 Bytedance, Inc. and its affiliates.
+ * SPDX-License-Identifier: MIT
+ */
+// 代码块独立切换时只覆盖自己的配色，不改写页面的 Arco 变量。
+.code-theme(@background; @foreground) {
+  --stream-md-code-bg: @background;
+  --stream-md-code-text: color-mix(in srgb, @foreground 90%, @background);
+  --stream-md-code-muted: color-mix(in srgb, @foreground 65%, @background);
+  --stream-md-code-border: color-mix(in srgb, @foreground 18%, @background);
+  --stream-md-code-header: color-mix(in srgb, @background 94%, @foreground);
+  --stream-md-code-hover: color-mix(in srgb, @background 88%, @foreground);
+  --stream-md-code-accent: color-mix(
+    in srgb,
+    rgb(var(--primary-6)) 55%,
+    @foreground
+  );
+  --stream-md-code-property: color-mix(
+    in srgb,
+    rgb(var(--success-6)) 55%,
+    @foreground
+  );
+  --stream-md-code-string: color-mix(
+    in srgb,
+    rgb(var(--warning-7)) 55%,
+    @foreground
+  );
+  --stream-md-code-number: color-mix(
+    in srgb,
+    rgb(var(--purple-6)) 55%,
+    @foreground
+  );
+  --stream-md-code-keyword: color-mix(
+    in srgb,
+    rgb(var(--link-6)) 55%,
+    @foreground
+  );
+  --stream-md-code-function: color-mix(
+    in srgb,
+    rgb(var(--orange-7)) 55%,
+    @foreground
+  );
+}
+
+.@{agentic-prefix}-markdown .@{agentic-prefix}-markdown__code-block--light,
+.@{agentic-prefix}-markdown .@{agentic-prefix}-markdown__code-shell--light {
+  .code-theme(var(--color-white); var(--color-black));
+  color-scheme: light;
+}
+
+.@{agentic-prefix}-markdown .@{agentic-prefix}-markdown__code-block--dark,
+.@{agentic-prefix}-markdown .@{agentic-prefix}-markdown__code-shell--dark {
+  .code-theme(color-mix(in srgb, var(--color-black) 94%, var(--color-white)); var(--color-white));
+  color-scheme: dark;
+}

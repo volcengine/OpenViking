@@ -1,4 +1,4 @@
-import { effectivePeerId, log, makeRequest, unwrapResponse } from "./utils.mjs"
+import { effectivePeerId, log, makeRequest } from "./utils.mjs"
 
 export function createRepoContext({ config }) {
   let cachedRepos = null
@@ -14,13 +14,12 @@ export function createRepoContext({ config }) {
     }
 
     try {
-      const response = await makeRequest(config, {
+      const result = await makeRequest(config, {
         method: "GET",
         endpoint: `/api/v1/fs/ls?uri=${encodeURIComponent("viking://resources/")}&recursive=false&simple=false`,
         timeoutMs: 8000,
         actorPeerId: effectivePeerId(config),
       })
-      const result = unwrapResponse(response)
       const items = Array.isArray(result) ? result : []
       const repos = items
         .filter((item) => item?.uri?.startsWith("viking://resources/") && item.uri !== "viking://resources/")
@@ -49,7 +48,9 @@ export function createRepoContext({ config }) {
       "- Use `openviking_grep` for exact symbols, error strings, class names, function names, and regex-like searches.",
       "- Use `openviking_glob` to enumerate files by pattern.",
       "- Use `openviking_list` to inspect directory structure and `openviking_read` to read specific URIs.",
-      "- Use `openviking_add_resource` and `openviking_forget` for repository resource management when explicitly requested.",
+      "- Manage indexed resources only when explicitly requested. Use the tools advertised by `tools/list`.",
+      "- Add with `openviking_add_resource`. For `openviking_mv(from_uri, to_uri)`, include the new name in the full destination URI. This merges directories and overwrites files at matching paths.",
+      "- `openviking_rm(uri, recursive=false)` (legacy `openviking_forget`) deletes immediately. Show the exact URI and wait for the user's approval before calling it. If the user cancels, skip the call. Set `recursive=true` only with explicit approval to delete the whole subtree.",
       "",
       cachedRepos,
     ].join("\n")

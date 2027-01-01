@@ -1,0 +1,189 @@
+import { SelectedEntry } from './selected-entry.js';
+import { getBuiltInLabels } from './built-in-labels.js';
+import { Button } from '@arco-design/web-react';
+import { withMonitoring } from '../../shared/monitoring/with-monitoring.js';
+import { useRef, useState } from 'react';
+import { useI18nRevision } from '../../shared/locale-context.js';
+
+import { ScopedModal } from '../../shared/feedback/scoped-modal.js';
+
+import { PickerTree } from './picker-tree.js';
+import type { FileTreeHandle, FileTreeEntryRow } from '../file-tree/types.js';
+import { normalizeUri, selectionOf, usePickerSubmit } from './selection.js';
+import { useContextReveal } from './use-context-reveal.js';
+import type { ContextPickerProps, PickerPanelProps } from './types.js';
+
+/** Private panel content for flows that retain one modal across several views. */
+export function ContextPickerPanel(props: PickerPanelProps) {
+  const {
+    rows,
+    value,
+    onChange,
+    onCancel,
+    onConfirm,
+    multiple = false,
+    confirming = false,
+    slots,
+  } = props;
+  useI18nRevision();
+  const defaults = getBuiltInLabels();
+  const text = {
+    ...defaults,
+    ...Object.fromEntries(
+      Object.entries(props.labels ?? {}).filter(
+        ([, value]) => value !== undefined,
+      ),
+    ),
+  };
+  const tree = useRef<FileTreeHandle>(null);
+  const stopReveal = useContextReveal(props, tree);
+  const blocked = confirming;
+  const selection = selectionOf(value, multiple);
+  const selected = new Set(selection.map((entry) => normalizeUri(entry.uri)));
+  const select = (row: FileTreeEntryRow) => {
+    if (blocked || row.disabled || row.selectable === false) {
+      return;
+    }
+    stopReveal();
+    onChange?.(
+      multiple
+        ? selected.has(normalizeUri(row.uri))
+          ? selection.filter(
+              (entry) => normalizeUri(entry.uri) !== normalizeUri(row.uri),
+            )
+          : [...selection, { uri: row.uri, name: row.name, type: row.type }]
+        : [{ uri: row.uri, name: row.name, type: row.type }],
+    );
+  };
+  const invalid = rows.some(
+    (row) =>
+      row.kind === 'entry' &&
+      selected.has(normalizeUri(row.uri)) &&
+      (row.disabled || row.selectable === false),
+  );
+  const confirmButton = (
+    <Button
+      type="primary"
+      loading={confirming}
+      disabled={
+        blocked ||
+        props.treeLoading ||
+        props.loading ||
+        !onConfirm ||
+        !selection.length ||
+        invalid
+      }
+      onClick={() => void onConfirm?.(selection)}
+    >
+      {text.confirm}
+    </Button>
+  );
+  return (
+    <>
+      <h2 className="ov-context-picker__title">{props.title ?? text.title}</h2>
+      <div
+        className="ov-context-picker__content"
+        aria-busy={props.loading || confirming || undefined}
+      >
+        {slots?.selection !== undefined ? (
+          slots.selection
+        ) : !multiple ? (
+          <div className="ov-context-picker__selection">
+            <span>{text.selected}</span>
+            {!selection.length ? <span>{text.unselected}</span> : null}
+            {selection.map((entry) => (
+              <SelectedEntry
+                key={entry.uri}
+                entry={entry}
+                blocked={blocked}
+                onOpenEntry={props.onOpenEntry}
+              />
+            ))}
+          </div>
+        ) : null}
+        <PickerTree
+          props={props}
+          selected={selected}
+          select={select}
+          blocked={blocked}
+          stopReveal={stopReveal}
+          tree={tree}
+          searchLabel={text.search}
+          emptyLabel={text.empty}
+          clearLabel={text.clearSearch}
+        />
+        {slots?.content}
+        {props.error ? (
+          <div className="ov-context-picker__error" role="alert">
+            {props.error}
+          </div>
+        ) : null}
+      </div>
+      <div className="ov-context-picker__footer">
+        <div className="ov-context-picker__footer-start">
+          {slots?.footerStart !== undefined
+            ? slots.footerStart
+            : multiple
+              ? text.selectedCount(selection.length)
+              : null}
+        </div>
+        <div className="ov-context-picker__actions">
+          <Button disabled={blocked || !onCancel} onClick={onCancel}>
+            {text.cancel}
+          </Button>
+          {slots?.confirm ? (
+            <slots.confirm button={confirmButton} />
+          ) : (
+            confirmButton
+          )}
+        </div>
+      </div>
+    </>
+  );
+}
+
+function Picker(props: ContextPickerProps) {
+  const [draft, setDraft] = useState(() => props.defaultValue ?? []);
+  const change: PickerPanelProps['onChange'] = (next) => {
+    setDraft(next);
+    props.onChange?.(next);
+  };
+  const anchor = useRef<HTMLElement>(null);
+  const { pending, confirm } = usePickerSubmit(props.onConfirm);
+  const content = {
+    ...props,
+    onConfirm: confirm,
+    confirming: props.confirming || pending,
+    value: props.value ?? draft,
+    onChange: props.value === undefined ? change : props.onChange,
+  };
+  return (
+    <ScopedModal
+      open
+      title={props.title ?? getBuiltInLabels().title}
+      style={{
+        width: 'var(--ov-ui-modal-width)',
+        maxWidth: 'calc(100vw - 48px)',
+      }}
+
+      triggerRef={props.triggerRef ?? anchor}
+      onClose={content.confirming ? undefined : props.onCancel}
+      className={[
+        'ov-context-picker',
+        props.multiple && 'ov-context-picker--multiple',
+        props.className,
+      ]
+        .filter(Boolean)
+        .join(' ')}
+    >
+      <ContextPickerPanel {...content} />
+    </ScopedModal>
+  );
+}
+
+/** Closing discards the local selection. The next opening reads defaultValue again. */
+function ContextPickerView(props: ContextPickerProps) {
+  return props.open ? <Picker {...props} /> : null;
+}
+
+export const ContextPicker = withMonitoring(ContextPickerView, 'ContextPicker');

@@ -1,0 +1,8 @@
+<svg width="68" height="73" viewBox="0 0 68 73" fill="none" xmlns="http://www.w3.org/2000/svg">
+<path d="M10.0432 7.46184C10.0432 3.75499 13.0482 0.75 16.755 0.75H51.683C54.3165 0.75 56.7814 2.04611 58.274 4.21581L65.5643 14.8132C66.482 16.1472 66.9733 17.7282 66.9733 19.3474V58.4102C66.9733 62.8285 63.3916 66.4102 58.9733 66.4102H58.666" stroke-width="1.5" stroke="var(--ov-ui-color-border-3, var(--ov-ui-border-3-default))"/>
+<rect x="19.2961" y="31.1223" width="12.0312" height="1.6" rx="0.8" fill="var(--ov-ui-color-text-2, var(--ov-ui-text-2-default))"/>
+<rect x="19.2961" y="40.369" width="29.2266" height="1.6" rx="0.8" fill="var(--ov-ui-color-text-2, var(--ov-ui-text-2-default))"/>
+<rect x="19.2961" y="46.6356" width="22.7969" height="1.6" rx="0.8" fill="var(--ov-ui-color-text-2, var(--ov-ui-text-2-default))"/>
+<path d="M0.75 57.262V14.6575C0.75 10.2392 4.33173 6.6575 8.75001 6.6575H41.9959C44.351 6.6575 46.5865 7.69525 48.1065 9.49416L57.3869 20.4771C58.6069 21.921 59.2762 23.7502 59.2762 25.6405V64.0904C59.2762 68.5087 55.6945 72.0904 51.2762 72.0904H8.75C4.33172 72.0904 0.75 68.5087 0.75 64.0904V56.5124" stroke-width="1.5" stroke-linecap="round" stroke="var(--ov-ui-color-text-2, var(--ov-ui-text-2-default))"/>
+<path d="M44.3694 6.6575V13.0438C44.3694 19.1189 49.2943 24.0438 55.3694 24.0438H59.2736" stroke-width="1.5" stroke="var(--ov-ui-color-text-2, var(--ov-ui-text-2-default))"/>
+</svg>

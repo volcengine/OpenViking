@@ -1,0 +1,11 @@
+.ov-demo-preview-actions__controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.ov-demo-preview-actions__remove.ov-file-preview__menu-item,
+.ov-demo-preview-actions__remove.ov-button {
+  color: var(--ov-ui-color-danger, var(--ov-ui-danger-default));
+}

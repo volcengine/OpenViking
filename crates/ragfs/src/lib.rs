@@ -7,7 +7,7 @@
 //! # Architecture
 //!
 //! - **Core**: Fundamental traits and types (FileSystem, ServicePlugin, etc.)
-//! - **Plugins**: Filesystem implementations (MemFS, KVFS, QueueFS, etc.)
+//! - **Plugins**: Filesystem implementations (LocalFS, S3FS, QueueFS, etc.)
 //!
 //! # Example
 //!
@@ -20,7 +20,7 @@
 //!     let mut registry = PluginRegistry::new();
 //!
 //!     // Register plugins
-//!     // registry.register(MemFSPlugin);
+//!     // registry.register(LocalFSPlugin::new());
 //!
 //!     Ok(())
 //! }
@@ -31,13 +31,22 @@
 
 #[cfg(feature = "cache")]
 pub mod cache;
+#[cfg(feature = "cache")]
+pub mod cache_runtime;
 pub mod core;
 pub mod crypto;
-pub mod lock;
-pub mod multibackend;
 pub mod git;
+pub mod global_policy;
+#[cfg(feature = "cache")]
+pub mod coordination;
+pub mod lock;
+pub mod metrics;
+pub mod multibackend;
 pub mod plugins;
+pub mod privacy_extractor;
+pub mod privacy_matcher;
 pub mod shape;
+pub mod write_hook;
 
 // Re-export core types for convenience
 pub use core::{

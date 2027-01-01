@@ -1,0 +1,124 @@
+/*!
+ * Copyright (c) 2026 Bytedance, Inc. and its affiliates.
+ * SPDX-License-Identifier: MIT
+ */
+@import (reference) "../../../styles/theme/global.less";
+
+@agentic-file-viewer-code__partial-padding: 8px 12px;
+@agentic-file-viewer-code__partial-font-size: @agentic-font-size-small;
+@agentic-file-viewer-code__lines-padding: 8px 0;
+@agentic-file-viewer-code__line-min-height: 22px;
+@agentic-file-viewer-code__line-font-size: 13px;
+@agentic-file-viewer-code__line-line-height: 22px;
+@agentic-file-viewer-code__gutter-padding-right: @agentic-space-3;
+@agentic-file-viewer-code__content-padding: 0 16px;
+@agentic-file-viewer-diff__navigation-width: 220px;
+@agentic-file-viewer-diff__navigation-mobile-height: 140px;
+@agentic-file-viewer-diff__notice-padding: 8px 12px;
+@agentic-file-viewer-diff__notice-inline-padding: 0 12px;
+@agentic-file-viewer-diff__button-padding: 2px 8px;
+@agentic-file-viewer-diff__button-radius: 4px;
+@agentic-file-viewer-diff__copy-size: 28px;
+@agentic-file-viewer-diff__copy-icon-size: 14px;
+@agentic-file-viewer-diff__metadata-icon-size: 20px;
+@agentic-file-viewer-diff__metadata-icon-container-size: 36px;
+@agentic-file-viewer-diff__metadata-padding: 24px;
+@agentic-file-viewer-diff__metadata-max-width: 640px;
+@agentic-file-viewer-diff__metadata-arrow-size: 16px;
+@agentic-file-viewer-diff__gutter-width: 48px;
+@agentic-file-viewer-diff__gutter-padding: 0 8px;
+@agentic-file-viewer-diff__operation-width: 18px;
+@agentic-file-viewer-diff__text-padding: 0 12px;
+@agentic-file-viewer-html__partial-padding: 8px 12px;
+@agentic-file-viewer-html__partial-font-size: @agentic-font-size-small;
+@agentic-file-viewer-html__frame-min-height: 360px;
+@agentic-file-viewer-image-min-height: 320px;
+@agentic-file-viewer-image__stage-padding: @agentic-space-4;
+@agentic-file-viewer-json__partial-padding: 8px 12px;
+@agentic-file-viewer-json__pager-gap: @agentic-space-3;
+@agentic-file-viewer-json__viewport-min-height: 280px;
+@agentic-file-viewer-json__row-min-height: 26px;
+@agentic-file-viewer-json__row-font-size: 13px;
+@agentic-file-viewer-json__row-line-height: 22px;
+@agentic-file-viewer-json__gutter-padding-right: @agentic-space-3;
+@agentic-file-viewer-json__main-padding: 0 16px 0 12px;
+@agentic-file-viewer-markdown-padding: 20px 24px;
+@agentic-file-viewer-markdown__partial-margin-bottom: @agentic-space-3;
+@agentic-file-viewer-markdown__partial-padding: 8px 12px;
+@agentic-file-viewer-markdown__partial-font-size: @agentic-font-size-small;
+@agentic-file-viewer-markdown__content-margin: 0 auto;
+@agentic-file-viewer-media-min-height: 120px;
+@agentic-file-viewer-media__stage-min-height: 320px;
+@agentic-file-viewer-media__audio-padding: 8px 12px;
+@agentic-file-viewer-media__selection-rail-height: 24px;
+@agentic-file-viewer-media__selection-track-height: 8px;
+@agentic-file-viewer-media__selection-marker-size: 14px;
+@agentic-file-viewer-pdf__scroller-padding-block: @agentic-space-2;
+@agentic-file-viewer-pptx__viewport-padding: @agentic-space-3;
+@agentic-file-viewer-pptx__notice-padding: 4px 12px;
+@agentic-file-viewer-pptx__notice-font-size: 11px;
+@agentic-file-viewer-table__partial-notice-padding: 6px 12px;
+@agentic-file-viewer-table__partial-notice-font-size: @agentic-font-size-small;
+@agentic-file-viewer-table__loading-font-size: @agentic-font-size;
+@agentic-file-viewer-text-font-size: 13px;
+@agentic-file-viewer-text-line-height: 1.6;
+@agentic-file-viewer-text__partial-font-size: @agentic-font-size-small;
+@agentic-file-viewer-text__partial-padding: 8px 12px;
+@agentic-file-viewer-text__lines-padding: 8px 0;
+@agentic-file-viewer-text__gutter-padding: 0 12px;
+@agentic-file-viewer-text__content-padding: 0 16px;
+@agentic-file-viewer-text__pre-padding: @agentic-space-3;
+@agentic-file-viewer-word__degrade-notice-padding: 6px 12px;
+@agentic-file-viewer-word__degrade-notice-font-size: @agentic-font-size-small;
+@agentic-file-viewer-word__notice-padding: 4px 12px;
+@agentic-file-viewer-word__notice-font-size: 11px;
+@agentic-file-viewer-word__layout-viewport-padding: @agentic-space-3;
+@agentic-file-viewer-word__reading-padding: 16px 24px;
+@agentic-file-viewer-word__reading-line-height: 1.7;
+@agentic-file-viewer-word__reading-padding-2: 4px 8px;
+@agentic-file-viewer-min-height: 240px;
+@agentic-file-viewer-border-radius: 10px;
+@agentic-file-viewer-font-size: 13px;
+@agentic-file-viewer-min-height-2: 100dvh;
+@agentic-file-viewer__toolbar-gap: 6px;
+@agentic-file-viewer__toolbar-min-height: 44px;
+@agentic-file-viewer__toolbar-padding: 7px 12px;
+@agentic-file-viewer__toolbar-center-gap: 14px;
+@agentic-file-viewer__toolbar-control-gap: 8px;
+@agentic-file-viewer__toolbar-divider-height: 12px;
+@agentic-file-viewer__group-gap: 3px;
+@agentic-file-viewer__zoom-info-font-size: @agentic-font-size-small;
+@agentic-file-viewer__zoom-input-width: 26px;
+@agentic-file-viewer__state-gap: @agentic-space-3;
+@agentic-file-viewer__state-min-height: 160px;
+@agentic-file-viewer__state-padding: 24px;
+@agentic-file-viewer__actions-gap: @agentic-space-2;
+@agentic-file-viewer__fallback-gap: @agentic-space-2;
+@agentic-file-viewer__fallback-padding: @agentic-file-viewer__state-padding;
+@agentic-file-viewer__fallback-line-height: @agentic-line-height;
+@agentic-file-viewer__fallback-title-font-size: @agentic-font-size;
+@agentic-file-viewer__fallback-title-font-weight: 500;
+
+// Shadow geometry is customizable independently of the Arco colour source.
+@agentic-file-viewer-shadow-geometry-1: inset 0 -2px;
+@agentic-file-viewer-shadow-geometry-2: 0 1px 3px;
+@agentic-file-viewer-shadow-geometry-3: 0 2px 8px;
+
+@agentic-file-viewer-json-string-toggle-width: 22px;
+@agentic-file-viewer-json-string-toggle-height: 20px;
+@agentic-file-viewer-json-string-toggle-margin: 4px 2px;
+@agentic-file-viewer-json-string-toggle-align: -4px;
+@agentic-file-viewer-json-string-toggle-radius: 3px;
+
+@agentic-file-viewer-cad-layer-list-height: 96px;
+@agentic-file-viewer-cad-layer-option-min-height: 28px;
+@agentic-file-viewer-cad-min-stage-height: 96px;
+@agentic-file-viewer-cad-button-radius: 4px;
+@agentic-file-viewer-cad-notice-padding: 4px 12px;
+@agentic-file-viewer-cad-notice-font-size: 11px;
+@agentic-file-viewer-cad-update-max-height: 70%;
+
+@agentic-file-viewer-loading-width: 280px;
+@agentic-file-viewer-loading-gap: 12px;
+
+@agentic-file-viewer-loading-duration: 1.5s;
