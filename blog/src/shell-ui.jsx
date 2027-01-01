@@ -220,8 +220,6 @@ export function PostView({ slug, lang, theme, navigate, S, formatDate, t }) {
 
   return (
     <main className="b-shell__main b-post">
-      <ReadingProgress />
-
       <div className="b-post__hero">
         {m.cover ? (
           <div className="b-post__cover">
@@ -285,8 +283,8 @@ export function PostView({ slug, lang, theme, navigate, S, formatDate, t }) {
           </div>
         ) : null}
         <div className="b-post__nav">
-          {prev ? <NavCard post={prev} dir="prev" lang={effectiveLang} S={S} navigate={navigate} /> : <div/>}
-          {next ? <NavCard post={next} dir="next" lang={effectiveLang} S={S} navigate={navigate} /> : <div/>}
+          {prev ? <NavCard post={prev} dir="prev" lang={effectiveLang} S={S} navigate={navigate} /> : null}
+          {next ? <NavCard post={next} dir="next" lang={effectiveLang} S={S} navigate={navigate} /> : null}
         </div>
       </footer>
     </main>
@@ -377,10 +375,13 @@ export function BlogShell({ router, lang, preference = 'auto', theme, onLang = (
   return (
     <div className="b-shell">
       <Topbar lang={lang} preference={preference} theme={theme} onLang={onLang} onToggleTheme={onToggleTheme} onHome={missing ? undefined : onHome} S={S} />
-      {missing ? <NotFound S={S} lang={lang} /> : router.route.name === 'index'
-        ? <IndexView lang={lang} t={t} theme={theme} navigate={router.navigate} S={S} formatDate={formatDate} />
-        : <PostView slug={router.route.slug} lang={lang} theme={theme} navigate={router.navigate} S={S} formatDate={formatDate} t={t} />}
-      <Footer S={S} showLicense={!missing} />
+      {!missing && router.route.name === 'post' && <ReadingProgress />}
+      <div className="b-shell__page">
+        {missing ? <NotFound S={S} lang={lang} /> : router.route.name === 'index'
+          ? <IndexView lang={lang} t={t} theme={theme} navigate={router.navigate} S={S} formatDate={formatDate} />
+          : <PostView slug={router.route.slug} lang={lang} theme={theme} navigate={router.navigate} S={S} formatDate={formatDate} t={t} />}
+        <Footer S={S} showLicense={!missing} />
+      </div>
       {!missing && <VikingBotWidget lang={lang} navigate={router.navigate} />}
     </div>
   );
