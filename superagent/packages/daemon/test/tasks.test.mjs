@@ -501,6 +501,33 @@ describe('TaskManager', () => {
     assert.match(executor.turns[2].prompt, /^\[task t1\] Round 3: /);
   });
 
+  for (const state of ['claimed', 'delivered']) {
+    it(`does not revive a ${state} context copy when the task hands back the request`, async t => {
+      const { tasks, executor, ingest } = setup(t, { slots: 2 });
+      tasks.create({ rows: [row()], title: 'First', runtime: 'pi' });
+      tasks.create({ rows: [row()], title: 'Second', runtime: 'pi' });
+      const input = row();
+      ingest(input);
+      const matches = () => tasks.candidatesFor({ chatId: input.chat_id, parentId: input.message_id, content: '?' })
+        .filter(hit => hit.reasons.includes('replies to its message')).map(hit => hit.task.id).sort();
+      tasks.route('t1', [input], 'context');
+      tasks.check('t1');
+      if (state === 'delivered') {
+        tasks.report('t1', { state: 'needs_user', question: 'Which one?' });
+        executor.turns[0].finish();
+        await settle();
+      }
+      assert.deepEqual(matches(), ['t1']);
+      // A worker may already have taken the background copy before the request was assigned.
+      tasks.addInput('t1', input, 'owner');
+      tasks.route('t2', [input], 'owner');
+      assert.deepEqual(matches(), ['t1', 't2']);
+      const [request] = tasks.inputsBySeq('t1', [input.seq]);
+      tasks.handBack('t1', [request.id], 'Other task');
+      assert.deepEqual(matches(), ['t2']);
+    });
+  }
+
   it('ignores only the returned origin when matching an unbound reply after a stop', async (t) => {
     const { tasks, executor, db } = setup(t, { slots: 1, reservedSlots: 0 });
     const origin = row();

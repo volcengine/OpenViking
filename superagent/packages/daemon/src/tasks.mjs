@@ -753,8 +753,11 @@ export class TaskManager {
       return items.size === 1 ? [...items] : [];
     }
     if (parentId === event.threadRootId) return [];
+    // A request supersedes its context copy even after hand-back, only for that task.
     this.viaInput ??= this.db.prepare(`SELECT DISTINCT i.task_id FROM task_inputs i JOIN connector_events e ON e.seq = i.seq
-      WHERE e.message_id = ? AND i.handed_back_at_ms IS NULL AND (? IS NULL OR e.connector_instance = ?)`);
+      WHERE e.message_id = ? AND i.handed_back_at_ms IS NULL AND (? IS NULL OR e.connector_instance = ?)
+        AND (i.role = 'owner' OR NOT EXISTS (
+          SELECT 1 FROM task_inputs o WHERE o.seq = i.seq AND o.task_id = i.task_id AND o.role = 'owner'))`);
     return this.viaInput.all(parentId, instance, instance).map(row => row.task_id);
   }
 
