@@ -247,6 +247,25 @@ client.session(session_id="demo-session").commit(
 print(result)
 ```
 
+### Check whether a session exists
+
+With `SyncHTTPClient`, `client.session("demo-session", must_exist=True)` checks
+the server and raises `NotFoundError` if the session is missing.
+
+With `AsyncHTTPClient`, `client.session()` returns a local handle without
+sending a request, even with `must_exist=True`. To check an ID before using
+it, await `session_exists()` inside your async function:
+
+```python
+from openviking_sdk import AsyncHTTPClient
+
+
+async def existing_session(client: AsyncHTTPClient, session_id: str):
+    if not await client.session_exists(session_id):
+        return None
+    return client.session(session_id)
+```
+
 ### Add a Resource from a Local File
 
 `add_resource` returns a `task_id` by default. Query `client.get_task(result["task_id"])` and use the processed output after the task reaches `completed`.
