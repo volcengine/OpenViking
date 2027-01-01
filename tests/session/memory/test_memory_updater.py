@@ -2369,6 +2369,51 @@ class TestApplyEditWithSearchReplacePatch:
         return MemoryUpdater(registry=registry)
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("snapshot", "replacement", "conflict"),
+        [
+            ("A", "A\nC", True),
+            ("A", "A\nB", False),
+            ("A\nB", "A\nB\nC", False),
+        ],
+    )
+    async def test_stale_content_replacement_preserves_another_sessions_edit(
+        self, snapshot, replacement, conflict
+    ):
+        uri = "viking://user/test/memories/notes.md"
+        updater = self._make_updater_with_registry()
+        fs = MagicMock()
+        fs.read_file = AsyncMock(return_value=MemoryFileUtils.write(MemoryFile(content="A\nB")))
+        fs.write_file = AsyncMock()
+        updater._get_viking_fs = MagicMock(return_value=fs)
+        updater._sync_resource_refs_for_result = AsyncMock()
+        updater._vectorize_memories = AsyncMock()
+        updater._submit_directory_changes = AsyncMock()
+        op = ResolvedOperation(
+            old_memory_file_content=MemoryFile(uri=uri, content=snapshot),
+            memory_fields={"content": replacement},
+            memory_type="test",
+            uris=[uri],
+        )
+
+        result = await updater.apply_operations(
+            ResolvedOperations(upsert_operations=[op], delete_file_contents=[], errors=[]),
+            MagicMock(),
+        )
+
+        if not conflict:
+            assert not result.errors
+            assert result.edited_uris == [uri]
+            assert MemoryFileUtils.read(fs.write_file.await_args.args[1]).content == replacement
+            return
+
+        fs.write_file.assert_not_awaited()
+        assert not result.edited_uris
+        [(failed_uri, error)] = result.errors
+        assert failed_uri == uri
+        assert isinstance(error, ConflictError)
+
+    @pytest.mark.asyncio
     async def test_apply_upsert_persists_last_update_trace_id(self):
         updater = self._make_updater_with_registry()
         mock_viking_fs = MagicMock()
