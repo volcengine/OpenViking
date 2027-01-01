@@ -3872,12 +3872,12 @@ describe('workers scheduler', () => {
       return result.tools.find((tool) => tool.name === 'task').inputSchema.properties.worker_profile?.enum;
     };
     assert.equal(await offered(2), undefined);
-    const profile = { id: 'dev', description: 'Code', runtime: 'inherit' };
+    const profile = { id: 'dev', description: 'Code', runtime: 'pi' };
     service.config.workerProfiles = [profile];
     assert.deepEqual(await offered(3), ['dev']);
     assert.equal(service.workerProfiles()[0].runtime, 'pi');
     service.taskRuntime = () => 'codex';
-    assert.equal(service.workerProfiles()[0].runtime, 'codex');
+    assert.equal(service.workerProfiles()[0].runtime, 'pi');
     service.config.workerProfiles = [{ ...profile, enabled: false }];
     assert.equal(await offered(4), undefined);
     store.ingest(chatEvent({ messageId: 'om_disabledProfile', chatType: 'p2p', senderId: OWNER.id }));

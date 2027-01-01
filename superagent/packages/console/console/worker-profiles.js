@@ -150,7 +150,7 @@ export function workerDefaultsRow({ client, data, createSelect, runtimeLabel, ru
     status.className = 'worker-feedback ' + tone;
     status.replaceChildren(text);
   }
-  function sync(next, currentRouter, settings, bundle) {
+  function sync(next, currentRouter, settings) {
     worker = next;
     router = currentRouter;
     metadata = settings;
@@ -159,31 +159,12 @@ export function workerDefaultsRow({ client, data, createSelect, runtimeLabel, ru
     report();
     draw();
     if (worker && metadata?.editable && !saving) {
-      void load(generation, null, bundle);
+      void load(generation);
     }
   }
-  function matches(bundle) {
-    const state = bundle?.defaults;
-    const base = state?.router;
-    const target = bundle?.runtime;
-    const own = state?.overrides?.[target];
-    return Boolean(target && base && base.runtime === router.runtime
-      && target === (state.runtime || base.runtime) && typeof state.runtime === 'string'
-      && typeof state.revision === 'string' && state.revision
-      && typeof state.fallback === 'string' && typeof state.taskChoice === 'string'
-      && (state.slots === null || Number.isInteger(state.slots))
-      && (state.reservedSlots === null || Number.isInteger(state.reservedSlots))
-      && typeof own?.model === 'string' && typeof own.effort === 'string'
-      && routerModelFor(base.runtime, base) === routerModelFor(router.runtime, router)
-      && (base.effort || '') === (router.effort || '')
-      && metadata.runtimes.some(item => item.id === target)
-      && Array.isArray(bundle.models)
-      && bundle.models.every(item => typeof item?.id === 'string' && item.id));
-  }
-  async function load(seq, saved, bundle) {
+  async function load(seq, saved) {
     try {
-      const initial = matches(bundle);
-      const state = initial ? bundle.defaults : saved ?? await client.workerDefaults();
+      const state = saved ?? await client.workerDefaults();
       if (seq !== generation || !panel.isConnected) return;
       const target = state.runtime || state.router.runtime;
       const def = metadata.runtimes.find((item) => item.id === target);
@@ -191,8 +172,8 @@ export function workerDefaultsRow({ client, data, createSelect, runtimeLabel, ru
         report(t("请刷新查看 Worker 配置。"), 'bad');
         return;
       }
-      let models = initial ? bundle.models : [];
-      try { if (def && !initial) models = (await client.workerModels(target)).models; }
+      let models = [];
+      try { if (def) models = (await client.workerModels(target)).models; }
       catch { /* Keep static choices; a later sync may retry. */ }
       if (seq !== generation || !panel.isConnected) return;
       definition = def;
@@ -276,10 +257,10 @@ export function workerDefaultsRow({ client, data, createSelect, runtimeLabel, ru
     for (const { id, available } of data.runtimes) {
       if (!allowed(id) || (!available && definition?.id !== id)) continue;
       const label = runtimeLabel(id);
-      options.push([id, data.availabilityPending || available ? label : t("{0}（不可启动）", label), { disabled: !available }]);
+      options.push([id, available ? label : t("{0}（不可启动）", label), { disabled: !available }]);
     }
     runtimePicker.setOptions(options, snapshot.runtime || '');
-    runtimePicker.setDisabled(saving || !!data.availabilityPending);
+    runtimePicker.setDisabled(saving);
     return runtimePicker.el;
   }
 
@@ -336,19 +317,13 @@ export function workerDefaultsRow({ client, data, createSelect, runtimeLabel, ru
       worker.followsRouter && h('span', { class: 'chip info' }, t("跟随 Router")));
     panel.replaceChildren(settingsRow(title, runtimeField, model, effort), status);
   }
-  return { panel, sync, refreshAvailability() { if (snapshot) runtimeChoices(); } };
-}
-
-// A copy is a new role. Only the original can keep its legacy runtime.
-export function profileRuntimeChoice(profile, original) {
-  if (profile.runtime === 'inherit' && !original) return '';
-  return profile.runtime ?? '';
+  return { panel, sync };
 }
 
 // A pinned role inherits defaults for its own runtime, even when the preferred
 // Worker runs elsewhere. Never borrow a model from a different runtime.
-export function profileValues(profile, preferred, overrides, router) {
-  const runtime = profile.runtime === 'inherit' ? preferred : profile.runtime;
+export function profileValues(profile, overrides, router) {
+  const { runtime } = profile;
   const own = overrides[runtime];
   const same = Boolean(runtime && runtime === router?.runtime);
   return {
@@ -361,12 +336,11 @@ export function profileValues(profile, preferred, overrides, router) {
 export function workerProfilePanel({ client, firstProfiles, onSettings, position, data, runtimeLabel, runtimeChip, runtimeIcon, createSelect, createPicker, openSettingsModal, render, errors, errorText }) {
   const panel = h('section', { class: 'role-directory' });
   const available = (id) => data.runtimes.some((r) => r.id === id && r.available);
-  const runtimeOption = ({ id }) => [id, data.availabilityPending || available(id) ? runtimeLabel(id) : t("{0}（不可启动）", runtimeLabel(id))];
+  const runtimeOption = ({ id }) => [id, available(id) ? runtimeLabel(id) : t("{0}（不可启动）", runtimeLabel(id))];
   const editDefaults = button(t("高级设置"), () => openEditor(null, editDefaults, 'defaults'), { hidden: true, 'aria-haspopup': 'dialog' });
   let mode;
   let generation = 0;
   let settings;
-  let preferred;
   let activeRouter;
   const access = h('div', { class: 'panel-head muted role-access', role: 'status' },
     t("如需编辑，请在管理台所在机器执行 ovsa console auth，再用 API key 登录。启用后会隐藏 SSH 远程来源。"));
@@ -384,7 +358,6 @@ export function workerProfilePanel({ client, firstProfiles, onSettings, position
 
   function showDefaults(state) {
     savedDefaults = state;
-    preferred = state.runtime || state.router.runtime;
     redrawSummary?.();
     // Loading the editable defaults can shrink the reading area after the first paint.
     if (finishRestore) requestAnimationFrame(finishRestore);
@@ -446,7 +419,6 @@ export function workerProfilePanel({ client, firstProfiles, onSettings, position
       if (profile.id === selectedId && detail.hasChildNodes()) return;
       selectedId = profile.id;
       for (const [p, item] of options) item.setAttribute('aria-pressed', String(p === profile));
-      const inherits = profile.runtime === 'inherit';
       const canCopy = !profile.instructionsFile && !profile.skills?.some((name) => /[\\/]/.test(name));
       const chip = (value) => h('span', { class: value ? 'chip' : 'chip info' }, value || t("跟随 Worker"));
       const runtime = h('div', { class: 'inline-value' });
@@ -458,11 +430,10 @@ export function workerProfilePanel({ client, firstProfiles, onSettings, position
         if (!explicit) node.append(source());
       }
       redrawSummary = () => {
-        const values = profileValues(profile, preferred, savedDefaults?.overrides ?? initialOverrides, activeRouter);
+        const values = profileValues(profile, savedDefaults?.overrides ?? initialOverrides, activeRouter);
         runtime.replaceChildren(runtimeChip(values.runtime));
-        if (inherits) runtime.append(h('span', { class: 'role-source' }, t("跟随 Worker（旧配置）")));
         if (profile.enabled === false) runtime.append(h('span', { class: 'chip warn' }, t("已停用")));
-        else if (!data.availabilityPending && (!available(values.runtime) || !settings.runtimes.some((item) => item.id === values.runtime))) runtime.append(h('span', { class: 'chip warn' }, t("不可启动")));
+        else if (!available(values.runtime) || !settings.runtimes.some((item) => item.id === values.runtime)) runtime.append(h('span', { class: 'chip warn' }, t("不可启动")));
         metric(model, t("模型"), profile.model, values.model);
         metric(effort, t("推理档位"), profile.effort, effortView(values.effort));
       };
@@ -569,17 +540,12 @@ export function workerProfilePanel({ client, firstProfiles, onSettings, position
     const enabled = createSelect({ label: t("状态"), value: profile.enabled === false ? 'off' : 'on',
       options: [['on', t("启用")], ['off', t("停用")]] });
     const baseRuntime = state.runtime || state.router.runtime;
-    const canInherit = runtimes.some((item) => item.id === baseRuntime);
-    const unsupportedRuntime = t("默认 Runtime 不支持 Worker，请单独选择 Runtime。");
     const runtimeOptions = runtimes.map(runtimeOption);
     if (defaults) runtimeOptions.unshift(['', t("跟随 Router") + ' · ' + runtimeLabel(state.router.runtime)]);
-    else if (original?.runtime === 'inherit') {
-      runtimeOptions.unshift(['inherit', t("跟随 Worker（旧配置）") + ' · ' + runtimeLabel(baseRuntime)]);
-    }
     const runtime = createSelect({
-      label: 'Runtime', value: defaults ? state.runtime : profileRuntimeChoice(profile, original),
+      label: 'Runtime', value: defaults ? state.runtime : (profile.runtime ?? ''),
       placeholder: t("请选择 Runtime"), options: runtimeOptions,
-      iconFor: (id) => runtimeIcon(id === 'inherit' ? baseRuntime : id || state.router.runtime),
+      iconFor: (id) => runtimeIcon(id || state.router.runtime),
       onChange: syncModel,
     });
     let invalidEffort = false;
@@ -600,17 +566,15 @@ export function workerProfilePanel({ client, firstProfiles, onSettings, position
     });
     async function syncModel() {
       const request = ++seq;
-      const target = defaults ? runtime.value || state.router.runtime
-        : runtime.value === 'inherit' ? baseRuntime : runtime.value;
+      const target = defaults ? runtime.value || state.router.runtime : runtime.value;
       const def = runtimes.find((item) => item.id === target);
       if (!defaults) {
         submit.disabled = !runtime.value;
         if (runtime.value) runtime.trigger.removeAttribute('aria-invalid');
-        if ([t("请选择 Runtime"), unsupportedRuntime].includes(feedback.textContent)) feedback.textContent = '';
+        if (feedback.textContent === t("请选择 Runtime")) feedback.textContent = '';
       }
       const own = state.overrides[target] ?? {};
-      // Pinning a legacy profile to its current runtime preserves its explicit overrides.
-      const sameRuntime = runtime.value === profile.runtime || (profile.runtime === 'inherit' && target === baseRuntime);
+      const sameRuntime = runtime.value === profile.runtime;
       const saved = defaults ? (reset ? {} : own) : (sameRuntime ? profile : {});
       const follows = target === state.router.runtime;
       const inherit = defaults ? (follows ? t("跟随 Router") : t("CLI 默认")) : t("跟随 Worker");
@@ -751,8 +715,6 @@ export function workerProfilePanel({ client, firstProfiles, onSettings, position
             profile.instructionsFile ? '' : t("Worker 执行任务时遵循"), !profile.instructionsFile && expand)),
         h('div', { class: 'role-side' },
           h('h3', {}, t("运行设置")), runtimeField,
-          original?.runtime === 'inherit' && h('p', { class: 'muted' },
-            t("改为固定 Runtime 前请备份此角色。保存后只能通过 config.json 恢复旧配置。")),
           modelFields, skills.node,
           h('p', { class: 'muted' }, t("仅选可信技能。停用后不接新任务。修改职责、指令或技能后，下一轮可能重建会话。"))));
     }
@@ -762,15 +724,13 @@ export function workerProfilePanel({ client, firstProfiles, onSettings, position
     const form = h('form', { class: 'router-change', onsubmit: (event) => {
       event.preventDefault();
       const own = state.overrides[baseRuntime];
-      const keepSelection = defaults
-        ? !reset && runtime.value === state.runtime && model === own?.model && effort.value === own?.effort
-        : runtime.value === 'inherit' && (enabled.value === 'off' || (original?.runtime === 'inherit'
-          && original.enabled !== false && model === (original.model ?? '') && effort.value === (original.effort ?? '')));
-      if (!defaults && (!runtime.value || (runtime.value === 'inherit' && !canInherit && !keepSelection))) {
+      const keepSelection = defaults && !reset && runtime.value === state.runtime
+        && model === own?.model && effort.value === own?.effort;
+      if (!defaults && !runtime.value) {
         fields.querySelector('.role-expand[aria-pressed="true"]')?.click();
         feedback.className = 'router-change-feedback bad';
         runtime.trigger.setAttribute('aria-invalid', 'true');
-        feedback.textContent = runtime.value ? unsupportedRuntime : t("请选择 Runtime");
+        feedback.textContent = t("请选择 Runtime");
         runtime.trigger.focus();
         return;
       }
@@ -833,8 +793,6 @@ export function workerProfilePanel({ client, firstProfiles, onSettings, position
         const messages = {
           invalid_worker_settings: t("请检查模型、推理档位和并发数。"),
           worker_profile_in_use: t("有未结束的任务正在使用此 Profile，请先停用。"),
-          worker_runtime_required: t("请选择 Runtime"),
-          worker_runtime_unsupported: unsupportedRuntime,
           invalid_worker_profiles: t("请检查 ID 是否重复、职责是否为空、模型和技能是否有效，以及配置总量是否超过 32 KiB。"),
           worker_profile_files: t("无法加载指令文件或技能，请检查本机文件和技能名称。"),
           local_profile_path: t("新增本机文件路径请修改 config.json。"),
@@ -856,10 +814,9 @@ export function workerProfilePanel({ client, firstProfiles, onSettings, position
     }
   }
 
-  function sync(next, runtime, router, readOnly = false) {
+  function sync(next, router, readOnly = false) {
     routerReadOnly = readOnly;
     if (next === 'workers') showAccess();
-    preferred = savedDefaults ? savedDefaults.runtime || router.runtime : runtime;
     activeRouter = router;
     if (next === mode) {
       redrawSummary?.();
@@ -881,5 +838,5 @@ export function workerProfilePanel({ client, firstProfiles, onSettings, position
     if (!selectedId || panel.hidden || !panel.querySelector('.role-detail')) return null;
     return { id: selectedId, scroll: panel.querySelector('.role-instruction-scroll > div')?.scrollTop ?? 0 };
   }
-  return { panel, sync, editDefaults, showDefaults, readingPosition, refreshAvailability() { redrawSummary?.(); }, get settings() { return settings; } };
+  return { panel, sync, editDefaults, showDefaults, readingPosition, get settings() { return settings; } };
 }

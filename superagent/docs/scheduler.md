@@ -515,7 +515,7 @@ settings as the owner's `/worker` card. The console and
 card share per-runtime overrides. New tasks pick up saved defaults.
 
 Create, copy, disable, edit and delete profiles while the instance runs.
-Choose a fixed runtime for each new or copied profile. Omitted model
+Each profile requires a fixed worker runtime. Omitted model
 and effort follow the worker defaults for that runtime. Changing the
 default worker runtime does not move a fixed profile. Search the
 local skill catalog by name or description and select up to 12 skills.
@@ -525,13 +525,6 @@ An unfinished task blocks deletion. Saving validates files before changing
 the manifest and updates the running instance without a restart. If someone
 else changed the list, reopen the editor with the latest settings. Check the selected ID on task cards and
 in task details, or search the task board by ID.
-
-Older manifests with `"runtime": "inherit"` still load and follow the
-worker for new assignments. The editor marks these profiles as legacy.
-Before converting one, keep a local backup of its original entry. Select
-a fixed runtime and check the model and effort before saving. The console
-cannot add `inherit` back. To undo a conversion, restore only that entry
-in the instance's `workerProfiles` in `config.json` and restart the instance.
 
 To introduce local file paths, edit `workerProfiles` in the existing
 `agents[]` entry in `config.json` and restart the instance. The console
@@ -571,7 +564,8 @@ are needed in the request.
   selects the existing default worker. An empty list preserves the original
   tool schema. Only profiles that can run here are offered: the runtime
   starts here, and lists the model and effort where it lists them in full.
-  The daemon checks at startup, after console changes and every 10 minutes.
+  The daemon checks at startup and after console changes. While profiles
+  are enabled, it rechecks them every 10 minutes.
   The daemon applies saved changes immediately. Clients see new profiles
   on their next tool list request. A long-lived session that caches tools
   may need a refresh or a new session. If none of the

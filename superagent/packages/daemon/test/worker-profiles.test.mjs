@@ -24,8 +24,8 @@ function home(t) {
 }
 
 describe('worker profiles', () => {
-  it('reads legacy inherited runtime and rejects invalid enabled flags', () => {
-    assert.doesNotThrow(() => validateWorkerProfiles([base({ runtime: 'inherit', enabled: false })]));
+  it('requires a fixed runtime and a boolean enabled flag', () => {
+    assert.throws(() => validateWorkerProfiles([base({ runtime: 'inherit', enabled: false })]), /runtime/);
     assert.throws(() => validateWorkerProfiles([base({ enabled: 'no' })]), /enabled/);
   });
 

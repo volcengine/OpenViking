@@ -37,12 +37,12 @@ function matches(file, expected) {
 // Keep the caller's lock across the delay. Retry only the final rename, never
 // the edit. An external writer need not respect the lock, even for a new file.
 export async function replaceFile(staged, target, {
-  codes = ['EPERM'], delays = [10, 20, 40], verify, conflict = 'router_settings_changed',
+  codes = ['EPERM'], delays = [10, 20, 40], verify, conflict = 'router_settings_changed', stagedConflict = conflict,
 } = {}) {
   if (!supportsFileReplaceRetry) return fs.renameSync(staged, target);
   const before = snapshot(target);
   const pending = snapshot(staged);
-  if (!pending) throw new Error(conflict);
+  if (!pending) throw new Error(stagedConflict);
   for (let attempt = 0; ; attempt++) {
     try {
       return fs.renameSync(staged, target);
@@ -50,7 +50,8 @@ export async function replaceFile(staged, target, {
       if (attempt >= delays.length || !isRetryableFileReplace(error, codes)) throw error;
       await delay(delays[attempt]);
       verify?.();
-      if (!matches(staged, pending) || !matches(target, before)) throw new Error(conflict);
+      if (!matches(staged, pending)) throw new Error(stagedConflict);
+      if (!matches(target, before)) throw new Error(conflict);
     }
   }
 }

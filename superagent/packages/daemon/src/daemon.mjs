@@ -18,8 +18,7 @@ import { CodexUsage } from './codex-usage.mjs';
 import { ClaudeUsage } from './claude-usage.mjs';
 import { WorkerSettings } from './worker-settings.mjs';
 import { formatInboundLine, resolveReplyTarget, senderLabel } from './runtime-input.mjs';
-import { probeRuntimeAvailability, runtimeAvailability } from './runtime-availability.mjs';
-import { supportsBatchLookup } from './platform/index.mjs';
+import { runtimeAvailability } from './runtime-availability.mjs';
 import { runtimePathRevision } from './platform/runtime-path.mjs';
 import { executeCommand, skillsCommandReply, statusHeadline } from './commands.mjs';
 import { COMMAND_CARD_ICON, commandFeedback } from './command-cards.mjs';
@@ -676,6 +675,14 @@ export class PersonalAgentDaemon {
 
       const checkProfiles = () => {
         if (this.shuttingDown) return;
+        const active = this.actions.configuredProfiles().some(profile => profile.enabled !== false);
+        if (active && !this.profileCheckTimer) {
+          this.profileCheckTimer = setInterval(checkProfiles, PROFILE_CHECK_MS);
+          this.profileCheckTimer.unref();
+        } else if (!active && this.profileCheckTimer) {
+          clearInterval(this.profileCheckTimer);
+          this.profileCheckTimer = null;
+        }
         this.actions.checkWorkerProfiles().catch((error) => this.logger.warn('worker_profile_check_failed', { error: safeError(error) }));
       };
       if (this.config.httpEnabled) {
@@ -684,7 +691,7 @@ export class PersonalAgentDaemon {
           consoleRouter = createConsoleRouter({
             config: this.config,
             runtime: this.agentRuntime,
-            available: (options) => this.consoleRuntimes(options),
+            available: () => this.runtimesAvailableHere(),
             ready: () => this.ready && !this.shuttingDown,
             record: (command, ok) => this.recordSystemActivity('command.executed', {
               summary: `控制台 /${command}`, status: ok ? 'OK' : 'FAILED',
@@ -773,11 +780,7 @@ export class PersonalAgentDaemon {
       // Whether each worker profile can run here, now and every few minutes:
       // the router is offered only those that can, and the owner hears once
       // of each that stops (actions/service.mjs).
-      if (this.workerSettings) {
-        checkProfiles();
-        this.profileCheckTimer = setInterval(checkProfiles, PROFILE_CHECK_MS);
-        this.profileCheckTimer.unref();
-      }
+      if (this.workerSettings) checkProfiles();
     } catch (error) {
       this.recordSystemActivity('system.startup_failed', {
         summary: safeError(error),
@@ -993,31 +996,16 @@ export class PersonalAgentDaemon {
     };
   }
 
-  // Explicit console probes bypass the command snapshot, but keep it current.
-  async consoleRuntimes({ refresh = false } = {}) {
-    if (!supportsBatchLookup) return this.runtimesAvailableHere();
-    if (!refresh && this.hasCurrentRuntimes()) return this._runtimesHere.value;
-    const pathRevision = runtimePathRevision();
-    const value = await probeRuntimeAvailability(this.config);
-    // A PATH refresh can finish while the directories are being scanned.
-    if (pathRevision !== runtimePathRevision()) return this.runtimesAvailableHere();
-    this._runtimesHere = { at: Date.now(), pathRevision, value };
-    return value;
-  }
-
-  hasCurrentRuntimes() {
-    return this._runtimesHere && this._runtimesHere.pathRevision === runtimePathRevision()
-      && Date.now() - this._runtimesHere.at <= 30_000;
-  }
-
   // Whether each runtime in the catalogue can start here
   // (runtime-availability.mjs), asked by /runtime and by the settings card. Kept
   // for a moment like the model catalogues: a drop-down that re-probes every
   // draw would still be right, but a runtime installed a second ago should
   // show up on the next command rather than never.
   runtimesAvailableHere() {
-    if (!this.hasCurrentRuntimes()) {
-      this._runtimesHere = { at: Date.now(), pathRevision: runtimePathRevision(), value: runtimeAvailability(this.config) };
+    const now = Date.now();
+    const pathRevision = runtimePathRevision();
+    if (!this._runtimesHere || this._runtimesHere.pathRevision !== pathRevision || now - this._runtimesHere.at > 30_000) {
+      this._runtimesHere = { at: now, pathRevision, value: runtimeAvailability(this.config) };
     }
     return this._runtimesHere.value;
   }

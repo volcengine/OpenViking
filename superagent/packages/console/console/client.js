@@ -87,8 +87,7 @@ export class ConsoleError extends Error {
  * @property {string} scheduler
  * @property {string} channel
  * @property {string[]} connectors
- * @property {boolean} [availabilityPending]
- * @property {{ id: string, current: boolean, available: boolean | null, model: string | null, effort: string | null }[]} runtimes
+ * @property {{ id: string, current: boolean, available: boolean, model: string | null, effort: string | null }[]} runtimes
  *
  * @typedef {object} Round  One inbound message and what the router did with it.
  * @property {number} id  The activity id; what `before` pages by.
@@ -316,7 +315,7 @@ export function createConsoleClient({ baseUrl = '', source = null, apiKey = null
         /** @returns {Promise<Status>} */
         status: () => get(`${base}/status`),
         /** @returns {Promise<Runtime>} */
-        runtime: (query) => get(`${base}/runtime`, query),
+        runtime: () => get(`${base}/runtime`),
         dsh: () => get(`${base}/dsh`),
         saveDsh: payload => get(`${base}/dsh`, null, payload),
         /** Conditional conversation read with weak ETag / 304 support for lightweight polling. */
@@ -402,7 +401,7 @@ export function createConsoleClient({ baseUrl = '', source = null, apiKey = null
         /** `before` is a time. @returns {Promise<Chat>} */
         chat: (chatId, { before } = {}) => get(`${base}/chats/${encodeURIComponent(chatId)}`, { before }),
         /** @returns {Promise<OpenViking>} */
-        openviking: (query) => get(`${base}/openviking`, query),
+        openviking: () => get(`${base}/openviking`),
         memoryInput: (activity) => get(`${base}/openviking/input-memory`, { activity }),
         memorySoul: () => get(`${base}/openviking/soul`),
         memoryArchive: (kind, id) => get(`${base}/openviking/archives/${kind}`, { id }),
@@ -414,7 +413,7 @@ export function createConsoleClient({ baseUrl = '', source = null, apiKey = null
         saveGovernance: (change) => get(`${base}/governance`, undefined, change),
         workerProfiles: () => get(`${base}/worker-profiles`),
         updateWorkerProfiles: (change) => get(`${base}/worker-profiles`, undefined, change),
-        routerControls: (query) => get(`${base}/router`, query),
+        routerControls: () => get(`${base}/router`),
         updateRouter: (change) => get(`${base}/router`, undefined, change),
         updateScheduler: (change) => get(`${base}/router/scheduler`, undefined, change),
         /** @returns {Promise<Timers>} */

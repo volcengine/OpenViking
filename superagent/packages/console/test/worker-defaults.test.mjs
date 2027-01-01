@@ -3,21 +3,13 @@
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { profileRuntimeChoice, profileValues, workerDefaultsChange, workerEfforts } from '../console/worker-profiles.js';
+import { profileValues, workerDefaultsChange, workerEfforts } from '../console/worker-profiles.js';
 
 const defaults = {
   router: { runtime: 'codex', model: 'router-model', effort: 'high' },
   runtime: '', revision: 'before', fallback: 'off', slots: 6, reservedSlots: 0, taskChoice: 'off',
   overrides: { codex: { model: '', effort: 'medium' }, pi: { model: 'other-model', effort: '' } },
 };
-
-test('only an existing legacy profile may keep its inherited runtime', () => {
-  const inherited = { runtime: 'inherit' };
-  assert.equal(profileRuntimeChoice({}, null), '');
-  assert.equal(profileRuntimeChoice(inherited, null), '');
-  assert.equal(profileRuntimeChoice(inherited, inherited), 'inherit');
-  assert.equal(profileRuntimeChoice({ runtime: 'pi' }, null), 'pi');
-});
 
 test('worker efforts use case-insensitive catalog ids and only unambiguous provider aliases', () => {
   const def = { efforts: ['low', 'high'] };
@@ -76,21 +68,21 @@ test('switching Worker runtime restores the target overrides and preserves the o
 
 test('inherited model labels never show a runtime id as the model or borrow a different runtime default', () => {
   const router = { runtime: 'pi', model: 'pi', resolvedModel: 'vendor/example' };
-  const inherited = { runtime: 'inherit' };
-  assert.equal(profileValues(inherited, 'pi', {}, router).model, 'vendor/example');
-  assert.equal(profileValues(inherited, 'pi', {}, { ...router, resolvedModel: '' }).model, '');
-  assert.equal(profileValues(inherited, 'codex', {}, router).model, '');
-  assert.equal(profileValues(inherited, 'pi', {}, { ...router, model: 'explicit' }).model, 'explicit');
+  const profile = { runtime: 'pi' };
+  assert.equal(profileValues(profile, {}, router).model, 'vendor/example');
+  assert.equal(profileValues(profile, {}, { ...router, resolvedModel: '' }).model, '');
+  assert.equal(profileValues({ runtime: 'codex' }, {}, router).model, '');
+  assert.equal(profileValues(profile, {}, { ...router, model: 'explicit' }).model, 'explicit');
 });
 
 test('profile summary resolves each field against its own Worker runtime before following Router', () => {
   const { router, overrides } = defaults;
-  assert.deepEqual(profileValues({ runtime: 'inherit' }, 'pi', overrides, router),
+  assert.deepEqual(profileValues({ runtime: 'pi' }, overrides, router),
     { runtime: 'pi', model: 'other-model', effort: '' });
-  assert.deepEqual(profileValues({ runtime: 'codex' }, 'pi', overrides, router),
+  assert.deepEqual(profileValues({ runtime: 'codex' }, overrides, router),
     { runtime: 'codex', model: 'router-model', effort: 'medium' });
-  assert.deepEqual(profileValues({ runtime: 'inherit', model: 'own', effort: 'low' }, 'codex', overrides, router),
+  assert.deepEqual(profileValues({ runtime: 'codex', model: 'own', effort: 'low' }, overrides, router),
     { runtime: 'codex', model: 'own', effort: 'low' });
-  assert.deepEqual(profileValues({ runtime: 'claude' }, 'pi', overrides, router),
+  assert.deepEqual(profileValues({ runtime: 'claude' }, overrides, router),
     { runtime: 'claude', model: '', effort: '' });
 });

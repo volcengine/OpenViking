@@ -613,32 +613,30 @@ describe('TaskManager', () => {
   });
 
   it('resolves an edited profile alias on the requested runtime before the next turn', async (t) => {
-    for (const runtime of ['inherit', 'pi']) {
-      const catalog = [{ id: 'provider/small' }];
-      const { tasks, executor } = setup(t, {
-        runtimes: { forNewWork: () => 'pi', modelFor: () => ({}) },
-        modelsFor: async (id) => id === 'pi' ? catalog : null,
-      });
-      const profile = { id: 'dev', description: 'Code', runtime };
-      tasks.config.workerProfiles = [profile];
-      tasks.create({ rows: [row()], title: 'Code', runtime: 'pi', workerProfile: profile.id });
-      const next = async (model) => {
-        tasks.report('t1', { state: 'done', draft: 'ok' });
-        executor.turns.at(-1).finish({ text: '' });
-        await settle();
-        tasks.config.workerProfiles = [{ ...profile, model }];
-        tasks.route('t1', [row()], 'owner');
-        await settle();
-        return executor.turns.at(-1).task;
-      };
-      const turn = await next('small');
-      assert.equal(turn.asked_model, 'provider/small');
-      assert.equal(turn.model, 'provider/small');
-      assert.equal(turn.asked_model_runtime, 'pi');
-      catalog.push({ id: 'other/tiny' }, { id: 'provider/tiny' });
-      assert.equal((await next('tiny')).asked_model, 'provider/small', 'never send an ambiguous alias');
-      assert.equal((await next('OTHER/TINY')).model, 'other/tiny');
-    }
+    const catalog = [{ id: 'provider/small' }];
+    const { tasks, executor } = setup(t, {
+      runtimes: { forNewWork: () => 'pi', modelFor: () => ({}) },
+      modelsFor: async (id) => id === 'pi' ? catalog : null,
+    });
+    const profile = { id: 'dev', description: 'Code', runtime: 'pi' };
+    tasks.config.workerProfiles = [profile];
+    tasks.create({ rows: [row()], title: 'Code', runtime: 'pi', workerProfile: profile.id });
+    const next = async (model) => {
+      tasks.report('t1', { state: 'done', draft: 'ok' });
+      executor.turns.at(-1).finish({ text: '' });
+      await settle();
+      tasks.config.workerProfiles = [{ ...profile, model }];
+      tasks.route('t1', [row()], 'owner');
+      await settle();
+      return executor.turns.at(-1).task;
+    };
+    const turn = await next('small');
+    assert.equal(turn.asked_model, 'provider/small');
+    assert.equal(turn.model, 'provider/small');
+    assert.equal(turn.asked_model_runtime, 'pi');
+    catalog.push({ id: 'other/tiny' }, { id: 'provider/tiny' });
+    assert.equal((await next('tiny')).asked_model, 'provider/small', 'never send an ambiguous alias');
+    assert.equal((await next('OTHER/TINY')).model, 'other/tiny');
   });
 
   it('a catalog lookup holds the slot and cannot start a stopped task', async (t) => {

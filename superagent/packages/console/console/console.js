@@ -2476,7 +2476,7 @@ function routerSettingsPanel(data, initialRouter, client, onChange, firstRequest
     if (failed) void refresh({ preserveStatus: true });
   }
 
-  function draw(initialWorker) {
+  function draw() {
     const { live, writable, restartAvailable, configuredScheduler } = current;
     const shown = live ?? initialRouter;
     const canEdit = Boolean(writable && live && !busy);
@@ -2539,7 +2539,7 @@ function routerSettingsPanel(data, initialRouter, client, onChange, firstRequest
 
     modelPicker.sync(shown, canEdit);
     // Share the existing access notice with Workers instead of inserting a row between controls.
-    onChange(shown, activeScheduler, busy, initialWorker, readOnly);
+    onChange(shown, activeScheduler, busy || checking, readOnly);
   }
 
   async function refresh({ preserveStatus = false, initial } = {}) {
@@ -2549,10 +2549,7 @@ function routerSettingsPanel(data, initialRouter, client, onChange, firstRequest
       if (seq !== syncSeq || !panel.isConnected) return;
       checking = false;
       current = next;
-      // The bundled row belongs to this read only, never to a later Router edit.
-      const { initialWorker, ...live } = next.live ?? {};
-      if (initialWorker) current = { ...next, live };
-      draw(initial ? (next.writable && initialWorker) || null : undefined);
+      draw();
       const sharedAccess = (current.live?.scheduler ?? current.configuredScheduler) === 'workers';
       const unavailable = !current.writable ? (sharedAccess ? '' : t("要修改 Router 设置，请在运行管理台的机器上执行 ovsa console auth，再用 API key 登录。启用后，管理台会隐藏 SSH 远程来源。"))
         : !current.live ? t("暂时无法读取运行中的 Router。请确认实例已启动并已升级。")
@@ -2564,7 +2561,7 @@ function routerSettingsPanel(data, initialRouter, client, onChange, firstRequest
     } catch (error) {
       if (seq !== syncSeq || !panel.isConnected) return;
       checking = false;
-      if (initial) draw(null);
+      if (initial) draw();
       if (!preserveStatus) {
         status.className = 'router-inline-status bad';
         status.textContent = errorText(error);
@@ -2693,7 +2690,7 @@ async function renderSettings(seq) {
   const active = () => seq === state.seq && flow.isConnected;
   // Start independent reads together. The page may close, or runtime may fail,
   // before the panels attach their own error handlers to these promises.
-  const firstRouter = client.routerControls({ settings: 1 });
+  const firstRouter = client.routerControls();
   const firstProfiles = instance?.scheduler === 'workers' ? client.workerProfiles() : null;
   firstRouter.catch(() => {});
   firstProfiles?.catch(() => {});
@@ -2709,13 +2706,13 @@ async function renderSettings(seq) {
     service.title = t("服务状态");
     service.textContent = label;
   });
-  client.openviking({ view: 'connection' }).catch(() => null).then(ov => {
+  client.openviking().catch(() => null).then(ov => {
     if (!active()) return;
     const conn = ov && (OV_CONNECTION[ov.state] ?? [t("未知"), '', '']);
     connection.replaceWith(conn ? h('span', { class: 'chip ' + conn[1], title: conn[2] }, conn[0]) : unread());
   });
   let data;
-  try { data = await client.runtime({ defer: 1 }); }
+  try { data = await client.runtime(); }
   catch (error) {
     if (!active()) return;
     details.remove();
@@ -2737,7 +2734,6 @@ async function renderSettings(seq) {
   const runtimeList = h('div', { class: 'runtime-check' });
   const runtimeAlert = h('span', { class: 'chip warn', role: 'status', hidden: true });
   const runtimeCount = document.createTextNode('');
-  let detectionFailed = false;
   const profiles = workerProfilePanel({ client, data, firstProfiles, position: workerPositions.get(instance), runtimeLabel, runtimeChip, runtimeIcon, openSettingsModal,
     createSelect, createPicker: modelPickerControl,
     render, errors: ROUTER_SETTING_ERRORS, errorText, onSettings: syncDefaults });
@@ -2750,15 +2746,12 @@ async function renderSettings(seq) {
   };
   const defaults = workerDefaultsRow({ client, data, createSelect, runtimeLabel, runtimeIcon, runtimeChip, onDefaults: showDefaults, modelInline, effortInline, createPicker: modelPickerControl,
     editDefaults: profiles.editDefaults, errors: ROUTER_SETTING_ERRORS, errorText });
-  let workerView, latestRouter;
-  let waitingForRouter = true;
-  let firstWorker;
+  let workerView;
   function showDefaults(next) {
     profiles.showDefaults(next);
     warnUnavailable(next.router.runtime, next.runtime || next.router.runtime);
   }
   function warnUnavailable(router, worker) {
-    if (data.availabilityPending) return;
     const missing = [...new Set([router, worker])].filter(id =>
       id && !data.runtimes.some(item => item.id === id && item.available));
     runtimeAlert.hidden = !missing.length;
@@ -2766,10 +2759,7 @@ async function renderSettings(seq) {
   }
   function syncDefaults() {
     const { router, busy } = workerView;
-    const settings = busy || waitingForRouter ? null : profiles.settings;
-    const bundle = settings && firstWorker;
-    if (settings || busy || !router) firstWorker = null;
-    defaults.sync(router && resolveWorker(router), router, settings, bundle);
+    defaults.sync(router && resolveWorker(router), router, busy ? null : profiles.settings);
   }
   function resolveWorker(routerState) {
     if (!workerBase) return null;
@@ -2797,27 +2787,20 @@ async function renderSettings(seq) {
       effortSource,
     };
   }
-  function syncRelated(routerState, mode, busy, initialWorker, readOnly) {
-    if (initialWorker !== undefined) {
-      waitingForRouter = false;
-      firstWorker = initialWorker;
-    }
-    latestRouter = routerState;
+  function syncRelated(routerState, mode, busy, readOnly) {
     workerView = { router: mode === 'workers' ? routerState : null, busy };
     drawAvailability(routerState);
-    profiles.sync(mode, resolveWorker(routerState)?.runtime, routerState, readOnly);
+    profiles.sync(mode, routerState, readOnly);
     syncDefaults();
   }
   function drawAvailability(routerState) {
-    // Give automatic sizing the full grid even while availability is in flight.
-    const pending = data.availabilityPending;
-    if (!pending) runtimeCount.textContent = t("{0} / {1} 可用", data.runtimes.filter(item => item.available).length, data.runtimes.length);
+    runtimeCount.textContent = t("{0} / {1} 可用", data.runtimes.filter(item => item.available).length, data.runtimes.length);
     const runtimeId = routerState.runtime;
     warnUnavailable(runtimeId, workerView.router && resolveWorker(routerState)?.runtime);
     runtimeList.replaceChildren(...data.runtimes.map(({ id, available }) => {
-      const state = detectionFailed ? t("暂无数据") : pending ? t("检测中…") : available ? t("可启动") : t("不可启动");
+      const state = available ? t("可启动") : t("不可启动");
       const active = id === runtimeId;
-      return h('div', { class: pending ? 'runtime-pending' : 'runtime-item' + (available ? ' available' : ''), title: state },
+      return h('div', { class: 'runtime-item' + (available ? ' available' : ''), title: state },
         logo(id, 'xs'), h('span', { class: 'runtime-check-name' }, runtimeLabel(id)),
         h('span', { class: 'runtime-health' }, h('span', { class: 'runtime-state', 'aria-hidden': 'true' }),
           state, active && h('span', { class: 'chip info' }, t("当前"))));
@@ -2849,30 +2832,6 @@ async function renderSettings(seq) {
     checks);
 
   const router = routerSettingsPanel(data, initialRouter, client, syncRelated, firstRouter);
-  if (data.availabilityPending) {
-    runtimeCount.textContent = t("检测中…");
-    // A late PATH check may update the list, never the editable settings or focus.
-    client.runtime({ flags: 1 }).then(result => {
-      if (!active()) return;
-      if (!Array.isArray(result.runtimes)) throw new ConsoleError(200, 'malformed');
-      const flags = new Map(result.runtimes.map(item => [item?.id, item?.available]));
-      if (data.runtimes.some(item => typeof flags.get(item.id) !== 'boolean')) {
-        throw new ConsoleError(200, 'malformed');
-      }
-      data.runtimes = data.runtimes.map(item => ({ ...item, available: flags.get(item.id) }));
-      data.availabilityPending = false;
-      drawAvailability(latestRouter);
-      profiles.refreshAvailability();
-      defaults.refreshAvailability();
-    }).catch(error => {
-      if (!active()) return;
-      detectionFailed = true;
-      drawAvailability(latestRouter);
-      runtimeCount.textContent = t("暂无数据");
-      runtimeAlert.hidden = false;
-      runtimeAlert.textContent = errorText(error);
-    });
-  }
   const execution = h('section', { class: 'settings-execution', 'aria-label': t("运行设置") }, router.panel, defaults.panel);
   placeholder.replaceWith(execution, profiles.panel, runtimePanel);
   stopSizing = sizeRuntimeChecks(instance, flow, summary, execution, profiles.panel, checks);

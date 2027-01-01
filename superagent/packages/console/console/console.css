@@ -1285,7 +1285,7 @@ tr.clickable:hover .row-link { color: var(--text); }
 .runtime-heading { font-size: var(--type-label); }
 .runtime-heading .num { margin-right: auto; }
 .runtime-check { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px 18px; padding: 14px 16px; }
-:is(.runtime-item, .runtime-pending) {
+.runtime-item {
   display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 2px 10px;
   font-size: var(--type-label); line-height: 1.4; min-width: 0;
 }
@@ -1305,11 +1305,11 @@ tr.clickable:hover .row-link { color: var(--text); }
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
-.settings-flow:has(> .role-directory[hidden], .role-empty) :is(.runtime-item, .runtime-pending) {
+.settings-flow:has(> .role-directory[hidden], .role-empty) .runtime-item {
   align-content: center; padding: var(--tile-padding) 12px; border: 1px solid var(--conv-border-hairline); border-radius: 8px;
 }
 @container settings (max-width: 500px) {
-  .settings-flow .runtime-check :is(.runtime-item, .runtime-pending) { padding-inline: 4px; column-gap: 5px; }
+  .settings-flow .runtime-check .runtime-item { padding-inline: 4px; column-gap: 5px; }
 }
 @container settings (max-width: 1260px) { .runtime-check { gap: 9px 12px; } }
 @container settings (max-width: 940px) { .runtime-check { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
@@ -6776,11 +6776,6 @@ html, body {
   .page-workspace[data-view-page="tasks"] .column-list {
     overflow-y: visible;
   }
-  .page-workspace[data-view-page="logs"] .log-list {
-    flex: none;
-    height: 60dvh;
-    min-height: 260px;
-  }
   .page-workspace[data-view-page="channels"] .page-workspace-body,
   .page-workspace[data-view-page="channel-detail"] .page-workspace-body,
   .page-workspace[data-view-page="chat"] .page-workspace-body,
@@ -6794,6 +6789,10 @@ html, body {
   }
   .page-workspace[data-view-page="channels"] .channel-grid {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .page-workspace[data-view-page="logs"] .log-list {
+    height: 60dvh;
+    min-height: 260px;
   }
   .page-workspace-foot {
     height: auto;

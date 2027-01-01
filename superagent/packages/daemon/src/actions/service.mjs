@@ -372,14 +372,11 @@ export class ActionService {
   // is controlled separately by taskWorkerChoice. The router is offered the
   // profiles that can run here now: on a runtime that starts here (read
   // live), and not in an outage a check found (profileOutage).
-  effectiveProfile(profile) {
-    return profile.runtime === 'inherit' ? { ...profile, runtime: this.taskRuntime() } : profile;
-  }
-
   workerProfiles() {
     if (!this.tasks || !this.config.workerProfiles?.length) return [];
     const here = this.taskRuntimes();
-    return this.config.workerProfiles.filter((p) => p.enabled !== false).map((p) => this.effectiveProfile(p)).filter((p) => {
+    return this.config.workerProfiles.filter((p) => {
+      if (p.enabled === false) return false;
       const problem = this.profileProblems.get(p.id);
       return here.includes(p.runtime) && (!problem || problem.what === 'runtime');
     });
@@ -390,7 +387,7 @@ export class ActionService {
   // sends its task to the default worker, saying why.
   configuredProfiles() {
     if (!this.tasks) return [];
-    return [...(this.config.workerProfiles ?? []).map((p) => this.effectiveProfile(p)), ...(this.config.unavailableWorkerProfiles ?? [])];
+    return [...(this.config.workerProfiles ?? []), ...(this.config.unavailableWorkerProfiles ?? [])];
   }
 
   // A worker's runtime, model and effort as task_create asks them (none: the
@@ -443,10 +440,9 @@ export class ActionService {
     }
     for (const profile of this.config.workerProfiles ?? []) {
       if (profile.enabled === false) continue;
-      const effective = this.effectiveProfile(profile);
-      const worker = await this.resolveWorker(effective);
-      if (!this.config.workerProfiles.includes(profile) || this.effectiveProfile(profile).runtime !== effective.runtime) continue;
-      this.profileOutage(profile.id, worker.problem ? profileProblem(effective, worker) : null);
+      const worker = await this.resolveWorker(profile);
+      if (!this.config.workerProfiles.includes(profile)) continue;
+      this.profileOutage(profile.id, worker.problem ? profileProblem(profile, worker) : null);
     }
   }
 
@@ -572,7 +568,7 @@ export class ActionService {
       }
       if (unread) notRun = fileProblem(unread.reason);
     }
-    const selection = profile ? this.effectiveProfile(profile) : input;
+    const selection = profile ?? input;
     const asking = ['runtime', 'model', 'effort'].some((key) => String(selection[key] ?? '').trim());
     if (!profile && asking && !this.isOwnerEvent(this.store.inboundBySeq(rows[0].seq) ?? {})) {
       throw blocked('not_owner', `Not created: only the owner may choose a task's worker runtime, model or effort, and this request is not the owner's. Create the task without them, and tell the person their choice is not applied. ${NO_ACTION}`);
@@ -586,8 +582,7 @@ export class ActionService {
     const requested = profile ?? unread;
     if (requested) {
       const current = profile ? this.config.workerProfiles : this.config.unavailableWorkerProfiles;
-      if (requested.enabled === false || !current?.includes(requested)
-        || (profile && selection.runtime !== this.effectiveProfile(profile).runtime)) {
+      if (requested.enabled === false || !current?.includes(requested)) {
         throw blocked('invalid_input', 'Worker profile changed. Refresh the tool list and retry. ' + NO_ACTION);
       }
       this.profileOutage(requested.id, notRun);

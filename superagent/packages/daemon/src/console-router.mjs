@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
-import { consoleWorkers, initialWorker } from './console-workers.mjs';
+import { consoleWorkers } from './console-workers.mjs';
 import { executeCommand } from './commands.mjs';
 import { redactSensitive, safeError } from './logger.mjs';
 import { getRuntimeDefinition, modelIdPattern, resolveRouterModel, RUNTIME_IDS, supportedModelEfforts } from './runtime-catalog.mjs';
@@ -43,13 +43,11 @@ export function createConsoleRouter({ config, runtime, available, ready, record,
     fs.rmSync(temporary, { force: true });
   }
 
-  // Share only overlapping probes. A new request must see file changes
-  // even when the search path itself is unchanged.
+  // Only concurrent requests share the scan. The next read sees installs
+  // and removals even when the search path itself has not changed.
   let pending;
   function discover() {
-    pending ??= refreshRuntimePath({ force: true })
-      .then(() => available({ refresh: true }))
-      .finally(() => { pending = null; });
+    pending ??= refreshRuntimePath({ force: true }).then(() => available()).finally(() => { pending = null; });
     return pending;
   }
 
@@ -113,21 +111,7 @@ export function createConsoleRouter({ config, runtime, available, ready, record,
     if (request.method === 'GET') {
       const local = await discover();
       const snapshot = await runtime.snapshot({ catalog: 'refresh' }).catch(() => runtime.snapshot({ catalog: 'cached' }));
-      const body = settings(snapshot, local);
-      if (request.headers['x-superagent-router-settings'] === '1' && config.scheduler === 'workers') {
-        try {
-          const worker = await initialWorker({ config, settings: workerSettings, tasks, generation, local, router: body });
-          const latest = settings(await runtime.snapshot({ catalog: 'cached' }), local);
-          if (latest.revision !== body.revision || latest.runtime !== body.runtime || latest.model !== body.model
-              || latest.resolvedModel !== body.resolvedModel || latest.effort !== body.effort) {
-            return { status: 200, body: latest };
-          }
-          if (worker) body.initialWorker = worker;
-        } catch {
-          // Worker settings are optional. Readers can retry via the original endpoints.
-        }
-      }
-      return { status: 200, body };
+      return { status: 200, body: settings(snapshot, local) };
     }
     if (request.method !== 'POST') return { status: 405, body: { error: 'method_not_allowed' } };
     const body = await readRequest(request);

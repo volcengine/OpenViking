@@ -2,10 +2,9 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import { serializeFileEdit } from './file-replace.mjs';
-import { updateManifest } from './deployment-manifest.mjs';
+import { updateLiveManifest } from './deployment-manifest.mjs';
 import { isWorkerRuntime, MAX_WORKER_SLOTS } from './worker-settings.mjs';
 import { WORKER_RUNTIMES } from './worker-executor.mjs';
-import { modelIdPattern } from './runtime-catalog.mjs';
 import { workerModels } from './settings-models.mjs';
 import { listedModel, loadWorkerProfiles, profileRevision, validateWorkerProfiles, workerModelProblem } from './worker-profiles.mjs';
 
@@ -21,40 +20,6 @@ function defaults(settings, generation) {
       taskChoice: settings.defaultTaskChoice(), fallback: settings.defaultFallback() },
   };
   return { ...state, revision: profileRevision([generation, state]) };
-}
-
-// Read the catalog against this Router request's discovery. A slow optional
-// catalog must not hold the Router response open. The regular Worker endpoint
-// can still join the model provider's existing in-flight lookup.
-export async function initialWorker({ config, settings, tasks, generation, local, router, modelsFor = workerModels }) {
-  if (!settings || !tasks || config.scheduler !== 'workers') return;
-  const target = settings.configuredRuntime() || router.runtime;
-  if (!isWorkerRuntime(target)) return;
-  let models = [];
-  if (local[target]?.available) {
-    let timer;
-    try {
-      const result = await Promise.race([
-        modelsFor(target, config),
-        new Promise(resolve => { timer = setTimeout(resolve, 50, undefined); }),
-      ]);
-      if (result === undefined) return;
-      models = result ?? [];
-      const pattern = modelIdPattern(target);
-      if (!Array.isArray(models) || !models.every(m => typeof m?.id === 'string' && pattern.test(m.id)
-        && Array.isArray(m.efforts) && m.efforts.every(level => typeof level === 'string'))) return;
-    } finally {
-      clearTimeout(timer);
-    }
-  }
-
-  // The catalog depends on the target, not the selected model. Read all
-  // defaults and their real write revision once, after the asynchronous work.
-  const state = defaults(settings, generation);
-  if ((state.runtime || state.router.runtime) !== target || state.router.runtime !== router.runtime) return;
-  const selection = r => r.model && r.model !== r.runtime ? r.model : r.resolvedModel || '';
-  if (selection(state.router) !== selection(router) || (state.router.effort || '') !== (router.effort || '')) return;
-  return { defaults: state, runtime: target, models };
 }
 
 async function saveDefaults(settings, tasks, body, generation, modelsFor) {
@@ -112,13 +77,17 @@ async function saveDefaults(settings, tasks, body, generation, modelsFor) {
   return ok(saved);
 }
 
-// Stage the files under the manifest lock. No await between the atomic rename
-// and publishing the replacement list to the scheduler and router.
-export function saveWorkerProfiles(config, tasks, { profiles, expected }, preferred) {
+export async function saveWorkerProfiles(config, tasks, { profiles, expected }) {
   const refuse = (code, status) => { throw Object.assign(new Error(code), { response: failure(code, status) }); };
-  let loaded;
+  let loaded, removed;
+  // A task can start during a Windows replacement retry.
+  const verify = () => {
+    if (removed.size && tasks.overview({ recent: 0 }).live.some(task => removed.has(task.worker_profile))) {
+      refuse('worker_profile_in_use');
+    }
+  };
   try {
-    updateManifest(config.manifestPath, (value, deployment) => {
+    await updateLiveManifest(config.manifestPath, (value, deployment) => {
       const index = deployment.agents.findIndex((agent) => agent.id === config.instanceId);
       const current = deployment.agents[index];
       if (current?.scheduler !== 'workers' || current.dataDir !== config.dataDir
@@ -127,19 +96,7 @@ export function saveWorkerProfiles(config, tasks, { profiles, expected }, prefer
       const previous = new Map(current.workerProfiles.map((p) => [p.id, p]));
       try {
         validateWorkerProfiles(profiles);
-        // Only a profile that already inherited may keep that legacy setting.
-        // A stale client cannot add it, even on a disabled profile.
-        for (const profile of profiles) {
-          if (profile.runtime !== 'inherit') continue;
-          const prior = previous.get(profile.id);
-          if (prior?.runtime !== 'inherit') refuse('worker_runtime_required', 400);
-          if (profile.enabled === false || (prior.enabled !== false
-            && prior.model === profile.model && prior.effort === profile.effort)) continue;
-          if (!isWorkerRuntime(preferred)) refuse('worker_runtime_unsupported', 400);
-          validateWorkerProfiles([{ ...profile, runtime: preferred }]);
-        }
-      } catch (error) {
-        if (error.response) throw error;
+      } catch {
         refuse('invalid_worker_profiles', 400);
       }
       for (const profile of profiles) {
@@ -150,15 +107,13 @@ export function saveWorkerProfiles(config, tasks, { profiles, expected }, prefer
         }
       }
       const retained = new Set(profiles.map((profile) => profile.id));
-      const removed = current.workerProfiles.filter((item) => !retained.has(item.id));
-      if (removed.length && tasks.overview({ recent: 0 }).live.some((task) =>
-        removed.some((item) => item.id === task.worker_profile))) refuse('worker_profile_in_use');
+      removed = new Set(current.workerProfiles.map(item => item.id).filter(id => !retained.has(id)));
       try { loaded = loadWorkerProfiles(JSON.stringify(profiles)); } catch { refuse('worker_profile_files', 400); }
       if (profiles.length) value.agents[index].workerProfiles = profiles;
       else delete value.agents[index].workerProfiles;
-    }, { retryReplace: true });
+    }, { verify, stagedConflict: 'router_config_not_saved' });
   } catch (error) {
-    if (error.code === 'manifest_conflict') return failure('router_settings_changed');
+    if (error.message === 'router_settings_changed') return failure('router_settings_changed');
     if (error.code === 'lock_held') return failure('busy');
     return error.response ?? failure('router_config_not_saved');
   }
@@ -178,7 +133,7 @@ export async function consoleWorkers({ config, settings, tasks, generation, body
   if (!['profiles', 'defaults'].includes(body?.action)) return failure('invalid_body', 400);
   if (body.action === 'profiles' && !config.manifestPath) return failure('router_config_not_saved');
   const result = body.action === 'profiles'
-    ? await serializeFileEdit(config.manifestPath, () => saveWorkerProfiles(config, tasks, body, settings.preferred()))
+    ? await serializeFileEdit(config.manifestPath, () => saveWorkerProfiles(config, tasks, body))
     : await saveDefaults(settings, tasks, body, generation, modelsFor);
   if (result.status === 200) {
     changed?.();

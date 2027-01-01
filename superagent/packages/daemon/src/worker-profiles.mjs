@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import { createHash } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
-import { getRuntimeDefinition, modelIdProblem, modelIdSymbols, RUNTIME_IDS, staticModelRuntime } from './runtime-catalog.mjs';
+import { getRuntimeDefinition, modelIdProblem, modelIdSymbols, staticModelRuntime } from './runtime-catalog.mjs';
 
 // The entry of a runtime's model list that `name` names: its id, in any
 // case, or for a provider/model id (Pi) the model part when only one
@@ -44,7 +44,6 @@ export function workerModelProblem(model, runtime) {
   return null;
 }
 
-const workerDefinitions = RUNTIME_IDS.map(getRuntimeDefinition).filter((def) => def.capabilities.worker);
 const FIELDS = ['id', 'description', 'runtime', 'model', 'effort', 'instructions', 'instructionsFile', 'skills', 'enabled'];
 export const profileRevision = (profiles) => createHash('sha256').update(JSON.stringify(profiles)).digest('hex');
 
@@ -69,14 +68,12 @@ export function validateWorkerProfiles(profiles = [], label = 'workerProfiles') 
     ids.add(id);
     if (!singleLine(description, 240)) throw new Error(`${at}.description must be one line of up to 240 characters`);
     if (profile.enabled !== undefined && typeof profile.enabled !== 'boolean') throw new Error(at + '.enabled must be boolean');
-    const inherited = runtime === 'inherit';
     const def = typeof runtime === 'string' && getRuntimeDefinition(runtime);
-    if (!inherited && (!def?.capabilities?.worker || def.id !== runtime)) throw new Error(`${at}.runtime must name a worker runtime`);
-    const candidates = inherited ? workerDefinitions : [def];
-    if (model !== undefined && (typeof model !== 'string' || candidates.every((item) => workerModelProblem(model, item.id)))) {
+    if (!def?.capabilities?.worker || def.id !== runtime) throw new Error(`${at}.runtime must name a worker runtime`);
+    if (model !== undefined && (typeof model !== 'string' || workerModelProblem(model, runtime))) {
       throw new Error(`${at}.model is invalid for ${runtime}`);
     }
-    if (effort !== undefined && !candidates.some((item) => item.efforts.includes(effort))) throw new Error(`${at}.effort is invalid for ${runtime}`);
+    if (effort !== undefined && !def.efforts.includes(effort)) throw new Error(`${at}.effort is invalid for ${runtime}`);
     if (instructions !== undefined && (typeof instructions !== 'string' || !instructions.trim() || instructions.includes('\0') || instructions.length > 4096)) {
       throw new Error(`${at}.instructions must be nonempty text up to 4096 characters`);
     }

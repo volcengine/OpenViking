@@ -1660,10 +1660,7 @@ export class TaskManager {
   profileForTurn(task) {
     if (!task.worker_profile) return null;
     const profile = this.config.workerProfiles?.find((p) => p.id === task.worker_profile);
-    if (!profile) return null;
-    // Match task_create: inherited profiles follow new work, including quota fallback.
-    const runtime = profile.runtime === 'inherit' ? this.runtimes?.forNewWork?.() : profile.runtime;
-    return runtime === (task.asked_runtime ?? task.runtime) ? profile : null;
+    return profile && profile.runtime === (task.asked_runtime ?? task.runtime) ? profile : null;
   }
 
   refreshProfile(task, catalog) {

@@ -1434,40 +1434,6 @@ test('the soul card and preview use the same legacy sources as the runtime', asy
   }, { fetchImpl });
 });
 
-test('runtime flags require authorization, omit settings and work without a second database read', async () => {
-  const apiKey = 'console-test-key';
-  const headers = { authorization: 'Bearer ' + apiKey };
-  await withConsole(async ({ get, manifest, root }) => {
-    const route = '/api/instances/alpha/runtime';
-    const deployment = JSON.parse(fs.readFileSync(manifest, 'utf8'));
-    deployment.env.AGY_BIN = path.join(root, 'pinned-agy');
-    fs.writeFileSync(deployment.env.AGY_BIN, '', { mode: 0o700 });
-    fs.writeFileSync(manifest, JSON.stringify(deployment));
-    assert.equal((await get(route + '?flags=1')).status, 401);
-    assert.equal((await get('/api/instances/absent/runtime?flags=1', headers)).status, 404);
-    const full = (await get(route, headers)).body;
-    assert.ok(full.basics && full.runtimes.length > 1);
-    assert.equal(full.runtimes.find(item => item.id === 'agy').available, true);
-    const flags = { runtimes: full.runtimes.map(({ id, available }) => ({ id, available })) };
-    assert.deepEqual((await get(route + '?flags=1', headers)).body, flags);
-    assert.deepEqual((await get(route + '?defer=1&flags=1', headers)).body, flags);
-    const deferred = (await get(route + '?defer=1', headers)).body;
-    if (process.platform === 'win32') {
-      assert.ok(deferred.availabilityPending && deferred.runtimes.every(item => item.available === null));
-    } else {
-      assert.deepEqual(deferred, full);
-    }
-    deployment.agents[0].dataDir = path.join(root, 'no-db');
-    fs.mkdirSync(deployment.agents[0].dataDir);
-    fs.writeFileSync(manifest, JSON.stringify(deployment));
-    assert.deepEqual((await get(route + '?flags=1', headers)).body, flags);
-    fs.unlinkSync(deployment.env.AGY_BIN);
-    const afterRemoval = (await get(route + '?flags=1', headers)).body;
-    assert.equal(afterRemoval.runtimes.find(item => item.id === 'agy').available, false);
-    assert.equal((await get(route, headers)).status, 503);
-  }, { apiKey });
-});
-
 test('authenticated console saves a persona in the live daemon and rejects stale revisions', async () => {
   const apiKey = 'console-test-key';
   const route = '/api/instances/alpha/governance';
@@ -1554,17 +1520,11 @@ test('console router controls use the instance daemon, reject stale edits, and g
     };
     const config = { dataDir, host: '127.0.0.1', port: 0, scheduler: 'workers' };
     const recorded = [];
-    let installed = true;
-    let runtimes;
     const agentInformation = { runtime: 'codex', model, usage: [] };
     const daemon = await startHttpApi({
       config, logger, store: {}, agentInformation: () => agentInformation,
       consoleRouter: createConsoleRouter({
-        config, runtime, logger, ready: () => true,
-        available: ({ refresh } = {}) => {
-          if (refresh || !runtimes) runtimes = { codex: { available: true }, pi: { available: installed } };
-          return runtimes;
-        },
+        config, runtime, logger, ready: () => true, available: () => ({ codex: { available: true } }),
         record: (command, ok) => recorded.push([command, ok]),
       }),
     });
@@ -1583,19 +1543,16 @@ test('console router controls use the instance daemon, reject stale edits, and g
       assert.equal((await post(base, {}, { 'content-type': 'application/json' })).status, 401);
       const headers = { authorization: `Bearer ${apiKey}` };
       const { body: { live } } = await get(base, headers);
-      assert.deepEqual(live.runtimes, ['codex', 'pi']);
+      assert.deepEqual(live.runtimes, ['codex']);
       assert.deepEqual(live.models, ['example-v1', 'example-v2', 'example-broken']);
       const edit = { revision: live.revision, generation: live.generation };
       assert.equal((await post(base, { command: 'new', value: 'x', ...edit })).status, 400);
       assert.equal((await post(base, { command: 'runtime', value: 'claude', ...edit })).status, 400);
-      installed = false;
       const change = { command: 'model', value: 'example-v2', ...edit };
       const applied = (await post(base, change)).body;
       assert.equal(applied.ok, true);
       assert.equal(applied.code, 'applied');
       assert.equal(applied.settings.model, 'example-v2');
-      assert.deepEqual(applied.settings.runtimes, live.runtimes);
-      assert.deepEqual((await get(base, headers)).body.live.runtimes, ['codex']);
       assert.equal((await post(base, change)).status, 409);
       const refused = (await post(base, { ...change, value: 'not-in-catalog', revision: applied.settings.revision })).body;
       assert.equal(refused.ok, false);
@@ -1728,7 +1685,7 @@ test('the console requires a fixed runtime for new profiles, even when disabled'
       for (const item of [profile, { ...profile, enabled: false }]) {
         const result = await save(route, { expected, profiles: [item] });
         assert.equal(result.status, 400);
-        assert.equal(result.body.error, 'worker_runtime_required');
+        assert.equal(result.body.error, 'invalid_worker_profiles');
         assert.equal((await read(route)).revision, expected);
         assert.deepEqual(config.workerProfiles, []);
       }
@@ -1739,35 +1696,6 @@ test('the console requires a fixed runtime for new profiles, even when disabled'
       assert.deepEqual((await read(route)).profiles, [fixed]);
     }, { routerRuntime });
   }
-});
-
-test('an incompatible inherited profile does not block unrelated edits or disabling', async () => {
-  await withWorkerConsole(async ({ config, read, save, workerSettings }) => {
-    const route = '/worker-profiles';
-    const write = async (profiles) => (await save(route, { profiles, expected: (await read(route)).revision })).status;
-    const inherited = { id: 'review', runtime: 'inherit', effort: 'high', description: 'Review' };
-    const other = { id: 'build', runtime: 'codex', description: 'Build' };
-    // Simulate a manifest persisted by an older version.
-    const manifest = JSON.parse(fs.readFileSync(config.manifestPath, 'utf8'));
-    manifest.agents[0].workerProfiles = [inherited];
-    fs.writeFileSync(config.manifestPath, JSON.stringify(manifest));
-    assert.deepEqual((await read(route)).profiles, [inherited]);
-    assert.equal(await write([inherited, { ...inherited, id: 'copy' }]), 400);
-    workerSettings.setRuntime('agy');
-    assert.equal(await write([inherited, other]), 200);
-    assert.equal(await write([inherited, { ...other, description: 'Updated' }]), 200);
-    assert.equal(await write([inherited]), 200);
-    assert.equal(await write([{ ...inherited, effort: 'low' }]), 400);
-    assert.equal(await write([{ ...inherited, enabled: false }]), 200);
-    assert.equal(await write([inherited]), 400);
-    assert.equal(await write([{ ...inherited, enabled: false, effort: 'bogus' }]), 400);
-    const pinned = { ...inherited, runtime: 'codex' };
-    assert.equal(await write([pinned]), 200);
-    assert.deepEqual((await read(route)).profiles, [pinned]);
-    assert.equal(config.workerProfiles[0].runtime, 'codex');
-    assert.equal(await write([inherited]), 400);
-    assert.equal(await write([]), 200);
-  });
 });
 
 test('a busy manifest leaves the profile draft retryable without publishing a change', async () => {
@@ -1793,6 +1721,7 @@ test('a busy manifest leaves the profile draft retryable without publishing a ch
 test('Worker profile replacement retries only transient denials and never publishes a failed edit', async t => {
   const route = '/worker-profiles';
   let publications = 0;
+  const live = [];
   await withWorkerConsole(async ({ config, read, save }) => {
     const file = config.manifestPath;
     const original = fs.readFileSync(file, 'utf8');
@@ -1856,14 +1785,31 @@ test('Worker profile replacement retries only transient denials and never publis
       }, 2, 'router_settings_changed', content);
       fs.writeFileSync(file, original);
     }
-    await attempt((source, n) => n <= 2 && 'EPERM', 3);
+    let yielded = false;
+    await attempt((source, n) => {
+      if (n === 1) queueMicrotask(() => { yielded = true; });
+      else assert.equal(yielded, true, 'replacement retries must yield to other work');
+      return n <= 2 && 'EPERM';
+    }, 3);
     assert.equal(publications, 1);
     assert.deepEqual((await read(route)).profiles, profiles);
     assert.equal(config.workerProfiles[0].id, 'review');
     assert.equal((await save(route, change)).body.error, 'router_settings_changed');
     assert.equal(publications, 1);
     assert.equal(backups, 1);
-  }, { onWorkerChange: () => { publications++; } });
+
+    // A task claims the role while the asynchronous rename is waiting.
+    const before = fs.readFileSync(file, 'utf8');
+    fail = () => {
+      queueMicrotask(() => live.push({ worker_profile: 'review' }));
+      return 'EPERM';
+    };
+    const remove = await save(route, { expected: (await read(route)).revision, profiles: [] });
+    assert.equal(remove.body.error, 'worker_profile_in_use');
+    assert.equal(publications, 1);
+    assert.equal(config.workerProfiles[0].id, 'review');
+    assert.equal(fs.readFileSync(file, 'utf8'), before);
+  }, { live, onWorkerChange: () => { publications++; } });
 });
 
 test('a stale daemon cannot save profiles to a replacement instance with the same ID and revision', async () => {
@@ -1873,7 +1819,7 @@ test('a stale daemon cannot save profiles to a replacement instance with the sam
     replacement.agents[0].dataDir = config.dataDir + '-replacement';
     fs.writeFileSync(config.manifestPath, JSON.stringify(replacement));
     const profiles = [{ id: 'review', description: 'Review', runtime: 'codex' }];
-    const result = saveWorkerProfiles(config, {}, { expected, profiles }, 'codex');
+    const result = await saveWorkerProfiles(config, {}, { expected, profiles });
     assert.equal(result.status, 409);
     assert.equal(result.body.error, 'router_settings_changed');
     assert.equal(fs.readFileSync(config.manifestPath, 'utf8'), JSON.stringify(replacement));
@@ -2475,95 +2421,4 @@ test('console exposes latest roundOpenedAt on tasks list and detail for duration
     const { body: detail } = await get('/api/instances/alpha/tasks/t1');
     assert.equal(detail.roundOpenedAt, NOW - 15_000);
   });
-});
-
-test('settings connection checks health and identity without opening the instance database', async () => {
-  const calls = [];
-  let health = 200, status = 200;
-  const fetchImpl = async (url, options) => {
-    const name = new URL(url).pathname;
-    calls.push([options.method, name]);
-    const code = name === '/health' ? health : status;
-    return Response.json({ status: code === 200 ? 'ok' : 'error' }, { status: code });
-  };
-  await withConsole(async ({ get, post, manifest, root }) => {
-    const file = JSON.parse(fs.readFileSync(manifest, 'utf8'));
-    file.agents[0].dataDir = path.join(root, 'no-db');
-    fs.mkdirSync(file.agents[0].dataDir);
-    fs.writeFileSync(manifest, JSON.stringify(file));
-    const route = '/api/instances/alpha/openviking?view=connection';
-    assert.deepEqual((await get(route)).body, { state: 'not_configured' });
-    assert.deepEqual(calls, []);
-    fs.writeFileSync(path.join(root, 'ov.json'), JSON.stringify({ url: 'http://ov.test' }));
-    for (const [healthCode, statusCode, state] of [
-      [200, 200, 'ok'], [200, 401, 'unauthorized'], [200, 403, 'unauthorized'],
-      [200, 503, 'error'], [500, 200, 'unreachable'], [200, 200, 'ok'],
-    ]) {
-      health = healthCode;
-      status = statusCode;
-      calls.length = 0;
-      assert.deepEqual((await get(route)).body, { state });
-      assert.deepEqual(calls, health === 200 ? [['GET', '/health'], ['GET', '/api/v1/system/status']] : [['GET', '/health']]);
-    }
-    assert.equal((await get('/api/instances/alpha/openviking')).status, 503);
-    assert.equal((await get('/api/instances/missing/openviking?view=connection')).status, 404);
-    assert.equal((await post(route)).status, 404);
-  }, { fetchImpl });
-});
-
-test('aggregated settings authenticate both endpoints, use one scan and match fresh Worker defaults', async () => {
-  const apiKey = 'console-fixture-only';
-  const headers = { authorization: 'Bearer ' + apiKey };
-  await withConsole(async ({ get, manifest, dataDir }) => {
-    let scans = 0;
-    const logger = { warn() {}, error() {} };
-    const config = { host: '127.0.0.1', port: 0, scheduler: 'workers', workerSlots: 4, workerReservedSlots: 1, dataDir };
-    const live = { runtime: 'claude', model: 'sonnet', effort: '', revision: 1, models: [{ id: 'sonnet', efforts: [] }] };
-    const workerSettings = new WorkerSettings({
-      config, store: {}, router: () => ({ runtime: live.runtime, model: live.model, effort: '' }),
-    });
-    const consoleRouter = createConsoleRouter({
-      config, logger, ready: () => true, tasks: {}, workerSettings, record() {},
-      runtime: { async snapshot() { return { ...live }; } },
-      available: () => { scans++; return { claude: { available: true } }; },
-    });
-    const daemon = await startHttpApi({ config, logger, store: {}, consoleRouter });
-    try {
-      const file = JSON.parse(fs.readFileSync(manifest, 'utf8'));
-      file.agents[0].port = daemon.address().port;
-      fs.writeFileSync(manifest, JSON.stringify(file));
-      const route = '/api/instances/alpha/router';
-      assert.equal((await get(route + '?settings=1')).status, 401);
-      assert.equal((await get('/api/instances/alpha/openviking?view=connection')).status, 401);
-      assert.equal(scans, 0);
-      const { initialWorker, ...rest } = (await get(route + '?settings=1', headers)).body.live;
-      assert.equal(scans, 1);
-      const worker = (await get('/api/instances/alpha/worker', headers)).body;
-      assert.deepEqual(initialWorker, { runtime: 'claude', defaults: worker, models: [] });
-      assert.equal(scans, 1);
-      assert.deepEqual(rest, (await get(route, headers)).body.live);
-      assert.equal(scans, 2);
-      live.model = 'opus';
-      live.revision++;
-      const refreshed = (await get(route + '?settings=1', headers)).body.live;
-      assert.equal(scans, 3);
-      assert.equal(refreshed.initialWorker.defaults.router.model, 'opus');
-      assert.notEqual(refreshed.initialWorker.defaults.revision, worker.revision);
-    } finally {
-      await new Promise(resolve => daemon.close(resolve));
-    }
-  }, { apiKey });
-});
-
-test('read-only and no-key access do not disclose Worker state via the aggregate settings query', async () => {
-  for (const [apiKey, readOnly] of [['test-fixture-readonly', true], [undefined, false]]) {
-    await withConsole(async ({ get }) => {
-      const headers = apiKey ? { authorization: 'Bearer ' + apiKey } : {};
-      const basic = await get('/api/instances/alpha/router?settings=1', headers);
-      assert.equal(basic.status, 200);
-      assert.equal(basic.body.writable, false);
-      assert.equal(basic.body.live, null);
-      assert.equal((await get('/api/instances/alpha/worker', headers)).status, 403);
-    }, { apiKey, readOnly });
-  }
 });
