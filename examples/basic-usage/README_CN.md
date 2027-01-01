@@ -24,7 +24,7 @@
 | HTTP 服务端 + SDK/CLI | 共享服务、多会话、多 Agent | 是，正式使用优先 |
 | MCP | Claude Code、Cursor、Claude Desktop、OpenClaw 等 MCP 宿主 | 是，工具化集成优先 |
 
-如果你是给 Claude Code、Cursor 这类客户端接入，请直接看 [MCP 集成指南](../../docs/zh/guides/06-mcp-integration.md)。
+如果你是给 Claude Code、Cursor 这类客户端接入，请直接看 [MCP 集成指南](../../docs/zh/agents/mcp.md)。
 
 ## 前置条件
 
@@ -56,7 +56,7 @@ client = SyncHTTPClient(url="http://localhost:1933")
 client.initialize()
 ```
 
-服务端的推荐启动方式见 [快速开始：服务端模式](../../docs/zh/getting-started/03-quickstart-server.md)。
+服务端的推荐启动方式见 [快速开始：服务端模式](../../docs/zh/getting-started/quickstart.md)。
 
 ### 2. 脚本演示了什么
 
@@ -95,8 +95,8 @@ client = SyncHTTPClient(
 
 `root_key` 主要用于管理操作。它不能直接调用 `add_resource`、`find`、`ls` 这类租户级 API，
 除非同时显式传入 `account` 和 `user`。详见
-[认证文档](../../docs/zh/guides/04-authentication.md) 和
-[快速开始：服务端模式](../../docs/zh/getting-started/03-quickstart-server.md)。
+[认证文档](../../docs/zh/operate/security/authentication.md) 和
+[快速开始：服务端模式](../../docs/zh/getting-started/quickstart.md)。
 
 ### 添加资源
 
@@ -115,7 +115,7 @@ result = client.add_resource(
 )
 ```
 
-导入默认返回 `task_id`。通过 `client.get_task(result["task_id"])` 查询状态，只有任务为 `completed` 时才读取摘要或检索本次导入的内容。轮询示例见 [后台任务](../../docs/zh/api/17-tasks.md)。
+导入默认返回 `task_id`。通过 `client.get_task(result["task_id"])` 查询状态，只有任务为 `completed` 时才读取摘要或检索本次导入的内容。轮询示例见 [后台任务](../../docs/zh/reference/api/system-and-ops.md)。
 
 ### 文件系统访问
 
@@ -231,13 +231,13 @@ memories = client.find(
 }
 ```
 
-你也可以使用火山引擎、Azure OpenAI 等提供商。当前配置示例请以主 [README](../../docs/repository/README_CN.md) 和 [配置指南](../../docs/zh/guides/01-configuration.md) 为准。
+你也可以使用火山引擎、Azure OpenAI 等提供商。当前配置示例请以主 [README](../../docs/repository/README_CN.md) 和 [配置指南](../../docs/zh/reference/config/server.md) 为准。
 
 ## 推荐下一步
 
-- [配置指南](../../docs/zh/guides/01-configuration.md)：先确认当前配置模型，再过渡到共享部署。
-- [快速开始：服务端模式](../../docs/zh/getting-started/03-quickstart-server.md)：正确启动 `openviking-server`。
-- [MCP 集成指南](../../docs/zh/guides/06-mcp-integration.md)：接入 Claude Code、Cursor、Claude Desktop、OpenClaw 等 MCP 宿主。
+- [配置指南](../../docs/zh/reference/config/server.md)：先确认当前配置模型，再过渡到共享部署。
+- [快速开始：服务端模式](../../docs/zh/getting-started/quickstart.md)：正确启动 `openviking-server`。
+- [MCP 集成指南](../../docs/zh/agents/mcp.md)：接入 Claude Code、Cursor、Claude Desktop、OpenClaw 等 MCP 宿主。
 - [Claude Code 插件](../agent-hook-plugin/hosts/claude-code/README.md)：在 Claude Code 中使用 OpenViking 持久上下文。
 - [OpenCode 插件](../opencode-plugin/INSTALL-ZH.md)：在 OpenCode 中使用 OpenViking 仓库上下文与记忆工具。
 - [OpenClaw 插件](../openclaw-plugin/README_CN.md)：与 OpenClaw 集成。
