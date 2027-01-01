@@ -1062,6 +1062,43 @@ async def test_embedding_model_error_fails_without_reenqueue(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_embedding_quota_exhaustion_fails_queued_messages_instead_of_requeueing(monkeypatch):
+    class _QueueingVikingDB:
+        is_closing = False
+        has_queue_manager = True
+
+        def __init__(self):
+            self.enqueued = []
+
+        async def enqueue_embedding_msg(self, msg):
+            self.enqueued.append(msg)
+
+    class _QuotaErrorEmbedder(_DummyEmbedder):
+        async def embed_async(self, text: str, is_query: bool = False) -> EmbedResult:
+            raise ModelError(
+                ModelErrorKind.QUOTA_EXHAUSTED,
+                "AccountQuotaExceeded",
+                status_code=429,
+            )
+
+    vikingdb = _QueueingVikingDB()
+    monkeypatch.setattr(
+        "openviking_cli.utils.config.get_openviking_config",
+        lambda: _DummyConfig(_QuotaErrorEmbedder()),
+    )
+    handler = TextEmbeddingHandler(vikingdb)
+
+    first = await handler.on_dequeue(_build_queue_payload())
+    second = await handler.on_dequeue(_build_queue_payload())
+
+    for result in (first, second):
+        assert result.outcome is ProcessOutcome.FAILED
+        assert result.errors[0]["code"] == "RESOURCE_EXHAUSTED"
+        assert result.errors[0]["err_brief"] == "Model service quota has been exhausted."
+    assert vikingdb.enqueued == []
+
+
+@pytest.mark.asyncio
 async def test_embedding_auth_error_fails_terminally_without_reenqueue(monkeypatch):
     """A credential (401/403) failure must fail terminally, not re-enqueue: an
     infinite re-enqueue holds the resource's tree lock and add-resource --wait

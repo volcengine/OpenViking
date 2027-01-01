@@ -809,6 +809,20 @@ class TextEmbeddingHandler(DequeueHandlerBase):
                         except Exception:
                             pass
                     except CircuitBreakerOpen as embed_err:
+                        if model_error_kind(embed_err) is ModelErrorKind.QUOTA_EXHAUSTED:
+                            error_msg = self._embedding_error_msg(
+                                embedding_msg,
+                                "Embedding retry stopped after model quota exhaustion",
+                            )
+                            execute_status = "error"
+                            self._merge_request_stats(embedding_msg.telemetry_id, error_count=1)
+                            self._log_embedding_error(logging.ERROR, error_msg, embedding_msg)
+                            return self._embedding_failed(
+                                embedding_msg,
+                                error_msg,
+                                kind=ModelErrorKind.QUOTA_EXHAUSTED,
+                                error=embed_err,
+                            )
                         if self._vikingdb.has_queue_manager:
                             self._log_breaker_open_reenqueue_summary(account_id)
                             execute_status = "requeued"
