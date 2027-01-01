@@ -134,6 +134,47 @@ function click(host, message_id, chat_id, operator_id) {
   })), host.config.profile, host.actions);
 }
 
+test('old unthreaded DM cards distinguish owner notifications from ordinary cards', async t => {
+  const { host, dm, owner, save, call } = deliveryFixture(t);
+  const other = 'ou_other12345678';
+  const card = (id, recipient) => {
+    const address = recipient ? { user_id: recipient } : { chat_id: dm.chatId };
+    legacy(host, id, dm.chatId, { ...address, content: { type: 'card' } }, recipient ? { notify: 'owner' } : {});
+    registerCard(host.store.db, { messageId: id, instance: 'lark', profile: host.config.profile,
+      chatId: dm.chatId, chat: { chat_type: 'p2p', tenant_key: dm.tenantKey }, data: {} });
+    return operator => click(host, id, dm.chatId, operator);
+  };
+  const message_id = 'om_oldOwnerDirect';
+  const open = card(message_id, owner.senderId);
+  const ordinary = card('om_oldOrdinary01');
+  const current = host.connectors.owners.lark;
+  for (const enabled of [false, true]) {
+    if (enabled) await save();
+    host.connectors.owners.lark = current;
+    assert.equal(open(owner.senderId).chatType, 'p2p');
+    assert.throws(() => open(other));
+    host.connectors.owners.lark = { id: other, target: { user_id: other } };
+    assert.throws(() => open(owner.senderId));
+    assert.throws(() => open(other));
+    const target = { decision_id: dm.eventId, message_id };
+    const denied = { code: 'unverified_target' };
+    await assert.rejects(call('reply_message', { ...target, markdown: 'wrong owner' }), denied);
+    await assert.rejects(call('react_to_message', { ...target, emoji_type: 'OK' }), denied);
+    await assert.rejects(call('retract_message', target), denied);
+    assert.equal(ordinary(owner.senderId).chatType, 'p2p');
+    host.connectors.owners.lark = null;
+    const connector = host.connectors.connector;
+    host.connectors.connector = () => ({});
+    assert.equal(open(owner.senderId).chatType, 'p2p');
+    assert.throws(() => open(other));
+    host.connectors.connector = connector;
+  }
+  host.connectors.owners.lark = current;
+  host.store.ingest(chatEvent({ chatId: dm.chatId, messageId: message_id, messageType: 'interactive',
+    senderType: 'app', senderId: 'ou_unrelatedBot1' }), 'ignored_sender');
+  assert.throws(() => open(owner.senderId));
+});
+
 test('first owner card works during restart and after a self echo, but never on a different account', async t => {
   const { host, inbound, save, call } = fixture(t);
   const groupEvent = inbound('firstCard');

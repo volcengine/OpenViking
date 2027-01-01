@@ -116,14 +116,16 @@ export function cardConversation({ store, connectors }, scope, profile, messageI
   const account = connectors.connector?.(connector)?.self?.id;
   const owner = connectors.owner?.(connector);
   if (scope.account && account && scope.account !== account) return null;
-  if (!recipient && (conversation.type !== 'group' || conversation.thread_id)) return conversation;
-  const row = scope.account ? null : sentMessage(store, connector, messageId);
-  if (row === false) return null;
+  // Before recipient registration, notify_owner used the same scope as an
+  // ordinary card in an existing DM. Only an unthreaded card can be one.
+  if (!recipient && (conversation.thread_id || !['group', 'p2p'].includes(conversation.type))) return conversation;
+  const row = scope.account && recipient ? null : sentMessage(store, connector, messageId);
+  if (row === false || (row?.proof && account && row.proof.account !== account)) return null;
   if (recipient) {
     return privateCardMatches({ ...conversation, recipient }, row, { account, connector, owner }) ? conversation : null;
   }
   if (!row?.input.user_id && row?.notify !== 'owner') return conversation;
-  if (!ownerMatches(owner, operator)) return null;
+  if (operator !== row.input.user_id || (conversation.type === 'group' && !ownerMatches(owner, operator))) return null;
   const target = larkTarget(store, { connector, chatId: conversation.id, messageId, account, profile, owner,
     action: 'message.reply', enabled: true }, row);
   return target?.chatType === 'p2p' ? { ...conversation, type: 'p2p', tenant_id: target.tenantKey } : null;
@@ -143,10 +145,12 @@ function sentTarget(store, { connector, chatId, account, owner, action, fence },
   if (input?.user_id) {
     const recipient = input.user_id;
     const registered = card?.recipient === recipient || (own && proof?.recipient === recipient);
-    if (row.action !== 'message.send' || input.chat_id || receipt.chat_id !== chatId
+    const ownerRoute = card?.type === 'p2p' && !card.recipient && row.notify === 'owner'
+      ? privateCardMatches({ ...card, recipient }, row, { account, connector, owner })
+      : ownerMatches(owner, recipient) || (!owner && registered);
+    if (!ownerRoute || row.action !== 'message.send' || input.chat_id || receipt.chat_id !== chatId
         || (receipt.user_id != null && receipt.user_id !== recipient) || (proof && proof.recipient !== recipient)
-        || (card && input.content?.type !== 'card') || (row.notify !== 'owner' && row.caller !== 'daemon')
-        || !(ownerMatches(owner, recipient) || (!owner && registered))) return null;
+        || (card && input.content?.type !== 'card') || (row.notify !== 'owner' && row.caller !== 'daemon')) return null;
     target = chatTarget(store, connector, chatId);
     if (target === false || (target && target.chatType !== 'p2p')) return null;
     if (card?.type === 'group') {
@@ -203,7 +207,7 @@ export function larkTarget(store, options, sent) {
     if (row === false) return card ? false : null;
     if (row?.proof && options.account && row.proof.account !== options.account) return false;
     if (card?.recipient && !privateCardMatches(card, row, options)) return false;
-    const legacy = card?.type === 'group' && (row?.input.user_id || row?.notify === 'owner');
+    const legacy = card && !card.recipient && (row?.input.user_id || row?.notify === 'owner');
     if (!options.enabled && !legacy && !card?.recipient && (action !== 'message.reply' || !options.account)) return null;
     const original = originalMessage(store, connector, messageId);
     target = original !== false && sentTarget(store, options, original, row, card);
