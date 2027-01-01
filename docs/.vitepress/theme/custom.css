@@ -37,8 +37,9 @@
   --ovw-shadow: var(--vp-shadow-3);
   --ovw-launcher-shadow: var(--vp-shadow-2);
   --ovw-rail-bg: var(--vp-c-bg);
-  /* Height of the fixed VPNav; without it the rail slides under the navbar. */
-  --ovw-rail-top: 64px;
+  /* Height of the fixed VPNav with its bottom line; without it the rail slides
+     under the navbar. */
+  --ovw-rail-top: 65px;
 }
 
 @media (min-width: 1280px) {
@@ -343,17 +344,21 @@
    The widget publishes `ov-assistant-open` / `ov-assistant-resizing` /
    `ov-assistant-pill` plus `--ov-rail` on <html>; nothing below reaches into
    the widget. 900px is pinned to the widget's own sheet breakpoint — below it
-   the panel is a bottom sheet and there is no rail to make room for. */
+   the panel is a bottom sheet and there is no rail to make room for.
+
+   The navbar keeps the full width and the panel opens below it. The page
+   outline makes way for the panel, so the reading column keeps its room. */
 @media (min-width: 900px) {
-  html.ov-assistant-open .Layout,
-  html.ov-assistant-open .VPNav {
+  html.ov-assistant-open .Layout {
     padding-right: var(--ov-rail);
   }
 
-  html.ov-assistant-open .Layout,
-  html.ov-assistant-open .VPNav,
-  html.ov-assistant-open .VPSidebar {
-    transition: padding-right 0.24s ease, right 0.24s ease;
+  html.ov-assistant-open .Layout {
+    transition: padding-right 0.24s ease;
+  }
+
+  html.ov-assistant-open .VPContent .VPDoc > .container > .aside {
+    display: none !important;
   }
 
   html.ov-assistant-open .VPContent .VPDoc {
@@ -367,9 +372,8 @@
   }
 }
 
-/* Between the sheet breakpoint and the wide layout there is only room for one
-   of {sidebar, doc, aside, rail}. Drop the two navigation columns rather than
-   squeezing the prose to a gutter. */
+/* Between the sheet breakpoint and the wide layout there is no room for the
+   sidebar either. */
 @media (min-width: 900px) and (max-width: 1279px) {
   html.ov-assistant-open .VPSidebar {
     display: none;
@@ -377,19 +381,6 @@
 
   html.ov-assistant-open .VPContent.has-sidebar {
     padding-left: 0;
-  }
-
-  html.ov-assistant-open .VPContent .VPDoc > .container > .aside {
-    display: none !important;
-  }
-}
-
-/* The sidebar comes back at 1280, but sidebar + aside + rail leaves the prose
-   at ~300px. Screenshots at 1280 made the call: keep the sidebar, drop the
-   aside, and the reading column roughly doubles. */
-@media (min-width: 1280px) and (max-width: 1439px) {
-  html.ov-assistant-open .VPContent .VPDoc > .container > .aside {
-    display: none !important;
   }
 }
 
@@ -405,35 +396,11 @@
     width: var(--vp-sidebar-width);
     padding-left: 60px;
   }
-
-  html.ov-assistant-open .VPContent .VPDoc > .container > .aside {
-    max-width: 240px;
-    padding-left: 16px;
-  }
-}
-
-/* The menu is right-aligned, so a squeezed nav pushes it over the brand. Below
-   1500px the sidebar's topic switcher covers the same entries. Above that only
-   a widened rail runs out of room, and the menu scrolls. */
-@media (min-width: 900px) and (max-width: 1499px) {
-  html.ov-assistant-open .VPNavBarMenu {
-    display: none;
-  }
-}
-
-@media (min-width: 1500px) {
-  html.ov-assistant-open .VPNavBarMenu {
-    min-width: 0;
-    overflow-x: auto;
-    scrollbar-width: none;
-  }
 }
 
 /* A width drag fires on every pointermove; without this each one restarts the
    0.24s ease and the layout trails the pointer. */
-html.ov-assistant-resizing .Layout,
-html.ov-assistant-resizing .VPNav,
-html.ov-assistant-resizing .VPSidebar {
+html.ov-assistant-resizing .Layout {
   transition: none;
 }
 
