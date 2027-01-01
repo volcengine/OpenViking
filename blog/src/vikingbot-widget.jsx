@@ -57,9 +57,11 @@ function whenIdle(run) {
   return () => window.clearTimeout(handle);
 }
 
-export function VikingBotWidget({ lang }) {
+export function VikingBotWidget({ lang, navigate }) {
   const locale = useRef(lang);
   locale.current = lang;
+  const go = useRef(navigate);
+  go.current = navigate;
   useEffect(() => { window.VikingBotWidget?.setLocale?.(lang === 'zh' ? 'zh' : 'en'); }, [lang]);
   useEffect(() => {
     let cancelled = false;
@@ -79,6 +81,8 @@ export function VikingBotWidget({ lang }) {
             // zouk derives the guest name from this; readers should read as
             // readers, not as the generic 'visitor' every other site sends.
             defaultGuestName: 'reader',
+            // Links to other posts open here, beside the chat.
+            navigate: (path) => go.current(path),
           });
         })
         .catch((error) => {

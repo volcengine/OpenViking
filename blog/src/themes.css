@@ -681,18 +681,19 @@ html[lang="zh"] :is(.b-hero__title, .b-post__title, .b-card__title, .b-post__nav
    The widget publishes `ov-assistant-open` / `ov-assistant-resizing` /
    `ov-assistant-pill` and `--ov-rail` on <html>; nothing here reaches into
    the widget. 900px is pinned to the widget's own sheet breakpoint — below it
-   the panel is a bottom sheet and there is no rail to make room for. */
+   the panel is a bottom sheet and there is no rail to make room for.
+
+   The topbar keeps the full width and the panel opens below it. An article's
+   contents column makes way for the panel. */
 .b-shell__main,
 .b-footer {
   transition: padding-right 220ms ease, padding-bottom 220ms ease;
 }
 
 @media (min-width: 900px) {
-  html.ov-assistant-open .b-topbar__inner {
-    padding-right: calc(24px + var(--ov-rail));
-  }
+  html.ov-assistant-open .b-post__sidebar { display: none; }
 
-  html.ov-assistant-open .b-brand__sub { display: none; }
+  html.ov-assistant-open .b-post__layout { grid-template-columns: minmax(0, 1fr); }
 
   html.ov-assistant-open .b-shell__main {
     padding-right: var(--ov-rail);
