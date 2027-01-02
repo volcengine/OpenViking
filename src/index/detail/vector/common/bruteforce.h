@@ -288,7 +288,13 @@ class BruteforceSearch {
     write_binary(out, element_byte_size_);
     write_binary(out, current_count_);
 
-    out.write(data_buffer_, capacity_ * element_byte_size_);
+    // Live rows are packed at the front. Leave a gap for spare slots so
+    // existing readers still find the logical offset after the full capacity.
+    out.write(data_buffer_, current_count_ * element_byte_size_);
+    if (current_count_ < capacity_) {
+      out.seekp((capacity_ - current_count_) * element_byte_size_,
+                std::ios::cur);
+    }
     write_binary(out, next_logical_offset_);
 
     out.close();
@@ -313,12 +319,22 @@ class BruteforceSearch {
     read_binary(in, loaded_elem_size);
     read_binary(in, current_count_);
 
+    if (!in || current_count_ > loaded_cap) {
+      throw std::runtime_error("Invalid flat index header");
+    }
     if (loaded_elem_size != element_byte_size_) {
       throw std::runtime_error("Element size mismatch");
     }
 
     resize_buffer(loaded_cap);
-    in.read(data_buffer_, loaded_cap * loaded_elem_size);
+    in.read(data_buffer_, current_count_ * element_byte_size_);
+    if (current_count_ < capacity_) {
+      in.seekg((capacity_ - current_count_) * element_byte_size_,
+               std::ios::cur);
+    }
+    if (!in) {
+      throw std::runtime_error("Failed to read flat index rows");
+    }
 
     if (in.peek() != EOF) {
       read_binary(in, next_logical_offset_);
