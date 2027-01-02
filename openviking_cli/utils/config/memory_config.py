@@ -105,6 +105,13 @@ class MemoryConfig(BaseModel):
             "'json' preserves the legacy structured JSON protocol."
         ),
     )
+    extraction_format_retry_enabled: bool = Field(
+        default=True,
+        description=(
+            "Retry invalid memory extraction responses. Disable to skip the window on the "
+            "first malformed, empty or refused response."
+        ),
+    )
     session_skill_extraction_enabled: bool = Field(
         default=False,
         description=(

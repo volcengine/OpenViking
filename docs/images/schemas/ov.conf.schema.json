@@ -3035,6 +3035,12 @@
           "title": "Extraction Enabled",
           "type": "boolean"
         },
+        "extraction_format_retry_enabled": {
+          "default": true,
+          "description": "Retry invalid memory extraction responses. Disable to skip the window on the first malformed, empty or refused response.",
+          "title": "Extraction Format Retry Enabled",
+          "type": "boolean"
+        },
         "extraction_output_format": {
           "default": "python",
           "description": "Final model-output protocol used by every memory extraction loop. 'python' uses the restricted internal memory SDK DSL (default); 'json' preserves the legacy structured JSON protocol.",

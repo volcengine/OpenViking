@@ -591,10 +591,15 @@ openviking-server --config /path/to/ov.conf
       <td><code>"auto"</code> 在支持远端 <code>path_glob</code> 的后端按阈值切换</td>
     </tr>
     <tr>
-      <td class="ov-group" rowspan="4"><code>memory</code><br><code>expiry</code></td>
+      <td class="ov-group" rowspan="5"><code>memory</code><br><code>expiry</code></td>
       <td class="ov-key"><code>extraction_enabled</code> / <code>skill_extraction</code></td>
       <td class="ov-def"><code>true</code> / <code>false</code></td>
       <td>会话提交时抽取长期记忆 / 可复用 Skill</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>extraction_format_retry_enabled</code></td>
+      <td class="ov-def"><code>true</code></td>
+      <td>设为 <code>false</code> 后，首次遇到格式错误、空回复或拒答时跳过当前窗口。可减少模型调用，但该窗口可能没有新增记忆。</td>
     </tr>
     <tr>
       <td class="ov-key"><code>eager_prefetch</code> / <code>prefetch_search_topn</code></td>
