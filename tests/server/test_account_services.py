@@ -13,6 +13,7 @@ from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
+from argon2 import PasswordHasher
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import create_async_engine
 
@@ -716,6 +717,39 @@ async def test_file_rotation_writes_last_preserving_restored_state(monkeypatch, 
         await asyncio.gather(task, return_exceptions=True)
         await peer.close()
         await first.close()
+
+
+async def test_file_verify_api_key_reuses_passed_argon2_check(monkeypatch):
+    """A verified key skips repeated Argon2 runs until its stored hash changes."""
+    fs = SimpleNamespace(agfs=InMemoryAGFS())
+    store = FileStore(fs, api_key_hashing_enabled=True)
+    await store.load()
+    await store.create_account_with_api_key("acme", "alice", "alice-key")
+    await store.create_user_with_api_key("acme", "bob", "user", "bob-key")
+
+    verified: list[str] = []
+    original_verify = PasswordHasher.verify
+
+    def spy_verify(self, hash, password):
+        verified.append(password)
+        return original_verify(self, hash, password)
+
+    monkeypatch.setattr(PasswordHasher, "verify", spy_verify)
+    assert await store.verify_api_key("alice-key") == ("acme", "alice")
+    assert await store.verify_api_key("alice-key") == ("acme", "alice")
+    assert verified.count("alice-key") == 1
+    assert await store.verify_api_key("bob-key") == ("acme", "bob")
+    assert verified.count("bob-key") == 1
+    assert await store.verify_api_key("wrong-key") is None
+
+    await store.replace_active_user_api_key(
+        "acme", "alice", "alice-new", expected_api_key="alice-key"
+    )
+    assert await store.verify_api_key("alice-old") is None
+    assert await store.verify_api_key("alice-new") == ("acme", "alice")
+    assert await store.verify_api_key("alice-new") == ("acme", "alice")
+    assert verified.count("alice-new") == 1
+    await store.close()
 
 
 async def test_file_store_keeps_global_role_immutable():
