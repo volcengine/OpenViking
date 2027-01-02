@@ -23,6 +23,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from .capture import SWEEP_SECONDS
 from .client import CALL, CallContext, VikingClient, VikingError
+from .compaction import model_window
 from .config import GatewayConfig
 from .host_metrics import forwarding_trace
 from .kernel import MemoryKernel
@@ -343,26 +344,34 @@ def create_app(config: GatewayConfig, *, openviking_url: str, vlm_source=None, e
             binding = await resolve_binding(management, config, credential, request.headers)
         except Exception as error:
             return record.decorate(record.error_response(error))
-        names = sorted(
-            {
-                model
-                for u in binding.upstreams
-                if u.get("enabled", True)
-                for model in [*u.get("models", []), *u.get("aliases", {})]
-                if not binding.models or model in binding.models
-            }
-        )
-        return record.decorate(
-            JSONResponse(
-                {
-                    "object": "list",
-                    "data": [
-                        {"id": name, "object": "model", "owned_by": "openviking-gateway"}
-                        for name in names
-                    ],
-                }
-            )
-        )
+        include_window = request.query_params.get("include") == "context_window"
+        profile_window = (binding.policy or {}).get("context_window")
+        windows = {}
+        for upstream in binding.upstreams:
+            if not upstream.get("enabled", True):
+                continue
+            for name in [*upstream.get("models", []), *upstream.get("aliases", {})]:
+                if binding.models and name not in binding.models:
+                    continue
+                candidates = windows.setdefault(name, set())
+                if include_window:
+                    candidates.add(model_window(upstream, name, profile_window))
+
+        data = []
+        for name, candidates in sorted(windows.items()):
+            row = {"id": name, "object": "model", "owned_by": "openviking-gateway"}
+            if candidates:
+                # The list spans protocols and failover targets, before routing picks one.
+                sizes = {size for size, _ in candidates}
+                if len(sizes) > 1:
+                    size, source = None, "conflict"
+                elif len(candidates) > 1:
+                    size, source = sizes.pop(), "mixed"
+                else:
+                    size, source = candidates.pop()
+                row.update(context_window=size, context_window_source=source)
+            data.append(row)
+        return record.decorate(JSONResponse({"object": "list", "data": data}))
 
     @app.websocket("/api/v3/responses")
     @app.websocket("/v1/responses")

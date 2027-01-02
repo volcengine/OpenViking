@@ -202,6 +202,34 @@ async def test_saved_response_and_child_paths_require_the_original_id(
         assert len(captured) == before
 
 
+async def test_model_windows_follow_aliases_and_report_conflicts(host_gateway):
+    _, client, _, _, captured, _ = host_gateway
+    items = [
+        upstream(
+            "a",
+            models=["alpha", "beta", "shared"],
+            aliases={"alias": "alpha"},
+            context_windows={"alpha": 32000},
+        ),
+        upstream(
+            "b", models=["alpha", "shared"], context_windows={"alpha": 64000, "shared": 128000}
+        ),
+        upstream("c", enabled=False, models=["alias"]),
+    ]
+    auth = headers(items, {"context_window": 128000})
+    response = await client.get("/v1/models?include=context_window", headers=auth)
+    assert [
+        (row["id"], row["context_window"], row["context_window_source"])
+        for row in response.json()["data"]
+    ] == [
+        ("alias", 32000, "upstream"),
+        ("alpha", None, "conflict"),
+        ("beta", 128000, "profile_default"),
+        ("shared", 128000, "mixed"),
+    ]
+    assert not captured
+
+
 async def test_models_use_and_validate_the_request_binding(host_gateway):
     _, client, _, _, captured, _ = host_gateway
     items = [

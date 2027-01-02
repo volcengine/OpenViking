@@ -90,8 +90,15 @@ async def test_standalone_disables_administration_and_studio(
         assert response.json()["service"] == "openviking-gateway"
         response = await client.get("/context/v1/models", headers=HEADERS)
         assert response.status_code == 200
-        assert [item["id"] for item in response.json()["data"]] == ["model"]
-        assert (await client.get("/gateway/v1/models", headers=HEADERS)).status_code == 200
+        model = {"id": "model", "object": "model", "owned_by": "openviking-gateway"}
+        assert response.json() == {"object": "list", "data": [model]}
+        for prefix in ("/context", "/gateway"):
+            response = await client.get(
+                f"{prefix}/v1/models?include=context_window", headers=HEADERS
+            )
+            assert response.json()["data"] == [
+                {**model, "context_window": 1_000_000, "context_window_source": "fallback"}
+            ]
         response = await client.post("/context/v1/chat/completions", headers=HEADERS, json=BODY)
         assert response.status_code == 200, response.text
 

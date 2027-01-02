@@ -67,14 +67,21 @@ def estimate(value):
     return token_estimate(text) + blobs * MEDIA_TOKENS
 
 
+def model_window(upstream, model, profile_window):
+    model = upstream.get("aliases", {}).get(model, model)
+    size = upstream.get("context_windows", {}).get(model)
+    if size:
+        return size, "upstream"
+    if profile_window:
+        return profile_window, "profile_default"
+    return DEFAULT_WINDOW, "fallback"
+
+
 def window_size(request, policy):
-    model = request.original.get("model", "")
-    model = request.upstream.get("aliases", {}).get(model, model)
-    return (
-        request.upstream.get("context_windows", {}).get(model)
-        or policy.context_window
-        or DEFAULT_WINDOW
+    size, _ = model_window(
+        request.upstream, request.original.get("model", ""), policy.context_window
     )
+    return size
 
 
 def active_cut(request):
