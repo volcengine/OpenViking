@@ -101,7 +101,10 @@ export function workerOverview({ snapshot, settings, tasks }) {
   const profiles = settings.config?.workerProfiles ?? [];
   const unavailable = settings.config?.unavailableWorkerProfiles ?? [];
   const profilesLine = profiles.length || unavailable.length
-    ? [...profiles.map((p) => p.id), ...unavailable.map((p) => `${p.id}（暂不可用）`)].join('、')
+    ? [...profiles, ...unavailable].map((p) => {
+      if (p.enabled === false) return p.id + '（已停用）';
+      return p.reason ? p.id + '（暂不可用）' : p.id;
+    }).join('、')
     : '未配置（控制台 Instance settings → Worker Profiles 添加）';
   const routing = [
     ['新任务 Runtime', effective === preferred ? preference : effective ?? '—'],

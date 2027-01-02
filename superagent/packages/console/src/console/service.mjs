@@ -10,10 +10,10 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
 import { promisify } from 'node:util';
 import { createRequire } from 'node:module';
-import { createHash } from 'node:crypto';
-import { loadWorkerProfiles, validateWorkerProfiles } from '../../../daemon/src/worker-profiles.mjs';
+import { profileRevision, WORKER_NAME, WORKER_SKILL_SOURCES } from '../../../daemon/src/worker-profiles.mjs';
 import { getRuntimeDefinition, RUNTIME_IDS } from '../../../daemon/src/runtime-catalog.mjs';
 import { updateManifest } from '../../../daemon/src/deployment-manifest.mjs';
 import * as platform from '../../../daemon/src/platform/index.mjs';
@@ -49,15 +49,44 @@ export class ServiceError extends Error {
   }
 }
 
-const profileRevision = (profiles) => createHash('sha256').update(JSON.stringify(profiles)).digest('hex');
+// Match the daemon's skill search order. Return only front matter summaries,
+// never the body or an arbitrary path supplied by a browser.
+export function installedWorkerSkills(home = os.homedir()) {
+  const entries = new Map();
+  for (const source of WORKER_SKILL_SOURCES) {
+    const root = path.join(home, source, 'skills');
+    let names;
+    try { names = fs.readdirSync(root); } catch { continue; }
+    for (const name of names) {
+      if (!WORKER_NAME.test(name) || entries.has(name)) continue;
+      const file = path.join(root, name, 'SKILL.md');
+      let fd;
+      try {
+        if (!fs.statSync(file).isFile()) continue;
+        fd = fs.openSync(file, 'r');
+        const buffer = Buffer.alloc(8192);
+        const text = buffer.toString('utf8', 0, fs.readSync(fd, buffer));
+        const header = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(text)?.[1] ?? '';
+        const match = /^description:[ \t]*(.*)((?:\r?\n[ \t]+[^\r\n]*)*)/m.exec(header);
+        const first = match?.[1].trim() ?? '';
+        const description = /^[|>][-+]?$/.test(first)
+          ? match[2].trim().replace(/\s+/g, ' ') : first.replace(/^['"]|['"]$/g, '');
+        entries.set(name, { name, source, description: description.slice(0, 320) });
+      } catch { /* Missing or unreadable. */ } finally {
+        if (fd !== undefined) fs.closeSync(fd);
+      }
+    }
+  }
+  return [...entries.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
 
-export function workerProfileSettings(agent, writable, restartAvailable) {
+export function workerProfileSettings(agent, writable) {
   const profiles = agent.workerProfiles;
-  const editable = writable && restartAvailable && agent.scheduler === 'workers';
+  const editable = writable && agent.scheduler === 'workers';
   return {
     writable, editable,
-    profiles: writable ? profiles : profiles.map(({ id, description, runtime, model, effort }) =>
-      ({ id, description, runtime, model, effort })),
+    profiles: writable ? profiles : profiles.map(({ id, description, runtime, model, effort, enabled }) =>
+      ({ id, description, runtime, model, effort, enabled })),
     revision: editable ? profileRevision(profiles) : null,
     runtimes: RUNTIME_IDS.map((id) => getRuntimeDefinition(id)).filter((def) => def.capabilities.worker)
       .map(({ id, models, efforts }) => ({ id, models, efforts })),
@@ -302,35 +331,6 @@ export function createService({
       return editAndRestart(agent, (entry, current) => {
         if (current.scheduler !== expected) throw new ServiceError(409, 'router_settings_changed');
         entry.scheduler = scheduler;
-      });
-    },
-
-    changeWorkerProfiles(agent, { profiles, expected }) {
-      return editAndRestart(agent, (entry, current) => {
-        if (current.scheduler !== 'workers' || profileRevision(current.workerProfiles) !== expected) {
-          throw new ServiceError(409, 'router_settings_changed');
-        }
-        try {
-          validateWorkerProfiles(profiles);
-        } catch {
-          throw new ServiceError(400, 'invalid_worker_profiles');
-        }
-        // Only the local manifest may introduce file references. A web request
-        // must never cause the daemon to read an arbitrary file as role text.
-        for (const profile of profiles) {
-          const prior = current.workerProfiles.find((item) => item.id === profile.id);
-          if ((profile.instructionsFile && profile.instructionsFile !== prior?.instructionsFile)
-            || profile.skills?.some((skill) => /[\\/]/.test(skill) && !prior?.skills?.includes(skill))) {
-            throw new ServiceError(400, 'local_profile_path');
-          }
-        }
-        try {
-          loadWorkerProfiles(JSON.stringify(profiles));
-        } catch {
-          throw new ServiceError(400, 'worker_profile_files');
-        }
-        if (profiles.length) entry.workerProfiles = profiles;
-        else delete entry.workerProfiles;
       });
     },
 

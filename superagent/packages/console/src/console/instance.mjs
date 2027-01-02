@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { DatabaseSync } from 'node:sqlite';
+import { workerSlotValues } from '../../../daemon/src/worker-slots.mjs';
 import { runtimeOverrides } from '../../../daemon/src/runtime-env.mjs';
 
 const require = createRequire(import.meta.url);
@@ -35,6 +36,13 @@ export function listInstances(env = process.env, manifest = null) {
   if (!manifest && !fs.existsSync(resolveDeploymentManifestPath(env))) return [];
   const deployment = manifest ? parseDeploymentManifest(manifest) : loadDeploymentManifest(env);
   const runtimeConfig = runtimeOverrides(env, deployment.env);
+  // Match the daemon's intEnv only for defaults. SQLite overrides stay strict.
+  const slotDefault = key => Number.parseInt(env[key] ?? deployment.env[key], 10);
+  const workerDefaults = workerSlotValues(
+    slotDefault('OV_SUPERAGENT_WORKER_SLOTS'),
+    slotDefault('OV_SUPERAGENT_WORKER_RESERVED_SLOTS'),
+    { slots: 3, reservedSlots: 1 },
+  );
   return deployment.agents.map((agent) => ({
     id: agent.id,
     displayName: agent.displayName,
@@ -51,7 +59,7 @@ export function listInstances(env = process.env, manifest = null) {
     emailAccounts: agent.emailAccounts ?? [],
     channelNames: agent.channelNames,
     isDefault: agent.id === deployment.defaultInstance,
-    runtimeConfig,
+    runtimeConfig, workerDefaults,
     timerStorage: env.OV_SUPERAGENT_TIMER_STORAGE ?? deployment.env.OV_SUPERAGENT_TIMER_STORAGE ?? 'ov',
     // Where the runtimes keep worker sessions, as the daemon sees it.
     sessionEnv: Object.fromEntries(['HOME', 'CODEX_HOME', 'CLAUDE_CONFIG_DIR', 'TRAE_HOME', 'QODERCN_CONFIG_DIR', 'QODER_CONFIG_DIR', 'OV_SUPERAGENT_QODER_SITE']
@@ -168,6 +176,14 @@ class Reader {
 
   meta(key) {
     return this.get('SELECT value FROM meta WHERE key = ?', key)?.value ?? null;
+  }
+
+  workerLimits(agent) {
+    // Read the pair from a single SQLite snapshot, even during a command edit.
+    const row = this.get(`SELECT
+      (SELECT value FROM meta WHERE key = 'setting:worker_slots') AS slots,
+      (SELECT value FROM meta WHERE key = 'setting:worker_reserved_slots') AS reservedSlots`);
+    return workerSlotValues(row.slots, row.reservedSlots, agent.workerDefaults);
   }
 
   setting(key) {

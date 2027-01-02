@@ -21,8 +21,8 @@ import { CONVERSATION_POLL_MS, createConversationAutoRefresh } from './conversat
 import { TASKS_POLL_MS, createTasksAutoRefresh } from './tasks-refresh.js';
 import { renderSessionTranscript } from './session-transcript.js';
 import { storage } from './storage.js';
-import { checkMark, chevronIcon, closeOpenSelects, createSelect } from './select.js';
-import { localized, language, setLanguage, t } from './i18n.js';
+import { checkMark, chevronIcon, closeOpenSelects, createSelect, highlightOption, trackOptionPointer } from './select.js';
+import { effortLabel, effortSuffix, effortView, localized, language, setLanguage, t } from './i18n.js';
 import { AVATAR_DECODE_WAIT_MS, AVATAR_WAIT_MS, createAvatarCache, waitBriefly } from './avatar-cache.js';
 
 // SuperAgent console: views over one instance at a time, and the setup that adds and changes them.
@@ -33,7 +33,7 @@ import { h } from './dom.js';
 import { CHANNEL_BRAND, CHANNEL_LABELS, channelCardHead, channelDirectory, channelIdentity, channelLabel, channelLogo, channelType, stateChip } from './channel-card.js';
 import { prioritizeChannels, secondaryChannels, settingsChannels } from './settings-channels.js';
 import { createGovernancePage } from './governance.js';
-import { workerProfilePanel } from './worker-profiles.js';
+import { workerProfilePanel, workerDefaultsRow, settingsRow } from './worker-profiles.js';
 import { createServiceControl } from './service.js';
 import { createSetupPage } from './setup.js';
 import { createChannelAddPage } from './channel-add.js';
@@ -91,7 +91,6 @@ const PAGE_FOOT_HINTS = localized(() => ({
   tasks: [t("点击任意任务卡片展开右侧执行详情与产物"), t("每 60 秒静默刷新")],
   channels: [t("会话和消息数来自实例本地记录，只含机器人收到和发出的消息。"), t("点击渠道卡片查看会话目录")],
   openviking: [t("点击任意记录“查看详情”展开完整召回片段与输入证据"), t("OpenViking 实时同步")],
-  settings: [t("点“修改实例”或在终端运行 ovsa setup 修改实例配置。"), t("行内修改即时生效")],
   activity: [t("点击卡片底栏“决策依据”或“执行轨迹”展开右侧审查抽屉"), t("实时同步")],
   'activity-events': [t("点击回合展开详细推理与工具调用步骤"), t("实时同步")],
 }));
@@ -308,12 +307,12 @@ function effortInline(item, defaultLabel = t("默认"), { compactFollow = false 
   const fallback = inferredModelEffort(item);
   const followsRouter = (item?.effort ? item.effortSource : item?.modelSource) === 'router';
   if (effort) {
-    const chip = h('span', { class: 'chip' }, effort);
+    const chip = h('span', { class: 'chip' }, effortView(effort));
     if (!followsRouter) return chip;
     return h('span', { class: 'inline-value' }, chip, compactFollow ? h('span', { class: 'muted' }, t("跟随")) : h('span', { class: 'chip' }, t("跟随 Router")));
   }
   if (fallback) {
-    return h('span', { class: 'inline-value' }, h('span', { class: 'chip' }, fallback), h('span', { class: 'muted' }, defaultLabel));
+    return h('span', { class: 'inline-value' }, h('span', { class: 'chip' }, effortView(fallback)), h('span', { class: 'muted' }, defaultLabel));
   }
   return h('span', { class: 'chip' }, defaultLabel);
 }
@@ -456,6 +455,13 @@ function validStatus(data) {
 }
 const SERVICE_STATE = localized(() => ({ ready: [t("就绪"), 'ok'], degraded: [t("部分渠道异常"), 'warn'], starting: [t("启动中"), 'info'], unhealthy: [t("不可用"), 'bad'] }));
 
+function serviceState(service) {
+  if (!service) return [t("无法读取"), 'warn'];
+  return service.failure === 'network' || !service.reachable ? [t("不可用"), 'bad']
+    : service.failure ? [t("无法读取"), 'warn']
+      : SERVICE_STATE[service.status] ?? [service.status ?? t("未知"), ''];
+}
+
 function usageGroup({ runtime, status, totalTokens, primary, worker }, showSource) {
   const format = new Intl.NumberFormat(language).format;
   const label = t("本次启动用量");
@@ -501,9 +507,7 @@ async function renderStatus(seq) {
   const [iconKind, title, text, tone] = ROUTER_STATE[data.routerState] ?? ROUTER_STATE.idle;
   const heroText = data.queued > 0 ? t("{0} · {1} 条消息排队", text, data.queued) : text;
   const connected = data.connectors.filter((item) => item.state === 'connected').length;
-  const service = data.service.failure === 'network' || !data.service.reachable ? [t("不可用"), 'bad']
-    : data.service.failure ? [t("无法读取"), 'warn']
-      : SERVICE_STATE[data.service.status] ?? [data.service.status ?? t("未知"), ''];
+  const service = serviceState(data.service);
   updateDot(stale ? 'warn' : service[1]);
   updateWaitingBadge(data.tasks?.waiting ?? 0);
 
@@ -1741,6 +1745,62 @@ function taskCard(task, key, { writable = false } = {}) {
   return h('button', { class: 'card', type: 'button', 'data-task': task.id, onclick: (event) => openTask(task.id, event.currentTarget) }, ...children);
 }
 
+let settingsModal = null;
+
+function openSettingsModal(title, body, trigger, kind, { dirty = () => false, busy = () => false } = {}) {
+  const closeButton = h('button', { type: 'button', class: 'icon-btn', 'aria-label': t("关闭"), onclick: dismiss }, '✕');
+  const modal = h('dialog', { class: 'settings-modal ' + kind, 'aria-labelledby': 'settings-modal-title' },
+    h('header', { class: 'settings-modal-head' }, h('h2', { id: 'settings-modal-title' }, title), closeButton), body);
+  let closing;
+  function close() {
+    if (settingsModal?.modal !== modal || closing) return closing;
+    window.removeEventListener('beforeunload', beforeUnload);
+    closeOpenSelects();
+    modal.querySelector(':popover-open')?.hidePopover();
+    modal.classList.add('leaving');
+    // Retain native focus containment until both the surface and scrim fade out.
+    closing = Promise.allSettled(modal.getAnimations().map((motion) => motion.finished)).then(() => {
+      if (settingsModal?.modal === modal) settingsModal = null;
+      modal.close();
+      modal.remove();
+      if (trigger?.isConnected) trigger.focus({ preventScroll: true });
+    });
+    return closing;
+  }
+  function dismiss() {
+    if (closing) return true;
+    if (busy() || (dirty() && !window.confirm(t("放弃本次编辑吗？")))) return false;
+    close();
+    return true;
+  }
+  function beforeUnload(event) {
+    if (dirty() || busy()) {
+      event.preventDefault();
+      event.returnValue = true;
+    }
+  }
+  modal.addEventListener('cancel', (event) => {
+    event.preventDefault();
+    dismiss();
+  });
+  const outside = (event) => {
+    const rect = modal.getBoundingClientRect();
+    return event.target === modal && (event.clientX < rect.left || event.clientX > rect.right
+      || event.clientY < rect.top || event.clientY > rect.bottom);
+  };
+  let fromBackdrop = false;
+  modal.addEventListener('pointerdown', (event) => { fromBackdrop = outside(event); });
+  modal.addEventListener('click', (event) => {
+    if (fromBackdrop && outside(event)) dismiss();
+    fromBackdrop = false;
+  });
+  settingsModal = { modal, close, dismiss };
+  document.body.append(modal);
+  modal.showModal();
+  window.addEventListener('beforeunload', beforeUnload);
+  return settingsModal;
+}
+
 function openDrawer(title, body, returnFocus, size = '', { customHeader = false, onClose = null } = {}) {
   const previousClose = state.drawerOnClose;
   state.drawerOnClose = null;
@@ -1942,8 +2002,10 @@ async function openTask(taskId, card, { confirmStop = false } = {}) {
       metaItems.push(runtimeChip(task.runtime));
     }
     if (modelMeta) {
-      const modelTitle = modelMeta.hasEffort && task.model ? `${t("模型")} · ${t("推理档位")}: ${taskEffort}` : (task.model ? t("模型") : t("推理档位"));
-      metaItems.push(h('span', { class: 'task-model-pill num', title: modelTitle }, modelMeta.label));
+      const modelTitle = modelMeta.hasEffort && task.model ? `${t("模型")} · ${t("推理档位")}: ${effortLabel(taskEffort)}` : (task.model ? t("模型") : t("推理档位"));
+      // Preserve de-duplication when the model ID already contains the level.
+      const suffix = modelMeta.hasEffort ? effortSuffix(taskEffort) : '';
+      metaItems.push(h('span', { class: 'task-model-pill num', title: modelTitle }, effortView(taskEffort, modelMeta.label + suffix)));
     }
 
     const showEvidenceLink = !sourceState.activityOnly;
@@ -2165,83 +2227,185 @@ const OV_CONNECTION = localized(() => ({
 
 const ROUTER_SETTING_ERRORS = localized(() => ({
   api_key_required: t("配置管理台 API Key 后才能修改。"),
-  router_settings_changed: t("设置已在别处变更。请关闭抽屉后按最新值重试。"),
+  router_settings_changed: t("设置已在别处变更。请核对最新设置后重试。"),
   router_unavailable: t("当前实例尚未提供 Router 控制。请确认实例已启动并已升级。"),
-  router_result_unknown: t("暂未收到应用结果。请关闭抽屉后核对当前设置再重试。"),
+  router_result_unknown: t("暂未收到应用结果。请核对当前设置后再试。"),
   router_config_not_saved: t("没有保存调度模式。请检查实例配置或稍后重试。"),
   runtime_unavailable: t("这个 Runtime 当前无法启动。"),
   control_unavailable: t("当前管理台无法启动实例重启任务。"),
   busy: t("有实例操作正在运行，请稍后重试。"),
 }));
 
-// Short lists use the setup wizard's radio cards. Longer catalogues share the
-// console picker's trigger and menu styling and keep the selection in the form.
-function routerChoiceField(label, options, initial, onChange, note = '') {
-  const dropdown = options.length > 4;
-  const field = h('fieldset', { class: 'router-choice-field' }, h('legend', {}, label),
-    note ? h('p', { class: 'router-change-note muted' }, note) : null);
-  if (!options.length) {
-    field.append(h('p', { class: 'muted' }, t("当前 Runtime 未提供可选模型。")));
-    return field;
+// Keep the search draft separate from the daemon's acknowledged selection.
+function modelPickerControl(apply, owner = 'router') {
+  const worker = owner === 'worker';
+  const draft = owner === 'draft';
+  const label = draft ? t("模型") : worker ? t("修改 Worker 默认模型") : t("修改 Router 模型");
+  const prefix = owner + '-model-';
+  const caption = h('span', { class: 'router-setting-value' });
+  const trigger = h('button', {
+    class: 'settings-model-btn ' + prefix + 'btn', type: 'button', disabled: true, 'aria-label': label,
+    'aria-haspopup': 'listbox', 'aria-expanded': 'false', 'aria-controls': prefix + 'options',
+    popovertarget: prefix + 'menu',
+  }, caption);
+  const list = h('div', { id: prefix + 'options', role: 'listbox', 'aria-label': label });
+  const search = h('input', {
+    type: 'search', role: 'combobox', 'aria-autocomplete': 'list', 'aria-controls': list.id, 'aria-expanded': 'true',
+    'aria-label': t("搜索模型"), placeholder: draft ? t("搜索或输入模型 ID") : t("搜索模型"),
+    maxlength: draft ? 100 : null, autocomplete: 'off', spellcheck: 'false',
+  });
+  const empty = h('div', { class: 'muted', role: 'status' });
+  const menu = h('div', { id: prefix + 'menu', class: 'settings-model-menu ' + prefix + 'menu', popover: 'auto' },
+    search, list, empty, h('small', { class: 'muted' }, draft ? t("选择后点击「保存」生效。") : worker ? t("选中后自动保存，新任务生效。") : t("选中后自动保存，从下一轮生效。")));
+  let snapshot;
+  let matches = [];
+  let active = -1;
+  let keyboardIndex = -1;
+  trackOptionPointer(list, (index) => highlight(index, true));
+  list.addEventListener('pointerleave', () => {
+    if (menu.matches(':popover-open') && active !== keyboardIndex) highlight(keyboardIndex, true);
+  });
+
+  function highlight(index, pointer = false) {
+    if (!pointer) keyboardIndex = index;
+    active = index;
+    const item = list.children[index];
+    highlightOption(list, item, pointer);
+    if (!item) return search.removeAttribute('aria-activedescendant');
+    search.setAttribute('aria-activedescendant', item.id);
   }
-  const group = h('div', { class: dropdown ? 'instance-menu router-choice-menu' : 'setup-options',
-    role: dropdown ? 'listbox' : 'radiogroup', 'aria-label': label, id: 'router-choice-group', hidden: dropdown });
-  const selected = options.find(([id]) => id === initial);
-  const caption = h('span', { class: 'instance-name' }, selected?.[1] || initial || t("请选择"));
-  const trigger = h('button', { class: 'instance-trigger', type: 'button', 'aria-expanded': 'false',
-    'aria-haspopup': 'listbox', 'aria-label': label, 'aria-controls': group.id, onclick: () => setOpen(group.hidden) }, caption, chevronIcon());
-  let cursor = Math.max(0, options.indexOf(selected));
-  const selection = dropdown ? 'aria-selected' : 'aria-checked';
+
+  function filter() {
+    const query = search.value.trim().toLowerCase();
+    const models = snapshot.models ?? [];
+    const name = (id) => id || snapshot.inherited;
+    matches = models.filter((id) => name(id).toLowerCase().includes(query));
+    const custom = draft && query && !models.includes(search.value.trim()) ? search.value.trim() : '';
+    if (custom) matches.push(custom);
+    list.replaceChildren(...matches.map((id, index) => {
+      const hint = custom && id === custom ? t("自定义模型") : id === snapshot.resolvedModel && id !== snapshot.model
+        ? snapshot.model ? t("当前实际模型") : t("当前默认") : '';
+      return h('div', {
+        class: 'select-option', role: 'option', id: list.id + '-' + index,
+        'aria-selected': String(id === snapshot.model), onclick: () => choose(id),
+      }, h('span', { class: id ? 'mono' : '' }, name(id)), hint && h('small', { class: 'muted' }, hint), checkMark());
+    }));
+    list.hidden = !matches.length;
+    empty.hidden = !!matches.length;
+    empty.textContent = models.length ? t("未找到匹配的模型") : t("当前 Runtime 未提供可选模型。");
+    highlight(matches.length ? Math.max(0, matches.indexOf(snapshot.model)) : -1);
+  }
+
+  async function choose(id) {
+    if (id == null || !menu.matches(':popover-open') || trigger.disabled) return;
+    menu.hidePopover();
+    if (id !== snapshot.model) await apply('model', id);
+    if (document.activeElement === document.body) trigger.focus({ preventScroll: true });
+  }
+
+  function position() {
+    const rect = trigger.getBoundingClientRect();
+    const viewport = window.visualViewport;
+    const above = rect.top - (viewport?.offsetTop ?? 0) - 12;
+    const below = (viewport?.height ?? innerHeight) + (viewport?.offsetTop ?? 0) - rect.bottom - 12;
+    const up = below < 310 && above > below;
+    menu.style.maxHeight = Math.max(0, up ? above : below) + 'px';
+    const bounds = draft && trigger.closest('dialog').getBoundingClientRect();
+    // A stable scrollbar gutter can be included in the viewport width.
+    const left = viewport?.offsetLeft ?? 0;
+    const edge = Math.min(document.documentElement.getBoundingClientRect().right, left + (viewport?.width ?? innerWidth));
+    const right = Math.min(edge - 8, draft ? bounds.right - 12 : Infinity);
+    if (draft) menu.style.width = Math.min(bounds.width - 24, Math.max(264, rect.width)) + 'px';
+    menu.style.maxWidth = Math.max(0, edge - left - 16) + 'px';
+    menu.style.left = Math.max(left + 8, Math.min(rect.left, right - menu.offsetWidth)) + 'px';
+    menu.style.top = up ? 'auto' : rect.bottom + 5 + 'px';
+    menu.style.bottom = up ? innerHeight - rect.top + 5 + 'px' : 'auto';
+    menu.dataset.side = up ? 'above' : 'below';
+  }
+
+  trigger.addEventListener('keydown', (event) => {
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      trigger.click();
+    }
+  });
+  menu.addEventListener('beforetoggle', (event) => {
+    if (event.newState !== 'open') return;
+    search.value = '';
+    delete menu.dataset.side;
+    // Populate before the popover is interactive, including after a runtime switch.
+    filter();
+  });
+  menu.addEventListener('toggle', () => {
+    const open = menu.matches(':popover-open');
+    trigger.setAttribute('aria-expanded', String(open));
+    if (!open || !menu.isConnected) return;
+    position();
+    highlight(active);
+    search.focus({ preventScroll: true });
+    const events = new AbortController();
+    const opts = { signal: events.signal };
+    window.addEventListener('resize', position, opts);
+    window.visualViewport?.addEventListener('resize', position, opts);
+    document.addEventListener('scroll', (event) => {
+      if (menu.contains(event.target)) return;
+      if (draft) position();
+      else menu.hidePopover();
+    }, { ...opts, capture: true });
+    menu.addEventListener('beforetoggle', () => events.abort(), { once: true });
+  });
+  search.addEventListener('input', filter);
+  search.addEventListener('keydown', (event) => {
+    if (event.isComposing) return;
+    if (event.key === 'Tab') { menu.hidePopover(); trigger.focus(); return; }
+    if (!['Escape', 'Enter', 'ArrowDown', 'ArrowUp'].includes(event.key)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.key === 'Escape') { menu.hidePopover(); trigger.focus(); }
+    else if (event.key === 'Enter') void choose(matches[active]);
+    else if (matches.length) highlight((active + (event.key === 'ArrowDown' ? 1 : -1) + matches.length) % matches.length);
+  });
+  return {
+    nodes: [trigger, menu],
+    sync(shown, editable, content) {
+      snapshot = shown;
+      if (menu.matches(':popover-open')) {
+        if (draft) filter();
+        else menu.hidePopover();
+      }
+      caption.replaceChildren(content ?? modelInline(shown, t("Runtime 默认")));
+      trigger.setAttribute('aria-description', caption.textContent);
+      trigger.disabled = !editable;
+    },
+  };
+}
+
+function schedulerChoiceField(label, options, initial, onChange, note) {
+  const group = h('div', { class: 'setup-options', role: 'radiogroup', 'aria-label': label });
+  let cursor = Math.max(0, options.findIndex(([id]) => id === initial));
   const buttons = options.map(([id, name, hint], index) => h('button', {
-    type: 'button', class: dropdown ? 'instance-option' : 'setup-option', role: dropdown ? 'option' : 'radio', [selection]: String(id === initial),
+    type: 'button', class: 'setup-option', role: 'radio', 'aria-checked': String(id === initial),
     tabindex: index === cursor ? '0' : '-1', onclick: () => choose(index),
-  }, dropdown ? null : h('span', { class: 'setup-mark' }),
-    h('span', { class: 'setup-option-text' }, h('b', {}, name), hint && h('small', {}, hint)),
-    dropdown ? checkMark() : null));
+  }, h('span', { class: 'setup-mark' }),
+    h('span', { class: 'setup-option-text' }, h('b', {}, name), h('small', {}, hint))));
   group.append(...buttons);
-  function focusOption(index) {
+  function choose(index) {
     buttons[cursor].tabIndex = -1;
     cursor = index;
     buttons[index].tabIndex = 0;
     buttons[index].focus();
-  }
-  function setOpen(open) {
-    group.hidden = !open;
-    trigger.setAttribute('aria-expanded', String(open));
-    if (open) focusOption(Math.max(0, buttons.findIndex((b) => b.getAttribute(selection) === 'true')));
-  }
-  function choose(index) {
-    focusOption(index);
-    buttons.forEach((button, i) => button.setAttribute(selection, String(i === index)));
-    caption.textContent = options[index][1];
+    buttons.forEach((button, i) => button.setAttribute('aria-checked', String(i === index)));
     onChange(options[index][0]);
-    if (dropdown) { setOpen(false); trigger.focus(); }
   }
   group.addEventListener('keydown', (event) => {
-    if (dropdown && event.key === 'Escape') {
-      event.stopPropagation();
-      setOpen(false);
-      trigger.focus();
-      return;
-    }
     const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[event.key];
     if (!step && event.key !== 'Home' && event.key !== 'End') return;
     event.preventDefault();
-    const next = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1
-      : (cursor + step + buttons.length) % buttons.length;
-    if (dropdown) focusOption(next); else choose(next);
+    choose(event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1
+      : (cursor + step + buttons.length) % buttons.length);
   });
-  if (dropdown) {
-    trigger.addEventListener('keydown', (event) => {
-      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault(); setOpen(true); }
-    });
-    field.addEventListener('focusout', (event) => {
-      if (!field.contains(event.relatedTarget)) setOpen(false);
-    });
-    field.append(trigger);
-  }
-  field.append(group);
-  return field;
+  return h('fieldset', { class: 'router-choice-field' }, h('legend', {}, label),
+    h('p', { class: 'router-change-note muted' }, note), group);
 }
 
 async function followRestart(client, id, form, feedback, refresh) {
@@ -2260,31 +2424,29 @@ async function followRestart(client, id, form, feedback, refresh) {
   if (form.isConnected) feedback.textContent = t("配置已保存。请到概览查看重启进度。");
 }
 
-function routerSettingsPanel(data, initialRouter, client, onChange) {
+function routerSettingsPanel(data, initialRouter, client, onChange, firstRequest) {
   const fallback = { writable: false, restartAvailable: false, configuredScheduler: data.scheduler, live: null };
   let current = fallback;
   let busy = false;
   let syncSeq = 0;
-  const headSub = h('span', { class: 'router-head-sub' });
-  const runtimeGroup = h('div', { class: 'router-pill-group', role: 'group', 'aria-label': 'Runtime' });
-  const effortGroup = h('div', { class: 'router-pill-wrap', role: 'group', 'aria-label': t("推理档位") });
+  const headSub = h('span', { class: 'router-head-sub', role: 'status' });
+  const runtimePicker = createSelect({ label: 'Router Runtime', options: [], iconFor: runtimeIcon,
+    onChange: id => quickApply('runtime', id) });
+  const effortGroup = h('div', { class: 'settings-effort' });
   const schedulerGroup = h('div', { class: 'router-pill-wrap', role: 'group', 'aria-label': t("调度模式") });
-  const modelValue = h('span', { class: 'router-setting-value' });
-  const modelBtn = h('button', {
-    class: 'router-model-btn', type: 'button', 'aria-label': t("修改 Router 模型"),
-    'aria-haspopup': 'dialog', disabled: true, onclick: () => edit('model', t("修改 Router 模型")),
-  }, modelValue);
-  const status = h('div', { class: 'router-inline-status', role: 'status' }, t("正在检查 Router 控制…"));
+  const modelPicker = modelPickerControl(quickApply);
+  const status = h('div', { class: 'router-inline-status', role: 'status' });
+  let checking = true;
 
-  const panel = h('section', { class: 'panel router-settings-panel' },
-    h('div', { class: 'panel-head' },
-      h('div', { class: 'panel-head-title' }, h('h2', {}, t("Router 设置")), headSub)),
-    h('div', { class: 'router-control-box' },
-      h('div', { class: 'router-control-row' }, h('span', { class: 'router-control-label' }, 'Runtime'), runtimeGroup),
-      h('div', { class: 'router-control-split' },
-        h('div', { class: 'router-control-row' }, h('span', { class: 'router-control-label' }, t("模型")), modelBtn),
-        h('div', { class: 'router-control-row' }, h('span', { class: 'router-control-label' }, t("推理档位")), effortGroup)),
-      h('div', { class: 'router-control-row' }, h('span', { class: 'router-control-label' }, t("调度模式")), schedulerGroup)),
+  const schedulerNote = h('span', { class: 'scheduler-note muted' });
+  const panel = h('div', {},
+    h('div', { class: 'settings-scheduler' },
+      h('h2', {}, t("调度模式")), schedulerGroup, schedulerNote,
+      h('a', { class: 'link', href: '#/tasks' }, t("查看任务 ›"))),
+    h('div', { class: 'settings-columns', 'aria-hidden': 'true' },
+      [t("运行设置"), 'Runtime', t("模型"), t("推理档位")].map((name) => h('span', {}, name))),
+    settingsRow(h('div', { class: 'router-row-title' }, h('h2', {}, t("Router 设置")), headSub),
+      runtimePicker.el, modelPicker.nodes, effortGroup),
     status);
 
   async function quickApply(key, value) {
@@ -2314,62 +2476,48 @@ function routerSettingsPanel(data, initialRouter, client, onChange) {
     if (failed) void refresh({ preserveStatus: true });
   }
 
-  function draw() {
+  function draw(initialWorker) {
     const { live, writable, restartAvailable, configuredScheduler } = current;
     const shown = live ?? initialRouter;
     const canEdit = Boolean(writable && live && !busy);
-    headSub.textContent = writable && live ? t("点选即刻生效") : '';
+    const readOnly = current !== fallback && !writable;
+    headSub.textContent = checking ? t("正在检查 Router 控制…")
+      : writable && live ? t("选择后自动保存") : readOnly ? t("只读") : '';
 
     const runtimeIds = live?.runtimes?.length
       ? live.runtimes
       : [...new Set([shown.runtime, ...data.runtimes.filter((item) => item.available).map((item) => item.id)].filter(Boolean))];
-    runtimeGroup.replaceChildren(...runtimeIds.map((id) => {
-      const active = id === shown.runtime;
-      return h('button', {
-        type: 'button',
-        class: `router-pill ${active ? 'active' : ''}`.trim(),
-        'aria-pressed': String(active),
-        disabled: !canEdit || active,
-        onclick: () => quickApply('runtime', id),
-      }, active ? runtimeIcon(id) : null, runtimeLabel(id));
-    }));
+    runtimePicker.setOptions(runtimeIds.map(id => [id, runtimeLabel(id)]), shown.runtime);
+    runtimePicker.setDisabled(!canEdit);
 
     const activeEffort = shown.effort || shown.defaultEffort || '';
     const suffixVariants = !live?.efforts?.length
       ? modelEffortVariants(shown.runtime, shown.model || shown.resolvedModel, live?.models ?? [])
       : null;
-    if (live?.efforts?.length || activeEffort) {
-      const effortList = live?.efforts?.length ? live.efforts : [activeEffort];
-      effortGroup.replaceChildren(...effortList.map((level) => {
-        const active = level === activeEffort;
-        return h('button', {
-          type: 'button',
-          class: `router-pill ${active ? 'active' : ''}`.trim(),
-          'aria-pressed': String(active),
-          disabled: !canEdit || (shown.effort ? active : false),
-          onclick: () => quickApply('effort', level),
-        }, level);
-      }));
-    } else if (suffixVariants) {
-      effortGroup.replaceChildren(...suffixVariants.levels.map((level) => {
-        const active = level === suffixVariants.active;
-        const targetModel = suffixVariants.targets.get(level);
-        return h('button', {
-          type: 'button',
-          class: `router-pill ${active ? 'active' : ''}`.trim(),
-          'aria-pressed': String(active),
-          disabled: !canEdit || active || !targetModel,
-          title: targetModel ? `${level} (${targetModel})` : level,
-          onclick: () => quickApply('model', targetModel),
-        }, level);
-      }));
+    if (live?.efforts?.length || activeEffort || suffixVariants) {
+      // Some CLIs encode effort in the model ID. Preserve that command and
+      // allow pinning the displayed default when no explicit effort is set.
+      const variants = activeEffort ? null : suffixVariants;
+      const levels = variants?.levels ?? (live?.efforts?.length ? live.efforts : [activeEffort]);
+      const effort = createSelect({
+        label: t("推理档位"), value: variants?.active ?? (shown.effort || ''), placeholder: effortLabel(activeEffort),
+        renderLabel: (text, level) => effortView(level || activeEffort, text),
+        options: levels.map(level => {
+          const target = variants?.targets.get(level);
+          return [level, effortLabel(level), { hint: target, disabled: !!variants && !target }];
+        }),
+        onChange: level => variants ? quickApply('model', variants.targets.get(level)) : quickApply('effort', level),
+      });
+      effort.setDisabled(!canEdit);
+      effortGroup.replaceChildren(effort.el);
     } else {
-      effortGroup.replaceChildren(h('span', { class: 'muted', style: 'padding:0 6px;font-size:12px' }, '—'));
+      effortGroup.replaceChildren(h('span', { class: 'muted' }, '—'));
     }
 
     const activeScheduler = live?.scheduler ?? configuredScheduler;
     // Widest first: Workers contains Inbox, so the row reads as a range rather than
     // three equal alternatives.
+    schedulerNote.textContent = SCHEDULER_TEXT[activeScheduler]?.[1] ?? '';
     const schedulerChoices = activeScheduler === 'legacy' || configuredScheduler === 'legacy'
       ? ['workers', 'inbox', 'legacy']
       : ['workers', 'inbox'];
@@ -2382,26 +2530,31 @@ function routerSettingsPanel(data, initialRouter, client, onChange) {
         'aria-haspopup': 'dialog',
         title: SCHEDULER_TEXT[mode]?.[1],
         disabled: !writable || !restartAvailable || busy,
-        onclick: (event) => edit('scheduler', t("切换 Router 调度模式"), mode, event.currentTarget),
+        onclick: (event) => editScheduler(mode, event.currentTarget),
       }, schedulerLabel(mode));
     }));
     if (live && live.scheduler !== configuredScheduler) {
       schedulerGroup.append(h('span', { class: 'chip warn' }, t("待生效：{0}", schedulerLabel(configuredScheduler))));
     }
 
-    modelValue.replaceChildren(modelInline(shown, t("Runtime 默认")));
-    modelBtn.disabled = !canEdit;
-    onChange(shown, activeScheduler);
+    modelPicker.sync(shown, canEdit);
+    // Share the existing access notice with Workers instead of inserting a row between controls.
+    onChange(shown, activeScheduler, busy, initialWorker, readOnly);
   }
 
-  async function refresh({ preserveStatus = false } = {}) {
+  async function refresh({ preserveStatus = false, initial } = {}) {
     const seq = ++syncSeq;
     try {
-      const next = await client.routerControls();
-      if (seq !== syncSeq) return;
+      const next = await (initial ?? client.routerControls());
+      if (seq !== syncSeq || !panel.isConnected) return;
+      checking = false;
       current = next;
-      draw();
-      const unavailable = !current.writable ? t("要修改 Router 设置，请在运行管理台的机器上执行 ovsa console auth，再用 API key 登录。启用后，管理台会隐藏 SSH 远程来源。")
+      // The bundled row belongs to this read only, never to a later Router edit.
+      const { initialWorker, ...live } = next.live ?? {};
+      if (initialWorker) current = { ...next, live };
+      draw(initial ? (next.writable && initialWorker) || null : undefined);
+      const sharedAccess = (current.live?.scheduler ?? current.configuredScheduler) === 'workers';
+      const unavailable = !current.writable ? (sharedAccess ? '' : t("要修改 Router 设置，请在运行管理台的机器上执行 ovsa console auth，再用 API key 登录。启用后，管理台会隐藏 SSH 远程来源。"))
         : !current.live ? t("暂时无法读取运行中的 Router。请确认实例已启动并已升级。")
           : '';
       if (!preserveStatus || unavailable) {
@@ -2409,7 +2562,9 @@ function routerSettingsPanel(data, initialRouter, client, onChange) {
         status.textContent = unavailable;
       }
     } catch (error) {
-      if (seq !== syncSeq) return;
+      if (seq !== syncSeq || !panel.isConnected) return;
+      checking = false;
+      if (initial) draw(null);
       if (!preserveStatus) {
         status.className = 'router-inline-status bad';
         status.textContent = errorText(error);
@@ -2417,80 +2572,41 @@ function routerSettingsPanel(data, initialRouter, client, onChange) {
     }
   }
 
-  function edit(key, title, preset = null, triggerEl = null) {
-    const live = current.live;
-    let options, initial, hint, label, note = '';
-    if (key === 'runtime') {
-      label = t("目标 Runtime");
-      options = live.runtimes.map((id) => [id, runtimeLabel(id)]);
-      initial = preset ?? live.runtime;
-      hint = t("切换会开启该 Runtime 的会话，并尝试从 OpenViking 接续历史。正在处理的消息会按现有切换规则接续。");
-    } else if (key === 'model') {
-      label = t("目标模型");
-      options = live.models.map((id) => [
-        id,
-        id,
-        !live.model && id === live.resolvedModel ? t("当前默认")
-          : live.model && live.resolvedModel && live.resolvedModel !== live.model && id === live.resolvedModel ? t("当前实际模型") : '',
-      ]);
-      initial = live.model || '';
-      hint = t("适用于 {0}。新模型从下一轮生效，保留会话上下文。", runtimeLabel(live.runtime));
-    } else if (key === 'effort') {
-      label = t("目标推理档位");
-      options = live.efforts.map((value) => [value, value, !live.effort && value === live.defaultEffort ? t("当前默认") : '']);
-      initial = live.effort || '';
-      hint = t("档位选项来自当前模型。保存后从下一轮生效。");
-    } else {
-      label = t("目标调度模式");
-      options = Object.entries(SCHEDULER_TEXT).map(([id, [name, description]]) => [id, name, description]);
-      initial = current.configuredScheduler;
-      note = t("三者是包含关系，不是三个并列的选项：Inbox 负责排队，Workers 在排队之外再加独立 Worker 和后台任务，Legacy 两者都没有。");
-      hint = t("切换会重启当前实例。Inbox 和 Legacy 都没有后台任务，切回 Workers 才能继续调度。");
-    }
-    const expected = current.configuredScheduler;
+  function editScheduler(preset, triggerEl) {
+    const title = t("切换 Router 调度模式");
+    const label = t("目标调度模式");
+    const options = Object.entries(SCHEDULER_TEXT).map(([id, [name, description]]) => [id, name, description]);
+    const initial = current.configuredScheduler;
+    const hint = t("切换会重启当前实例。Inbox 和 Legacy 都没有后台任务，切回 Workers 才能继续调度。");
     const feedback = h('p', { class: 'router-change-feedback', role: 'status' });
     const startValue = preset && options.some(([id]) => id === preset) ? preset : initial;
     let value = options.some(([id]) => id === startValue) ? startValue : '';
-    const choice = routerChoiceField(label, options, startValue, (id) => { value = id; describe(); }, note);
-    const submit = h('button', { class: 'btn primary', type: 'submit' }, key === 'scheduler' ? t("保存并重启") : t("应用"));
-    const form = h('form', { class: 'section router-change', onsubmit: apply },
-      choice, h('p', { class: 'muted router-change-hint' }, hint),
-      h('div', { class: 'router-change-actions' }, submit, h('button', { class: 'btn', type: 'button', onclick: closeDrawer }, t("关闭"))), feedback);
-    const pendingRestart = live && live.scheduler !== initial;
-    const canRetryRestart = key === 'scheduler' && pendingRestart;
+    const choice = schedulerChoiceField(label, options, startValue, (id) => { value = id; describe(); }, hint);
+    const submit = h('button', { class: 'btn primary', type: 'submit' }, t("保存并重启"));
+    const form = h('form', { class: 'router-change', onsubmit: apply },
+      h('div', { class: 'scheduler-body' }, choice),
+      feedback, h('div', { class: 'router-change-actions worker-actions' },
+        h('button', { class: 'btn', type: 'button', onclick: () => modal.dismiss() }, t("关闭")), submit));
+    const canRetryRestart = current.live && current.live.scheduler !== initial;
     function describe() {
       submit.disabled = !value || (value === initial && !canRetryRestart);
     }
     describe();
-    openDrawer(title, form, triggerEl ?? modelBtn, 'medium');
+    const modal = openSettingsModal(title, form, triggerEl, 'scheduler-modal');
 
     async function apply(event) {
       event.preventDefault();
       if (submit.disabled || !value) return;
       submit.disabled = choice.disabled = true;
       feedback.className = 'router-change-feedback';
-      feedback.textContent = key === 'scheduler' ? t("正在保存配置并启动重启…") : t("正在应用…");
+      feedback.textContent = t("正在保存配置并启动重启…");
       try {
-        if (key === 'scheduler') {
-          const { job } = await client.updateScheduler({ scheduler: value, expected });
-          syncSeq++;
-          current = { ...current, configuredScheduler: value };
-          draw();
-          feedback.textContent = t("配置已保存，正在重启实例…");
-          await followRestart(client, job.id, form, feedback, refresh);
-        } else {
-          const live = current.live;
-          const result = await client.updateRouter({ command: key, value, generation: live.generation, revision: live.revision });
-          syncSeq++;
-          current = { ...current, live: result.settings };
-          draw();
-          feedback.classList.add(result.ok ? 'ok' : 'bad');
-          feedback.textContent = routerFeedback(key, value, result);
-          if (!result.ok && result.code !== 'stale') {
-            choice.disabled = false;
-            describe();
-          }
-        }
+        const { job } = await client.updateScheduler({ scheduler: value, expected: initial });
+        syncSeq++;
+        current = { ...current, configuredScheduler: value };
+        draw();
+        feedback.textContent = t("配置已保存，正在重启实例…");
+        await followRestart(client, job.id, form, feedback, refresh);
       } catch (error) {
         feedback.classList.add('bad');
         feedback.textContent = ROUTER_SETTING_ERRORS[error.code] ?? errorText(error);
@@ -2500,8 +2616,13 @@ function routerSettingsPanel(data, initialRouter, client, onChange) {
   }
 
   draw();
-  void refresh();
-  return panel;
+  void refresh({ initial: firstRequest });
+  function updateFallback(router) {
+    if (current.live || busy) return;
+    initialRouter = router;
+    draw();
+  }
+  return { panel, updateFallback };
 }
 
 let governancePage = null;
@@ -2533,43 +2654,124 @@ function renderGovernance() {
   show(settingsHeader(editor.actions), editor.panel);
 }
 
+// Scope reading positions to the current instance list, without persisting profile data.
+const workerPositions = new WeakMap();
+const runtimeExpansion = new WeakMap();
+
 async function renderSettings(seq) {
   if (state.path[0] === 'persona' && !sourceState.id && apiKey()) return renderGovernance();
-  // The page reads three views; one failing leaves its card saying so.
   const client = api();
-  const [settings, status, ov] = await Promise.allSettled([
-    client.runtime(), client.status(), client.openviking()]);
-  if (seq !== state.seq) return;
-  if (settings.status === 'rejected') {
-    show(settingsHeader(h('a', { class: 'btn', href: '#/setup' }, t("修改实例"))),
-      h('div', { class: 'banner bad' }, errorText(settings.reason)));
+  const instance = state.instances.find((item) => item.id === state.instance);
+  const unread = () => h('span', { class: 'muted' }, t("暂无数据"));
+  // Size neutral placeholders from the translated labels, never from a prior visit.
+  const pending = (size, style = 'chip') => h('span', { class: style + ' settings-pending',
+    role: 'status', 'aria-label': t("检测中…"), 'data-size': size });
+  const service = pending(t("就绪"));
+  const connection = pending(t("检查通过"));
+  connection.append(h('span', {}, t("检测中…")));
+  const source = pending(t("本机"), 'muted');
+  const primaryStatus = h('span', {}, pending(t("已连接")));
+  const channel = instance?.channel ? channelInline(instance.channel) : h('span', {});
+  const fact = (label, ...values) => h('div', { class: 'settings-fact' }, h('span', { class: 'muted' }, label), values);
+  const links = h('div', { class: 'panel-head-links' },
+    h('a', { class: 'link', href: '#/openviking' }, t("记忆 ›")),
+    h('a', { class: 'link', href: '#/channels' }, t("渠道 ›")));
+  const summary = h('section', { class: 'settings-summary', 'aria-label': t("基本信息") },
+    h('div', { class: 'settings-line', role: 'group', 'aria-label': t("记忆与消息渠道") },
+      fact('SuperAgent', service), fact('OpenViking', source, connection), fact(t("主渠道"), channel, primaryStatus), links));
+  const paths = h('div', { id: 'instance-paths', class: 'settings-line', hidden: true });
+  const details = disclosure(t("实例详情"), paths);
+  details.disabled = true;
+  links.append(details);
+  summary.append(paths);
+  const placeholder = h('div', { class: 'skeleton' });
+  const flow = h('div', { class: 'settings-flow' }, summary, placeholder);
+  show(settingsHeader(h('a', { class: 'btn', href: '#/setup',
+    title: t("点“修改实例”或在终端运行 ovsa setup 修改实例配置。") }, t("修改实例"))), flow);
+
+  // Paint each independent result as it arrives. Never reuse stale editable controls.
+  const active = () => seq === state.seq && flow.isConnected;
+  // Start independent reads together. The page may close, or runtime may fail,
+  // before the panels attach their own error handlers to these promises.
+  const firstRouter = client.routerControls({ settings: 1 });
+  const firstProfiles = instance?.scheduler === 'workers' ? client.workerProfiles() : null;
+  firstRouter.catch(() => {});
+  firstProfiles?.catch(() => {});
+  let statusData;
+  const statusRequest = client.status().catch(() => null).then(status => {
+    if (!active()) return;
+    statusData = status;
+    if (status?.tasks) updateWaitingBadge(status.tasks.waiting);
+    const [label, tone] = serviceState(status?.service);
+    service.removeAttribute('aria-label');
+    service.removeAttribute('data-size');
+    service.className = 'chip ' + tone;
+    service.title = t("服务状态");
+    service.textContent = label;
+  });
+  client.openviking({ view: 'connection' }).catch(() => null).then(ov => {
+    if (!active()) return;
+    const conn = ov && (OV_CONNECTION[ov.state] ?? [t("未知"), '', '']);
+    connection.replaceWith(conn ? h('span', { class: 'chip ' + conn[1], title: conn[2] }, conn[0]) : unread());
+  });
+  let data;
+  try { data = await client.runtime({ defer: 1 }); }
+  catch (error) {
+    if (!active()) return;
+    details.remove();
+    source.remove();
+    channel.remove();
+    primaryStatus.replaceWith(unread());
+    placeholder.replaceWith(h('div', { class: 'banner bad' }, errorText(error)));
     return;
   }
-  const data = settings.value;
-  const statusData = status.status === 'fulfilled' ? status.value : null;
-  if (statusData?.tasks) updateWaitingBadge(statusData.tasks.waiting);
+  if (!active()) return;
   const initialRouter = statusData?.router ?? data.router;
-  const workerBase = statusData?.worker ?? data.worker;
+  let workerBase = statusData?.worker ?? data.worker;
   const basics = data.basics;
-  const unread = h('span', { class: 'muted' }, t("暂无数据"));
-  const channelData = statusData ?? await client.channels().catch(() => null);
-  if (seq !== state.seq) return;
-  rememberChannels(channelData?.connectors);
-  const { primary, others } = settingsChannels(data, channelData);
-  const secondary = secondaryChannels(others);
-  const conn = ov.status === 'fulfilled' ? OV_CONNECTION[ov.value.state] ?? [t("未知"), '', ''] : null;
+  const ovSource = basics.ov === 'local' ? t("本机") : basics.ov === 'remote' ? t("远程") : '';
+  if (ovSource) source.replaceWith(h('span', {}, ovSource));
+  else source.remove();
+  if (data.channel !== instance?.channel) channel.replaceWith(channelInline(data.channel));
   const soul = { openviking: t("Soul 存于 OpenViking"), file: t("Soul 存于本地文件"), default: t("默认 Soul") }[basics.soul.kind];
-  const card = (title, link, ...rows) => h('section', { class: 'panel settings-card' },
-    h('div', { class: 'panel-head' }, h('h2', {}, title), link), rows);
   const runtimeList = h('div', { class: 'runtime-check' });
-  const availableRuntimes = data.runtimes.filter((item) => item.available).length;
-  const workerFollowChip = h('span', { class: 'chip info', hidden: true }, t("跟随 Router"));
-  const workerBody = h('div');
-  const workerPanel = h('section', { class: 'panel worker-settings-panel' },
-    h('div', { class: 'panel-head' },
-      h('div', { class: 'panel-head-title' }, h('h2', {}, t("Worker 默认")), workerFollowChip),
-      h('a', { class: 'link', href: '#/tasks' }, t("查看任务 ›"))),
-    workerBody);
+  const runtimeAlert = h('span', { class: 'chip warn', role: 'status', hidden: true });
+  const runtimeCount = document.createTextNode('');
+  let detectionFailed = false;
+  const profiles = workerProfilePanel({ client, data, firstProfiles, position: workerPositions.get(instance), runtimeLabel, runtimeChip, runtimeIcon, openSettingsModal,
+    createSelect, createPicker: modelPickerControl,
+    render, errors: ROUTER_SETTING_ERRORS, errorText, onSettings: syncDefaults });
+  let secondary, stopSizing;
+  state.cleanup = () => {
+    secondary?.dispose();
+    stopSizing?.();
+    const position = profiles.readingPosition();
+    if (instance && position) workerPositions.set(instance, position);
+  };
+  const defaults = workerDefaultsRow({ client, data, createSelect, runtimeLabel, runtimeIcon, runtimeChip, onDefaults: showDefaults, modelInline, effortInline, createPicker: modelPickerControl,
+    editDefaults: profiles.editDefaults, errors: ROUTER_SETTING_ERRORS, errorText });
+  let workerView, latestRouter;
+  let waitingForRouter = true;
+  let firstWorker;
+  function showDefaults(next) {
+    profiles.showDefaults(next);
+    warnUnavailable(next.router.runtime, next.runtime || next.router.runtime);
+  }
+  function warnUnavailable(router, worker) {
+    if (data.availabilityPending) return;
+    const missing = [...new Set([router, worker])].filter(id =>
+      id && !data.runtimes.some(item => item.id === id && item.available));
+    runtimeAlert.hidden = !missing.length;
+    runtimeAlert.textContent = missing.length ? t("{0}（不可启动）", missing.map(runtimeLabel).join(' / ')) : '';
+  }
+  function syncDefaults(updated, expected) {
+    if (updated && defaults.acceptSlots(updated, expected)) return;
+    const { router, busy } = workerView;
+    const settings = busy || waitingForRouter ? null : profiles.settings;
+    const bundle = settings && firstWorker;
+    if (settings || busy || !router) firstWorker = null;
+    defaults.sync(router && resolveWorker(router), router, settings, bundle);
+  }
   function resolveWorker(routerState) {
     if (!workerBase) return null;
     const runtime = workerBase.followsRouter ? routerState.runtime : workerBase.runtime;
@@ -2596,73 +2798,163 @@ async function renderSettings(seq) {
       effortSource,
     };
   }
-  const profiles = workerProfilePanel({ h, client, data, runtimeLabel, runtimeChip, openDrawer, closeDrawer,
-    followRestart, errors: ROUTER_SETTING_ERRORS, errorText });
-  function syncRelated(routerState, mode) {
-    profiles.sync(mode);
+  function syncRelated(routerState, mode, busy, initialWorker, readOnly) {
+    if (initialWorker !== undefined) {
+      waitingForRouter = false;
+      firstWorker = initialWorker;
+    }
+    latestRouter = routerState;
+    workerView = { router: mode === 'workers' ? routerState : null, busy };
+    drawAvailability(routerState);
+    profiles.sync(mode, resolveWorker(routerState)?.runtime, routerState, readOnly);
+    syncDefaults();
+  }
+  function drawAvailability(routerState) {
+    // Give automatic sizing the full grid even while availability is in flight.
+    const pending = data.availabilityPending;
+    if (!pending) runtimeCount.textContent = t("{0} / {1} 可用", data.runtimes.filter(item => item.available).length, data.runtimes.length);
     const runtimeId = routerState.runtime;
-    runtimeList.replaceChildren(...data.runtimes.map((runtime) => h('div', { class: `item ${runtime.id === runtimeId ? 'current' : ''}`.trim() },
-      logo(runtime.id, 'xs'), h('b', {}, runtimeLabel(runtime.id)),
-      runtime.id === runtimeId ? h('span', { class: 'chip ok' }, t("当前"))
-        : runtime.available ? h('span', { class: 'chip info' }, t("可启动"))
-          : h('span', { class: 'runtime-check-muted' }, t("不可启动")))));
-    if (mode !== 'workers') {
-      workerFollowChip.hidden = true;
-      workerBody.className = 'panel-body muted';
-      workerBody.replaceChildren(t("当前调度模式未启用 Workers。"));
-      return;
-    }
-    const worker = resolveWorker(routerState);
-    if (!worker) {
-      workerFollowChip.hidden = true;
-      workerBody.className = 'panel-body muted';
-      workerBody.replaceChildren(t("请刷新查看 Worker 配置。"));
-      return;
-    }
-    workerFollowChip.hidden = !worker.followsRouter;
-    workerBody.className = 'worker-settings';
-    workerBody.replaceChildren(
-      h('div', { class: 'worker-cell' }, h('span', {}, 'Runtime'), h('span', { class: 'chip' }, runtimeLabel(worker.runtime))),
-      h('div', { class: 'worker-cell' }, h('span', {}, t("模型")), h('span', {}, worker.model || worker.resolvedModel ? h('span', { class: 'mono' }, worker.model || worker.resolvedModel) : t("CLI 默认"))),
-      h('div', { class: 'worker-cell' }, h('span', {}, t("推理档位")), effortInline(worker, t("CLI 默认"))));
+    warnUnavailable(runtimeId, workerView.router && resolveWorker(routerState)?.runtime);
+    runtimeList.replaceChildren(...data.runtimes.map(({ id, available }) => {
+      const state = detectionFailed ? t("暂无数据") : pending ? t("检测中…") : available ? t("可启动") : t("不可启动");
+      const active = id === runtimeId;
+      return h('div', { class: pending ? 'runtime-pending' : 'runtime-item' + (available ? ' available' : ''), title: state },
+        logo(id, 'xs'), h('span', { class: 'runtime-check-name' }, runtimeLabel(id)),
+        h('span', { class: 'runtime-health' }, h('span', { class: 'runtime-state', 'aria-hidden': 'true' }),
+          state, active && h('span', { class: 'chip info' }, t("当前"))));
+    }));
   }
 
-  const ovSourceLabel = basics.ov === 'local' ? t("本机") : basics.ov === 'remote' ? t("远程") : null;
-  const memoryAndChannels = card(t("记忆与消息渠道"),
-    h('div', { class: 'panel-head-links' },
-      h('a', { class: 'link', href: '#/openviking' }, t("记忆 ›")),
-      h('a', { class: 'link', href: '#/channels' }, t("渠道 ›"))),
-    kvRow('OpenViking', h('span', { class: 'inline-value' },
-      ovSourceLabel ? h('span', { class: 'muted' }, ovSourceLabel) : null,
-      conn ? h('span', { class: `chip ${conn[1]}`, title: conn[2] }, conn[0]) : unread)),
-    kvRow(t("主渠道"), h('span', { class: 'inline-value' },
-      channelInline(data.channel, CHANNEL_LABELS[data.channel] ?? data.channel),
-      primary?.state ? connectorChip(primary) : unread)),
-    secondary?.section);
-
-  show(
-    settingsHeader(h('a', { class: 'btn', href: '#/setup' }, t("修改实例"))),
-    h('div', { class: 'settings-bento' },
-      h('div', { class: 'settings-col' },
-        routerSettingsPanel(data, initialRouter, api(), syncRelated),
-        workerPanel, profiles.panel),
-      h('div', { class: 'settings-col' },
-        card(t("基本信息"), null,
-          kvRow(t("显示名称"), basics.displayName),
-          kvRow(t("角色"), h('span', { title: basics.soul.uri ?? '' }, soul)),
-          kvRow(t("工作区"), basics.defaultWorkspace ? t("实例默认工作区") : h('span', { class: 'mono' }, basics.workspace ?? '—'))),
-        memoryAndChannels)),
-    h('section', { class: 'panel settings-card' },
-      h('div', { class: 'panel-head' },
-        h('h2', {}, t("本机 Runtime 检测")),
-        h('span', { class: 'muted num', style: 'font-size:12px' }, t("{0} / {1} 可用", availableRuntimes, data.runtimes.length))),
-      runtimeList,
-      h('div', { class: 'panel-foot' }, t("“可启动”只说明本机找得到程序或配置，不代表已登录。"))),
-    h('div', { class: 'muted foot-note' }, t("点“修改实例”或在终端运行 "), h('span', { class: 'mono' }, 'ovsa setup'), t(" 修改实例配置。")));
-  if (secondary) {
-    secondary.draw();
-    state.cleanup = secondary.dispose;
+  function disclosure(label, content) {
+    return h('button', { type: 'button', class: 'link settings-toggle', 'aria-controls': content.id,
+      'aria-expanded': 'false', onclick(event) {
+        content.hidden = !content.hidden;
+        event.currentTarget.setAttribute('aria-expanded', String(!content.hidden));
+      } }, label, chevronIcon());
   }
+  paths.append(
+    fact(t("显示名称"), h('b', {}, basics.displayName)),
+    fact(t("角色"), soul, basics.soul.uri && h('span', { class: 'mono' }, basics.soul.uri)),
+    fact(t("工作区"), basics.defaultWorkspace ? t("实例默认工作区") : h('span', { class: 'mono' }, basics.workspace ?? '—')));
+  details.disabled = false;
+
+  const checks = h('div', { id: 'runtime-checks', hidden: true },
+    h('div', { class: 'runtime-help muted' }, t("“可启动”只说明本机找得到程序或配置，不代表已登录。")),
+    runtimeList);
+  const runtimePanel = h('section', { class: 'runtime-summary' },
+    h('div', { class: 'runtime-heading' },
+      h('h2', {}, t("本机 Runtime 检测")),
+      h('span', { class: 'muted num inline-value' }, runtimeCount),
+      runtimeAlert,
+      disclosure(t("详情"), checks)),
+    checks);
+
+  const router = routerSettingsPanel(data, initialRouter, client, syncRelated, firstRouter);
+  if (data.availabilityPending) {
+    runtimeCount.textContent = t("检测中…");
+    // A late PATH check may update the list, never the editable settings or focus.
+    client.runtime({ flags: 1 }).then(result => {
+      if (!active()) return;
+      if (!Array.isArray(result.runtimes)) throw new ConsoleError(200, 'malformed');
+      const flags = new Map(result.runtimes.map(item => [item?.id, item?.available]));
+      if (data.runtimes.some(item => typeof flags.get(item.id) !== 'boolean')) {
+        throw new ConsoleError(200, 'malformed');
+      }
+      data.runtimes = data.runtimes.map(item => ({ ...item, available: flags.get(item.id) }));
+      data.availabilityPending = false;
+      drawAvailability(latestRouter);
+      profiles.refreshAvailability();
+      defaults.refreshAvailability();
+    }).catch(error => {
+      if (!active()) return;
+      detectionFailed = true;
+      drawAvailability(latestRouter);
+      runtimeCount.textContent = t("暂无数据");
+      runtimeAlert.hidden = false;
+      runtimeAlert.textContent = errorText(error);
+    });
+  }
+  const execution = h('section', { class: 'settings-execution', 'aria-label': t("运行设置") }, router.panel, defaults.panel);
+  placeholder.replaceWith(execution, profiles.panel, runtimePanel);
+  stopSizing = sizeRuntimeChecks(instance, flow, summary, execution, profiles.panel, checks);
+  statusRequest.then(async () => {
+    if (!active()) return;
+    if (statusData?.worker) workerBase = statusData.worker;
+    if (statusData?.router && statusData.router !== initialRouter) router.updateFallback(statusData.router);
+    const channelData = statusData ?? await client.channels().catch(() => null);
+    if (!active()) return;
+    rememberChannels(channelData?.connectors);
+    const { primary, others } = settingsChannels(data, channelData);
+    primaryStatus.replaceWith(primary?.state ? connectorChip(primary) : unread());
+    secondary = secondaryChannels(others);
+    if (secondary) {
+      summary.append(secondary.section);
+      secondary.draw();
+    }
+  });
+}
+
+// Reserve reading space for the selected profile. A deliberate choice wins until
+// the instance list is replaced; automatic sizing is local to the live page.
+function sizeRuntimeChecks(instance, flow, summary, execution, profiles, checks) {
+  const viewport = flow.closest('.page-workspace-body');
+  const toggle = flow.querySelector('[aria-controls="runtime-checks"]');
+  const heading = toggle.parentElement;
+  const runtimePanel = checks.parentElement;
+  let frame;
+  function setOpen(open) {
+    checks.hidden = !open;
+    toggle.setAttribute('aria-expanded', String(open));
+  }
+  function fit() {
+    if (!flow.isConnected) return stop();
+    if (runtimeExpansion.has(instance)) return;
+    const reader = profiles.hidden ? null : profiles.querySelector('.role-instruction-scroll');
+    const loading = !profiles.hidden && !profiles.querySelector(':scope > :not(.role-access)');
+    // Measure the actual rows (including wrapped labels) before the next paint.
+    checks.hidden = false;
+    const fits = viewport.scrollHeight <= viewport.clientHeight + 1;
+    // While roles load, allow for the role header, description and model rows.
+    // As soon as the reader exists its actual height is authoritative.
+    const minReader = 260;
+    const spare = profiles.clientHeight - minReader;
+    // Until the selected role arrives, the description and skills may add several
+    // lines. In that band leave the boundary unpainted, not a guessed open state.
+    const pendingRole = loading && fits;
+    const uncertain = pendingRole && spare >= 180 && spare < 360;
+    runtimePanel.classList.toggle('runtime-sizing', uncertain);
+    // Read-only profiles have no instruction reader. Keep the same space for their list.
+    const readOnly = !profiles.hidden && !reader && profiles.querySelector('.role-view');
+    const room = pendingRole || readOnly ? spare >= 360 : !reader || reader.clientHeight >= minReader;
+    setOpen(fits && room);
+  }
+  function schedule() {
+    cancelAnimationFrame(frame);
+    frame = requestAnimationFrame(fit);
+  }
+  const resize = new ResizeObserver(schedule);
+  const changes = new MutationObserver(() => {
+    if (runtimePanel.classList.contains('runtime-sizing')) fit();
+    else schedule();
+  });
+  function stop() {
+    cancelAnimationFrame(frame);
+    resize.disconnect();
+    changes.disconnect();
+  }
+  toggle.addEventListener('click', () => {
+    runtimePanel.classList.remove('runtime-sizing');
+    if (instance) runtimeExpansion.set(instance, !checks.hidden);
+    stop();
+  });
+  if (runtimeExpansion.has(instance)) setOpen(runtimeExpansion.get(instance));
+  else {
+    for (const el of [viewport, summary, execution, profiles, heading]) resize.observe(el);
+    changes.observe(profiles, { childList: true, subtree: true });
+    changes.observe(checks, { childList: true, subtree: true });
+    fit();
+  }
+  return stop;
 }
 
 // ---------------------------------------------------------------- Channels
@@ -3670,14 +3962,14 @@ function turnView(turn, openKeys, { focus = false, defaultOpen = false } = {}) {
   const seq = turn.messages.at(-1)?.inboundSeq ?? turn.start?.inboundSeq ?? null;
   const channelIco = chat?.source && CHANNEL_BRAND.has(chat.source)
     ? h('span', { class: 'brand-ico channel', 'aria-hidden': 'true' }, h('img', { src: `/brand/${chat.source}.svg`, alt: '' })) : null;
-  const runtimeMeta = [runtimeLabel(meta.runtime), meta.model, meta.effort].filter((v) => v && v !== '—').join(' · ');
+  const runtimeMeta = [runtimeLabel(meta.runtime), meta.model, effortLabel(meta.effort)].filter((v) => v && v !== '—').join(' · ');
   const summary = h('summary', { class: 'trace-turn-head' },
     h('span', { class: 'trace-debug-id num', title: t("回合首条活动 ID") }, '#' + turn.firstId),
     h('span', { class: 'when num' }, time(turn.at)),
     channelIco,
     sourceAllows('channels') && chat?.id && chat.source ? h('a', { class: 'trace-chat', href: `#/channels/${encodeURIComponent(chat.source)}/${encodeURIComponent(chat.id)}`, title: t("查看这个会话的消息"), onclick: (e) => e.stopPropagation() }, chatLabel(chat))
       : h('b', { class: 'trace-chat' }, chatLabel(chat)),
-    runtimeMeta ? h('span', { class: 'trace-meta-pill' }, runtimeMeta) : null,
+    runtimeMeta ? h('span', { class: 'trace-meta-pill' }, effortView(meta.effort, runtimeMeta)) : null,
     h('span', { class: 'grow' }),
     tools ? h('span', { class: 'muted num' }, t("{0} 次工具", tools)) : null,
     tools && usage ? h('span', { class: 'faint', 'aria-hidden': 'true' }, '·') : null,
@@ -4458,6 +4750,10 @@ async function render() {
 }
 
 function route() {
+  if (settingsModal && !settingsModal.dismiss()) {
+    history.replaceState(history.state, '', '#/settings');
+    return;
+  }
   if (!leaveGovernance()) {
     history.replaceState(history.state, '', '#/settings/persona');
     return;
@@ -4559,13 +4855,12 @@ const ICON_MERGE = '<path d="M6 5v6a4 4 0 0 0 4 4h8"/><path d="m14 11 4 4-4 4"/>
 const ICON_SEND = '<path d="M21 3 10 14"/><path d="m21 3-7 18-4-7-7-4 18-7Z"/>';
 const ICON_X = '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>';
 
-function setActiveOption(index) {
+function setActiveOption(index, pointer = false) {
   const options = pickerOptions();
   if (!options.length) return;
   const at = (index + options.length) % options.length;
-  options.forEach((option, i) => option.classList.toggle('active', i === at));
+  highlightOption(pickerMenu, options[at], pointer);
   pickerMenu.setAttribute('aria-activedescendant', options[at].id);
-  options[at].scrollIntoView({ block: 'nearest' });
 }
 const activeOption = () => pickerOptions().findIndex((option) => option.classList.contains('active'));
 
@@ -4601,22 +4896,22 @@ function renderPicker() {
   const current = state.instances.find((item) => item.id === state.instance);
   document.getElementById('instance-name').textContent = current ? `${current.displayName} · ${current.id}` : t("没有实例");
   picker.disabled = Boolean(sourceState.id) && state.instances.length === 0;
+  pickerMenu.classList.remove('option-highlight');
   pickerMenu.replaceChildren(...state.instances.map((item, index) => h('li', {
     class: 'instance-option', role: 'option', id: `instance-option-${index}`, 'aria-selected': String(item.id === state.instance),
-    onclick: () => pickInstance(item.id), onpointermove: () => { if (activeOption() !== index) setActiveOption(index); },
+    onclick: () => pickInstance(item.id),
   }, h('b', {}, item.displayName), h('small', {}, item.id), checkMark())),
   ...(!sourceState.id ? [
     h('li', { class: 'instance-option instance-manage', role: 'option', id: 'instance-option-new', 'aria-selected': 'false',
       onclick: () => { closePicker({ focus: true }); location.hash = '#/instances/new'; },
-      onpointermove: () => { if (activeOption() !== state.instances.length) setActiveOption(state.instances.length); },
     }, h('b', {}, t("+ 新建实例"))),
     h('li', { class: 'instance-option instance-manage-sub', role: 'option', id: 'instance-option-manage', 'aria-selected': 'false',
       onclick: () => { closePicker({ focus: true }); location.hash = '#/setup'; },
-      onpointermove: () => { if (activeOption() !== state.instances.length + 1) setActiveOption(state.instances.length + 1); },
     }, h('b', {}, t("管理或删除实例…"))),
   ] : []));
 }
 
+trackOptionPointer(pickerMenu, (index) => setActiveOption(index, true));
 picker.addEventListener('click', () => (pickerMenu.hidden ? openPicker() : closePicker()));
 picker.addEventListener('keydown', (event) => {
   if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
@@ -4704,6 +4999,7 @@ window.addEventListener('hashchange', route);
 // The key form, in place of the page. A key that was saved and is refused has
 // been replaced on the server.
 function showLogin(refused = Boolean(storage.getItem(KEY_STORE)), draftKey = '') {
+  settingsModal?.close();
   clearArkSession();
   if (settingsDialog.open) settingsDialog.close();
   state.seq += 1;

@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { EDITABLE_CHARS, approvalCard, approvalNote, approvedText } from '../src/actions/approval.mjs';
 import { TOOLS, isWorkerTool } from '../src/actions/tools.mjs';
 import { ActionService } from '../src/actions/service.mjs';
+import { loadUsableWorkerProfiles } from '../src/worker-profiles.mjs';
 import { DecisionPolicy } from '../src/decisions.mjs';
 import { startActionApi, stopActionApi, toolCallTimeoutMs } from '../src/actions/api.mjs';
 import { createMcpHandler } from '../src/actions/mcp.mjs';
@@ -3855,6 +3856,60 @@ describe('workers scheduler', () => {
     assert.ok(notices.some((text) => text.includes('「absent」暂时用不了：本机 codex 的模型列表里没有「gone」。')), notices.join('\n'));
     assert.ok(notices.some((text) => text.includes('「heavy」暂时用不了：codex 的「here」不支持档位「high」。')), notices.join('\n'));
     assert.ok(notices.some((text) => text.endsWith('这期间本该用它的任务改用默认 worker。在实例设置里把它的模型改成列表里有的即可恢复；codex 列出这个模型后也会自动恢复。')), notices.join('\n'));
+  });
+
+  it('refreshes profiles on the next tools/list and rejects disabled roles on cached calls', async (t) => {
+    const { service, store, workspace, call, directory } = setup(t, { scheduler: 'workers' });
+    attachTasks(service, store, workspace, 'pi');
+    const socketPath = localSocketPath(directory);
+    const server = await startActionApi({ socketPath, service, logger });
+    t.after(() => stopActionApi(server));
+    const handle = createMcpHandler({ socketPath, authority: TOKEN, client: 'mcp' });
+    const init = await handle({ jsonrpc: '2.0', id: 1, method: 'initialize' });
+    assert.equal(init.result.capabilities.tools.listChanged, false);
+    const offered = async (id) => {
+      const { result } = await handle({ jsonrpc: '2.0', id, method: 'tools/list' });
+      return result.tools.find((tool) => tool.name === 'task').inputSchema.properties.worker_profile?.enum;
+    };
+    assert.equal(await offered(2), undefined);
+    const profile = { id: 'dev', description: 'Code', runtime: 'inherit' };
+    service.config.workerProfiles = [profile];
+    assert.deepEqual(await offered(3), ['dev']);
+    assert.equal(service.workerProfiles()[0].runtime, 'pi');
+    service.taskRuntime = () => 'codex';
+    assert.equal(service.workerProfiles()[0].runtime, 'codex');
+    service.config.workerProfiles = [{ ...profile, enabled: false }];
+    assert.equal(await offered(4), undefined);
+    store.ingest(chatEvent({ messageId: 'om_disabledProfile', chatType: 'p2p', senderId: OWNER.id }));
+    const input = { trigger_ids: ['message:om_disabledProfile'], title: 'Code', worker_profile: 'dev' };
+    await assert.rejects(call('task', { action: 'create', ...input }), /disabled/);
+
+    // After a restart a missing role file must not turn a disabled profile
+    // into an available fallback for a stale tool call.
+    const loaded = loadUsableWorkerProfiles(JSON.stringify([
+      { ...profile, enabled: false, instructionsFile: path.join(workspace, 'missing.md') },
+    ]));
+    service.config.workerProfiles = loaded.profiles;
+    service.config.unavailableWorkerProfiles = loaded.unavailable;
+    await service.checkWorkerProfiles();
+    assert.equal(service.profileProblems.has('dev'), false);
+    await assert.rejects(call('task', { action: 'create', ...input }), /disabled/);
+  });
+
+  it('refuses a new task when a profile is disabled during model resolution', async (t) => {
+    const { service, store, workspace, call } = setup(t, { scheduler: 'workers' });
+    const profile = { id: 'dev', description: 'Code', runtime: 'codex', effort: 'high' };
+    service.config.workerProfiles = [profile];
+    const { turns } = attachTasks(service, store, workspace, 'codex', {
+      models: async () => {
+        profile.enabled = false;
+        return [];
+      },
+    });
+    store.ingest(chatEvent({ messageId: 'om_disabling', chatType: 'p2p', senderId: OWNER.id }));
+    const input = { action: 'create', trigger_ids: ['message:om_disabling'], title: 'Code', worker_profile: 'dev' };
+    await assert.rejects(call('task', input), /Worker profile changed/);
+    assert.equal(turns.length, 0);
   });
 
   it('checks the profiles at startup and while it runs: one notice per outage, back on offer once it can run', async (t) => {

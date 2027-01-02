@@ -1,11 +1,11 @@
-import { language, t } from './i18n.js';
+import { effortLabel, language, t } from './i18n.js';
 
 export function routerFeedback(command, requested, result) {
   // Older daemons return only the original Chinese diagnostic.
   if (!result.code && language === 'zh' && result.message) return result.message;
   if (!result.ok) {
     const reasons = {
-      stale: t("设置已在别处变更。请关闭抽屉后按最新值重试。"),
+      stale: t("设置已在别处变更。请核对最新设置后重试。"),
       runtime_unavailable: t("这个 Runtime 当前无法启动。"),
       model_invalid: t("模型名称无效。"),
       model_runtime_mismatch: t("请选择当前 Runtime 的模型。"),
@@ -22,7 +22,7 @@ export function routerFeedback(command, requested, result) {
   const messages = {
     runtime: () => t("当前 Runtime：{0}。", value),
     model: () => t("当前模型：{0}。", value),
-    effort: () => t("当前推理档位：{0}。", value),
+    effort: () => t("当前推理档位：{0}。", effortLabel(value)),
   };
   const lines = [messages[command]()];
   if (result.code === 'unchanged') lines.push(t("设置未变，会话已保留。"));
@@ -31,6 +31,6 @@ export function routerFeedback(command, requested, result) {
   if (result.details?.resumedInputs) lines.push(t("已接续 {0} 条被打断的消息。", result.details.resumedInputs));
   if (result.details?.modelReset) lines.push(t("原模型不可用，已恢复默认模型。"));
   if (result.details?.effortAdjusted) lines.push(result.settings.effort
-    ? t("推理档位已调整为 {0}。", result.settings.effort) : t("已清除额外的推理档位配置。"));
+    ? t("推理档位已调整为 {0}。", effortLabel(result.settings.effort)) : t("已清除额外的推理档位配置。"));
   return lines.join(' ');
 }

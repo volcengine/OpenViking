@@ -309,7 +309,7 @@ test('service caches log file path across polls, invalidates when missing, and i
   const release = path.join(dir, 'releases', '0.5.8');
   fs.mkdirSync(release, { recursive: true });
   const releaseLink = path.join(dir, 'current');
-  fs.symlinkSync(release, releaseLink);
+  fs.symlinkSync(release, releaseLink, process.platform === 'win32' ? 'junction' : 'dir');
 
   let logFile = path.join(dir, 'alpha-out.log');
   fs.writeFileSync(logFile, 'first line\n');
@@ -367,7 +367,7 @@ test('service invalidates pm2 and log caches when a job settles and never caches
   const release = path.join(dir, 'releases', '0.5.8');
   fs.mkdirSync(release, { recursive: true });
   const releaseLink = path.join(dir, 'current');
-  fs.symlinkSync(release, releaseLink);
+  fs.symlinkSync(release, releaseLink, process.platform === 'win32' ? 'junction' : 'dir');
 
   let pm2Status = 'online';
   let failNextPm2 = false;

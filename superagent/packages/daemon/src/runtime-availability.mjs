@@ -20,7 +20,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { RUNTIME_IDS } from './runtime-catalog.mjs';
-import { findExecutable } from './platform/index.mjs';
+import { findExecutable, prepareExecutableLookup, supportsBatchLookup } from './platform/index.mjs';
 import { managedPiBin } from './pi-runtime.mjs';
 import { qoderCliBin } from './qoder-runtime.mjs';
 import { resolveDeerflowPython } from './deerflow-runtime.mjs';
@@ -86,4 +86,19 @@ export function runtimeAvailability(config = {}, options = {}) {
     }
     return [id, { available: resolves(spawnCommand(id, config), probe) }];
   }));
+}
+
+// Collect bare commands without touching disk, then resolve the catalogue with
+// the same Pi, Qoder and DeerFlow rules as the synchronous launcher. A command
+// discovered later (e.g. from a shebang) still uses the platform lookup.
+export async function probeRuntimeAvailability(config = {}, options = {}) {
+  if (!supportsBatchLookup || options.findExecutable) return runtimeAvailability(config, options);
+  const commands = new Set();
+  runtimeAvailability(config, {
+    env: options.env,
+    exists: () => false,
+    findExecutable(command) { commands.add(command); return null; },
+  });
+  const find = await prepareExecutableLookup(commands, options.env);
+  return runtimeAvailability(config, { ...options, findExecutable: find });
 }

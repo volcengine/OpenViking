@@ -25,10 +25,49 @@ export function chevronIcon() {
   return el;
 }
 
+// A wheel can move a new row under a stationary mouse. Only follow those
+// pointer crossings during wheel input, never during keyboard scrolling.
+export function trackOptionPointer(list, activate) {
+  let wheeling = false;
+  function point(event) {
+    const item = event.target.closest('[role=option]');
+    if (event.pointerType === 'touch' || item?.parentElement !== list || item.matches('.active, [aria-disabled=true]')) return;
+    activate(Array.prototype.indexOf.call(list.children, item));
+  }
+  list.addEventListener('pointermove', point);
+  list.addEventListener('wheel', () => { wheeling = true; }, { passive: true });
+  list.addEventListener('pointerover', (event) => { if (wheeling) point(event); });
+  const stopWheel = () => { wheeling = false; };
+  list.addEventListener('pointerleave', stopWheel);
+  list.parentElement.addEventListener('keydown', stopWheel, true);
+  list.parentElement.addEventListener('input', stopWheel, true);
+}
+
+// The backdrop lives in the scrollport. Never move a hit target or scroll
+// the menu when the pointer crosses a partially visible row.
+export function highlightOption(list, item, pointer = false) {
+  const previous = list.querySelector('.active');
+  previous?.classList.remove('active');
+  if (!item) {
+    list.classList.remove('option-highlight');
+    return;
+  }
+  item.classList.add('active');
+  if (!pointer) item.scrollIntoView({ block: 'nearest' });
+  // Snap after filtering or a keyboard jump past the visible rows.
+  if (!previous || previous.offsetTop < list.scrollTop || previous.offsetTop >= list.scrollTop + list.clientHeight) {
+    list.classList.remove('option-highlight');
+  }
+  if (!item.offsetHeight) return;
+  list.style.setProperty('--option-y', item.offsetTop + 'px');
+  list.style.setProperty('--option-height', item.offsetHeight + 'px');
+  list.classList.add('option-highlight');
+}
+
 let selectSeq = 0;
 // `floating` draws the menu in the top layer, for selects inside a dialog, a drawer or any
 // other box that scrolls and would clip it.
-export function createSelect({ label, options, value = options[0]?.[0] ?? '', onChange, className = '', iconFor, placeholder, floating = false }) {
+export function createSelect({ label, options, value = options[0]?.[0] ?? '', onChange, className = '', iconFor, placeholder, renderLabel, floating = false }) {
   const id = `ui-select-${++selectSeq}`;
   let current = value;
   const caption = h('span', { class: 'select-value', id: `${id}-value` });
@@ -41,43 +80,47 @@ export function createSelect({ label, options, value = options[0]?.[0] ?? '', on
   });
   const el = h('div', { class: `ui-select ${className}`.trim() }, trigger, menu);
   // Browsers without popovers keep the ordinary menu under the trigger.
-  const layered = floating && typeof menu.showPopover === 'function';
-  if (layered) menu.popover = 'manual';
+  let layered = false;
   // A label around the select forwards clicks to its button, which would reopen the menu.
   menu.addEventListener('click', (event) => event.preventDefault());
   let items = [];
 
   const activeIndex = () => items.findIndex((item) => item.classList.contains('active'));
   const isDisabled = (index) => Boolean(options[index]?.[2]?.disabled);
-  function setActive(index, step = 1) {
+  function setActive(index, step = 1, pointer = false) {
     if (!items.length) return;
     let at = ((index % items.length) + items.length) % items.length;
     for (let tried = 0; tried < items.length && isDisabled(at); tried += 1) {
       at = ((at + step) % items.length + items.length) % items.length;
     }
     if (isDisabled(at)) return;
-    items.forEach((item, i) => item.classList.toggle('active', i === at));
+    highlightOption(menu, items[at], pointer);
     menu.setAttribute('aria-activedescendant', items[at].id);
-    items[at].scrollIntoView({ block: 'nearest' });
   }
   const selected = () => options.find(([v]) => v === current);
   const selectedLabel = () => selected()?.[1] ?? placeholder ?? options[0]?.[1] ?? '';
   function sync() {
     const match = selected() ?? (placeholder === undefined ? options[0] : null);
     const text = selectedLabel();
-    caption.replaceChildren(...[match && iconFor?.(match[0]), document.createTextNode(text)].filter(Boolean));
+    caption.replaceChildren(...[match && iconFor?.(match[0]), renderLabel?.(text, current) ?? document.createTextNode(text)].filter(Boolean));
     caption.title = text;
     items.forEach((item, i) => item.setAttribute('aria-selected', String(options[i][0] === current)));
   }
   function place() {
     const at = (el.closest('.suggest-field') ?? trigger).getBoundingClientRect();
-    const below = window.innerHeight - at.bottom - 14;
-    const up = below < Math.min(menu.scrollHeight, 320) && at.top - 14 > below;
+    const bounds = el.closest('.settings-modal, .settings-flow')?.getBoundingClientRect();
+    if (bounds && (at.bottom <= Math.max(0, bounds.top) || at.top >= Math.min(innerHeight, bounds.bottom))) return close();
+    const viewport = window.visualViewport;
+    const top = viewport?.offsetTop ?? 0;
+    const below = (viewport?.height ?? innerHeight) + top - at.bottom - 14;
+    const up = below < Math.min(menu.scrollHeight, 320) && at.top - top - 14 > below;
     el.classList.toggle('select-up', up);
+    menu.dataset.side = up ? 'above' : 'below';
+    if (bounds) menu.style.width = Math.min(bounds.width - 24, Math.max(at.width, 202)) + 'px';
     menu.style.minWidth = `${at.width}px`;
     menu.style.maxWidth = `${Math.max(at.width, Math.min(360, window.innerWidth - 16))}px`;
-    menu.style.maxHeight = `${Math.min(320, up ? at.top - 14 : below)}px`;
-    menu.style.left = `${Math.max(8, Math.min(at.left, window.innerWidth - menu.offsetWidth - 8))}px`;
+    menu.style.maxHeight = `${Math.min(320, up ? at.top - top - 14 : below)}px`;
+    menu.style.left = `${Math.max(8, Math.min(at.left, (bounds?.right ?? window.innerWidth) - menu.offsetWidth - 8))}px`;
     menu.style.top = up ? 'auto' : `${at.bottom + 6}px`;
     menu.style.bottom = up ? `${window.innerHeight - at.top + 6}px` : 'auto';
   }
@@ -86,18 +129,22 @@ export function createSelect({ label, options, value = options[0]?.[0] ?? '', on
     else if (event.target !== menu) place();
   }
   function open() {
-    if (!menu.hidden || trigger.disabled || !items.length) return;
+    if (!menu.hidden || trigger.matches(':disabled') || !items.length) return;
     closeOpenSelects(el);
     menu.hidden = false;
+    layered = typeof menu.showPopover === 'function' && (floating || !!el.closest('.settings-modal, .settings-execution'));
     if (layered) {
+      menu.popover = 'manual';
       menu.showPopover();
       place();
+      if (menu.hidden) return;
       window.addEventListener('scroll', follow, true);
       window.addEventListener('resize', follow);
+      window.visualViewport?.addEventListener('resize', follow);
     }
     trigger.setAttribute('aria-expanded', 'true');
     setActive(Math.max(0, options.findIndex(([v]) => v === current)));
-    menu.focus();
+    menu.focus({ preventScroll: true });
   }
   function close({ focus = false } = {}) {
     if (menu.hidden) return;
@@ -106,6 +153,7 @@ export function createSelect({ label, options, value = options[0]?.[0] ?? '', on
       if (menu.isConnected) menu.hidePopover();
       window.removeEventListener('scroll', follow, true);
       window.removeEventListener('resize', follow);
+      window.visualViewport?.removeEventListener('resize', follow);
     }
     trigger.setAttribute('aria-expanded', 'false');
     if (focus) trigger.focus();
@@ -136,13 +184,13 @@ export function createSelect({ label, options, value = options[0]?.[0] ?? '', on
         title: hint ? `${text} · ${hint}` : text,
         ...(disabled ? { 'aria-disabled': 'true' } : {}),
         onclick: () => { if (!disabled) choose(optValue); },
-        onpointermove: () => { if (!disabled && activeIndex() !== index) setActive(index); },
       },
       h('div', { class: 'select-option-body' },
-        h('b', {}, iconFor?.(optValue), text),
+        h('b', {}, iconFor?.(optValue), renderLabel?.(text, optValue) ?? text),
         hint ? h('small', { class: 'select-option-hint' }, hint) : null),
       checkMark());
     });
+    menu.classList.remove('option-highlight');
     menu.replaceChildren(...items);
     sync();
     if (menu.hidden) return;
@@ -154,6 +202,7 @@ export function createSelect({ label, options, value = options[0]?.[0] ?? '', on
     trigger.disabled = value;
   }
 
+  trackOptionPointer(menu, (index) => setActive(index, 1, true));
   el._closeSelect = close;
   setOptions(options);
   trigger.addEventListener('click', () => (menu.hidden ? open() : close()));
@@ -196,7 +245,7 @@ export function createSelect({ label, options, value = options[0]?.[0] ?? '', on
     act();
   });
 
-  return { el, get value() { return current; }, get label() { return selectedLabel(); }, setValue, setOptions, setDisabled };
+  return { el, trigger, get value() { return current; }, get label() { return selectedLabel(); }, setValue, setOptions, setDisabled };
 }
 
 export function closeOpenSelects(except) {

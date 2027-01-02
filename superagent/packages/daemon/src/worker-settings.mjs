@@ -15,6 +15,8 @@
 import { classifyRuntimeFailure } from './notices.mjs';
 import { classifyModelError, getRuntimeDefinition, MODEL_ERROR_KINDS } from './runtime-catalog.mjs';
 import { WORKER_RUNTIMES } from './worker-executor.mjs';
+import { MAX_WORKER_SLOTS, validSlotCount, workerSlotValues } from './worker-slots.mjs';
+export { MAX_WORKER_SLOTS };
 
 // How long a runtime whose quota ran out is left out of new work and of the
 // tasks about to take a turn. The first task to try it after that finds out
@@ -80,10 +82,6 @@ export function isWorkerRuntime(runtime) {
   return WORKER_RUNTIMES.includes(runtime);
 }
 
-// The most worker slots, and the most reserved ones, an instance may set
-// (config.mjs bounds its env the same).
-export const MAX_WORKER_SLOTS = 64;
-
 export class WorkerSettings {
   // router(): the router's { runtime, model, effort } now.
   constructor({ store, config = {}, router = () => ({}), now = Date.now, logger = null }) {
@@ -103,11 +101,7 @@ export class WorkerSettings {
   // only a follow-up to an existing task may take. A count the owner has not
   // set is the instance's (OV_SUPERAGENT_WORKER_SLOTS, ..._RESERVED_SLOTS).
   slotOverrides() {
-    const number = (key) => {
-      const value = Number.parseInt(this.read(key), 10);
-      return Number.isInteger(value) ? value : null;
-    };
-    return { slots: number('slots'), reservedSlots: number('reserved_slots') };
+    return workerSlotValues(this.read('slots'), this.read('reserved_slots'));
   }
 
   limits(fallback = {}) {
@@ -122,24 +116,24 @@ export class WorkerSettings {
   // the instance default, `undefined` leaves it as it is; an invalid value
   // changes nothing.
   setSlots(slots, reservedSlots) {
-    if (slots !== undefined && slots !== null && (!Number.isInteger(slots) || slots < 1 || slots > MAX_WORKER_SLOTS)) {
+    if (slots !== undefined && slots !== null && !validSlotCount(slots, 1)) {
       return { ok: false, text: `槽位数要是 1 到 ${MAX_WORKER_SLOTS} 的整数` };
     }
-    if (reservedSlots !== undefined && reservedSlots !== null && (!Number.isInteger(reservedSlots) || reservedSlots < 0 || reservedSlots > MAX_WORKER_SLOTS)) {
+    if (reservedSlots !== undefined && reservedSlots !== null && !validSlotCount(reservedSlots, 0)) {
       return { ok: false, text: `跟进预留要是 0 到 ${MAX_WORKER_SLOTS} 的整数` };
     }
-    this.together(() => {
-      if (slots !== undefined) this.write('slots', slots === null ? '' : String(slots));
-      if (reservedSlots !== undefined) this.write('reserved_slots', reservedSlots === null ? '' : String(reservedSlots));
-    });
+    this.together(() => this.writeSlots(slots, reservedSlots));
     return { ok: true };
   }
 
+  // The caller validates the counts and owns the enclosing transaction.
+  writeSlots(slots, reservedSlots) {
+    if (slots !== undefined) this.write('slots', slots === null ? '' : String(slots));
+    if (reservedSlots !== undefined) this.write('reserved_slots', reservedSlots === null ? '' : String(reservedSlots));
+  }
+
   clearSlots() {
-    this.together(() => {
-      this.write('slots', '');
-      this.write('reserved_slots', '');
-    });
+    this.setSlots(null, null);
   }
 
   // Both counts or neither: a half-written pair would mix two settings.

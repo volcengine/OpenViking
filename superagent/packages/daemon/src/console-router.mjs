@@ -4,6 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
+import { consoleWorkers, initialWorker } from './console-workers.mjs';
 import { executeCommand } from './commands.mjs';
 import { redactSensitive, safeError } from './logger.mjs';
 import { getRuntimeDefinition, modelIdPattern, resolveRouterModel, RUNTIME_IDS, supportedModelEfforts } from './runtime-catalog.mjs';
@@ -14,6 +15,7 @@ export const CONSOLE_ROUTER_PATH = '/api/console/router';
 export const CONSOLE_TASK_STOP = /^\/api\/console\/tasks\/(t\d{1,6})\/stop$/;
 export const CONSOLE_ROUTER_HEADER = 'x-superagent-router-token';
 export const CONSOLE_ROUTER_TOKEN = 'console-router.token';
+export const CONSOLE_WORKER_PATH = '/api/console/worker';
 export const CONSOLE_GOVERNANCE_PATH = '/api/console/governance';
 const COMMANDS = new Set(['runtime', 'model', 'effort']);
 
@@ -29,7 +31,7 @@ async function readRequest(request, limit = 4096) {
   try { return parseUniqueJson(Buffer.concat(chunks).toString('utf8')); } catch { return null; }
 }
 
-export function createConsoleRouter({ config, runtime, available, ready, record, logger, tasks = null, governance }) {
+export function createConsoleRouter({ config, runtime, available, ready, record, logger, tasks = null, workerSettings, onWorkerChange, governance }) {
   const token = randomBytes(32);
   const generation = randomUUID();
   const file = path.join(config.dataDir, CONSOLE_ROUTER_TOKEN);
@@ -41,11 +43,13 @@ export function createConsoleRouter({ config, runtime, available, ready, record,
     fs.rmSync(temporary, { force: true });
   }
 
-  // Only concurrent requests share the scan. The next read sees installs
-  // and removals even when the search path itself has not changed.
+  // Share only overlapping probes. A new request must see file changes
+  // even when the search path itself is unchanged.
   let pending;
   function discover() {
-    pending ??= refreshRuntimePath({ force: true }).then(() => available()).finally(() => { pending = null; });
+    pending ??= refreshRuntimePath({ force: true })
+      .then(() => available({ refresh: true }))
+      .finally(() => { pending = null; });
     return pending;
   }
 
@@ -70,6 +74,11 @@ export function createConsoleRouter({ config, runtime, available, ready, record,
     }
     if (!ready()) return { status: 503, body: { error: 'router_unavailable' } };
     const pathname = url?.pathname ?? CONSOLE_ROUTER_PATH;
+    if (pathname === CONSOLE_WORKER_PATH) {
+      if (!['GET', 'POST'].includes(request.method)) return { status: 405, body: { error: 'method_not_allowed' } };
+      const body = request.method === 'POST' ? await readRequest(request, 64 * 1024) : undefined;
+      return consoleWorkers({ config, settings: workerSettings, tasks, generation, body, available: discover, changed: onWorkerChange, record });
+    }
     if (pathname === CONSOLE_GOVERNANCE_PATH) {
       if (!governance) return { status: 503, body: { error: 'governance_unavailable' } };
       if (request.method === 'GET') {
@@ -104,7 +113,21 @@ export function createConsoleRouter({ config, runtime, available, ready, record,
     if (request.method === 'GET') {
       const local = await discover();
       const snapshot = await runtime.snapshot({ catalog: 'refresh' }).catch(() => runtime.snapshot({ catalog: 'cached' }));
-      return { status: 200, body: settings(snapshot, local) };
+      const body = settings(snapshot, local);
+      if (request.headers['x-superagent-router-settings'] === '1' && config.scheduler === 'workers') {
+        try {
+          const worker = await initialWorker({ config, settings: workerSettings, tasks, generation, local, router: body });
+          const latest = settings(await runtime.snapshot({ catalog: 'cached' }), local);
+          if (latest.revision !== body.revision || latest.runtime !== body.runtime || latest.model !== body.model
+              || latest.resolvedModel !== body.resolvedModel || latest.effort !== body.effort) {
+            return { status: 200, body: latest };
+          }
+          if (worker) body.initialWorker = worker;
+        } catch {
+          // Worker settings are optional. Readers can retry via the original endpoints.
+        }
+      }
+      return { status: 200, body };
     }
     if (request.method !== 'POST') return { status: 405, body: { error: 'method_not_allowed' } };
     const body = await readRequest(request);

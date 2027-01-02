@@ -235,9 +235,14 @@ test('Windows refresh picks up CLI installs and removals without overriding pins
     assert.equal(offered(), false);
     await refresh(true);
     assert.equal(offered(), true);
+    assert.equal((await daemon.consoleRuntimes({ refresh: true })).agy.available, true);
+    // Lose the added directory while the older asynchronous scan is pending.
+    const pending = daemon.consoleRuntimes({ refresh: true });
     current = '';
     await refresh(true);
     assert.equal(offered(), false);
+    assert.equal((await pending).agy.available, false);
+    assert.equal((await daemon.consoleRuntimes()).agy.available, false);
     await refreshRuntimePath({ inherited: ';;', read: () => bin });
     assert.equal(findExecutable('agy', { PATH: root + ';;' }), null);
   });

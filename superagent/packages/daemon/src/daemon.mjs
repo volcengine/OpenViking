@@ -18,7 +18,8 @@ import { CodexUsage } from './codex-usage.mjs';
 import { ClaudeUsage } from './claude-usage.mjs';
 import { WorkerSettings } from './worker-settings.mjs';
 import { formatInboundLine, resolveReplyTarget, senderLabel } from './runtime-input.mjs';
-import { runtimeAvailability } from './runtime-availability.mjs';
+import { probeRuntimeAvailability, runtimeAvailability } from './runtime-availability.mjs';
+import { supportsBatchLookup } from './platform/index.mjs';
 import { runtimePathRevision } from './platform/runtime-path.mjs';
 import { executeCommand, skillsCommandReply, statusHeadline } from './commands.mjs';
 import { COMMAND_CARD_ICON, commandFeedback } from './command-cards.mjs';
@@ -480,7 +481,12 @@ export class PersonalAgentDaemon {
       // The workers scheduler: tasks the router hands to worker sessions on
       // its own runtime. Their reports come back through the inbox.
       if (this.config.scheduler === 'workers') {
-        const router = () => ({ runtime: this.agentRuntime.runtime, model: this.agentRuntime.model, effort: this.agentRuntime.effort });
+        const router = () => {
+          const { runtime, model, effort } = this.agentRuntime;
+          const resolvedModel = !model || model === runtime ? resolveRouterModel(this.agentRuntime.snapshot()).resolvedModel : '';
+          return { runtime, model, effort, resolvedModel };
+        };
+        const modelsFor = (id) => workerModels(id, this.config);
         const executor = new WorkerExecutor({
           config: this.config,
           logger: this.logger.child({ component: 'worker' }),
@@ -501,7 +507,7 @@ export class PersonalAgentDaemon {
           store: this.store, config: this.config, router, logger: this.logger.child({ component: 'worker-settings' }),
         });
         this.tasks = new TaskManager({
-          runtimes: this.workerSettings,
+          runtimes: this.workerSettings, modelsFor,
           // agents[].taskProgress: workers' interim results, gated here and
           // sent as the router words them (extensions/task-progress.mjs).
           progress: this.config.taskProgressEnabled ? new TaskProgress({
@@ -530,7 +536,7 @@ export class PersonalAgentDaemon {
           supports: (id) => executor.supports(id),
           available: (id) => this.runtimesAvailableHere()[id]?.available === true,
           modelFor: (id) => this.workerSettings.modelFor(id),
-          models: (id) => workerModels(id, this.config),
+          models: modelsFor,
           taskChoice: () => this.workerSettings.taskChoice(),
         });
         // The onboarding scan nobody started, half an hour on.
@@ -668,19 +674,25 @@ export class PersonalAgentDaemon {
         status: 'RUNNING',
       }, 'codex-connected');
 
+      const checkProfiles = () => {
+        if (this.shuttingDown) return;
+        this.actions.checkWorkerProfiles().catch((error) => this.logger.warn('worker_profile_check_failed', { error: safeError(error) }));
+      };
       if (this.config.httpEnabled) {
         let consoleRouter;
         try {
           consoleRouter = createConsoleRouter({
             config: this.config,
             runtime: this.agentRuntime,
-            available: () => this.runtimesAvailableHere(),
+            available: (options) => this.consoleRuntimes(options),
             ready: () => this.ready && !this.shuttingDown,
             record: (command, ok) => this.recordSystemActivity('command.executed', {
               summary: `控制台 /${command}`, status: ok ? 'OK' : 'FAILED',
             }),
             logger: this.logger,
             tasks: this.tasks,
+            workerSettings: this.workerSettings,
+            onWorkerChange: checkProfiles,
             governance: this.governance,
           });
         } catch (error) {
@@ -761,11 +773,7 @@ export class PersonalAgentDaemon {
       // Whether each worker profile can run here, now and every few minutes:
       // the router is offered only those that can, and the owner hears once
       // of each that stops (actions/service.mjs).
-      if (this.config.workerProfiles?.length || this.config.unavailableWorkerProfiles?.length) {
-        const checkProfiles = () => {
-          if (this.shuttingDown) return;
-          this.actions.checkWorkerProfiles().catch((error) => this.logger.warn('worker_profile_check_failed', { error: safeError(error) }));
-        };
+      if (this.workerSettings) {
         checkProfiles();
         this.profileCheckTimer = setInterval(checkProfiles, PROFILE_CHECK_MS);
         this.profileCheckTimer.unref();
@@ -985,16 +993,31 @@ export class PersonalAgentDaemon {
     };
   }
 
+  // Explicit console probes bypass the command snapshot, but keep it current.
+  async consoleRuntimes({ refresh = false } = {}) {
+    if (!supportsBatchLookup) return this.runtimesAvailableHere();
+    if (!refresh && this.hasCurrentRuntimes()) return this._runtimesHere.value;
+    const pathRevision = runtimePathRevision();
+    const value = await probeRuntimeAvailability(this.config);
+    // A PATH refresh can finish while the directories are being scanned.
+    if (pathRevision !== runtimePathRevision()) return this.runtimesAvailableHere();
+    this._runtimesHere = { at: Date.now(), pathRevision, value };
+    return value;
+  }
+
+  hasCurrentRuntimes() {
+    return this._runtimesHere && this._runtimesHere.pathRevision === runtimePathRevision()
+      && Date.now() - this._runtimesHere.at <= 30_000;
+  }
+
   // Whether each runtime in the catalogue can start here
   // (runtime-availability.mjs), asked by /runtime and by the settings card. Kept
   // for a moment like the model catalogues: a drop-down that re-probes every
   // draw would still be right, but a runtime installed a second ago should
   // show up on the next command rather than never.
   runtimesAvailableHere() {
-    const now = Date.now();
-    const pathRevision = runtimePathRevision();
-    if (!this._runtimesHere || this._runtimesHere.pathRevision !== pathRevision || now - this._runtimesHere.at > 30_000) {
-      this._runtimesHere = { at: now, pathRevision, value: runtimeAvailability(this.config) };
+    if (!this.hasCurrentRuntimes()) {
+      this._runtimesHere = { at: Date.now(), pathRevision: runtimePathRevision(), value: runtimeAvailability(this.config) };
     }
     return this._runtimesHere.value;
   }

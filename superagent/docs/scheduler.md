@@ -510,13 +510,28 @@ On:
 
 In the console, open **Instance settings → Worker Profiles** on an
 instance using the workers scheduler. A read-only console shows a summary.
-With console API key authentication and restart control, you can create,
-edit or delete profiles. Give each profile a stable ID, a description
-that distinguishes it from other roles and a runtime. Optionally set a
-model, effort, inline instructions or installed skill names. Saving reserves
-a restart of this instance. If someone else changed the list, reopen the
-editor with the latest settings. Check the selected ID on task cards and
+In an authenticated console, edit **Worker default** to change the same
+settings as the owner's `/worker` card. The console and
+card share per-runtime overrides. New tasks pick up saved defaults.
+
+Create, copy, disable, edit and delete profiles while the instance runs.
+Choose a fixed runtime for each new or copied profile. Omitted model
+and effort follow the worker defaults for that runtime. Changing the
+default worker runtime does not move a fixed profile. Search the
+local skill catalog by name or description and select up to 12 skills.
+Profiles with local file references cannot be copied from the console.
+Use `"enabled": false` to stop new assignments while existing tasks finish.
+An unfinished task blocks deletion. Saving validates files before changing
+the manifest and updates the running instance without a restart. If someone
+else changed the list, reopen the editor with the latest settings. Check the selected ID on task cards and
 in task details, or search the task board by ID.
+
+Older manifests with `"runtime": "inherit"` still load and follow the
+worker for new assignments. The editor marks these profiles as legacy.
+Before converting one, keep a local backup of its original entry. Select
+a fixed runtime and check the model and effort before saving. The console
+cannot add `inherit` back. To undo a conversion, restore only that entry
+in the instance's `workerProfiles` in `config.json` and restart the instance.
 
 To introduce local file paths, edit `workerProfiles` in the existing
 `agents[]` entry in `config.json` and restart the instance. The console
@@ -556,14 +571,17 @@ are needed in the request.
   selects the existing default worker. An empty list preserves the original
   tool schema. Only profiles that can run here are offered: the runtime
   starts here, and lists the model and effort where it lists them in full.
-  The daemon checks this at startup and every 10 minutes. If none of the
+  The daemon checks at startup, after console changes and every 10 minutes.
+  The daemon applies saved changes immediately. Clients see new profiles
+  on their next tool list request. A long-lived session that caches tools
+  may need a refresh or a new session. If none of the
   configured profiles can run here, the schema omits `worker_profile`.
 - When the router passes a configured profile that cannot run now (for
   example, from a tool list it received earlier), the Core still creates
   the task, on the default worker, and the result says why. Each time a
   profile becomes unusable, the owner gets one message with the reason and
   how to restore it. Tasks go back to the profile once it can run again.
-  Passing a profile that is not configured creates no task.
+  Passing an unknown or explicitly disabled profile creates no task.
 - Only owner requests can select a profile. Later inputs reach a profile
   task as they reach any other task: members of the same chat can answer a
   waiting worker, correct ongoing work or ask for a new round via
@@ -590,8 +608,8 @@ are needed in the request.
   The daemon reads the files at startup. If one of them is missing or
   unreadable, only that profile is disabled: the instance still starts, the
   owner is told which file, and its tasks go to the default worker until the
-  file is restored and the instance restarts. The console refuses to save a
-  list with a file it cannot read. Only configure trusted
+  file is restored and the profile is saved again or the instance restarts.
+  The console refuses to save a list with a file it cannot read. Only configure trusted
   files. Each selected worker gets its role and the paths to consult on
   demand. These are instructions, with no change to CLI or MCP permissions.
   The fixed worker rules still apply. The router never needs the file contents.
@@ -602,7 +620,7 @@ are needed in the request.
   activity. The task keeps that ID and its requested runtime through new
   rounds and quota fallback. Moving a profile to another runtime does not
   migrate existing tasks or apply the new runtime's model and effort to them.
-- Saving in the console restarts the instance. If the profile still names
+- The console publishes changes to the running instance. If the profile still names
   the task's requested runtime, the next turn picks up the current model
   and effort under the [per-task rules](#a-tasks-own-runtime-model-and-effort).
   A model or effort change alone allows session reuse. The task skips
@@ -633,7 +651,11 @@ the common values (1–8 concurrent, 0–4 reserved) plus the current value and 
 instance default, to stay short; the full validated range is 1–64 concurrent and
 0–64 reserved, and any value in it is set by the text command
 `/worker slots <n> [reserved <m>]` (`default` clears an override back to the
-instance default). A changed count applies to queued tasks
+instance default). The console uses these same SQLite overrides. A slots-only
+POST to `/api/instances/:id/worker` sends `expected` from the latest Worker
+revision and both `slots` and `reservedSlots`. Each field accepts an integer in
+its range or `null` to inherit the instance default. A stale revision rejects
+the pair together. A changed count applies to queued tasks
 at once by starting what now fits; running turns are not interrupted, and a
 lowered count drains as they finish. `/tasks` and `/worker` show the counts in
 force. The `/workers` command, including its settings subcommands, is no

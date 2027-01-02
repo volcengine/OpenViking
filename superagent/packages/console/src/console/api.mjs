@@ -23,11 +23,13 @@ import { readChat, readChats } from './chats.mjs';
 import { readConversation } from './conversation.mjs';
 import { createArchiveReader, InstanceUnavailable, listInstances, publicInstance } from './instance.mjs';
 import { createLarkReader } from './lark.mjs';
-import { SERVICE_ACTIONS, ServiceError, createService, workerProfileSettings } from './service.mjs';
+import { SERVICE_ACTIONS, ServiceError, createService, installedWorkerSkills, workerProfileSettings } from './service.mjs';
 import { createSetupSessions } from './setup.mjs';
-import { listMemoryArchive, readMemoryArchive, readMemorySoul, readOpenViking, readInputMemoryDetail } from './openviking.mjs';
-import { callGovernance, callRouter, stopTask } from './router.mjs';
+import { listMemoryArchive, readMemoryArchive, readMemorySoul, readOpenViking, readOpenVikingConnection, readInputMemoryDetail } from './openviking.mjs';
+import { callGovernance, callWorker, callRouter, stopTask } from './router.mjs';
 import { readReviewCase, readReviewFlow, readReviewInbox } from './review-cases.mjs';
+import { probeRuntimeAvailability } from '../../../daemon/src/runtime-availability.mjs';
+import { supportsBatchLookup } from '../../../daemon/src/platform/index.mjs';
 import { readChannels, readRuntime, readStatus } from './status.mjs';
 import { refreshRuntimePath } from '../../../daemon/src/runtime-env.mjs';
 import { readTask, readTaskSession, readTasks } from './tasks.mjs';
@@ -71,10 +73,7 @@ const ROUTES = [
     return quality(agent, range);
   }],
   ['status', ({ agent, fetchImpl }) => readStatus(agent, { fetchImpl })],
-  ['runtime', async ({ agent, env }) => {
-    await refreshRuntimePath({ force: true });
-    return readRuntime(agent, { env });
-  }],
+  ['runtime', ({ agent, query, runtime }) => runtime(agent, query)],
   ['conversation', ({ agent, query }) => readConversation(agent, { before: int(query, 'before') })],
   // At most one of: before (older page), after (newer rows), seq (one message's turn).
   ['activity', ({ agent, query }) => {
@@ -139,7 +138,9 @@ const ROUTES = [
     if (!CHAT_ID.test(chatId)) throw new ApiError(404, 'not_found');
     return found(readChat(agent, chatId, { before: int(query, 'before') }), 'chat_not_found');
   }],
-  ['openviking', ({ agent, env, fetchImpl }) => readOpenViking(agent, { env, fetchImpl })],
+  ['openviking', ({ agent, query, env, fetchImpl }) => query.get('view') === 'connection'
+    ? readOpenVikingConnection(agent, fetchImpl)
+    : readOpenViking(agent, { env, fetchImpl })],
   ['openviking/input-memory', ({ agent, query }) => {
     const id = int(query, 'activity');
     if (id === null) throw new ApiError(400, 'invalid_query');
@@ -170,6 +171,7 @@ const ROUTES = [
 
 // POST /api/instances/:id/service/start|stop|restart|upgrade starts the job and
 // answers { job }; upgrade with { all: true } upgrades every instance.
+const WORKER = /^\/api\/instances\/([a-z][a-z0-9-]{0,31})\/worker(?:\/(skills|models))?$/;
 const GOVERNANCE = /^\/api\/instances\/([a-z][a-z0-9-]{0,31})\/governance$/;
 const PROFILES = /^\/api\/instances\/([a-z][a-z0-9-]{0,31})\/worker-profiles$/;
 const ROUTER = /^\/api\/instances\/([a-z][a-z0-9-]{0,31})\/router(?:\/(scheduler))?$/;
@@ -249,6 +251,32 @@ export function createConsoleApi({
   channelFlows = createChannelFlows({ env, fetchImpl, jobs, setup }),
   instanceCreator = createInstanceCreator({ env, fetchImpl, jobs, channelFlows }),
 } = {}) {
+  // Return settings immediately when the client can fill in the flags later.
+  // Share overlapping checks only. A new request always sees a fresh PATH scan.
+  const pending = new Map();
+  async function runtime(agent, query) {
+    const flagsOnly = query.get('flags') === '1';
+    if (!supportsBatchLookup && !flagsOnly) return readRuntime(agent, { env });
+    if (!flagsOnly && query.get('defer') === '1') {
+      const view = readRuntime(agent, { env, availability: {} });
+      for (const item of view.runtimes) item.available = null;
+      return { ...view, availabilityPending: true };
+    }
+    const key = JSON.stringify([agent.id, agent.runtimeConfig, env.PATH ?? env.Path, env.PATHEXT]);
+    if (!pending.has(key)) {
+      const check = refreshRuntimePath({ force: true })
+        .then(() => probeRuntimeAvailability(agent.runtimeConfig, { env }));
+      pending.set(key, check.finally(() => pending.delete(key)));
+    }
+    const availability = await pending.get(key);
+    // A deferred view already owns its settings. Only send the fresh flags
+    // and never read the instance database a second time to populate them.
+    if (flagsOnly) {
+      return { runtimes: Object.entries(availability).map(([id, item]) => ({ id, available: Boolean(item?.available) })) };
+    }
+    return readRuntime(agent, { env, availability });
+  }
+
   const quality = qualityReader(archiveWindow);
   const history = qualityAnalysis && historyService({...qualityAnalysis,archive:archiveWindow});
   const archived = archive && listInstances(env, archive.manifest);
@@ -298,19 +326,33 @@ export function createConsoleApi({
       if (jobs?.busy?.()) throw new ApiError(409, 'busy');
       return callGovernance(agent, fetchImpl, body);
     }
+    const [, workerId, resource] = WORKER.exec(url.pathname) ?? [];
+    if (workerId) {
+      const agent = instance(workerId);
+      if (!writable) throw new ApiError(403, 'api_key_required');
+      if (method === 'GET' && resource === 'skills') return { skills: installedWorkerSkills() };
+      if (method === 'GET' && resource === 'models') return callWorker(agent, fetchImpl, { action: 'models', runtime: url.searchParams.get('runtime') });
+      if (resource) throw new ApiError(404, 'not_found');
+      if (method === 'GET') return callWorker(agent, fetchImpl);
+      if (method !== 'POST' || !body || typeof body !== 'object' || Array.isArray(body)) throw new ApiError(400, 'invalid_body');
+      if (jobs?.busy?.()) throw new ApiError(409, 'busy');
+      return callWorker(agent, fetchImpl, { ...body, action: 'defaults' });
+    }
     const profileId = PROFILES.exec(url.pathname)?.[1];
     if (profileId) {
       const agent = instance(profileId);
-      if (method === 'GET') return workerProfileSettings(agent, writable, Boolean(jobs));
+      if (method === 'GET') return workerProfileSettings(agent, writable);
       if (!writable) throw new ApiError(403, 'api_key_required');
       if (method !== 'POST' || !Array.isArray(body?.profiles)) throw new ApiError(400, 'invalid_body');
-      return service.changeWorkerProfiles(agent, body);
+      if (jobs?.busy?.()) throw new ApiError(409, 'busy');
+      return callWorker(agent, fetchImpl, { action: 'profiles', profiles: body.profiles, expected: body.expected });
     }
     const [, routerId, scheduler] = ROUTER.exec(url.pathname) ?? [];
     if (routerId) {
       const agent = instance(routerId);
       if (method === 'GET' && !scheduler) {
-        const live = writable ? await callRouter(agent, fetchImpl).catch(() => null) : null;
+        const settings = url.searchParams.get('settings') === '1';
+        const live = writable ? await callRouter(agent, fetchImpl, undefined, { settings }).catch(() => null) : null;
         return { writable, restartAvailable: Boolean(jobs), configuredScheduler: agent.scheduler, live };
       }
       if (method !== 'POST') throw new ApiError(404, 'not_found');
@@ -343,7 +385,7 @@ export function createConsoleApi({
       if (!match) continue;
       const selected = instance(match[1]);
       const agent = archiveReader ? { ...selected, archiveReader } : selected;
-      return handler({ agent, quality, params: match.slice(2), query: url.searchParams, env, fetchImpl, lark, service, writable });
+      return handler({ agent, quality, runtime, params: match.slice(2), query: url.searchParams, env, fetchImpl, lark, service, writable });
     }
     throw new ApiError(404, 'not_found');
   }
