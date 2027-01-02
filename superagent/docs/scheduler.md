@@ -157,6 +157,29 @@ minutes ago.
 
 ### A task is one result, pushed forward in rounds
 
+Both creation and routing check the connector account, tenant and chat.
+Only the owner may contribute lines from another chat. When a follow-up changes
+several tasks, route it as `owner` to each affected task separately.
+Each worker receives its own copy. Use `context` for background only.
+A Lark message assigned to several tasks stays shared across edits, even
+if only one worker received the last correction. The router sees the
+remaining candidates and decides which tasks need each change. Stopped,
+dropped, returned and previous-round assignments are excluded. If none
+remain, the edit wakes no worker. A message assigned to just one task
+can still update or reopen it directly within the five-minute window.
+When the owner reopens a task in another chat, the first new input
+sets the chat for that round, including other lines in the same batch.
+Only the current round holds inputs. Repeating a route returns the task
+without reopening old rounds or reclaiming returned inputs. Routing uses
+the current round's stored conversation even after its original event expires.
+
+An explicit `owner` route can promote a background line only while the
+round that received it is still active. Assignments to other tasks are independent.
+A pending copy changes role once. A worker that already took the background
+receives a new owner input. Once the receiving task has finished or moved to another
+round, routing that same line as owner returns `duplicate: true` and leaves
+the task unchanged. Use a new request to reopen finished work.
+
 A week of online traffic (221 tasks) showed what happens when a task takes
 whatever arrives near it: 307 of 398 follow-ups reopened a task that had
 already reported, some a day later, and a task became "the thread's worker".
@@ -244,7 +267,7 @@ pull request, a document), and it takes only what is about that result:
   how it ended, with the summary and answer of its last real round (not of an
   earlier round handed back too). The router
   decides on the handed-back lines as new inputs.
-- **One request, one live task.** `task_create` refuses a line a live task
+- **Guard against duplicate creation.** `task_create` refuses a line a live task
   already holds as part of its request; `task_route` refuses lines from another
   chat than the task's unless the owner wrote them.
 - **Live input for workers.** New task inputs reach a working worker within a
@@ -266,11 +289,17 @@ pull request, a document), and it takes only what is about that result:
   turn, if there is one).
 - **Workers hand back what is not theirs.** `task_handback` (worker) returns
   routed lines that ask for something else; a task that fails or is stopped
-  hands back the follow-ups no turn ever took. Both reach the router as one
-  `[task handback]` inbox item with the original lines; it decides on them as
-  new inputs and never routes them back to that task.
+  hands back the follow-ups no turn ever took. Each handback reaches the
+  router as one `[task handback]` item. It identifies other assignments so
+  the router can address only the unfinished part for the returning task.
+  A return leaves all other copies intact.
 
 ### Router tools
+
+The compact task tool lists the allowed and required fields of each action.
+The list follows the active worker-choice and profile settings. It also
+identifies compatibility fields that an action ignores. Reopening
+uses the route fields only. Notes and worker settings belong to creation.
 
 | Tool | Does |
 |---|---|
@@ -788,7 +817,9 @@ do not expire under the incoming-event age limit.
 
 A report is **settled** when the router answers for its task, not when it was
 shown: a final delivery or `stay_silent` that names the task (`task_ids`,
-offered on those tools only with this scheduler) or is made on its origin. An
+offered on those tools only with this scheduler) or is made on its origin.
+When a line reopens multiple tasks or is also assigned to another task,
+name the tasks the answer covers in `task_ids` to settle their reports. An
 answer to a later input of the task settles nothing, since it may be an
 acknowledgement. Each report carries a receipt (`task-report:<id>`) that the
 runtimes return when a router turn ends:

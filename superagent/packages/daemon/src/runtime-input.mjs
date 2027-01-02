@@ -341,8 +341,11 @@ function renderInboundContent(message) {
 }
 
 export function larkEditNotice(message) {
-  return message.kind === 'message.edited' || message.kind === 'message.task_edited'
-    ? `[Lark edit of message_id=${metadataTag(message.messageId)}. Use this full text in place of earlier versions.]` : '';
+  if (message.kind !== 'message.edited' && message.kind !== 'message.task_edited') return '';
+  const ids = message.data?.edit_task_ids;
+  const candidates = Array.isArray(ids) ? ids.filter(id => typeof id === 'string' && /^t[0-9]+$/.test(id)) : [];
+  const hint = candidates.length ? ` Shared request. Check which tasks this changes. Candidates: ${candidates.join(', ')}.` : '';
+  return `[Lark edit of message_id=${metadataTag(message.messageId)}. Use this full text in place of earlier versions.${hint}]`;
 }
 
 // What a quoted inbound message says, for quote=: @names as on its own line,

@@ -8,6 +8,7 @@ import path from 'node:path';
 import { it } from 'node:test';
 import { LarkMessageEdits } from '../src/lark-message-edits.mjs';
 import { MessageInbox } from '../src/inbox.mjs';
+import { larkEditNotice } from '../src/runtime-input.mjs';
 import { Store } from '../src/store.mjs';
 import { TaskManager } from '../src/tasks.mjs';
 import { normalizeEvent } from '../src/event.mjs';
@@ -59,6 +60,7 @@ it('routes Lark edits to the same worker and extends the watch after each new ve
     },
   });
 
+  assert.equal(edits.recentInputs(0)[0].task_id, task.id);
   await edits.check();
   assert.deepEqual(tasks.check(task.id), []);
   version = { ...version, chatId: message.chatId };
@@ -106,6 +108,137 @@ it('routes Lark edits to the same worker and extends the watch after each new ve
   await edits.check();
   assert.equal(reads, 6);
   assert.deepEqual(tasks.check(task.id), []);
+});
+
+function sharedEdit(t, chatType = 'group') {
+  const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'lark-shared-edit-'));
+  const logger = { info() {}, debug() {}, warn() {}, error() {} };
+  const store = new Store(':memory:', logger);
+  const inbox = new MessageInbox({ db: store.db, runtime: { snapshot: () => ({ work: { turnInProgress: true } }) } });
+  const turns = [];
+  const tasks = new TaskManager({ db: store.db, inbox, config: { workspace }, lineFor: row => row.content,
+    executor: { start: () => ({ done: new Promise(resolve => turns.push(resolve)), stop() {} }) } });
+  t.after(() => { tasks.shutdown(); inbox.stop(); store.close(); fs.rmSync(workspace, { recursive: true, force: true }); });
+  const now = Date.now();
+  const rows = (messageId, fields = {}) => {
+    const event = chatEvent({ messageId, createTimeMs: now, chatType, ...fields });
+    store.ingest(event, null, now);
+    return store.acceptedEvents(event.eventId, 'lark');
+  };
+  const a = tasks.create({ rows: rows('om_a'), title: 'A', runtime: 'pi' });
+  const b = tasks.create({ rows: rows('om_b'), title: 'B', runtime: 'pi' });
+  const shared = rows('om_shared');
+  tasks.route(a.id, shared, 'owner');
+  tasks.check(a.id);
+  const routed = [];
+  const version = { id: 'om_shared', chatId: shared[0].chat_id, updatedAt: now + 500, text: 'Only change A' };
+  const edits = new LarkMessageEdits({
+    store, tasks, logger, maxEventBytes: 10_000, now: () => version.updatedAt + 100,
+    router: envelope => {
+      routed.push(envelope);
+      store.ingest(normalizeEvent(envelope), null, version.updatedAt + 100);
+    },
+    connectors: { available: () => true, async invoke() { return [version]; } },
+  });
+  return { store, tasks, rows, a, b, shared, turns, edits, version, routed };
+}
+
+it('returns a shared Lark edit to the router when a second task was assigned during lookup', async t => {
+  const { tasks, a, b, shared, store, edits, routed, version } = sharedEdit(t);
+  edits.connectors.invoke = async () => {
+    tasks.route(b.id, shared, 'owner');
+    tasks.check(b.id);
+    return [version];
+  };
+  await edits.check();
+  assert.deepEqual(routed.map(event => [event.kind, event.content.text]), [['message.edited', 'Only change A']]);
+  assert.deepEqual(tasks.check(a.id), []);
+  assert.deepEqual(tasks.check(b.id), []);
+  tasks.route(a.id, store.acceptedEvents(routed[0].id, 'lark'), 'owner');
+  assert.deepEqual(tasks.check(a.id).map(input => input.text), ['Only change A']);
+
+  // Only the revision is still in the window. Its single recipient does
+  // not erase the second assignment on the original message.
+  version.updatedAt += 299_900;
+  version.text = 'Change B too';
+  edits.connectors.invoke = async () => [version, { ...version, updatedAt: version.updatedAt - 1, text: 'older' }];
+  await edits.check();
+  await edits.check();
+  assert.deepEqual(routed.map(event => event.content.text), ['Only change A', 'Change B too']);
+  assert.deepEqual(routed[1].data.edit_task_ids, [a.id, b.id]);
+  assert.deepEqual(tasks.check(a.id), []);
+  assert.deepEqual(tasks.check(b.id), []);
+});
+
+for (const exit of ['stop', 'drop', 'reopen', 'return']) {
+  it('rechecks shared Lark edit targets when the last assignment changes: ' + exit, async t => {
+    const { tasks, rows, a, b, shared, store, turns, edits, version, routed } = sharedEdit(t, 'p2p');
+    tasks.route(b.id, shared, 'owner');
+    tasks.check(b.id);
+    if (exit === 'stop') tasks.stop(b.id);
+    if (exit === 'drop') store.db.prepare("UPDATE tasks SET status = 'dropped' WHERE id = ?").run(b.id);
+    if (exit === 'reopen') {
+      tasks.report(b.id, { state: 'done', draft: 'Done' });
+      turns[1]({ text: '' });
+      await new Promise(resolve => setImmediate(resolve));
+      tasks.route(b.id, rows('om_other'), 'owner');
+      assert.equal(tasks.get(b.id).round, 2);
+    }
+    edits.connectors.invoke = async () => {
+      if (exit === 'return') tasks.handBack(b.id, tasks.inputsBySeq(b.id, [shared[0].seq]).map(i => i.id), 'Other task');
+      return [version];
+    };
+    await edits.check();
+    assert.deepEqual(routed.map(event => event.data.edit_task_ids), [[a.id]]);
+    assert.match(larkEditNotice(normalizeEvent(routed[0])), /Candidates: t1\./);
+    assert.deepEqual(tasks.check(a.id), []);
+    assert.deepEqual(tasks.check(b.id), []);
+
+    version.updatedAt += 30_000;
+    version.text = 'Another edit';
+    edits.connectors.invoke = async () => { tasks.stop(a.id); return [version]; };
+    await edits.check();
+    assert.equal(routed.length, 1, 'no targets left after lookup');
+    assert.ok(!edits.recentInputs(0).some(row => row.message_id === version.id));
+  });
+}
+
+it('does not route a Lark edit after connector or sender access changes during lookup', async t => {
+  const { tasks, a, shared, edits, version, routed } = sharedEdit(t);
+  const ignoredSenderIds = new Set();
+  edits.config = { ignoredSenderIds };
+  edits.connectors.invoke = async () => {
+    ignoredSenderIds.add(shared[0].sender_id);
+    return [version];
+  };
+  await edits.check();
+  assert.deepEqual(tasks.check(a.id), []);
+  ignoredSenderIds.clear();
+  edits.connectors.invoke = async () => {
+    edits.connectors.available = () => false;
+    return [version];
+  };
+  await edits.check();
+  assert.deepEqual(tasks.check(a.id), []);
+  assert.deepEqual(routed, []);
+});
+
+it('keeps unrelated versions out of Lark edit history and rejects ambiguous origins', async t => {
+  const { tasks, rows, a, b, edits, version, routed } = sharedEdit(t);
+  for (const fields of [{ tenantKey: 'other' }, { chatId: 'oc_other' }, { senderId: 'ou_other' }, { threadRootId: 'om_root' }]) {
+    const eventId = 'revision-' + Object.keys(fields)[0];
+    tasks.route(b.id, rows(version.id, { ...fields, eventId, kind: 'message.edited', createTimeMs: version.updatedAt + 100 }), 'owner');
+  }
+  tasks.check(b.id);
+  await edits.check();
+  assert.deepEqual(tasks.check(a.id).map(input => input.text), [version.text]);
+  rows(version.id, { eventId: 'another-tenant', tenantKey: 'other' });
+  version.updatedAt += 1000;
+  version.text = 'Cannot tell which tenant';
+  await edits.check();
+  assert.deepEqual(tasks.check(a.id), []);
+  assert.deepEqual(tasks.check(b.id), []);
+  assert.deepEqual(routed, []);
 });
 
 it('watches private messages and groups that address the bot without scanning group traffic', async (t) => {

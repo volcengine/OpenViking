@@ -719,6 +719,7 @@ export class PersonalAgentDaemon {
       this.ready = true;
       if (this.connectors.connectors.has('lark')) {
         this.larkMessageEdits = new LarkMessageEdits({
+          config: this.config,
           store: this.store, tasks: this.tasks, connectors: this.connectors, logger: this.logger,
           router: (event) => this.harness.handleConnectorEvent(event),
           botId: () => this.connectors.connector('lark').self?.id,
