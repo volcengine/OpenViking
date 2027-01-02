@@ -49,18 +49,7 @@ def _fake_fs(*, embedder=None):
 
 
 @pytest.mark.asyncio
-async def test_hybrid_capability_gate_uses_hybrid_message():
-    check = AsyncMock(return_value=False)
-    fs = SimpleNamespace(
-        _get_vector_store=lambda: object(),
-        _collection_has_fulltext=check,
-    )
-
-    with pytest.raises(InvalidArgumentError, match="Hybrid search is not supported"):
-        await SearchService(fs).ensure_keywords_search_supported(_ctx(), search_type="hybrid")
-
-
-def test_hybrid_validate_options_rejects_invalid_combinations():
+async def test_hybrid_validate_options_rejects_invalid_combinations():
     base = {
         "query": "q",
         "search_type": "hybrid",
@@ -104,6 +93,11 @@ async def test_search_hybrid_gates_embeds_and_forwards(monkeypatch):
     )
     fs, embedder, fulltext, store = _fake_fs()
 
+    fulltext.return_value = False
+    with pytest.raises(InvalidArgumentError, match="Hybrid search is not supported"):
+        await SearchService(fs).search(query="q", ctx=_ctx(), search_type="hybrid")
+    fulltext.return_value = True
+
     result = await SearchService(fs).search(
         query="q",
         ctx=_ctx(),
@@ -112,7 +106,7 @@ async def test_search_hybrid_gates_embeds_and_forwards(monkeypatch):
         args={"bm25_b": 0.5},
     )
 
-    fulltext.assert_awaited_once_with(
+    fulltext.assert_awaited_with(
         store,
         _ctx(),
         supported_modes=("volcengine", "vikingdb", "opengauss"),
@@ -125,14 +119,10 @@ async def test_search_hybrid_gates_embeds_and_forwards(monkeypatch):
     assert calls[0]["sparse_query_vector"] is None
     assert result.total == 0
 
-
-@pytest.mark.asyncio
-async def test_search_hybrid_requires_embedder():
-    fs, _, _, _ = _fake_fs()
-    fs._get_embedder = lambda _ctx: None
-
+    fs_no_embedder, _, _, _ = _fake_fs()
+    fs_no_embedder._get_embedder = lambda _ctx: None
     with pytest.raises(RuntimeError, match="Embedder not configured"):
-        await SearchService(fs).search(query="q", ctx=_ctx(), search_type="hybrid")
+        await SearchService(fs_no_embedder).search(query="q", ctx=_ctx(), search_type="hybrid")
 
 
 @pytest.mark.asyncio

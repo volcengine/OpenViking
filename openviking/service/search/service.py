@@ -310,10 +310,6 @@ class SearchService:
         args: Optional[Dict[str, Any]],
     ) -> FindResult:
         """Ask the storage engine for ordered Item groups, then assemble FindResult."""
-        if search_type == "hybrid":
-            raise InvalidArgumentError(
-                "search_as_item is not supported when search_type='hybrid'"
-            )
         storage = fs._get_vector_store()
         if not storage:
             raise RuntimeError("Vector store not initialized. Call OpenViking.initialize() first.")

@@ -33,7 +33,8 @@ def validate_search_args(
     if not isinstance(args, Mapping):
         raise ValueError("args must be an object")
 
-    if search_type in ("keywords", "hybrid"):
+    is_fulltext = search_type in ("keywords", "hybrid")
+    if is_fulltext:
         allowed = (
             (*KEYWORDS_SEARCH_ARG_KEYS, "aggregation")
             if search_as_item
@@ -44,7 +45,6 @@ def validate_search_args(
     else:
         raise ValueError("args are only supported when search_type='keywords' or 'hybrid'")
 
-    is_fulltext = search_type in ("keywords", "hybrid")
     unknown = sorted(set(args) - set(allowed))
     if unknown:
         if not is_fulltext:
