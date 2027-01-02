@@ -148,7 +148,35 @@ _CHINESE_MEDIA_NOT_UNDERSTOOD_RE = re.compile(
 
 def _is_svg(data: bytes) -> bool:
     """Check if the data is an SVG file."""
-    return data[:4] == b"<svg" or (data[:5] == b"<?xml" and b"<svg" in data[:100])
+    head = data[:1024].lstrip()
+    if head.startswith(b"\xef\xbb\xbf"):
+        head = head[3:].lstrip()
+    while True:
+        if head.startswith(b"<?"):
+            end = head.find(b"?>")
+            if end == -1:
+                return False
+            head = head[end + 2 :].lstrip()
+        elif head.startswith(b"<!--"):
+            end = head.find(b"-->")
+            if end == -1:
+                return False
+            head = head[end + 3 :].lstrip()
+        elif head[:9].upper() == b"<!DOCTYPE":
+            bracket = head.find(b"[")
+            closing = head.find(b">")
+            if bracket != -1 and (closing == -1 or bracket < closing):
+                end = head.find(b"]>", bracket)
+                if end == -1:
+                    return False
+                head = head[end + 2 :].lstrip()
+            elif closing != -1:
+                head = head[closing + 1 :].lstrip()
+            else:
+                return False
+        else:
+            break
+    return head.startswith(b"<svg") and len(head) > 4 and head[4:5] in b" \t\r\n/>"
 
 
 def _convert_svg_to_png(svg_data: bytes) -> Optional[bytes]:
