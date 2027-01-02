@@ -252,6 +252,7 @@ class SearchService:
         real_ctx: RequestContext,
         *,
         dedupe: bool = False,
+        sort_by_score: bool = False,
         **extra: Any,
     ) -> FindResult:
         buckets: Dict[ContextType, List[MatchedContext]] = {
@@ -259,7 +260,11 @@ class SearchService:
             ContextType.RESOURCE: [],
             ContextType.SKILL: [],
         }
-        seen_uris: set[str] = set()
+        deduped_buckets: Dict[ContextType, Dict[str, MatchedContext]] = {
+            ContextType.MEMORY: {},
+            ContextType.RESOURCE: {},
+            ContextType.SKILL: {},
+        }
         for hit in contexts:
             if real_ctx.data_access is not None and (
                 not (hit.uri.startswith("viking://") and fs._is_accessible(hit.uri, real_ctx))
@@ -269,12 +274,21 @@ class SearchService:
                 )
             ):
                 continue
+            if hit.context_type not in buckets:
+                continue
             if dedupe:
-                if hit.uri in seen_uris:
-                    continue
-                seen_uris.add(hit.uri)
-            if hit.context_type in buckets:
+                bucket_map = deduped_buckets[hit.context_type]
+                previous = bucket_map.get(hit.uri)
+                if previous is None or hit.score > previous.score:
+                    bucket_map[hit.uri] = hit
+            else:
                 buckets[hit.context_type].append(hit)
+        if dedupe:
+            for context_type, bucket_map in deduped_buckets.items():
+                buckets[context_type] = list(bucket_map.values())
+        if sort_by_score:
+            for context_type in buckets:
+                buckets[context_type].sort(key=lambda hit: hit.score, reverse=True)
         return FindResult(
             memories=buckets[ContextType.MEMORY],
             resources=buckets[ContextType.RESOURCE],
@@ -642,6 +656,8 @@ class SearchService:
             fs,
             [hit for result in query_results for hit in result.matched_contexts],
             real_ctx,
+            dedupe=True,
+            sort_by_score=True,
             query_plan=query_plan,
             query_results=query_results,
         )

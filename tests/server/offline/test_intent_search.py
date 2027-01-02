@@ -130,3 +130,22 @@ async def test_search_uses_raw_query_when_intent_fails(
     complete.assert_awaited_once()
     assert embedded == [RAW_QUERY]
     assert "query_plan" not in result
+
+
+async def test_search_deduplicates_multi_query_hits_by_uri(session_search):
+    search, complete, embedded = session_search
+    second_query = "OAuth token exchange authentication guide"
+    complete.return_value = json.dumps(
+        {
+            "queries": [
+                {"query": EXPANDED_QUERY, "context_type": "resource", "priority": 1},
+                {"query": second_query, "context_type": "resource", "priority": 2},
+            ]
+        }
+    )
+
+    result = await search()
+
+    assert embedded == [EXPANDED_QUERY, second_query]
+    assert len(result["resources"]) == 1
+    assert len(result["query_plan"]["queries"]) == 2
