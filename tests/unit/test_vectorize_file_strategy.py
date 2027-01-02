@@ -878,6 +878,56 @@ async def test_vectorize_image_file_enqueues_summary_and_image(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_vectorize_image_file_skips_image_read_for_text_only_embedder(monkeypatch):
+    class ProviderStub:
+        def __init__(self, multimodal: bool) -> None:
+            self.multimodal = multimodal
+            self.accounts: list[str] = []
+
+        async def supports_multimodal(self, account_id: str) -> bool:
+            self.accounts.append(account_id)
+            return self.multimodal
+
+    queue, fs = DummyQueue(), DummyFS(_jpeg_bytes(64, 64))
+    fs._embedding_provider = ProviderStub(False)
+    monkeypatch.setattr(embedding_utils, "get_queue_manager", lambda: DummyQueueManager(queue))
+    monkeypatch.setattr(embedding_utils, "get_viking_fs", lambda: fs)
+    monkeypatch.setattr(
+        embedding_utils,
+        "get_openviking_config",
+        lambda: types.SimpleNamespace(
+            embedding=types.SimpleNamespace(text_source="summary_first", max_input_tokens=1000)
+        ),
+    )
+
+    assert await embedding_utils.vectorize_file(
+        file_path="viking://user/default/resources/photo.jpg",
+        summary_dict={"name": "photo.jpg", "summary": "a cat on a sofa"},
+        parent_uri="viking://user/default/resources",
+        ctx=DummyReq(),
+    )
+    assert [item.message for item in queue.items] == ["a cat on a sofa"]
+    assert not await embedding_utils.vectorize_file(
+        file_path="viking://user/default/resources/empty.jpg",
+        summary_dict={"name": "empty.jpg", "summary": ""},
+        parent_uri="viking://user/default/resources",
+        ctx=DummyReq(),
+    )
+    assert len(queue.items) == 1 and fs.read_file_bytes_calls == 0
+    assert fs._embedding_provider.accounts == ["default", "default"]
+
+    fs._embedding_provider = ProviderStub(True)
+    assert await embedding_utils.vectorize_file(
+        file_path="viking://user/default/resources/photo.jpg",
+        summary_dict={"name": "photo.jpg", "summary": "a cat on a sofa"},
+        parent_uri="viking://user/default/resources",
+        ctx=DummyReq(),
+    )
+    assert len(queue.items) == 2 and fs.read_file_bytes_calls == 1
+    assert isinstance(queue.items[1].message, list) and len(queue.items[1].message) == 2
+
+
+@pytest.mark.asyncio
 async def test_vectorize_svg_file_uses_summary_and_indexes_markup(monkeypatch):
     queue = DummyQueue()
     svg_content = '<svg xmlns="http://www.w3.org/2000/svg"><text>queue flow</text></svg>'
