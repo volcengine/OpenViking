@@ -254,6 +254,7 @@ class OpenAIVLM(VLMBase):
 
             return VLMResponse(
                 content=message.content,
+                reasoning_content=self._extract_reasoning_content(message),
                 tool_calls=self._parse_tool_calls(message),
                 finish_reason=choice.finish_reason or "stop",
                 usage=usage,

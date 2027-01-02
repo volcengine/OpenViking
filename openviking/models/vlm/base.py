@@ -111,6 +111,20 @@ class VLMBase(ABC):
         # Token usage tracking
         self._token_tracker = TokenUsageTracker()
 
+    @staticmethod
+    def _extract_reasoning_content(message: Any) -> Optional[str]:
+        """Extract provider-specific reasoning_content from an SDK message object."""
+        reasoning_content = getattr(message, "reasoning_content", None)
+        if not reasoning_content and isinstance(getattr(message, "model_extra", None), dict):
+            reasoning_content = message.model_extra.get("reasoning_content")
+        if not reasoning_content and isinstance(
+            getattr(message, "provider_specific_fields", None), dict
+        ):
+            reasoning_content = message.provider_specific_fields.get("reasoning_content")
+        return (
+            reasoning_content if isinstance(reasoning_content, str) and reasoning_content else None
+        )
+
     @abstractmethod
     def get_completion(
         self,

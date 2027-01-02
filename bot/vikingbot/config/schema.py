@@ -1171,6 +1171,18 @@ class Config(BaseSettings):
     def get_provider_name(self, model: str | None = None) -> str | None:
         """Get the registry name of the matched provider (e.g. "deepseek", "openrouter")."""
         _, name = self._match_provider(model)
+        if name in ("openai", "litellm"):
+            effective_model = model or self.agents.model
+            if not effective_model and not self.inherits_root_vlm() and self.agents.credentials:
+                effective_model = self.agents.credentials[0].model
+            if not effective_model and self.inherits_root_vlm():
+                vlm_config = self._get_vlm_config() or {}
+                credentials = vlm_config.get("credentials") or []
+                effective_model = (
+                    credentials[0].get("model") if credentials else vlm_config.get("model")
+                )
+            if effective_model and "deepseek" in effective_model.lower():
+                return "deepseek"
         return name
 
     def get_api_key(self, model: str | None = None) -> str | None:

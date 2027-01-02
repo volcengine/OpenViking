@@ -233,7 +233,7 @@ agents:
 
 ## 压缩会话上下文
 
-`agents.session_context_enabled` 默认开启，VikingBot 从 OpenViking Session 获取压缩后的历史，使用 `context_window_tokens` 派生读取预算；兼容旧配置时可继续使用独立读取预算。关闭后，模型历史来自本地 Session 最近 `memory_window` 条消息。
+`agents.session_context_enabled` 默认开启，VikingBot 从 OpenViking Session 获取压缩后的历史，使用 `context_window_tokens` 派生读取预算；兼容旧配置时可继续使用独立读取预算。关闭后，模型历史来自本地 Session 最近 `memory_window` 条消息。由于 OpenViking Server 会话历史不保存厂商私有的 `reasoning_content`，在 DeepSeek 思考模式下配合工具调用且需要跨轮回传思考内容时，应关闭该项（`agents.session_context_enabled=false`）以使用本地 Session 历史。
 
 在新一轮开始前，如果历史达到阈值，AgentLoop 会先同步和 commit OpenViking Session，再构建新的提示上下文，从而避免超长对话持续膨胀。
 

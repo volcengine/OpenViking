@@ -234,7 +234,7 @@ Messages use local indexes for incremental synchronization, avoiding repeated ap
 
 ## Compressed Session Context
 
-`agents.session_context_enabled` is enabled by default. VikingBot loads compressed history from OpenViking Session with a read budget derived from `context_window_tokens`; legacy configurations can retain an independent read budget. When disabled, model history comes from the most recent `memory_window` messages in the local Session.
+`agents.session_context_enabled` is enabled by default. VikingBot loads compressed history from OpenViking Session with a read budget derived from `context_window_tokens`; legacy configurations can retain an independent read budget. When disabled, model history comes from the most recent `memory_window` messages in the local Session. Because OpenViking Server session history omits provider-private `reasoning_content`, DeepSeek thinking mode with tools requires local Session history (`agents.session_context_enabled=false`) when reasoning must be passed back across turns.
 
 Before a new turn, if history reaches the threshold, AgentLoop first synchronizes and commits the OpenViking Session, then builds the new prompt context. This prevents long conversations from growing without bound.
 
