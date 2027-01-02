@@ -117,11 +117,12 @@ class SchemaModelGenerator:
             Dynamically created flat Pydantic model class
         """
         # Determine cache key based on role_scope
-        has_peer_scope = bool(role_scope and role_scope.peer_ids)
+        scope_suffix = _role_scope_cache_suffix(role_scope)
+        has_peer_scope = bool(scope_suffix)
         cache_key = memory_type.memory_type
         model_name = f"{to_pascal_case(memory_type.memory_type)}Data"
         if has_peer_scope:
-            cache_key = f"{cache_key}_peer"
+            cache_key = f"{cache_key}_{scope_suffix}"
             model_name = f"{model_name}Peer"
 
         # Check cache for both single and multi-user cases
@@ -134,15 +135,29 @@ class SchemaModelGenerator:
         # Skip if schema has "ranges" field (like events) - these are message-based and
         # their self/peer targets are derived from message ranges instead of explicit routing fields.
         has_ranges = any(field.name == "ranges" for field in memory_type.fields)
-        if has_peer_scope and memory_type.peer_enabled and not has_ranges:
+        if (
+            role_scope is not None
+            and has_peer_scope
+            and memory_type.peer_enabled
+            and not has_ranges
+        ):
             peer_values = ", ".join(role_scope.peer_ids)
+            allows_self = bool(getattr(role_scope, "allow_self", True))
+            routing_rule = (
+                "Use only when the memory describes a peer instead of the current user. "
+                if allows_self
+                else (
+                    "Self memory is disabled for this type in this extraction; "
+                    "set peer_id to the target peer from this session. "
+                )
+            )
             field_definitions["peer_id"] = (
                 Optional[str],
                 Field(
                     None,
                     description=(
                         "Stable peer identity to write peer memory for. "
-                        "Use only when the memory describes a peer instead of the current user. "
+                        f"{routing_rule}"
                         f"Available peer_id values in this session: {peer_values}"
                     ),
                 ),
@@ -280,8 +295,9 @@ class SchemaModelGenerator:
         Returns:
             Pydantic model for structured operations
         """
-        if self._operations_model is not None:
-            return self._operations_model
+        ops_cache_key = _role_scope_cache_suffix(role_scope) or "self"
+        if ops_cache_key in self._model_cache:
+            return self._model_cache[ops_cache_key]
 
         # Generate all flat data models
         self.generate_all_models(include_disabled=True)
@@ -408,5 +424,14 @@ class SchemaModelGenerator:
         # Every top-level field defaults to a list, so [] is a valid no-operations result.
         StructuredMemoryOperations._allow_empty_list_response = True  # type: ignore
 
+        self._model_cache[ops_cache_key] = StructuredMemoryOperations
         self._operations_model = StructuredMemoryOperations
-        return self._operations_model
+        return StructuredMemoryOperations
+
+
+def _role_scope_cache_suffix(role_scope: Optional[RoleScope]) -> str:
+    if not role_scope or not role_scope.peer_ids:
+        return ""
+    allows_self = bool(getattr(role_scope, "allow_self", True))
+    mode = "self_and_peer" if allows_self else "peer_only"
+    return f"peer:{mode}:{','.join(role_scope.peer_ids)}"

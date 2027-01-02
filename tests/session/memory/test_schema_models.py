@@ -439,6 +439,21 @@ class TestSchemaModelGenerator:
         # Should be the same object
         assert model1 is model2
 
+        peer_only_scope = type("RoleScope", (), {"peer_ids": ["repo-a"], "allow_self": False})()
+        mixed_other_scope = type("RoleScope", (), {"peer_ids": ["repo-b"], "allow_self": True})()
+        peer_only_model = generator.create_flat_data_model(sample_memory_type, peer_only_scope)
+        mixed_other_model = generator.create_flat_data_model(sample_memory_type, mixed_other_scope)
+        assert peer_only_model is not mixed_other_model
+        assert "Self memory is disabled" in peer_only_model.model_fields["peer_id"].description
+        assert "repo-a" in peer_only_model.model_fields["peer_id"].description
+        assert (
+            "instead of the current user" in mixed_other_model.model_fields["peer_id"].description
+        )
+        assert "repo-b" in mixed_other_model.model_fields["peer_id"].description
+        assert generator.create_structured_operations_model(
+            peer_only_scope
+        ) is not generator.create_structured_operations_model(mixed_other_scope)
+
     def test_dynamic_new_schema(self):
         """Test that adding a new schema at runtime works without code changes."""
         # Create a temporary YAML file for a new memory type
