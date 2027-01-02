@@ -454,10 +454,10 @@ class TestMemoryUpdater:
             ("entities", "entities/动漫角色", "越前龙马.md", "A tennis character.", "动漫角色"),
             (
                 "preferences",
-                "preferences/alice",
+                "preferences",
                 "workflow.md",
                 "Prefers concise updates.",
-                "Long-term preferences for alice",
+                "Long-term preferences organized by topic.",
             ),
         ]
         for memory_type, relative_dir, filename, content, abstract in cases:

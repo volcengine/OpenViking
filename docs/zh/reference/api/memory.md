@@ -33,6 +33,7 @@ description: 长期记忆存储结构、记忆提取变更审计、规则入口�
 | `tools` | `viking://user/{user_id}/memories/tools/` | 工具使用知识（默认关闭） |
 | `skills` | `viking://user/{user_id}/memories/skills/` | 技能工作流知识（默认关闭） |
 
+- 内置偏好直接以 `<topic>.md` 存放在偏好根目录，显示名称和称呼不参与路径或向量内容。历史版本按称呼分组的目录仍可读取，系统不会自动合并。
 - `memories/soul.md` 存放静态 Agent 指令，创建工作区时按默认正文初始化（老用户在下次 Self 记忆提取时缺失则自动补齐）。通过[内容 API](content.md)直接编辑，不参与会话提交的自动记忆提取或合并，已有 `soul.md`/`identity.md` 保持不变。
 - `POST /api/v1/sessions/{session_id}/commit` 的 Phase 2 长期记忆提取完成后，服务端会在归档目录写入 `<archive_uri>/memory_diff.json`（无变更时也会写入全零计数结构），可通过[内容 API](content.md)读取：
 
