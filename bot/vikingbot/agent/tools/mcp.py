@@ -218,14 +218,36 @@ async def connect_mcp_servers(
 
             session = await stack.enter_async_context(Client(transport))
 
-            tools = await session.list_tools()
+            tool_defs = []
+            cursor: str | None = None
+            seen_cursors: set[str] = set()
+            while True:
+                page = (
+                    await session.list_tools()
+                    if cursor is None
+                    else await session.list_tools(cursor=cursor)
+                )
+                tool_defs.extend(page.tools)
+                next_cursor = getattr(page, "nextCursor", None)
+                if not next_cursor:
+                    break
+                if next_cursor in seen_cursors:
+                    logger.warning(
+                        "MCP server '{}': repeated tools/list pagination cursor '{}', stopping",
+                        name,
+                        next_cursor,
+                    )
+                    break
+                seen_cursors.add(next_cursor)
+                cursor = next_cursor
+
             enabled_tools = set(cfg.enabled_tools)
             allow_all_tools = "*" in enabled_tools
             registered_count = 0
             matched_enabled_tools: set[str] = set()
-            available_raw_names = [tool_def.name for tool_def in tools.tools]
-            available_wrapped_names = [f"mcp_{name}_{tool_def.name}" for tool_def in tools.tools]
-            for tool_def in tools.tools:
+            available_raw_names = [tool_def.name for tool_def in tool_defs]
+            available_wrapped_names = [f"mcp_{name}_{tool_def.name}" for tool_def in tool_defs]
+            for tool_def in tool_defs:
                 wrapped_name = f"mcp_{name}_{tool_def.name}"
                 if (
                     not allow_all_tools
