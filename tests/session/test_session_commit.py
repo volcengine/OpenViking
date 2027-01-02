@@ -7,6 +7,7 @@ import asyncio
 import json
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
+from weakref import WeakKeyDictionary
 
 import pytest
 
@@ -847,7 +848,7 @@ class TestCommit:
         # Give this test a fresh updater that flushes each write immediately.
         monkeypatch.setattr(
             "openviking.session.memory.streaming_memory_updater._streaming_memory_updater_registry",
-            {},
+            WeakKeyDictionary(),
         )
         monkeypatch.setattr(
             compressor,

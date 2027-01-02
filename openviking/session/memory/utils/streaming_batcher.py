@@ -97,14 +97,11 @@ class StreamingBatcher(Generic[T, R]):
             return len(self._buffer)
 
     async def submit(self, payload: T) -> R:
-        if self._closed:
-            raise RuntimeError(f"{self.name} is closed")
-
-        self._ensure_timer_task()
-        loop = asyncio.get_running_loop()
-        future: asyncio.Future[R] = loop.create_future()
-        should_flush = False
         async with self._buffer_lock:
+            if self._closed:
+                raise RuntimeError(f"{self.name} is closed")
+            self._ensure_timer_task()
+            future: asyncio.Future[R] = asyncio.get_running_loop().create_future()
             self._buffer.append(
                 _PendingBatchItem(
                     payload=payload,
@@ -129,9 +126,10 @@ class StreamingBatcher(Generic[T, R]):
             raise
 
     async def close(self) -> R | None:
-        if self._closed:
-            return None
-        self._closed = True
+        async with self._buffer_lock:
+            if self._closed:
+                return None
+            self._closed = True
         await self._stop_timer_task()
         return await self.flush("close")
 
@@ -209,10 +207,12 @@ class StreamingBatcher(Generic[T, R]):
             await task
 
     async def _run_timer_loop(self) -> None:
-        while True:
+        while not self._closed:
             flush_task: asyncio.Task[R | None] | None = None
             try:
                 await asyncio.sleep(self.config.timer_check_interval_seconds)
+                if self._closed:
+                    return
                 if await self._should_flush_by_time_or_count():
                     flush_task = _create_background_task(
                         asyncio.get_running_loop(),
@@ -242,7 +242,7 @@ class StreamingBatcher(Generic[T, R]):
 
     async def _should_flush_by_time_or_count(self) -> bool:
         async with self._buffer_lock:
-            if not self._buffer:
+            if self._closed or not self._buffer:
                 return False
             if self._buffered_size_unlocked() >= self.config.max_items_per_batch:
                 return True
@@ -250,6 +250,8 @@ class StreamingBatcher(Generic[T, R]):
             return (time.monotonic() - oldest) >= self.config.max_wait_seconds
 
     def _trigger_background_flush(self, reason: str) -> None:
+        if self._closed:
+            return
         try:
             loop = asyncio.get_running_loop()
         except RuntimeError:

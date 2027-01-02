@@ -1184,7 +1184,7 @@ async def test_streaming_policy_trainer_mixes_categories_in_chunks():
 
 
 @pytest.mark.asyncio
-async def test_get_streaming_policy_trainer_returns_process_global_instance():
+async def test_get_streaming_policy_trainer_reuses_instance_within_event_loop():
     from openviking.session.train import (
         StreamingPolicyTrainerConfig,
         get_streaming_policy_trainer,
