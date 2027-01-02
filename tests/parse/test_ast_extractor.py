@@ -165,6 +165,60 @@ static void run(void) {
     process.assert_not_called()
 
 
+def test_javascript_skeleton_keeps_class_methods_and_function_bindings():
+    content = """export class Worker {
+  constructor(url) {
+    this.url = url;
+  }
+  #refresh() {
+    return this.url;
+  }
+  start() {
+    return this.#refresh();
+  }
+}
+export function makeWorker() {}
+export const log = () => {};
+"""
+    result = extract_skeleton_result("worker.js", content)
+
+    assert result.provider == "aider_repomap"
+    assert result.text
+    lines = {line.strip() for line in result.text.splitlines()}
+    assert {
+        "export class Worker {",
+        "constructor(url) {",
+        "#refresh() {",
+        "start() {",
+        "export function makeWorker() {}",
+        "export const log = () => {};",
+    } <= lines
+
+
+@pytest.mark.parametrize("with_helper", [False, True], ids=["alone", "with-named-export"])
+@pytest.mark.parametrize(
+    "declaration",
+    [
+        "export default class extends Model {}",
+        "export default (class extends Model {});",
+        "export default ((class extends Model {}));",
+    ],
+    ids=["direct", "parenthesized", "nested-parentheses"],
+)
+def test_javascript_skeleton_keeps_anonymous_default_class(with_helper, declaration):
+    helper = "export function helper() {}"
+    content = f"{helper}\n\n{declaration}\n" if with_helper else f"{declaration}\n"
+
+    result = extract_skeleton_result("model.js", content)
+
+    assert result.provider == "aider_repomap"
+    assert result.text
+    lines = result.text.splitlines()
+    assert declaration in lines
+    if with_helper:
+        assert helper in lines
+
+
 @pytest.mark.parametrize("file_name", ["sample.cpp", "kernel.cu"])
 def test_cpp_tags_capture_top_level_function_template_declarations_only(file_name):
     content = """#include <vector>

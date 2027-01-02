@@ -517,6 +517,11 @@ jobs:
         if not studio_index.is_file():
             raise SystemExit("Web Studio index.html was not installed")
 
+        queries = files("openviking").joinpath("parse/parsers/code/ast/queries/tree-sitter-language-pack")
+        for language in ("javascript", "ruby"):
+            if not queries.joinpath(f"{language}-tags.scm").is_file():
+                raise SystemExit(f"Wheel is missing the {language} AST tags query")
+
         print(f"Imported backend module {module_name}")
         print(f"Backend module origin {backend_spec.origin}")
         print(f"Validated filter ABI symbols {required_filter_symbols}")
