@@ -99,4 +99,8 @@ The judge writes `result` values back into the same CSV. Use `--force` to
 re-grade rows that already have a result. Use `--strict-prompt` when you want the
 stricter LoCoMo judge prompt instead of the default lenient prompt.
 
+If the judge request fails or returns no verdict, the row keeps an empty
+`result` and a diagnostic in `reasoning`. The command exits nonzero after
+saving progress. Rerun without `--force` to retry only the ungraded rows.
+
 Category 5 adversarial questions are skipped by the LoCoMo judge/stat flow.
