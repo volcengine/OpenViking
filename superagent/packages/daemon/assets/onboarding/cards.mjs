@@ -281,6 +281,20 @@ const source = (facts, example) => ({
   example: { ...sentences, description: `Instead of facts, when nothing reliable was found: 2-3 sentences, ${LENGTH}: ${example}` },
 });
 
+// What a click on one of these cards asks for: the language of its label and
+// the page that label opens, when its text is fixed. `page` is null for what
+// the agent has to look up; null for a click on anything else.
+export function clicked(value) {
+  const label = value?.request;
+  for (const [language, t] of Object.entries(TEXT)) {
+    const fixed = { guide: t.guide, tones: t.tones, advanced: t.advanced.summary };
+    const page = Object.keys(fixed).find((key) => fixed[key] === label);
+    if (page) return { language, page, label };
+    if ([t.soul, t.todos].includes(label)) return { language, page: null, label };
+  }
+  return null;
+}
+
 // What the agent passes to a delivery tool. The daemon lays the card out, so the
 // model never writes or copies card JSON.
 export const ONBOARDING_CARD = {
@@ -315,7 +329,7 @@ export function onboardingBody({ page, language, ...fields }, workspace, fallbac
   }
   // Without this the model often leaves them out, and the page looks unfinished.
   if (page === 'persona' && !fields.habits) {
-    throw new Error('onboarding_card.habits is required on the persona page: up to three reply rules from your SOUL and the owner\'s preferences, or [] if neither has any after you read them');
+    throw new Error('onboarding_card.habits is required on the persona page: up to three reply rules from your SOUL and the owner\'s preferences, or [] if neither has any');
   }
   const options = { ...fields, language: language ?? written(fields) ?? fallback };
   return page === 'welcome' ? welcomeBody(workspace, options) : { card: pages[page](options) };

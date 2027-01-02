@@ -1175,6 +1175,45 @@ export class ActionService {
     }
   }
 
+  // An onboarding page whose text is fixed, sent for the owner's click without
+  // a turn of the model (daemon.mjs, openOnboardingPage).
+  async sendOnboardingPage(event, fields) {
+    const connector = event.connectorInstance;
+    const { card } = onboardingBody(fields, this.config.workspace);
+    const content = { type: 'card', card };
+    const trace = { purpose: 'onboarding-page', connector, action: 'message.send', contentType: 'card' };
+    const result = await this.deliver({
+      caller: { trace }, connector, action: 'message.send',
+      input: { chat_id: event.chatId, content },
+      key: actionKey('daemon', trace.purpose, eventIdentity(event), connector),
+      summary: `[card] ${card.config.summary.content}`,
+      scope: { chatId: event.chatId, convKey: event.conversationKey },
+    });
+    if (this.rememberCard(content, result, { connector, chatId: event.chatId, seen: [], direct: true })) this.logger.warn('daemon_owner_card_unregistered', trace);
+  }
+
+  // A working reaction on the clicked card before the model has read the click;
+  // its answer, or the end of its turn, removes it like the model's own.
+  async showWorking(event) {
+    const connector = event.connectorInstance;
+    try {
+      const result = await this.deliver({
+        caller: { trace: { purpose: 'working', connector, action: 'message.react' } }, connector, action: 'message.react',
+        input: { message_id: event.parentId, emoji_type: 'OnIt' },
+        key: actionKey('daemon', 'working', eventIdentity(event), connector),
+        summary: '[reaction OnIt]',
+        scope: { chatId: event.chatId, convKey: event.conversationKey },
+        final: false,
+      });
+      if (result.reaction_id && !result.duplicate) {
+        await this.rememberTemporaryReaction(event.conversationKey, {
+          connector, messageId: event.parentId, reactionId: result.reaction_id, outboxId: result.outbox_id });
+      }
+    } catch (error) {
+      this.logger.warn('working_reaction_failed', { error: safeError(error) });
+    }
+  }
+
   // A daemon-authored notice that answers no inbound event: one the console
   // left when an upgrade or restart job ended (owner-notices.mjs). `ref`
   // stands in for the event in the idempotency key, so sending it again after
