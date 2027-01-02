@@ -7,16 +7,24 @@ from __future__ import annotations
 from typing import Any, Dict, Optional
 
 from openviking.utils.git_auth import GitHttpAuthConfig, parse_git_http_auth_config
+from openviking.utils.git_credentials import GitAuthReference, parse_git_auth_reference
 from openviking_cli.exceptions import InvalidArgumentError
 
 GIT_HTTP_AUTH_PROVIDER = "git_http_basic"
+GIT_REFERENCE_AUTH_PROVIDER = "git_credential_reference"
 
 
 def create_git_http_auth_state(
-    config: GitHttpAuthConfig,
+    config: GitHttpAuthConfig | GitAuthReference,
     repo_url: str,
 ) -> Dict[str, Any]:
     """Create private, repository-bound auth state for a Git watch task."""
+    if isinstance(config, GitAuthReference):
+        return {
+            "provider": GIT_REFERENCE_AUTH_PROVIDER,
+            "reference": config.to_dict(),
+            "repo_url": repo_url.strip(),
+        }
     return {
         "provider": GIT_HTTP_AUTH_PROVIDER,
         "username": config.username,
@@ -26,7 +34,10 @@ def create_git_http_auth_state(
 
 
 def is_git_http_auth_state(auth_state: Optional[Dict[str, Any]]) -> bool:
-    return isinstance(auth_state, dict) and auth_state.get("provider") == GIT_HTTP_AUTH_PROVIDER
+    return isinstance(auth_state, dict) and auth_state.get("provider") in {
+        GIT_HTTP_AUTH_PROVIDER,
+        GIT_REFERENCE_AUTH_PROVIDER,
+    }
 
 
 def git_http_auth_config_from_state(
@@ -39,6 +50,12 @@ def git_http_auth_config_from_state(
         raise InvalidArgumentError(
             "Stored Git watch credentials do not match the watched repository."
         )
+
+    if auth_state.get("provider") == GIT_REFERENCE_AUTH_PROVIDER:
+        reference = parse_git_auth_reference(auth_state.get("reference"))
+        if reference is None:
+            raise InvalidArgumentError("Stored Git credential reference is invalid.")
+        return reference.to_dict()
 
     config = parse_git_http_auth_config(
         {

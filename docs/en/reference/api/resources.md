@@ -78,6 +78,22 @@ Supported sources: Documents (`.pdf`, `.md`, `.html`, `.doc`/`.docx`/`.odt`/`.rt
 | Whole Website | `site` (`true`/`false`), plus `webfeed` overrides such as `max_pages` |
 | Feishu / Lark | `feishu_access_token` (user token), `feishu_refresh_token` (user-token watch; optionally paired with `feishu_app_id` + `feishu_app_secret`, else refreshed via matching server `FEISHU_APP_ID`/`FEISHU_APP_SECRET` or `ov.conf` `feishu.*`), `feishu_app_id` (request-scoped app import; requires host Client Assertion provider), `lark_file: {"tenant_access_token": "..."}` (one-time single doc; mutually exclusive with user token), `feishu_preflight` (boolean, default `false`; enables remote preflight without retries), `feishu_recursive` (Wiki children), `feishu_expand_mentions` (boolean, default `false`; requires the internal Feishu parser for single documents, folders, and recursive Wiki imports; Understanding rejects this option when enabled; resolves Docx user mentions to name and email, falling back to the original `@open_id` when fields/permissions are unavailable), `feishu_max_download_bytes` (default 1 GiB/import) |
 
+Trusted distributions or extensions can register a dynamic Git credential provider with
+`openviking.utils.git_credentials.register_git_credential_provider(name, provider)`.
+Supply `args.auth_config={"provider":"example","credential_id":"repository-app"}` instead
+of static credentials. The provider implements `normalize_source(reference, source) -> str`
+and `async resolve(reference, repo_url) -> GitHttpAuthConfig`. Source normalization validates
+the provider's supported HTTPS repository addresses; these references use native Git and
+cannot be combined with an explicit external Connector. The extension must be registered
+in every server and worker process that executes tasks or Watches.
+
+Source tasks and native Watches persist only the repository-bound reference in private
+`auth_state`. Each `ls-remote`, `clone`, and `fetch` resolves fresh credentials before
+spawning Git; resolved credentials are neither queued nor stored. Unknown providers,
+invalid results, and resolution timeouts fail with `GIT_AUTH_FAILED`. Native Watch retains
+its unchanged-SHA skip behavior. Existing static `username/token` credentials and SSH
+imports continue to work; static Watches are not automatically converted to references.
+
 **Contract rules**:
 - **Target scopes**: Accepts `viking://resources/...`, home alias `viking://~/resources/...`, `viking://user/{user_id}/resources/...`, and `viking://user/{user_id}/peers/{peer_id}/resources/...` (`user_id`/`peer_id` must be safe single segments without `/`, `.`, `..`, `:`, `+`; uid-less `viking://user/resources/...` is rejected). Omitting both `to` and `parent` falls back to user/server `add_targets.resource_uri`. Write access is checked before enqueue; unreadable collisions auto-suffix `_1`, `_2`.
 - **Feishu & credentials**: Mindnote requires `mindnote:node:read` (and `docs:document.media:download` for images; missing media scope preserves text and original image links); Slides export to PPTX (120s timeout); custom domains require `feishu.oauth_base_url`. Watch credentials are stored server-side in private watch state (encrypted at rest only when VikingFS file encryption is enabled). For direct plain-text edits, use [Content API](content.md).
