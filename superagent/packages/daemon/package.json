@@ -11,16 +11,29 @@
   "dependencies": {
     "@earendil-works/pi-coding-agent": "1.9.0",
     "@larksuite/cli": "1.0.99",
+    "@resvg/resvg-wasm": "^2.6.2",
     "@tencent-connect/qqbot-nodejs": "1.0.5",
+    "@xmldom/xmldom": "^0.9.12",
     "dingtalk-stream": "2.1.5",
+    "docx": "^9.21.0",
+    "docx-preview": "^0.4.1",
+    "exceljs": "^4.4.0",
     "fflate": "0.8.2",
     "image-size": "2.0.4",
+    "jpeg-js": "^0.4.4",
+    "jszip": "^3.10.2",
+    "pdf-lib": "^1.17.1",
+    "pdfjs-dist": "^6.5.438",
+    "playwright-core": "^1.66.1",
+    "pngjs": "^7.0.0",
+    "pptxgenjs": "^4.0.1",
     "qrcode-terminal": "0.12.0",
+    "xlsx-calc": "^0.9.2",
     "yaml": "2.9.0"
   },
   "scripts": {
     "start": "node src/main.mjs",
-    "check": "for file in src/*.mjs src/runtime/*.mjs src/runtime/drivers/*.mjs src/dsh-bridge/*.mjs src/dsh-host/*.mjs src/actions/*.mjs src/connectors/*.mjs src/qq/*.mjs src/telegram/*.mjs src/weixin/*.mjs scripts/*.mjs; do node --check \"$file\" || exit 1; done",
+    "check": "for file in src/*.mjs src/file-kit/*.mjs src/runtime/*.mjs src/runtime/drivers/*.mjs src/dsh-bridge/*.mjs src/dsh-host/*.mjs src/actions/*.mjs src/connectors/*.mjs src/qq/*.mjs src/telegram/*.mjs src/weixin/*.mjs scripts/*.mjs; do node --check \"$file\" || exit 1; done",
     "test": "node --test test/*.test.mjs",
     "health": "node scripts/healthcheck.mjs"
   }

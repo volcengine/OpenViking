@@ -1,11 +1,12 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
+import { artifactHint } from './file-kit/artifact-command.mjs';
 import fs from 'node:fs';
 import { dshWorkerCommand, dshWorkerReader } from './dsh-worker.mjs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn as nodeSpawn, spawnDetached } from './platform/index.mjs';
+import { canRetrySpawnWithShorterArgs, spawn as nodeSpawn, spawnDetached } from './platform/index.mjs';
 import { terminateProcessTree } from './process-utils.mjs';
 import { agentToolEnv, agentToolServer, toolCallTimeoutMs } from './actions/api.mjs';
 import { assembleWorkerPolicy, workerPreferencesContext } from './conversation-policy.mjs';
@@ -570,7 +571,9 @@ export class WorkerExecutor {
           this.logger?.warn?.('worker_skills_failed', { task: task.id, error: safeError(error) });
         }
       }
-      const turnPrompt = [prompt, preferences, skills].filter(Boolean).join('\n\n');
+      const basePrompt = [prompt, preferences, skills].filter(Boolean).join('\n\n');
+      const fileHelp = artifactHint(prompt);
+      const turnPrompt = fileHelp ? basePrompt + '\n\n' + fileHelp : basePrompt;
       fs.writeFileSync(policyFile, policy, { mode: 0o600 });
       const { model, effort } = this.modelFor(task);
       const { command, args, env } = await definition.command({
@@ -590,9 +593,16 @@ export class WorkerExecutor {
       }
       let stderr = '';
       return await new Promise((resolve) => {
-        child = this.spawn(command, args, {
+        const launch = (argv) => this.spawn(command, argv, {
           cwd: task.workdir, env, shell: false, detached: spawnDetached, stdio: ['ignore', 'pipe', 'pipe'],
         });
+        try {
+          child = launch(args);
+        } catch (error) {
+          // Only a synchronous spawn rejection guarantees no worker has started.
+          if (!fileHelp || args.at(-1) !== turnPrompt || !canRetrySpawnWithShorterArgs(error)) throw error;
+          child = launch([...args.slice(0, -1), basePrompt]);
+        }
         if (task.native_session) this.onAgentSession?.(task.runtime, task.native_session);
         jsonLines(child.stdout, (event) => {
           reader.line(event);

@@ -7,6 +7,10 @@ third-party software below. Each part stays under its own license.
 | Component | Where | License |
 |---|---|---|
 | Node.js (version in `package.json` `superagent.node`) | release: `node/` | MIT, with the licenses of its bundled parts in `node/LICENSE` |
+| File tools (docx, exceljs, pptxgenjs, xlsx-calc, pdf-lib, pngjs, image-size, @xmldom/xmldom, jszip) | release: `node_modules/` | MIT (JSZip used under MIT) |
+| File rendering (docx-preview, pdfjs-dist, playwright-core) | release: `node_modules/` | Apache-2.0 |
+| [resvg-wasm](https://github.com/yisibl/resvg-js) | release: `node_modules/@resvg/resvg-wasm` | MPL-2.0 |
+| jpeg-js | release: `node_modules/jpeg-js` | BSD-3-Clause |
 | npm production dependencies | release: `node_modules/` | each package's own license, kept in its directory |
 | pm2 and @pm2/agent, run as a separate process manager | release: `node_modules/pm2`, `node_modules/@pm2/agent` | AGPL-3.0 |
 | lark-cli binary ([larksuite/cli](https://github.com/larksuite/cli)) | release: `node_modules/@larksuite/cli/bin/lark-cli` | MIT |
