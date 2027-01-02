@@ -210,6 +210,13 @@ class HTMLParser(BaseParser):
 
         soup = BeautifulSoup(html, "html.parser")
 
+        # Trafilatura drops figure subtrees, including their visible captions.
+        captions = soup.select("figure > figcaption")
+        for caption in captions:
+            if caption.parent is not None:
+                caption.parent.name = "div"
+                caption.name = "div" if caption.find("p") else "p"
+
         # WeChat public account: js_content is hidden by default, need to remove hidden style
         js_content = soup.find(id="js_content")
         if js_content:
@@ -221,7 +228,7 @@ class HTMLParser(BaseParser):
                     img["src"] = img["data-src"]
             return str(js_content)
 
-        return html
+        return str(soup) if captions else html
 
     async def parse_content(
         self, content: str, source_path: Optional[str] = None, instruction: str = "", **kwargs

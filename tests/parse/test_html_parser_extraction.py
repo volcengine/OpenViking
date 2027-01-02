@@ -5,8 +5,10 @@ non-empty Markdown after the underlying extractor changed from
 readabilipy + markdownify to trafilatura.
 """
 
-from openviking.parse.parsers.html import HTMLParser
+import pytest
 
+from openviking.parse.output import LocalParseOutputStore
+from openviking.parse.parsers.html import HTMLParser
 
 WECHAT_HTML = """
 <!doctype html>
@@ -50,3 +52,33 @@ def test_html_to_markdown_returns_empty_string_on_garbage_input():
     parser = HTMLParser()
     md = parser._html_to_markdown("<html><body></body></html>")
     assert md == ""
+
+
+@pytest.mark.parametrize(
+    "caption_html", ["Figure 1. Renewals rose by 31%.", "<p>Figure 1. Renewals rose by 31%.</p>"]
+)
+async def test_local_html_preserves_figure_caption_in_reading_order(tmp_path, caption_html):
+    source = tmp_path / "report.html"
+    source.write_text(
+        "<html><body><article><h1>Annual report</h1>"
+        "<p>The sample includes annual subscriptions renewed through the new billing service. "
+        "We compared the number of returning customers in each region with the previous year. "
+        "The chart below shows the change for all regions combined.</p>"
+        f'<figure><img src="chart.png"><figcaption>{caption_html}</figcaption></figure>'
+        "<p>The next report will cover the rollout in the remaining regions. "
+        "Monthly plans will appear separately because their renewal dates vary.</p>"
+        "</article></body></html>",
+        encoding="utf-8",
+    )
+    output = tmp_path / "parsed"
+    await HTMLParser().parse(
+        source, split_content=False, parse_output_store=LocalParseOutputStore(str(output))
+    )
+
+    [document] = output.rglob("*.md")
+    markdown = document.read_text(encoding="utf-8")
+    caption = "Figure 1. Renewals rose by 31%."
+    assert markdown.count(caption) == 1
+    assert (
+        markdown.index("The sample") < markdown.index(caption) < markdown.index("The next report")
+    )
