@@ -5,6 +5,7 @@ import asyncio
 
 import pytest
 from openviking_sdk._utils import run_async
+from openviking_sdk.client import VikingURI
 
 
 def test_run_async_reuses_worker_loop_across_sync_and_async_contexts():
@@ -28,3 +29,38 @@ async def test_run_async_preserves_cancelled_error():
 
     with pytest.raises(asyncio.CancelledError, match="cancelled by caller"):
         run_async(cancel())
+
+
+@pytest.mark.parametrize(
+    ("uri", "expected"),
+    [
+        ("", ""),
+        ("viking://resources/x", "viking://resources/x"),
+        (" viking://resources/x ", "viking://resources/x"),
+        ("viking://resources/x ", "viking://resources/x"),
+        ("resources/x", "viking://resources/x"),
+        (" resources/x ", "viking://resources/x"),
+        ("/resources/x", "viking://resources/x"),
+        ("//resources/x", "viking://resources/x"),
+        ("///resources/x", "viking://resources/x"),
+        (" /resources/x ", "viking://resources/x"),
+        ("/", "viking://"),
+        ("//", "viking://"),
+    ],
+)
+def test_viking_uri_normalize(uri, expected):
+    assert VikingURI.normalize(uri) == expected
+
+
+@pytest.mark.parametrize(
+    ("uri_or_id", "expected"),
+    [
+        ("0123456789abcdef0123456789abcdef", "0123456789abcdef0123456789abcdef"),
+        (" 0123456789abcdef0123456789abcdef ", "0123456789abcdef0123456789abcdef"),
+        (" viking://resources/x ", "viking://resources/x"),
+        ("//resources/x", "viking://resources/x"),
+        (" resources/x ", "viking://resources/x"),
+    ],
+)
+def test_viking_uri_normalize_file_reference(uri_or_id, expected):
+    assert VikingURI.normalize_file_reference(uri_or_id) == expected
