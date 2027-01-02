@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 import { drainSessionPending, enqueue } from "./pending-queue.mjs";
 import { isRetryableWriteFailure } from "./retryable.mjs";
 
@@ -97,8 +99,12 @@ async function sendSerial(fetchJSON, sessionId, payloads, startIndex, opts, resu
  */
 export async function sendSessionMessages(fetchJSON, sessionId, payloads, opts = {}) {
   const result = makeResult();
-  const messages = Array.isArray(payloads) ? payloads : [];
-  if (messages.length === 0) return result;
+  if (!Array.isArray(payloads) || payloads.length === 0) return result;
+  // Allocate before the first POST. The queue replays each body separately,
+  // so a batch key cannot identify a retry after a lost response.
+  const messages = opts.enqueueOnRetryable
+    ? payloads.map((body) => body.client_message_id ? body : { ...body, client_message_id: randomUUID() })
+    : payloads;
 
   // Earlier turns of this session may still be queued. Replay them first so the
   // new turns follow them; queue the new turns behind them only if they stay queued.

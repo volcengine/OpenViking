@@ -235,10 +235,13 @@ Appends one message to a session (auto-creating the session when missing) and ev
 | `peer_id` | Body | string | No | `null` | Stable interaction peer identity |
 | `interrupted` | Body | bool | No | `false` | Mark an assistant reply stopped mid-turn (preserved on history reads) |
 | `created_at` | Body | string | No | `null` | Optional ISO 8601 timestamp |
+| `client_message_id` | Body | UUID | No | `null` | Optional delivery UUID, unique per logical message within a session |
 | `turn_id` | Body | string | No | `null` | Logical turn identifier |
 | `message_kind` | Body | string | No | `null` | `"user_query"`, `"assistant_step"`, `"tool_transport"`, or `"checkpoint"` |
 | `source_message_ids` | Body | string[] | No | `null` | Source message IDs associated with this entry |
 | `telemetry` | Body | bool \| object | No | `false` | Include operation telemetry summary |
+
+On a server supporting `client_message_id`, reuse the same UUID and message fields when retrying, including when replaying batch items individually. A replay adds no rows, even after archival. Reusing the ID with changed fields (excluding telemetry) returns HTTP 409 before any message in that batch is appended. A new send needs a new ID even for identical text. Omitting the field preserves ordinary append behavior. Older servers may ignore this field.
 
 **Request**
 
@@ -271,7 +274,7 @@ Appends 1–100 messages in a single request (auto-creating the session when mis
 | Parameter | In | Type | Required | Default | Description |
 |---|---|---|---|---|---|
 | `session_id` | Path | string | Yes | — | Session ID |
-| `messages` | Body | object[] | Yes | — | 1–100 message objects using the same fields as Add Message (`role`, `content`/`parts`, `peer_id`, `interrupted`, `created_at`, `turn_id`, `message_kind`, `source_message_ids`) |
+| `messages` | Body | object[] | Yes | — | 1–100 message objects using the same fields as Add Message (`role`, `content`/`parts`, `peer_id`, `interrupted`, `created_at`, `turn_id`, `client_message_id`, `message_kind`, `source_message_ids`) |
 | `telemetry` | Body | bool \| object | No | `false` | Include operation telemetry summary |
 
 **Request**

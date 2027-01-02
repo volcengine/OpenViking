@@ -235,10 +235,13 @@ curl -X DELETE http://localhost:1933/api/v1/sessions/a1b2c3d4 -H "X-API-Key: you
 | `peer_id` | Body | string | 否 | `null` | 稳定交互对象 ID |
 | `interrupted` | Body | bool | 否 | `false` | 助手回复中途中断时设为 `true`（历史读取时保留） |
 | `created_at` | Body | string | 否 | `null` | 可选 ISO 8601 时间戳 |
+| `client_message_id` | Body | UUID | 否 | `null` | 可选的投递 UUID，会话内每条新消息使用不同的值 |
 | `turn_id` | Body | string | 否 | `null` | 逻辑轮次 ID |
 | `message_kind` | Body | string | 否 | `null` | `"user_query"`、`"assistant_step"`、`"tool_transport"` 或 `"checkpoint"` |
 | `source_message_ids` | Body | string[] | 否 | `null` | 关联的源消息 ID 列表 |
 | `telemetry` | Body | bool \| object | 否 | `false` | 是否返回操作遥测摘要 |
+
+在支持 `client_message_id` 的服务端，重试时请复用原 UUID 和消息字段，批量发送后逐条重试也一样。消息归档后重试仍不会新增记录。复用同一 UUID 但更改消息字段（不含遥测）会返回 HTTP 409，整批消息均不写入。主动再次发送相同文本时，请使用新 UUID。省略此字段时仍按原方式追加消息。旧版服务端可能忽略此字段。
 
 **请求示例**
 
@@ -271,7 +274,7 @@ curl -X POST http://localhost:1933/api/v1/sessions/a1b2c3d4/messages \
 | 参数 | 位置 | 类型 | 必填 | 默认值 | 说明 |
 |---|---|---|---|---|---|
 | `session_id` | Path | string | 是 | — | 会话 ID |
-| `messages` | Body | object[] | 是 | — | 1–100 条消息对象，字段与「添加单条消息」一致（`role`、`content`/`parts`、`peer_id`、`interrupted`、`created_at`、`turn_id`、`message_kind`、`source_message_ids`） |
+| `messages` | Body | object[] | 是 | — | 1–100 条消息对象，字段与「添加单条消息」一致（`role`、`content`/`parts`、`peer_id`、`interrupted`、`created_at`、`turn_id`、`client_message_id`、`message_kind`、`source_message_ids`） |
 | `telemetry` | Body | bool \| object | 否 | `false` | 是否返回操作遥测摘要 |
 
 **请求示例**

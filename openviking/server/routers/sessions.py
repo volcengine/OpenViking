@@ -2,7 +2,10 @@
 # SPDX-License-Identifier: AGPL-3.0
 """Sessions endpoints for OpenViking HTTP Server."""
 
+import hashlib
+import json
 from typing import Annotated, Any, Dict, List, Literal, Optional
+from uuid import UUID
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Path, Query
 from pydantic import BaseModel, BeforeValidator, Field, StrictBool, field_validator, model_validator
@@ -147,6 +150,7 @@ class AddMessageRequest(BaseModel):
     content: Optional[str] = None
     parts: Optional[List[Dict[str, Any]]] = None
     created_at: Optional[str] = None
+    client_message_id: Optional[UUID] = None
     turn_id: Optional[str] = None
     message_kind: Optional[
         Literal["user_query", "assistant_step", "tool_transport", "checkpoint"]
@@ -221,6 +225,28 @@ def _resolve_message_parts(msg_request: AddMessageRequest, ctx: RequestContext) 
     if msg_request.parts is not None:
         return [_part_request_to_part(p, ctx) for p in msg_request.parts]
     return [TextPart(text=msg_request.content or "")]
+
+
+def _message_spec(request: AddMessageRequest, ctx: RequestContext) -> dict[str, Any]:
+    spec = {
+        "role": request.role,
+        "parts": _resolve_message_parts(request, ctx),
+        "peer_id": request.peer_id,
+        "created_at": request.created_at,
+        "turn_id": request.turn_id,
+        "message_kind": request.message_kind,
+        **({"interrupted": True} if request.interrupted else {}),
+        "source_message_ids": request.source_message_ids,
+    }
+    if request.client_message_id is not None:
+        # Hash the input before generated timestamps, redaction or tool offloading.
+        # Include the UUID in the fingerprint so equal text isn't linkable across sends.
+        body = request.model_dump(mode="json", exclude={"telemetry"})
+        spec["delivery"] = (
+            hashlib.sha256(request.client_message_id.bytes).hexdigest(),
+            hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest(),
+        )
+    return spec
 
 
 def _session_pending_tokens(session: Any) -> int:
@@ -852,28 +878,16 @@ async def add_message(
     service = get_service()
 
     async def _add() -> dict[str, Any]:
-        parts = _resolve_message_parts(request, _ctx)
+        specs = [_message_spec(request, _ctx)]
         session = await service.sessions.open(session_id, _ctx, auto_create=True)
-
-        specs = [
-            {
-                "role": request.role,
-                "parts": parts,
-                "peer_id": request.peer_id,
-                "created_at": request.created_at,
-                "turn_id": request.turn_id,
-                "message_kind": request.message_kind,
-                **({"interrupted": True} if request.interrupted else {}),
-                "source_message_ids": request.source_message_ids,
-            }
-        ]
-        await session.add_messages_async(specs)
-        await service.sessions.maybe_schedule_auto_commit(
-            session_id,
-            _ctx,
-            reason_hint="message_write",
-            session=session,
-        )
+        msgs = await session.add_messages_async(specs)
+        if msgs:
+            await service.sessions.maybe_schedule_auto_commit(
+                session_id,
+                _ctx,
+                reason_hint="message_write",
+                session=session,
+            )
         return {
             "session_id": session_id,
             "message_count": len(session.messages),
@@ -904,29 +918,16 @@ async def batch_add_messages(
     service = get_service()
 
     async def _batch_add() -> dict[str, Any]:
-        specs = []
-        for msg_request in request.messages:
-            parts = _resolve_message_parts(msg_request, _ctx)
-            specs.append(
-                {
-                    "role": msg_request.role,
-                    "parts": parts,
-                    "peer_id": msg_request.peer_id,
-                    "created_at": msg_request.created_at,
-                    "turn_id": msg_request.turn_id,
-                    "message_kind": msg_request.message_kind,
-                    **({"interrupted": True} if msg_request.interrupted else {}),
-                    "source_message_ids": msg_request.source_message_ids,
-                }
-            )
+        specs = [_message_spec(item, _ctx) for item in request.messages]
         session = await service.sessions.open(session_id, _ctx, auto_create=True)
         msgs = await session.add_messages_async(specs)
-        await service.sessions.maybe_schedule_auto_commit(
-            session_id,
-            _ctx,
-            reason_hint="message_write",
-            session=session,
-        )
+        if msgs:
+            await service.sessions.maybe_schedule_auto_commit(
+                session_id,
+                _ctx,
+                reason_hint="message_write",
+                session=session,
+            )
         return {
             "session_id": session_id,
             "message_count": len(session.messages),

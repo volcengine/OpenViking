@@ -478,7 +478,7 @@ test("the envelope is written once when the callback answers early", async () =>
 test("captured messages carry the effective peer in the body, and none when peer mode is off", async () => {
   const sent = [];
   const fetchJSON = async (_path, init) => {
-    sent.push(JSON.parse(init.body).messages);
+    sent.push(JSON.parse(init.body).messages.map(({ client_message_id, ...message }) => message));
     return { ok: true, status: 200, result: { added: -1 } };
   };
   await addAgentMessages(fetchJSON, "s1", [

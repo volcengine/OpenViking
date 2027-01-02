@@ -6,7 +6,7 @@ Message = role + parts, supports serialization to JSONL.
 """
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import List, Literal, Optional
 
@@ -30,6 +30,8 @@ class Message:
     ] = None
     source_message_ids: Optional[List[str]] = None
     interrupted: bool = False
+    # Storage-only delivery key digest and input fingerprint, never part of chat context.
+    delivery: Optional[tuple[str, str]] = field(default=None, repr=False, compare=False)
 
     @property
     def content(self) -> str:
@@ -196,6 +198,7 @@ class Message:
 
         return cls(
             id=data["id"],
+            delivery=tuple(data["_delivery"]) if "_delivery" in data else None,
             role=data["role"],
             parts=parts,
             peer_id=peer_id,
@@ -212,4 +215,7 @@ class Message:
 
     def to_jsonl(self) -> str:
         """Serialize to JSONL string."""
-        return json.dumps(self.to_dict(), ensure_ascii=False)
+        data = self.to_dict()
+        if self.delivery is not None:
+            data["_delivery"] = self.delivery
+        return json.dumps(data, ensure_ascii=False)

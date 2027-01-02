@@ -6,7 +6,7 @@ import { join } from "node:path";
 import test from "node:test";
 
 import { sendSessionMessages } from "../agent-hook-plugin/lib/batch-send.mjs";
-import { enqueue, listPending } from "../agent-hook-plugin/lib/pending-queue.mjs";
+import { enqueue, listPending, replayPending } from "../agent-hook-plugin/lib/pending-queue.mjs";
 
 function payloads(count, offset = 0) {
   return Array.from({ length: count }, (_, i) => ({
@@ -31,6 +31,28 @@ async function withPendingDir(fn) {
     await rm(dir, { recursive: true, force: true });
   }
 }
+
+test("a lost batch response replays the same delivery IDs one message at a time", async () => {
+  await withPendingDir(async () => {
+    const message = { role: "user", content: "continue" };
+    let batch;
+    const result = await sendSessionMessages(async (_path, init) => {
+      batch = parseBody(init).messages;
+      return { ok: false, status: 502 };
+    }, "lost", [message, message], { enqueueOnRetryable: true });
+    assert.ok(batch[0].client_message_id);
+    assert.notEqual(batch[0].client_message_id, batch[1].client_message_id);
+    assert.equal(result.queued, 2);
+    const replayed = [];
+    await replayPending(async (path, init) => {
+      assert.equal(path, "/api/v1/sessions/lost/messages");
+      replayed.push(parseBody(init));
+      return { ok: true, status: 200 };
+    }, () => {});
+    assert.deepEqual(replayed, batch);
+    assert.deepEqual(await listPending(), []);
+  });
+});
 
 test("sendSessionMessages chunks batches at the server limit", async () => {
   const chunkSizes = [];
@@ -214,19 +236,21 @@ test("sendSessionMessages stops queueing at the first enqueue failure to keep th
     // file triggers EEXIST on write and defeats the dedup-recovery read, so
     // enqueue reports ok:false for exactly that payload. Filename layout
     // mirrors pending-queue.mjs makeDedupKey/pendingFilename.
+    const bodies = payloads(3);
+    bodies[1].client_message_id = "4bbde1f9-7eb3-4a26-845e-0887a70fc8df";
     const dedupKey = createHash("sha256")
       .update("addMessage")
       .update("\n")
       .update("prefix-session")
       .update("\n")
-      .update('{"content":"message-1","role":"user"}')
+      .update('{"client_message_id":"4bbde1f9-7eb3-4a26-845e-0887a70fc8df","content":"message-1","role":"user"}')
       .digest("hex");
     await writeFile(join(dir, `${dedupKey}_0.json`), "not json", "utf-8");
 
     const res = await sendSessionMessages(
       async () => ({ ok: false, status: 503, error: { message: "unavailable" } }),
       "prefix-session",
-      payloads(3),
+      bodies,
       { enqueueOnRetryable: true },
     );
 

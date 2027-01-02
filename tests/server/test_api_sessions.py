@@ -8,7 +8,8 @@ import base64
 import hashlib
 import json
 import re
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
+from uuid import uuid4
 
 import httpx
 import pytest
@@ -1109,6 +1110,76 @@ async def test_add_message_rejects_openai_style_image_content(client: httpx.Asyn
     )
 
     assert resp.status_code == 400
+
+
+async def test_message_delivery_batch_replayed_individually(client: httpx.AsyncClient):
+    url = "/api/v1/sessions/retry/messages"
+    first = {"role": "user", "content": "continue", "client_message_id": str(uuid4())}
+    second = {**first, "client_message_id": str(uuid4())}
+    batch = {"messages": [first, second]}
+    response = await client.post(f"{url}/batch", json=batch)
+    assert response.json()["result"]["added"] == 2
+    # Discard the response and replay from the pending queue one body at a time.
+    for item in batch["messages"]:
+        replay = await client.post(url, json=item)
+        assert replay.json()["result"]["message_count"] == 2
+    replay = await client.post(f"{url}/batch", json=batch)
+    assert replay.json()["result"]["added"] == 0
+    plain = {"role": "user", "content": "continue"}
+    mixed = await client.post(f"{url}/batch", json={"messages": [first, plain, plain]})
+    assert mixed.json()["result"]["added"] == 2
+    assert mixed.json()["result"]["message_count"] == 4
+
+
+async def test_message_delivery_conflict_rejects_whole_batch(client: httpx.AsyncClient):
+    url = "/api/v1/sessions/conflict/messages"
+    first = {"role": "user", "content": "continue", "client_message_id": str(uuid4())}
+    assert (await client.post(url, json=first)).status_code == 200
+    batch = {"messages": [{"role": "user", "content": "new"}, {**first, "content": "stop"}]}
+    assert (await client.post(f"{url}/batch", json=batch)).status_code == 409
+    assert (await client.post(url, json=first)).json()["result"]["message_count"] == 1
+
+
+async def test_message_delivery_concurrent_and_in_batch_retries(client: httpx.AsyncClient):
+    created = await client.post("/api/v1/sessions", json={})
+    url = f"/api/v1/sessions/{created.json()['result']['session_id']}/messages/batch"
+    item = {"role": "user", "content": "hello", "client_message_id": str(uuid4())}
+    results = await asyncio.gather(
+        client.post(url, json={"messages": [item, item]}),
+        client.post(url, json={"messages": [item]}),
+    )
+    assert sorted(r.json()["result"]["added"] for r in results) == [0, 1]
+    assert all(r.json()["result"]["message_count"] == 1 for r in results)
+
+
+async def test_message_delivery_survives_multiple_archives(client: httpx.AsyncClient, service):
+    service.sessions._session_compressor.extract_long_term_memories = AsyncMock(return_value=[])
+    url = "/api/v1/sessions/archived-retry"
+    first = {"role": "user", "content": "hello", "client_message_id": str(uuid4())}
+    for item in (first, {**first, "client_message_id": str(uuid4())}):
+        assert (await client.post(f"{url}/messages", json=item)).status_code == 200
+        response = await client.post(f"{url}/commit", json={"keep_recent_count": 0})
+        result = response.json()["result"]
+        assert result["archived"]
+        await _wait_for_task(client, result["task_id"])
+    replay = await client.post(f"{url}/messages/batch", json={"messages": [first]})
+    assert replay.json()["result"]["added"] == replay.json()["result"]["message_count"] == 0
+    changed = await client.post(f"{url}/messages", json={**first, "content": "changed"})
+    assert changed.status_code == 409
+
+
+async def test_message_delivery_preserves_split_tool_results(client: httpx.AsyncClient):
+    url = "/api/v1/sessions/tool-retry/messages/batch"
+    item = {
+        "role": "user",
+        "parts": [{"type": "tool", "tool_id": name, "tool_output": "ok"} for name in ("a", "b")],
+        "client_message_id": str(uuid4()),
+    }
+    first = await client.post(url, json={"messages": [item]})
+    assert first.json()["result"]["added"] == 2
+    replay = await client.post(url, json={"messages": [item]})
+    assert replay.json()["result"]["added"] == 0
+    assert replay.json()["result"]["message_count"] == 2
 
 
 async def test_batch_add_message_accepts_mixed_parts(client: httpx.AsyncClient, service):
