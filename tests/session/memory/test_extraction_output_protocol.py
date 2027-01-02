@@ -194,6 +194,29 @@ def test_json_protocol_preserves_stable_parser_and_empty_contract():
     )
 
 
+@pytest.mark.parametrize(
+    "content",
+    [
+        '<tool_call>{"type":"tool_use","id":"t","name":"ls","input":{"uri":"x"}}</tool_call>',
+        '```json\n{"tool_call_name":"search","args":{"query":"x"}}\n```',
+    ],
+)
+def test_json_retry_requests_a_native_call_only_for_available_tools(content):
+    context = _context([_preference_schema()], available_tools=("ls", "search"))
+    protocol = create_extraction_output_protocol("json")
+
+    operations, error = protocol.parse(content, context)
+    assert operations is None
+    assert protocol.keep_tools_enabled_after_parse_error(error)
+    assert "native tool" in protocol.render_format_retry(error)
+
+    context.available_tools = ()
+    operations, error = protocol.parse(content, context)
+    assert operations is None
+    assert not protocol.keep_tools_enabled_after_parse_error(error)
+    assert "native tool" not in protocol.render_format_retry(error)
+
+
 def test_json_format_retry_reports_the_parser_error():
     context = _context([_preference_schema()])
     protocol = create_extraction_output_protocol("json")
