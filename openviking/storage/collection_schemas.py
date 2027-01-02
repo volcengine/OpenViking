@@ -17,7 +17,7 @@ from contextlib import asynccontextmanager, nullcontext
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional
 
-from openviking.core.context import ContextType
+from openviking.core.context import ContextLevel, ContextType
 from openviking.core.index_metadata import (
     deserialize_index_metadata,
     merge_index_metadata,
@@ -26,6 +26,7 @@ from openviking.core.index_metadata import (
 from openviking.models.embedder.base import embed_compat
 from openviking.models.model_error import UNKNOWN_BRIEF, ModelErrorKind, brief_for, model_error_kind
 from openviking.observability.log_safety import safe_log_fields, safe_uri_for_log
+from openviking.pyagfs.exceptions import AGFSNotFoundError
 from openviking.server.error_mapping import map_upstream_model_error
 from openviking.server.identity import RequestContext, Role
 from openviking.service.task.domain import make_work_error
@@ -708,6 +709,39 @@ class TextEmbeddingHandler(DequeueHandlerBase):
             data, ctx=ctx, options=options, _commit_guard=commit_guard
         )
 
+    async def _file_exists(self, uri: str, ctx: RequestContext) -> bool:
+        from openviking.storage.viking_fs import get_viking_fs
+
+        fs = get_viking_fs()
+        try:
+            # Not stat: local storage reports each of its errors as a missing path.
+            await fs._async_agfs.read(fs._uri_to_path(uri, ctx=ctx), size=1)
+        except AGFSNotFoundError:
+            return False
+        except Exception as exc:
+            logger.debug("File check failed: %s", type(exc).__name__)
+        return True
+
+    async def _upsert_file(
+        self, data: Dict[str, Any], ctx: RequestContext, options: UpsertOptions
+    ) -> Optional[str]:
+        """Write one file record, or drop it when the file disappeared.
+
+        Takes no lock: writes, moves and deletes would fail when they meet it. They clean
+        the index before they remove the file. A write that slips between the check and
+        the upsert leaves a record, so the existence check runs again after the upsert
+        and removes that record when the file is gone.
+        """
+        uri = data["uri"]
+        if not await self._file_exists(uri, ctx):
+            return None
+        record_id = await self._vikingdb.upsert(data, ctx=ctx, options=options)
+        if not await self._file_exists(uri, ctx):
+            if record_id:
+                await self._vikingdb.strict_delete([record_id], ctx=ctx)
+            return None
+        return record_id
+
     async def on_dequeue(self, data: Optional[Dict[str, Any]]) -> ProcessResult:
         """Process dequeued message and add embedding vector(s)."""
         if not data:
@@ -998,6 +1032,14 @@ class TextEmbeddingHandler(DequeueHandlerBase):
                                 inserted_data, ctx, upsert_options
                             )
                         )
+                    elif uri and inserted_data.get("level") == ContextLevel.DETAIL:
+                        result = await run_to_completion(
+                            lambda: self._upsert_file(inserted_data, ctx, upsert_options)
+                        )
+                        if result is None:
+                            logger.info("Skipped the index write of a deleted file")
+                            self._merge_request_stats(embedding_msg.telemetry_id, processed=1)
+                            return ProcessResult.success()
                     elif inserted_data.get("context_type") == ContextType.SKILL.value:
                         # Cancelling the waiter cannot stop a threaded DB write.
                         # Keep this task active until that write has settled.

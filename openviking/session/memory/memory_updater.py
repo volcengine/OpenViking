@@ -2321,10 +2321,7 @@ class MemoryUpdater:
                 content = await viking_fs.read_file(uri, ctx=ctx) or ""
 
                 mf = MemoryFileUtils.read(content, uri=uri)
-                from openviking.session.memory.utils.link_renderer import LinkRenderer
-
-                abstract = LinkRenderer.strip_all_links(mf.content or "")
-                abstract = self._truncate_memory_abstract(abstract)
+                abstract = self.index_text(mf)
                 embedding_text = abstract
 
                 memory_type = uri_memory_type_map.get(uri)
@@ -2449,6 +2446,13 @@ class MemoryUpdater:
                 },
             )
         return attempted_count
+
+    @classmethod
+    def index_text(cls, memory: MemoryFile) -> str:
+        """Return the text that the index record of a memory file holds."""
+        from openviking.session.memory.utils.link_renderer import LinkRenderer
+
+        return cls._truncate_memory_abstract(LinkRenderer.strip_all_links(memory.content or ""))
 
     @staticmethod
     def _truncate_memory_abstract(abstract: str) -> str:

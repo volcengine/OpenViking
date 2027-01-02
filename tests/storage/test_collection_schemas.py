@@ -25,6 +25,7 @@ from openviking.observability.events import (
 )
 from openviking.observability.reporting.runtime import make_subscriber
 from openviking.observability.reporting.token_sources import bind_dashboard_token_source_type
+from openviking.pyagfs.exceptions import AGFSClientError, AGFSNotFoundError, AGFSPluginError
 from openviking.server.identity import RequestContext, Role, UserIdentifier
 from openviking.service.resource.service import ResourceService
 from openviking.service.task.work_index import bind_task_context
@@ -110,6 +111,20 @@ class TextEmbeddingHandler(ProductionTextEmbeddingHandler):
 
     async def breaker(self):
         return (await self._embedding_provider._resource_for("default")).breaker
+
+
+@pytest.fixture(autouse=True)
+def _live_files(monkeypatch):
+    """File records are only written while their file exists."""
+    fs = SimpleNamespace(
+        _uri_to_path=lambda uri, ctx: f"/local/{ctx.account_id}/{uri.removeprefix('viking://')}",
+        _async_agfs=SimpleNamespace(
+            read=AsyncMock(return_value=b"x"),
+            pathlock_acquire_exact=AsyncMock(side_effect=AssertionError("must not lock")),
+        ),
+    )
+    monkeypatch.setattr(getattr(fs_module, "_wrapped", fs_module), "get_viking_fs", lambda: fs)
+    return fs
 
 
 class _DummyEmbedder:
@@ -3129,3 +3144,95 @@ async def test_single_account_backend_query_runs_adapter_in_threadpool(monkeypat
     assert isinstance(query_filter, Eq)
     assert query_filter.field == "account_id"
     assert query_filter.value == "acc1"
+
+
+async def _index_file(monkeypatch, *, context_type="memory"):
+    embedder = _DummyEmbedder()
+    monkeypatch.setattr(
+        "openviking_cli.utils.config.get_openviking_config", lambda: _DummyConfig(embedder)
+    )
+    vikingdb = SimpleNamespace(
+        is_closing=False,
+        uses_content_field=False,
+        upsert=AsyncMock(return_value="record"),
+    )
+    handler = TextEmbeddingHandler(vikingdb)
+    msg = EmbeddingMsg(
+        message="note",
+        context_data={
+            "uri": _FILE_URI,
+            "account_id": "default",
+            "level": 2,
+            "context_type": context_type,
+        },
+    )
+    result = await handler.on_dequeue({"data": msg.to_json()})
+    assert result.outcome is ProcessOutcome.SUCCESS
+    return vikingdb
+
+
+_FILE_URI = "viking://user/alice/memories/note.md"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("context_type", ["memory", "resource", "skill"])
+async def test_deleted_file_is_not_indexed(monkeypatch, _live_files, context_type):
+    _live_files._async_agfs.read.side_effect = AGFSNotFoundError("gone")
+
+    vikingdb = await _index_file(monkeypatch, context_type=context_type)
+
+    vikingdb.upsert.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "error",
+    [AGFSPluginError("is a directory"), AGFSClientError("backend: object not found")],
+)
+async def test_other_read_errors_do_not_count_as_deleted(monkeypatch, _live_files, error):
+    _live_files._async_agfs.read.side_effect = error
+
+    vikingdb = await _index_file(monkeypatch)
+
+    vikingdb.upsert.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_record_is_removed_when_file_is_deleted_during_upsert(monkeypatch, _live_files):
+    embedder = _DummyEmbedder()
+    monkeypatch.setattr(
+        "openviking_cli.utils.config.get_openviking_config", lambda: _DummyConfig(embedder)
+    )
+    reads = 0
+
+    async def read(path, *args, **kwargs):
+        nonlocal reads
+        reads += 1
+        if reads > 1:
+            raise AGFSNotFoundError("gone")
+        return b"x"
+
+    _live_files._async_agfs.read = AsyncMock(side_effect=read)
+    vikingdb = SimpleNamespace(
+        is_closing=False,
+        uses_content_field=False,
+        upsert=AsyncMock(return_value="record"),
+        strict_delete=AsyncMock(return_value=1),
+    )
+    handler = TextEmbeddingHandler(vikingdb)
+    msg = EmbeddingMsg(
+        message="note",
+        context_data={
+            "uri": _FILE_URI,
+            "account_id": "default",
+            "level": 2,
+            "context_type": "memory",
+        },
+    )
+
+    result = await handler.on_dequeue({"data": msg.to_json()})
+
+    assert result.outcome is ProcessOutcome.SUCCESS
+    vikingdb.upsert.assert_awaited_once()
+    vikingdb.strict_delete.assert_awaited_once()
+    assert vikingdb.strict_delete.await_args.args[0] == ["record"]
