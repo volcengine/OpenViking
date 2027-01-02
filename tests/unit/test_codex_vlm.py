@@ -8,12 +8,14 @@ from unittest.mock import MagicMock, call, patch
 
 import pytest
 
+from openviking.models.model_error import ModelError, ModelErrorKind
 from openviking.models.vlm.backends import codex_auth
 from openviking.models.vlm.backends.codex_auth import resolve_codex_runtime_credentials
 from openviking.models.vlm.backends.codex_responses_adapter import (
     _convert_message_for_responses,
 )
 from openviking.models.vlm.backends.codex_vlm import CodexVLM
+from openviking.models.vlm.base import VLMResponse
 from openviking_cli.utils.config.vlm_config import VLMConfig
 
 
@@ -149,6 +151,90 @@ def test_codex_vision_completion_converts_images(mock_resolve, mock_openai_class
     assert content[0]["type"] == "input_image"
     assert content[0]["image_url"].startswith("data:image/png;base64,")
     assert content[1] == {"type": "input_text", "text": "describe"}
+
+
+def _check_codex_stream_failure(events, match):
+    stream = _MockResponsesEventStream(events)
+    vlm = CodexVLM({"api_key": "test", "model": "test-model"})
+    with patch.object(vlm, "_build_responses_client") as build_client:
+        build_client.return_value.responses.create.return_value = stream
+        with pytest.raises(ModelError, match=match) as exc:
+            vlm.get_completion("summarize")
+    assert stream.closed
+    return exc.value, vlm.get_token_usage()["total_usage"]
+
+
+@pytest.mark.parametrize(
+    ("terminal", "reason"),
+    [
+        ("response.failed", None),
+        ("response.incomplete", "content_filter"),
+        ("response.incomplete", None),
+        ("error", None),
+    ],
+)
+def test_codex_rejects_partial_stream_and_accounts_for_usage(terminal, reason):
+    response = _build_final_response("partial")
+    response.incomplete_details = SimpleNamespace(reason=reason)
+    delta = SimpleNamespace(type="response.output_text.delta", delta="partial")
+    event = SimpleNamespace(type=terminal, response=response)
+    error, usage = _check_codex_stream_failure([delta, event], terminal)
+
+    if reason == "content_filter":
+        assert error.kind == ModelErrorKind.CONTENT_SAFETY
+    assert error.usage.total_tokens == 18
+    assert usage["call_count"] == 1
+    assert usage["prompt_tokens"] == 11
+    assert usage["completion_tokens"] == 7
+
+
+@pytest.mark.parametrize("terminal", [None, "error", "response.failed"])
+def test_codex_stream_failure_without_usage(terminal):
+    events = [SimpleNamespace(type="response.output_text.delta", delta="partial")]
+    if terminal == "error":
+        events.append(SimpleNamespace(type="error", code="server_error"))
+    elif terminal == "response.failed":
+        events.append(SimpleNamespace(type=terminal, response=SimpleNamespace(usage={})))
+    error, usage = _check_codex_stream_failure(events, terminal or "response.completed")
+
+    assert error.usage is None
+    assert usage["call_count"] == 0
+
+
+def test_codex_failed_response_preserves_measured_zero_usage():
+    zero = SimpleNamespace(input_tokens=0, output_tokens=0, total_tokens=0)
+    event = SimpleNamespace(type="response.failed", response=SimpleNamespace(usage=zero))
+    error, usage = _check_codex_stream_failure([event], "response.failed")
+
+    assert error.usage.total_tokens == 0
+    assert usage["call_count"] == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("tools", [None, []])
+async def test_codex_output_limit_never_returns_an_ordinary_completion(tools):
+    response = _build_final_response("partial")
+    response.incomplete_details = SimpleNamespace(reason="max_output_tokens")
+    response.output.append(
+        SimpleNamespace(type="function_call", call_id="call_1", name="save", arguments="{}")
+    )
+    event = SimpleNamespace(type="response.incomplete", response=response)
+    stream = _MockResponsesEventStream([event])
+    vlm = CodexVLM({"api_key": "test", "model": "test-model"})
+    with patch.object(vlm, "_build_responses_client") as build_client:
+        build_client.return_value.responses.create.return_value = stream
+        if tools is None:
+            with pytest.raises(ModelError, match="max_output_tokens"):
+                await vlm.get_completion_async("summarize")
+        else:
+            result = await vlm.get_completion_async("summarize", tools=tools)
+            assert isinstance(result, VLMResponse)
+            assert result.finish_reason == "length"
+            assert not result.tool_calls
+            assert result.usage["total_tokens"] == 18
+
+    assert stream.closed
+    assert vlm.get_token_usage()["total_usage"]["total_tokens"] == 18
 
 
 @pytest.mark.asyncio

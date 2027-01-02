@@ -22,7 +22,7 @@ from __future__ import annotations
 from types import SimpleNamespace
 from typing import Any, Dict
 
-from ..base import ToolResultMediaMode
+from ..base import ToolResultMediaMode, bind_vlm_usage_error
 
 try:
     import openai
@@ -35,6 +35,7 @@ from .codex_responses_adapter import (
     CodexAsyncCompletionsAdapter,
     CodexChatShim,
     CodexCompletionsAdapter,
+    CodexStreamError,
 )
 from .openai_vlm import OpenAIVLM, _build_openai_client_kwargs
 
@@ -73,7 +74,32 @@ class CodexVLM(OpenAIVLM):
             lambda: self._build_responses_client(*self._resolve_runtime_credentials()),
             self.model or "gpt-5.3-codex",
             auth_retry_client_factory=auth_retry_client_factory,
+            on_stream_error=self._record_stream_error,
         )
+
+    def _record_stream_error(self, error: CodexStreamError, duration_seconds: float) -> None:
+        if error.usage is None:
+            self.record_failed_call(duration_seconds=duration_seconds, error=error)
+            return
+        with bind_vlm_usage_error(error):
+            self.update_token_usage(
+                model_name=self.model or "gpt-5.3-codex",
+                provider=self.provider,
+                prompt_tokens=error.usage.prompt_tokens,
+                completion_tokens=error.usage.completion_tokens,
+                duration_seconds=duration_seconds,
+                response=error,
+            )
+
+    def _extract_content_from_response(self, response) -> str:
+        # A plain string cannot carry the truncation signal that tools=[] preserves.
+        if not isinstance(response, str) and response.choices[0].finish_reason == "length":
+            raise CodexStreamError(
+                "Codex stream reached max_output_tokens",
+                code="max_output_tokens",
+                usage=response.usage,
+            )
+        return super()._extract_content_from_response(response)
 
     def _build_refreshed_responses_client(self):
         return self._build_responses_client(*self._resolve_runtime_credentials(force_refresh=True))
