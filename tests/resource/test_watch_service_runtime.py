@@ -29,7 +29,12 @@ async def assembly(watch_vfs, watch_tracker, monkeypatch):
     tracker = watch_tracker
 
     async def refresh(**kwargs):
-        record = await tracker.create("add_resource", resource_id=kwargs["to"], **OWNER)
+        record = await tracker.create(
+            "add_resource",
+            resource_id=kwargs["to"],
+            meta={"watch_task_id": kwargs["watch_task_id"]},
+            **OWNER,
+        )
         await kwargs["on_task_created"](record)
         return {"status": "success", "task_id": record.task_id}
 
@@ -64,6 +69,7 @@ async def test_api_submits_real_task_and_concurrent_duplicates_reuse_it(assembly
     assert sum(not r.reused for r in receipts) == 1
     record = await a.tracker.get(receipts[0].task_id, **OWNER)
     assert record.task_type == "add_resource" and record.resource_id == TARGET
+    assert record.meta["watch_task_id"] == task.task_id
     assert not record.is_terminal()
     a.resources.refresh_resource.assert_awaited_once()
     assert not a.runtime.is_running
@@ -116,6 +122,8 @@ async def test_first_task_is_only_observed(assembly):
     a = assembly
     record = await a.tracker.create("add_resource", resource_id=TARGET, **OWNER)
     task = await seed(a, initial_run_id=record.task_id)
+    linked = await a.tracker.list_tasks(watch_task_id=task.task_id, **OWNER)
+    assert [item.task_id for item in linked] == [record.task_id]
     await a.runtime.start()
     assert await a.runtime.dispatch_due() == 0
     await a.tracker.complete(record.task_id, {}, **OWNER)

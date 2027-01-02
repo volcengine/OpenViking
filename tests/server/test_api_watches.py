@@ -331,13 +331,19 @@ async def test_full_lifecycle(client: httpx.AsyncClient, watch_manager, watch_tr
     watch_manager._resource_service.refresh_resource.side_effect = submit_refresh
     resp = await client.post(f"/api/v1/watches/{task.task_id}/trigger")
     assert resp.status_code == 200
-    expected = {"task_id": task.task_id, "to_uri": task.to_uri, "scheduled": True}
+    [refresh] = await watch_tracker.list_tasks(**owner)
+    expected = {
+        "task_id": task.task_id,
+        "to_uri": task.to_uri,
+        "scheduled": True,
+        "execution_task_id": refresh.task_id,
+        "reused": False,
+    }
     assert resp.json()["result"] == expected
     resp = await client.post("/api/v1/watches/trigger", params={"to_uri": task.to_uri})
     assert resp.status_code == 200
-    assert resp.json()["result"] == expected
+    assert resp.json()["result"] == {**expected, "reused": True}
 
-    [refresh] = await watch_tracker.list_tasks(**owner)
     assert refresh.resource_id == task.to_uri
     await watch_tracker.complete(refresh.task_id, {}, **owner)
     assert await watch_manager.settle(task.task_id, refresh.task_id)
@@ -354,6 +360,22 @@ async def test_full_lifecycle(client: httpx.AsyncClient, watch_manager, watch_tr
     # Subsequent GET → 404
     resp = await client.get(f"/api/v1/watches/{task.task_id}")
     assert resp.status_code == 404
+
+
+async def test_trigger_without_execution_receipt(
+    client: httpx.AsyncClient, watch_manager, monkeypatch
+):
+    task = await _seed(watch_manager)
+    monkeypatch.setattr(watch_manager, "trigger", AsyncMock(return_value=None))
+
+    resp = await client.post(f"/api/v1/watches/{task.task_id}/trigger")
+
+    assert resp.status_code == 200
+    assert resp.json()["result"] == {
+        "task_id": task.task_id,
+        "to_uri": task.to_uri,
+        "scheduled": False,
+    }
 
 
 async def test_list_exposes_last_execution_result(client: httpx.AsyncClient, watch_manager):

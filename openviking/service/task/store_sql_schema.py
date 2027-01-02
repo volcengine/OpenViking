@@ -105,6 +105,14 @@ def make_task_store_models(
                 "task_id",
             ),
             Index(
+                f"ix_{table_prefix}_watch_created",
+                "service_name",
+                "watch_task_id",
+                *(("account_id", "user_id") if sqlite else ()),
+                "created_at",
+                "task_id",
+            ),
+            Index(
                 f"ix_{table_prefix}_owner",
                 "service_name",
                 "account_id",
@@ -178,6 +186,12 @@ def make_task_store_models(
         account_id: Mapped[str] = mapped_column(String(255, collation="utf8mb4_bin"))
         user_id: Mapped[str] = mapped_column(String(255, collation="utf8mb4_bin"))
         meta: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
+        watch_task_id: Mapped[Optional[str]] = mapped_column(
+            mysql.VARCHAR(255, charset="ascii", collation="ascii_bin")
+            if dialect == "mysql"
+            else String(255, collation="utf8mb4_bin"),
+            nullable=True,
+        )
         stage: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
         result: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
         error: Mapped[Optional[str]] = mapped_column(Text(), nullable=True)

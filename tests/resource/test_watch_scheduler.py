@@ -162,6 +162,9 @@ async def test_connector_runs_start_without_target_lock_and_settle(make_runtime,
         assert not await manager.has_running_overlap("default", [target])
     service.refresh_resource.assert_awaited_once()
     assert service.refresh_resource.await_args.kwargs["to"] == target
+    assert service.refresh_resource.await_args.kwargs["watch_trigger_source"] == (
+        "manual" if manual else "schedule"
+    )
 
 
 @pytest.mark.asyncio
