@@ -1045,7 +1045,7 @@ async def test_remote_grep_requests_scoped_candidates_and_checks_actual_file_con
     )
     monkeypatch.setattr(fs, "stat_raw", _fake_stat)
 
-    async def read_bytes(uri, ctx=None):
+    async def read_bytes(uri, ctx=None, **kwargs):
         assert uri != archived
         return {false_match: b"no match", match: b"heading\nneedle"}[uri]
 
@@ -1833,3 +1833,24 @@ async def test_grep_default_readiness_uses_metadata_cache(
     assert await fs._resolve_grep_engine("fulltext", "viking://resources", ctx, 23) == engine
     assert store.calls == 1
     store.count.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("c", ["ok", "max_files", "lim", "max_bytes", "timeout", "files", "multi"])
+async def test_scan_budget(fs, monkeypatch, c):
+    why = {"ok": None, "lim": None, "files": "timeout", "multi": "max_files"}.get(c, c)
+    sz, names = ({} if c == "max_bytes" else {"size": 3}), ("a" if c == "multi" else "ab")
+    monkeypatch.setattr(fs, "ls", AsyncMock(return_value=[{"name": n, **sz} for n in names]))
+    monkeypatch.setattr(
+        fs, "stat_raw", AsyncMock(side_effect=lambda u, **k: {"isDir": u[-2] != "/"})
+    )
+    rd = lambda u, *a, **k: asyncio.sleep(2 * (why == "timeout" and u[-1] == "b"), b"hit")  # noqa: E731
+    monkeypatch.setattr(fs, "_read_bytes", rd)
+    nf, nb = (1 if c in ("max_files", "multi") else 2), (3 if c in ("max_bytes", "lim") else 6)
+    fs.grep_config = GrepConfig(max_scan_files=nf, max_scan_bytes=nb, scan_timeout_seconds=0.3)
+    u = ["viking://resources", "viking://user/user/memories"]
+    ctx = RequestContext(user=UserIdentifier("acc", "user"), role=Role.ROOT)
+    kw = {"node_limit": 1 if c == "lim" else None, "files_with_matches": c == "files"}
+    r = await FSService(viking_fs=fs).grep(u if c == "multi" else u[0], "hit", ctx, **kw)
+    assert (r["count"], r.get("truncate_reason")) == (2 if c == "ok" else 1, why)
+    assert (bool(r.get("truncated")), bool(r.get("limit_reached"))) == (bool(why), c == "lim")

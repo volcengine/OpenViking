@@ -29,3 +29,7 @@ class GrepConfig(BaseModel):
             "0 skips the count check. Ignored in 'fs' and 'fulltext' modes."
         ),
     )
+
+    max_scan_files: int = Field(default=2000, ge=1, description="Max scanned files per grep.")
+    max_scan_bytes: int = Field(default=64 * 1024 * 1024, ge=1, description="Max scanned bytes.")
+    scan_timeout_seconds: float = Field(default=8.0, gt=0.0, description="Grep scan timeout (s).")
