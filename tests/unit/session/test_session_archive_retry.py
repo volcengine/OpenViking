@@ -73,6 +73,7 @@ class _Env:
 
         session = object.__new__(Session)
         session._viking_fs = self.fs
+        session._privacy_sanitizer = None
         session._archive_meta_merge_lock = asyncio.Lock()
         session._session_uri = SESSION_URI
         session.session_id = "session"
@@ -351,6 +352,86 @@ async def test_successor_waits_for_live_recovery_owner(env):
         assert await env.session._can_run_archive(2) is False
     assert f"{ARCHIVE_URI}/.failed.json" not in env.fs.files
     env.tracker.fail.assert_not_awaited()
+
+
+async def test_successor_skips_orphaned_legacy_predecessor_without_phase1(env):
+    env.fs.files[ARCHIVE_URI] = ""
+    del env.fs.files[f"{ARCHIVE_URI}/.meta.json"]
+    with patch("openviking.storage.queuefs.get_queue_manager", return_value=env.queue_manager):
+        assert await env.session._can_run_archive(2) is True
+    failed = json.loads(env.fs.files[f"{ARCHIVE_URI}/.failed.json"])
+    assert failed["stage"] == "queue_missing"
+    env.tracker.fail.assert_not_awaited()
+
+
+async def test_successor_waits_for_queued_legacy_predecessor_without_phase1(env):
+    env.fs.files[ARCHIVE_URI] = ""
+    del env.fs.files[f"{ARCHIVE_URI}/.meta.json"]
+    env.queue.snapshot.return_value = [{"data": json.dumps({"archive_uri": ARCHIVE_URI})}]
+    with patch("openviking.storage.queuefs.get_queue_manager", return_value=env.queue_manager):
+        assert await env.session._can_run_archive(2) is False
+    assert f"{ARCHIVE_URI}/.failed.json" not in env.fs.files
+
+
+async def test_successor_skips_ready_predecessor_missing_task_id(env):
+    env.fs.files[ARCHIVE_URI] = ""
+    env.fs.files[f"{ARCHIVE_URI}/.meta.json"] = json.dumps(
+        {"phase1": {"status": "ready", "queue_message": {}}}
+    )
+    with patch("openviking.storage.queuefs.get_queue_manager", return_value=env.queue_manager):
+        assert await env.session._can_run_archive(2) is True
+    failed = json.loads(env.fs.files[f"{ARCHIVE_URI}/.failed.json"])
+    assert failed["stage"] == "queue_missing"
+    env.tracker.fail.assert_not_awaited()
+
+
+async def test_ownerless_ready_retry_runs_past_orphaned_legacy_predecessor(env):
+    archive2_uri = f"{SESSION_URI}/history/archive_002"
+    raw = env.fs.files[f"{ARCHIVE_URI}/messages.jsonl"]
+    env.fs.files[ARCHIVE_URI] = ""
+    del env.fs.files[f"{ARCHIVE_URI}/.meta.json"]
+    env.fs.files[archive2_uri] = ""
+    env.fs.files[f"{archive2_uri}/messages.jsonl"] = raw
+    msg2 = SessionCommitMsg(
+        task_id="task-2",
+        session_id="session",
+        session_uri=SESSION_URI,
+        archive_uri=archive2_uri,
+        user={"account_id": "default", "user_id": "alice"},
+    )
+    env.fs.files[f"{archive2_uri}/.meta.json"] = json.dumps(
+        {"phase1": {"status": "ready", "queue_message": msg2.to_dict()}}
+    )
+    env.session._archives.scan_states = AsyncMock(
+        return_value=[
+            ArchiveState(
+                archive_id="archive_002",
+                archive_uri=archive2_uri,
+                index=2,
+                state="pending",
+                failed={},
+            )
+        ]
+    )
+    env.session._run_memory_extraction = AsyncMock()
+
+    with (
+        patch("openviking.service.task.tracker.get_task_tracker", return_value=env.tracker),
+        patch("openviking.storage.queuefs.get_queue_manager", return_value=env.queue_manager),
+        patch("openviking.session.session.uuid4", return_value="recovery-task-2"),
+    ):
+        result = await env.session.retry_archive(
+            "archive_002",
+            expected_messages_sha256=env.messages_sha256,
+            allow_ownerless_ready=True,
+        )
+        assert result["status"] == "accepted"
+        enqueued_msg = SessionCommitMsg.from_dict(env.queue_manager.enqueue.await_args.args[1])
+        assert await env.session.resume_queued_commit(enqueued_msg) is True
+
+    failed = json.loads(env.fs.files[f"{ARCHIVE_URI}/.failed.json"])
+    assert failed["stage"] == "queue_missing"
+    env.session._run_memory_extraction.assert_awaited_once()
 
 
 async def test_second_recovery_supersedes_previous_recovery_task(env):
