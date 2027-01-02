@@ -29,6 +29,51 @@ class _TestVLMResolver:
         return self._vlm
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("language", ["en", "zh-CN"])
+async def test_peer_root_describes_its_scope_and_keeps_child_navigation(language):
+    from openviking.core.context import ContextLevel
+    from openviking.storage.abstract_overview import render_abstract_overview
+    from openviking.storage.queuefs.semantic_processor import SemanticProcessor
+
+    config = MagicMock(output_language_override=language, semantic=SemanticConfig())
+    config.vlm.get_completion_async = AsyncMock(return_value="Tax invoices.")
+    resolver = MagicMock(get_vlm=AsyncMock(return_value=config.vlm))
+    processor = SemanticProcessor(vlm_resolver=resolver)
+    root = "viking://user/alice/peers/colleague"
+
+    async def generate(uri, raw=None):
+        with patch(
+            "openviking.storage.queuefs.semantic_processor.get_openviking_config",
+            return_value=config,
+        ):
+            return await processor._generate_directory_semantics(
+                uri,
+                [],
+                [{"name": "resources", "abstract": "Tax invoices."}],
+                ctx=RequestContext(user=UserIdentifier("test", "alice"), role=Role(Role.USER)),
+                total_entries=1,
+                existing_raw={ContextLevel.ABSTRACT: raw} if raw else {},
+            )
+
+    first = await generate(root)
+    assert "colleague" in first.abstract
+    assert ("记忆" if language == "zh-CN" else "Memories") in first.abstract
+    assert "Tax invoices" not in first.abstract
+    assert first.abstract in first.overview
+    assert "[resources](./resources)" in first.overview
+    assert "Tax invoices." in first.overview
+    assert first.preset_abstract
+    stale = render_abstract_overview(ContextLevel.ABSTRACT, root, "Tax invoices.", {})
+    assert (await generate(root, stale)).abstract == first.abstract
+    manual = render_abstract_overview(
+        ContextLevel.ABSTRACT, root, "Curated.", {"maintenance": "manual"}
+    )
+    assert (await generate(root, manual)).abstract == "Curated."
+    config.vlm.get_completion_async.assert_not_awaited()
+    assert (await generate(root + "/resources")).abstract == "Tax invoices."
+
+
 class TestLanguageDetection:
     """语言检测功能测试。"""
 
