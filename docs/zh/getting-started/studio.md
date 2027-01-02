@@ -66,6 +66,7 @@ Root/Admin Key 为可选管理凭据，日常浏览与检索按用户身份范�
 
 | 现象 | 处理方式 |
 | --- | --- |
+| 不支持的认证模式（OIDC 或 LDAP） | Web Studio 支持 `api_key`、`trusted` 和 `dev`。如果服务器使用 OIDC 或 LDAP，请使用 `ov` CLI，并在 [`ovcli.conf`](../reference/config/client.md) 中设置 `auth_mode` 和对应的凭据。 |
 | 连接或鉴权失败 | 核对服务地址，并确认所用 API Key 与服务端认证模式匹配，见[身份认证](../operate/security/authentication.md)。 |
 | 目录概览不存在 | 在**任务中心**检查处理状态；概览生成取决于处理模式与配置，见[上下文模型](../concepts/context-model.md)。 |
 | 看不到上下文 API 或 VikingBot 页面 | 上下文 API 需在 `ov.conf` 开启 `gateway.enabled: true`，VikingBot 需以 `openviking-server --with-bot` 启动。 |
