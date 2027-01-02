@@ -26,43 +26,31 @@ from openviking_cli.utils.config.vectordb_config import VectorDBBackendConfig, V
 from tests.utils.mock_agfs import MockLocalAGFS
 
 
-async def test_keyword_search_sends_args_to_vikingdb(
-    client: httpx.AsyncClient, service, monkeypatch
-):
-    captured = {}
-    uri = "viking://resources/oauth.md"
-
-    def fake_request(_client, method, path, *, req_body):
-        if path == "/api/vikingdb/GetCollection":
-            return httpx.Response(
-                200,
-                json={
-                    "Result": {
-                        "CollectionName": "context",
-                        "Fields": [{"FieldName": "content", "FieldType": "text"}],
-                        "FullText": [{"Field": "content"}],
-                    }
-                },
-            )
-        if path == "/api/vikingdb/GetIndex":
-            return httpx.Response(200, json={"Result": {"IndexName": "default"}})
-        assert (method, path) == ("POST", "/api/vikingdb/data/search/keywords")
-        captured.update(req_body)
+def _fulltext_metadata_response(path):
+    if path == "/api/vikingdb/GetCollection":
         return httpx.Response(
             200,
             json={
-                "result": {
-                    "data": [
-                        {
-                            "id": "oauth",
-                            "score": 2.5,
-                            "fields": {"uri": uri, "context_type": "resource", "level": 2},
-                        }
-                    ]
+                "Result": {
+                    "CollectionName": "context",
+                    "Fields": [{"FieldName": "content", "FieldType": "text"}],
+                    "FullText": [{"Field": "content"}],
                 }
             },
         )
+    if path == "/api/vikingdb/GetIndex":
+        return httpx.Response(200, json={"Result": {"IndexName": "default"}})
+    return None
 
+
+def _vikingdb_hit(doc_id, score, uri, abstract=None):
+    fields = {"uri": uri, "context_type": "resource", "level": 2}
+    if abstract is not None:
+        fields["abstract"] = abstract
+    return {"id": doc_id, "score": score, "fields": fields}
+
+
+def _mock_vikingdb(monkeypatch, service, fake_request):
     backend = _SingleAccountBackend(
         VectorDBBackendConfig(
             backend="vikingdb", vikingdb=VikingDBConfig(host="http://vikingdb.invalid")
@@ -74,6 +62,26 @@ async def test_keyword_search_sends_args_to_vikingdb(
     monkeypatch.setattr(
         service.viking_fs.vector_store, "get_account_backend", AsyncMock(return_value=backend)
     )
+    return backend
+
+
+async def test_keyword_search_sends_args_to_vikingdb(
+    client: httpx.AsyncClient, service, monkeypatch
+):
+    captured = {}
+    uri = "viking://resources/oauth.md"
+
+    def fake_request(_client, method, path, *, req_body):
+        if (response := _fulltext_metadata_response(path)) is not None:
+            return response
+        assert (method, path) == ("POST", "/api/vikingdb/data/search/keywords")
+        captured.update(req_body)
+        return httpx.Response(
+            200,
+            json={"result": {"data": [_vikingdb_hit("oauth", 2.5, uri)]}},
+        )
+
+    backend = _mock_vikingdb(monkeypatch, service, fake_request)
     payload = {
         "query": "OAuth token",
         "search_type": "keywords",
@@ -120,7 +128,7 @@ async def test_keyword_search_sends_args_to_vikingdb(
         {"query": "OAuth token", "search_type": "hybrid", "search_as_item": True},
     ],
 )
-async def test_search_rejects_invalid_keywords_inputs(client: httpx.AsyncClient, payload):
+async def test_search_rejects_invalid_fulltext_inputs(client: httpx.AsyncClient, payload):
     response = await client.post("/api/v1/search/search", json=payload)
 
     assert response.status_code == 400
@@ -135,39 +143,13 @@ async def test_hybrid_search_queries_vector_and_keywords_and_fuses(
     keyword_only = "viking://resources/keyword.md"
 
     def fake_request(_client, method, path, *, req_body):
-        if path == "/api/vikingdb/GetCollection":
-            return httpx.Response(
-                200,
-                json={
-                    "Result": {
-                        "CollectionName": "context",
-                        "Fields": [{"FieldName": "content", "FieldType": "text"}],
-                        "FullText": [{"Field": "content"}],
-                    }
-                },
-            )
-        if path == "/api/vikingdb/GetIndex":
-            return httpx.Response(200, json={"Result": {"IndexName": "default"}})
+        if (response := _fulltext_metadata_response(path)) is not None:
+            return response
         if path == "/api/vikingdb/data/search/vector":
             captured.append(("vector", req_body))
             return httpx.Response(
                 200,
-                json={
-                    "result": {
-                        "data": [
-                            {
-                                "id": "shared",
-                                "score": 0.9,
-                                "fields": {
-                                    "uri": shared,
-                                    "context_type": "resource",
-                                    "level": 2,
-                                    "abstract": "shared",
-                                },
-                            }
-                        ]
-                    }
-                },
+                json={"result": {"data": [_vikingdb_hit("shared", 0.9, shared, "shared")]}},
             )
         assert (method, path) == ("POST", "/api/vikingdb/data/search/keywords")
         captured.append(("keywords", req_body))
@@ -176,42 +158,14 @@ async def test_hybrid_search_queries_vector_and_keywords_and_fuses(
             json={
                 "result": {
                     "data": [
-                        {
-                            "id": "shared",
-                            "score": 2.5,
-                            "fields": {
-                                "uri": shared,
-                                "context_type": "resource",
-                                "level": 2,
-                                "abstract": "shared",
-                            },
-                        },
-                        {
-                            "id": "keyword",
-                            "score": 2.0,
-                            "fields": {
-                                "uri": keyword_only,
-                                "context_type": "resource",
-                                "level": 2,
-                                "abstract": "keyword",
-                            },
-                        },
+                        _vikingdb_hit("shared", 2.5, shared, "shared"),
+                        _vikingdb_hit("keyword", 2.0, keyword_only, "keyword"),
                     ]
                 }
             },
         )
 
-    backend = _SingleAccountBackend(
-        VectorDBBackendConfig(
-            backend="vikingdb", vikingdb=VikingDBConfig(host="http://vikingdb.invalid")
-        ),
-        bound_account_id="default",
-    )
-    monkeypatch.setattr(VikingDBClient, "do_req", fake_request)
-    monkeypatch.setattr(service.viking_fs, "rerank_config", None)
-    monkeypatch.setattr(
-        service.viking_fs.vector_store, "get_account_backend", AsyncMock(return_value=backend)
-    )
+    backend = _mock_vikingdb(monkeypatch, service, fake_request)
     payload = {
         "query": "OAuth token",
         "search_type": "hybrid",

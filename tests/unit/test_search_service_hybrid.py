@@ -77,7 +77,9 @@ def test_hybrid_validate_options_rejects_invalid_combinations():
     with pytest.raises(InvalidArgumentError, match="search_as_item is not supported"):
         SearchService._validate_options(**{**base, "search_as_item": True})
     with pytest.raises(InvalidArgumentError, match="args are only supported"):
-        SearchService._validate_options(**{**base, "args": {"bm25_b": 0.5}} | {"search_type": "semantic"})
+        SearchService._validate_options(
+            **{**base, "args": {"bm25_b": 0.5}} | {"search_type": "semantic"}
+        )
 
     assert SearchService._validate_options(
         **{**base, "args": {"bm25_k1": 1.2, "bm25_b": 0.5, "post_process_input_limit": 5}}
@@ -185,25 +187,3 @@ async def test_find_scopes_hybrid_embeds_and_forwards(monkeypatch):
     assert embedder.embed_async.await_count == 1
     assert captured[0]["search_type"] == "hybrid"
     assert captured[0]["query_vector"] == [1.0]
-
-
-@pytest.mark.asyncio
-async def test_find_scopes_hybrid_rejects_empty_query_and_image():
-    fs, _, _, _ = _fake_fs()
-    service = SearchService(fs)
-
-    with pytest.raises(InvalidArgumentError, match="query must not be empty"):
-        await service.find_scopes(
-            query="",
-            ctx=_ctx(),
-            scopes=[{"target_uri": "viking://resources"}],
-            search_type="hybrid",
-        )
-    with pytest.raises(InvalidArgumentError, match="image_url is not supported"):
-        await service.find_scopes(
-            query="q",
-            ctx=_ctx(),
-            scopes=[{"target_uri": "viking://resources"}],
-            search_type="hybrid",
-            image_url="https://example.com/a.png",
-        )

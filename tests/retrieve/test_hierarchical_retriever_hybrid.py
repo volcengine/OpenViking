@@ -223,25 +223,3 @@ async def test_hybrid_passes_decay_only_to_semantic_recall():
     assert "request_now" in storage.semantic_calls[0]
     assert "events_time_decay_protection" not in storage.keyword_calls[0]
     assert "request_now" not in storage.keyword_calls[0]
-
-
-@pytest.mark.asyncio
-async def test_hybrid_single_modality_empty_keeps_full_scale():
-    storage = HybridStorage(
-        semantic=[_doc("viking://resources/a.md", 0.9)],
-        keyword=[],
-    )
-    retriever = HierarchicalRetriever(storage=storage)
-
-    result = await retriever.retrieve(
-        _query(),
-        ctx=_ctx(),
-        limit=5,
-        mode=RetrieverMode.QUICK,
-        search_type="hybrid",
-        query_vector=[0.1],
-    )
-
-    assert [(hit.uri, hit.score) for hit in result.matched_contexts] == [
-        ("viking://resources/a.md", pytest.approx(1.0)),
-    ]

@@ -13,36 +13,29 @@ def _doc(uri, score, **extra):
     return {"uri": uri, "_score": score, **extra}
 
 
-def test_shared_top_rank_scores_one_and_single_modality_top_scores_half():
+def test_fuses_both_modalities_with_normalized_rrf():
+    shared = "viking://resources/a.md"
     fused = fuse_hybrid_candidates(
-        [_doc("viking://resources/a.md", 0.9, abstract="semantic a")],
+        [_doc(shared, 0.9, abstract="semantic a")],
         [
-            _doc("viking://resources/a.md", 2.5, abstract="keyword a"),
-            _doc("viking://resources/b.md", 2.0, abstract="keyword b"),
+            _doc(shared, 2.5, abstract="keyword a"),
+            _doc("viking://resources/b.md", 2.0),
         ],
     )
 
-    assert [doc["uri"] for doc in fused] == [
-        "viking://resources/a.md",
-        "viking://resources/b.md",
+    assert [(doc["uri"], doc["_score"]) for doc in fused] == [
+        (shared, pytest.approx(1.0)),
+        ("viking://resources/b.md", pytest.approx((RRF_K + 1) / (RRF_K + 2) / 2)),
     ]
-    assert fused[0]["_score"] == pytest.approx(1.0)
-    assert fused[1]["_score"] == pytest.approx((RRF_K + 1) / (RRF_K + 2) / 2)
 
-
-def test_top_in_one_modality_scores_half_when_both_modalities_active():
-    fused = fuse_hybrid_candidates(
+    # Disjoint top hits tie at 0.5 and break ties by URI.
+    disjoint = fuse_hybrid_candidates(
         [_doc("viking://resources/a.md", 0.9)],
         [_doc("viking://resources/b.md", 2.5)],
     )
-
-    assert {doc["uri"]: doc["_score"] for doc in fused} == {
-        "viking://resources/a.md": pytest.approx(0.5),
-        "viking://resources/b.md": pytest.approx(0.5),
-    }
-    assert [doc["uri"] for doc in fused] == [
-        "viking://resources/a.md",
-        "viking://resources/b.md",
+    assert [(doc["uri"], doc["_score"]) for doc in disjoint] == [
+        ("viking://resources/a.md", pytest.approx(0.5)),
+        ("viking://resources/b.md", pytest.approx(0.5)),
     ]
 
 
@@ -118,18 +111,4 @@ def test_invalid_uris_are_skipped_and_non_finite_scores_are_coerced():
         pytest.approx(1.0),
         pytest.approx((RRF_K + 1) / (RRF_K + 2)),
     ]
-
-
-def test_empty_inputs_return_empty():
     assert fuse_hybrid_candidates([], []) == []
-
-
-def test_ties_break_by_uri():
-    fused = fuse_hybrid_candidates(
-        [_doc("viking://resources/z.md", 0.9), _doc("viking://resources/a.md", 0.9)],
-        [],
-    )
-    assert [doc["uri"] for doc in fused] == [
-        "viking://resources/a.md",
-        "viking://resources/z.md",
-    ]
