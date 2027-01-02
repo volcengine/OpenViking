@@ -255,6 +255,7 @@ function plain(content, style = {}) {
 // One group of tasks as a table without a header row, a task a line: its id,
 // its status, then the title over when it ran, who asked and where in small
 // print, and how long it took at the end. A task at work has no result yet.
+// The id column is fixed, so rows line up, and holds four digits on one line.
 function taskRows(tasks, now, { result }) {
   const cell = (width, content, extra = {}) => ({ tag: 'column', width, ...extra, elements: [{ tag: 'markdown', content }] });
   return tasks.slice(0, LIVE_SHOWN).map((task) => {
@@ -264,7 +265,7 @@ function taskRows(tasks, now, { result }) {
     const detail = md([ranBetween(task), task.requester_name ?? '未知', where(task),
       ...(result ? [delivered(task, CELL_DELIVERY)] : [])].filter(Boolean).join(' · '));
     return { tag: 'column_set', flex_mode: 'none', horizontal_spacing: '8px', columns: [
-      cell('32px', `**${task.id}**`),
+      cell('48px', `**${task.id}**`),
       cell('64px', `<text_tag color='${color}'>${label}</text_tag>`),
       cell('weighted', `${title}\n<font color='grey'>${detail}</font>`, { weight: 1 }),
       cell('auto', `<font color='grey'>${duration(task, now)}</font>`),
