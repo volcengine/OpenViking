@@ -11,14 +11,19 @@ from openviking_cli.exceptions import OpenVikingError
 RATE_LIMITED_CODES = frozenset(
     {"QuotaExceeded", "RESOURCE_EXHAUSTED", "TOO_MANY_REQUESTS", "TooManyRequests"}
 )
-RATE_LIMIT_ATTEMPTS = 8
+RATE_LIMIT_ATTEMPTS = 12
 RATE_LIMIT_DELAY_SECONDS = 0.5
-RATE_LIMIT_MAX_DELAY_SECONDS = 16.0
+RATE_LIMIT_MAX_DELAY_SECONDS = 32.0
 
 
 def is_rate_limited(error: BaseException) -> bool:
     """Return whether the OpenViking server refused a request only because it came too fast."""
-    return isinstance(error, OpenVikingError) and error.code in RATE_LIMITED_CODES
+    if not isinstance(error, OpenVikingError):
+        return False
+    if error.code in RATE_LIMITED_CODES:
+        return True
+    msg = str(error).lower()
+    return "exceeded the quota" in msg or "too many requests" in msg or "rate limit" in msg
 
 
 async def retry_rate_limited(

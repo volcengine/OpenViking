@@ -471,6 +471,38 @@ def render_root_index(pages: dict[str, tuple[str, str, str]], *, by_directory: b
     return "\n".join(lines) + "\n<!-- CONFLICTS_CONTENT\n-->\n"
 
 
+_INDEX_HEADING_RE = re.compile(r"^##\s+(.+?)\s*$")
+_INDEX_ENTRY_RE = re.compile(r"^-\s+\[((?:\\.|[^\]])+)\]\(<?([^>\r\n)]+)>?\)(?:\s+—\s+(.*))?$")
+
+
+def parse_root_index(text: str) -> dict[str, tuple[str, str, str]]:
+    """Parse an existing root index rendered by ``render_root_index`` back into page entries.
+
+    Returns ``path -> (group, title, description)`` for every recognized entry so incremental
+    and multi-wave compiles can update ``index.md`` without re-downloading every untouched page.
+    """
+    entries: dict[str, tuple[str, str, str]] = {}
+    current_group = ""
+    for line in text.splitlines():
+        heading = _INDEX_HEADING_RE.match(line)
+        if heading:
+            current_group = heading.group(1).strip()
+            continue
+        match = _INDEX_ENTRY_RE.match(line)
+        if not match:
+            continue
+        raw_title, raw_path, raw_desc = match.groups()
+        try:
+            clean_path = validate_relative_file_path(raw_path.strip())
+        except ValueError:
+            continue
+        title = re.sub(r"\\([\[\]])", r"\1", raw_title).strip()
+        desc = (raw_desc or "").strip()
+        group = current_group.lower() if current_group and "/" not in clean_path else current_group
+        entries[clean_path] = (group, title, desc)
+    return entries
+
+
 __all__ = [
     "ROOT_INDEX_PATH",
     "RenderedBundle",
@@ -479,6 +511,7 @@ __all__ = [
     "normalize_resource_markdown",
     "output_path_key",
     "output_title_key",
+    "parse_root_index",
     "render_root_index",
     "repair_conflict_anchors",
     "validate_declared_okf_markdown",

@@ -25,6 +25,7 @@ from vikingbot.compile.renderer import (
     is_root_index,
     normalize_resource_markdown,
     output_path_key,
+    parse_root_index,
     render_root_index,
     validate_relative_file_path,
     validate_resource_markdown,
@@ -125,9 +126,17 @@ def _page_entry(target, path, draft):
     return field("type"), field("title"), field("description")
 
 
-async def _untouched_pages(runtime, replaced):
-    """Return path -> entry for pages already in the target that this compile does not replace."""
+async def _untouched_pages(
+    runtime, replaced, *, cached: dict[str, tuple[str, str, str]] | None = None
+):
+    """Return path -> entry for pages already in the target that this compile does not replace.
+
+    Reuses entries already present in ``cached`` (from the in-memory wave cache or parsed
+    existing ``index.md``) so multi-wave and incremental runs over large wikis do not
+    re-download thousands of unchanged pages on every wave.
+    """
     touched = set(replaced) | {ROOT_INDEX_PATH}
+    known = cached or {}
 
     async def kept(path, uri):
         draft = await read_existing(runtime.client, uri)
@@ -142,13 +151,21 @@ async def _untouched_pages(runtime, replaced):
         async with gate:
             return await kept(path, uri)
 
-    reads = [
-        (path, uri)
-        async for path, uri in target_markdown(runtime.client, runtime.target)
-        if path not in touched
-    ]
-    found = await asyncio.gather(*(limited(path, uri) for path, uri in reads))
-    return dict(entry for entry in found if entry is not None)
+    result: dict[str, tuple[str, str, str]] = {}
+    to_read: list[tuple[str, str]] = []
+    async for path, uri in target_markdown(runtime.client, runtime.target):
+        if path in touched:
+            continue
+        if path in known:
+            result[path] = known[path]
+        else:
+            to_read.append((path, uri))
+    if to_read:
+        found = await asyncio.gather(*(limited(path, uri) for path, uri in to_read))
+        for item in found:
+            if item is not None:
+                result[item[0]] = item[1]
+    return result
 
 
 def _named_page(path: str, target: str, known_by_key: dict[str, str]) -> str | None:
@@ -298,12 +315,24 @@ async def add_root_index(runtime, documents):
         entry = _page_entry(runtime.target, document.path, draft)
         if entry is not None:
             pages[document.path] = entry
-    pages.update(await _untouched_pages(runtime, pages))
-    if not pages:
-        return documents
     current = await read_existing(
         runtime.client, safe_join_viking_uri(runtime.target, ROOT_INDEX_PATH)
     )
+    cached_entries: dict[str, tuple[str, str, str]] = {}
+    if current is not None:
+        try:
+            cached_entries.update(parse_root_index(current.decode("utf-8")))
+        except UnicodeDecodeError:
+            pass
+    mem_entries = getattr(runtime, "root_index_entries", None)
+    if isinstance(mem_entries, dict):
+        cached_entries.update(mem_entries)
+    pages.update(await _untouched_pages(runtime, pages, cached=cached_entries))
+    if not pages:
+        return documents
+    if isinstance(mem_entries, dict):
+        mem_entries.clear()
+        mem_entries.update(pages)
     workspace_path = f"{COMPILE_STAGING_ROOT}/{ROOT_INDEX_PATH}"
     index_markdown = render_root_index(pages, by_directory=any("/" in path for path in pages))
     await runtime.files.sandbox.write_file(workspace_path, index_markdown)

@@ -161,6 +161,7 @@ class Pipeline:
         self.shard_topics: list[list[dict[str, Any]]] = []
         self.split_cluster_ids: set[str] = set()
         self.existing_target_uris: dict[str, str] = {}
+        self.root_index_entries: dict[str, tuple[str, str, str]] = {}
 
     def for_next_wave(self) -> Pipeline:
         """Return a fresh Pipeline sharing task I/O, session and token counters for the next Wave."""
@@ -182,6 +183,7 @@ class Pipeline:
         nxt.citation_spec = self.citation_spec
         nxt.titles = dict(self.titles)
         nxt.source_metas = dict(self.source_metas)
+        nxt.root_index_entries = dict(self.root_index_entries)
         return nxt
 
     async def prepare_skill(self) -> None:

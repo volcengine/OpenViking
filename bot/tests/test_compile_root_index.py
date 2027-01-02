@@ -1058,3 +1058,45 @@ def test_multi_wave_tail_slack_absorbs_small_remainder(monkeypatch):
     # All 3 docs (1100 chars <= 1200) should be absorbed into 1 single wave!
     assert len(waves_run) == 1
     assert len(waves_run[0]) == 3
+
+
+def test_parse_root_index_roundtrip_and_cached_untouched_pages(monkeypatch):
+    """parse_root_index round-trips render_root_index and avoids re-downloading untouched pages."""
+    import asyncio
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock
+
+    from vikingbot.compile.ops import finalize as finalize_op
+    from vikingbot.compile.renderer import parse_root_index, render_root_index
+
+    pages = {
+        "analysis/foo.md": ("analysis", "Alpha [v1] study", "Key findings on Alpha."),
+        "concept/bar.md": ("concept", "Beta mechanism", ""),
+    }
+    rendered = render_root_index(pages, by_directory=True)
+    parsed = parse_root_index(rendered)
+    assert parsed == {
+        "analysis/foo.md": ("analysis", "Alpha [v1] study", "Key findings on Alpha."),
+        "concept/bar.md": ("concept", "Beta mechanism", ""),
+    }
+
+    async def fake_target_markdown(client, target):
+        yield ("analysis/foo.md", "viking://resources/out/analysis/foo.md")
+        yield ("concept/bar.md", "viking://resources/out/concept/bar.md")
+
+    read_calls = []
+
+    async def fake_read_existing(client, uri):
+        read_calls.append(uri)
+        return b"---\ntype: concept\ntitle: Beta\n---\n# Beta\n"
+
+    monkeypatch.setattr(finalize_op, "target_markdown", fake_target_markdown)
+    monkeypatch.setattr(finalize_op, "read_existing", fake_read_existing)
+
+    runtime = MagicMock()
+    runtime.target = "viking://resources/out"
+    runtime.limits = SimpleNamespace(io_concurrency=4)
+    untouched = asyncio.run(finalize_op._untouched_pages(runtime, {}, cached=parsed))
+    assert untouched == parsed
+    # Zero network reads when every untouched page is already cached from index.md!
+    assert read_calls == []
