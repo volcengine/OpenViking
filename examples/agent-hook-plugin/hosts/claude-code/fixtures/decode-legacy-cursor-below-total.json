@@ -1,0 +1,52 @@
+{
+  "what": "a pre-#6297 cursor below the decoded length still maps to the right turn",
+  "decode": {
+    "transcript": "stale-cursor.jsonl",
+    "cursor": {
+      "capturedTurnCount": 6,
+      "turnScheme": 1
+    }
+  },
+  "cursor": {
+    "capturedTurnCount": 8,
+    "turnScheme": 2
+  },
+  "messages": [
+    {
+      "role": "user",
+      "parts": [
+        {
+          "type": "text",
+          "text": "Q3"
+        }
+      ]
+    },
+    {
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "text",
+          "text": "A3"
+        }
+      ]
+    },
+    {
+      "role": "user",
+      "parts": [
+        {
+          "type": "text",
+          "text": "Q4"
+        }
+      ]
+    },
+    {
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "text",
+          "text": "A4"
+        }
+      ]
+    }
+  ]
+}

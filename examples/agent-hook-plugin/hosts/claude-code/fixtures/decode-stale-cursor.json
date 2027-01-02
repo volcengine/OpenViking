@@ -1,0 +1,34 @@
+{
+  "what": "a pre-#6297 cursor that counted api-request-blob rows resumes without skipping the next turn",
+  "decode": {
+    "transcript": "stale-cursor.jsonl",
+    "cursor": {
+      "capturedTurnCount": 9,
+      "turnScheme": 1
+    }
+  },
+  "cursor": {
+    "capturedTurnCount": 8,
+    "turnScheme": 2
+  },
+  "messages": [
+    {
+      "role": "user",
+      "parts": [
+        {
+          "type": "text",
+          "text": "Q4"
+        }
+      ]
+    },
+    {
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "text",
+          "text": "A4"
+        }
+      ]
+    }
+  ]
+}
