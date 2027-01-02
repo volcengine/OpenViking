@@ -527,6 +527,17 @@ Setup deletion defaults to cancellation. It removes the instance configuration a
 
 Maintainers must publish code before `ovsa upgrade <instance-id>`. The console can finish a self-upgrade after its caller exits, but the current CLI/model connection may be lost. Verify through `/status` or local health afterward.
 
+### Sealed secrets
+
+People can send a key in chat as it is. Before a message is stored, SuperAgent replaces the secrets in it with `{{ov_privacy:…}}` references and keeps the values in the instance user's OpenViking Privacy (`viking://~/privacy/credential/`). The model, the synced conversation and the local message ledger hold the reference. Secrets are recognized locally, with OpenViking's rules, by [`seal_to_replace`](../packages/seal_to_replace/README.md).
+
+- **When it is on.** By default, when the server has Privacy at start and the runtime is Claude Code, Codex, TraeX or Pi: the ones whose hooks can give a tool the value and the model the reference. Otherwise nothing changes. Set `agents[].sealSecrets` to `false` to turn it off.
+- **What is recognized.** Keys and tokens of a known format. A plain password is not, even when it is in Privacy, and reaches the model as it is.
+- **Core tools** keep references in their arguments, so a message or a task brief never carries a value. A secret in what they read (chats, mail, meetings) is stored and replaced too.
+- **Workers** on another runtime cannot use references: they report so instead.
+- **When OpenViking does not answer**, the agent keeps working: recognized secrets are cut out of messages and Core tool results, other tool results pass as they are, and a tool call with references does not run.
+- **Limits.** Support is checked at start: restart the daemon after upgrading the server, or when it was down at start and has no Privacy, since secrets are then cut out of messages. A shutdown waits up to three seconds for messages being sealed. Mail and meeting archives in OpenViking keep the original text. The chat app keeps the original message, and a command that reads it there, such as `lark-cli`, returns a secret that is not stored; images and files are not scanned. Claude Code does not let a hook rewrite the output of a failed tool call. The local activity record of Codex and TraeX shows the command and its output with the value.
+
 ## Timers and console
 
 Timers complete through `timer(action="finish")` with `occurrence_id` and optional `result_delivery: { tool, input }`, reusing `send_message`, `reply_message`, or `notify_owner`. Core marks completion only after confirmed sending. If no message is needed, omit `result_delivery` and provide `reason`. Ordinary messages can ask the owner or report progress without completing the occurrence. Failed/uncertain/dry-run sends do not complete it. Completion ends this occurrence's checks, not future timer triggers, and the activity ledger retains results/reasons.

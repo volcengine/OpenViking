@@ -16,6 +16,7 @@
     "fflate": "0.8.2",
     "image-size": "2.0.4",
     "qrcode-terminal": "0.12.0",
+    "seal_to_replace": "0.1.0",
     "yaml": "2.9.0"
   },
   "scripts": {

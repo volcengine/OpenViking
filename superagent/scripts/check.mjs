@@ -46,6 +46,6 @@ check(process.execPath, '--check', [
   'packages/daemon/src/slack/*.mjs', 'packages/daemon/src/onebot/*.mjs', 'packages/daemon/src/weixin/*.mjs',
   'packages/daemon/src/email/*.mjs', 'packages/daemon/scripts/*.mjs',
   'packages/console/src/*.mjs', 'packages/console/src/console/*.mjs', 'packages/console/src/downloader/*.mjs', 'packages/console/console/*.js',
-  'packages/cli/src/*.mjs', 'packages/cli/bin/*.mjs',
+  'packages/cli/src/*.mjs', 'packages/cli/bin/*.mjs', 'packages/seal_to_replace/*.mjs',
   'tests/integration/*.mjs', 'tests/integration/support/*.mjs', 'tests/integration/cases/*.mjs', 'tests/integration/rules/cases/*.mjs',
 ]);

@@ -8,6 +8,8 @@ import { BOT_SENDERS, ContextPadding, formatInboundLine, groupExternal, resolveR
 import { opaqueRef, safeError } from './logger.mjs';
 import { parseProtocolLine } from './connectors/protocol.mjs';
 import { isGated } from './listen.mjs';
+import { noteFor } from 'seal_to_replace';
+import { sealEvent } from './sealing.mjs';
 
 // What to fetch for a line. The owner's standing instructions apply even
 // when deciding whether to speak. The sender's apply to what a person wrote.
@@ -83,8 +85,11 @@ export class Harness {
     taskHint = null,
     listen = null,
     canListMessages = () => false,
+    sealer = null,
   }) {
     this.config = config;
+    // Nothing of an event is stored before it is sealed.
+    if (sealer) this.accept = sealer.inOrder((event) => sealEvent(sealer, event), this.accept.bind(this));
     this.store = store;
     this.logger = logger;
     this.recordActivity = recordActivity;
@@ -147,7 +152,10 @@ export class Harness {
       });
       return;
     }
+    return this.accept(parsed);
+  }
 
+  accept(parsed) {
     let event;
     try {
       event = this.prepareEvent(normalizeEvent(parsed));
@@ -361,7 +369,7 @@ export class Harness {
       isOwner: (message) => this.isOwner(message), canList: this.canListMessages(event), config: this.config,
     }) : '';
     this.route(eventDeliveryItem(event, inbound.seq, {
-      text: [line, hint, block].filter(Boolean).join('\n'),
+      text: [line, this.config.sealConfig ? noteFor(event.content) : '', hint, block].filter(Boolean).join('\n'),
       ...memory,
     }),
       inputMeta(event, { owner, mention }));

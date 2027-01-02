@@ -30,6 +30,7 @@ import { executeTasksCommand, executeWorkerCommand, refreshesCard, taskStatusLin
 import { applyWorkerSetting } from './worker-settings-actions.mjs';
 import { ConnectorManager } from './connectors/process.mjs';
 import { ActionService } from './actions/service.mjs';
+import { HOSTS, SealToReplace } from 'seal_to_replace';
 import { startActionApi, stopActionApi } from './actions/api.mjs';
 import { ChatRoster, registerNameResolver } from './roster.mjs';
 import { ChatNameTracker } from './chat-names.mjs';
@@ -379,9 +380,21 @@ export class PersonalAgentDaemon {
         onDelivered: ({ convKey }) => this.harness?.listen.sent(convKey),
         logger: this.logger.child({ component: 'actions' }),
       });
+      if (this.config.sealSecrets && this.config.openVikingConfigPath) {
+        const sealer = new SealToReplace({
+          configPath: this.config.openVikingConfigPath,
+          active: () => HOSTS.has(this.agentRuntime?.runtime),
+          onError: (error) => this.logger.warn('seal_failed', { status: error.status ?? null }),
+        });
+        if (await sealer.supported()) this.sealer = sealer;
+        else this.logger.info('sealing_unsupported');
+      }
+      // Before the runtime starts: its policy and hooks follow this.
+      this.config.sealConfig = this.sealer ? this.config.openVikingConfigPath : '';
       this.actionApi = await startActionApi({
         socketPath: this.config.actionSocketPath,
         service: this.actions,
+        sealer: this.sealer,
         logger: this.logger.child({ component: 'action-api' }),
       });
 
@@ -537,6 +550,7 @@ export class PersonalAgentDaemon {
         this.onboarding.watch((seq) => this.actions.startOnboardingScanAfterWait(seq));
       }
       this.harness = new Harness({
+        sealer: this.sealer,
         listen: new Listen({
           file: this.listenFile,
           store: this.store,
@@ -719,7 +733,7 @@ export class PersonalAgentDaemon {
       this.ready = true;
       if (this.connectors.connectors.has('lark')) {
         this.larkMessageEdits = new LarkMessageEdits({
-          store: this.store, tasks: this.tasks, connectors: this.connectors, logger: this.logger,
+          store: this.store, tasks: this.tasks, connectors: this.connectors, logger: this.logger, sealer: this.sealer,
           router: (event) => this.harness.handleConnectorEvent(event),
           botId: () => this.connectors.connector('lark').self?.id,
           maxEventBytes: this.config.maxEventBytes,
@@ -1253,6 +1267,8 @@ export class PersonalAgentDaemon {
       } catch (error) {
         this.logger.warn('meeting_stop_failed', { error });
       }
+      // Events still being sealed are in no store yet.
+      await Promise.race([this.sealer?.tail, delay(3_000)]);
       this.tasks?.shutdown();
       this.harness?.stop();
       // Give an in-flight turn a bounded chance to finish before the backends

@@ -58,6 +58,8 @@ on:
   pull_request:
     paths:
       - "superagent/**"
+      # seal_to_replace holds copies of these; its tests compare them.
+      - "crates/ragfs/src/privacy_extractor_rules*.json"
       - ".github/workflows/superagent-release.yml"
 
 permissions:

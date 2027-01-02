@@ -9,6 +9,7 @@ import { redactSensitive, safeError } from '../logger.mjs';
 import { parseUniqueJson } from '../unique-json.mjs';
 import { agentCliCommands } from '../agent-clis.mjs';
 import { isCompactTools } from './tools.mjs';
+import { sealToolResult } from '../sealing.mjs';
 
 const MAX_BODY_BYTES = 300_000;
 export const AUTHORITY_HEADER = 'x-agent-authority';
@@ -39,7 +40,7 @@ async function readJson(request) {
 // relays to it; the ActionService decides and executes.
 //   GET  /v1/tools -> { tools }
 //   POST /v1/call  { tool, input } -> { ok, result: { text, data, media? } } | { ok: false, error }
-export async function startActionApi({ socketPath, service, logger }) {
+export async function startActionApi({ socketPath, service, logger, sealer = null }) {
   if (!isNamedPipe(socketPath)) {
     fs.mkdirSync(path.dirname(socketPath), { recursive: true, mode: 0o700 });
     fs.rmSync(socketPath, { force: true });
@@ -64,10 +65,11 @@ export async function startActionApi({ socketPath, service, logger }) {
         send(response, 200, { ok: true, result });
         return;
       }
-      const result = await service.call(body.tool, body.input ?? {}, {
+      let result = await service.call(body.tool, body.input ?? {}, {
         authority: request.headers[AUTHORITY_HEADER],
         via: request.headers[CLIENT_HEADER] === 'mcp' ? 'mcp' : 'unknown',
       });
+      if (sealer) result = await sealToolResult(sealer, result);
       send(response, 200, { ok: true, result });
     } catch (error) {
       // ActionService.call already logged the refusal with its code. Its detail

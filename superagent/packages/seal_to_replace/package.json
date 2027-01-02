@@ -1,0 +1,17 @@
+{
+  "name": "seal_to_replace",
+  "version": "0.1.0",
+  "license": "Apache-2.0",
+  "private": true,
+  "description": "Replaces secrets with OpenViking Privacy references, and references with secrets for the tools that need them.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "exports": {
+    ".": "./index.mjs"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  }
+}

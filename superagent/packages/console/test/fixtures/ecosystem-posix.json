@@ -53,6 +53,7 @@
         "OPENVIKING_PENDING_DIR": "<HOME>/data/openviking/pending",
         "OPENVIKING_RECALL_LEDGER_DIR": "<HOME>/data/openviking/recall-ledger",
         "OV_SUPERAGENT_OV_SKILL_RECALL": "false",
+        "OV_SUPERAGENT_SEAL_SECRETS": "true",
         "PATH": "/fixture/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
       }
     },

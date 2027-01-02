@@ -23,6 +23,8 @@ import { safeError } from './logger.mjs';
 import { RUNTIME_CATALOG, RUNTIME_IDS, classifyModelError } from './runtime-catalog.mjs';
 import { turnFailure } from './runtime-input.mjs';
 import { traexModelProvider } from './traex-models.mjs';
+import { claudeHooks, codexHooks, piExtension } from 'seal_to_replace';
+import { CORE_TOOLS } from './sealing.mjs';
 import { TASK_INPUT_EVENTS, taskInputHookCommand } from './task-input-hook.mjs';
 
 // The hooks that bring new task inputs into a running Claude Code or Codex
@@ -215,7 +217,7 @@ function appServerExec({ runtime, bin, configFile, sanitizeEnv, shellTimeoutS = 
       const args = [
         'exec', '--json', '--skip-git-repo-check', '--dangerously-bypass-approvals-and-sandbox', '-C', task.workdir,
         ...(shellTimeoutS ? ['--shell-tool-timeout', `${shellTimeoutS}s`] : []),
-        ...codexTaskInputHookArgs(),
+        ...codexHooks(config.sealConfig, { keep: CORE_TOOLS, args: codexTaskInputHookArgs() }),
         '-c', `developer_instructions=${JSON.stringify(policy)}`,
         // The owner's own plugins and connectors load as in the terminal; offers
         // to install more need a person.
@@ -265,6 +267,8 @@ const RUNTIMES = {
       });
       // New task inputs reach the running worker (pi-mcp-extension.mjs).
       env.PERSONAL_AGENT_TASK_INPUTS = '1';
+      const sealing = piExtension(config.sealConfig, { keep: CORE_TOOLS });
+      Object.assign(env, sealing.env);
       // A command that never ends must not hold the task (pi-runtime.mjs);
       // a worker is not capped like its router.
       Object.assign(env, piShellTimeoutEnv());
@@ -281,6 +285,7 @@ const RUNTIMES = {
         '--approve',
         ...isolation,
         '--extension', PI_MCP_EXTENSION,
+        ...sealing.args,
         ...piToolArgs(),
         ...(model ? ['--model', model] : []),
         prompt,
@@ -327,7 +332,7 @@ const RUNTIMES = {
       const args = [
         '--print', '--dangerously-skip-permissions', '--permission-prompts', 'none', '--verbose', '--output-format', 'stream-json',
         '--mcp-config', mcpConfig,
-        '--settings', JSON.stringify({ ...claudeIsolationSettings({ env: process.env, workspace: task.workdir }), hooks: taskInputHooks() }),
+        '--settings', JSON.stringify({ ...claudeIsolationSettings({ env: process.env, workspace: task.workdir }), hooks: claudeHooks(config.sealConfig, { keep: CORE_TOOLS, hooks: taskInputHooks() }) }),
         '--disallowed-tools', 'EnterPlanMode,ExitPlanMode',
         '--append-system-prompt-file', policyFile,
         '--no-chrome',
