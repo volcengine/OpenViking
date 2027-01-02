@@ -657,15 +657,18 @@ class TestGetSessionContext:
         ]
         assert context["stats"]["failedArchives"] == 1
 
-    async def test_get_session_context_budget_trim_drops_latest_archive_abstract(
+    async def test_get_session_context_respects_archive_overview_budget(
         self, client: partial, monkeypatch
     ):
         session = client(session_id="assemble_trim_id_test")
         await session.ensure_exists()
 
+        summary = "# Session Summary\n\n" + ("Z" * 80)
+        budget = _estimate_tokens(summary)
+
         async def fake_generate(self, _messages, latest_archive_overview="", **kwargs):
             del self, latest_archive_overview, kwargs
-            return "# Session Summary\n\n" + ("Z" * 80)
+            return summary
 
         monkeypatch.setattr(Session, "_generate_archive_summary_async", fake_generate)
 
@@ -673,12 +676,21 @@ class TestGetSessionContext:
         result = await session.commit_async()
         await _wait_for_task(result["task_id"])
 
-        context = await session.get_session_context(token_budget=1)
+        context = await session.get_session_context(token_budget=budget - 1)
 
         assert context["latest_archive_overview"] == ""
         assert context["pre_archive_abstracts"] == []
         assert context["stats"]["includedArchives"] == 0
         assert context["stats"]["droppedArchives"] == 1
+
+        exact = await session.get_session_context(token_budget=budget)
+        assert exact["latest_archive_overview"] == summary
+        assert exact["estimatedTokens"] == exact["stats"]["archiveTokens"] == budget
+
+        session.add_message("user", [TextPart("hello")])
+        active = await session.get_session_context(token_budget=budget)
+        assert active["latest_archive_overview"] == ""
+        assert active["messages"][0]["parts"][0]["text"] == "hello"
 
     async def test_get_session_context_returns_pending_messages_while_commit_running(
         self, client: partial
