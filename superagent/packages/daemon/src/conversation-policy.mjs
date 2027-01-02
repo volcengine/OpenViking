@@ -9,6 +9,7 @@ import { agentCliCommands, cliCommandCode, ripgrepCommand } from './agent-clis.m
 import { safeError } from './logger.mjs';
 import { PI_SHELL_DEFAULT_S, PI_SHELL_MAX_S } from './pi-runtime.mjs';
 import { isCompactTools } from './actions/tools.mjs';
+import { ONBOARDING_PROMPT_URI, offersOnboarding, withoutIntroduction } from './onboarding.mjs';
 
 // The router assembles system protocols, then the instance's Soul.
 // Workers assemble fixed execution policy without the instance Soul. Setup seeds the
@@ -271,7 +272,8 @@ function externalSections(config, logger = null) {
 // SOUL is ordinary Markdown shared by the main conversation runtimes.
 // Ignore comments in both the model prompt and the runtime-refresh comparison.
 export function rolePrompt(config = {}) {
-  const text = normalizePolicyText(config.soulText).replace(/<!--[\s\S]*?-->/g, '');
+  const soul = normalizePolicyText(config.soulText);
+  const text = (offersOnboarding(config) ? soul : withoutIntroduction(soul)).replace(/<!--[\s\S]*?-->/g, '');
   return text.replaceAll('{{AGENT_NAME}}', () => agentName(config)).trim();
 }
 
@@ -395,19 +397,21 @@ function workersSection(config = {}) {
   return config.scheduler === 'workers' ? renderPrompt(config, 'workers.md') : '';
 }
 
-// The prompt owns the introduction and its checklist. On Lark the delivery
-// tools draw its cards from short texts (onboarding_card), so neither card JSON
-// nor the localized page texts are in every turn.
-const offersOnboarding = (config) => config.scheduler === 'workers' && Boolean(config.openVikingConfigPath);
-
 export function offersOnboardingCards(config) {
   return offersOnboarding(config) && connectorsOf(config).includes('lark');
 }
 
+export const onboardingPrompt = (config = {}) => readPromptText(path.join(config.promptDir || DEFAULT_PROMPT_DIR, 'onboarding.md'));
+
+// Only where to find the prompt (onboarding.mjs): the text itself is read when
+// it is needed, and the first greeting is the soul's.
 function onboardingSection(config = {}) {
   if (!offersOnboarding(config)) return '';
-  const lark = offersOnboardingCards(config) ? renderPrompt(config, 'onboarding-lark.md') : '';
-  return renderPrompt(config, 'onboarding.md').replace('{{ONBOARDING_LARK}}', () => lark);
+  return [
+    '## Onboarding',
+    '',
+    `How you introduce yourself and answer questions about using OVSA is written in \`${ONBOARDING_PROMPT_URI}\`. It is part of these instructions, for the authenticated owner in their private chat only. When they ask how to use OVSA, ask to see your SOUL, the three tones or the advanced examples, want a welcome card, or press a button of an onboarding card, you MUST read it with \`openviking_read\` first, unless you already did in this session, and then follow it. Never make up these pages from memory. A task never needs it. If the file is missing, answer in plain words.`,
+  ].join('\n');
 }
 
 // TraeX's internal gateway can reject a turn with no final answer as an

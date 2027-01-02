@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { it } from 'node:test';
 import { Store } from '../src/store.mjs';
-import { welcome, persona, tones, guide, sample, advanced, practice, onboardingBody, COMMUNITY_URL, WEBSITE_URL } from '../assets/onboarding/cards.mjs';
+import { welcome, persona, tones, guide, sample, advanced, onboardingBody, COMMUNITY_URL, WEBSITE_URL } from '../assets/onboarding/cards.mjs';
 import { ActionService } from '../src/actions/service.mjs';
 import { MAX_FILE_BYTES } from '../src/actions/content.mjs';
 import { Harness } from '../src/harness.mjs';
@@ -414,7 +414,7 @@ it('keeps optional examples folded, with no implicit tasks', () => {
     assert.equal(panel.expanded, false);
     assert.ok(panel.elements.every((e) => e.tag === 'markdown'));
   }
-  assert.equal(panels(advanced()).length, practice.length);
+  for (const language of ['zh', 'en']) assert.equal(panels(advanced({ language })).length, 3);
 });
 
 it('draws every onboarding page from short texts, only where the owner is introduced on Lark', async (t) => {
@@ -439,6 +439,27 @@ it('draws every onboarding page from short texts, only where the owner is introd
   }
   await send({ page: 'guide' });
   assert.ok(f.calls.at(-1).args.some((arg) => arg.includes(COMMUNITY_URL)));
+});
+
+it('draws every page in the language asked for, else that of its texts, else the one chosen at setup', () => {
+  const english = { knowledge: { example: ['Send me a file and say “remember this”.', 'Ask about it next month and I will look it up.'] },
+    work: { example: ['Forward me a long thread.', 'I will tell you what was decided and who is waiting for you.'] } };
+  const fields = { welcome: english, persona: { habits: ['Conclusion first, then the reasons, in two sentences'] } };
+  const han = /\p{Script=Han}/u;
+  for (const page of ['welcome', 'persona', 'tones', 'guide', 'advanced', 'sample']) {
+    const text = JSON.stringify(onboardingBody({ page, language: 'en', ...fields[page] }, os.tmpdir()).card);
+    assert.doesNotMatch(text, han, page);
+    assert.doesNotMatch(text, /undefined/, page);
+  }
+  const summary = (input, fallback) => onboardingBody(input, os.tmpdir(), fallback).card.config.summary.content;
+  assert.match(summary({ page: 'welcome', ...english }, 'zh'), /^One stroke/);
+  assert.match(summary({ page: 'welcome', ...examples }, 'en'), han);
+  assert.equal(summary({ page: 'guide' }, 'en'), 'How to use OVSA');
+  assert.equal(summary({ page: 'guide' }), 'OVSA 怎么用');
+  // An English sentence may be longer than a Chinese one.
+  const long = ['a'.repeat(150), 'b'.repeat(120)];
+  assert.ok(onboardingBody({ page: 'welcome', language: 'en', ...english, work: { example: long } }, os.tmpdir()));
+  assert.throws(() => onboardingBody({ page: 'welcome', language: 'zh', ...english, work: { example: long } }, os.tmpdir()), /at most 64 characters/);
 });
 
 it('accepts raw SDK form callbacks without leaking tokens and keeps separate actions on one card', async (t) => {

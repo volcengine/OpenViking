@@ -25,6 +25,8 @@ import {
 import { resolveContent } from './content.mjs';
 import { onboardingBody } from '../../assets/onboarding/cards.mjs';
 import { offersOnboardingCards } from '../conversation-policy.mjs';
+import { finishesIntroduction, offersOnboarding, removeIntroduction } from '../onboarding.mjs';
+import { savedLanguage } from '../../../cli/src/i18n.mjs';
 import { toolCallTimeoutMs } from './api.mjs';
 import { unsendableVideoError } from '../lark-video.mjs';
 import { LARK_SENDER_ID, LEGACY_TO_COMPACT_TOOL, TOOLS, dropIgnoredInput, isCompactTools, isWorkerTool, publicTool, toolDefinition, validateActionInput, validateInput } from './tools.mjs';
@@ -1641,7 +1643,7 @@ export class ActionService {
       throw blocked('invalid_input', `onboarding_card is the whole message body: leave out card and card_images. ${NO_ACTION}`);
     }
     try {
-      return { ...input, ...onboardingBody(fields, this.config.workspace) };
+      return { ...input, ...onboardingBody(fields, this.config.workspace, savedLanguage() ?? 'zh') };
     } catch (error) {
       throw blocked('invalid_content', `${error.message}. Fix it and send again. ${NO_ACTION}`);
     }
@@ -2869,7 +2871,17 @@ export class ActionService {
       }
     }
     caller.trace.invoked = true;
-    return await this.ovToolClient().write({ uri: input.uri, content: input.content, mode: input.mode });
+    const written = await this.ovToolClient().write({ uri: input.uri, content: input.content, mode: input.mode });
+    // The pointer in the soul has done its job. Best effort: with it left
+    // there, the ticked todo file still ends the introduction.
+    if (this.config.soulUri && offersOnboarding(this.config) && finishesIntroduction(input)) {
+      try {
+        if (await removeIntroduction(this.ovToolClient().conn(), this.config.soulUri)) this.logger.info('onboarding_soul_done', {});
+      } catch (error) {
+        this.logger.warn('onboarding_soul_kept', { error: safeError(error) });
+      }
+    }
+    return written;
   }
 
   // One file in OpenViking, deleted on the owner's own message.

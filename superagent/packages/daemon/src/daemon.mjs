@@ -56,7 +56,8 @@ import { OVSessionClient, OVSessionContext } from './ov-session-context.mjs';
 import { OVUnavailableError } from './ov-connection.mjs';
 import { OVRecall } from './ov-recall.mjs';
 import { skillSummary } from './ov-skills.mjs';
-import { loadSoul, rolePrompt } from './conversation-policy.mjs';
+import { loadSoul, onboardingPrompt, rolePrompt } from './conversation-policy.mjs';
+import { offersOnboarding, seedOnboardingPrompt } from './onboarding.mjs';
 import { TimerConnector, TimerRepository } from './timers.mjs';
 import { OVTimerRepository } from './ov-timers.mjs';
 import { serializeFileEdit } from './file-replace.mjs';
@@ -242,6 +243,12 @@ export class PersonalAgentDaemon {
       // gets one try, so startup does not wait on it.
       if (this.config.instanceId && this.config.manifestPath) this.governance = new Governance(this);
       await loadSoul(this.config, ovClient, { logger: this.logger, attempts: ovReachable ? 3 : 1 });
+      // In the background: no message waits for it, and a failure costs only the guide.
+      if (ovReachable && offersOnboarding(this.config)) {
+        seedOnboardingPrompt(ovClient, onboardingPrompt(this.config))
+          .then((outcome) => this.logger.info('onboarding_prompt', { outcome }),
+            (error) => this.logger.warn('onboarding_prompt_unavailable', { error: safeError(error) }));
+      }
       this.timers = this.config.timerStorage === 'sqlite'
         ? new TimerRepository(this.store.db)
         : new OVTimerRepository(ovClient, this.config.instanceId, {
