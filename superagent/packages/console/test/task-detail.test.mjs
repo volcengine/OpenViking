@@ -140,6 +140,7 @@ test('task detail drawer enforces hidden guard, responsive full-width, reduced-m
 
   assert.match(css, /\.drawer\.task-drawer\[hidden\]\s*\{\s*display:\s*none;\s*\}/);
   assert.match(css, /@media\s*\(max-width:\s*760px\)\s*\{[\s\S]*?\.drawer\.task-drawer\s*\{\s*width:\s*100vw;\s*\}/);
+  assert.match(css, /\.drawer\.task-drawer\s*\{[^}]*max-width:\s*100%;/);
   assert.match(css, /@media\s*\(max-height:\s*620px\)\s*\{[\s\S]*?\.drawer\.task-drawer\s*\{\s*overflow-y:\s*auto;\s*\}/);
   assert.match(css, /@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{[\s\S]*?\.task-timeline-item\.is-active::before\s*\{\s*animation:\s*none;\s*\}/);
   assert.match(css, /\.task-card-head\s*\{[\s\S]*?flex-wrap:\s*wrap;/);

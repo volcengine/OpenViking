@@ -615,6 +615,21 @@ are needed in the request.
   A profile disabled at startup for a missing file stops its tasks the same
   way until the file is restored.
 
+### Measuring delivery
+
+The quality view measures first substantive replies, first confirmed reports
+and completion from the same request receipt time. The first reply metric
+counts an agent message to the requester, excluding reactions and private
+owner notices.
+
+The console measures assignment, queue, execution, relay and transport
+times per round where timestamps exist. Completion requires confirmed results
+for every observed, non-returned item in the window. Owner notices do not
+qualify. The task timeline still shows the status of a bound owner notice.
+The slow-reply rule uses the same first
+substantive reply as the latency table. It flags replies sent at least
+two minutes after receipt.
+
 ### Slots
 
 `OV_SUPERAGENT_WORKER_SLOTS` worker turns run at once (3 by default), plus up

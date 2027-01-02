@@ -40,7 +40,7 @@ export function explain(key, value) {
     case 'toolFailure': case 'toolArgs': case 'toolDenied': case 'toolUnavailable': case 'toolTimeout': case 'toolBudget': case 'searchArgs': case 'writeFailed': case 'readFailed': return t("工具 {0} 返回失败，见活动 #{1}。", value.tool,value.id);
     case 'searchEmpty': return t("5 分钟内相邻两次检索均明确返回空结果，见活动 #{0} 和 #{1}。", value.first,value.last);
     case 'compactRepeat': return t("压缩事件 #{0} 前后各 5 分钟内，{1} 使用相同参数成功调用两次。", value.compact,value.tool);
-    case 'firstSlow': return t("从收到消息到首次关联的正文或卡片回复用了 {0} 秒，发送记录 #{1}。", value.seconds,value.outbox);
+    case 'firstSlow': return t("从收到消息到首次正文回复用了 {0} 秒，发送记录 #{1}。", value.seconds,value.outbox);
     case 'finalSlow': return t("从收到起始消息到发出 {0} 第 {1} 轮的完成报告用了 {2} 分钟，发送记录 #{3}。", value.task,value.round,value.minutes,value.outbox);
     case 'unanswered': return t("活动 #{0} 中用户单独 @ 了助手。未找到这条消息的处理决定。",value.id ?? value);
     case 'blockedReply': return t("新消息到达，回复在活动 #{0} 被拦截。之后未找到原消息的处理决定。",value.id);
@@ -101,6 +101,25 @@ function tokenCoverage(c) {
   return [scopes.join(' / '), number(c.lastCall+c.turn)+'/'+number(c.eligible)].filter(Boolean).join(' · ');
 }
 
+function latencyTable(h, latency, duration) {
+  if (!latency?.requests) return null;
+  const labels = {
+    dispatch:t("收到至建单"), queue:t("建单至首次执行"), execution:t("首次执行至报告"),
+    relay:t("报告生成至入队"), transport:t("入队至渠道确认"),
+    firstReply:t("首次正文回复"), firstResult:t("首份报告送达"), complete:t("全部分项送达"),
+  };
+  return h('div', { class:'qa-scroll qa-latency' },
+    h('table', {},
+      h('thead', {}, h('tr', {}, [t("任务耗时阶段"),t("有效样本"),'P50','P95'].map(v => h('th',{scope:'col'},v)))),
+      h('tbody', {}, Object.entries(labels).map(([key,label]) => {
+        const s = latency[key];
+        return h('tr', {}, h('th',{scope:'row'},label), h('td',{},s?.count ?? '—'),
+          ...[s?.p50,s?.p95].map(n => h('td',{},n == null ? '—' : duration(n) || t("{0} 秒",0))));
+      }))),
+    h('div', { class:'panel-foot' },
+      t("已关联 {0} 条请求。前五项按任务轮次统计，后三项按请求统计。首次正文排除表情回应和主人私报，送达耗时只统计渠道已确认的结果。",latency.requests)));
+}
+
 function performancePanel(h, data, duration) {
   const count = (n) => n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : number(n);
   const search = data.search;
@@ -123,6 +142,7 @@ function performancePanel(h, data, duration) {
     h('div', { class:'qa-trend' }, [...series].map(([key,n]) =>
       h('div', { title:key+' · '+t("{0} 条消息",n) }, h('b',{},n),
         h('i',{style:'height:'+ (2+50*n/top)+'px'}),key.slice(5).replace('-','/')))),
+    latencyTable(h,data.latency,duration),
     h('div', { class:'qa-scroll' }, h('table', {},
       h('thead', {}, h('tr', {}, [t("角色"), t("结束轮次"),t("失败轮次"),'P50','P95',t("输入 Token"),t("缓存 Token"),t("输出 Token"),t("Token 规则覆盖轮次")].map((v) => h('th',{},v)))),
       h('tbody', {}, data.turns.map((s) => h('tr', {},
@@ -183,7 +203,7 @@ export function ruleLabels() {
     writeFailed:t("记忆或资源写入失败"),
     readFailed:t("记忆或上下文读取失败"),
     compactRepeat:t("压缩后重复调用"),
-    firstSlow:t("首次回复 ≥ 2 分钟"),
+    firstSlow:t("首次正文回复 ≥ 2 分钟"),
     finalSlow:t("完成报告发送 ≥ 30 分钟"),
     audit:t("未命中抽查"),
     speech:t("Router 发言"),
