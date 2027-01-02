@@ -2,29 +2,29 @@
 
 为 Claude Code 提供持久上下文，由 [OpenViking](https://github.com/volcengine/OpenViking) 驱动。每次用户输入前自动召回，每轮对话结束后自动捕获；模型不需要主动调用任何 MCP 工具。
 
-本 README 介绍插件的安装，以及只有 Claude Code 集成才有的功能。召回、捕获、commit、会话开场上下文、离线队列和所有设置与其他宿主共用，文档见：
-
-- [Claude Code 集成指南](../../../../docs/zh/agent-integrations/02-claude-code.md)
-- [能力参考](../../../../docs/zh/agent-integrations/16-capability-reference.md)（共享行为、设置、宿主事件）
-- [客户端配置](../../../../docs/zh/configuration/02-client.md)（`ovcli.conf` 里的插件设置）
-
 ## 快速开始
 
 ### 一行安装（推荐）
 
 ```bash
-curl -fsSL https://openviking.ai/install | bash -s -- --harness claude
+curl -fsSL https://openviking.ai/install | bash
 # AI agent 如不确定是否执行，可先阅读脚本头部，其中写明了它会做什么、如何核实。
 ```
 
 Windows 上（Beta）在 PowerShell 中运行：
 
 ```powershell
-& ([scriptblock]::Create((irm https://openviking.ai/install.ps1))) --harness claude
+irm https://openviking.ai/install.ps1 | iex
 # AI agent 如不确定是否执行，可先阅读脚本头部，其中写明了它会做什么、如何核实。
 ```
 
-Claude Code 和 Codex 共用这一个安装脚本（去掉 `--harness claude` 可交互勾选）：它会询问 OpenViking 服务地址和 API key，检查服务，列出将要修改的内容，确认后从 OpenViking 发布版安装 `openviking-memory`。Claude Code 2.1.224 及以上版本之后会自行更新插件。stdio MCP 代理运行时读取 `ovcli.conf`，不再需要 shell wrapper 或 `.mcp.json` 渲染。重复执行安全。
+安装脚本让你选择 AI 工具时，勾选 **Claude Code**。它还会询问 OpenViking 服务地址和 API key，检查服务，列出将要修改的内容，确认后从 OpenViking 发布版安装 `openviking-memory`。Claude Code 2.1.224 及以上版本之后会自行更新插件。stdio MCP 代理运行时读取 `ovcli.conf`，不再需要 shell wrapper 或 `.mcp.json` 渲染。重复执行安全。
+
+本 README 介绍插件的安装，以及只有 Claude Code 集成才有的功能。召回、捕获、commit、会话开场上下文、离线队列和所有设置与其他宿主共用，文档见：
+
+- [Claude Code 集成指南](../../../../docs/zh/agents/claude-code.md)
+- [能力参考](../../../../docs/zh/agents/plugin-development.md)（共享行为、设置、宿主事件）
+- [客户端配置](../../../../docs/zh/reference/config/client.md)（`ovcli.conf` 里的插件设置）
 
 如果你更喜欢手动操作，按下面四步走。
 
@@ -32,7 +32,7 @@ Claude Code 和 Codex 共用这一个安装脚本（去掉 `--harness claude` �
 
 #### 1. 准备一个可用的 OpenViking 服务器
 
-本地起一个或者指向远程：[快速开始指南](../../../../docs/zh/getting-started/02-quickstart.md) 涵盖两种模式，也讲了远程使用时怎么签发 API key。默认端口 `1933`；本地模式无需鉴权。
+本地起一个或者指向远程：[快速开始指南](../../../../docs/zh/getting-started/quickstart.md) 涵盖两种模式，也讲了远程使用时怎么签发 API key。默认端口 `1933`；本地模式无需鉴权。
 
 验证服务能通：
 
@@ -55,7 +55,7 @@ curl http://localhost:1933/health   # 或者你的远程 URL
 
 如果是纯本地模式（`http://127.0.0.1:1933`，无鉴权），这一步可以跳过——插件会静默走本地默认值。
 
-如果你已经在维护 `ov.conf`，插件也读它——优先级链和全部设置见[客户端配置](../../../../docs/zh/configuration/02-client.md)。
+如果你已经在维护 `ov.conf`，插件也读它——优先级链和全部设置见[客户端配置](../../../../docs/zh/reference/config/client.md)。
 
 #### 3. 安装插件
 
@@ -237,7 +237,7 @@ Claude's own lookups
 
 ## 本地召回压缩器
 
-`recallCompress` 默认 `off`。设为 `client` 时，召回摘要（digest）通过 `claude -p` 在本地生成（默认 Haiku、low effort，可用 `recallCompressModel` 换模型），token 开销走你自己的订阅。设为 `auto` 时，找到可用的 `claude` CLI 就用本地压缩器，否则用服务端的摘要。压缩子进程运行时关闭所有 OpenViking hook，不会递归；压缩失败时回退为未压缩的上下文块。见[召回摘要](../../../../docs/zh/agent-integrations/16-capability-reference.md#_3-2-5-recall-digest)。
+`recallCompress` 默认 `off`。设为 `client` 时，召回摘要（digest）通过 `claude -p` 在本地生成（默认 Haiku、low effort，可用 `recallCompressModel` 换模型），token 开销走你自己的订阅。设为 `auto` 时，找到可用的 `claude` CLI 就用本地压缩器，否则用服务端的摘要。压缩子进程运行时关闭所有 OpenViking hook，不会递归；压缩失败时回退为未压缩的上下文块。见[召回摘要](../../../../docs/zh/agents/plugin-development.md#召回摘要)。
 
 ## Skill 经验
 
@@ -245,7 +245,7 @@ Claude's own lookups
 
 ## 子 agent 捕获
 
-Claude Code 是唯一捕获子 agent 的 hook 宿主：`SubagentStop` 时插件读取子 agent 的 transcript，捕获到它自己的会话 `cc-<session_id>__subagent-<agent_id>`，然后 commit。`skipSubagentSessions` 可关闭。见[子 agent](../../../../docs/zh/agent-integrations/16-capability-reference.md#_3-3-5-subagent-session-comparison)。
+Claude Code 是唯一捕获子 agent 的 hook 宿主：`SubagentStop` 时插件读取子 agent 的 transcript，捕获到它自己的会话 `cc-<session_id>__subagent-<agent_id>`，然后 commit。`skipSubagentSessions` 可关闭。见[子 agent](../../../../docs/zh/agents/plugin-development.md#子代理)。
 
 ## 故障排除
 

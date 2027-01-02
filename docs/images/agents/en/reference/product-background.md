@@ -39,7 +39,7 @@ Preferences help the collaboration fit stable ways of expressing and judging thi
 
 Experience keeps what worked, corrections and when they apply. Explain why it fits the current task rather than copying it mechanically; whether extraction is on and whether it is searchable needs checking, so don't promise experience will be produced every turn.
 
-Organizing knowledge, Compile, suits building sourced topic knowledge or a wiki from several documents. It runs as `ov compile` in the `ov` command line (the installer's `cli` entry installs `ov`), is executed by the server's Compile Runtime, and writes its results back into OpenViking. First check that the server supports it, the source scope and where the output goes, then run it as the user authorizes; usage is at https://docs.openviking.ai/en/context-compilation/01-overview . Installing the plugin, importing history or producing an ordinary summary is not the same as running Compile.
+Organizing knowledge, Compile, suits building sourced topic knowledge or a wiki from several documents. It runs as `ov compile` in the `ov` command line (the installer's `cli` entry installs `ov`), is executed by the server's Compile Runtime, and writes its results back into OpenViking. First check that the server supports it, the source scope and where the output goes, then run it as the user authorizes; usage is at https://docs.openviking.ai/en/features/context-compilation . Installing the plugin, importing history or producing an ordinary summary is not the same as running Compile.
 
 ## Team shared folders and permissions
 

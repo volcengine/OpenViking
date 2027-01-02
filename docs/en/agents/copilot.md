@@ -6,20 +6,7 @@ description: "Give GitHub Copilot OpenViking context across projects and session
 
 Give GitHub Copilot OpenViking context across projects and sessions. After installation, OpenViking Hooks inject relevant context (memories, resources and skills) at session start and before each request, then capture new conversation turns after the response. MCP is available for explicit memory search, reading, and management.
 
-This integration is verified with Copilot CLI 1.0.119 on Linux. GitHub documents that VS Code and the GitHub Copilot app share the CLI's hook format, but they have not been tested with this integration.
-
 ## Install
-
-Prerequisites: Node.js 18+ (22+ on Windows), and GitHub Copilot CLI. The installer guides you through the OpenViking connection settings; select **GitHub Copilot** when it asks which agents to set up. It is preselected when `~/.copilot` (or `$COPILOT_HOME`) exists.
-
-For a managed connection, select **OpenViking Managed Service**, then:
-
-- **Volcengine:** enter your service API key. The installer supplies the URL.
-- **BytePlus:** enter your API key. See [BytePlus setup](../operate/deployment/cloud-providers.md).
-
-Older installers use **Custom URL** for BytePlus.
-
-Select **Self-hosted / local** for a server on this machine (`http://127.0.0.1:1933`). For a remote self-hosted server, select **Custom URL** and enter its URL. If a connection is already saved, this option is named **Custom URL / keep current**.
 
 ::: code-group
 
@@ -35,9 +22,20 @@ irm https://openviking.ai/install.ps1 | iex
 
 :::
 
+The installer asks which harnesses to install and for your OpenViking credentials; re-running it is safe. Select **GitHub Copilot**; it is preselected when `~/.copilot` (or `$COPILOT_HOME`) exists.
+
+For a managed connection, select **OpenViking Managed Service**, then:
+
+- **Volcengine:** enter your service API key. The installer supplies the URL.
+- **BytePlus:** enter your API key. See [BytePlus setup](../operate/deployment/cloud-providers.md).
+
+Select **Self-hosted / local** for a server on this machine (`http://127.0.0.1:1933`). For a remote self-hosted server, select **Custom URL** and enter its URL. If a connection is already saved, this option is named **Custom URL / keep current**.
+
 Start a new Copilot session after installation.
 
 Once installed, start a new Copilot session and ask it to follow https://docs.openviking.ai/agents/en/onboarding.md. It checks the connection and walks you through the first use; see [One-click setup](onboarding.md).
+
+Prerequisites: Node.js 18+ (22+ on Windows), and GitHub Copilot CLI.
 
 ## What gets installed
 
@@ -110,3 +108,5 @@ Uninstall removes only the OpenViking hooks, the `openviking` MCP server, the sk
 - [Authentication](../operate/security/authentication.md)
 - [Source: examples/agent-hook-plugin](https://github.com/volcengine/OpenViking/tree/main/examples/agent-hook-plugin)
 - [Copilot hooks configuration](https://docs.github.com/en/copilot/reference/hooks-configuration)
+
+This integration is verified with Copilot CLI 1.0.119 on Linux. GitHub documents that VS Code and the GitHub Copilot app share the CLI's hook format, but they have not been tested with this integration.

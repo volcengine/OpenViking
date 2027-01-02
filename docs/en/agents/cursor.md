@@ -6,20 +6,7 @@ description: "Give Cursor OpenViking context across projects and sessions. OpenV
 
 Give Cursor OpenViking context across projects and sessions. OpenViking hooks inject relevant context (memories, resources and skills) at session start and before each request, then capture new conversation turns after the response. MCP is available for explicit memory search, reading, and management.
 
-Source: [examples/agent-hook-plugin](https://github.com/volcengine/OpenViking/tree/main/examples/agent-hook-plugin) (Cursor files under [hosts/cursor](https://github.com/volcengine/OpenViking/tree/main/examples/agent-hook-plugin/hosts/cursor))
-
 ## Install
-
-Prerequisites: Node.js 18+ (22+ on Windows), and preferably the latest stable Cursor release.
-
-For a managed connection, select **OpenViking Managed Service**, then:
-
-- **Volcengine:** enter your service API key. The installer supplies the URL.
-- **BytePlus:** enter your API key. See [BytePlus setup](../operate/deployment/cloud-providers.md).
-
-Older installers use **Custom URL** for BytePlus.
-
-Select **Self-hosted / local** for a server on this machine (`http://127.0.0.1:1933`). For a remote self-hosted server, select **Custom URL** and enter its URL. If a connection is already saved, this option is named **Custom URL / keep current**.
 
 ::: code-group
 
@@ -35,9 +22,20 @@ irm https://openviking.ai/install.ps1 | iex
 
 :::
 
+The installer asks which harnesses to install and for your OpenViking credentials; re-running it is safe.
+
+For a managed connection, select **OpenViking Managed Service**, then:
+
+- **Volcengine:** enter your service API key. The installer supplies the URL.
+- **BytePlus:** enter your API key. See [BytePlus setup](../operate/deployment/cloud-providers.md).
+
+Select **Self-hosted / local** for a server on this machine (`http://127.0.0.1:1933`). For a remote self-hosted server, select **Custom URL** and enter its URL. If a connection is already saved, this option is named **Custom URL / keep current**.
+
 Quit Cursor completely and restart it after installation. The installer adds the hooks, the `openviking` MCP server, an always-on Rule, and the skills `openviking-memory`, `openviking-skills`, `ov-experience-memory`, `openviking-rule-search` and `ov-memory-doctor`.
 
 Once installed, start a new Cursor session and ask it to follow https://docs.openviking.ai/agents/en/onboarding.md. It checks the connection and walks you through the first use; see [One-click setup](onboarding.md).
+
+Prerequisites: Node.js 18+ (22+ on Windows), and preferably the latest stable Cursor release.
 
 ## Verify
 
@@ -89,3 +87,4 @@ Uninstall removes only OpenViking-managed Cursor hooks, MCP, Rule, skills, and r
 - [Capability Reference](plugin-development.md)
 - [Authentication](../operate/security/authentication.md)
 - [Cursor Hooks documentation](https://cursor.com/docs/hooks)
+- [Source: examples/agent-hook-plugin](https://github.com/volcengine/OpenViking/tree/main/examples/agent-hook-plugin) (Cursor files under [hosts/cursor](https://github.com/volcengine/OpenViking/tree/main/examples/agent-hook-plugin/hosts/cursor))

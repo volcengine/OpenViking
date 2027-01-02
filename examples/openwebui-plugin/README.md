@@ -5,35 +5,6 @@ endpoints as **OpenAPI tools** so Open WebUI can call them as native tools.
 
 [中文说明在下方 / Chinese instructions below.](#中文说明)
 
-## What This Plugin Does
-
-Open WebUI supports two integration mechanisms — Python "Functions" pasted into
-its admin UI, and **external OpenAPI tool servers** auto-discovered from
-`/openapi.json`. This plugin implements the second mechanism.
-
-It is a **thin translation layer**: every tool route forwards a request to the
-corresponding OpenViking HTTP endpoint, attaches tenant headers, and returns
-the response. There is no business logic here — see the OpenViking server for
-that.
-
-## Tools Exposed
-
-Eight curated tools, all auto-discovered by Open WebUI:
-
-| Tool | OpenViking endpoint | Purpose |
-| --- | --- | --- |
-| `ov_search` | `POST /api/v1/search/find` | Semantic search across memories, resources, skills |
-| `ov_rule_search` | `POST /api/v1/rules/search` | Check task-specific constraints and return complete Rules, including conditions and exceptions |
-| `ov_recall_memories` | `POST /api/v1/search/find` (scoped to `viking://~/memories/`) | Recall personal memories for the current query |
-| `ov_add_memory` | `POST /api/v1/content/write` to `viking://~/memories/<name>` | Persist a new memory |
-| `ov_list_memories` | `GET /api/v1/fs/ls?uri=viking://~/memories/` | Browse the memories directory |
-| `ov_read_resource` | `GET /api/v1/content/read` | Read full text content of any `viking://` URI |
-| `ov_add_resource` | `POST /api/v1/resources` | Ingest a remote URL or path-reachable file |
-| `ov_session_status` | `GET /api/v1/sessions/{id}` | Inspect counts and archive state of a session |
-
-The list is intentionally small. Adding more is straightforward — see the
-[Roadmap](#roadmap).
-
 ## Quickstart
 
 ```bash
@@ -63,6 +34,35 @@ curl http://localhost:8765/openapi.json | jq '.paths | keys'
 
 No copy-pasting Python files, no admin-panel uploads. The same tool server is
 reusable across any OpenAPI-aware client.
+
+## What This Plugin Does
+
+Open WebUI supports two integration mechanisms — Python "Functions" pasted into
+its admin UI, and **external OpenAPI tool servers** auto-discovered from
+`/openapi.json`. This plugin implements the second mechanism.
+
+It is a **thin translation layer**: every tool route forwards a request to the
+corresponding OpenViking HTTP endpoint, attaches tenant headers, and returns
+the response. There is no business logic here — see the OpenViking server for
+that.
+
+## Tools Exposed
+
+Eight curated tools, all auto-discovered by Open WebUI:
+
+| Tool | OpenViking endpoint | Purpose |
+| --- | --- | --- |
+| `ov_search` | `POST /api/v1/search/find` | Semantic search across memories, resources, skills |
+| `ov_rule_search` | `POST /api/v1/rules/search` | Check task-specific constraints and return complete Rules, including conditions and exceptions |
+| `ov_recall_memories` | `POST /api/v1/search/find` (scoped to `viking://~/memories/`) | Recall personal memories for the current query |
+| `ov_add_memory` | `POST /api/v1/content/write` to `viking://~/memories/<name>` | Persist a new memory |
+| `ov_list_memories` | `GET /api/v1/fs/ls?uri=viking://~/memories/` | Browse the memories directory |
+| `ov_read_resource` | `GET /api/v1/content/read` | Read full text content of any `viking://` URI |
+| `ov_add_resource` | `POST /api/v1/resources` | Ingest a remote URL or path-reachable file |
+| `ov_session_status` | `GET /api/v1/sessions/{id}` | Inspect counts and archive state of a session |
+
+The list is intentionally small. Adding more is straightforward — see the
+[Roadmap](#roadmap).
 
 ## Configuration
 
@@ -173,17 +173,6 @@ Likely candidates the community might want next: `ov_session_create`,
 这是一个独立的 FastAPI 服务，将 OpenViking 的一组核心 HTTP 端点封装为
 **OpenAPI 工具**，供 Open WebUI 自动发现并调用。
 
-### 它做什么
-
-Open WebUI 支持两种工具集成方式：把 Python "Functions" 粘贴进管理后台，
-或对接外部 OpenAPI 工具服务器（自动从 `/openapi.json` 发现工具）。
-本插件实现第二种方式——纯 HTTP 转发，不重复实现任何业务逻辑。
-
-### 暴露的 8 个工具
-
-`ov_search`、`ov_rule_search`、`ov_recall_memories`、`ov_add_memory`、`ov_list_memories`、
-`ov_read_resource`、`ov_add_resource`、`ov_session_status`。详见上方表格。
-
 ### 快速开始
 
 ```bash
@@ -203,6 +192,17 @@ OV_API_KEY=your-key python -m openviking_openwebui
 `ov_rule_search` 接收 `task_context` 与可选的 `rule_probability_threshold`
 （默认 `0.65`），调用 `POST /api/v1/rules/search` 并返回完整 Rule。
 在受约束的操作或回复前调用，逐条检查适用条件、例外和正文。
+
+### 它做什么
+
+Open WebUI 支持两种工具集成方式：把 Python "Functions" 粘贴进管理后台，
+或对接外部 OpenAPI 工具服务器（自动从 `/openapi.json` 发现工具）。
+本插件实现第二种方式——纯 HTTP 转发，不重复实现任何业务逻辑。
+
+### 暴露的 8 个工具
+
+`ov_search`、`ov_rule_search`、`ov_recall_memories`、`ov_add_memory`、`ov_list_memories`、
+`ov_read_resource`、`ov_add_resource`、`ov_session_status`。详见上方表格。
 
 ### 环境变量
 

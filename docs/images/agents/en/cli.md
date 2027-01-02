@@ -3,7 +3,8 @@ Copy and run the following commands step by step in your terminal to complete Op
 ### Step 1: Install OpenViking CLI and enter the configuration flow:
 
 ```bash
-npm i -g @openviking/cli && ov config
+npm i -g @openviking/cli
+ov config
 ```
 
 ### Step 2: Configure the connection

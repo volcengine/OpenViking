@@ -4,20 +4,9 @@ description: "为 DeepSeek Harness（dsh）及 DeepSeek Harness Desktop 应用�
 
 # DeepSeek Harness
 
-为 [DeepSeek Harness](https://www.npmjs.com/package/@deepseek-ai/dsh)（`dsh`）及 DeepSeek Harness Desktop 应用提供跨项目、跨会话的持久上下文。bundle 作为 Cordis 插件运行在 DSH 进程内：每次提问时召回相关上下文（记忆、资源与技能），把每一轮对话捕获进 OpenViking session，并向模型提供 OpenViking MCP 工具和自带的 skills。
-
-源码：[examples/dsh-memory-plugin](https://github.com/volcengine/OpenViking/tree/main/examples/dsh-memory-plugin)
+为 [DeepSeek Harness](https://www.npmjs.com/package/@deepseek-ai/dsh)（`dsh`）及 DeepSeek Harness Desktop 应用提供跨项目、跨会话的持久上下文，需要 DSH 0.1.7-rc.2 或更新版本。bundle 作为 Cordis 插件运行在 DSH 进程内：每次提问时召回相关上下文（记忆、资源与技能），把每一轮对话捕获进 OpenViking session，并向模型提供 OpenViking MCP 工具和自带的 skills。
 
 ## 安装
-
-前置条件：DSH 0.1.7-rc.2 或更新版本；使用 `dsh` CLI 时 `PATH` 中还需有 [pnpm](https://pnpm.io/installation)，`dsh plugin add` 通过它安装插件。没有的话，先运行 `npm install -g pnpm`。
-
-> **从 DSH 0.1.5 或更早版本升级：** 当前 bundle 需要 DSH 0.1.7-rc.2 或更新版本，请升级 DSH。继续使用旧版 DSH 的用户可以保留 `@openviking/dsh-memory-plugin@0`，该版本不再获得修复。
-
-连接托管服务时选择 **OpenViking Managed Service**，然后：
-
-- **火山引擎：** 输入服务 API key，URL 由安装器填写。
-- **BytePlus：** 输入 API key。见 [BytePlus 接入指南](../operate/deployment/cloud-providers.md)。
 
 ::: code-group
 
@@ -33,7 +22,20 @@ irm https://openviking.ai/install.ps1 | iex
 
 :::
 
+安装脚本会询问要安装的 harness 和 OpenViking 凭据；重复运行是安全的。
+
+连接托管实例时，选择 **OpenViking 托管服务**，再选择服务商：
+
+- **Volcengine**：输入服务 API Key，安装器会提供服务地址。
+- **BytePlus**：输入 API Key。详见 [BytePlus 接入指南](../operate/deployment/cloud-providers.md)。
+
+服务运行在本机时选择 **自建 / 本地**（`http://127.0.0.1:1933`）。远程自建服务选择**自定义 URL**并填写其地址；已有连接时，此选项显示为**自定义 URL / 保持当前**。
+
 安装器会把插件装到 `web` profile。要装到其他 profile，在安装命令后加上 `--dsh-profile <name>`，例如 `curl -fsSL https://openviking.ai/install | bash -s -- --dsh-profile <name>`；Windows 上为 `& ([scriptblock]::Create((irm https://openviking.ai/install.ps1))) --dsh-profile <name>`。使用桌面应用？见 [DeepSeek Harness Desktop](#deepseek-harness-desktop)。
+
+前置条件：使用 `dsh` CLI 时 `PATH` 中需有 [pnpm](https://pnpm.io/installation)，`dsh plugin add` 通过它安装插件。没有的话，先运行 `npm install -g pnpm`。
+
+> **从 DSH 0.1.5 或更早版本升级：** 当前 bundle 需要 DSH 0.1.7-rc.2 或更新版本，请升级 DSH。继续使用旧版 DSH 的用户可以保留 `@openviking/dsh-memory-plugin@0`，该版本不再获得修复。
 
 <details>
 <summary><b>手动安装</b></summary>

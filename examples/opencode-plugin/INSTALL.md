@@ -1,38 +1,11 @@
 # Install the Unified OpenViking OpenCode Plugin
 
-This plugin adds one unified OpenViking plugin for OpenCode:
+This plugin adds one unified OpenViking plugin for OpenCode 2.0.15+:
 
 - OpenViking MCP tools for memory, resources, and code context
 - Persistent context, session synchronization, lifecycle commit, and automatic recall
 
-This is the only OpenCode plugin example maintained in this repository. It does not require the agent to use the `ov` command. Model tools are provided by the same stdio MCP proxy used by the other OpenViking plugins.
-
-User guide: [OpenCode](../../docs/en/agent-integrations/10-opencode.md). Shared behaviour (capture and commits, recall, session-start context, offline retries, subagents, compaction): [capability reference](../../docs/en/agent-integrations/16-capability-reference.md). OpenCode 1.x is not supported: the plugin writes one line saying so to its log and does nothing.
-
-## Prerequisites
-
-Prepare the following first:
-
-- OpenCode 2.0.15+
-- OpenViking HTTP Server
-- Node.js 18+
-- A valid OpenViking API key if authentication is enabled on the server
-
-Start OpenViking first:
-
-```bash
-openviking-server --config ~/.openviking/ov.conf
-```
-
-Check the service:
-
-```bash
-curl http://localhost:1933/health
-```
-
 ## Installation Method 1: One-line Installer (Recommended)
-
-OpenCode shares the unified installer with the other OpenViking plugins. It asks which harnesses to install and for your OpenViking credentials:
 
 ```bash
 curl -fsSL https://openviking.ai/install | bash
@@ -44,7 +17,11 @@ On Windows (Beta), in PowerShell:
 irm https://openviking.ai/install.ps1 | iex
 ```
 
+OpenCode shares the unified installer with the other OpenViking plugins. It asks which harnesses to install and for your OpenViking credentials.
+
 The installer copies the plugin into `~/.config/opencode/plugins/` as a local file plugin, writes the `openviking` MCP server entry into `~/.config/opencode/opencode.json`, and configures `~/.openviking/ovcli.conf`.
+
+This is the only OpenCode plugin example maintained in this repository. It does not require the agent to use the `ov` command. Model tools are provided by the same stdio MCP proxy used by the other OpenViking plugins.
 
 ## Installation Method 2: Published Package
 
@@ -102,6 +79,27 @@ This wrapper is only for source installs with the directory layout shown above. 
 
 If you install through an npm package, you can also use `examples/opencode-plugin` as a normal OpenCode plugin package.
 
+## Prerequisites
+
+- OpenCode 2.0.15+
+- OpenViking HTTP Server
+- Node.js 18+
+- A valid OpenViking API key if authentication is enabled on the server
+
+For a self-hosted server, start OpenViking:
+
+```bash
+openviking-server --config ~/.openviking/ov.conf
+```
+
+Check the service:
+
+```bash
+curl http://localhost:1933/health
+```
+
+User guide: [OpenCode](../../docs/en/agents/opencode.md). Shared behaviour (capture and commits, recall, session-start context, offline retries, subagents, compaction): [capability reference](../../docs/en/agents/plugin-development.md). OpenCode 1.x is not supported: the plugin writes one line saying so to its log and does nothing.
+
 ## Configuration
 
 Settings live in the shared client configuration file `~/.openviking/ovcli.conf`, in the shared `plugin` section or in the `plugin.opencode` override (which wins for OpenCode):
@@ -122,7 +120,7 @@ Settings live in the shared client configuration file `~/.openviking/ovcli.conf`
 }
 ```
 
-`repoContext` injects indexed `viking://resources/` repositories into the system prompt; `dataDir` moves the runtime files. Every other setting, the resolution order, identity headers and peers are described in [client configuration](../../docs/en/configuration/02-client.md).
+`repoContext` injects indexed `viking://resources/` repositories into the system prompt; `dataDir` moves the runtime files. Every other setting, the resolution order, identity headers and peers are described in [client configuration](../../docs/en/reference/config/client.md).
 
 It is recommended to provide the API key through an environment variable instead of writing it into the configuration file:
 

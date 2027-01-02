@@ -7,7 +7,7 @@ Use the following connection configuration:
 ```json
 {
   "mcpServers": {
-    "ov-mcp-server": {
+    "openviking": {
       "url": "{{OPENVIKING_BASE_URL}}/mcp",
       "headers": {
         "Authorization": "Bearer {{OPENVIKING_API_KEY}}"
@@ -23,7 +23,7 @@ Upgrade existing local MCP components using the official procedure. For remote H
 
 ### Step 2: Install the latest skills
 
-Get all the latest skill packages from https://github.com/volcengine/OpenViking/tree/main/agent-plugins/skills and install or update them in the location supported by the client. Preserve all accompanying files. If existing skills have customizations, explain the differences before handling them.
+Get all the latest skill packages from https://github.com/volcengine/OpenViking/tree/main/agent-plugins/skills and install or update them in the location supported by the client. Preserve all accompanying files. If existing skills have customizations, explain the differences before handling them. MCP does not recall or save context automatically; the `openviking-memory` skill tells you when to call the tools. `ov-kanban` and `ov-live-context-arranger` also need the `ov` CLI, and `openviking-rule-search` needs the Python SDK or an authorized HTTP client.
 
 ### Step 3: Verify tool functionality
 

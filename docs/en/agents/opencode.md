@@ -4,22 +4,9 @@ description: "Give OpenCode cross-project and cross-session context from OpenVik
 
 # OpenCode
 
-Give [OpenCode](https://opencode.ai/) cross-project and cross-session context from OpenViking. The plugin runs inside OpenCode: it recalls relevant context (memories, resources and skills) for each prompt, captures each turn into an OpenViking session, and gives the model the OpenViking MCP tools.
-
-Source: [examples/opencode-plugin](https://github.com/volcengine/OpenViking/tree/main/examples/opencode-plugin)
+Give [OpenCode](https://opencode.ai/) 2.0.15+ cross-project and cross-session context from OpenViking. The plugin runs inside OpenCode: it recalls relevant context (memories, resources and skills) for each prompt, captures each turn into an OpenViking session, and gives the model the OpenViking MCP tools.
 
 ## Install
-
-Requirements: [OpenCode](https://opencode.ai/) 2.0.15+, Node.js 18+ (22+ on Windows), and an OpenViking server (managed or self-hosted). For a local server, verify with `curl http://localhost:1933/health`. You also need an OpenViking API key when the server requires authentication.
-
-> **Upgrading from OpenCode 1.x:** the plugin supports OpenCode 2 only and does nothing on OpenCode 1.x. Upgrade OpenCode, or pin `@openviking/opencode-plugin@2026.11.26`, the last release that supports OpenCode 1.x.
-
-### One-line installer (recommended)
-
-For a managed connection, select **OpenViking Managed Service**, then:
-
-- **Volcengine:** enter your service API key. The installer supplies the URL.
-- **BytePlus:** enter your API key. See [BytePlus setup](../operate/deployment/cloud-providers.md).
 
 ::: code-group
 
@@ -35,7 +22,22 @@ irm https://openviking.ai/install.ps1 | iex
 
 :::
 
+The installer asks which harnesses to install and for your OpenViking credentials; re-running it is safe. Select **OpenCode**.
+
+For a managed connection, select **OpenViking Managed Service**, then:
+
+- **Volcengine:** enter your service API key. The installer supplies the URL.
+- **BytePlus:** enter your API key. See [BytePlus setup](../operate/deployment/cloud-providers.md).
+
+Select **Self-hosted / local** for a server on this machine (`http://127.0.0.1:1933`). For a remote self-hosted server, select **Custom URL** and enter its URL. If a connection is already saved, this option is named **Custom URL / keep current**.
+
 The installer copies the plugin into `~/.config/opencode/plugins/` as a local file plugin, writes the `openviking` MCP server entry into `~/.config/opencode/opencode.json`, and configures `~/.openviking/ovcli.conf`.
+
+Once installed, restart OpenCode, start a new session and ask it to follow https://docs.openviking.ai/agents/en/onboarding.md. It checks the connection and walks you through the first use; see [One-click setup](onboarding.md).
+
+Requirements: Node.js 18+ (22+ on Windows), and an OpenViking server (managed or self-hosted). For a local server, verify with `curl http://localhost:1933/health`. You also need an OpenViking API key when the server requires authentication.
+
+> **Upgrading from OpenCode 1.x:** the plugin supports OpenCode 2 only and does nothing on OpenCode 1.x. Upgrade OpenCode, or pin `@openviking/opencode-plugin@2026.11.26`, the last release that supports OpenCode 1.x.
 
 ### Manual npm install
 

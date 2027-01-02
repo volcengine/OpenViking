@@ -4,27 +4,24 @@ description: "Use OpenViking as QwenPaw’s long-term memory backend, choose a c
 
 # QwenPaw
 
-With [QwenPaw’s OpenViking memory plugin](https://github.com/agentscope-ai/QwenPaw/tree/main/plugins/memory/openviking), your agent can recall relevant memories automatically in a new chat or look them up on request with `memory_search`.
+With [QwenPaw’s OpenViking memory plugin](https://github.com/agentscope-ai/QwenPaw/tree/main/plugins/memory/openviking), your agent can recall relevant memories automatically in a new chat or look them up on request with `memory_search`. Plugin version `1.0.1` requires [QwenPaw](https://github.com/agentscope-ai/QwenPaw) `2.3.0b3` or later.
 
 The plugin sends conversation text and search queries to the OpenViking service you specify over its REST API. Use a trusted endpoint.
 
-## Prerequisites
-
-- [QwenPaw](https://github.com/agentscope-ai/QwenPaw) `2.3.0b3` or later for plugin version `1.0.1`.
-- An OpenViking service reachable from QwenPaw. If you host it yourself, follow the [quickstart](../getting-started/quickstart.md) to configure an embedding model and a VLM for memory extraction.
-- An [OpenViking API key](../operate/security/authentication.md) for the intended user. Do not use your model provider’s API key.
-
 ## Install the plugin
-
-In the QwenPaw console, search for **OpenViking Memory** under **Official Plugins**. Install it and make sure it is enabled.
-
-Alternatively, run this command in the environment where QwenPaw runs to install a specific version:
 
 ```bash
 qwenpaw plugin install https://download.qwenpaw.agentscope.io/files/plugins/memory/memory-openviking/memory-openviking-1.0.1.zip
 ```
 
+Run this in the environment where QwenPaw runs to install version `1.0.1`. Alternatively, search for **OpenViking Memory** under **Official Plugins** in the QwenPaw console, install it, and make sure it is enabled.
+
 To install from source, see the [QwenPaw plugin README](https://github.com/agentscope-ai/QwenPaw/blob/main/plugins/memory/openviking/README.md).
+
+## Prerequisites
+
+- An OpenViking service reachable from QwenPaw. If you host it yourself, follow the [quickstart](../getting-started/quickstart.md) to configure an embedding model and a VLM for memory extraction.
+- An [OpenViking API key](../operate/security/authentication.md) for the intended user. Do not use your model provider’s API key.
 
 ## Connect to OpenViking
 

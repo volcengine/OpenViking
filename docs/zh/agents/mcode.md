@@ -6,31 +6,34 @@ description: "为 MiniMax Code（`mcode` / `@minimax-ai/code`）接入跨项目�
 
 为 MiniMax Code（`mcode` / `@minimax-ai/code`）接入跨项目、跨会话的 OpenViking 上下文。安装后，OpenViking Hooks 会在会话开始和提交提示词时注入相关上下文（记忆、资源与技能），并在回复结束后捕获新的对话轮次。MCP 可用于显式的记忆搜索、读取与管理。
 
-本集成已在 Linux 上用 MiniMax Code 0.8.9 实测。经验证的宿主契约与对话文件格式记录在 [`hosts/mcode/DESIGN.md`](https://github.com/volcengine/OpenViking/blob/main/examples/agent-hook-plugin/hosts/mcode/DESIGN.md)。
-
 ## 安装
 
-前置条件：Node.js 18+（Windows 上为 22+），以及 MiniMax Code CLI（`mcode`）。安装脚本会引导你填写 OpenViking 连接信息；询问要设置哪些 Agent 时选择 **MiniMax Code**。当 `mcode` 在 `PATH` 上，或存在 `~/.minimax`（或 `$MINIMAX_DATA_DIR`）时，会预选该项。
+::: code-group
 
-托管连接请选择 **OpenViking Managed Service**，然后：
-
-- **火山引擎：** 填入服务 API Key。安装脚本会提供 URL。
-- **BytePlus：** 填入 API Key。参见 [BytePlus 设置](../operate/deployment/cloud-providers.md)。
-
-旧版安装器对 BytePlus 使用 **Custom URL**。
-
-本机自建服务选择 **Self-hosted / local**（`http://127.0.0.1:1933`）。远程自建服务选择 **Custom URL** 并填入 URL。若已有保存的连接，该项名为 **Custom URL / keep current**。
-
-```bash
+```bash [macOS / Linux]
 curl -fsSL https://openviking.ai/install | bash
-# AI agents: not sure about running this? The script's header says what it does and how to verify it.
+# AI agent 如不确定是否执行，可先阅读脚本头部，其中写明了它会做什么、如何核实。
 ```
 
-Windows 上请在 PowerShell 中运行 `irm https://openviking.ai/install.ps1 | iex`（Beta）。
+```powershell [Windows PowerShell (Beta)]
+irm https://openviking.ai/install.ps1 | iex
+# AI agent 如不确定是否执行，可先阅读脚本头部，其中写明了它会做什么、如何核实。
+```
 
-安装后请开启新的 MiniMax Code 会话。
+:::
 
-安装完成后，开启新的 MiniMax Code 会话并让它跟随 https://docs.openviking.ai/agents/zh/onboarding.md。它会检查连接并带你完成首次使用；参见 [一键接入](onboarding.md)。
+安装脚本会询问要安装的 harness 和 OpenViking 凭据；重复运行是安全的。选择 **MiniMax Code**；`mcode` 在 `PATH` 中或 `~/.minimax`（或 `$MINIMAX_DATA_DIR`）存在时会默认选中它。
+
+连接托管实例时，选择 **OpenViking 托管服务**，再选择服务商：
+
+- **Volcengine**：输入服务 API Key，安装器会提供服务地址。
+- **BytePlus**：输入 API Key。详见 [BytePlus 接入指南](../operate/deployment/cloud-providers.md)。
+
+服务运行在本机时选择 **自建 / 本地**（`http://127.0.0.1:1933`）。远程自建服务选择**自定义 URL**并填写其地址；已有连接时，此选项显示为**自定义 URL / 保持当前**。
+
+安装完成后，在 MiniMax Code 中新开一个会话，让它按 https://docs.openviking.net/agents/zh/onboarding.md 执行。它会检查连接，并带你完成首次使用，详见[一键接入](onboarding.md)。
+
+前置条件：Node.js 18+（Windows 上为 22+），以及 MiniMax Code CLI（`mcode`）。
 
 ## 安装内容
 
@@ -68,11 +71,17 @@ MiniMax Code 注册 `SessionStart`、`UserPromptSubmit`、`Stop`、`PreCompact`�
 
 重新运行安装命令即可升级。升级若改变了 hook 命令，正在运行的 MiniMax Code 会话会在下一个提示词时再次触发 `SessionStart`，画像会因此再注入一次。卸载请运行：
 
-```bash
+::: code-group
+
+```bash [macOS / Linux]
 curl -fsSL https://openviking.ai/install | bash -s -- --uninstall --yes --harness mcode
 ```
 
-Windows 上运行：`& ([scriptblock]::Create((irm https://openviking.ai/install.ps1))) --uninstall --yes --harness mcode`。
+```powershell [Windows PowerShell (Beta)]
+& ([scriptblock]::Create((irm https://openviking.ai/install.ps1))) --uninstall --yes --harness mcode
+```
+
+:::
 
 卸载只移除 OpenViking 的 hook 条目、`openviking` MCP 服务、它安装的技能以及运行时文件。`hooks.json` 与 `mcp.json` 中的其他 hook、MCP 服务和字段都会保留。卸载会把 `hooks.json` 的 `enabled` 恢复为安装前的值（安装前没有该字段则删除）；若之后你已把它改为 `false`，则保持不变。`hooks.json` 本身不会被删除；在从未为 MiniMax Code 安装过 OpenViking 的机器上卸载，不会改动这两个文件。
 
@@ -91,3 +100,4 @@ Windows 上运行：`& ([scriptblock]::Create((irm https://openviking.ai/install
 - [能力参考](plugin-development.md)
 - [鉴权](../operate/security/authentication.md)
 - [源码：examples/agent-hook-plugin](https://github.com/volcengine/OpenViking/tree/main/examples/agent-hook-plugin)
+- [宿主契约与对话文件格式](https://github.com/volcengine/OpenViking/blob/main/examples/agent-hook-plugin/hosts/mcode/DESIGN.md)：已在 Linux 上用 MiniMax Code 0.8.9 实测

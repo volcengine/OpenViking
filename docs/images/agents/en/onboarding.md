@@ -80,11 +80,17 @@ Take these when you explain the value, and put them in terms of the user's own w
   3. Otherwise start from "Tell the user" in Step 1 as usual, changing two things in the first turn: the half sentence on the install result becomes "OpenViking is already working in <host name>, on your account <user name>; tell me if you want to switch accounts"; item 3 says it works now, not "once it takes effect after the restart". Don't ask separately whether to keep or switch.
   4. Do Steps 2 and 3 as usual. Skip the restart in 3c: if it finished here, read back and go straight to the directions in [After the restart](#after-the-restart); if it runs in the background, tell them it's importing in the background and that in a few minutes they can ask "where did <project> leave off" to pick it up.
   - If they want to switch accounts: the plugin is saving this conversation, so don't have them send a new key here. Ask them to run the install command from the console (or the one below) in their own terminal, then start a new session and ask the agent to follow https://docs.openviking.ai/agents/en/onboarding.md; the console's one-click prompt works too, if there is one. The old config is backed up and nothing on the server is cleared.
-- **The user chose BytePlus but has not connected yet**: ask them to follow [BytePlus setup](https://docs.openviking.ai/en/guides/27-byteplus-setup#connect-an-agent) in their own terminal and include the CLI in the install. Don't ask them to send their API key in chat. Start at Step 1 once they confirm installation and connection.
+- **The user chose BytePlus but has not connected yet**: ask them to follow [BytePlus setup](https://docs.openviking.ai/en/operate/deployment/cloud-providers) in their own terminal and include the CLI in the install. Don't ask them to send their API key in chat. Start at Step 1 once they confirm installation and connection.
 - **There is no connection yet and the user gave no install command**: confirm which service they want to connect to; for BytePlus, follow the step above. For other services, ask for the server URL and their own API key (Volcengine: OpenViking console, User Management → API Key), then run the command below with `<value>` from the `--harness` column of [Appendix A](#appendix-a-hosts), and start at Step 1. Keep `cli` in the list.
 
   ```bash
   curl -fsSL https://openviking.ai/install | bash -s -- --yes --with-dependencies --lang en --harness <value>,cli --url <server URL> --api-key <the user's key>
+  ```
+
+  On Windows, run this in PowerShell instead:
+
+  ```powershell
+  & ([scriptblock]::Create((irm https://openviking.ai/install.ps1))) --yes --with-dependencies --lang en --harness <value>,cli --url <server URL> --api-key <the user's key>
   ```
 
 - **The user only wants to import more history or save material**: do Step 3 only.
@@ -192,6 +198,13 @@ This step asks about the scope once. After that, session import, memory import a
    curl -fsSL https://docs.openviking.ai/dl/memory-plugin-shared/import-history.mjs -o "${TMPDIR:-/tmp}/ov-import-history.mjs" && node "${TMPDIR:-/tmp}/ov-import-history.mjs" --harness <claude|codex> --all-projects --since 14d --max-sessions 50 --dry-run --json
    ```
 
+   On Windows, run this in PowerShell instead:
+
+   ```powershell
+   Invoke-WebRequest -UseBasicParsing -Uri https://docs.openviking.ai/dl/memory-plugin-shared/import-history.mjs -OutFile "$env:TEMP\ov-import-history.mjs"
+   node "$env:TEMP\ov-import-history.mjs" --harness <claude|codex> --all-projects --since 14d --max-sessions 50 --dry-run --json
+   ```
+
    Group the sessions into projects by `sessions[].cwd`; subfolders of one repository are one project. Sessions whose `state` is `imported` or `live` are already in OpenViking and don't need sending again. Sessions without `cwd`, and this conversation (skipped as "still active"), are not projects. Don't list `cwd`s that aren't projects, such as the home or Downloads folder. If the current host is not Claude Code or Codex, first convert its sessions per [Other hosts: convert sessions to JSONL](https://docs.openviking.ai/agents/en/onboarding-other-hosts.md), then dry-run with `--input`; what that page calls "ask the user to confirm as in 3b" and "read back as in 3c" correspond in this guide to the scope question in 3a and to 3c; where it says to read back as in 3b, read back as in 3c here; where it says to go back to Step 4, skip this host's sessions, handle documents and memories as usual, and continue with 3b and 3c.
 
    Look at each session's `firstPrompt` and `lastPrompt`: secrets in known formats are already replaced with `[REDACTED]`, but plain passwords, account details and anything else the script doesn't recognise are uploaded as they are and stay in the extracted memories. When you see such content, leave that session out of the suggested scope and say so in one sentence in the scope question (without repeating the content).
@@ -201,6 +214,15 @@ This step asks about the scope once. After that, session import, memory import a
 
    ```bash
    find "<project directory>" -type f \( -name '*.md' -o -name '*.pdf' -o -name '*.docx' -o -name '*.pptx' -o -name '*.xlsx' -o -name '*.html' -o -name '*.txt' -o -name '*.zip' \) -mtime -14 -not -path '*/node_modules/*' -not -path '*/.git/*' -not -path '*/dist/*' -not -path '*/build/*' -exec du -k {} + | head -200
+   ```
+
+   On Windows, run this in PowerShell instead:
+
+   ```powershell
+   [Console]::OutputEncoding = [Text.Encoding]::UTF8
+   Get-ChildItem -LiteralPath "<project directory>" -Recurse -File -Force |
+     Where-Object { $_.Extension -in '.md', '.pdf', '.docx', '.pptx', '.xlsx', '.html', '.txt', '.zip' -and $_.LastWriteTime -gt (Get-Date).AddDays(-14) -and $_.FullName -notmatch '\\(node_modules|\.git|dist|build)\\' } |
+     Select-Object -First 200 | ForEach-Object { '{0} {1}' -f [math]::Ceiling($_.Length / 1KB), $_.FullName }
    ```
 
    The first column is the file size in KB; anything over 20480 is skipped as above and listed in the result.
@@ -265,6 +287,12 @@ These are independent of each other; start them together. When finishing here, t
    node "${TMPDIR:-/tmp}/ov-import-history.mjs" --harness <claude|codex> --all-projects --since 14d --max-sessions 50 --yes --wait --json
    ```
 
+   On Windows, run this in PowerShell instead:
+
+   ```powershell
+   node "$env:TEMP\ov-import-history.mjs" --harness <claude|codex> --all-projects --since 14d --max-sessions 50 --yes --wait --json
+   ```
+
 2. **Memories about the user → their personal memory**: write what item 3 of 3a found into a JSONL file, one line (one session) per source file, each session holding a single user message, and import it with the same script's `--input`. Without `cwd` and with `--peer none`, the memories are extracted into their own memory rather than under a project:
 
    ```json
@@ -273,6 +301,12 @@ These are independent of each other; start them together. When finishing here, t
 
    ```bash
    node "${TMPDIR:-/tmp}/ov-import-history.mjs" --harness <claude|codex> --input "${TMPDIR:-/tmp}/ov-agent-memory.jsonl" --all-projects --peer none --since all --skip-active 0 --yes --wait --json
+   ```
+
+   On Windows, run this in PowerShell instead:
+
+   ```powershell
+   node "$env:TEMP\ov-import-history.mjs" --harness <claude|codex> --input "$env:TEMP\ov-agent-memory.jsonl" --all-projects --peer none --since all --skip-active 0 --yes --wait --json
    ```
 
    - Keep each message to 20,000 characters. The script joins adjacent user messages in a session into one and then cuts it at 20,000 characters (the `--max-message-chars` default), so split a longer source into several sessions (`-1`, `-2` at the end of the `id`), not into several messages in one session.
@@ -298,10 +332,26 @@ ov add-resource "<document path>" --parent-auto-create "viking://user/<user_id>/
 echo "ov-onboarding-import done"
 ```
 
+On Windows, write this to `$env:TEMP\ov-onboarding-import.ps1` instead:
+
+```powershell
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
+node "$env:TEMP\ov-import-history.mjs" --harness <claude|codex> --all-projects --since 14d --max-sessions 50 --yes --json; "[exit $LASTEXITCODE] <claude|codex> sessions"
+node "$env:TEMP\ov-import-history.mjs" --harness <claude|codex> --input "$env:TEMP\ov-agent-memory.jsonl" --all-projects --peer none --since all --skip-active 0 --yes --json; "[exit $LASTEXITCODE] memories about the user"; Remove-Item "$env:TEMP\ov-agent-memory.jsonl"
+ov add-resource "<document path>" --parent-auto-create "viking://user/<user_id>/resources/<project>"; "[exit $LASTEXITCODE] <document path>"
+"ov-onboarding-import done"
+```
+
 Then start it with the command below. It uses Node to start the script as a process of its own (`detached`: out of the host's process group and terminal), so it keeps running when the host quits or restarts; a process started with `nohup … &` stays in the host's process group and ends with it when the host ends the whole group. On Codex, run this command with approval like the other network commands; started inside the sandbox, the background job can't reach the server.
 
 ```bash
 node -e 'const fs = require("fs"); const log = fs.openSync(process.argv[2], "a"); require("child_process").spawn("sh", [process.argv[1]], { detached: true, stdio: ["ignore", log, log] }).unref()' "${TMPDIR:-/tmp}/ov-onboarding-import.sh" "${TMPDIR:-/tmp}/ov-onboarding-import.log"
+```
+
+On Windows, run this in PowerShell instead; the log is `$env:TEMP\ov-onboarding-import.log` (UTF-8):
+
+```powershell
+Start-Process cmd -WindowStyle Hidden -ArgumentList '/c powershell -NoProfile -ExecutionPolicy Bypass -Command "Get-Content -Raw -Encoding UTF8 $env:TEMP/ov-onboarding-import.ps1 | Invoke-Expression" >> "%TEMP%\ov-onboarding-import.log" 2>&1'
 ```
 
 After about 15 seconds, look at the log once: if the first command has reached the server (no error such as `could not reach the server`, `timed out` or `Cannot find module`), go on to 3c without waiting for it to finish; if there is an error, handle it per Troubleshooting and start it again.
@@ -322,6 +372,12 @@ After about 15 seconds, look at the log once: if the first command has reached t
 
     ```bash
     ov write "viking://user/<user_id>/resources/<project>/notes/progress.md" --from-file "${TMPDIR:-/tmp}/ov-progress.md"
+    ```
+
+    On Windows, run this in PowerShell instead:
+
+    ```powershell
+    ov write "viking://user/<user_id>/resources/<project>/notes/progress.md" --from-file "$env:TEMP\ov-progress.md"
     ```
 
 - **If it runs in the background**: don't read back; the read-back and progress summaries wait for [After the restart](#after-the-restart).
@@ -357,7 +413,7 @@ Then stop and wait for the user.
 
 1. **Check the plugin is running.** Look for an `<openviking-context>` block or OpenViking tools in this conversation. If the tools are available, verify the connection by calling the read-only `list` tool (it may appear as `mcp__openviking__list` or `openviking_list`). If neither is present, see "No recall after the restart" in Troubleshooting. Codex: read `~/.codex/config.toml` once more without changing it; if OpenViking's `[hooks.state]` sections have no `trusted_hash`, remind them to trust the hooks again.
 2. **Fill in what's missing.** From this conversation or the continuation message, check whether the rule and the import were done; do whatever is missing, and don't re-ask what was settled.
-3. **Background import**: check the log at the path in the continuation message (if it gives none, `${TMPDIR:-/tmp}/ov-onboarding-import.log`; `TMPDIR` after the restart may differ from the one it was started with). If the last line is `ov-onboarding-import done`, read back and write the progress summaries as in "If it finished here" in 3c; if it's still running, use what is already processed and say the rest is still running. For a file whose `[exit` is followed by something other than `0` in the log, first check with `ov ls` whether it is already in the target folder (a large file can still finish on the server after the command timed out), and retry only the ones that aren't, without re-sending everything; tell them about any that still fail.
+3. **Background import**: check the log at the path in the continuation message (if it gives none, `${TMPDIR:-/tmp}/ov-onboarding-import.log`, or `$env:TEMP\ov-onboarding-import.log` on Windows; `TMPDIR` after the restart may differ from the one it was started with). If the last line is `ov-onboarding-import done`, read back and write the progress summaries as in "If it finished here" in 3c; if it's still running, use what is already processed and say the rest is still running. For a file whose `[exit` is followed by something other than `0` in the log, first check with `ov ls` whether it is already in the target folder (a large file can still finish on the server after the command timed out), and retry only the ones that aren't, without re-sending everything; tell them about any that still fail.
 4. **Bring back the background.** Use the injected context first; if it isn't enough, use `search` (`mode="context"`), and `read` the original when needed.
 
 **Tell the user**
@@ -389,8 +445,13 @@ After the summary and directions, wait for them to choose; don't start pushing t
 | TRAE / TRAE CN | `trae` / `trae-cn` | Not needed | Quit the app completely and reopen it | Come back to this conversation and say "restarted"; if that doesn't work, a new session with the continuation message | `openviking` connected in the MCP settings | Convert to JSONL; session location not confirmed | Personal rules in the app settings; ask the user to paste |
 | ZCode | `zcode` | Not needed | Restart ZCode | Come back to this conversation and say "restarted"; if that doesn't work, a new session with the continuation message | Not documented | Convert to JSONL; session location not confirmed | Personal rules in the app settings; ask the user to paste |
 | Kimi Code | `kimicode` | Not needed | Quit Kimi Code; don't use `/reload` | Come back to this conversation and say "restarted"; if that doesn't work, a new session with the continuation message | Not documented | Convert to JSONL; sessions are in `~/.kimi-code/sessions/` (under `$KIMI_CODE_HOME` if set) | `~/.kimi-code/AGENTS.md` (same) |
+| CodeBuddy Code | `codebuddy` | Not needed | Type `/reload-plugins` in this conversation, or quit and run `codebuddy` again | Say "restarted" in this conversation (after quitting, run `codebuddy -c` in the same folder to come back to it); if that doesn't work, a new session with the continuation message | `openviking-memory@openviking` enabled in `codebuddy plugin list`; the `openviking` MCP server connected in the session | Convert to JSONL; sessions are in `~/.codebuddy/projects/*/*.jsonl` | Not confirmed |
+| Qoder CLI | `qoder` | Not needed | Quit and run `qodercli` (CN build: `qoderclicn`) again | Run `qodercli -c` in the same folder to come back to this conversation and say "restarted"; if that doesn't work, a new session with the continuation message | `openviking-memory@openviking` enabled in `qodercli plugins list`; the `openviking` MCP server connected in the session | Convert to JSONL; sessions are in `~/.qoder/projects/*/*.jsonl` (CN build: `~/.qoder-cn`) | Not confirmed |
+| Antigravity | `antigravity` | Not needed | Desktop app: quit and reopen it; CLI: quit and run `agy` again | Send the continuation message in a new conversation | Not documented | Convert to JSONL; session location not confirmed | Not confirmed |
+| GitHub Copilot | `copilot` | Not needed | Quit with `/exit` and run `copilot` again | Run `copilot --continue` to come back to this conversation and say "restarted"; if that doesn't work, a new session with the continuation message | The `openviking-*` tools available in the session | Convert to JSONL; sessions are in `~/.copilot/session-state/*/events.jsonl` (under `$COPILOT_HOME` if set) | Not confirmed |
+| MiniMax Code | `mcode` | Not needed | Quit and run `mcode` again | Run `mcode --continue` to come back to this conversation and say "restarted"; if that doesn't work, a new session with the continuation message | The `openviking` MCP server connected in the session | Convert to JSONL; session location not confirmed | Not confirmed |
 | OpenCode | `opencode` | Not needed | Restart OpenCode | Come back to this conversation and say "restarted"; if that doesn't work, a new session with the continuation message | Not documented | Convert to JSONL; sessions are in the SQLite database `~/.local/share/opencode/opencode.db` | `~/.config/opencode/AGENTS.md` |
-| pi | `pi` | Not needed | Restart pi | Come back to this conversation and say "restarted"; if that doesn't work, a new session with the continuation message | `OV ✓` in the footer; `/viking` for status | Convert to JSONL; sessions are in `~/.pi/agent/sessions/*/*.jsonl` | `~/.pi/agent/AGENTS.md` |
+| pi | `pi` | Not needed | Restart pi | Come back to this conversation and say "restarted"; if that doesn't work, a new session with the continuation message | `OV · ↩…` in the footer without `tools ✗`; `/viking` for status | Convert to JSONL; sessions are in `~/.pi/agent/sessions/*/*.jsonl` | `~/.pi/agent/AGENTS.md` |
 | DeepSeek Harness | `dsh` | Not needed | Start a new session with the profile from the installer's `DeepSeek Harness profile:` line: `dsh --profile <profile>` | Send the continuation message in this new session | "Context injection · openviking-memory" at the top of the session | Convert to JSONL; sessions are in `~/.dsh/sessions/` | Not confirmed |
 
 - **Why they come back to this conversation after the restart.** The rule, the scope and the import results are all in this conversation, so saying "restarted" is enough to carry on, with no long message to copy. Once the plugin is active it saves this conversation to their space, including the API key from the install command: the plugin doesn't filter secrets by default, so the key may stay as is in the session archive and in extracted memories. When you ask them to restart in 3c, add one sentence: this install conversation is saved to their own space, and if they mind, they can create a new key in the console.

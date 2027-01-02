@@ -6,16 +6,7 @@ description: "Give pi cross-session context from OpenViking. The extension runs 
 
 Give [pi](https://github.com/earendil-works/pi) cross-session context from OpenViking. The extension runs inside pi on its native extension API: it recalls relevant context (memories, resources and skills) for each prompt, captures each turn into an OpenViking session, registers the server's MCP tools as native pi tools, and can optionally take over pi's compaction.
 
-Source: [examples/pi-coding-agent-extension](https://github.com/volcengine/OpenViking/tree/main/examples/pi-coding-agent-extension)
-
 ## Install
-
-Requirements: Node.js 22.19.0+ and npm, pi coding agent (`npm i -g @earendil-works/pi-coding-agent`), and an OpenViking server (managed or self-hosted). For a local server, verify with `curl http://localhost:1933/health`.
-
-For a managed connection, select **OpenViking Managed Service**, then:
-
-- **Volcengine:** enter your service API key. The installer supplies the URL.
-- **BytePlus:** enter your API key. See [BytePlus setup](../operate/deployment/cloud-providers.md).
 
 ::: code-group
 
@@ -31,7 +22,25 @@ irm https://openviking.ai/install.ps1 | iex
 
 :::
 
+The installer asks which harnesses to install and for your OpenViking credentials; re-running it is safe. Select **pi**.
+
+For a managed connection, select **OpenViking Managed Service**, then:
+
+- **Volcengine:** enter your service API key. The installer supplies the URL.
+- **BytePlus:** enter your API key. See [BytePlus setup](../operate/deployment/cloud-providers.md).
+
+Select **Self-hosted / local** for a server on this machine (`http://127.0.0.1:1933`). For a remote self-hosted server, select **Custom URL** and enter its URL. If a connection is already saved, this option is named **Custom URL / keep current**.
+
 The installer installs the extension into `~/.pi/agent/extensions/openviking`, one of pi's auto-discovery roots, and configures `~/.openviking/ovcli.conf`. Do not also run `pi install` on that path: the extension would load twice and `/viking` would appear twice.
+
+Once installed, restart pi, start a new session and ask it to follow https://docs.openviking.ai/agents/en/onboarding.md. It checks the connection and walks you through the first use; see [One-click setup](onboarding.md).
+
+Requirements: Node.js 22.19.0+ and npm, pi coding agent (`npm i -g @earendil-works/pi-coding-agent`), and an OpenViking server (managed or self-hosted). For a local server, verify with `curl http://localhost:1933/health`.
+
+Credentials come from `OPENVIKING_*` environment variables, `~/.openviking/ovcli.conf` or `~/.openviking/ov.conf`; `node ~/.pi/agent/extensions/openviking/scripts/setup.mjs` writes `ovcli.conf`. Settings under `plugin.pi` override the shared `plugin` keys.
+
+<details>
+<summary><b>Manual setup</b></summary>
 
 Manual copy from a repo checkout:
 
@@ -44,11 +53,13 @@ cp -R examples/pi-coding-agent-extension/. ~/.pi/agent/extensions/openviking/
 npm ci --prefix ~/.pi/agent/extensions/openviking --omit=dev --ignore-scripts
 ```
 
-`sync.mjs` generates the extension's `shared/` directory, which is not in git; run it before copying and again after every `git pull`. Credentials come from `OPENVIKING_*` environment variables, `~/.openviking/ovcli.conf` or `~/.openviking/ov.conf`; `node ~/.pi/agent/extensions/openviking/scripts/setup.mjs` writes `ovcli.conf`. Settings under `plugin.pi` override the shared `plugin` keys.
+`sync.mjs` generates the extension's `shared/` directory, which is not in git; run it before copying and again after every `git pull`.
+
+</details>
 
 ## Verify
 
-Start `pi`. Once connected, the footer shows an `OV ✓` status segment, and `/viking` prints the session mapping and how many `openviking_*` tools registered. Ask about something from an earlier session to confirm recall.
+Start `pi`. Once connected, the footer shows an `OV · ↩…` status segment without `tools ✗`, and `/viking` prints the session mapping and how many `openviking_*` tools registered. Ask about something from an earlier session to confirm recall.
 
 If something is wrong, run `node ~/.pi/agent/extensions/openviking/scripts/ov-memory-doctor.mjs`, or ask the agent to use the `ov-memory-doctor` skill.
 

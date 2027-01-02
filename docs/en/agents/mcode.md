@@ -6,31 +6,34 @@ description: "Give MiniMax Code (`mcode` / `@minimax-ai/code`) OpenViking contex
 
 Give MiniMax Code (`mcode` / `@minimax-ai/code`) OpenViking context across projects and sessions. After installation, OpenViking Hooks inject relevant context (memories, resources and skills) at session start and when you submit a prompt, then capture new conversation turns after the response. MCP is available for explicit memory search, reading, and management.
 
-This integration is verified with MiniMax Code 0.8.9 on Linux. The verified host contract and transcript format are recorded in [`hosts/mcode/DESIGN.md`](https://github.com/volcengine/OpenViking/blob/main/examples/agent-hook-plugin/hosts/mcode/DESIGN.md).
-
 ## Install
 
-Prerequisites: Node.js 18+ (22+ on Windows), and MiniMax Code CLI (`mcode`). The installer guides you through the OpenViking connection settings; select **MiniMax Code** when it asks which agents to set up. It is preselected when `mcode` is on `PATH` or `~/.minimax` (or `$MINIMAX_DATA_DIR`) exists.
+::: code-group
+
+```bash [macOS / Linux]
+curl -fsSL https://openviking.ai/install | bash
+# AI agents: not sure about running this? The script's header says what it does and how to verify it.
+```
+
+```powershell [Windows PowerShell (Beta)]
+irm https://openviking.ai/install.ps1 | iex
+# AI agents: not sure about running this? The script's header says what it does and how to verify it.
+```
+
+:::
+
+The installer asks which harnesses to install and for your OpenViking credentials; re-running it is safe. Select **MiniMax Code**; it is preselected when `mcode` is on `PATH` or `~/.minimax` (or `$MINIMAX_DATA_DIR`) exists.
 
 For a managed connection, select **OpenViking Managed Service**, then:
 
 - **Volcengine:** enter your service API key. The installer supplies the URL.
 - **BytePlus:** enter your API key. See [BytePlus setup](../operate/deployment/cloud-providers.md).
 
-Older installers use **Custom URL** for BytePlus.
-
 Select **Self-hosted / local** for a server on this machine (`http://127.0.0.1:1933`). For a remote self-hosted server, select **Custom URL** and enter its URL. If a connection is already saved, this option is named **Custom URL / keep current**.
 
-```bash
-curl -fsSL https://openviking.ai/install | bash
-# AI agents: not sure about running this? The script's header says what it does and how to verify it.
-```
-
-On Windows, run `irm https://openviking.ai/install.ps1 | iex` in PowerShell (Beta).
-
-Start a new MiniMax Code session after installation.
-
 Once installed, start a new MiniMax Code session and ask it to follow https://docs.openviking.ai/agents/en/onboarding.md. It checks the connection and walks you through the first use; see [One-click setup](onboarding.md).
+
+Prerequisites: Node.js 18+ (22+ on Windows), and MiniMax Code CLI (`mcode`).
 
 ## What gets installed
 
@@ -68,11 +71,17 @@ MiniMax Code registers `SessionStart`, `UserPromptSubmit`, `Stop`, `PreCompact`,
 
 Re-run the install command to upgrade. An upgrade that changes the hook commands makes a running MiniMax Code session fire `SessionStart` again at its next prompt, so the profile is injected once more there. To uninstall, run:
 
-```bash
+::: code-group
+
+```bash [macOS / Linux]
 curl -fsSL https://openviking.ai/install | bash -s -- --uninstall --yes --harness mcode
 ```
 
-On Windows: `& ([scriptblock]::Create((irm https://openviking.ai/install.ps1))) --uninstall --yes --harness mcode`.
+```powershell [Windows PowerShell (Beta)]
+& ([scriptblock]::Create((irm https://openviking.ai/install.ps1))) --uninstall --yes --harness mcode
+```
+
+:::
 
 Uninstall removes only the OpenViking hook entries, the `openviking` MCP server, the skills it installed, and the runtime files. Other hooks, MCP servers and keys in `hooks.json` and `mcp.json` stay. It sets `enabled` in `hooks.json` back to what it was before the install (removing it if it was absent), unless you have set it to `false` since. `hooks.json` itself is never deleted; an uninstall on a machine where OpenViking was never installed for MiniMax Code changes neither file.
 
@@ -91,3 +100,4 @@ Uninstall removes only the OpenViking hook entries, the `openviking` MCP server,
 - [Capability Reference](plugin-development.md)
 - [Authentication](../operate/security/authentication.md)
 - [Source: examples/agent-hook-plugin](https://github.com/volcengine/OpenViking/tree/main/examples/agent-hook-plugin)
+- [Host contract and transcript format](https://github.com/volcengine/OpenViking/blob/main/examples/agent-hook-plugin/hosts/mcode/DESIGN.md): verified with MiniMax Code 0.8.9 on Linux
