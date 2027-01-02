@@ -11,6 +11,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.compiler import compiles
 
 from openviking.resource.watch_store_sql import SQLWatchStore, db_now
+from openviking.storage.sqlite_connection import SQLiteStoreConnection
 
 
 @compiles(db_now, "sqlite")
@@ -45,7 +46,10 @@ class SQLiteWatchStore(SQLWatchStore):
         if isinstance(timeout, bool) or not isinstance(timeout, int) or timeout <= 0:
             raise ValueError("SQLite watch store busy_timeout_ms must be a positive integer")
         return URL.create("sqlite+aiosqlite", database=str(Path(path).resolve())), {
-            "connect_args": {"timeout": timeout / 1000},
+            "connect_args": {
+                "timeout": timeout / 1000,
+                "factory": SQLiteStoreConnection,
+            },
             "pool_size": 1,
             "max_overflow": 0,
         }

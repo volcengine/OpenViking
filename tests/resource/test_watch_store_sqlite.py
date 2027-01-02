@@ -7,6 +7,7 @@ import json
 import sqlite3
 from pathlib import Path
 
+import aiosqlite
 import pytest
 from sqlalchemy import CheckConstraint
 from sqlalchemy.exc import IntegrityError
@@ -219,3 +220,37 @@ async def test_invalid_patch_is_rejected_before_database_access(tmp_path, values
     with pytest.raises(ValueError):
         await store.patch_task("missing", WatchPatch(values))
     assert not (tmp_path / "watch.db").exists()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("operation", ["read", "write"])
+async def test_cancelled_operation_releases_its_locks_while_a_cursor_is_unread(
+    tmp_path, monkeypatch, operation
+):
+    store = make_store(tmp_path / "watch.db", busy_timeout_ms=50)
+    await store.initialize()
+    unread = []
+    fetchall = aiosqlite.Cursor.fetchall
+
+    async def cancel_before_first_fetch(cursor):
+        if not unread:
+            # Keep the cursor, as a traceback or a reference cycle would.
+            unread.append(cursor)
+            asyncio.current_task().cancel()
+            await asyncio.sleep(0)
+        return await fetchall(cursor)
+
+    try:
+        task = await create(store)
+        monkeypatch.setattr(aiosqlite.Cursor, "fetchall", cancel_before_first_fetch)
+        with pytest.raises(asyncio.CancelledError):
+            if operation == "read":
+                await store.get_state(task.task_id)
+            else:
+                await store.patch_task(task.task_id, WatchPatch({"reason": "cancelled"}), OWNER)
+        assert unread
+
+        updated = await store.patch_task(task.task_id, WatchPatch({"reason": "next"}), OWNER)
+        assert updated.reason == "next"
+    finally:
+        await store.close()

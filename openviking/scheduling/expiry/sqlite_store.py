@@ -17,6 +17,8 @@ from sqlalchemy.engine import URL
 from sqlalchemy.exc import DBAPIError, OperationalError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, create_async_engine
 
+from openviking.storage.sqlite_connection import SQLiteStoreConnection
+
 from .api import (
     SNAPSHOT_GC_ITEM_TYPE,
     ExpiryRegistration,
@@ -212,7 +214,10 @@ class SQLiteExpiryStore:
         Path(self._url.database).parent.mkdir(parents=True, exist_ok=True)
         engine = create_async_engine(
             self._url,
-            connect_args={"timeout": self._busy_timeout_ms / 1000},
+            connect_args={
+                "timeout": self._busy_timeout_ms / 1000,
+                "factory": SQLiteStoreConnection,
+            },
             pool_size=5,
             max_overflow=0,
         )
