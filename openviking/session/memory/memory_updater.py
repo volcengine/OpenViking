@@ -850,6 +850,7 @@ class MemoryUpdater:
                 uri_memory_type_map={uri: memory_type} if memory_type else {},
                 ingest_options=ingest_options,
                 raise_on_enqueue_failure=True,
+                refresh_empty=True,
             )
             return attempted > 0
         except Exception:
@@ -2280,6 +2281,7 @@ class MemoryUpdater:
         search_tags_by_uri: Dict[str, List[str]] = None,
         ingest_options: Any = None,
         raise_on_enqueue_failure: bool = False,
+        refresh_empty: bool = False,
     ) -> int:
         """Vectorize written and edited memory files.
 
@@ -2357,6 +2359,13 @@ class MemoryUpdater:
                                     type(e).__name__,
                                     extra={"degraded": True, "error_type": type(e).__name__},
                                 )
+
+                if refresh_empty and not abstract.strip() and not embedding_text.strip():
+                    # Replace stale vectors without indexing newly created empty files.
+                    if not await self._vikingdb.fetch_by_uri(uri, ctx=ctx):
+                        continue
+                    abstract = ""
+                    embedding_text = uri.rsplit("/", 1)[-1]
 
                 # Get parent URI
                 from openviking_cli.utils.uri import VikingURI
