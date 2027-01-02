@@ -61,6 +61,18 @@ _LATIN_ACCENT_BONUSES = {
     "de": r"[äöüß]",
     "pt": r"[áâãàçéêíóôõú]",
 }
+# Used in prompts in place of a language code when detection has no reliable answer.
+_FOLLOW_SOURCE = "the same language and script as the source content"
+_VIETNAMESE_RE = re.compile(r"[\u0103\u0111\u01a1\u01b0\u1ea0-\u1ef9]")
+_KNOWN_SCRIPT_RE = re.compile(
+    r"[A-Za-z\u00c0-\u024f\u1e00-\u1eff\u0400-\u04ff\u0600-\u06ff\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]"
+)
+_TRADITIONAL_RE = re.compile(
+    r"[這個們來對時會說與學國為過還進開關點實發應問題當無從現種產業體統內識員動設權門專將]"
+)
+_SIMPLIFIED_RE = re.compile(
+    r"[这个们来对时会说与学国为过还进开关点实发应问题当无从现种产业体统内识员动设权门专将]"
+)
 _LATIN_HINT_LANGUAGES = {"it", "fr", "es", "de", "pt"}
 
 _LOCALE_LANGUAGE_PREFIXES = {
@@ -324,6 +336,8 @@ def _detect_latin_language(text: str, fallback_language: str) -> str:
             and (_language_allowed_by_fallback(language, fallback_language) or strong_latin)
         ):
             return language
+    if len(words) >= 8 and stopword_scores["en"] < 0.05 * len(words):
+        return _FOLLOW_SOURCE
     return "en"
 
 
@@ -334,6 +348,11 @@ def _detect_language_from_text(user_text: str, fallback_language: str) -> str:
 
     if not user_text:
         return fallback
+
+    letters = [char for char in user_text if char.isalpha()]
+    unsupported = sum(not _KNOWN_SCRIPT_RE.match(char) for char in letters)
+    if _passes_threshold(unsupported + len(_VIETNAMESE_RE.findall(user_text)) * 2, len(letters)):
+        return _FOLLOW_SOURCE
 
     counts = {
         "zh-CN": len(re.findall(r"[\u4e00-\u9fff]", user_text)),
@@ -370,6 +389,10 @@ def _detect_language_from_text(user_text: str, fallback_language: str) -> str:
         _language_allowed_by_fallback(language, fallback)
         or _is_strong_dominant(score, signal_total)
     ):
+        if language == "zh-CN" and len(_TRADITIONAL_RE.findall(user_text)) > len(
+            _SIMPLIFIED_RE.findall(user_text)
+        ):
+            return "zh-TW"
         return language
 
     if counts["latin"] > 0:
