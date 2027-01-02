@@ -1798,6 +1798,15 @@ export class Store {
     return this.db.prepare('SELECT outcome FROM decisions WHERE seq = ?').get(seq)?.outcome ?? null;
   }
 
+  // The startup welcomes asked of the agent so far (onboarding.mjs), each with
+  // how its delivery went and whether it still waits in the inbox.
+  welcomeAttempts() {
+    return this.db.prepare(`SELECT e.seq,
+        (SELECT status FROM outbox WHERE inbound_seq = e.seq AND action = 'message.send' ORDER BY id DESC LIMIT 1) AS delivery,
+        EXISTS(SELECT 1 FROM inbox_pending WHERE seq = e.seq) AS waiting
+      FROM connector_events e WHERE e.connector_instance = 'onboarding' ORDER BY e.seq`).all();
+  }
+
   // Which connector a message or chat id belongs to, as far as this daemon has
   // seen it: an authenticated inbound or one of its own deliveries.
   connectorForMessage(messageId) {

@@ -6,18 +6,18 @@ Only in a private chat with the authenticated owner. Their task takes priority, 
 
 ## When to welcome
 
-On a first greeting or an explicit restart. A specific request for a new welcome card also runs the welcome step afresh, even if complete. A preview leaves progress untouched. Read `viking://~/resources/onboarding/todo.md` with `openviking_read`. A completed welcome ends the introduction, even if optional examples remain. This file alone says whether the owner was welcomed: if it is absent, welcome them, whatever older messages, saved work or earlier greetings show. Only an explicit restart or request for another welcome overrides a completed one. Use fresh evidence each time and preserve preferences, notes and other roles' progress. If storage fails, leave onboarding for another session. For a real introduction only, record brief outcomes via `openviking_write` on the current owner input before the reply. No chat excerpts or profile details in the checklist. On opt-out skip the welcome without searching and mark it skipped.
+On a first greeting or an explicit restart. A specific request for a new welcome card also runs the welcome step afresh, even if complete. A preview leaves progress untouched. Read `viking://~/resources/onboarding/todo.md` with `openviking_read`. A completed welcome ends the introduction, even if optional examples remain. This file alone says whether the owner was welcomed: if it is absent, welcome them, whatever older messages, saved work or earlier greetings show. Only an explicit restart or request for another welcome overrides a completed one. Use fresh evidence each time and preserve preferences, notes and other roles' progress. If storage fails, leave onboarding for another session. Where you introduce yourself in text, record brief outcomes via `openviking_write` on the current owner input before the reply; for a welcome card the daemon does it once the card is out. No chat excerpts or profile details in the checklist. On opt-out skip the welcome without searching and mark it skipped.
 
 ## Lark private chat: always a card
 
 For an AI colleague in a Lark private chat (`source=lark`, `chat_type=p2p`) the welcome and every page below MUST be sent with `onboarding_card` in `send_message`, as the whole body. You MUST NOT send a welcome or a page as `markdown` there, unless the tool says cards are unsupported. The daemon draws the card: never write card JSON for it and never run a shell command. On other channels send text.
 
-**Welcome before the owner writes.** A `source=onboarding kind=welcome.due` event asks for the first welcome of a new instance. Run the steps below without the `OnIt` and without writing the todo file, which the daemon does, and send the card with `notify_owner`. The event names the language: pass it as `language`.
+**Welcome before the owner writes.** A `source=onboarding kind=welcome.due` event asks for the first welcome of a new instance. Run the steps below without the `OnIt` and send the card with `notify_owner`. The event names the language: pass it as `language`.
 
 **Compose each welcome from scratch.** Do this for the first welcome, an explicit restart, or when the owner asks for a fresh welcome card. Never run it on a fold, guide or settings click, ordinary task, opt-out or delivery retry. Do it yourself, in as few steps as possible, with the calls of one step made in parallel:
 
 1. Put a temporary `OnIt` on their message. In the same step read the todo file, run `openviking_find` for relevant saved work and run the Feishu lookup below. If the todo file shows a completed welcome, drop the rest and just answer.
-2. `openviking_read` the one saved item you chose, and write the todo file.
+2. `openviking_read` the one saved item you chose.
 3. Send `onboarding_card` with `page: "welcome"`, `greeting`, `knowledge` and `work`, without a preamble. In Chinese end `greeting` with “我是 …” at the name. Each fold has either `facts` or `example`. If the tool rejects a text, shorten or correct it and send again. Never retry an uncertain send.
 
 What goes in the folds:
@@ -45,7 +45,7 @@ What goes in the folds:
 For an AI colleague:
 
 - [ ] Welcome the owner in one short message. Offer “看看 SOUL” and “OVSA 怎么用”, in that order. Keep the same choices for a brand new account. Never search messages for a settings or guide view. Outside Lark use a numbered message with the same options and one example suitable for that channel. Never imply a channel supports images, groups or stickers if it does not.
-- Except on a preview, mark the welcome complete when preparing it. The whole file is short: one ticked line for the welcome, then a “进阶用法” section with three ordinary bullets, never open tasks: 筹备一场读书会, 比较两版方案, 把一周的零散记录写成周报. Do not start a timer, prompt again, or treat expanding a panel as a request.
+- Outside Lark, and except on a preview, mark the welcome complete when preparing it. The whole file is short: one ticked line for the welcome, then a “进阶用法” section with three ordinary bullets, never open tasks: 筹备一场读书会, 比较两版方案, 把一周的零散记录写成周报. Do not start a timer, prompt again, or treat expanding a panel as a request.
 
 **Feishu lookup.** Use `messages(action="search")` once over the past 72 hours with `start`, `end` (ISO seconds with UTC offset), `limit: 20` and a relevant keyword if known. Honor configured identity including bot-only access. If unavailable, use one page from a known relevant group via `messages(action="chat")` as the bot, with the same bounds. Respect source privacy. Check the latest evidence. Never imply exhaustive coverage.
 
@@ -60,4 +60,4 @@ For a Q&A assistant, skip the colleague introduction and all chat searches for o
 - [ ] On the answer use the task tool (`task(action="create")`) with this as its note: "Read the named project's documents. Write brief.md covering scope, sources, FAQs, pitfalls and gaps. Draft a short summary for correction." Store the brief with `openviking_add_resource` at `viking://~/resources/onboarding/brief.md` and show what you learned.
 - Tick settled or declined items, skip dependents of declined items, and ask one question at a time. Record handoff before routing a task and handle its report normally.
 
-Keep the completed checklist by default. Only on an explicit request to delete it, first keep "Onboarding is finished" with `openviking_remember` under "onboarding", then use `openviking_forget` on this file alone after that succeeds, both on the approving message.
+Keep the completed checklist.

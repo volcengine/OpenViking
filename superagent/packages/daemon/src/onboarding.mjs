@@ -6,7 +6,6 @@
 // Lark it also has a new agent send its welcome card without waiting to be
 // greeted, and it takes the pointer out of the soul once that is done.
 
-import fs from 'node:fs';
 import { createHash } from 'node:crypto';
 
 export const ONBOARDING_PROMPT_URI = 'viking://~/resources/onboarding/prompt.md';
@@ -17,8 +16,8 @@ export const ONBOARDING_PROMPT_VERSION = 1;
 const WRITE = '/api/v1/content/write';
 const HEADER = /^<!-- ovsa-onboarding v(\d+) ([0-9a-f]{16}) -->\n/;
 export const ONBOARDING_TODO_URI = 'viking://~/resources/onboarding/todo.md';
-const SOUL_BLOCK = /<!-- onboarding:start -->[\s\S]*?<!-- onboarding:end -->\n*/g;
 const TODO = /^viking:\/\/(?:~|user\/[^/]+)\/resources\/onboarding\/todo\.md$/;
+const SOUL_BLOCK = /<!-- onboarding:start -->[\s\S]*?<!-- onboarding:end -->\n*/g;
 
 const digest = (text) => createHash('sha256').update(text.trim()).digest('hex').slice(0, 16);
 
@@ -54,16 +53,16 @@ export async function seedOnboardingPrompt(client, text) {
   if (!header || digest(current.text.slice(header.length)) !== hash) return 'edited';
   if (Number(version) >= ONBOARDING_PROMPT_VERSION) return 'current';
   await client.json(WRITE, { uri: ONBOARDING_PROMPT_URI, content, mode: 'replace', wait: false,
-    ...(current.version ? { expected_timestamp_version: current.version } : {}) });
+    ...(current.version !== undefined ? { expected_timestamp_version: current.version } : {}) });
   return 'updated';
 }
 
-// What has a new agent on Lark welcome its owner first. One per instance: the
-// store takes an event id once. If that turn fails, a greeting still does it.
-export function welcomeEvent(language, now = Date.now()) {
+// What has a new agent on Lark welcome its owner first. The store takes an
+// event id once, so each attempt has its own.
+export function welcomeEvent(language, attempt = 1, now = Date.now()) {
   return {
     protocol_version: '0.2', type: 'EVENT', connector: 'onboarding', instance: 'onboarding',
-    id: 'onboarding:welcome', kind: 'welcome.due', occurred_at: now,
+    id: `onboarding:welcome:${attempt}`, kind: 'welcome.due', occurred_at: now,
     subject: { type: 'onboarding', id: 'welcome' }, actor: null,
     content: { title: 'Welcome the owner', attachments: [],
       text: `You were just set up and the owner has not heard from you yet. You MUST read ${ONBOARDING_PROMPT_URI} now, look up the material for the welcome, and send the welcome card with notify_owner (onboarding_card, page welcome, this event= as decision_id). Setup was done in ${language === 'en' ? 'English' : 'Chinese'}: write in that language unless the owner\'s own messages show another. The daemon ticks the todo file.` },
@@ -73,8 +72,20 @@ export function welcomeEvent(language, now = Date.now()) {
 
 export const isWelcomeEvent = (row) => row?.connector_instance === 'onboarding' && row.kind === 'welcome.due';
 
-export async function welcomeDue(client) {
-  return await readFile(client, ONBOARDING_TODO_URI) === null;
+const WELCOME_ATTEMPTS = 3;
+
+// What a start owes the owner, from the earlier attempts (Store.welcomeAttempts):
+// 'send' another one, 'record' one that went out, or null. A delivery nobody
+// can confirm is never repeated, and one still waiting in the inbox goes on.
+export function welcomeStep(attempts) {
+  if (attempts.some(({ delivery }) => delivery === 'SENT')) return 'record';
+  if (attempts.length >= WELCOME_ATTEMPTS
+    || attempts.some(({ delivery, waiting }) => waiting || (delivery && delivery !== 'FAILED'))) return null;
+  return 'send';
+}
+
+export async function readTodo(client) {
+  return (await readFile(client, ONBOARDING_TODO_URI))?.text ?? null;
 }
 
 export async function recordWelcome(client, language) {
@@ -89,19 +100,15 @@ export function finishesIntroduction({ uri, content, mode }) {
   return mode !== 'append' && TODO.test(uri) && /^\s*- \[x\]/im.test(content) && !/^\s*- \[ \]/m.test(content);
 }
 
-// Takes exactly the marked block out of the soul; the rest stays byte for byte.
+// Takes exactly the marked block out of a soul in OpenViking; the rest stays
+// byte for byte. A local file is left alone: it may be the packaged preset,
+// which every instance shares, and the ticked todo file ends the introduction.
 export async function removeIntroduction(client, soulUri) {
-  if (!soulUri.startsWith('viking://')) {
-    const text = fs.readFileSync(soulUri, 'utf8');
-    const next = withoutIntroduction(text);
-    if (next === text) return false;
-    fs.writeFileSync(soulUri, next);
-    return true;
-  }
+  if (!soulUri?.startsWith('viking://')) return false;
   const current = await readFile(client, soulUri);
   const next = current && withoutIntroduction(current.text);
   if (!current || next === current.text || !next.trim()) return false;
   await client.json(WRITE, { uri: soulUri, content: next, mode: 'replace', wait: false,
-    ...(current.version ? { expected_timestamp_version: current.version } : {}) });
+    ...(current.version !== undefined ? { expected_timestamp_version: current.version } : {}) });
   return true;
 }

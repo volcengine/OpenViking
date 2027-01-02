@@ -24,5 +24,7 @@ export function seededSoul(text) {
 
 // The role a soul gives it, edited or not; null for one of the owner's own.
 export function soulRole(text) {
-  return seededSoul(String(text ?? '')).role;
+  const soul = String(text ?? '');
+  // The mark an earlier release put around what a Q&A assistant supports.
+  return soul.includes('<!-- onboarding:subject -->') ? 'qa' : seededSoul(soul).role;
 }

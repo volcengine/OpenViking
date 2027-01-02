@@ -250,7 +250,7 @@ The assembler encloses the role text in a Markdown fence longer than any backtic
 
 ## Enforced authorization and its limits
 
-`create_timer`, `list_timers`, `cancel_timer`, `openviking_write` and `openviking_forget` require
+`create_timer`, `list_timers`, `cancel_timer` and `openviking_write` require
 `decision_id` (and `decision_instance` when ambiguous). ActionService resolves
 an accepted input and checks membership in the live Router turn and the decision
 ledger. Chat requests additionally require the connector-authenticated human

@@ -57,7 +57,7 @@ import { OVUnavailableError } from './ov-connection.mjs';
 import { OVRecall } from './ov-recall.mjs';
 import { skillSummary } from './ov-skills.mjs';
 import { loadSoul, offersOnboardingCards, onboardingPrompt, rolePrompt } from './conversation-policy.mjs';
-import { introducesItself, offersOnboarding, seedOnboardingPrompt, welcomeDue, welcomeEvent } from './onboarding.mjs';
+import { introducesItself, offersOnboarding, readTodo, seedOnboardingPrompt, welcomeEvent, welcomeStep } from './onboarding.mjs';
 import { savedLanguage } from '../../cli/src/i18n.mjs';
 import { soulRole } from '../../cli/src/soul.mjs';
 import { TimerConnector, TimerRepository } from './timers.mjs';
@@ -199,24 +199,32 @@ export class PersonalAgentDaemon {
     return this.recall.preferencesFor(event, { owner: event ? this.connectors.isOwner(event) : false });
   }
 
-  // A config or credential OV rejects needs the owner, so startup stops. An
-  // OV that is not up yet (boot order, a blip during a restart) must not keep
-  // the instance down: pm2 gives up after a few quick exits, while messages
-  // can flow without history and OV sync retries once it is back.
   // A new AI colleague on Lark introduces itself: the agent is told to send its
-  // welcome card, as soon as it can take messages.
+  // welcome card once it can take messages. Once per run; the next start tries
+  // again what did not go out.
   async welcomeOwner(ovClient) {
     try {
       await this.onboardingSeeded;
       const soul = this.config.soulText ?? '';
-      if (!offersOnboardingCards(this.config) || !introducesItself(soul) || soulRole(soul) === 'qa'
-        || !this.connectors.owner('lark') || !await welcomeDue(ovClient) || this.shuttingDown) return;
-      await this.harness.handleConnectorEvent(welcomeEvent(savedLanguage()));
+      if (this.welcomeAsked || !offersOnboardingCards(this.config) || !introducesItself(soul) || soulRole(soul) === 'qa'
+        || !this.connectors.owner('lark') || !this.connectors.available('lark')) return;
+      const todo = await readTodo(ovClient);
+      if (this.shuttingDown || this.welcomeAsked) return;
+      this.welcomeAsked = true;
+      if (todo !== null) return;
+      const attempts = this.store.welcomeAttempts();
+      const step = welcomeStep(attempts);
+      if (step === 'record') await this.actions.finishWelcome();
+      if (step === 'send') await this.harness.handleConnectorEvent(welcomeEvent(savedLanguage(), attempts.length + 1));
     } catch (error) {
       this.logger.warn('onboarding_welcome_failed', { error: safeError(error) });
     }
   }
 
+  // A config or credential OV rejects needs the owner, so startup stops. An
+  // OV that is not up yet (boot order, a blip during a restart) must not keep
+  // the instance down: pm2 gives up after a few quick exits, while messages
+  // can flow without history and OV sync retries once it is back.
   async checkOpenViking(client) {
     try {
       await client.check();
@@ -741,7 +749,7 @@ export class PersonalAgentDaemon {
         summary: '可以接收消息并按需回复',
         status: 'READY',
       }, 'ready');
-      if (this.onboardingSeeded) void this.welcomeOwner(ovClient);
+      if (this.onboardingSeeded) void (this.welcoming = this.welcomeOwner(ovClient));
       // What the console has to tell the owner (an upgrade that ended) goes
       // out once the connectors are up.
       this.ownerNotices = new OwnerNoticeInbox({
@@ -1199,6 +1207,7 @@ export class PersonalAgentDaemon {
     const { connector, failures } = status;
     if (status.status === 'recovered') {
       this.logger.info('connector_recovered', { connector, failures });
+      if (connector === 'lark' && this.welcoming) void this.welcoming.then(() => this.welcomeOwner(this.ovContext.client));
       this.recordSystemActivity('system.connector_recovered', {
         summary: `${connector} Connector 已恢复`,
         status: 'RUNNING',

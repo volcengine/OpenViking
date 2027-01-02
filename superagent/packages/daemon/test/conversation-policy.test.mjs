@@ -1034,7 +1034,7 @@ describe('what a worker shares with the router', () => {
     assert.match(worker, /put its absolute path in `artifacts`/);
     assert.match(worker, /This reports preparation, not successful publication/);
     assert.doesNotMatch(worker, /Only relay reports\. Ask for Worker write access/);
-    for (const name of ['send_message', 'reply_message', 'notify_owner', 'openviking_write', 'openviking_forget']) {
+    for (const name of ['send_message', 'reply_message', 'notify_owner', 'openviking_write']) {
       const tool = TOOLS.find((item) => item.name === name);
       assert.ok(!tool.worker && !tool.workerShared, name);
     }

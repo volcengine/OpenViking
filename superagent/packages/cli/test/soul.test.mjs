@@ -8,8 +8,8 @@ import { seededSoul, soulRole } from '../src/soul.mjs';
 
 test('the role of a soul is told for the shipped ones, edited or not, and for none of the owner\'s own', () => {
   const [qa, colleague] = ['qa', 'colleague'].map((role) => rolePresetText(role));
-  assert.deepEqual([qa, `${qa}\n## What you support\nOpenViking\n`, colleague, '# Mine\nBrief.', '', null].map(soulRole),
-    ['qa', 'qa', 'colleague', null, null, null]);
+  assert.deepEqual([qa, `${qa}\n## What you support\nOpenViking\n`, colleague, '# Mine\n<!-- onboarding:subject -->\nOpenViking', '# Mine\nBrief.', '', null].map(soulRole),
+    ['qa', 'qa', 'colleague', 'qa', null, null, null]);
 });
 
 test('a name written into a shipped soul is found', () => {

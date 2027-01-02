@@ -1398,18 +1398,6 @@ export class OVToolClient {
     return { text: `Wrote ${target} (${mode}).`, data: { stored: true, uri: target, mode } };
   }
 
-  // Delete one file. OV refuses a directory without recursive.
-  async forget({ uri } = {}) {
-    const target = normalizeOVUri(uri);
-    try {
-      await this.conn().send(`/api/v1/fs?uri=${encodeURIComponent(target)}&recursive=false`,
-        { method: 'DELETE', headers: this.conn().headers }, this.timeoutMs);
-    } catch (error) {
-      throw toolError(error);
-    }
-    return { text: `Deleted ${target}.`, data: { removed: true, uri: target } };
-  }
-
   // Remove one person's preference on one topic, when they withdraw it.
   async forgetPreference({ person, topic }) {
     const file = topicFile(topic);

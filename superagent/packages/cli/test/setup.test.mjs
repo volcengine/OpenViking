@@ -50,7 +50,7 @@ const consoleStart = capabilities.console ? [['start', 'console']] : [];
 // `answers`: the lines typed. A new instance is asked one thing here, which
 // chat app (Enter takes Feishu): its OpenViking comes from `ov`, and the forms
 // for that and for the consent have tests of their own.
-function harness(t, answers, { ov = { configPath: null, url: 'http://127.0.0.1:1933', usable: true }, runtimes = RUNTIMES, failStart = false, soulText = '' } = {}) {
+function harness(t, answers, { ov = { configPath: null, url: 'http://127.0.0.1:1933', usable: true }, runtimes = RUNTIMES, failStart = false, soulText = '', todo = '' } = {}) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'superagent-setup-'));
   t.after(() => fs.rmSync(home, { recursive: true, force: true }));
   const input = new PassThrough();
@@ -76,7 +76,7 @@ function harness(t, answers, { ov = { configPath: null, url: 'http://127.0.0.1:1
       return preferredConfigPath ? { ...detected, configPath: preferredConfigPath } : detected;
     },
     soul: {
-      read: async (input) => { souls.push(['read', input]); return soulText; },
+      read: async (input) => { souls.push(['read', input]); return input.uri.endsWith('/todo.md') ? todo : soulText; },
       write: async (input) => { souls.push(['write', input]); return input.uri; },
     },
     connect: {
@@ -150,7 +150,8 @@ test('a first setup asks one thing once OpenViking is connected, which chat app,
   assert.deepEqual(JSON.parse(fs.readFileSync(manifest.agents[0].ovConfig, 'utf8')), { url: 'https://ov.example', api_key: 'k' });
   // The empty soul is seeded with the role, the name left for the daemon to fill in.
   const soul = { configPath: manifest.agents[0].ovConfig, uri: OV_SOUL_URI };
-  assert.deepEqual(h.souls, [['read', { config: { url: 'https://ov.example', api_key: 'k' }, uri: OV_SOUL_URI }], ['write', { ...soul, content: rolePresetText('colleague') }]]);
+  assert.deepEqual(h.souls, [['read', { config: { url: 'https://ov.example', api_key: 'k' }, uri: OV_SOUL_URI }], ['write', { ...soul, content: rolePresetText('colleague') }],
+    ['read', { configPath: soul.configPath, uri: 'viking://~/resources/onboarding/todo.md' }]]);
   assert.ok(fs.statSync(manifest.agents[0].workspace).isDirectory());
   // An AI colleague is woken in groups when addressed.
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(manifest.agents[0].dataDir, 'listen.json'), 'utf8')), { '*': 'mention' });
@@ -1909,8 +1910,9 @@ test('a new Lark greeting offers help', (t) => {
 });
 
 test('setup greets for a Q&A assistant and leaves an AI colleague to welcome its owner', async (t) => {
-  for (const soulText of ['', rolePresetText('qa')]) {
-    const h = harness(t, ['1', ''], { soulText });
+  // A colleague whose owner was welcomed already, by this soul's earlier instance, has no card coming.
+  for (const [soulText, todo] of [['', ''], [rolePresetText('qa'), ''], [rolePresetText('colleague'), '- [x] 欢迎主人']]) {
+    const h = harness(t, ['1', ''], { soulText, todo });
     existing(h, {});
     h.options.allocate = async () => 3739;
     assert.equal(await setupCommand(h.options), 0);

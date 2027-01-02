@@ -14,7 +14,11 @@ import { MAX_FILE_BYTES } from '../src/actions/content.mjs';
 import { Harness } from '../src/harness.mjs';
 import { normalizeEvent as normalizeConnectorEvent, deterministicFilter } from '../src/event.mjs';
 import { normalizeLarkMessage, normalizeLarkEvent } from '../src/connectors/lark-events.mjs';
-import { editCard, resolveCardAction, settledChoiceCard } from '../src/card-messages.mjs';
+import { isWelcomeEvent, welcomeEvent, welcomeStep } from '../src/onboarding.mjs';
+import { MessageInbox } from '../src/inbox.mjs';
+import { PersonalAgentDaemon } from '../src/daemon.mjs';
+import { rolePresetText } from '../src/conversation-policy.mjs';
+import { editCard, registerCard, resolveCardAction, settledChoiceCard } from '../src/card-messages.mjs';
 import { fakeConnectors, larkConnectors, larkSuccess as success } from './action-fixture.mjs';
 import { chatEvent } from './event-fixture.mjs';
 import { fileLink } from './symlink-fixture.mjs';
@@ -423,6 +427,7 @@ it('draws every onboarding page from short texts, only where the owner is introd
   await assert.rejects(send({ page: 'guide' }), /unknown field: onboarding_card/);
   assert.equal(f.calls.length, 0);
   Object.assign(f.service.config, { scheduler: 'workers', openVikingConfigPath: '/ov.json', connectors: ['lark'] });
+  f.service.connectors.isOwner = (event) => event.senderId === userId;
   for (const [input, extra, reason] of [
     [{ page: 'welcome', ...examples, habits: ['短句'] }, {}, /does not belong on the welcome page/],
     [{ page: 'welcome', knowledge: examples.knowledge }, {}, /Invalid work/],
@@ -439,6 +444,109 @@ it('draws every onboarding page from short texts, only where the owner is introd
   }
   await send({ page: 'guide' });
   assert.ok(f.calls.at(-1).args.some((arg) => arg.includes(COMMUNITY_URL)));
+});
+
+// OpenViking as the welcome sees it: one todo file, and the soul.
+function welcomeFixture(t, options = {}) {
+  const f = fixture(t, { chatType: 'p2p', ...options });
+  const files = { 'viking://~/SOUL.md': rolePresetText('colleague') };
+  const conn = { json: async (route, body) => {
+    if (body) { files[body.uri] = body.content; return { result: {} }; }
+    const uri = new URL(route, 'http://ov').searchParams.get('uri');
+    if (!(uri in files)) throw Object.assign(new Error('not found'), { httpStatus: 404 });
+    return { result: files[uri], meta: { timestamp_version: 1 } };
+  } };
+  Object.assign(f.service.config, { scheduler: 'workers', openVikingConfigPath: '/ov.json', connectors: ['lark'], channel: 'lark', soulUri: 'viking://~/SOUL.md' });
+  f.service.ovTools = { conn: () => conn };
+  const connectors = fakeConnectors({ ids: ['lark'], run: options.run ?? (() => ({ message_id: remoteId, chat_id: chatId })) });
+  Object.assign(connectors, { owner: () => ({ id: userId }), isOwner: (event) => event.senderId === userId, available: () => f.up !== false });
+  f.service.connectors = connectors;
+  new MessageInbox({ db: f.store.db, runtime: {}, logger }); // makes its table
+  // One start of the daemon, up to the welcome.
+  const start = async () => {
+    const events = [];
+    const daemon = { config: { ...f.service.config, soulText: files['viking://~/SOUL.md'] }, store: f.store, connectors, logger, actions: f.service,
+      harness: { handleConnectorEvent: async (event) => { f.store.ingest(normalizeConnectorEvent(event)); events.push(event.id); } } };
+    daemon.again = () => PersonalAgentDaemon.prototype.welcomeOwner.call(daemon, conn);
+    await daemon.again();
+    return { daemon, events };
+  };
+  const todo = () => files['viking://~/resources/onboarding/todo.md'];
+  return Object.assign(f, { files, start, todo });
+}
+
+it('sends the startup welcome again after a failure, never after a success or an unconfirmed send', async (t) => {
+  const f = welcomeFixture(t);
+  f.up = false;
+  const first = await f.start();
+  assert.deepEqual(first.events, [], 'waits for the Lark connector');
+  f.up = true;
+  await first.daemon.again();
+  await first.daemon.again();
+  assert.deepEqual(first.events, ['onboarding:welcome:1']);
+  // The turn failed before anything was sent: the next start asks again.
+  assert.deepEqual((await f.start()).events, ['onboarding:welcome:2']);
+  const notify = (id, body) => f.call('notify_owner', { decision_id: id, ...body });
+  await assert.rejects(notify('onboarding:welcome:2', { markdown: '你好' }), /MUST be a card/);
+  assert.equal(f.todo(), undefined);
+  await notify('onboarding:welcome:2', { onboarding_card: { page: 'welcome', ...examples } });
+  assert.match(f.todo(), /- \[x\]/);
+  assert.doesNotMatch(f.files['viking://~/SOUL.md'], /onboarding:start/);
+  assert.deepEqual((await f.start()).events, []);
+  // The card went out and the note of it was lost.
+  delete f.files['viking://~/resources/onboarding/todo.md'];
+  f.files['viking://~/SOUL.md'] = rolePresetText('colleague');
+  assert.deepEqual((await f.start()).events, []);
+  assert.ok(f.todo());
+  // A send that timed out may have arrived: the owner's greeting settles it, not a second card.
+  const lost = welcomeFixture(t, { run: () => { throw new Error('timeout'); } });
+  await lost.start();
+  await assert.rejects(lost.call('notify_owner', { decision_id: 'onboarding:welcome:1', onboarding_card: { page: 'welcome', ...examples } }), /timeout/);
+  assert.equal(lost.todo(), undefined);
+  assert.deepEqual((await lost.start()).events, []);
+  const [none, failed, sent, unsure] = [null, 'FAILED', 'SENT', 'UNCERTAIN'].map((delivery) => ({ delivery, waiting: 0 }));
+  assert.deepEqual([[], [failed], [none, sent], [unsure], [{ ...none, waiting: 1 }], [none, none, failed]].map(welcomeStep),
+    ['send', 'send', 'record', null, null, null]);
+  assert.equal(isWelcomeEvent({ connector_instance: 'onboarding', kind: welcomeEvent('zh').kind }), true);
+});
+
+it('puts an onboarding card only into the owner\'s own private chat, and ticks the todo file once it is out', async (t) => {
+  const card = { onboarding_card: { page: 'welcome', ...examples } };
+  const ask = (f, extra) => f.call('send_message', { chat_id: chatId, decision_id: decisionEvent, ...card, ...extra });
+  const group = welcomeFixture(t, { chatType: 'group' });
+  await assert.rejects(ask(group), { code: 'owner_only' });
+  await assert.rejects(group.call('reply_message', { message_id: decisionId, decision_id: decisionEvent, ...card }), { code: 'owner_only' });
+  const f = welcomeFixture(t);
+  await assert.rejects(ask(f, { chat_id: 'oc_otherchat1234' }), { code: 'owner_only' });
+  f.service.connectors.isOwner = () => false;
+  await assert.rejects(ask(f), { code: 'owner_only' });
+  assert.equal(group.service.connectors.calls.length + f.service.connectors.calls.length, 0);
+  assert.equal(f.todo(), undefined);
+  f.service.connectors.isOwner = () => true;
+  await ask(f);
+  assert.match(f.todo(), /- \[x\]/);
+  assert.doesNotMatch(f.files['viking://~/SOUL.md'], /onboarding:start/);
+  // A click on a card that came as a notification, whose chat is not on record.
+  const told = welcomeFixture(t);
+  await told.call('notify_owner', { decision_id: decisionEvent, onboarding_card: { page: 'guide' } });
+  assert.equal(told.store.deliveredMessage(remoteId, 'lark').chat_id, null);
+  told.store.ingest(normalizeCardAction(told.store.db, callback(), profile));
+  await told.call('reply_message', { message_id: remoteId, decision_id: 'evt-click-1', onboarding_card: { page: 'tones' } });
+  assert.equal(told.service.connectors.calls.length, 2);
+  f.store.ingest(normalizeConnectorEvent(welcomeEvent('zh')));
+  await assert.rejects(f.call('notify_owner', { decision_id: 'onboarding:welcome:1', ...card }), { code: 'already_welcomed' });
+});
+
+it('puts a click on the card that opened the chat in the same conversation as the messages after it', async (t) => {
+  const f = fixture(t, { chatType: 'p2p' });
+  registerCard(f.store.db, { messageId: remoteId, profile, instance: 'lark', chatId, chat: { chat_type: 'p2p', tenant_key: null }, data: {} });
+  const raw = { schema: '2.0', header: { event_type: 'card.action.trigger', event_id: 'evt-first', create_time: String(Date.now() * 1000), tenant_key: 'tenant_lark' },
+    event: { operator: { open_id: userId }, context: { open_message_id: remoteId, open_chat_id: chatId }, action: { tag: 'button', value: { page: 'guide' } } } };
+  const message = normalizeEvent({ type: 'im.message.receive_v1', event_id: 'evt-after', message_id: 'om_afterclick1234', chat_id: chatId, chat_type: 'p2p',
+    message_type: 'text', sender_id: userId, sender_type: 'user', content: '算了', tenant_key: 'tenant_lark' }, profile);
+  const clicked = normalizeCardAction(f.store.db, raw, profile);
+  assert.equal(clicked.tenantKey, 'tenant_lark');
+  assert.equal(clicked.conversationKey, message.conversationKey);
 });
 
 it('draws every page in the language asked for, else that of its texts, else the one chosen at setup', () => {

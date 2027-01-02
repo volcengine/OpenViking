@@ -38,7 +38,7 @@ import { resolveRuntimeModelTarget } from '../../daemon/src/runtime-catalog.mjs'
 import { WORKER_RUNTIMES } from '../../daemon/src/worker-executor.mjs';
 import { ListenFile, parseListenConfig, updateListenFile } from '../../daemon/src/listen-config.mjs';
 import { seededSoul, soulRole } from './soul.mjs';
-import { introducesItself } from '../../daemon/src/onboarding.mjs';
+import { introducesItself, ONBOARDING_TODO_URI } from '../../daemon/src/onboarding.mjs';
 import {
   DSH_HOME_SHARED, defaultDshSkillRoots, dshHomePath, dshSkillDirectories, dshSkillRootChoices,
 } from '../../daemon/src/dsh-config.mjs';
@@ -1750,7 +1750,9 @@ async function confirmReceiving({ prompter, listener, greeted, welcomes = false,
 async function welcomesItself(ctx, { agent, state }) {
   if (state.persona !== 'colleague' || agent.scheduler !== 'workers' || !agent.ovConfig) return false;
   const soul = state.soulText || await ctx.soul.read({ configPath: agent.ovConfig, uri: agent.soulUri }).catch(() => '');
-  return introducesItself(soul ?? '');
+  if (!introducesItself(soul ?? '')) return false;
+  // Instances on one OpenViking user share the welcome.
+  return !await ctx.soul.read({ configPath: agent.ovConfig, uri: ONBOARDING_TODO_URI }).catch(() => '');
 }
 
 export function greeting({ name, newInstance, primary }) {
@@ -2539,6 +2541,8 @@ async function setupFlow({
   for (const { config, account } of mail.write) writeEmailAccount(config, account);
   if (!current && state.soulText) {
     await ctx.soul.write({ configPath: agent.ovConfig, uri: agent.soulUri, content: state.soulText }).catch((error) => {
+      // Without it there is no welcome card either (welcomesItself).
+      state.soulText = null;
       prompter.warn(t(`角色设定没能写进 OpenViking（${agent.soulUri}）：${error.message}`,
         `Its role could not be written to OpenViking (${agent.soulUri}): ${error.message}`));
     });

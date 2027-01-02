@@ -25,7 +25,7 @@ import {
 import { resolveContent } from './content.mjs';
 import { onboardingBody } from '../../assets/onboarding/cards.mjs';
 import { offersOnboardingCards } from '../conversation-policy.mjs';
-import { finishesIntroduction, isWelcomeEvent, offersOnboarding, recordWelcome, removeIntroduction } from '../onboarding.mjs';
+import { finishesIntroduction, isWelcomeEvent, offersOnboarding, readTodo, recordWelcome, removeIntroduction } from '../onboarding.mjs';
 import { savedLanguage } from '../../../cli/src/i18n.mjs';
 import { toolCallTimeoutMs } from './api.mjs';
 import { unsendableVideoError } from '../lark-video.mjs';
@@ -102,7 +102,6 @@ const HANDLERS = {
   openviking_manage_skill: 'openvikingManageSkill',
   openviking_remember: 'openvikingRemember',
   openviking_write: 'openvikingWrite',
-  openviking_forget: 'openvikingForget',
   listen_set: 'listenSet',
 };
 
@@ -1641,17 +1640,18 @@ export class ActionService {
   // the ticked todo file still ends the introduction.
   async endIntroduction() {
     try {
-      if (this.config.soulUri && await removeIntroduction(this.ovToolClient().conn(), this.config.soulUri)) this.logger.info('onboarding_soul_done', {});
+      if (await removeIntroduction(this.ovToolClient().conn(), this.config.soulUri)) this.logger.info('onboarding_soul_done', {});
     } catch (error) {
       this.logger.warn('onboarding_soul_kept', { error: safeError(error) });
     }
   }
 
-  // The welcome the daemon asked for is out. No owner message authorizes the
-  // model to write then, so the daemon ticks the todo file.
-  async finishWelcome({ language }) {
+  // A welcome card is out: only now does the todo file say so. One that is
+  // there already stays as it is.
+  async finishWelcome({ language } = {}) {
     try {
-      await recordWelcome(this.ovToolClient().conn(), language ?? savedLanguage() ?? 'zh');
+      const client = this.ovToolClient().conn();
+      if (await readTodo(client) === null) await recordWelcome(client, language ?? savedLanguage() ?? 'zh');
       await this.endIntroduction();
     } catch (error) {
       this.logger.warn('onboarding_welcome_unrecorded', { error: safeError(error) });
@@ -1668,6 +1668,16 @@ export class ActionService {
       return { ...input, ...onboardingBody(fields, this.config.workspace, savedLanguage() ?? 'zh') };
     } catch (error) {
       throw blocked('invalid_content', `${error.message}. Fix it and send again. ${NO_ACTION}`);
+    }
+  }
+
+  // An onboarding card may hold the owner's own work: it goes only into the
+  // private chat the owner is writing in (notify_owner has no other target).
+  assertOnboardingChat(caller, fence, connector, chatId) {
+    if (!caller.onboarding) return;
+    if (connector !== 'lark' || fence.connector_instance !== connector || fence.chat_type !== 'p2p' || fence.chat_id !== chatId
+      || !this.isOwnerEvent(this.store.inboundBySeq(fence.seq) ?? {})) {
+      throw blocked('owner_only', `onboarding_card goes only into your Lark private chat with the owner, in answer to them there. ${NO_ACTION}`);
     }
   }
 
@@ -1879,6 +1889,7 @@ export class ActionService {
     const interim = this.interim(input, caller, fence, connector,
       conversationKeyFor(connector, { tenant_id: fence.tenant_key, id: input.chat_id }), spec);
     this.assertStaysInThread(fence, connector, input.chat_id);
+    this.assertOnboardingChat(caller, fence, connector, input.chat_id);
     const responseTo = this.attribution(caller, input.response_to_id, fence);
     const content = await this.content(input, connector, 'message.send', { chatId: input.chat_id, fence, caller });
     try {
@@ -1894,6 +1905,7 @@ export class ActionService {
         final: !interim,
       });
       const warning = this.rememberCard(content, result, { connector, chatId: input.chat_id, seen: [fence] });
+      if (caller.onboarding?.page === 'welcome' && !result.dry_run) await this.finishWelcome(caller.onboarding);
       if (!result.dry_run && !interim && caller.covers.some((row) => row.seq === fence.seq)) {
         await this.clearTemporaryReaction(fence.conv_key);
       }
@@ -1911,6 +1923,10 @@ export class ActionService {
     if (isWelcomeEvent(fence) && caller.onboarding?.page !== 'welcome') {
       throw blocked('invalid_input', `The welcome MUST be a card: call notify_owner again with onboarding_card, page welcome, and no markdown. ${NO_ACTION}`);
     }
+    // The owner may have said hello first, or another instance on this OpenViking user.
+    if (isWelcomeEvent(fence) && await readTodo(this.ovToolClient().conn()).catch(() => null) !== null) {
+      throw blocked('already_welcomed', `Not sent: the owner has been welcomed meanwhile. Use stay_silent. ${NO_ACTION}`);
+    }
     const responseTo = this.attribution(caller, input.response_to_id, fence);
     const content = await this.content(input, connector, 'message.send', { chatId: null, fence, caller, answerer: owner.id });
     try {
@@ -1925,7 +1941,7 @@ export class ActionService {
         metadata: { notify: 'owner', decisionEvent: fence.event_id },
       });
       const warning = this.rememberCard(content, result, { connector, chatId: null, seen: [fence], direct: true });
-      if (isWelcomeEvent(fence) && !result.dry_run) await this.finishWelcome(caller.onboarding);
+      if (caller.onboarding?.page === 'welcome' && !result.dry_run) await this.finishWelcome(caller.onboarding);
       return this.deliveryResult(result, `notification to the owner on ${connector}`, warning);
     } finally {
       content.cleanup();
@@ -1952,6 +1968,8 @@ export class ActionService {
     this.authorizeTimerDelivery(fence, { connector, action: 'message.reply', chatId });
     if (spec.approval) return this.proposeReply(input, caller, connector, fence);
     this.authorize(fence);
+    // A notification's own chat is not on record; a click on it names the chat.
+    this.assertOnboardingChat(caller, fence, connector, fence.parent_id === input.message_id ? fence.chat_id : chatId);
     const responseTo = this.attribution(caller, input.response_to_id, fence, { connector, messageId: input.message_id });
     const content = await this.content(input, connector, 'message.reply', { chatId, fence, caller });
     try {
@@ -1973,6 +1991,7 @@ export class ActionService {
         connector, chatId, seen: [this.store.eventByMessageId(input.message_id, connector), fence],
         replyInThread: inThread, replyTarget: input.message_id,
       });
+      if (caller.onboarding?.page === 'welcome' && !result.dry_run) await this.finishWelcome(caller.onboarding);
       if (!result.dry_run && !interim && caller.covers.some((row) => row.seq === fence.seq)) {
         await this.clearTemporaryReaction(fence.conv_key);
       }
@@ -2900,14 +2919,6 @@ export class ActionService {
     const written = await this.ovToolClient().write({ uri: input.uri, content: input.content, mode: input.mode });
     if (offersOnboarding(this.config) && finishesIntroduction(input)) await this.endIntroduction();
     return written;
-  }
-
-  // One file in OpenViking, deleted on the owner's own message.
-  async openvikingForget(input, caller) {
-    const { check } = this.ownerOrTimerDecision(input, caller);
-    if (check) throw blocked('timer_scope', `A reminder cannot delete files. ${NO_ACTION}`);
-    caller.trace.invoked = true;
-    return await this.ovToolClient().forget({ uri: input.uri });
   }
 
   // What wakes the agent in a group (listen.json). Only the owner may change
