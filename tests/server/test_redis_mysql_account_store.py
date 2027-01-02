@@ -488,3 +488,67 @@ async def test_frozen_metadata_reads_use_authoritative_user_rows(backend, monkey
         "viking://user/bob/resources/b.md",
     )
     assert loads == ["alice", "bob", "alice", "bob", "alice", "bob"]
+
+
+@pytest.mark.asyncio
+async def test_malformed_cached_user_and_group_payloads_fall_back_to_authority():
+    from unittest.mock import AsyncMock
+
+    from openviking.server.account_stores.redis_mysql import RedisMySQLAccountStore
+
+    kv: dict[str, str] = {}
+
+    async def run_script(sid: str, keys: list[str], args: list[bytes]):
+        if sid == "accountstore.v2.read_generations":
+            ag = kv.setdefault(keys[0], args[0].decode())
+            ug = kv.setdefault(keys[1], args[1].decode())
+            return [ag, ug, kv.get(f"{keys[2]}:g:{ag}:{ug}")]
+        kv[keys[2]] = args[3].decode()
+        return 1
+
+    alice = {"user_id": "alice", "role": "user"}
+    get_user = AsyncMock(side_effect=lambda _, u: dict(alice) if u == "alice" else None)
+    get_groups = AsyncMock(return_value=("eng",))
+    noop = AsyncMock()
+    cache = SimpleNamespace(
+        default_ttl_seconds=60,
+        register_script=lambda *_: None,
+        ping=noop,
+        execute_script=run_script,
+    )
+    sql = SimpleNamespace(
+        _service_name="svc", load=noop, close=noop, get_user=get_user, get_user_group_ids=get_groups
+    )
+    store = RedisMySQLAccountStore(
+        service_name="svc",
+        params={"cache": {"instance": "c"}},
+        mysql_store=sql,
+        cache_runtime=cache,
+    )
+    await store.load()
+    try:
+        assert await store.get_user("acme", "none") is None
+        assert await store.get_user("acme", "none") is None and get_user.call_count == 1
+        assert await store.get_user("acme", "alice") == alice
+        ukey = next(k for k in kv if k.startswith(f"{store._user_key('acme', 'alice')}:g:"))
+        for bad in (
+            42,
+            {"x": 1},
+            {"user_id": "bob", "role": "user"},
+            {"user_id": "alice", "role": "x"},
+        ):
+            kv[ukey], n = json.dumps({"found": True, "value": bad}), get_user.call_count
+            assert await store.get_user("acme", "alice") == alice and get_user.call_count == n + 1
+            assert await store.get_user("acme", "alice") == alice and get_user.call_count == n + 1
+        assert await store.get_user_group_ids("acme", "alice") == ("eng",)
+        gkey = next(k for k in kv if k.startswith(f"{store._group_ids_key('acme', 'alice')}:g:"))
+        kv[gkey], n = json.dumps({"found": True, "value": []}), get_groups.call_count
+        assert await store.get_user_group_ids("acme", "alice") == () and get_groups.call_count == n
+        for found, val in ((False, None), (True, "admins"), (True, 99), (True, ["eng", 1])):
+            kv[gkey], n = json.dumps({"found": found, "value": val}), get_groups.call_count
+            assert await store.get_user_group_ids("acme", "alice") == ("eng",)
+            assert get_groups.call_count == n + 1
+            assert await store.get_user_group_ids("acme", "alice") == ("eng",)
+            assert get_groups.call_count == n + 1
+    finally:
+        await store.close()
