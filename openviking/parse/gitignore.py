@@ -44,7 +44,9 @@ def _transform_gitignore_line(line: str, base_rel: str) -> str:
     if scoped.startswith("/"):
         scoped = scoped.lstrip("/")
         scoped = f"{base_rel}/{scoped}" if scoped else base_rel
-    elif "/" in scoped:
+    elif "/" in scoped.rstrip("/"):
+        # A trailing slash only marks a directory pattern; it does not
+        # anchor it, so `build/` in a nested .gitignore matches at any depth.
         scoped = f"{base_rel}/{scoped}"
     else:
         scoped = f"{base_rel}/**/{scoped}" if scoped else base_rel
