@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import { CONTENT_PROPERTIES } from './content.mjs';
+import { ONBOARDING_CARD } from '../../assets/onboarding/cards.mjs';
 
 // One tool surface for every runtime. The MCP adapter relays these definitions
 // and calls to the Core; it neither validates nor executes.
@@ -15,15 +16,14 @@ import { CONTENT_PROPERTIES } from './content.mjs';
 // OpenViking memory tools, offered when the instance has an OpenViking
 // connection; `inbox` marks message_check, offered only with the inbox
 // scheduler (agents[].scheduler); `listen` marks listen_set, offered when
-// the daemon gives the service its listen.json; `onboarding` marks
-// onboarding_scan and onboarding_finish, offered while onboarding is open;
-// `router` marks the task tools the main
+// the daemon gives the service its listen.json; `router` marks the task tools the main
 // session gets with the workers scheduler, and `worker` the tools only a
 // worker's authority sees. `workerShared` explicitly allows the same tool
 // under task authority, subject to its connector and capability requirements.
 // Both discovery and execution use this metadata; `workersInput` holds
 // the fields a delivery gains with the workers scheduler (the tasks it
-// answers for), and `workerChoiceInput` those task_create gains on an
+// answers for), `onboardingInput` the ready-made cards an instance that
+// introduces itself on Lark may send, and `workerChoiceInput` those task_create gains on an
 // instance that lets a task choose its worker (agents[].taskWorkerChoice).
 // Where the instance shares interim results (agents[].taskProgress), the
 // router's tool marked `taskProgress` is offered, and task_report gains its
@@ -234,6 +234,7 @@ export const TOOLS = [
       ...DELIVERY_FIELDS, idempotency_key: IDEMPOTENCY, ...INTERIM,
     }, ['chat_id', 'decision_id']),
     workersInput: TASK_IDS,
+    onboardingInput: { onboarding_card: ONBOARDING_CARD },
     annotations: WRITE,
   },
   {
@@ -250,6 +251,7 @@ export const TOOLS = [
       ...DELIVERY_FIELDS, idempotency_key: IDEMPOTENCY,
     }, ['decision_id']),
     workersInput: TASK_IDS,
+    onboardingInput: { onboarding_card: ONBOARDING_CARD },
     annotations: WRITE,
   },
   {
@@ -265,6 +267,7 @@ export const TOOLS = [
       ...DELIVERY_FIELDS, idempotency_key: IDEMPOTENCY, ...INTERIM,
     }, ['message_id', 'decision_id']),
     workersInput: TASK_IDS,
+    onboardingInput: { onboarding_card: ONBOARDING_CARD },
     annotations: WRITE,
   },
   {
@@ -1010,35 +1013,6 @@ export const TOOLS = [
     }, ['decision_id']),
     annotations: LOCAL_WRITE,
   },
-  {
-    // Starts the onboarding reading (onboarding.mjs): offered while an
-    // onboarding that reads is open.
-    name: 'onboarding_scan',
-    onboarding: 'scan',
-    title: 'Start reading to get to know the owner',
-    description: 'Start the onboarding reading, as your onboarding guide says, once the owner agreed to it or, for a Q&A assistant, named what you answer questions about. The daemon starts the reading as a task and tells the owner itself, in two lines; its result comes back as a [task report] input. Once only.',
-    inputSchema: schema({
-      decision_id: { ...DECISION, description: 'The event= of the owner\'s message agreeing to the reading or naming the subject, copied exactly from its line.' },
-      decision_instance: DECISION_INSTANCE,
-      subject: { type: 'string', minLength: 1, maxLength: 80, description: 'Q&A assistant only, and required there: the product or project you answer questions about, in the owner\'s words. The daemon writes it into your soul.' },
-      note: { type: 'string', maxLength: 300, description: 'Optional: what the owner said that bears on the reading (links, what to skip, what matters to them).' },
-    }, ['decision_id']),
-    annotations: WRITE,
-  },
-  {
-    // Ends onboarding (onboarding.mjs): offered while it is open.
-    name: 'onboarding_finish',
-    onboarding: true,
-    title: 'Finish getting to know the owner',
-    description: 'End onboarding with the owner, once its last step is done, or when the owner moved on without answering: what they did not answer keeps its default. After it, the onboarding guide no longer comes with their lines.',
-    inputSchema: schema({
-      decision_id: { ...DECISION, description: 'The event= of the owner\'s latest message in your direct chat, copied exactly from its line.' },
-      decision_instance: DECISION_INSTANCE,
-      subject: { type: 'string', minLength: 1, maxLength: 80, description: 'Q&A assistant only, and only when the owner corrected it: what you answer questions about, in their words. The daemon rewrites it in your soul.' },
-    }, ['decision_id']),
-    // It may rewrite the soul in OpenViking, like openviking_write.
-    annotations: WRITE,
-  },
 ];
 
 // What task_create says on an instance that does not let a task choose its
@@ -1067,7 +1041,7 @@ function rewriteCompactSchemaText(text) {
 
 export function toolDefinition(tool, {
   larkMessageAccess = 'owner', workers = false, taskProgress = false,
-  workerChoice = null, workerProfiles = [], supportedActions = null, compact = false,
+  workerChoice = null, workerProfiles = [], supportedActions = null, compact = false, onboarding = false,
 } = {}) {
   const botOnly = larkMessageAccess === 'bot';
   const progress = Boolean(tool.progressInput && taskProgress);
@@ -1083,6 +1057,7 @@ export function toolDefinition(tool, {
       description: 'Select one approved profile by task fit. Omit for the default worker.',
     } } : {}),
     ...(workers ? tool.workersInput : {}),
+    ...(onboarding ? tool.onboardingInput : {}),
     ...(progress ? tool.progressInput : {}),
     ...(choice ? tool.workerChoiceInput : {}),
     ...(botOnly && tool.identityInput ? {

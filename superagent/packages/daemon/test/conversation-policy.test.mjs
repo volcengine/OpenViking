@@ -30,6 +30,7 @@ import {
 } from '../src/conversation-policy.mjs';
 import { agentCliCommands, cliCommandCode } from '../src/agent-clis.mjs';
 import { TOOLS } from '../src/actions/tools.mjs';
+import { ONBOARDING_PROMPT_URI } from '../src/onboarding.mjs';
 const { ROLE_PRESETS } = createRequire(import.meta.url)('../../../deployment-config.cjs');
 
 const read = (name) => fs.readFileSync(path.join(DEFAULT_PROMPT_DIR, name), 'utf8').replace(/\r\n?/g, '\n');
@@ -972,6 +973,23 @@ describe('the workers scheduler', () => {
     assert.doesNotMatch(workers, /result comes back here|and reply here/);
     assert.match(workers.slice(0, workers.indexOf('## Role\n')), /A text acknowledgement, when the Soul calls for one, uses `interim: true` in the original chat or thread, where the channel allows interim messages/);
     assert.doesNotMatch(assembleConversationPolicy({ ...base, scheduler: 'inbox' }), /^## Workers$/m);
+  });
+
+  it('points to the onboarding prompt in OpenViking, and greets from the soul, where there are workers and OpenViking', () => {
+    const config = { ...base, scheduler: 'workers', openVikingConfigPath: '/ov.json' };
+    for (const role of ['colleague', 'qa']) {
+      const text = assembleConversationPolicy({ ...config, soulText: rolePresetText(role) });
+      assert.equal(text.match(/^## Onboarding$/gm)?.length, 1);
+      assert.ok(text.indexOf('## Onboarding') < text.indexOf('## Role\n'));
+      const section = text.split('## Onboarding\n\n')[1].split('\n\n')[0];
+      assert.match(section, /MUST read it with `openviking_read` first/);
+      assert.ok(section.includes(ONBOARDING_PROMPT_URI) && section.length < 900);
+      assert.match(text.split('## Role\n')[1], /### Meeting the owner\n\n.*MUST first read viking:\/\/~\/resources\/onboarding\/prompt\.md from/);
+      for (const other of [{ scheduler: 'inbox' }, { openVikingConfigPath: null }]) {
+        assert.doesNotMatch(assembleConversationPolicy({ ...config, ...other, soulText: rolePresetText(role) }), /^## Onboarding$|Meeting the owner|onboarding\/prompt/m);
+      }
+    }
+    assert.doesNotMatch(assembleWorkerPolicy(config), /^## Onboarding$/m);
   });
 
   it('gives a worker its own policy: the task, no deliveries, a report, and fixed execution rules', () => {

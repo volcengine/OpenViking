@@ -220,7 +220,7 @@ test('a first instance through the web prompter: the CLI flow asks, the page ans
   const manifest = JSON.parse(fs.readFileSync(path.join(home, '.ov-superagent', 'config.json'), 'utf8'));
   assert.deepEqual([manifest.agents[0].id, manifest.agents[0].displayName, manifest.agents[0].connectors, manifest.agents[0].larkMessageAccess],
     ['xiaowei', '小维', ['lark'], undefined]);
-  assert.deepEqual(calls, [['lark', 'bob', ['创建飞书机器人 Bob', true, '在页面上点创建']], ['start', 'xiaowei'], ...(capabilities.console ? [['start', 'console']] : []), ['greet', 'ou_owner']]);
+  assert.deepEqual(calls, [['lark', 'bob', ['创建飞书机器人 Bob', true, '在页面上点创建']], ['start', 'xiaowei'], ...(capabilities.console ? [['start', 'console']] : [])]);
   const record = prompter.view().entries;
   assert.equal(record.some((entry) => entry.kind === 'section'), false);
   assert.ok(record.some((entry) => entry.kind === 'answer' && entry.label === '聊天' && entry.text === '飞书'));

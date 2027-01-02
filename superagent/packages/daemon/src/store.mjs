@@ -1434,7 +1434,7 @@ export class Store {
     this.setMetaStatement.run(`setting:${key}`, String(value));
   }
 
-  // Daemon state kept as one JSON value in the meta table (onboarding.mjs);
+  // Daemon state kept as one JSON value in the meta table (ov-timers.mjs);
   // null when unset or unreadable.
   getMetaJson(key) {
     const raw = this.getMetaStatement.get(key)?.value;
@@ -1444,13 +1444,6 @@ export class Store {
 
   setMetaJson(key, value) {
     this.setMetaStatement.run(key, JSON.stringify(value));
-  }
-
-  // Whether this database was used before: a runtime was ever set up here, or
-  // a line taken in. Retention may have pruned every line of an old
-  // instance, never its runtime.
-  hasHistory() {
-    return this.hasCognitionRuntime() || Boolean(this.db.prepare('SELECT 1 FROM connector_events LIMIT 1').get());
   }
 
   setRuntimeSettings(runtime, { model, effort }) {
@@ -1543,11 +1536,6 @@ export class Store {
   }
 
   // Accepted inbound events with this event id: at most one per instance.
-  // One accepted inbound row by its seq, as acceptedEvents returns them.
-  acceptedRow(seq) {
-    return this.db.prepare("SELECT * FROM connector_events WHERE seq = ? AND status = 'DONE'").get(seq) ?? null;
-  }
-
   acceptedEvents(eventId, instance = null) {
     return this.db.prepare("SELECT * FROM connector_events WHERE event_id = ? AND status = 'DONE' ORDER BY seq")
       .all(eventId).filter((row) => instance === null || row.connector_instance === instance);
@@ -1808,6 +1796,15 @@ export class Store {
   // covered this one.
   decisionOutcome(seq) {
     return this.db.prepare('SELECT outcome FROM decisions WHERE seq = ?').get(seq)?.outcome ?? null;
+  }
+
+  // The startup welcomes asked of the agent so far (onboarding.mjs), each with
+  // how its delivery went and whether it still waits in the inbox.
+  welcomeAttempts() {
+    return this.db.prepare(`SELECT e.seq,
+        (SELECT status FROM outbox WHERE inbound_seq = e.seq AND action = 'message.send' ORDER BY id DESC LIMIT 1) AS delivery,
+        EXISTS(SELECT 1 FROM inbox_pending WHERE seq = e.seq) AS waiting
+      FROM connector_events e WHERE e.connector_instance = 'onboarding' ORDER BY e.seq`).all();
   }
 
   // Which connector a message or chat id belongs to, as far as this daemon has

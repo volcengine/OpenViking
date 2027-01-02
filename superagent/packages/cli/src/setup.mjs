@@ -37,8 +37,8 @@ import {
 import { resolveRuntimeModelTarget } from '../../daemon/src/runtime-catalog.mjs';
 import { WORKER_RUNTIMES } from '../../daemon/src/worker-executor.mjs';
 import { ListenFile, parseListenConfig, updateListenFile } from '../../daemon/src/listen-config.mjs';
-import { onboardingApplies, writeOnboardingSeed } from '../../daemon/src/onboarding.mjs';
 import { seededSoul, soulRole } from './soul.mjs';
+import { introducesItself, ONBOARDING_TODO_URI } from '../../daemon/src/onboarding.mjs';
 import {
   DSH_HOME_SHARED, defaultDshSkillRoots, dshHomePath, dshSkillDirectories, dshSkillRootChoices,
 } from '../../daemon/src/dsh-config.mjs';
@@ -1719,12 +1719,13 @@ const receivingChecklist = ({ id, cli, manual }) => [
 
 // Waits until the owner's answer on Feishu/Lark is seen to arrive, a few
 // minutes at most; s skips. Resolves true when it arrived.
-async function confirmReceiving({ prompter, listener, greeted, name, id, cli, manual, timeoutMs = 180_000 }) {
+async function confirmReceiving({ prompter, listener, greeted, welcomes = false, name, id, cli, manual, timeoutMs = 180_000 }) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   let skipped = false;
   const wait = showWait(prompter, { stopKey: 's', stopLabel: t('跳过', 'skip'),
-    label: greeted ? t(`${name} 在飞书里跟你打招呼了，去回它一下`, `${name} said hello on Feishu/Lark; go and answer it`)
+    label: welcomes ? t(`${name} 马上会在飞书里发来一张欢迎卡片，收到后回它一句`, `${name} is about to send you a welcome card on Feishu/Lark; answer it there`)
+      : greeted ? t(`${name} 在飞书里跟你打招呼了，去回它一下`, `${name} said hello on Feishu/Lark; go and answer it`)
       : t(`在飞书里搜「${name}」，给它发一句`, `Search for "${name}" on Feishu/Lark and message it`) });
   wait.pressed.then((pressed) => { if (pressed) { skipped = true; controller.abort(); } });
   let arrived;
@@ -1744,15 +1745,24 @@ async function confirmReceiving({ prompter, listener, greeted, name, id, cli, ma
   return false;
 }
 
-export function greeting({ name, newInstance, primary, onboarding = false }) {
-  if (onboarding) {
-    return t(`「${name}」已连接飞书。请回复「你好」，确认消息能双向收发。`,
-      `${name} is connected to Feishu/Lark. Reply "Hi" to check that messages work both ways.`);
+// Whether the daemon has the new instance send its own welcome card
+// (daemon.mjs, welcomeOwner); then nothing is said for it here.
+async function welcomesItself(ctx, { agent, state }) {
+  if (state.persona !== 'colleague' || agent.scheduler !== 'workers' || !agent.ovConfig) return false;
+  const soul = state.soulText || await ctx.soul.read({ configPath: agent.ovConfig, uri: agent.soulUri }).catch(() => '');
+  if (!introducesItself(soul ?? '')) return false;
+  // Instances on one OpenViking user share the welcome.
+  return !await ctx.soul.read({ configPath: agent.ovConfig, uri: ONBOARDING_TODO_URI }).catch(() => '');
+}
+
+export function greeting({ name, newInstance, primary }) {
+  if (newInstance) {
+    const invitation = t('回我一句「你好」，也可以直接说想让我做什么。', 'Say “Hi” or send me a task.');
+    return t(`你好，我是 ${name}\n飞书已经连好了。\n${invitation}\n想看例子就问「OVSA 怎么用」。发 /help 可以查看命令。`,
+      `Hi, I’m ${name}. We’re connected on Feishu/Lark. ${invitation}\nAsk “How do I use OVSA?” for examples or send /help for commands.`);
   }
-  const hello = newInstance
-    ? t(`你好，我是 ${name}，已经在你的电脑上跑起来了。直接给我发消息就行。`, `Hi, I'm ${name}, now running on your computer. Just message me here.`)
-    : t(`你好，我是 ${name}，现在也能在飞书里找到我了。`, `Hi, I'm ${name}; you can reach me here too now.`);
-  return primary && !newInstance
+  const hello = t(`你好，我是 ${name}，现在也能在飞书里找到我了。`, `Hi, I'm ${name}; you can reach me here too now.`);
+  return primary
     ? `${hello}${t('以后我主动找你的消息（比如新邮件提醒）会发到这里。', ' When I need to reach you on my own (new-mail alerts, say), it will be here.')}` : hello;
 }
 
@@ -2197,8 +2207,7 @@ async function setupFlow({
       const soul = shared ? await readSoul({ config: sourceConfig(ov) }) : '';
       state.newSoul = soul !== null && !soul.trim();
       state.soulText = null;
-      state.presetRole = state.newSoul ? ROLE_PRESETS[0] : soulRole(soul);
-      state.persona = state.presetRole ?? ROLE_PRESETS[0];
+      state.persona = (state.newSoul ? null : soulRole(soul)) ?? ROLE_PRESETS[0];
       // The assistant this soul was written for comes back under its own name.
       const { name } = seededSoul(soul);
       if (!state.id || taken.includes(state.id) || (name && name !== state.displayName)) Object.assign(state, suggest(manifest, { taken, name }));
@@ -2229,8 +2238,8 @@ async function setupFlow({
     if (state.soulText && ov.identity?.mode !== 'key') {
       const soul = await readSoul({ configPath: state.ovConfig });
       if (soul === null || soul.trim()) {
-        Object.assign(state, { soulText: null, presetRole: soulRole(soul) });
-        state.persona = state.presetRole ?? ROLE_PRESETS[0];
+        state.soulText = null;
+        state.persona = soulRole(soul) ?? ROLE_PRESETS[0];
         followRole();
       }
     }
@@ -2400,7 +2409,6 @@ async function setupFlow({
     if (state.larkApp) note(ctx, consentLater(state.larkApp.access));
     if (state.newSoul) {
       state.persona = larkBotOnly(state) ? 'qa' : 'colleague';
-      state.presetRole = state.persona;
       state.soulText = rolePresetText(state.persona);
     }
     followRole();
@@ -2533,6 +2541,8 @@ async function setupFlow({
   for (const { config, account } of mail.write) writeEmailAccount(config, account);
   if (!current && state.soulText) {
     await ctx.soul.write({ configPath: agent.ovConfig, uri: agent.soulUri, content: state.soulText }).catch((error) => {
+      // Without it there is no welcome card either (welcomesItself).
+      state.soulText = null;
       prompter.warn(t(`角色设定没能写进 OpenViking（${agent.soulUri}）：${error.message}`,
         `Its role could not be written to OpenViking (${agent.soulUri}): ${error.message}`));
     });
@@ -2580,9 +2590,6 @@ async function setupFlow({
   }
   writeManifest(configPath, manifestWith(agent), { expected: manifest });
   if (current && agent.ovConfig !== current.ovConfig) saveOVSwitch(state.dataDir, state.ovSwitch);
-  // What the onboarding goes by (daemon onboarding.mjs): the role only when
-  // the soul is one of the presets.
-  if (!current) writeOnboardingSeed(state.dataDir, { role: state.presetRole });
   pendingOV.delete(agent.ovConfig);
   registrations?.keep(agent.ovConfig);
   if (ov && agent.ovConfig !== current?.ovConfig) saveOVConnection(ov, { env, homeDir });
@@ -2658,29 +2665,27 @@ async function setupFlow({
     return 1;
   }
 
-  const onboarding = !current && state.channel === 'lark' && onboardingApplies({
-    channel: agent.channel, scheduler: agent.scheduler, openVikingConfigPath: agent.ovConfig,
-    onboarding: manifest?.env?.OV_SUPERAGENT_ONBOARDING,
-  });
   let received = false;
   let greeted = false;
+  const welcomes = !current && Boolean(lark) && await welcomesItself(ctx, { agent, state });
   if (lark?.awaiting) {
     prompter.info(t(`${state.displayName} 在等企业管理员审核，通过后在飞书里就能和它聊天`,
       `${state.displayName} waits for an administrator of your organization to approve it; then you can chat with it on Feishu/Lark`));
   } else if (lark) {
     const listener = prompter.tty ? await listen({ port, fetchImpl }) : null;
-    const text = greeting({ name: state.displayName, newInstance: !current, primary: state.channel === 'lark', onboarding });
-    await connect.greet({ larkCliBin, profile: lark.profile, userId: lark.ownerOpenId, text }).then(
+    const text = greeting({ name: state.displayName, newInstance: !current, primary: state.channel === 'lark' });
+    if (!welcomes) await connect.greet({ larkCliBin, profile: lark.profile, userId: lark.ownerOpenId, text }).then(
       () => { greeted = true; },
       (error) => prompter.warn(t(`飞书打招呼的消息没发出去：${error.message}`, `The hello on Feishu/Lark did not go out: ${error.message}`)),
     );
-    if (listener) received = await confirmReceiving({ prompter, listener, greeted, name: state.displayName, id, cli, manual: larkSource(state, current) === 'manual' });
+    if (listener) received = await confirmReceiving({ prompter, listener, greeted, welcomes, name: state.displayName, id, cli, manual: larkSource(state, current) === 'manual' });
   }
 
   // Where to go from here, one line per place; on Weixin the owner has to write first.
   const next = [];
   if (lark && !lark.awaiting) {
     next.push([IM_LABELS.lark, received ? t('接着跟它聊就行', 'carry on there')
+      : welcomes ? t(`它马上会在私聊里发来一张欢迎卡片；没看到就搜「${state.displayName}」`, `it is about to send you a welcome card. If you do not see it, search for "${state.displayName}"`)
       : greeted ? t(`它在私聊里跟你打了招呼，回它就行；没看到就搜「${state.displayName}」`, `it said hello in your chat; just answer. If you do not see it, search for "${state.displayName}"`)
         : t(`搜「${state.displayName}」，给它发消息`, `search for "${state.displayName}" and message it`)]);
   }

@@ -13,11 +13,12 @@ import { fileURLToPath } from 'node:url';
 import { commitConnector } from './connector-fixture.mjs';
 import { connectorCommand } from '../src/connectors.mjs';
 import { GoBack, Prompter } from '../src/prompt.mjs';
-import { appScopes, connectLark, expandHome, larkMessageListener, larkScopes, registerApp, setupCommand, syncLarkApp } from '../src/setup.mjs';
+import { appScopes, connectLark, expandHome, greeting, larkMessageListener, larkScopes, registerApp, setupCommand, syncLarkApp } from '../src/setup.mjs';
 import { suggestInstance, superagentCommand } from '../src/manifest.mjs';
 import { foundRuntimes } from '../src/runtimes.mjs';
 import { CALLBACKS, EVENTS, MEETING_EVENTS, MESSAGE_EVENT } from '../src/lark-app.mjs';
 import { stripAnsi } from '../src/ui.mjs';
+import { language, setLanguage } from '../src/i18n.mjs';
 import { connectTelegram } from '../src/telegram.mjs';
 import { TelegramState } from '../../daemon/src/telegram/state.mjs';
 import { configureOpenViking } from '../src/ov-setup.mjs';
@@ -28,7 +29,6 @@ import { capabilities } from '../../daemon/src/capabilities.mjs';
 import { Store } from '../../daemon/src/store.mjs';
 import { OVConnection, readOVConfig } from '../../daemon/src/ov-connection.mjs';
 import { OV_SWITCH_FILE } from '../../daemon/src/ov-session-context.mjs';
-import { ONBOARDING_SEED_FILE } from '../../daemon/src/onboarding.mjs';
 import { askConsent } from '../src/privacy-consent.mjs';
 
 // What an owner's answer comes to.
@@ -50,7 +50,7 @@ const consoleStart = capabilities.console ? [['start', 'console']] : [];
 // `answers`: the lines typed. A new instance is asked one thing here, which
 // chat app (Enter takes Feishu): its OpenViking comes from `ov`, and the forms
 // for that and for the consent have tests of their own.
-function harness(t, answers, { ov = { configPath: null, url: 'http://127.0.0.1:1933', usable: true }, runtimes = RUNTIMES, failStart = false, soulText = '' } = {}) {
+function harness(t, answers, { ov = { configPath: null, url: 'http://127.0.0.1:1933', usable: true }, runtimes = RUNTIMES, failStart = false, soulText = '', todo = '' } = {}) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'superagent-setup-'));
   t.after(() => fs.rmSync(home, { recursive: true, force: true }));
   const input = new PassThrough();
@@ -76,7 +76,7 @@ function harness(t, answers, { ov = { configPath: null, url: 'http://127.0.0.1:1
       return preferredConfigPath ? { ...detected, configPath: preferredConfigPath } : detected;
     },
     soul: {
-      read: async (input) => { souls.push(['read', input]); return soulText; },
+      read: async (input) => { souls.push(['read', input]); return input.uri.endsWith('/todo.md') ? todo : soulText; },
       write: async (input) => { souls.push(['write', input]); return input.uri; },
     },
     connect: {
@@ -107,8 +107,7 @@ function harness(t, answers, { ov = { configPath: null, url: 'http://127.0.0.1:1
   return { home, options, calls, souls, written: () => written, manifest: () => JSON.parse(fs.readFileSync(path.join(home, '.ov-superagent', 'config.json'), 'utf8')) };
 }
 
-const CONNECTED = /Bob.*已连接飞书.*回复/;
-const onboardingRole = (agent) => JSON.parse(fs.readFileSync(path.join(agent.dataDir, ONBOARDING_SEED_FILE), 'utf8')).role;
+const CONNECTED = /^你好，我是 Bob\n飞书.*\n.*「你好」/;
 
 test('a first setup asks one thing once OpenViking is connected, which chat app, and decides the rest', async (t) => {
   const ovSource = path.join(os.tmpdir(), `superagent-ov-source-${process.pid}.conf`);
@@ -151,25 +150,25 @@ test('a first setup asks one thing once OpenViking is connected, which chat app,
   assert.deepEqual(JSON.parse(fs.readFileSync(manifest.agents[0].ovConfig, 'utf8')), { url: 'https://ov.example', api_key: 'k' });
   // The empty soul is seeded with the role, the name left for the daemon to fill in.
   const soul = { configPath: manifest.agents[0].ovConfig, uri: OV_SOUL_URI };
-  assert.deepEqual(h.souls, [['read', { config: { url: 'https://ov.example', api_key: 'k' }, uri: OV_SOUL_URI }], ['write', { ...soul, content: rolePresetText('colleague') }]]);
-  assert.equal(onboardingRole(manifest.agents[0]), 'colleague');
+  assert.deepEqual(h.souls, [['read', { config: { url: 'https://ov.example', api_key: 'k' }, uri: OV_SOUL_URI }], ['write', { ...soul, content: rolePresetText('colleague') }],
+    ['read', { configPath: soul.configPath, uri: 'viking://~/resources/onboarding/todo.md' }]]);
   assert.ok(fs.statSync(manifest.agents[0].workspace).isDirectory());
   // An AI colleague is woken in groups when addressed.
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(manifest.agents[0].dataDir, 'listen.json'), 'utf8')), { '*': 'mention' });
-  assert.deepEqual(h.calls.slice(0, -1), [['lark', 'bob', 'superagent-bob'], ['start', 'bob'], ...consoleStart]);
-  assert.deepEqual(h.calls.at(-1).slice(0, 2), ['greet', 'ou_owner']);
-  assert.match(h.calls.at(-1)[2], CONNECTED);
+  // It sends its own welcome card, so setup says nothing for it.
+  assert.deepEqual(h.calls, [['lark', 'bob', 'superagent-bob'], ['start', 'bob'], ...consoleStart]);
+  assert.match(h.written(), /马上会在私聊里发来一张欢迎卡片/);
   assert.match(h.written(), /https:\/\/ov\.example\/studio\//);
 });
 
 test('a soul that is in OpenViking already is the role, and nothing is written over it', async (t) => {
-  // Written by the owner: an AI colleague, as far as defaults go, and no preset
-  // onboarding could swap for the other one.
+  // Written by the owner: an AI colleague, as far as defaults go.
   const own = harness(t, [''], { ov: OWN_KEY, soulText: 'Hand-written soul.' });
   assert.equal(await setupCommand(own.options), 0);
-  assert.deepEqual(own.souls.map(([kind]) => kind), ['read']);
+  // Read once more for whether it introduces itself; this one does not.
+  assert.deepEqual(own.souls.map(([kind]) => kind), ['read', 'read']);
+  assert.match(own.calls.at(-1)[2], CONNECTED);
   assert.equal(own.manifest().agents[0].displayName, 'Bob');
-  assert.equal(onboardingRole(own.manifest().agents[0]), null);
 
   // The Q&A assistant of another machine: it answers in groups unasked, and
   // stores nobody's meeting notes.
@@ -179,7 +178,7 @@ test('a soul that is in OpenViking already is the role, and nothing is written o
     assert.equal(await setupCommand(qa.options), 0);
     assert.deepEqual(qa.souls.map(([kind]) => kind), ['read']);
     const [agent] = qa.manifest().agents;
-    assert.deepEqual([agent.displayName, agent.meetingNotes, onboardingRole(agent)], ['Bob', false, 'qa']);
+    assert.deepEqual([agent.displayName, agent.meetingNotes], ['Bob', false]);
     assert.deepEqual(JSON.parse(fs.readFileSync(path.join(agent.dataDir, 'listen.json'), 'utf8')), { '*': 'all' });
   }
 
@@ -209,7 +208,7 @@ test('a new instance uses the SOUL.md that is there; without one its role follow
     h.options.agree = async () => agreed;
     assert.equal(await setupCommand(h.options), 0);
     const [, agent] = h.manifest().agents;
-    assert.deepEqual([agent.id, agent.soulUri, onboardingRole(agent)], ['bob', OV_SOUL_URI, role]);
+    assert.deepEqual([agent.id, agent.soulUri], ['bob', OV_SOUL_URI]);
     assert.deepEqual(h.souls.filter(([kind]) => kind === 'write').map(([, input]) => [input.uri, input.content]),
       soulText ? [] : [[OV_SOUL_URI, rolePresetText(role)]]);
     assert.deepEqual(JSON.parse(fs.readFileSync(path.join(agent.dataDir, 'listen.json'), 'utf8')), { '*': listens });
@@ -1867,21 +1866,21 @@ test('the listener sees a Feishu message that arrives after it was made, and not
   assert.equal(await late.wait(controller.signal), false, 'what was there before does not count');
 });
 
-test('on a terminal, setup says hello and waits for the owner’s answer; s goes on without it', async (t) => {
+test('on a terminal, setup announces the welcome card and waits for the owner’s answer; s goes on without it', async (t) => {
   for (const arrives of [true, false]) {
     const h = terminalHarness(t);
     h.options.listen = async ({ port }) => {
       h.calls.push(['listen', port]);
       return { wait: async (signal) => arrives || new Promise((resolve) => { signal.addEventListener('abort', () => resolve(false)); }) };
     };
-    const driving = h.drive([['在哪里和它聊天', '\r'], ['Bob 在飞书里跟你打招呼了，去回它一下', ...(arrives ? [] : ['s'])]]);
+    const driving = h.drive([['在哪里和它聊天', '\r'], ['Bob 马上会在飞书里发来一张欢迎卡片，收到后回它一句', ...(arrives ? [] : ['s'])]]);
     assert.equal(await setupCommand(h.options), 0);
     await driving;
     const screen = stripAnsi(h.screen());
     // The listener comes first, so that a quick answer counts.
-    assert.deepEqual(h.calls.map((call) => call.slice(0, 2)), [['lark', 'bob'], ['start', 'bob'], ...consoleStart, ['listen', 3738], ['greet', 'ou_owner']]);
+    assert.deepEqual(h.calls.map((call) => call.slice(0, 2)), [['lark', 'bob'], ['start', 'bob'], ...consoleStart, ['listen', 3738]]);
     assert.match(screen, /按 s 跳过/);
-    assert.match(screen, arrives ? /收到你的回复/ : /私聊.*回它/);
+    assert.match(screen, arrives ? /收到你的回复/ : /私聊.*欢迎卡片/);
     assert.doesNotMatch(screen, /可能是/, 'nothing went wrong');
   }
 });
@@ -1897,23 +1896,30 @@ test('a bot that waits for an administrator’s approval is not waited for', asy
   assert.ok(!h.calls.some(([kind]) => kind === 'greet'), 'it cannot write to anyone yet');
 });
 
-test('setup checks connectivity once and leaves each onboarding question to the first conversation', async (t) => {
-  for (const [opens, { soulText = '', agree = null, env = {} }] of [
-    ['scan', { agree: AGREED }],
-    ['tour', { agree: DECLINED }],
-    ['qa', { soulText: rolePresetText('qa'), agree: AGREED }],
-    ['none', { env: { OV_SUPERAGENT_ONBOARDING: 'off' } }],
-  ]) {
-    const h = harness(t, ['1', ''], { soulText });
+test('a new Lark greeting offers help', (t) => {
+  const original = language();
+  t.after(() => setLanguage(original));
+  for (const lang of ['zh', 'en']) {
+    setLanguage(lang);
+    const intro = greeting({ name: 'Bob', newInstance: true });
+    assert.match(intro, lang === 'zh' ? /OVSA 怎么用/ : /How do I use OVSA/);
+    assert.match(intro, /\/help/);
+    assert.doesNotMatch(intro, /近三天|three days/);
+    assert.doesNotMatch(greeting({ name: 'Bob', newInstance: false }), /OVSA|\/help/);
+  }
+});
+
+test('setup greets for a Q&A assistant and leaves an AI colleague to welcome its owner', async (t) => {
+  // A colleague whose owner was welcomed already, by this soul's earlier instance, has no card coming.
+  for (const [soulText, todo] of [['', ''], [rolePresetText('qa'), ''], [rolePresetText('colleague'), '- [x] 欢迎主人']]) {
+    const h = harness(t, ['1', ''], { soulText, todo });
     existing(h, {});
-    fs.writeFileSync(path.join(h.home, '.ov-superagent', 'config.json'), JSON.stringify({ ...h.manifest(), env }));
     h.options.allocate = async () => 3739;
-    if (agree) h.options.agree = async () => agree;
     assert.equal(await setupCommand(h.options), 0);
     const greetings = h.calls.filter(([kind]) => kind === 'greet');
-    assert.deepEqual(greetings.map(([, user]) => user), ['ou_owner'], opens);
-    assert.match(greetings[0][2], opens === 'none' ? /我是 Bob/ : CONNECTED);
-    assert.equal(onboardingRole(h.manifest().agents.at(-1)), ['qa', 'tour'].includes(opens) ? 'qa' : 'colleague');
+    assert.deepEqual(greetings.map(([, user]) => user), soulText ? ['ou_owner'] : []);
+    if (soulText) assert.match(greetings[0][2], /飞书已经连好了[\s\S]*OVSA 怎么用.*\/help/);
+    assert.ok(!fs.existsSync(path.join(h.manifest().agents.at(-1).dataDir, 'onboarding.json')));
   }
 });
 
@@ -2360,9 +2366,7 @@ test('in English, a first setup says it all in English', async (t) => {
   h.options.control.autostart = async () => 0;
   assert.equal(await setupCommand(h.options), 0);
   assert.doesNotMatch(text, /[一-鿿]|undefined/);
-  const greetings = h.calls.filter(([kind]) => kind === 'greet');
-  assert.deepEqual(greetings.map(([, user]) => user), ['ou_owner']);
-  assert.match(greetings[0][2], /Bob.*connected.*Feishu\/Lark/);
+  assert.match(text, /about to send you a welcome card/);
   // OV_SUPERAGENT_LANG is the owner's own choice, so later commands keep it.
   assert.equal(fs.readFileSync(path.join(h.home, '.ov-superagent', 'language'), 'utf8'), 'en\n');
 });

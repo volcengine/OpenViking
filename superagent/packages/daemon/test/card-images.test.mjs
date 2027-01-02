@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { welcomeBody } from '../assets/onboarding/cards.mjs';
 import { ActionService } from '../src/actions/service.mjs';
 import { resolveContent } from '../src/actions/content.mjs';
 import { MAX_CARD_BYTES, MAX_CARD_IMAGE_BYTES, replaceCardImages } from '../src/card-images.mjs';
@@ -50,7 +51,7 @@ function fixture(t, options = {}) {
         f.uploadAttempts++;
         assert.deepEqual(args.slice(3, 10), ['images', 'create', '--as', 'bot', '--data', '{"image_type":"message"}', '--file']);
         const file = args[10];
-        assert.match(file, /^image=\.\/[a-f0-9]{64}\.(png|gif)$/);
+        assert.match(file, /^image=\.\/[a-f0-9]{64}\.(png|gif|jpg)$/);
         const filename = path.join(cliOptions.cwd, file.slice('image=./'.length));
         if (supportsFileModes) {
           assert.equal(fs.statSync(filename).mode & 0o777, 0o600);
@@ -90,6 +91,41 @@ function fixture(t, options = {}) {
   t.after(async () => { await f.lark.stop(); f.store.close(); fs.rmSync(root, { recursive: true, force: true }); });
   return f;
 }
+
+const folds = {
+  knowledge: { example: ['发我一份周报模板。', '下周我可以照着写。'] },
+  work: { example: ['把通知转给我。', '我帮你找出报名时间。'] },
+};
+
+test('welcome illustration is packaged once and resolves to the same image after restart', async (t) => {
+  const f = fixture(t);
+  const first = welcomeBody(f.config.workspace, folds);
+  const again = welcomeBody(f.config.workspace, folds);
+  assert.deepEqual(first, again);
+  assert.ok(first.card_images?.boat);
+  await f.send(first);
+  assert.equal(f.uploadAttempts, 1);
+  assert.equal(f.cards[0].body.elements[0].img_key, f.uploads[0]);
+  await f.restart();
+  const snapshot = resolveContent(again, f.config);
+  try {
+    assert.deepEqual(await f.lark.cardWithImages(snapshot.payload), f.cards[0]);
+  } finally { snapshot.cleanup(); }
+  assert.equal(f.uploadAttempts, 1);
+});
+
+test('a local file in place of the welcome art is neither uploaded nor overwritten', async (t) => {
+  const f = fixture(t);
+  const name = path.resolve(f.config.workspace, welcomeBody(f.config.workspace, folds).card_images.boat);
+  fs.writeFileSync(name, 'unrelated');
+  const body = welcomeBody(f.config.workspace, folds);
+  assert.equal(body.card_images, undefined);
+  assert.doesNotMatch(JSON.stringify(body.card), /img_key/);
+  assert.equal(fs.readFileSync(name, 'utf8'), 'unrelated');
+  await f.send(body);
+  assert.equal(f.uploadAttempts, 0);
+  assert.equal(f.cards.length, 1);
+});
 
 for (const tool of ['send_message', 'reply_message', 'notify_owner']) {
   test(`${tool} uploads a local card image as bot, sends real keys, and registers callbacks`, async (t) => {

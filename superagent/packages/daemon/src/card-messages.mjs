@@ -116,7 +116,9 @@ export function resolveCardAction(db, event, profile) {
   }
   return {
     ...normalizeEvent({ ...event.envelope,
-      conversation: scope.conversation,
+      // The card that opens a chat is out before any event names the tenant.
+      conversation: { ...scope.conversation,
+        tenant_id: scope.conversation.tenant_id ?? event.data.tenant_id ?? null },
       message: { ...event.envelope.message, parent_id: messageId,
         root_id: scope.threadRootId, thread_root_id: scope.threadRootId },
       content: { text: content },

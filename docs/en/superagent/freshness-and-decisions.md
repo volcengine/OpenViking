@@ -60,7 +60,7 @@ Progress messages (`interim=true`) and temporary reactions (`temporary=true`) ne
 
 ### Owner-Only Tool Verification {#owner-fence}
 
-`create_timer`, `list_timers`, `cancel_timer`, and `openviking_write` require an authenticated owner: pass the latest message as `decision_id` (fence) and the owner's unsettled request as `response_to_id` (ownership), and **call the tool before replying** (replying settles the owner input and causes `inactive_decision`).
+`create_timer`, `list_timers`, `cancel_timer`, `openviking_write`, and `openviking_forget` require an authenticated owner: pass the latest message as `decision_id` (fence) and the owner's unsettled request as `response_to_id` (ownership), and **call the tool before replying** (replying settles the owner input and causes `inactive_decision`).
 
 ### Bot-Reply Fuse and Loop Breaker {#fuses}
 

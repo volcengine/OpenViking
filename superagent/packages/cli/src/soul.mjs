@@ -1,8 +1,6 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
-import { SUBJECT_START } from '../../daemon/src/onboarding.mjs';
-
 // What setup and the console go by in a soul they find in OpenViking. A shipped
 // role is written with the placeholder for the agent's name in it, which the
 // daemon fills in with the instance's own (conversation-policy.mjs): the soul
@@ -27,5 +25,6 @@ export function seededSoul(text) {
 // The role a soul gives it, edited or not; null for one of the owner's own.
 export function soulRole(text) {
   const soul = String(text ?? '');
-  return soul.includes(SUBJECT_START) ? 'qa' : seededSoul(soul).role;
+  // The mark an earlier release put around what a Q&A assistant supports.
+  return soul.includes('<!-- onboarding:subject -->') ? 'qa' : seededSoul(soul).role;
 }

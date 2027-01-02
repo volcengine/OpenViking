@@ -487,11 +487,6 @@ export function getConfig() {
     // the manifest turns it off; off, they are not in the tool at all, and the
     // workers' settings decide.
     taskWorkerChoice: boolEnv('OV_SUPERAGENT_TASK_WORKER_CHOICE', true),
-    // Whether a new instance gets to know its owner (onboarding.mjs): auto
-    // on a Lark instance that reads as the owner; off never; on also with
-    // another Connector (tests) or on an instance used before (trying it
-    // out). Decided once, at the first start with this version.
-    onboarding: enumEnv('OV_SUPERAGENT_ONBOARDING', 'auto', ['auto', 'on', 'off']),
     // Workers' interim results told to the requester mid-task (workers
     // scheduler; agents[].taskProgress, setup's 其他设置). Off by default.
     taskProgressEnabled: boolEnv('OV_SUPERAGENT_TASK_PROGRESS_ENABLED', false),

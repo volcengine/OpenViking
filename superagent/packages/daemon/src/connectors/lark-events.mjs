@@ -48,7 +48,8 @@ export function normalizeLarkEvent(input, instance = 'lark') {
       occurred_at: larkTimestampMs(input.header?.create_time ?? raw.timestamp),
       subject: { type: 'message', id: cardId }, actor: { type: 'user', id: operator },
       message: { id: `ca_${createHash('sha256').update(JSON.stringify([instance, id])).digest('hex').slice(0, 40)}`, type: 'card_action' },
-      content: { text: '[card action]' }, data: { interaction },
+      content: { text: '[card action]' },
+      data: { interaction, tenant_id: valueOrNull(input.header?.tenant_key ?? raw.operator?.tenant_key ?? input.tenant_key) },
     });
   }
   const messageEvent = normalizeLarkMessageEvent(input, instance);

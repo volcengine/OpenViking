@@ -16,7 +16,6 @@ import * as platform from '../../../daemon/src/platform/index.mjs';
 import { OV_SOUL_URI, rolePresetText } from '../../../daemon/src/conversation-policy.mjs';
 import { defaultDshSkillRoots, dshSkillDirectories, dshSkillRootChoices } from '../../../daemon/src/dsh-config.mjs';
 import { updateListenFile } from '../../../daemon/src/listen-config.mjs';
-import { writeOnboardingSeed } from '../../../daemon/src/onboarding.mjs';
 import { seededSoul, soulRole } from '../../../cli/src/soul.mjs';
 import { readOVConfig } from '../../../daemon/src/ov-connection.mjs';
 import { WORKER_RUNTIMES } from '../../../daemon/src/worker-executor.mjs';
@@ -652,8 +651,6 @@ export function createInstanceCreator({
             }
 
             writeManifest(configPath, withInstance(latestManifest, finalAgent, pinned), { expected: latestManifest });
-            // What the first start's onboarding goes by, as setup leaves it.
-            try { writeOnboardingSeed(dataDir, { role: seededRole }); } catch {}
             registrations.keep(ownedOvConfig);
             ownedOvConfig = null; // Committed — do not delete in cleanup.
             try { saveOVConnection(detectedOv, { env, homeDir }); } catch {}
