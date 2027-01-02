@@ -850,5 +850,5 @@ uv run --extra test --extra bot -m pytest bot/tests/test_feedback_stats.py bot/t
 
 ## 15. Related Docs
 
-- [OpenViking Metrics 概念文档](../../docs/zh/concepts/12-metrics.md) - feedback 指标族、PromQL 示例与 `/metrics` 暴露说明
-- [OpenViking Metrics API 文档](../../docs/zh/api/09-metrics.md) - `/metrics` 端点行为与抓取方式
+- [OpenViking Metrics 概念文档](../../../../docs/zh/concepts/12-metrics.md) - feedback 指标族、PromQL 示例与 `/metrics` 暴露说明
+- [OpenViking Metrics API 文档](../../../../docs/zh/api/09-metrics.md) - `/metrics` 端点行为与抓取方式
