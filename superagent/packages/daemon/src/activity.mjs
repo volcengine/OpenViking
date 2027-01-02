@@ -33,6 +33,7 @@ const DEFINITIONS = Object.freeze({
   'task.created': { category: 'agent', severity: 'info', priority: 56, title: '交给 worker 的任务' },
   'task.turn_started': { category: 'agent', severity: 'info', priority: 42, title: 'worker 开始一轮' },
   'task.turn_completed': { category: 'agent', severity: 'info', priority: 43, title: 'worker 完成一轮' },
+  'task.session_rebuilt': { category: 'agent', severity: 'info', priority: 42, title: 'worker 规则变更，重建会话' },
   'task.reported': { category: 'agent', severity: 'info', priority: 57, title: 'worker 汇报结果' },
   'task.progress': { category: 'agent', severity: 'info', priority: 41, title: '任务中途进展' },
   'task.ended': { category: 'agent', severity: 'info', priority: 50, title: '任务结束' },
