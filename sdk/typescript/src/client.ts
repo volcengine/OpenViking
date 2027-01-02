@@ -611,7 +611,8 @@ export class OpenVikingClient {
       extra_fields: options.extraFields,
       include_provenance: options.includeProvenance,
       read_content: options.readContent,
-      args: kind === "search" ? (options as SearchOptions).args : undefined,
+      search_as_item: options.searchAsItem,
+      args: options.args,
     });
     return this.request("POST", `/api/v1/search/${kind}`, {
       body: mergeExtra(body, options.extra),
