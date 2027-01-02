@@ -77,9 +77,18 @@ class UpdateSkillRequest(BaseModel):
     source_metadata: Optional[Dict[str, Any]] = None
     telemetry: TelemetryRequest = False
     target_uri: Optional[str] = None
+    auth_config: Any = Field(
+        default=None,
+        exclude=True,
+        repr=False,
+        description="Request-local HTTPS Git token and optional username; requires from_source.",
+    )
 
     @model_validator(mode="after")
     def check_data_or_temp_file_id(self):
+        if "auth_config" in self.model_fields_set:
+            if self.auth_config is None or not self.from_source:
+                raise ValueError("auth_config requires from_source and a token object")
         if self.from_source:
             if self.data is not None or self.temp_file_id:
                 raise ValueError("from_source cannot be combined with data or temp_file_id")
@@ -844,6 +853,7 @@ async def update_skill(
                 allow_local_path_resolution=allow_local_path_resolution,
                 source_metadata=source_metadata,
                 git_source=git_source,
+                auth_config=request.auth_config,
             ) as targets:
                 if len(targets) > 1:
                     targets = [

@@ -42,9 +42,12 @@ Installs one or more Skill packages (or previews discoverable skills when `list_
 | `as_item` | Body | bool | No | `false` | Declare the Skill directory as an [Item](retrieval.md#item-search-preview) on first install |
 | `list_only` | Body | bool | No | `false` | Preview discoverable skills from a file, directory, or Git source without installing (returns `skills[]` and `total`) |
 | `source_metadata` | Body | object | No | Auto-generated | Source tracking written to `.source.json` (distinct from frontmatter `metadata`) |
+| `auth_config` | Body | object | No | Omitted | Request-local HTTPS Git auth: non-empty `token`, optional non-empty `username` (default `oauth2`); also supports `list_only`. Rejects inline/upload sources, non-HTTPS URLs, null/invalid auth, and unknown auth fields |
 | `wait` | Body | bool | No | `false` | Block until background summarization and indexing finish (returns `queue_status`); prefer polling `task_id` |
 | `timeout` | Body | float | No | `null` | Deprecated: accepted and ignored; configure timeouts on the HTTP client |
 | `telemetry` | Body | bool \| object | No | `false` | Include operation telemetry summary |
+
+Git credentials must be sent only in top-level `auth_config`, never in the URL or `source_metadata`. Git URLs with explicit authentication cannot contain query strings or fragments. Credentials are not saved in source metadata or tasks. Explicit invalid credentials do not fall back to ambient credentials. Skill POST/PUT bodies are excluded from HTTP body-dump diagnostics.
 
 **Request**
 
@@ -190,7 +193,7 @@ curl "http://localhost:1933/api/v1/skills/search-web?include_content=true&includ
 
 `PUT /api/v1/skills/{skill_name}` · Auth: `USER / ADMIN`
 
-Replaces an entire Skill package in place (not a rename or partial patch; content `name` must match `skill_name` and include all retained auxiliary files) or refreshes it from its recorded Git source.
+Replaces an entire Skill package in place (not a rename or partial patch; content `name` must match `skill_name` and include all retained auxiliary files) or refreshes it from its recorded Git source. Authentication or download failure occurs before package replacement and preserves the installed Skill.
 
 **Parameters**
 
@@ -202,6 +205,7 @@ Replaces an entire Skill package in place (not a rename or partial patch; conten
 | `from_source` | Body | bool | Conditional | `false` | Re-fetch recorded Git repo, ref, and subdir from `.source.json` (cannot combine with `data` or `temp_file_id`) |
 | `target_uri` | Body | string | No | `null` | Skills root to try first (same private → shared fallback as Get Skill) |
 | `source_metadata` | Body | object | No | Auto-generated | Updated source metadata written to `.source.json` |
+| `auth_config` | Body | object | No | Omitted | Same request-local token shape as Add Skill; requires `from_source=true` and a recorded HTTPS Git source. Supply credentials again for each manual refresh |
 | `wait` | Body | bool | No | `false` | Wait for background summarization and indexing; prefer polling `task_id` |
 | `timeout` | Body | float | No | `null` | Deprecated: accepted and ignored |
 | `telemetry` | Body | bool \| object | No | `false` | Include operation telemetry summary |

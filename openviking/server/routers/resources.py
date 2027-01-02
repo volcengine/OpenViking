@@ -124,9 +124,18 @@ class AddSkillRequest(BaseModel):
     source_metadata: Optional[Dict[str, Any]] = None
     target_uri: Optional[str] = None
     telemetry: TelemetryRequest = False
+    auth_config: Any = Field(
+        default=None,
+        exclude=True,
+        repr=False,
+        description="Request-local HTTPS Git token and optional username.",
+    )
 
     @model_validator(mode="after")
     def check_data_or_temp_file_id(self):
+        if "auth_config" in self.model_fields_set:
+            if self.auth_config is None or self.temp_file_id:
+                raise ValueError("auth_config requires a Git URL in data and a token object")
         if self.data is None and not self.temp_file_id:
             raise ValueError("Either 'data' or 'temp_file_id' must be provided")
         return self
@@ -241,6 +250,7 @@ async def add_skill(
                 wait=request.wait,
                 target_uri=target_uri,
                 source_metadata=source_metadata,
+                auth_config=request.auth_config,
                 allow_local_path_resolution=allow_local_path_resolution,
                 source_path_hint=source_path_hint,
                 telemetry=request.telemetry,

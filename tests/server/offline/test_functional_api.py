@@ -3,6 +3,12 @@
 
 """API contracts for processing, indexing, and retrieval with fixed model responses."""
 
+import base64
+import json
+import types
+from pathlib import Path
+from unittest.mock import AsyncMock, Mock
+
 import pytest
 
 from openviking.core.mcp_converter import mcp_to_skill
@@ -11,6 +17,7 @@ from openviking.server.identity import RequestContext, Role
 from openviking_cli.session.user_id import UserIdentifier
 from openviking_cli.utils.config import RerankConfig
 from tests.server.test_api_resources import _wait_task_terminal
+from tests.server.test_api_skills import _add_skill, _skill_md
 
 
 @pytest.mark.parametrize(
@@ -369,3 +376,197 @@ async def test_copy_rejects_file_directory_conflicts(client, source_is_dir):
     assert refused.json()["error"]["code"] == "INVALID_ARGUMENT"
     assert await read(client, file_uri) == "File remains."
     assert await read(client, directory + "/child.md") == "Directory child remains."
+
+
+@pytest.mark.usefixtures("public_resource_dns")
+@pytest.mark.parametrize("username", [None, "git-user"])
+async def test_skills_api_request_local_git_auth(
+    client, app, temp_dir, monkeypatch, caplog, username
+):
+    from openviking.parse.accessors.git_accessor import GitAccessor
+    from openviking.server.body_dump_middleware import create_dump_http_body_middleware
+
+    token = "synthetic-phase1-$;`token`"
+    auth = {"token": token, **({"username": username} if username else {})}
+    encoded = base64.b64encode(f"{username or 'oauth2'}:{token}".encode()).decode()
+    header = f"Authorization: Basic {encoded}"
+    repo = "https://github.com/acme/skills"
+    calls, dumps = [], []
+    monkeypatch.setattr(
+        "openviking.parse.accessors.git_accessor.get_parser_download_temp_dir",
+        lambda: str(temp_dir),
+    )
+    failure = b""
+    monkeypatch.setenv("GITHUB_TOKEN", "synthetic-ambient-must-not-be-used")
+    monkeypatch.setattr(
+        "openviking.server.body_dump_middleware._set_span_attr",
+        lambda key, value: dumps.append((key, value)),
+    )
+    app.middleware("http")(create_dump_http_body_middleware())
+    archive = AsyncMock(side_effect=AssertionError("Explicit auth must use Git transport"))
+    monkeypatch.setattr(GitAccessor, "_github_zip_download", archive)
+
+    async def git_process(*args, **kwargs):
+        assert args[0] == "git"
+        assert token not in repr(args) and encoded not in repr(args)
+        env = kwargs["env"]
+        config = {
+            env[f"GIT_CONFIG_KEY_{i}"]: env[f"GIT_CONFIG_VALUE_{i}"]
+            for i in range(int(env["GIT_CONFIG_COUNT"]))
+        }
+        assert config[f"http.{repo}.extraHeader"] == header
+        assert config["credential.helper"] == config[f"credential.{repo}.helper"] == ""
+        assert config[f"http.{repo}.followRedirects"] == "false"
+        calls.append(args)
+        if "clone" in args and not failure:
+            path = Path(args[-1]) / "skills" / "private-skill"
+            path.mkdir(parents=True)
+            (path / "SKILL.md").write_text(_skill_md("private-skill", f"Revision {len(calls)}"))
+            (path / "asset.bin").write_bytes(b"\x00\xff")
+        return types.SimpleNamespace(
+            returncode=1 if failure else 0,
+            communicate=AsyncMock(return_value=(b"a" * 40, failure)),
+        )
+
+    monkeypatch.setattr("asyncio.create_subprocess_exec", git_process)
+    url = "https://github.com/acme/skills/tree/feature/foo/skills"
+    listed = await client.post(
+        "/api/v1/skills", json={"data": url, "list_only": True, "auth_config": auth}
+    )
+    assert listed.status_code == 200, listed.text
+    assert listed.json()["result"]["skills"][0]["name"] == "private-skill"
+    assert (await client.get("/api/v1/skills/private-skill")).status_code == 404
+    added = await client.post(
+        "/api/v1/skills", json={"data": url, "wait": True, "auth_config": auth}
+    )
+    assert added.status_code == 200, added.text
+    params = {"include_source": True, "include_integrity": True}
+    before = (await client.get("/api/v1/skills/private-skill", params=params)).json()["result"]
+    refreshed = await client.put(
+        "/api/v1/skills/private-skill",
+        json={"from_source": True, "wait": True, "auth_config": auth},
+    )
+    assert refreshed.status_code == 200, refreshed.text
+    current = (await client.get("/api/v1/skills/private-skill", params=params)).json()["result"]
+    assert current["content"] != before["content"]
+    assert current["source"]["clone_url"] == repo
+    assert current["source"]["ref_name"] == "feature/foo"
+    assert current["source"]["subdir"] == "skills/private-skill"
+    for invalid in [None, {}, {"token": " "}, {"token": token, "username": ""}]:
+        count = len(calls)
+        invalid_response = await client.put(
+            "/api/v1/skills/private-skill",
+            json={"from_source": True, "auth_config": invalid},
+        )
+        assert invalid_response.status_code == 400, invalid_response.text
+        assert len(calls) == count
+        assert token not in invalid_response.text
+    for stderr, code in [
+        (b"fatal: Authentication failed", "GIT_AUTH_FAILED"),
+        (b"fatal: download failed", "INTERNAL"),
+    ]:
+        failure = stderr + b" " + token.encode() + b" " + header.encode()
+        failed = await client.put(
+            "/api/v1/skills/private-skill",
+            json={"from_source": True, "auth_config": auth},
+        )
+        assert failed.status_code >= 400, failed.text
+        assert failed.json()["error"]["code"] == code
+        assert token not in failed.text and encoded not in failed.text
+        unchanged = await client.get("/api/v1/skills/private-skill", params=params)
+        assert unchanged.json()["result"] == current
+    archive.assert_not_called()
+
+    # An omitted auth object keeps the existing public-source path, without
+    # reusing the previous request's token. A private source then rejects it.
+    from openviking_cli.exceptions import PermissionDeniedError
+
+    monkeypatch.delenv("GITHUB_TOKEN")
+    archive.side_effect = PermissionDeniedError("Private repository requires credentials")
+    count = len(calls)
+    for method, endpoint, payload in [
+        (client.post, "/api/v1/skills", {"data": url}),
+        (client.put, "/api/v1/skills/private-skill", {"from_source": True}),
+    ]:
+        missing = await method(endpoint, json=payload)
+        assert missing.status_code == 403, missing.text
+        assert token not in missing.text and encoded not in missing.text
+    assert len(calls) == count
+    assert archive.await_count == 2
+    assert all(call.kwargs["github_token"] is None for call in archive.await_args_list)
+    unchanged = await client.get("/api/v1/skills/private-skill", params=params)
+    assert unchanged.json()["result"] == current
+
+    tasks = await client.get("/api/v1/tasks")
+    assert tasks.status_code == 200, tasks.text
+    diagnostics = repr(dumps) + caplog.text + tasks.text + json.dumps(current)
+    assert token not in diagnostics and encoded not in diagnostics
+    for path in temp_dir.rglob("*"):
+        if path.is_file():
+            contents = path.read_bytes()
+            assert token.encode() not in contents and encoded.encode() not in contents
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"data": "https://github.com/acme/skills", "auth_config": value}
+        for value in [
+            None,
+            {},
+            "synthetic-token",
+            {"token": " "},
+            {"token": 1},
+            {"token": "synthetic-token", "username": " "},
+            {"token": "synthetic-token", "unsupported": "synthetic-token"},
+        ]
+    ]
+    + [
+        {"data": source, "auth_config": {"token": "synthetic-token"}}
+        for source in [
+            "http://github.com/acme/skills",
+            "git@github.com:acme/skills.git",
+            "ssh://git@github.com/acme/skills.git",
+            "git://github.com/acme/skills.git",
+            "https://unconfigured.invalid/acme/skills.git",
+            "file:///synthetic/SKILL.md",
+            _skill_md("inline", "Inline"),
+            {"name": "inline", "description": "Inline"},
+            "https://user:synthetic-token@github.com/acme/skills",
+            "https://github.com/acme/skills/tree/main/skills?token=synthetic-token",
+            "https://github.com/acme/skills/tree/main/skills#synthetic-token",
+        ]
+    ]
+    + [{"temp_file_id": "unconsumed", "auth_config": {"token": "synthetic-token"}}],
+)
+async def test_skills_api_rejects_invalid_git_auth_before_network(client, monkeypatch, payload):
+    network = AsyncMock(side_effect=AssertionError("Invalid auth must not fetch"))
+    monkeypatch.setattr("openviking.parse.accessors.git_accessor.GitAccessor.access", network)
+    guard = Mock(side_effect=AssertionError("Invalid auth must fail before DNS"))
+    monkeypatch.setattr("openviking.service.skill.sources.ensure_public_remote_target", guard)
+    monkeypatch.setenv("GITHUB_TOKEN", "synthetic-ambient-must-not-be-used")
+    response = await client.post("/api/v1/skills", json=payload)
+    assert response.status_code == 400, response.text
+    assert "synthetic-token" not in response.text
+    network.assert_not_called()
+    guard.assert_not_called()
+
+
+async def test_skills_api_auth_requires_recorded_git_refresh(client, monkeypatch):
+    await _add_skill(client, "inline", "Original inline skill")
+    network = AsyncMock(side_effect=AssertionError("Inline refresh must not fetch"))
+    monkeypatch.setattr("openviking.parse.accessors.git_accessor.GitAccessor.access", network)
+    for payload in [
+        {"data": _skill_md("inline", "Replacement")},
+        {"data": "https://github.com/acme/skills"},
+        {"temp_file_id": "unconsumed"},
+        {"from_source": True},
+    ]:
+        response = await client.put(
+            "/api/v1/skills/inline", json={**payload, "auth_config": {"token": "synthetic-token"}}
+        )
+        assert response.status_code == 400, response.text
+        assert "synthetic-token" not in response.text
+    network.assert_not_called()
+    detail = (await client.get("/api/v1/skills/inline")).json()["result"]
+    assert detail["description"] == "Original inline skill"
