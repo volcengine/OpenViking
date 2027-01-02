@@ -175,6 +175,52 @@ def test_codex_forked_rollout_file_gets_its_own_session_id(tmp_path):
         assert msgs == [], f"{sid} re-read its rollout file on the second sweep"
 
 
+def test_codex_strips_startup_context_before_first_turn_only(tmp_path):
+    """Host-injected startup blocks before turn_context must not become memories."""
+    root = tmp_path / "sessions"
+    agents_block = "# AGENTS.md instructions for /tmp/repo\n\n<INSTRUCTIONS>\nNever push to main.\n</INSTRUCTIONS>"
+    env_block = (
+        "<environment_context>\n  <cwd>/tmp/repo</cwd>\n  <shell>zsh</shell>\n"
+        "  <current_date>2026-12-07</current_date>\n  <timezone>Asia/Shanghai</timezone>\n</environment_context>"
+    )
+    plugins_block = (
+        "<recommended_plugins>\nHere is a list of plugins that are available but not installed.\n"
+        "- foo\n</recommended_plugins>"
+    )
+    msg = lambda ts, role, text: {
+        "type": "response_item",
+        "timestamp": ts,
+        "payload": {
+            "type": "message",
+            "role": role,
+            "content": [{"type": "input_text" if role == "user" else "output_text", "text": text}],
+        },
+    }
+    rollout = root / "2026" / "12" / "07" / "rollout-2026-12-07T00-00-00-aaaa1111-1111-1111-1111-111111111111.jsonl"
+    _write_jsonl(
+        rollout,
+        [
+            {"type": "session_meta", "timestamp": "2026-12-07T00:00:00Z", "payload": {"id": "sess-startup", "model_provider": "openai", "cwd": str(tmp_path)}},
+            msg("2026-12-07T00:00:01Z", "user", agents_block),
+            msg("2026-12-07T00:00:02Z", "user", f"{env_block}\n{plugins_block}"),
+            msg("2026-12-07T00:00:03Z", "user", f"{env_block}\nreal user prompt"),
+            {"type": "turn_context", "timestamp": "2026-12-07T00:00:04Z", "payload": {}},
+            msg("2026-12-07T00:00:05Z", "assistant", "acknowledged"),
+        ],
+    )
+
+    src = CodexSource(_cfg(root), fallback_user="tester")
+    ref = next(iter(src.discover_sessions()))
+    msgs1, cursor1 = src.read_messages(ref, None)
+    assert [(m.role, m.text) for m in msgs1] == [("user", "real user prompt"), ("assistant", "acknowledged")]
+
+    # Incremental read after turn_context preserves mid-session user quotes of AGENTS.md blocks.
+    with open(rollout, "a", encoding="utf-8") as fh:
+        fh.write(json.dumps(msg("2026-12-07T00:00:06Z", "user", agents_block)) + "\n")
+    msgs2, _ = src.read_messages(ref, cursor1)
+    assert [(m.role, m.text) for m in msgs2] == [("user", agents_block)]
+
+
 def _workbuddy_turn(role, text, ts_ms, model=None):
     record = {
         "id": f"m-{ts_ms}",
