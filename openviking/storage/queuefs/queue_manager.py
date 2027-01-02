@@ -7,6 +7,7 @@ All queues are managed through NamedQueue.
 
 import asyncio
 import atexit
+import math
 import random
 import threading
 from contextlib import suppress
@@ -30,7 +31,6 @@ if TYPE_CHECKING:
 logger = get_logger(__name__)
 
 DEFAULT_MAX_CONCURRENT_SESSION_COMMIT = 8
-DEFAULT_MAX_IDLE_POLL_INTERVAL = 2.0
 
 
 class _WakeupQueueMiddleware(QueueMiddleware):
@@ -40,9 +40,11 @@ class _WakeupQueueMiddleware(QueueMiddleware):
         self._notify = notify
 
     async def enqueue(self, ctx: EnqueueContext, call_next: EnqueueNext) -> str:
-        result = await call_next(ctx)
-        self._notify(ctx.queue)
-        return result
+        try:
+            return await call_next(ctx)
+        finally:
+            if ctx.committed:
+                self._notify(ctx.queue)
 
 
 # ========== Singleton Pattern ==========
@@ -62,6 +64,7 @@ def init_queue_manager(
     max_concurrent_external_task: int = 10,
     *,
     idle_poll_interval_seconds: float = DEFAULT_QUEUE_IDLE_POLL_INTERVAL_SECONDS,
+    max_idle_poll_interval_seconds: Optional[float] = None,
     middlewares: Sequence[QueueMiddleware] = (),
 ) -> "QueueManager":
     """Initialize QueueManager singleton.
@@ -78,6 +81,7 @@ def init_queue_manager(
         max_concurrent_session_commit: Max concurrent SessionCommit tasks.
         max_concurrent_external_task: Max concurrent ExternalTask tasks.
         idle_poll_interval_seconds: Base delay after finding no claimable work.
+        max_idle_poll_interval_seconds: Optional ceiling for exponential idle backoff.
         middlewares: Additional middleware, fixed at construction for all queues.
     """
     global _instance
@@ -93,6 +97,7 @@ def init_queue_manager(
         max_concurrent_session_commit=max_concurrent_session_commit,
         max_concurrent_external_task=max_concurrent_external_task,
         idle_poll_interval_seconds=idle_poll_interval_seconds,
+        max_idle_poll_interval_seconds=max_idle_poll_interval_seconds,
         middlewares=middlewares,
     )
     return _instance
@@ -143,9 +148,25 @@ class QueueManager:
         max_concurrent_external_task: int = 10,
         *,
         idle_poll_interval_seconds: float = DEFAULT_QUEUE_IDLE_POLL_INTERVAL_SECONDS,
+        max_idle_poll_interval_seconds: Optional[float] = None,
         middlewares: Sequence[QueueMiddleware] = (),
     ):
         """Initialize QueueManager."""
+        if not math.isfinite(idle_poll_interval_seconds) or idle_poll_interval_seconds <= 0:
+            raise ValueError("idle_poll_interval_seconds must be a positive finite number")
+        if max_idle_poll_interval_seconds is None:
+            resolved_max_idle_poll = idle_poll_interval_seconds
+        else:
+            if (
+                not math.isfinite(max_idle_poll_interval_seconds)
+                or max_idle_poll_interval_seconds <= 0
+                or max_idle_poll_interval_seconds < idle_poll_interval_seconds
+            ):
+                raise ValueError(
+                    "max_idle_poll_interval_seconds must be a positive finite number "
+                    "greater than or equal to idle_poll_interval_seconds"
+                )
+            resolved_max_idle_poll = max_idle_poll_interval_seconds
         self._agfs = agfs
         self.timeout = timeout
         self.mount_point = mount_point
@@ -164,9 +185,7 @@ class QueueManager:
         self._queue_notifiers: Dict[str, Callable[[], None]] = {}
         self._embedding_worker_stopped = threading.Event()
         self._idle_poll_interval_seconds = idle_poll_interval_seconds
-        self._max_idle_poll_interval = max(
-            idle_poll_interval_seconds, DEFAULT_MAX_IDLE_POLL_INTERVAL
-        )
+        self._max_idle_poll_interval_seconds = resolved_max_idle_poll
         self.semantic_processor: Optional[SemanticProcessor] = None
         self._vlm_resolver: Optional["VLMResolver"] = None
         self._runtime_config_manager: Any = None
@@ -357,7 +376,7 @@ class QueueManager:
                 )
             else:
                 base_interval = self._idle_poll_interval_seconds
-                max_idle_interval = max(base_interval, self._max_idle_poll_interval)
+                max_idle_interval = self._max_idle_poll_interval_seconds
                 current_idle_interval = base_interval
                 sync_wakeup = threading.Event()
                 self._queue_notifiers[queue.name] = sync_wakeup.set
@@ -430,7 +449,7 @@ class QueueManager:
         A Semaphore caps inflight tasks at max_concurrent.
         """
         base_interval = self._idle_poll_interval_seconds
-        max_idle_interval = max(base_interval, self._max_idle_poll_interval)
+        max_idle_interval = self._max_idle_poll_interval_seconds
         current_idle_interval = base_interval
         sem = asyncio.Semaphore(max_concurrent)
         active_tasks: Set[asyncio.Task] = set()
@@ -453,6 +472,10 @@ class QueueManager:
         def _on_task_done(task: asyncio.Task) -> None:
             active_tasks.discard(task)
             task_done_event.set()
+            # Also wake not-full idle workers so messages unblocked by ack()
+            # (same serial_key) or returned via settle_dequeued -> retry() are
+            # claimed without waiting for the idle backoff timeout.
+            wakeup_event.set()
 
         loop = asyncio.get_running_loop()
         stop_future = loop.create_future()
