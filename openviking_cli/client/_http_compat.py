@@ -7,7 +7,7 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any, Dict, Mapping
 
 import httpx
 
@@ -183,12 +183,9 @@ class AsyncHTTPClient(import_openviking_sdk().AsyncHTTPClient):
         retained_token_ratio: float | None = None,
         reasoning_effort: str | None = None,
         event_tags: list[str] | None = None,
+        options: Mapping[str, Any] | None = None,
     ) -> Dict[str, Any]:
         """Commit with optional Turn-aware retention fields understood by the server."""
-        payload: Dict[str, Any] = {
-            "keep_recent_count": keep_recent_count,
-            "telemetry": telemetry,
-        }
         optional = {
             "enable_working_memory": enable_working_memory,
             "retention_mode": retention_mode,
@@ -199,6 +196,20 @@ class AsyncHTTPClient(import_openviking_sdk().AsyncHTTPClient):
             "summary_token_ratio": summary_token_ratio,
             "retained_token_ratio": retained_token_ratio,
             "reasoning_effort": reasoning_effort,
+        }
+        if options is not None:
+            if (
+                telemetry is not False
+                or event_tags is not None
+                or any(value is not None for value in optional.values())
+            ):
+                raise ValueError("Cannot combine 'options' with legacy commit_session arguments")
+            return await super().commit_session(
+                session_id, keep_recent_count=keep_recent_count, options=options
+            )
+        payload: Dict[str, Any] = {
+            "keep_recent_count": keep_recent_count,
+            "telemetry": telemetry,
         }
         payload.update({key: value for key, value in optional.items() if value is not None})
         if event_tags is not None:
@@ -249,6 +260,7 @@ class SyncHTTPClient(import_openviking_sdk().SyncHTTPClient):
         retained_token_ratio: float | None = None,
         reasoning_effort: str | None = None,
         event_tags: list[str] | None = None,
+        options: Mapping[str, Any] | None = None,
     ) -> Dict[str, Any]:
         return run_async(
             self._async_client.commit_session(
@@ -265,5 +277,6 @@ class SyncHTTPClient(import_openviking_sdk().SyncHTTPClient):
                 retained_token_ratio=retained_token_ratio,
                 reasoning_effort=reasoning_effort,
                 event_tags=event_tags,
+                options=options,
             )
         )
