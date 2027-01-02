@@ -223,6 +223,15 @@ def _resolve_message_parts(msg_request: AddMessageRequest, ctx: RequestContext) 
     return [TextPart(text=msg_request.content or "")]
 
 
+def _session_message_count(session: Any) -> int:
+    """Read the authoritative post-write live message count from session meta."""
+    meta = getattr(session, "meta", None)
+    try:
+        return max(0, int(getattr(meta, "message_count", 0) or 0))
+    except (TypeError, ValueError):
+        return len(session.messages)
+
+
 def _session_pending_tokens(session: Any) -> int:
     """Read the post-write pending-token count from a session.
 
@@ -425,6 +434,7 @@ async def get_session(
     result["pending_tokens"] = int(session.meta.pending_tokens or 0)
     result["auto_commit_policy"] = service.sessions.effective_auto_commit_policy(session)
     result.pop("event_search_tags", None)
+    result.pop("live_messages_bytes", None)
     result["memory_extraction_config"] = service.sessions.effective_memory_extraction_config(
         session
     )
@@ -876,7 +886,7 @@ async def add_message(
         )
         return {
             "session_id": session_id,
-            "message_count": len(session.messages),
+            "message_count": _session_message_count(session),
             # Post-write value so a commit policy can decide without a
             # follow-up get_session round trip.
             "pending_tokens": _session_pending_tokens(session),
@@ -929,7 +939,7 @@ async def batch_add_messages(
         )
         return {
             "session_id": session_id,
-            "message_count": len(session.messages),
+            "message_count": _session_message_count(session),
             "added": len(msgs),
             # Post-write value so a commit policy can decide without a
             # follow-up get_session round trip.

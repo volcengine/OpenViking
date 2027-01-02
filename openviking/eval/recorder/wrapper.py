@@ -123,6 +123,7 @@ class RecordingVikingFS:
             "read_file_bytes",
             "write_file_bytes",
             "append_file",
+            "append_file_bytes",
             "move_file",
             "delete_temp",
             "write_context",

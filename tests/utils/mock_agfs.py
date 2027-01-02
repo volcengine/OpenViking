@@ -160,6 +160,19 @@ class MockLocalAGFS:
         del max_retries
         return await asyncio.to_thread(self.write, path, data, ctx=ctx)
 
+    def appendto(self, path, content, ctx=None, **kwargs):
+        del ctx, kwargs
+        p = self._resolve(path)
+        if not p.exists():
+            raise AGFSNotFoundError(path)
+        data = content if isinstance(content, bytes) else content.encode("utf-8")
+        with p.open("ab") as handle:
+            handle.write(data)
+        return str(p)
+
+    async def append_async(self, path, data, ctx=None):
+        return await asyncio.to_thread(self.appendto, path, data, ctx=ctx)
+
     def write_file(self, path, content, ctx=None, **kwargs):
         return self.writeto(path, content, ctx, **kwargs)
 
