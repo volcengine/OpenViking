@@ -32,6 +32,7 @@ Quick Local uses `${OPENVIKING_QUICK_LOCAL_API_KEY}` and explicit `default` acco
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
+| `agent_source` | `static` | Set to `git` to opt into per-repository assistant peers in CLI sessions. |
 | `recall_scope` | `shared` when unset | `shared` searches all peers; `peer` limits reads to the current sender. |
 | `recall_limit` | 6 | Maximum recalled items. Shared flow caps this at 50. |
 | `recall_max_tokens` | Server default | Token budget for dynamic recall, independent of `profile_token_budget`. Integers are clamped to 64–32,000. Leave unset to omit `max_tokens` from the search request. |
@@ -46,7 +47,9 @@ Their `OPENVIKING_<SETTING>` forms override YAML. The four retired keys listed i
 
 ## State and isolation
 
-All generated state is under the active `$HERMES_HOME/openviking/`: `hooks/` holds flow state and locks, `pending/` holds offline writes, and `state/` holds shared caches. The child starts in `$HERMES_HOME`, receives only explicitly translated OpenViking variables, and has both shared-library config paths pointed at nonexistent files. Its host reports `cwd: null`, so workspace settings and git-derived peers cannot leak into a chat.
+All generated state is under the active `$HERMES_HOME/openviking/`: `hooks/` holds flow state and locks, `pending/` holds offline writes, and `state/` holds shared caches. The child starts in `$HERMES_HOME`, receives only explicitly translated OpenViking variables, and has both shared-library config paths pointed at nonexistent files. Its host reports `cwd: null`, so chat events do not load workspace settings.
+
+With `memory.openviking.agent_source: git`, the CLI resolves its assistant peer once at initialization. An explicit `agent` takes precedence. Otherwise the bridge uses the normalized Git origin of the launch directory. Clones with the same origin share a peer. Without a usable origin the peer stays empty. Set `recall_scope: peer` to scope automatic recall to this peer. CLI user messages keep their existing attribution. Gateway conversations and the separate MCP configuration are unchanged.
 
 The bridge inherits only the runtime, locale, temporary-directory, proxy and CA variables listed in `_flow.py`. Resolved OpenViking settings and `HERMES_HOME` come from the active profile. Unrelated provider/bot credentials and executable-loading settings such as `NODE_OPTIONS` are not forwarded. Connection-specific header secrets must use the profile's `OPENVIKING_EXTRA_HEADERS` configuration.
 

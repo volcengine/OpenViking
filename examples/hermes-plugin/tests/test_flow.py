@@ -83,6 +83,42 @@ print(json.dumps({'event': sys.argv[2], 'payload': json.load(sys.stdin), 'cwd': 
     assert not Path(env["OPENVIKING_CLI_CONFIG_FILE"]).exists()
 
 
+@pytest.mark.parametrize(
+    ("platform", "source", "agent", "expected"),
+    [
+        ("cli", "git", "", "git.example-team-project"),
+        ("cli", "git", "custom", "custom"),
+        ("cli", "static", "", ""),
+        ("telegram", "git", "", ""),
+    ],
+)
+def test_git_peer_is_opt_in_and_cli_only(
+    external_provider, monkeypatch, platform, source, agent, expected
+):
+    home, provider, _ = wired(external_provider)
+    module = sys.modules[type(provider).__module__]
+    (home / "config.yaml").write_text(
+        f"memory:\n  openviking:\n    agent_source: {source}\n    agent: '{agent}'\n",
+        encoding="utf-8",
+    )
+    (home / ".env").write_text("OPENVIKING_ENDPOINT=http://openviking.test\n")
+    monkeypatch.setattr(provider, "_build_client", lambda: None)
+    monkeypatch.setattr(module, "_classify_runtime_openviking_health", lambda *_: ("healthy", ""))
+    lookups = []
+
+    def run(event, payload):
+        if event == "gitPeer":
+            lookups.append(payload["cwd"])
+            return "git.example-team-project"
+        return ""
+
+    monkeypatch.setattr(provider._flow, "run", run)
+    provider.initialize("session", platform=platform, hermes_home=str(home))
+    provider._flow_start_thread.join(5)
+    assert provider._flow_payload()["agent"] == expected
+    assert lookups == ([os.getcwd()] if expected == "git.example-team-project" else [])
+
+
 @pytest.mark.parametrize(("budget", "expected"), [(None, None), (63, "64"), (900, "900"), (32001, "32000")])
 def test_dynamic_recall_budget_is_independent_of_profile(external_provider, budget, expected):
     home, provider, bridge = wired(external_provider)
