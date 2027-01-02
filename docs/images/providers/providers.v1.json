@@ -1083,6 +1083,48 @@
           }
         }
       ]
+    },
+    {
+      "id": "martllm",
+      "family": "martllm",
+      "region": "intl",
+      "name": {
+        "en": "MartLLM",
+        "zh": "MartLLM"
+      },
+      "website": "https://martllm.com",
+      "docs_url": "https://martllm.com/docs/quickstart",
+      "api_key_url": "https://martllm.com/dashboard/keys",
+      "icon": "martllm.svg",
+      "icon_dark": "martllm-dark.svg",
+      "vendor": "generic",
+      "plans": [
+        {
+          "id": "payg",
+          "name": {
+            "en": "Pay-as-you-go",
+            "zh": "按量付费"
+          },
+          "coding_plan": false,
+          "protocols": {
+            "chat": {
+              "base_url": "https://api.martllm.com/v1",
+              "endpoint": "https://api.martllm.com/v1/chat/completions",
+              "models_url": "https://api.martllm.com/v1/models"
+            },
+            "responses": {
+              "base_url": "https://api.martllm.com/v1",
+              "endpoint": "https://api.martllm.com/v1/responses",
+              "models_url": "https://api.martllm.com/v1/models"
+            },
+            "anthropic": {
+              "base_url": "https://api.martllm.com",
+              "endpoint": "https://api.martllm.com/v1/messages",
+              "models_url": "https://api.martllm.com/v1/models"
+            }
+          }
+        }
+      ]
     }
   ]
 }

@@ -69,5 +69,6 @@ Unless noted, icons come from [`@lobehub/icons-static-svg`](https://www.npmjs.co
 | `openrouter.svg`, `openrouter-dark.svg` | `openrouter.svg` |
 | `zai.svg`, `zai-dark.svg` | `zai.svg` |
 | `byteplus.svg` | Not from the package: [BytePlus ModelArk console icon](https://res.gcloudcache.com/bp-fe/console-ark/ark-new-main/byteplusIcon.svg), a vendor asset not covered by the package licence, with the `viewBox` padded to a square |
+| `martllm.svg`, `martllm-dark.svg` | Not from the package: the [MartLLM logo](https://martllm.com/logo.svg), a vendor asset not covered by the package licence, with `currentColor` replaced by `#000000` and `#ffffff` |
 
 Logos are trademarks of their respective owners; their use here identifies the provider and does not imply endorsement.
