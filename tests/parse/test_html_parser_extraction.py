@@ -7,7 +7,6 @@ readabilipy + markdownify to trafilatura.
 
 from openviking.parse.parsers.html import HTMLParser
 
-
 WECHAT_HTML = """
 <!doctype html>
 <html>
@@ -50,3 +49,17 @@ def test_html_to_markdown_returns_empty_string_on_garbage_input():
     parser = HTMLParser()
     md = parser._html_to_markdown("<html><body></body></html>")
     assert md == ""
+
+
+def test_article_table_grid():
+    big = "x" * 1000
+    body = rf"""<nav><table><tr><td>skip</td></tr></table></nav>
+    <article><p>OVTABLE0END {"Article text with detailed results. " * 12}</p>
+    <table><thead><tr><th rowspan=2>A</th><th colspan=2>B</th></tr><tr><th>C</th><th>D</th></tr></thead>
+    <tbody><tr><td rowspan=0>| \|<!--hidden--></td><td><code>a|b</code></td><td><a href="u">x<br>y|z</a></td></tr>
+    <tr><td>2</td><td>3</td></tr></tbody></table>
+    <table><tr><td colspan=500>{big}</td></tr></table></article>"""
+    md = HTMLParser()._html_to_markdown(body)
+    assert "OVTABLE0END" in md and "| A | B / C | B / D |" in md
+    assert r"| \| \\\| | `a\|b` | [x<br>y\|z](u) |" in md and r"| \| \\\| | 2 | 3 |" in md
+    assert "skip" not in md and big in md.splitlines()
