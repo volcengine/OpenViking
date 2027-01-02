@@ -277,13 +277,15 @@ class VLMProviderAdapter(LLMProvider):
                     metadata["response_id"] = response_id
                 client = self._langfuse._client
                 if hasattr(client, "start_observation"):
-                    langfuse_observation = client.start_observation(
-                        name="llm-chat",
-                        as_type="generation",
-                        model=effective_model,
-                        input=redact_image_data_urls(messages),
-                        metadata=metadata,
-                    )
+                    obs_kwargs: dict[str, Any] = {
+                        "name": "llm-chat",
+                        "as_type": "generation",
+                        "model": effective_model,
+                        "metadata": metadata,
+                    }
+                    if getattr(self._langfuse, "capture_content", True):
+                        obs_kwargs["input"] = redact_image_data_urls(messages)
+                    langfuse_observation = client.start_observation(**obs_kwargs)
                     if response_id:
                         self._langfuse.register_generation(
                             response_id, langfuse_observation, metadata=metadata
@@ -753,14 +755,8 @@ class VLMProviderAdapter(LLMProvider):
 
     def _end_langfuse_observation(self, obs, llm_response: LLMResponse) -> None:
         try:
-            output_text = llm_response.content or ""
-            if llm_response.tool_calls:
-                output_text = (
-                    output_text or f"[Tool calls: {[tc.name for tc in llm_response.tool_calls]}]"
-                )
-
+            capture_content = getattr(self._langfuse, "capture_content", True)
             update_kwargs: dict[str, Any] = {
-                "output": output_text,
                 "metadata": {
                     "finish_reason": llm_response.finish_reason,
                     **(
@@ -770,6 +766,14 @@ class VLMProviderAdapter(LLMProvider):
                     ),
                 },
             }
+            if capture_content:
+                output_text = llm_response.content or ""
+                if llm_response.tool_calls:
+                    output_text = (
+                        output_text
+                        or f"[Tool calls: {[tc.name for tc in llm_response.tool_calls]}]"
+                    )
+                update_kwargs["output"] = output_text
 
             if llm_response.usage:
                 usage_details: dict[str, Any] = {
@@ -812,17 +816,20 @@ class VLMProviderAdapter(LLMProvider):
     def _end_langfuse_observation_error(self, obs, error: Exception) -> None:
         try:
             if hasattr(obs, "update"):
-                obs.update(
-                    output=f"Error: {str(error)}",
-                    metadata={
-                        "error": str(error),
-                        **(
-                            {"response_id": get_current_response_id()}
-                            if get_current_response_id()
-                            else {}
-                        ),
-                    },
-                )
+                capture_content = getattr(self._langfuse, "capture_content", True)
+                error_metadata: dict[str, Any] = {
+                    "error_type": type(error).__name__,
+                    **(
+                        {"response_id": get_current_response_id()}
+                        if get_current_response_id()
+                        else {}
+                    ),
+                }
+                update_kwargs: dict[str, Any] = {"metadata": error_metadata}
+                if capture_content:
+                    update_kwargs["output"] = f"Error: {str(error)}"
+                    error_metadata["error"] = str(error)
+                obs.update(**update_kwargs)
             if hasattr(obs, "end"):
                 obs.end()
             try:

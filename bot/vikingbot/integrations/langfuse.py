@@ -22,6 +22,7 @@ class LangfuseClient:
     """Wrapper for Langfuse client with optional support."""
 
     _instance: "LangfuseClient | None" = None
+    capture_content: bool = True
 
     def __init__(
         self,
@@ -43,7 +44,7 @@ class LangfuseClient:
 
         if Langfuse is None:
             logger.warning(
-                'Langfuse not installed. Install with: uv pip install langfuse>=3.0.0. Configure in ~/.openviking/ov.conf under bot.langfuse'
+                "Langfuse not installed. Install with: uv pip install langfuse>=3.0.0. Configure in ~/.openviking/ov.conf under bot.langfuse"
             )
             self.enabled = False
             return

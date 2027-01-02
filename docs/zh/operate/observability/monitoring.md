@@ -134,6 +134,7 @@ OpenViking 指标经过四层链路（`DataSource` → `Collector` → `MetricRe
         "tls": { "insecure": true },
         "endpoint": "otel-collector:4317",
         "service_name": "openviking-server",
+        "capture_content": true,
         "headers": {}
       },
       "logs": {
@@ -158,6 +159,7 @@ OpenViking 指标经过四层链路（`DataSource` → `Collector` → `MetricRe
 }
 ```
 
+- `traces.capture_content`：设为 `false` 可启用无内容脱敏 trace 模式（仅导出 span 时序、状态码、数值/布尔指标与白名单标识字段，丢弃 events、links、status description、自由文本及 HTTP body dump）。
 - `dump_body`：将截断后的 HTTP 请求/响应体挂到 trace span（默认关闭，可能包含敏感信息）。
 - `usage_audit`：默认开启供 Web Studio 统计；多实例部署时请为每实例配置独立本地 `sqlite_path`。
 - **可选 JSONL 事件上报（`server.observability.reporting`）：** 默认关闭。开启 `reporting.enabled: true` 并配置 `file_log.path` 后，后台线程将空间/成员变更、`cost_bearer`、`source_task_ids`、`first_contributor_user_id` 等事件写入轮转 JSONL（不含正文、提示词和密钥；默认 `telemetry.queue_capacity: 1024`；`reporting.telemetry.deployment.account_id` 支持回退读取环境变量 `OV_METRICS_ACCOUNT_ID`）。POSIX 下新建目录/文件默认权限为 `0700`/`0600`（跨用户采集可配共享组 + setgid 并显式设为 `0750`/`0640`）。详见[服务端配置](../../reference/config/server.md)。

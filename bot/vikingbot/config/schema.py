@@ -962,6 +962,7 @@ class LangfuseConfig(BaseModel):
     secret_key: str = "sk-lf-vikingbot-secret-key-2026"
     public_key: str = "pk-lf-vikingbot-public-key-2026"
     base_url: str = "http://localhost:3000"
+    capture_content: bool = True
 
 
 class SandboxConfig(BaseModel):

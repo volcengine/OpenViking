@@ -280,6 +280,9 @@ class OTelExporterConfig(BaseModel):
     local_path: str = "~/.openviking/logs/traces.jsonl"
     local_rotation_mb: int = Field(default=40, gt=0)
     local_backup_count: int = Field(default=2, ge=0)
+    capture_content: bool = (
+        True  # When False, export trace structure only without free-form content
+    )
 
 
 class MetricsExportersConfig(BaseModel):

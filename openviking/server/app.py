@@ -282,7 +282,7 @@ def create_app(
     # Body dump middleware must be registered BEFORE observability so it ends up
     # nested inside the trace span (in Starlette, middleware added later wraps
     # earlier-added ones — so earlier registration = inner layer).
-    if config.observability.dump_body.enabled:
+    if config.observability.dump_body.enabled and config.observability.traces.capture_content:
         from openviking.server.body_dump_middleware import (
             create_dump_http_body_middleware,
         )

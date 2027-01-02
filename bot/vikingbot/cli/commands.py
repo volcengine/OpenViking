@@ -703,6 +703,7 @@ def prepare_agent_loop(config, bus, session_manager, cron, quiet: bool = False, 
             secret_key=config.langfuse.secret_key,
             public_key=config.langfuse.public_key,
             base_url=config.langfuse.base_url,
+            capture_content=config.langfuse.capture_content,
         )
         LangfuseClient.set_instance(langfuse_client)
         if langfuse_client.enabled:

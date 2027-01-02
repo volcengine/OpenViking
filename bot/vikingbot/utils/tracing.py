@@ -106,8 +106,18 @@ def trace(
 
         # Apply @observe decorator if available for Langfuse tracing
         wrapped_func = func
+        content_free_wrapped_func = func
         if langfuse_observe is not None:
             wrapped_func = langfuse_observe(name=span_name)(func)
+            try:
+                content_free_wrapped_func = langfuse_observe(
+                    name=span_name,
+                    capture_input=False,
+                    capture_output=False,
+                )(func)
+            except TypeError:
+                # Older Langfuse decorators without capture toggles: skip auto-capture.
+                content_free_wrapped_func = func
 
         @wraps(func)
         async def async_wrapper(*args: Any, **kwargs: Any) -> T:
@@ -171,26 +181,37 @@ def trace(
                 # logger.info(f"[TRACE] Extracted user_id: {user_id}")
                 pass
 
+            from vikingbot.integrations.langfuse import LangfuseClient
+
             # Use context manager to set session_id for nested operations
             if session_id:
                 with set_session_id(session_id):
                     # Also propagate to langfuse if available
-                    from vikingbot.integrations.langfuse import LangfuseClient
-
                     langfuse = LangfuseClient.get_instance()
+                    target_func = (
+                        wrapped_func
+                        if getattr(langfuse, "capture_content", True)
+                        else content_free_wrapped_func
+                    )
                     has_propagate = hasattr(langfuse, "propagate_attributes")
                     is_enabled = getattr(langfuse, "enabled", False)
                     # logger.info(f"[LANGFUSE] Client status: enabled={langfuse.enabled}, has_propagate_attributes={has_propagate}")
                     if is_enabled and has_propagate:
                         # logger.info(f"[LANGFUSE] Starting trace with attributes: session_id={session_id}, user_id={user_id}")
                         with langfuse.propagate_attributes(session_id=session_id, user_id=user_id):
-                            return await wrapped_func(*args, **kwargs)
+                            return await target_func(*args, **kwargs)
                     else:
                         if not has_propagate:
                             logger.warning("[LANGFUSE] propagate_attributes not available")
-                    return await wrapped_func(*args, **kwargs)
+                    return await target_func(*args, **kwargs)
             else:
-                return await wrapped_func(*args, **kwargs)
+                instance = LangfuseClient._instance
+                target_func = (
+                    wrapped_func
+                    if instance is None or getattr(instance, "capture_content", True)
+                    else content_free_wrapped_func
+                )
+                return await target_func(*args, **kwargs)
 
         return async_wrapper  # type: ignore[return-value]
 

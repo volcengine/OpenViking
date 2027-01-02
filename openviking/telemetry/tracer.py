@@ -101,10 +101,18 @@ CONTENT_FREE_ATTRIBUTE_ALLOWLIST = frozenset(
         "http.route",
         "http.status_code",
         "http.response.status_code",
+        "http.host",
+        "url.scheme",
         "rpc.method",
         "rpc.service",
         "operation",
         "op",
+        "telemetry_id",
+        "status",
+        "errors.stage",
+        "errors.error_code",
+        "source_type",
+        "source_version",
         "request_id",
         "trace_id",
         "span_id",
@@ -142,7 +150,7 @@ class _ContentFreeStatus:
 
 
 class _ContentFreeSpan:
-    """Minimal span wrapper omitting events, status descriptions, and non-allowlisted strings."""
+    """ReadableSpan-compatible proxy omitting events, links, status descriptions, and non-allowlisted strings."""
 
     def __init__(self, span: Any) -> None:
         self._span = span
@@ -157,7 +165,15 @@ class _ContentFreeSpan:
         self.attributes = filter_span_attributes_content_free(getattr(span, "attributes", None))
         self.events = ()
         self.links = ()
-        self.status = _ContentFreeStatus(getattr(span, "status", None))
+        self.dropped_attributes = int(getattr(span, "dropped_attributes", 0) or 0)
+        self.dropped_events = int(getattr(span, "dropped_events", 0) or 0)
+        self.dropped_links = int(getattr(span, "dropped_links", 0) or 0)
+        raw_status = getattr(span, "status", None)
+        self.status = _ContentFreeStatus(raw_status) if raw_status is not None else None
+
+    @property
+    def instrumentation_info(self) -> Any:
+        return getattr(self._span, "instrumentation_info", None)
 
     def get_span_context(self) -> Any:
         if hasattr(self._span, "get_span_context"):
@@ -399,6 +415,7 @@ def init_tracer(
         local_path: JSONL file path when protocol is "local".
         local_rotation_mb: Maximum size in MB before rotating local JSONL file.
         local_backup_count: Number of rotated local JSONL files to keep.
+        capture_content: When False, export trace structure only without free-form content.
 
     Returns:
         The initialized tracer, or None if initialization failed

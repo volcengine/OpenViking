@@ -14,6 +14,10 @@ class TracerConfig(BaseModel):
     topic: str = Field(default="", description="Trace topic")
     ak: str = Field(default="", description="Access key")
     sk: str = Field(default="", description="Secret key")
+    capture_content: bool = Field(
+        default=True,
+        description="Include content in trace exports; set false for structure-only content-free traces",
+    )
 
 
 class TelemetryConfig(BaseModel):
