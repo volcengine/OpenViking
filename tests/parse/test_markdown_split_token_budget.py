@@ -60,6 +60,17 @@ def test_oversized_table_row_remains_intact_with_header(leading_row):
     assert sum(part.count(row) for part in parts) == 1
 
 
+@pytest.mark.parametrize("separator", ["|-|-|", "| :-: | --: |"])
+def test_compact_table_separator_keeps_rows_with_their_header(separator):
+    parser = MarkdownParser()
+    header = "| Key | Value |\n" + separator
+    rows = [f"| {key} | {'x' * 1200} |" for key in ("a", "b")]
+    content = header + "\n" + "\n".join(rows)
+
+    parts = parser._smart_split_content(content, max_size=2000)
+    assert parts == [header + "\n" + row for row in rows]
+
+
 def test_table_header_does_not_push_ordinary_rows_over_budget():
     parser = MarkdownParser()
     rows = ["| " + "文" * 1950 + " |" for _ in range(2)]

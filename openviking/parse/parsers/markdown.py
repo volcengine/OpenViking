@@ -760,7 +760,8 @@ class MarkdownParser(BaseParser):
         if not stripped.startswith("|") or not stripped.endswith("|"):
             return False
         cells = [cell.strip() for cell in stripped.strip("|").split("|")]
-        return bool(cells) and all(re.fullmatch(r":?-{3,}:?", cell or "") for cell in cells)
+        # GFM delimiter cells allow one or more hyphens with optional alignment colons.
+        return bool(cells) and all(re.fullmatch(r":?-+:?", cell) for cell in cells)
 
     def _split_markdown_table_by_rows(
         self,
