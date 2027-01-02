@@ -1274,6 +1274,33 @@ class TestExtractLoopFinalJsonRetry:
         assert "never infer scope from the file name/topic" in initial_system_prompt
 
     @pytest.mark.asyncio
+    async def test_json_retry_reports_the_latest_rejected_fields(self, monkeypatch):
+        ex = _make_directory_extraction(monkeypatch, "json")
+        operations, tools = await ex.run(
+            '{"type":"tool_use","name":"ls","input":{}}',
+            '{"tool_call_name":"search","args":{"query":"private query"}}',
+            '{"entities":[]}',
+            max_iterations=2,
+        )
+
+        assert operations is not None
+        assert tools == []
+        first, second, final = [
+            [
+                m["content"]
+                for m in messages
+                if m["role"] == "user" and "Parser error:" in m["content"]
+            ]
+            for messages, _ in ex.requests
+        ]
+        assert not first
+        assert len(second) == len(final) == 1
+        assert "input, name, type" in second[0]
+        assert "args, tool_call_name" in final[0]
+        assert "input, name, type" not in final[0]
+        assert "private query" not in final[0]
+
+    @pytest.mark.asyncio
     async def test_python_protocol_retries_then_raises_on_empty_response(self):
         class FakeVLM:
             model = "test-model"
