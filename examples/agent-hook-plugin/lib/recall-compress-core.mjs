@@ -86,6 +86,12 @@ export function repairDigestUris(digest, validUris = []) {
   const valid = validUris.map((uri) => String(uri || "").trim()).filter(Boolean);
   if (!valid.length) return text;
   const validSet = new Set(valid);
+  // Protect delimiters inside served paths before splitting a citation from
+  // surrounding prose. encodeURI itself leaves apostrophes and ")" intact.
+  const escapedPaths = valid
+    .filter((uri) => /[\s<>"')\]]/.test(uri))
+    .sort((a, b) => b.length - a.length)
+    .map((uri) => [uri, encodeURI(uri).replaceAll("'", "%27").replaceAll(")", "%29")]);
 
   const lines = [];
   for (const line of text.split(/\r?\n/)) {
@@ -94,11 +100,10 @@ export function repairDigestUris(digest, validUris = []) {
       continue;
     }
     let tokenized = line;
-    for (const uri of [...valid].sort((a, b) => b.length - a.length)) {
-      if (/\s/.test(uri)) tokenized = tokenized.split(uri).join(encodeURI(uri));
-    }
+    for (const [uri, escaped] of escapedPaths) tokenized = tokenized.split(uri).join(escaped);
     let dropped = false;
     const repaired = tokenized.replace(/viking:\/\/[^\s<>"')\]]+/g, (uri) => {
+      if (validSet.has(uri)) return uri;
       let decoded = uri;
       try { decoded = decodeURI(uri); } catch { /* keep the original candidate */ }
       if (validSet.has(decoded)) return decoded;

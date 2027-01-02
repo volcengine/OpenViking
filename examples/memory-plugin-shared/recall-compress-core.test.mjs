@@ -41,6 +41,19 @@ test("URI repair validates every citation while preserving served paths with spa
   assert.equal(repairDigestUris(`- mixed source: ${served} and viking://evil/x.md`, [served]), "");
 });
 
+test("client compression preserves verbatim source names containing citation delimiters", async () => {
+  const entries = ["报告(定稿).pdf", "team[1].md", "team notes (v2).md", "Sam's.md", "%E4%B8%AD%E6%96%87.md"]
+    .map((name) => ({ uri: `viking://resources/${name}` }));
+  const raw = entries.map(({ uri }) => `- Fact source: ${uri}`).join("\n");
+  const result = await compressRecallContext({
+    query: "facts", rendered: raw, entries,
+    cfg: { recallCompressMinInputChars: 0 },
+    runCompressor: async () => raw,
+  });
+  assert.equal(result.context, `OpenViking memory digest:\n${raw}`);
+  assert.equal(repairDigestUris(`- ${entries[0].uri} and viking://unrelated/fake.md`, entries.map((e) => e.uri)), "");
+});
+
 test("short compression input returns the caller's bounded context", async () => {
   let called = false;
   const result = await compressRecallContext({
