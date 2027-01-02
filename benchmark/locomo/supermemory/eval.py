@@ -142,10 +142,10 @@ def _restart_openclaw_gateway(base_url: str, startup_timeout: int = 30) -> None:
 
 
 CATEGORY_NAMES = {
-    1: "single-hop",
-    2: "multi-hop",
-    3: "temporal",
-    4: "world-knowledge",
+    1: "multi-hop",
+    2: "temporal",
+    3: "open-domain",
+    4: "single-hop",
     5: "adversarial",
 }
 

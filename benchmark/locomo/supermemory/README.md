@@ -41,10 +41,10 @@ LoCoMo 10-sample dataset at `benchmark/locomo/data/locomo10.json`:
 
 - 10 samples (conversations between two people)
 - 1986 QA pairs across 5 categories:
-  - 1: single-hop
-  - 2: multi-hop
-  - 3: temporal
-  - 4: world-knowledge
+  - 1: multi-hop
+  - 2: temporal
+  - 3: open-domain
+  - 4: single-hop
   - 5: adversarial (skipped by default)
 
 ## Step 1 — Ingest
@@ -146,10 +146,10 @@ After eval completes:
 === Accuracy Summary ===
   Overall: 512/1540 = 33.25%
   By category:
-    multi-hop           : 120/321 = 37.38%
-    single-hop          : 98/282 = 34.75%
-    temporal            : 28/96  = 29.17%
-    world-knowledge     : 266/841 = 31.63%
+    multi-hop           : 98/282 = 34.75%
+    temporal            : 120/321 = 37.38%
+    open-domain         : 28/96  = 29.17%
+    single-hop          : 266/841 = 31.63%
 ```
 
 ## Delete Supermemory Data
