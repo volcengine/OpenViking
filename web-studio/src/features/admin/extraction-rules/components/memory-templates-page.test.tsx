@@ -176,3 +176,51 @@ it('filters the overview by rule name and restores all editable templates when c
     screen.getAllByRole('button', { name: /memoryTemplates.fileName/ }),
   ).toHaveLength(4)
 })
+
+it('compares saved instructions with current defaults without changing them', async () => {
+  api.fetch.mockResolvedValue({
+    account_id: 'acme',
+    templates: [
+      {
+        memory_type: 'profile',
+        status: 'custom',
+        updated_at: '2026-05-01T00:00:00Z',
+        defaults: schema,
+        effective: {
+          ...schema,
+          fields: [{ ...schema.fields[0], description: 'Account rule' }],
+        },
+      },
+    ],
+  })
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryTemplatesPage />
+    </QueryClientProvider>,
+  )
+
+  fireEvent.click(
+    (
+      await screen.findAllByRole('button', { name: /memoryTemplates.fileName/ })
+    )[0],
+  )
+  fireEvent.click(screen.getByText('memoryTemplates.differsFromDefault'))
+  expect(screen.getByText('Account rule')).toBeTruthy()
+  fireEvent.click(screen.getByText('memoryTemplates.compareDefault'))
+  expect(screen.getByText('Profile body').closest('details')?.open).toBe(true)
+  expect(screen.getByText('memoryTemplates.unknownOrigin')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'memoryTemplates.edit' }))
+  expect(screen.queryByText('memoryTemplates.compareDefault')).toBeNull()
+  fireEvent.click(
+    screen.getByRole('button', { name: 'memoryTemplates.resetField' }),
+  )
+  fireEvent.click(
+    screen.getByRole('button', { name: 'memoryTemplates.cancel' }),
+  )
+  expect(screen.getByText('Account rule')).toBeTruthy()
+  expect(api.save).not.toHaveBeenCalled()
+  expect(api.reset).not.toHaveBeenCalled()
+})

@@ -525,6 +525,7 @@ function TemplateField({
       : field === 'content_template'
         ? t('memoryTemplates.contentTemplate')
         : t(`memoryTemplates.fields.${field.split('.')[1] as 'content'}`)
+  const differsFromDefault = value !== defaultValue
   const validationError = editing ? fieldValidationError(field, value) : null
   return (
     <section className="overflow-hidden rounded-xl border bg-card">
@@ -538,6 +539,11 @@ function TemplateField({
           <span className="flex flex-wrap items-baseline gap-2">
             <span className="font-semibold">{label}</span>
             <code className="text-xs text-muted-foreground">{field}</code>
+            {!editing && differsFromDefault ? (
+              <span className="rounded-md bg-muted px-2 py-0.5 text-xs font-medium">
+                {t('memoryTemplates.differsFromDefault')}
+              </span>
+            ) : null}
           </span>
           <span className="mt-1 block text-xs leading-5 text-muted-foreground">
             {field === 'description'
@@ -547,7 +553,7 @@ function TemplateField({
                 : t('memoryTemplates.fieldDescription')}
           </span>
         </button>
-        {editing && value !== defaultValue ? (
+        {editing && differsFromDefault ? (
           <button
             type="button"
             onClick={onReset}
@@ -620,6 +626,19 @@ function TemplateField({
               {value}
             </pre>
           )}
+          {!editing && differsFromDefault ? (
+            <details className="mt-3 rounded-lg border p-3 text-xs">
+              <summary className="cursor-pointer font-medium">
+                {t('memoryTemplates.compareDefault')}
+              </summary>
+              <p className="my-2 text-muted-foreground">
+                {t('memoryTemplates.unknownOrigin')}
+              </p>
+              <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-words font-mono leading-6">
+                {defaultValue}
+              </pre>
+            </details>
+          ) : null}
         </div>
       ) : null}
     </section>
