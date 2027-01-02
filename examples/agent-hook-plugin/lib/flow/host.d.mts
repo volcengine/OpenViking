@@ -47,6 +47,8 @@ export interface HostFacts {
   transcript?: false | "optional";
   /** How many queued writes a session start replays; the queue's own default when absent. */
   replayLimit?: number;
+  /** False when the host owns startup replay independently of the shared flow. */
+  replayOnStart?: boolean;
 }
 
 /** What one event's payload says. Pure: `io.text` is the only way to look at a file. */
