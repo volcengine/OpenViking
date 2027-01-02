@@ -68,6 +68,23 @@ test('Lark rejects ambiguous direct responses before normalizing them', async ()
   }
 });
 
+test('strict Lark receipts preserve an explicit chat type and reject conflicting envelopes', async () => {
+  for (const action of ['message.send', 'message.reply']) {
+    const call = (response, input = strict) => {
+      const wire = larkConnectors({ run: async () => ({ code: 0, stdout: JSON.stringify(response), stderr: '' }) });
+      return wire.invoke('lark', action, action === 'message.send' ? input : { ...input, message_id: 'om_original' });
+    };
+    const group = { ...valid, chat_type: 'group' };
+    assert.equal((await call({ ok: true, data: group })).chat_type, 'group');
+    assert.equal((await call({ ok: true, chat_type: 'group', data: valid })).chat_type, 'group');
+    assert.equal((await call({ ok: true, ...group })).chat_type, 'group');
+    assert.equal((await call({ chat_type: 'p2p', data: { ...valid, chat_type: 'p2p' } })).chat_type, 'p2p');
+    await assert.rejects(call({ chat_type: 'p2p', data: group }), /receipt/);
+    await assert.rejects(call({ chat_type: 'group', data: { ...valid, chat_type: 'p2p' } }), /receipt/);
+    assert.equal((await call({ ok: true, data: group }, text)).chat_type, undefined);
+  }
+});
+
 test('only a definite withdrawn reply rejection is safe to classify as recalled', async () => {
   for (const conflict of [false, true]) {
     const wire = larkConnectors({ run: async () => ({ code: 1, stdout: '', stderr: JSON.stringify({

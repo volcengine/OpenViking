@@ -90,8 +90,8 @@ function deliveredMessage(data) {
     if (negativeReceipt(data) || typeof data?.message_id !== 'string' || !data.message_id.trim()) {
       throw new Error('Missing Lark timer receipt.');
     }
-    const { message_id, chat_id, user_id, thread_id, root_id } = data;
-    return { message_id, chat_id, user_id, thread_id, root_id };
+    const { message_id, chat_id, chat_type, user_id, thread_id, root_id } = data;
+    return { message_id, chat_id, ...(chat_type != null && { chat_type }), user_id, thread_id, root_id };
   }
   const result = {};
   for (const field of ['message_id', 'chat_id', 'thread_id', 'root_id']) {
@@ -398,6 +398,12 @@ export class LarkClient {
     if (timerSend.getStore() && (result.stdoutTruncated || negativeReceipt(parsed) || negativeReceipt(parsed.data)
       || (parsed.data && ['message_id', 'chat_id', 'user_id'].some(k => parsed[k] != null && parsed[k] !== parsed.data[k])))) {
       throw new Error('Conflicting Lark timer receipt.');
+    }
+    if (timerSend.getStore() && parsed.data && parsed.chat_type != null) {
+      if (parsed.data.chat_type != null && parsed.data.chat_type !== parsed.chat_type) {
+        throw new Error('Conflicting Lark timer receipt.');
+      }
+      return { ...parsed.data, chat_type: parsed.chat_type };
     }
     return parsed.data ?? parsed;
   }
