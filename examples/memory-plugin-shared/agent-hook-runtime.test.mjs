@@ -16,6 +16,7 @@ import {
   commitAgentSession,
   loadAgentHookConfig,
   makeAgentFetchJSON,
+  recallQuery,
   resolveNativeSessionId,
   runHookStage,
   withAgentHookLock,
@@ -548,4 +549,25 @@ test("a commit after a send that got parked waits behind the parked messages", a
       "commitSession",
     ]);
   });
+});
+
+test("recallQuery respects recallMaxQueryChars without splitting UTF-16 surrogate pairs", () => {
+  const longText = "abc🎉defghijkl";
+  assert.equal(recallQuery({ minQueryLength: 3, recallMaxQueryChars: 0, recallQueryFilters: [] }, longText), longText);
+
+  const logs = [];
+  // Index 3-4 is the surrogate pair for 🎉; cutting at 4 must back off to 3 so no lone high surrogate leaks.
+  const cutMidEmoji = recallQuery(
+    { minQueryLength: 3, recallMaxQueryChars: 4, recallQueryFilters: [] },
+    longText,
+    (event, data) => logs.push({ event, data }),
+  );
+  assert.equal(cutMidEmoji, "abc");
+  assert.equal(cutMidEmoji.isWellFormed(), true);
+  assert.equal(logs[0].event, "truncate_query");
+  assert.equal(logs[0].data.originalChars, longText.length);
+
+  const cutAfterEmoji = recallQuery({ minQueryLength: 3, recallMaxQueryChars: 5, recallQueryFilters: [] }, longText);
+  assert.equal(cutAfterEmoji, "abc🎉");
+  assert.equal(cutAfterEmoji.isWellFormed(), true);
 });
