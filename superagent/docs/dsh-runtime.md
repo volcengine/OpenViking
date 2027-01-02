@@ -54,7 +54,7 @@ refs:
 - **Worker** 用 `ovsa-worker` preset：可读写，能派子 agent。命令默认 5 分钟后转成后台 job，单条最长可设 60 分钟。任务运行中追加的要求会直接进入当前轮；接续另一个 DSH 任务时，会从那个会话的副本开始。子 agent 的用量计入该任务。
 - 任务从 DSH 换到其他 runtime 时，新 worker 读 `<dataDir>/workers/<任务>/dsh-<会话>.jsonl`。它每轮结束后更新，DSH 本身不可用时也能读。
 
-宿主插件在 `packages/dsh-plugin`，协议见其中的 `src/protocol.ts`。会话身份、权限和工具范围由 daemon 通过宿主的标准输入登记，换来一次性 token；连接只出示 token，token 不写入文件、参数或环境变量。修改模型设置和密钥只能走标准输入，会话连接没有这些方法。`ovsa dsh model` 会另起一个短时进程加载同一个插件，不会改动正在运行的宿主。
+宿主插件在 `packages/dsh-plugin`，协议见其中的 `src/protocol.ts`。会话身份、权限和工具范围由 daemon 通过宿主的标准输入登记，换来一次性 token；连接只出示 token，token 不写入文件、参数或环境变量。修改模型设置和密钥只能走标准输入，会话连接没有这些方法。`ovsa setup` 写入初始模型配置时会另起一个短时进程加载同一个插件，不会改动正在运行的宿主。
 
 权限模式是 `danger-full-access`，不是 OS 沙箱：角色只限定可用工具，文件系统、外部 CLI 和模型凭据与运行账号相同。
 
