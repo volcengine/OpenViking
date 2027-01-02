@@ -89,7 +89,7 @@ describe('inlineImageBlocks', () => {
     const options = { resizer: async () => async () => {
       active += 1;
       maxActive = Math.max(maxActive, active);
-      await new Promise(setImmediate);
+      await new Promise((resolve) => setTimeout(resolve, 15));
       active -= 1;
       return { data: 'cmVzaXplZA==', mimeType: 'image/jpeg' };
     } };
