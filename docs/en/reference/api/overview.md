@@ -322,6 +322,7 @@ Catalog of all routes mounted by `openviking-server`. Each heading links to its 
 | GET | `/api/v1/tasks` | List background tasks |
 | GET | `/api/v1/tasks/summary` | Summarize the last 24 hours of task attempts |
 | GET | `/api/v1/observer/queue` | Queue status |
+| GET | `/api/v1/observer/session-archives` | Persisted session archive counts for the current user |
 | GET | `/api/v1/observer/vikingdb` | VikingDB status |
 | GET | `/api/v1/observer/models` | Model status |
 | GET | `/api/v1/observer/lock` | Lock status |

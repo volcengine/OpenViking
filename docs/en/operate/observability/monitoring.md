@@ -93,6 +93,8 @@ Series appear only when the corresponding subsystem is enabled and emits observa
 | VikingBot Feedback | `openviking_feedback_{sessions_scanned,responses,tracked_responses,responses_with_feedback,events,thumb_up,thumb_down}_total`, `openviking_feedback_{coverage,thumbs_up_rate,thumbs_down_rate,positive_feedback_rate,negative_feedback_rate,reask_rate,one_turn_resolution_rate}`, `openviking_feedback_channel_*` | Scrape-time snapshot **gauges** (query current values, not `rate()`); alert on `valid="0"` |
 | Probes & Encryption | `openviking_{service,api_key_manager,storage,model_provider,async_system,retrieval_backend}_readiness`, `openviking_component_{health,errors}`, `openviking_vikingdb_collection_{health,vectors}`, `openviking_encryption_{component_health,root_key_ready,kms_provider_ready}`, `openviking_encryption_{operations,bytes,auth_failed,key_derivation}_total` | `valid="1"` fresh vs `"0"` stale; `model_provider_readiness` checks client init only |
 
+The task gauges reflect the available task store snapshot. A zero or missing failure count does not prove that all archives succeeded. Use [session archive counts](../../reference/api/system-and-ops.md#count-session-archives) to check persisted failures.
+
 ## Configuration (`server.observability`)
 
 Restart `openviking-server` after modifying observability settings. When using OTLP gRPC (`protocol: "grpc"`), custom `headers` keys must be lowercase (for example `"x-byteapm-appkey"`).

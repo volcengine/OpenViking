@@ -322,6 +322,7 @@ curl "http://localhost:1933/api/v1/fs/ls?uri=viking://" -H "Authorization: Beare
 | GET | `/api/v1/tasks` | 列出后台任务 |
 | GET | `/api/v1/tasks/summary` | 汇总近 24 小时任务结果 |
 | GET | `/api/v1/observer/queue` | 队列状态 |
+| GET | `/api/v1/observer/session-archives` | 当前用户的持久化会话归档统计 |
 | GET | `/api/v1/observer/vikingdb` | VikingDB 状态 |
 | GET | `/api/v1/observer/models` | 模型状态 |
 | GET | `/api/v1/observer/lock` | 锁状态 |

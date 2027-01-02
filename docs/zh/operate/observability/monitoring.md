@@ -93,6 +93,8 @@ OpenViking 指标经过四层链路（`DataSource` → `Collector` → `MetricRe
 | VikingBot 反馈 | `openviking_feedback_{sessions_scanned,responses,tracked_responses,responses_with_feedback,events,thumb_up,thumb_down}_total`、`openviking_feedback_{coverage,thumbs_up_rate,thumbs_down_rate,positive_feedback_rate,negative_feedback_rate,reask_rate,one_turn_resolution_rate}`、`openviking_feedback_channel_*` | 抓取时重算的快照 **Gauge**（直接查当前值，勿套 `rate()`）；对 `valid="0"` 配置告警 |
 | 探针与加密 | `openviking_{service,api_key_manager,storage,model_provider,async_system,retrieval_backend}_readiness`、`openviking_component_{health,errors}`、`openviking_vikingdb_collection_{health,vectors}`、`openviking_encryption_{component_health,root_key_ready,kms_provider_ready}`、`openviking_encryption_{operations,bytes,auth_failed,key_derivation}_total` | `valid="1"` 最新有效 / `"0"` 过期回退；`model_provider_readiness` 仅校验客户端构造 |
 
+任务指标反映任务存储提供的快照。失败计数为零或缺失时，仍可能存在失败的归档。可通过[会话归档统计](../../reference/api/system-and-ops.md#统计会话归档)检查持久化的失败标记。
+
 ## 可观测性配置（`server.observability`）
 
 修改配置后须重启 `openviking-server`。使用 OTLP gRPC（`protocol: "grpc"`）时，`headers` 的 key 必须全小写（如 `"x-byteapm-appkey"`）。

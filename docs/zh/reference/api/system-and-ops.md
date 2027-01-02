@@ -438,7 +438,21 @@ curl -H "X-API-Key: $OPENVIKING_API_KEY" \
 
 ## 运行观测（Observer）
 
-提供各组件的即时状态快照。所有端点均支持 `format=table`（默认可读文本）或 `format=json`（结构化对象）。`queue`、`lock`、`retrieval` 与 `system` 端点按调用方角色自动隔离：`ROOT` 查看全局运行态，非 `ROOT` 调用方自动查看当前认证账号。Python 的 `client.observer.*` 为属性访问（不加括号），每次访问发起一次 HTTP 请求。
+提供各组件的即时状态快照。除 `session-archives` 外，其他端点均支持 `format=table`（默认可读文本）或 `format=json`（结构化对象）。`queue`、`lock`、`retrieval` 与 `system` 端点按调用方角色自动隔离：`ROOT` 查看全局运行态，非 `ROOT` 调用方自动查看当前认证账号。Python 的 `client.observer.*` 为属性访问（不加括号），每次访问发起一次 HTTP 请求。
+
+### 统计会话归档
+
+`GET /api/v1/observer/session-archives` · 权限：`已认证用户`
+
+队列投递成功后，会话归档仍可能失败。此 HTTP 接口读取当前账号和用户的持久化归档标记。`ROOT` 调用方也遵循该范围。接口只返回 JSON。
+
+每个 `archive_NNN` 目录计入 `total` 一次。存在 `.done` 时计入 `completed`，否则存在 `.failed.json` 时计入 `failed`。两种标记都不存在时计入 `pending`。
+
+归档较多时扫描可能耗时。并发变更可能影响计数。存储读取出错时请求失败。任务记录过期不影响仍保留的归档。
+
+```json
+{"status":"ok","result":{"total":3,"completed":1,"failed":1,"pending":1}}
+```
 
 ### 观测队列状态
 

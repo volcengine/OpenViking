@@ -428,7 +428,21 @@ The response contains the window bounds (`since`, `until`, Unix seconds), `windo
 
 ## Runtime Observer
 
-Point-in-time component snapshots. Every endpoint supports `format=table` (default string) or `format=json` (structured object). Scope for `queue`, `lock`, `retrieval`, and `system` is determined automatically by caller role: `ROOT` inspects runtime-wide status, while non-`ROOT` callers automatically inspect the authenticated account. In Python, `client.observer.*` attributes are properties (no `()`) and issue one HTTP request per access.
+Point-in-time component snapshots. Except for `session-archives`, each endpoint supports `format=table` (default string) or `format=json` (structured object). Scope for `queue`, `lock`, `retrieval`, and `system` is determined automatically by caller role: `ROOT` inspects runtime-wide status, while non-`ROOT` callers automatically inspect the authenticated account. In Python, `client.observer.*` attributes are properties (no `()`) and issue one HTTP request per access.
+
+### Count Session Archives
+
+`GET /api/v1/observer/session-archives` · Auth: `Any authenticated user`
+
+Queue counters describe delivery. A successful delivery can still leave a failed session archive. This HTTP endpoint reads persisted markers for the current account and user, including for `ROOT` callers. It returns JSON only.
+
+Each `archive_NNN` directory contributes once to `total`. A `.done` marker takes priority and counts as `completed`. Otherwise, `.failed.json` counts as `failed`. Without either marker, the archive counts as `pending`.
+
+The scan can take time for large histories. Concurrent changes can affect the counts. Storage errors fail the request. Task expiry does not remove an archive from the count.
+
+```json
+{"status":"ok","result":{"total":3,"completed":1,"failed":1,"pending":1}}
+```
 
 ### Observe Queues
 
