@@ -14,12 +14,30 @@ function requireRecord(ok) {
   });
 }
 
+// Deferring an occurrence adds a receipt for a separate one-shot timer.
+// It does not change this occurrence's request, identity or delivery target.
+export function originalTimer({ deferred_timer, ...timer }) {
+  return timer;
+}
+
+function recordTarget(service, timer) {
+  const { connectors, config } = service;
+  const ownerMode = timer.delivery?.mode === 'owner';
+  const channel = ownerMode ? config.channel : timer.delivery?.source;
+  const owner = ownerMode && (connectors.privateOwner
+    ? connectors.privateOwner(channel) : connectors.owner?.(channel));
+  const connector = connectors.connector?.(channel);
+  const account = connectors.self?.(channel)?.id ?? connector?.self?.id;
+  return { owner, channel, account, fresh: (!ownerMode || Boolean(owner))
+    && (!connector?.self || !('checkedSelf' in connector) || connector.checkedSelf?.id === account) };
+}
+
 // Keep only fingerprints, never the body, credentials or delivery address.
 function recordBinding(service, check, row, worker, sha256) {
   const { occurrenceId } = check;
-  const timer = check.event.data.timer;
+  const timer = originalTimer(check.event.data.timer);
   const conn = service.ovToolClient().conn?.();
-  const owner = timer.delivery?.mode === 'owner' && service.connectors?.owner?.(service.config.channel);
+  const { owner, channel, account } = recordTarget(service, timer);
   const report = worker && service.store.db.prepare(`SELECT task_id, round, state, structured, summary, draft,
     question, created_at_ms, artifacts_json FROM task_reports WHERE id = ?`).get(worker.reportId);
   return {
@@ -28,7 +46,7 @@ function recordBinding(service, check, row, worker, sha256) {
     target: hash([service.config.instanceId, service.timers.uri, conn?.url, conn?.user,
       conn?.headers?.['X-OpenViking-Account'], conn?.headers?.['X-OpenViking-User'],
       conn?.headers?.['X-OpenViking-Agent'], conn?.headers?.['X-API-Key'] && digest(conn.headers['X-API-Key']),
-      service.config.channel, owner?.id, owner?.target]),
+      channel, account, owner?.id, owner?.target]),
     ...(worker && { taskId: worker.taskId, round: worker.round, reportId: worker.reportId, report: hash(report ?? null) }),
   };
 }
@@ -37,7 +55,7 @@ export function matchesTimerEvent(row, check) {
   if (!row || row.connector_instance !== 'timer' || row.kind !== 'reminder.due') return false;
   const event = JSON.parse(row.event_json);
   const { check_attempt: attempt, ...timer } = event.data?.timer ?? {};
-  return event.connector === 'timer' && event.id === row.event_id && same(timer, check.event.data.timer)
+  return event.connector === 'timer' && event.id === row.event_id && same(originalTimer(timer), originalTimer(check.event.data.timer))
     && (attempt == null ? event.id === check.eventId : Number.isSafeInteger(attempt) && attempt > 0
       && attempt <= Math.min(check.attempt + 1, MAX_OCCURRENCE_CHECK_ATTEMPTS)
       && event.id === `timer-check:${check.occurrenceId}:${attempt}`);
@@ -91,6 +109,7 @@ function inspect(service, intent, context) {
   const check = timers.getOccurrenceCheck(intent.occurrenceId);
   const row = store.acceptedRow(intent.originSeq);
   requireRecord(!timers.needsRefresh && !timers.unconfirmed && check && ['pending', 'exhausted'].includes(check.status)
+    && recordTarget(service, check.event.data.timer).fresh
     && check.eventId === `timer:${intent.occurrenceId}` && check.event.id === check.eventId
     && check.event.connector === 'timer' && check.event.data.timer.occurrence_id === intent.occurrenceId
     && service.clock() <= timerRecordDeadline(check) && matchesTimerEvent(row, check));
@@ -232,8 +251,10 @@ export class TimerRecords {
         .run(id, token, JSON.stringify(intent), until).changes);
       return true;
     });
-    if (!staged) return write();
     this.busy.add(id);
+    if (!staged) {
+      try { return await write(); } finally { this.busy.delete(id); }
+    }
     const forget = () => store.db.prepare('DELETE FROM timer_record_intents WHERE occurrence_id = ? AND token = ?').run(id, token);
     try {
       const result = await write();

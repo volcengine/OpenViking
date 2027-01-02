@@ -17,7 +17,7 @@ import { normalizeOVUri, OVToolClient } from '../ov-tools.mjs';
 import { opaqueRef, redactSensitive, safeError } from '../logger.mjs';
 import { BOT_SENDERS, externalTag, isoMinute, larkEditNotice, metadataTag, oneLine, plainFacts, readMetadataTag, senderLabel, userIdTag } from '../runtime-input.mjs';
 import { personDirectory, personId } from '../ov-person.mjs';
-import { TimerRecords, matchesTimerEvent } from './timer-record.mjs';
+import { TimerRecords, matchesTimerEvent, originalTimer } from './timer-record.mjs';
 import { storedTimerReceipt, timerReceipt } from '../timer-receipt.mjs';
 import { MAX_OCCURRENCE_CHECK_ATTEMPTS, TimerSchedule, timerRecordDeadline, defaultTimezone, deferredTaskText, timerRecordUri, zonedDateTime } from '../timers.mjs';
 import {
@@ -1744,6 +1744,13 @@ export class ActionService {
     caller, connector, action, input, key, summary, journalText, scope, fence = null, inboundSeq = null, metadata = {}, final = true,
     dispatch = null,
   }) {
+    // A recovered record can change while preparing the content. Do the
+    // final remote read here, then recheck local authority inside reserve.
+    if (caller.finishing?.proof) {
+      const { id, proof, context } = caller.finishing;
+      this.timerRecords.recheck(proof, context);
+      await this.timerRecords.readback(id, this.timerRecords.get(id), context);
+    }
     // Preparing the content may have awaited (a mention lookup), and a newer
     // message or a runtime switch could have landed meanwhile. Re-check right
     // before the reservation, with no await in between.
@@ -1793,7 +1800,7 @@ export class ActionService {
         throw blocked('timer_delivery_target', 'The owner changed during delivery preparation.');
       }
     }
-    const binding = finishing && actionKey(this.config.instanceId, finishing.check.event, connector, kind, account,
+    const binding = finishing && actionKey(this.config.instanceId, finishing.id, originalTimer(finishing.check.event.data.timer), connector, kind, account,
       caller.trace.tool, caller.taskIds, action, input, scope.chatId, key, this.timerRecords.get(finishing.id)?.token);
     const reservation = this.store.reserveOutbox({
       beforeReserve: (finishing || (occurrence && this.timerRecords)) && (existing => {

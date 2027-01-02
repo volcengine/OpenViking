@@ -122,6 +122,7 @@ export class ConnectorProcess {
     // Kept across restarts: the last owner and bot identity this Connector reported.
     this.owner = null;
     this.checkedOwner = null;
+    this.checkedSelf = null;
     this.self = null;
     this.checked = false;
     this.started = false;
@@ -312,6 +313,7 @@ export class ConnectorProcess {
 
   async preflight() {
     this.checkedOwner = null;
+    this.checkedSelf = null;
     this.spawn();
     const spec = await this.request('spec', {}, 10_000);
     this.manifest = connectorManifest(spec?.manifest);
@@ -321,7 +323,8 @@ export class ConnectorProcess {
     this.profile = checked?.profile || this.profile;
     this.checkedOwner = ownerIdentity(checked?.owner);
     this.owner = this.checkedOwner ?? this.owner;
-    this.self = selfIdentity(checked?.self) ?? this.self;
+    this.checkedSelf = selfIdentity(checked?.self);
+    this.self = this.checkedSelf ?? this.self;
     this.nickname = typeof checked?.nickname === 'string' ? checked.nickname.trim().slice(0, 120) : '';
     return {
       profile: this.profile,

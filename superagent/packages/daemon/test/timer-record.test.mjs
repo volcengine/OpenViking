@@ -102,6 +102,9 @@ for (const [name, mutate] of Object.entries({
   expired: f => f.expire(),
   handled: f => f.store.recordDecision({ row: f.store.acceptedRow(f.state.row.seq), outcome: 'delivered' }),
   identity: f => { f.state.user = 'different'; },
+  record: f => { f.state.content = 'changed'; },
+  'cached owner only': f => { f.connectors.privateOwner = () => null; },
+  'new bot': f => { f.connectors.self = () => ({ id: 'other' }); },
 })) {
   test('rechecks after preparing the delivery: ' + name, async t => {
     const f = await fixture(t);
@@ -177,4 +180,49 @@ test('a confirmed result with a recovered record needs only completion after a n
   assert.equal((await f.finish()).data.completed, true);
   assert.equal(f.state.writes, 1);
   assert.equal(f.connectors.calls.length, 1);
+});
+
+for (const backend of ['sqlite', 'ov']) {
+  for (const when of ['before write', 'before finish', 'after send']) {
+    test(`${backend}: one allowed deferral ${when} preserves the original occurrence`, async t => {
+      const f = await fixture(t, { backend });
+      const defer = () => f.call('timer', { action: 'create', decision_id: f.state.event.id,
+        title: 'Later', text: 'Check again', timezone: 'UTC', delivery: { mode: 'owner' },
+        schedule: { type: 'once', run_at_ms: start + 3600000 } });
+      if (when === 'before write') await defer();
+      await f.write();
+      if (when === 'before finish') await defer();
+      if (when === 'after send') {
+        const mark = f.repository.markOccurrenceCompleted;
+        f.repository.markOccurrenceCompleted = () => { throw new Error('interrupted'); };
+        await assert.rejects(f.finish(), /interrupted/);
+        f.repository.markOccurrenceCompleted = mark;
+        await f.advance();
+        await defer();
+      }
+      assert.ok(f.check().event.data.timer.deferred_timer);
+      assert.equal((await f.finish()).data.completed, true);
+      assert.equal(f.connectors.calls.length, 1);
+      assert.equal(f.state.writes, 1);
+    });
+  }
+}
+
+test('a pending progress write cannot race completion or another write', async t => {
+  const f = await fixture(t);
+  addReport(f);
+  f.store.db.exec("UPDATE tasks SET status='running'");
+  const gate = Promise.withResolvers();
+  f.service.ovTools.write = () => gate.promise;
+  const pending = f.write();
+  try {
+    await assert.rejects(f.finish(), { code: 'in_progress' });
+    await assert.rejects(f.write());
+    assert.equal(f.connectors.calls.length, 0);
+  } finally {
+    gate.reject(new Error('lost response'));
+    await assert.rejects(pending, /lost response/);
+  }
+  assert.equal(f.check().status, 'pending');
+  assert.equal(f.service.timerRecords.busy.size, 0);
 });
