@@ -7,7 +7,10 @@ import type {
 } from '@tanstack/query-core';
 import { queryKeys } from '../../client/query-keys.js';
 import { loadPage, PAGE_SIZE } from './fs-page.js';
-import { isSystemUri, normalizeResourceUri } from '../resource-uri.js';
+import {
+  isFileOnlyNamespaceUri,
+  normalizeResourceUri,
+} from '../resource-uri.js';
 import type { QueryRequest } from '../request/use-query-scope.js';
 import type { UserRootMode } from './user-root-context.js';
 
@@ -34,7 +37,7 @@ export function directoryOptions(
   const baseKey = queryKeys.directory(request.scope, {
     uri,
     output: 'agent',
-    include_tags: isSystemUri(uri) ? undefined : true,
+    include_tags: isFileOnlyNamespaceUri(uri) ? undefined : true,
     node_limit: PAGE_SIZE,
     userRootMode:
       normalizeResourceUri(uri) === 'viking://user' ? userRootMode : undefined,
