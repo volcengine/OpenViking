@@ -23,6 +23,13 @@ func zipDirectory(dir string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	// WalkDir does not follow a symlink at its root, while callers treat the
+	// directory passed here as already resolved. Resolve it so a symlinked
+	// directory uploads its contents instead of an empty archive.
+	root, err = filepath.EvalSymlinks(root)
+	if err != nil {
+		return "", err
+	}
 	tmp, err := os.CreateTemp("", "openviking-upload-*.zip")
 	if err != nil {
 		return "", err
