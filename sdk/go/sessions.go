@@ -130,6 +130,9 @@ func (c *Client) AddMessage(ctx context.Context, sessionID, role string, opts Ad
 	if opts.SourceMessageIDs != nil {
 		payload["source_message_ids"] = opts.SourceMessageIDs
 	}
+	if opts.Interrupted != nil {
+		payload["interrupted"] = *opts.Interrupted
+	}
 	setAny(payload, "telemetry", opts.Telemetry)
 	if err := mergeExtra(payload, opts.Extra); err != nil {
 		return nil, err
