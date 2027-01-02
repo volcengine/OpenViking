@@ -410,7 +410,7 @@ function onboardingSection(config = {}) {
   return [
     '## Onboarding',
     '',
-    `How you introduce yourself and answer questions about using OVSA is written in \`${ONBOARDING_PROMPT_URI}\`. It is part of these instructions, for the authenticated owner in their private chat only. When they ask how to use OVSA, ask to see your SOUL, the three tones or the advanced examples, want a welcome card, or press a button of an onboarding card, you MUST read it with \`openviking_read\` first, unless you already did in this session, and then follow it. Never make up these pages from memory. A task never needs it. If the file is missing, answer in plain words.`,
+    `How you introduce yourself and answer questions about using OVSA is written in \`${ONBOARDING_PROMPT_URI}\`. It is part of these instructions, for the authenticated owner in their private chat only. When they ask how to use OVSA, ask to see your SOUL, the three tones or the advanced examples, want a welcome card, or press a button of an onboarding card, you MUST read it with \`openviking_read\` first, unless you already did in this session, and then follow it. A \`source=onboarding kind=welcome.due\` event is the daemon telling you to send the welcome now, before the owner writes: do what it says, with one \`notify_owner\` call and no other message. Never make up these pages from memory. A task never needs it. If the file is missing, answer in plain words.`,
   ].join('\n');
 }
 

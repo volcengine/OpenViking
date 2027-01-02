@@ -450,7 +450,7 @@ The selected local lark-cli profile must exist with bot identity `ready`; user O
 
 ### Getting to know you
 
-On instances with workers and OpenViking, setup checks connectivity. The welcome starts with the owner's first private greeting. A direct task, even one starting with “Hi”, goes straight to work. Say “OVSA 怎么用” or “How do I use OVSA?” at any time to see the guide without restarting or searching chats.
+On instances with workers and OpenViking, setup checks connectivity. On Lark a new AI colleague sends its welcome card by itself, once it is running: the daemon gives it a `welcome.due` event and it looks up the material and sends the card. Nothing else is sent before it. On other channels, or if that turn fails, the welcome starts with the owner's first private greeting. A direct task, even one starting with “Hi”, goes straight to work. Say “OVSA 怎么用” or “How do I use OVSA?” at any time to see the guide without restarting or searching chats.
 
 **The prompt.** At startup the daemon puts the [onboarding prompt](../packages/daemon/agent/onboarding.md) at `viking://~/resources/onboarding/prompt.md`. A new persona carries a short “Meeting the owner” section, between `<!-- onboarding:start -->` and `<!-- onboarding:end -->`, that sends the first greeting there. The daemon removes that section once the welcome is ticked off. Edit the prompt to change how the agent introduces itself: an edited copy is never replaced, while an unedited one is updated by newer releases. Delete it and restart to get the current release's text. Existing personas are not changed on upgrade; on those, ask for a new welcome card.
 

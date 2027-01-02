@@ -12,6 +12,8 @@ On a first greeting or an explicit restart. A specific request for a new welcome
 
 For an AI colleague in a Lark private chat (`source=lark`, `chat_type=p2p`) the welcome and every page below MUST be sent with `onboarding_card` in `send_message`, as the whole body. You MUST NOT send a welcome or a page as `markdown` there, unless the tool says cards are unsupported. The daemon draws the card: never write card JSON for it and never run a shell command. On other channels send text.
 
+**Welcome before the owner writes.** A `source=onboarding kind=welcome.due` event asks for the first welcome of a new instance. Run the steps below without the `OnIt` and without writing the todo file, which the daemon does, and send the card with `notify_owner`. The event names the language: pass it as `language`.
+
 **Compose each welcome from scratch.** Do this for the first welcome, an explicit restart, or when the owner asks for a fresh welcome card. Never run it on a fold, guide or settings click, ordinary task, opt-out or delivery retry. Do it yourself, in as few steps as possible, with the calls of one step made in parallel:
 
 1. Put a temporary `OnIt` on their message. In the same step read the todo file, run `openviking_find` for relevant saved work and run the Feishu lookup below. If the todo file shows a completed welcome, drop the rest and just answer.

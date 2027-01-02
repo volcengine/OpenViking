@@ -154,9 +154,9 @@ test('a first setup asks one thing once OpenViking is connected, which chat app,
   assert.ok(fs.statSync(manifest.agents[0].workspace).isDirectory());
   // An AI colleague is woken in groups when addressed.
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(manifest.agents[0].dataDir, 'listen.json'), 'utf8')), { '*': 'mention' });
-  assert.deepEqual(h.calls.slice(0, -1), [['lark', 'bob', 'superagent-bob'], ['start', 'bob'], ...consoleStart]);
-  assert.deepEqual(h.calls.at(-1).slice(0, 2), ['greet', 'ou_owner']);
-  assert.match(h.calls.at(-1)[2], CONNECTED);
+  // It sends its own welcome card, so setup says nothing for it.
+  assert.deepEqual(h.calls, [['lark', 'bob', 'superagent-bob'], ['start', 'bob'], ...consoleStart]);
+  assert.match(h.written(), /马上会在私聊里发来一张欢迎卡片/);
   assert.match(h.written(), /https:\/\/ov\.example\/studio\//);
 });
 
@@ -164,7 +164,9 @@ test('a soul that is in OpenViking already is the role, and nothing is written o
   // Written by the owner: an AI colleague, as far as defaults go.
   const own = harness(t, [''], { ov: OWN_KEY, soulText: 'Hand-written soul.' });
   assert.equal(await setupCommand(own.options), 0);
-  assert.deepEqual(own.souls.map(([kind]) => kind), ['read']);
+  // Read once more for whether it introduces itself; this one does not.
+  assert.deepEqual(own.souls.map(([kind]) => kind), ['read', 'read']);
+  assert.match(own.calls.at(-1)[2], CONNECTED);
   assert.equal(own.manifest().agents[0].displayName, 'Bob');
 
   // The Q&A assistant of another machine: it answers in groups unasked, and
@@ -1863,21 +1865,21 @@ test('the listener sees a Feishu message that arrives after it was made, and not
   assert.equal(await late.wait(controller.signal), false, 'what was there before does not count');
 });
 
-test('on a terminal, setup says hello and waits for the owner’s answer; s goes on without it', async (t) => {
+test('on a terminal, setup announces the welcome card and waits for the owner’s answer; s goes on without it', async (t) => {
   for (const arrives of [true, false]) {
     const h = terminalHarness(t);
     h.options.listen = async ({ port }) => {
       h.calls.push(['listen', port]);
       return { wait: async (signal) => arrives || new Promise((resolve) => { signal.addEventListener('abort', () => resolve(false)); }) };
     };
-    const driving = h.drive([['在哪里和它聊天', '\r'], ['Bob 在飞书里跟你打招呼了，去回它一下', ...(arrives ? [] : ['s'])]]);
+    const driving = h.drive([['在哪里和它聊天', '\r'], ['Bob 马上会在飞书里发来一张欢迎卡片，收到后回它一句', ...(arrives ? [] : ['s'])]]);
     assert.equal(await setupCommand(h.options), 0);
     await driving;
     const screen = stripAnsi(h.screen());
     // The listener comes first, so that a quick answer counts.
-    assert.deepEqual(h.calls.map((call) => call.slice(0, 2)), [['lark', 'bob'], ['start', 'bob'], ...consoleStart, ['listen', 3738], ['greet', 'ou_owner']]);
+    assert.deepEqual(h.calls.map((call) => call.slice(0, 2)), [['lark', 'bob'], ['start', 'bob'], ...consoleStart, ['listen', 3738]]);
     assert.match(screen, /按 s 跳过/);
-    assert.match(screen, arrives ? /收到你的回复/ : /私聊.*回它/);
+    assert.match(screen, arrives ? /收到你的回复/ : /私聊.*欢迎卡片/);
     assert.doesNotMatch(screen, /可能是/, 'nothing went wrong');
   }
 });
@@ -1893,7 +1895,7 @@ test('a bot that waits for an administrator’s approval is not waited for', asy
   assert.ok(!h.calls.some(([kind]) => kind === 'greet'), 'it cannot write to anyone yet');
 });
 
-test('a new Lark greeting offers help and discloses the preview only when enabled', (t) => {
+test('a new Lark greeting offers help', (t) => {
   const original = language();
   t.after(() => setLanguage(original));
   for (const lang of ['zh', 'en']) {
@@ -1902,23 +1904,19 @@ test('a new Lark greeting offers help and discloses the preview only when enable
     assert.match(intro, lang === 'zh' ? /OVSA 怎么用/ : /How do I use OVSA/);
     assert.match(intro, /\/help/);
     assert.doesNotMatch(intro, /近三天|three days/);
-    assert.match(greeting({ name: 'Bob', newInstance: true, preview: true }),
-      lang === 'zh' ? /知识库和近三天的飞书消息/ : /saved work.*three days/);
     assert.doesNotMatch(greeting({ name: 'Bob', newInstance: false }), /OVSA|\/help/);
   }
 });
 
-test('setup checks connectivity once, whatever the role, and leaves onboarding to the agent', async (t) => {
+test('setup greets for a Q&A assistant and leaves an AI colleague to welcome its owner', async (t) => {
   for (const soulText of ['', rolePresetText('qa')]) {
     const h = harness(t, ['1', ''], { soulText });
     existing(h, {});
     h.options.allocate = async () => 3739;
     assert.equal(await setupCommand(h.options), 0);
     const greetings = h.calls.filter(([kind]) => kind === 'greet');
-    assert.deepEqual(greetings.map(([, user]) => user), ['ou_owner']);
-    assert.match(greetings[0][2], CONNECTED);
-    assert.match(greetings[0][2], /OVSA 怎么用.*\/help/);
-    assert.equal(greetings[0][2].includes('知识库和近三天'), !soulText);
+    assert.deepEqual(greetings.map(([, user]) => user), soulText ? ['ou_owner'] : []);
+    if (soulText) assert.match(greetings[0][2], /飞书已经连好了[\s\S]*OVSA 怎么用.*\/help/);
     assert.ok(!fs.existsSync(path.join(h.manifest().agents.at(-1).dataDir, 'onboarding.json')));
   }
 });
@@ -2366,9 +2364,7 @@ test('in English, a first setup says it all in English', async (t) => {
   h.options.control.autostart = async () => 0;
   assert.equal(await setupCommand(h.options), 0);
   assert.doesNotMatch(text, /[一-鿿]|undefined/);
-  const greetings = h.calls.filter(([kind]) => kind === 'greet');
-  assert.deepEqual(greetings.map(([, user]) => user), ['ou_owner']);
-  assert.match(greetings[0][2], /Bob.*connected.*Feishu\/Lark/);
+  assert.match(text, /about to send you a welcome card/);
   // OV_SUPERAGENT_LANG is the owner's own choice, so later commands keep it.
   assert.equal(fs.readFileSync(path.join(h.home, '.ov-superagent', 'language'), 'utf8'), 'en\n');
 });

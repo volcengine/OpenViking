@@ -56,8 +56,10 @@ import { OVSessionClient, OVSessionContext } from './ov-session-context.mjs';
 import { OVUnavailableError } from './ov-connection.mjs';
 import { OVRecall } from './ov-recall.mjs';
 import { skillSummary } from './ov-skills.mjs';
-import { loadSoul, onboardingPrompt, rolePrompt } from './conversation-policy.mjs';
-import { offersOnboarding, seedOnboardingPrompt } from './onboarding.mjs';
+import { loadSoul, offersOnboardingCards, onboardingPrompt, rolePrompt } from './conversation-policy.mjs';
+import { introducesItself, offersOnboarding, seedOnboardingPrompt, welcomeDue, welcomeEvent } from './onboarding.mjs';
+import { savedLanguage } from '../../cli/src/i18n.mjs';
+import { soulRole } from '../../cli/src/soul.mjs';
 import { TimerConnector, TimerRepository } from './timers.mjs';
 import { OVTimerRepository } from './ov-timers.mjs';
 import { serializeFileEdit } from './file-replace.mjs';
@@ -201,6 +203,20 @@ export class PersonalAgentDaemon {
   // OV that is not up yet (boot order, a blip during a restart) must not keep
   // the instance down: pm2 gives up after a few quick exits, while messages
   // can flow without history and OV sync retries once it is back.
+  // A new AI colleague on Lark introduces itself: the agent is told to send its
+  // welcome card, as soon as it can take messages.
+  async welcomeOwner(ovClient) {
+    try {
+      await this.onboardingSeeded;
+      const soul = this.config.soulText ?? '';
+      if (!offersOnboardingCards(this.config) || !introducesItself(soul) || soulRole(soul) === 'qa'
+        || !this.connectors.owner('lark') || !await welcomeDue(ovClient) || this.shuttingDown) return;
+      await this.harness.handleConnectorEvent(welcomeEvent(savedLanguage()));
+    } catch (error) {
+      this.logger.warn('onboarding_welcome_failed', { error: safeError(error) });
+    }
+  }
+
   async checkOpenViking(client) {
     try {
       await client.check();
@@ -245,7 +261,7 @@ export class PersonalAgentDaemon {
       await loadSoul(this.config, ovClient, { logger: this.logger, attempts: ovReachable ? 3 : 1 });
       // In the background: no message waits for it, and a failure costs only the guide.
       if (ovReachable && offersOnboarding(this.config)) {
-        seedOnboardingPrompt(ovClient, onboardingPrompt(this.config))
+        this.onboardingSeeded = seedOnboardingPrompt(ovClient, onboardingPrompt(this.config))
           .then((outcome) => this.logger.info('onboarding_prompt', { outcome }),
             (error) => this.logger.warn('onboarding_prompt_unavailable', { error: safeError(error) }));
       }
@@ -725,6 +741,7 @@ export class PersonalAgentDaemon {
         summary: '可以接收消息并按需回复',
         status: 'READY',
       }, 'ready');
+      if (this.onboardingSeeded) void this.welcomeOwner(ovClient);
       // What the console has to tell the owner (an upgrade that ended) goes
       // out once the connectors are up.
       this.ownerNotices = new OwnerNoticeInbox({

@@ -7,8 +7,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { it } from 'node:test';
 import { onboardingPrompt, rolePresetText } from '../src/conversation-policy.mjs';
-import { ONBOARDING_PROMPT_URI, ONBOARDING_PROMPT_VERSION, finishesIntroduction, onboardingPromptFile,
-  removeIntroduction, seedOnboardingPrompt } from '../src/onboarding.mjs';
+import { normalizeEvent } from '../src/event.mjs';
+import { ONBOARDING_PROMPT_URI, ONBOARDING_PROMPT_VERSION, finishesIntroduction, introducesItself, isWelcomeEvent, onboardingPromptFile,
+  recordWelcome, removeIntroduction, seedOnboardingPrompt, welcomeDue, welcomeEvent } from '../src/onboarding.mjs';
 
 const SOUL = 'viking://~/SOUL.md';
 const TODO = 'viking://~/resources/onboarding/todo.md';
@@ -30,7 +31,7 @@ function fakeOV(files = {}) {
 it('ships a prompt whose version goes up with every change to it', () => {
   const [header] = onboardingPromptFile(onboardingPrompt()).split('\n');
   // Changed agent/onboarding.md? Raise ONBOARDING_PROMPT_VERSION and put the new line here.
-  assert.equal(header, '<!-- ovsa-onboarding v1 9bac7f8ff34a0872 -->');
+  assert.equal(header, '<!-- ovsa-onboarding v1 ac03c246684d63d9 -->');
   assert.doesNotMatch(onboardingPrompt(), /\{\{/);
   // The task notes it spells out fit task_create's limit.
   const notes = [...onboardingPrompt().matchAll(/as its note: "([^"]+)"/g)];
@@ -87,4 +88,23 @@ it('takes only the marked section out of the soul, in OpenViking or a local file
   fs.writeFileSync(file, own + block);
   assert.equal(await removeIntroduction(null, file), true);
   assert.equal(fs.readFileSync(file, 'utf8'), own);
+});
+
+it('asks for the welcome once, in the language of the setup, and records it in that language', async () => {
+  const event = welcomeEvent('en', 5);
+  assert.deepEqual([event.id, welcomeEvent('zh').id], ['onboarding:welcome', 'onboarding:welcome']);
+  assert.match(event.content.text, /MUST read viking:\/\/~\/resources\/onboarding\/prompt\.md.*done in English/);
+  assert.equal(normalizeEvent(event).kind, 'welcome.due');
+  assert.equal(isWelcomeEvent({ connector_instance: 'onboarding', kind: 'welcome.due' }), true);
+  assert.equal(isWelcomeEvent({ connector_instance: 'timer', kind: 'reminder.due' }), false);
+  for (const role of ['colleague', 'qa']) assert.equal(introducesItself(rolePresetText(role)), true);
+  assert.equal(introducesItself('my own soul'), false);
+  for (const [language, title] of [['zh', '进阶用法'], ['en', 'Advanced examples']]) {
+    const ov = fakeOV();
+    assert.equal(await welcomeDue(ov), true);
+    await recordWelcome(ov, language);
+    assert.equal(await welcomeDue(ov), false);
+    assert.match(ov.files[TODO], new RegExp(`^## ${title}$`, 'm'));
+    assert.equal(finishesIntroduction({ uri: TODO, content: ov.files[TODO] }), true);
+  }
 });

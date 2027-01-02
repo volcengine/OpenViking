@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 // How an agent introduces itself is a prompt the owner can read and edit in
-// OpenViking. The daemon only puts it there, keeps an unedited copy current,
-// and takes the pointer to it out of the soul once the introduction is done.
+// OpenViking. The daemon puts it there and keeps an unedited copy current. On
+// Lark it also has a new agent send its welcome card without waiting to be
+// greeted, and it takes the pointer out of the soul once that is done.
 
 import fs from 'node:fs';
 import { createHash } from 'node:crypto';
@@ -15,6 +16,7 @@ export const ONBOARDING_PROMPT_VERSION = 1;
 
 const WRITE = '/api/v1/content/write';
 const HEADER = /^<!-- ovsa-onboarding v(\d+) ([0-9a-f]{16}) -->\n/;
+export const ONBOARDING_TODO_URI = 'viking://~/resources/onboarding/todo.md';
 const SOUL_BLOCK = /<!-- onboarding:start -->[\s\S]*?<!-- onboarding:end -->\n*/g;
 const TODO = /^viking:\/\/(?:~|user\/[^/]+)\/resources\/onboarding\/todo\.md$/;
 
@@ -22,6 +24,7 @@ const digest = (text) => createHash('sha256').update(text.trim()).digest('hex').
 
 export const offersOnboarding = (config) => config.scheduler === 'workers' && Boolean(config.openVikingConfigPath);
 
+export const introducesItself = (soul) => soul.search(SOUL_BLOCK) >= 0;
 export const withoutIntroduction = (soul) => soul.replace(SOUL_BLOCK, '');
 
 export function onboardingPromptFile(text, version = ONBOARDING_PROMPT_VERSION) {
@@ -53,6 +56,32 @@ export async function seedOnboardingPrompt(client, text) {
   await client.json(WRITE, { uri: ONBOARDING_PROMPT_URI, content, mode: 'replace', wait: false,
     ...(current.version ? { expected_timestamp_version: current.version } : {}) });
   return 'updated';
+}
+
+// What has a new agent on Lark welcome its owner first. One per instance: the
+// store takes an event id once. If that turn fails, a greeting still does it.
+export function welcomeEvent(language, now = Date.now()) {
+  return {
+    protocol_version: '0.2', type: 'EVENT', connector: 'onboarding', instance: 'onboarding',
+    id: 'onboarding:welcome', kind: 'welcome.due', occurred_at: now,
+    subject: { type: 'onboarding', id: 'welcome' }, actor: null,
+    content: { title: 'Welcome the owner', attachments: [],
+      text: `You were just set up and the owner has not heard from you yet. You MUST read ${ONBOARDING_PROMPT_URI} now, look up the material for the welcome, and send the welcome card with notify_owner (onboarding_card, page welcome, this event= as decision_id). Setup was done in ${language === 'en' ? 'English' : 'Chinese'}: write in that language unless the owner\'s own messages show another. The daemon ticks the todo file.` },
+    conversation: null, message: null, reply_route: null, data: {},
+  };
+}
+
+export const isWelcomeEvent = (row) => row?.connector_instance === 'onboarding' && row.kind === 'welcome.due';
+
+export async function welcomeDue(client) {
+  return await readFile(client, ONBOARDING_TODO_URI) === null;
+}
+
+export async function recordWelcome(client, language) {
+  const content = language === 'en'
+    ? '- [x] Welcome the owner\n\n## Advanced examples\n\n- Plan a book club meeting\n- Compare two versions of a proposal\n- Turn a week of notes into a report\n'
+    : '- [x] 欢迎主人\n\n## 进阶用法\n\n- 筹备一场读书会\n- 比较两版方案\n- 把一周的零散记录写成周报\n';
+  await client.json(WRITE, { uri: ONBOARDING_TODO_URI, content, mode: 'create', wait: false });
 }
 
 // A todo file with something ticked and nothing open: the introduction is over.

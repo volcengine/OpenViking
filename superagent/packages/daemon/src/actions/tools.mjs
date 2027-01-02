@@ -251,6 +251,7 @@ export const TOOLS = [
       ...DELIVERY_FIELDS, idempotency_key: IDEMPOTENCY,
     }, ['decision_id']),
     workersInput: TASK_IDS,
+    onboardingInput: { onboarding_card: ONBOARDING_CARD },
     annotations: WRITE,
   },
   {

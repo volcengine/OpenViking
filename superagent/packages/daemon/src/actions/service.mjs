@@ -25,7 +25,7 @@ import {
 import { resolveContent } from './content.mjs';
 import { onboardingBody } from '../../assets/onboarding/cards.mjs';
 import { offersOnboardingCards } from '../conversation-policy.mjs';
-import { finishesIntroduction, offersOnboarding, removeIntroduction } from '../onboarding.mjs';
+import { finishesIntroduction, isWelcomeEvent, offersOnboarding, recordWelcome, removeIntroduction } from '../onboarding.mjs';
 import { savedLanguage } from '../../../cli/src/i18n.mjs';
 import { toolCallTimeoutMs } from './api.mjs';
 import { unsendableVideoError } from '../lark-video.mjs';
@@ -979,7 +979,8 @@ export class ActionService {
           throw blocked('task_working', `Delivery blocked: ${working.join(', ')} got new input from the requester's side after that report, and its worker is working on it again; its next [task report] replaces this one. Do not relay the old report. ${NO_ACTION}`);
         }
       }
-      if (effectiveInput.onboarding_card) effectiveInput = this.onboardingCard(effectiveInput);
+      caller.onboarding = effectiveInput.onboarding_card;
+      if (caller.onboarding) effectiveInput = this.onboardingCard(effectiveInput);
       let result = await this[HANDLERS[name]](effectiveInput, caller);
       // A delivery settles reports as it enters the outbox (settleDecision).
       if (this.tasks && silence) {
@@ -1601,7 +1602,7 @@ export class ActionService {
     if (source !== undefined && !fence.conv_key) {
       throw blocked('invalid_input', `notify_owner takes source only when a chat message asked to be told on that IM; omit it for a non-chat event. ${NO_ACTION}`);
     }
-    const connector = source ?? this.config.channel;
+    const connector = source ?? (isWelcomeEvent(fence) ? 'lark' : this.config.channel);
     caller.trace.action = 'message.send';
     caller.trace.connector = connector;
     if (!this.supporting('message.send', 'actions').includes(connector)) {
@@ -1634,6 +1635,27 @@ export class ActionService {
     }
     caller.trace.interim = true;
     return true;
+  }
+
+  // The pointer in the soul has done its job. Best effort: with it left there,
+  // the ticked todo file still ends the introduction.
+  async endIntroduction() {
+    try {
+      if (this.config.soulUri && await removeIntroduction(this.ovToolClient().conn(), this.config.soulUri)) this.logger.info('onboarding_soul_done', {});
+    } catch (error) {
+      this.logger.warn('onboarding_soul_kept', { error: safeError(error) });
+    }
+  }
+
+  // The welcome the daemon asked for is out. No owner message authorizes the
+  // model to write then, so the daemon ticks the todo file.
+  async finishWelcome({ language }) {
+    try {
+      await recordWelcome(this.ovToolClient().conn(), language ?? savedLanguage() ?? 'zh');
+      await this.endIntroduction();
+    } catch (error) {
+      this.logger.warn('onboarding_welcome_unrecorded', { error: safeError(error) });
+    }
   }
 
   // The daemon draws an onboarding card from the agent's short texts; from here
@@ -1828,14 +1850,14 @@ export class ActionService {
   // Registers a delivered card against where it landed. `seen` are inbounds that
   // may sit in that chat (the replied-to message, the decision); one counts only
   // if it is in the destination chat on the delivering connector.
-  rememberCard(content, result, { connector, chatId, seen, replyInThread = false, replyTarget = null }) {
+  rememberCard(content, result, { connector, chatId, seen, replyInThread = false, replyTarget = null, direct = false }) {
     if (content.type !== 'card' || result.dry_run || result.duplicate) return null;
     const destination = result.chat_id || chatId;
     const inbound = seen.find((row) => row?.connector_instance === connector && row.chat_id === destination) ?? null;
     try {
       registerCard(this.store.db, {
         messageId: result.message_id, profile: this.config.profile, question: content.question ?? null,
-        instance: connector, chatId: destination, inbound, chat: inbound ?? this.store.chatContext(connector, destination),
+        instance: connector, chatId: destination, inbound, chat: inbound ?? { ...this.store.chatContext(connector, destination), ...(direct ? { chat_type: 'p2p' } : {}) },
         replyInThread, replyTarget, data: result,
       });
       return null;
@@ -1886,6 +1908,9 @@ export class ActionService {
     const { connector, owner } = this.ownerRoute(fence, input.source, caller);
     this.authorize(fence, { toOwner: true });
     this.authorizeTimerDelivery(fence, { connector, action: 'message.send', toOwner: true });
+    if (isWelcomeEvent(fence) && caller.onboarding?.page !== 'welcome') {
+      throw blocked('invalid_input', `The welcome MUST be a card: call notify_owner again with onboarding_card, page welcome, and no markdown. ${NO_ACTION}`);
+    }
     const responseTo = this.attribution(caller, input.response_to_id, fence);
     const content = await this.content(input, connector, 'message.send', { chatId: null, fence, caller, answerer: owner.id });
     try {
@@ -1899,7 +1924,8 @@ export class ActionService {
         inboundSeq: responseTo.seq,
         metadata: { notify: 'owner', decisionEvent: fence.event_id },
       });
-      const warning = this.rememberCard(content, result, { connector, chatId: null, seen: [fence] });
+      const warning = this.rememberCard(content, result, { connector, chatId: null, seen: [fence], direct: true });
+      if (isWelcomeEvent(fence) && !result.dry_run) await this.finishWelcome(caller.onboarding);
       return this.deliveryResult(result, `notification to the owner on ${connector}`, warning);
     } finally {
       content.cleanup();
@@ -2872,15 +2898,7 @@ export class ActionService {
     }
     caller.trace.invoked = true;
     const written = await this.ovToolClient().write({ uri: input.uri, content: input.content, mode: input.mode });
-    // The pointer in the soul has done its job. Best effort: with it left
-    // there, the ticked todo file still ends the introduction.
-    if (this.config.soulUri && offersOnboarding(this.config) && finishesIntroduction(input)) {
-      try {
-        if (await removeIntroduction(this.ovToolClient().conn(), this.config.soulUri)) this.logger.info('onboarding_soul_done', {});
-      } catch (error) {
-        this.logger.warn('onboarding_soul_kept', { error: safeError(error) });
-      }
-    }
+    if (offersOnboarding(this.config) && finishesIntroduction(input)) await this.endIntroduction();
     return written;
   }
 

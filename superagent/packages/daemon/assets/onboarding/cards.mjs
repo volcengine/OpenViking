@@ -84,7 +84,6 @@ const TEXT = {
       panels: [['读文档', '把方案发给我，问“明天开会，哪几件事需要我们拿主意？标一下页码。”'],
         ['看群聊', '把我拉进群，@ 我问“这周的读书会改在哪儿办了？”也可以把相关的几条消息转给我。'],
         ['查进度', '在私聊里发 `/tasks` 看后台任务的进度，发 `/status` 看我在忙什么。', '发 `/help` 可以查看其他命令。']],
-      todos: '点“找群里的待办”，我会看看近三天的群消息，挑出一件最需要你处理的事。',
       news: '想看最近有什么新功能，可以去', website: '官网',
     },
     advanced: {
@@ -128,7 +127,6 @@ const TEXT = {
       panels: [['Read a document', 'Send me a proposal and ask “What do we need to decide at tomorrow’s meeting? Include page numbers.”'],
         ['Catch up on a group', 'Add me to the group, @ me and ask “Where is this week’s book club meeting now?” You can also forward me the messages.'],
         ['Check progress', 'In our private chat, send `/tasks` to see background tasks, or `/status` to see what I’m working on.', 'Send `/help` for the other commands.']],
-      todos: 'With “Find group to-dos”, I look through the last three days of group messages and pick the one thing that most needs you.',
       news: 'New features are announced on the', website: 'website',
     },
     advanced: {
@@ -231,7 +229,6 @@ export function guide({ language } = {}) {
     md(p.revise),
     ...p.panels.map((texts) => panel(...texts)),
     pair('guide', t.todos, { label: t.community, url: COMMUNITY_URL }),
-    md(grey(p.todos), 'notation'),
     md(grey(p.news) + `${t === TEXT.en ? ' ' : ''}[${p.website}](${WEBSITE_URL})`, 'notation'),
   ]);
 }
