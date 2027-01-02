@@ -232,6 +232,43 @@ def test_retry_sync_keeps_generic_backoff_for_other_transient_errors(monkeypatch
     assert delays == [0.5, 1.0, 2.0]
 
 
+@pytest.mark.parametrize(
+    ("status_code", "sdk_cls", "code", "expected_kind"),
+    [
+        (400, openai.BadRequestError, "ServiceUnavailable", ModelErrorKind.TRANSIENT_SERVICE_ERROR),
+        (400, openai.BadRequestError, "InternalError", ModelErrorKind.TRANSIENT_SERVICE_ERROR),
+        (400, openai.BadRequestError, "SystemBusy", ModelErrorKind.TRANSIENT_SERVICE_ERROR),
+        (400, openai.BadRequestError, "ServerOverloaded", ModelErrorKind.TRANSIENT_SERVICE_ERROR),
+        (400, openai.BadRequestError, "Throttling.RateQuota", ModelErrorKind.RATE_LIMIT_ERROR),
+        (429, openai.RateLimitError, "Throttling.AllocationQuota", ModelErrorKind.RATE_LIMIT_ERROR),
+    ],
+)
+def test_retry_sync_retries_transient_provider_codes(
+    status_code, sdk_cls, code, expected_kind, monkeypatch
+):
+    attempts = {"count": 0}
+    monkeypatch.setattr("openviking.utils.model_retry.time.sleep", lambda _delay: None)
+    monkeypatch.setattr("openviking.utils.model_retry.rate_limit_retry_delay", lambda _attempt: 0.0)
+    sdk_error = sdk_cls(
+        "provider gateway error",
+        response=httpx.Response(status_code, request=httpx.Request("POST", "https://example.test")),
+        body={"error": {"code": code, "message": "temporary provider failure"}},
+    )
+
+    @model_error_boundary
+    def _call():
+        attempts["count"] += 1
+        if attempts["count"] < 3:
+            raise sdk_error
+        return "ok"
+
+    assert retry_sync(_call, max_retries=3, model_errors_only=True) == "ok"
+    assert attempts["count"] == 3
+    from openviking.models.model_error import model_error_kind
+
+    assert model_error_kind(sdk_error) is expected_kind
+
+
 @pytest.mark.parametrize("code", ["insufficient_quota", "credit_balance_exhausted"])
 def test_retry_sync_does_not_retry_quota_exceeded(code):
     """Structured quota exhaustion takes precedence over the retryable HTTP 429."""
