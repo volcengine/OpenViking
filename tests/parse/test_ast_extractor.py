@@ -165,6 +165,36 @@ static void run(void) {
     process.assert_not_called()
 
 
+def test_javascript_skeleton_keeps_class_methods_and_function_bindings():
+    content = """export class Worker {
+  constructor(url) {
+    this.url = url;
+  }
+  #refresh() {
+    return this.url;
+  }
+  start() {
+    return this.#refresh();
+  }
+}
+export function makeWorker() {}
+export const log = () => {};
+"""
+    result = extract_skeleton_result("worker.js", content)
+
+    assert result.provider == "aider_repomap"
+    assert result.text
+    lines = {line.strip() for line in result.text.splitlines()}
+    assert {
+        "export class Worker {",
+        "constructor(url) {",
+        "#refresh() {",
+        "start() {",
+        "export function makeWorker() {}",
+        "export const log = () => {};",
+    } <= lines
+
+
 @pytest.mark.parametrize("file_name", ["sample.cpp", "kernel.cu"])
 def test_cpp_tags_capture_top_level_function_template_declarations_only(file_name):
     content = """#include <vector>

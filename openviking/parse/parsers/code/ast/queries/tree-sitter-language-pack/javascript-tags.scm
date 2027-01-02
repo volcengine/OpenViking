@@ -1,12 +1,7 @@
-(
-  (comment)* @doc
-  .
-  (method_definition
-    name: (property_identifier) @name.definition.method) @definition.method
-  (#not-eq? @name.definition.method "constructor")
-  (#strip! @doc "^[\\s\\*/]+|^[\\s\\*/]$")
-  (#select-adjacent! @doc @definition.method)
-)
+; Method definitions
+
+(method_definition
+  name: (_) @name.definition.method) @definition.method
 
 (
   (comment)* @doc

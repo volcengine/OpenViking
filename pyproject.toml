@@ -268,6 +268,8 @@ openviking_gateway = ["client-rules.json", "server-features.json", "lua/*.lua"]
 "vikingbot.studio.providers.feishu" = ["icon.png"]
 "openviking.parse.parsers.code.ast" = [
     "assets/parsers.ghproxy.json",
+    "queries/AIDER_LICENSE.txt",
+    "queries/THIRD_PARTY_NOTICES.md",
     "queries/tree-sitter-language-pack/*-tags.scm",
 ]
 openviking = [
