@@ -352,7 +352,7 @@ curl -X POST http://localhost:1933/api/v1/sessions/a1b2c3d4/commit \
 
 `GET /api/v1/sessions/{session_id}/context` · Auth: `USER / ADMIN`
 
-Assembles prompt-ready session context within `token_budget`, budgeting incomplete-archive and live messages first and allocating remaining budget to `latest_archive_overview`.
+By default, the latest completed overview gets space first if it uses less than the total budget. Incomplete-archive and live messages share the rest.
 
 **Parameters**
 
@@ -360,6 +360,9 @@ Assembles prompt-ready session context within `token_budget`, budgeting incomple
 |---|---|---|---|---|---|
 | `session_id` | Path | string | Yes | — | Session ID |
 | `token_budget` | Query | int | No | `128000` | Non-negative total token budget (`>= 0`) |
+| `compact_overview` | Query | bool | No | `false` | Prioritize active messages and compact the overview if needed |
+
+With `compact_overview=true`, incomplete-archive and live messages get the full budget first. The original overview is returned if it fits the remaining space. If some space remains but the overview is too long, the server sends the overview and the latest retained user query text to the account's configured VLM. This can add latency and model charges. Only the returned overview changes. Nothing is written back. If no query text is available, the model fails, the 10-second timeout expires or the result exceeds the remaining estimate, the overview is empty.
 
 **Request**
 
@@ -384,7 +387,7 @@ curl "http://localhost:1933/api/v1/sessions/a1b2c3d4/context?token_budget=128000
 }
 ```
 
-**Response fields**: `latest_archive_overview` (overview of the latest completed archive if it fits), `pre_archive_abstracts` (always `[]` for compatibility; check `latest_archive_overview` directly instead of `stats.includedArchives`), `messages` (incomplete-archive + live), `estimatedTokens`, and `stats`. Errors: `400 INVALID_ARGUMENT` (`token_budget < 0`), `404 NOT_FOUND`.
+**Response fields**: `latest_archive_overview` (full or compacted overview of the latest completed archive, or an empty string), `pre_archive_abstracts` (always `[]` for compatibility; check `latest_archive_overview` directly instead of `stats.includedArchives`), `messages` (incomplete-archive + live), `estimatedTokens`, and `stats`. Errors: `400 INVALID_ARGUMENT` (`token_budget < 0`), `404 NOT_FOUND`.
 **SDK**: Python `client.get_session_context(session_id, token_budget=128000)` · TypeScript `client.getSessionContext(sessionId, tokenBudget)` · Go `client.GetSessionContext(ctx, sessionID, tokenBudget)`
 
 ### Get Session Archive

@@ -564,6 +564,12 @@ async def get_session_context(
     session_id: str = Path(..., description="Session ID"),
     token_budget: int = Query(128_000, description="Token budget for session context"),
     _ctx: RequestContext = Depends(get_session_request_context),
+    compact_overview: Annotated[
+        bool,
+        Query(
+            description="Prioritize active messages and compact overflowing history with the VLM"
+        ),
+    ] = False,
 ):
     """Get assembled session context."""
     if token_budget < 0:
@@ -575,7 +581,9 @@ async def get_session_context(
 
     service = get_service()
     session = await service.sessions.get(session_id, _ctx, auto_create=False)
-    result = await session.get_session_context(token_budget=token_budget)
+    result = await session.get_session_context(
+        token_budget=token_budget, compact_overview=compact_overview
+    )
     return Response(status="ok", result=_to_jsonable(result))
 
 
