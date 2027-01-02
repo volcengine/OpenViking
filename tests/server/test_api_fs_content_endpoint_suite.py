@@ -179,6 +179,25 @@ async def test_reindex_sync_conflict_returns_error_payload(client, app, service,
         await tracker.cancel(active.task_id, **owner)
 
 
+async def test_semantic_reindex_counts_memory_file_and_directory(client):
+    root = "viking://user/default/memories/preferences"
+    written = await client.post(
+        "/api/v1/content/write",
+        json={"uri": f"{root}/theme.md", "content": "Dark mode", "defer_processing": True},
+    )
+    assert written.status_code == 200, written.text
+
+    rebuilt = await client.post(
+        "/api/v1/content/reindex",
+        json={"uri": root, "mode": "semantic_and_vectors", "wait": True},
+    )
+    assert rebuilt.status_code == 200, rebuilt.text
+    result = rebuilt.json()["result"]
+    assert result["failed_records"] == 0
+    # One file (L2), plus its directory's abstract (L0) and overview (L1).
+    assert result["rebuilt_records"] == 3
+
+
 async def test_consistency_reports_missing_index_until_sync_reindex(
     client, service, request_context: RequestContext
 ):
