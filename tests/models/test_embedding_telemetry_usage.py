@@ -3,12 +3,18 @@
 
 from __future__ import annotations
 
+import asyncio
 from types import SimpleNamespace
 
 import pytest
 
 from openviking.models.embedder.openai_embedders import OpenAIDenseEmbedder
 from openviking.models.embedder.volcengine_embedders import VolcengineDenseEmbedder
+from openviking.observability.events import (
+    ObservabilityEvent,
+    register_event_subscriber,
+    unregister_event_subscriber,
+)
 from openviking.telemetry.backends.memory import MemoryOperationTelemetry
 from openviking.telemetry.context import bind_telemetry
 
@@ -41,6 +47,55 @@ def test_openai_dense_embedder_reports_embedding_telemetry_usage(monkeypatch):
     summary = telemetry.finish().summary
     assert summary["tokens"]["embedding"] == {"total": 9}
     assert summary["tokens"]["total"] == 9
+
+
+@pytest.mark.asyncio
+async def test_overlapping_embedding_calls_report_their_own_duration(monkeypatch):
+    replies: asyncio.Queue[asyncio.Future[SimpleNamespace]] = asyncio.Queue()
+
+    async def create(**kwargs):
+        reply = asyncio.get_running_loop().create_future()
+        replies.put_nowait(reply)
+        return await reply
+
+    client = SimpleNamespace(embeddings=SimpleNamespace(create=create))
+    monkeypatch.setattr("openai.OpenAI", lambda **kwargs: client)
+    monkeypatch.setattr("openai.AsyncOpenAI", lambda **kwargs: client)
+    embedder = OpenAIDenseEmbedder(api_key="test", dimension=1)
+    response = SimpleNamespace(data=[SimpleNamespace(embedding=[0.1])], usage=_usage(1, 1))
+    now = 10.0
+    monkeypatch.setattr(
+        "openviking.models.embedder.base.time", SimpleNamespace(monotonic=lambda: now)
+    )
+
+    durations: list[float] = []
+
+    def record_duration(event: ObservabilityEvent) -> None:
+        if event.event_name == "embedding.call":
+            durations.append(event.payload["duration_seconds"])
+
+    tasks = []
+    register_event_subscriber("embedding-timing", record_duration)
+    try:
+        tasks.append(asyncio.create_task(embedder.embed_async("first")))
+        first_reply = await asyncio.wait_for(replies.get(), timeout=5)
+        now = 11.0
+        tasks.append(asyncio.create_task(embedder.embed_async("second")))
+        second_reply = await asyncio.wait_for(replies.get(), timeout=5)
+
+        now = 12.0
+        first_reply.set_result(response)
+        await tasks[0]
+        now = 14.0
+        second_reply.set_result(response)
+        await tasks[1]
+    finally:
+        unregister_event_subscriber("embedding-timing")
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+    assert durations == [2.0, 3.0]
 
 
 def test_volcengine_dense_embedder_reports_embedding_telemetry_usage(monkeypatch):

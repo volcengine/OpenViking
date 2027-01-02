@@ -4,6 +4,7 @@ import asyncio
 import time
 import weakref
 from abc import ABC, abstractmethod
+from contextvars import ContextVar
 from dataclasses import dataclass
 from threading import Lock
 from typing import Any, Awaitable, Callable, Dict, List, Optional, TypeVar, Union
@@ -29,6 +30,9 @@ EmbeddingInput = Union[str, List[Dict[str, Any]]]
 _token_tracker_instance = None
 _ASYNC_EMBED_SEMAPHORES: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, Dict[int, asyncio.Semaphore]]" = weakref.WeakKeyDictionary()
 _ASYNC_EMBED_LOCK = Lock()
+_active_embedding_call: ContextVar[tuple["EmbedderBase", float] | None] = ContextVar(
+    "active_embedding_call", default=None
+)
 
 
 def _get_async_embed_semaphore(limit: int) -> asyncio.Semaphore:
@@ -189,7 +193,6 @@ class EmbedderBase(ABC):
 
         # Token usage tracking
         self._token_tracker = _get_token_tracker()
-        self._active_call_started_at: float | None = None
 
     def prepare_embedding_input(self, content: "EmbeddingInput") -> "EmbeddingInput":
         """Apply this embedder's input guard before provider calls.
@@ -263,12 +266,11 @@ class EmbedderBase(ABC):
         operation_name: str = "embedding",
     ) -> T:
         """Run one provider request with per-attempt timing state."""
-        previous_started_at = self._active_call_started_at
-        self._active_call_started_at = time.monotonic()
+        token = _active_embedding_call.set((self, time.monotonic()))
         try:
             return func()
         finally:
-            self._active_call_started_at = previous_started_at
+            _active_embedding_call.reset(token)
 
     async def _run_once_async(
         self,
@@ -293,11 +295,11 @@ class EmbedderBase(ABC):
         telemetry.set("embedding.async.wait_ms", round(wait_elapsed * 1000, 3))
 
         started = time.monotonic()
-        previous_started_at = self._active_call_started_at
-        self._active_call_started_at = started
+        token = _active_embedding_call.set((self, started))
         try:
             return await func()
         finally:
+            _active_embedding_call.reset(token)
             elapsed = time.monotonic() - started
             telemetry.set("embedding.async.duration_ms", round(elapsed * 1000, 3))
             if logger and elapsed >= 3.0:
@@ -308,7 +310,6 @@ class EmbedderBase(ABC):
                     elapsed * 1000,
                     extra={"operation": operation_name, "duration_ms": elapsed * 1000},
                 )
-            self._active_call_started_at = previous_started_at
             if semaphore is not None:
                 semaphore.release()
 
@@ -335,9 +336,10 @@ class EmbedderBase(ABC):
             normalized_duration = 0.0
         if normalized_duration > 0:
             return normalized_duration
-        if self._active_call_started_at is None:
+        active_call = _active_embedding_call.get()
+        if active_call is None or active_call[0] is not self:
             return 0.0
-        return max(time.monotonic() - self._active_call_started_at, 0.0)
+        return max(time.monotonic() - active_call[1], 0.0)
 
     def record_call_without_usage(self) -> None:
         """Record a successful provider call whose response omitted token usage."""
