@@ -27,7 +27,7 @@
 
 import { join } from "node:path";
 
-import { HARNESS_KEYS, KNOBS, harnessKey, knobDefault, resolveKnobs } from "./config-schema.mjs";
+import { HARNESS_KEYS, KNOBS, KNOB_BY_KEY, harnessKey, knobDefault, resolveKnobs } from "./config-schema.mjs";
 import { userOvDir } from "./home.mjs";
 import {
   buildUserAgent,
@@ -68,7 +68,8 @@ export function loadPluginSettings(harness, env = process.env, options = {}) {
 
   const shared = {};
   for (const [key, value] of Object.entries(plugin)) {
-    if (value && typeof value === "object" && !Array.isArray(value)) continue;
+    // A quota map is a shared setting, not a per-harness section.
+    if (value && typeof value === "object" && !Array.isArray(value) && KNOB_BY_KEY.get(key)?.type !== "quotas") continue;
     shared[key] = value;
   }
   // Both spellings of the harness name find the same override, so copying

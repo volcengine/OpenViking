@@ -4,6 +4,8 @@ import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { resolveKnobs } from "../agent-hook-plugin/lib/config-schema.mjs";
+import { resolveSettings } from "../agent-hook-plugin/lib/plugin-config.mjs";
+import { projectWorkspaceSettings } from "../agent-hook-plugin/lib/workspace-config.mjs";
 import {
   buildContextSearchBody,
   buildRecallBlock,
@@ -32,6 +34,28 @@ test("context requests preserve the configured recall width and server budget", 
   assert.equal(body.quotas.skills, 1);
   assert.equal(body.max_tokens, 800);
   assert.equal(body.purpose, "coding");
+});
+
+test("context requests use explicit category quotas instead of distributing the recall limit", () => {
+  const { settings } = resolveSettings("codex", {
+    env: {},
+    cliFile: { plugin: { recallLimit: 10, recallQuotas: { preferences: 3, resources: 0 } } },
+  });
+  const body = buildContextSearchBody({ ...settings, recallLimitConfigured: true });
+  assert.deepEqual(body.quotas, { preferences: 3, resources: 0 });
+  assert.equal(body.purpose, "coding");
+});
+
+test("context requests keep workspace quotas partial and ignore malformed maps", () => {
+  const request = (quotas) => {
+    const data = projectWorkspaceSettings({ recall: { quotas } });
+    return buildContextSearchBody(resolveKnobs({ layers: [{ name: "workspace", data }] }).settings);
+  };
+  assert.deepEqual(request({ preferences: 3 }).quotas, { preferences: 3 });
+  assert.deepEqual(request({ resources: 0, custom: 75 }).quotas, { resources: 0, custom: 50 });
+  for (const quotas of [{}, [], { events: -1 }, { preferences: 3, resources: 0.5 }]) {
+    assert.equal(request(quotas).quotas, undefined);
+  }
 });
 
 test("shared auto recall uses a 30-day event decay protection period by default", () => {
@@ -332,6 +356,23 @@ const legacyEntry = {
 function renderedOf(entries) {
   return entries.map((entry) => `<memory uri="${entry.uri}">${entry.text}</memory>`).join("\n");
 }
+
+test("context requests keep explicit quotas on both current and legacy peer lookups", async () => {
+  const record = [];
+  const fetchJSON = legacyFlowFetch({
+    record,
+    primaryResult: { rendered: renderedOf([primaryEntry]), entries: [primaryEntry], stats: {} },
+    legacyResult: { rendered: renderedOf([legacyEntry]), entries: [legacyEntry], stats: {} },
+  });
+  const quotas = { events: 2, resources: 0 };
+  await buildRecallBlock(fetchJSON, { recallPeerScope: "actor", recallQuotas: quotas }, "hello", {
+    actorPeerId: ACTOR,
+    legacyPeerId: LEGACY,
+  });
+
+  const searches = record.filter(({ path }) => path === "/api/v1/search/search");
+  assert.deepEqual(searches.map(({ actor, body }) => [actor, body.quotas]), [[ACTOR, quotas], [LEGACY, quotas]]);
+});
 
 test("under actor scope, recall merges the old peer into one wrapper without a second session", async () => {
   const record = [];
