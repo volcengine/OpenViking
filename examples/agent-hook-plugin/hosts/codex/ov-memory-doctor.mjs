@@ -350,8 +350,40 @@ function checkConfig(report, cfg, host) {
   return { keyInfo, peer, ovConf };
 }
 
+// A failed launch leaves no plugin debug log. Older Codex timing records
+// identify the source as a plugin without saying which plugin ran.
+function hasRecentHookFailure() {
+  const path = join(process.env.CODEX_HOME?.trim() || CODEX_DIR, "logs_2.sqlite");
+  if (!existsPath(path)) return false;
+  let db;
+  try {
+    const sqlite = process.getBuiltinModule?.("node:sqlite");
+    if (!sqlite) return false;
+    db = new sqlite.DatabaseSync(path, { readOnly: true });
+    return Boolean(db.prepare(`
+      SELECT 1 FROM (
+        SELECT ' ' || replace(feedback_log_body, '"', '') || ' ' AS body FROM logs
+        WHERE id > (SELECT max(id) - 4096 FROM logs)
+          AND target = 'codex_hook_timing' AND ts >= unixepoch() - 86400
+      )
+      WHERE instr(body, ' source=plugin ') AND instr(body, ' failed=true ')
+        AND (NOT instr(body, ' plugin=') OR instr(body, ?))
+      LIMIT 1
+    `).get(` plugin=${PLUGIN_NAME} `));
+  } catch {
+    return false; // The host log may be locked or use a different schema.
+  } finally {
+    db?.close();
+  }
+}
+
 function checkActivity(report, cfg) {
   report.section("Recent activity");
+  if (hasRecentHookFailure()) {
+    report.warn("Codex plugin hook failures recorded in the last day",
+      "Some Codex versions omit the plugin name. A failure may belong to another plugin.",
+      "Check the failed hook in Codex and verify that its command launches in the host shell.");
+  }
   const stateDir = getStateDir();
   const profile = tryJson(join(stateDir, "recall-compressor-profile.json"));
   if (profile?.profile) {
