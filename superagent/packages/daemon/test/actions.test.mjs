@@ -1309,7 +1309,7 @@ describe('agent tools', () => {
 
 describe('OpenViking tools', () => {
   const ovNames = (service) => service.tools().map((tool) => tool.name).filter((name) => name.startsWith('openviking_'));
-  const OV_TOOLS = ['openviking_find', 'openviking_search', 'openviking_read', 'openviking_list', 'openviking_download', 'openviking_add_resource', 'openviking_manage_skill', 'openviking_remember', 'openviking_write'];
+  const OV_TOOLS = ['openviking_find', 'openviking_search', 'openviking_read', 'openviking_list', 'openviking_download', 'openviking_add_resource', 'openviking_manage_skill', 'openviking_remember', 'openviking_write', 'openviking_forget'];
   // A scripted tool client: every method stands for one remote OV call.
   const fakeOvTools = (over = {}) => ({
     find: over.find ?? (async () => ({ text: 'No matching context found.', data: { hits: [], total: 0 } })),
@@ -1322,10 +1322,11 @@ describe('OpenViking tools', () => {
     removeSkill: over.removeSkill ?? (async ({ skill }) => ({ text: `Skill removed: viking://~/skills/${skill}.`, data: { skill, root_uri: `viking://~/skills/${skill}`, removed: true } })),
     setPreference: over.setPreference ?? (async () => ({ text: 'Stored at viking://~/memories/preferences/x/y.md.', data: { stored: true } })),
     forgetPreference: over.forgetPreference ?? (async () => ({ text: 'Removed.', data: { removed: true } })),
+    forget: over.forget ?? (async ({ uri }) => ({ text: `Deleted ${uri}.`, data: { removed: true, uri } })),
     write: over.write ?? (async ({ uri, mode }) => ({ text: `Wrote ${uri} (${mode}).`, data: { stored: true, uri, mode } })),
   });
 
-  it('offers all nine tools whenever the instance has an OpenViking connection, and none without', (t) => {
+  it('offers all ten tools whenever the instance has an OpenViking connection, and none without', (t) => {
     assert.deepEqual(ovNames(setup(t, { ids: ['weixin'] }).service), []);
     assert.deepEqual(ovNames(setup(t, { ids: ['weixin'], ovTools: fakeOvTools() }).service), OV_TOOLS);
     assert.deepEqual(ovNames(setup(t, { ids: ['weixin'], ovClient: {} }).service), OV_TOOLS);
@@ -1540,6 +1541,20 @@ describe('OpenViking tools', () => {
     inbound({ messageId: 'om_ownerWriteNo1', senderId: OWNER.id });
     await assert.rejects(call('openviking_write', { ...write, decision_id: 'message:om_ownerWriteOK1' }), { code: 'stale_decision' });
     assert.equal(written.length, 1);
+  });
+
+  it('deletes an OpenViking file on the owner\'s message only', async (t) => {
+    const deleted = [];
+    const { call, inbound } = setup(t, { ovTools: fakeOvTools({ forget: async (input) => {
+      deleted.push(input); return { text: 'Deleted.', data: { removed: true } };
+    } }) });
+    const uri = 'viking://~/resources/onboarding/todo.md';
+    inbound({ messageId: 'om_guestForget12', senderId: 'ou_guest' });
+    await assert.rejects(call('openviking_forget', { uri, decision_id: 'message:om_guestForget12' }), { code: 'owner_required' });
+    assert.deepEqual(deleted, []);
+    inbound({ messageId: 'om_ownerForget12', senderId: OWNER.id });
+    await call('openviking_forget', { uri, decision_id: 'message:om_ownerForget12' });
+    assert.deepEqual(deleted, [{ uri }]);
   });
 
   it('writes an OpenViking file, whole or appended', async (t) => {

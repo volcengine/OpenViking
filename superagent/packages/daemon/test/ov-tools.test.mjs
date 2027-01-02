@@ -650,6 +650,20 @@ describe('OpenViking tool client', () => {
     assert.equal(requests(ov, 'POST /api/v1/content/write').length, 7);
   });
 
+  it('deletes one file, never a directory, and says when OpenViking refuses', async (t) => {
+    const tools = client(await fakeOV(t));
+    const sent = [];
+    let refusal = null;
+    tools.conn = () => ({ headers: {}, send: async (route, { method }) => { sent.push([method, route]); if (refusal) throw refusal; } });
+    const uri = 'viking://~/resources/onboarding/todo.md';
+    assert.deepEqual((await tools.forget({ uri })).data, { removed: true, uri });
+    assert.deepEqual(sent, [['DELETE', `/api/v1/fs?uri=${encodeURIComponent(uri)}&recursive=false`]]);
+    await assert.rejects(() => tools.forget({ uri: 'viking://~/a/../b.md' }), { code: 'invalid_input' });
+    assert.equal(sent.length, 1);
+    refusal = Object.assign(new Error('HTTP 403'), { httpStatus: 403 });
+    await assert.rejects(() => tools.forget({ uri }));
+  });
+
   it('keeps a preference in the directory the Core names, one file per topic, replaced on change', async (t) => {
     const ov = await fakeOV(t);
     const tools = client(ov);
