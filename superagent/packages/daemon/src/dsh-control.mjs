@@ -28,6 +28,9 @@ import { JsonRpcPeer } from './runtime/jsonrpc-peer.mjs';
 export const CONTROL_HELLO_TIMEOUT_MS = 60_000;
 export const CONTROL_REQUEST_TIMEOUT_MS = 30_000;
 export const CONTROL_SHUTDOWN_TIMEOUT_MS = 5_000;
+// `superagent/llm/models` interrogates every route, each with its own 10s bound in
+// the host, so the answer may legitimately take a multiple of that.
+export const CONTROL_MODELS_TIMEOUT_MS = 90_000;
 
 // stdout must stay protocol-only; the tail is enough to explain a crash.
 const STDERR_TAIL = 8_000;
@@ -65,10 +68,11 @@ export class DshControlClient {
   constructor(child, {
     helloTimeoutMs = CONTROL_HELLO_TIMEOUT_MS,
     requestTimeoutMs = CONTROL_REQUEST_TIMEOUT_MS,
+    modelsTimeoutMs = CONTROL_MODELS_TIMEOUT_MS,
     shutdownTimeoutMs = CONTROL_SHUTDOWN_TIMEOUT_MS,
   } = {}) {
     this.child = child;
-    this.timeouts = { helloTimeoutMs, requestTimeoutMs, shutdownTimeoutMs };
+    this.timeouts = { helloTimeoutMs, requestTimeoutMs, modelsTimeoutMs, shutdownTimeoutMs };
     this.stderr = '';
     this.exited = null;
     this.closed = false;
@@ -217,6 +221,14 @@ export class DshControlClient {
    */
   async unsetCredential(ref) {
     return this._request('superagent/credentials/unset', { ref });
+  }
+
+  /**
+   * Ask the process for its current provider and model catalogue.
+   * @returns {Promise<{providers: Array<object>}>} the catalogue.
+   */
+  async listModels() {
+    return this._request('superagent/llm/models', {}, { timeoutMs: this.timeouts.modelsTimeoutMs });
   }
 
   /**

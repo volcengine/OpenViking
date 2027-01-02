@@ -18,7 +18,7 @@ import test from 'node:test';
 import { DEFAULT_RUNTIME_ID, resolveRuntimeModelTarget } from '../../daemon/src/runtime-catalog.mjs';
 import { defaultDshSkillRoots } from '../../daemon/src/dsh-config.mjs';
 import { supportsFileModes } from '../../daemon/src/platform/index.mjs';
-import { DSH_BRIDGE_CLI_METHODS } from '../../daemon/src/dsh-runtime.mjs';
+import { DSH_CONTROL_METHODS, DSH_HOST_PROTOCOL, DSH_HOST_PROTOCOL_VERSION } from '../../daemon/src/dsh-runtime.mjs';
 import { test as dshTest } from '../../daemon/test/dsh-node-gate.mjs';
 import { installNodeCommand } from '../../daemon/test/fake-executable.mjs';
 import { addModelOps, modelIdProblem } from '../src/dsh-model-plan.mjs';
@@ -248,7 +248,7 @@ test('a corrected route keeps a typed reference, and a failed check can be kept'
   assert.equal(summaries, 2);
   assert.equal(h.manifest().agents[0].model, 'dsh:gateway2/model-a');
   const home = path.join(h.dataDir, 'dsh', 'home');
-  const { providers } = JSON.parse(fs.readFileSync(path.join(home, 'profiles', 'sdk', 'cordis.patch.yml'), 'utf8'))[0].config;
+  const { providers } = JSON.parse(fs.readFileSync(path.join(home, 'profiles', 'sdk-preset', 'cordis.patch.yml'), 'utf8'))[0].config;
   assert.deepEqual(Object.keys(providers), ['gateway2']);
   assert.equal(providers.gateway2.api, 'anthropic-messages');
   assert.equal(providers.gateway2.apiKeyEnv, 'ACME_TOKEN');
@@ -658,13 +658,13 @@ test('the protocol defaults to what the gateway URL implies', () => {
   assert.equal(guessProtocol('https://gateway.test/codex/v1'), 'openai-responses');
 });
 
-// A bridge that answers the handshake and the read, and refuses one method.
+// A host that answers the handshake and the read, and refuses one method.
 const REFUSING_DSH = `#!/usr/bin/env node
 import fs from 'node:fs';
 import readline from 'node:readline';
-const methods = ${JSON.stringify(DSH_BRIDGE_CLI_METHODS)};
+const methods = ${JSON.stringify(DSH_CONTROL_METHODS)};
 const answers = {
-  'superagent/hello': { bridge: 'superagent-dsh-bridge', version: 2, methods },
+  'superagent/hello': { protocol: ${JSON.stringify(DSH_HOST_PROTOCOL)}, version: ${DSH_HOST_PROTOCOL_VERSION}, methods },
   'superagent/settings/describe': { ns: 'llm-pi-ai', descriptor: { revision: 0, value: { providers: {} } } },
 };
 readline.createInterface({ input: process.stdin }).on('line', (line) => {
@@ -683,7 +683,7 @@ function refusingWrite(t, refuse, code = '') {
   const calls = path.join(dataDir, 'calls');
   const home = path.join(dataDir, 'dsh', 'home');
   // An existing document is what sends the write through DSH.
-  const settings = path.join(home, 'profiles', 'sdk', 'cordis.patch.yml');
+  const settings = path.join(home, 'profiles', 'sdk-preset', 'cordis.patch.yml');
   fs.mkdirSync(path.dirname(settings), { recursive: true, mode: 0o700 });
   fs.writeFileSync(settings, '[]\n', { mode: 0o600 });
   return {
