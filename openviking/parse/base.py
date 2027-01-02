@@ -61,21 +61,30 @@ def format_table_to_markdown(rows: List[List[str]], has_header: bool = True) -> 
 
     # Calculate maximum width for each column; a delimiter cell needs at least "---"
     col_count = max(len(row) for row in rows)
+    if col_count == 0:
+        return ""
     col_widths = [3] * col_count
     for row in rows:
         for i, cell in enumerate(row):
             col_widths[i] = max(col_widths[i], len(cell))
 
+    # Avoid inflating large prose tables with hundreds of trailing spaces per row,
+    # which bloats token count and causes line-level chunk fragmentation.
+    compact = max(col_widths) > 40
+
     lines = []
     for row_idx, row in enumerate(rows):
         # Pad missing columns
         padded_row = row + [""] * (col_count - len(row))
-        cells = [cell.ljust(col_widths[i]) for i, cell in enumerate(padded_row)]
+        if compact:
+            cells = padded_row
+        else:
+            cells = [cell.ljust(col_widths[i]) for i, cell in enumerate(padded_row)]
         lines.append("| " + " | ".join(cells) + " |")
 
         # Add separator row after header
         if row_idx == 0 and has_header and len(rows) > 1:
-            separator = ["-" * w for w in col_widths]
+            separator = ["---"] * col_count if compact else ["-" * w for w in col_widths]
             lines.append("| " + " | ".join(separator) + " |")
 
     return "\n".join(lines)
