@@ -81,6 +81,7 @@ description: 导入资源、临时文件上传、共享资源操作、索引重�
 **契约规则**：
 - **目标作用域**：支持 `viking://resources/...`、个人目录别名 `viking://~/resources/...`、`viking://user/{user_id}/resources/...` 与 `viking://user/{user_id}/peers/{peer_id}/resources/...`（`user_id`/`peer_id` 须为安全单段标识，禁止 `/`, `.`, `..`, `:`, `+`；拒绝无 uid 的 `viking://user/resources/...`）。省略 `to` 与 `parent` 时回退用户或服务端 `add_targets.resource_uri`。写权限在入队前校验；不可读同名冲突自动追加 `_1`、`_2`。
 - **飞书与凭据**：Mindnote 需 `mindnote:node:read`（图片下载需 `docs:document.media:download`，无权限时保留正文与原图链接）；Slides 导出为 PPTX（超时 120 秒）；私有域名须配置 `feishu.oauth_base_url`。Watch 私有凭据保存在服务端私有 Watch 状态中（仅在开启 VikingFS 文件加密时静态加密）。直接编辑纯文本请使用[内容 API](content.md)。
+- OpenViking 将飞书/Lark 新版文档（docx）转换为 Markdown 时，会在嵌入的多维表格和引用同步块所在位置保留占位提示，不拉取它们的内容。
 - **非严格首次导入**：`strict=false` 下仅全新空预占的原生目标允许部分提交；零成功文件、根节点/鉴权失败或已有目标更新的任意失败均拒绝整轮导入。嵌套 ZIP 失败以 `bundle.zip/path/to/file` 形式上报。
 - **飞书流控与重试**：入队前预检默认关闭，远端权限与内容错误由后台任务返回。后台导入按飞书域名与凭据身份（应用 ID、显式 tenant token 或用户 token）共享进程内 FIFO 并发 AIMD 窗口（上限由集群配置 `feishu.max_concurrent` 控制，默认 `4`）与冷却时间。仅自动重试 GET 的限流（HTTP 429、`99991400`、下载 `1061045`）和瞬态错误（非限流瞬态错误最多退避 3 次），单次 API 准入与重试总预算为 60 秒，并遵守 `Retry-After` / `X-OGW-RateLimit-Reset` 恢复头；`POST` 等写操作不自动重放。`wait=true` 会等待后台重试。普通单文档仍可能在提交阶段创建 Understanding 任务，其内部飞书调用不受本机窗口控制。
 
