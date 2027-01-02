@@ -16,6 +16,7 @@ See [Authentication](../../operate/security/authentication.md) for deployment au
 | `X-OpenViking-Account` | Account ID; used in `trusted`/`dev` modes or forwarding gateways (ignored in `api_key` mode) |
 | `X-OpenViking-User` | User ID; used in `trusted`/`dev` modes or forwarding gateways (ignored in `api_key` mode) |
 | `X-OpenViking-Actor-Peer` | Optional delegated actor peer ID |
+| `X-OpenViking-View` | Optional view name; see the [Views API](views.md) |
 | `X-Request-ID` | Client-supplied request correlation ID |
 
 - Authentication is skipped only in `dev` mode (when both `auth_mode` and `server.root_api_key` are unset). `/health` and `/ready` never require authentication.
@@ -287,6 +288,13 @@ Catalog of all routes mounted by `openviking-server`. Each heading links to its 
 | PUT / DELETE | `/api/v1/acl` | Replace or clear a resource's direct ACL |
 | POST | `/api/v1/acl/grant` | Set one principal's direct level |
 | POST | `/api/v1/acl/revoke` | Remove one principal's direct grant |
+
+### [Views](views.md)
+
+| Method | Path | Description |
+|---|---|---|
+| GET / POST | `/api/v1/views` | List the current user's views, or create or replace a view |
+| GET / DELETE | `/api/v1/views/{name}` | Get or delete a view definition |
 
 ### [Privacy Configuration](privacy.md)
 

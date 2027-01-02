@@ -79,7 +79,7 @@ Omit fields you do not need; a local server in `dev` mode usually needs only `ur
       <td><code>X-Gateway-Token</code> used when retrying a gateway challenge</td>
     </tr>
     <tr>
-      <td class="ov-group" rowspan="6">Keys &amp; Identity</td>
+      <td class="ov-group" rowspan="7">Keys &amp; Identity</td>
       <td class="ov-key"><code>api_key</code></td>
       <td class="ov-def"><code>null</code></td>
       <td>User/admin key for normal data operations</td>
@@ -98,6 +98,11 @@ Omit fields you do not need; a local server in `dev` mode usually needs only `ur
       <td class="ov-key"><code>user</code></td>
       <td class="ov-def"><code>null</code></td>
       <td>User identity header (<code>X-OpenViking-User</code>) for trusted deployments</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>view</code></td>
+      <td class="ov-def"><code>null</code></td>
+      <td>Default view name. Omit or set to null to clear. (<code>X-OpenViking-View</code>)</td>
     </tr>
     <tr>
       <td class="ov-key"><code>actor_peer_id</code></td>

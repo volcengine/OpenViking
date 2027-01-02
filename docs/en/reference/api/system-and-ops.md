@@ -213,6 +213,8 @@ Creates a durable single-run `directory_expire` task for the authenticated calle
 
 `older_than` accepts a positive whole number of days (for example `1d`); the cutoff is frozen at submission so retries do not recalculate it. Tasks do not maintain a TTL index or rely on a built-in scheduler. Completion reports `result.targets.<target>` with `scanned`, `deleted`, `skipped`, and `failed` (plus up to 20 `errors`); `scope="account"` also includes `result.users` (`scanned` and `failed`). Use the task query/cancel APIs for progress and cancellation. CLI: `ov task emit --task-type directory_expire --args '{"target":"all","older_than":"1d"}'` or `ov task emit --task-type directory_expire --args 'scope:account,older_than:30d'` (ADMIN).
 
+With a view selected, submitting a task returns `403 PERMISSION_DENIED` unless every directory its scope scans is mounted at its original path without `ro`; see [Views](../../features/views.md#what-works-in-a-view).
+
 **Parameters**
 
 | Parameter | In | Type | Required | Default | Description |
@@ -359,7 +361,7 @@ curl -X POST http://localhost:1933/api/v1/tasks/uuid-xxx/cancel \
 
 `GET /api/v1/tasks` · Auth: `Any authenticated user`
 
-Lists visible background tasks ordered newest-first, with optional filtering and cursor pagination.
+Lists visible background tasks ordered newest-first, with optional filtering and cursor pagination. With a view selected, tasks outside the view are left out before pagination.
 
 **Parameters**
 
