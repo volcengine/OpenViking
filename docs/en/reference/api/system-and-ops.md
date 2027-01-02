@@ -203,7 +203,7 @@ curl -X POST http://localhost:1933/api/v1/system/wait \
 
 ## Background Tasks
 
-Async APIs return an AGFS-persisted `task_id`. Non-terminal statuses are `pending`, `running`, and `cancelling`; terminal statuses are `completed`, `failed`, and `cancelled`. Stopping polling does not cancel a task.
+Async APIs return a `task_id`. Task records survive restarts until retention cleanup removes them. Non-terminal statuses are `pending`, `running`, and `cancelling`; terminal statuses are `completed`, `failed`, and `cancelled`. Stopping polling does not cancel a task.
 
 ### Emit Task
 
@@ -292,13 +292,14 @@ curl "http://localhost:1933/api/v1/tasks/uuid-xxx?include_events=true" \
     "stage": "processing_queue",
     "created_at": 1770000000.0,
     "updated_at": 1770000005.0,
+    "processing_seconds": 3.0,
     "result": null,
     "error": null,
     "execution_events": {
       "items": [
         {
           "seq": 1,
-          "recorded_at": "2026-09-09T01:00:00.123456+00:00",
+          "recorded_at": "2026-02-02T02:40:00.000000+00:00",
           "kind": "created",
           "status": "pending",
           "stage": null,
@@ -314,6 +315,14 @@ curl "http://localhost:1933/api/v1/tasks/uuid-xxx?include_events=true" \
 ```
 
 **Response fields**: `status` (`pending` / `running` / `cancelling` / `completed` / `failed` / `cancelled`); nullable `stage` (for example Git imports report `queued`, `fetching`, `parsing`, `finalizing`, `processing_queue`). Completed `session_commit` results include per-commit `memories_extracted` and cumulative session `token_usage` (all-zero counters mean session metadata statistics were unavailable, not zero usage). `execution_events` (omitted unless `include_events=true`, `null` for legacy tasks) records `kind` values `created`, `status_changed`, `stage_changed`, `error_recorded`, and `waiting_for_descendants`. Returns `404 NOT_FOUND` when missing, expired, or owned by another user.
+
+**Task timing in details and list entries**
+
+- For a terminal task, elapsed time is `updated_at - created_at` in Unix seconds. For an active task, subtract `created_at` from the current time because `updated_at` only tracks the last update.
+- `processing_seconds` covers the time from claiming work to finishing it, including I/O waits. Overlapping intervals count once. The final value is persisted. Treat `null` as unknown, for example before any worker claims the task.
+- If two workers run from seconds 2 to 4 and 3 to 5 of a five-second task, processing takes three seconds. The other two seconds estimate scheduling and queue delays. Requeuing resets work item timing, so this difference can include earlier attempts.
+- For the recorded completion time, use `include_events=true` on the detail request and read `recorded_at` on the terminal `status_changed` event, if available.
+
 **SDK**: Python `client.get_task(task_id)` · TypeScript `client.getTask(taskId)` · Go `client.GetTask(ctx, taskID)`
 
 ### Cancel Task
@@ -394,6 +403,7 @@ curl "http://localhost:1933/api/v1/tasks?task_type=session_commit&status=running
       "resource_id": "a1b2c3d4",
       "created_at": 1770000000.0,
       "updated_at": 1770000005.0,
+      "processing_seconds": 3.0,
       "stage": null,
       "result": null,
       "error": null
