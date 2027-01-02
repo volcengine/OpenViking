@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import re
-from collections import defaultdict
+from collections import Counter, defaultdict
 
 from benchmark.memory_organization.autonomous_cases import AutonomousCase
 from benchmark.memory_organization.grader import Grade, _best_partition_intersection
@@ -33,13 +33,10 @@ def _locate_expected_facts(
     expected = {marker: _normalized_fact_text(text) for marker, text in case.expected_facts.items()}
     occurrences: dict[str, list[tuple[str, str]]] = defaultdict(list)
     for uri, (memory_type, content) in actual_files.items():
-        normalized_lines = {_normalized_fact_text(line) for line in content.splitlines()}
-        explicit_facts = {
-            marker: _normalized_fact_text(text) for marker, text in fact_lines(content)
-        }
+        counts = Counter(_normalized_fact_text(line) for line in content.splitlines())
         for marker, normalized_fact in expected.items():
-            if explicit_facts.get(marker) == normalized_fact or normalized_fact in normalized_lines:
-                occurrences[marker].append((memory_type, uri))
+            if count := counts[normalized_fact]:
+                occurrences[marker].extend([(memory_type, uri)] * count)
     return occurrences
 
 
@@ -155,7 +152,7 @@ def autonomous_metrics(
     }
     occurrences = _locate_expected_facts(case, actual_files)
     correctly_routed = sum(
-        len(occurrences.get(marker, [])) == 1 and occurrences[marker][0][0] == memory_type
+        len(set(occurrences.get(marker, []))) == 1 and occurrences[marker][0][0] == memory_type
         for marker, memory_type in expected_type.items()
     )
     routing_accuracy = correctly_routed / len(expected_type) if expected_type else 1.0

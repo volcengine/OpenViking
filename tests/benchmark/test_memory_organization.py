@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from benchmark.memory_organization.autonomous_cases import build_cases
+from benchmark.memory_organization.autonomous_cases import AutonomousCase, build_cases
 from benchmark.memory_organization.autonomous_grader import (
     autonomous_metrics,
     grade_autonomous_result,
@@ -410,6 +410,31 @@ def test_autonomous_routing_allows_schema_formatting_changes():
     assert metrics["organization_action_success"]
     assert metrics["information_integrity"]
     assert set(metrics) == {"organization_action_success", "information_integrity"}
+
+
+@pytest.mark.parametrize(
+    ("extra_line", "intact"),
+    [("", True), ("- [F01] Staged rollout.", False), ("* staged rollout", False)],
+)
+def test_autonomous_integrity_counts_each_fact_line(extra_line, intact):
+    case = AutonomousCase(
+        case_id="two_topics",
+        category="keep_separate",
+        schemas=(),
+        initial_files={},
+        expected_groups={"entities": (frozenset({"F01"}), frozenset({"F02"}))},
+        expected_replacements={},
+        additional_facts={"F01": "Staged rollout.", "F02": "Daily backups."},
+    )
+    files = {
+        "atlas.md": ("entities", f"- [F01] Staged rollout.\n{extra_line}"),
+        "orion.md": ("entities", "- [F02] Daily backups."),
+    }
+    grade = grade_autonomous_result(case, files, {})
+    metrics = autonomous_metrics(case, files, {}, grade)
+
+    assert metrics["organization_action_success"]
+    assert metrics["information_integrity"] is intact
 
 
 def test_autonomous_report_regrades_stored_rows():
