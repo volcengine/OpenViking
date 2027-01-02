@@ -65,6 +65,37 @@ def test_json_synopsis_reports_shape():
     assert "array length: 2" in joined
 
 
+@pytest.mark.parametrize(
+    "content,mime_type,kind",
+    [
+        ('{"items":[{"id":1}]}', "text/plain", "json"),
+        ('{"items":[{"id":1}]}', "application/json", "json"),
+        ('"city,state",temp\n"Paris,TX",14\n', "text/csv", "csv"),
+        ("name\tscore\nAda\t99\n", "text/plain", "tsv"),
+        ("services:\n  api: running\n", "text/plain", "yaml"),
+        ("<items><item/></items>", "text/plain", "xml"),
+    ],
+)
+def test_structured_synopsis_ignores_a_leading_bom(content, mime_type, kind):
+    expected = generate_tool_result_synopsis(content, preview_chars=200, mime_type=mime_type)
+    synopsis = generate_tool_result_synopsis(
+        "\ufeff" + content, preview_chars=200, mime_type=mime_type
+    )
+
+    assert synopsis.kind == kind
+    assert synopsis == expected
+
+
+def test_unparsed_json_sample_preserves_the_leading_bom():
+    content = '\ufeff{"items":'
+    synopsis = generate_tool_result_synopsis(
+        content, preview_chars=200, mime_type="application/json"
+    )
+
+    assert synopsis.kind == "unknown"
+    assert synopsis.sample == content
+
+
 def test_csv_synopsis_reports_columns_and_rows():
     content = "name,score\nAda,99\nLin,98\n"
     synopsis = generate_tool_result_synopsis(content, preview_chars=200)
