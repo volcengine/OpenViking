@@ -102,11 +102,16 @@ def _raise_legacy_exception(error: Dict[str, Any]) -> None:
     elif exc_class == NotFoundError:
         resource = details.get("resource", "") if details else ""
         resource_type = details.get("type", "resource") if details else "resource"
-        exception = exc_class(resource, resource_type)
+        reason = details.get("reason") if details else None
+        exception = exc_class(resource, resource_type, reason=reason)
     elif exc_class == AlreadyExistsError:
         resource = details.get("resource", "") if details else ""
         resource_type = details.get("type", "resource") if details else "resource"
         exception = exc_class(resource, resource_type)
+    elif exc_class == UnavailableError:
+        service = details.get("service", "service") if details else "service"
+        reason = details.get("reason", "") if details else message
+        exception = exc_class(service, reason)
     else:
         exception = exc_class(message)
     if details is not None:
