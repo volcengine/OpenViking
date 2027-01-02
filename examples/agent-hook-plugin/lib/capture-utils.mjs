@@ -68,7 +68,10 @@ function oneLine(text) {
 export function truncateCaptureText(text, maxChars = 2000) {
   const value = String(text || "").trim();
   if (!Number.isFinite(maxChars) || maxChars <= 0 || value.length <= maxChars) return value;
-  return `${value.slice(0, Math.max(0, maxChars - 20)).trimEnd()}\n[truncated]`;
+  let end = Math.max(0, Math.trunc(maxChars) - 20);
+  // String offsets count UTF-16 code units. Keep both halves of a surrogate pair together.
+  if (end > 0 && value.codePointAt(end - 1) > 0xffff) end -= 1;
+  return `${value.slice(0, end).trimEnd()}\n[truncated]`;
 }
 
 function stringifyCompact(value, maxChars) {
