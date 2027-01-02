@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0
 """Access control, URI/path conversion, and visibility mixin for VikingFS."""
 
+import asyncio
 import hashlib
 import inspect
 import re
@@ -9,12 +10,19 @@ from contextlib import contextmanager
 from dataclasses import replace
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Union
 
+from openviking.core.buckets import BucketUri, parse_bucket_uri
 from openviking.core.context import ContextLevel
+from openviking.core.item_search import (
+    bucket_uris_from_root,
+    item_bucket_root,
+)
 from openviking.core.namespace import (
     BUCKET_ROOT_URIS,
     is_hidden_by_actor_peer_view,
+    is_item_bucket_namespace_uri,
     is_protected_container_root,
     may_include_hidden_actor_peers,
+    resolve_uri,
 )
 from openviking.core.namespace import (
     is_accessible as namespace_is_accessible,
@@ -46,14 +54,19 @@ from openviking.storage.acl import (
     normalize_acl_principal,
 )
 from openviking.storage.internal_names import is_storage_internal_name
+from openviking.utils.path_safety import validate_safe_viking_uri_component
 from openviking_cli.exceptions import (
     FailedPreconditionError,
     InvalidArgumentError,
     NotFoundError,
     PermissionDeniedError,
+    UnimplementedError,
 )
 from openviking_cli.session.user_id import UserIdentifier
+from openviking_cli.utils import get_logger
 from openviking_cli.utils.uri import VikingURI
+
+logger = get_logger(__name__)
 
 
 class _AccessMixin:
@@ -151,21 +164,13 @@ class _AccessMixin:
         parts = [p for p in uri[len("viking://") :].strip("/").split("/") if p]
 
         for part in parts:
-            if part in {".", ".."}:
+            try:
+                validate_safe_viking_uri_component(part)
+            except ValueError as exc:
                 raise PermissionDeniedError(
-                    f"Unsafe URI traversal segment '{part}' in {uri}",
+                    f"{exc} in {uri}",
                     resource=uri,
-                )
-            if "\\" in part:
-                raise PermissionDeniedError(
-                    f"Unsafe URI path separator '\\\\' in component '{part}' of {uri}",
-                    resource=uri,
-                )
-            if len(part) >= 2 and part[1] == ":" and part[0].isalpha():
-                raise PermissionDeniedError(
-                    f"Unsafe URI drive-prefixed component '{part}' in {uri}",
-                    resource=uri,
-                )
+                ) from exc
 
         return parts
 
@@ -356,12 +361,13 @@ class _AccessMixin:
         for uri in dict.fromkeys(uris):
             try:
                 self._safe_uri_parts(uri)
-            except ValueError:
+            except (ValueError, PermissionDeniedError):
                 result[uri] = None
             else:
                 valid.append(uri)
 
         remaining: List[str] = []
+        bucket_files: Dict[str, BucketUri] = {}
         for uri in valid:
             if is_system_uri(uri):
                 result[uri] = next(
@@ -372,6 +378,15 @@ class _AccessMixin:
                     ),
                     None,
                 )
+            elif (
+                uri.startswith("viking://buckets/")
+                and (bucket_ref := parse_bucket_uri(uri)) is not None
+                and bucket_ref.kind == "items"
+            ):
+                # Bucket files have no ACL of their own; resolve them at the end
+                # through their current Item root declaration and ACL.
+                result[uri] = None
+                bucket_files[uri] = bucket_ref
             else:
                 remaining.append(uri)
         acl_manager = self.acl_manager
@@ -392,12 +407,128 @@ class _AccessMixin:
         effective = await acl_manager.resolve_many(pending, real_ctx) if pending else {}
         for uri in pending:
             result[uri] = acl_permission(effective[uri], real_ctx)
+        if bucket_files:
+            try:
+                await self._authorize_item_bucket_files(bucket_files, real_ctx, result)
+            except Exception as exc:
+                logger.warning(
+                    "Item bucket file authorization failed error_type=%s",
+                    type(exc).__name__,
+                )
         if real_ctx.data_access is not None:
             return {
                 uri: AclLevel.READ if permission is not None else None
                 for uri, permission in result.items()
             }
         return result
+
+    async def _authorize_item_bucket_files(
+        self,
+        bucket_files: Mapping[str, BucketUri],
+        ctx: RequestContext,
+        result: Dict[str, AclLevel | None],
+    ) -> None:
+        """Authorize exact bucket file reads from the current Item root and ACL."""
+        if ctx.role == Role.ROOT:
+            # ROOT is control-plane only; internal maintenance uses storage helpers.
+            return
+        storage = self._get_vector_store()
+        if storage is None:
+            return
+
+        semaphore = asyncio.Semaphore(8)
+
+        async def _resolve_item_root(
+            item_uuid: str,
+        ) -> tuple[str, Dict[str, Any] | None]:
+            async with semaphore:
+                try:
+                    return item_uuid, await storage.resolve_item_root_record(ctx, item_uuid)
+                except UnimplementedError:
+                    return item_uuid, None
+                except Exception as exc:
+                    logger.warning(
+                        "Item bucket root lookup failed error_type=%s",
+                        type(exc).__name__,
+                    )
+                    return item_uuid, None
+
+        resolved: Dict[str, Dict[str, Any] | None] = dict(
+            await asyncio.gather(
+                *(
+                    _resolve_item_root(item_uuid)
+                    for item_uuid in {
+                        ref.bucket_id for ref in bucket_files.values() if ref.bucket_id is not None
+                    }
+                )
+            )
+        )
+        resolved_items: Dict[str, tuple[str, str, set[str]] | None] = {}
+        for item_uuid, record in resolved.items():
+            try:
+                if not record:
+                    resolved_items[item_uuid] = None
+                    continue
+                root_uri = record.get("uri")
+                ids = record.get("item_uuids") or []
+                if (
+                    not isinstance(root_uri, str)
+                    or not isinstance(ids, list)
+                    or item_uuid not in ids
+                ):
+                    resolved_items[item_uuid] = None
+                    continue
+                expected_bucket_root = item_bucket_root(root_uri, item_uuid)
+                if expected_bucket_root is None:
+                    resolved_items[item_uuid] = None
+                    continue
+                if expected_bucket_root.startswith("viking://buckets/items/"):
+                    if not root_uri.startswith("viking://resources/"):
+                        resolved_items[item_uuid] = None
+                        continue
+                else:
+                    try:
+                        resolved_root = resolve_uri(root_uri)
+                    except Exception:
+                        resolved_items[item_uuid] = None
+                        continue
+                    if (
+                        resolved_root.owner_user_id is None
+                        or is_hidden_by_actor_peer_view(root_uri, ctx)
+                        or not self._is_accessible(root_uri, ctx)
+                    ):
+                        resolved_items[item_uuid] = None
+                        continue
+                resolved_items[item_uuid] = (
+                    root_uri,
+                    expected_bucket_root,
+                    set(bucket_uris_from_root(record, item_uuid)),
+                )
+            except Exception as exc:
+                logger.warning(
+                    "Item bucket root authorization failed error_type=%s",
+                    type(exc).__name__,
+                )
+                resolved_items[item_uuid] = None
+        validated: Dict[str, str] = {}
+        for uri, ref in bucket_files.items():
+            item_uuid = ref.bucket_id
+            if item_uuid is None:
+                continue
+            item = resolved_items.get(item_uuid)
+            if item is None:
+                continue
+            root_uri, expected_bucket_root, registered = item
+            if expected_bucket_root != ref.bucket_root or uri not in registered:
+                continue
+            validated[uri] = root_uri
+        if not validated:
+            return
+        permissions = await self._permissions_many(list(dict.fromkeys(validated.values())), ctx)
+        for uri, root_uri in validated.items():
+            permission = permissions.get(root_uri)
+            if permission is not None and permission.allows(AclAction.READ):
+                result[uri] = AclLevel.READ
 
     async def _ensure_access(
         self,
@@ -1137,6 +1268,10 @@ class _AccessMixin:
     def _is_accessible(self, uri: str, ctx: RequestContext) -> bool:
         """Check whether a URI is visible/accessible under current request context."""
         parts = self._safe_uri_parts(uri)
+        if uri.startswith("viking://buckets/") and is_item_bucket_namespace_uri(uri):
+            # Item bucket namespaces are never listed or traversed; exact file
+            # reads are authorized separately in _permissions_many.
+            return False
         if is_system_uri(uri):
             return self._system_permission_allows(uri, ctx, AclAction.READ)
         if ctx.data_access is not None and parts[:1] == ["user"]:

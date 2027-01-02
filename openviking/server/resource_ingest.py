@@ -202,6 +202,8 @@ async def ingest_resource_request(
         kwargs["create_parent"] = request.create_parent
     if request.temp_file_id and request.watch_interval <= 0:
         kwargs["temp_file_id"] = request.temp_file_id
+        if request.as_item:
+            kwargs["upload_filename"] = original_filename or ""
     if request.preserve_structure is not None:
         kwargs["preserve_structure"] = request.preserve_structure
     kwargs["as_item"] = request.as_item
@@ -301,6 +303,7 @@ async def ingest_temp_upload(
                 acl=acl,
                 as_item=as_item,
                 **({"item_attrs": item_attrs} if item_attrs is not ITEM_ATTRS_OMITTED else {}),
+                **({"upload_filename": source_name or ""} if as_item else {}),
             )
         except Exception:
             raise

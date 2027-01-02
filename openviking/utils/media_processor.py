@@ -3,7 +3,7 @@
 """Unified resource processor with strategy-based routing."""
 
 import time
-from collections.abc import Awaitable
+from collections.abc import Awaitable, Callable
 from contextlib import nullcontext
 from pathlib import Path
 from typing import TYPE_CHECKING, Optional
@@ -282,6 +282,7 @@ class UnifiedResourceProcessor:
         allow_local_path_resolution: bool = True,
         prepared_resource: Optional[LocalResource] = None,
         parse_mode: ParseMode | str = ParseMode.DEFAULT,
+        release_source: Optional[Callable[[LocalResource], None]] = None,
         **kwargs,
     ) -> ParseResult:
         """Process any source (file/URL/content) with two-layer architecture.
@@ -579,8 +580,12 @@ class UnifiedResourceProcessor:
             )
             return self._attach_source_meta(result, local_resource)
         finally:
-            # Clean up temporary resources unless they need to be preserved
-            local_resource.cleanup()
+            # Clean up temporary resources unless the caller retains the source
+            # for original-file bucket storage.
+            if release_source is None:
+                local_resource.cleanup()
+            else:
+                release_source(local_resource)
 
     @staticmethod
     def _attach_source_meta(result: ParseResult, local_resource: LocalResource) -> ParseResult:
