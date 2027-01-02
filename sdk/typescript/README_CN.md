@@ -145,6 +145,8 @@ await client.importOVPack(packPath, "viking://resources", {
 });
 ```
 
+分卷导出或备份时，可以同时传入 `signal` 和 `maxPartSize`。轮询期间触发取消后，客户端会停止等待并抛出错误码为 `ABORTED` 的异常。服务端任务仍会继续运行。
+
 ## 发布
 
 推送 `typescript-sdk@0.1.0` 格式的 tag 会自动发布对应版本，也可以从 GitHub Actions 手动触发同一 workflow。首次发布使用具备 `@openviking` scope 权限的仓库 `NPM_TOKEN`；包创建后，需要在 npm 为仓库 `volcengine/OpenViking` 和 workflow `typescript-sdk-release.yml` 配置 Trusted Publisher，后续发布即可像 `@openviking/cli` 一样使用 OIDC。

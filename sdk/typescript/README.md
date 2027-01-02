@@ -159,6 +159,8 @@ await client.importOVPack(packPath, "viking://resources", {
 });
 ```
 
+For multipart exports and backups, pass `signal` alongside `maxPartSize` to stop waiting for the task. Aborting during polling rejects the call with `ABORTED`. The task continues on the server.
+
 ## Release
 
 Pushing a tag such as `typescript-sdk@0.1.0` publishes the matching package version automatically. The same workflow can be started manually from GitHub Actions. The first publish uses the repository `NPM_TOKEN` with `@openviking` scope access; after the package exists, configure npm Trusted Publishing for repository `volcengine/OpenViking` and workflow `typescript-sdk-release.yml` so subsequent publishes use OIDC like `@openviking/cli`.
