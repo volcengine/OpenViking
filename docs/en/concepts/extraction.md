@@ -53,7 +53,7 @@ Code files follow a fixed skeleton extraction route (applied uniformly to short 
 
 1. Use a maintained `tags.scm` query when available for the language to extract imports, classes, methods, and functions.
 2. Otherwise use `tree-sitter-language-pack.process()`.
-3. Fall back to `semantic.code_summary` only if the structural route yields no usable skeleton.
+3. If neither method yields a usable skeleton, use the `semantic.code_summary` prompt by default. Set `semantic.code_summary_llm_enabled` to `false` to skip this model call.
 
 ## Session Commit & Memory Extraction
 
