@@ -333,18 +333,62 @@ def parse_required_checkpoint_summaries(
 # =====================================================================
 
 
+_WM_CANONICAL_HEADERS = frozenset(f"## {header}" for header in WM_SEVEN_SECTIONS)
+_WM_FENCE_OPEN_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
+
+
+def _is_closing_fence(line: str, fence_char: str, fence_len: int) -> bool:
+    stripped = line.strip()
+    return (
+        len(line) - len(line.lstrip(" ")) <= 3
+        and len(stripped) >= fence_len
+        and set(stripped) == {fence_char}
+    )
+
+
 def parse_wm_sections(text: str) -> Dict[str, str]:
     """Parse an existing WM markdown into {header_line: body_text}.
 
-    Header comparison is case-sensitive on purpose: the update path only
-    uses this output to look up bodies by our own canonical headers.
+    Only the seven canonical headers outside closed fenced code blocks are
+    section boundaries. Section bodies are free markdown per the update schema,
+    so a body may legitimately contain ``## `` subheadings or fenced examples
+    that name canonical headers; treating those as boundaries would drop
+    everything below them on the next merge, which only re-emits canonical
+    sections. An unclosed fence does not enter fence mode so truncated model
+    output cannot swallow subsequent canonical sections.
+    Header comparison is case-sensitive on purpose: the update path only uses
+    this output to look up bodies by our own canonical headers.
     """
     sections: Dict[str, str] = {}
     current: Optional[str] = None
     buf: List[str] = []
-    for line in (text or "").splitlines():
+    fence_char: Optional[str] = None
+    fence_len = 0
+    lines = (text or "").splitlines()
+    for idx, line in enumerate(lines):
+        if fence_char is not None:
+            if _is_closing_fence(line, fence_char, fence_len):
+                fence_char = None
+                fence_len = 0
+            if current is not None:
+                buf.append(line)
+            continue
+
+        fence_match = _WM_FENCE_OPEN_RE.match(line)
+        if fence_match is not None:
+            marker, info = fence_match.groups()
+            if (marker[0] == "~" or "`" not in info) and any(
+                _is_closing_fence(candidate, marker[0], len(marker))
+                for candidate in lines[idx + 1 :]
+            ):
+                fence_char = marker[0]
+                fence_len = len(marker)
+                if current is not None:
+                    buf.append(line)
+                continue
+
         stripped = line.strip()
-        if stripped.startswith("## "):
+        if stripped in _WM_CANONICAL_HEADERS:
             if current is not None:
                 sections[current] = "\n".join(buf).strip()
             current = stripped
