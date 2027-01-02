@@ -711,6 +711,25 @@ def sample_syllabusqa(
     return metadata
 
 
+def _qasper_primary_type(qa_item):
+    answer_types = set()
+    for wrapper in qa_item.get("answers", []):
+        answer = wrapper.get("answer", {})
+        if answer.get("unanswerable", False):
+            continue
+        if answer.get("extractive_spans"):
+            answer_types.add("extractive")
+        elif answer.get("free_form_answer", "").strip():
+            answer_types.add("free_form")
+        elif answer.get("yes_no") is not None:
+            answer_types.add("yes_no")
+    # Break ties across annotators with the same precedence as within one answer.
+    for answer_type in ("extractive", "free_form", "yes_no"):
+        if answer_type in answer_types:
+            return answer_type
+    return "extractive"
+
+
 def sample_qasper(
     input_dir: Path,
     output_dir: Path,
@@ -745,19 +764,7 @@ def sample_qasper(
                         if is_unanswerable:
                             continue
                         
-                        answer_types = set()
-                        for ans in qa_item.get("answers", []):
-                            ans_obj = ans.get("answer", {})
-                            if ans_obj.get("unanswerable", False):
-                                continue
-                            if ans_obj.get("extractive_spans"):
-                                answer_types.add("extractive")
-                            elif ans_obj.get("free_form_answer", "").strip():
-                                answer_types.add("free_form")
-                            elif ans_obj.get("yes_no") is not None:
-                                answer_types.add("yes_no")
-                        
-                        primary_type = next(iter(answer_types), "extractive")
+                        primary_type = _qasper_primary_type(qa_item)
                         if primary_type not in category_qas:
                             category_qas[primary_type] = []
                         category_qas[primary_type].append((paper_id, qa_item))
@@ -820,18 +827,7 @@ def sample_qasper(
                             for ans in qa_item.get("answers", [])
                         )
                         if not is_unanswerable:
-                            answer_types = set()
-                            for ans in qa_item.get("answers", []):
-                                ans_obj = ans.get("answer", {})
-                                if ans_obj.get("unanswerable", False):
-                                    continue
-                                if ans_obj.get("extractive_spans"):
-                                    answer_types.add("extractive")
-                                elif ans_obj.get("free_form_answer", "").strip():
-                                    answer_types.add("free_form")
-                                elif ans_obj.get("yes_no") is not None:
-                                    answer_types.add("yes_no")
-                            primary_type = next(iter(answer_types), "extractive")
+                            primary_type = _qasper_primary_type(qa_item)
                             qa_with_indices.append((paper_id, primary_type, i, qa_item))
                 
                 if sample_mode == "stratified":
