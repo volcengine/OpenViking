@@ -13,6 +13,7 @@ from pydantic import ValidationError
 from vikingbot.agent.tools.base import ToolContext
 from vikingbot.agent.tools.compile import CompileChildTool
 from vikingbot.agent.tools.filesystem import WriteFileTool
+from vikingbot.agent.tools.registry import ToolRegistry
 from vikingbot.agent.tools.shell import ExecTool
 from vikingbot.bus.queue import MessageBus
 from vikingbot.compile import citations
@@ -199,7 +200,7 @@ def test_plan_selects_optional_routing_and_validates_strategy():
 
 
 async def configure_pipeline(
-    pipeline, monkeypatch, fail_second=False, invalid_sibling=False, cited=True
+    pipeline, monkeypatch, fail_second=False, invalid_sibling=False, cited=True, strategy_usage=None
 ):
     """Write real worker drafts while keeping planner and worker responses deterministic."""
     strategy = CompileStrategy(routing_mode="independent")
@@ -208,7 +209,7 @@ async def configure_pipeline(
         if messages[0]["content"].startswith("You group source documents"):
             docs = json.loads(messages[1]["content"])["documents"]
             return LLMResponse(json.dumps({"clusters": [{"topic": "T", "documents": list(docs)}]}))
-        return LLMResponse(strategy.model_dump_json())
+        return LLMResponse(strategy.model_dump_json(), usage=strategy_usage or {})
 
     pipeline.loop.provider.chat = AsyncMock(side_effect=chat)
 
@@ -653,12 +654,14 @@ async def test_service_publishes_final_markdown_with_batch_write_and_honors_canc
                 }
             ],
         }
-    await configure_pipeline(
-        pipeline, monkeypatch, fail_second=case == "worker", invalid_sibling=case == "sibling"
-    )
     cache = {"cache_read_input_tokens": 7, "cache_creation_input_tokens": 2}
-    usage = {"prompt_tokens": 19, "completion_tokens": 3, **cache}
-    pipeline.loop.provider.chat.return_value.usage = usage
+    await configure_pipeline(
+        pipeline,
+        monkeypatch,
+        fail_second=case == "worker",
+        invalid_sibling=case == "sibling",
+        strategy_usage={"prompt_tokens": 19, "completion_tokens": 3, **cache},
+    )
     if case == "source":
         pipeline.client.read_raw.side_effect = [
             "source fact",
@@ -1609,3 +1612,30 @@ async def test_custom_paths_relink_and_worker_rollback(pipeline):
             await w.execute(ctx, path="drop.md", content=unanchored)
     await w.execute(ctx, path="drop.md", content=unanchored)
     assert any("Dropped unanchored conflict records" in msg for msg in pipeline.warnings)
+
+
+@pytest.mark.asyncio
+async def test_pipeline_run_agent_keeps_usage_when_turn_raises(pipeline):
+    pipeline.usage["prompt_tokens"] = 7
+    pipeline.loop.provider.chat = AsyncMock(
+        side_effect=[
+            LLMResponse(
+                content="partial 1",
+                finish_reason="length",
+                usage={"prompt_tokens": 23, "completion_tokens": 5, "cache_read_input_tokens": 3},
+            ),
+            LLMResponse(
+                content="partial 2",
+                finish_reason="length",
+                usage={"prompt_tokens": 11, "completion_tokens": 4, "cache_read_input_tokens": 2},
+            ),
+        ]
+    )
+
+    with pytest.raises(ValueError, match="did not complete its turn"):
+        await pipeline.run_agent("map", ToolRegistry(), [{"role": "user", "content": "hi"}])
+
+    assert pipeline.loop.provider.chat.await_count == 2
+    assert pipeline.usage["prompt_tokens"] == 41
+    assert pipeline.usage["completion_tokens"] == 9
+    assert pipeline.usage["cache_read_input_tokens"] == 5
