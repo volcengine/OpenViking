@@ -24,3 +24,19 @@ def test_attributed_backtick_fenced_heading_is_not_a_heading() -> None:
 def test_bare_backtick_fence_still_excludes_heading() -> None:
     content = "# Real\n\n```\n# not a heading\n```\n\n## Second\n"
     assert _heading_titles(content) == ["Real", "Second"]
+
+
+def test_html_comment_delimiters_in_inline_code_do_not_hide_heading() -> None:
+    content = (
+        "# Guide\n\nStart with `<!--`.\n\n"
+        + "a" * 1100
+        + "\n\n## Closing\n\nEnd with `-->`.\n\n"
+        + "b" * 1100
+        + "\n\n## Appendix\n"
+    )
+    assert _heading_titles(content) == ["Guide", "Closing", "Appendix"]
+
+
+def test_real_html_comment_still_excludes_heading() -> None:
+    content = "# Guide\n\n<!--\n## Hidden\n-->\n\n## Visible\n"
+    assert _heading_titles(content) == ["Guide", "Visible"]
