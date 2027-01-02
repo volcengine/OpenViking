@@ -9,6 +9,7 @@ description: 使用 OpenViking 的 BM25 全文关键词检索、Rust 正则 grep
 | 工具 | 匹配方式 | 适用场景 | 依赖条件 |
 | --- | --- | --- | --- |
 | **`search --search-type keywords`** | BM25 全文相关性打分 | 术语、错误码、标识符、长文档词面相关性排序 | 远程 VikingDB 后端 |
+| **`search --search-type hybrid`** | ANN 向量 + BM25 全文双路召回后融合重排 | 既有精确术语/错误码又有语义描述的混合查询 | 支持全文索引的后端（VikingDB / openGauss 等） |
 | **`grep`** | Rust `regex` 逐行正则匹配 | 精确代码符号、配置项、带上下文行的全文查找 | 所有部署模式（有全文索引时自动加速，支持 `strict` 直扫） |
 | **`glob`** | Shell 路径通配（`*`、`**`、`?`、`[]`） | 按文件名或目录层级定位文件与目录 | 所有部署模式 |
 
@@ -34,6 +35,17 @@ ov search "SessionCompressorV3" --search-type keywords \
 - 须提供非空 `query`，不接受 `--image`（多模态图片仅用于语义检索）。
 - `--args` 支持 `bm25_k1`（词频饱和度，`> 0`）、`bm25_b`（文档长度归一化，`[0, 1]`）与 `post_process_input_limit`（`limit`–`2000000`）；传入未知键会直接报错。
 - 适合与[语义检索与多维过滤](retrieval.md)搭配：先用 `keywords` 查专有名词/错误码，再用 `semantic` 查概念与设计方案。
+
+## 混合检索（`hybrid`）
+
+将 `--search-type` 设为 `hybrid` 时，OpenViking 会并发执行 ANN 向量召回与 BM25 全文召回，按 URI 去重后用归一化 RRF 融合候选，再交给现有重排流程统一打分；未配置重排或重排失败时使用融合分数：
+
+```bash
+ov search "ERR_PATH_LOCK_TIMEOUT 路径锁超时处理" --search-type hybrid \
+  --uri viking://resources/docs
+```
+
+使用边界：须提供非空 `query`，不支持 `--image` 和 `--search-as-item`；需要支持全文索引的后端；`--args` 的 BM25 参数同样适用。
 
 ## 正则内容搜索（`grep`）
 

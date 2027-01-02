@@ -33,7 +33,8 @@ def validate_search_args(
     if not isinstance(args, Mapping):
         raise ValueError("args must be an object")
 
-    if search_type == "keywords":
+    is_fulltext = search_type in ("keywords", "hybrid")
+    if is_fulltext:
         allowed = (
             (*KEYWORDS_SEARCH_ARG_KEYS, "aggregation")
             if search_as_item
@@ -42,18 +43,18 @@ def validate_search_args(
     elif search_as_item:
         allowed = ("aggregation",)
     else:
-        raise ValueError("args are only supported when search_type='keywords'")
+        raise ValueError("args are only supported when search_type='keywords' or 'hybrid'")
 
     unknown = sorted(set(args) - set(allowed))
     if unknown:
-        if search_type != "keywords":
-            raise ValueError("args are only supported when search_type='keywords'")
+        if not is_fulltext:
+            raise ValueError("args are only supported when search_type='keywords' or 'hybrid'")
         raise ValueError(f"unknown args keys: {', '.join(unknown)}; allowed: {', '.join(allowed)}")
 
     normalized = dict(args)
     if "aggregation" in normalized and normalized["aggregation"] not in ("max", "sum"):
         raise ValueError("args.aggregation must be max or sum")
-    if search_type != "keywords":
+    if not is_fulltext:
         return normalized
 
     if "bm25_k1" in normalized:

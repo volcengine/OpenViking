@@ -9,6 +9,7 @@ Semantic embeddings excel at conceptual recall, while **exact function names, er
 | Tool | Matching Strategy | Best For | Requirements |
 | --- | --- | --- | --- |
 | **`search --search-type keywords`** | BM25 full-text ranking | Domain terms, error codes, identifiers ranked across long documents | Remote VikingDB backend |
+| **`search --search-type hybrid`** | ANN vector + BM25 full-text recall, fused then reranked | Mixed queries with both exact terms/codes and semantic intent | Full-text-capable backends (VikingDB / openGauss, etc.) |
 | **`grep`** | Rust `regex` line matching | Exact code symbols, config keys, line-level matches with surrounding context | All deployments (index-accelerated when available; supports `strict` FS scan) |
 | **`glob`** | Shell path wildcards (`*`, `**`, `?`, `[]`) | Locating files and directories by name or tree pattern | All deployments |
 
@@ -34,6 +35,17 @@ Key boundaries:
 - Requires a non-empty `query` and rejects `--image` (multimodal queries require semantic search).
 - `--args` accepts `bm25_k1` (term-frequency saturation, `> 0`), `bm25_b` (length normalization, `[0, 1]`), and `post_process_input_limit` (`limit`–`2000000`); unknown keys return `400 INVALID_ARGUMENT`.
 - Pair with [Semantic Retrieval](retrieval.md): use `keywords` for exact identifiers/codes and `semantic` for conceptual questions.
+
+## Hybrid Search (`hybrid`)
+
+Passing `--search-type hybrid` makes OpenViking run ANN vector recall and BM25 full-text recall concurrently, deduplicate by URI, fuse candidates with normalized RRF, and feed the existing rerank pipeline; without a usable reranker it returns the fused scores:
+
+```bash
+ov search "ERR_PATH_LOCK_TIMEOUT path lock timeout handling" --search-type hybrid \
+  --uri viking://resources/docs
+```
+
+Boundaries: requires a non-empty `query`; rejects `--image` and `--search-as-item`; requires a full-text-capable backend; BM25 `--args` apply to the full-text branch.
 
 ## Regex Content Search (`grep`)
 

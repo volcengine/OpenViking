@@ -211,6 +211,17 @@ fn cli_parses_search_context_mode_and_type() {
 }
 
 #[test]
+fn cli_parses_search_hybrid_type() {
+    let cli = Cli::try_parse_from(["ov", "search", "invoice", "--search-type", "hybrid"])
+        .expect("search hybrid type should parse");
+
+    match cli.command {
+        Commands::Search { search_type, .. } => assert_eq!(search_type, "hybrid"),
+        _ => panic!("expected search command"),
+    }
+}
+
+#[test]
 fn cli_parses_search_image_with_query() {
     let cli = Cli::try_parse_from(["ov", "search", "poster", "--image", "viking://x.png"])
         .expect("search image should parse");

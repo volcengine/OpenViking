@@ -1718,3 +1718,35 @@ async def test_context_rerank_keeps_the_other_peer_penalty():
     )
 
     assert [(entry.uri, entry.score) for entry in result.entries] == [(own, 0.85)]
+
+
+async def test_hybrid_context_rejects_empty_query_and_image():
+    service = _flat_service(FLAT_HITS)
+
+    with pytest.raises(InvalidArgumentError, match="query must not be empty"):
+        await _assemble_flat(service, query="", search_type="hybrid")
+    with pytest.raises(InvalidArgumentError, match="image_url is not supported"):
+        await _assemble_flat(service, search_type="hybrid", image_url="https://example.com/a.png")
+
+
+async def test_hybrid_context_gates_and_forwards_search_type():
+    finds = []
+    ensure = AsyncMock()
+
+    async def fake_find(**kwargs):
+        finds.append(kwargs)
+        return _FakeFindResult(memories=list(FLAT_HITS[: kwargs["limit"]]))
+
+    service = SimpleNamespace(
+        search=make_fake_search(find=fake_find, ensure_keywords_search_supported=ensure),
+        fs=_fake_fs(read_visible=None),
+        sessions=SimpleNamespace(),
+        viking_fs=None,
+    )
+
+    result = await _assemble_flat(service, search_type="hybrid")
+
+    assert result.entries
+    assert {call["search_type"] for call in finds} == {"hybrid"}
+    assert ensure.await_count == 1
+    assert ensure.await_args.kwargs == {"search_type": "hybrid"}

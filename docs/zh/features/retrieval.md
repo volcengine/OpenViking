@@ -18,6 +18,8 @@ OpenViking 按场景提供三套核心检索能力（规则合规召回见[规�
 
 完整 HTTP/SDK 参数与响应字段见[检索 API](../reference/api/retrieval.md)；意图分析与重排原理见[检索机制](../concepts/retrieval.md)。
 
+> `search(mode="list")` 还支持 `search_type="hybrid"`：同时执行 ANN 向量与 BM25 全文召回，归一化 RRF 融合后统一重排，适合精确术语与语义混合查询。
+
 ## `find` 与 `search`（列表模式）怎么选
 
 | 维度 | `find` | `search`（`mode="list"`） |

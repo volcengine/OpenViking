@@ -281,13 +281,13 @@ export interface FindOptions {
 /** Session-aware retrieval options. */
 export interface SearchOptions extends FindOptions {
   sessionId?: string;
-  searchType?: "semantic" | "keywords";
-  /** Advanced keyword-search engine options; only with searchType="keywords". */
+  searchType?: "semantic" | "keywords" | "hybrid";
+  /** Advanced keyword/hybrid engine options; only with searchType="keywords" or "hybrid". */
   args?: JsonObject;
 }
 /** Server-side context assembly options. */
 export interface SearchContextOptions {
-  searchType?: "semantic" | "keywords";
+  searchType?: "semantic" | "keywords" | "hybrid";
   image?: string;
   sessionId?: string;
   limit?: number;

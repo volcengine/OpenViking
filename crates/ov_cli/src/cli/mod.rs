@@ -927,7 +927,7 @@ pub(crate) enum Commands {
         #[arg(
             long,
             default_value = "semantic",
-            value_parser = ["semantic", "keywords"],
+            value_parser = ["semantic", "keywords", "hybrid"],
             help_heading = "Common options"
         )]
         search_type: String,

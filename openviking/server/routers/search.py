@@ -158,6 +158,8 @@ class _RetrievalRequestBase(BaseModel):
                 )
             if self.extra_fields and mode != "list":
                 raise ValueError("extra_fields is only supported in mode='list'")
+        if search_type == "hybrid" and self.search_as_item:
+            raise ValueError("search_as_item is not supported when search_type='hybrid'")
         if self.search_as_item:
             validate_item_search_options(
                 query=self.query,
@@ -168,11 +170,11 @@ class _RetrievalRequestBase(BaseModel):
                 events_time_decay_protection=self.events_time_decay_protection,
                 extra_fields=self.extra_fields,
             )
-        if search_type == "keywords":
+        if search_type in ("keywords", "hybrid"):
             if not self.query.strip():
-                raise ValueError("query must not be empty when search_type='keywords'")
+                raise ValueError(f"query must not be empty when search_type='{search_type}'")
             if self.image_url:
-                raise ValueError("image_url is not supported when search_type='keywords'")
+                raise ValueError(f"image_url is not supported when search_type='{search_type}'")
         if self.args is not None and mode != "list":
             raise ValueError("args are only supported in mode='list'")
         self.args = validate_search_args(

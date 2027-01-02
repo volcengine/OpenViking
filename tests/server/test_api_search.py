@@ -26,41 +26,31 @@ from openviking_cli.utils.config.vectordb_config import VectorDBBackendConfig, V
 from tests.utils.mock_agfs import MockLocalAGFS
 
 
-async def test_keyword_search_sends_args_to_vikingdb(
-    client: httpx.AsyncClient, service, monkeypatch
-):
-    captured = {}
-    uri = "viking://resources/oauth.md"
-
-    def fake_request(_client, method, path, *, req_body):
-        if path == "/api/vikingdb/GetCollection":
-            return httpx.Response(
-                200,
-                json={
-                    "Result": {
-                        "CollectionName": "context",
-                        "Fields": [{"FieldName": "content", "FieldType": "text"}],
-                        "FullText": [{"Field": "content"}],
-                    }
-                },
-            )
-        assert (method, path) == ("POST", "/api/vikingdb/data/search/keywords")
-        captured.update(req_body)
+def _fulltext_metadata_response(path):
+    if path == "/api/vikingdb/GetCollection":
         return httpx.Response(
             200,
             json={
-                "result": {
-                    "data": [
-                        {
-                            "id": "oauth",
-                            "score": 2.5,
-                            "fields": {"uri": uri, "context_type": "resource", "level": 2},
-                        }
-                    ]
+                "Result": {
+                    "CollectionName": "context",
+                    "Fields": [{"FieldName": "content", "FieldType": "text"}],
+                    "FullText": [{"Field": "content"}],
                 }
             },
         )
+    if path == "/api/vikingdb/GetIndex":
+        return httpx.Response(200, json={"Result": {"IndexName": "default"}})
+    return None
 
+
+def _vikingdb_hit(doc_id, score, uri, abstract=None):
+    fields = {"uri": uri, "context_type": "resource", "level": 2}
+    if abstract is not None:
+        fields["abstract"] = abstract
+    return {"id": doc_id, "score": score, "fields": fields}
+
+
+def _mock_vikingdb(monkeypatch, service, fake_request):
     backend = _SingleAccountBackend(
         VectorDBBackendConfig(
             backend="vikingdb", vikingdb=VikingDBConfig(host="http://vikingdb.invalid")
@@ -72,6 +62,26 @@ async def test_keyword_search_sends_args_to_vikingdb(
     monkeypatch.setattr(
         service.viking_fs.vector_store, "get_account_backend", AsyncMock(return_value=backend)
     )
+    return backend
+
+
+async def test_keyword_search_sends_args_to_vikingdb(
+    client: httpx.AsyncClient, service, monkeypatch
+):
+    captured = {}
+    uri = "viking://resources/oauth.md"
+
+    def fake_request(_client, method, path, *, req_body):
+        if (response := _fulltext_metadata_response(path)) is not None:
+            return response
+        assert (method, path) == ("POST", "/api/vikingdb/data/search/keywords")
+        captured.update(req_body)
+        return httpx.Response(
+            200,
+            json={"result": {"data": [_vikingdb_hit("oauth", 2.5, uri)]}},
+        )
+
+    backend = _mock_vikingdb(monkeypatch, service, fake_request)
     payload = {
         "query": "OAuth token",
         "search_type": "keywords",
@@ -109,13 +119,74 @@ async def test_keyword_search_sends_args_to_vikingdb(
             "image_url": "https://example.com/image.png",
             "search_type": "keywords",
         },
+        {"query": "", "search_type": "hybrid"},
+        {
+            "query": "OAuth token",
+            "image_url": "https://example.com/image.png",
+            "search_type": "hybrid",
+        },
+        {"query": "OAuth token", "search_type": "hybrid", "search_as_item": True},
     ],
 )
-async def test_search_rejects_invalid_keywords_inputs(client: httpx.AsyncClient, payload):
+async def test_search_rejects_invalid_fulltext_inputs(client: httpx.AsyncClient, payload):
     response = await client.post("/api/v1/search/search", json=payload)
 
     assert response.status_code == 400
     assert response.json()["error"]["code"] == "INVALID_ARGUMENT"
+
+
+async def test_hybrid_search_queries_vector_and_keywords_and_fuses(
+    client: httpx.AsyncClient, service, monkeypatch
+):
+    captured = []
+    shared = "viking://resources/shared.md"
+    keyword_only = "viking://resources/keyword.md"
+
+    def fake_request(_client, method, path, *, req_body):
+        if (response := _fulltext_metadata_response(path)) is not None:
+            return response
+        if path == "/api/vikingdb/data/search/vector":
+            captured.append(("vector", req_body))
+            return httpx.Response(
+                200,
+                json={"result": {"data": [_vikingdb_hit("shared", 0.9, shared, "shared")]}},
+            )
+        assert (method, path) == ("POST", "/api/vikingdb/data/search/keywords")
+        captured.append(("keywords", req_body))
+        return httpx.Response(
+            200,
+            json={
+                "result": {
+                    "data": [
+                        _vikingdb_hit("shared", 2.5, shared, "shared"),
+                        _vikingdb_hit("keyword", 2.0, keyword_only, "keyword"),
+                    ]
+                }
+            },
+        )
+
+    backend = _mock_vikingdb(monkeypatch, service, fake_request)
+    payload = {
+        "query": "OAuth token",
+        "search_type": "hybrid",
+        "limit": 2,
+        "args": {"bm25_b": 0.5},
+    }
+    try:
+        response = await client.post("/api/v1/search/search", json=payload)
+    finally:
+        await backend.close()
+
+    assert response.status_code == 200, response.text
+    hits = response.json()["result"]["resources"]
+    assert [hit["uri"] for hit in hits] == [shared, keyword_only]
+    assert hits[0]["score"] == pytest.approx(1.0)
+    assert hits[1]["score"] == pytest.approx((60 + 1) / (60 + 2) / 2)
+    by_kind = dict(captured)
+    assert set(by_kind) == {"vector", "keywords"}
+    assert by_kind["vector"]["dense_vector"]
+    assert by_kind["keywords"]["query"] == "OAuth token"
+    assert by_kind["keywords"]["bm25_b"] == 0.5
 
 
 @pytest.mark.parametrize("endpoint", ["find", "search"])

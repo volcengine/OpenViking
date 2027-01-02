@@ -150,8 +150,10 @@ class SearchService:
             max_input_tokens=rerank_config.max_input_tokens,
         )
 
-    async def ensure_keywords_search_supported(self, ctx: RequestContext) -> None:
-        """Validate keyword-search support at the top-level request boundary."""
+    async def ensure_keywords_search_supported(
+        self, ctx: RequestContext, search_type: SearchType = "keywords"
+    ) -> None:
+        """Validate full-text-search support at the top-level request boundary."""
         viking_fs = self._ensure_initialized()
         vector_store = viking_fs._get_vector_store()
         if not vector_store or not await viking_fs._collection_has_fulltext(
@@ -160,8 +162,9 @@ class SearchService:
             supported_modes=("volcengine", "vikingdb", "opengauss"),
             raise_on_error=True,
         ):
+            label = "Hybrid" if search_type == "hybrid" else "Keyword"
             raise InvalidArgumentError(
-                "Keyword search is not supported by the configured vector backend, or full-text "
+                f"{label} search is not supported by the configured vector backend, or full-text "
                 "indexing is not enabled for the content field."
             )
 
@@ -215,8 +218,17 @@ class SearchService:
         search_as_item: bool,
         events_time_decay_protection: Optional[str],
     ) -> Optional[Dict[str, Any]]:
-        if search_type == "keywords" and image_url:
-            raise InvalidArgumentError("image_url is not supported when search_type='keywords'")
+        if search_type in ("keywords", "hybrid") and image_url:
+            raise InvalidArgumentError(
+                f"image_url is not supported when search_type='{search_type}'"
+            )
+        if search_type == "hybrid":
+            if not query.strip():
+                raise InvalidArgumentError("query must not be empty when search_type='hybrid'")
+            if search_as_item:
+                raise InvalidArgumentError(
+                    "search_as_item is not supported when search_type='hybrid'"
+                )
         try:
             normalized_args = validate_search_args(
                 args, search_type=search_type, limit=limit, search_as_item=search_as_item
@@ -487,8 +499,8 @@ class SearchService:
         request_now = (
             datetime.now(timezone.utc) if events_time_decay_protection is not None else None
         )
-        if search_type == "keywords" and not search_as_item:
-            await self.ensure_keywords_search_supported(ctx)
+        if search_type in ("keywords", "hybrid") and not search_as_item:
+            await self.ensure_keywords_search_supported(ctx, search_type=search_type)
         fs = self._ensure_initialized()
         from openviking.retrieve.hierarchical_retriever import HierarchicalRetriever
         from openviking.retrieve.intent_analyzer import IntentAnalyzer
@@ -596,6 +608,8 @@ class SearchService:
 
         storage = fs._get_vector_store()
         embedder = fs._get_embedder(real_ctx)
+        if search_type == "hybrid" and not embedder:
+            raise RuntimeError("Embedder not configured.")
         retriever = HierarchicalRetriever(storage=storage, rerank_config=fs.rerank_config)
 
         def _embed_key(tq: TypedQuery):
@@ -603,7 +617,7 @@ class SearchService:
             return raw if isinstance(raw, str) else repr(raw)
 
         embeddings: Dict[Any, Any] = {}
-        if search_type == "semantic" and embedder:
+        if search_type in ("semantic", "hybrid") and embedder:
             unique_inputs = {
                 _embed_key(tq): (getattr(tq, "embedding_input", None) or tq.query)
                 for tq in typed_queries
@@ -759,6 +773,11 @@ class SearchService:
     ) -> List[Any]:
         """Run scoped finds for context assembly, embedding once per query."""
         resolved_image = await self._resolve_image_url(image_url, ctx)
+        if search_type == "hybrid":
+            if not query.strip():
+                raise InvalidArgumentError("query must not be empty when search_type='hybrid'")
+            if resolved_image:
+                raise InvalidArgumentError("image_url is not supported when search_type='hybrid'")
         for s in scopes:
             is_skill = s.get("kind") == "find_skills"
             _validate_query(
@@ -771,7 +790,7 @@ class SearchService:
         filter_only = is_filter_only_query(query, resolved_image)
 
         find_emb = skill_emb = EmbedResult()
-        if search_type == "semantic" and not filter_only:
+        if search_type in ("semantic", "hybrid") and not filter_only:
             embedder = fs._get_embedder(ctx)
             if not embedder:
                 raise RuntimeError("Embedder not configured.")

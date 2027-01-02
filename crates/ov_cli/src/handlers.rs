@@ -1798,6 +1798,23 @@ pub async fn handle_search(
     ctx: CliContext,
 ) -> Result<()> {
     let query = query.unwrap_or_default();
+    if search_type == "hybrid" {
+        if query.trim().is_empty() {
+            return Err(Error::Client(
+                "Search query must not be empty with --search-type hybrid.".to_string(),
+            ));
+        }
+        if image.is_some() {
+            return Err(Error::Client(
+                "--image is not supported with --search-type hybrid.".to_string(),
+            ));
+        }
+        if item.search_as_item {
+            return Err(Error::Client(
+                "--search-as-item is not supported with --search-type hybrid.".to_string(),
+            ));
+        }
+    }
     if query.trim().is_empty()
         && image.is_none()
         && !item.accepts_empty_query(context_type.as_deref(), tags.as_deref())

@@ -106,6 +106,33 @@ async def test_list_mode_forwards_keyword_search_and_args():
 
 
 @pytest.mark.asyncio
+async def test_list_mode_forwards_hybrid_search_and_args():
+    with pytest.raises(_SearchCalled) as excinfo:
+        await mcp_endpoint.search(
+            query="anything",
+            search_type="hybrid",
+            args={"bm25_b": 0.2},
+        )
+
+    forwarded = excinfo.value.kwargs
+    assert forwarded["search_type"] == "hybrid"
+    assert forwarded["args"] == {"bm25_b": 0.2}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"query": "", "search_type": "hybrid"},
+        {"query": "anything", "search_type": "hybrid", "search_as_item": True},
+    ],
+)
+async def test_hybrid_invalid_arguments_are_rejected(kwargs):
+    with pytest.raises(InvalidArgumentError):
+        await mcp_endpoint.search(**kwargs)
+
+
+@pytest.mark.asyncio
 async def test_context_mode_applies_valid_context_only_arguments(monkeypatch):
     root = "viking://user/test_user/memories/preferences"
     kept = f"{root}/kept.md"

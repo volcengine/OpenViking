@@ -96,7 +96,7 @@ ov add-resource -m <manifest.yaml> [--args <k:v|json>] [--wait]
 
 ```bash
 ov find [query] [选项]
-ov search [query] [--search-type semantic|keywords] [--mode list|context] [--session-id <id>] [选项]
+ov search [query] [--search-type semantic|keywords|hybrid] [--mode list|context] [--session-id <id>] [选项]
 ```
 
 | 选项 | 适用命令 | 取值 / 默认值 | 说明 |
@@ -113,7 +113,7 @@ ov search [query] [--search-type semantic|keywords] [--mode list|context] [--ses
 | `--events-time-decay-protection` | `find`、`search` | `0` 或 `<n>m\|h\|d` | 事件时间衰减保护窗口 |
 | `--filter` | `find`、`search` | JSON 对象 | 元数据过滤 JSON（Item 属性使用 `field=item_attrs`） |
 | `--search-as-item` / `--aggregation` | `find`、`search` | 开关 / `max`、`sum` | 按 Item 根聚合分块（仅商业版 VikingDB；与 `--read-content` 及衰减保护互斥） |
-| `--search-type` | `search` | `semantic`（默认）、`keywords` | 语义向量检索或 BM25 关键词检索 |
+| `--search-type` | `search` | `semantic`（默认）、`keywords`、`hybrid` | 语义向量检索、BM25 关键词检索或两者融合的混合检索 |
 | `--mode` | `search` | `list`（默认）、`context` | 返回排序列表或拼装好的上下文负载 |
 | `--session-id` | `search` | `<id>` | 传入会话 ID 启用意图分析与查询扩展 |
 | `--args` | `find`、`search` | JSON 字符串 | 高级后端参数（如 BM25 `bm25_k1`/`bm25_b` 或 Item 聚合） |
