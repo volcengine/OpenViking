@@ -965,6 +965,23 @@ describe('TaskManager', () => {
     assert.equal(seen.at(-1), null, 'only the first turn forks');
   });
 
+  it('does not natively fork a parent session across chats or between chat and non-chat origins', async (t) => {
+    const { tasks, executor } = setup(t);
+    const seen = [];
+    const start = executor.start.bind(executor);
+    executor.start = (args) => { seen.push(args.fork); return start(args); };
+    tasks.create({ rows: [row({ chat_id: 'oc_a' })], title: 'A', runtime: 'pi' });
+    executor.turns[0].finish({ text: 'a' });
+    await settle();
+    tasks.create({ rows: [row({ chat_id: 'oc_b' })], title: 'B', runtime: 'pi', parent: 't1' });
+    tasks.create({ rows: [row({ chat_id: null, chat_type: null })], title: 'C', runtime: 'pi', parent: 't1' });
+    executor.turns[2].finish({ text: 'c' });
+    await settle();
+    tasks.create({ rows: [row({ chat_id: 'oc_a' })], title: 'D', runtime: 'pi', parent: 't3' });
+    assert.deepEqual(seen, [null, null, null, null]);
+    assert.match(executor.turns[1].prompt, /Never re-answer t1/);
+  });
+
   it('resumes the conversation agy named, never the daemon\'s own session id', async (t) => {
     const { tasks, executor } = setup(t);
     tasks.create({ rows: [row()], title: 'A', runtime: 'agy' });

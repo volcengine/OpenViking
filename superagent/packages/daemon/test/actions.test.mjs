@@ -3462,6 +3462,65 @@ describe('workers scheduler', () => {
     assert.equal(tasks.routerTurnEnded({ receiptIds: ['task-report:1'], ok: true }), 0);
   });
 
+  it('rejects mixing trigger_ids across chats, chat and non-chat, or already-delivered history in task_create', async (t) => {
+    const { service, store, workspace, call, inbound } = setup(t, { scheduler: 'workers' });
+    attachTasks(service, store, workspace);
+    const group = inbound({ chatId: 'oc_group_guard', messageId: 'om_guardGroup1', content: 'old rule' });
+    const p2p = inbound({ chatType: 'p2p', chatId: 'oc_p2p_guard', messageId: 'om_guardP2p1', content: 'new ask' });
+    await assert.rejects(
+      call('task', { action: 'create', trigger_ids: [group.eventId, p2p.eventId], title: 'cross chat' }),
+      (error) => error.code === 'other_chat',
+    );
+    const mail = store.ingest(subjectEvent({ source: 'email', eventId: 'mail_guard_1', kind: 'email.received', subjectType: 'thread', subjectId: 'th_1' })).inbound;
+    await assert.rejects(
+      call('task', { action: 'create', trigger_ids: [p2p.eventId, mail.eventId], title: 'chat plus non-chat' }),
+      (error) => error.code === 'other_chat',
+    );
+    const oldP2p = inbound({ chatType: 'p2p', chatId: 'oc_p2p_guard', messageId: 'om_guardOld1', content: 'already answered' });
+    store.recordDecision({ row: oldP2p, outcome: 'delivered' });
+    await assert.rejects(
+      call('task', { action: 'create', trigger_ids: [oldP2p.eventId, p2p.eventId], title: 'delivered plus new' }),
+      (error) => error.code === 'already_delivered',
+    );
+  });
+
+  it('reports routed=0 instead of fake Routed 1 input(s) when task_route receives only duplicate trigger_ids', async (t) => {
+    const { service, store, workspace, call, inbound } = setup(t, { scheduler: 'workers' });
+    const { tasks, turns } = attachTasks(service, store, workspace);
+    const req = inbound({ messageId: 'om_dupRoute1', content: 'check repo' });
+    await call('task', { action: 'create', trigger_ids: [req.eventId], title: 'A' });
+    tasks.report('t1', { state: 'done', draft: 'done A' });
+    turns[0].finish({ text: '' });
+    await new Promise((resolve) => setImmediate(resolve));
+    const res = await call('task', { action: 'route', task_id: 't1', trigger_ids: [req.eventId], role: 'owner' });
+    assert.equal(res.data?.routed, 0);
+    assert.match(res.text, /No new inputs routed to t1/);
+  });
+
+  it('does not settle reports on a bare delivered-duplicate stay_silent, while explicit task_ids still settles', async (t) => {
+    const { service, store, workspace, call, inbound } = setup(t, { scheduler: 'workers' });
+    const { tasks, turns } = attachTasks(service, store, workspace);
+    const origin = inbound({ messageId: 'om_stayDup1', content: '查 A' });
+    await call('task', { action: 'create', trigger_ids: [origin.eventId], title: 'A' });
+    // Mark origin delivered (e.g. an earlier reply / needs_user response), then relay t1's final report.
+    store.recordDecision({ row: origin, outcome: 'delivered' });
+    tasks.report('t1', { state: 'done', draft: 'answer A' });
+    turns[0].finish({ text: '' });
+    await new Promise((resolve) => setImmediate(resolve));
+    const settledBy = () => store.db.prepare(`SELECT d.settled_by FROM task_reports r
+      JOIN task_report_deliveries d ON d.report_id = r.id WHERE r.task_id = 't1'`).get();
+    assert.ok(settledBy(), 'delivery row exists');
+    assert.equal(settledBy().settled_by, null, 'delivery row is unsettled');
+
+    const bare = await call('stay_silent', { decision_id: origin.eventId, reason: 'no-op duplicate' });
+    assert.equal(bare.data?.delivered, true);
+    assert.equal(settledBy().settled_by, null, 'bare stay_silent on delivered input must not swallow pending report');
+
+    const explicit = await call('stay_silent', { decision_id: origin.eventId, task_ids: ['t1'], reason: 'explicit settle' });
+    assert.equal(explicit.data?.delivered, true);
+    assert.equal(settledBy().settled_by, 'stay_silent', 'explicit task_ids must still settle the named report');
+  });
+
   it('uses covers to select the round of a named task instead of the newest fence', async (t) => {
     const { service, store, workspace, call, inbound } = setup(t, { scheduler: 'workers' });
     const { tasks, turns } = attachTasks(service, store, workspace);
