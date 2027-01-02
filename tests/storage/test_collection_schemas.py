@@ -254,6 +254,60 @@ def _build_operation_payload(msg: EmbeddingMsg) -> dict:
     return {"data": msg.to_json()}
 
 
+@pytest.mark.parametrize("multimodal", [False, True])
+async def test_image_only_embedding_uses_the_bound_account_capability(monkeypatch, multimodal):
+    image = [{"type": "image_url", "image_url": {"url": "data:image/png;base64,AAAA"}}]
+    embedder = _DummyEmbedder()
+    monkeypatch.setattr(embedder, "supports_multimodal", multimodal, raising=False)
+    embed = AsyncMock(return_value=EmbedResult(dense_vector=[0.1, 0.2]))
+    monkeypatch.setattr(embedder, "embed_async", embed)
+    monkeypatch.setattr(
+        "openviking_cli.utils.config.get_openviking_config", lambda: _DummyConfig(embedder)
+    )
+    db = SimpleNamespace(is_closing=False, upsert=AsyncMock(return_value="id"))
+    handler = TextEmbeddingHandler(db)
+    msg = EmbeddingMsg.for_embed(
+        message=image,
+        context_data={"account_id": "example", "uri": "viking://resources/invoice.png"},
+    )
+    _apply_file_info(msg, 631)
+    result = await handler.on_dequeue(_build_operation_payload(msg))
+
+    assert result.outcome is ProcessOutcome.SUCCESS
+    embed.assert_awaited_once_with(image if multimodal else "invoice.png", is_query=False)
+    db.upsert.assert_awaited_once()
+
+
+@pytest.mark.parametrize(
+    "fields,expected",
+    [
+        ({"name": "Title", "uri": "viking://resources/file.md"}, "Title"),
+        ({"abstract": "Summary"}, "Summary"),
+        ({"description": "Description"}, "Description"),
+        ({"description": '{"file_info":{"size":42}}'}, None),
+        ({}, None),
+    ],
+)
+async def test_empty_embedding_uses_text_fallback_or_skips(monkeypatch, fields, expected):
+    embedder = _DummyEmbedder()
+    embed = AsyncMock(return_value=EmbedResult(dense_vector=[0.1, 0.2]))
+    monkeypatch.setattr(embedder, "embed_async", embed)
+    monkeypatch.setattr(
+        "openviking_cli.utils.config.get_openviking_config", lambda: _DummyConfig(embedder)
+    )
+    db = SimpleNamespace(is_closing=False, upsert=AsyncMock(return_value="id"))
+    handler = TextEmbeddingHandler(db)
+    msg = EmbeddingMsg.for_embed(message=" \n", context_data={"account_id": "example", **fields})
+    result = await handler.on_dequeue(_build_operation_payload(msg))
+    assert result.outcome is ProcessOutcome.SUCCESS
+    if expected is None:
+        embed.assert_not_awaited()
+        db.upsert.assert_not_awaited()
+    else:
+        embed.assert_awaited_once_with(expected, is_query=False)
+        db.upsert.assert_awaited_once()
+
+
 @pytest.mark.asyncio
 async def test_embedding_handler_delete_skips_embedder_and_strictly_deletes_ids(monkeypatch):
     class _DeletingVikingDB:
