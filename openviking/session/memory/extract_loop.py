@@ -1111,6 +1111,24 @@ class ExtractLoop:
                             )
                             if target_uri != resolved_uri:
                                 resolved_op.uris = [target_uri]
+                            else:
+                                has_effective_field_change = any(
+                                    value != old_content.extra_fields.get(field_name)
+                                    for field_name, value in resolved_op.memory_fields.items()
+                                )
+                                if (
+                                    not has_effective_field_change
+                                    and immutable_fields
+                                    and set(resolved_op.memory_fields).issubset(preserved_fields)
+                                ):
+                                    resolved_op.resolution_skip = MemoryOperationSkip(
+                                        reason_code=MemoryOperationSkipCode.IMMUTABLE_FIELDS_UNCHANGED,
+                                        reason=(
+                                            f"Skipped update to existing {memory_type} memory "
+                                            f"(page_id={page_id}): all attempted edits targeted "
+                                            "immutable fields"
+                                        ),
+                                    )
                     else:
                         resolved_op.uris = self._isolation_handler.calculate_memory_uris(
                             memory_type_schema=schema,

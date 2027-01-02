@@ -84,6 +84,7 @@ class _MemoryObject:
     deleted: bool = False
     replacement: _MemoryObject | None = None
     changed_fields: dict[str, Any] = field(default_factory=dict)
+    dropped_immutable_fields: list[str] = field(default_factory=list)
 
 
 _UNSET = object()
@@ -1170,6 +1171,8 @@ class _PythonProgramCompiler:
             and ImmutableOp.is_set(owner.fields.get(name))
         ):
             # Preserve established values, but allow filling a blank template field.
+            if name not in owner.dropped_immutable_fields:
+                owner.dropped_immutable_fields.append(name)
             return
         if handle.full_value is not _UNSET:
             self._set_changed_field(owner, name, handle.full_value, node)
@@ -1272,6 +1275,8 @@ class _PythonProgramCompiler:
                 and owner.existing
                 and ImmutableOp.is_set(current)
             ):
+                if name not in owner.dropped_immutable_fields:
+                    owner.dropped_immutable_fields.append(name)
                 continue
             if field_schema.merge_op == MergeOp.SUM:
                 value = (current or 0) + value
@@ -1301,7 +1306,7 @@ class _PythonProgramCompiler:
                     }
                 )
                 continue
-            if not obj.changed_fields:
+            if not obj.changed_fields and not obj.dropped_immutable_fields:
                 continue
             fields = dict(obj.changed_fields)
             if obj.existing:

@@ -1746,3 +1746,105 @@ async def test_v3_training_commits_snapshot_without_rewriting_link_endpoints(mon
             "ctx": _ctx(),
         }
     ]
+
+
+@pytest.mark.asyncio
+async def test_immutable_case_update_records_skip_and_preserves_canonical_case(monkeypatch):
+    from openviking.session.compressor_v3 import (
+        _canonical_cases_from_update_result,
+        _case_uri_by_name,
+    )
+    from openviking.session.memory.dataclass import (
+        MemoryOperationSkip,
+        MemoryOperationSkipCode,
+    )
+    from openviking.session.memory.memory_type_registry import get_default_registry
+    from openviking.session.memory.memory_updater import MemoryUpdater
+    from openviking.session.memory.utils.memory_file_utils import MemoryFileUtils
+
+    case_uri = "viking://user/u/memories/cases/rule_task.md"
+    persisted_markdown = MemoryFileUtils.write(
+        MemoryFile(
+            uri=case_uri,
+            memory_type="cases",
+            extra_fields={
+                "case_name": "rule_task",
+                "task_signature": "Follow the user rule",
+                "input": '{"summary": "complete task under rule"}',
+                "rubric": (
+                    '{"name": "rule_rubric", "description": "Check rule", '
+                    '"criteria": [{"name": "c1", "description": "Follows rule", '
+                    '"required": true, "weight": 1.0}]}'
+                ),
+            },
+        )
+    )
+    writes = []
+
+    class FakeFS:
+        async def read_file(self, uri, ctx=None):
+            del ctx
+            assert uri == case_uri
+            return persisted_markdown
+
+        async def write_file(self, uri, content, ctx=None):
+            del ctx
+            writes.append((uri, content))
+
+    op = ResolvedOperation(
+        old_memory_file_content=MemoryFile(
+            uri=case_uri,
+            memory_type="cases",
+            extra_fields={
+                "case_name": "rule_task",
+                "task_signature": "Follow the user rule",
+            },
+        ),
+        memory_type="cases",
+        memory_fields={
+            "case_name": "rule_task",
+            "task_signature": "Follow the user rule",
+        },
+        uris=[case_uri],
+        page_id=1,
+        resolution_skip=MemoryOperationSkip(
+            reason_code=MemoryOperationSkipCode.IMMUTABLE_FIELDS_UNCHANGED,
+            reason=(
+                "Skipped update to existing cases memory (page_id=1): "
+                "all attempted edits targeted immutable fields"
+            ),
+        ),
+    )
+    operations = ResolvedOperations(
+        upsert_operations=[op],
+        delete_file_contents=[],
+        errors=[],
+    )
+
+    fake_fs = FakeFS()
+    monkeypatch.setattr(
+        "openviking.session.memory.memory_updater.get_viking_fs",
+        lambda: fake_fs,
+    )
+    updater = MemoryUpdater(registry=get_default_registry())
+    result = await updater.apply_operations(operations, _ctx())
+
+    assert writes == []
+    assert result.written_uris == []
+    assert result.edited_uris == []
+    assert result.errors == []
+    assert len(result.skipped_operations) == 1
+    skip = result.skipped_operations[0]
+    assert skip.memory_type == "cases"
+    assert skip.page_id == 1
+    assert skip.uri == case_uri
+    assert skip.reason_code == MemoryOperationSkipCode.IMMUTABLE_FIELDS_UNCHANGED
+
+    cases = await _canonical_cases_from_update_result(
+        operations=operations,
+        result=result,
+        viking_fs=fake_fs,
+        ctx=_ctx(),
+    )
+    assert [case.name for case in cases] == ["rule_task"]
+    assert _case_uri_by_name(cases, operations, result) == {"rule_task": case_uri}

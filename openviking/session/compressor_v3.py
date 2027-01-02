@@ -40,6 +40,7 @@ from openviking.session.memory.constants import (
 )
 from openviking.session.memory.dataclass import (
     MemoryFile,
+    MemoryOperationSkipCode,
     MemoryOperationSource,
     ResolvedOperation,
     ResolvedOperations,
@@ -1739,6 +1740,11 @@ def _case_result_touched_uris(result: Any) -> list[str]:
     uris = list(getattr(result, "written_uris", []) or []) + list(
         getattr(result, "edited_uris", []) or []
     )
+    for skip in getattr(result, "skipped_operations", []) or []:
+        if getattr(
+            skip, "reason_code", None
+        ) == MemoryOperationSkipCode.IMMUTABLE_FIELDS_UNCHANGED and getattr(skip, "uri", None):
+            uris.append(skip.uri)
     return [
         uri
         for uri in dict.fromkeys(str(uri) for uri in uris if uri)
@@ -1961,7 +1967,15 @@ def _case_uri_by_name(
     result: Any,
 ) -> dict[str, str]:
     candidates = set(
-        (getattr(result, "written_uris", []) or []) + (getattr(result, "edited_uris", []) or [])
+        (getattr(result, "written_uris", []) or [])
+        + (getattr(result, "edited_uris", []) or [])
+        + [
+            skip.uri
+            for skip in (getattr(result, "skipped_operations", []) or [])
+            if getattr(skip, "reason_code", None)
+            == MemoryOperationSkipCode.IMMUTABLE_FIELDS_UNCHANGED
+            and getattr(skip, "uri", None)
+        ]
     )
     mapping: dict[str, str] = {}
     for op in getattr(operations, "upsert_operations", []) or []:

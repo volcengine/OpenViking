@@ -197,6 +197,7 @@ class MemoryOperationSkipCode(str, Enum):
     PAGE_ID_TYPE_MISMATCH = "page_id_type_mismatch"
     INVALID_URI_TEMPLATE_VARS = "invalid_uri_template_vars"
     DIRECTORY_REPLACEMENT_UNVERIFIED = "directory_replacement_unverified"
+    IMMUTABLE_FIELDS_UNCHANGED = "immutable_fields_unchanged"
 
 
 class MemoryOperationSkip(BaseModel):
