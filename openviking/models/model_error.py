@@ -44,6 +44,19 @@ class ModelError(Exception):
         self.status_code = status_code
         self.code = code
 
+    def __str__(self) -> str:
+        text = super().__str__()
+        extras: list[str] = []
+        if self.status_code is not None:
+            extras.append(f"status={self.status_code}")
+        if self.code:
+            extras.append(f"code={self.code}")
+        if not extras:
+            return text
+        if not text:
+            return ", ".join(extras)
+        return f"{text} ({', '.join(extras)})"
+
 
 def chat_finish_error(finish_reason: str | None, provider: str) -> ModelError | None:
     """Classify explicit content filtering in a Chat Completions choice."""

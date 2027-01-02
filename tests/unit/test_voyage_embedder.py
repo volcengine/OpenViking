@@ -115,5 +115,5 @@ class TestVoyageDenseEmbedder:
             api_key="voyage-key",
         )
 
-        with pytest.raises(ModelError, match="Voyage API error"):
+        with pytest.raises(ModelError, match="Voyage error"):
             embedder.embed("Hello world")

@@ -113,25 +113,20 @@ class VoyageDenseEmbedder(DenseEmbedderBase):
             vector = response.data[0].embedding
             return EmbedResult(dense_vector=vector)
 
-        try:
-            result = self._run_once(
-                _call,
-                logger=logger,
-                operation_name="Voyage embedding",
-            )
-            # Estimate token usage
-            estimated_tokens = self._estimate_tokens(text)
-            self.update_token_usage(
-                model_name=self.model_name,
-                provider="voyage",
-                prompt_tokens=estimated_tokens,
-                completion_tokens=0,
-            )
-            return result
-        except openai.APIError as e:
-            raise RuntimeError(f"Voyage API error: {e.message}") from e
-        except Exception as e:
-            raise RuntimeError(f"Embedding failed: {str(e)}") from e
+        result = self._run_once(
+            _call,
+            logger=logger,
+            operation_name="Voyage embedding",
+        )
+        # Estimate token usage
+        estimated_tokens = self._estimate_tokens(text)
+        self.update_token_usage(
+            model_name=self.model_name,
+            provider="voyage",
+            prompt_tokens=estimated_tokens,
+            completion_tokens=0,
+        )
+        return result
 
     @model_error_boundary
     async def embed_async(self, text: str, is_query: bool = False) -> EmbedResult:
@@ -141,25 +136,20 @@ class VoyageDenseEmbedder(DenseEmbedderBase):
             response = await client.embeddings.create(**self._build_kwargs(text))
             return EmbedResult(dense_vector=response.data[0].embedding)
 
-        try:
-            result = await self._run_once_async(
-                _call,
-                is_query=is_query,
-                logger=logger,
-                operation_name="Voyage async embedding",
-            )
-            estimated_tokens = self._estimate_tokens(text)
-            self.update_token_usage(
-                model_name=self.model_name,
-                provider="voyage",
-                prompt_tokens=estimated_tokens,
-                completion_tokens=0,
-            )
-            return result
-        except openai.APIError as e:
-            raise RuntimeError(f"Voyage API error: {e.message}") from e
-        except Exception as e:
-            raise RuntimeError(f"Embedding failed: {str(e)}") from e
+        result = await self._run_once_async(
+            _call,
+            is_query=is_query,
+            logger=logger,
+            operation_name="Voyage async embedding",
+        )
+        estimated_tokens = self._estimate_tokens(text)
+        self.update_token_usage(
+            model_name=self.model_name,
+            provider="voyage",
+            prompt_tokens=estimated_tokens,
+            completion_tokens=0,
+        )
+        return result
 
     def get_dimension(self) -> int:
         """Get embedding dimension."""
