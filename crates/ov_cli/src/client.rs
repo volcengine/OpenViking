@@ -18,6 +18,54 @@ mod pack_download;
 use pack_download::{DownloadLimiter, validate_download_mbps};
 pub(crate) use pack_download::parse_download_mbps;
 
+const TASK_POLL_MAX_CONSECUTIVE_FAILURES: u32 = 10;
+
+fn is_transient_task_poll_error(error: &Error) -> bool {
+    matches!(
+        error,
+        Error::Timeout(_)
+            | Error::Network(_)
+            | Error::Api {
+                status: Some(429 | 502 | 503 | 504),
+                ..
+            }
+    )
+}
+
+struct TaskPollRetry {
+    interval: std::time::Duration,
+    delay: std::time::Duration,
+    failures: u32,
+}
+
+impl TaskPollRetry {
+    fn new(interval: std::time::Duration) -> Self {
+        Self {
+            interval,
+            delay: interval,
+            failures: 0,
+        }
+    }
+
+    fn reset(&mut self) {
+        self.delay = self.interval;
+        self.failures = 0;
+    }
+
+    fn delay_after(&mut self, error: &Error) -> Option<std::time::Duration> {
+        if !is_transient_task_poll_error(error) {
+            return None;
+        }
+        self.failures += 1;
+        if self.failures >= TASK_POLL_MAX_CONSECUTIVE_FAILURES {
+            return None;
+        }
+        let delay = self.delay;
+        self.delay = (delay * 2).min(self.interval * 5);
+        Some(delay)
+    }
+}
+
 /// Drop null-valued keys (and an empty `args` object) from a request body before
 /// sending it. Older, stricter servers use `extra="forbid"` and reject any field
 /// they do not yet define, so unconditionally attaching optional fields (even as
@@ -1327,35 +1375,20 @@ impl HttpClient {
             }
         };
         let poll = async {
-            let mut retry_delay = interval;
-            let mut failures = 0;
+            let mut retry = TaskPollRetry::new(interval);
             loop {
                 let task = match self.get_task(task_id).await {
                     Ok(task) => {
-                        retry_delay = interval;
-                        failures = 0;
+                        retry.reset();
                         task
                     }
-                    Err(err)
-                        if matches!(
-                            err,
-                            Error::Timeout(_)
-                                | Error::Network(_)
-                                | Error::Api {
-                                    status: Some(429 | 502 | 503 | 504),
-                                    ..
-                                }
-                        ) =>
-                    {
-                        failures += 1;
-                        if failures >= 10 {
-                            return Err(observation_error(err));
+                    Err(err) => {
+                        if let Some(delay) = retry.delay_after(&err) {
+                            tokio::time::sleep(delay).await;
+                            continue;
                         }
-                        tokio::time::sleep(retry_delay).await;
-                        retry_delay = (retry_delay * 2).min(interval * 5);
-                        continue;
+                        return Err(observation_error(err));
                     }
-                    Err(err) => return Err(observation_error(err)),
                 };
                 match task.get("status").and_then(Value::as_str) {
                     Some("completed") => {
@@ -1848,8 +1881,22 @@ impl HttpClient {
     }
 
     async fn wait_for_pack_task(&self, task_id: &str) -> Result<Value> {
+        const POLL_INTERVAL: std::time::Duration = std::time::Duration::from_millis(200);
+        let mut retry = TaskPollRetry::new(POLL_INTERVAL);
         loop {
-            let task = self.get_task(task_id).await?;
+            let task = match self.get_task(task_id).await {
+                Ok(task) => {
+                    retry.reset();
+                    task
+                }
+                Err(err) => {
+                    if let Some(delay) = retry.delay_after(&err) {
+                        tokio::time::sleep(delay).await;
+                        continue;
+                    }
+                    return Err(err);
+                }
+            };
             let status = task["status"].as_str().unwrap_or("");
             match status {
                 "completed" => return Ok(task["result"].clone()),
@@ -1867,7 +1914,7 @@ impl HttpClient {
                         status: None,
                     });
                 }
-                _ => tokio::time::sleep(std::time::Duration::from_millis(200)).await,
+                _ => tokio::time::sleep(POLL_INTERVAL).await,
             }
         }
     }
@@ -3622,6 +3669,41 @@ mod tests {
             } if code == "PROCESSING_ERROR" && message == "Parse error: failed"
                 && details == json!({"source": "guide.md"})
         ));
+    }
+
+    #[tokio::test]
+    async fn pack_poll_retries_transient_disconnect_with_backoff() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            crate::base_client::drain_test_request(&mut socket).await;
+            drop(socket);
+            let (mut socket, _) = listener.accept().await.unwrap();
+            crate::base_client::drain_test_request(&mut socket).await;
+            let body = r#"{"status":"success","result":{"status":"completed","result":{"ok":true}}}"#;
+            let response = format!(
+                "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            socket.write_all(response.as_bytes()).await.unwrap();
+        });
+        let client = HttpClient::new(
+            format!("http://{address}"),
+            None,
+            None,
+            None,
+            None,
+            5.0,
+            false,
+            None,
+        );
+        let started = std::time::Instant::now();
+        let result = client.wait_for_pack_task("task-1").await.unwrap();
+        assert_eq!(result, json!({"ok": true}));
+        assert!(started.elapsed() >= std::time::Duration::from_millis(200));
+        server.await.unwrap();
     }
 
     async fn spawn_request_capture_server() -> (String, oneshot::Receiver<String>) {

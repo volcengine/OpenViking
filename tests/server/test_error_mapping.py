@@ -409,6 +409,50 @@ def test_storage_conflicts_remain_distinct_from_failures(error, expected_code, e
         }
 
 
+def test_wrapped_lease_loss_value_error_maps_to_retryable_conflict():
+    cause = AGFSInternalError(
+        "internal error: lock lease error: invalid lock request: unknown pathlock lease ref 'lease-1'"
+    )
+    error = ValueError("invalid lock request: owned lease capability does not match ref 'lease-1'")
+    error.__context__ = cause
+
+    mapped = map_exception(error, resource="viking://user/default/sessions/s1")
+
+    assert mapped is not None
+    assert mapped.code == "CONFLICT"
+    assert ERROR_CODE_TO_HTTP_STATUS[mapped.code] == 409
+    assert mapped.details == {
+        "resource": "viking://user/default/sessions/s1",
+        "uri": "viking://user/default/sessions/s1",
+        "conflict_type": "path_busy",
+        "retryable": True,
+    }
+
+
+def test_lease_release_value_error_preserves_inner_storage_failure():
+    cause = AGFSInternalError("AES-GCM authentication failed: aead::Error")
+    error = ValueError("invalid lock request: owned lease capability does not match ref 'lease-1'")
+    error.__context__ = cause
+
+    mapped = map_exception(error, resource="viking://user/default/sessions/s1")
+
+    assert mapped is not None
+    assert mapped.code == "INTERNAL"
+    assert ERROR_CODE_TO_HTTP_STATUS[mapped.code] == 500
+    assert "AES-GCM authentication failed" in mapped.message
+
+
+def test_plain_lease_value_error_remains_invalid_argument():
+    mapped = map_exception(
+        ValueError("invalid lock request: owned lease capability does not match ref 'task'"),
+        resource="compile-config",
+    )
+
+    assert mapped is not None
+    assert mapped.code == "INVALID_ARGUMENT"
+    assert ERROR_CODE_TO_HTTP_STATUS[mapped.code] == 400
+
+
 def test_git_concurrent_commit_maps_to_conflict():
     err = GitConcurrentCommitError("ref moved")
     mapped = map_exception(err)

@@ -427,6 +427,19 @@ def _file_directory_details(resource: str | None) -> dict[str, str]:
     return details
 
 
+def _lease_lost_conflict(error: BaseException, resource: str | None) -> OpenVikingError:
+    return OpenVikingError(
+        str(error),
+        code="CONFLICT",
+        details={
+            "resource": resource,
+            "uri": resource,
+            "conflict_type": "path_busy",
+            "retryable": True,
+        },
+    )
+
+
 def map_exception(
     exc: Exception,
     *,
@@ -435,6 +448,11 @@ def map_exception(
 ) -> OpenVikingError | None:
     if isinstance(exc, OpenVikingError):
         return exc
+    if isinstance(exc, AGFSInternalError):
+        from openviking.storage.pathlock_recovery import is_pathlock_lease_lost_error
+
+        if is_pathlock_lease_lost_error(exc):
+            return _lease_lost_conflict(exc, resource)
     if isinstance(exc, ResourceBusyError):
         details: dict[str, Any] = {
             "resource": exc.uri or resource,
@@ -464,6 +482,21 @@ def map_exception(
     if isinstance(exc, FileNotFoundError):
         return _not_found_error(resource, resource_type)
     if isinstance(exc, ValueError):
+        from openviking.storage.pathlock_recovery import is_pathlock_lease_lost_error
+
+        if is_pathlock_lease_lost_error(exc):
+            nested_agfs = next(
+                (
+                    item
+                    for item in _iter_exception_chain(exc)
+                    if isinstance(item, AGFSInternalError)
+                ),
+                None,
+            )
+            if nested_agfs is not None:
+                if is_pathlock_lease_lost_error(nested_agfs):
+                    return _lease_lost_conflict(exc, resource)
+                return InternalError(str(nested_agfs))
         if _is_model_api_key_configuration_error(exc):
             return _map_upstream_api_error(exc)
         message = str(exc)
