@@ -1,5 +1,6 @@
 import type {
   ExperienceFileItem,
+  ExperienceUsage,
   OutcomeCount,
   OutcomeDistribution,
   TimeRange,
@@ -190,4 +191,13 @@ export function normalizeSourceTrajectoryLinks(
     const reason = readString(link?.description) ?? readString(link?.match_text)
     return [{ uri, reason } satisfies SourceTrajectoryLink]
   })
+}
+
+export function normalizeExperienceUsage(value: unknown): ExperienceUsage {
+  const result = isRecord(value) ? value : null
+  return {
+    available: result?.available === true,
+    recallCount: Number(result?.recall_count) || 0,
+    injectCount: Number(result?.inject_count) || 0,
+  }
 }

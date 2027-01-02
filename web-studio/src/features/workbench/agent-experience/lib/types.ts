@@ -51,6 +51,13 @@ export type OutcomeDistribution = {
   distribution: OutcomeCount[]
 }
 
+/** Recall/injection event counts; `available` is false when the server keeps none. */
+export type ExperienceUsage = {
+  available: boolean
+  recallCount: number
+  injectCount: number
+}
+
 export type TimeRange = {
   startDate?: string
   endDate?: string
