@@ -85,7 +85,7 @@ irm https://ovrelease.tos-cn-beijing.volces.com/superagent/install.ps1 | iex
 
 Releases are published to the TOS bucket in Beijing and to [GitHub Releases](https://github.com/volcengine/OpenViking/releases); the installers measure how fast each serves the package, download from the faster one, and fall back to the other. The package bundles Node, PM2, chat CLIs, and Pi. On first installation, `ovsa setup` asks which OpenViking keeps the memory, where to chat with it and, for Feishu, whether it may act as you, and does the rest itself: it picks a runtime, authorizes the bot in your browser and starts it. You do not need to install `lark-cli` globally.
 
-- For **Codex** or **Claude Code**, install and sign in to that CLI first.
+- For **Codex** or **Claude Code**, install and sign in to that CLI first. On Windows, setup also detects the Codex CLI bundled with the Microsoft Store app.
 - For **DeepSeek Harness**, install `dsh` yourself (`npm i -g @deepseek-ai/dsh`, 0.2.2-rc.5 or newer, Node 24.22.3), then switch to it with `/runtime` or in `ovsa setup`, which also adds its model route.
 - For **Qoder**, install and sign in to the `qoderclicn` CLI (`qodercli` for Qoder Global); nothing else is needed.
 

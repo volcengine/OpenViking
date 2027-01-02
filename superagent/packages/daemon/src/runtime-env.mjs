@@ -2,11 +2,15 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import { RUNTIME_ALIASES, RUNTIME_IDS } from './runtime-catalog.mjs';
+import { WINDOWS_CODEX_APP, refreshCodexApp } from './platform/codex-app.mjs';
 import { refreshWindowsPath } from './platform/runtime-path.mjs';
 
 // Only commands from the runtime catalog can use additional Windows directories.
-export function refreshRuntimePath(options) {
-  return refreshWindowsPath(RUNTIME_ALIASES, options);
+export function refreshRuntimePath({ codexBin, ...options } = {}) {
+  const search = refreshWindowsPath(RUNTIME_ALIASES, options);
+  return codexBin === WINDOWS_CODEX_APP
+    ? Promise.all([search, refreshCodexApp({ force: options.force })])
+    : search;
 }
 
 // Both the daemon and the console use the same explicit overrides. Only the

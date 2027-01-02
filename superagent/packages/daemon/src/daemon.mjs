@@ -19,6 +19,7 @@ import { ClaudeUsage } from './claude-usage.mjs';
 import { WorkerSettings } from './worker-settings.mjs';
 import { formatInboundLine, resolveReplyTarget, senderLabel } from './runtime-input.mjs';
 import { runtimeAvailability } from './runtime-availability.mjs';
+import { WINDOWS_CODEX_APP, cachedCodexApp, refreshCodexApp } from './platform/codex-app.mjs';
 import { runtimePathRevision } from './platform/runtime-path.mjs';
 import { executeCommand, skillsCommandReply, statusHeadline } from './commands.mjs';
 import { COMMAND_CARD_ICON, commandFeedback } from './command-cards.mjs';
@@ -452,7 +453,7 @@ export class PersonalAgentDaemon {
         // Without a backup the owner chooses where the agent goes: the notice
         // names the runtimes this machine can start, and the Runtime and model
         // card follows it where the owner's direct chat takes cards.
-        switchOptions: () => Object.entries(this.runtimesAvailableHere())
+        switchOptions: async () => Object.entries(await this.runtimesAvailableHere())
           .filter(([, state]) => state?.available === true).map(([id]) => id),
         switchCard: () => this.ownerSettingsCard(),
       });
@@ -528,7 +529,8 @@ export class PersonalAgentDaemon {
         this.actions.attachTasks(this.tasks, {
           runtime: () => this.workerSettings.forNewWork(),
           supports: (id) => executor.supports(id),
-          available: (id) => this.runtimesAvailableHere()[id]?.available === true,
+          refresh: this.config.codexBin === WINDOWS_CODEX_APP ? () => refreshCodexApp() : null,
+          available: (id) => this.cachedRuntimesHere()[id]?.available === true,
           modelFor: (id) => this.workerSettings.modelFor(id),
           models: (id) => workerModels(id, this.config),
           taskChoice: () => this.workerSettings.taskChoice(),
@@ -814,7 +816,12 @@ export class PersonalAgentDaemon {
         || (['runtime', 'model', 'effort'].includes(command.name) && Boolean(command.arg));
       const owner = event.senderType === 'user' && this.connectors.isOwner(event);
       const listen = command.name === 'status' ? this.listenStatus(event, owner) : null;
-      outcome = changesRuntime && !owner
+      const denied = changesRuntime && !owner;
+      const workerOverview = command.name === 'worker' && !command.arg && owner && event.chatType === 'p2p'
+        && this.tasks && this.workerSettings;
+      const availability = (command.name === 'runtime' && !publicView && !denied) || workerOverview
+        ? await this.runtimesAvailableHere() : null;
+      outcome = denied
         ? { ok: false, text: '只有已认证的 owner 可以重置会话或修改 Runtime、模型和推理档位。' }
         : await executeCommand(command, this.agentRuntime, {
         publicView,
@@ -833,16 +840,16 @@ export class PersonalAgentDaemon {
               const fresh = await this.agentRuntime.snapshot({ catalog: 'refresh' }).catch(() => this.agentRuntime.snapshot({ catalog: 'cached' }));
               return settingsModels(fresh, [fresh.runtime, this.workerSettings.configuredRuntime(), this.workerSettings.preferred()], this.config);
             },
-            availability: this.runtimesAvailableHere(), defaults: this.workerDefaults?.() ?? null });
+            availability, defaults: this.workerDefaults?.() ?? null });
         },
         skills: () => this.executeSkillsCommand(event),
         statusExtra: () => [workerStatusLine(this.workerSettings ?? null), taskStatusLine(this.tasks), listenStatusText(listen)].filter(Boolean).join('\n'),
         // The status card is shared by groups and direct chats; settings stay private.
         runtimeCard: publicView ? null : async (snapshot) => settingsCard({ snapshot: await settingsModels(snapshot, [snapshot.runtime], this.config),
-          saved: (runtime) => this.routerSaved(runtime), availability: this.runtimesAvailableHere() }),
+          saved: (runtime) => this.routerSaved(runtime), availability }),
         statusCard: (snapshot) => statusCard({ ...statusHeadline(snapshot), snapshot, settings: this.workerSettings ?? null,
           tasksLine: taskStatusLine(this.tasks), slots: this.tasks?.overview({ recent: 0 }).slots ?? null, listen }),
-        availability: this.runtimesAvailableHere(),
+        availability,
       });
     } catch (error) {
       const resumed = error?.resumedInputs > 0 ? `\n被打断的 ${error.resumedInputs} 条消息已交回当前 Runtime` : '';
@@ -990,11 +997,18 @@ export class PersonalAgentDaemon {
   // for a moment like the model catalogues: a drop-down that re-probes every
   // draw would still be right, but a runtime installed a second ago should
   // show up on the next command rather than never.
-  runtimesAvailableHere() {
+  async runtimesAvailableHere() {
+    if (this.config.codexBin === WINDOWS_CODEX_APP) await refreshCodexApp();
+    return this.cachedRuntimesHere();
+  }
+
+  cachedRuntimesHere() {
     const now = Date.now();
     const pathRevision = runtimePathRevision();
-    if (!this._runtimesHere || this._runtimesHere.pathRevision !== pathRevision || now - this._runtimesHere.at > 30_000) {
-      this._runtimesHere = { at: now, pathRevision, value: runtimeAvailability(this.config) };
+    const codexApp = this.config.codexBin === WINDOWS_CODEX_APP && cachedCodexApp();
+    if (!this._runtimesHere || this._runtimesHere.pathRevision !== pathRevision
+      || this._runtimesHere.codexApp !== codexApp || now - this._runtimesHere.at > 30_000) {
+      this._runtimesHere = { at: now, pathRevision, codexApp, value: runtimeAvailability(this.config) };
     }
     return this._runtimesHere.value;
   }
@@ -1004,7 +1018,7 @@ export class PersonalAgentDaemon {
   async ownerSettingsCard() {
     const snapshot = await this.agentRuntime.snapshot({ catalog: 'cached' });
     return settingsCard({ snapshot: await settingsModels(snapshot, [snapshot.runtime], this.config),
-      saved: (runtime) => this.routerSaved(runtime), availability: this.runtimesAvailableHere() });
+      saved: (runtime) => this.routerSaved(runtime), availability: await this.runtimesAvailableHere() });
   }
 
   workerDefaults() {
@@ -1039,9 +1053,10 @@ export class PersonalAgentDaemon {
       entry.draft = draft;
       let snapshot = await this.agentRuntime.snapshot({ catalog: 'refresh' }).catch(() => this.agentRuntime.snapshot({ catalog: 'cached' }));
       snapshot = await settingsModels(snapshot, [snapshot.runtime, draft.router], this.config);
+      const availability = await this.runtimesAvailableHere();
       if (superseded()) return;
       card = settingsCard({ snapshot, seen: interaction.value.seen, draft,
-        saved: (runtime) => this.routerSaved(runtime), availability: this.runtimesAvailableHere() });
+        saved: (runtime) => this.routerSaved(runtime), availability });
       await editCard(this.connectors, event.parentId, card, { superseded, waitMs: this.cardEditWaitMs, headerIcon: COMMAND_CARD_ICON });
       return;
     }
@@ -1112,9 +1127,10 @@ export class PersonalAgentDaemon {
       let snapshot = await refresh();
       const target = draft.runtime && draft.runtime !== 'router' ? draft.runtime : snapshot.runtime;
       snapshot = await settingsModels(snapshot, [snapshot.runtime, target, this.workerSettings.configuredRuntime()], this.config);
+      const availability = await this.runtimesAvailableHere();
       if (superseded()) return;
       card = workerCard({ snapshot, settings: this.workerSettings, tasks: this.tasks, draft, seen: interaction.value.seen,
-        availability: this.runtimesAvailableHere(), defaults: this.workerDefaults?.() ?? null });
+        availability, defaults: this.workerDefaults?.() ?? null });
       await editCard(this.connectors, event.parentId, card, { superseded, waitMs: this.cardEditWaitMs, headerIcon: COMMAND_CARD_ICON });
       return;
     }

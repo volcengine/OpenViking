@@ -45,7 +45,7 @@ export function createConsoleRouter({ config, runtime, available, ready, record,
   // and removals even when the search path itself has not changed.
   let pending;
   function discover() {
-    pending ??= refreshRuntimePath({ force: true }).then(() => available()).finally(() => { pending = null; });
+    pending ??= refreshRuntimePath({ force: true, codexBin: config.codexBin }).then(() => available()).finally(() => { pending = null; });
     return pending;
   }
 

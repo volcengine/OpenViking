@@ -4,6 +4,7 @@
 import { dshInvocation } from '../../../managed-dsh.cjs';
 
 import { execFile as execFileCallback } from '../../daemon/src/platform/index.mjs';
+import { WINDOWS_CODEX_APP, isCodexAppPath, refreshCodexApp } from '../../daemon/src/platform/codex-app.mjs';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
@@ -127,10 +128,35 @@ function codexCustomProvider(env) {
   return { id, missingKey: key && !env[key]?.trim() ? key : '' };
 }
 
+// Keep a manual selection, then try PATH, then the registered desktop app.
+// A versioned desktop path found on PATH also needs a stable source.
+function codexSource(env) {
+  if (env.CODEX_BIN) return env.CODEX_BIN;
+  const file = which('codex', env);
+  if (!file || isCodexAppPath(file)) return WINDOWS_CODEX_APP;
+  // Only use the standalone installer's current link if it points to this release.
+  const current = file.replace(/([\\/]packages[\\/]standalone[\\/])releases[\\/][^\\/]+([\\/](?:bin[\\/])?codex(?:\.exe)?)$/i, '$1current$2');
+  if (current !== file) {
+    try { if (fs.realpathSync.native(current) === fs.realpathSync.native(file)) return current; } catch {}
+  }
+  return file;
+}
+
 async function detectCodex({ env, execFileImpl }) {
-  const bin = which('codex', env);
-  const result = { id: 'codex', label: RUNTIME_LABELS.codex, model: 'codex:', bin, binEnv: 'CODEX_BIN', available: false, note: t('未安装', 'not installed') };
-  if (!bin) return result;
+  const source = codexSource(env);
+  const desktop = source === WINDOWS_CODEX_APP;
+  const bin = desktop ? await refreshCodexApp({ force: true, env }) : source;
+  const result = { id: 'codex', label: RUNTIME_LABELS.codex, model: 'codex:', bin: bin ? source : null,
+    binEnv: 'CODEX_BIN', available: false, note: t('未安装', 'not installed') };
+  if (!bin) return env.CODEX_BIN
+    ? { ...result, note: t('未找到 Codex 桌面版的命令行程序', 'Codex desktop CLI not found') } : result;
+  if (env.CODEX_BIN && !desktop) {
+    try {
+      const file = locateBinary(source, env);
+      if (!file || !fs.statSync(file).isFile()) return result;
+      fs.accessSync(file, fs.constants.X_OK);
+    } catch { return result; }
+  }
   const [login, version] = await Promise.all([['login', 'status'], ['--version']].map((args) => run(execFileImpl, bin, args, env)));
   result.version = cliVersion(version.stdout);
   if (login.ok) return { ...result, available: true, note: t('已登录', 'logged in') };

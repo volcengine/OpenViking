@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
+import { WINDOWS_CODEX_APP, codexAppCommand, codexAppReplacement } from '../platform/codex-app.mjs';
 import { redactSensitive, safeError as safe } from '../logger.mjs';
 import {
   spawn as platformSpawn,
@@ -102,24 +103,27 @@ export class RuntimeProcess {
   // is handed to this runtime, instead of killing the first real turn. Until
   // then an exit, a spawn error, a handshake error or the start timeout
   // rejects, with the child killed and the directory removed.
-  start(launch, handshake) {
-    return new Promise((resolve, reject) => {
-      this.dir = fs.mkdtempSync(path.join(os.tmpdir(), `superagent-${this.runtime}-`));
-      try {
-        const { command, args, env } = launch(this.dir);
-        this.child = this.spawn(command, args, {
-          cwd: this.cwd,
-          env,
-          shell: false,
-          detached: spawnDetached,
-          stdio: ['pipe', 'pipe', 'pipe'],
-        });
-      } catch (error) {
-        this.state = 'ended';
-        this._removeDir();
-        reject(error);
-        return;
+  async start(launch, handshake) {
+    this.dir = fs.mkdtempSync(path.join(os.tmpdir(), `superagent-${this.runtime}-`));
+    try {
+      const { command, args, env } = launch(this.dir);
+      const desktop = this.runtime === 'codex' && command === WINDOWS_CODEX_APP;
+      const file = desktop ? await codexAppCommand({ force: true }) : command;
+      if (this.state === 'ended') throw new Error(this.runtime + ' stopped during startup');
+      const options = { cwd: this.cwd, env, shell: false, detached: spawnDetached, stdio: ['pipe', 'pipe', 'pipe'] };
+      this.child = this.spawn(file, args, options);
+      const pending = desktop && codexAppReplacement(this.child, file, this.cwd);
+      if (pending) {
+        const next = await pending;
+        if (this.state === 'ended') throw new Error(this.runtime + ' stopped during startup');
+        if (next) this.child = this.spawn(next, args, options);
       }
+    } catch (error) {
+      this.state = 'ended';
+      this._removeDir();
+      throw error;
+    }
+    return new Promise((resolve, reject) => {
       this.state = 'starting';
       let stabilityTimer = null;
       const startTimer = setTimeout(
@@ -223,6 +227,7 @@ export class RuntimeProcess {
   // The owner lets the process go, so no exit report follows: SIGTERM to the
   // tree, and SIGKILL if it is still there after the grace period.
   async terminate() {
+    if (this.state === 'new') this.state = 'ended';
     if (this.state === 'starting') {
       this.failStart(new Error(`${this.runtime} stopped during startup`));
       return;

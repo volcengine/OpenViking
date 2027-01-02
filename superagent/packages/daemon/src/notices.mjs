@@ -366,7 +366,7 @@ export class FailurePolicy {
     });
     if (!inbound) return;
     const notice = (`Runtime 处理失败，未向原用户暴露异常。${runtime ? `${runtime} ` : ''}恢复前，后续失败不再逐条通知。\n`
-      + `异常：${errorSummary}\n受影响消息：${affectedInput(inbound)}`).slice(0, 1200) + this.switchHint(runtime);
+      + `异常：${errorSummary}\n受影响消息：${affectedInput(inbound)}`).slice(0, 1200) + await this.switchHint(runtime);
     const sent = await this.actions.notifyOwnerForEvent(inbound, notice, 'runtime-failure-notice',
       this.switchCard ? { card: this.switchCard } : undefined);
     if (sent.ok) {
@@ -387,10 +387,10 @@ export class FailurePolicy {
   // the Core answers itself where the model on that runtime cannot answer
   // anything. Names the other runtimes this machine can start, leaving out
   // those known to be down (told about, or the primary a backup stands in for).
-  switchHint(runtime) {
+  async switchHint(runtime) {
     const down = new Set([runtime, ...this.runtimeFailureMutes.keys(), this.backupWindow?.primaryRuntime]);
     let others = [];
-    try { others = (this.switchOptions() ?? []).filter((id) => !down.has(id)); } catch { /* named none */ }
+    try { others = (await this.switchOptions() ?? []).filter((id) => !down.has(id)); } catch { /* named none */ }
     return others.length
       ? `\n要换用其他 Runtime，发 /runtime <名称>（可选：${others.join('、')}）；只换模型发 /model <名称>。`
       : '\n要换模型，发 /model <名称>。';

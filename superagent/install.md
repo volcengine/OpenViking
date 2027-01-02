@@ -12,7 +12,7 @@ Install OpenViking SuperAgent and verify that it can receive and answer messages
 
 | Runtime | Preparation |
 |---|---|
-| Codex | Install Codex CLI and sign in. Setup checks for updates. |
+| Codex | Install Codex CLI and sign in. Setup checks for updates. On Windows, set `env.CODEX_BIN` to `codex:windows-app` in `config.json` to follow updates to the CLI bundled with the Microsoft Store Codex app. |
 | Claude Code | Install it and sign in (2.1.259 or later). Setup checks for updates. |
 | TraeX | Install and sign in to a version supporting `app-server` |
 | Pi | Bundled; reuses model configuration from `~/.pi/agent`. Without existing configuration, run `ovsa pi` after installation and use `/login` |

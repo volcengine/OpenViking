@@ -72,7 +72,7 @@ const ROUTES = [
   }],
   ['status', ({ agent, fetchImpl }) => readStatus(agent, { fetchImpl })],
   ['runtime', async ({ agent, env }) => {
-    await refreshRuntimePath({ force: true });
+    await refreshRuntimePath({ force: true, codexBin: agent.runtimeConfig?.codexBin });
     return readRuntime(agent, { env });
   }],
   ['conversation', ({ agent, query }) => readConversation(agent, { before: int(query, 'before') })],

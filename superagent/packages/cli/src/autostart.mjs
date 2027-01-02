@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import * as defaultPlatform from '../../daemon/src/platform/index.mjs';
+import { WINDOWS_CODEX_APP, withoutCodexAppPath } from '../../daemon/src/platform/codex-app.mjs';
+import { readManifest } from './manifest.mjs';
 import { capabilitiesFor } from '../../daemon/src/capabilities.mjs';
 
 import { execFile as execFileCallback } from 'node:child_process';
@@ -315,7 +317,17 @@ function enableStartupEntry({ file, homeDir, env, output }) {
   }
   fs.mkdirSync(path.join(homeDir, '.ov-superagent', 'logs'), { recursive: true });
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  const text = startupEntry(homeDir, env.PATH ?? env.Path ?? null);
+  // Keep custom tool directories, but don't freeze the desktop package version at login.
+  const inherited = env.PATH ?? env.Path ?? null;
+  const clean = withoutCodexAppPath(inherited);
+  let bin = env.CODEX_BIN;
+  if (clean !== inherited && bin == null) {
+    // The launcher sets HOME to homeDir. Its manifest is optional here:
+    // without a confirmed desktop selection keep the caller's PATH intact.
+    try { bin = readManifest({ ...env, HOME: homeDir }).value?.env?.CODEX_BIN; }
+    catch { /* missing or invalid deployment */ }
+  }
+  const text = startupEntry(homeDir, bin === WINDOWS_CODEX_APP && clean !== inherited ? clean || null : inherited);
   fs.writeFileSync(file, Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(text, 'utf16le')]));
   output.write(t(`开机自启已开启（${file}）\n`, `Autostart is on (${file})\n`));
   output.write(t('登录这个用户后自动启动，不是系统服务，也不需要管理员；输出在 ~/.ov-superagent/logs/autostart.log\n',

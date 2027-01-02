@@ -19,6 +19,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
+import { WINDOWS_CODEX_APP, cachedCodexApp } from './platform/codex-app.mjs';
 import { RUNTIME_IDS } from './runtime-catalog.mjs';
 import { findExecutable } from './platform/index.mjs';
 import { managedPiBin } from './pi-runtime.mjs';
@@ -28,6 +29,7 @@ import { resolveDeerflowPython } from './deerflow-runtime.mjs';
 // The command the daemon spawns for one runtime, or '' where it spawns none.
 function spawnCommand(id, config) {
   try {
+    if (id === 'codex' && config.codexBin === WINDOWS_CODEX_APP) return cachedCodexApp();
     if (id === 'pi') return config.piBin || managedPiBin();
     return config[`${id}Bin`] || id;
   } catch {
