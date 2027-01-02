@@ -254,6 +254,19 @@ describe('FilePreview Markdown rendering', () => {
     expect(container.textContent).not.toContain('- · -')
   })
 
+  it('keeps headings and dividers after empty Markdown frontmatter', () => {
+    previewState.override = {
+      content:
+        '---\r\n---\r\n# Report\r\n\r\n[Source](viking://resources/wiki/source.md)\r\n\r\n---\r\nDetails',
+      fileType: 'markdown',
+    }
+    const { container } = renderPreview(file, vi.fn())
+
+    expect(screen.getByRole('heading', { name: 'Report' })).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'Source' })).toBeTruthy()
+    expect(container.querySelector('article hr')).toBeTruthy()
+  })
+
   it('opens relative and explicit Markdown links in the resource preview', () => {
     previewState.override = {
       content:
