@@ -3,6 +3,9 @@
 
 """A failed Skill package settles one queue item, regardless of file count."""
 
+import pytest
+
+from openviking.models.model_error import ModelError, ModelErrorKind
 from openviking.storage.queuefs import get_queue_manager
 from openviking.storage.queuefs.semantic_processor import SemanticProcessor
 from tests.server.test_api_skills import _add_skill, _skill_md
@@ -14,17 +17,26 @@ from tests.server.test_skill_update_cancellation import (
 )
 
 
-def _fail_package_summaries(monkeypatch, name):
+def _fail_package_summaries(monkeypatch, name, kind=ModelErrorKind.UNKNOWN):
     original = SemanticProcessor._generate_single_file_summary
     failed_paths = ["SKILL.md", "references/a.md", "references/b.md"]
 
     async def fail_selected(self, file_path, *args, **kwargs):
         if any(file_path.endswith(f"/skills/{name}/{path}") for path in failed_paths):
-            raise RuntimeError("injected file summary failure")
+            raise ModelError(kind, "injected file summary failure")
         return await original(self, file_path, *args, **kwargs)
 
     monkeypatch.setattr(SemanticProcessor, "_generate_single_file_summary", fail_selected)
     return failed_paths, original
+
+
+def _assert_file_errors(response, name, failed_paths):
+    error = response.json()["error"]
+    errors = error["details"]["errors"]
+    assert len(errors) == len(failed_paths)
+    for path in failed_paths:
+        assert path in error["message"]
+        assert any(entry["uri"].endswith(f"/{name}/{path}") for entry in errors)
 
 
 async def _assert_failed_package_settled(client, failed_paths):
@@ -46,11 +58,15 @@ async def _assert_failed_package_settled(client, failed_paths):
     return status
 
 
+@pytest.mark.parametrize(
+    ("kind", "status"),
+    [(ModelErrorKind.UNKNOWN, 500), (ModelErrorKind.MODEL_NOT_FOUND, 404)],
+)
 async def test_failed_skill_files_do_not_break_global_wait_or_followup_work(
-    client, monkeypatch, tmp_path, upload_temp_dir
+    client, monkeypatch, tmp_path, upload_temp_dir, kind, status
 ):
     name = "multiple-file-failures"
-    failed_paths, _ = _fail_package_summaries(monkeypatch, name)
+    failed_paths, _ = _fail_package_summaries(monkeypatch, name, kind)
     upload = await _upload_package(
         client,
         tmp_path,
@@ -59,10 +75,8 @@ async def test_failed_skill_files_do_not_break_global_wait_or_followup_work(
         {"references/a.md": "First attachment", "references/b.md": "Second attachment"},
     )
     response = await client.post("/api/v1/skills", json={"temp_file_id": upload, "wait": True})
-    assert response.status_code == 500, response.text
-    # The request still reports every failed file, not merely the first failure.
-    for path in failed_paths:
-        assert path in response.json()["error"]["message"]
+    assert response.status_code == status, response.text
+    _assert_file_errors(response, name, failed_paths)
     before = await _assert_failed_package_settled(client, failed_paths)
 
     uploaded = await client.post(
@@ -96,8 +110,7 @@ async def test_update_with_multiple_file_failures_keeps_replacement_and_settles_
         json={"temp_file_id": upload, "wait": True},
     )
     assert response.status_code == 500, response.text
-    for path in failed_paths:
-        assert path in response.json()["error"]["message"]
+    _assert_file_errors(response, name, failed_paths)
     before = await _assert_failed_package_settled(client, failed_paths)
     assert b"Failed replacement" in await _download(client, f"{root}/SKILL.md")
     for path, text in attachments.items():
