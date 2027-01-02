@@ -15,6 +15,8 @@ from vikingbot.bus.queue import MessageBus
 from vikingbot.config.schema import Config, OpenVikingConfig, SessionKey
 from vikingbot.providers.base import LLMProvider, LLMResponse, ToolCallRequest
 
+from openviking.models.model_error import ModelErrorKind
+
 
 def _write_skill(workspace: Path, name: str, content: str) -> None:
     skill_dir = workspace / "skills" / name
@@ -161,19 +163,30 @@ async def test_subagent_spawn_rejects_tasks_above_concurrency_limit(tmp_path, mo
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("tool_rounds", "answer"),
+    ("tool_rounds", "reply", "expected_error"),
     [
-        (0, "direct answer"),
-        (14, "last-round answer"),
-        (15, "summary"),
-        (14, None),
-        (15, None),
-        (15, ""),
-        (15, "  \n"),
+        (0, LLMResponse(content="direct answer"), None),
+        (14, LLMResponse(content="last-round answer"), None),
+        (15, LLMResponse(content="summary"), None),
+        (14, LLMResponse(content=None), None),
+        (15, LLMResponse(content=None), None),
+        (15, LLMResponse(content=""), None),
+        (15, LLMResponse(content="  \n"), None),
+        (0, LLMResponse(content="raw error", finish_reason="error"), "Model request failed"),
+        (
+            1,
+            LLMResponse(
+                content=None,
+                error_kind=ModelErrorKind.RATE_LIMIT_ERROR,
+                tool_calls=[ToolCallRequest("ignored", "lookup_fact", {}, 1)],
+            ),
+            "rate-limited",
+        ),
+        (15, LLMResponse(content=None, finish_reason="error"), "Model request failed"),
     ],
 )
-async def test_chat_subagent_delivers_answer_after_tool_budget(
-    tmp_path, monkeypatch, tool_rounds, answer
+async def test_chat_subagent_announces_provider_outcome(
+    tmp_path, monkeypatch, tool_rounds, reply, expected_error
 ):
     calls = []
     results: list[str] = []
@@ -201,7 +214,7 @@ async def test_chat_subagent_delivers_answer_after_tool_budget(
                     content=None,
                     tool_calls=[ToolCallRequest(str(len(calls)), "lookup_fact", {}, 1)],
                 )
-            return LLMResponse(content=answer)
+            return reply
 
         def get_default_model(self) -> str:
             return "local-fake"
@@ -217,12 +230,19 @@ async def test_chat_subagent_delivers_answer_after_tool_budget(
     await manager.spawn("answer using lookup", session_key)
     message = await asyncio.wait_for(bus.consume_inbound(), timeout=5)
 
-    expected = (
-        answer
-        if answer and answer.strip()
-        else ("Task completed but no final response was generated.")
-    )
-    assert f"Result:\n{expected}\n" in message.content
+    if expected_error:
+        assert message.content.startswith("[Subagent 'answer using lookup' failed]")
+        assert "Result:\nError: " in message.content
+        assert expected_error in message.content
+        assert "raw error" not in message.content
+    else:
+        assert message.content.startswith("[Subagent 'answer using lookup' completed successfully]")
+        expected = (
+            reply.content
+            if (reply.content or "").strip()
+            else ("Task completed but no final response was generated.")
+        )
+        assert f"Result:\n{expected}\n" in message.content
     assert message.session_key == session_key
     assert len(calls) == tool_rounds + 1
     assert len(results) == tool_rounds

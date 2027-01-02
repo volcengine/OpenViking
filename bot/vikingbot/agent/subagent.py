@@ -11,11 +11,12 @@ from typing import TYPE_CHECKING, Any
 
 from loguru import logger
 
+from openviking.models.model_error import brief_for
 from vikingbot.agent.tools.registry import ToolRegistry
 from vikingbot.bus.events import InboundMessage
 from vikingbot.bus.queue import MessageBus
 from vikingbot.config.schema import SessionKey
-from vikingbot.providers.base import LLMProvider
+from vikingbot.providers.base import LLMProvider, LLMResponse
 from vikingbot.sandbox.manager import SandboxManager
 from vikingbot.utils.helpers import ensure_non_empty_assistant_content
 
@@ -252,10 +253,15 @@ class SubagentManager:
                 {"role": "user", "content": task_content},
             ]
 
+            def provider_error(response: LLMResponse) -> str | None:
+                # The adapter can return a failure with raw provider details in content.
+                if response.error_kind is not None or response.finish_reason == "error":
+                    return brief_for(response.error_kind) or "Model request failed."
+                return None
+
             # Run agent loop (limited iterations)
             max_iterations = 15
             iteration = 0
-            final_result: str | None = None
 
             while iteration < max_iterations:
                 iteration += 1
@@ -266,6 +272,9 @@ class SubagentManager:
                     model=self.model,
                     temperature=self.temperature,
                 )
+                error = provider_error(response)
+                if error:
+                    break
 
                 if response.has_tool_calls:
                     # Add assistant message with tool calls
@@ -311,7 +320,6 @@ class SubagentManager:
                             }
                         )
                 else:
-                    final_result = response.content
                     break
             else:
                 messages.append(
@@ -325,25 +333,29 @@ class SubagentManager:
                         ),
                     }
                 )
-                final_response = await self.provider.chat(
+                response = await self.provider.chat(
                     messages=messages,
                     tools=[],
                     model=self.model,
                     temperature=self.temperature,
                 )
-                final_result = final_response.content
+                error = provider_error(response)
 
-            if final_result is None or not final_result.strip():
-                final_result = "Task completed but no final response was generated."
+            if error:
+                final_result = f"Error: {error}"
+            else:
+                final_result = response.content or ""
+                if not final_result.strip():
+                    final_result = "Task completed but no final response was generated."
+                logger.info(f"Subagent [{task_id}] completed successfully")
 
-            logger.info(f"Subagent [{task_id}] completed successfully")
             await self._announce_result(
                 task_id,
                 label,
                 task,
                 final_result,
                 session_key,
-                "ok",
+                "error" if error else "ok",
                 channel_metadata,
                 openviking_connection,
             )
