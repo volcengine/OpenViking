@@ -246,6 +246,8 @@ openviking-server --config /path/to/ov.conf
 | VLM | `kimi` / `glm` / `litellm`（Ollama） | 对应订阅端点或 `http://127.0.0.1:11434` | `kimi-code` / `glm-5v-turbo` / `ollama/llama3.1` | Ollama 设 `extra_request_body: {"think": false}` |
 | Rerank | `openai` / `cohere` / `litellm` / `jev` | 对应 `api_key`（`openai` 另必填 `api_base`） | 按服务商填写 | `jev` 支持 `api_url`、`mode: "noul"\|"choice"` |
 
+如果 Chat Completions 网关在省略 `stream` 时默认返回 SSE，可在 `vlm` 或对应的 provider、credential 条目中设置 `"extra_request_body": {"stream": false}`。此设置适用于 `openai`、`azure`、`kimi` 和 `glm`，只接受布尔值 `false`。省略该字段时请求保持不变。OpenViking 不支持 `vlm.stream` 或流式响应。
+
 其余兼容提供商（`dashscope`、`minimax`、`cohere`、`litellm`）按对应 `provider` 与凭据填入即可；BytePlus ModelArk / VikingDB 端点见[云服务接入](../../operate/deployment/cloud-providers.md)。
 
 </details>
