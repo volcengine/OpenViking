@@ -69,7 +69,7 @@ export async function startActionApi({ socketPath, service, logger, sealer = nul
         authority: request.headers[AUTHORITY_HEADER],
         via: request.headers[CLIENT_HEADER] === 'mcp' ? 'mcp' : 'unknown',
       });
-      if (sealer) result = await sealToolResult(sealer, body.tool, result);
+      if (sealer) result = await sealToolResult(sealer, result);
       send(response, 200, { ok: true, result });
     } catch (error) {
       // ActionService.call already logged the refusal with its code. Its detail

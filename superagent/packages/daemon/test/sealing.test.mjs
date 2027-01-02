@@ -56,22 +56,17 @@ it('seals what Core tools answer', async (t) => {
     { text: `history: ${reference()}`, data: { count: 1 } });
 });
 
-it('stores or cuts out the secrets in chat messages a Core tool reads', async (t) => {
+it('stores or cuts out the secrets in what a Core tool reads', async (t) => {
   const vault = await startVault(t);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'seal-'));
   const socketPath = localSocketPath(dir, 'seal');
   const server = await startActionApi({ socketPath, logger: null, sealer: new SealToReplace(vault),
     service: { call: async () => ({ text: `history: ${SECRET}`, data: { items: [SECRET] } }) } });
   t.after(async () => { await stopActionApi(server); fs.rmSync(dir, { recursive: true, force: true }); });
-  const call = (tool) => callTool({ socketPath, authority: 'x', client: 'mcp' }, tool, {});
-  // Another tool's result is not a place to store secrets from.
-  assert.equal((await call('openviking_read')).text, `history: ${SECRET}`);
-  for (const tool of ['messages', 'list_chat_messages', 'list_thread_messages', 'search_messages']) {
-    vault.values.clear();
-    assert.deepEqual(await call(tool), { text: `history: ${reference()}`, data: { items: [reference()] } });
-  }
+  const call = () => callTool({ socketPath, authority: 'x', client: 'mcp' }, 'read_email', {});
+  assert.deepEqual(await call(), { text: `history: ${reference()}`, data: { items: [reference()] } });
   vault.status = 503;
-  const cut = await call('messages');
+  const cut = await call();
   assert.match(cut.text, /^history: \[secret removed/);
   assert.match(cut.data.items[0], /^\[secret removed/);
 });
@@ -79,7 +74,9 @@ it('stores or cuts out the secrets in chat messages a Core tool reads', async (t
 it('tells the model only where its runtime can use references', () => {
   for (const assemble of [assembleConversationPolicy, assembleWorkerPolicy]) {
     assert.match(assemble({ sealConfig: 'x' }, { runtime: 'claude' }), /## Sealed secrets/);
-    assert.doesNotMatch(assemble({ sealConfig: 'x' }, { runtime: 'opencode' }), /Sealed secrets/);
     assert.doesNotMatch(assemble({ sealConfig: '' }, { runtime: 'claude' }), /Sealed secrets/);
   }
+  assert.doesNotMatch(assembleConversationPolicy({ sealConfig: 'x' }, { runtime: 'qoder' }), /Sealed secrets/);
+  // Its brief may come from a router that can.
+  assert.match(assembleWorkerPolicy({ sealConfig: 'x' }, { runtime: 'qoder' }), /cannot use sealed secrets/);
 });

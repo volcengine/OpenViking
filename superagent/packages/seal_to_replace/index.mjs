@@ -15,7 +15,7 @@ import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { LOCAL_REFERENCE, cutSecrets, localSeal } from './local.mjs';
 import {
-  RESOLVE_PATH, SESSION_TEXT, isOpenVikingTool, sealValue, unsealValue, whyNotSealed,
+  RESOLVE_PATH, isOpenVikingTool, sealValue, unsealValue, whyNotSealed,
 } from './shared/seal-core.mjs';
 
 // A person waits on each call.
@@ -31,7 +31,14 @@ const PI_EXTENSION = fileURLToPath(new URL('./pi.mjs', import.meta.url));
 export const HOSTS = new Set(['claude', 'codex', 'traex', 'pi']);
 
 // What the model is told for the session.
-export const POLICY = `## Sealed secrets\n\n${SESSION_TEXT}`;
+export const POLICY = `## Sealed secrets
+
+OpenViking Privacy keeps secrets: where you read one, you see a reference like \`{{ov_privacy:…}}\` instead. Write the whole reference, unchanged, wherever a tool call needs the secret: the tool gets the real value. Files and commands hold the real value even where you see a reference. Never print a secret, and do not store it again under another name.`;
+
+// The same for an agent CLI without such a hook that gets sealed text from one with it.
+export const POLICY_WITHOUT_HOOK = `## Sealed secrets
+
+A reference like \`{{ov_privacy:…}}\` stands for a secret that your tools cannot use. If the work needs it, do not run it with the reference: report that this runtime cannot use sealed secrets.`;
 
 // The note for a sealed text that holds a secret stored by seal(), else ''.
 export function noteFor(text) {
