@@ -664,6 +664,73 @@ class MarkdownParser(BaseParser):
 
         return content[match.end() :], frontmatter
 
+    @staticmethod
+    def _find_html_comment_ranges(
+        content: str, code_block_ranges: List[Tuple[int, int]]
+    ) -> List[Tuple[int, int]]:
+        """Find HTML comment ranges while ignoring delimiters inside code blocks and inline code spans."""
+        ranges: List[Tuple[int, int]] = []
+        token_re = re.compile(r"`+|<!--")
+        n = len(content)
+        block_idx = 0
+        pos = 0
+
+        while pos < n:
+            while block_idx < len(code_block_ranges) and code_block_ranges[block_idx][1] <= pos:
+                block_idx += 1
+            if block_idx < len(code_block_ranges) and code_block_ranges[block_idx][0] <= pos:
+                pos = code_block_ranges[block_idx][1]
+                continue
+
+            match = token_re.search(content, pos)
+            if not match:
+                break
+
+            start = match.start()
+            while block_idx < len(code_block_ranges) and code_block_ranges[block_idx][1] <= start:
+                block_idx += 1
+            if block_idx < len(code_block_ranges) and code_block_ranges[block_idx][0] <= start:
+                pos = code_block_ranges[block_idx][1]
+                continue
+
+            token = match.group(0)
+            if token == "<!--":
+                if start > 0 and content[start - 1] == "\\":
+                    pos = start + 1
+                    continue
+                close_idx = content.find("-->", start + 4)
+                if close_idx == -1:
+                    break
+                end = close_idx + 3
+                ranges.append((start, end))
+                pos = end
+                continue
+
+            # Backtick run: match a CommonMark inline code span of identical backtick length.
+            tick_len = len(token)
+            if start > 0 and content[start - 1] == "\\":
+                pos = start + tick_len
+                continue
+
+            search_pos = start + tick_len
+            closed = False
+            while search_pos < n:
+                next_tick = content.find("`", search_pos)
+                if next_tick == -1:
+                    break
+                run_end = next_tick
+                while run_end < n and content[run_end] == "`":
+                    run_end += 1
+                if run_end - next_tick == tick_len:
+                    pos = run_end
+                    closed = True
+                    break
+                search_pos = run_end
+            if not closed:
+                pos = start + tick_len
+
+        return ranges
+
     def _find_headings(self, content: str) -> List[Tuple[int, int, str, int]]:
         """
         Find all headings, excluding code blocks, HTML comments, and escaped characters.
@@ -675,19 +742,19 @@ class MarkdownParser(BaseParser):
             List of tuples (start_pos, end_pos, title, level)
         """
         # Collect all excluded ranges
-        excluded_ranges = []
+        excluded_ranges: List[Tuple[int, int]] = []
 
-        # Triple backtick code blocks
+        # Fenced and indented code blocks
+        code_block_ranges: List[Tuple[int, int]] = []
         for match in self._code_block_pattern.finditer(content):
-            excluded_ranges.append((match.start(), match.end()))
-
-        # HTML comments <!-- ... -->
-        for match in self._html_comment_pattern.finditer(content):
-            excluded_ranges.append((match.start(), match.end()))
-
-        # Four-space or tab indented code blocks
+            code_block_ranges.append((match.start(), match.end()))
         for match in self._indented_code_pattern.finditer(content):
-            excluded_ranges.append((match.start(), match.end()))
+            code_block_ranges.append((match.start(), match.end()))
+        code_block_ranges.sort()
+        excluded_ranges.extend(code_block_ranges)
+
+        # HTML comments <!-- ... --> outside code blocks and inline code spans
+        excluded_ranges.extend(self._find_html_comment_ranges(content, code_block_ranges))
 
         # Find headings, skipping excluded ranges and escaped #
         headings = []
