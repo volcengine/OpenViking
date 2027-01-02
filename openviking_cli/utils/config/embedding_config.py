@@ -13,6 +13,24 @@ TEXT_SOURCE_SUMMARY_FIRST = "summary_first"
 SUMMARY_TEXT_SOURCES = frozenset({TEXT_SOURCE_SUMMARY_FIRST})
 TEXT_SOURCES = SUMMARY_TEXT_SOURCES | {TEXT_SOURCE_CONTENT_ONLY}
 
+_OLLAMA_MODEL_DIMENSIONS = {
+    "nomic-embed-text": 768,
+    "nomic-embed-text-v1": 768,
+    "nomic-embed-text-v1.5": 768,
+    "mxbai-embed-large": 1024,
+    "mxbai-embed-large-v1": 1024,
+    "all-minilm": 384,
+    "all-minilm-l6-v2": 384,
+    "snowflake-arctic-embed": 1024,
+    "snowflake-arctic-embed-l": 1024,
+    "qwen3-embedding": 1024,
+    "qwen3-embedding:0.6b": 1024,
+    "qwen3-embedding:4b": 1024,
+    "qwen3-embedding:8b": 1024,
+    "embeddinggemma": 768,
+    "embeddinggemma:300m": 768,
+}
+
 
 def resolve_vikingdb_session_token(binding: BaseModel | dict, parent: BaseModel | dict):
     """Keep an STS token with the AK/SK pair that owns it, including explicit clears."""
@@ -468,6 +486,9 @@ class EmbeddingModelConfig(BaseModel):
             }
             return mapping.get((model or "").lower())
 
+        if provider == "ollama":
+            return _OLLAMA_MODEL_DIMENSIONS.get((model or "").lower())
+
         if provider == "voyage":
             from openviking.models.embedder.voyage_embedders import (
                 get_voyage_model_default_dimension,
@@ -588,33 +609,14 @@ class EmbeddingModelConfig(BaseModel):
             return GeminiDenseEmbedder._default_dimension(effective_model)
 
         if provider == "ollama":
-            # Common Ollama embedding models and their dimensions
-            # Users should set dimension explicitly for other models
-            ollama_model_dimensions = {
-                "nomic-embed-text": 768,
-                "nomic-embed-text-v1": 768,
-                "nomic-embed-text-v1.5": 768,
-                "mxbai-embed-large": 1024,
-                "mxbai-embed-large-v1": 1024,
-                "all-minilm": 384,
-                "all-minilm-l6-v2": 384,
-                "snowflake-arctic-embed": 1024,
-                "snowflake-arctic-embed-l": 1024,
-                "qwen3-embedding": 1024,
-                "qwen3-embedding:0.6b": 1024,
-                "qwen3-embedding:4b": 1024,
-                "qwen3-embedding:8b": 1024,
-                "embeddinggemma": 768,
-                "embeddinggemma:300m": 768,
-            }
             model_lower = (effective_model or "").lower()
-            if model_lower in ollama_model_dimensions:
-                return ollama_model_dimensions[model_lower]
+            if model_lower in _OLLAMA_MODEL_DIMENSIONS:
+                return _OLLAMA_MODEL_DIMENSIONS[model_lower]
             # For unknown Ollama models, require explicit dimension
             raise ValueError(
                 f"Unknown dimension for Ollama model '{effective_model}'. "
                 f"Please set 'dimension' explicitly in your embedding config. "
-                f"Known models: {list(ollama_model_dimensions.keys())}"
+                f"Known models: {list(_OLLAMA_MODEL_DIMENSIONS.keys())}"
             )
 
         if provider == "local":
