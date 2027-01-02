@@ -27,11 +27,20 @@ test("context requests preserve the configured recall width and server budget", 
     recallCompressMaxInputChars: 18000,
   });
 
-  assert.equal(Object.values(body.quotas).reduce((sum, quota) => sum + quota, 0), 6);
-  assert.equal(body.quotas.resources, 1);
-  assert.equal(body.quotas.skills, 1);
+  assert.deepEqual(body.quotas, {
+    events: 0, entities: 0, preferences: 0, experiences: 0, resources: 1, skills: 0,
+  });
   assert.equal(body.max_tokens, 800);
   assert.equal(body.purpose, "coding");
+});
+
+test("explicit recall limits bound the sum of coding quotas across the six-category boundary", () => {
+  for (const recallLimit of [2, 3, 4, 5, 6, 7, 10, 50]) {
+    const { quotas } = buildContextSearchBody({ recallLimit, recallLimitConfigured: true });
+    const counts = Object.values(quotas);
+    assert.equal(counts.reduce((sum, count) => sum + count, 0), recallLimit);
+    if (recallLimit >= 6) assert.ok(counts.every((count) => count >= 1));
+  }
 });
 
 test("shared auto recall uses a 30-day event decay protection period by default", () => {
