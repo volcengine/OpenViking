@@ -115,6 +115,25 @@ test("credentials resolved by the plugin reach the proxy through the child env",
   });
 });
 
+test("a single-workspace profile can pin its MCP peer while keeping broad recall", async () => {
+  const { readProxyConfig } = await import("./servers/mcp-proxy.mjs");
+  const { buildOvHeaders } = await import("./shared/ov-http.mjs");
+  withCredentialFiles({}, ({ env, dir }) => {
+    const input = { endpoint: "http://localhost:1933", peerId: "project-a", recallPeerScope: "all" };
+    const parent = resolveConfig(input, { ...env, OPENVIKING_MCP_ACTOR_HEADER: "1" }, dir);
+    const child = buildMcpConfig(parent).env;
+    const proxy = readProxyConfig(child, dir);
+    assert.equal(child.OPENVIKING_RECALL_PEER_SCOPE, "all");
+    assert.equal(buildOvHeaders(proxy, { actorPeerId: proxy.peerId })["X-OpenViking-Actor-Peer"], "project-a");
+
+    const other = join(dir, "other");
+    mkdirSync(join(other, ".git"), { recursive: true });
+    writeFileSync(join(other, ".git", "config"), '[remote "origin"]\n  url = git@git.example:team/other.git\n');
+    assert.equal(readProxyConfig({ ...child, OPENVIKING_PEER_ID: "" }, other).peerId, "");
+    assert.equal(readProxyConfig({ ...child, OPENVIKING_MCP_ACTOR_HEADER: "0" }, dir).peerId, "");
+  });
+});
+
 test("shared diagnostic settings reach the proxy through the child env", async () => {
   const { readProxyConfig } = await import("./servers/mcp-proxy.mjs");
   await withCredentialFiles({}, ({ env: files, dir }) => {
