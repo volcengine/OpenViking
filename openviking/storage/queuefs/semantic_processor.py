@@ -1394,9 +1394,8 @@ class SemanticProcessor(DequeueHandlerBase):
         )
         navigation_renderer = None
         preset_abstract = None
-        from openviking.core.namespace import context_type_for_uri
-
-        if context_type_for_uri(dir_uri) == "memory":
+        classification = classify_uri(dir_uri)
+        if classification.is_memory:
             if not total_entries:
                 return DirectoryGeneration(
                     abstract=previous.body if previous is not None else None, overview=None
@@ -1468,6 +1467,17 @@ class SemanticProcessor(DequeueHandlerBase):
             "\n".join(f"- {name}: {entry['summary']}" for name, entry in entries.items()),
             output_language_override=override,
         )
+
+        parts = classification.parts
+        if classification.scope == "user" and len(parts) == 4 and parts[2] == "peers":
+            # Peer roots are created lazily. Replace a child-derived summary, never a manual one.
+            if entries and (previous is None or not previous.is_manual_abstract):
+                previous = None
+                preset_abstract = (
+                    f"与 {parts[3]} 相关的记忆和资源。"
+                    if language.lower().startswith("zh")
+                    else f"Memories and resources for peer {parts[3]}."
+                )
 
         async def complete(prompt: str) -> str:
             vlm = await self._get_vlm_config(ctx)
