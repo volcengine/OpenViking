@@ -24,14 +24,29 @@ HANDOFF_RECOVERY_MAX_RETRIES = 8
 HANDOFF_RECOVERY_MAX_DELAY_SECS = 30.0
 
 
+_LEASE_EXPIRED_MESSAGE = "invalid lock request: pathlock lease expired during acquisition"
+_OWNED_LEASE_MISMATCH_PREFIX = "invalid lock request: owned lease capability does not match ref '"
+_UNKNOWN_LEASE_REF_PREFIX = "invalid lock request: unknown pathlock lease ref '"
+
+
+def is_pathlock_lease_lost_error(error: BaseException | None) -> bool:
+    """Identify one error thrown after a PathLock lease expired or lost ownership."""
+    if error is None:
+        return False
+    message = str(error)
+    return (
+        _LEASE_EXPIRED_MESSAGE in message
+        or _OWNED_LEASE_MISMATCH_PREFIX in message
+        or _UNKNOWN_LEASE_REF_PREFIX in message
+    )
+
+
 def is_stale_compile_lease(error: Exception) -> bool:
     """Identify leases that require fresh ownership."""
     if not isinstance(error, ValueError):
         return isinstance(error, HandoffRecoveryRequired)
     reason = str(error)
-    return reason == "invalid lock request: pathlock lease expired during acquisition" or (
-        reason.startswith("invalid lock request: owned lease capability does not match ref '")
-    )
+    return reason == _LEASE_EXPIRED_MESSAGE or reason.startswith(_OWNED_LEASE_MISMATCH_PREFIX)
 
 
 def is_compile_lock_conflict(error: Exception) -> bool:

@@ -7,12 +7,15 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import shutil
 import tempfile
 import time
 import uuid
 import zipfile
 from contextlib import AsyncExitStack, asynccontextmanager, contextmanager
+from contextvars import copy_context
 from dataclasses import replace
+from functools import partial
 from pathlib import Path
 from typing import Any, AsyncContextManager, AsyncIterator, Awaitable, Callable, Iterable, Optional
 
@@ -127,6 +130,15 @@ _SIDECAR_LEVEL_BY_NAME = {".abstract.md": 0, ".overview.md": 1}
 _VECTORIZE_CONCURRENCY = 32
 _EXPORT_PREFETCH_BATCH_FILES = 32
 _EXPORT_PREFETCH_BATCH_BYTES = 16 * 1024 * 1024
+_PREFLIGHT_ENTRY_BATCH_SIZE = 512
+
+
+async def _offload(function, *args, **kwargs):
+    """Run blocking archive work off the event loop and drain it before cleanup."""
+    loop = asyncio.get_running_loop()
+    context = copy_context()
+    call = partial(function, *args, **kwargs)
+    return await run_to_completion(lambda: loop.run_in_executor(None, context.run, call))
 
 
 def _entry_vector_targets(
@@ -286,25 +298,13 @@ def _is_optional_abstract_overview(entry: dict[str, Any]) -> bool:
     return leaf_name(rel_path) in OPTIONAL_ABSTRACT_OVERVIEW_FILES
 
 
-async def _iter_tree_entries(
-    viking_fs,
+def _prepare_tree_batch(
+    batch: list[dict[str, Any]],
     root_uri: str,
-    ctx: RequestContext,
-    *,
-    prefix_rel: str = "",
-    exclude_watch_control: bool = False,
-) -> AsyncIterator[dict[str, Any]]:
-    """Traverse a VikingFS subtree in 3-level pre-order batches with sidecars adjacent to dirs."""
-    batch = await viking_fs.tree(
-        root_uri,
-        show_all_hidden=True,
-        node_limit=None,
-        level_limit=OVPACK_TREE_LEVEL_LIMIT,
-        sort_by="name",
-        ctx=ctx,
-    )
-    if not batch:
-        return
+    prefix_rel: str,
+    exclude_watch_control: bool,
+) -> list[tuple[str, Any]]:
+    """Normalize one tree page and pre-order its walk outside the event loop."""
     parent_rels = {
         rel.rsplit("/", 1)[0] for raw in batch if "/" in (rel := str(raw.get("rel_path") or ""))
     }
@@ -324,43 +324,72 @@ async def _iter_tree_entries(
         entry = {**raw, "rel_path": full_rel, "uri": entry_uri}
         children_by_parent.setdefault(parent_rel, []).append((local_rel, entry))
 
+    ordered: list[tuple[str, Any]] = []
     visited_parents: set[str] = set()
 
-    async def _walk(parent_rel: str) -> AsyncIterator[dict[str, Any]]:
+    def walk(parent_rel: str) -> None:
         if parent_rel in visited_parents:
             return
         visited_parents.add(parent_rel)
         items = children_by_parent.get(parent_rel, [])
         for _, ent in items:
             if not ent.get("isDir") and _is_optional_abstract_overview(ent):
-                yield ent
+                ordered.append(("entry", ent))
         for local_rel, ent in items:
             if not ent.get("isDir") and _is_optional_abstract_overview(ent):
                 continue
-            yield ent
+            ordered.append(("entry", ent))
             if ent.get("isDir"):
                 if local_rel in children_by_parent:
-                    async for child in _walk(local_rel):
-                        yield child
+                    walk(local_rel)
                 elif (
                     local_rel.count("/") + 1 >= OVPACK_TREE_LEVEL_LIMIT
                     and local_rel not in parent_rels
                 ):
-                    async for child in _iter_tree_entries(
-                        viking_fs,
-                        ent["uri"],
-                        ctx,
-                        prefix_rel=ent["rel_path"],
-                        exclude_watch_control=exclude_watch_control,
-                    ):
-                        yield child
+                    ordered.append(("fetch", (ent["uri"], ent["rel_path"])))
 
-    async for item in _walk(""):
-        yield item
+    walk("")
     for parent_rel in list(children_by_parent):
         if parent_rel not in visited_parents:
-            async for item in _walk(parent_rel):
-                yield item
+            walk(parent_rel)
+    return ordered
+
+
+async def _iter_tree_entries(
+    viking_fs,
+    root_uri: str,
+    ctx: RequestContext,
+    *,
+    prefix_rel: str = "",
+    exclude_watch_control: bool = False,
+) -> AsyncIterator[dict[str, Any]]:
+    """Traverse a VikingFS subtree in 3-level pre-order batches with sidecars adjacent to dirs."""
+    batch = await viking_fs.tree(
+        root_uri,
+        show_all_hidden=True,
+        node_limit=None,
+        level_limit=OVPACK_TREE_LEVEL_LIMIT,
+        sort_by="name",
+        ctx=ctx,
+    )
+    if not batch:
+        return
+    ordered = await _offload(
+        _prepare_tree_batch, batch, root_uri, prefix_rel, exclude_watch_control
+    )
+    for kind, value in ordered:
+        if kind == "entry":
+            yield value
+            continue
+        child_uri, child_rel = value
+        async for child in _iter_tree_entries(
+            viking_fs,
+            child_uri,
+            ctx,
+            prefix_rel=child_rel,
+            exclude_watch_control=exclude_watch_control,
+        ):
+            yield child
 
 
 async def _iter_prefetch_windows(
@@ -476,13 +505,13 @@ async def _iter_backup_entries(
             continue
 
 
-async def _collect_bounded_entries(
-    entry_stream: AsyncIterator[dict[str, Any]],
+def _append_bounded_entries(
+    entries: list[dict[str, Any]],
+    batch: list[dict[str, Any]],
+    observed_bytes: int,
     max_single_file_bytes: Optional[int],
-) -> list[dict[str, Any]]:
-    entries: list[dict[str, Any]] = []
-    observed_bytes = 0
-    async for entry in entry_stream:
+) -> int:
+    for entry in batch:
         if not entry.get("isDir"):
             size = entry.get("size")
             if isinstance(size, int) and not isinstance(size, bool) and size > 0:
@@ -490,6 +519,27 @@ async def _collect_bounded_entries(
                 if max_single_file_bytes is not None and observed_bytes > max_single_file_bytes:
                     _raise_single_file_limit_exceeded(observed_bytes, max_single_file_bytes)
         entries.append(entry)
+    return observed_bytes
+
+
+async def _collect_bounded_entries(
+    entry_stream: AsyncIterator[dict[str, Any]],
+    max_single_file_bytes: Optional[int],
+) -> list[dict[str, Any]]:
+    entries: list[dict[str, Any]] = []
+    observed_bytes = 0
+    batch: list[dict[str, Any]] = []
+    async for entry in entry_stream:
+        batch.append(entry)
+        if len(batch) >= _PREFLIGHT_ENTRY_BATCH_SIZE:
+            observed_bytes = await _offload(
+                _append_bounded_entries, entries, batch, observed_bytes, max_single_file_bytes
+            )
+            batch = []
+    if batch:
+        observed_bytes = await _offload(
+            _append_bounded_entries, entries, batch, observed_bytes, max_single_file_bytes
+        )
     return entries
 
 
@@ -731,7 +781,7 @@ class _PartArchiveBuilder:
             settings = await vector_config_resolver.resolve(ctx.account_id)
             embedding = settings.embedding
 
-        return await run_to_completion(lambda: asyncio.to_thread(self._finish_archive, embedding))
+        return await _offload(self._finish_archive, embedding)
 
     def _finish_archive(self, embedding) -> dict[str, Any]:
         self.manifest["content_sha256"] = manifest_content_sha256(self.manifest_file_entries)
@@ -855,6 +905,63 @@ async def _enqueue_direct_vectorization(
         )
 
 
+def _apply_archive_op(builder: _PartArchiveBuilder, op: tuple[Any, ...]) -> None:
+    kind = op[0]
+    if kind == "root_index":
+        _, records, uri, raw_records, texts = op
+        if raw_records is not None:
+            builder.record_vector_levels(uri, raw_records)
+            if texts:
+                builder.expected_dir_levels[uri] = set(texts)
+        builder.append_root_index(records)
+    elif kind == "directory":
+        _, entry, records, uri, raw_records, texts = op
+        if raw_records is not None:
+            builder.record_vector_levels(uri, raw_records)
+            if texts:
+                builder.expected_dir_levels[uri] = set(texts)
+        builder.add_directory(entry, records)
+    else:
+        _, entry, data, records, uri, raw_records = op
+        if raw_records is not None:
+            builder.record_vector_levels(uri, raw_records)
+        builder.add_file(entry, data, records)
+
+
+def _apply_single_archive_ops(
+    builder: _PartArchiveBuilder,
+    ops: list[tuple[Any, ...]],
+    actual_bytes: int,
+    max_single_file_bytes: Optional[int],
+) -> int:
+    for op in ops:
+        if op[0] == "file":
+            actual_bytes += len(op[2])
+            if max_single_file_bytes is not None and actual_bytes > max_single_file_bytes:
+                _raise_single_file_limit_exceeded(actual_bytes, max_single_file_bytes)
+        _apply_archive_op(builder, op)
+    return actual_bytes
+
+
+def _apply_bundle_window_ops(
+    builder: _PartArchiveBuilder,
+    ops: list[tuple[Any, ...]],
+    part_limit: int,
+) -> int:
+    consumed = 0
+    for op in ops:
+        if op[0] == "file":
+            data = op[2]
+            if (
+                builder.file_count > 0
+                or any(file["size"] for file in builder.manifest.get("backup_files", []))
+            ) and builder.payload_bytes + len(data) > part_limit:
+                break
+        _apply_archive_op(builder, op)
+        consumed += 1
+    return consumed
+
+
 async def _write_single_archive(
     viking_fs,
     root_uri: str,
@@ -879,12 +986,15 @@ async def _write_single_archive(
     if include_vectors:
         await ensure_dense_snapshot_supported(vector_store, vector_config_resolver, ctx)
     ensure_dir_exists(to)
-    with (
-        tempfile.TemporaryDirectory(prefix="ovpack-idx-") as work_dir,
-        tempfile.TemporaryDirectory(prefix=".ovpack-", dir=Path(to).parent) as archive_dir,
-    ):
+    work_dir = await _offload(tempfile.mkdtemp, prefix="ovpack-idx-")
+    archive_dir: str | None = None
+    try:
+        archive_dir = await _offload(
+            tempfile.mkdtemp, prefix=".ovpack-", dir=str(Path(to).parent)
+        )
         temporary = os.path.join(archive_dir, Path(to).name)
-        builder = _PartArchiveBuilder(
+        builder = await _offload(
+            _PartArchiveBuilder,
             temporary,
             work_dir,
             base_name,
@@ -913,13 +1023,10 @@ async def _write_single_archive(
                         include_acl=acl_enabled,
                     ),
                 )
+                ops: list[tuple[Any, ...]] = []
                 if include_root:
                     root_raw = batch_records.get(root_uri, [])
                     root_texts = dir_texts.get(root_uri, {})
-                    if include_vectors:
-                        builder.record_vector_levels(root_uri, root_raw)
-                        if root_texts:
-                            builder.expected_dir_levels[root_uri] = set(root_texts)
                     root_records = await index_records_for_uri(
                         root_raw,
                         root_uri,
@@ -928,7 +1035,15 @@ async def _write_single_archive(
                         include_vectors=include_vectors,
                         directory_texts=root_texts,
                     )
-                    builder.append_root_index(root_records)
+                    ops.append(
+                        (
+                            "root_index",
+                            root_records,
+                            root_uri,
+                            root_raw if include_vectors else None,
+                            root_texts if include_vectors and root_texts else None,
+                        )
+                    )
                     include_root = False
 
                 for entry in window:
@@ -940,10 +1055,6 @@ async def _write_single_archive(
                     raw_records = batch_records.get(entry_uri, [])
                     if is_dir:
                         entry_texts = dir_texts.get(entry_uri, {})
-                        if include_vectors:
-                            builder.record_vector_levels(entry_uri, raw_records)
-                            if entry_texts:
-                                builder.expected_dir_levels[entry_uri] = set(entry_texts)
                         records = await _entry_index_records(
                             raw_records,
                             root_uri,
@@ -953,13 +1064,20 @@ async def _write_single_archive(
                             directory_texts=entry_texts,
                             acl_snapshot=acl_snapshot,
                         )
-                        builder.add_directory(entry, records)
+                        ops.append(
+                            (
+                                "directory",
+                                entry,
+                                records,
+                                entry_uri,
+                                raw_records if include_vectors else None,
+                                entry_texts if include_vectors and entry_texts else None,
+                            )
+                        )
                     else:
                         data = window_bytes.pop(entry_uri, None)
                         if data is None:
                             continue
-                        if include_vectors:
-                            builder.record_vector_levels(entry_uri, raw_records)
                         records = await _entry_index_records(
                             raw_records,
                             root_uri,
@@ -969,14 +1087,26 @@ async def _write_single_archive(
                             directory_texts=None,
                             acl_snapshot=acl_snapshot,
                         )
-                        actual_bytes += len(data)
-                        if (
-                            max_single_file_bytes is not None
-                            and actual_bytes > max_single_file_bytes
-                        ):
-                            _raise_single_file_limit_exceeded(actual_bytes, max_single_file_bytes)
-                        builder.add_file(entry, data, records)
-                        del data
+                        ops.append(
+                            (
+                                "file",
+                                entry,
+                                data,
+                                records,
+                                entry_uri,
+                                raw_records if include_vectors else None,
+                            )
+                        )
+
+                if ops:
+                    actual_bytes = await _offload(
+                        _apply_single_archive_ops,
+                        builder,
+                        ops,
+                        actual_bytes,
+                        max_single_file_bytes,
+                    )
+                    ops.clear()
 
                 window = await anext(windows, None)
 
@@ -999,11 +1129,15 @@ async def _write_single_archive(
             if acl_snapshot is not None:
                 await acl_snapshot.attach(builder.manifest)
             await builder.finalize(vector_config_resolver, ctx)
-            os.replace(temporary, to)
+            await _offload(os.replace, temporary, to)
             return to
         except BaseException:
-            builder.close()
+            await _offload(builder.close)
             raise
+    finally:
+        for directory in (archive_dir, work_dir):
+            if directory is not None:
+                await _offload(shutil.rmtree, directory, ignore_errors=True)
 
 
 async def export_ovpack(
@@ -1228,7 +1362,9 @@ async def _write_bundle_parts(
     bundle_embedding: dict[str, Any] | None = None
     part_index = 1
 
-    def open_part(index: int) -> tuple[tempfile.TemporaryDirectory[str], _PartArchiveBuilder, str]:
+    async def open_part(
+        index: int,
+    ) -> tuple[tempfile.TemporaryDirectory[str], _PartArchiveBuilder, str]:
         temp_dir = tempfile.TemporaryDirectory(prefix=f"ovpack-part-{index}-")
         filename = part_filename(index)
         part_path = (
@@ -1236,16 +1372,21 @@ async def _write_bundle_parts(
             if output_dir is not None
             else os.path.join(temp_dir.name, filename)
         )
-        builder = _PartArchiveBuilder(
-            part_path,
-            temp_dir.name,
-            base_name,
-            root_uri,
-            kind=OVPACK_PART_KIND,
-            package_type=package_type,
-            part_meta={"bundle_id": bundle_id, "index": index},
-            backup_files=backup_files if index == 1 else None,
-        )
+        try:
+            builder = await _offload(
+                _PartArchiveBuilder,
+                part_path,
+                temp_dir.name,
+                base_name,
+                root_uri,
+                kind=OVPACK_PART_KIND,
+                package_type=package_type,
+                part_meta={"bundle_id": bundle_id, "index": index},
+                backup_files=backup_files if index == 1 else None,
+            )
+        except BaseException:
+            await _offload(temp_dir.cleanup)
+            raise
         return temp_dir, builder, part_path
 
     async def seal_part(
@@ -1279,9 +1420,7 @@ async def _write_bundle_parts(
                 ctx,
                 set_part_scopes=(package_type == OVPACK_BACKUP_TYPE),
             )
-            archive_size, archive_sha256 = await run_to_completion(
-                lambda: asyncio.to_thread(sha256_file, part_path)
-            )
+            archive_size, archive_sha256 = await _offload(sha256_file, part_path)
             dense_info = manifest_dense_info(manifest)
             has_dense = dense_info is not None
             dense_count = dense_info["count"] if dense_info is not None else 0
@@ -1312,10 +1451,12 @@ async def _write_bundle_parts(
             total_bytes += builder.content_bytes
             total_dense_count += dense_count
         finally:
-            builder.close()
-            temp_dir.cleanup()
+            try:
+                await _offload(builder.close)
+            finally:
+                await _offload(temp_dir.cleanup)
 
-    current_temp_dir, current_builder, current_part_path = open_part(part_index)
+    current_temp_dir, current_builder, current_part_path = await open_part(part_index)
     acl_enabled = bool(acl_snapshot and acl_snapshot.enabled)
     include_root = root_uri != "viking://" and not is_session_uri(root_uri)
     try:
@@ -1332,13 +1473,10 @@ async def _write_bundle_parts(
                     include_acl=acl_enabled,
                 ),
             )
+            ops: list[tuple[Any, ...]] = []
             if include_root:
                 root_raw = batch_records.get(root_uri, [])
                 root_texts = dir_texts.get(root_uri, {})
-                if include_vectors:
-                    current_builder.record_vector_levels(root_uri, root_raw)
-                    if root_texts:
-                        current_builder.expected_dir_levels[root_uri] = set(root_texts)
                 root_records = await index_records_for_uri(
                     root_raw,
                     root_uri,
@@ -1347,7 +1485,15 @@ async def _write_bundle_parts(
                     include_vectors=include_vectors,
                     directory_texts=root_texts,
                 )
-                current_builder.append_root_index(root_records)
+                ops.append(
+                    (
+                        "root_index",
+                        root_records,
+                        root_uri,
+                        root_raw if include_vectors else None,
+                        root_texts if include_vectors and root_texts else None,
+                    )
+                )
                 include_root = False
 
             for entry in window:
@@ -1362,19 +1508,6 @@ async def _write_bundle_parts(
                     data = window_bytes.pop(entry_uri, None)
                     if data is None:
                         continue
-                    if (
-                        current_builder.file_count > 0
-                        or any(
-                            file["size"]
-                            for file in current_builder.manifest.get("backup_files", [])
-                        )
-                    ) and current_builder.payload_bytes + len(data) > part_limit:
-                        await seal_part(
-                            part_index, current_temp_dir, current_builder, current_part_path
-                        )
-                        part_index += 1
-                        current_temp_dir, current_builder, current_part_path = open_part(part_index)
-
                     records = await _entry_index_records(
                         raw_records,
                         root_uri,
@@ -1384,16 +1517,18 @@ async def _write_bundle_parts(
                         directory_texts=None,
                         acl_snapshot=acl_snapshot,
                     )
-                    if include_vectors:
-                        current_builder.record_vector_levels(entry_uri, raw_records)
-                    current_builder.add_file(entry, data, records)
-                    del data
+                    ops.append(
+                        (
+                            "file",
+                            entry,
+                            data,
+                            records,
+                            entry_uri,
+                            raw_records if include_vectors else None,
+                        )
+                    )
                 else:
                     entry_texts = dir_texts.get(entry_uri, {})
-                    if include_vectors:
-                        current_builder.record_vector_levels(entry_uri, raw_records)
-                        if entry_texts:
-                            current_builder.expected_dir_levels[entry_uri] = set(entry_texts)
                     records = await _entry_index_records(
                         raw_records,
                         root_uri,
@@ -1403,14 +1538,53 @@ async def _write_bundle_parts(
                         directory_texts=entry_texts,
                         acl_snapshot=acl_snapshot,
                     )
-                    current_builder.add_directory(entry, records)
+                    ops.append(
+                        (
+                            "directory",
+                            entry,
+                            records,
+                            entry_uri,
+                            raw_records if include_vectors else None,
+                            entry_texts if include_vectors and entry_texts else None,
+                        )
+                    )
+
+            start = 0
+            while start < len(ops):
+                consumed = await _offload(
+                    _apply_bundle_window_ops,
+                    current_builder,
+                    ops[start:],
+                    part_limit,
+                )
+                if consumed == 0:
+                    await seal_part(
+                        part_index, current_temp_dir, current_builder, current_part_path
+                    )
+                    part_index += 1
+                    current_temp_dir, current_builder, current_part_path = await open_part(
+                        part_index
+                    )
+                    continue
+                start += consumed
+                if start < len(ops):
+                    await seal_part(
+                        part_index, current_temp_dir, current_builder, current_part_path
+                    )
+                    part_index += 1
+                    current_temp_dir, current_builder, current_part_path = await open_part(
+                        part_index
+                    )
+            ops.clear()
 
             window = await anext(windows, None)
 
         await seal_part(part_index, current_temp_dir, current_builder, current_part_path)
     except BaseException:
-        current_builder.close()
-        current_temp_dir.cleanup()
+        try:
+            await _offload(current_builder.close)
+        finally:
+            await _offload(current_temp_dir.cleanup)
         raise
 
     root_manifest, _ = build_base_manifest(
@@ -1922,9 +2096,7 @@ async def _validate_bundle_parts(
         part_index = part_info["part_index"]
         async with resolve_part(part_index) as part_path:
             if verified_parts is None:
-                actual_size, actual_sha256 = await run_to_completion(
-                    lambda: asyncio.to_thread(sha256_file, part_path)
-                )
+                actual_size, actual_sha256 = await _offload(sha256_file, part_path)
             else:
                 # Internal full-dump caller already hashed these immutable files.
                 verified = verified_parts[part_index]
@@ -2069,7 +2241,7 @@ async def import_ovpack_bundle(
     conflict_action = normalize_on_conflict(on_conflict)
     vector_action_mode = normalize_vector_mode(vector_mode)
 
-    raw_manifest = await asyncio.to_thread(Path(manifest_path).read_bytes)
+    raw_manifest = await _offload(Path(manifest_path).read_bytes)
     bundle_manifest = parse_bundle_manifest(raw_manifest, manifest_path=OVPACK_MANIFEST_FILENAME)
     if expected_part_count is not None and expected_part_count != bundle_manifest["total_parts"]:
         raise InvalidArgumentError(
@@ -2188,7 +2360,7 @@ async def restore_ovpack_bundle(
 
     root_uri = "viking://"
 
-    raw_manifest = await asyncio.to_thread(Path(manifest_path).read_bytes)
+    raw_manifest = await _offload(Path(manifest_path).read_bytes)
     bundle_manifest = parse_bundle_manifest(raw_manifest, manifest_path=OVPACK_MANIFEST_FILENAME)
     if expected_part_count is not None and expected_part_count != bundle_manifest["total_parts"]:
         raise InvalidArgumentError(
