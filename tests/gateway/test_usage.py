@@ -176,16 +176,23 @@ def test_anthropic_delta_keeps_start_cache(late):
     }
 
 
-def test_anthropic_delta_carries_relayed_cache():
+@pytest.mark.parametrize(
+    "counts", [{"input_tokens": 12}, {"input_tokens": 0, "prompt_tokens": 100}]
+)
+def test_anthropic_delta_carries_relayed_cache(counts):
     """Relays converting other protocols send zeros at the start and counts at the end."""
     capture = ResponseCapture("anthropic")
-    start = {"input_tokens": 12, "cache_read_input_tokens": 0, "cache_creation_input_tokens": 0}
+    start = {
+        "input_tokens": counts["input_tokens"],
+        "cache_read_input_tokens": 0,
+        "cache_creation_input_tokens": 0,
+    }
     capture.event({"type": "message_start", "message": {"id": "x", "usage": start}})
     capture.event(
         {
             "type": "message_delta",
             "delta": {"stop_reason": "end_turn"},
-            "usage": {"output_tokens": 20, "input_tokens": 12, "cache_read_input_tokens": 88},
+            "usage": {"output_tokens": 20, **counts, "cache_read_input_tokens": 88},
         }
     )
     assert capture.usage["input_tokens"] == 100

@@ -694,6 +694,39 @@ async def test_gateway_disables_working_memory_without_replacing_user_policy(ver
     assert bodies[2]["memory_policy"]["memory_types"] == []
 
 
+async def test_anthropic_relay_prompt_total_does_not_trigger_early_compaction(running_gateway):
+    app, client, admin, key, _, _ = running_gateway
+    policy = {"name": "Default", "context_window": 200_000, "recall": False, "gateway_tools": False}
+    response = await client.put("/admin/policies/default", headers=admin, json=policy)
+    assert response.status_code == 200, response.text
+    calls = []
+
+    async def backend(request):
+        if request.path != "/v1/messages":
+            return None
+        calls.append(text_content((await request.json())["messages"][-1]))
+        usage = {
+            "prompt_tokens": 100_000,
+            "prompt_tokens_details": {"cached_tokens": 90_000, "cache_write_tokens": 5_000},
+            "output_tokens": 5,
+        }
+        return web.json_response({**summary_response("anthropic", "Blue."), "usage": usage})
+
+    app.state.test_backend["handler"] = backend
+    headers = {"X-API-Key": key["key"], "X-OpenViking-Session": "relay"}
+    messages = [{"role": "user", "content": "How do I deploy?"}]
+    body = {"model": "model", "messages": messages, "max_tokens": 100}
+    first = await client.post("/v1/messages", headers=headers, json=body)
+    assert first.status_code == 200, first.text
+    messages.append({"role": "assistant", "content": first.json()["content"]})
+    messages.append({"role": "user", "content": "Next?"})
+    second = await client.post("/v1/messages", headers=headers, json=body)
+    assert second.status_code == 200, second.text
+    logs = (await client.get("/admin/logs", headers=admin)).json()
+    assert len(calls) == 2  # No extra summary request.
+    assert logs[0]["context_tokens"] == 100_005 + estimate(messages[-1:])
+
+
 async def test_proxy_sends_the_summary_with_vendor_alias_and_headers(running_gateway):
     app, client, admin, key, seen, _ = running_gateway
     response = await client.put(
