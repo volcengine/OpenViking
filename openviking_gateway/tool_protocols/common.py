@@ -82,7 +82,9 @@ def merge_delta(target, delta):
         elif isinstance(value, str) and key not in {"role", "type", "id"}:
             append(target, key, value)
         elif isinstance(value, list):
-            target.setdefault(key, []).extend(copy.deepcopy(value))
+            if target.get(key) is None:
+                target[key] = []
+            target[key].extend(copy.deepcopy(value))
         else:
             target[key] = copy.deepcopy(value)
 

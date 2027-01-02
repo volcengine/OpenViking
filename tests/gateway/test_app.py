@@ -235,6 +235,10 @@ async def test_hidden_tools_mixed_replay_and_usage(running_gateway, streaming, m
     app, client, admin, key, _, writes = running_gateway
     await enable_tools(client, admin, show_tool_calls=show)
     calls, model_requests = [], []
+    details = [
+        {"type": "reasoning.text", "text": "Check", "index": 0},
+        {"type": "reasoning.text", "text": " blue", "index": 1},
+    ]
 
     async def backend(request):
         if request.path == "/mcp":
@@ -254,7 +258,7 @@ async def test_hidden_tools_mixed_replay_and_usage(running_gateway, streaming, m
         payload = await request.json()
         model_requests.append(payload)
         first = len(model_requests) == 1
-        message = {
+        message: dict = {
             "role": "assistant",
             "content": "Looking. " if first else "Blue.",
             "reasoning_content": "private-1" if first else "private-2",
@@ -262,6 +266,7 @@ async def test_hidden_tools_mixed_replay_and_usage(running_gateway, streaming, m
         }
         if first:
             message["tool_calls"] = [tool_call()]
+            message["reasoning_details"] = details
             if mixed:
                 message["tool_calls"].append(tool_call("client_weather", "c-1", {"city": "Paris"}))
         value = completion(message, "tool_calls" if first else "stop", provider_field="keep")
@@ -275,7 +280,12 @@ async def test_hidden_tools_mixed_replay_and_usage(running_gateway, streaming, m
 
         content = dict(message)
         tools = content.pop("tool_calls", [])
+        if first:
+            # A nullable field can arrive before its first list fragment.
+            content["reasoning_details"] = None
         events = [event(content, id="u-id", provider_field="keep")]
+        if first:
+            events.extend(event({"reasoning_details": [detail]}) for detail in details)
         for index, call in enumerate(tools):
             name = call["function"]["name"]
             arguments = call["function"]["arguments"]
@@ -324,9 +334,10 @@ async def test_hidden_tools_mixed_replay_and_usage(running_gateway, streaming, m
         from openviking_gateway.protocols import SSEDecoder
         from openviking_gateway.tool_protocols.common import merge_delta
 
-        visible = {"role": "assistant", "content": ""}
-        events = [SSEDecoder.data(f) for f in SSEDecoder().feed(response.content)]
-        events = [event for event in events if event]
+        visible: dict = {"role": "assistant", "content": ""}
+        events = [
+            event for f in SSEDecoder().feed(response.content) if (event := SSEDecoder.data(f))
+        ]
         for event in events:
             for choice in event.get("choices", []):
                 delta = dict(choice.get("delta", {}))
@@ -344,9 +355,15 @@ async def test_hidden_tools_mixed_replay_and_usage(running_gateway, streaming, m
         assert response.json()["provider_field"] == "keep"
     notice = '\n\n> OpenViking find: "blue" — done\n\n' if show else ""
     assert visible["content"] == "Looking. " + notice + ("" if mixed else "Blue.")
+    assert visible["reasoning_details"] == details
     if streaming and show:
         # The call's head streams before it runs; its outcome follows.
-        deltas = [c["delta"].get("content") for e in events for c in e.get("choices", [])]
+        deltas = [
+            c["delta"]["content"]
+            for e in events
+            for c in e.get("choices", [])
+            if "content" in c["delta"]
+        ]
         assert deltas[1:4] == ['\n\n> OpenViking find: "blue"', " — done", "\n\n"]
     # A typical chat UI drops reasoning/unknown fields from its returned history.
     visible = {k: v for k, v in visible.items() if k in {"role", "content", "tool_calls"}}
@@ -364,6 +381,7 @@ async def test_hidden_tools_mixed_replay_and_usage(running_gateway, streaming, m
     assert replay["tools"] == model_requests[0]["tools"]
     hidden = replay["messages"][1]
     assert hidden["reasoning_content"] == "private-1"
+    assert hidden["reasoning_details"] == details
     assert hidden["vendor_extension"] == {"signature": "opaque"}
     assert hidden["tool_calls"][0]["function"]["name"] == "openviking_find"
     assert replay["messages"][2]["tool_call_id"] == "g-1"
