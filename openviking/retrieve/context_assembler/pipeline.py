@@ -36,7 +36,11 @@ from openviking.retrieve.context_assembler.quota_config import (
     load_retrieval_quota_config,
 )
 from openviking.retrieve.context_assembler.render import render_context
-from openviking.retrieve.context_assembler.rewrite import rewrite_context, server_rewrite_enabled
+from openviking.retrieve.context_assembler.rewrite import (
+    URI_PATTERN,
+    rewrite_context,
+    server_rewrite_enabled,
+)
 from openviking.retrieve.context_assembler.tiers import needs_content, prefetch_contents
 from openviking.retrieve.rerank_scoring import Reranker
 from openviking.server.identity import RequestContext
@@ -310,13 +314,14 @@ async def assemble_context(
         if rewrite_status == "no_relevant":
             rendered = ""
 
-    # A digest that reports no relevant memory blanks the block, so this turn
-    # served nothing: recording those URIs would cool them for `dedup_turns`
-    # turns without the reader ever having seen them, and hold them back from
-    # the later turn they are relevant to. The ledger still records the empty
-    # turn so its recall clock advances.
-    served = plan.entries if rewrite_status != "no_relevant" else []
     if ledger:
+        # The final digest may omit candidates or drop bullets at the configured limit.
+        served = plan.entries
+        if rewrite_status == "ok":
+            cited = set(URI_PATTERN.findall(digest))
+            served = [entry for entry in plan.entries if entry.uri in cited]
+        elif rewrite_status == "no_relevant":
+            served = []
         try:
             await ledger.record(served)
         except Exception as exc:

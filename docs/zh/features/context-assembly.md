@@ -89,7 +89,7 @@ curl -sS -X POST "http://127.0.0.1:1933/api/v1/search/search" \
 
 ## 跨轮去重、Peer 权重与摘要重写
 
-- **跨轮去重冷却（`dedup_turns`）**：设置 `0`–`100`（配合 `session_id`），已注入过的 URI 会记录在 `{session_uri}/.recall_log.json`，在后续 N 次会话召回中自动跳过；也可通过 `exclude_uris`（最多 200 条，目录 URI 自动排除整棵子树）做无状态排除。
+- **跨轮去重冷却（`dedup_turns`）**：设置 `0`–`100`（配合 `session_id`），已注入过的 URI 会记录在 `{session_uri}/.recall_log.json`，在后续 N 次会话召回中自动跳过；也可通过 `exclude_uris`（最多 200 条，目录 URI 自动排除整棵子树）做无状态排除。重写成功时，只有最终 `digest` 引用的 URI 进入冷却，未被引用的候选即使出现在 `entries` 和 `rendered` 中，也仍可在下一轮召回。如果客户端只展示 `rendered`，可关闭重写，让冷却覆盖完整的渲染内容。
 - **Peer 作用域权重**：`peer_scope="actor"` 仅保留当前 Peer，`"all"` 包含全部 Peer 并通过 `other_peer_penalty` 对其他 Peer 命中施加分数折损。
 - **服务端摘要重写（`rewrite`）**：设为 `true` 或 `"auto"`（`"auto"` 需配置 `query_planner`）时，由服务端将候选条目综合压缩为最多 `rewrite_max_bullets`（默认 `6`）条精炼 `digest`。若模型判定本轮候选与问题无关（`stats.rewrite == "no_relevant"`），`digest` 与 `rendered` 均返回空串且**不写入**去重日志。
 
