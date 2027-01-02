@@ -105,3 +105,24 @@ async def test_trajectory_prefetch_preserves_ordered_tool_evidence(
     else:
         fs.ls.assert_not_awaited()
         assert len(prefetched) == 1
+
+
+def test_trajectory_provider_language_modes_and_normalization():
+    from openviking.session.memory.memory_type_registry import get_default_registry
+    from openviking.session.memory.schema_model_generator import SchemaModelGenerator
+    from openviking.session.memory.utils.language import normalize_output_language
+
+    assert [normalize_output_language(v) for v in ("zh", "zh_CN", "zh-TW", "zh_HK", "en-US", " ")] == [
+        "zh-CN", "zh-CN", "zh-TW", "zh-HK", "en", None,
+    ]
+    msgs = [Message(id="u1", role="user", parts=[TextPart("帮我查下报错")])]
+    schema = get_default_registry().get("trajectories")
+    assert schema is not None and next(f for f in schema.fields if f.name == "output_language").required
+
+    auto = AgentTrajectoryContextProvider(messages=msgs, output_language_override="")
+    assert auto.get_output_language() == "" and "First determine `output_language`" in auto.instruction()
+    gen = SchemaModelGenerator([schema], template_context={"language": ""})
+    gen.generate_all_models()
+    assert "重复请求处理" not in gen.create_flat_data_model(schema).model_fields["trajectory_name"].description
+    assert AgentTrajectoryContextProvider(messages=msgs, include_trajectories=False, include_session_skills=True, output_language_override="").get_output_language() == "zh-CN"
+    assert AgentTrajectoryContextProvider(messages=msgs, output_language_override="en-US").get_output_language() == "en"

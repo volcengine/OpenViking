@@ -17,6 +17,10 @@ from openviking.session.memory.session_extract_context_provider import (
     SessionExtractContextProvider,
 )
 from openviking.session.memory.tools import add_tool_call_pair_to_messages
+from openviking.session.memory.utils.language import (
+    normalize_output_language,
+    resolve_output_language_from_text,
+)
 from openviking.session.memory.utils.memory_file_utils import MemoryFileUtils
 from openviking.session.memory.utils.template_utils import TemplateUtils
 from openviking_cli.utils import get_logger
@@ -49,14 +53,10 @@ class AgentExperienceContextProvider(SessionExtractContextProvider):
         trajectory_source_archive_uri: str = "",
         trajectory_outcome: str = "unknown",
         trajectory_task_query: str = "",
+        output_language: str | None = None,
+        output_language_override: str | None = None,
     ):
         # Legacy conversation inputs must not affect phase-2 prompts or language detection.
-        super().__init__(
-            messages=[
-                Message(id="new-trajectory", role="user", parts=[TextPart(trajectory_summary)])
-            ],
-            vlm_config=vlm_config,
-        )
         self.trajectory_summary = trajectory_summary
         self.trajectory_uri = trajectory_uri
         self.trajectory_retrieval_anchor = trajectory_retrieval_anchor
@@ -65,11 +65,34 @@ class AgentExperienceContextProvider(SessionExtractContextProvider):
         self.trajectory_source_archive_uri = (trajectory_source_archive_uri or "").rstrip("/")
         self.trajectory_outcome = trajectory_outcome
         self.trajectory_task_query = trajectory_task_query
+        self._explicit_output_language = output_language
+        super().__init__(
+            messages=[
+                Message(id="new-trajectory", role="user", parts=[TextPart(trajectory_summary)])
+            ],
+            vlm_config=vlm_config,
+            output_language_override=output_language_override,
+        )
         self.history_uris: list[str] = []
         self.prefetched_uris: List[str] = []
 
+    def _detect_language(self) -> str:
+        if lang := (
+            normalize_output_language(self._output_language_override)
+            or normalize_output_language(self._explicit_output_language)
+        ):
+            return lang
+        text = (self.trajectory_task_query or "").strip() or self.trajectory_summary
+        return resolve_output_language_from_text(
+            text, fallback_language="en", output_language_override=""
+        )
+
     def instruction(self) -> str:
+        output_language = self._output_language
         return f"""Extract reusable experiences from execution evidence.
+
+## Target Output Language
+All experience fields MUST be written in {output_language}; keep only fixed English section headings and technical identifiers in English.
 
 You are given:
 - One new trajectory, with optional post-task evaluation
