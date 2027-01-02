@@ -1,6 +1,6 @@
 ---
 name: knowledge-graph
-description: Compile documents, notes, web content, transcripts, research materials, or code repositories into an evidence-grounded, visualization-ready knowledge graph with semantically typed entity nodes, statement-level provenance, and typed relationship edges. Use with ov compile to create or incrementally refresh `entities/*.md` node artifacts and a root `relations.jsonl` edge file for people, organizations, groups, animals, places, products, projects, systems, services, modules, datasets, standards, documents, events, and other identifiable things.
+description: Compile documents, notes, web content, transcripts, research materials, or code repositories into an evidence-grounded, visualization-ready knowledge graph with semantically typed entity nodes, statement-level provenance, and typed relationship edges. Use with ov compile to create or incrementally refresh `entities/*.md` node artifacts and directed edge files for people, organizations, groups, animals, places, products, projects, systems, services, modules, datasets, standards, documents, events, and other identifiable things.
 ---
 
 # Knowledge Graph
@@ -8,13 +8,17 @@ description: Compile documents, notes, web content, transcripts, research materi
 ## Goal
 
 Turn the supplied sources into a durable graph that agents can traverse by entity,
-type, and relationship. Build the graph as this artifact tree:
+type, and relationship. Choose one edge layout for the graph.
 
 ```text
 entities/
   <entity-id>.md
-relations.jsonl
+relations/<from-id>.md  # one page per source entity with outgoing edges
 ```
+
+Use relation pages for Markdown-only workers or when the instruction requests sharding.
+Otherwise the default single file is `relations.jsonl`. Preserve the existing layout
+on refresh. Never mix both layouts in a target.
 
 Keep sources read-only. Follow the task instruction for scope, language, audience, and depth;
 otherwise use the dominant language of the sources. Ground every node, material claim,
@@ -63,7 +67,7 @@ repository-relative paths, or supplied links next to the material claims they su
 Keep episode-specific or time-bound facts out of the stable overview; place them in a
 clearly scoped context section or model them through an event node.
 
-Do not duplicate entity-to-entity facts in prose when they belong in `relations.jsonl`.
+Do not duplicate entity-to-entity facts in prose when they belong in the edge files.
 Keep literal attributes in the node only when they are useful and supported. For example,
 store a team's membership as `member_of` edges rather than only as a sentence listing its
 members.
@@ -95,9 +99,12 @@ edges rather than turning them into standalone nodes.
 
 ## Typed edges
 
-Write one directed edge per line in `relations.jsonl`:
+Write one directed edge per line. In a relation page, wrap the lines in a single
+`jsonl` fenced code block with no other text. Use the exact `from` ID as the file
+stem. For example, the following edge belongs in `relations/孙悟空.md`. For the
+single-file layout, write the same lines to `relations.jsonl` without fences.
 
-```json
+```jsonl
 {"from":"孙悟空","relation":"member_of","label":"属于","to":"取经队伍","evidence":["viking://resources/source.md"]}
 ```
 
@@ -170,7 +177,9 @@ panel or inspection view rather than rendering them as ordinary domain nodes.
 ### Survey
 
 Inventory the source kinds, authority, chronology, vocabulary, and coverage. Inspect the
-existing entity artifacts and `relations.jsonl` before planning an incremental refresh.
+existing entity artifacts and edge layout before planning an incremental refresh.
+For relation pages, read and merge only the affected source entities' outgoing edges.
+Leave unrelated pages in place.
 For code sources, inspect the relevant manifests, documentation, public contracts,
 schemas, tests, entry points, runtime wiring, and configuration needed to establish
 entity identities and relationships.
@@ -196,8 +205,7 @@ Preserve accurate existing nodes and edges, merge complementary evidence, add ne
 knowledge, and revise facts superseded by stronger or newer supplied evidence. When
 merging duplicate nodes, rewrite all affected edge endpoints to the surviving entity ID.
 
-Submit the complete entity and relation artifact set while preserving established paths
-for unchanged nodes.
+Keep the full graph intact when publishing changes. Preserve established paths for unchanged nodes.
 
 ## Quality check
 
@@ -221,4 +229,4 @@ Before finishing, verify that:
   an edge, and central multi-party relationships use an appropriate intermediate node;
 - duplicate triples have been merged and the relation lines are deterministically sorted;
 - no unheaded `来源：...` or `Source: ...` line appears in an entity file;
-- the final artifact tree contains the complete entity set and `relations.jsonl`.
+- the final graph contains the complete entity set and exactly one edge layout.
