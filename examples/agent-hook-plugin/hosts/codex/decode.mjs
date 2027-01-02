@@ -516,6 +516,7 @@ export function decode({ text, cursor, cfg }) {
   const start = startIndex(cursor, turns, excludedLegacyTurnIndices);
   return {
     turns: turns.slice(start).map(({ role, content, payload }) => ({ role, content, payload })),
+    inlineImages: true,
     toolNames: toolNameById,
     cursorAfter: (count) => ({ capturedTurnCount: start + count, captureFormatVersion: CAPTURE_FORMAT_VERSION }),
   };

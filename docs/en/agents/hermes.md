@@ -55,6 +55,12 @@ The server commits at **20,000 pending tokens** by default and according to its 
 
 Retryable writes go to a profile-specific offline queue under `$HERMES_HOME/openviking/`. Delivery is at least once; a lost acknowledgement can cause duplicates when a write is retried. Cron, subagent, and flush contexts can recall, but skip automatic capture, commits, and native context mirroring. Their MCP tools remain available, including write tools; these explicit calls are separate from automatic capture.
 
+## Inline images
+
+Set `capture_images: true` under `memory.openviking` in the Hermes profile to include inline PNG, JPEG, GIF and WebP data URLs in captured user messages with retained text (server v0.6.0+). This is off by default. Hermes falls back to cleaned text alone if the transcript text differs. File paths, web URLs and image-only turns are skipped. Each message can include four distinct images up to 4 MiB each, with 8 MiB total per capture pass.
+
+Only enable this for images you can share with your server. Text filters cannot redact pixels. The offline retry queue can hold image bytes and the server can retain them in the user's memory bucket.
+
 ## Tools
 
 The server supplies all tools over HTTP MCP with names such as `mcp__openviking__search`, `mcp__openviking__remember`, `mcp__openviking__add_skill`, and `mcp__openviking__session_history`. Tool calls use the configured agent peer across platforms, while automatic actor-scoped recall uses the current sender. The plugin does not maintain its own tool catalog or delete restrictions: the server's permissions and tool schemas apply.

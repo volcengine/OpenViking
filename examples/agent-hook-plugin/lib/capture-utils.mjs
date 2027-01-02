@@ -336,7 +336,10 @@ function extractPartsFromContent(content, options = {}) {
   }
   for (const block of content) {
     if (!block || typeof block !== "object") continue;
-    if (isToolCallBlock(block)) {
+    if (opts.inlineImages && (block.type === "input_image" || block.type === "image_url")) {
+      const url = typeof block.image_url === "string" ? block.image_url : block.image_url?.url;
+      parts.push({ type: "image_url", image_url: { url } });
+    } else if (isToolCallBlock(block)) {
       parts.push(buildToolPart(block, "call", opts));
     } else if (isToolResultBlock(block)) {
       parts.push(buildToolPart(block, "result", opts));
@@ -536,22 +539,47 @@ export function hasCaptureTrigger(text) {
  * or drop. With `captureAssistantTurns` off only what the user wrote is sent:
  * no assistant message, no tool call and no tool result.
  */
-export function buildCaptureMessage(payload, role, cfg = {}, { toolNameById = {} } = {}) {
+export function buildCaptureMessage(payload, role, cfg = {}, { toolNameById = {}, imageBudget } = {}) {
   const wireRole = normalizeCaptureRole(role);
   if (!wireRole) return null;
   const userOnly = cfg.captureAssistantTurns === false;
   if (userOnly && isAssistantSideCaptureRole(role)) return null;
 
-  const options = { toolMaxChars: cfg.captureToolMaxChars, toolNameById };
+  // Tool results can map to the user wire role. Require an actual user message.
+  const inlineImages = !!imageBudget && role === "user" && (payload?.message ?? payload)?.role === "user";
+  const options = { toolMaxChars: cfg.captureToolMaxChars, toolNameById, inlineImages };
   let parts = extractPartsFromPayload(payload, options);
   if (parts.length === 0) {
     // Some hosts supply an array of plain strings: text, but no structured parts.
     const text = extractTextFromPayload(payload, options);
     if (text) parts = [{ type: "text", text }];
   }
-  if (userOnly) parts = parts.filter((part) => part?.type === "text");
-  const shaped = shapeCaptureParts(parts, wireRole, cfg).parts;
+  if (userOnly) parts = parts.filter((part) => part.type === "text" || part.type === "image_url");
+  let shaped = shapeCaptureParts(parts, wireRole, cfg).parts;
+  if (inlineImages) shaped = keepInlineImages(shaped, imageBudget);
   return shaped.length ? { role: wireRole, parts: shaped } : null;
+}
+
+// Apply limits after filtering. An image cannot rescue a filtered caption or
+// change which turns a text-based transcript cursor counts.
+function keepInlineImages(parts, budget) {
+  const hasText = parts.some(part => part.type === "text");
+  const seen = new Set();
+  return parts.filter(part => {
+    if (part.type !== "image_url") return true;
+    const url = part.image_url.url;
+    if (!hasText || typeof url !== "string" || seen.size >= 4 || seen.has(url)) return false;
+    // Only accept bytes already supplied by the host. Never resolve paths or fetch URLs.
+    const maxBytes = Math.min(4 * 1024 * 1024, budget.remaining);
+    if (url.length > 32 + 4 * Math.ceil(maxBytes / 3)) return false;
+    const match = /^data:image\/(?:png|jpeg|gif|webp);base64,([A-Za-z0-9+/]+={0,2})$/.exec(url);
+    if (!match) return false;
+    const bytes = Buffer.from(match[1], "base64");
+    if (bytes.length > maxBytes || bytes.toString("base64") !== match[1]) return false;
+    seen.add(url);
+    budget.remaining -= bytes.length;
+    return true;
+  });
 }
 
 export function extractCaptureTurns(rolloutEntries, cfg = {}) {

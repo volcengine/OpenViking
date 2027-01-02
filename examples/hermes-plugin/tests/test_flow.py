@@ -203,6 +203,27 @@ def test_capture_takes_user_words_without_skill_body(external_provider, monkeypa
     assert len(calls) == 1
 
 
+def test_capture_images_respects_profile_and_clean_user_text(external_provider, monkeypatch):
+    home, provider, bridge = wired(external_provider)
+    calls = []
+    monkeypatch.setattr(provider._flow, "run", lambda event, payload, **_: calls.append(payload))
+    image = {"type": "image_url", "image_url": {"url": "data:image/png;base64,iVBORw0KGgo="}}
+    parts = [image, {"type": "text", "text": "caption"}]
+    messages = [{"role": "user", "content": parts}, {"role": "assistant", "content": "done"}]
+
+    def capture():
+        provider.sync_turn("caption", "done", messages=messages)
+        return calls[-1]["messages"][0]["content"]
+
+    assert capture() == "caption"
+    with (home / "config.yaml").open("a", encoding="utf-8") as config:
+        config.write("    capture_images: true\n")
+    assert bridge.child_env(provider)["OPENVIKING_CAPTURE_IMAGES"] == "1"
+    assert capture() == parts
+    parts[1]["text"] = "[skill body]\n\ncaption"
+    assert capture() == "caption"
+
+
 def test_unavailable_local_server_still_queues_writes(external_provider, monkeypatch):
     _, provider, _ = wired(external_provider)
     calls = []
@@ -349,3 +370,41 @@ def test_prefetch_waits_for_readiness_before_reading_changed_credentials(externa
         "BASE_URL": "https://new.example", "API_KEY": "new-key",
         "ACCOUNT": "new-tenant", "USER": "new-user",
     }
+
+
+@pytest.mark.parametrize("enabled", [False, True])
+@pytest.mark.parametrize("scenario", ["skill", "missing_reply", "same_caption"])
+def test_repeated_caption_never_restores_previous_image(external_provider, monkeypatch, enabled, scenario):
+    home, provider, _ = wired(external_provider)
+    calls = []
+    monkeypatch.setattr(provider._flow, "run", lambda event, payload, **_: calls.append(payload))
+    with (home / "config.yaml").open("a", encoding="utf-8") as config:
+        config.write(f"    capture_images: {str(enabled).lower()}\n")
+
+    def mixed(text, data):
+        return {"role": "user", "content": [
+            {"type": "image_url", "image_url": {"url": "data:image/png;base64," + data}},
+            {"type": "text", "text": text},
+        ]}
+
+    caption = "caption" if scenario == "same_caption" else "[skill body]\n\ncaption"
+    messages = [
+        mixed("caption", "iVBORw0KGgo="),
+        {"role": "assistant", "content": "previous"},
+        mixed(caption, "iVBORw0KGgoA"),
+    ]
+    if scenario != "missing_reply":
+        messages.append({"role": "assistant", "content": "done"})
+    provider.sync_turn("caption", "done", messages=messages)
+    sent = calls[-1]["messages"]
+    assert len(sent) == 2
+    expected = messages[2]["content"] if enabled and scenario == "same_caption" else "caption"
+    assert sent[0]["content"] == expected
+    assert sent[1]["content"] == "done"
+    assert messages[2]["content"][1]["text"] == caption
+    if scenario != "missing_reply":
+        assert calls[-1]["message_start"] == 2
+        assert calls[-1]["message_ids"] == provider._message_ids(messages)[2:]
+    else:
+        assert calls[-1]["message_start"] is None
+        assert not calls[-1]["message_ids"]

@@ -102,6 +102,8 @@ export interface Turn {
 }
 
 export interface Decoded {
+  /** The host supplies inline user images alongside text in the original payload. */
+  inlineImages?: boolean;
   /** The turns not yet acknowledged, oldest first. */
   turns: Turn[];
   /** The cursor to store once the first `count` turns are settled. */

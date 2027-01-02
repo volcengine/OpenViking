@@ -74,6 +74,12 @@ Launch `codex`; the `SessionStart` hook loads your profile, and every prompt get
 - **Hook trust**, above.
 - **Recall digest:** with `recallCompress` set to `auto`, Codex uses its local compressor when available. See [Recall digest](plugin-development.md#recall-digest).
 
+## Inline images
+
+Set `OPENVIKING_CAPTURE_IMAGES=1` in the Codex hook environment to include inline PNG, JPEG, GIF and WebP data URLs in captured user messages with retained text (server v0.6.0+). This is off by default. File paths, web URLs and image-only turns are skipped. Each message can include four distinct images up to 4 MiB each, with 8 MiB total per capture pass.
+
+Only enable this for images you can share with your server. Text filters cannot redact pixels. The offline retry queue can hold image bytes and the server can retain them in the user's memory bucket.
+
 ## OpenViking source summaries
 
 The plugin reports which OpenViking sources each answer had: automatic recall and explicit OpenViking MCP or `ov` CLI lookups. It counts sources made available, not proven reliance.

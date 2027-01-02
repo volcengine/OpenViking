@@ -50,3 +50,14 @@ test("identical text at distinct transcript positions is not lost; CLI peers sta
   assert.equal(second.turns.length, 2);
   assert.ok(second.turns.every(turn => !turn.peer));
 });
+
+test("mixed Hermes turns retain inline user images only on opt-in", () => {
+  const url = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lxoAAAAASUVORK5CYII=";
+  const image = { type: "image_url", image_url: { url } };
+  const text = { type: "text", text: "caption" };
+  const payload = { message_start: 1, messages: [{ role: "user", content: [image, text] }] };
+  const decoded = decode({ payload });
+  assert.deepEqual(turnMessages(decoded, {})[0].parts, [text]);
+  assert.deepEqual(turnMessages(decoded, { captureImages: true })[0].parts, [image, text]);
+  assert.equal(decode({ payload, cursor: decoded.cursorAfter(1) }).turns.length, 0);
+});
