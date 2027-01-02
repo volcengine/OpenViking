@@ -47,6 +47,25 @@ class VikingDBClientMixin:
         self.host = self.client.host
         self._async_client_cache = LoopScopedAsyncClientCache()
 
+    @staticmethod
+    def _embedding_payload(
+        texts: List[str],
+        dense_model: Optional[Dict[str, Any]],
+        sparse_model: Optional[Dict[str, Any]],
+        input_type: Optional[str],
+    ) -> Dict[str, Any]:
+        data_items = [{"text": text} for text in texts]
+        if input_type is not None:
+            for item in data_items:
+                item["input_type"] = input_type
+
+        req_body: Dict[str, Any] = {"data": data_items}
+        if dense_model:
+            req_body["dense_model"] = dense_model
+        if sparse_model:
+            req_body["sparse_model"] = sparse_model
+        return req_body
+
     def _call_api(
         self,
         texts: List[str],
@@ -57,16 +76,7 @@ class VikingDBClientMixin:
         """Call VikingDB Embedding API"""
         path = "/api/vikingdb/embedding"
 
-        data_items = [{"text": text} for text in texts]
-        if input_type is not None:
-            for item in data_items:
-                item["input_type"] = input_type
-
-        req_body = {"data": data_items}
-        if dense_model:
-            req_body["dense_model"] = dense_model
-        if sparse_model:
-            req_body["sparse_model"] = sparse_model
+        req_body = self._embedding_payload(texts, dense_model, sparse_model, input_type)
 
         try:
             response = self.client.do_req("POST", path, req_body=req_body)
@@ -89,15 +99,10 @@ class VikingDBClientMixin:
         texts: List[str],
         dense_model: Dict[str, Any] = None,
         sparse_model: Optional[Dict[str, Any]] = None,
+        input_type: Optional[str] = None,
     ) -> List[Dict[str, Any]]:
         path = "/api/vikingdb/embedding"
-        data_items = [{"text": text} for text in texts]
-
-        req_body = {"data": data_items}
-        if dense_model:
-            req_body["dense_model"] = dense_model
-        if sparse_model:
-            req_body["sparse_model"] = sparse_model
+        req_body = self._embedding_payload(texts, dense_model, sparse_model, input_type)
 
         req = self.client.prepare_request(method="POST", path=path, data=req_body)
         client = self._async_client_cache.get(lambda: httpx.AsyncClient(timeout=DEFAULT_TIMEOUT))
@@ -225,7 +230,9 @@ class VikingDBDenseEmbedder(DenseEmbedderBase, VikingDBClientMixin):
     @model_error_boundary
     async def embed_async(self, text: str, is_query: bool = False) -> EmbedResult:
         async def _call() -> EmbedResult:
-            results = await self._call_api_async([text], dense_model=self.dense_model)
+            results = await self._call_api_async(
+                [text], dense_model=self.dense_model, input_type=self._resolve_input_type(is_query)
+            )
             if not results:
                 return EmbedResult(dense_vector=[])
 
@@ -424,7 +431,10 @@ class VikingDBHybridEmbedder(HybridEmbedderBase, VikingDBClientMixin):
     async def embed_async(self, text: str, is_query: bool = False) -> EmbedResult:
         async def _call() -> EmbedResult:
             results = await self._call_api_async(
-                [text], dense_model=self.dense_model, sparse_model=self.sparse_model
+                [text],
+                dense_model=self.dense_model,
+                sparse_model=self.sparse_model,
+                input_type=self._resolve_input_type(is_query),
             )
             if not results:
                 return EmbedResult(dense_vector=[], sparse_vector={})

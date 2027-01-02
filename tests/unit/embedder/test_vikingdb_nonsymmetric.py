@@ -2,8 +2,10 @@
 # SPDX-License-Identifier: AGPL-3.0
 """Tests for VikingDB non-symmetric embedding support."""
 
+import json
 from unittest.mock import patch
 
+import httpx
 import pytest
 
 from openviking.models.embedder.vikingdb_embedders import (
@@ -58,3 +60,33 @@ def test_dense_backward_compat_no_params():
     embedder.dimension = 1024
     # Should not raise
     assert embedder._resolve_input_type(is_query=True) is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("provider", [VikingDBDenseEmbedder, VikingDBHybridEmbedder])
+@pytest.mark.parametrize(
+    ("options", "is_query", "expected"),
+    [
+        ({"query_param": "query", "document_param": "passage"}, True, "query"),
+        ({"query_param": "query", "document_param": "passage"}, False, "passage"),
+        ({"query_param": "query"}, False, None),
+        ({"document_param": "passage"}, True, None),
+        ({}, False, None),
+    ],
+)
+async def test_async_embedding_input_type(monkeypatch, provider, options, is_query, expected):
+    requests = []
+
+    def capture(request):
+        requests.append(json.loads(request.content)["data"])
+        return httpx.Response(200, json={"result": {"data": [{"dense": [1.0]}]}})
+
+    embedder = provider(model_name="test", ak="test", sk="test", **options)
+    async with httpx.AsyncClient(transport=httpx.MockTransport(capture)) as client:
+        monkeypatch.setattr(embedder._async_client_cache, "get", lambda factory: client)
+        await embedder.embed_async("hello", is_query=is_query)
+
+    item = {"text": "hello"}
+    if expected is not None:
+        item["input_type"] = expected
+    assert requests == [[item]]
