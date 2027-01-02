@@ -7,6 +7,7 @@
           {
             "type": "command",
             "command": "node \"${PLUGIN_ROOT}/scripts/hook.mjs\" SessionStart codex",
+            "commandWindows": "powershell.exe -NoProfile -Command & node (Join-Path $env:PLUGIN_ROOT 'scripts/hook.mjs') SessionStart codex; exit $LASTEXITCODE",
             "timeout": 70
           }
         ]
@@ -19,6 +20,7 @@
           {
             "type": "command",
             "command": "node \"${PLUGIN_ROOT}/scripts/hook.mjs\" UserPromptSubmit codex",
+            "commandWindows": "powershell.exe -NoProfile -Command & node (Join-Path $env:PLUGIN_ROOT 'scripts/hook.mjs') UserPromptSubmit codex; exit $LASTEXITCODE",
             "timeout": 130
           }
         ]
@@ -31,6 +33,7 @@
           {
             "type": "command",
             "command": "node \"${PLUGIN_ROOT}/scripts/hook.mjs\" Stop codex",
+            "commandWindows": "powershell.exe -NoProfile -Command & node (Join-Path $env:PLUGIN_ROOT 'scripts/hook.mjs') Stop codex; exit $LASTEXITCODE",
             "timeout": 30
           }
         ]
@@ -41,6 +44,7 @@
           {
             "type": "command",
             "command": "node \"${PLUGIN_ROOT}/hosts/codex/usage/report.mjs\"",
+            "commandWindows": "powershell.exe -NoProfile -Command & node (Join-Path $env:PLUGIN_ROOT 'hosts/codex/usage/report.mjs'); exit $LASTEXITCODE",
             "timeout": 5
           }
         ]
@@ -53,6 +57,7 @@
           {
             "type": "command",
             "command": "node \"${PLUGIN_ROOT}/scripts/hook.mjs\" SessionEnd codex",
+            "commandWindows": "powershell.exe -NoProfile -Command & node (Join-Path $env:PLUGIN_ROOT 'scripts/hook.mjs') SessionEnd codex; exit $LASTEXITCODE",
             "timeout": 3
           }
         ]
@@ -65,6 +70,7 @@
           {
             "type": "command",
             "command": "node \"${PLUGIN_ROOT}/scripts/hook.mjs\" PreCompact codex",
+            "commandWindows": "powershell.exe -NoProfile -Command & node (Join-Path $env:PLUGIN_ROOT 'scripts/hook.mjs') PreCompact codex; exit $LASTEXITCODE",
             "timeout": 60
           }
         ]
@@ -77,6 +83,7 @@
           {
             "type": "command",
             "command": "node \"${PLUGIN_ROOT}/hosts/codex/usage/track-lookup.mjs\"",
+            "commandWindows": "powershell.exe -NoProfile -Command & node (Join-Path $env:PLUGIN_ROOT 'hosts/codex/usage/track-lookup.mjs'); exit $LASTEXITCODE",
             "timeout": 5
           }
         ]

@@ -68,6 +68,16 @@ test("hooks.json runs every mapped event through hook.mjs within its budget, and
     const entries = hooks[event].flatMap((group) => group.hooks);
     const [main] = entries.filter((entry) => entry.command.includes("/scripts/hook.mjs"));
     assert.equal(main.command, `node "\${PLUGIN_ROOT}/scripts/hook.mjs" ${event} codex`);
+    // Windows Codex wraps the whole hook line in `cmd.exe /C "..."`, so an
+    // embedded double quote breaks parsing before Node starts (#10304). The
+    // Windows override must stay quote-free and resolve the script through
+    // the PLUGIN_ROOT env var Codex injects, which also keeps install paths
+    // containing spaces working.
+    assert.equal(
+      main.commandWindows,
+      `powershell.exe -NoProfile -Command & node (Join-Path $env:PLUGIN_ROOT 'scripts/hook.mjs') ${event} codex; exit $LASTEXITCODE`,
+    );
+    assert.ok(!main.commandWindows.includes('"'));
     if (host.detachEvents.includes(event)) assert.ok(main.timeout <= 3, `${event} timeout ${main.timeout}`);
     else assert.ok(main.timeout * 1000 - host.budgets[event] >= 3000, `${event} timeout ${main.timeout}`);
   }
@@ -78,6 +88,13 @@ test("hooks.json runs every mapped event through hook.mjs within its budget, and
     ["PostToolUse", 'node "${PLUGIN_ROOT}/hosts/codex/usage/track-lookup.mjs"'],
   ]);
   for (const [, command] of usage) assert.ok(existsSync(join(pluginDir, /\}\/([^"]+)"/.exec(command)[1])));
+  const usageWindows = Object.values(hooks).flatMap((groups) => groups.flatMap((group) => group.hooks))
+    .filter((entry) => entry.command.includes("/usage/"))
+    .map((entry) => entry.commandWindows);
+  assert.deepEqual(usageWindows, [
+    "powershell.exe -NoProfile -Command & node (Join-Path $env:PLUGIN_ROOT 'hosts/codex/usage/report.mjs'); exit $LASTEXITCODE",
+    "powershell.exe -NoProfile -Command & node (Join-Path $env:PLUGIN_ROOT 'hosts/codex/usage/track-lookup.mjs'); exit $LASTEXITCODE",
+  ]);
 });
 
 test(".mcp.json starts the shared proxy from the plugin root as the codex host and forwards every proxy env var", () => {
