@@ -212,6 +212,22 @@ OpenViking defaults to `working_memory.enabled=false`. Commits **still archive r
 - **Enable per commit**: pass boolean `enable_working_memory: true` to `POST /api/v1/sessions/{id}/commit` (overrides only WM for that commit without altering other policy fields; response returns `effective_enable_working_memory`).
 - **Enable by policy**: turn on `working_memory.enabled` explicitly in Studio or via the session/user policy API.
 
+For users without a saved policy, set the deployment default in `~/.openviking/ov.conf` and restart the server. Merge the following settings into the existing configuration:
+
+```json
+{
+  "server": {
+    "user_config_defaults": {
+      "memory_policy": {
+        "working_memory": {"enabled": true}
+      }
+    }
+  }
+}
+```
+
+Place `user_config_defaults` under `server`, not at the root of `ov.conf`. Explicit session/user policies and per-commit overrides still take precedence.
+
 Default behavior across integrations:
 
 | Integration | Default behavior | Explicit opt-in |
