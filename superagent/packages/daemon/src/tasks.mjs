@@ -995,7 +995,6 @@ export class TaskManager {
       this.recordActivity('task.reopened', { summary: `${taskId} round ${opened.round}`, inboundSeq: rows[0].seq ?? null,
         metadata: { task: taskId, round: opened.round, from: task.status, workdir: opened.workdir_state, session: opened.session_state } });
     }
-    this.running.get(taskId)?.handle?.checkInputs?.();
     if (role === 'owner') {
       // The request changed: an update from before is out of date.
       this.progress?.drop(taskId, 'request_changed');
@@ -1644,7 +1643,7 @@ export class TaskManager {
     if (!task.parent_id || task.turns > 0) return null;
     const parent = this.get(task.parent_id);
     if (!parent || parent.runtime !== task.runtime || parent.runtime === 'agy') return null;
-    if (parent.origin_chat && task.origin_chat && parent.origin_chat !== task.origin_chat) return null;
+    if ((parent.origin_chat || null) !== (task.origin_chat || null)) return null;
     if ((parent.worker_profile ?? null) !== (task.worker_profile ?? null)) return null;
     const sessionId = parent.native_session ?? (parent.turns > 0 && parent.runtime !== 'codex' ? parent.session_id : null);
     return sessionId ? { taskId: parent.id, runtime: parent.runtime, sessionId } : null;

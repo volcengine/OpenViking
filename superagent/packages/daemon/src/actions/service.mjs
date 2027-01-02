@@ -538,7 +538,7 @@ export class ActionService {
   async taskCreate(input) {
     const tasks = this.requireTasks();
     const rows = this.taskInputs(input.trigger_ids, input.decision_instance);
-    const chats = new Set(rows.map((row) => row.chat_id).filter(Boolean));
+    const chats = new Set(rows.map((row) => row.chat_id || ''));
     if (chats.size > 1) {
       throw blocked('other_chat', `Not created: trigger_ids must come from one chat; do not mix messages from different chats into one task (${rows.map((row) => `event=${row.event_id}`).join(', ')}). ${NO_ACTION}`);
     }
@@ -1017,7 +1017,10 @@ export class ActionService {
       }
       let result = await this[HANDLERS[name]](effectiveInput, caller);
       // A delivery settles reports as it enters the outbox (settleDecision).
-      if (this.tasks && silence && !result.data?.delivered) {
+      // When an input already has a delivery, a bare stay_silent without task_ids
+      // is a no-op duplicate and must not swallow pending reports by origin_seq;
+      // explicit task_ids still settle the named task reports.
+      if (this.tasks && silence && (!result.data?.delivered || taskIds.length > 0)) {
         const settled = this.tasks.settleReports({ taskIds, seqs: caller.covers.map((row) => row.seq),
           by: name, outboxId: null });
         if (settled) trace.settledReports = settled;
