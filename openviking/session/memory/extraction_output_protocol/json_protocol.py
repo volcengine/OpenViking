@@ -13,13 +13,14 @@ from openviking.session.memory.extraction_output_protocol.base import (
     ExtractionOutputProtocol,
 )
 from openviking.session.memory.tools import add_tool_call_pair_to_messages
-from openviking.session.memory.utils import parse_json_with_stability
+from openviking.session.memory.utils import extract_json_content, parse_json_with_stability
 
 
 class JsonExtractionOutputProtocol(ExtractionOutputProtocol):
     """Preserve the existing JSON prompt and tolerant parsing behavior."""
 
     name = "json"
+    _TOOL_IN_CONTENT = "Tool call returned as text instead of a native tool call"
 
     def render_tool_result_messages(
         self,
@@ -86,12 +87,35 @@ class JsonExtractionOutputProtocol(ExtractionOutputProtocol):
     def parse(
         self, content: str, context: ExtractionOutputContext
     ) -> tuple[Any | None, str | None]:
-        return parse_json_with_stability(
+        operations, error = parse_json_with_stability(
             content=content,
             model_class=context.operations_model,
             expected_fields=list(context.operations_model.model_fields),
             validate_data=context.validate_creates,
         )
+
+        if (
+            error
+            and context.available_tools
+            and ("tool_use" in content or "tool_call_name" in content)
+        ):
+            # A tool request in ordinary text is never executable. Ask the model
+            # to reissue it through the same native channel as a normal call.
+            try:
+                payload = json.loads(extract_json_content(content))
+            except (ValueError, RecursionError):
+                return operations, error
+            if isinstance(payload, dict):
+                if payload.get("type") == "tool_use":
+                    name, args = payload.get("name"), payload.get("input")
+                else:
+                    name, args = payload.get("tool_call_name"), payload.get("args")
+                if name in context.available_tools and isinstance(args, dict):
+                    return None, self._TOOL_IN_CONTENT
+        return operations, error
+
+    def keep_tools_enabled_after_parse_error(self, error: str | None) -> bool:
+        return error == self._TOOL_IN_CONTENT
 
     def render_final_instruction(self, context: ExtractionOutputContext) -> str:
         fields = list(context.operations_model.model_fields)
@@ -111,6 +135,12 @@ class JsonExtractionOutputProtocol(ExtractionOutputProtocol):
         )
 
     def render_format_retry(self, error: str | None = None) -> str:
+        if self.keep_tools_enabled_after_parse_error(error):
+            return (
+                "Your previous response contained a tool call as text. "
+                "Use the native tool calling interface if you still need that tool. "
+                "Otherwise return only the final operations JSON matching the required schema."
+            )
         detail = f" Parser error: {error}." if error else ""
         return (
             f"Your previous output could not be parsed as valid JSON.{detail} "
