@@ -537,6 +537,7 @@ def _main(recovery):
                     workers=workers,
                     timeout_worker_healthcheck=120,
                     timeout_keep_alive=config.timeout_keep_alive,
+                    timeout_graceful_shutdown=config.timeout_graceful_shutdown or None,
                     log_config=None,
                     access_log=False,
                 )
@@ -561,6 +562,7 @@ def _main(recovery):
                     host=config.host,
                     port=config.port,
                     timeout_keep_alive=config.timeout_keep_alive,
+                    timeout_graceful_shutdown=config.timeout_graceful_shutdown or None,
                     log_config=None,
                     access_log=False,
                 )

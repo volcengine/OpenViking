@@ -428,7 +428,7 @@ openviking-server --config /path/to/ov.conf
   </thead>
   <tbody>
     <tr>
-      <td class="ov-group" rowspan="4">监听与角色</td>
+      <td class="ov-group" rowspan="5">监听与角色</td>
       <td class="ov-key"><code>host</code> / <code>port</code></td>
       <td class="ov-def"><code>127.0.0.1:1933</code></td>
       <td>HTTP 监听地址与端口</td>
@@ -447,6 +447,11 @@ openviking-server --config /path/to/ov.conf
       <td class="ov-key"><code>executor_threads</code> / <code>timeout_keep_alive</code></td>
       <td class="ov-def"><code>64</code> / <code>5s</code></td>
       <td>asyncio 线程池上限；空闲 keep-alive（应高于上游 LB 超时）</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>timeout_graceful_shutdown</code></td>
+      <td class="ov-def"><code>30s</code></td>
+      <td>关闭时等待在途请求完成的最长时间，超时后取消（避免存在未结束的流式响应时后台重启卡死；<code>0</code> 表示不限时）</td>
     </tr>
     <tr>
       <td class="ov-group" rowspan="4">鉴权与公网</td>
