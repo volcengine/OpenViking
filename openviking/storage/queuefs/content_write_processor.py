@@ -32,6 +32,12 @@ from openviking_cli.utils import get_logger
 
 logger = get_logger(__name__)
 
+# A content-write waits for sibling works (e.g. Semantic) of the same task
+# before it can ack. Without a bound, one slow semantic work keeps the
+# worker slot (and, for "descendants" lock scope, the path lock) occupied
+# indefinitely, starving unrelated writes.
+CONTENT_WRITE_WAIT_TIMEOUT_SECS = 1800
+
 
 class ContentWriteProcessor(DequeueHandlerBase):
     def __init__(self, viking_fs: Any, vikingdb: Any = None) -> None:
@@ -265,12 +271,21 @@ class ContentWriteProcessor(DequeueHandlerBase):
                     short_hash(str(msg.task_id)),
                     type(metadata.work_id if metadata is not None else "").__name__,
                 )
-            await tracker.wait_for_task_work(
-                msg.task_id,
-                exclude_work_id=metadata.work_id if metadata is not None else None,
-                account_id=ctx.account_id,
-                user_id=ctx.user.user_id,
-            )
+            try:
+                await tracker.wait_for_task_work(
+                    msg.task_id,
+                    exclude_work_id=metadata.work_id if metadata is not None else None,
+                    account_id=ctx.account_id,
+                    user_id=ctx.user.user_id,
+                    timeout=CONTENT_WRITE_WAIT_TIMEOUT_SECS,
+                )
+            except TimeoutError:
+                logger.warning(
+                    "Sibling work still open after %ds, returning content write to pending task_id=%s",
+                    CONTENT_WRITE_WAIT_TIMEOUT_SECS,
+                    short_hash(str(msg.task_id)),
+                )
+                return ProcessResult.retry()
             queue_status = await tracker.build_queue_status(
                 msg.task_id,
                 account_id=ctx.account_id,
@@ -319,12 +334,20 @@ class ContentWriteProcessor(DequeueHandlerBase):
                 result=mapped_error_result(exc),
             )
             if msg.lock_scope == "descendants" and lock_guard.lease is not None:
-                await tracker.wait_for_task_work(
-                    msg.task_id,
-                    exclude_work_id=metadata.work_id if metadata is not None else None,
-                    account_id=ctx.account_id,
-                    user_id=ctx.user.user_id,
-                )
+                try:
+                    await tracker.wait_for_task_work(
+                        msg.task_id,
+                        exclude_work_id=metadata.work_id if metadata is not None else None,
+                        account_id=ctx.account_id,
+                        user_id=ctx.user.user_id,
+                        timeout=CONTENT_WRITE_WAIT_TIMEOUT_SECS,
+                    )
+                except TimeoutError:
+                    logger.warning(
+                        "Sibling work still open after %ds while failing task_id=%s",
+                        CONTENT_WRITE_WAIT_TIMEOUT_SECS,
+                        short_hash(str(msg.task_id)),
+                    )
             return ProcessResult.failed(str(exc))
         finally:
             await lock_guard.close()
