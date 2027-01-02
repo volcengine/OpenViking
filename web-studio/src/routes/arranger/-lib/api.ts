@@ -441,9 +441,9 @@ export async function removeResource(
 export async function loadLiveMounts(rootUri: string): Promise<LiveMountIndex> {
   try {
     const mounts = new Map<string, LiveContextMount>()
-    let offset: number | null | undefined = 0
-    do {
-      const page = await getOvResult<{ next_offset?: number | null }>(
+    let offset = 0
+    for (;;) {
+      const page: { next_offset?: number | null } = await getOvResult(
         getOvClient().instance.get('/api/v1/mcps/mounts', {
           baseURL: apiBaseUrl(),
           params: { target_uri: rootUri, offset },
@@ -454,8 +454,13 @@ export async function loadLiveMounts(rootUri: string): Promise<LiveMountIndex> {
           mounts.set(normalizeVikingUri(mount.node_uri), mount)
         }
       }
-      offset = page.next_offset
-    } while (offset != null)
+      const next = page.next_offset
+      if (next == null) break
+      if (!Number.isSafeInteger(next) || next <= offset) {
+        throw invalidApiResponse('mcpMountList', page)
+      }
+      offset = next
+    }
     return {
       complete: true,
       mounts,
