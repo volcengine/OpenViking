@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 import pytest
+from conftest import USER_SETTINGS, USER_TARGETS
 
 from openviking_gateway import client as client_module
 from openviking_gateway.client import FEATURES, VikingClient, VikingError, supports
@@ -80,6 +81,8 @@ async def test_working_memory_opt_in_follows_the_table(monkeypatch):
         async def request(method, path, key, body=None, timeout=30, peer=None):
             if path == "/health":
                 return {"version": version, "role": "user", "account_id": "t", "user_id": "a"}
+            if path.endswith("/settings"):
+                return USER_SETTINGS
             bodies.append(body)
             return {}
 
@@ -93,7 +96,7 @@ async def test_working_memory_opt_in_follows_the_table(monkeypatch):
     assert new[1] == {"keep_recent_count": 2, "enable_working_memory": False}
     monkeypatch.setitem(client_module.FEATURES, "working_memory_opt_in", "0.6.0")
     old = await bodies_for("0.5.4")
-    assert old[0]["memory_policy"] == {"working_memory": {"enabled": False}}
+    assert old[0]["memory_policy"] == {**USER_TARGETS, "working_memory": {"enabled": False}}
     assert old[1] == {"keep_recent_count": 2}
     # A version that cannot be read stops both calls before they send a body: the gateway
     # never guesses which body a server it cannot identify expects.

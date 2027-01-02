@@ -163,6 +163,8 @@ def fake_openviking(client, version, calls, conflict=()):
     async def request(method, path, key, body=None, timeout=30, peer=None):
         if path == "/health":
             return {"version": version, "role": "user", "account_id": "tenant", "user_id": "a"}
+        if path.endswith("/settings"):
+            raise VikingError("openviking_http_403", 403)
         calls.append((method, path, body, CALL.get()))
         if method == "POST" and body.get("session_id") in conflict:
             raise VikingError("openviking_http_409", 409)

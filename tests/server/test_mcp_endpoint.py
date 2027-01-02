@@ -613,6 +613,47 @@ async def test_search_tool_calls_context_aware_search_with_session(service, monk
     }
 
 
+@pytest.mark.parametrize(
+    ("tool", "arguments"),
+    [("search", {}), ("search", {"mode": "context"})],
+    ids=["search-list", "search-context"],
+)
+@pytest.mark.parametrize(("peer_id", "actor"), [(" customer-42 ", "customer-42"), (" ", "peer-a")])
+async def test_search_acts_for_the_peer_argument(
+    service, monkeypatch, tool, arguments, peer_id, actor
+):
+    ctx = replace(DEFAULT_CTX, actor_peer_id="peer-a")
+    seen = []
+
+    async def fake_retrieve(*, ctx, **kwargs):
+        seen.append(ctx)
+        return SimpleNamespace(memories=[], resources=[], skills=[], digest="", rendered="")
+
+    monkeypatch.setattr(service.search, "search", fake_retrieve)
+    monkeypatch.setattr(mcp_endpoint, "assemble_context", fake_retrieve)
+    token = _mcp_ctx.set(ctx)
+    try:
+        await getattr(mcp_endpoint, tool)(query="shipping", peer_id=peer_id, **arguments)
+    finally:
+        _mcp_ctx.reset(token)
+
+    assert seen == [replace(ctx, actor_peer_id=actor)]
+
+
+@pytest.mark.parametrize(
+    ("tool", "arguments"),
+    [
+        ("search", {"query": "shipping"}),
+        ("remember", {"messages": [{"role": "user", "content": "We ship on Fridays"}]}),
+    ],
+)
+async def test_peer_tools_reject_an_invalid_peer_argument(service, tool, arguments):
+    result = await mcp_endpoint.mcp.call_tool(tool, {**arguments, "peer_id": "bad/peer"})
+
+    assert result.is_error is True
+    assert result.content[0].text.startswith("INVALID_ARGUMENT")
+
+
 async def test_search_context_mode_returns_assembled_context(service, monkeypatch):
     captured = {}
 
@@ -1381,12 +1422,14 @@ async def test_filesystem_tools_reject_a_malformed_tag_filter(
         ),
     ],
 )
-async def test_store_batch_messages(service, submitted, archived):
+@pytest.mark.parametrize("peer_id", ["", "customer-42"])
+async def test_store_batch_messages(service, submitted, archived, peer_id):
     ctx = RequestContext(DEFAULT_CTX.user, Role.USER, actor_peer_id="peer-a")
     token = _mcp_ctx.set(ctx)
     try:
         result = await remember(
-            messages=[StoreMessage(role=role, content=content) for role, content in submitted]
+            messages=[StoreMessage(role=role, content=content) for role, content in submitted],
+            peer_id=peer_id,
         )
     finally:
         _mcp_ctx.reset(token)
@@ -1413,7 +1456,8 @@ async def test_store_batch_messages(service, submitted, archived):
     )
     messages = [json.loads(line) for line in archive.splitlines()]
     assert [(message["role"], message["parts"][0]["text"]) for message in messages] == archived
-    assert all(message.get("peer_id") is None for message in messages)
+    # The header peer (peer-a) alone never tags messages.
+    assert all(message.get("peer_id") == (peer_id or None) for message in messages)
 
 
 async def test_store_reports_skipped_commit(service):

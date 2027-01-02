@@ -448,9 +448,12 @@ class ToolExecutor:
             return error_result("download requires a client shell tool to fetch the file")
         actor = self.policy.get("recall_peer_scope", "all") == "actor"
         peer = self.request.peer if actor else None
-        # The peer hides other peers from every tool but context search, which must be told.
+        # The peer hides other peers from every tool but context search, where the scope
+        # decides and the model may choose a wider one.
         if peer and name == "search" and args.get("mode") == "context":
-            args["peer_scope"] = "actor"
+            args.setdefault("peer_scope", "actor")
+        if peer and name in self.request.root["peer_tools"]:
+            args["peer_id"] = peer
         value = await self.viking.mcp(
             "tools/call", self.key, {"name": name, "arguments": args}, **peer_argument(peer)
         )

@@ -64,6 +64,11 @@ HISTORY_TOOL = mcp_tool(
 )
 
 
+# What a user who turned user-level extraction off has; a session policy must repeat it.
+USER_TARGETS = {"self": {"enabled": False}, "peer": {"enabled": True}}
+USER_SETTINGS = {"memory_policy": {**USER_TARGETS, "working_memory": {"enabled": True}}}
+
+
 class FakeViking:
     base_url = "http://ov.test"
 
@@ -399,6 +404,10 @@ async def gateway_backend():
                     for u in users
                 ]
             return web.json_response({"status": "ok", "result": users})
+        if request.path.startswith("/api/v1/admin/accounts/") and request.path.endswith(
+            "/settings"
+        ):
+            return web.json_response({"status": "ok", "result": USER_SETTINGS})
         if request.path == "/api/v1/search/search":
             assert body["mode"] == "context" and "session_id" not in body
             return web.json_response(

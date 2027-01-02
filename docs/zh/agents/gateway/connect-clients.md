@@ -36,7 +36,11 @@ description: 将 Claude Code、Codex、聊天应用与 SDK 接入 OpenViking 上
 
 ### 按 Peer 区分记忆 {#peer}
 
-单密钥服务多个对话对象时传 `X-OpenViking-Actor-Peer: <peer-id>`（单段合法标识，非法返回 `400 peer_invalid`；缺省用密钥 `default_peer_id`）。召回叠加该 Peer 记忆、用户消息打 `peer_id`；设 `recall_peer_scope: "actor"` 可排除其他 Peer。**注意**：Peer 仅收窄召回，不是访问隔离；严格隔离须[每人签发一把密钥](studio-management.md#issue-a-key)。
+单密钥服务多个对话对象时传 `X-OpenViking-Actor-Peer: <peer-id>`（单段合法标识，非法返回 `400 peer_invalid`；缺省用密钥 `default_peer_id`）。召回叠加该 Peer 记忆、用户消息打 `peer_id`；设 `recall_peer_scope: "actor"` 后，召回不含其他 Peer，`find`、`search`、`remember` 工具默认使用当前请求的 Peer；模型仍可用 `search`（`mode="context"`、`peer_scope="all"`）检索所有 Peer。
+
+若不希望与 Peer 的对话写入用户级记忆，设 `recall_peer_scope: "actor"`，并将该 OpenViking 用户的 `memory_policy.self.enabled` 设为 `false`（见[用户配置](../../reference/api/admin.md#更新用户配置)）；`"all"` 下 `remember` 不带 Peer，此时不会保存任何内容。
+
+**注意**：Peer 不是访问隔离；严格隔离须[每人签发一把密钥](studio-management.md#issue-a-key)。
 
 ### 各客户端添加自定义请求头 {#add-a-header}
 

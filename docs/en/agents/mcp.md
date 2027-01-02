@@ -129,12 +129,12 @@ The open-source OpenViking server provides **18 built-in MCP tools**; check the 
 | `find_mcp_tools` | Semantically discover registered upstream MCP tools; returns ranked `uri`, `score`, and full MCP `tool` definition (`inputSchema`, annotations) ready for `invoke_mcp_tool` | `query`, `limit` (default 10) |
 | `invoke_mcp_tool` | Execute an upstream tool chosen via `find_mcp_tools`; preserves `content`, `structuredContent`, and `isError` without retries | `tool_uri`, `arguments`, `timeout_seconds` (default 60) |
 | `find` | Fast semantic search without session context. `context_type="skill"` alone returns one package-level hit pointing to `SKILL.md` across user and account (`viking://agent/skills`) skills | `query`, `target_uri`, `limit`, `min_score`, `level`, `context_type`, `tags` (`k=v`), `read_content`, `events_time_decay_protection` |
-| `search` | Deep semantic search. `mode="context"` assembles injection-ready context (replaces `recall`); `list` mode also merges skill packages after `limit` | `query`, `mode` (`list`/`context`), `target_uri` (list), `session_id`, `limit`, `min_score`, `level` (list), `context_type`, `tags`, `events_time_decay_protection`, plus context-mode `quotas`, `purpose`, `max_tokens`, `detail` / `detail_by_category`, `dedup_turns`, `exclude_uris`, `peer_scope`, `other_peer_penalty` / `other_peer_penalties`, `rewrite` (`off`/`auto`) |
+| `search` | Deep semantic search. `mode="context"` assembles injection-ready context (replaces `recall`); `list` mode also merges skill packages after `limit` | `query`, `mode` (`list`/`context`), `target_uri` (list), `session_id`, `limit`, `min_score`, `level` (list), `context_type`, `tags`, `events_time_decay_protection`, plus context-mode `quotas`, `purpose`, `max_tokens`, `detail` / `detail_by_category`, `dedup_turns`, `exclude_uris`, `peer_scope`, `other_peer_penalty` / `other_peer_penalties`, `rewrite` (`off`/`auto`), `peer_id` |
 | `read` | Read one or more `viking://` URIs. Returns native MCP image blocks (PNG/JPEG/GIF/WebP) and audio blocks (WAV/MP3/FLAC/OGG/M4A); videos and other known binary file types (such as PDFs, Office documents, or archives) are rejected with a hint to use `download` or `ov get` | `uri` or `uris`, `offset`, `limit` (lines), `raw` |
 | `download` | Return a short-lived single-use `curl` URL for the original bytes of a single file (any type; directories unsupported) | `uri` |
 | `list` | List directory entries with available summaries (up to 256 chars) | `uri`, `recursive`, `offset`, `limit`, `sort_by`, `sort_order`, `tags`, `include_tags` |
 | `tree` | Indented recursive directory tree (use `list` for one level, `glob` for patterns) | `uri`, `level_limit` (3), `node_limit` (1000), `offset`, `limit`, `include_abstract`, `tags`, `include_tags` |
-| `remember` | Submit messages to a one-shot session for background long-term memory extraction; returns `task_id` immediately | `messages` (`[{role, content}]`) |
+| `remember` | Submit messages to a one-shot session for background long-term memory extraction; returns `task_id` immediately | `messages` (`[{role, content}]`), `peer_id` |
 | `write` | Create, overwrite, or append text under `viking://resources`, `viking://user`, or `viking://agent` (use `add_skill` for skills; `skills/` under user is refused) | `uri`, `content`, `mode` (`replace`/`append`/`create`), `wait`, `acl` |
 | `edit` | Replace an exact string in an existing `viking://` file (fails without modifying if missing or ambiguous) | `uri`, `old_string`, `new_string`, `replace_all`, `wait` |
 | `add_resource` | Ingest a remote URL directly or return a one-shot upload URL for a local file | `path`, `temp_file_id`, `description`, `watch_interval` (minutes), `processing_mode` (`semantic_and_vectors` or `vectors_only`), `to`, `parent`, `tags` / `tag_mode`, `args` (e.g. `parse_mode`, Feishu tokens), `acl` |
@@ -146,6 +146,8 @@ The open-source OpenViking server provides **18 built-in MCP tools**; check the 
 | `mv` | Move or rename an ordinary resource or memory. Pass the full destination URI including the final name; merges directories and overwrites matching files like `ov mv` | `from_uri`, `to_uri` |
 
 </div>
+
+`peer_id` on `search` and `remember` names the peer the call acts for: `search` treats it as the current peer, and `remember` stores the messages under it. Client integrations normally fill it in; leave it out otherwise.
 
 **URI & ingestion notes:**
 - Use the home alias `viking://~` (expands to `viking://user/<current-user>`). Legacy uid-less paths like `viking://user/memories/...` are rejected; see [Viking URI](../concepts/viking-uri.md).

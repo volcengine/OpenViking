@@ -137,7 +137,7 @@ const profiles = {
       description:
         '除用户自己的记忆外，召回和 OpenViking 工具能看到哪些 Peer 的记忆。',
       all: '所有 Peer，当前 Peer 优先',
-      actor: '仅当前 Peer',
+      actor: '默认仅当前 Peer',
     },
     quotas: {
       label: '按分类限量',

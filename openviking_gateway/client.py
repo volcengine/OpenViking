@@ -11,6 +11,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from importlib.resources import files
+from urllib.parse import quote
 
 import aiohttp
 from packaging.version import InvalidVersion, Version
@@ -349,6 +350,8 @@ class VikingClient:
             memory_policy["working_memory"] = {"enabled": False}
         if policy.capture_memory_types is not None:
             memory_policy["memory_types"] = policy.capture_memory_types
+        if memory_policy:
+            memory_policy.update(await self._extraction_targets(key))
         try:
             await self.request(
                 "POST",
@@ -370,6 +373,21 @@ class VikingClient:
                 key,
                 {"auto_commit_policy": commits},
             )
+
+    async def _extraction_targets(self, key):
+        """The user's own ``self`` and ``peer`` switches, for a policy that replaces theirs."""
+        user = await self.identify(key)
+        account_id, user_id = (quote(user[name], safe="") for name in ("account_id", "user_id"))
+        try:
+            settings = await self.request(
+                "GET", f"/api/v1/admin/accounts/{account_id}/users/{user_id}/settings", key
+            )
+        except VikingError as error:
+            # Dev mode has no user settings, and before 0.5.4 a plain user cannot read them.
+            if error.status != 403:
+                raise
+            return {}
+        return {name: settings["memory_policy"][name] for name in ("self", "peer")}
 
     async def commit(self, key, session, keep=0):
         body = {"keep_recent_count": keep}

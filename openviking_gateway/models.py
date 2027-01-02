@@ -97,7 +97,8 @@ class Policy(BaseModel):
     score_threshold: float = Field(default=0.35, ge=0, le=1)
     recall_timeout: float = Field(default=2, gt=0, le=30)
     query_max_chars: int = Field(default=8000, ge=3, le=32000)
-    # "actor" keeps recall and OpenViking tools to the user's own and the request peer's memories.
+    # "actor" keeps recall to the user's own and the request peer's memories. OpenViking tools
+    # default to the same; the model can still search every peer.
     recall_peer_scope: Literal["all", "actor"] = "all"
     # Start each turn's reply with a summary of what OpenViking injected; the model never sees it.
     show_recall: bool = False

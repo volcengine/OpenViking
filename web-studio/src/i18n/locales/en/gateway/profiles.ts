@@ -142,7 +142,7 @@ const profiles = {
       description:
         "Which peers' memories recall and OpenViking tools can see besides the user's own.",
       all: 'All peers, current peer first',
-      actor: 'Current peer only',
+      actor: 'Current peer only by default',
     },
     quotas: {
       label: 'Limit by category',
