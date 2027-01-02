@@ -33,7 +33,7 @@ class _FakeVikingFS:
     async def mkdir(self, uri, exist_ok=False):
         self.dirs.add(uri)
 
-    async def write_file_bytes(self, uri, content):
+    async def write_file_bytes(self, uri, content, *, auto_pathlock=True):
         self.files[uri] = content
 
     async def write_file(self, uri, content):
@@ -170,7 +170,7 @@ async def test_unpack_artifact_cleans_temp_on_failure(
     with zipfile.ZipFile(valid_zip, "w") as archive:
         archive.writestr("content.md", "ok")
 
-    async def cancel_write(_uri, _content):
+    async def cancel_write(_uri, _content, *, auto_pathlock=True):
         raise asyncio.CancelledError
 
     monkeypatch.setattr(fake_fs, "write_file_bytes", cancel_write)
@@ -218,9 +218,9 @@ async def test_title_whitespace_uses_one_artifact_root(tmp_path, backend):
         async def mkdir(self, uri, exist_ok=False):
             self.dirs.add(uri.strip())
 
-        async def write_file_bytes(self, uri, content):
+        async def write_file_bytes(self, uri, content, *, auto_pathlock=True):
             self.dirs.add(uri.rsplit("/", 1)[0])
-            await super().write_file_bytes(uri, content)
+            await super().write_file_bytes(uri, content, auto_pathlock=auto_pathlock)
 
     archive_path = tmp_path / "artifact.zip"
     with zipfile.ZipFile(archive_path, "w") as archive:

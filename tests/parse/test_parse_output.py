@@ -43,7 +43,10 @@ class _FakeVikingFS:
     async def mkdir(self, uri: str, exist_ok: bool = False, ctx=None) -> None:
         self.dirs.append(uri)
 
-    async def write_file_bytes(self, uri: str, content: bytes, ctx=None) -> None:
+    async def write_file_bytes(
+        self, uri: str, content: bytes, ctx=None, *, auto_pathlock: bool = True
+    ) -> None:
+        assert auto_pathlock is False
         self.files[uri] = content
 
     async def read_file_bytes(self, uri: str, ctx=None) -> bytes:

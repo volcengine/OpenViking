@@ -32,7 +32,9 @@ class _FakeVikingFS:
             raise FileExistsError(uri)
         self.directories.add(uri)
 
-    async def write_file(self, uri: str, content: str) -> None:
+    async def write_file(self, uri: str, content: str, *, auto_pathlock: bool = True) -> None:
+        # Parse artifacts are written to a request-local temporary directory.
+        assert auto_pathlock is False
         self.files[uri] = content
 
 
@@ -60,7 +62,7 @@ async def test_flattened_no_split_markdown_creates_temp_root_once(
 ) -> None:
     source = tmp_path / "document.md"
     content = "# Document\n\nBody"
-    source.write_text(content, encoding="utf-8")
+    source.write_bytes(content.encode("utf-8"))
     fake_fs = _FakeVikingFS()
     parser = MarkdownParser()
     monkeypatch.setattr(parser, "_get_viking_fs", lambda: fake_fs)
