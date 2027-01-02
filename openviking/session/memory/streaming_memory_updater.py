@@ -23,6 +23,7 @@ from openviking.config.vlm import VLMResolver
 from openviking.core.peer_id import safe_peer_id
 from openviking.message import Message
 from openviking.observability.log_safety import short_hash
+from openviking.observability.log_trace_bridge import log_debug
 from openviking.server.error_mapping import is_not_found_error
 from openviking.server.identity import RequestContext
 from openviking.service.task.tracker_concurrency import run_to_completion
@@ -1335,6 +1336,18 @@ async def merge_one_memory_type_operations(
         isolation_handler=isolation_handler,
         max_iterations=1,
     )
+    # A shared merge can run outside the originating extraction spans.
+    sources = {
+        op.source.extraction_id for op in operations if op.source and op.source.extraction_id
+    }
+    for extraction_id in sources:
+        log_debug(
+            logger,
+            "memory patch merge requested",
+            operation="memory.extract.merge",
+            source_extraction_id=extraction_id,
+            total=len(patches),
+        )
     merged, _ = await orchestrator.run()
     if merged is None:
         return None

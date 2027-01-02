@@ -22,7 +22,8 @@ LOG_FIELDS = frozenset(
     "ts account_id user_id request_id trace_id span_id operation http_method http_route "
     "http_status_code duration_ms role task_id task_type task_status task_stage "
     "attempt retry_limit delay queue_depth error_code error_type error_cause error_stack file_type "
-    "target_id "
+    "target_id source_extraction_id memory_reads memory_plan memory_applied "
+    "user_text_count assistant_text_count memory_read_count first_message_hash last_message_hash "
     "degraded sensitive truncated payload total failed skipped original_length".split()
 )
 _TEXT_ID = re.compile(r"^[A-Za-z0-9_.:/{}@-]{1,256}$")
@@ -38,8 +39,10 @@ _OWNED_PACKAGE_ROOTS = (
     "vikingbot",
 )
 _COUNTS = frozenset(
-    "http_status_code duration_ms attempt retry_limit delay queue_depth total failed skipped original_length".split()
+    "http_status_code duration_ms attempt retry_limit delay queue_depth total failed skipped "
+    "original_length user_text_count assistant_text_count memory_read_count".split()
 )
+_MEMORY_REF = re.compile(r"[0-9a-f]{8}:(?:v[0-9]{1,10}|(?:write|edit|delete)(?::[0-9a-f]{8})?)")
 _FLAGS = frozenset("degraded sensitive truncated payload".split())
 
 
@@ -124,6 +127,20 @@ def safe_log_fields(fields: Mapping[str, Any]) -> dict[str, Any]:
             ):
                 safe[key] = value
         elif isinstance(value, str):
+            if key in {"first_message_hash", "last_message_hash"}:
+                if re.fullmatch(r"[0-9a-f]{8}", value):
+                    safe[key] = value
+                continue
+            if key == "source_extraction_id":
+                if re.fullmatch(r"[0-9a-f]{32}", value):
+                    safe[key] = value
+                continue
+            if key in {"memory_reads", "memory_plan", "memory_applied"}:
+                if len(value) <= 512 and all(
+                    _MEMORY_REF.fullmatch(ref) for ref in value.split(",")
+                ):
+                    safe[key] = value
+                continue
             if key == "target_id":
                 if value.startswith("viking://"):
                     safe[key] = safe_uri_for_log(value)

@@ -4,12 +4,14 @@
 from __future__ import annotations
 
 import inspect
+import logging
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
 
-from openviking.message import Message, TextPart
+from openviking.message import Message, TextPart, ToolPart
+from openviking.observability.log_safety import short_hash
 from openviking.server.identity import RequestContext, Role
 from openviking.session.compressor_v3 import (
     SessionCompressorV3,
@@ -17,6 +19,7 @@ from openviking.session.compressor_v3 import (
     _experience_root_uri,
     _experience_snapshot_provenance,
     _experience_trajectory_map,
+    _record_operation_refs,
     _report_extraction_telemetry,
     _visible_experience_snapshot_uris,
 )
@@ -33,6 +36,7 @@ from openviking.session.memory.memory_updater import (
     MemoryUpdateError,
     MemoryUpdateResult,
 )
+from openviking.session.memory.merge_op.base import StrPatch
 from openviking.session.memory.utils.memory_file_utils import MemoryFileUtils
 from openviking.session.train import (
     Case,
@@ -641,10 +645,32 @@ async def test_train_from_extracted_cases_skips_experience_updates_when_not_allo
     estimate.assert_not_awaited()
 
 
+def test_patch_evidence_preserves_proposals_without_guessing_which_was_applied():
+    first, second = _case_operation(), _case_operation()
+    first.memory_fields["content"] = StrPatch.model_validate({"blocks": [{"delete": "private"}]})
+    second.memory_fields["content"] = "other private patch"
+    ops = ResolvedOperations(upsert_operations=[first, second], delete_file_contents=[], errors=[])
+    evidence: dict[str, str] = {}
+    _record_operation_refs(evidence, ops)
+    a, b = evidence["memory_plan"].split(",")
+    assert a != b and "private" not in evidence["memory_plan"]
+    result = MemoryUpdateResult()
+    result.add_written(first.uris[0])
+    _record_operation_refs(evidence, ops, result)
+    target = f"{short_hash(first.uris[0])}:write"
+    assert a.startswith(target + ":") and b.startswith(target + ":")
+    assert evidence["memory_applied"] == target
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("apply_error", [False, True, "links"])
-async def test_v3_extract_uses_patch_merge_without_directory_lock(monkeypatch, apply_error):
+async def test_v3_extract_uses_patch_merge_without_directory_lock(monkeypatch, apply_error, caplog):
+    from openviking.session.compressor_v3 import logger
+
+    monkeypatch.setattr(logger, "handlers", [caplog.handler])
+    caplog.set_level(logging.INFO, logger=logger.name)
     applied_operations = []
+    extraction_ids: list[str] = []
     trained_cases = []
     uri = _case_operation().uris[0]
     link = StoredLink(from_uri=uri, to_uri=uri + ".other.md", link_type="related_to")
@@ -669,6 +695,7 @@ async def test_v3_extract_uses_patch_merge_without_directory_lock(monkeypatch, a
     class FakeStreamingUpdater:
         async def submit(self, request):
             applied_operations.append(request.operations)
+            extraction_ids.append(request.metadata["source_extraction_id"])
             result = MemoryUpdateResult()
             if apply_error:
                 result.add_error(uri, MemoryReadError(uri, TimeoutError("read timeout")))
@@ -681,7 +708,14 @@ async def test_v3_extract_uses_patch_merge_without_directory_lock(monkeypatch, a
         rollout_analyzer=SimpleNamespace(),
         vlm_resolver=SimpleNamespace(get_vlm=AsyncMock(return_value=SimpleNamespace())),
     )
-    compressor._get_or_create_react = lambda **kwargs: DummyOrchestrator()
+
+    def orchestrator(context_provider, **kwargs):
+        context_provider.read_file_contents[uri] = MemoryFile(
+            uri=uri, content="private body", extra_fields={"version": 7}
+        )
+        return DummyOrchestrator()
+
+    monkeypatch.setattr(compressor, "_get_or_create_react", orchestrator)
 
     async def fake_train_from_extracted_cases(**kwargs):
         trained_cases.extend(kwargs["cases"])
@@ -706,8 +740,10 @@ async def test_v3_extract_uses_patch_merge_without_directory_lock(monkeypatch, a
         AsyncMock(return_value=FakeStreamingUpdater()),
     )
 
+    messages = _messages()
+    messages[0].parts = [ToolPart(tool_output="private result")]
     extraction = compressor.extract_long_term_memories(
-        messages=_messages(),
+        messages=messages,
         ctx=_ctx(),
         allowed_memory_types={"cases", "profile", "trajectories", "experiences"},
         strict_extract_errors=True,
@@ -716,13 +752,24 @@ async def test_v3_extract_uses_patch_merge_without_directory_lock(monkeypatch, a
         with pytest.raises(MemoryUpdateError):
             await extraction
         assert trained_cases == []
-        return
-    contexts = await extraction
+    else:
+        contexts = await extraction
+        assert len(applied_operations) == 1
+        assert applied_operations[0].upsert_operations[0].memory_type == "cases"
+        assert [case.name for case in trained_cases] == ["重复预订处理"]
+        assert contexts[0].uri.endswith("重复预订处理.md")
 
-    assert len(applied_operations) == 1
-    assert applied_operations[0].upsert_operations[0].memory_type == "cases"
-    assert [case.name for case in trained_cases] == ["重复预订处理"]
-    assert contexts[0].uri.endswith("重复预订处理.md")
+    [batch] = [r for r in caplog.records if getattr(r, "operation", None) == "memory.extract.apply"]
+    assert batch.source_extraction_id == extraction_ids[0]
+    assert (batch.total, batch.user_text_count, batch.assistant_text_count) == (2, 0, 1)
+    assert batch.memory_reads == f"{short_hash(uri)}:v7"
+    assert batch.memory_plan == f"{short_hash(uri)}:write"
+    assert batch.failed == int(bool(apply_error))
+    assert getattr(batch, "memory_applied", "") == ("" if apply_error else batch.memory_plan)
+    assert all(
+        value not in str(vars(batch))
+        for value in ("private body", "private result", uri, "重复预订")
+    )
 
 
 @pytest.mark.asyncio
