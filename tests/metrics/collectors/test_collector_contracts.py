@@ -199,9 +199,18 @@ def test_model_provider_probe_collector_uses_last_provider_on_failure(registry, 
     )
     ds = probe_datasources.ModelProviderProbeDataSource(config_provider=lambda: config)
     c = ModelProviderProbeCollector(data_source=ds)
+
+    get_vlm_instance.side_effect = RuntimeError("model client unavailable")
+    c.collect(registry)
+    assert 'openviking_model_provider_readiness{provider="unknown",valid="0"} 0.0' in (
+        render_prometheus(registry)
+    )
+
+    get_vlm_instance.side_effect = None
     c.collect(registry)
     text = render_prometheus(registry)
     assert 'openviking_model_provider_readiness{provider="volcengine",valid="1"} 1.0' in text
+    assert 'openviking_model_provider_readiness{provider="unknown"' not in text
 
     get_vlm_instance.side_effect = RuntimeError("model client unavailable")
     c.collect(registry)
