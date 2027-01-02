@@ -251,18 +251,39 @@ async def test_skill_ownership_and_change_history_survive_update_and_delete(clie
     assert skill["updated_by"] == "uploader"
     assert skill["created_at"] == original_created_at
 
+    snapshot_params = {"target_uri": shared_root, "include_integrity": True}
+    snapshot = await client.get("/api/v1/skills/history-skill", params=snapshot_params)
+    assert snapshot.status_code == 200, snapshot.text
+    revision = snapshot.json()["result"]["revision"]
     updated = await client.put(
         "/api/v1/skills/history-skill",
         headers={"X-Request-ID": "skill-update-request", "X-OpenViking-User": "editor"},
         json={
             "data": _skill_md("history-skill", "Updated description", "Changed instructions"),
+            "expected_revision": revision,
             "target_uri": shared_root,
             "wait": True,
         },
     )
     assert updated.status_code == 200, updated.text
-    shown = await client.get("/api/v1/skills/history-skill")
+    stale = await client.put(
+        "/api/v1/skills/history-skill",
+        headers={"X-OpenViking-User": "uploader"},
+        json={
+            "data": _skill_md("history-skill", "Stale edit"),
+            "target_uri": shared_root,
+            "expected_revision": revision,
+            "wait": True,
+        },
+    )
+    assert stale.status_code == 409, stale.text
+    assert stale.json()["error"]["code"] == "CONFLICT"
+
+    shown = await client.get("/api/v1/skills/history-skill", params=snapshot_params)
     shown_result = shown.json()["result"]
+    assert shown_result["root_uri"] == f"{shared_root}/history-skill"
+    assert shown_result["revision"] != revision
+    assert "Changed instructions" in shown_result["content"]
     assert shown_result["owner_user_id"] == "uploader"
     assert shown_result["created_at"] == original_created_at
     assert shown_result["created_by"] == "uploader"

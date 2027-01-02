@@ -44,6 +44,7 @@ from openviking.service.task.tracker_concurrency import run_to_completion
 from openviking.telemetry import TelemetryRequest
 from openviking.utils.skill_processor import validate_skill_name
 from openviking_cli.exceptions import (
+    ConflictError,
     InvalidArgumentError,
     NotFoundError,
     ResourceExhaustedError,
@@ -68,6 +69,11 @@ class UpdateSkillRequest(BaseModel):
     data: Any = None
     temp_file_id: Optional[str] = None
     from_source: bool = False
+    expected_revision: Optional[str] = Field(
+        default=None,
+        pattern=r"^[0-9a-f]{64}$",
+        description="Match the revision from GET with include_integrity=true before replacing.",
+    )
     wait: bool = False
     timeout: float | None = Field(
         default=None,
@@ -796,6 +802,10 @@ async def update_skill(
             # Recheck the installed definition under the lock.
             if not await viking_fs.exists(f"{root_uri}/SKILL.md", ctx=_ctx):
                 raise NotFoundError(root_uri, "skill")
+            if request.expected_revision is not None:
+                _, revision = await _skill_manifest_with_integrity(service, _ctx, root_uri)
+                if revision != request.expected_revision:
+                    raise ConflictError("Skill revision changed. Read the skill before retrying.")
             before_hash = await skill_package_hash(viking_fs, _ctx, root_uri)
             if privacy is not None:
                 # Always acquire package then config, and keep both locks
