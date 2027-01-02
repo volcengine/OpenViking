@@ -225,6 +225,7 @@ def test_runtime_concurrency_uses_scope_specific_defaults():
     config = OpenVikingConfig.from_dict({})
 
     assert config.queue_workers.idle_poll_interval_seconds == 0.2
+    assert config.queue_workers.max_idle_poll_interval_seconds is None
     assert config.queue_workers.external_parse.max_concurrent == 4
     assert config.queue_workers.add_resource.max_concurrent == 4
     assert config.queue_workers.reindex.max_concurrent == 4
@@ -256,6 +257,7 @@ def test_runtime_concurrency_accepts_separate_values():
     )
 
     assert config.queue_workers.idle_poll_interval_seconds == 5
+    assert config.queue_workers.max_idle_poll_interval_seconds is None
     assert config.queue_workers.external_parse.max_concurrent == 9
     assert config.queue_workers.add_resource.max_concurrent == 7
     assert config.queue_workers.reindex.max_concurrent == 6
@@ -277,6 +279,42 @@ def test_queue_worker_concurrency_rejects_non_positive_value(value):
 def test_queue_worker_idle_interval_requires_a_positive_finite_number(value):
     with pytest.raises(ValueError, match="idle_poll_interval_seconds"):
         QueueWorkersConfig(idle_poll_interval_seconds=value)
+
+
+def test_queue_worker_max_idle_interval_accepts_valid_cap():
+    config = OpenVikingConfig.from_dict(
+        {
+            "queue_workers": {
+                "idle_poll_interval_seconds": 0.5,
+                "max_idle_poll_interval_seconds": 2.0,
+            }
+        }
+    )
+
+    assert config.queue_workers.idle_poll_interval_seconds == 0.5
+    assert config.queue_workers.max_idle_poll_interval_seconds == 2.0
+
+    equal_cap = QueueWorkersConfig(
+        idle_poll_interval_seconds=0.5,
+        max_idle_poll_interval_seconds=0.5,
+    )
+    assert equal_cap.max_idle_poll_interval_seconds == 0.5
+
+
+@pytest.mark.parametrize("value", [0, -1, float("inf"), float("nan")])
+def test_queue_worker_max_idle_interval_requires_a_positive_finite_number(value):
+    with pytest.raises(ValueError, match="max_idle_poll_interval_seconds"):
+        QueueWorkersConfig(max_idle_poll_interval_seconds=value)
+
+
+def test_queue_worker_max_idle_interval_rejects_cap_below_base_interval():
+    with pytest.raises(ValueError, match="max_idle_poll_interval_seconds"):
+        QueueWorkersConfig(
+            idle_poll_interval_seconds=2.0,
+            max_idle_poll_interval_seconds=0.5,
+        )
+    with pytest.raises(ValueError, match="max_idle_poll_interval_seconds"):
+        QueueWorkersConfig(max_idle_poll_interval_seconds=0.1)
 
 
 def test_parser_and_compile_api_validation():

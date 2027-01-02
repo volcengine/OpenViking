@@ -424,3 +424,337 @@ async def test_bootstrap_restores_task_owner_from_cross_user_child_work(transpor
 
     assert await manager.prepare_task_tracking(Tracker()) == ["restored"]
     assert restored_work == [("task", "work", "Test", "account", "task-owner")]
+
+
+class _InMemoryQueueTransport:
+    """Thread-safe in-memory AsyncAGFSClient double for QueueManager integration tests."""
+
+    def __init__(self, *, poll_milestone: int | None = None):
+        self._lock = threading.Lock()
+        self._next_id = 0
+        self._pending: list[tuple[str, str, str | None]] = []
+        self._processing: dict[str, tuple[str, str | None]] = {}
+        self._active_serial_keys: set[str] = set()
+        self._poll_milestone = poll_milestone
+        self.dequeue_polls = 0
+        self.first_poll = threading.Event()
+        self.milestone_reached = threading.Event()
+        self.acked_ids: list[str] = []
+        self.retried_ids: list[str] = []
+        self.ack_times: dict[str, float] = {}
+        self.retry_times: dict[str, float] = {}
+        self._ack_events: dict[int, threading.Event] = {}
+
+    def wait_for_acks(self, count: int) -> threading.Event:
+        with self._lock:
+            event = self._ack_events.setdefault(count, threading.Event())
+            if len(self.acked_ids) >= count:
+                event.set()
+            return event
+
+    async def mkdir(self, path: str) -> None:
+        return None
+
+    async def write(self, path: str, data: bytes) -> str:
+        import struct
+        import time
+        from uuid import UUID
+
+        with self._lock:
+            if path.endswith("/enqueue"):
+                self._next_id += 1
+                msg_id = f"msg-{self._next_id}"
+                self._pending.append((msg_id, data.decode("utf-8"), None))
+                return msg_id
+            if path.endswith("/enqueue_ext"):
+                magic, _ver, _flags, header_len, raw_uuid = struct.unpack("!4sHHI16s", data[:28])
+                assert magic == b"QFSE"
+                msg_id = str(UUID(bytes=raw_uuid))
+                serial_key = None
+                cursor = 28
+                while cursor < header_len:
+                    kind, _tlv_ver, length = struct.unpack("!HHI", data[cursor : cursor + 8])
+                    cursor += 8
+                    value = data[cursor : cursor + length].decode("utf-8")
+                    cursor += length
+                    if kind == 3:
+                        serial_key = value
+                payload_text = data[header_len:].decode("utf-8")
+                self._pending.append((msg_id, payload_text, serial_key))
+                return msg_id
+            if path.endswith("/ack"):
+                msg_id = data.decode("utf-8")
+                entry = self._processing.pop(msg_id, None)
+                if entry is not None and entry[1] is not None:
+                    self._active_serial_keys.discard(entry[1])
+                self.acked_ids.append(msg_id)
+                self.ack_times[msg_id] = time.monotonic()
+                for target, event in self._ack_events.items():
+                    if len(self.acked_ids) >= target:
+                        event.set()
+                return ""
+            if path.endswith("/retry"):
+                msg_id = data.decode("utf-8")
+                entry = self._processing.pop(msg_id, None)
+                if entry is not None:
+                    payload_text, serial_key = entry
+                    if serial_key is not None:
+                        self._active_serial_keys.discard(serial_key)
+                    self._pending.insert(0, (msg_id, payload_text, serial_key))
+                self.retried_ids.append(msg_id)
+                self.retry_times[msg_id] = time.monotonic()
+                return ""
+            raise AssertionError(f"Unexpected write path: {path}")
+
+    async def read(self, path: str) -> bytes:
+        if path.endswith("/size"):
+            raise AssertionError("Worker must claim without checking size")
+        if not path.endswith("/dequeue"):
+            raise AssertionError(f"Unexpected read path: {path}")
+        with self._lock:
+            self.dequeue_polls += 1
+            self.first_poll.set()
+            if self._poll_milestone is not None and self.dequeue_polls >= self._poll_milestone:
+                self.milestone_reached.set()
+            for idx, (msg_id, payload_text, serial_key) in enumerate(self._pending):
+                if serial_key is not None and serial_key in self._active_serial_keys:
+                    continue
+                self._pending.pop(idx)
+                self._processing[msg_id] = (payload_text, serial_key)
+                if serial_key is not None:
+                    self._active_serial_keys.add(serial_key)
+                return json.dumps({"id": msg_id, "data": payload_text}).encode("utf-8")
+            return b"{}"
+
+
+@pytest.mark.parametrize("max_concurrent", [1, 2])
+async def test_queue_worker_backs_off_when_idle_and_wakes_on_real_enqueue(
+    monkeypatch, max_concurrent: int
+):
+    import time
+
+    fake_transport = _InMemoryQueueTransport()
+    monkeypatch.setattr(
+        "openviking.storage.queuefs.named_queue.AsyncAGFSClient",
+        lambda _client: fake_transport,
+    )
+    handled: list[dict] = []
+
+    class Handler(DequeueHandlerBase):
+        async def on_dequeue(self, data):
+            handled.append(json.loads(data["data"]))
+            return ProcessResult.success(data)
+
+    manager = QueueManager(
+        agfs=object(),
+        max_concurrent_external_task=max_concurrent,
+        idle_poll_interval_seconds=0.02,
+        max_idle_poll_interval_seconds=1.2,
+    )
+    queue = manager.get_queue(
+        manager.EXTERNAL_TASK,
+        dequeue_handler=Handler(),
+        allow_create=True,
+    )
+    acked = fake_transport.wait_for_acks(1)
+    manager.start()
+    try:
+        assert await asyncio.to_thread(fake_transport.first_poll.wait, 1.0)
+        # Constant 0.02s polling would do ~17 polls over 0.35s;
+        # exponential backoff (0.02 -> 0.04 -> 0.08 -> 0.16 -> 0.32) does far fewer.
+        await asyncio.sleep(0.35)
+        assert fake_transport.dequeue_polls <= 8
+
+        # Real enqueue() triggers _WakeupQueueMiddleware -> notify_queue and settles via ack().
+        t0 = time.monotonic()
+        receipt = await queue.enqueue({"seq": 1})
+        assert await asyncio.to_thread(acked.wait, 0.5)
+        assert time.monotonic() - t0 < 0.3
+        assert fake_transport.acked_ids == [str(receipt)]
+        assert handled == [{"seq": 1}]
+        assert queue._processed == 1
+        assert queue._error_count == 0
+    finally:
+        await asyncio.wait_for(asyncio.to_thread(manager.stop_workers), 2.0)
+
+
+async def test_queue_worker_keeps_fixed_poll_interval_when_backoff_cap_omitted(monkeypatch):
+    fake_transport = _InMemoryQueueTransport()
+    monkeypatch.setattr(
+        "openviking.storage.queuefs.named_queue.AsyncAGFSClient",
+        lambda _client: fake_transport,
+    )
+
+    class Handler(DequeueHandlerBase):
+        async def on_dequeue(self, data):
+            return ProcessResult.success(data)
+
+    manager = QueueManager(
+        agfs=object(),
+        max_concurrent_external_task=1,
+        idle_poll_interval_seconds=0.02,
+    )
+    assert manager._max_idle_poll_interval_seconds == 0.02
+    manager.get_queue(manager.EXTERNAL_TASK, dequeue_handler=Handler(), allow_create=True)
+    manager.start()
+    try:
+        assert await asyncio.to_thread(fake_transport.first_poll.wait, 1.0)
+        await asyncio.sleep(0.25)
+        assert fake_transport.dequeue_polls >= 6
+    finally:
+        await asyncio.wait_for(asyncio.to_thread(manager.stop_workers), 2.0)
+
+
+async def test_concurrent_worker_wakes_immediately_on_serial_key_release(monkeypatch):
+    import time
+
+    # Poll 1 claims msg1; polls 2..5 miss and sleep 0.04, 0.08, 0.16, 0.32;
+    # poll 6 misses and enters a ~0.64s backed-off idle sleep.
+    fake_transport = _InMemoryQueueTransport(poll_milestone=6)
+    monkeypatch.setattr(
+        "openviking.storage.queuefs.named_queue.AsyncAGFSClient",
+        lambda _client: fake_transport,
+    )
+    first_started = threading.Event()
+    release_first = threading.Event()
+    second_claimed_at: list[float] = []
+
+    class Handler(DequeueHandlerBase):
+        async def on_dequeue(self, data):
+            payload = json.loads(data["data"])
+            if payload["seq"] == 1:
+                first_started.set()
+                await asyncio.to_thread(release_first.wait, 5.0)
+            else:
+                second_claimed_at.append(time.monotonic())
+            return ProcessResult.success(data)
+
+    manager = QueueManager(
+        agfs=object(),
+        max_concurrent_external_task=2,
+        idle_poll_interval_seconds=0.04,
+        max_idle_poll_interval_seconds=2.0,
+    )
+    queue = manager.get_queue(
+        manager.EXTERNAL_TASK,
+        dequeue_handler=Handler(),
+        allow_create=True,
+    )
+    msg1 = await queue.enqueue({"seq": 1}, serial_key="same-key")
+    msg2 = await queue.enqueue({"seq": 2}, serial_key="same-key")
+    both_acked = fake_transport.wait_for_acks(2)
+    manager.start()
+    try:
+        assert await asyncio.to_thread(first_started.wait, 1.0)
+        assert await asyncio.to_thread(fake_transport.milestone_reached.wait, 2.0)
+        await asyncio.sleep(0.03)
+
+        release_first.set()
+        assert await asyncio.to_thread(both_acked.wait, 1.0)
+        assert len(second_claimed_at) == 1
+        assert second_claimed_at[0] - fake_transport.ack_times[str(msg1)] < 0.25
+        assert fake_transport.acked_ids == [str(msg1), str(msg2)]
+        assert queue._processed == 2
+        assert queue._error_count == 0
+    finally:
+        release_first.set()
+        await asyncio.wait_for(asyncio.to_thread(manager.stop_workers), 2.0)
+
+
+async def test_concurrent_worker_wakes_immediately_after_native_retry(monkeypatch):
+    import time
+
+    fake_transport = _InMemoryQueueTransport()
+    monkeypatch.setattr(
+        "openviking.storage.queuefs.named_queue.AsyncAGFSClient",
+        lambda _client: fake_transport,
+    )
+    attempts = 0
+    second_attempt_at: list[float] = []
+
+    class Handler(DequeueHandlerBase):
+        async def on_dequeue(self, data):
+            nonlocal attempts
+            attempts += 1
+            if attempts == 1:
+                return ProcessResult.retry()
+            second_attempt_at.append(time.monotonic())
+            return ProcessResult.success(data)
+
+    # During settle_dequeued's 1.0s native retry sleep, empty polls back off
+    # (0.05 + 0.10 + 0.20 + 0.40 = 0.75s) into a ~0.80s wait ending at ~1.4-1.7s.
+    manager = QueueManager(
+        agfs=object(),
+        max_concurrent_external_task=2,
+        idle_poll_interval_seconds=0.05,
+        max_idle_poll_interval_seconds=2.0,
+    )
+    queue = manager.get_queue(
+        manager.EXTERNAL_TASK,
+        dequeue_handler=Handler(),
+        allow_create=True,
+    )
+    msg1 = await queue.enqueue({"seq": 1})
+    acked = fake_transport.wait_for_acks(1)
+    manager.start()
+    try:
+        assert await asyncio.to_thread(acked.wait, 2.5)
+        assert fake_transport.retried_ids == [str(msg1)]
+        assert fake_transport.acked_ids == [str(msg1)]
+        assert len(second_attempt_at) == 1
+        assert second_attempt_at[0] - fake_transport.retry_times[str(msg1)] < 0.25
+        assert queue._requeue_count == 1
+        assert queue._processed == 2
+        assert queue._error_count == 0
+    finally:
+        await asyncio.wait_for(asyncio.to_thread(manager.stop_workers), 2.0)
+
+
+@pytest.mark.parametrize(
+    ("base", "cap"),
+    [
+        (0, None),
+        (-0.1, None),
+        (float("inf"), None),
+        (float("nan"), None),
+        (0.5, 0.2),
+        (0.5, 0),
+        (0.5, -1),
+        (0.5, float("inf")),
+        (0.5, float("nan")),
+    ],
+)
+def test_queue_manager_rejects_invalid_idle_poll_bounds(base, cap):
+    with pytest.raises(ValueError):
+        QueueManager(
+            agfs=object(),
+            idle_poll_interval_seconds=base,
+            max_idle_poll_interval_seconds=cap,
+        )
+
+
+@pytest.mark.asyncio
+async def test_wakeup_middleware_notifies_only_after_commit():
+    from openviking.storage.queuefs.queue_manager import _WakeupQueueMiddleware
+    from openviking.storage.queuefs.queue_middleware import EnqueueContext
+
+    notified: list[str] = []
+    middleware = _WakeupQueueMiddleware(notified.append)
+
+    committed_ctx = EnqueueContext(queue="Embedding", payload={"k": "v"})
+
+    async def commit_next(ctx):
+        ctx.committed = True
+        return "msg-123"
+
+    msg_id = await middleware.enqueue(committed_ctx, commit_next)
+    assert msg_id == "msg-123"
+    assert notified == ["Embedding"]
+
+    uncommitted_ctx = EnqueueContext(queue="Embedding", payload={"k": "v"})
+
+    async def short_circuit_next(_ctx):
+        return "msg-ignored"
+
+    await middleware.enqueue(uncommitted_ctx, short_circuit_next)
+    assert notified == ["Embedding"]

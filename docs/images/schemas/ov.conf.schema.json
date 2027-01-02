@@ -4054,10 +4054,24 @@
         },
         "idle_poll_interval_seconds": {
           "default": 0.2,
-          "description": "Seconds to wait after finding no claimable QueueFS message, before jitter",
+          "description": "Seconds to wait after finding no claimable QueueFS message (initial interval when max_idle_poll_interval_seconds enables backoff), before jitter",
           "exclusiveMinimum": 0,
           "title": "Idle Poll Interval Seconds",
           "type": "number"
+        },
+        "max_idle_poll_interval_seconds": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Optional upper bound in seconds for exponential idle backoff, before jitter; defaults to idle_poll_interval_seconds (backoff disabled)",
+          "title": "Max Idle Poll Interval Seconds"
         },
         "reindex": {
           "$ref": "#/$defs/QueueWorkerConfig"

@@ -547,6 +547,7 @@ openviking-server --config /path/to/ov.conf
   },
   "queue_workers": {
     "idle_poll_interval_seconds": 0.2,
+    "max_idle_poll_interval_seconds": null,
     "add_resource": { "max_concurrent": 4 },
     "external_parse": { "max_concurrent": 4 },
     "reindex": { "max_concurrent": 4 },
@@ -612,7 +613,7 @@ openviking-server --config /path/to/ov.conf
       <td><code>service_name</code>、<code>cache.instance</code>（Redis 须 <code>default_ttl_seconds: 0</code>）、<code>publisher_separate_process: true</code>、<code>session_consumer_concurrency: 8</code></td>
     </tr>
     <tr>
-      <td class="ov-group" rowspan="2"><code>queue_workers</code></td>
+      <td class="ov-group" rowspan="3"><code>queue_workers</code></td>
       <td class="ov-key"><code>&lt;queue&gt;.max_concurrent</code></td>
       <td class="ov-def"><code>4</code>（外任务 <code>10</code>）</td>
       <td><code>add_resource</code>、<code>external_parse</code>、<code>reindex</code>、<code>session_commit</code>、<code>external_task</code>（修改须重启）</td>
@@ -620,7 +621,12 @@ openviking-server --config /path/to/ov.conf
     <tr>
       <td class="ov-key"><code>idle_poll_interval_seconds</code></td>
       <td class="ov-def"><code>0.2</code></td>
-      <td>所有队列没有可领取消息时的空闲轮询间隔，单位为秒，实际等待上下浮动 10% 以错开不同进程的轮询（修改须重启）。并发满载时，任务完成后立即继续尝试领取；其他情况沿用轮询等待。原生重试在退回队列前等待 1 秒；Semantic 因普通锁冲突生成替代消息时，在投递前等待 1 秒。熔断器和 handoff 恢复退避仍按原有规则执行。</td>
+      <td>所有队列没有可领取消息时的空闲轮询间隔，单位为秒（配置 <code>max_idle_poll_interval_seconds</code> 后作为指数退避初始间隔），实际等待上下浮动 10% 以错开不同进程的轮询（修改须重启）。本地入队以及并发任务完成（释放同 <code>serial_key</code> 或原生重试退回队列后）都会立即唤醒空闲 worker。原生重试在退回队列前等待 1 秒；Semantic 因普通锁冲突生成替代消息时，在投递前等待 1 秒。熔断器和 handoff 恢复退避仍按原有规则执行。</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>max_idle_poll_interval_seconds</code></td>
+      <td class="ov-def"><code>null</code></td>
+      <td>可选的空闲指数退避上限，单位为秒（须大于等于 <code>idle_poll_interval_seconds</code>，同样上下浮动 10%，修改须重启）。默认 <code>null</code> 时不启用退避，维持固定间隔轮询，以保障按角色拆分（<code>api</code> 与 <code>queue_worker</code> 分离）或多实例部署下的跨进程消费延迟上限；单进程部署可设为更大值（如 <code>2.0</code>）以降低空载轮询开销，同时保留本地事件即时唤醒。</td>
     </tr>
     <tr>
       <td class="ov-group" rowspan="5"><code>parsers</code><br>外部扩展</td>

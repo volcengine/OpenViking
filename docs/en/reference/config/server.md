@@ -547,6 +547,7 @@ The database remains the source of truth. All account writers should use the sam
   },
   "queue_workers": {
     "idle_poll_interval_seconds": 0.2,
+    "max_idle_poll_interval_seconds": null,
     "add_resource": { "max_concurrent": 4 },
     "external_parse": { "max_concurrent": 4 },
     "reindex": { "max_concurrent": 4 },
@@ -612,7 +613,7 @@ The database remains the source of truth. All account writers should use the sam
       <td><code>service_name</code>, <code>cache.instance</code> (Redis <code>default_ttl_seconds: 0</code>), <code>publisher_separate_process: true</code>, <code>session_consumer_concurrency: 8</code></td>
     </tr>
     <tr>
-      <td class="ov-group" rowspan="2"><code>queue_workers</code></td>
+      <td class="ov-group" rowspan="3"><code>queue_workers</code></td>
       <td class="ov-key"><code>&lt;queue&gt;.max_concurrent</code></td>
       <td class="ov-def"><code>4</code> (ext <code>10</code>)</td>
       <td><code>add_resource</code>, <code>external_parse</code>, <code>reindex</code>, <code>session_commit</code>, <code>external_task</code> (requires restart)</td>
@@ -620,7 +621,12 @@ The database remains the source of truth. All account writers should use the sam
     <tr>
       <td class="ov-key"><code>idle_poll_interval_seconds</code></td>
       <td class="ov-def"><code>0.2</code></td>
-      <td>Idle polling interval in seconds for all queues when no message can be claimed; jittered by ±10% across processes (requires restart). Saturated concurrent workers resume fetching when a delivery completes; otherwise they retain the polling wait. Native retries wait one second before returning to the queue; Semantic replacements after ordinary lock conflicts wait one second before publication. Circuit-breaker and handoff-recovery delays retain their existing rules.</td>
+      <td>Idle polling interval in seconds for all queues when no message can be claimed (also the initial backoff interval when <code>max_idle_poll_interval_seconds</code> is set); jittered by ±10% across processes (requires restart). Local <code>enqueue()</code> and concurrent task completions (releasing a <code>serial_key</code> or settling a native retry) wake idle workers immediately. Native retries wait one second before returning to the queue; Semantic replacements after ordinary lock conflicts wait one second before publication. Circuit-breaker and handoff-recovery delays retain their existing rules.</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>max_idle_poll_interval_seconds</code></td>
+      <td class="ov-def"><code>null</code></td>
+      <td>Optional upper bound in seconds for exponential idle backoff (must be <code>&gt;= idle_poll_interval_seconds</code>; jittered by ±10%, requires restart). When omitted (<code>null</code>), workers keep a constant jittered <code>idle_poll_interval_seconds</code> interval so split-role (<code>api</code> / <code>queue_worker</code>) and multi-instance deployments preserve bounded cross-process claim latency. Set a larger cap (for example <code>2.0</code>) in single-process deployments to reduce idle polling while keeping immediate local wakeups.</td>
     </tr>
     <tr>
       <td class="ov-group" rowspan="5"><code>parsers</code><br>Extensions</td>

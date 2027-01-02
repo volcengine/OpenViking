@@ -7,10 +7,11 @@ All queues are managed through NamedQueue.
 
 import asyncio
 import atexit
+import math
 import random
 import threading
 from contextlib import suppress
-from typing import TYPE_CHECKING, Any, Dict, Optional, Sequence, Set, Union
+from typing import TYPE_CHECKING, Any, Callable, Dict, Optional, Sequence, Set, Union
 
 from openviking.observability.log_safety import safe_path_for_log, short_hash
 from openviking.utils.async_client_cache import LoopScopedAsyncClientCache
@@ -19,7 +20,7 @@ from openviking_cli.utils.logger import get_logger
 
 from .embedding_queue import EmbeddingQueue
 from .named_queue import DequeueHandlerBase, NamedQueue, QueueStatus
-from .queue_middleware import QueueMiddleware
+from .queue_middleware import EnqueueContext, EnqueueNext, QueueMiddleware
 from .semantic_queue import SemanticQueue
 
 if TYPE_CHECKING:
@@ -30,6 +31,21 @@ if TYPE_CHECKING:
 logger = get_logger(__name__)
 
 DEFAULT_MAX_CONCURRENT_SESSION_COMMIT = 8
+
+
+class _WakeupQueueMiddleware(QueueMiddleware):
+    """Wake idle queue workers immediately after a local enqueue commits."""
+
+    def __init__(self, notify: Callable[[str], None]):
+        self._notify = notify
+
+    async def enqueue(self, ctx: EnqueueContext, call_next: EnqueueNext) -> str:
+        try:
+            return await call_next(ctx)
+        finally:
+            if ctx.committed:
+                self._notify(ctx.queue)
+
 
 # ========== Singleton Pattern ==========
 _instance: Optional["QueueManager"] = None
@@ -48,6 +64,7 @@ def init_queue_manager(
     max_concurrent_external_task: int = 10,
     *,
     idle_poll_interval_seconds: float = DEFAULT_QUEUE_IDLE_POLL_INTERVAL_SECONDS,
+    max_idle_poll_interval_seconds: Optional[float] = None,
     middlewares: Sequence[QueueMiddleware] = (),
 ) -> "QueueManager":
     """Initialize QueueManager singleton.
@@ -64,6 +81,7 @@ def init_queue_manager(
         max_concurrent_session_commit: Max concurrent SessionCommit tasks.
         max_concurrent_external_task: Max concurrent ExternalTask tasks.
         idle_poll_interval_seconds: Base delay after finding no claimable work.
+        max_idle_poll_interval_seconds: Optional ceiling for exponential idle backoff.
         middlewares: Additional middleware, fixed at construction for all queues.
     """
     global _instance
@@ -79,6 +97,7 @@ def init_queue_manager(
         max_concurrent_session_commit=max_concurrent_session_commit,
         max_concurrent_external_task=max_concurrent_external_task,
         idle_poll_interval_seconds=idle_poll_interval_seconds,
+        max_idle_poll_interval_seconds=max_idle_poll_interval_seconds,
         middlewares=middlewares,
     )
     return _instance
@@ -129,9 +148,25 @@ class QueueManager:
         max_concurrent_external_task: int = 10,
         *,
         idle_poll_interval_seconds: float = DEFAULT_QUEUE_IDLE_POLL_INTERVAL_SECONDS,
+        max_idle_poll_interval_seconds: Optional[float] = None,
         middlewares: Sequence[QueueMiddleware] = (),
     ):
         """Initialize QueueManager."""
+        if not math.isfinite(idle_poll_interval_seconds) or idle_poll_interval_seconds <= 0:
+            raise ValueError("idle_poll_interval_seconds must be a positive finite number")
+        if max_idle_poll_interval_seconds is None:
+            resolved_max_idle_poll = idle_poll_interval_seconds
+        else:
+            if (
+                not math.isfinite(max_idle_poll_interval_seconds)
+                or max_idle_poll_interval_seconds <= 0
+                or max_idle_poll_interval_seconds < idle_poll_interval_seconds
+            ):
+                raise ValueError(
+                    "max_idle_poll_interval_seconds must be a positive finite number "
+                    "greater than or equal to idle_poll_interval_seconds"
+                )
+            resolved_max_idle_poll = max_idle_poll_interval_seconds
         self._agfs = agfs
         self.timeout = timeout
         self.mount_point = mount_point
@@ -147,8 +182,10 @@ class QueueManager:
         self._queue_threads: Dict[str, threading.Thread] = {}
         self._queue_stop_events: Dict[str, threading.Event] = {}
         self._queue_stop_futures: Dict[str, tuple[asyncio.AbstractEventLoop, asyncio.Future]] = {}
+        self._queue_notifiers: Dict[str, Callable[[], None]] = {}
         self._embedding_worker_stopped = threading.Event()
         self._idle_poll_interval_seconds = idle_poll_interval_seconds
+        self._max_idle_poll_interval_seconds = resolved_max_idle_poll
         self.semantic_processor: Optional[SemanticProcessor] = None
         self._vlm_resolver: Optional["VLMResolver"] = None
         self._runtime_config_manager: Any = None
@@ -156,6 +193,7 @@ class QueueManager:
         from openviking.service.task.queue_middleware import TaskWorkQueueMiddleware
 
         self._middlewares: tuple[QueueMiddleware, ...] = (
+            _WakeupQueueMiddleware(self.notify_queue),
             TaskWorkQueueMiddleware(),
             *middlewares,
         )
@@ -309,9 +347,17 @@ class QueueManager:
             return self._max_concurrent_external_task
         return self._max_concurrent_semantic
 
-    def _idle_poll_delay(self) -> float:
+    def _idle_poll_delay(self, interval: Optional[float] = None) -> float:
         # Jitter keeps workers that find the queue empty together from polling in lockstep.
-        return self._idle_poll_interval_seconds * random.uniform(0.9, 1.1)
+        base = self._idle_poll_interval_seconds if interval is None else interval
+        return base * random.uniform(0.9, 1.1)
+
+    def notify_queue(self, queue_name: str) -> None:
+        """Wake an idle queue worker immediately (thread-safe)."""
+        notifier = self._queue_notifiers.get(queue_name)
+        if notifier is not None:
+            with suppress(RuntimeError):
+                notifier()
 
     def _queue_worker_loop(
         self, queue: NamedQueue, stop_event: threading.Event, max_concurrent: int = 1
@@ -329,26 +375,48 @@ class QueueManager:
                     self._worker_async_concurrent(queue, stop_event, max_concurrent)
                 )
             else:
-                while not stop_event.is_set():
-                    try:
-                        if queue.has_dequeue_handler():
-                            data = loop.run_until_complete(queue.dequeue_raw())
-                            if data is not None:
-                                result = loop.run_until_complete(queue.process_dequeued(data))
-                                loop.run_until_complete(queue.settle_dequeued(data, result))
-                                logger.debug(
-                                    "Dequeued message from %s", short_hash(str(queue.name))
-                                )
-                                continue
-                    except asyncio.CancelledError:
-                        if not stop_event.is_set():
-                            raise
-                        break
-                    except Exception as e:
-                        logger.info(
-                            "Worker error for %s: %s", short_hash(str(queue.name)), type(e).__name__
-                        )
-                    stop_event.wait(self._idle_poll_delay())
+                base_interval = self._idle_poll_interval_seconds
+                max_idle_interval = self._max_idle_poll_interval_seconds
+                current_idle_interval = base_interval
+                sync_wakeup = threading.Event()
+                self._queue_notifiers[queue.name] = sync_wakeup.set
+                try:
+                    while not stop_event.is_set():
+                        sync_wakeup.clear()
+                        try:
+                            if queue.has_dequeue_handler():
+                                data = loop.run_until_complete(queue.dequeue_raw())
+                                if data is not None:
+                                    current_idle_interval = base_interval
+                                    result = loop.run_until_complete(queue.process_dequeued(data))
+                                    loop.run_until_complete(queue.settle_dequeued(data, result))
+                                    logger.debug(
+                                        "Dequeued message from %s", short_hash(str(queue.name))
+                                    )
+                                    continue
+                        except asyncio.CancelledError:
+                            if not stop_event.is_set():
+                                raise
+                            break
+                        except Exception as e:
+                            logger.info(
+                                "Worker error for %s: %s",
+                                short_hash(str(queue.name)),
+                                type(e).__name__,
+                            )
+                            current_idle_interval = base_interval
+                            stop_event.wait(self._idle_poll_delay(base_interval))
+                            continue
+                        if stop_event.is_set():
+                            break
+                        if sync_wakeup.wait(self._idle_poll_delay(current_idle_interval)):
+                            current_idle_interval = base_interval
+                        else:
+                            current_idle_interval = min(
+                                current_idle_interval * 2, max_idle_interval
+                            )
+                finally:
+                    self._queue_notifiers.pop(queue.name, None)
         finally:
             # Consumers may own timers and async generators in addition to
             # their active queue deliveries. Finish them on the worker loop.
@@ -380,9 +448,13 @@ class QueueManager:
 
         A Semaphore caps inflight tasks at max_concurrent.
         """
+        base_interval = self._idle_poll_interval_seconds
+        max_idle_interval = self._max_idle_poll_interval_seconds
+        current_idle_interval = base_interval
         sem = asyncio.Semaphore(max_concurrent)
         active_tasks: Set[asyncio.Task] = set()
         task_done_event = asyncio.Event()
+        wakeup_event = asyncio.Event()
 
         async def process_one(data: Dict[str, Any]) -> None:
             async with sem:
@@ -400,16 +472,23 @@ class QueueManager:
         def _on_task_done(task: asyncio.Task) -> None:
             active_tasks.discard(task)
             task_done_event.set()
+            # Also wake not-full idle workers so messages unblocked by ack()
+            # (same serial_key) or returned via settle_dequeued -> retry() are
+            # claimed without waiting for the idle backoff timeout.
+            wakeup_event.set()
 
         loop = asyncio.get_running_loop()
         stop_future = loop.create_future()
         self._queue_stop_futures[queue.name] = (loop, stop_future)
+        self._queue_notifiers[queue.name] = lambda: loop.call_soon_threadsafe(wakeup_event.set)
         try:
             while not stop_event.is_set():
                 task_done_event.clear()
+                wakeup_event.clear()
 
                 # While capacity remains, keep draining the queue
                 queue_empty = False
+                dispatched = 0
                 while not stop_event.is_set() and len(active_tasks) < max_concurrent:
                     if not queue.has_dequeue_handler():
                         queue_empty = True
@@ -418,6 +497,7 @@ class QueueManager:
                     if data is None:
                         queue_empty = True
                         break
+                    dispatched += 1
                     task = asyncio.create_task(process_one(data))
                     active_tasks.add(task)
                     task.add_done_callback(_on_task_done)
@@ -427,6 +507,9 @@ class QueueManager:
                         len(active_tasks),
                     )
 
+                if dispatched > 0:
+                    current_idle_interval = base_interval
+
                 if stop_event.is_set():
                     break
                 if not queue_empty and len(active_tasks) >= max_concurrent:
@@ -435,15 +518,29 @@ class QueueManager:
                     try:
                         await asyncio.wait(
                             (done_waiter, stop_future),
-                            timeout=self._idle_poll_delay(),
+                            timeout=self._idle_poll_delay(base_interval),
                             return_when=asyncio.FIRST_COMPLETED,
                         )
                     finally:
                         done_waiter.cancel()
                         await asyncio.gather(done_waiter, return_exceptions=True)
                 else:
-                    await asyncio.wait((stop_future,), timeout=self._idle_poll_delay())
+                    wakeup_waiter = asyncio.create_task(wakeup_event.wait())
+                    try:
+                        done, _ = await asyncio.wait(
+                            (wakeup_waiter, stop_future),
+                            timeout=self._idle_poll_delay(current_idle_interval),
+                            return_when=asyncio.FIRST_COMPLETED,
+                        )
+                    finally:
+                        wakeup_waiter.cancel()
+                        await asyncio.gather(wakeup_waiter, return_exceptions=True)
+                    if wakeup_event.is_set():
+                        current_idle_interval = base_interval
+                    elif stop_future not in done:
+                        current_idle_interval = min(current_idle_interval * 2, max_idle_interval)
         finally:
+            self._queue_notifiers.pop(queue.name, None)
             self._queue_stop_futures.pop(queue.name, None)
             stop_future.cancel()
 
@@ -467,9 +564,10 @@ class QueueManager:
 
     def stop_workers(self) -> None:
         """Drain consumers while retaining queue clients and handlers for reuse."""
-        # Stop queue workers
-        for stop_event in self._queue_stop_events.values():
+        # Stop queue workers and wake any backed-off sleepers immediately.
+        for name, stop_event in self._queue_stop_events.items():
             stop_event.set()
+            self.notify_queue(name)
         # Wake each private asyncio loop without cancelling its active deliveries.
         for loop, stop_future in list(self._queue_stop_futures.values()):
             with suppress(RuntimeError):  # A worker may have already closed its loop.
