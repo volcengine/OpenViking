@@ -34,6 +34,9 @@ export async function readTranscript(host, ref) {
   const path = ref && host.locate ? await host.locate(ref) : ref;
   if (!path) return kind === "optional" ? none : { status: "missing" };
   try {
+    if (host.readTranscriptRecords) {
+      return { status: "ok", text: "", records: await host.readTranscriptRecords(path) };
+    }
     return { status: "ok", text: await readFile(path, "utf8") };
   } catch (error) {
     if (kind === "optional") return none;
@@ -92,6 +95,7 @@ async function captureTurns(ctx, state, stateFile) {
   if (legacy !== undefined) state = { ...state, capturedSinceCommit: Math.max(1, Number(state.capturedSinceCommit) || 0) };
   const decoded = host.decode({
     text: source.text,
+    records: source.records,
     cursor: state.cursor ?? legacy ?? state,
     notes,
     payload: ctx.payload,

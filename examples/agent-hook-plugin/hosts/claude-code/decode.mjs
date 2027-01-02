@@ -13,6 +13,7 @@
  * up.
  */
 
+import { open, readFile } from "node:fs/promises";
 import {
   collectToolNamesByIdFromEntries,
   extractPartsFromPayload,
@@ -30,6 +31,31 @@ export function parseTranscript(text) {
     try { records.push(JSON.parse(line)); } catch { /* skip */ }
   }
   return records;
+}
+
+/** Read JSONL one record at a time; keep the legacy JSON-array format. */
+export async function readTranscriptRecords(path) {
+  const file = await open(path, "r");
+  try {
+    const records = [];
+    let started = false;
+    for await (const line of file.readLines({ crlfDelay: Infinity })) {
+      const text = line.trim();
+      if (!text) continue;
+      if (!started) {
+        started = true;
+        if (text.startsWith("[")) return parseTranscript(await readFile(path, "utf8"));
+      }
+      let record;
+      try { record = JSON.parse(text); } catch { continue; }
+      // Bookkeeping can be much larger than the conversation itself.
+      const payload = normalizeRecord(record);
+      if (payload && normalizeCaptureRole(payload.role)) records.push(record);
+    }
+    return records;
+  } finally {
+    await file.close();
+  }
 }
 
 function toolResultText(content) {
@@ -99,8 +125,8 @@ function holdsAnswer(turns, answer) {
 }
 
 /** @param {import("../../lib/flow/host.d.mts").DecodeInput} input */
-export function decode({ text, cursor, payload = {}, cfg = {} }) {
-  const { turns: all, toolNames } = transcriptTurns(parseTranscript(text));
+export function decode({ text, records, cursor, payload = {}, cfg = {} }) {
+  const { turns: all, toolNames } = transcriptTurns(records ?? parseTranscript(text));
   const start = Math.min(Math.max(0, Number(cursor?.capturedTurnCount) || 0), all.length);
   const turns = all.slice(start).map((turn) => (turn.hostAuthored
     ? { role: turn.role, content: "", payload: { role: turn.role, content: [] } }

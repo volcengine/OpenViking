@@ -113,6 +113,8 @@ export interface Decoded {
 export interface DecodeInput {
   /** The transcript, or "" for a host without one. */
   text: string;
+  /** Parsed records when the host reads its transcript incrementally. */
+  records?: unknown[];
   /** What `cursorAfter` returned last; the session's stored state before the first capture. */
   cursor: any;
   notes: Array<Record<string, unknown>>;
@@ -201,6 +203,8 @@ export interface Host {
   read(event: string, payload: Record<string, any>, io: { text(ref: unknown): string | null }): EventRead;
   /** The transcript's path. Synchronous; may read the host's own index files. */
   locate?(ref: unknown): string | null;
+  /** Read a record-oriented transcript without loading it as one string. */
+  readTranscriptRecords?(path: string): Promise<unknown[]>;
   /** Pure. */
   decode(input: DecodeInput): Decoded;
   /** The value to print for the host, or null for nothing. */
