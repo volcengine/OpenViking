@@ -4,6 +4,7 @@
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { conversationKeyFor } from './event.mjs';
 import { draftRules } from './conversation-policy.mjs';
 import { chatTag, chatTypeTag, externalTag, groupExternal, metadataTag, oneLine } from './runtime-input.mjs';
 import { safeError } from './logger.mjs';
@@ -526,15 +527,18 @@ export class TaskManager {
   // reaches past the working set. A thread opened on a chat message: the root
   // arrived without a thread id, so a round it asked records only the
   // message; a reply there that names the root joins the round to the thread.
-  threadTasks(chatId, threadId, threadRootId = null) {
+  threadTasks(chatId, threadId, threadRootId = null, scopes = null) {
     if (!chatId || !threadId) return [];
     if (threadRootId) {
-      this.linkRoot ??= this.db.prepare('UPDATE task_rounds SET origin_thread = ? WHERE origin_chat = ? AND origin_thread IS NULL AND origin_message = ?');
-      this.linkRoot.run(threadId, chatId, threadRootId);
+      this.linkRoot ??= this.db.prepare(`UPDATE task_rounds SET origin_thread = ? WHERE origin_chat = ? AND origin_thread IS NULL
+        AND origin_message = ? AND (? IS NULL OR origin_scope = ?)`);
+      this.linkRoot.run(threadId, chatId, threadRootId, scopes?.root ?? null, scopes?.root ?? null);
     }
     this.byThread ??= this.db.prepare(`SELECT task_id, MAX(opened_at_ms) AS at FROM task_rounds WHERE origin_chat = ? AND origin_thread = ?
+        AND (? IS NULL OR origin_scope IN (?, ?))
       GROUP BY task_id ORDER BY at DESC LIMIT ?`);
-    return this.byThread.all(chatId, threadId, THREAD_TASKS).map((row) => row.task_id);
+    return this.byThread.all(chatId, threadId, scopes?.root ?? null,
+      scopes?.root ?? null, scopes?.thread ?? null, THREAD_TASKS).map((row) => row.task_id);
   }
 
   // One round of a task (its current one by default): where it was asked and
@@ -715,34 +719,46 @@ export class TaskManager {
     return this.list({ query, requester });
   }
 
-  // Message ids that belong to a task: its routed inputs and what the router
-  // sent for it: outbox rows attributed to the origin of one of its rounds, and
-  // the message that relayed one of its reports (the delivery that settled it,
-  // whatever input the router decided it on).
-  // The task a message belongs to: one it was input to, or one whose request
-  // or report the agent sent as it. `ownOnly` asks only about the agent's own
-  // messages: a thread's root is every reply's parent, so a person's request
-  // that opened a thread says nothing about whom a later reply there is for.
-  taskForMessage(messageId, { ownOnly = false } = {}) {
-    if (!messageId) return null;
-    if (!ownOnly) {
-      this.viaInput ??= this.db.prepare(`SELECT i.task_id FROM task_inputs i JOIN connector_events e ON e.seq = i.seq
-        WHERE e.message_id = ? ORDER BY i.id DESC LIMIT 1`);
-      const viaInput = this.viaInput.get(messageId);
-      if (viaInput) return viaInput.task_id;
+  // An outbox receipt is stronger than a shared inbound sequence. Preserve
+  // all explicitly combined reports. A generic acknowledgement on a shared
+  // origin gives no evidence about which item the person meant.
+  tasksForMessage(event) {
+    const { parentId, connectorInstance: instance = null } = event;
+    if (!parentId) return [];
+    this.sentMessage ??= this.db.prepare(`SELECT id, inbound_seq FROM outbox WHERE remote_message_id = ?
+      AND status = 'SENT' AND (? IS NULL OR connector = ?)`);
+    const sent = this.sentMessage.all(parentId, instance, instance);
+    if (sent.length) {
+      this.viaDelivery ??= this.db.prepare(`SELECT DISTINCT r.task_id FROM task_reports r WHERE r.id IN (
+        SELECT report_id FROM task_report_deliveries WHERE outbox_id = :receipt)`);
+      const reports = sent.flatMap(row => this.viaDelivery.all({ receipt: row.id }));
+      if (reports.length) return reports.map(r => r.task_id);
+      // An interim can identify the result before a final binding exists.
+      // Older or damaged journal entries provide no evidence.
+      this.viaInterim ??= this.db.prepare(`SELECT DISTINCT r.task_id FROM cognition_journal j
+        JOIN json_each(CASE WHEN json_valid(j.detail_json) THEN
+          CASE WHEN json_type(j.detail_json, '$.reportIds') = 'array'
+            THEN json_extract(j.detail_json, '$.reportIds') END END) ids
+        JOIN task_reports r ON r.id = ids.value
+        WHERE j.dedupe_key = ? AND j.status = 'COMMITTED' AND ids.type = 'integer'`);
+      const parts = sent.flatMap(row => this.viaInterim.all(`outbox:${row.id}`));
+      if (parts.length) return parts.map(r => r.task_id);
+      // A failed or stopped round can return its origin without voiding the round.
+      this.viaOrigin ??= this.db.prepare(`SELECT r.task_id FROM task_rounds r
+        WHERE r.origin_seq = ? AND r.outcome IS NOT 'handed_back'
+          AND NOT EXISTS (SELECT 1 FROM task_inputs i
+            WHERE i.task_id = r.task_id AND i.round = r.round AND i.seq = r.origin_seq
+              AND i.role = 'owner' AND i.handed_back_at_ms IS NOT NULL)`);
+      const items = new Set(sent.flatMap(row => this.viaOrigin.all(row.inbound_seq).map(r => r.task_id)));
+      return items.size === 1 ? [...items] : [];
     }
-    // Most thread roots were posted by someone else. Avoid ordering two
-    // sets of rounds and reports when this agent never sent the message.
-    this.sentMessage ??= this.db.prepare('SELECT 1 FROM outbox WHERE remote_message_id=? LIMIT 1');
-    if (!this.sentMessage.get(messageId)) return null;
-    // Prefer the round that requested the send, then the report it relayed.
-    this.viaOutbox ??= this.db.prepare(`SELECT COALESCE(
-      (SELECT r.task_id FROM task_rounds r JOIN outbox o ON o.inbound_seq = r.origin_seq
-        WHERE o.remote_message_id = ? ORDER BY r.opened_at_ms DESC LIMIT 1),
-      (SELECT r.task_id FROM task_report_deliveries d JOIN task_reports r ON r.id = d.report_id
-        JOIN outbox o ON o.id = d.outbox_id WHERE o.remote_message_id = ? ORDER BY d.settled_at_ms DESC LIMIT 1)
-    ) AS id`);
-    return this.viaOutbox.get(messageId, messageId).id;
+    if (parentId === event.threadRootId) return [];
+    // A request supersedes its context copy even after hand-back, only for that task.
+    this.viaInput ??= this.db.prepare(`SELECT DISTINCT i.task_id FROM task_inputs i JOIN connector_events e ON e.seq = i.seq
+      WHERE e.message_id = ? AND i.handed_back_at_ms IS NULL AND (? IS NULL OR e.connector_instance = ?)
+        AND (i.role = 'owner' OR NOT EXISTS (
+          SELECT 1 FROM task_inputs o WHERE o.seq = i.seq AND o.task_id = i.task_id AND o.role = 'owner'))`);
+    return this.viaInput.all(parentId, instance, instance).map(row => row.task_id);
   }
 
   // Cache only tokenization, never matches, authorization or task state.
@@ -770,17 +786,20 @@ export class TaskManager {
     const hits = [];
     // In a thread every reply's parent is the root: only a root the agent
     // sent itself makes the reply one to its task's message.
-    const replyTask = this.taskForMessage(event.parentId, {
-      ownOnly: Boolean(event.threadRootId) && event.parentId === event.threadRootId,
-    });
+    const replyTasks = new Set(this.tasksForMessage(event));
     let query;
-    // The working set, and past it the tasks an exact signal names: the one
+    // The working set, and past it the tasks an exact signal names: those
     // this line replies to and those asked in its thread, however long ago.
-    const threads = this.threadTasks(event.chatId, event.threadId, event.threadRootId);
+    const chat = { id: event.chatId, tenant_id: event.tenantKey };
+    const scopes = event.connectorInstance && event.chatId ? {
+      root: conversationKeyFor(event.connectorInstance, chat),
+      thread: conversationKeyFor(event.connectorInstance, { ...chat, thread_id: event.threadId }),
+    } : null;
+    const threads = this.threadTasks(event.chatId, event.threadId, event.threadRootId, scopes);
     const fields = 'id, round, status, updated_at_ms';
     const details = fields + ', title, summary, ended_at_ms, origin_seq, requester_name';
     let pool;
-    if (!owner && !replyTask && !threads.length) {
+    if (!owner && !replyTasks.size && !threads.length) {
       // Without a link, only a live question waiting for this person can
       // match. A missing round still needs the legacy origin fallback below.
       this.waitingFor ??= this.db.prepare(`SELECT t.id, t.round, t.status, t.updated_at_ms FROM tasks t
@@ -797,7 +816,7 @@ export class TaskManager {
     pool ??= this.#workingRows(owner ? fields + ', title, summary' : fields);
     this.hintTask ??= this.db.prepare(`SELECT ${details} FROM tasks WHERE id=?`);
     const known = new Set(pool.map((task) => task.id));
-    for (const id of [replyTask, ...threads]) {
+    for (const id of [...replyTasks, ...threads]) {
       if (!id || known.has(id)) continue;
       const task = this.hintTask.get(id);
       if (task) { pool.push(task); known.add(id); }
@@ -816,15 +835,17 @@ export class TaskManager {
       // Where any of its rounds was asked; who it waits for is its round's.
       const asked = byTask.get(task.id) ?? [this.roundOf(this.get(task.id), 1)];
       const current = asked.find((round) => round.round === task.round) ?? asked.at(-1);
-      const sameChat = asked.some((round) => round.origin_chat && round.origin_chat === event.chatId);
-      if (!owner && !sameChat && replyTask !== task.id) continue;
+      const sameChat = asked.filter(round => round.origin_chat && round.origin_chat === event.chatId
+        && (!scopes || round.origin_scope === scopes.root || round.origin_scope === conversationKeyFor(event.connectorInstance,
+          { ...chat, thread_id: round.origin_thread })));
+      if (!owner && !sameChat.length) continue;
       const reasons = [];
       let weight = 0;
-      if (replyTask === task.id) {
+      if (replyTasks.has(task.id)) {
         reasons.push('replies to its message');
         weight += 5;
       }
-      if (event.threadId && asked.some((round) => round.origin_chat === event.chatId && round.origin_thread === event.threadId)) {
+      if (event.threadId && sameChat.some((round) => round.origin_thread === event.threadId)) {
         reasons.push('same thread');
         weight += 4;
       }
@@ -1506,7 +1527,7 @@ export class TaskManager {
         ...prefix,
         `[task ${task.id}] ${task.title}`,
         ...(round
-          ? [`Requested by ${task.requester_name ?? 'unknown'}${where}. This task has had ${task.round} rounds, each a request on the same work, answered in turn; the last is the one to do now. The requests, as the agent received them:`,
+          ? [`Requested by ${task.requester_name ?? 'unknown'}${where}. This task has had ${task.round} rounds, each a request on the same work. Work on the last request. The requests, as the agent received them:`,
             ...this.roundLines(task, owner)]
           : [`Requested by ${task.requester_name ?? 'unknown'}${where}. The request, as the agent received it:`, ...owner.map((row) => row.text)]),
         ...(context.length ? ['Context:', ...context.map((row) => row.text)] : []),
@@ -1520,7 +1541,7 @@ export class TaskManager {
         `Your directory: ${task.workdir}`,
         ...dirNote,
         ...(recovery && task.summary ? [opening ? 'What your earlier rounds found:' : 'Previous work summary (may be incomplete):', quoted(task.summary)] : []),
-        ...(recovery && task.draft ? [opening ? 'Your answer to the previous round (the requester has it):' : 'Previous draft (may be incomplete):', quoted(task.draft)] : []),
+        ...(recovery && task.draft ? [opening ? 'Your draft for the previous round. Do not assume the requester saw the previous report.' : 'Previous draft (may be incomplete):', quoted(task.draft)] : []),
         ...(recovery && task.artifacts_json !== '[]' ? [`Previous artifacts: ${task.artifacts_json}`] : []),
         round
           ? `Work on the request of round ${task.round}, then finish with task_report: its result answers that request. You cannot message anyone: the agent replies to the requester from your report.`
@@ -1533,8 +1554,8 @@ export class TaskManager {
       const unfinished = ['blocked', 'failed'].includes(round.reopened_from);
       return [
         `[task ${task.id}] Round ${task.round}: a new request on this task, from ${round.requester_name ?? 'the requester'}. ${unfinished
-          ? `Your previous round ended ${round.reopened_from}, and the requester was told why; this request takes the same work up again.`
-          : 'Your result for the previous round went to the requester; this is more work on the same task.'}`,
+          ? `Your previous round ended ${round.reopened_from}. This request takes the same work up again.`
+          : 'This is more work on the same task. Do not assume the requester saw the previous report.'}`,
         ...owner.map((row) => row.text),
         ...(context.length ? ['Context only (act on it only if it changes your task):', ...context.map((row) => row.text)] : []),
         ...(unfinished && task.summary ? ['Why the previous round ended:', quoted(clip(task.summary, SUMMARY_CHARS))] : []),
@@ -1922,8 +1943,11 @@ export class TaskManager {
       JOIN cognition_journal j ON j.chat_id = t.origin_chat AND j.thread_id IS t.origin_thread
       WHERE r.id = ? AND j.kind = 'outbound' AND j.status IN ('COMMITTED', 'PENDING', 'UNCERTAIN')
         AND j.seq > COALESCE((SELECT MIN(seq) FROM cognition_journal WHERE inbound_seq = t.origin_seq), 0)
-        AND json_extract(j.detail_json, '$.connectorInstance') = t.origin_instance
-        AND EXISTS (SELECT 1 FROM json_each(j.detail_json, '$.reportIds') WHERE value = r.id)
+        AND CASE WHEN json_valid(j.detail_json) THEN
+          json_extract(j.detail_json, '$.connectorInstance') = t.origin_instance
+          AND json_type(j.detail_json, '$.reportIds') = 'array'
+          AND EXISTS (SELECT 1 FROM json_each(j.detail_json, '$.reportIds') WHERE type = 'integer' AND value = r.id)
+        END
       ORDER BY j.seq`).all(reportId);
   }
 
@@ -1988,8 +2012,8 @@ export class TaskManager {
     });
     if (entry) {
       this.inbox.publish(entry);
-      this.recordActivity('task.reported', { summary: `${task.id} ${report.state}`, inboundSeq: task.origin_seq,
-        metadata: { task: task.id, state: report.state, structured: Boolean(report.structured) } });
+      this.recordActivity('task.reported', { summary: `${task.id} ${report.state}`, inboundSeq: origin.origin_seq,
+        metadata: { task: task.id, round: report.round ?? 1, reportId: report.id, state: report.state, structured: Boolean(report.structured) } });
     }
   }
 
