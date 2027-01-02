@@ -20,6 +20,10 @@ import { ListenFile } from '../../daemon/src/listen-config.mjs';
 import { createConsoleRouter, CONSOLE_GOVERNANCE_PATH, CONSOLE_ROUTER_PATH } from '../../daemon/src/console-router.mjs';
 import { startHttpApi } from '../../daemon/src/http-api.mjs';
 
+import { GroupPolicy } from '../../daemon/src/group-policy.mjs';
+import { Store } from '../../daemon/src/store.mjs';
+import { chatEvent } from '../../daemon/test/event-fixture.mjs';
+
 const NOW = Date.now();
 
 function seedDatabase(file) {
@@ -190,7 +194,7 @@ async function withConsole(callback, { onHealth = HEALTHY, larkRunner = null, fe
   } finally {
     await server.close();
     await new Promise((resolve) => health.close(resolve));
-    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 3 });
   }
 }
 
@@ -2158,5 +2162,64 @@ test('console exposes latest roundOpenedAt on tasks list and detail for duration
     assert.equal(list.tasks.find((item) => item.id === 't2').roundOpenedAt, null);
     const { body: detail } = await get('/api/instances/alpha/tasks/t1');
     assert.equal(detail.roundOpenedAt, NOW - 15_000);
+  });
+});
+
+test('group changes require both credentials, a known tenant and a fresh permissions revision', async () => {
+  const apiKey = 'console-test-key';
+  const route = '/api/instances/alpha/channels/lark/group-policy';
+  await withConsole(async ({ get, post, manifest, dataDir }) => {
+    const logger = { info() {}, warn() {}, error() {} };
+    const config = { dataDir, host: '127.0.0.1', port: 0 };
+    const store = new Store(':memory:', logger);
+    store.ingest(chatEvent({ chatType: 'group', chatId: 'oc_team', external: false }));
+    const groupPolicy = new GroupPolicy({ config, store });
+    groupPolicy.prime();
+    const daemon = await startHttpApi({ config, logger, store,
+      consoleRouter: createConsoleRouter({ config, groupPolicy, ready: () => true }) });
+    try {
+      const { port } = daemon.address();
+      const deployment = JSON.parse(fs.readFileSync(manifest, 'utf8'));
+      deployment.agents[0].port = port;
+      fs.writeFileSync(manifest, JSON.stringify(deployment));
+      assert.equal((await fetch('http://127.0.0.1:' + port + '/api/console/group-policy')).status, 403);
+      assert.equal((await get(route)).status, 401);
+      const headers = { authorization: 'Bearer ' + apiKey };
+      const { body: initial } = await get(route, headers);
+      assert.equal(initial.sections.permissions, 'disabled');
+      assert.deepEqual(initial.whitelist, []);
+      const { body: choices } = await post(route, { action: 'group_scopes', chatIds: ['oc_team'] });
+      const group = { chatId: 'oc_team', tenantKey: 'tenant', connectorInstance: 'lark' };
+      assert.deepEqual(choices.groups, [{ ...group, external: false }]);
+      const change = { action: 'permissions', expected: initial.permissionsRevision,
+        permissionsEnabled: true, internalAccess: 'delegate', whitelist: [group] };
+      assert.equal((await post(route, { ...change, whitelist: [{ ...group, tenantKey: 'other' }] })).status, 400);
+      const saved = await post(route, change);
+      assert.equal(saved.status, 200);
+      assert.equal(saved.body.effective.internalAccess, 'delegate');
+      assert.notEqual(saved.body.permissionsRevision, initial.permissionsRevision);
+      assert.equal((await post(route, { ...change, permissionsEnabled: false, whitelist: [] })).status, 409);
+      assert.deepEqual((await get(route, headers)).body.whitelist, [group]);
+      const chatIds = Array.from({ length: 300 }, (_, i) => 'oc_' + String(i).padStart(32, '0'));
+      const tenantKey = 't'.repeat(128);
+      for (const chatId of chatIds) store.ingest(chatEvent({ chatType: 'group', chatId, messageId: 'om_' + chatId, tenantKey, external: false }));
+      const directory = await post(route, { action: 'group_scopes', chatIds });
+      assert.equal(directory.status, 200);
+      assert.equal(directory.body.groups.length, 300);
+      const whitelist = chatIds.map(chatId => ({ ...group, chatId, tenantKey }));
+      const large = await post(route, { ...change, expected: saved.body.permissionsRevision, whitelist });
+      assert.equal(large.status, 200);
+      assert.deepEqual(large.body.whitelist, whitelist);
+      const oversized = { ...change, expected: 'a'.repeat(256 * 1024) };
+      assert.equal((await post(route, oversized)).status, 413);
+      assert.equal((await post('/api/instances/alpha/router', { padding: 'a'.repeat(65536) })).status, 413);
+    } finally {
+      await new Promise(resolve => daemon.close(resolve));
+      store.close();
+    }
+  }, { apiKey });
+  await withConsole(async ({ get, post }) => {
+    assert.equal((await get(route)).status, 403);
+    assert.equal((await post(route, { action: 'permissions' })).status, 403);
   });
 });

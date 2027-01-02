@@ -259,6 +259,9 @@ export class Store {
         ON connector_events(received_at_ms);
       CREATE INDEX IF NOT EXISTS connector_events_chat
         ON connector_events(chat_id, seq);
+      CREATE INDEX IF NOT EXISTS connector_events_lark_destination
+        ON connector_events(chat_id, connector_instance, tenant_key, chat_type, seq)
+        WHERE source = 'lark' AND kind = 'message.created';
       CREATE INDEX IF NOT EXISTS connector_events_audience
         ON connector_events(connector_instance, tenant_key, chat_id, seq)
         WHERE kind = 'message.created' AND json_type(event_json, '$.conversation.external') IN ('true', 'false');
@@ -1464,7 +1467,7 @@ export class Store {
   // activity. An existing key reports its state instead; an UNCERTAIN one is
   // reclaimed only when the provider honours the idempotency key.
   reserveOutbox({
-    connector, action, idempotencyKey, payload, summary = '', caller, retryUncertain = false,
+    connector, action, idempotencyKey, payload, summary = '', caller, retryUncertain = false, canRetry = null,
     chatId = null, threadId = null, convKey = null, inboundSeq = null, runtimeToken = null, metadata = {},
   }, now = Date.now()) {
     return this.transaction(() => {
@@ -1477,6 +1480,9 @@ export class Store {
         if (existing.status !== 'UNCERTAIN' || !retryUncertain) {
           return { id, claimed: false, status: existing.status,
             result: existing.result_json ? JSON.parse(existing.result_json) : null };
+        }
+        if (canRetry && !canRetry(id)) {
+          return { id, claimed: false, status: existing.status, result: null };
         }
         attempt = number(existing.attempt_count) + 1;
         this.db.prepare(`UPDATE outbox SET status = 'PENDING', attempt_count = ?, last_error = NULL, updated_at_ms = ?

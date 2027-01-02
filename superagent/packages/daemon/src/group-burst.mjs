@@ -9,6 +9,7 @@ export const GROUP_BURST_DELAY_MS = 400;
 export class GroupBurstRouter {
   constructor({
     submit,
+    recheckQueuedItem = null,
     isConnected,
     isTurnInProgress,
     delayMs = GROUP_BURST_DELAY_MS,
@@ -26,6 +27,7 @@ export class GroupBurstRouter {
     }
 
     this.submit = submit;
+    this.recheckQueuedItem = recheckQueuedItem;
     this.isConnected = isConnected;
     this.isTurnInProgress = isTurnInProgress;
     this.delayMs = delayMs;
@@ -40,6 +42,15 @@ export class GroupBurstRouter {
 
   get pendingConversations() {
     return this.pending.size;
+  }
+
+  // A discarded burst does not claim the turn. Keep later scopes eligible.
+  recheck(entry) {
+    if (!this.recheckQueuedItem) return true;
+    entry.items = entry.items.map(item => this.recheckQueuedItem(item)).filter(Boolean);
+    if (entry.items.length) return true;
+    this.pending.delete(entry.scopeKey);
+    return false;
   }
 
   route(item) {
@@ -84,7 +95,7 @@ export class GroupBurstRouter {
         // close admission between the status check and submit.
         this.pending.set(key, existing);
       }
-      const accepted = this.submit(existing.items, {
+      const accepted = this.recheck(existing) && this.submit(existing.items, {
         admission: 'enqueue',
       })?.accepted === true;
       if (accepted) this.pending.delete(key);
@@ -121,6 +132,10 @@ export class GroupBurstRouter {
       return false;
     }
 
+    if (!this.recheck(next)) {
+      this._schedule();
+      return false;
+    }
     if (this.submit(next.items, { admission: 'claim-if-idle' })?.accepted !== true) return false;
     this.pending.delete(next.scopeKey);
     return true;
@@ -134,6 +149,7 @@ export class GroupBurstRouter {
       .sort((left, right) => left.order - right.order);
     let flushed = 0;
     for (const entry of entries) {
+      if (!this.recheck(entry)) continue;
       if (this.submit(entry.items, { admission: 'enqueue' })?.accepted !== true) break;
       this.pending.delete(entry.scopeKey);
       flushed += 1;

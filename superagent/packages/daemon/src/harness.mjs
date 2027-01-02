@@ -1,6 +1,8 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
+import { groupAccess, larkGroup, groupInputFacts } from './lark-group-access.mjs';
+import { resolveAudience } from './governance-policy.mjs';
 import { normalizeEvent, deterministicFilter } from './event.mjs';
 import { commandCandidate, parseCommand } from './commands.mjs';
 import { GroupBurstRouter } from './group-burst.mjs';
@@ -52,6 +54,31 @@ function inputMeta(event, { owner = false, mention = null } = {}) {
     owner: Boolean(owner),
     mention: mention ?? null,
   };
+}
+
+// Session resets, bursts and SQLite restores may deliver the item without its
+// inbox metadata. Keep timing separate from authority and from the message.
+function groupTiming(event, { idleForMs, botsSinceHuman, undecided = false }) {
+  if (!larkGroup(event)) return {};
+  return { groupDelivery: { undecided, ...(Number.isFinite(idleForMs) && { idleForMs }),
+    ...(Number.isSafeInteger(botsSinceHuman) && { botsSinceHuman }) } };
+}
+
+// Only older items lack structured timing. Read the first daemon header, never
+// a quote or the message body. A stale tag can request a refresh, not a grant.
+function legacyGroupHeader(item) {
+  if (item.groupDelivery) return '';
+  return /^(?:\[Lark edit [^\]\r\n]+\] )?\[chat=([^\]\r\n]*? source=lark chat_type=group [^\]\r\n]*)\] /.exec(item.text)?.[1] ?? '';
+}
+
+function groupHints(item, meta) {
+  if (item.groupDelivery) return item.groupDelivery;
+  const header = legacyGroupHeader(item);
+  const idle = / idle=(\d+)s(?: undecided=1)?$/.exec(header);
+  const bots = / bots_since_human=(\d+)(?: |$)/.exec(header);
+  return { undecided: meta?.undecided ?? header.endsWith(' undecided=1'),
+    ...(idle && { idleForMs: Number(idle[1]) * 1000 }),
+    ...(bots && { botsSinceHuman: Number(bots[1]) }) };
 }
 
 // The harness: canonical Connector EVENT -> persistence -> AgentRuntime.submit.
@@ -114,6 +141,7 @@ export class Harness {
     this.pendingIngress = 0;
     this.groupBurst = new GroupBurstRouter({
       submit: (items, options) => this.runtime.submit(items, options),
+      recheckQueuedItem: item => this.recheckQueuedItem(item),
       isConnected: () => this.runtime.snapshot().session.connected,
       isTurnInProgress: () => this.runtime.snapshot().work.turnInProgress,
     });
@@ -160,12 +188,15 @@ export class Harness {
       });
       return;
     }
-    const filterReason = deterministicFilter(event, this.config);
+    const policy = this.groupPolicy(event);
+    if (policy) event = resolveAudience(this.store.db, event);
+    const access = groupAccess(policy, event);
+    const filterReason = deterministicFilter(event, this.config) ?? (access === 'observe_only' ? 'governance_observe_only' : null);
     const mention = this.mentionTarget(event);
     // Only eligible, replyable messages can invoke local slash commands: a
     // direct chat as before, a group line only when it @mentions the bot itself.
     // A slash in any other event body remains ordinary model input.
-    const commandText = filterReason ? null : commandCandidate(event, { mention });
+    const commandText = filterReason || access === 'external_redacted' ? null : commandCandidate(event, { mention });
     const command = commandText === null ? null : parseCommand(commandText);
     // The owner answering a numbered draft (发送 N ...) is the Core's to
     // carry out, like a slash command; it never reaches the model as such.
@@ -205,6 +236,7 @@ export class Harness {
       });
       return;
     }
+    if (access === 'observe_only') return;
     if (event.source === 'lark' && event.chatId) this.onInboundChat?.(event.chatId);
     if (command) {
       this.logger.info('event_slash_command', {
@@ -291,7 +323,18 @@ export class Harness {
   // wake the model only through the judge: when it is woken anyway they
   // become context, and when they are all that waits the judge is asked.
   async releaseWaiting(scope, upto, trigger = null) {
-    const waiting = this.store.waitingListen(scope, upto);
+    const waiting = [];
+    const denied = [];
+    const rows = this.store.waitingListen(scope, upto);
+    const policy = rows.some(larkGroup) || larkGroup(trigger?.event) ? this.config.governance : null;
+    for (const row of rows) {
+      const event = this.admittedEvent(row, row.seq, policy);
+      if (event) waiting.push(event);
+      else denied.push(row.seq);
+    }
+    if (denied.length) this.store.setListen(denied, 'held');
+    if (trigger && !this.admittedEvent(trigger.event, trigger.inbound.seq, policy)) trigger = null;
+    if (!trigger && !waiting.length) return;
     const candidates = waiting.filter((row) => row.listen === 'judge');
     if (!trigger && candidates.length === waiting.length) {
       this.listen.judgeBatch(scope, candidates, (rows, wake) => this.enqueueIngress(() => this.settleJudged(scope, rows, wake)));
@@ -325,6 +368,18 @@ export class Harness {
     return { owner: this.isOwner(event), mention: this.mentionTarget(event), replyTo: resolveReplyTarget(this.store, event) };
   }
 
+  groupPolicy(event) {
+    return larkGroup(event) ? this.config.governance : null;
+  }
+
+  // A queued row contains the original envelope, not the audience inferred
+  // at ingress. Its sequence also lets newer external observations take effect.
+  admittedEvent(event, seq = event.seq, policy = this.groupPolicy(event)) {
+    if (!policy || !larkGroup(event)) return event;
+    const current = resolveAudience(this.store.db, { ...event, seq });
+    return groupAccess(policy, current) === 'observe_only' ? null : current;
+  }
+
   // Prepares an accepted line and routes it to the runtime. Runs on the
   // ingress queue.
   async deliver(event, inbound, { owner, mention, replyTo }, { context = true, batch } = {}) {
@@ -341,19 +396,29 @@ export class Harness {
       const warming = this.roster?.warm(event.chatId);
       if (!event.senderName) await warming;
     }
-    const memory = await this.deliveryMemory(event, inbound.seq, { owner, ...recallScope(event, mention) });
+    let policy = this.groupPolicy(event);
+    event = this.admittedEvent(event, inbound.seq, policy);
+    if (!event) return;
+    let memory = {};
+    if (this.recall && groupAccess(policy, event) !== 'external_redacted') {
+      memory = await this.deliveryMemory(event, inbound.seq, { owner, ...recallScope(event, mention) });
+      // Refresh after the async boundary, before attaching any private context.
+      policy = this.groupPolicy(event);
+      event = this.admittedEvent(event, inbound.seq, policy);
+      if (!event) return;
+    }
+    const groupFacts = groupInputFacts(policy, event);
+    if (groupFacts.groupReplyOnly) memory = {};
     if (event.chatType === 'group' && event.external == null) {
       event = { ...event, external: groupExternal(this.store.db, inbound.seq) };
     }
-    const line = formatInboundLine(event, null, {
+    const options = {
       ...(idleHint ?? {}),
-      owner,
-      mention,
-      replyTo,
       // How long only bots have been talking here: the model's cue to stop.
       ...(BOT_SENDERS.has(event.senderType)
         ? { botsSinceHuman: this.store.botsSincePerson(event.scopeKey, inbound.seq) } : {}),
-    });
+    };
+    const line = formatInboundLine(event, null, { ...groupFacts, ...options, owner, mention, replyTo });
     const hint = event.chatId ? this.taskHint?.(event, { owner, seq: inbound.seq }) ?? '' : '';
     const block = context ? scopeContext(this.store, event, inbound.seq, {
       padding: this.contextPadding, batch,
@@ -361,6 +426,8 @@ export class Harness {
       isOwner: (message) => this.isOwner(message), canList: this.canListMessages(event), config: this.config,
     }) : '';
     this.route(eventDeliveryItem(event, inbound.seq, {
+      ...groupFacts,
+      ...groupTiming(event, options),
       text: [line, hint, block].filter(Boolean).join('\n'),
       ...memory,
     }),
@@ -368,7 +435,6 @@ export class Harness {
   }
 
   async deliveryMemory(event, seq, scope) {
-    if (!this.recall) return {};
     let candidates;
     const { recall, skills, preferences } = await this.recall.forEventResult(event, {
       ...scope, report: (attached) => { candidates = attached; },
@@ -389,16 +455,48 @@ export class Harness {
   // The receiving runtime may never have seen these inputs. Restore standing
   // preferences without repeating search, Skills, group padding or wake logic.
   async resumeItem(row) {
-    const { item, meta } = this.redelivery(row, { seq: row.seq, undecided: false });
+    const policy = this.groupPolicy(row);
+    const event = this.admittedEvent(row, row.seq, policy);
+    if (!event) return null;
+    const { item, meta } = this.redelivery(event, { seq: row.seq, undecided: false }, policy);
+    if (!this.recall || item.groupReplyOnly) return item;
+    let memory;
     try {
-      const memory = await this.deliveryMemory(row, row.seq, {
-        owner: meta.owner, sender: recallScope(row, meta.mention).sender, search: false, skills: false,
+      memory = await this.deliveryMemory(event, row.seq, {
+        owner: meta.owner, sender: recallScope(event, meta.mention).sender, search: false, skills: false,
       });
-      return { ...item, ...memory };
     } catch {
       this.logger.warn('runtime_switch_preferences_failed', { seq: row.seq });
-      return item;
     }
+    return this.recheckResumeItem(event, { ...item, ...memory });
+  }
+
+  // A backend can return an input with only its seq identifying the audience.
+  // Reuse the persisted connector event without starting another recall.
+  recheckQueuedItem(item, meta) {
+    if (item.seq == null || (item.chatType && item.chatType !== 'group')) return item;
+    const policy = this.config.governance;
+    if (!policy && !this.wasReplyOnly(item)) return item;
+    const row = this.store.inboundBySeq(item.seq);
+    if (!row) return null;
+    return this.recheckResumeItem(row, item, meta, policy);
+  }
+
+  recheckResumeItem(row, item, meta, policy = this.groupPolicy(row)) {
+    const event = this.admittedEvent(row, row.seq, policy);
+    if (!event) return null;
+    if (!larkGroup(event) || (!this.wasReplyOnly(item)
+        && groupAccess(policy, event) !== 'external_redacted')) return item;
+    // Do not forward a previous turn's preferences, recall, skills, callbacks
+    // or appended context across an audience boundary.
+    const next = this.redelivery(event, { ...groupHints(item, meta), seq: row.seq }, policy);
+    if (!next) return null;
+    if (item.receiptId != null) next.item.receiptId = item.receiptId;
+    return next.item;
+  }
+
+  wasReplyOnly(item) {
+    return item.groupReplyOnly || legacyGroupHeader(item).includes(' chat_type=group group_delegation=denied ');
   }
 
   // What recall attached to a line, for the console's memory page. Nothing was
@@ -454,7 +552,10 @@ export class Harness {
   redeliverUndecided(row, { seq = null, undecided = true } = {}) {
     return this.enqueueIngress(async () => {
       if (undecided && this.store.decisionOutcome(row.seq)) return false;
-      const { item, meta } = this.redelivery(row, { seq, undecided });
+      const policy = this.groupPolicy(row);
+      const event = this.admittedEvent(row, row.seq, policy);
+      if (!event) return false;
+      const { item, meta } = this.redelivery(event, { seq, undecided }, policy);
       this.route(item, meta);
       return true;
     });
@@ -462,16 +563,21 @@ export class Harness {
 
   // An accepted line shown again, as redeliverUndecided routes it; a runtime
   // switch hands these to its target itself (AgentRuntime._resumeCut).
-  redelivery(row, { seq = null, undecided = true } = {}) {
+  redelivery(row, { seq = null, undecided = true, idleForMs, botsSinceHuman } = {}, policy = this.groupPolicy(row)) {
     const owner = this.isOwner(row);
     const mention = this.mentionTarget(row);
+    const groupFacts = groupInputFacts(policy, row);
+    const options = { undecided, idleForMs, botsSinceHuman };
     return {
       item: eventDeliveryItem(row, seq, {
+        ...groupFacts,
+        ...groupTiming(row, options),
         text: formatInboundLine(row, null, {
+          ...groupFacts,
+          ...options,
           owner,
           mention,
           replyTo: row.messageType === 'card_action' ? { kind: 'me' } : resolveReplyTarget(this.store, row),
-          undecided,
         }),
       }),
       meta: { ...inputMeta(row, { owner, mention }), undecided },

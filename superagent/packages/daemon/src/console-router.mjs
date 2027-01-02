@@ -10,6 +10,7 @@ import { getRuntimeDefinition, modelIdPattern, resolveRouterModel, RUNTIME_IDS, 
 import { parseUniqueJson } from './unique-json.mjs';
 import { refreshRuntimePath } from './runtime-env.mjs';
 
+export const CONSOLE_GROUP_POLICY = '/api/console/group-policy';
 export const CONSOLE_ROUTER_PATH = '/api/console/router';
 export const CONSOLE_TASK_STOP = /^\/api\/console\/tasks\/(t\d{1,6})\/stop$/;
 export const CONSOLE_ROUTER_HEADER = 'x-superagent-router-token';
@@ -29,7 +30,7 @@ async function readRequest(request, limit = 4096) {
   try { return parseUniqueJson(Buffer.concat(chunks).toString('utf8')); } catch { return null; }
 }
 
-export function createConsoleRouter({ config, runtime, available, ready, record, logger, tasks = null, governance }) {
+export function createConsoleRouter({ config, runtime, available, ready, record, logger, tasks = null, groupPolicy = null, governance }) {
   const token = randomBytes(32);
   const generation = randomUUID();
   const file = path.join(config.dataDir, CONSOLE_ROUTER_TOKEN);
@@ -70,6 +71,12 @@ export function createConsoleRouter({ config, runtime, available, ready, record,
     }
     if (!ready()) return { status: 503, body: { error: 'router_unavailable' } };
     const pathname = url?.pathname ?? CONSOLE_ROUTER_PATH;
+    if (pathname === CONSOLE_GROUP_POLICY) {
+      if (!groupPolicy) return { status: 503, body: { error: 'group_policy_unavailable' } };
+      if (request.method === 'GET') return groupPolicy.handle();
+      if (request.method !== 'POST') return { status: 405, body: { error: 'method_not_allowed' } };
+      return groupPolicy.handle(await readRequest(request, 256 * 1024));
+    }
     if (pathname === CONSOLE_GOVERNANCE_PATH) {
       if (!governance) return { status: 503, body: { error: 'governance_unavailable' } };
       if (request.method === 'GET') {
