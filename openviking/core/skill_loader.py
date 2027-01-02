@@ -12,6 +12,13 @@ import yaml
 class SkillLoader:
     """Load and parse SKILL.md files."""
 
+    _FRONTMATTER_FIELDS = {"name", "description", "allowed-tools", "tags", "metadata"}
+    _SKILL_FIELDS = _FRONTMATTER_FIELDS | {
+        "content",
+        "source_path",
+        "allowed_tools",
+        "allowed_tools_declared",
+    }
     FRONTMATTER_PATTERN = re.compile(r"^---\s*\n(.*?)\n---\s*\n(.*)$", re.DOTALL)
 
     @staticmethod
@@ -97,6 +104,12 @@ class SkillLoader:
         }
         if "metadata" in meta:
             skill["metadata"] = meta["metadata"]
+        # A YAML key such as "content" must not replace the body or other internal fields.
+        extra_fields = {
+            key: value for key, value in meta.items() if key not in cls._FRONTMATTER_FIELDS
+        }
+        if extra_fields:
+            skill["extra_fields"] = extra_fields
         return skill
 
     @classmethod
@@ -130,7 +143,16 @@ class SkillLoader:
         if "metadata" in skill_dict:
             frontmatter["metadata"] = skill_dict["metadata"]
 
-        yaml_str = yaml.dump(frontmatter, allow_unicode=True, sort_keys=False)
+        for key, value in skill_dict.items():
+            if key == "extra_fields" and isinstance(value, dict):
+                # Top-level fields take precedence regardless of input order.
+                for k, v in value.items():
+                    if k not in cls._FRONTMATTER_FIELDS:
+                        frontmatter.setdefault(k, v)
+            elif key not in cls._SKILL_FIELDS:
+                frontmatter[key] = value
+
+        yaml_str = yaml.safe_dump(frontmatter, allow_unicode=True, sort_keys=False)
 
         return f"---\n{yaml_str}---\n\n{skill_dict.get('content', '')}"
 

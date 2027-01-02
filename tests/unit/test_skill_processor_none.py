@@ -12,6 +12,7 @@ import zipfile
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+import yaml
 
 from openviking.server.identity import RequestContext, Role
 from openviking.utils.skill_processor import SkillProcessor
@@ -116,7 +117,7 @@ class TestParseSkillNoneData:
 async def test_process_skill_preserves_hyphenated_allowed_tools_in_meta(options):
     viking_fs = MagicMock()
     viking_fs.exists = AsyncMock(return_value=False)
-    viking_fs.read = AsyncMock(side_effect=NotFoundError("history", "file"))
+    viking_fs.read_file_bytes = AsyncMock(side_effect=NotFoundError("history", "file"))
     viking_fs.tree = AsyncMock(return_value=[])
     viking_fs.write_file = AsyncMock()
     viking_fs._ensure_access = AsyncMock()
@@ -130,6 +131,8 @@ async def test_process_skill_preserves_hyphenated_allowed_tools_in_meta(options)
     result = await processor.process_skill(
         data={
             "name": "dict-skill",
+            "argument-hint": "[path]",
+            "extra_fields": {"mode": "fast", "allowed-tools": "Bash"},
             "description": "Skill from dict",
             "content": "# Dict Skill",
             "allowed-tools": ["Read"],
@@ -147,7 +150,10 @@ async def test_process_skill_preserves_hyphenated_allowed_tools_in_meta(options)
 
     written = processor._write_skill_content.await_args.kwargs
     written_content = SkillLoader.to_skill_md(written["skill_dict"])
-    assert "allowed-tools: Read" in written_content and "tags:" in written_content
+    header = yaml.safe_load(written_content.split("---", 2)[1])
+    assert header["allowed-tools"] == "Read" and header["tags"] == ["dict"]
+    assert header["argument-hint"] == "[path]" and header["mode"] == "fast"
+    assert "argument-hint" not in processor._build_skill_abstract(written["skill_dict"])
     assert written["skill_dict"]["allowed_tools"] == ["Read"]
     assert written["skill_dict"]["tags"] == ["dict"]
     ingest = processor._enqueue_skill_package.await_args.kwargs["ingest_options"]
