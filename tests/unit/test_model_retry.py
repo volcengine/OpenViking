@@ -166,16 +166,18 @@ def _rate_limit_error() -> ModelError:
     )
 
 
-def test_retry_sync_uses_rate_limit_backoff_for_rate_limit_errors(monkeypatch):
+@pytest.mark.parametrize(
+    "jitter, expected_delays",
+    [(True, [6.0, 12.0, 24.0]), (False, [5.0, 10.0, 20.0])],
+)
+def test_retry_sync_uses_rate_limit_backoff_for_rate_limit_errors(
+    monkeypatch, jitter, expected_delays
+):
     delays: list[float] = []
-    attempts: list[int] = []
     monkeypatch.setattr(
         "openviking.utils.model_retry.time.sleep", lambda delay: delays.append(delay)
     )
-    monkeypatch.setattr(
-        "openviking.utils.model_retry.rate_limit_retry_delay",
-        lambda attempt: attempts.append(attempt) or float(attempt),
-    )
+    monkeypatch.setattr("openviking.utils.model_retry.random.uniform", lambda _low, high: high)
     error = _rate_limit_error()
 
     @model_error_boundary
@@ -183,26 +185,27 @@ def test_retry_sync_uses_rate_limit_backoff_for_rate_limit_errors(monkeypatch):
         raise error
 
     with pytest.raises(ModelError) as raised:
-        retry_sync(_call, max_retries=3)
+        retry_sync(_call, max_retries=3, jitter=jitter)
 
     assert raised.value is error
-    assert attempts == [1, 2, 3]
-    assert delays == [1.0, 2.0, 3.0]
+    assert delays == expected_delays
 
 
 @pytest.mark.asyncio
-async def test_retry_async_uses_rate_limit_backoff_for_rate_limit_errors(monkeypatch):
+@pytest.mark.parametrize(
+    "jitter, expected_delays",
+    [(True, [6.0, 12.0, 24.0]), (False, [5.0, 10.0, 20.0])],
+)
+async def test_retry_async_uses_rate_limit_backoff_for_rate_limit_errors(
+    monkeypatch, jitter, expected_delays
+):
     delays: list[float] = []
-    attempts: list[int] = []
 
     async def _sleep(delay):
         delays.append(delay)
 
     monkeypatch.setattr("openviking.utils.model_retry.asyncio.sleep", _sleep)
-    monkeypatch.setattr(
-        "openviking.utils.model_retry.rate_limit_retry_delay",
-        lambda attempt: attempts.append(attempt) or float(attempt),
-    )
+    monkeypatch.setattr("openviking.utils.model_retry.random.uniform", lambda _low, high: high)
     error = _rate_limit_error()
 
     @model_error_boundary
@@ -210,11 +213,10 @@ async def test_retry_async_uses_rate_limit_backoff_for_rate_limit_errors(monkeyp
         raise error
 
     with pytest.raises(ModelError) as raised:
-        await retry_async(_call, max_retries=3)
+        await retry_async(_call, max_retries=3, jitter=jitter)
 
     assert raised.value is error
-    assert attempts == [1, 2, 3]
-    assert delays == [1.0, 2.0, 3.0]
+    assert delays == expected_delays
 
 
 def test_retry_sync_keeps_generic_backoff_for_other_transient_errors(monkeypatch):
