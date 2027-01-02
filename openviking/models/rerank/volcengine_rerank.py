@@ -6,10 +6,12 @@ VikingDB Rerank API Client.
 Provides rerank functionality for hierarchical retrieval.
 """
 
+import hashlib
 import math
 
 # For logging, use Python's built-in logging
 import time
+from collections import OrderedDict
 from typing import List, Optional
 
 from openviking.models.rerank.base import RerankBase
@@ -17,6 +19,15 @@ from openviking.storage.vectordb.collection.vikingdb_clients import ClientForDat
 from openviking_cli.utils import get_logger
 
 logger = get_logger(__name__)
+
+_RERANK_CLIENT_CACHE_SIZE = 16
+_rerank_client_cache: "OrderedDict[str, RerankBase]" = OrderedDict()
+
+
+def _rerank_client_cache_key(config) -> str:
+    """Hash the fields that shape a client; threshold/truncation stay per caller."""
+    payload = config.model_dump_json(exclude={"threshold", "max_input_tokens"})
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
 class RerankClient(RerankBase):
@@ -190,6 +201,22 @@ class RerankClient(RerankBase):
         if not config or not config.is_available():
             return None
 
+        cache_key = _rerank_client_cache_key(config)
+        cached = _rerank_client_cache.get(cache_key)
+        if cached is not None:
+            _rerank_client_cache.move_to_end(cache_key)
+            return cached
+
+        client = cls._create_from_config(config)
+        if client is not None:
+            _rerank_client_cache[cache_key] = client
+            if len(_rerank_client_cache) > _RERANK_CLIENT_CACHE_SIZE:
+                _rerank_client_cache.popitem(last=False)
+        return client
+
+    @classmethod
+    def _create_from_config(cls, config) -> Optional["RerankClient"]:
+        """Build a provider client for a config that missed the client cache."""
         provider = config._effective_provider()
 
         if provider == "cohere":
