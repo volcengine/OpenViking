@@ -1037,7 +1037,18 @@ class TestExtractLoopFinalJsonRetry:
         }
 
     @pytest.fixture
-    def preferences_context(self):
+    def json_memory_config(self, monkeypatch):
+        config = SimpleNamespace(
+            memory=SimpleNamespace(link_enabled=False, extraction_output_format="json")
+        )
+        for path in (
+            "openviking.session.memory.extract_loop.get_openviking_config",
+            "openviking_cli.utils.config.get_openviking_config",
+        ):
+            monkeypatch.setattr(path, lambda: config)
+
+    @pytest.fixture
+    def preferences_context(self, json_memory_config):
         """Provide a fresh preferences schema and empty file context for JSON extraction."""
 
         class FakeContextProvider:
@@ -1099,15 +1110,8 @@ class TestExtractLoopFinalJsonRetry:
         extract_loop._check_unread_existing_files = AsyncMock(return_value={})
         extract_loop._validate_patch_operations = AsyncMock(return_value=[])
         extract_loop.finalize_operations = AsyncMock()
-        config = SimpleNamespace(
-            memory=SimpleNamespace(link_enabled=False, extraction_output_format="json")
-        )
 
-        with patch(
-            "openviking.session.memory.extract_loop.get_openviking_config",
-            return_value=config,
-        ):
-            await extract_loop.run()
+        await extract_loop.run()
 
         parsed_operations = extract_loop.resolve_operations.await_args.args[0]
         assert len(parsed_operations.delete_ids) == 1
@@ -1116,7 +1120,7 @@ class TestExtractLoopFinalJsonRetry:
         # assert parsed_operations.decision_reasoning[0].action == "DELETE"
         # assert parsed_operations.decision_reasoning[0].remove == []
 
-    def test_add_only_contract_does_not_allow_delete_ids(self):
+    def test_add_only_contract_does_not_allow_delete_ids(self, json_memory_config):
         schema = MemoryTypeSchema(
             memory_type="trajectories",
             description="Trajectories",
@@ -1237,15 +1241,8 @@ class TestExtractLoopFinalJsonRetry:
             context_provider=preferences_context,
             max_iterations=1,
         )
-        config = SimpleNamespace(
-            memory=SimpleNamespace(link_enabled=False, extraction_output_format="json")
-        )
 
-        with patch(
-            "openviking.session.memory.extract_loop.get_openviking_config",
-            return_value=config,
-        ):
-            operations, _ = await extract_loop.run()
+        operations, _ = await extract_loop.run()
         assert operations is None and len(vlm.seen_messages) == 2
 
         final_prompts = [
