@@ -558,6 +558,42 @@ test("the note about the session's full record waits for an event that reaches t
   });
 });
 
+test("a host that detects compaction via read.compaction delivers the session-history note once per compaction", async (t) => {
+  const checkpointHost = {
+    ...host,
+    facts: { compactionDropsProfile: true, historySession: "explicit" },
+    read: (event, payload) => ({
+      ...host.read(event, payload),
+      ...(payload.compaction !== undefined ? { compaction: payload.compaction } : {}),
+    }),
+  };
+  await withFlow(t, {}, async ({ run }) => {
+    const before = await run("prompt", { prompt: "before compaction" });
+    assert.doesNotMatch(before.context || "", /session-history/);
+
+    const afterFirst = await run("prompt", { prompt: "after first compaction", compaction: 5 });
+    assert.match(afterFirst.context, /source="session-history"/);
+    assert.match(afterFirst.context, /what the compaction summary replaced/);
+    assert.match(afterFirst.context, /Pass session="ft-s1" with each call\./);
+
+    const sameCompaction = await run("prompt", { prompt: "still after first compaction", compaction: 5 });
+    assert.doesNotMatch(sameCompaction.context || "", /session-history/);
+
+    const afterSecond = await run("prompt", { prompt: "after second compaction", compaction: 12 });
+    assert.match(afterSecond.context, /source="session-history"/);
+    assert.match(afterSecond.context, /Pass session="ft-s1" with each call\./);
+  }, { as: checkpointHost });
+
+  // Disabling the pointer suppresses it without leaking a pending historyPointer into state.
+  await withFlow(t, {}, async ({ run }) => {
+    const suppressed = await run("prompt", { prompt: "after compaction with pointer off", compaction: 5 });
+    assert.doesNotMatch(suppressed.context || "", /session-history/);
+    process.env.OPENVIKING_SESSION_HISTORY_POINTER = "1";
+    const later = await run("prompt", { prompt: "later turn same compaction", compaction: 5 });
+    assert.doesNotMatch(later.context || "", /session-history/);
+  }, { as: checkpointHost, env: { OPENVIKING_SESSION_HISTORY_POINTER: "0" } });
+});
+
 test("a write event detaches when the host allows it, and always where the host has no time for it", () => {
   const cfg = { autoCapture: true, writePathAsync: false };
   assert.equal(mayDetach(host, "end", cfg), false);

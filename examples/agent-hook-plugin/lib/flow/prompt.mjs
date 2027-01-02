@@ -84,7 +84,7 @@ export async function promptSubmit(ctx) {
     if (archive) parts.push(contextBlock("session-start", archive));
     if (recallBlock) parts.push(recallBlock);
 
-    const delivered = deliverPointer(ctx, state);
+    const delivered = deliverPointer(ctx, state, compacted ? "compact" : "");
     if (delivered.pointer) parts.push(delivered.pointer);
     if (read.note && isCaptureEnabled(ctx.cfg)) await appendNote(stateFile, read.note, now);
 

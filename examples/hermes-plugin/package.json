@@ -5,6 +5,6 @@
   "description": "Hermes installs the OpenViking Node bridge from this file into the plugin's node_modules.",
   "license": "MIT",
   "dependencies": {
-    "@openviking/hermes-plugin": "3.0.8"
+    "@openviking/hermes-plugin": "3.0.9"
   }
 }

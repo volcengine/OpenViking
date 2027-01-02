@@ -62,8 +62,10 @@ export function deferContext(ctx, state) {
 }
 
 /** The note this event delivers, its own or one left waiting, and the state once it has. */
-export function deliverPointer(ctx, state) {
-  const kind = pointerEnabled(ctx) ? pointerFor(ctx, state, contextEvent(ctx)) || state.historyPointer || "" : "";
+export function deliverPointer(ctx, state, fallback = "") {
+  const kind = pointerEnabled(ctx)
+    ? pointerFor(ctx, state, contextEvent(ctx)) || state.historyPointer || fallback
+    : "";
   if (!kind) return { pointer: "", state };
   return {
     pointer: formatPointer(ctx, kind),
