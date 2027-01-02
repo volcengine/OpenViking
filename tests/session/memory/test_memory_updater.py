@@ -439,6 +439,68 @@ class TestMemoryUpdater:
         model.assert_not_awaited()
 
     @pytest.mark.asyncio
+    async def test_generate_events_overview_skips_malformed_memory_card(self):
+        directory = "viking://user/alice/memories/events/2026/06/16"
+        good_uri = f"{directory}/kept.md"
+        bad_uri = f"{directory}/bad.md"
+        files = {
+            good_uri: MemoryFileUtils.write(
+                MemoryFile(
+                    uri=good_uri,
+                    content="Kept event.",
+                    memory_type="events",
+                    extra_fields={"summary": "kept event"},
+                )
+            ),
+            bad_uri: 'Broken event.\n\n<!-- MEMORY_FIELDS\n{"version": 1, "links": "legacy-value"}\n-->',
+        }
+
+        async def read_file(uri, **kwargs):
+            if uri not in files:
+                raise FileNotFoundError(uri)
+            return files[uri]
+
+        template = "# Events Overview\n{% for item in items %}\n- [{{ item.file_content.summary|default(item.file_name, true) }}](./{{ item.file_name }})\n{% endfor %}"
+        registry = MemoryTypeRegistry(load_schemas=False)
+        registry.load_from_yaml(str(builtin_memory_templates_dir() / "events.yaml"))
+        schema = registry.get("events")
+        schema.overview_template = template
+        schema.abstract_template = "Event memories."
+        model = AsyncMock(side_effect=AssertionError("directory refresh must use stored fields"))
+        processor = SemanticProcessor(vlm_resolver=SimpleNamespace(get_vlm=model))
+        ctx = RequestContext(user=UserIdentifier("acme", "alice"), role=Role.USER)
+        with (
+            patch(
+                "openviking.storage.queuefs.semantic_processor.get_viking_fs",
+                return_value=SimpleNamespace(read_file=read_file),
+            ),
+            patch(
+                "openviking.session.memory.memory_type_registry.get_default_registry",
+                return_value=registry,
+            ),
+            patch(
+                "openviking.storage.queuefs.semantic_processor.get_openviking_config",
+                return_value=SimpleNamespace(
+                    semantic=SemanticConfig(), output_language_override="en"
+                ),
+            ),
+        ):
+            result = await processor._generate_directory_semantics(
+                directory,
+                [
+                    {"name": "kept.md", "summary": "Kept event."},
+                    {"name": "bad.md", "summary": "Broken event."},
+                ],
+                [],
+                ctx=ctx,
+                total_entries=2,
+            )
+        assert "- [kept event](./kept.md)" in result.overview
+        assert "bad.md" not in result.overview
+        assert "Access guide" in result.overview
+        model.assert_not_awaited()
+
+    @pytest.mark.asyncio
     async def test_memory_refresh_uses_builtin_directory_templates_without_model(self):
         registry = MemoryTypeRegistry(load_schemas=False)
         memory_dir = builtin_memory_templates_dir()
