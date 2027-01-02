@@ -529,6 +529,24 @@ class TestGitignoreHandling:
         assert any("src/sub/skip.tmp (gitignore)" in s for s in result.skipped)
         assert any("src/sub/skip.log (gitignore)" in s for s in result.skipped)
 
+    @pytest.mark.parametrize("directory", ["pages/[id]", "#assets", "!drafts"])
+    def test_nested_gitignore_uses_literal_parent_path(
+        self, tmp_path: Path, registry: ParserRegistry, directory: str
+    ) -> None:
+        folder = tmp_path / directory
+        folder.mkdir(parents=True)
+        (folder / ".gitignore").write_text("*.tmp\n!keep.tmp\n/root.txt\n", encoding="utf-8")
+        (folder / "sub").mkdir()
+        for name in ("skip.tmp", "keep.tmp", "root.txt", "sub/root.txt"):
+            (folder / name).write_text("content", encoding="utf-8")
+
+        result = scan_directory(tmp_path, registry=registry, strict=False)
+        paths = {f.rel_path for f in result.processable + result.unsupported}
+        assert f"{directory}/skip.tmp" not in paths
+        assert f"{directory}/keep.tmp" in paths
+        assert f"{directory}/root.txt" not in paths
+        assert f"{directory}/sub/root.txt" in paths
+
     def test_respects_negation(self, tmp_path: Path, registry: ParserRegistry) -> None:
         (tmp_path / ".gitignore").write_text("*.tmp\n!important.tmp\n", encoding="utf-8")
         (tmp_path / "a.tmp").write_text("no", encoding="utf-8")

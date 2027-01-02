@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Dict, Iterable, List, Optional
 
 from pathspec import GitIgnoreSpec
+from pathspec.patterns.gitignore.spec import GitIgnoreSpecPattern
 
 
 def _normalize_rel_path(rel_path: str) -> str:
@@ -139,4 +140,6 @@ class GitignoreMatcher:
         if not base_rel:
             return list(lines)
 
-        return [_transform_gitignore_line(line, base_rel) for line in lines]
+        # Only the rule is a pattern. Parent names such as pages/[id] are literal.
+        prefix = GitIgnoreSpecPattern.escape(base_rel)
+        return [_transform_gitignore_line(line, prefix) for line in lines]
