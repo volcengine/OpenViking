@@ -95,6 +95,7 @@ def test_codex_text_completion_uses_responses_api(mock_resolve, mock_openai_clas
     assert call_kwargs["input"] == [{"role": "user", "content": "hello"}]
     assert call_kwargs["stream"] is True
     assert "messages" not in call_kwargs
+    assert "tool_choice" not in call_kwargs
     mock_real_client.responses.stream.assert_not_called()
 
 
@@ -675,9 +676,24 @@ def test_codex_does_not_retry_a_second_unauthorized_response(mock_resolve, mock_
     second_client.responses.create.assert_called_once()
 
 
+@pytest.mark.parametrize(
+    ("choice", "expected_choice"),
+    [
+        pytest.param(
+            {"type": "function", "function": {"name": "get_weather"}},
+            {"type": "function", "name": "get_weather"},
+            id="named-function",
+        ),
+        ("auto", "auto"),
+        ("none", "none"),
+        ("required", "required"),
+    ],
+)
 @patch("openviking.models.vlm.backends.codex_vlm.openai.OpenAI")
 @patch("openviking.models.vlm.backends.codex_vlm.resolve_codex_runtime_credentials")
-def test_codex_translates_tool_history_into_responses_input(mock_resolve, mock_openai_class):
+def test_codex_translates_tool_history_into_responses_input(
+    mock_resolve, mock_openai_class, choice, expected_choice
+):
     mock_resolve.return_value = {
         "api_key": "oauth-token",
         "base_url": "https://chatgpt.com/backend-api/codex",
@@ -712,6 +728,7 @@ def test_codex_translates_tool_history_into_responses_input(mock_resolve, mock_o
                 "content": '{"temperature":72}',
             },
         ],
+        tool_choice=choice,
         tools=[
             {
                 "type": "function",
@@ -728,8 +745,9 @@ def test_codex_translates_tool_history_into_responses_input(mock_resolve, mock_o
     )
 
     assert response.content == "final answer"
-    input_items = mock_real_client.responses.create.call_args.kwargs["input"]
-    assert input_items == [
+    request = mock_real_client.responses.create.call_args.kwargs
+    assert request["tool_choice"] == expected_choice
+    assert request["input"] == [
         {"role": "user", "content": "What is the weather?"},
         {
             "type": "function_call",
