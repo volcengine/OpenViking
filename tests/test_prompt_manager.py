@@ -177,6 +177,24 @@ def test_prompt_manager_falls_back_to_bundled_template_when_custom_dir_is_partia
     assert directory_template.metadata.id == "semantic.abstract_generation"
 
 
+def test_list_prompts_includes_bundled_fallbacks_when_custom_dir_is_partial(tmp_path):
+    custom_dir = tmp_path / "custom-prompts"
+    _write_template(custom_dir, "custom-profile-template")
+
+    manager = PromptManager(templates_dir=custom_dir, enable_caching=False)
+
+    # Everything load_template can resolve via fallback must also be listed.
+    listed = manager.list_prompts()
+    assert "memory.profile" in listed
+    assert "vision.image_understanding" in listed
+    assert "semantic.abstract_generation" in listed
+    assert len(listed) == len(set(listed))
+
+    assert "vision.image_understanding" in manager.list_prompts(category="vision")
+    assert "semantic.abstract_generation" in manager.list_prompts(category="semantic")
+    assert manager.list_prompts(category="memory") == ["memory.profile"]
+
+
 def test_default_memory_registry_reuses_templates_until_restart(tmp_path, monkeypatch):
     resolved_templates_dir = tmp_path / "resolved-prompts"
     memory_dir = resolved_templates_dir / "memory"
