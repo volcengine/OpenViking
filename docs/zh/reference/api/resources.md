@@ -410,7 +410,9 @@ curl "http://localhost:1933/api/v1/watches?active_only=true&limit=100" \
 }
 ```
 
-**返回字段**：未分页返回 `{tasks, total}`；分页附带 `has_more` 与 `next_cursor`；传 `to_uri` 直接返回单个任务对象。`source_type` 优先返回显式 Connector `add_type`，否则为 `feishu`/`git`/`url`/`local`（历史任务为 `null`）。`last_status` 取 `completed`/`failed`/`cancelled`；`last_error` 为脱敏错误信息（≤ 500 字符）。常见错误：`400 INVALID_ARGUMENT`、`404 NOT_FOUND`、`409 CONFLICT`。
+**返回字段**：未分页返回 `{tasks, total}`；分页附带 `has_more` 与 `next_cursor`；传 `to_uri` 直接返回单个任务对象。`source_type` 优先返回显式 Connector `add_type`，否则为 `feishu`/`git`/`url`/`local`（历史任务为 `null`）。首次取得执行结果前 `last_status` 为 `null`，之后可取 `completed`、`partial`、`failed` 或 `cancelled`；`last_error` 为脱敏错误信息（≤ 500 字符）。常见错误：`400 INVALID_ARGUMENT`、`404 NOT_FOUND`、`409 CONFLICT`。
+
+原生 Watch 的导入任务完成但返回 `import_complete: false` 时，`last_status` 为 `partial`，保留上一次的来源检查点。Connector Watch 即使本轮为 `failed`，也可能返回已保存部分的检查点，下一轮会将该检查点传回 Connector。重试前可用 `last_task_id` 查询本轮执行详情。
 
 **SDK**：Python `client.list_watches(active_only=..., to_uri=...)` · TypeScript `client.listWatches(options)` · Go `client.ListWatches(ctx, opts)`
 

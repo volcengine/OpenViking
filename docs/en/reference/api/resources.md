@@ -411,7 +411,9 @@ curl "http://localhost:1933/api/v1/watches?active_only=true&limit=100" \
 }
 ```
 
-**Response fields**: Unpaged list returns `{tasks, total}`; paginated list adds `has_more` and `next_cursor`; `?to_uri=` returns one task object directly. `source_type` reports explicit Connector `add_type` or native `feishu`/`git`/`url`/`local` (`null` if legacy). `last_status` is `completed`/`failed`/`cancelled`; `last_error` is credential-redacted (≤ 500 chars). Common errors: `400 INVALID_ARGUMENT`, `404 NOT_FOUND`, `409 CONFLICT`.
+**Response fields**: Unpaged list returns `{tasks, total}`; paginated list adds `has_more` and `next_cursor`; `?to_uri=` returns one task object directly. `source_type` reports explicit Connector `add_type` or native `feishu`/`git`/`url`/`local` (`null` if legacy). `last_status` is `null` before the first result, then `completed`, `partial`, `failed`, or `cancelled`; `last_error` is credential-redacted (≤ 500 chars). Common errors: `400 INVALID_ARGUMENT`, `404 NOT_FOUND`, `409 CONFLICT`.
+
+A native Watch reports `partial` when the import task completes with `import_complete: false`. The previous source checkpoint stays in place. For a Connector Watch, a `failed` run can still return a checkpoint for work already saved. The next run receives that checkpoint. Use `last_task_id` to inspect the run before retrying.
 
 **SDK**: Python `client.list_watches(active_only=..., to_uri=...)` · TypeScript `client.listWatches(options)` · Go `client.ListWatches(ctx, opts)`
 
