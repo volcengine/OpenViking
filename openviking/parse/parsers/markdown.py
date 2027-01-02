@@ -731,9 +731,10 @@ class MarkdownParser(BaseParser):
                 if table_parts:
                     parts.extend(table_parts)
                 else:
-                    parts.extend(
-                        para[i : i + max_chars].strip() for i in range(0, len(para), max_chars)
-                    )
+                    for i in range(0, len(para), max_chars):
+                        chunk = para[i : i + max_chars].strip()
+                        if chunk:
+                            parts.append(chunk)
             elif current and len(current) + len(para) + 2 > max_chars:
                 parts.append(current.strip())
                 current = para

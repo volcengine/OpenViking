@@ -38,6 +38,22 @@ async def test_layout_uses_character_budget_ignoring_legacy_tokens(with_headings
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("ending", ["\n", "\r\n"])
+async def test_trailing_newline_does_not_create_an_empty_section(ending, tmp_path):
+    parser = MarkdownParser()
+    content = "x" * 2000
+    store = LocalParseOutputStore(str(tmp_path / "out"))
+
+    result = await parser.parse_content(
+        content + ending, source_path="doc.md", parse_output_store=store
+    )
+
+    assert result.artifact_ref is not None
+    assert set(await read_artifact_manifest(store, result.artifact_ref)) == {"doc/doc_1.md"}
+    assert await store.read_bytes(result.artifact_ref, "doc/doc_1.md") == content.encode()
+
+
+@pytest.mark.asyncio
 async def test_split_sections_keep_source_order_within_character_budget():
     parser = MarkdownParser()
     children = [f"## Chapter {i}\n\n" + "文" * 750 for i in range(1, 4)]
