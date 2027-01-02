@@ -79,6 +79,7 @@ ov chat --session lighthouse-resources-v1 -m "请只使用 viking://resources/on
 - 预期父目录尚不存在时，CLI 传 `--parent-auto-create`，SDK/API 传 `create_parent=true`（MCP 的 `parent` 会自动建目录）。
 - `reason` 说明添加意图与用途；`tags` 仅在请求或策略明确要求时传入。
 - 账号管理员可通过 `user_config_defaults.add_targets.resource_uri` 配置默认写入目录，身份级 `add_targets.resource_uri` 可覆盖默认值；显式传入的 `to` 或 `parent` 始终优先。
+- **Subversion（SVN）：** 用 `ov add-resource ./project-docs --ignore-dirs .svn --to viking://resources/project-docs` 导入本地工作副本。该命令跳过 SVN 元数据，但会上传本地修改和未纳入版本控制的文件。Watch 无法通过上传的目录轮询 SVN 仓库。如需刷新，请更新工作副本后重新执行该命令。
 
 ## 组织 Resource 目录
 
