@@ -222,6 +222,8 @@ Default behavior across integrations:
 | VikingBot | `session_context_enabled: true` (explicitly requests WM) | Set `false` for local mode |
 | LangChain / LangGraph | Middleware defaults to `include_session_context=False` (pair with `history_factory` for host history) | Legacy OV history adapters require explicit WM |
 
+When Working Memory is enabled, the `Files & Context` guard normally preserves previously listed paths. Once that section exceeds 25 bullets or 1,500 estimated tokens, a model-generated `UPDATE` may prune historical paths if the replacement is smaller in estimated tokens and retains at least one existing path. Empty or entirely unrelated replacements remain rejected. This permits consolidation; it is not a hard token cap and does not modify raw archived messages.
+
 > For upgrade migration notes, draining in-flight queue snapshots, exporting legacy OV-managed histories, and rollback guidance, see [Upgrade and Migration Guide](../operate/deployment/upgrade.md#working-memory-migration).
 
 ## Related Documentation

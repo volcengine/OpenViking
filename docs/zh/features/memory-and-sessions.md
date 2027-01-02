@@ -222,6 +222,8 @@ OpenViking 默认设置 `working_memory.enabled=false`。在此默认值下，co
 | VikingBot | `session_context_enabled: true`（显式请求 WM） | 设为 `false` 切回本地模式 |
 | LangChain / LangGraph | 中间件默认 `include_session_context=False`（推荐搭配 `history_factory` 捕获原生历史） | 旧版 OpenViking 历史适配器需显式开启 WM |
 
+开启 Working Memory 时，`Files & Context` 保护规则通常保留之前列出的路径。当该节超过 25 条项目或 1,500 个估算 token 后，模型生成的 `UPDATE` 可以删减历史路径，前提是替换内容的估算 token 更少，且至少保留一个已有路径。空内容或完全无关的替换仍会被拒绝。这使合并压缩能够生效，但不是硬性 token 上限，也不会修改原始归档消息。
+
 > 从旧版本升级、排空在途队列、导出旧托管会话历史或回滚注意事项，见[升级与迁移指南](../operate/deployment/upgrade.md#working-memory-migration)。
 
 ## 相关文档
