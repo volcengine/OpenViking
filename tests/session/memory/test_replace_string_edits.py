@@ -291,6 +291,91 @@ async def test_replace_identity_edit_resolves_to_the_edited_uri():
         operations.upsert_operations[0], schema=renamed_schema, source_uri=URI
     ) == URI.replace("example.md", "renamed.md")
 
+    # Explicit case-only rename on a canonical path is still surfaced so MemoryUpdater rejects it.
+    explicit_case_op = ResolvedOperation(
+        memory_type="notes",
+        uris=[URI],
+        page_id=1,
+        old_memory_file_content=memory,
+        memory_fields={"key": "Example"},
+    )
+    assert await loop._updated_uri_for_existing_operation(
+        explicit_case_op, schema=renamed_schema, source_uri=URI
+    ) == URI.replace("example.md", "Example.md")
+
+
+@pytest.mark.asyncio
+async def test_mixed_case_legacy_preferences_edit_and_replacement_stay_in_place():
+    from pydantic import BaseModel, Field
+
+    from openviking.session.memory.dataclass import DeleteId
+    from openviking.session.memory.memory_isolation_handler import MemoryIsolationHandler
+    from openviking.session.memory.memory_updater import ExtractContext
+
+    class Operations(BaseModel):
+        preferences: list[dict]
+        delete_ids: list[DeleteId] = Field(default_factory=list)
+        links: list = Field(default_factory=list)
+
+    pref_schema = MemoryTypeSchema(
+        memory_type="preferences",
+        directory="viking://user/{{ user_space }}/memories/preferences",
+        filename_template="{{ user|lower }}/{{ topic|lower }}.md",
+        fields=[
+            MemoryField(name="user", field_type=FieldType.STRING, merge_op=MergeOp.IMMUTABLE),
+            MemoryField(name="topic", field_type=FieldType.STRING, merge_op=MergeOp.REPLACE),
+            MemoryField(name="content", field_type=FieldType.STRING, merge_op=MergeOp.REPLACE),
+        ],
+    )
+    source_uri = "viking://user/u/memories/preferences/Alice/food.md"
+    legacy_card = MemoryFile(
+        uri=source_uri,
+        memory_type="preferences",
+        content="Likes tea.",
+        extra_fields={"topic": "food"},
+    )
+    extract_context = ExtractContext(messages=[])
+    pid = extract_context.page_id_map.get_page_id(source_uri)
+    ctx = SimpleNamespace(user=SimpleNamespace(user_id="u"))
+    loop = object.__new__(ExtractLoop)
+    loop.ctx = ctx
+    loop._extract_context = extract_context
+    loop._isolation_handler = MemoryIsolationHandler(ctx, extract_context)
+    loop.context_provider = SimpleNamespace(
+        read_file_contents={source_uri: legacy_card},
+        get_memory_schemas=lambda _ctx: [pref_schema],
+        is_consolidation=False,
+    )
+
+    # 1. Editing a legacy mixed-case card (supplying missing user or re-casing topic) keeps its URI.
+    for extra_fields, topic in (
+        ({"topic": "food"}, "food"),
+        ({"user": "Alice", "topic": "Food"}, "food"),
+    ):
+        legacy_card.extra_fields = dict(extra_fields)
+        edit_ops = Operations(
+            preferences=[
+                {"page_id": pid, "user": "Alice", "topic": topic, "content": "Likes coffee."}
+            ],
+        )
+        resolved_edit, _ = await loop.resolve_operations(edit_ops)
+        assert resolved_edit.errors == []
+        assert resolved_edit.upsert_operations[0].uris == [source_uri]
+
+    # 2. Replacing it with a newly created case-only twin updates the existing URI in place.
+    replace_ops = Operations(
+        preferences=[
+            {"page_id": 100, "user": "Alice", "topic": "food", "content": "Likes matcha."}
+        ],
+        delete_ids=[DeleteId(delete_page_id=pid, replacement_page_id=100)],
+    )
+    resolved_replace, _ = await loop.resolve_operations(replace_ops)
+    assert resolved_replace.errors == []
+    assert resolved_replace.delete_file_contents == []
+    assert resolved_replace.delete_replacements == {}
+    assert resolved_replace.upsert_operations[0].uris == [source_uri]
+    assert resolved_replace.upsert_operations[0].old_memory_file_content == legacy_card
+
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("other_title", ["missing title", "unrelated", None, 42])
