@@ -14,7 +14,7 @@ from openviking.core.uri_validation import validate_request_viking_uri
 from openviking.session.memory.utils import add_line_numbers, line_count, slice_content_lines
 from openviking.session.memory.utils.memory_file_utils import MemoryFileUtils, _serialize_datetime
 from openviking.session.memory.utils.uri import render_template
-from openviking.storage.abstract_overview import parse_abstract_overview
+from openviking.storage.abstract_overview import is_abstract_overview_uri, parse_abstract_overview
 from openviking.storage.expr import And, Eq
 from openviking.storage.internal_names import (
     MULTIWRITE_EXACT_LOCK_FILE_PREFIX,
@@ -165,12 +165,7 @@ def optimize_search_result(result: Any, limit: int = 10) -> Any:
         return {"error": extract_error_summary(result["error"])}
     if isinstance(result, dict) and "memories" in result:
         filtered = [
-            item
-            for item in result["memories"]
-            if not (
-                item.get("uri", "").endswith(".abstract.md")
-                or item.get("uri", "").endswith(".overview.md")
-            )
+            item for item in result["memories"] if not is_abstract_overview_uri(item.get("uri", ""))
         ]
         return [{"uri": item["uri"], "score": item["score"]} for item in filtered[:limit]]
     return []

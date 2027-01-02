@@ -160,17 +160,20 @@ class TestMemoryTools:
 
     @pytest.mark.asyncio
     async def test_search_tool_uses_request_context(self, monkeypatch):
-        """Test MemorySearchTool passes RequestContext into SearchService search."""
+        """Test MemorySearchTool passes RequestContext and filters only generated sidecars."""
         from openviking.service.search.service import SearchService
+
+        root = "viking://user/test-account/test-user/memories"
 
         class MockSearchResult:
             def to_dict(self):
                 return {
                     "memories": [
-                        {
-                            "uri": "viking://user/test-account/test-user/memories/profile.md",
-                            "score": 0.9,
-                        }
+                        {"uri": f"{root}/.overview.md", "score": 1.0},
+                        {"uri": f"{root}/.abstract.md", "score": 0.95},
+                        {"uri": f"{root}/project.overview.md", "score": 0.9},
+                        {"uri": f"{root}/paper.abstract.md", "score": 0.8},
+                        {"uri": f"{root}/profile.md", "score": 0.7},
                     ],
                     "resources": [],
                     "skills": [],
@@ -200,7 +203,7 @@ class TestMemoryTools:
         tool_ctx = ToolContext(
             viking_fs=viking_fs,
             request_ctx=request_ctx,
-            default_search_uris=["viking://user/test-account/test-user/memories"],
+            default_search_uris=[root],
             read_file_contents={},
         )
 
@@ -211,7 +214,8 @@ class TestMemoryTools:
         )
 
         assert result == [
-            {"uri": "viking://user/test-account/test-user/memories/profile.md", "score": 0.9}
+            {"uri": f"{root}/project.overview.md", "score": 0.9},
+            {"uri": f"{root}/paper.abstract.md", "score": 0.8},
         ]
         assert received["viking_fs"] is viking_fs
         assert received["max_retries"] is None
