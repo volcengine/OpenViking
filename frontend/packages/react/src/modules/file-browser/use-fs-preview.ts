@@ -45,7 +45,7 @@ export function useFsPreview({
   listedExpiresAt,
   readDashboardHint,
   onStaleDraft,
-  activeLevelKey = 'l0',
+  activeLevelKey = 'directory',
   onActiveLevelChange,
   labels = resolveSummaryLabels('en-US'),
   formatCharacterCount = resolveLabels(undefined, 'en-US').formatCharacterCount,
@@ -209,17 +209,18 @@ export function useFsPreview({
   }, [lookup, resourceType, readDashboardHint, openParent]);
 
   const switching = resultLookup !== lookup;
-  const { previewTabs, current, level, count } = previewPresentation({
-    switching,
-    uri: client ? uri : null,
-    treeType,
-    directory,
-    labels,
-    openParent,
-    activeLevelKey,
-    onActiveLevelChange,
-    tabs,
-  });
+  const { previewTabs, current, level, count, summaryErrors } =
+    previewPresentation({
+      switching,
+      uri: client ? uri : null,
+      treeType,
+      directory,
+      labels,
+      openParent,
+      activeLevelKey,
+      onActiveLevelChange,
+      tabs,
+    });
   return {
     monitoring,
     tabs: previewTabs,
@@ -227,6 +228,7 @@ export function useFsPreview({
     error: switching ? null : error,
     fileReadFailed: !switching && fileReadFailed,
     wikiSaveFeedback,
+    summaryErrors,
     hasDirectorySummary: Boolean(level?.hasSummary),
     isCompileOutput: current?.key === uri && Boolean(current.compileOutput),
     footer: count === undefined ? undefined : formatCharacterCount(count),

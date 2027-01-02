@@ -3,6 +3,7 @@ import { fileBrowserPreviewPresentation } from './file-browser-preview-presentat
 import { withSystemPreviewSlots } from './system-preview-slots.js';
 import { getMissingResource } from './built-in-labels.js';
 import { withDirectoryEmptyLabel } from './file-browser-labels.js';
+import { withDirectoryLevel } from './directory/with-directory-level.js';
 import { useRef } from 'react';
 import { isOvClientError } from '../../client/errors.js';
 import { FileBrowserDetail } from './file-browser-detail.js';
@@ -42,10 +43,9 @@ export function FileBrowserPreviewPaneContent({
   } = browser;
   const systemDirectoryBody = previewSlots?.systemDirectoryBody;
 
-  const previewTabs = withSystemPreviewSlots(
-    tabs,
-    systemDirectoryBody,
-    systemEditing,
+  const previewTabs = withDirectoryLevel(
+    withSystemPreviewSlots(tabs, systemDirectoryBody, systemEditing),
+    { browser, requestOptions, locale, text, previewLabels },
   );
   const missingResource =
     isOvClientError(previewError) &&

@@ -175,3 +175,9 @@ export function flattenTree(
   ancestors.delete(uri);
   return rows;
 }
+
+// Contents can remain visible even when the corresponding tree branch is collapsed.
+export function listingRow(page: DirState | undefined, uri: string) {
+  const entry = page?.entries.find((item) => item.uri === uri);
+  return entry && toEntryRow(entry, 0, false);
+}

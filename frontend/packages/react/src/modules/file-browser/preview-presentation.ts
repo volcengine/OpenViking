@@ -39,18 +39,76 @@ export function previewPresentation({
         })
       : undefined;
   const current = switching ? undefined : tabs?.[0];
+  // A confirmed folder can list its children while both summaries are pending.
+  const pending = switching ? pendingTabs?.[0] : current;
+  const loadingDirectory =
+    pending?.kind === 'directory' &&
+    pending.loading &&
+    pending.levels[0].key === 'l0'
+      ? {
+          ...toDirectoryTab(
+            pending.key,
+            { abstract: '', overview: '' },
+            labels,
+            openParent,
+            { activeLevelKey, onActiveLevelChange },
+          ),
+          loading: true,
+        }
+      : undefined;
+  const shownDirectory = directoryTab ?? loadingDirectory;
   const level = directoryTab?.levels.find(
     (item) => item.key === activeLevelKey,
   );
   const count = directoryTab
-    ? (level?.source.content ?? '').length
+    ? level?.source.content?.length
     : current?.key === uri && current.kind === 'file' && !current.loading
       ? current.source.content?.length
       : undefined;
+  const summaryErrors =
+    !switching && directory?.uri === uri
+      ? {
+          l0: directory.summary.abstractError,
+          l1: directory.summary.overviewError,
+        }
+      : undefined;
   return {
-    previewTabs: directoryTab ? [directoryTab] : switching ? pendingTabs : tabs,
+    previewTabs: shownDirectory
+      ? [shownDirectory]
+      : switching
+        ? pendingTabs
+        : tabs,
     current,
     level,
     count,
+    summaryErrors,
+  };
+}
+
+export function previewBrowserFields<
+  M,
+  W,
+  P extends {
+    monitoring: M;
+    wikiSaveFeedback: W;
+    fileReadFailed: boolean;
+    isCompileOutput: boolean;
+    summaryErrors?: { l0?: string; l1?: string };
+    hasDirectorySummary: boolean;
+    footer?: string;
+    updatedAt?: string;
+    expiresAt?: string | null;
+  },
+>(preview: P, blocked: unknown) {
+  return {
+    previewMonitoring: preview.monitoring,
+    wikiSaveFeedback: preview.wikiSaveFeedback,
+    fileReadFailed: !blocked && preview.fileReadFailed,
+    previewIsCompile: preview.isCompileOutput,
+    summaryErrors: preview.summaryErrors,
+    previewHasDirectorySummary: preview.hasDirectorySummary,
+    previewFooter: preview.footer,
+    previewUpdatedAt: preview.updatedAt,
+    previewExpiresAt: preview.expiresAt,
   };
 }

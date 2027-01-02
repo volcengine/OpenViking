@@ -5,6 +5,8 @@ import { getFileChangedDuringEdit } from './built-in-labels.js';
 import { useLocale } from '../../shared/locale-context.js';
 import { resolveLabels, resolveSummaryLabels } from './file-browser-labels.js';
 import { useState } from 'react';
+import { useDirectoryListing } from './directory/with-directory-level.js';
+import { previewBrowserFields } from './preview-presentation.js';
 import { useDirectoryPreviewLevels } from './use-directory-preview-levels.js';
 
 import { useOvClient } from '../../client/provider.js';
@@ -218,8 +220,13 @@ export function useFileBrowser(
   const previewError = blocked
     ? new Error(text[blocked === 'denied' ? 'accessDenied' : 'traverseOnly'])
     : preview.error;
+  const listing = useDirectoryListing(
+    tree,
+    expansionOptions.filterDeniedEntries,
+  );
   return {
     rows,
+    listing,
     permissions,
     confirmNavigation,
     selectedId,
@@ -234,17 +241,12 @@ export function useFileBrowser(
     // different resource than the preview shows.
     currentUri: activeUri,
     treeMonitoring: tree.monitoring,
-    previewMonitoring: preview.monitoring,
-    wikiSaveFeedback: preview.wikiSaveFeedback,
     isReady: tree.isReady,
     error: tree.error ?? previewError,
     treeError: tree.error,
     previewError,
-    fileReadFailed: !blocked && preview.fileReadFailed,
     dashboards: boards.dashboards,
     previewDashboard: boards.current,
-    previewIsCompile: preview.isCompileOutput,
-    previewHasDirectorySummary: preview.hasDirectorySummary,
     dashboardError: boards.error,
     refreshWikiConflicts: boards.refreshConflicts,
     previewTabs: mergeDashboardTab(preview.tabs, boards.tab, Boolean(blocked)),
@@ -253,11 +255,9 @@ export function useFileBrowser(
     previewAnchor,
     previewLevelKey: previewLevel.activeLevelKey,
     consumeAnchor,
-    previewFooter: preview.footer,
-    previewUpdatedAt: preview.updatedAt,
-    previewExpiresAt: preview.expiresAt,
     refreshing,
     refreshGeneration,
     actions,
+    ...previewBrowserFields(preview, blocked),
   };
 }

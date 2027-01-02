@@ -235,6 +235,7 @@ One summary level of a directory tab's `levels`.
 | key        | Unique identifier of the level, used for switching and controlled state        | `string`                        | Required |
 | label      | What the level switch tab shows, for example "L0 Abstract"                     | `ReactNode`                     | Required |
 | source     | The body source of this level, the same as a file tab's `source`               | `FilePreviewSource`             | Required |
+| body       | Custom level body. The breadcrumb still uses source.                           | `ReactNode`                     | -        |
 | emptyLabel | Overrides the default empty body message.                                      | `string`                        | -        |
 | resources  | Companion resources of this level; the tab's `resources` are used when omitted | `readonly FileViewerResource[]` | -        |
 

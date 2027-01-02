@@ -18,6 +18,14 @@ import type { WikiSaveFeedback } from './use-wiki-save-feedback.js';
 
 /** View data and operations for the composed FileBrowser. */
 export interface FileBrowserApi {
+  listing: Pick<
+    import('./tree-types.js').FsTreeState,
+    'dirs' | 'ensurePage' | 'loadMore' | 'retry'
+  > & {
+    filterDenied?: boolean;
+    grid: boolean;
+    setGrid: (grid: boolean) => void;
+  };
   confirmNavigation: (
     uri: string,
     mode?: 'tab' | 'dashboard',
@@ -29,6 +37,7 @@ export interface FileBrowserApi {
   dashboards: ReadonlyMap<string, FileBrowserDashboard>;
   previewDashboard?: FileBrowserDashboard;
   previewIsCompile: boolean;
+  summaryErrors?: { l0?: string; l1?: string };
   previewHasDirectorySummary: boolean;
   dashboardError: Error | null;
   refreshWikiConflicts: () => void;
@@ -100,7 +109,7 @@ export interface FileBrowserActions {
   openUri: (uri: string) => Promise<void>;
   openDashboard: (uri: string) => void;
   /** 选中条目。Selects an entry. */
-  select: (row: FileTreeEntryRow) => Promise<void>;
+  select: (row: FileTreeEntryRow, listingUri?: string) => Promise<void>;
   /** 展开或折叠目录。Expands or collapses a directory. */
   toggleExpand: (row: FileTreeEntryRow) => Promise<void>;
   /** 加载下一页子节点。Loads the next page of children. */

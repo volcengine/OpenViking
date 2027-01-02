@@ -77,7 +77,7 @@ export function useDirectoryPreviewLevels(uri: string | null) {
         //
         // 重复选中当前已显示的层级不是导航：片段仍在等待标题挂载，必须保留。实际生效的
         // 层级是已记录的那个，或在任何显式选择之前面板渲染的默认层级。
-        const changed = (levels[uri] ?? 'l0') !== key;
+        const changed = (levels[uri] ?? 'directory') !== key;
         selectLevel(uri, key);
         // Switching summary level leaves the layer the fragment was recorded for.
         //

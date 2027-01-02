@@ -70,8 +70,16 @@ export function useFsTree(options: UseDirectoryTreeOptions): FsTreeState {
     },
     [cancelReveal, identifyUri, inputs, toggleTree],
   );
+  const { fetchPage } = inputs;
   return {
     ...tree,
+    dirs,
+    ensurePage: useCallback(
+      async (uri: string) => {
+        await fetchPage(uri, 0);
+      },
+      [fetchPage],
+    ),
     ...useTreeMetadata(rootUri, dirs, identifyUri),
     ...navigation,
     resolveHome: inputs.resolveHome,

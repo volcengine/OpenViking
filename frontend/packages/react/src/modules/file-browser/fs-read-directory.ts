@@ -28,24 +28,7 @@ export async function readDirectory(
   uri: string,
   options: OvRequestOptions,
 ): Promise<DirectorySummary> {
-  // 失败不吞：两级摘要各自可能为空（目录还没生成），但请求失败是另一回事，
-  // 静默变成空串会让「没生成」和「取不到」看起来一样，用户无从判断。
-  //
-  // Failures are not swallowed: either level may legitimately be empty (a
-  // directory that has not been summarised yet), but a failed request is a
-  // different thing. Turning it into an empty string silently makes "not
-  // generated" and "could not load" look identical, leaving the user unable to
-  // tell which happened.
-  // 单级失败不能记成空正文：空正文意味着「还没生成」，而请求失败意味着「取不到」
-  // ——后端出错、权限不足都会这样，用户与宿主都要能把两者分开。因此失败的一级
-  // 保留失败原因，交给页签显示；两级都失败则整体抛出，让预览显示失败态与重试。
-  //
-  // A single-level failure must not become an empty body: an empty body means "not
-  // generated yet" while a failed request means "could not load" — a backend error or
-  // missing permission both look like this, and the user and the host have to tell
-  // them apart. The failed level therefore keeps its reason for the tab to show; when
-  // both levels fail the whole read is thrown so the preview shows its failure state
-  // and a retry.
+  // Preserve both errors independently: a failed summary must not block browsing.
   const basename = uri.replace(/\/$/, '').split('/').at(-1);
   const unavailableOverview = `# ${basename}\n\n[Directory overview is not ready]`;
   const read = (path: string, placeholder: (value: string) => boolean) =>
@@ -87,9 +70,6 @@ export async function readDirectory(
     (result) => !result.ok && isAbort(result.cause),
   );
   if (aborted && !aborted.ok) throw aborted.cause;
-  if (!abstractResult.ok && !overviewResult.ok) {
-    throw abstractResult.cause;
-  }
 
   const reason = (result: { ok: boolean; cause?: unknown }) =>
     result.ok

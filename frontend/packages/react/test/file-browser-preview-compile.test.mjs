@@ -178,6 +178,9 @@ test('late Dashboard attrs do not reload directory summaries or non-Markdown fil
         h(FileBrowser, { uri }),
       ),
     );
+    const meta = () =>
+      view.container.querySelector('.ov-file-browser__preview-meta')
+        ?.textContent;
     const reads = () =>
       fetch.calls.filter(
         (call) =>
@@ -185,11 +188,13 @@ test('late Dashboard attrs do not reload directory summaries or non-Markdown fil
           (call.path.includes('/content/') || call.path.endsWith('/fs/stat')),
       ).length;
     try {
-      assert.match(
-        view.container.querySelector('.ov-file-browser__preview-meta')
-          ?.textContent,
-        /15 characters/,
-      );
+      if (isDir)
+        await act(async () =>
+          view.container
+            .querySelector('.ov-file-preview__levels [role="tab"]')
+            .click(),
+        );
+      assert.match(meta(), /15 characters/);
       const initialReads = reads();
       assert.equal(initialReads, isDir ? 3 : 2);
       await act(async () =>
@@ -197,11 +202,7 @@ test('late Dashboard attrs do not reload directory summaries or non-Markdown fil
       );
       await settle();
       assert.equal(reads(), initialReads);
-      assert.match(
-        view.container.querySelector('.ov-file-browser__preview-meta')
-          ?.textContent,
-        /15 characters/,
-      );
+      assert.match(meta(), /15 characters/);
     } finally {
       await view.unmount();
     }

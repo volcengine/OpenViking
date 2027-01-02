@@ -6,6 +6,8 @@ import type {
 import type { useTreeMetadata } from './fs-directories.js';
 
 export interface FsTreeState extends ReturnType<typeof useTreeMetadata> {
+  dirs: Record<string, import('../../shared/directory-tree/types.js').DirState>;
+  ensurePage: (uri: string) => Promise<void>;
   monitoring: readonly Workflow<'file_browser_directory_load'>[];
   rows: readonly FileTreeRow[];
   isReady: boolean;

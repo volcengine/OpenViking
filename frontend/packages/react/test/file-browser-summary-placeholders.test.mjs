@@ -106,8 +106,9 @@ test('native directory summary placeholders show level-specific Chinese empty st
     ];
     assert.deepEqual(
       levels.map((level) => level.textContent),
-      ['L0 摘要', 'L1 概览'],
+      ['L0 摘要', 'L1 概览', '目录'],
     );
+    assert.equal(levels[2].getAttribute('aria-selected'), 'true');
     for (const [index, emptyTitle] of [
       '暂无 L0 摘要',
       '暂无 L1 概览',

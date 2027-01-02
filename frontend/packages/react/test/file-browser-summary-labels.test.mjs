@@ -33,10 +33,11 @@ test('directory copy feedback does not follow a clipboard write to another level
   });
   const view = await mount(tree(fetch, DIR, { rootUri: ROOT }));
   try {
-    await openAction('Copy content');
-    const overview = view.container.querySelectorAll(
+    const [abstract, overview] = view.container.querySelectorAll(
       '.ov-file-preview__levels [role="tab"]',
-    )[1];
+    );
+    await click(abstract);
+    await openAction('Copy content');
     await click(overview);
     await act(async () => writes[0].resolve());
     assert.doesNotMatch(document.body.textContent, /Content copied/);

@@ -7,6 +7,7 @@
 @import '../../components/file-tree/style.css';
 @import '../../components/file-preview/style.css';
 @import './file-browser.css';
+@import './directory/view.css';
 @import './file-browser-search.css';
 @import './file-browser-search-results.css';
 

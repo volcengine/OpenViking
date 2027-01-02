@@ -121,9 +121,10 @@ test('FileBrowser keeps raw names in the tree and decodes preview labels', async
     await act(() => ancestors[ancestors.length - 1].click());
     await settle();
     assert.equal(selected.at(-1), folder);
-    await t.test('loading directory tab shows its decoded name', () => {
+    await t.test('folder path is ready while summaries are pending', () => {
       assert.equal(tabTitle(view, folder), folderLabel);
-      assert.equal(pathRow(view)?.getAttribute('aria-hidden'), 'true');
+      assert.ok(view.container.querySelector('.ov-directory'));
+      assert.equal(pathRow(view)?.getAttribute('aria-hidden'), null);
       assert.ok(
         view.container.querySelector(
           `[role="tab"][data-key="${folder}"] .ov-file-preview__tab-icon svg`,
