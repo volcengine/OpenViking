@@ -75,6 +75,14 @@ def create_dump_http_body_middleware(
         request: Request,
         call_next: Callable[[Request], Awaitable[Response]],
     ) -> Response:
+        # Skill writes can contain request-local Git credentials. Skip both bodies,
+        # including malformed JSON that cannot be safely parsed and redacted.
+        path = request.scope["path"].removeprefix(request.scope.get("root_path", "")).rstrip("/")
+        if (request.method == "POST" and path == "/api/v1/skills") or (
+            request.method == "PUT" and path.startswith("/api/v1/skills/")
+        ):
+            return await call_next(request)
+
         req_ct = request.headers.get("content-type", "")
         if not _should_skip(req_ct):
             try:

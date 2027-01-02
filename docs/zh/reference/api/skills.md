@@ -42,9 +42,12 @@ OpenViking 负责存储、索引、检索和管理 Skill 包（任务指令与�
 | `as_item` | Body | bool | 否 | `false` | 首次安装时将 Skill 目录声明为 [Item](retrieval.md#item-search-preview) |
 | `list_only` | Body | bool | 否 | `false` | 仅预览文件、目录或 Git 来源中可发现的技能而不安装（返回 `skills[]` 与 `total`） |
 | `source_metadata` | Body | object | 否 | 自动生成 | 写入 `.source.json` 的来源跟踪信息（区别于 frontmatter `metadata`） |
+| `auth_config` | Body | object | 否 | 不传 | 仅本次 HTTPS Git 请求使用的鉴权：非空 `token`，可选非空 `username`（默认 `oauth2`）；支持 `list_only`。拒绝内联/上传来源、非 HTTPS URL、null/无效鉴权及未知鉴权字段 |
 | `wait` | Body | bool | 否 | `false` | 阻塞等待后台摘要与索引完成（返回 `queue_status`）；建议改为轮询 `task_id` |
 | `timeout` | Body | float | 否 | `null` | 已废弃：兼容保留并忽略；请在 HTTP 客户端配置超时 |
 | `telemetry` | Body | bool \| object | 否 | `false` | 是否返回操作遥测摘要 |
+
+Git 账密只通过顶层 `auth_config` 传递，不得放入 URL 或 `source_metadata`；显式鉴权的 Git URL 不得包含查询字符串或片段；不会写入来源元数据或任务。显式无效账密不会回退到环境中的身份。技能 POST/PUT 请求与响应体不进入 HTTP body-dump 诊断。
 
 **请求示例**
 
@@ -202,6 +205,7 @@ curl "http://localhost:1933/api/v1/skills/search-web?include_content=true&includ
 | `from_source` | Body | bool | 条件必填 | `false` | 按 `.source.json` 中记录的 Git 仓库、ref 和子目录重新拉取（不可与 `data` 或 `temp_file_id` 同时使用） |
 | `target_uri` | Body | string | 否 | `null` | 优先查找的 skills 根（与「获取技能详情」共用私有 → 共享回退顺序） |
 | `source_metadata` | Body | object | 否 | 自动生成 | 写入 `.source.json` 的更新后来源信息 |
+| `auth_config` | Body | object | 否 | 不传 | 与添加技能相同的请求级 token 对象；要求 `from_source=true` 且已记录 HTTPS Git 来源。每次手动刷新须重新提供 |
 | `wait` | Body | bool | 否 | `false` | 等待后台摘要与索引完成；建议改为轮询 `task_id` |
 | `timeout` | Body | float | 否 | `null` | 已废弃：兼容保留并忽略 |
 | `telemetry` | Body | bool \| object | 否 | `false` | 是否返回操作遥测摘要 |
@@ -231,7 +235,7 @@ curl -X PUT http://localhost:1933/api/v1/skills/search-web \
 }
 ```
 
-**返回字段**：与「添加技能」响应结构一致并附 `"action": "update"`；轮询 `GET /api/v1/tasks/{task_id}` 至 `completed` 并处理 `failed`/`cancelled`。开始写入后失败不自动回滚旧版本（`SKILL.md` 与 `.source.json` 会保留至原地覆写以便重试）。SDK 中将 `from_source` 传入 `options["extra"]`（TS 为 `extra`，Go 为 `Extra`）。常见错误：`404 NOT_FOUND`、`400 INVALID_ARGUMENT`（名称不一致、缺少 Git 来源、来源参数冲突）。
+**返回字段**：与「添加技能」响应结构一致并附 `"action": "update"`；轮询 `GET /api/v1/tasks/{task_id}` 至 `completed` 并处理 `failed`/`cancelled`。鉴权或下载失败发生在替换前，保留已安装技能。开始写入后失败不自动回滚旧版本（`SKILL.md` 与 `.source.json` 会保留至原地覆写以便重试）。SDK 中将 `from_source` 传入 `options["extra"]`（TS 为 `extra`，Go 为 `Extra`）。常见错误：`404 NOT_FOUND`、`400 INVALID_ARGUMENT`（名称不一致、缺少 Git 来源、来源参数冲突）。
 **SDK**：Python `client.update_skill(skill_name, data, ...)` · TypeScript `client.updateSkill(name, data, options)` · Go `client.UpdateSkill(ctx, skillName, data, opts)`
 
 ### 删除技能

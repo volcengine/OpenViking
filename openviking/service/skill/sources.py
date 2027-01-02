@@ -13,6 +13,7 @@ from openviking.core.skill_loader import SkillLoader
 from openviking.parse.accessors.git_accessor import GitAccessor
 from openviking.server.local_input_guard import deny_direct_local_skill_input
 from openviking.utils.code_hosting_utils import is_github_url, parse_git_repo_url
+from openviking.utils.git_auth import parse_git_http_auth_config, reject_git_http_userinfo
 from openviking.utils.network_guard import ensure_public_remote_target
 from openviking.utils.skill_processor import SkillProcessor, validate_skill_name
 from openviking_cli.exceptions import InvalidArgumentError
@@ -22,6 +23,7 @@ GIT_SKILL_SOURCE_PREFIXES = ("https://", "http://", "git@", "ssh://", "git://")
 
 def parse_git_skill_source(source: str) -> dict:
     """Parse a Git URL into repository, revision, and skill subdirectory."""
+    reject_git_http_userinfo(source)
     parsed = urlparse(source)
     parts = parsed.path.strip("/").split("/")
     subdir = None
@@ -84,6 +86,7 @@ async def resolve_skill_source(
     allow_local_path_resolution: bool = False,
     source_metadata: dict | None = None,
     git_source: dict | None = None,
+    auth_config: object = None,
 ):
     """Yield (skill data, source metadata) pairs; retain files until processing ends.
 
@@ -101,10 +104,23 @@ async def resolve_skill_source(
             and "\n" not in data
         ):
             git_source = git_source or parse_git_skill_source(data)
+        if auth_config is not None and git_source is None:
+            raise InvalidArgumentError("auth_config requires an HTTPS Git skill source")
         if git_source is not None:
             clone_url = git_source.get("clone_url")
             if not isinstance(clone_url, str) or parse_git_repo_url(clone_url) is None:
                 raise InvalidArgumentError("Invalid recorded Git skill source")
+            for source_url in (clone_url, git_source.get("source")):
+                if isinstance(source_url, str):
+                    reject_git_http_userinfo(source_url)
+                    if auth_config is not None:
+                        parsed = urlparse(source_url)
+                        if parsed.query or parsed.fragment:
+                            raise InvalidArgumentError(
+                                "Credentialed Git skill URLs cannot contain query or fragment"
+                            )
+            # Validate before DNS/fetch, including empty or otherwise invalid auth.
+            parse_git_http_auth_config(auth_config, clone_url)
             subdir = git_source.get("subdir") or ""
             if (
                 not isinstance(subdir, str)
@@ -114,7 +130,9 @@ async def resolve_skill_source(
             ):
                 raise InvalidArgumentError("Skill source subdir must stay inside the repository")
             await asyncio.to_thread(ensure_public_remote_target, clone_url)
-            resource = await GitAccessor().access(clone_url, ref=git_source.get("ref_name"))
+            resource = await GitAccessor().access(
+                clone_url, ref=git_source.get("ref_name"), auth_config=auth_config
+            )
             repo_root = resource.path.resolve()
             data = (repo_root / subdir).resolve()
             if not data.is_relative_to(repo_root) or not data.is_dir():

@@ -32,6 +32,7 @@ async def install_skills(
     as_item: bool = False,
     target_uri: str = "",
     source_metadata: Optional[dict[str, Any]] = None,
+    auth_config: object = None,
     allow_local_path_resolution: bool = False,
     source_path_hint: Optional[str] = None,
     telemetry: TelemetryRequest = False,
@@ -48,6 +49,7 @@ async def install_skills(
         names=names,
         allow_local_path_resolution=allow_local_path_resolution,
         source_metadata=source_metadata,
+        auth_config=auth_config,
     ) as targets:
         if list_only:
             return await asyncio.to_thread(describe_skill_sources, targets)
