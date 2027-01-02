@@ -480,7 +480,12 @@ export class PersonalAgentDaemon {
       // The workers scheduler: tasks the router hands to worker sessions on
       // its own runtime. Their reports come back through the inbox.
       if (this.config.scheduler === 'workers') {
-        const router = () => ({ runtime: this.agentRuntime.runtime, model: this.agentRuntime.model, effort: this.agentRuntime.effort });
+        const router = () => {
+          const { runtime, model, effort } = this.agentRuntime;
+          const resolvedModel = !model || model === runtime ? resolveRouterModel(this.agentRuntime.snapshot()).resolvedModel : '';
+          return { runtime, model, effort, resolvedModel };
+        };
+        const modelsFor = (id) => workerModels(id, this.config);
         const executor = new WorkerExecutor({
           config: this.config,
           logger: this.logger.child({ component: 'worker' }),
@@ -501,7 +506,7 @@ export class PersonalAgentDaemon {
           store: this.store, config: this.config, router, logger: this.logger.child({ component: 'worker-settings' }),
         });
         this.tasks = new TaskManager({
-          runtimes: this.workerSettings,
+          runtimes: this.workerSettings, modelsFor,
           // agents[].taskProgress: workers' interim results, gated here and
           // sent as the router words them (extensions/task-progress.mjs).
           progress: this.config.taskProgressEnabled ? new TaskProgress({
@@ -530,7 +535,7 @@ export class PersonalAgentDaemon {
           supports: (id) => executor.supports(id),
           available: (id) => this.runtimesAvailableHere()[id]?.available === true,
           modelFor: (id) => this.workerSettings.modelFor(id),
-          models: (id) => workerModels(id, this.config),
+          models: modelsFor,
           taskChoice: () => this.workerSettings.taskChoice(),
         });
         // The onboarding scan nobody started, half an hour on.
@@ -668,6 +673,18 @@ export class PersonalAgentDaemon {
         status: 'RUNNING',
       }, 'codex-connected');
 
+      const checkProfiles = () => {
+        if (this.shuttingDown) return;
+        const active = this.actions.configuredProfiles().some(profile => profile.enabled !== false);
+        if (active && !this.profileCheckTimer) {
+          this.profileCheckTimer = setInterval(checkProfiles, PROFILE_CHECK_MS);
+          this.profileCheckTimer.unref();
+        } else if (!active && this.profileCheckTimer) {
+          clearInterval(this.profileCheckTimer);
+          this.profileCheckTimer = null;
+        }
+        this.actions.checkWorkerProfiles().catch((error) => this.logger.warn('worker_profile_check_failed', { error: safeError(error) }));
+      };
       if (this.config.httpEnabled) {
         let consoleRouter;
         try {
@@ -681,6 +698,8 @@ export class PersonalAgentDaemon {
             }),
             logger: this.logger,
             tasks: this.tasks,
+            workerSettings: this.workerSettings,
+            onWorkerChange: checkProfiles,
             governance: this.governance,
           });
         } catch (error) {
@@ -761,15 +780,7 @@ export class PersonalAgentDaemon {
       // Whether each worker profile can run here, now and every few minutes:
       // the router is offered only those that can, and the owner hears once
       // of each that stops (actions/service.mjs).
-      if (this.config.workerProfiles?.length || this.config.unavailableWorkerProfiles?.length) {
-        const checkProfiles = () => {
-          if (this.shuttingDown) return;
-          this.actions.checkWorkerProfiles().catch((error) => this.logger.warn('worker_profile_check_failed', { error: safeError(error) }));
-        };
-        checkProfiles();
-        this.profileCheckTimer = setInterval(checkProfiles, PROFILE_CHECK_MS);
-        this.profileCheckTimer.unref();
-      }
+      if (this.workerSettings) checkProfiles();
     } catch (error) {
       this.recordSystemActivity('system.startup_failed', {
         summary: safeError(error),

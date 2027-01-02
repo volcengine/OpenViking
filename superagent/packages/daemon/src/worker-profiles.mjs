@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import fs from 'node:fs';
+import { createHash } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 import { getRuntimeDefinition, modelIdProblem, modelIdSymbols, staticModelRuntime } from './runtime-catalog.mjs';
@@ -43,8 +44,11 @@ export function workerModelProblem(model, runtime) {
   return null;
 }
 
-const FIELDS = ['id', 'description', 'runtime', 'model', 'effort', 'instructions', 'instructionsFile', 'skills'];
-const NAME = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/;
+const FIELDS = ['id', 'description', 'runtime', 'model', 'effort', 'instructions', 'instructionsFile', 'skills', 'enabled'];
+export const profileRevision = (profiles) => createHash('sha256').update(JSON.stringify(profiles)).digest('hex');
+
+export const WORKER_SKILL_SOURCES = Object.freeze(['.agents', '.codex']);
+export const WORKER_NAME = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/;
 const singleLine = (value, max) => typeof value === 'string' && value.trim() && value.length <= max && !/[\x00-\x1f\x7f]/.test(value);
 const localPath = (value) => singleLine(value, 1024) && (value.startsWith('~/') || path.isAbsolute(value) || path.posix.isAbsolute(value));
 
@@ -60,9 +64,10 @@ export function validateWorkerProfiles(profiles = [], label = 'workerProfiles') 
       if (!FIELDS.includes(field)) throw new Error(`${at} has unknown field ${field}`);
     }
     const { id, description, runtime, model, effort, instructions, instructionsFile, skills = [] } = profile;
-    if (typeof id !== 'string' || !NAME.test(id) || ids.has(id)) throw new Error(`${at}.id is invalid or repeated`);
+    if (typeof id !== 'string' || !WORKER_NAME.test(id) || ids.has(id)) throw new Error(`${at}.id is invalid or repeated`);
     ids.add(id);
     if (!singleLine(description, 240)) throw new Error(`${at}.description must be one line of up to 240 characters`);
+    if (profile.enabled !== undefined && typeof profile.enabled !== 'boolean') throw new Error(at + '.enabled must be boolean');
     const def = typeof runtime === 'string' && getRuntimeDefinition(runtime);
     if (!def?.capabilities?.worker || def.id !== runtime) throw new Error(`${at}.runtime must name a worker runtime`);
     if (model !== undefined && (typeof model !== 'string' || workerModelProblem(model, runtime))) {
@@ -76,7 +81,7 @@ export function validateWorkerProfiles(profiles = [], label = 'workerProfiles') 
       throw new Error(`${at}.instructionsFile needs an absolute path or ~/ path and cannot be combined with instructions`);
     }
     if (!Array.isArray(skills) || skills.length > 12 || new Set(skills).size !== skills.length
-      || skills.some((s) => typeof s !== 'string' || !(NAME.test(s) || (localPath(s) && path.basename(s) === 'SKILL.md')))) {
+      || skills.some((s) => typeof s !== 'string' || !(WORKER_NAME.test(s) || (localPath(s) && path.basename(s) === 'SKILL.md')))) {
       throw new Error(`${at}.skills must list up to 12 distinct skill names or SKILL.md paths`);
     }
   }
@@ -115,7 +120,8 @@ function readProfileFiles(profile) {
     }
   }
   const skills = (profile.skills ?? []).map((s) => {
-    const files = NAME.test(s) ? ['.agents', '.codex'].map((root) => path.join(os.homedir(), root, 'skills', s, 'SKILL.md')) : [expand(s)];
+    const files = WORKER_NAME.test(s)
+      ? WORKER_SKILL_SOURCES.map((root) => path.join(os.homedir(), root, 'skills', s, 'SKILL.md')) : [expand(s)];
     const file = files.find((candidate) => fs.statSync(candidate, { throwIfNoEntry: false })?.isFile());
     if (!file) throw new Error(`missing skill ${s}`);
     return file;
@@ -148,7 +154,9 @@ export function loadUsableWorkerProfiles(raw) {
     try {
       profiles.push(readProfileFiles(profile));
     } catch (error) {
-      unavailable.push({ id: profile.id, reason: error.message });
+      const entry = { id: profile.id, reason: error.message };
+      if (profile.enabled === false) entry.enabled = false;
+      unavailable.push(entry);
     }
   }
   return { profiles, unavailable };

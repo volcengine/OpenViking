@@ -75,9 +75,15 @@ export function updateManifest(filePath, edit) {
   });
 }
 
-// A judge key and its manifest edit share the manifest lock. Verify the
-// manifest again after an asynchronous key update, before creating a backup.
-export async function updateJudgeManifest(filePath, edit) {
+// Both the judge key and live Worker edits keep the manifest lock through
+// asynchronous replacement. Only the rename may be retried, never the edit.
+export function updateJudgeManifest(filePath, edit) {
+  return updateLiveManifest(filePath, edit, { conflict: 'judge_changed' });
+}
+
+export async function updateLiveManifest(filePath, edit, {
+  conflict = 'router_settings_changed', stagedConflict, verify, publish,
+} = {}) {
   const lock = new InstanceLock(filePath + '.lock');
   lock.acquire();
   let rollback;
@@ -87,16 +93,17 @@ export async function updateJudgeManifest(filePath, edit) {
     const value = JSON.parse(original.toString('utf8'));
     const before = JSON.stringify(value);
     const check = () => {
-      if (!original.equals(fs.readFileSync(filePath))) throw new Error('judge_changed');
+      if (!original.equals(fs.readFileSync(filePath))) throw new Error(conflict);
     };
     rollback = await edit(value, deployment);
+    verify?.();
     check();
-    if (JSON.stringify(value) === before) return;
+    if (JSON.stringify(value) === before) return publish?.();
     const temporary = stage(filePath, value);
     try {
       fs.copyFileSync(filePath, filePath + '.bak');
       check();
-      await replaceFile(temporary, filePath, { conflict: 'judge_changed' });
+      await replaceFile(temporary, filePath, { conflict, stagedConflict, verify, publish });
     } finally {
       fs.rmSync(temporary, { force: true });
     }

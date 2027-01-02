@@ -10,19 +10,25 @@ import { loadUsableWorkerProfiles, loadWorkerProfiles, validateWorkerProfiles, w
 
 const base = (over = {}) => ({ id: 'dev', description: 'Implement features', runtime: 'claude', ...over });
 
-// os.homedir() reads $HOME on Linux, so a test can point it at a temp dir.
+// Isolate both skill roots on Windows and POSIX.
 function home(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ov-worker-profiles-'));
-  const previous = process.env.HOME;
-  process.env.HOME = dir;
+  const key = process.platform === 'win32' ? 'USERPROFILE' : 'HOME';
+  const previous = process.env[key];
+  process.env[key] = dir;
   t.after(() => {
-    if (previous === undefined) delete process.env.HOME; else process.env.HOME = previous;
+    if (previous === undefined) delete process.env[key]; else process.env[key] = previous;
     fs.rmSync(dir, { recursive: true, force: true });
   });
   return dir;
 }
 
 describe('worker profiles', () => {
+  it('requires a fixed runtime and a boolean enabled flag', () => {
+    assert.throws(() => validateWorkerProfiles([base({ runtime: 'inherit', enabled: false })]), /runtime/);
+    assert.throws(() => validateWorkerProfiles([base({ enabled: 'no' })]), /enabled/);
+  });
+
   it('validates the shape of the list: at most 16 profiles, 32 KiB in all', () => {
     assert.deepEqual(validateWorkerProfiles([]), []);
     assert.throws(() => validateWorkerProfiles(Array.from({ length: 17 }, (_, i) => base({ id: `p${i}` }))), /at most 16 profiles/);
