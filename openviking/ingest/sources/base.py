@@ -120,7 +120,8 @@ class JsonlLogSource(LogSource):
                 for raw in f:
                     raw = raw.strip()
                     if raw:
-                        return json.loads(raw)
+                        first = json.loads(raw)
+                        return first if isinstance(first, dict) else None
         except (OSError, ValueError):
             return None
         return None
