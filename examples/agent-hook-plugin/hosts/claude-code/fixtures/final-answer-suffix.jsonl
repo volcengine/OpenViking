@@ -1,0 +1,4 @@
+{"type": "user", "message": {"role": "user", "content": [{"type": "text", "text": "Which port is configured?"}]}}
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "I checked the configuration."}]}}
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "The server listens"}]}}
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": " on 1933."}]}}
