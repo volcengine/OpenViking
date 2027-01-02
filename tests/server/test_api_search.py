@@ -26,7 +26,7 @@ from openviking_cli.utils.config.vectordb_config import VectorDBBackendConfig, V
 from tests.utils.mock_agfs import MockLocalAGFS
 
 
-async def test_keyword_search_sends_args_to_vikingdb(
+async def test_keyword_search_sends_args_to_vikingdb_without_an_embedder(
     client: httpx.AsyncClient, service, monkeypatch
 ):
     captured = {}
@@ -44,6 +44,8 @@ async def test_keyword_search_sends_args_to_vikingdb(
                     }
                 },
             )
+        if path == "/api/vikingdb/GetIndex":
+            return httpx.Response(200, json={"Result": {"IndexName": req_body["IndexName"]}})
         assert (method, path) == ("POST", "/api/vikingdb/data/search/keywords")
         captured.update(req_body)
         return httpx.Response(
@@ -69,6 +71,7 @@ async def test_keyword_search_sends_args_to_vikingdb(
     )
     monkeypatch.setattr(VikingDBClient, "do_req", fake_request)
     monkeypatch.setattr(service.viking_fs, "rerank_config", None)
+    monkeypatch.setattr(service.viking_fs, "_embedding_provider", None)
     monkeypatch.setattr(
         service.viking_fs.vector_store, "get_account_backend", AsyncMock(return_value=backend)
     )

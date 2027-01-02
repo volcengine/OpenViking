@@ -595,7 +595,7 @@ class SearchService:
         telemetry.set("search.typed_queries_count", len(typed_queries))
 
         storage = fs._get_vector_store()
-        embedder = fs._get_embedder(real_ctx)
+        embedder = fs._get_embedder(real_ctx) if search_type == "semantic" else None
         retriever = HierarchicalRetriever(storage=storage, rerank_config=fs.rerank_config)
 
         def _embed_key(tq: TypedQuery):
@@ -603,7 +603,7 @@ class SearchService:
             return raw if isinstance(raw, str) else repr(raw)
 
         embeddings: Dict[Any, Any] = {}
-        if search_type == "semantic" and embedder:
+        if embedder:
             unique_inputs = {
                 _embed_key(tq): (getattr(tq, "embedding_input", None) or tq.query)
                 for tq in typed_queries
