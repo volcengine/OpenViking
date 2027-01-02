@@ -17,7 +17,6 @@ const FEISHU_DOC_PATH_TYPES = [
   'slides',
 ]
 const CODE_HOSTS = new Set([
-  'github.com',
   'gitlab.com',
   'bitbucket.org',
   'codeberg.org',
@@ -116,12 +115,17 @@ function looksLikeGitRepository(url: URL): boolean {
       parts.length === 4 && parts[2] === '_git' && !url.searchParams.has('path')
     )
   }
-  if (url.pathname.endsWith('.git')) return true
-  if (!CODE_HOSTS.has(host)) return false
-  if (parts.length < 2) return false
   if (host === 'github.com') {
-    return parts.length === 2 || ['tree', 'commit'].includes(parts[2] ?? '')
+    // GitHub browse paths can end in .git without identifying a repository.
+    if (parts[1] === '.git') return false
+    if (parts.length === 2) return true
+    if (parts.length !== 4) return false
+    const [, , route, ref] = parts
+    if (route === 'tree') return !ref.endsWith('.git')
+    return route === 'commit' && /^[a-f0-9]{7,40}$/i.test(ref)
   }
+  if (url.pathname.endsWith('.git')) return true
+  if (!CODE_HOSTS.has(host) || parts.length < 2) return false
   return !['blob', 'raw', 'issues', 'pull', 'merge_requests'].some((segment) =>
     parts.includes(segment),
   )

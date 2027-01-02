@@ -152,6 +152,26 @@ describe('AddResourceForm watch options', () => {
     }
   })
 
+  it('switches from Git to web options for a GitHub subdirectory', () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    render(
+      <QueryClientProvider client={queryClient}>
+        <AddResourceForm initialMode="remote" />
+      </QueryClientProvider>,
+    )
+
+    const input = screen.getByRole('textbox', { name: 'remoteUrl' })
+    const branch = 'https://github.com/volcengine/OpenViking/tree/main'
+    fireEvent.change(input, { target: { value: branch } })
+    expect(screen.getByText('git.refType')).toBeTruthy()
+
+    fireEvent.change(input, { target: { value: `${branch}/docs` } })
+    expect(screen.queryByText('git.refType')).toBeNull()
+    expect(screen.getByText('web.mode.title')).toBeTruthy()
+  })
+
   it('hides unfinished TOS imports in the watch creation flow', () => {
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },
