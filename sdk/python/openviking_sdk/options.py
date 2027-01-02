@@ -219,6 +219,7 @@ class _RequiredMessage(TypedDict):
 class Message(_RequiredMessage, total=False):
     content: str
     parts: List[Any]
+    interrupted: bool
     created_at: str
     peer_id: str
     turn_id: str
@@ -228,6 +229,7 @@ class Message(_RequiredMessage, total=False):
 
 
 class AddMessageOptions(_ExtraOptions, total=False):
+    interrupted: bool
     created_at: str
     peer_id: str
     turn_id: str
