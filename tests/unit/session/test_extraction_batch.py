@@ -381,7 +381,9 @@ def test_auto_commit_policy_resolves_phase2_batch_limits():
         }
     )
 
-    assert limits == ExtractionBatchLimits(max_message_tokens=8000, max_messages=40)
+    assert limits == ExtractionBatchLimits(
+        max_message_tokens=8000, max_messages=40, context_window=8192
+    )
     assert resolve_extraction_batch_limits(None).enabled is False
     assert resolve_extraction_batch_limits({}).enabled is False
 
