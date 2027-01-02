@@ -359,6 +359,7 @@ function normalizeCodexCompletedToolEvents(rolloutEntries) {
       name: tool.name,
       arguments: tool.input,
     });
+    call.__codexGeneratedToolTurn = true;
     const result = inheritedEntry(entry, "response_item", {
       type: "function_call_output",
       call_id: tool.id,
@@ -367,6 +368,7 @@ function normalizeCodexCompletedToolEvents(rolloutEntries) {
         ? { error: tool.output || `${tool.name} failed` }
         : { output: tool.output }),
     });
+    result.__codexGeneratedToolTurn = true;
     return [call, result];
   });
 }
@@ -429,6 +431,7 @@ function captureTurns(rolloutEntries, cfg) {
       content: shaped.parts.length ? shaped.signalText : shaped.text,
       payload,
       parts: shaped.parts,
+      legacyCounted: !entry.__codexGeneratedToolTurn,
     });
   }
   return { turns, toolNameById };
@@ -503,6 +506,16 @@ function startIndex(cursor, turns, excludedLegacyTurnIndices) {
   let count = Math.max(0, Number(cursor?.capturedTurnCount) || 0);
   if (cursor?.capturedTurnCount !== undefined && cursor.captureFormatVersion !== CAPTURE_FORMAT_VERSION) {
     count -= excludedLegacyTurnIndices.filter((index) => index < count).length;
+    if (count > 0) {
+      let legacyCount = 0;
+      for (let index = 0; index < turns.length; index += 1) {
+        if (turns[index].legacyCounted) legacyCount += 1;
+        if (legacyCount >= count) {
+          count = index + 1;
+          break;
+        }
+      }
+    }
   }
   // Codex's /compact may rewrite or truncate the rollout: resume at the latest
   // human turn rather than replay the compacted history.
