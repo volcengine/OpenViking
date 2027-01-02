@@ -21,6 +21,7 @@ from typing import (
     Dict,
     Generator,
     List,
+    Mapping,
     Optional,
     Sequence,
     TypeVar,
@@ -458,6 +459,10 @@ class TaskTracker:
     @property
     def work_recovery_mode(self) -> WorkRecoveryMode:
         return self._store.work_recovery_mode
+
+    def supports_orphan_work_reconciliation(self) -> bool:
+        """Whether the store can list open Work rows for startup reconciliation."""
+        return callable(getattr(self._store, "list_open_works", None))
 
     async def load(self) -> None:
         """Load backend resources without exposing backend transaction details."""
@@ -1387,21 +1392,28 @@ class TaskTracker:
         queued: Collection[tuple[str, str, str]],
         *,
         older_than: Optional[float] = None,
+        snapshot_times: Optional[Mapping[str, float]] = None,
     ) -> tuple[list[WorkRecord], list[WorkRecord]]:
-        """Settle durable Work rows whose queue delivery no longer exists.
+        """Fail durable Work rows whose queue delivery no longer exists.
 
-        ``queued`` holds ``(queue_name, task_id, work_id)`` for every unacknowledged
-        QueueFS message. A PENDING/RUNNING row without a message can never be
-        claimed (for example when the process died between saving the row and
-        committing the enqueue), so it is settled like a delivery whose task is
-        already closed. Inline Work has no queue message and is left alone. Rows
-        whose ``enqueued_at`` is newer than ``older_than`` are returned as deferred
-        so an enqueue still in flight in another process can commit first.
+        ``queued`` holds ``(queue_name, task_id, work_id)`` for every
+        unacknowledged QueueFS message. A PENDING/RUNNING row without a message
+        can never be claimed (for example when the process died between saving
+        the row and committing the enqueue), so it is marked FAILED with an
+        explicit error instead of being reported as successfully completed.
+        Inline Work has no queue message and is left alone.
+
+        Rows whose ``enqueued_at`` is newer than ``older_than`` are returned as
+        deferred so an enqueue still in flight in another process can commit
+        first. ``snapshot_times`` maps each queue name to the time its snapshot
+        read started: a row created after its queue was snapshotted is also
+        deferred, because its message may have been committed after the
+        snapshot and is therefore not proof of a missing delivery.
         """
         lister = getattr(self._store, "list_open_works", None)
         if lister is None:
             return [], []
-        settled: list[WorkRecord] = []
+        failed: list[WorkRecord] = []
         deferred: list[WorkRecord] = []
         for work in await lister():
             if work.queue_name == "Inline":
@@ -1411,16 +1423,22 @@ class TaskTracker:
             if older_than is not None and work.enqueued_at > older_than:
                 deferred.append(work)
                 continue
+            snapshot_time = (snapshot_times or {}).get(work.queue_name)
+            if snapshot_time is not None and work.enqueued_at > snapshot_time:
+                deferred.append(work)
+                continue
             if not work.account_id or not work.user_id:
                 continue
-            await self.settle_work(
+            await self.mark_work_failed(
                 work.task_id,
                 work.work_id,
+                f"Queue delivery for Work {work.work_id} in queue {work.queue_name} "
+                "is missing during startup recovery",
                 account_id=work.account_id,
                 user_id=work.user_id,
             )
-            settled.append(work)
-        return settled, deferred
+            failed.append(work)
+        return failed, deferred
 
     async def is_cancelling(
         self,

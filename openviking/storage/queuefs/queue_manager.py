@@ -193,24 +193,34 @@ class QueueManager:
         """Bootstrap Work at startup.
 
         QueueFS-rebuilt stores restore Work from the queue snapshot; durable
-        stores keep Work rows and instead close rows whose delivery is gone.
+        stores keep Work rows and instead fail rows whose delivery is gone.
         """
         from openviking.service.task.domain import WorkRecoveryMode
         from openviking.service.task.work_index import extract_task_metadata
 
-        snapshots = {name: await queue.snapshot() for name, queue in self._queues.items()}
         if tracker.work_recovery_mode is WorkRecoveryMode.DURABLE_STORE:
             # Worker-isolated mounts (/queue/worker-*) only see their own
-            # deliveries, so durable reconciliation is limited to the shared root.
-            if self.mount_point == "/queue":
-                try:
-                    await self._settle_orphan_work(tracker, snapshots)
-                except Exception:
-                    logger.exception(
-                        "Failed to reconcile durable Work rows without a queue delivery"
-                    )
+            # deliveries, and stores without list_open_works (remote task
+            # service) cannot reconcile, so skip snapshot reads entirely.
+            supports_reconciliation = getattr(tracker, "supports_orphan_work_reconciliation", None)
+            if self.mount_point != "/queue" or not (
+                supports_reconciliation is None or supports_reconciliation()
+            ):
+                return []
+            try:
+                scan_started_at = time.time()
+                snapshots, snapshot_times = await self._snapshot_queues()
+                await self._settle_orphan_work(
+                    tracker,
+                    snapshots,
+                    snapshot_times,
+                    older_than=scan_started_at - self._orphan_work_grace_seconds,
+                )
+            except Exception:
+                logger.exception("Failed to reconcile durable Work rows without a queue delivery")
             return []
 
+        snapshots = {name: await queue.snapshot() for name, queue in self._queues.items()}
         owners: Dict[str, tuple[str, str]] = {}
         for queue_name, messages in snapshots.items():
             for message in messages:
@@ -227,6 +237,17 @@ class QueueManager:
                 )
         return await tracker.restore_work_tasks(owners)
 
+    async def _snapshot_queues(self) -> tuple[Dict[str, list[dict[str, Any]]], Dict[str, float]]:
+        snapshots: Dict[str, list[dict[str, Any]]] = {}
+        snapshot_times: Dict[str, float] = {}
+        for name, queue in self._queues.items():
+            # Record when each queue read starts: a Work row created after this
+            # moment may have its message committed after the snapshot and must
+            # not be failed by a scan that cannot see it.
+            snapshot_times[name] = time.time()
+            snapshots[name] = await queue.snapshot()
+        return snapshots, snapshot_times
+
     @staticmethod
     def _queued_work(snapshots: Dict[str, list[dict[str, Any]]]) -> Set[tuple[str, str, str]]:
         from openviking.service.task.work_index import extract_task_metadata
@@ -241,15 +262,21 @@ class QueueManager:
         return queued
 
     async def _settle_orphan_work(
-        self, tracker: Any, snapshots: Dict[str, list[dict[str, Any]]]
+        self,
+        tracker: Any,
+        snapshots: Dict[str, list[dict[str, Any]]],
+        snapshot_times: Dict[str, float],
+        *,
+        older_than: float,
     ) -> None:
-        settled, deferred = await tracker.reconcile_orphan_work(
+        failed, deferred = await tracker.reconcile_orphan_work(
             self._queued_work(snapshots),
-            older_than=time.time() - self._orphan_work_grace_seconds,
+            older_than=older_than,
+            snapshot_times=snapshot_times,
         )
-        if settled:
-            logger.info("Settled %d durable Work row(s) without a queue delivery", len(settled))
-        if deferred and self._orphan_work_grace_seconds > 0:
+        if failed:
+            logger.info("Failed %d durable Work row(s) without a queue delivery", len(failed))
+        if deferred:
             self._orphan_reconcile_task = asyncio.create_task(
                 self._settle_deferred_orphan_work(tracker)
             )
@@ -258,15 +285,17 @@ class QueueManager:
         try:
             while True:
                 await asyncio.sleep(self._orphan_work_grace_seconds)
-                snapshots = {name: await queue.snapshot() for name, queue in self._queues.items()}
-                settled, deferred = await tracker.reconcile_orphan_work(
+                scan_started_at = time.time()
+                snapshots, snapshot_times = await self._snapshot_queues()
+                failed, deferred = await tracker.reconcile_orphan_work(
                     self._queued_work(snapshots),
-                    older_than=time.time() - self._orphan_work_grace_seconds,
+                    older_than=scan_started_at - self._orphan_work_grace_seconds,
+                    snapshot_times=snapshot_times,
                 )
-                if settled:
+                if failed:
                     logger.info(
-                        "Settled %d deferred durable Work row(s) without a queue delivery",
-                        len(settled),
+                        "Failed %d deferred durable Work row(s) without a queue delivery",
+                        len(failed),
                     )
                 if not deferred:
                     return

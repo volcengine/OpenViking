@@ -461,7 +461,11 @@ async def test_durable_store_bootstrap_settles_work_without_queue_message(tmp_pa
 
         assert await manager.prepare_task_tracking(tracker) == []
 
-        assert await tracker.get_work_state("task-1", "orphan-work", **owner) is WorkState.DONE
+        assert await tracker.get_work_state("task-1", "orphan-work", **owner) is WorkState.FAILED
+        works = await tracker._store.get_works(
+            "task-1", ["orphan-work"], account_id="account", user_id="user"
+        )
+        assert "missing during startup recovery" in (works["orphan-work"].error or "")
         assert await tracker.get_work_state("task-1", "queued-work", **owner) is WorkState.PENDING
         assert await tracker.get_work_state("task-1", "inline-work", **owner) is WorkState.PENDING
         current = await tracker.get("task-1", **owner)
@@ -494,8 +498,163 @@ async def test_durable_store_bootstrap_defers_young_orphan_work(tmp_path, transp
         assert reconcile_task is not None
         await asyncio.wait_for(reconcile_task, timeout=5)
 
-        assert await tracker.get_work_state("task-1", "orphan-work", **owner) is WorkState.DONE
+        assert await tracker.get_work_state("task-1", "orphan-work", **owner) is WorkState.FAILED
         current = await tracker.get("task-1", **owner)
         assert current is not None and current.status is TaskStatus.FAILED
+        assert "missing during startup recovery" in (current.error or "")
+    finally:
+        await tracker.close()
+
+
+async def test_durable_store_bootstrap_fails_orphan_work_instead_of_reporting_success(
+    tmp_path, transport
+):
+    from openviking.service.task.domain import TaskPatch, TaskStatus, WorkState
+    from openviking.service.task.store_sqlite import SQLiteTaskWorkStore
+    from openviking.service.task.tracker import TaskTracker
+
+    owner = {"account_id": "account", "user_id": "user"}
+    manager = QueueManager(object())
+    manager._orphan_work_grace_seconds = 0.0
+    manager.get_queue(manager.EMBEDDING, allow_create=True)
+    tracker = TaskTracker(SQLiteTaskWorkStore(params={"path": str(tmp_path / "tasks.db")}))
+    try:
+        await tracker.load()
+        task = await tracker.create("add_resource", task_id="task-1", **owner)
+        await tracker.start(task.task_id, **owner)
+        # The import persisted its result before the embedding child finished.
+        await tracker.patch_task("task-1", TaskPatch(result={"vector_status": "queued"}), **owner)
+        await tracker.register_work("task-1", "orphan-work", manager.EMBEDDING, **owner)
+        transport.read.return_value = b"[]"
+
+        assert await manager.prepare_task_tracking(tracker) == []
+
+        assert await tracker.get_work_state("task-1", "orphan-work", **owner) is WorkState.FAILED
+        current = await tracker.get("task-1", **owner)
+        assert current is not None and current.status is TaskStatus.FAILED
+        assert "missing during startup recovery" in (current.error or "")
+        assert current.result is not None
+        assert current.result["vector_status"] == "failed"
+    finally:
+        await tracker.close()
+
+
+async def test_durable_store_bootstrap_snapshot_error_preserves_work(tmp_path, transport):
+    from openviking.service.task.domain import WorkState
+    from openviking.service.task.store_sqlite import SQLiteTaskWorkStore
+    from openviking.service.task.tracker import TaskTracker
+
+    owner = {"account_id": "account", "user_id": "user"}
+    manager = QueueManager(object())
+    manager._orphan_work_grace_seconds = 0.0
+    manager.get_queue(manager.EMBEDDING, allow_create=True)
+    tracker = TaskTracker(SQLiteTaskWorkStore(params={"path": str(tmp_path / "tasks.db")}))
+    try:
+        await tracker.load()
+        task = await tracker.create("add_resource", task_id="task-1", **owner)
+        await tracker.start(task.task_id, **owner)
+        await tracker.register_work("task-1", "orphan-work", manager.EMBEDDING, **owner)
+        transport.read.side_effect = ConnectionError("queuefs unavailable")
+
+        assert await manager.prepare_task_tracking(tracker) == []
+
+        assert await tracker.get_work_state("task-1", "orphan-work", **owner) is WorkState.PENDING
+        assert manager._orphan_reconcile_task is None
+    finally:
+        await tracker.close()
+
+
+async def test_durable_store_bootstrap_skips_snapshot_reads_when_reconciliation_skipped(
+    tmp_path, transport
+):
+    from openviking.service.task.domain import WorkState
+    from openviking.service.task.store_sqlite import SQLiteTaskWorkStore
+    from openviking.service.task.tracker import TaskTracker
+
+    owner = {"account_id": "account", "user_id": "user"}
+    transport.read.side_effect = AssertionError("snapshot must not be read")
+
+    worker_manager = QueueManager(object(), mount_point="/queue/worker-1")
+    worker_manager.get_queue(worker_manager.EMBEDDING, allow_create=True)
+    tracker = TaskTracker(SQLiteTaskWorkStore(params={"path": str(tmp_path / "tasks.db")}))
+    try:
+        await tracker.load()
+        task = await tracker.create("add_resource", task_id="task-1", **owner)
+        await tracker.start(task.task_id, **owner)
+        await tracker.register_work("task-1", "orphan-work", worker_manager.EMBEDDING, **owner)
+
+        assert await worker_manager.prepare_task_tracking(tracker) == []
+        assert await tracker.get_work_state("task-1", "orphan-work", **owner) is WorkState.PENDING
+
+        class StoreWithoutListOpenWorks:
+            work_recovery_mode = WorkRecoveryMode.DURABLE_STORE
+
+        root_manager = QueueManager(object())
+        root_manager.get_queue(root_manager.EMBEDDING, allow_create=True)
+        no_list_tracker = TaskTracker(StoreWithoutListOpenWorks())
+        assert await root_manager.prepare_task_tracking(no_list_tracker) == []
+        assert root_manager._orphan_reconcile_task is None
+    finally:
+        await tracker.close()
+
+
+async def test_durable_store_bootstrap_defers_work_created_after_its_queue_snapshot(
+    tmp_path, transport
+):
+    from openviking.service.task.domain import WorkState
+    from openviking.service.task.store_sqlite import SQLiteTaskWorkStore
+    from openviking.service.task.tracker import TaskTracker
+
+    owner = {"account_id": "account", "user_id": "user"}
+    manager = QueueManager(object())
+    manager._orphan_work_grace_seconds = 0.05
+    manager.get_queue("QueueA", allow_create=True)
+    manager.get_queue("QueueB", allow_create=True)
+    tracker = TaskTracker(SQLiteTaskWorkStore(params={"path": str(tmp_path / "tasks.db")}))
+    late_message = {
+        "id": "late-message",
+        "data": json.dumps(
+            {
+                "task_id": "task-1",
+                "_task_work_id": "late-work",
+                "_task_account_id": "account",
+                "_task_user_id": "user",
+            }
+        ),
+    }
+    try:
+        await tracker.load()
+        task = await tracker.create("add_resource", task_id="task-1", **owner)
+        await tracker.start(task.task_id, **owner)
+        queue_a_reads = 0
+
+        async def read(path: str):
+            nonlocal queue_a_reads
+            if path.endswith("/QueueA/messages"):
+                queue_a_reads += 1
+                # The first snapshot runs before the other process commits its
+                # message; the deferred scan sees the committed delivery.
+                return b"[]" if queue_a_reads == 1 else json.dumps([late_message]).encode()
+            if path.endswith("/QueueB/messages"):
+                # Another process registers and enqueues a new Work while the
+                # remaining queues are still being scanned (slow scan).
+                await tracker.register_work("task-1", "late-work", "QueueA", **owner)
+                await asyncio.sleep(0.1)
+                return b"[]"
+            raise AssertionError(f"unexpected read: {path}")
+
+        transport.read.side_effect = read
+
+        assert await manager.prepare_task_tracking(tracker) == []
+        assert await tracker.get_work_state("task-1", "late-work", **owner) is WorkState.PENDING
+
+        reconcile_task = manager._orphan_reconcile_task
+        assert reconcile_task is not None
+        await asyncio.wait_for(reconcile_task, timeout=5)
+
+        # The committed message was found by the deferred scan, so the Work is
+        # preserved instead of being failed by the stale snapshot.
+        assert await tracker.get_work_state("task-1", "late-work", **owner) is WorkState.PENDING
+        assert queue_a_reads == 2
     finally:
         await tracker.close()
