@@ -449,10 +449,15 @@ Single-host deployments use `local` file/vector storage with a unified `storage.
       <td>asyncio thread pool cap; idle keep-alive (set above upstream LB idle timeout)</td>
     </tr>
     <tr>
-      <td class="ov-group" rowspan="4">Auth &amp; Public URL</td>
+      <td class="ov-group" rowspan="5">Auth &amp; Public URL</td>
       <td class="ov-key"><code>auth_mode</code> / <code>root_api_key</code></td>
       <td class="ov-def">Auto / <code>null</code></td>
       <td><code>"dev"</code>, <code>"api_key"</code>, <code>"trusted"</code>, <code>"oidc"</code>, <code>"ldap"</code></td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>oidc.allowed_client_ids</code> / <code>oidc.groups_claim</code></td>
+      <td class="ov-def"><code>null</code> / <code>null</code></td>
+      <td>Nonempty list of authorized client IDs (requires a distinct <code>oidc.audience</code>) / top-level claim name for ACL group IDs. Both are optional.</td>
     </tr>
     <tr>
       <td class="ov-key"><code>public_base_url</code> / <code>upload_signed_ttl_seconds</code></td>

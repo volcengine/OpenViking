@@ -59,8 +59,7 @@ Install `uv pip install "openviking[auth]"` and configure `auth_mode: "oidc"` (`
       "audience": "openviking",
       "identity": {
         "account_id": { "mode": "organization", "source": "claim", "claim": "tenant_id", "prefix": "org-", "fallback": "default-org" },
-        "user_id": { "source": "claim", "claim": "sub", "prefix": "user-" },
-        "role": { "source": "claim", "claim": "openviking_role", "mapping": { "admin": "admin", "developer": "user" }, "default": "user" }
+        "user_id": { "source": "claim", "claim": "sub", "prefix": "user-" }
       }
     }
   }
@@ -68,6 +67,24 @@ Install `uv pip install "openviking[auth]"` and configure `auth_mode: "oidc"` (`
 ```
 
 - **Strict ID validation**: mapped IDs are validated verbatim (`a-zA-Z0-9_.@-`, never `.`/`..`, at most one `@`, `account_id` cannot start with `_`), failing with `401` otherwise. If `sub` contains `|` (e.g. Auth0), map a dedicated IdP claim; `source` also supports `composite`, `regex`, and multi-claim fallback (`claims`). Send `Authorization: Bearer <token>`.
+
+### Cross-client tokens and group ACLs
+
+For REST and MCP, configure a dedicated API audience and list the clients that may request tokens for it. For example, add these fields to `server.oidc` in the configuration above.
+
+```json
+{
+  "audience": "openviking-api",
+  "allowed_client_ids": ["example-cli", "example-mcp"],
+  "groups_claim": "groups"
+}
+```
+
+With [Dex cross-client trust](https://dexidp.io/docs/configuration/custom-scopes-claims-clients/#cross-client-trust-and-authorized-party), list those clients in the API client's `trustedPeers`. Request `openid groups audience:server:client_id:openviking-api` and send the resulting ID token as a bearer token over HTTPS.
+
+- OpenViking verifies the signature, issuer and API audience. With the allowlist enabled, every token must have `sub`, `iat`, `exp` and an allowed `azp`. Only the API and that client may appear in `aud`. An unlisted client or extra audience returns `401`.
+- By default, OpenViking rejects tokens containing `at_hash`. With the allowlist enabled it accepts such tokens without the paired access token. The client receiving both tokens can [validate the access token](https://openid.net/specs/openid-connect-core-1_0.html#CodeFlowTokenValidation).
+- Enable [account ACLs](../../features/access-control.md) and grant access to `group:authors` to use a signed `"groups": ["authors"]` claim. Missing claims grant no groups. Invalid IDs or a non-array claim return `401`. Membership lasts for the token's lifetime. OIDC users always have the `USER` role.
 
 ## LDAP Authentication
 

@@ -614,6 +614,25 @@ async def test_builtin_external_mapping_preserves_identity_and_user_role(
 async def test_oidc_authenticates_jwks_signed_tokens(
     configured_issuer, token_issuer, claim_changes, wrong_signature, accepted, monkeypatch
 ):
+    plugin, request = await _signed_oidc_request(
+        monkeypatch,
+        {"issuer": configured_issuer, "client_id": "openviking"},
+        {"iss": token_issuer, **claim_changes},
+        wrong_signature=wrong_signature,
+    )
+    if accepted:
+        identity = await plugin.resolve_identity(request)
+        assert (identity.account_id, identity.user_id, identity.role) == (
+            "default",
+            "user-1",
+            Role.USER,
+        )
+    else:
+        with pytest.raises(UnauthenticatedError):
+            await plugin.resolve_identity(request)
+
+
+async def _signed_oidc_request(monkeypatch, settings, claims, *, wrong_signature=False):
     import time
 
     import httpx
@@ -627,7 +646,7 @@ async def test_oidc_authenticates_jwks_signed_tokens(
 
     assert oidc_module._check_jwt_available()
     plugin = oidc_module.OIDCAuthPlugin()
-    config = SimpleNamespace(oidc=OIDCConfig(issuer=configured_issuer, client_id="openviking"))
+    config = SimpleNamespace(oidc=OIDCConfig(**settings))
     plugin.validate_config(config)
     await plugin.initialize(None, None, config)
     signing_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
@@ -637,7 +656,7 @@ async def test_oidc_authenticates_jwks_signed_tokens(
     def idp_response(request):
         if str(request.url) == "https://issuer.test/app/.well-known/openid-configuration":
             return httpx.Response(
-                200, json={"issuer": configured_issuer, "jwks_uri": "https://issuer.test/keys"}
+                200, json={"issuer": config.oidc.issuer, "jwks_uri": "https://issuer.test/keys"}
             )
         assert str(request.url) == "https://issuer.test/keys"
         return httpx.Response(200, json={"keys": [public_jwk]})
@@ -648,31 +667,119 @@ async def test_oidc_authenticates_jwks_signed_tokens(
         "AsyncClient",
         lambda **kwargs: client_class(transport=httpx.MockTransport(idp_response), **kwargs),
     )
+    payload = {
+        "iss": config.oidc.issuer,
+        "aud": "openviking",
+        "sub": "user-1",
+        "exp": int(time.time()) + 60,
+        **claims,
+    }
+    for field in ("sub", "exp", "iat", "azp"):
+        if payload.get(field) is None:
+            payload.pop(field, None)
     token = jwt.encode(
-        {
-            "iss": token_issuer,
-            "aud": "openviking",
-            "sub": "user-1",
-            "exp": int(time.time()) + 60,
-            **claim_changes,
-        },
+        payload,
         rsa.generate_private_key(public_exponent=65537, key_size=2048)
         if wrong_signature
         else signing_key,
         algorithm="RS256",
         headers={"kid": "test"},
     )
-    request = Request({"type": "http", "headers": [(b"authorization", f"Bearer {token}".encode())]})
-    if accepted:
-        identity = await plugin.resolve_identity(request)
-        assert (identity.account_id, identity.user_id, identity.role) == (
-            "default",
-            "user-1",
-            Role.USER,
+    request = await make_request(
+        None,
+        "oidc",
+        headers=[
+            (b"authorization", f"Bearer {token}".encode()),
+            (b"x-openviking-groups", b"spoofed"),
+            (b"x-openviking-role", b"admin"),
+        ],
+    )
+    request.app.state.auth_plugin = plugin
+    return plugin, request
+
+
+@pytest.mark.parametrize(
+    "audience, clients",
+    [(None, ["cli"]), (" ", ["cli"]), ("api", []), ("api", [" "]), ("api", ["api"])],
+)
+def test_oidc_client_allowlist_requires_distinct_api_audience(audience, clients):
+    from openviking.server.auth.oidc_config import OIDCConfig
+
+    with pytest.raises(ValueError):
+        OIDCConfig(
+            issuer="https://issuer.test/app",
+            client_id="fallback",
+            audience=audience,
+            allowed_client_ids=clients,
         )
+
+
+@pytest.mark.parametrize(
+    "changes, accepted",
+    [
+        ({"at_hash": "paired", "aud": ["openviking", "cli"]}, True),
+        ({"azp": "mcp"}, True),
+        ({"at_hash": "paired", "azp": "other"}, False),
+        ({"at_hash": "paired", "iss": "https://other.test"}, False),
+        ({"aud": "cli"}, False),
+        ({"aud": ["openviking", "cli", "other"]}, False),
+        ({"aud": ["openviking", "mcp"]}, False),
+        ({"azp": "other"}, False),
+        ({"azp": ["cli"]}, False),
+        ({"azp": None}, False),
+        ({"sub": ""}, False),
+        ({"sub": None}, False),
+        ({"exp": 1}, False),
+        ({"exp": None}, False),
+        ({"iat": None}, False),
+        ({"iat": 2**40}, False),
+    ],
+)
+async def test_oidc_allowed_clients(monkeypatch, changes, accepted):
+    import time
+
+    plugin, request = await _signed_oidc_request(
+        monkeypatch,
+        {
+            "issuer": "https://issuer.test/app",
+            "audience": "openviking",
+            "allowed_client_ids": ["cli", "mcp"],
+        },
+        {"iat": int(time.time()), "azp": "cli", **changes},
+    )
+    if accepted:
+        assert (await plugin.resolve_identity(request)).role == Role.USER
     else:
         with pytest.raises(UnauthenticatedError):
             await plugin.resolve_identity(request)
+
+
+@pytest.mark.parametrize(
+    "claim, groups, expected",
+    [
+        (None, ["ignored"], ()),
+        ("absent", ["ignored"], ()),
+        ("teams", [], ()),
+        ("teams", ["readers", "writers", "readers"], ("readers", "writers")),
+        ("teams", "readers,writers", None),
+        ("teams", None, None),
+        ("teams", ["readers", "bad/id"], None),
+        ("teams", [123], None),
+    ],
+)
+async def test_oidc_group_claim_for_acl(monkeypatch, claim, groups, expected):
+    plugin, request = await _signed_oidc_request(
+        monkeypatch,
+        {"issuer": "https://issuer.test/app", "audience": "openviking", "groups_claim": claim},
+        {"teams": groups, "groups": ["ignored"], "role": "admin"},
+    )
+    if expected is None:
+        with pytest.raises(UnauthenticatedError):
+            await plugin.resolve_identity(request)
+        return
+    identity = await plugin.resolve_identity(request)
+    ctx = await get_request_context(request, identity, None, None, None)
+    assert (ctx.role, ctx.group_ids) == (Role.USER, expected)
 
 
 @pytest.mark.parametrize("role", ["root", "unknown"])
