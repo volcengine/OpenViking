@@ -720,6 +720,9 @@ def sample_qasper(
     sample_mode: str = "random"
 ) -> Dict[str, Any]:
     """Sample Qasper dataset with stratified sampling support."""
+    if input_dir.resolve() == output_dir.resolve():
+        raise ValueError("Qasper input and output directories must be different")
+
     json_files = ["qasper-train-v0.3.json", "qasper-dev-v0.3.json", "qasper-test-v0.3.json"]
     all_paper_ids = []
     paper_data_map = {}
@@ -961,8 +964,13 @@ def sample_qasper(
             data_by_file[source_file] = {}
         data_by_file[source_file][paper_id] = paper_data
     
-    for json_file, output_data in data_by_file.items():
+    for json_file in json_files:
         output_file = output_dir / json_file
+        if json_file not in data_by_file:
+            # A previous sample may have selected papers from this split.
+            output_file.unlink(missing_ok=True)
+            continue
+        output_data = data_by_file[json_file]
         save_json_data(output_data, output_file)
         print(f"Saved {len(output_data)} papers to {json_file}")
     
