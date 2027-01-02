@@ -992,6 +992,58 @@ describe('the workers scheduler', () => {
     assert.doesNotMatch(assembleWorkerPolicy(config), /^## Onboarding$/m);
   });
 
+  it('keeps owner settings read-only and the optional group check specific to Lark, with either tool vocabulary', () => {
+    const onboarding = (overrides) => assembleConversationPolicy({
+      ...base, scheduler: 'workers', openVikingConfigPath: '/ov.json', ...overrides,
+    }).split('## Onboarding\n')[1].split('\n## ')[0];
+    for (const compactTools of [true, false]) {
+      const section = onboarding({ compactTools, larkMessageAccess: 'bot' });
+      assert.ok(section.includes(compactTools ? 'messages(action="search")' : 'search_messages'));
+      assert.ok(section.includes(compactTools ? 'messages(action="chat")' : 'list_chat_messages'));
+      assert.match(section, /known relevant group .* as the bot/);
+      assert.match(section, /Only on “找群里的待办”/);
+      assert.match(section, /Never search messages for a settings or guide view/);
+      assert.match(section, /Compose each welcome from scratch/);
+      assert.match(section, /both sources afresh on this turn, independently/);
+      assert.match(section, /openviking_find.*openviking_read/);
+      assert.match(section, /compare with the last card in this private chat/);
+      assert.match(section, /Never recycle a previous summary/);
+      assert.match(section, /welcome --stdin/);
+      assert.match(section, /knowledge.example.*work.example/);
+      assert.match(section, /delivery retry/);
+      assert.match(section, /one specific saved item/);
+      assert.match(section, /Distinguish proposals from shipped behavior/);
+      assert.match(section, /save a useful document or preference/);
+      assert.match(section, /work.example.*“我能做什么”/);
+      assert.match(section, /current SOUL/);
+      assert.match(section, /preview only/);
+      assert.match(section, /never changes settings/);
+      assert.doesNotMatch(section, /周五下午|帮我写完|paper boat/);
+      assert.match(section, /72 hours.*limit: 20/);
+      assert.match(section, /bot-only access/);
+      assert.match(section, /greeting in the same message/);
+      assert.match(section, /explicit restart/);
+      assert.match(section, /cards\.mjs/);
+      assert.match(section, /never open tasks/);
+      assert.match(section, /optional examples remain/);
+      assert.match(section, /latest evidence/);
+      assert.match(section, /numbered by button position/);
+      assert.doesNotMatch(section, /as: "user"|four weeks|要不要我花几分钟|\{\{/);
+      assert.match(section, /Q&A assistant, skip the colleague introduction and all chat searches/);
+    }
+    const textOnly = onboarding({ connectors: ['telegram'] });
+    assert.doesNotMatch(textOnly, /messages\(action="search"\)|card action|cards\.mjs|\{\{/);
+    assert.match(textOnly, /numbered message/);
+    for (const section of [textOnly, onboarding({ connectors: ['lark'] })]) {
+      assert.match(section, /看看 SOUL/);
+      assert.match(section, /OVSA 怎么用/);
+      assert.match(section, /even when onboarding is complete/);
+      assert.match(section, /without a preview search/);
+      assert.match(section, /\/tasks.*\/help/);
+      assert.match(section, /进阶用法/);
+    }
+  });
+
   it('gives a worker its own policy: the task, no deliveries, a report, and fixed execution rules', () => {
     const text = assembleWorkerPolicy({ ...base, scheduler: 'workers' });
     assert.match(text, /^## Worker\n\nYou are a worker for Tester\./);

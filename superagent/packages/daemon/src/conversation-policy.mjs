@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { agentCliCommands, cliCommandCode, ripgrepCommand } from './agent-clis.mjs';
+import { agentCliCommands, cliCommandCode, cliShellCommand, ripgrepCommand } from './agent-clis.mjs';
 import { safeError } from './logger.mjs';
 import { PI_SHELL_DEFAULT_S, PI_SHELL_MAX_S } from './pi-runtime.mjs';
 import { isCompactTools } from './actions/tools.mjs';
@@ -395,11 +395,16 @@ function workersSection(config = {}) {
   return config.scheduler === 'workers' ? renderPrompt(config, 'workers.md') : '';
 }
 
-// Getting to know the owner of a new instance (agent/onboarding.md). It is all
-// prompt: where it stands is a todo file in OpenViking that the router reads
-// and writes itself, and its reading is a task.
+// The prompt owns the introduction and its checklist. A small presentation
+// helper keeps full card JSON and localized examples out of every turn.
 function onboardingSection(config = {}) {
-  return config.scheduler === 'workers' && config.openVikingConfigPath ? renderPrompt(config, 'onboarding.md') : '';
+  if (config.scheduler !== 'workers' || !config.openVikingConfigPath) return '';
+  const intro = renderPrompt(config, 'onboarding.md');
+  if (!connectorsOf(config).includes('lark')) return intro.replace('{{ONBOARDING_LARK}}', '');
+  const file = fileURLToPath(new URL('../assets/onboarding/cards.mjs', import.meta.url));
+  const lark = renderPrompt(config, 'onboarding-lark.md')
+    .replace('{{WELCOME_RENDERER}}', () => cliCommandCode(process.execPath, ' ' + cliShellCommand(file)));
+  return intro.replace('{{ONBOARDING_LARK}}', () => lark);
 }
 
 // TraeX's internal gateway can reject a turn with no final answer as an

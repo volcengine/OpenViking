@@ -1743,10 +1743,14 @@ async function confirmReceiving({ prompter, listener, greeted, name, id, cli, ma
   return false;
 }
 
-export function greeting({ name, newInstance, primary }) {
+export function greeting({ name, newInstance, primary, preview = false }) {
   if (newInstance) {
-    return t(`「${name}」已连接飞书。请回复「你好」，确认消息能双向收发。`,
-      `${name} is connected to Feishu/Lark. Reply "Hi" to check that messages work both ways.`);
+    const invitation = preview
+      ? t('回一句「你好」，我会翻翻知识库和近三天的飞书消息。也可以直接交代事情。',
+        'Say “Hi” for a glimpse of your saved work and the last three days of accessible Feishu messages, or send a task.')
+      : t('回我一句「你好」，也可以直接说想让我做什么。', 'Say “Hi” or send me a task.');
+    return t(`你好，我是 ${name}\n飞书已经连好了。\n${invitation}\n想看例子就问「OVSA 怎么用」。发 /help 可以查看命令。`,
+      `Hi, I’m ${name}. We’re connected on Feishu/Lark. ${invitation}\nAsk “How do I use OVSA?” for examples or send /help for commands.`);
   }
   const hello = t(`你好，我是 ${name}，现在也能在飞书里找到我了。`, `Hi, I'm ${name}; you can reach me here too now.`);
   return primary
@@ -2657,7 +2661,8 @@ async function setupFlow({
       `${state.displayName} waits for an administrator of your organization to approve it; then you can chat with it on Feishu/Lark`));
   } else if (lark) {
     const listener = prompter.tty ? await listen({ port, fetchImpl }) : null;
-    const text = greeting({ name: state.displayName, newInstance: !current, primary: state.channel === 'lark' });
+    const text = greeting({ name: state.displayName, newInstance: !current, primary: state.channel === 'lark',
+      preview: state.persona === 'colleague' && agent.scheduler === 'workers' && Boolean(agent.ovConfig) });
     await connect.greet({ larkCliBin, profile: lark.profile, userId: lark.ownerOpenId, text }).then(
       () => { greeted = true; },
       (error) => prompter.warn(t(`飞书打招呼的消息没发出去：${error.message}`, `The hello on Feishu/Lark did not go out: ${error.message}`)),

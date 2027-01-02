@@ -450,13 +450,19 @@ The selected local lark-cli profile must exist with bot identity `ready`; user O
 
 ### Getting to know you
 
-A new instance gets to know you in its direct chat. This is all prompt ([`agent/onboarding.md`](../packages/daemon/agent/onboarding.md), a section of the system prompt on instances with workers and OpenViking): the daemon keeps no state for it and starts nothing by itself.
+On instances with workers and OpenViking, setup checks connectivity. The [welcome](../packages/daemon/agent/onboarding.md) starts with the owner's first private greeting. A direct task, even one starting with “Hi”, goes straight to work. Say “OVSA 怎么用” or “How do I use OVSA?” at any time to see the guide without restarting or searching chats.
 
-- **Where it stands** is one file the agent reads and writes itself, `viking://~/resources/onboarding/todo.md`. It checks the file at your first message in a session and takes up the first open item; an item you decline or pass over is ticked as skipped. When the rest is done it asks whether to delete the list or keep it. It deletes only on your yes, and first remembers that onboarding is finished, so it does not start over; without an answer the list stays.
-- **An AI colleague** offers to look at what you have been working on (only if you agreed that it acts as you; otherwise it asks), then agrees with you on how to answer you and which groups and topics to watch, and tells you how to use it.
-- **A Q&A assistant** asks which product or project it answers questions about, adds that to its soul, reads up on it and tells you what it understood.
+**AI colleague.** On Lark, the first card offers “看看 SOUL” and “OVSA 怎么用”. Two independent folds summarize one verified item from OpenViking and recent Feishu work in two or three sentences each. The first fold always says “OpenViking”. It names the saved item and explains a concrete detail. Each time you request a new welcome, the agent checks the original saved material and the latest accessible messages again. It prefers new developments or a different verified detail. When little has changed, some facts may recur. Without a reliable source it writes a short example of how to save and reuse material. The welcome uses a small sample from the past 72 hours within [configured access](#message-access). Without recent Feishu context, the second panel gives a simple example. Opening a fold is local and reveals what was written when the card was sent. Viewing settings or the guide does not trigger another search. Send a task or opt out directly to skip the welcome. Other channels use text. Type the label or reply 1 or 2 if a button is unavailable.
 
-What it learns is kept at `viking://~/resources/onboarding/brief.md`. Instances on the same OpenViking user share both files, so a second one does not start over. To run it again or to skip it, tell the agent so.
+**Personalization.** The owner's private settings view shows the active persona location and a few verified reply habits in everyday language. The active source may be the default OpenViking file, an older location or a custom file. The console's “人设与群聊” also shows it. “试试三种语气” is a read-only preview. Saving a preference or changing the persona requires a separate request.
+
+**Guide.** Revise a draft, read a document, use a group mention or check progress. In private chat, `/tasks` shows progress and `/help` lists commands. “加入社群” opens the community invitation and the last line links to the [website](https://openviking.ai/superagent). Ask for “进阶用法” to see three optional examples. “找群里的待办” looks for one unresolved item in a fresh, limited sample of authorized group messages from the last 72 hours. If none is available, try a fictional example or forward messages. The suggestion does not execute any work.
+
+The [card renderer](../packages/daemon/assets/onboarding/cards.mjs) uses the local release metadata, falling back to the source package version. It copies the illustration to the workspace as `.ovsa-qutang-v2.jpg` for regular image delivery. An unwritable workspace or a different file at that path leaves the art out. The agent supplies both folds as JSON to `welcome --stdin`. The renderer reports incomplete input and never loads old summaries.
+
+**Progress.** The agent records a single welcome item and the optional examples in `viking://~/resources/onboarding/todo.md`. These examples never start jobs or reminders. Instances on the same OpenViking user share progress. Ask to restart, skip, or delete the list. Deletion requires the owner's explicit request and a successful completion record first.
+
+A **Q&A assistant** skips the personal work preview and gets to know the project and its documents instead. It stores its brief at `viking://~/resources/onboarding/brief.md`.
 
 ## Local development validation
 

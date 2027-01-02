@@ -13,11 +13,12 @@ import { fileURLToPath } from 'node:url';
 import { commitConnector } from './connector-fixture.mjs';
 import { connectorCommand } from '../src/connectors.mjs';
 import { GoBack, Prompter } from '../src/prompt.mjs';
-import { appScopes, connectLark, expandHome, larkMessageListener, larkScopes, registerApp, setupCommand, syncLarkApp } from '../src/setup.mjs';
+import { appScopes, connectLark, expandHome, greeting, larkMessageListener, larkScopes, registerApp, setupCommand, syncLarkApp } from '../src/setup.mjs';
 import { suggestInstance, superagentCommand } from '../src/manifest.mjs';
 import { foundRuntimes } from '../src/runtimes.mjs';
 import { CALLBACKS, EVENTS, MEETING_EVENTS, MESSAGE_EVENT } from '../src/lark-app.mjs';
 import { stripAnsi } from '../src/ui.mjs';
+import { language, setLanguage } from '../src/i18n.mjs';
 import { connectTelegram } from '../src/telegram.mjs';
 import { TelegramState } from '../../daemon/src/telegram/state.mjs';
 import { configureOpenViking } from '../src/ov-setup.mjs';
@@ -106,7 +107,7 @@ function harness(t, answers, { ov = { configPath: null, url: 'http://127.0.0.1:1
   return { home, options, calls, souls, written: () => written, manifest: () => JSON.parse(fs.readFileSync(path.join(home, '.ov-superagent', 'config.json'), 'utf8')) };
 }
 
-const CONNECTED = /Bob.*已连接飞书.*回复/;
+const CONNECTED = /^你好，我是 Bob\n飞书.*\n.*「你好」/;
 
 test('a first setup asks one thing once OpenViking is connected, which chat app, and decides the rest', async (t) => {
   const ovSource = path.join(os.tmpdir(), `superagent-ov-source-${process.pid}.conf`);
@@ -1892,6 +1893,21 @@ test('a bot that waits for an administrator’s approval is not waited for', asy
   assert.ok(!h.calls.some(([kind]) => kind === 'greet'), 'it cannot write to anyone yet');
 });
 
+test('a new Lark greeting offers help and discloses the preview only when enabled', (t) => {
+  const original = language();
+  t.after(() => setLanguage(original));
+  for (const lang of ['zh', 'en']) {
+    setLanguage(lang);
+    const intro = greeting({ name: 'Bob', newInstance: true });
+    assert.match(intro, lang === 'zh' ? /OVSA 怎么用/ : /How do I use OVSA/);
+    assert.match(intro, /\/help/);
+    assert.doesNotMatch(intro, /近三天|three days/);
+    assert.match(greeting({ name: 'Bob', newInstance: true, preview: true }),
+      lang === 'zh' ? /知识库和近三天的飞书消息/ : /saved work.*three days/);
+    assert.doesNotMatch(greeting({ name: 'Bob', newInstance: false }), /OVSA|\/help/);
+  }
+});
+
 test('setup checks connectivity once, whatever the role, and leaves onboarding to the agent', async (t) => {
   for (const soulText of ['', rolePresetText('qa')]) {
     const h = harness(t, ['1', ''], { soulText });
@@ -1901,6 +1917,8 @@ test('setup checks connectivity once, whatever the role, and leaves onboarding t
     const greetings = h.calls.filter(([kind]) => kind === 'greet');
     assert.deepEqual(greetings.map(([, user]) => user), ['ou_owner']);
     assert.match(greetings[0][2], CONNECTED);
+    assert.match(greetings[0][2], /OVSA 怎么用.*\/help/);
+    assert.equal(greetings[0][2].includes('知识库和近三天'), !soulText);
     assert.ok(!fs.existsSync(path.join(h.manifest().agents.at(-1).dataDir, 'onboarding.json')));
   }
 });
