@@ -723,6 +723,20 @@ fn cli_status_parses_verbose_flag() {
 }
 
 #[test]
+fn cli_stat_parses_counts_flag() {
+    let default = Cli::try_parse_from(["ov", "stat", "viking://resources/docs"])
+        .expect("stat default parses");
+    assert!(matches!(default.command, Commands::Stat { counts: false, .. }));
+
+    let cli = Cli::try_parse_from(["ov", "stat", "viking://resources/docs", "--counts"])
+        .expect("stat counts parses");
+    assert!(matches!(
+        cli.command,
+        Commands::Stat { uri, counts: true } if uri == "viking://resources/docs"
+    ));
+}
+
+#[test]
 fn observer_alias_and_snapshot_restore_examples_parse() {
     let observer = Cli::try_parse_from(["ov", "observer", "fs"]).unwrap();
     assert!(matches!(

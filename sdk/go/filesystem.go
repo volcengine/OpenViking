@@ -160,7 +160,15 @@ func (c *Client) TreePage(ctx context.Context, uri string, opts *TreeOptions) (*
 
 // Stat returns metadata for a URI.
 func (c *Client) Stat(ctx context.Context, uri string) (map[string]any, error) {
+	return c.StatWithOptions(ctx, uri, nil)
+}
+
+// StatWithOptions returns metadata for a URI with options.
+func (c *Client) StatWithOptions(ctx context.Context, uri string, opts *StatOptions) (map[string]any, error) {
 	query := url.Values{"uri": []string{NormalizeURI(uri)}}
+	if opts != nil && opts.Counts {
+		queryBool(query, "counts", true)
+	}
 	var result map[string]any
 	err := c.doJSON(ctx, http.MethodGet, "/api/v1/fs/stat", query, nil, &result)
 	return result, err

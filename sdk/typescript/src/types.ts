@@ -380,6 +380,10 @@ export interface TreeOptions {
   /** @deprecated Prefer extraFields: ["tags"]. */
   includeTags?: boolean;
 }
+/** Stat options. */
+export interface StatOptions {
+  counts?: boolean;
+}
 /** Directory listing page with pagination metadata. */
 export interface ListPage {
   result: unknown[];

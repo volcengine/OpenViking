@@ -366,10 +366,16 @@ const COMMAND_HELP_SPECS: &[CommandHelpSpec] = &[
     CommandHelpSpec {
         path: &["stat"],
         purpose: "Show metadata for one resource.",
-        examples: &[HelpItem {
-            label: "ov stat viking://projects/acme/spec.md",
-            description: "Inspect resource metadata.",
-        }],
+        examples: &[
+            HelpItem {
+                label: "ov stat viking://projects/acme/spec.md",
+                description: "Inspect resource metadata.",
+            },
+            HelpItem {
+                label: "ov stat viking://resources/docs --counts",
+                description: "Inspect per-level vector counts for a directory.",
+            },
+        ],
         next_steps: &[
             HelpItem {
                 label: "ov read <uri>",

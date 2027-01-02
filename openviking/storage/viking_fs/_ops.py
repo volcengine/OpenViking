@@ -1479,8 +1479,8 @@ class _OpsMixin:
         Args:
             uri: Viking URI, or a 32-char hex vector record id (resolves to URI via vector store).
             ctx: Request context.
-            extra_fields: Optional extra fields to include: ``"id"``, ``"count"``, ``"locked"``.
-                Vector-backed fields (``"id"``, ``"count"``) are omitted for FILE_ONLY namespaces.
+            extra_fields: Optional extra fields to include: ``"id"``, ``"count"``, ``"counts"``, ``"locked"``.
+                Vector-backed fields (``"id"``, ``"count"``, ``"counts"``) are omitted for FILE_ONLY namespaces.
         """
         real_ctx = self._ctx_or_default(ctx)
         uri = await self.resolve_uri(uri, real_ctx)
@@ -1515,19 +1515,48 @@ class _OpsMixin:
                     result["isLocked"] = await self._is_path_locked_async(path)
                 if "id" in fields and not is_file_only and not result.get("isDir", False):
                     result["id"] = vector_record_id(real_ctx.account_id, uri, level=2)
-                if "count" in fields and not is_file_only and result.get("isDir", False):
+                need_count = "count" in fields
+                need_counts = "counts" in fields
+                if (need_count or need_counts) and not is_file_only and result.get("isDir", False):
                     try:
                         vector_store = self._get_vector_store()
                         if vector_store and not may_include_hidden_actor_peers(uri, real_ctx):
-                            result["count"] = await vector_store.count(
-                                filter=And(
-                                    [
-                                        PathScope("uri", uri, depth=-1),
-                                        Eq("level", 2),
-                                    ]
-                                ),
-                                ctx=real_ctx,
-                            )
+                            # PathScope includes the directory itself, so L0/L1 counts
+                            # include the target directory's own summary records.
+                            scope = PathScope("uri", uri, depth=-1)
+                            if need_counts:
+                                level_counts = await asyncio.gather(
+                                    *(
+                                        vector_store.count(
+                                            filter=And([scope, Eq("level", level)]),
+                                            ctx=real_ctx,
+                                        )
+                                        for level in (0, 1, 2)
+                                    ),
+                                    return_exceptions=True,
+                                )
+                                failures = []
+                                for level, count in enumerate(level_counts):
+                                    if isinstance(count, BaseException):
+                                        if not isinstance(count, Exception):
+                                            raise count
+                                        failures.append(f"level={level}:{type(count).__name__}")
+                                if failures:
+                                    logger.info(
+                                        "Failed to count nodes for directory stat: %s",
+                                        ", ".join(failures),
+                                    )
+                                else:
+                                    result["counts"] = dict(
+                                        zip(("l0", "l1", "l2"), level_counts, strict=True)
+                                    )
+                                if need_count and not isinstance(level_counts[2], BaseException):
+                                    result["count"] = level_counts[2]
+                            else:
+                                result["count"] = await vector_store.count(
+                                    filter=And([scope, Eq("level", 2)]),
+                                    ctx=real_ctx,
+                                )
                     except Exception as e:
                         logger.info(
                             "Failed to count nodes for directory stat: %s", type(e).__name__

@@ -306,6 +306,11 @@ type TreeOptions struct {
 	IncludeTags bool
 }
 
+// StatOptions controls StatWithOptions.
+type StatOptions struct {
+	Counts bool
+}
+
 // TreePage contains a page of tree nodes and pagination metadata.
 type TreePage struct {
 	Result  []map[string]any

@@ -697,6 +697,9 @@ pub(crate) enum Commands {
         /// Viking URI to get metadata for
         #[arg(value_name = "uri")]
         uri: String,
+        /// Include per-level vector counts (L0/L1/L2) for directories
+        #[arg(long)]
+        counts: bool,
     },
     /// [Data] Get logical extended attributes
     Attrs {

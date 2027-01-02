@@ -35,6 +35,23 @@ def _default_ctx() -> RequestContext:
     return RequestContext(user=UserIdentifier.the_default_user(), role=Role.ROOT)
 
 
+def _count_level(expr) -> int:
+    return next(cond.value for cond in expr.conds if isinstance(cond, Eq) and cond.field == "level")
+
+
+def _patch_stat(monkeypatch, fs, *, uri, path, is_dir=True, count):
+    async def resolve_uri(value, _ctx):
+        return value
+
+    async def stat_path(_path, refresh=False):
+        return {"name": uri.rsplit("/", 1)[-1], "isDir": is_dir}
+
+    monkeypatch.setattr(fs, "resolve_uri", resolve_uri)
+    monkeypatch.setattr(fs, "_uri_to_path", lambda _uri, **_kwargs: path)
+    monkeypatch.setattr(fs._async_agfs, "stat", stat_path)
+    monkeypatch.setattr(fs, "_get_vector_store", lambda: SimpleNamespace(count=count))
+
+
 @pytest.mark.asyncio
 async def test_stat_queries_lock_status_only_when_requested(monkeypatch, fs):
     path = "/local/default/resources/example.md"
@@ -46,7 +63,7 @@ async def test_stat_queries_lock_status_only_when_requested(monkeypatch, fs):
     async def ensure_access(_uri, _ctx):
         return None
 
-    async def stat_path(_path):
+    async def stat_path(_path, refresh=False):
         return {"name": "example.md", "isDir": False}
 
     async def is_path_locked(queried_path):
@@ -84,7 +101,7 @@ async def test_stat_returns_l2_vector_count_as_count(monkeypatch, fs):
     async def resolve_uri(uri, _ctx):
         return uri
 
-    async def stat_path(_path):
+    async def stat_path(_path, refresh=False):
         return {"name": "docs", "isDir": True}
 
     monkeypatch.setattr(fs, "resolve_uri", resolve_uri)
@@ -109,6 +126,112 @@ async def test_stat_returns_l2_vector_count_as_count(monkeypatch, fs):
         ),
         ctx=_default_ctx(),
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("extra_fields", "expect_count"),
+    [(("count", "counts"), True), (("counts",), False)],
+)
+async def test_stat_returns_counts_by_level(monkeypatch, fs, extra_fields, expect_count):
+    counts = {0: 2, 1: 3, 2: 4}
+    count = AsyncMock(side_effect=lambda filter=None, ctx=None: counts[_count_level(filter)])
+    _patch_stat(
+        monkeypatch,
+        fs,
+        uri="viking://resources/docs",
+        path="/local/default/resources/docs",
+        count=count,
+    )
+
+    result = await fs.stat("viking://resources/docs", ctx=_default_ctx(), extra_fields=extra_fields)
+
+    assert result["counts"] == {"l0": 2, "l1": 3, "l2": 4}
+    assert ("count" in result) is expect_count
+    if expect_count:
+        assert result["count"] == 4
+    assert count.await_count == 3
+    for level in (0, 1, 2):
+        count.assert_any_await(
+            filter=And([PathScope("uri", "viking://resources/docs", depth=-1), Eq("level", level)]),
+            ctx=_default_ctx(),
+        )
+
+
+@pytest.mark.asyncio
+async def test_file_stat_skips_counts(monkeypatch, fs):
+    count = AsyncMock(return_value=1)
+    _patch_stat(
+        monkeypatch,
+        fs,
+        uri="viking://resources/example.md",
+        path="/local/default/resources/example.md",
+        is_dir=False,
+        count=count,
+    )
+
+    result = await fs.stat(
+        "viking://resources/example.md", ctx=_default_ctx(), extra_fields=("counts",)
+    )
+
+    assert "counts" not in result
+    count.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("extra_fields", "expect_count"),
+    [(("count", "counts"), 4), (("counts",), None)],
+)
+async def test_stat_handles_level_count_failures(monkeypatch, fs, extra_fields, expect_count):
+    messages = []
+
+    async def fake_count(filter=None, ctx=None):
+        level = _count_level(filter)
+        if level == 0:
+            raise RuntimeError("level 0 failed")
+        return {1: 2, 2: 4}[level]
+
+    _patch_stat(
+        monkeypatch,
+        fs,
+        uri="viking://resources/docs",
+        path="/local/default/resources/docs",
+        count=AsyncMock(side_effect=fake_count),
+    )
+    monkeypatch.setattr(
+        "openviking.storage.viking_fs._ops.logger.info",
+        lambda msg, *args: messages.append(msg % args),
+    )
+
+    result = await fs.stat("viking://resources/docs", ctx=_default_ctx(), extra_fields=extra_fields)
+
+    assert "counts" not in result
+    assert result.get("count") == expect_count
+    assert any("level=0:RuntimeError" in message for message in messages)
+
+
+class _FatalCountError(BaseException):
+    pass
+
+
+@pytest.mark.asyncio
+async def test_stat_propagates_fatal_count_errors(monkeypatch, fs):
+    async def fake_count(filter=None, ctx=None):
+        if _count_level(filter) == 0:
+            raise _FatalCountError("fatal")
+        return 1
+
+    _patch_stat(
+        monkeypatch,
+        fs,
+        uri="viking://resources/docs",
+        path="/local/default/resources/docs",
+        count=AsyncMock(side_effect=fake_count),
+    )
+
+    with pytest.raises(_FatalCountError):
+        await fs.stat("viking://resources/docs", ctx=_default_ctx(), extra_fields=("counts",))
 
 
 @pytest.mark.asyncio
