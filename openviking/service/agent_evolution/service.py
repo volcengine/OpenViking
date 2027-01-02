@@ -63,12 +63,14 @@ def _trajectory_created_at_range(
         if start is not None
         else None
     )
-    # TimeRange uses an exclusive upper bound. Advancing one day keeps end_date inclusive.
+    # The last representable day has no exclusive next midnight.
     end_time = (
         datetime.combine(end + timedelta(days=1), time.min, tzinfo=timezone.utc).isoformat()
-        if end is not None
+        if end is not None and end < date.max
         else None
     )
+    if start_time is None and end_time is None:
+        return None
     return TimeRange("created_at", start=start_time, end=end_time)
 
 
