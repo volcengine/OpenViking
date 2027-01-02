@@ -20,6 +20,7 @@
     "mcp-env.mjs",
     "compressor.mjs",
     "policy.mjs",
+    "recall-window.mjs",
     "session-id.mjs",
     "skills.mjs",
     "uri-guard.mjs",

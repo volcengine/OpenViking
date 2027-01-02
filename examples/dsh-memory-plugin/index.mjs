@@ -10,7 +10,9 @@ import {
   isOvMcpTool,
   isOvWriteTool,
 } from "./policy.mjs";
+import { trimRecallWindow } from "./recall-window.mjs";
 import { runStage } from "./shared/flow/index.mjs";
+import { isRecallEnabled } from "./shared/recall-core.mjs";
 import { mountOpenVikingSkills } from "./skills.mjs";
 import { createUriGuards } from "./uri-guard.mjs";
 
@@ -149,7 +151,7 @@ export function apply(ctx, input = {}) {
   // Called synchronously from the listeners: the flow's session lock keeps
   // calls for one session in the order they were made.
   const inFlight = new Map();
-  const run = (event, session, extra = {}) => {
+  const run = (event, session, extra = {}, outcome) => {
     const mode = policyFor(session);
     if (mode === "off") return Promise.resolve({});
     if (mode === "read-only" && WRITE_EVENTS.has(event)) return Promise.resolve({});
@@ -160,7 +162,7 @@ export function apply(ctx, input = {}) {
       ? { ...baseCfg, autoCapture: false, syncTurns: false }
       : baseCfg;
     const payload = { session_id: session?.id, cwd, subagent: session?.header?.origin === "subagent", ...extra };
-    const pending = runStage(host, event, payload, { cfg: effectiveCfg }).catch(error => {
+    const pending = runStage(host, event, payload, { cfg: effectiveCfg, outcome }).catch(error => {
       log(`${event} ${error instanceof Error ? error.message : String(error)}`);
       return {};
     });
@@ -176,6 +178,7 @@ export function apply(ctx, input = {}) {
   // DSH 0.1.5 and earlier emit `agent/created` without `source`.
   let unsupported = false;
   const started = new WeakSet();
+  const pendingRecallSweep = new WeakSet();
   // The listener must resolve to undefined: any other value bails the serial
   // dispatch and skips the listeners registered after this one. AgentLoop holds
   // queued input until it settles.
@@ -187,6 +190,10 @@ export function apply(ctx, input = {}) {
     }
     if (unsupported || started.has(agent)) return undefined;
     started.add(agent);
+    if (source === "resume" && config.recallWindow) {
+      const cfg = configFor(agent.session.header?.cwd || process.cwd());
+      if (isRecallEnabled(cfg)) pendingRecallSweep.add(agent);
+    }
     trackAgent(agent);
     open.set(agent.session.id, agent.session);
     agent.ctx.effect(() => () => end(agent.session), "openvikingMemory.endSession()");
@@ -211,12 +218,26 @@ export function apply(ctx, input = {}) {
       return cleaned.length !== decision.messages.length ? { ...decision, messages: cleaned } : decision;
     }
     const prompt = promptText(decision.messages);
-    if (!prompt) return decision;
-    const output = await run("agent/pre-step", agent.session, { prompt, agent, signal });
+    const sweep = pendingRecallSweep.has(agent);
+    if (!prompt && !sweep) return decision;
+    const outcome = {};
+    const output = await run("agent/pre-step", agent.session, { prompt, agent, signal }, outcome);
     const message = host.emit("agent/pre-step", output);
+    const canDeliver = () => !signal.aborted && policyFor(agent.session) !== "off";
+    if (outcome.skip) pendingRecallSweep.delete(agent);
+    else if (config.recallWindow && (sweep || message) && canDeliver()) {
+      // Retry a full sweep after a stale read or a partially applied replacement.
+      pendingRecallSweep.add(agent);
+      try {
+        const done = await trimRecallWindow(agent.session, config.recallWindow, message, sweep, canDeliver);
+        if (done) pendingRecallSweep.delete(agent);
+      } catch (error) {
+        log("recall window: " + error.message);
+      }
+    }
     // Keep the rest of the decision: goal-round-driver marks its entries with
     // `startsRequestSeries`, and rebuilding the object would drop that flag.
-    return message && !signal.aborted && policyFor(agent.session) !== "off"
+    return message && canDeliver()
       ? { ...decision, messages: [...decision.messages, message] }
       : decision;
   }, { prepend: true });

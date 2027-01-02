@@ -117,6 +117,18 @@ Recall and profile context enter through the `agent/pre-step` waterfall as durab
 
 Recall runs on a pre-step whose entering batch contains user-authored input. The query is built only from those messages: user-role messages with `source.kind` absent or `user`. Messages that DSH or other plugins inject (`time-context`, `plugin:*` notices, this plugin's own blocks) and tool results are excluded, using the same rule capture uses. A batch made only of injected context sends no search request.
 
+### Limit full recall messages
+
+By default, DSH keeps the ten most recent full OpenViking recall messages in model requests. Each message can contain several memories. Set `recallWindow` to `0` to disable folding, or choose another window size in the DSH bundle or `plugin.dsh` in `ovcli.conf`. For example, to keep two messages, use
+
+```json
+{"plugin":{"dsh":{"recallWindow":2}}}
+```
+
+On the first admitted step after resume, the plugin checks the current session's visible history for older recalls. Each new full recall then displaces the oldest one beyond the window. DSH keeps the original events for replay. In model requests, older recall bodies become URI references that the agent can look up through OpenViking. Those references still cost tokens and resolve to current content when available. Increasing the window or disabling it affects future folding. Previously folded messages stay folded on resume.
+
+The window counts structured memory blocks, cited digests and scored fallback results. It skips URI-only hints and unrecognized formats, and preserves adjacent profiles, archives and history notes. The server's `recallDedupTurns` setting controls repeat retrieval independently.
+
 ### How the tool surface is mounted
 
 `mcp.mjs` mounts `@deepseek-ai/dsh-mcp-client` on `servers/mcp-proxy.mjs`, the same stdio proxy every other OpenViking integration starts, so the model gets the server's full tool set instead of a hand-maintained subset and the transport behaves identically across harnesses. Pointing the bridge straight at the server's `/mcp` endpoint does not work: with `stateless_http=True` the server still answers `GET /mcp` with an idle 200 SSE stream, and once the MCP SDK client opens that standalone stream it stops resolving POST responses, so `tools/list` never returns. The proxy owns the transport itself and is unaffected.
