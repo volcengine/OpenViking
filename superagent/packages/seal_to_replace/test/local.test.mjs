@@ -31,6 +31,6 @@ it('reads long runs of characters in linear time', () => {
 it('uses the same rules as OpenViking', { skip: !fs.existsSync(new URL('../../../../crates/ragfs/src/', import.meta.url)) }, () => {
   for (const name of ['privacy_extractor_rules.json', 'privacy_extractor_rules_betterleaks.json', 'BETTERLEAKS_LICENSE.txt']) {
     const read = (dir) => fs.readFileSync(new URL(`${dir}${name}`, import.meta.url), 'utf8');
-    assert.equal(read('../shared/'), read('../../../../crates/ragfs/src/'), `copy crates/ragfs/src/${name} to shared/`);
+    assert.equal(read('../rules/'), read('../../../../crates/ragfs/src/'), `copy crates/ragfs/src/${name} to rules/`);
   }
 });

@@ -3,7 +3,7 @@
 
 // Stands in for OpenViking's seal route, which not every server has:
 // localSeal(post) is a `post` that answers SEAL_PATH here and passes the rest
-// on. Secrets are recognized with OpenViking's own rules (shared/*.json), as
+// on. Secrets are recognized with OpenViking's own rules (rules/*.json), as
 // crates/ragfs/src/privacy_extractor.rs does, and kept in the user's Privacy.
 
 import { createHash } from 'node:crypto';
@@ -42,8 +42,8 @@ function toRegExp(pattern) {
 let loaded;
 function rules() {
   if (loaded) return loaded;
-  const own = JSON.parse(fs.readFileSync(new URL('./shared/privacy_extractor_rules.json', import.meta.url), 'utf8'));
-  const imported = JSON.parse(fs.readFileSync(new URL('./shared/privacy_extractor_rules_betterleaks.json', import.meta.url), 'utf8'));
+  const own = JSON.parse(fs.readFileSync(new URL('./rules/privacy_extractor_rules.json', import.meta.url), 'utf8'));
+  const imported = JSON.parse(fs.readFileSync(new URL('./rules/privacy_extractor_rules_betterleaks.json', import.meta.url), 'utf8'));
   loaded = {
     reference: toRegExp(own.reference_pattern),
     detectors: [...own.detectors, ...imported.detectors].map((rule) => ({ id: rule.id, pattern: toRegExp(rule.pattern), rejectRepeated: rule.reject_repeated })),

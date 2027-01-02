@@ -9,6 +9,7 @@ import { redactSensitive, safeError } from '../logger.mjs';
 import { parseUniqueJson } from '../unique-json.mjs';
 import { agentCliCommands } from '../agent-clis.mjs';
 import { isCompactTools } from './tools.mjs';
+import { sealToolResult } from '../sealing.mjs';
 
 const MAX_BODY_BYTES = 300_000;
 export const AUTHORITY_HEADER = 'x-agent-authority';
@@ -68,7 +69,7 @@ export async function startActionApi({ socketPath, service, logger, sealer = nul
         authority: request.headers[AUTHORITY_HEADER],
         via: request.headers[CLIENT_HEADER] === 'mcp' ? 'mcp' : 'unknown',
       });
-      if (sealer) result = { ...result, ...await sealer.seal({ text: result.text, data: result.data }) };
+      if (sealer) result = await sealToolResult(sealer, body.tool, result);
       send(response, 200, { ok: true, result });
     } catch (error) {
       // ActionService.call already logged the refusal with its code. Its detail
