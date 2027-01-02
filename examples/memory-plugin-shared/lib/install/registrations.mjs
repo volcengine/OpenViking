@@ -647,7 +647,7 @@ function isKnownLegacyOpenVikingServer(value) {
   if (typeof value.url !== "string") return false;
   try {
     const url = new URL(value.url);
-    const local = ["127.0.0.1", "localhost", "::1"].includes(url.hostname)
+    const local = ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname)
       && url.port === "1933" && url.pathname.replace(/\/$/u, "") === "/mcp";
     const cloud = url.hostname === "api.vikingdb.cn-beijing.volces.com"
       && url.pathname.replace(/\/$/u, "") === "/openviking/mcp";
