@@ -81,6 +81,12 @@ test("capture uses one flow cursor and configures server commit policy once", as
   await captureResponse({ status: "completed", output: [{ type: "message", role: "assistant", content: [{ type: "output_text", text: assistant().content }] }] },
     { ...codex.ctx, success: true }, f.cfg);
   assert.deepEqual(texts(f.writes.slice(4)), [question, assistant().content]);
+  // Harness trailing <system-reminder> and clock metadata items also neither block binding nor enter capture.
+  const harnessReminder = { role: "user", content: [{ type: "text", text: "<system-reminder>\nWorkspace rules\n</system-reminder>" }] };
+  const harnessClock = { role: "user", content: [{ type: "text", text: "Time sampled while preparing turn 1, step 1: 2026-12-11T06:11:35+08:00[Asia/Shanghai]\nBrowser time zone for this request: unavailable." }] };
+  const dsh = await f.request(body([user(), harnessReminder, harnessClock]), f.context({ protocol: "chat", session: "dsh-harness" }));
+  await captureResponse(reply(), { ...dsh.ctx, success: true }, f.cfg);
+  assert.deepEqual(texts(f.writes.slice(6)), [question, assistant().content]);
   assert.equal(f.calls.filter((call) => call.path.endsWith("/commit")).length, 0);
 });
 
