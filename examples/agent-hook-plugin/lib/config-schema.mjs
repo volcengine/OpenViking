@@ -62,6 +62,8 @@ export const KNOBS = [
   { name: "mcpEnabled", type: "bool", default: true, capability: "connection" },
   { name: "mcpToolCallTimeoutMs", type: "int", default: 60000, min: 1000, max: 600000, capability: "connection" },
   { name: "dataDir", type: "string", default: "", capability: "connection" },
+  // Magpie-only opt-in list of gateway key IDs allowed to access owner memory under origin "gateway-key".
+  { name: "allowedGatewayKeyIds", type: "list", default: [], capability: "connection" },
 
   { name: "peerId", type: "string", default: "", env: "OPENVIKING_PEER_ID", aliases: ["peer_id"], workspace: "peer.id", capability: "peer" },
   { name: "peerSource", type: "template", default: "", env: "OPENVIKING_PEER_SOURCE", workspace: "peer.source", capability: "peer" },

@@ -71,11 +71,21 @@ async function recall(body, ctx, cfg, payload, conversation, startedAt) {
   return output.body;
 }
 
+function isAllowedOrigin(ctx, cfg) {
+  if (["local", "magpie-key"].includes(ctx.origin)) return true;
+  if (ctx.origin === "gateway-key") {
+    const keyId = typeof ctx.key?.id === "string" ? ctx.key.id.trim() : "";
+    return Boolean(keyId) && Array.isArray(cfg.allowedGatewayKeyIds) && cfg.allowedGatewayKeyIds.includes(keyId);
+  }
+  return false;
+}
+
 export async function recallRequest(body, original, env = process.env, resolvedConfig, startedAt = performance.now()) {
-  if (!["local", "magpie-key"].includes(original.origin)) { original.report?.("unbound", 0); return; }
+  if (!["local", "magpie-key", "gateway-key"].includes(original.origin)) { original.report?.("unbound", 0); return; }
   if (isAuxiliaryRequest(body, original)) { original.report?.("skipped", 0); return; }
   try {
     const cfg = resolvedConfig || await loadConfig(env, original.options || {});
+    if (!isAllowedOrigin(original, cfg)) { original.report?.("unbound", 0); return; }
     if (!cfg.enabled || bypassedSession(cfg, original)) { original.report?.("skipped", 0); return; }
     const { ctx, conversation, first } = captureContext(body, original, cfg);
     if (!conversation || bypassedSession(cfg, ctx)) { original.report?.("skipped", 0); return; }
