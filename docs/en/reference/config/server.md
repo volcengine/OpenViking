@@ -166,7 +166,7 @@ All four blocks validate independently; omitting `query_planner` falls back to `
     <tr>
       <td class="ov-key"><code>reasoning_effort</code></td>
       <td class="ov-def">Unset</td>
-      <td>Reasoning effort for <code>openai</code>, <code>azure</code>, <code>kimi</code>, <code>glm</code>, <code>openai-codex</code></td>
+      <td>Reasoning effort for <code>openai</code>, <code>azure</code>, <code>kimi</code>, <code>glm</code>, <code>openai-codex</code>, and <code>litellm</code>. LiteLLM uses the configured value unless a call overrides it. If neither supplies a value, OpenViking omits the field.</td>
     </tr>
     <tr>
       <td class="ov-key"><code>max_concurrent</code> / <code>max_retries</code></td>
