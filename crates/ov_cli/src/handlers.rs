@@ -4,6 +4,7 @@ use crate::commands;
 use crate::config::merge_csv_options;
 use crate::config_agent;
 use crate::error::{Error, Result};
+use crate::output::OutputFormat;
 use crate::terminal_ui::{
     RenderedRegion as RenderedSelectRegion, clear_rendered_lines, live_select_block,
 };
@@ -1750,7 +1751,7 @@ pub async fn handle_find(
         params.push(format!("--aggregation {}", value));
     }
     params.push(format!("\"{}\"", query));
-    print_command_echo("ov find", &params.join(" "), ctx.config.echo_command);
+    print_command_echo("ov find", &params, &ctx);
     let client = ctx.get_client();
     commands::search::find(
         &client,
@@ -1875,7 +1876,7 @@ pub async fn handle_search(
         params.push(format!("--aggregation {}", value));
     }
     params.push(format!("\"{}\"", query));
-    print_command_echo("ov search", &params.join(" "), ctx.config.echo_command);
+    print_command_echo("ov search", &params, &ctx);
     let client = ctx.get_client();
     commands::search::search(
         &client,
@@ -1946,10 +1947,9 @@ pub fn append_time_filter_params(
     }
 }
 
-/// Print command with specified parameters for debugging
-pub fn print_command_echo(command: &str, params: &str, echo_enabled: bool) {
-    if echo_enabled {
-        println!("cmd: {} {}", command, params);
+fn print_command_echo(command: &str, params: &[String], ctx: &CliContext) {
+    if ctx.config.echo_command && ctx.output_format == OutputFormat::Table {
+        println!("cmd: {} {}", command, params.join(" "));
     }
 }
 
@@ -2012,7 +2012,7 @@ pub async fn handle_ls(
     if let Some(fields) = &fields {
         params.push(format!("-f {}", fields.join(",")));
     }
-    print_command_echo("ov ls", &params.join(" "), ctx.config.echo_command);
+    print_command_echo("ov ls", &params, &ctx);
 
     let client = ctx.get_client();
     let api_output = if fields.is_some() || !ctx.compact {
@@ -2109,7 +2109,7 @@ pub async fn handle_tree(
     if let Some(fields) = &fields {
         params.push(format!("-f {}", fields.join(",")));
     }
-    print_command_echo("ov tree", &params.join(" "), ctx.config.echo_command);
+    print_command_echo("ov tree", &params, &ctx);
 
     let client = ctx.get_client();
     let api_output = if fields.is_some() || !ctx.compact {
@@ -2329,7 +2329,7 @@ pub async fn handle_grep(
         params.push(format!("-f {}", fields.join(",")));
     }
     params.push(format!("\"{}\"", pattern));
-    print_command_echo("ov grep", &params.join(" "), ctx.config.echo_command);
+    print_command_echo("ov grep", &params, &ctx);
     let client = ctx.get_client();
     commands::search::grep(
         &client,
@@ -2371,7 +2371,7 @@ pub async fn handle_glob(
     if let Some(fields) = &fields {
         params.push(format!("-f {}", fields.join(",")));
     }
-    print_command_echo("ov glob", &params.join(" "), ctx.config.echo_command);
+    print_command_echo("ov glob", &params, &ctx);
     let client = ctx.get_client();
     commands::search::glob(
         &client,

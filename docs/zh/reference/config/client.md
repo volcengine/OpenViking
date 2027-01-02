@@ -153,7 +153,7 @@ export OPENVIKING_CLI_CONFIG_FILE=/path/to/ovcli.conf
   <tbody>
     <tr><td class="ov-key"><code>timeout</code></td><td class="ov-def"><code>60</code>（秒）</td><td>HTTP 请求超时（<code>&gt; 0</code>）</td></tr>
     <tr><td class="ov-key"><code>output</code></td><td class="ov-def"><code>"table"</code></td><td>默认 CLI 输出格式（<code>"table"</code> / <code>"json"</code>），<code>-o</code> 可单次覆盖</td></tr>
-    <tr><td class="ov-key"><code>echo_command</code></td><td class="ov-def"><code>true</code></td><td>是否回显 <code>find</code>、<code>search</code>、<code>ls</code> 等命令的实际请求参数</td></tr>
+    <tr><td class="ov-key"><code>echo_command</code></td><td class="ov-def"><code>true</code></td><td>是否回显 <code>find</code>、<code>search</code>、<code>ls</code> 等命令的实际请求参数。仅在表格输出模式下生效。</td></tr>
     <tr><td class="ov-key"><code>show_progress</code></td><td class="ov-def"><code>false</code></td><td>上传时是否默认显示进度条</td></tr>
     <tr><td class="ov-key"><code>verbose</code></td><td class="ov-def"><code>false</code></td><td>上传时是否默认打印诊断信息</td></tr>
     <tr><td class="ov-key"><code>profile</code></td><td class="ov-def"><code>false</code></td><td>是否默认附带 <code>profile=1</code> 参数（需服务端启用 <code>server.profile_enabled</code>）</td></tr>
