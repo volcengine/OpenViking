@@ -165,10 +165,20 @@ def client_call_reply(protocol):
     return body, events
 
 
-@pytest.mark.parametrize("streamed", [False, True])
-@pytest.mark.parametrize("protocol", ["chat", "anthropic", "responses"])
+@pytest.mark.parametrize(
+    ("protocol", "delivery"),
+    [
+        ("chat", "json"),
+        ("chat", "stream"),
+        ("anthropic", "json"),
+        ("anthropic", "stream"),
+        ("responses", "json"),
+        ("responses", "stream"),
+        ("responses", "sparse_stream"),
+    ],
+)
 async def test_client_tool_call_reply_hands_off_without_capture_in_every_protocol(
-    setup_kernel, credential, policy, protocol, streamed
+    setup_kernel, credential, policy, protocol, delivery
 ):
     """The turn goes on after client tools run, so only the continuation that ends it saves."""
     kernel, store, viking, _ = setup_kernel
@@ -185,11 +195,13 @@ async def test_client_tool_call_reply_hands_off_without_capture_in_every_protoco
     request = await prepare_turn()
     reply, events = client_call_reply(protocol)
     capture = ResponseCapture(protocol)
-    if streamed:
+    if delivery == "json":
+        capture.nonstream(reply)
+    else:
+        if delivery == "sparse_stream":
+            events[-1]["response"] = {**reply, "output": []}
         for event in events:
             capture.event(event)
-    else:
-        capture.nonstream(reply)
     assert capture.handoff and capture.finished and not capture.complete
     await kernel.completed(request, credential, capture)
     owners = await store.replay.replies(request.scope, [request.reply_anchor])
