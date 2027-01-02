@@ -561,6 +561,12 @@ export function timerRecordUri(occurrenceId) {
   return `viking://~/resources/reminders/${id}/${time}.md`;
 }
 
+export function timerRecordDeadline(check) {
+  const cap = check.event.occurred_at + (MAX_OCCURRENCE_CHECK_ATTEMPTS + 1) * DEFAULT_OCCURRENCE_CHECK_DELAY_MS
+    + OCCURRENCE_CHECK_RETENTION_MS;
+  return check.status === 'exhausted' ? Math.min(cap, check.nextCheckAtMs + OCCURRENCE_CHECK_RETENTION_MS) : cap;
+}
+
 function eventForTimer(timer, nowMs, config = null) {
   const scheduledTimeMs = timer.nextRunAtMs;
   const runCount = timer.runCount + 1;
@@ -599,7 +605,7 @@ function eventForTimer(timer, nowMs, config = null) {
   };
 }
 
-function eventForOccurrenceCheck(check, nowMs, config = null) {
+function eventForOccurrenceCheck(check, nowMs, config = null, verified = false) {
   const attempt = check.attempt + 1;
   const original = check.event;
   const timer = original.data?.timer ?? {};
@@ -613,6 +619,7 @@ function eventForOccurrenceCheck(check, nowMs, config = null) {
     content: {
       ...original.content,
       text: [
+        ...(verified ? ['Record verified. Do not rewrite it. Review the result and use this check as decision_id to finish.'] : []),
         `The previous timer task may not be complete. Check what remains, then use ${isCompactTools(config) ? 'timer(action="finish")' : 'finish_timer_occurrence'} to deliver its final result and finish, or explain why no delivery is needed. Do not finish while awaiting an answer.`,
         refreshedBody,
       ].filter(Boolean).join('\n\n'),
@@ -641,10 +648,12 @@ export class TimerConnector {
     config = null,
     idlePollMs = 60_000,
     occurrenceCheckDelayMs = DEFAULT_OCCURRENCE_CHECK_DELAY_MS,
+    verifyRecord = null,
     autoStart = true,
     onStuck = null,
     stuckAfterMs = STORAGE_STUCK_MS,
   }) {
+    this.verifyRecord = verifyRecord;
     this.onStuck = onStuck;
     this.stuckAfterMs = stuckAfterMs;
     this.outage = null;
@@ -771,7 +780,12 @@ export class TimerConnector {
       });
       return true;
     }
-    const event = eventForOccurrenceCheck(check, nowMs, this.config);
+    const verified = await this.verifyRecord?.(check.occurrenceId);
+    if (this.verifyRecord) {
+      const current = this.repository.getOccurrenceCheck(check.occurrenceId);
+      if (!current || current.status !== 'pending' || current.attempt !== check.attempt) return true;
+    }
+    const event = eventForOccurrenceCheck(check, nowMs, this.config, verified);
     const attempt = check.attempt + 1;
     try {
       await this.submitEvent(event);

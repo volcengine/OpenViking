@@ -17,6 +17,7 @@ import { normalizeOVUri, OVToolClient } from '../ov-tools.mjs';
 import { opaqueRef, redactSensitive, safeError } from '../logger.mjs';
 import { BOT_SENDERS, externalTag, isoMinute, larkEditNotice, metadataTag, oneLine, plainFacts, readMetadataTag, senderLabel, userIdTag } from '../runtime-input.mjs';
 import { personDirectory, personId } from '../ov-person.mjs';
+import { TimerRecords, matchesTimerEvent } from './timer-record.mjs';
 import { TimerSchedule, defaultTimezone, deferredTaskText, timerRecordUri, zonedDateTime } from '../timers.mjs';
 import {
   APPROVAL_SECONDS, approvalCard, approvalMessage, approvalNote, approvalQuestion, approvalStatusText, approvedText,
@@ -328,6 +329,8 @@ export class ActionService {
     this.temporaryReactions = new Map();
     // Removals of them still under way, which close() waits for.
     this.reactionRemovals = new Set();
+    this.timerRecords = timers ? new TimerRecords(this) : null;
+    this.timerOperations = new Set();
     // Cards on their way after an owner notice (ownerCard), waited for at close.
     this.ownerCards = new Set();
     this.ovHistory = new OVHistoryReader(store);
@@ -926,11 +929,11 @@ export class ActionService {
   // error with a `code`. Each call logs one `agent_tool` line whose seqs and
   // outbox id line up with connector_events/outbox; a blocked delivery is also
   // kept as a delivery.blocked activity.
-  async call(name, input = {}, { authority = null, via = null } = {}) {
+  async call(name, input = {}, { authority = null, via = null, finishing = null } = {}) {
     const startedAt = Date.now();
     const tool = TOOLS.find((candidate) => candidate.name === name);
     const trace = { tool: name, ...(tool?.actionRules && typeof input?.action === 'string' ? { action: input.action } : {}), via };
-    const caller = { authority, trace };
+    const caller = { authority, trace, finishing };
     // A refused stay_silent is shown like a blocked delivery.
     const silence = name === 'stay_silent';
     const isTaskCreate = name === 'task_create' || (name === 'task' && input?.action === 'create');
@@ -1391,7 +1394,7 @@ export class ActionService {
         if (created && previous === 'silent') caller.trace.overrode = 'silent';
       }
       if (covers.length !== 1 || covers[0].seq !== fence.seq) caller.trace.covers = covers.length;
-      if (this.tasks && SETTLING.has(caller.trace.tool) && caller.trace.outboxId != null) {
+      if (!caller.finishing?.proof && this.tasks && SETTLING.has(caller.trace.tool) && caller.trace.outboxId != null) {
         const settled = this.tasks.settleReports({
           taskIds: caller.taskIds, seqs: covers.map((row) => row.seq),
           by: caller.trace.tool, outboxId: caller.trace.outboxId,
@@ -1767,7 +1770,20 @@ export class ActionService {
       key = actionKey('report-part', reportIds, connector, scope.convKey, action, input);
       metadata = { ...metadata, reportIds };
     }
+    const { finishing } = caller;
     const reservation = this.store.reserveOutbox({
+      beforeReserve: finishing && (() => {
+        const { id, proof, context } = finishing;
+        const check = this.timers.getOccurrenceCheck(id);
+        if (!check || check.status === 'completed' || this.timers.needsRefresh || this.timers.unconfirmed
+          || !matchesTimerEvent(fence, check) || !matchesTimerEvent(this.store.acceptedRow(inboundSeq), check)
+          || caller.covers.some(row => !matchesTimerEvent(row, check))) {
+          throw blocked('inactive_occurrence', 'The timer occurrence has changed.');
+        }
+        if (proof) this.timerRecords.recheck(proof, context);
+        else if (this.timerRecords.get(id)) throw blocked('inactive_occurrence', 'Verify the timer record before sending.');
+      }),
+      onReserve: finishing?.proof && (id => this.timerRecords.bindReport(finishing.proof, id, caller.trace.tool)),
       connector, action, idempotencyKey: key, payload: input, summary,
       caller: caller.authority ? 'agent' : 'daemon', retryUncertain: Boolean(spec.idempotent),
       chatId: scope.chatId ?? null, threadId: scope.threadId ?? null, convKey: scope.convKey ?? null,
@@ -2787,6 +2803,21 @@ export class ActionService {
     if (this.timers.needsRefresh) await this.timers.load();
     const check = this.timers.getOccurrenceCheck(input.occurrence_id);
     if (!check) throw blocked('unknown_occurrence', 'This timer occurrence has no completion check.');
+    const id = input.occurrence_id;
+    if (this.timerOperations.has(id) || this.timerRecords.busy.has(id)) {
+      throw blocked('in_progress', 'A timer operation is in progress.');
+    }
+    this.timerOperations.add(id);
+    try {
+      return await this.finishChecked(input, caller, check);
+    } finally {
+      this.timerOperations.delete(id);
+    }
+  }
+
+  async finishChecked(input, caller, check) {
+    const id = check.occurrenceId;
+    let decision;
     let delivery = null;
     if (input.delivery) {
       const tool = TOOLS.find((candidate) => candidate.name === input.delivery.tool);
@@ -2797,7 +2828,7 @@ export class ActionService {
       if (input.delivery.input.interim || input.delivery.input.choices !== undefined) {
         throw blocked('invalid_input', 'Use ordinary delivery tools for interim updates or questions with choices.');
       }
-      const decision = this.resolveDecision(input.delivery.input, caller);
+      decision = this.resolveDecision(input.delivery.input, caller);
       const deliveryField = isCompactTools(this.config) ? 'result_delivery' : 'delivery';
       if (!this.isTimerReminder(decision)
         || JSON.parse(decision.event_json).data?.timer?.occurrence_id !== input.occurrence_id) {
@@ -2813,11 +2844,17 @@ export class ActionService {
         data: { occurrence_id: input.occurrence_id, completed: true, duplicate: true },
       };
     }
+    const context = { caller, decision, delivery: input.delivery?.input };
+    let proof;
+    if (this.timerRecords.get(id)) {
+      if (!decision) context.decision = this.timerRecords.currentInput(check);
+      proof = await this.timerRecords.verify(id, context);
+    }
     if (input.delivery) {
       delivery = await this.call(input.delivery.tool, {
         ...input.delivery.input,
         decision_instance: 'timer',
-      }, { authority: caller.authority, via: caller.trace.via });
+      }, { authority: caller.authority, via: caller.trace.via, finishing: { id, context, proof } });
       if (delivery.data?.dry_run) {
         return {
           text: `Timer occurrence is not complete: delivery was simulated for occurrence_id=${input.occurrence_id}.`,
@@ -2825,6 +2862,7 @@ export class ActionService {
         };
       }
     }
+    if (proof && !input.delivery) this.timerRecords.recheck(proof, context);
     await this.timers.markOccurrenceCompleted(input.occurrence_id);
     this.store.recordActivity({
       eventKey: `timer-completed:${input.occurrence_id}`,
@@ -2972,7 +3010,8 @@ export class ActionService {
 
   // One text file in OpenViking (the soul, notes), written whole or appended to.
   async openvikingWrite(input, caller) {
-    const { check } = this.ownerOrTimerDecision(input, caller);
+    const decision = this.ownerOrTimerDecision(input, caller);
+    const { check } = decision;
     if (check) {
       const uri = timerRecordUri(check.occurrenceId);
       const soul = (this.config.soulUri?.startsWith('viking://') ? normalizeOVUri(this.config.soulUri) : '').replace(/^viking:\/\/user\/[^/]+\//, 'viking://~/');
@@ -2981,7 +3020,9 @@ export class ActionService {
       }
     }
     caller.trace.invoked = true;
-    return await this.ovToolClient().write({ uri: input.uri, content: input.content, mode: input.mode });
+    const write = () => this.ovToolClient().write({ uri: input.uri, content: input.content, mode: input.mode });
+    if (check && this.timerOperations.has(check.occurrenceId)) throw blocked('in_progress', 'Timer finish in progress.');
+    return check ? this.timerRecords.write(decision, input, caller, write) : write();
   }
 
   // What wakes the agent in a group (listen.json). Only the owner may change
