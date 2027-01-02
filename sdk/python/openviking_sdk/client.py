@@ -641,7 +641,11 @@ class AsyncHTTPClient:
 
     @staticmethod
     def _path_segment(value: str) -> str:
-        return quote(value, safe="")
+        # The ASGI server decodes the request path once and Starlette decodes the
+        # matched path parameter again, so encode twice: literal "%XX" sequences
+        # in an ID (e.g. a session ID containing "%3A") must reach the route
+        # handler unchanged instead of being decoded to characters such as ":".
+        return quote(quote(value, safe=""), safe="")
 
     @staticmethod
     def _normalize_target_uri(
