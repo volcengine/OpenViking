@@ -25,6 +25,7 @@ class Client:
             "parts": [{"type": "text", "text": "Keep\u2028this."}],
         }
         self.tail = {"id": "a1", "role": "assistant", "parts": [{"type": "text", "text": "Done."}]}
+        self.archives = [{"name": "archive_001"}]
         self.files = {
             f"{self.root}/history/archive_001/messages.jsonl": json.dumps(
                 self.old, ensure_ascii=False
@@ -39,7 +40,7 @@ class Client:
         return {"uri": self.root}
 
     def ls(self, *args, **kwargs):
-        return [{"name": "archive_001"}]
+        return self.archives
 
     def read(self, uri):
         if uri not in self.files:
@@ -80,5 +81,36 @@ def test_mutating_source_never_publishes_completed_export(exporter, tmp_path):
 
     client.get_session = changing
     with pytest.raises(RuntimeError, match="Session changed"):
+        exporter.export_history(client, "source", tmp_path)
+    assert not (tmp_path / "manifest.json").exists()
+
+
+def test_export_keeps_marker_only_context_reset(exporter, tmp_path):
+    client = Client()
+    boundary = f"{client.root}/history/archive_002"
+    marker = json.dumps({"context_reset": True, "enable_working_memory": False})
+    client.files[f"{boundary}/.done"] = marker
+    client.files[f"{client.root}/messages.jsonl"] = json.dumps(client.tail)
+    client.archives.append({"name": "archive_002"})
+
+    exporter.export_history(client, "source", tmp_path)
+    snapshot = json.loads((tmp_path / "history.json").read_text(encoding="utf-8"))
+    assert snapshot["archive_ids"] == ["archive_001", "archive_002"]
+    assert snapshot["messages"] == [client.old, client.tail]
+    assert snapshot["files"] == client.files
+
+
+@pytest.mark.parametrize(
+    ("suffix", "reset"),
+    [("", True), ("/history/archive_001", None), ("/history/archive_001", "true")],
+)
+def test_missing_messages_outside_reset_still_aborts_export(exporter, tmp_path, suffix, reset):
+    client = Client()
+    directory = client.root + suffix
+    del client.files[f"{directory}/messages.jsonl"]
+    if reset is not None:
+        client.files[f"{directory}/.done"] = json.dumps({"context_reset": reset})
+
+    with pytest.raises(NotFoundError):
         exporter.export_history(client, "source", tmp_path)
     assert not (tmp_path / "manifest.json").exists()

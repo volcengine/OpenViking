@@ -44,12 +44,19 @@ def snapshot(client: Any, session_id: str) -> dict[str, Any]:
     files: dict[str, str] = {}
     messages = {}
     for directory in [*(f"{root}/history/{name}" for name in archives), root]:
-        raw = client.read(f"{directory}/messages.jsonl")
-        files[f"{directory}/messages.jsonl"] = raw
         for name in (".meta.json", ".done", ".failed.json"):
             content = _optional_read(client, f"{directory}/{name}")
             if content is not None:
                 files[f"{directory}/{name}"] = content
+        messages_uri = f"{directory}/messages.jsonl"
+        try:
+            raw = client.read(messages_uri)
+        except NotFoundError:
+            done = json.loads(files.get(f"{directory}/.done", "{}"))
+            if directory != root and isinstance(done, dict) and done.get("context_reset") is True:
+                continue
+            raise
+        files[messages_uri] = raw
         for line in raw.split("\n"):
             if not line.strip():
                 continue
