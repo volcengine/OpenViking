@@ -361,7 +361,7 @@ async function detectTraex({ env, execFileImpl, probe }) {
   };
 }
 
-// DSH owns model execution; OpenViking SuperAgent supplies the bridge and personal_agent MCP.
+// DSH owns model execution; OpenViking SuperAgent supplies the host plugin and personal_agent tools.
 // Never reuse the daemon's real DSH_HOME here: the probe runs in a private
 // temporary home, and model routes are DSH's own settings document there.
 //
@@ -401,7 +401,7 @@ export async function detectDsh({
   }
   // Electron sometimes logs the version instead of printing it, and sometimes
   // answers nothing at all. Take the version from either stream when present;
-  // when it is not, let the bridge handshake below (the real gate) decide
+  // when it is not, let the host handshake below (the real gate) decide
   // instead of rejecting the runtime on an empty string.
   const versionText = dshVersionText(version.stdout, version.stderr);
   if (versionText) {
@@ -412,7 +412,7 @@ export async function detectDsh({
   const secrets = daemonSecrets(env);
   const credential = env.DEEPSEEK_API_KEY || secrets.DEEPSEEK_API_KEY;
   const probeEnv = { ...env, ...secrets, ...(credential ? { DEEPSEEK_API_KEY: credential } : {}) };
-  // Availability is the protocol: the binary answers, the bridge handshake
+  // Availability is the protocol: the binary answers, the host handshake
   // succeeds, and DSH can enumerate its own routes. Whether those routes carry
   // credentials is DSH's configuration, not something a
   // keyless probe can decide — so it is reported, never used to hide the runtime.
@@ -420,7 +420,7 @@ export async function detectDsh({
   result.route = handshake.route ?? '';
   result.fallbackRoute = handshake.fallbackRoute ?? '';
   if (!handshake.compatible) {
-    result.note = t(`SDK bridge 握手失败：${handshake.reason}`, `SDK bridge handshake failed: ${handshake.reason}`);
+    result.note = t(`DSH 宿主握手失败：${handshake.reason}`, `DSH host handshake failed: ${handshake.reason}`);
     return result;
   }
   result.available = true;
@@ -430,8 +430,8 @@ export async function detectDsh({
   result.needsModel = !handshake.route;
   const via = handshake.route || handshake.fallbackRoute || DSH_DEFAULT_MODEL;
   if (handshake.route) {
-    result.note = t(`SDK bridge 兼容（${versionLabel}），model route ${via}`,
-      `SDK bridge compatible (${versionLabel}), model route ${via}`);
+    result.note = t(`DSH 宿主兼容（${versionLabel}），model route ${via}`,
+      `DSH host compatible (${versionLabel}), model route ${via}`);
     return result;
   }
   // No route served a model. This probe runs in a throwaway DSH home, so it can
@@ -439,8 +439,8 @@ export async function detectDsh({
   // what was actually verified (the protocol) instead of claiming the instance
   // has no model.
   const detail = handshake.note ? `（${handshake.note}）` : '';
-  result.note = t(`SDK bridge 兼容（${versionLabel}）；model 目录由 DSH 自己管理，本机内置 route ${via} 需要 DEEPSEEK_API_KEY${detail}`,
-    `SDK bridge compatible (${versionLabel}); model routes belong to DSH itself, and the built-in route ${via} needs DEEPSEEK_API_KEY${detail}`);
+  result.note = t(`DSH 宿主兼容（${versionLabel}）；model 目录由 DSH 自己管理，本机内置 route ${via} 需要 DEEPSEEK_API_KEY${detail}`,
+    `DSH host compatible (${versionLabel}); model routes belong to DSH itself, and the built-in route ${via} needs DEEPSEEK_API_KEY${detail}`);
   return result;
 }
 

@@ -1,0 +1,30 @@
+{
+  "name": "@ov-superagent/dsh-plugin",
+  "version": "0.6.0",
+  "license": "AGPL-3.0",
+  "private": true,
+  "description": "The OpenViking SuperAgent host plugin that runs inside DeepSeek Harness (DSH).",
+  "type": "module",
+  "main": "src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json"
+  },
+  "engines": {
+    "dsh": ">=0.3.0-rc.4"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "peerDependencies": {
+    "@deepseek-ai/dsh": ">=0.3.0-rc.4"
+  },
+  "peerDependenciesMeta": {
+    "@deepseek-ai/dsh": {
+      "optional": true
+    }
+  }
+}

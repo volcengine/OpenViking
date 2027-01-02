@@ -18,6 +18,7 @@ import { modelSpecFromDraft, writeModelDraft } from './dsh-model-store.mjs';
 import { KEY_TAIL } from './prompt.mjs';
 import { probeDsh } from './runtime-probe.mjs';
 import { dshHomePath } from '../../daemon/src/dsh-config.mjs';
+import { dshProfilePatchPath } from '../../daemon/src/dsh-runtime.mjs';
 
 // The namespace row of DSH's settings document; the settings service is the
 // document's writer, and its global `ns` for the model plugin is this same id.
@@ -25,7 +26,7 @@ const DSH_MODEL_NAMESPACE = 'llm-pi-ai';
 
 // The document paths of one instance's DSH home.
 export function dshSettingsDocument(dataDir, { dshHomeMode = 'isolated', homeDir = os.homedir() } = {}) {
-  return path.join(dshHomePath({ dataDir, mode: dshHomeMode, homeDir }), 'profiles', 'sdk', 'cordis.patch.yml');
+  return dshProfilePatchPath({ dataDir, dshHomeMode, homeDir });
 }
 
 export function dshCredentialsDocument(dataDir, { dshHomeMode = 'isolated', homeDir = os.homedir() } = {}) {

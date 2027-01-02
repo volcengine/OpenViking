@@ -3,26 +3,28 @@
 
 import { dshInvocation } from '../../../managed-dsh.cjs';
 
-import { dshRolePatch } from './dsh-presets.mjs';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isMap, isSeq, parseDocument } from 'yaml';
 import { sanitizeAgentChildEnv } from './process-utils.mjs';
 import { preparePrivateDirectory } from './private-temp.mjs';
 import { getRuntimeDefinition } from './runtime-catalog.mjs';
 import { DSH_HOME_SHARED, dshAgentsHomePath, dshHomePath, dshHostHome } from './dsh-config.mjs';
 
 const RUNTIME = getRuntimeDefinition('dsh');
-export const DSH_BRIDGE_PATH = fileURLToPath(new URL('./dsh-bridge.mjs', import.meta.url));
-// The oldest DSH the shared host was adapted to and tested on; older releases
-// are refused. There is no upper bound: a newer DSH that breaks the host plugin
-// is reported at start with DSH's own reason (see dsh-host/manager.mjs), so
-// the version number does not have to predict it.
-const DSH_MINIMUM = '0.2.2-rc.5';
+// What SuperAgent adds to DSH: the host plugin, by the patch that loads it.
+const DSH_HOST_PATCH = fileURLToPath(new URL('../../dsh-plugin/cordis.patch.yml', import.meta.url));
+// The oldest DSH the host plugin was tested on (its package.json `engines.dsh`
+// says the same, which DSH itself enforces); older releases are refused. There
+// is no upper bound: a newer DSH that breaks the plugin is reported at start
+// with DSH's own reason (see dsh-host/manager.mjs), so the version number does
+// not have to predict it.
+const DSH_MINIMUM = '0.3.0-rc.4';
 // Releases the live DSH suites (OV_SUPERAGENT_REQUIRE_DSH=1) passed on. Any
 // other release at or above the minimum starts with a warning.
-export const DSH_TESTED = Object.freeze(['0.2.2-rc.5', '0.2.3-alpha.4', '0.3.0-rc.4']);
+export const DSH_TESTED = Object.freeze(['0.3.0-rc.4', '0.3.0-rc.5', '0.4.0-alpha.1', '0.4.0-rc.2', '0.4.1-alpha.1']);
 // What setup and the docs tell people to run: npm's current release, not a pin.
 export const DSH_INSTALL_COMMAND = 'npm i -g @deepseek-ai/dsh';
 // The full set DSH understands for a route (`llm-pi-ai/src/catalog.ts`); which
@@ -33,19 +35,72 @@ export const DSH_EFFORTS = RUNTIME?.efforts
 // Operator routes live in DSH's own settings document, not in this process.
 export const DSH_DEFAULT_MODEL = 'deepseek-official/deepseek-flash';
 
-// DSH's settings service writes this file; it is the single source of truth for
-// model configuration (design §1), so the daemon only ever reads it.
-const DSH_PROFILE_PATCH_SEGMENTS = Object.freeze(['profiles', 'sdk', 'cordis.patch.yml']);
+// The DSH profile the host runs on: agent tools live in presets there, so a
+// session gets those of its own role and none by default.
+export const DSH_PROFILE = 'sdk-preset';
+// The profile earlier releases ran on. Its settings are carried over once.
+const DSH_FORMER_PROFILE = 'sdk';
+const profilePatch = (home, profile) => path.join(home, 'profiles', profile, 'cordis.patch.yml');
 
 /**
- * The `llm-pi-ai` settings document of one instance.
+ * The `llm-pi-ai` settings document of one instance. DSH's settings service
+ * writes it, and it is the single source of truth for model configuration, so
+ * the daemon and the CLI only read it.
  * @param {object} options
  * @param {string} options.dataDir - the instance data directory.
  * @returns {string} the absolute path, whether or not it exists yet.
  */
 export function dshProfilePatchPath({ dataDir, dshHomeMode = 'isolated', homeDir } = {}) {
+  return profilePatch(dshHomePath({ dataDir, mode: dshHomeMode, homeDir }), DSH_PROFILE);
+}
+
+const documentRows = (document) => (isSeq(document.contents) ? document.contents.items : []);
+const rowId = (row) => (isMap(row) ? row.get('id') : undefined);
+
+/**
+ * Carry the settings document of the former profile over to the one the host
+ * runs on. Once per instance: a route removed afterwards does not come back.
+ * The former document stays where it is, as the backup.
+ *
+ * A home of the instance's own takes the document as it is. A home shared with
+ * the owner's DSH takes only the model routes, the one thing SuperAgent ever
+ * wrote there, and so does a profile that has settings already; what that
+ * profile says itself is never replaced.
+ * @returns {boolean} whether the profile's document was written.
+ */
+export function migrateDshProfile({ dataDir, dshHomeMode = 'isolated', homeDir } = {}) {
+  const marker = path.join(dataDir, 'dsh', 'profile-migrated');
+  if (fs.existsSync(marker)) return false;
   const home = dshHomePath({ dataDir, mode: dshHomeMode, homeDir });
-  return path.join(home, ...DSH_PROFILE_PATCH_SEGMENTS);
+  let former;
+  try { former = fs.readFileSync(profilePatch(home, DSH_FORMER_PROFILE), 'utf8'); } catch (error) {
+    if (error.code === 'ENOENT') return false;
+    throw error;
+  }
+  const target = profilePatch(home, DSH_PROFILE);
+  let current = '';
+  try { current = fs.readFileSync(target, 'utf8'); } catch (error) { if (error.code !== 'ENOENT') throw error; }
+  const document = parseDocument(current);
+  const rows = documentRows(document);
+  let content = null;
+  if (dshHomeMode !== DSH_HOME_SHARED && document.errors.length === 0 && rows.length === 0) {
+    content = former;
+  } else if (document.errors.length === 0 && !rows.some((row) => rowId(row) === 'llm-pi-ai')) {
+    const routes = documentRows(parseDocument(former)).find((row) => rowId(row) === 'llm-pi-ai');
+    if (routes) {
+      if (rows.length === 0) document.contents = document.createNode([]);
+      document.add(routes);
+      content = document.toString();
+    }
+  }
+  if (content !== null) {
+    fs.mkdirSync(path.dirname(target), { recursive: true, mode: 0o700 });
+    const temporary = `${target}.${process.pid}.tmp`;
+    fs.writeFileSync(temporary, content, { mode: 0o600 });
+    fs.renameSync(temporary, target);
+  }
+  fs.writeFileSync(marker, '', { mode: 0o600 });
+  return content !== null;
 }
 
 /**
@@ -64,37 +119,36 @@ export function dshProfilePatchHash({ dataDir, dshHomeMode = 'isolated', homeDir
   }
 }
 
-// The bridge's own protocol version and the methods each caller depends on.
-// v2 adds the model catalogue, model selection, the `llm-pi-ai` settings
-// document, and credential writes. Names live under `superagent/` so a future SDK
-// method with the same purpose can never be shadowed by this bridge.
-export const DSH_BRIDGE_ID = 'superagent-dsh-bridge';
-export const DSH_BRIDGE_VERSION = 2;
-export const DSH_BRIDGE_DAEMON_METHODS = Object.freeze([
-  'session/steer', 'session/cancel',
+// The protocol of the host plugin (packages/dsh-plugin/src/protocol.ts) and the
+// methods each caller depends on. A session connection has no method that
+// changes settings or credentials: those are the private pipe's.
+export const DSH_HOST_PROTOCOL = 'superagent-dsh-host';
+export const DSH_HOST_PROTOCOL_VERSION = 3;
+export const DSH_SESSION_METHODS = Object.freeze([
+  'session/open', 'session/resume', 'session/fork', 'session/steer', 'session/cancel', 'session/wait',
+  'session/check-inputs', 'session/transcript',
   'superagent/llm/models', 'superagent/llm/model/info', 'superagent/session/model/select',
 ]);
-export const DSH_BRIDGE_CLI_METHODS = Object.freeze([
-  ...DSH_BRIDGE_DAEMON_METHODS,
-  'superagent/settings/describe', 'superagent/settings/mutate',
+export const DSH_CONTROL_METHODS = Object.freeze([
+  'superagent/llm/models', 'superagent/settings/describe', 'superagent/settings/mutate',
   'superagent/credentials/set', 'superagent/credentials/unset',
 ]);
 
 /**
- * Whether a `superagent/hello` reply is the bridge this release drives.
+ * Whether a `superagent/hello` or `session/bind` reply is the host this release drives.
  * @param hello - the reply result.
  * @param methods - methods the caller will use.
- * @returns true when the bridge id, version, and every method match.
+ * @returns true when the protocol, its version, and every method match.
  */
-export function bridgeHelloSupports(hello, methods) {
-  return hello?.bridge === DSH_BRIDGE_ID
-    && Number.isSafeInteger(hello?.version) && hello.version >= DSH_BRIDGE_VERSION
+export function dshHostSupports(hello, methods) {
+  return hello?.protocol === DSH_HOST_PROTOCOL
+    && Number.isSafeInteger(hello?.version) && hello.version >= DSH_HOST_PROTOCOL_VERSION
     && Array.isArray(hello?.methods)
     && methods.every(method => hello.methods.includes(method));
 }
 
-// JSON-RPC code the bridge answers while a DSH service has not activated yet.
-// `credentials` is the one that lags: it appeared ~1s after the bridge began
+// JSON-RPC code the host answers while a DSH service has not activated yet.
+// `credentials` is the one that lags: it appeared ~1s after the host began
 // answering, so every caller retries this code and nothing else.
 export const DSH_NOT_READY_CODE = -32002;
 // 100/200/400 then a 400ms floor, bounded by a 3s ceiling: the observed
@@ -104,7 +158,7 @@ const NOT_READY_BACKOFF_MS = Object.freeze([100, 200, 400]);
 const NOT_READY_CEILING_MS = 3_000;
 
 /**
- * Whether an error is the bridge's "service not mounted yet" answer.
+ * Whether an error is the host's "service not mounted yet" answer.
  * @param error - the rejection from an SDK request.
  * @returns true for the retryable NOT_READY code only.
  */
@@ -113,7 +167,7 @@ export function isDshNotReady(error) {
 }
 
 /**
- * Retry a request while the bridge reports NOT_READY. Every other error is
+ * Retry a request while the host reports NOT_READY. Every other error is
  * rethrown on the first attempt, so a real failure never costs 3 seconds.
  * @param run - issues one request attempt.
  * @param options.backoff - backoff schedule in milliseconds.
@@ -234,13 +288,17 @@ export function prepareDshEnvironment(dataDir, { dshHomeMode = 'isolated', homeD
   const root = preparePrivateDirectory(path.join(dataDir, 'dsh'));
   const home = dshHomePath({ dataDir, mode: dshHomeMode, homeDir });
   const agents = dshAgentsHomePath({ dataDir, mode: dshHomeMode, homeDir });
+  // Everything that starts DSH comes through here, so nothing reads the
+  // profile's settings before they were carried over.
+  migrateDshProfile({ dataDir, dshHomeMode, homeDir });
   return {
     root,
     // Never chmod or create the host's shared configuration roots. They belong
-    // to DSH and the other agent CLIs, not to this instance.
+    // to DSH and the other agent CLIs, not to this instance. The one thing
+    // written there is above: the model routes SuperAgent keeps in the profile
+    // it runs on, once, when that profile has none (migrateDshProfile).
     home: dshHomeMode === DSH_HOME_SHARED ? home : preparePrivateDirectory(home),
     agents: dshHomeMode === DSH_HOME_SHARED ? agents : preparePrivateDirectory(agents),
-    run: preparePrivateDirectory(path.join(root, 'run')),
   };
 }
 
@@ -264,75 +322,10 @@ export function sanitizeDshEnv(environment, {
   return safeEnv;
 }
 
-export function escapeDshTemplate(text) {
-  return String(text ?? '').replaceAll('{{', '{\u2060{');
+// The patch deliberately carries no `llm-pi-ai` entry: model routes live in the
+// profile's own document (dshProfilePatchPath). A provider section here would
+// make `superagent/settings/mutate` answer "overridden by a home patch or
+// command-line overlay", so the CLI would be editing a document nothing reads.
+export function dshCommand({ bin = 'dsh' } = {}) {
+  return dshInvocation(bin, ['--profile', DSH_PROFILE, '--patch', DSH_HOST_PATCH]);
 }
-
-export function dshCommand({ bin = 'dsh', patchPath }) {
-  if (!patchPath) throw new Error('dsh patchPath is required');
-  return dshInvocation(bin, ['--profile', 'sdk', '--patch', patchPath]);
-}
-
-// JSON is a YAML subset. Keeping this file generated and private prevents a
-// policy or action authority token from becoming editable shell/YAML syntax.
-//
-// The patch deliberately carries no `llm-pi-ai` entry: model routes live in
-// `<DSH_HOME>/profiles/sdk/cordis.patch.yml`, which DSH's own settings service
-// writes (design §1). A provider section here would make `superagent/settings/mutate`
-// answer "overridden by a home patch or command-line overlay", so the CLI would
-// be editing a document nothing reads.
-export function buildDshPatch({
-  policy = '', bridgePath = DSH_BRIDGE_PATH, mcp = null,
-  skillDirs = [], includeDefaultSkillRoots = true, role = 'router', surface = 'sdk',
-} = {}) {
-  const insert = [];
-  const patch = [];
-  if (bridgePath !== null) {
-    patch.push({ id: 'sdk-jsonrpc-server', disabled: true });
-    insert.push({
-      id: 'superagent-dsh-bridge', name: bridgePath,
-      inject: ['sdkAppStartup', 'loader'],
-      config: { maxTokensAsSuccess: true },
-    });
-  }
-  if (mcp !== null) insert.push({
-    id: 'superagent-personal-agent', name: '@deepseek-ai/dsh-mcp-client',
-    config: {
-      serverName: 'personal_agent', transport: 'stdio',
-      command: mcp.command, args: [...mcp.args],
-      failOnStartupError: true,
-      ...(mcp.toolCallTimeoutMs ? { toolCallTimeoutMs: mcp.toolCallTimeoutMs } : {}),
-    },
-  });
-  if (insert.length > 0) patch.push({ insert });
-  // Setup owns the six/four standard roots. Default discovery must be off when
-  // it supplies a selection, including an empty one; otherwise DSH would put
-  // unchecked project/user roots straight back. Older callers keep the original
-  // additive customSkillDirs behaviour by leaving includeDefaultSkillRoots on.
-  if (skillDirs.length > 0 || !includeDefaultSkillRoots) {
-    patch.push({ id: 'skill-filesystem', config: {
-      ...(!includeDefaultSkillRoots ? { includeDefaultRoots: false } : {}),
-      customSkillDirs: [...skillDirs],
-    } });
-  }
-  patch.push({ id: 'system-prompt', config: { personaPrefix: escapeDshTemplate(policy) } });
-  patch.push(...dshRolePatch(role, surface));
-  return patch;
-}
-
-export function writeDshPatch({
-  dataDir, policy = '', bridgePath = DSH_BRIDGE_PATH, mcp = null,
-  skillDirs = [], includeDefaultSkillRoots = true,
-  dshHomeMode = 'isolated', homeDir, role = 'router', runDir,
-} = {}) {
-  const { run } = prepareDshEnvironment(dataDir, { dshHomeMode, homeDir });
-  const patch = buildDshPatch({ policy, bridgePath, mcp, skillDirs, includeDefaultSkillRoots, role });
-  const patchPath = path.join(runDir ? preparePrivateDirectory(runDir) : run, 'patch.yml');
-  const temporary = `${patchPath}.${process.pid}.tmp`;
-  const content = `${JSON.stringify(patch, null, 2)}\n`;
-  fs.writeFileSync(temporary, content, { encoding: 'utf8', mode: 0o600 });
-  fs.chmodSync(temporary, 0o600);
-  fs.renameSync(temporary, patchPath);
-  return patchPath;
-}
-

@@ -5,42 +5,67 @@ import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { fileURLToPath } from 'node:url';
-import { spawn, spawnDetached, terminateProcessTree } from '../platform/index.mjs';
+import { stripVTControlCharacters } from 'node:util';
+import { codingShell, isNamedPipe, localSocketPath, spawn, spawnDetached, terminateProcessTree } from '../platform/index.mjs';
 import { sanitizeDshEnv, dshProfilePatchHash, dshCommand, DSH_TESTED } from '../dsh-runtime.mjs';
 import { agentCliCommands } from '../agent-clis.mjs';
 import { agentToolEnv } from '../actions/api.mjs';
+import { DEFAULT_WRITE_TOOLS } from '../actions/mcp.mjs';
+import { isCompactTools } from '../actions/tools.mjs';
 import { dshSkillDirectories, dshHostHome } from '../dsh-config.mjs';
-import { DshBridgeFramer } from '../dsh-bridge/framer.mjs';
+import { safeError as safe } from '../logger.mjs';
+import { PI_SHELL_DEFAULT_S, PI_SHELL_MAX_S } from '../pi-runtime.mjs';
+import { ROUTER_SHELL_LIMIT_S } from '../router-tool-budget.mjs';
+import { JsonRpcPeer } from '../runtime/jsonrpc-peer.mjs';
 
 const hosts = new Map();
-const plugin = fileURLToPath(new URL('./plugin.mjs', import.meta.url));
-const channel = fileURLToPath(new URL('./channel.mjs', import.meta.url));
-const send = (stream, frame) => { if (!stream.destroyed) stream.write(`${JSON.stringify(frame)}\n`); };
+export const DSH_MAX_FRAME_BYTES = 16_000_000;
+const START_TIMEOUT_MS = 30_000;
+const REGISTER_TIMEOUT_MS = 15_000;
+const IDLE_MS = 3_000;
+// How long a host that is asked to leave may take to release what it holds.
+const RETIRE_MS = 2_000;
+const STDERR_LINE_CHARS = 3_000;
+const STDERR_TAIL_LINES = 20;
 // When the loader settles, DSH prints each plugin entry that did not activate
-// as `<id> (<name>): <reason>` on stderr; the plugin itself reports a preset it
-// could not register. Without these entries no channel can ever bind.
-const HOST_LOAD_FAILURE = /^(?:(?:ovsa-host|ovsa-agent-presets) \(.+\): |OVSA preset activation failed: )\S/;
+// as `<id> (<name>): <reason>` on stderr, and before it one that is not for
+// this DSH release (`engines.dsh`). Without this one no session can open.
+const HOST_LOAD_FAILURE = /^(?:ovsa-host \(.+\): |dsh: disabling profile plugin row "ovsa-host": )\S/;
 const HOST_LOAD_FAILURE_CHARS = 800;
+const SHELL_LIMITS = Object.freeze({
+  routerMs: ROUTER_SHELL_LIMIT_S * 1_000, workerDefaultMs: PI_SHELL_DEFAULT_S * 1_000, workerMaxMs: PI_SHELL_MAX_S * 1_000,
+});
 
-// One daemon-owned host per instance. The loopback listener accepts one-use
-// capabilities issued by trusted callers, never a model-supplied role/token.
+function connectSocket(socketPath) {
+  return new Promise((resolve, reject) => {
+    const socket = net.connect(socketPath);
+    socket.once('error', reject);
+    socket.once('connect', () => { socket.off('error', reject); resolve(socket); });
+  });
+}
+
+// The one DSH process of an instance (packages/dsh-plugin is what runs in it),
+// shared by the router and every worker. It starts with the first session and
+// ends when none is left. The daemon tells it over its stdin what a session is;
+// the session then connects to the host's socket with a one-use token. No token
+// or authority is written to a file, an argument or an environment, and a
+// connection never says itself what it may do.
 export class DshHost {
-  constructor(config, { spawnHost = spawn } = {}) {
+  constructor(config, { spawnHost = spawn, logger = null } = {}) {
     this.config = config;
     this.spawnHost = spawnHost;
-    this.offers = new Map();
-    this.clients = new Map();
-    this.sockets = new Set();
-    this.child = null;
+    this.logger = logger;
+    this.clients = new Set();
+    // Sessions between asking for a connection and having it.
+    this.opening = 0;
+    // { child, peer, socketPath, ready, isReady, profileHash, failure }
+    this.host = null;
+    // The end of the last host that was asked to leave, while it takes.
+    this.retiring = null;
+    this.idleTimer = null;
     this.closed = false;
-    this.server = net.createServer(socket => this.accept(socket));
-    this.ready = new Promise((resolve, reject) => {
-      this.server.once('error', reject);
-      this.server.listen(0, '127.0.0.1', () => { this.server.unref(); resolve(); });
-    });
   }
-  async prepare() { await this.ready; return this; }
+
   environment() {
     const env = sanitizeDshEnv(process.env, { ...this.config,
       profile: this.config.connectors?.includes('lark') ? this.config.profile : '',
@@ -51,135 +76,215 @@ export class DshHost {
     for (const key of Object.keys(env)) if (/^PERSONAL_AGENT_/i.test(key)) delete env[key];
     return env;
   }
-  issue(spec, dir, worker = false, startupMs = this.config.dshStartTimeoutMs || 30000) {
-    if (this.closed) throw new Error('DSH host is stopped');
-    spec = { ...spec, skillDirs: dshSkillDirectories({ workspace: spec.cwd, dataDir: this.config.dataDir,
-      mode: this.config.dshHomeMode, selected: this.config.dshSkillRoots, homeDir: dshHostHome() }) };
-    const ticket = randomUUID();
-    const file = path.join(dir, `dsh-channel-${ticket}.json`);
-    const timer = setTimeout(() => { this.offers.delete(ticket); fs.rmSync(file, { force: true }); }, 60_000);
-    timer.unref();
-    this.offers.set(ticket, { spec, timer, file });
-    fs.writeFileSync(file, JSON.stringify({ port: this.server.address().port, ticket, worker, startupMs }), { mode: 0o600 });
-    return { command: process.execPath, args: [channel, file], env: this.environment() };
-  }
-  startHost() {
-    if (this.child) return;
-    const dir = path.join(this.config.dataDir, 'dsh', 'host');
-    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-    const patch = path.join(dir, 'patch.json');
-    fs.writeFileSync(patch, JSON.stringify([
-      { id: 'sdk-jsonrpc-server', disabled: true },
-      { id: 'agent-preset-registry', disabled: true },
-      { id: 'tool-plugin-manager', disabled: true },
-      { id: 'schedule', disabled: true },
-      // Alpha skill providers merge across scopes; remove host catalogs so
-      // only each channel's explicitly selected roots reach its agent.
-      ...['skill-filesystem', 'skill-office', 'creation-recommendations', 'plugin-recommendations'].map(id => ({ id, disabled: true })),
-      { insert: [
-        { id: 'ovsa-agent-presets', name: '@deepseek-ai/dsh-agent-preset-registry', config: { default: 'ovsa-router' } },
-        { id: 'ovsa-host', name: plugin, config: { bindingDir: path.join(dir, 'sessions') } },
-      ] },
-    ]), { mode: 0o600 });
-    this.profileReady = false;
-    this.profileHash = dshProfilePatchHash(this.config);
-    const launch = dshCommand({ bin: this.config.dshBin || 'dsh', patchPath: patch });
-    const child = this.spawnHost(launch.command, launch.args, {
-      cwd: this.config.workspace, env: this.environment(),
-      shell: false, detached: spawnDetached, stdio: ['pipe', 'pipe', 'pipe'],
-    });
-    this.child = child;
-    // Only the private pipe carries per-session authorities; none is global env.
-    child.stdin.on('error', () => {});
-    // Never forward plugin diagnostics containing caller data. Before the
-    // first bind there is none, and the one line saying the OVSA plugin did
-    // not load is the only reason a start could give; without it the channels
-    // would wait out their whole startup budget.
-    let partial = '';
-    child.stderr.setEncoding?.('utf8');
-    child.stderr.on('data', chunk => {
-      if (this.child !== child || this.profileReady) { partial = ''; return; }
-      const lines = (partial + chunk).split('\n');
-      partial = lines.pop().slice(-HOST_LOAD_FAILURE_CHARS);
-      const failure = lines.map(line => line.trim()).find(line => HOST_LOAD_FAILURE.test(line));
-      if (failure) this.failHost(new Error(`DSH did not load the OVSA host plugin: ${failure.slice(0, HOST_LOAD_FAILURE_CHARS)} (tested DSH releases: ${DSH_TESTED.join(', ')})`), child);
-    });
-    const framer = new DshBridgeFramer({ onFrame: ({ text }) => {
-      let message; try { message = JSON.parse(text); } catch { return; }
-      const socket = this.clients.get(message.channel);
-      if (message.frame?.method === 'host/bound' && !this.profileReady) {
-        this.profileHash = dshProfilePatchHash(this.config); this.profileReady = true;
-      }
-      if (socket) send(socket, message.frame);
-    }, onOversized: () => this.failHost(new Error('DSH host frame too large')) });
-    child.stdout.on('data', data => framer.push(data));
-    child.once('error', error => this.failHost(error, child));
-    child.once('exit', (code, signal) => this.failHost(new Error(`DSH host exited (code ${code}, signal ${signal})`), child));
-  }
-  failHost(error, child = this.child) {
-    if (!child || this.child !== child) return;
-    this.child = null;
-    // Until the first bind every client is still waiting for `host/bound`, and
-    // its channel reports an error frame as the reason the start failed.
-    const unbound = !this.profileReady;
-    terminateProcessTree(child, 'SIGKILL');
-    for (const socket of this.clients.values()) {
-      if (unbound) { send(socket, { error: { message: error.message } }); socket.end(); } else socket.destroy();
+
+  activeClients(excluding = null) {
+    let count = 0;
+    for (const socket of this.clients) {
+      if (socket !== excluding && !socket.destroyed) count += 1;
     }
-    this.clients.clear();
+    return count;
   }
-  accept(socket) {
-    this.sockets.add(socket);
-    let id = null;
-    const timeout = setTimeout(() => socket.destroy(), 5_000);
-    const framer = new DshBridgeFramer({ onFrame: ({ text }) => {
-      let frame; try { frame = JSON.parse(text); } catch { socket.destroy(); return; }
-      if (!id) {
-        const offer = this.offers.get(frame.ticket);
-        if (!offer) { socket.destroy(); return; }
-        clearTimeout(timeout); clearTimeout(offer.timer); this.offers.delete(frame.ticket);
-        // Do not mutate an active host's composition. A new run after a model
-        // settings change waits for old clients to leave rather than killing them.
-        if (this.child && this.profileReady && this.profileHash !== dshProfilePatchHash(this.config)) {
-          if (this.clients.size) { send(socket, { error: { message: 'DSH settings changed; finish active sessions before reconnecting' } }); socket.end(); return; }
-          this.failHost(new Error('configuration changed'));
-        }
-        id = randomUUID();
-        this.clients.set(id, socket);
-        clearTimeout(this.idleTimer);
-        try { this.startHost(); } catch { socket.destroy(); return; }
-        send(this.child.stdin, { channel: id, method: 'bind', params: offer.spec });
-        return;
+
+  canReload(socket = null) {
+    return this.opening === 0 && this.activeClients(socket) === 0;
+  }
+
+  // A connection for one session, and the token it binds with. `spec` says what
+  // the session is: { role, preset, owner, policy, cwd, authority,
+  // enforceRouterBudget }.
+  async connect(spec, { timeoutMs = this.config.dshStartTimeoutMs || START_TIMEOUT_MS } = {}) {
+    if (this.closed) throw new Error('DSH host is stopped');
+    // Do not mutate an active host's composition. A new run after a model
+    // settings change waits for old sessions to leave rather than killing them.
+    if (this.host?.isReady && this.host.profileHash !== dshProfilePatchHash(this.config)) {
+      if (this.activeClients() + this.opening === 0) this.retire(new Error('configuration changed'));
+    }
+    clearTimeout(this.idleTimer);
+    this.opening += 1;
+    let timer;
+    try {
+      // Both hosts would use one socket path and one DSH home.
+      if (!this.host) await this.retiring;
+      if (this.closed) throw new Error('DSH host is stopped');
+      const host = this.host ?? this.start();
+      await Promise.race([host.ready, new Promise((_resolve, reject) => {
+        timer = setTimeout(() => {
+          const error = new Error('DSH shared host startup timed out');
+          // It has had at least this long. Left as it is, the next session
+          // would wait for it too, and keep it from going idle.
+          if (!host.isReady) this.end(error, host);
+          reject(error);
+        }, timeoutMs);
+        timer.unref();
+      })]);
+      const token = randomUUID();
+      await host.peer.request('host/register', { token, spec: this.sessionSpec(spec) }, REGISTER_TIMEOUT_MS);
+      const socket = await connectSocket(host.socketPath);
+      // Its owner listens too, but a host lost before it does must not take the
+      // daemon with it.
+      socket.on('error', () => {});
+      if (this.host !== host) {
+        socket.destroy();
+        throw host.failure;
       }
-      if (this.child) send(this.child.stdin, { channel: id, frame });
-    }, onOversized: () => socket.destroy() });
-    socket.on('data', chunk => framer.push(chunk));
-    socket.on('error', () => {});
-    socket.once('close', () => {
-      clearTimeout(timeout); this.sockets.delete(socket);
-      if (!id || !this.clients.delete(id)) return;
-      if (this.child) send(this.child.stdin, { channel: id, method: 'release' });
-      if (!this.clients.size) {
-        this.idleTimer = setTimeout(() => { if (!this.clients.size) this.failHost(new Error('idle')); }, 3_000);
-        this.idleTimer.unref();
+      this.clients.add(socket);
+      socket.once('close', () => { this.clients.delete(socket); this.settle(); });
+      return { socket, token, profileHash: host.profileHash };
+    } finally {
+      clearTimeout(timer);
+      this.opening -= 1;
+      this.settle();
+    }
+  }
+
+  sessionSpec(spec) {
+    return {
+      ...spec,
+      skillDirs: dshSkillDirectories({ workspace: spec.cwd, dataDir: this.config.dataDir,
+        mode: this.config.dshHomeMode, selected: this.config.dshSkillRoots, homeDir: dshHostHome() }),
+      socketPath: this.config.actionSocketPath,
+      createTaskCall: isCompactTools(this.config) ? 'task(action="create")' : 'task_create',
+      subagentWithheldTools: DEFAULT_WRITE_TOOLS,
+    };
+  }
+
+  start() {
+    const launch = dshCommand({ bin: this.config.dshBin || 'dsh' });
+    const env = this.environment();
+    const child = this.spawnHost(launch.command, launch.args, {
+      cwd: this.config.workspace, env, shell: false, detached: spawnDetached, stdio: ['pipe', 'pipe', 'pipe'],
+    });
+    const peer = new JsonRpcPeer({
+      label: 'dsh-host', idPrefix: 'host', maxFrameBytes: DSH_MAX_FRAME_BYTES, logger: this.logger,
+      write: (text) => child.stdin.write(text),
+      onOverflow: (error) => this.end(error, host),
+    });
+    const host = {
+      child, peer, isReady: false, failure: null, stderr: [],
+      // Beside actions.sock, and no longer than it: a socket path has a hard
+      // limit of about a hundred bytes.
+      socketPath: localSocketPath(this.config.dataDir, 'dsh'),
+      profileHash: dshProfilePatchHash(this.config),
+    };
+    this.host = host;
+    child.stdin.on('error', () => {});
+    child.stdout.setEncoding('utf8');
+    child.stdout.on('data', (chunk) => peer.read(chunk));
+    this.watchStderr(host);
+    child.once('error', (error) => this.end(error, host));
+    child.once('exit', (code, signal) => this.end(new Error(`DSH host exited (code ${code}, signal ${signal})`), host));
+    host.ready = peer.request('host/listen', {
+      socketPath: host.socketPath, bindingDir: path.join(this.config.dataDir, 'dsh', 'host', 'sessions'),
+      shell: codingShell, shellLimits: SHELL_LIMITS,
+    }, Infinity).then(() => {
+      // On a fresh home the first start creates the profile.
+      host.profileHash = dshProfilePatchHash(this.config);
+      host.isReady = true;
+    }, (error) => {
+      this.end(error, host);
+      throw host.failure ?? error;
+    });
+    // Whoever asked for the start may have given up on it already.
+    host.ready.catch(() => {});
+    return host;
+  }
+
+  // Until the host is ready, the one line that says the plugin did not load is
+  // the only reason a start could give; without it every session would wait out
+  // its startup budget. stderr is otherwise diagnostics: at debug level as it
+  // comes, and its end with the report of a host that is lost.
+  watchStderr(host) {
+    let partial = '';
+    host.child.stderr.setEncoding('utf8');
+    host.child.stderr.on('data', (chunk) => {
+      const lines = (partial + chunk).split('\n');
+      partial = lines.pop().slice(-STDERR_LINE_CHARS);
+      for (const line of lines.map((text) => stripVTControlCharacters(text).trim()).filter(Boolean)) {
+        const detail = safe(line.slice(0, 500));
+        host.stderr = [...host.stderr, detail].slice(-STDERR_TAIL_LINES);
+        this.logger?.debug('dsh_host_stderr', { detail });
+        if (!host.isReady && HOST_LOAD_FAILURE.test(line)) {
+          this.end(new Error(`DSH did not load the OVSA host plugin: ${line.slice(0, HOST_LOAD_FAILURE_CHARS)} (tested DSH releases: ${DSH_TESTED.join(', ')})`), host);
+        }
       }
     });
   }
+
+  // The host is over, with every session on it. Its process group goes too:
+  // what a session started must not outlive it.
+  end(error, host = this.host) {
+    if (!host || this.host !== host) return;
+    if (this.clients.size + this.opening > 0) {
+      this.logger?.warn('dsh_host_lost', { error: safe(error), sessions: this.clients.size, stderr: host.stderr.join('\n') });
+    }
+    this.detach(error);
+    terminateProcessTree(host.child, 'SIGKILL');
+  }
+
+  // The host is not needed any more: it is asked to release its sessions and
+  // exit, and killed when it does not. One that never came up is not asked.
+  retire(error) {
+    const { host } = this;
+    if (!host?.isReady) {
+      this.end(error);
+      return;
+    }
+    const left = new Promise((resolve) => {
+      const grace = setTimeout(resolve, RETIRE_MS);
+      host.child.once('exit', () => { clearTimeout(grace); resolve(); });
+    });
+    host.peer.request('shutdown', {}).catch(() => {});
+    this.detach(error);
+    const retiring = left.then(() => {
+      // The group can outlive its leader.
+      terminateProcessTree(host.child, 'SIGKILL');
+      if (this.retiring === retiring) this.retiring = null;
+    });
+    this.retiring = retiring;
+  }
+
+  detach(error) {
+    const { host } = this;
+    this.host = null;
+    host.failure = error;
+    host.peer.close(error);
+    for (const socket of this.clients) socket.destroy(error);
+  }
+
+  // With no session left the host goes, a moment later: the next worker turn
+  // often follows at once.
+  settle() {
+    clearTimeout(this.idleTimer);
+    if (!this.host || this.activeClients() + this.opening > 0) return;
+    if (this.host.isReady && this.host.profileHash !== dshProfilePatchHash(this.config)) {
+      this.retire(new Error('configuration changed'));
+      return;
+    }
+    this.idleTimer = setTimeout(() => {
+      if (this.activeClients() + this.opening === 0) this.retire(new Error('idle'));
+    }, IDLE_MS);
+    this.idleTimer.unref();
+  }
+
   async close() {
     this.closed = true;
     clearTimeout(this.idleTimer);
-    for (const { timer, file } of this.offers.values()) { clearTimeout(timer); fs.rmSync(file, { force: true }); }
-    this.offers.clear();
-    this.failHost(new Error('shutdown'));
-    for (const socket of this.sockets) socket.destroy();
-    this.server.close();
+    const { host } = this;
+    this.retire(new Error('DSH host is stopped'));
+    await this.retiring;
+    // Killed, it could not remove its socket itself. A named pipe has no file.
+    if (host && !isNamedPipe(host.socketPath)) fs.rmSync(host.socketPath, { force: true });
   }
 }
-export function dshHost(config, options) {
+
+export function dshHost(config, options = {}) {
   const key = path.resolve(config.dataDir);
   if (!hosts.has(key) || hosts.get(key).closed) hosts.set(key, new DshHost(config, options));
-  return hosts.get(key);
+  const host = hosts.get(key);
+  host.logger ??= options.logger ?? null;
+  return host;
 }
+
 export async function closeDshHost(config) {
   const key = path.resolve(config.dataDir);
   await hosts.get(key)?.close(); hosts.delete(key);

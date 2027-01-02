@@ -22,7 +22,7 @@ test('real preset worker uses SDK routes and stored credentials, resumes and iso
   const root = prepareLiveDshRoot({ prefix: 'superagent-dsh-worker-' });
   const provider = await startFakeProvider({ reply: 'worker completed' });
   const home = path.join(root.dataDir, 'dsh', 'home');
-  const profile = path.join(home, 'profiles', 'sdk', 'cordis.patch.yml');
+  const profile = path.join(home, 'profiles', 'sdk-preset', 'cordis.patch.yml');
   fs.mkdirSync(path.dirname(profile), { recursive: true, mode: 0o700 });
   fs.writeFileSync(profile, JSON.stringify([{ id: 'llm-pi-ai', config: { providers: { local: {
     api: 'openai-completions', baseURL: provider.baseURL, apiKeyEnv: 'WORKER_TEST_KEY',

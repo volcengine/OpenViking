@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
-// The DSH side of the keyless runtime probe: initialize, the `superagent/hello`
-// bridge handshake, `superagent/llm/models`, and `shutdown` -- no session, no turn.
+// The DSH side of the keyless runtime probe: `superagent/hello`,
+// `superagent/llm/models` and `shutdown` -- no session, no turn.
 // The ACP/app-server probes live in runtime-probe.test.mjs; this file only
 // carries the DSH cases so it cannot collide with that upstream file.
 
@@ -31,17 +31,16 @@ function fixture(t, script, extension = '') {
   return { bin, dir, children, closed, options: { env: { PATH: dir, HOME: dir }, spawnImpl, timeoutMs: 1000 } };
 }
 
-test('DSH script probe uses the OVSA interpreter and completes initialize, hello and shutdown', async t => {
+test('DSH script probe uses the OVSA interpreter and completes hello, models and shutdown', async t => {
   const f = fixture(t, `
     const fs = require('node:fs');
     const readline = require('node:readline');
-    if (process.argv[2] !== '--profile' || process.argv[3] !== 'sdk' || process.argv[4] !== '--patch') process.exit(2);
-    const patch = JSON.parse(fs.readFileSync(process.argv[5], 'utf8'));
-    fs.writeFileSync(process.env.HOME + '/patch.json', JSON.stringify(patch));
+    if (process.argv[2] !== '--profile' || process.argv[3] !== 'sdk-preset' || process.argv[4] !== '--patch') process.exit(2);
+    fs.writeFileSync(process.env.HOME + '/patch', process.argv[5]);
     readline.createInterface({ input: process.stdin }).on('line', line => {
       const request = JSON.parse(line);
       fs.appendFileSync(process.env.HOME + '/requests', request.method + '\\n');
-      if (request.method === 'superagent/hello') process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: request.id, result: { bridge: 'superagent-dsh-bridge', version: 2, methods: ['session/steer', 'session/cancel', 'superagent/llm/models', 'superagent/llm/model/info', 'superagent/session/model/select', 'superagent/settings/describe', 'superagent/settings/mutate', 'superagent/credentials/set', 'superagent/credentials/unset'] } }) + '\\n');
+      if (request.method === 'superagent/hello') process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: request.id, result: { protocol: 'superagent-dsh-host', version: 3, methods: ['session/steer', 'session/cancel', 'superagent/llm/models', 'superagent/llm/model/info', 'superagent/session/model/select', 'superagent/settings/describe', 'superagent/settings/mutate', 'superagent/credentials/set', 'superagent/credentials/unset'] } }) + '\\n');
       else process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: request.id, result: {} }) + '\\n');
     });
   `, '.cjs');
@@ -51,16 +50,11 @@ test('DSH script probe uses the OVSA interpreter and completes initialize, hello
   // The catalogue is asked before shutdown: it is what decides the route a
   // probe reports, and it must not need a second DSH process.
   assert.deepEqual(fs.readFileSync(path.join(f.dir, 'requests'), 'utf8').trim().split('\n'),
-    ['initialize', 'superagent/hello', 'superagent/llm/models', 'shutdown']);
-  const patch = JSON.parse(fs.readFileSync(path.join(f.dir, 'patch.json'), 'utf8'));
-  assert.equal(patch.some(row => row.id === 'superagent-personal-agent'), false);
-  assert.equal(patch.some(row => row.insert?.[0]?.config?.args?.includes('--authority')), false);
-  // Routes belong to DSH's settings document; the probe's patch must not
-  // override it with a provider section.
-  assert.equal(patch.some(row => row.id === 'llm-pi-ai'), false);
+    ['superagent/hello', 'superagent/llm/models', 'shutdown']);
+  assert.equal(path.basename(path.dirname(fs.readFileSync(path.join(f.dir, 'patch'), 'utf8'))), 'dsh-plugin', 'the plugin the daemon runs');
 });
 
-test('DSH probe rejects a missing or incorrect bridge', async t => {
+test('DSH probe rejects a missing or incorrect host plugin', async t => {
   const f = fixture(t, `
     require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
       const request = JSON.parse(line);
@@ -69,17 +63,14 @@ test('DSH probe rejects a missing or incorrect bridge', async t => {
   `);
   const result = await probeDsh(f.bin, f.options);
   assert.equal(result.compatible, false);
-  assert.match(result.reason, /bridge handshake failed/);
+  assert.match(result.reason, /superagent\/hello: method not found/);
   await Promise.all(f.closed);
 });
 
-// A fake DSH that answers the bridge handshake and a caller-supplied catalogue.
+// A fake DSH that answers the handshake and a caller-supplied catalogue.
 function dshCatalogueFixture(t, { catalogue, hello = true }) {
   return fixture(t, `
     const fs = require('node:fs');
-    // The generated patch is what the daemon would start DSH from; keep it for
-    // the assertions about what this probe does (and does not) override.
-    fs.writeFileSync(process.env.HOME + '/patch.json', fs.readFileSync(process.argv[5], 'utf8'));
     require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
       const request = JSON.parse(line);
       fs.appendFileSync(process.env.HOME + '/requests', JSON.stringify({ method: request.method, params: request.params }) + '\\n');
@@ -88,7 +79,7 @@ function dshCatalogueFixture(t, { catalogue, hello = true }) {
         PI_KEYS: Object.keys(process.env).filter(key => key.startsWith('PI_KEY_')),
       }) + '\\n');
       if (request.method === 'superagent/hello') {
-        const result = ${hello ? "{ bridge: 'superagent-dsh-bridge', version: 2, methods: ['session/steer', 'session/cancel', 'superagent/llm/models', 'superagent/llm/model/info', 'superagent/session/model/select', 'superagent/settings/describe', 'superagent/settings/mutate', 'superagent/credentials/set', 'superagent/credentials/unset'] }" : '{ error: { code: -32601, message: "method not found" } }'};
+        const result = ${hello ? "{ protocol: 'superagent-dsh-host', version: 3, methods: ['session/steer', 'session/cancel', 'superagent/llm/models', 'superagent/llm/model/info', 'superagent/session/model/select', 'superagent/settings/describe', 'superagent/settings/mutate', 'superagent/credentials/set', 'superagent/credentials/unset'] }" : '{ error: { code: -32601, message: "method not found" } }'};
         process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: request.id, ...(result.error ? { error: result.error } : { result }) }) + '\\n');
         return;
       }
@@ -98,7 +89,7 @@ function dshCatalogueFixture(t, { catalogue, hello = true }) {
   `);
 }
 
-test('DSH probe reports the route the bridge catalogue names', async t => {
+test('DSH probe reports the route the catalogue names', async t => {
   const f = dshCatalogueFixture(t, {
     catalogue: {
       providers: [
@@ -107,7 +98,7 @@ test('DSH probe reports the route the bridge catalogue names', async t => {
         {
           provider: 'deepseek', name: 'DeepSeek', credential: { ref: 'PI_KEY_DEEPSEEK', present: true },
           // The model id may itself contain a slash: provider and model stay
-          // separate fields all the way to initialize.
+          // separate fields all the way.
           models: [{ id: 'deepseek-chat', name: 'DeepSeek Chat', inputModalities: ['text'] }],
           error: null,
         },
@@ -121,11 +112,9 @@ test('DSH probe reports the route the bridge catalogue names', async t => {
   assert.equal(result.note, '');
   await Promise.all(f.closed);
   const requests = fs.readFileSync(path.join(f.dir, 'requests'), 'utf8').trim().split('\n').map(JSON.parse);
-  assert.deepEqual(requests.map(request => request.method), ['initialize', 'superagent/hello', 'superagent/llm/models', 'shutdown']);
-  // The probe is keyless: it initializes the built-in route, and no placeholder
-  // key is invented (that would make an unconfigured route look servable).
-  assert.equal(requests[0].params.provider, 'deepseek-official');
-  assert.equal(requests[0].params.model, 'deepseek-flash');
+  assert.deepEqual(requests.map(request => request.method), ['superagent/hello', 'superagent/llm/models', 'shutdown']);
+  // The probe is keyless, and no placeholder key is invented (that would make an
+  // unconfigured route look servable).
   const env = JSON.parse(fs.readFileSync(path.join(f.dir, 'env'), 'utf8').trim().split('\n')[0]);
   assert.equal(env.DEEPSEEK_API_KEY, null);
   assert.doesNotMatch(result.route, /^idle\//);
@@ -141,7 +130,7 @@ test('DSH probe passes the caller key through and never invents one', async t =>
   assert.equal(env.DEEPSEEK_API_KEY, 'operator-key');
 });
 
-test('DSH probe falls back to the initialize route when no route serves a model', async t => {
+test('DSH probe falls back to the built-in route when no route serves a model', async t => {
   const f = dshCatalogueFixture(t, {
     catalogue: {
       providers: [
@@ -153,29 +142,22 @@ test('DSH probe falls back to the initialize route when no route serves a model'
   // A catalogue with no servable route is information, not a failed probe.
   assert.equal(result.compatible, true);
   assert.equal(result.route, '', 'no route is claimed');
-  assert.equal(result.fallbackRoute, 'deepseek-official/deepseek-flash', 'the initialize route is still reported');
+  assert.equal(result.fallbackRoute, 'deepseek-official/deepseek-flash', 'the built-in route is still reported');
   assert.match(result.note, /deepseek-official: 0 models \(invalid api key\)/);
   await Promise.all(f.closed);
-  const initialize = JSON.parse(fs.readFileSync(path.join(f.dir, 'requests'), 'utf8').trim().split('\n')[0]);
-  assert.equal(initialize.params.provider, 'deepseek-official');
-  assert.equal(initialize.params.model, 'deepseek-flash');
 });
 
 test('DSH probe never reads a models.json or injects PI_KEY_ credentials', async t => {
-  // The channel is gone: a models.json in the operator's home must reach neither
-  // the patch nor the child environment, whatever it declares.
+  // The channel is gone: a models.json in the operator's home must not reach the
+  // child environment, whatever it declares.
   const f = dshCatalogueFixture(t, { catalogue: { providers: [] } });
   fs.writeFileSync(path.join(f.dir, 'models.json'), JSON.stringify({
     providers: { deepseek: { baseUrl: 'http://127.0.0.1:9/v1', api: 'openai-completions', apiKey: 'fixture-key-not-real', models: [{ id: 'deepseek-chat' }] } },
   }));
-  const patchPath = path.join(f.dir, 'patch.json');
   const result = await probeDsh(f.bin, f.options);
   assert.equal(result.compatible, true);
   assert.equal(result.route, '');
   await Promise.all(f.closed);
-  const patch = JSON.parse(fs.readFileSync(patchPath, 'utf8'));
-  assert.equal(JSON.stringify(patch).includes('llm-pi-ai'), false);
-  assert.equal(JSON.stringify(patch).includes('fixture-key-not-real'), false);
   for (const line of fs.readFileSync(path.join(f.dir, 'env'), 'utf8').trim().split('\n')) {
     assert.deepEqual(JSON.parse(line).PI_KEYS, [], 'no route credential is injected any more');
   }
@@ -201,41 +183,14 @@ test('dshCatalogueRoute picks a route that serves a model and never splits the i
   }).id, 'ready/two');
 });
 
-// B9a: a read-only setup probe must not require the credential write methods.
-// A bridge that answers the catalogue but exposes no `superagent/credentials/*` is
-// still a working install; the probe only has to see what the runtime it drives
-// will call, plus the one settings read the models page starts from.
-test('DSH probe accepts a bridge without the credential write methods', async t => {
+test('DSH probe rejects a host that lacks a method this release calls', async t => {
   const f = fixture(t, `
     const readline = require('node:readline');
     readline.createInterface({ input: process.stdin }).on('line', line => {
       const request = JSON.parse(line);
       if (request.method === 'superagent/hello') {
         process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: request.id, result: {
-          bridge: 'superagent-dsh-bridge', version: 2,
-          methods: ['session/steer', 'session/cancel', 'superagent/llm/models', 'superagent/llm/model/info',
-            'superagent/session/model/select', 'superagent/settings/describe'],
-        } }) + '\\n');
-        return;
-      }
-      process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: request.id, result: {} }) + '\\n');
-    });
-  `);
-  const result = await probeDsh(f.bin, f.options);
-  assert.equal(result.compatible, true, result.reason);
-  await Promise.all(f.closed);
-});
-
-test('DSH probe rejects a bridge that lacks a method the daemon itself calls', async t => {
-  // The daemon method set is the real requirement: without model selection this
-  // runtime cannot honour a /model switch at all.
-  const f = fixture(t, `
-    const readline = require('node:readline');
-    readline.createInterface({ input: process.stdin }).on('line', line => {
-      const request = JSON.parse(line);
-      if (request.method === 'superagent/hello') {
-        process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: request.id, result: {
-          bridge: 'superagent-dsh-bridge', version: 2,
+          protocol: 'superagent-dsh-host', version: 3,
           methods: ['session/steer', 'session/cancel', 'superagent/llm/models', 'superagent/llm/model/info'],
         } }) + '\\n');
         return;
@@ -245,6 +200,6 @@ test('DSH probe rejects a bridge that lacks a method the daemon itself calls', a
   `);
   const result = await probeDsh(f.bin, f.options);
   assert.equal(result.compatible, false);
-  assert.match(result.reason, /bridge handshake failed/);
+  assert.match(result.reason, /does not expose the superagent host v3/);
   await Promise.all(f.closed);
 });

@@ -18,7 +18,7 @@ const MAX_REQUEST_BYTES = 1_000_000;
 // agent) must not see them at all: absence is a boundary a prompt cannot argue
 // past, while a policy check inside a shared process cannot even tell which
 // agent called.
-const DEFAULT_WRITE_TOOLS = Object.freeze([
+export const DEFAULT_WRITE_TOOLS = Object.freeze([
   'send_message', 'notify_owner', 'reply_message', 'react_to_message', 'retract_message',
   'stay_silent', 'create_timer', 'cancel_timer', 'finish_timer_occurrence', 'timer',
   'task', 'task_create', 'task_route', 'task_stop',

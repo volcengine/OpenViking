@@ -13,7 +13,7 @@ import { DSH_MODEL_ID_PATTERN } from '../../daemon/src/runtime-catalog.mjs';
 
 // The wire protocols DSH's llm-pi-ai adapter serves.
 const PROTOCOLS = Object.freeze(['openai-completions', 'openai-responses', 'anthropic-messages']);
-// Same shape the bridge enforces for a credential reference.
+// Same shape the host plugin enforces for a credential reference.
 const REF_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
 // A route key is a settings dict key: one label, never a `provider/model` id.
 const ROUTE_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;

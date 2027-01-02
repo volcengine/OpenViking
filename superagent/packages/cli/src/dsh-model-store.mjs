@@ -6,9 +6,10 @@
 
 import path from 'node:path';
 import { t } from './i18n.mjs';
-import { CONTROL_PATCH_FILE, withDshControl } from '../../daemon/src/dsh-control.mjs';
+import { withDshControl } from '../../daemon/src/dsh-control.mjs';
 import { addModelOps, plainObject, text } from './dsh-model-plan.mjs';
 import { dshHomePath, dshHostHome } from '../../daemon/src/dsh-config.mjs';
+import { dshProfilePatchPath } from '../../daemon/src/dsh-runtime.mjs';
 
 async function describeProviders(client) {
   const { descriptor } = await client.describeSettings();
@@ -31,7 +32,7 @@ function isConcurrentWrite(error) {
   // Bridge v2.1 names the taxonomy in `data.code`; the message match is the
   // fallback for a v2 bridge, where the numeric code is all that survives.
   if (error?.data?.code === 'SETTINGS_CONFLICT') return true;
-  // `no longer configurable` is deliberately absent: the bridge classifies that
+  // `no longer configurable` is deliberately absent: the host classifies that
   // text as SETTINGS_NOT_CONFIGURABLE, a state trying again cannot fix.
   return /no longer available|changed since it was read|SETTINGS_CONFLICT/i.test(String(error?.message ?? ''));
 }
@@ -61,15 +62,14 @@ function settingsFailure(error, { dataDir, dshHomeMode = 'isolated', homeDir } =
     // pointing at the profile document would tell the operator to delete exactly
     // the entry the routes live in.
     const dshHome = dshHomePath({ dataDir, mode: dshHomeMode, homeDir });
-    const routeDocument = path.join(dshHome, 'profiles', 'sdk', 'cordis.patch.yml');
+    const routeDocument = dshProfilePatchPath({ dataDir, dshHomeMode, homeDir });
     const homePatch = path.join(dshHome, 'cordis.patch.yml');
-    const overlay = path.join(dataDir, 'dsh', 'run', CONTROL_PATCH_FILE);
     return new Error(t(
-      `实例的 home patch 覆盖了 llm-pi-ai，DSH 拒绝写入。请删掉这两处里的 llm-pi-ai 段后重试：\n`
-      + `  ${homePatch}（home patch）\n  ${overlay}（启动时的 --patch 覆盖层）\n`
+      `实例的 home patch 覆盖了 llm-pi-ai，DSH 拒绝写入。请删掉这里的 llm-pi-ai 段后重试：\n`
+      + `  ${homePatch}（home patch）\n`
       + `${routeDocument} 是这次要写的 route 文档本身，不是覆盖来源：删它等于删掉全部 route。`,
-      `The instance’s home patch overrides llm-pi-ai, so DSH refuses the write. Remove the llm-pi-ai entry from one of these and retry:\n`
-      + `  ${homePatch} (the home patch)\n  ${overlay} (the --patch launch overlay)\n`
+      `The instance’s home patch overrides llm-pi-ai, so DSH refuses the write. Remove the llm-pi-ai entry from it and retry:\n`
+      + `  ${homePatch} (the home patch)\n`
       + `${routeDocument} is the route document this command writes, not the source of the override: deleting its entry would drop every route.`));
   }
   if (notConfigurable) {

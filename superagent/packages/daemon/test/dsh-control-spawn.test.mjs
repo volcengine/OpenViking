@@ -24,7 +24,7 @@ function instanceDataDir(t) {
   return dataDir;
 }
 
-// A minimal bridge peer: enough of the v2 surface for DshControlClient.open to
+// A minimal host: enough of the pipe for DshControlClient.open to
 // finish its hello handshake, so the Windows test proves a real subprocess
 // started out of the shim.
 const BRIDGE_PEER = `
@@ -44,7 +44,7 @@ process.stdin.on('data', (chunk) => {
     if (frame.method === 'shutdown') { process.exit(0); }
     process.stdout.write(JSON.stringify({
       jsonrpc: '2.0', id: frame.id,
-      result: { bridge: 'superagent-dsh-bridge', version: 2, methods: METHODS },
+      result: { protocol: 'superagent-dsh-host', version: 3, methods: METHODS },
     }) + '\\n');
   }
 });
@@ -60,7 +60,7 @@ test('the control client defaults to the platform launcher, not a raw child_proc
   const seen = [];
   const recordingSpawn = (command, args, options) => {
     seen.push({ command, args, options });
-    // Fail the handshake immediately so open() settles without a bridge peer.
+    // Fail the handshake immediately so open() settles without a host.
     const child = new EventEmitter();
     child.pid = 12345;
     child.kill = () => {};
@@ -79,7 +79,7 @@ test('the control client defaults to the platform launcher, not a raw child_proc
   );
   assert.equal(seen.length, 1);
   assert.equal(seen[0].command, 'dsh');
-  assert.deepEqual(seen[0].args.slice(0, 2), ['--profile', 'sdk']);
+  assert.deepEqual(seen[0].args.slice(0, 2), ['--profile', 'sdk-preset']);
   // The default the module uses when no spawnImpl is supplied.
   const moduleSource = fs.readFileSync(new URL('../src/dsh-control.mjs', import.meta.url), 'utf8');
   assert.match(moduleSource, /import \{ spawn, spawnDetached \} from '\.\/platform\/index\.mjs'/);
@@ -98,7 +98,7 @@ test('a Windows npm .cmd shim resolves to its Node entrypoint for the control la
   fs.mkdirSync(path.dirname(entry), { recursive: true });
   fs.writeFileSync(entry, '// fixture dsh entrypoint\n');
   const shim = path.join(directory, 'dsh.cmd');
-  const args = ['--profile', 'sdk', '--patch', 'control-patch.yml'];
+  const args = ['--profile', 'sdk-preset', '--patch', 'control-patch.yml'];
   fs.writeFileSync(shim, [
     '@ECHO off',
     'SETLOCAL',
@@ -144,7 +144,7 @@ test('the control process starts through an npm-style .cmd shim', { skip: proces
   });
   t.after(() => client.close());
   const hello = await client.hello();
-  assert.equal(hello.bridge, 'superagent-dsh-bridge');
+  assert.equal(hello.protocol, 'superagent-dsh-host');
   assert.ok(hello.methods.includes('superagent/settings/mutate'));
   await client.close();
   assert.ok(client.exited, 'the control process started from the shim must exit cleanly');

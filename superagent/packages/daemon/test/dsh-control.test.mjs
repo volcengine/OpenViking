@@ -1,6 +1,6 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
-// The short-lived DSH control process: patch, handshake, settings and credentials calls, teardown.
+// The short-lived DSH control process: handshake, settings and credentials calls, teardown.
 
 import assert from 'node:assert/strict';
 import { spawn } from '../src/platform/index.mjs';
@@ -8,14 +8,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { supportsFileModes } from '../src/platform/index.mjs';
-import {
-  CONTROL_PATCH_FILE, DshControlClient, DshControlError, controlPatchPath,
-  withDshControl, writeControlPatch,
-} from '../src/dsh-control.mjs';
+import { DshControlClient, DshControlError, withDshControl } from '../src/dsh-control.mjs';
 import { installNodeCommand } from './fake-executable.mjs';
 
-// A stand-in for `dsh`: it speaks the superagent bridge surface this client uses,
+// A stand-in for `dsh`: it speaks the host pipe this client uses,
 // keeps its state in FAKE_DSH_STATE, and appends every frame it receives so a
 // test can assert what was asked for (and, just as important, what was not).
 // It is a separate process on purpose: the client's job is a real subprocess
@@ -78,9 +74,9 @@ function handle(frame) {
   }
   switch (frame.method) {
     case 'superagent/hello':
-      respond(frame.id, mode === 'old-bridge'
-        ? { bridge: 'superagent-dsh-bridge', version: 1, methods: ['superagent/llm/models'] }
-        : { bridge: 'superagent-dsh-bridge', version: 2, methods: METHODS });
+      respond(frame.id, mode === 'old-host'
+        ? { protocol: 'superagent-dsh-host', version: 2, methods: ['superagent/llm/models'] }
+        : { protocol: 'superagent-dsh-host', version: 3, methods: METHODS });
       return;
     case 'superagent/settings/describe':
       respond(frame.id, { ns: 'llm-pi-ai', descriptor: {
@@ -200,26 +196,7 @@ async function waitUntil(predicate, label, timeoutMs = 3000) {
   }
 }
 
-test('the control patch carries the bridge only, never a provider or MCP section', (t) => {
-  const dataDir = instanceDataDir(t);
-  const patchPath = writeControlPatch({ dataDir, policy: 'model control' });
-  assert.equal(patchPath, controlPatchPath(dataDir));
-  assert.equal(path.basename(patchPath), CONTROL_PATCH_FILE);
-  if (supportsFileModes) assert.equal(fs.statSync(patchPath).mode & 0o777, 0o600);
-  const patch = JSON.parse(fs.readFileSync(patchPath, 'utf8'));
-  const rows = patch.filter((row) => row && typeof row === 'object');
-  assert.ok(rows.some((row) => Array.isArray(row.insert)
-    && row.insert.some((entry) => entry.id === 'superagent-dsh-bridge')), 'the bridge must be inserted');
-  // A provider section here would make settings.mutate answer "overridden by a
-  // home patch or command-line overlay", so the control patch must never carry
-  // one — and it needs none: the document it edits is DSH's own.
-  assert.ok(!rows.some((row) => row.id === 'llm-pi-ai'), 'no llm-pi-ai section');
-  assert.ok(!rows.some((row) => Array.isArray(row.insert)
-    && row.insert.some((entry) => entry.id === 'superagent-personal-agent')), 'no MCP client');
-  assert.ok(rows.some((row) => row.id === 'sdk-jsonrpc-server' && row.disabled === true));
-});
-
-test('the client verifies the bridge, edits settings and credentials, and takes the process down', async (t) => {
+test('the client verifies the host, edits settings and credentials, and takes the process down', async (t) => {
   const dataDir = instanceDataDir(t);
   const fake = fakeDsh(t);
   const client = await DshControlClient.open({ dataDir, bin: fake.script, env: fake.env });
@@ -254,32 +231,30 @@ test('the client verifies the bridge, edits settings and credentials, and takes 
 
   const calls = fake.calls();
   const started = calls.find((call) => call.event === 'start');
-  assert.deepEqual(started.argv.slice(0, 2), ['--profile', 'sdk']);
-  assert.equal(started.argv[3], controlPatchPath(dataDir));
+  assert.deepEqual(started.argv.slice(0, 2), ['--profile', 'sdk-preset']);
+  assert.equal(path.basename(path.dirname(started.argv[3])), 'dsh-plugin', 'the plugin the daemon runs, by its own patch');
   assert.equal(started.cwd, dataDir);
   assert.equal(started.home, path.join(dataDir, 'dsh', 'home'));
   assert.equal(started.permission, 'danger-full-access');
   assert.equal(started.telemetry, '1');
-  // No initialize: the settings and credentials services mount at start-up,
-  // and initialize would drag a provider round-trip into a config command.
-  assert.ok(!calls.some((call) => call.method === 'initialize'), 'initialize must not be sent');
+  assert.ok(!calls.some((call) => call.method?.startsWith('host/')), 'no session can open on this host');
   const methods = calls.filter((call) => call.method).map((call) => call.method);
   assert.equal(methods[0], 'superagent/hello');
   assert.ok(methods.includes('shutdown'), 'shutdown is sent on close');
 });
 
-test('a bridge without the configuration methods is refused and its process stopped', async (t) => {
+test('a host without the configuration methods is refused and its process stopped', async (t) => {
   const dataDir = instanceDataDir(t);
-  const fake = fakeDsh(t, { mode: 'old-bridge' });
+  const fake = fakeDsh(t, { mode: 'old-host' });
   await assert.rejects(
     DshControlClient.open({ dataDir, bin: fake.script, env: fake.env }),
-    (error) => error instanceof DshControlError && /bridge v2/.test(error.message),
+    (error) => error instanceof DshControlError && /host v3/.test(error.message),
   );
   const pid = fake.calls().find((call) => call.event === 'start').pid;
   await waitUntil(() => !isAlive(pid), 'the refused process to exit');
 });
 
-test('NOT_READY is retried, other bridge errors are not', async (t) => {
+test('NOT_READY is retried, other errors are not', async (t) => {
   const dataDir = instanceDataDir(t);
   const fake = fakeDsh(t, { state: { notReady: 2 } });
   const descriptor = await withDshControl({ dataDir, bin: fake.script, env: fake.env }, async (client) => (
@@ -325,4 +300,12 @@ test('an unrunnable dsh binary is reported, not thrown from spawn', async (t) =>
     DshControlClient.open({ dataDir, bin: path.join(dataDir, 'missing-dsh'), env: process.env }),
     (error) => error instanceof DshControlError && /cannot run the DSH command/.test(error.message),
   );
+});
+
+test('DshControlClient.open forwards modelsTimeoutMs to the client', async (t) => {
+  const dataDir = instanceDataDir(t);
+  const fake = fakeDsh(t);
+  const client = await DshControlClient.open({ dataDir, bin: fake.script, env: fake.env, modelsTimeoutMs: 120 });
+  t.after(() => client.close());
+  assert.equal(client.timeouts.modelsTimeoutMs, 120);
 });

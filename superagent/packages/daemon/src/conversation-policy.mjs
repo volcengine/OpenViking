@@ -9,6 +9,7 @@ import { agentCliCommands, cliCommandCode, ripgrepCommand } from './agent-clis.m
 import { safeError } from './logger.mjs';
 import { PI_SHELL_DEFAULT_S, PI_SHELL_MAX_S } from './pi-runtime.mjs';
 import { isCompactTools } from './actions/tools.mjs';
+import { ROUTER_SHELL_LIMIT_S } from './router-tool-budget.mjs';
 
 // The router assembles system protocols, then the instance's Soul.
 // Workers assemble fixed execution policy without the instance Soul. Setup seeds the
@@ -484,6 +485,14 @@ function shellSection(config, { runtime = null, worker = false } = {}) {
   lines.push(searchToolRule(config));
   if (runtime === 'pi' && (worker || config.scheduler !== 'workers')) {
     lines.push(`- A shell command without a \`timeout\` of its own is stopped after ${PI_SHELL_DEFAULT_S / 60} minutes, and none runs longer than ${PI_SHELL_MAX_S / 60}: give a build, test run or install that needs more its own \`timeout\` (in seconds).`);
+  }
+  if (runtime === 'dsh') {
+    // DSH does not stop a command at its limit: it goes on as a background job
+    // (packages/dsh-plugin/src/presets.ts).
+    const free = worker || config.scheduler === 'legacy';
+    lines.push(free
+      ? `- A shell command still running after ${PI_SHELL_DEFAULT_S / 60} minutes becomes a background job you read with \`job_output\`. Give a build, test run or install that needs longer its own \`timeoutMs\` (at most ${PI_SHELL_MAX_S / 60} minutes).`
+      : `- A shell command still running after ${ROUTER_SHELL_LIMIT_S} seconds becomes a background job.`);
   }
   if (runtime === 'traex' && worker) {
     lines.push(`- A shell command is stopped after ${PI_SHELL_MAX_S / 60} minutes: a build, test run or install must finish within that, and nothing you start may be left waiting for input or running for good (a server, a watcher).`);

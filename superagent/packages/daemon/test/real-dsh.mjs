@@ -1,21 +1,24 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
-  DSH_BRIDGE_PATH, assertDshNodeVersion, assertSupportedDshVersion, dshCommand, sanitizeDshEnv, writeDshPatch,
+  assertDshNodeVersion, assertSupportedDshVersion, dshCommand, sanitizeDshEnv,
 } from '../src/dsh-runtime.mjs';
 import { dshInvocation } from '../../../managed-dsh.cjs';
-import { DshBridgeFramer } from '../src/dsh-bridge/protocol.mjs';
+import { LineFramer } from '../../dsh-plugin/src/framer.ts';
 // The detach policy belongs to the platform adapter, exactly as in the product
 // code: `terminateProcessTree` signals the group on POSIX and the child on
 // Windows, so the fixture starts the child the way that signal expects.
-import { spawn, spawnDetached } from '../src/platform/index.mjs';
+import { codingShell, localSocketPath, spawn, spawnDetached } from '../src/platform/index.mjs';
+import { startActionApi, stopActionApi } from '../src/actions/api.mjs';
 import { terminateProcessTree } from '../src/process-utils.mjs';
+import { connectDshSocket } from './dsh-session-client.mjs';
 
-// Helpers for tests that drive a real `dsh` process over the bridge.
+// Helpers for tests that drive a real `dsh` process over its pipe.
 //
 // Three separate concerns, each reusable on its own:
 //   - `realDshAvailability()`: is this machine's `dsh` the version superagent drives?
@@ -169,9 +172,9 @@ export function dshHomePath(root) {
   return path.join(root, 'dsh', 'home');
 }
 
-/** The only model-configuration document: `<DSH_HOME>/profiles/sdk/cordis.patch.yml`. */
+/** The only model-configuration document: `<DSH_HOME>/profiles/sdk-preset/cordis.patch.yml`. */
 export function profilePatchPath(root) {
-  return path.join(dshHomePath(root), 'profiles', 'sdk', 'cordis.patch.yml');
+  return path.join(dshHomePath(root), 'profiles', 'sdk-preset', 'cordis.patch.yml');
 }
 
 /** `<DSH_HOME>/.credentials.yaml`. */
@@ -186,37 +189,30 @@ export function cleanupLiveDshRoot(root) {
 }
 
 /**
- * Start a real dsh process wired with the superagent bridge.
+ * Start a real dsh process with the SuperAgent host plugin, driven over its private pipe.
  * @param options.root - a `prepareLiveDshRoot()` result (its `workspace` is cwd).
  * @param options.env - the environment; pass `hermeticDshEnv(...)`.
- * @param options.policy - the patch's persona prefix, for identifiable stderr.
  * @param options.bin - dsh executable; defaults to DSH_BIN or `dsh`.
- * @param options.provider - llm-pi-ai providers to append to the *run* patch.
+ * @param options.provider - llm-pi-ai providers to name in a second launch patch.
  *   The product never does this (the settings service owns that document): the
- *   entry is appended here to reproduce the overlay conflict the design forbids.
+ *   overlay is added here to reproduce the overlay conflict the design forbids.
  * @returns a client with `rpc`/`rpcRaw`, `events`, `stderr()`, `stop()`.
  */
 export async function startLiveDsh({
-  root, env, policy = '', bin = process.env.DSH_BIN || 'dsh', provider = null,
+  root, env, bin = process.env.DSH_BIN || 'dsh', provider = null,
   startupMs = DEFAULT_STARTUP_MS,
 } = {}) {
   if (!root) throw new Error('startLiveDsh requires a prepared root');
-  // The run patch names no provider: the DSH settings service refuses to write a
-  // namespace an overlay already defines, and the fixture owns that document
-  // through `superagent/settings/mutate`.
   const dataDir = root.dataDir ?? root;
   const workspace = root.workspace ?? path.join(dataDir, 'workspace');
-  const patchPath = writeDshPatch({
-    dataDir, policy, bridgePath: DSH_BRIDGE_PATH, mcp: null,
-  });
+  const command = dshCommand({ bin });
   if (provider !== null) {
-    // Reproduce the overlay the design forbids: a run patch that already names
+    // Reproduce the overlay the design forbids: a launch patch that names
     // llm-pi-ai, which makes the settings service refuse to write it.
-    const patch = JSON.parse(fs.readFileSync(patchPath, 'utf8'));
-    patch.push({ id: 'llm-pi-ai', config: { providers: provider } });
-    fs.writeFileSync(patchPath, `${JSON.stringify(patch, null, 2)}\n`, { mode: 0o600 });
+    const overlay = path.join(dataDir, 'overlay.yml');
+    fs.writeFileSync(overlay, JSON.stringify([{ id: 'llm-pi-ai', config: { providers: provider } }]), { mode: 0o600 });
+    command.args.push('--patch', overlay);
   }
-  const command = dshCommand({ bin, patchPath });
   const child = spawn(command.command, command.args, {
     cwd: workspace,
     env: sanitizeDshEnv(env ?? process.env, { dataDir }),
@@ -238,8 +234,8 @@ export async function startLiveDsh({
   child.stderr.on('data', (chunk) => { stderr = tail(`${stderr}${chunk}`); });
   child.stdin.on('error', () => {});
 
-  const framer = new DshBridgeFramer({
-    onFrame({ text }) {
+  const framer = new LineFramer({
+    onFrame(text) {
       let message;
       try { message = JSON.parse(text); } catch {
         stdoutRest = tail(`${stdoutRest}${text}\n`);
@@ -342,12 +338,31 @@ export async function startLiveDsh({
     return reply.result;
   }
 
-  /** `initialize` with the fixture's workspace, unless a test overrides fields. */
-  function initialize(overrides = {}) {
-    return rpc('initialize', {
-      cwd: workspace, provider: 'deepseek-official', model: 'deepseek-flash',
-      reasoningEffort: 'high', approvalRequests: true, ...overrides,
-    });
+  /**
+   * A session on this host, with no Core behind it: `{ rpc, rpcRaw, events }`
+   * over a connection of its own.
+   */
+  let listening = null;
+  let actionApi = null;
+  async function openSession({ sessionId, provider: route = 'deepseek-official', model = 'deepseek-flash', reasoningEffort = 'high' } = {}) {
+    const socketPath = localSocketPath(dataDir, 'dsh');
+    const actionSocketPath = localSocketPath(dataDir, 'test-actions');
+    listening ??= (async () => {
+      actionApi = await startActionApi({ socketPath: actionSocketPath, logger: { warn() {} }, service: { tools: () => [] } });
+      await rpc('host/listen', { socketPath, bindingDir: path.join(dataDir, 'dsh', 'host', 'sessions'), shell: codingShell,
+        shellLimits: { routerMs: 30_000, workerDefaultMs: 300_000, workerMaxMs: 3_600_000 } });
+    })();
+    await listening;
+    const token = randomUUID();
+    await rpc('host/register', { token, spec: { role: 'router', preset: 'router', owner: 'router', policy: 'live fixture', cwd: workspace,
+      skillDirs: [], socketPath: actionSocketPath, authority: 'live', enforceRouterBudget: false, createTaskCall: 'task_create', subagentWithheldTools: [] } });
+    const session = await connectDshSocket(socketPath, token);
+    await session.request('session/open', { sessionId, provider: route, model, reasoningEffort });
+    return {
+      ...session,
+      rpc: session.request,
+      rpcRaw: (method, params) => session.request(method, params).then(result => ({ result }), ({ code, message, data }) => ({ error: { code, message, data } })),
+    };
   }
 
   function waitForExit(timeoutMs = 10_000) {
@@ -363,8 +378,9 @@ export async function startLiveDsh({
     if (stopping) return stopping;
     stopping = (async () => {
       try { framer.end(); } catch {}
+      if (actionApi) await stopActionApi(actionApi);
       if (!exited) {
-        // The SDK server exits on `shutdown`; the kill is only for a process
+        // The host exits on `shutdown`; the kill is only for a process
         // that stopped reading stdin.
         await rpcRaw('shutdown', {}, { timeoutMs: 5_000 }).catch(() => {});
         if (!await waitForExit(5_000)) {
@@ -388,7 +404,6 @@ export async function startLiveDsh({
   return {
     child,
     bin: command.command,
-    patchPath,
     root,
     dataDir,
     workspace,
@@ -396,7 +411,7 @@ export async function startLiveDsh({
     pid: child.pid,
     rpc,
     rpcRaw,
-    initialize,
+    openSession,
     events,
     waitForExit,
     stop,
@@ -404,7 +419,7 @@ export async function startLiveDsh({
     stdoutRest: () => stdoutRest,
     exitInfo: () => exitInfo,
     elapsed: () => Date.now() - startedAt,
-    /** Whether `superagent/hello` advertises this bridge. */
+    /** Whether `superagent/hello` advertises this host plugin. */
     async hello() { return rpc('superagent/hello'); },
   };
 }

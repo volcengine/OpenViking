@@ -20,13 +20,13 @@ function tempDir(t, prefix) {
   return directory;
 }
 
-test('DSH: requires a supported binary and a successful bridge handshake', async t => {
+test('DSH: requires a supported binary and a successful host handshake', async t => {
   const bin = tempDir(t, 'superagent-dsh-detect-');
   fs.writeFileSync(path.join(bin, 'dsh'), '#!/bin/sh\n', { mode: 0o755 });
   let probeCalls = 0;
   const options = {
     env: { PATH: bin, DEEPSEEK_API_KEY: 'test-only' },
-    execFileImpl: async (_command, args) => { assert.deepEqual(args, ['--version']); return { stdout: '0.2.2-rc.5\n' }; },
+    execFileImpl: async (_command, args) => { assert.deepEqual(args, ['--version']); return { stdout: '0.4.0-rc.2\n' }; },
     probe: async (_command, { env }) => {
       probeCalls += 1;
       assert.equal(env.DEEPSEEK_API_KEY, 'test-only');
@@ -46,7 +46,7 @@ test('DSH: requires a supported binary and a successful bridge handshake', async
   options.execFileImpl = async () => ({ stdout: '0.2.2-rc.4\n' });
   const old = await detectDsh(options);
   assert.equal(old.available, false);
-  assert.match(old.note, /0\.2\.2-rc\.5/);
+  assert.match(old.note, /requires 0\.3\.0-rc\.4 or newer/);
   assert.equal(probeCalls, 1, 'version gate precedes handshake');
   // Newer than any tested release: still offered, and labelled as untested.
   options.execFileImpl = async () => ({ stdout: '0.3.1\n' });
@@ -54,19 +54,19 @@ test('DSH: requires a supported binary and a successful bridge handshake', async
   assert.equal(newer.available, true);
   assert.equal(probeCalls, 2);
   assert.match(newer.note, /0\.3\.1(，未经测试|, untested)/);
-  options.execFileImpl = async () => ({ stdout: '0.2.3-alpha.4\n' });
-  options.probe = async () => ({ compatible: false, reason: 'bad bridge' });
-  assert.match((await detectDsh(options)).note, /bad bridge/);
+  options.execFileImpl = async () => ({ stdout: '0.3.0-rc.5\n' });
+  options.probe = async () => ({ compatible: false, reason: 'bad host' });
+  assert.match((await detectDsh(options)).note, /bad host/);
   assert.equal((await detectDsh({ env: { PATH: '' } })).installed, false);
 });
 
-test('DSH: a route in the bridge catalogue makes the runtime available without DEEPSEEK_API_KEY', async t => {
+test('DSH: a route in the DSH catalogue makes the runtime available without DEEPSEEK_API_KEY', async t => {
   const bin = tempDir(t, 'superagent-dsh-route-');
   fs.writeFileSync(path.join(bin, 'dsh'), '#!/bin/sh\n', { mode: 0o755 });
   const probed = [];
   const runtime = await detectDsh({
     env: { PATH: bin },
-    execFileImpl: async () => ({ stdout: '0.2.2-rc.5\n' }),
+    execFileImpl: async () => ({ stdout: '0.4.0-rc.2\n' }),
     probe: async (_command, { env }) => {
       probed.push(env);
       assert.equal(env.DEEPSEEK_API_KEY, undefined, 'no placeholder key is invented in the probe environment');
@@ -85,7 +85,7 @@ test('DSH: without a servable route the note stays about the protocol', async t 
   fs.writeFileSync(path.join(bin, 'dsh'), '#!/bin/sh\n', { mode: 0o755 });
   const runtime = await detectDsh({
     env: { PATH: bin },
-    execFileImpl: async () => ({ stdout: '0.2.2-rc.5\n' }),
+    execFileImpl: async () => ({ stdout: '0.4.0-rc.2\n' }),
     // The catalogue answered, but nothing in it can run a turn.
     probe: async () => ({
       compatible: true, route: '', fallbackRoute: 'deepseek-official/deepseek-flash',
@@ -113,7 +113,7 @@ test('DSH: a secrets-file key reaches the probe without a placeholder', async t 
   let probeEnv = null;
   const runtime = await detectDsh({
     env: { PATH: bin, HOME: home },
-    execFileImpl: async () => ({ stdout: '0.2.2-rc.5\n' }),
+    execFileImpl: async () => ({ stdout: '0.4.0-rc.2\n' }),
     probe: async (_command, { env }) => { probeEnv = env; return { compatible: true, route: 'deepseek-official/deepseek-flash' }; },
   });
   assert.equal(runtime.available, true);
@@ -130,7 +130,7 @@ test('DSH: a bare DSH_BIN is a PATH lookup, never a path relative to the cwd', a
   const seen = [];
   const runtime = await detectDsh({
     env: { PATH: bin, DSH_BIN: 'dsh' },
-    execFileImpl: async (command) => { seen.push(command); return { stdout: '0.2.2-rc.5\n' }; },
+    execFileImpl: async (command) => { seen.push(command); return { stdout: '0.4.0-rc.2\n' }; },
     probe: async () => ({ compatible: true, route: 'deepseek-official/deepseek-flash' }),
   });
   assert.equal(runtime.bin, path.join(bin, 'dsh'), 'the PATH hit is what gets pinned, not $CWD/dsh');

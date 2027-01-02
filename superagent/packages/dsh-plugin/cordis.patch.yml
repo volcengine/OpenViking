@@ -1,0 +1,45 @@
+# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
+# SPDX-License-Identifier: AGPL-3.0
+#
+# The OVSA host over DSH's `sdk-preset` profile, whose Host plane carries no
+# agent tools: every session mounts one of the presets this plugin registers.
+#
+# It names no `llm-pi-ai` row. Model routes are the profile's own settings
+# document, and a provider section in an overlay would make DSH refuse to
+# write it ("overridden by a home patch or command-line overlay").
+
+# A reload disposes this plugin, and with it the socket, every live connection
+# and the sessions they own; a bad edit would end all running work. The daemon
+# replaces an idle host instead (dsh-host/manager.mjs).
+- id: hmr
+  disabled: true
+
+# stdin and stdout are the private pipe of the process that started this host.
+- id: sdk-jsonrpc-server
+  disabled: true
+
+- id: schedule
+  disabled: true
+
+# Skill providers merge across scopes: with no host catalogue, only the roots
+# selected for a session reach its agent.
+- id: skill-filesystem
+  disabled: true
+- id: skill-office
+  disabled: true
+- id: creation-recommendations
+  disabled: true
+- id: plugin-recommendations
+  disabled: true
+
+- id: agent-preset-registry
+  disabled: false
+  config:
+    default: ovsa-router
+
+- insert:
+    - id: ovsa-host
+      name: ./src/index.ts
+    # Only of use when the one above did not load.
+    - id: ovsa-stdin-guard
+      name: ./guard/index.ts

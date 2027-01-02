@@ -14,39 +14,16 @@ import { COPILOT_HEADLESS_ARGS, copilotEnv, copilotServerProblem } from '../../d
 import { DROID_API_VERSION, DROID_PROTOCOL_VERSION, droidArgs, droidHandshakeProblem } from '../../daemon/src/droid-runtime.mjs';
 import { prepareCopilotHome, prepareDroidHome } from '../../daemon/src/ov-isolation.mjs';
 import { JsonRpcPeer } from '../../daemon/src/runtime/jsonrpc-peer.mjs';
-import { writeControlPatch } from '../../daemon/src/dsh-control.mjs';
-import {
-  DSH_BRIDGE_DAEMON_METHODS, DSH_BRIDGE_VERSION,
-  assertDshNodeVersion, bridgeHelloSupports, dshCommand, sanitizeDshEnv, writeDshPatch,
-} from '../../daemon/src/dsh-runtime.mjs';
-
-// What a read-only probe needs the bridge to expose. The daemon method set is
-// what `ovsa setup` is verifying -- the runtime this install will drive -- plus
-// `superagent/settings/describe`, the one read that `ovsa dsh model list` and the
-// models page both start from. It is checked on the handshake rather than
-// exercised here, because this probe must not need a configured route.
-// The credential write methods (`superagent/credentials/*`) and `superagent/settings/mutate`
-// are deliberately NOT required: a bridge that can read the catalogue but not
-// write a credential is still a working setup, and failing it there would report
-// a broken install for a missing write feature.
-const DSH_PROBE_METHODS = Object.freeze([
-  ...DSH_BRIDGE_DAEMON_METHODS, 'superagent/settings/describe',
-]);
+import { DshControlClient } from '../../daemon/src/dsh-control.mjs';
+import { DSH_DEFAULT_MODEL, assertDshNodeVersion } from '../../daemon/src/dsh-runtime.mjs';
 
 // Spawn `bin args`, send `method` (initialize, id 1, unless the protocol names
 // its first call otherwise), then either stop immediately or complete a short
 // protocol-specific handshake. No model turn.
-//
-// `bridge` opts a probe into the DSH handshake: after initialize DSH must answer
-// `superagent/hello` (the bridge this release drives) and `superagent/llm/models` (the model
-// routes DSH itself can serve), then `shutdown`. A catalogue that answers an
-// error is reported to `onModels` as `null`, never treated as a failed probe:
-// the routes are DSH's own configuration, and this probe runs keyless.
 function probeInitialize(bin, {
   args, label, request, method = 'initialize', requestId = 1, maxBytes = 65536,
-  onAccepted = () => {}, bridge = null, validate = () => '', env, spawnImpl, timeoutMs,
+  onAccepted = () => {}, validate = () => '', env, spawnImpl, timeoutMs,
 }) {
-  const stage = bridge ? 'handshake' : method;
   return new Promise((resolve) => {
     let child;
     try {
@@ -62,7 +39,7 @@ function probeInitialize(bin, {
     let settled = false;
     let buffer = '';
     let received = 0;
-    const timer = setTimeout(() => finish(false, `${label} ${stage} timed out`), timeoutMs);
+    const timer = setTimeout(() => finish(false, `${label} ${method} timed out`), timeoutMs);
     function finish(compatible, reason = '') {
       if (settled) return;
       settled = true;
@@ -75,7 +52,7 @@ function probeInitialize(bin, {
       resolve({ compatible, reason: compatible ? '' : [safeError(reason), detail].filter(Boolean).join(': ').slice(0, 2400) });
     }
     child.once('error', (error) => finish(false, error.message));
-    child.once('close', (code, signal) => finish(false, `${label} exited before ${stage} (code ${code}, signal ${signal})`));
+    child.once('close', (code, signal) => finish(false, `${label} exited before ${method} (code ${code}, signal ${signal})`));
     child.stdin?.on('error', (error) => finish(false, error.message));
     child.stdout?.setEncoding('utf8');
     child.stdout?.on('data', (chunk) => {
@@ -89,25 +66,6 @@ function probeInitialize(bin, {
         buffer = buffer.slice(index + 1);
         let message;
         try { message = JSON.parse(line); } catch { continue; }
-        if (bridge && message?.id === 2) {
-          if (message.error || !bridgeHelloSupports(message.result, DSH_PROBE_METHODS)) {
-            finish(false, `${label} bridge handshake failed (requires v${DSH_BRIDGE_VERSION})`);
-          } else {
-            bridge.stage = 'models';
-            child.stdin.write('{"jsonrpc":"2.0","id":4,"method":"superagent/llm/models","params":{}}\n');
-          }
-          continue;
-        }
-        if (bridge && message?.id === 4 && bridge.stage === 'models') {
-          bridge.onModels(message.error ? null : message.result);
-          bridge.stage = 'shutdown';
-          child.stdin.write('{"jsonrpc":"2.0","id":3,"method":"shutdown","params":{}}\n');
-          continue;
-        }
-        if (bridge && message?.id === 3 && bridge.stage === 'shutdown') {
-          finish(Boolean(message.result && !message.error), `${label} shutdown failed`);
-          continue;
-        }
         // A request the CLI could not even parse is answered with id null.
         if (message?.id !== requestId && !(message?.id === null && message.error)) continue;
         const problem = message.error || !message.result || typeof message.result !== 'object' || Array.isArray(message.result)
@@ -117,10 +75,7 @@ function probeInitialize(bin, {
           finish(false, problem);
         } else {
           onAccepted(child);
-          if (bridge) {
-            bridge.stage = 'hello';
-            child.stdin.write('{"jsonrpc":"2.0","id":2,"method":"superagent/hello","params":{}}\n');
-          } else finish(true);
+          finish(true);
         }
       }
     });
@@ -139,11 +94,6 @@ export function probeAppServer(bin, { env = process.env, spawnImpl = spawn, time
     env, spawnImpl, timeoutMs,
   });
 }
-
-// The built-in route initialize probes. It is the one route a keyless process
-// always has, and it is what DSH falls back on when a wanted route is unknown.
-// Model ids may themselves contain slashes, so provider and model stay separate.
-export const DSH_PROBE_ROUTE = Object.freeze({ provider: 'deepseek-official', model: 'deepseek-flash' });
 
 // One provider entry of `superagent/llm/models`, reduced to what a probe reports.
 function catalogueRoute(route) {
@@ -203,63 +153,55 @@ function catalogueNote(reply) {
     .join('; ');
 }
 
-// DSH's probe does not create a session or call a model. Its temporary data
-// directory carries the same private patch as the daemon, without actions.sock
-// and without any provider section: routes live in DSH's own settings document
-// (`<DSH_HOME>/profiles/sdk/cordis.patch.yml`), which a fresh temporary home
-// does not have. Nothing here needs a real credential: initialize answers
-// without one, and `superagent/llm/models` then says which routes this DSH can serve.
-// A key the caller does have is passed through, so a built-in route that really
+// Whether this DSH loads the host plugin, and which model routes it serves. It
+// is the control process `ovsa dsh model` runs (dsh-control.mjs): no session is
+// opened and no model called. Nothing here needs a real credential, and a key
+// the caller does have is passed through, so a built-in route that really
 // resolves models is reported as such; no placeholder is invented, because that
 // would make the built-in route look servable on an unconfigured machine.
 //
+// A catalogue that cannot be read is reported, never a failed probe: the routes
+// are DSH's own configuration.
+//
 // `dataDir` probes one existing home instead of a throwaway one: setup uses it
-// on an instance that already exists, because that instance's routes live there
-// (the same home `ovsa dsh model list` starts a control process against). The
-// directory belongs to the caller then -- nothing is removed, and the probe
-// starts from the same separate `control-patch.yml` the control client writes,
-// never from the daemon's `run/patch.yml`, so a live instance's launch patch is
-// not overwritten by a read-only check.
+// on an instance that already exists, because that instance's routes live there.
+// The directory belongs to the caller then: nothing is removed.
 export async function probeDsh(bin, {
   env = process.env, spawnImpl = spawn, timeoutMs = 30_000, dataDir = '', dshHomeMode = 'isolated', homeDir,
 } = {}) {
   const ownHome = !dataDir;
   let directory = dataDir;
-  let catalogue = null;
   try {
     assertDshNodeVersion();
     if (ownHome) {
       directory = fs.mkdtempSync(path.join(os.tmpdir(), 'superagent-dsh-probe-'));
       fs.chmodSync(directory, 0o700);
     }
-    const patchPath = ownHome
-      ? writeDshPatch({ dataDir: directory, policy: 'OpenViking SuperAgent setup bridge probe', mcp: null })
-      : writeControlPatch({ dataDir: directory, policy: 'OpenViking SuperAgent setup bridge probe', dshHomeMode, homeDir });
-    const command = dshCommand({ bin, patchPath });
-    const result = await probeInitialize(command.command, {
-      args: command.args, label: 'DSH',
-      request: {
-        jsonrpc: '2.0',
-        params: { cwd: directory, ...DSH_PROBE_ROUTE, reasoningEffort: 'high', approvalRequests: true },
-      },
-      bridge: { onModels: (reply) => { catalogue = reply; } },
-      env: sanitizeDshEnv({ ...env }, { dataDir: directory, dshHomeMode, homeDir }),
-      spawnImpl, timeoutMs,
+    let catalogue = null;
+    const client = await DshControlClient.open({
+      dataDir: directory, bin, env, spawnImpl, dshHomeMode, homeDir, helloTimeoutMs: timeoutMs, modelsTimeoutMs: timeoutMs, shutdownTimeoutMs: 1_000,
     });
+    try {
+      catalogue = await client.listModels();
+    } catch { /* noted below */ } finally {
+      await client.close();
+    }
     const route = dshCatalogueRoute(catalogue);
     return {
-      ...result,
+      compatible: true,
+      reason: '',
       route: route?.id ?? '',
-      // Falls back to the initialize route: that is the route this probe did
-      // verify DSH accepts, so the caller still has something to report.
-      fallbackRoute: route ? '' : `${DSH_PROBE_ROUTE.provider}/${DSH_PROBE_ROUTE.model}`,
+      // The built-in route is the one every DSH has, so the caller still has
+      // something to report.
+      fallbackRoute: route ? '' : DSH_DEFAULT_MODEL,
       note: route ? '' : catalogueNote(catalogue),
       // Every route the catalogue reported, for a caller that has to check one
       // specific route (setup validating a draft) rather than "some route".
       routes: dshCatalogueRoutes(catalogue),
     };
   } catch (error) {
-    return { compatible: false, reason: safeError(error).slice(0, 2000), route: '', fallbackRoute: '', note: '', routes: [] };
+    const reason = [safeError(error), error.stderr ? safeError(error.stderr.trim()) : ''].filter(Boolean).join(': ').slice(0, 2400);
+    return { compatible: false, reason, route: '', fallbackRoute: '', note: '', routes: [] };
   } finally {
     // Only a home this call made is removed; an instance's own home is the
     // caller's and must survive the probe.

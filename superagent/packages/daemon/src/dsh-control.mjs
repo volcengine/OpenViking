@@ -4,31 +4,23 @@
 // The one client that changes DSH model settings without a running daemon.
 //
 // Configuration lives in DSH's own `llm-pi-ai` settings document, so only the
-// DSH settings service may write it. This module starts a short-lived DSH
-// process against the instance's own `DSH_HOME`, talks to it over the v2
-// bridge, and shuts it down again. The temporary patch carries no MCP client
-// and no model providers: a provider section in the patch would make
-// `settings.mutate` answer "overridden by a home patch or command-line
-// overlay", and the CLI would then be editing a document nothing reads.
+// DSH settings service may write it. This module starts a short-lived DSH host
+// against the instance's own `DSH_HOME`, the same plugin and profile the daemon
+// runs (dsh-host/manager.mjs), talks to it over the private pipe, and shuts it
+// down again. It never asks the host to listen, so no session can open on it.
 //
-// `initialize` is deliberately not sent. The settings and credentials services
-// mount at start-up, and initialize would drag in a provider round-trip that a
-// configuration command must not depend on.
+// A running daemon's host is not used for this: settings and credentials are
+// the pipe's alone, and a change made through a live host would reach its
+// running sessions mid-turn. The daemon sees the document change and moves its
+// sessions to a new host when they are idle.
 
-import fs from 'node:fs';
 import path from 'node:path';
-import { DshBridgeFramer } from './dsh-bridge/framer.mjs';
+import { StringDecoder } from 'node:string_decoder';
 import { spawn, spawnDetached } from './platform/index.mjs';
 import { terminateProcessTree } from './process-utils.mjs';
-import {
-  DSH_BRIDGE_CLI_METHODS, DSH_BRIDGE_PATH,
-  bridgeHelloSupports, buildDshPatch, dshCommand, prepareDshEnvironment,
-  retryDshNotReady, sanitizeDshEnv,
-} from './dsh-runtime.mjs';
-
-// The control patch is kept beside the daemon's own run patch, never on top of
-// it: a configuration write must not disturb the process a live instance drives.
-export const CONTROL_PATCH_FILE = 'control-patch.yml';
+import { DSH_MAX_FRAME_BYTES } from './dsh-host/manager.mjs';
+import { DSH_CONTROL_METHODS, DSH_HOST_PROTOCOL_VERSION, dshCommand, dshHostSupports, retryDshNotReady, sanitizeDshEnv } from './dsh-runtime.mjs';
+import { JsonRpcPeer } from './runtime/jsonrpc-peer.mjs';
 
 // A source-tree DSH starts through tsx and takes seconds; the packaged one is
 // faster. The hello bound is generous on purpose, the per-request bounds are
@@ -36,6 +28,9 @@ export const CONTROL_PATCH_FILE = 'control-patch.yml';
 export const CONTROL_HELLO_TIMEOUT_MS = 60_000;
 export const CONTROL_REQUEST_TIMEOUT_MS = 30_000;
 export const CONTROL_SHUTDOWN_TIMEOUT_MS = 5_000;
+// `superagent/llm/models` interrogates every route, each with its own 10s bound in
+// the host, so the answer may legitimately take a multiple of that.
+export const CONTROL_MODELS_TIMEOUT_MS = 90_000;
 
 // stdout must stay protocol-only; the tail is enough to explain a crash.
 const STDERR_TAIL = 8_000;
@@ -45,49 +40,23 @@ export class DshControlError extends Error {
   /**
    * @param {string} message - what went wrong, safe to show a user.
    * @param {object} [detail] - numeric `code` and structured `data` from a
-   *   bridge error frame, plus the stderr tail.
+   *   host error frame, plus the stderr tail.
    */
   constructor(message, { code = null, data = undefined, stderr = '' } = {}) {
     super(message);
     this.name = 'DshControlError';
     if (code !== null) this.code = code;
-    // Bridge v2.1 carries a stable string taxonomy here (SETTINGS_CONFLICT and
+    // The host carries a stable string taxonomy here (SETTINGS_CONFLICT and
     // friends); the numeric JSON-RPC code alone cannot express it.
     if (data !== undefined) this.data = data;
     this.stderr = stderr;
   }
 }
 
-// The path this client's own patch is written to, for reporting and tests.
-export function controlPatchPath(dataDir) {
-  return path.join(dataDir, 'dsh', 'run', CONTROL_PATCH_FILE);
-}
-
-/**
- * Write the private patch the control process starts with. JSON is a YAML
- * subset, so no YAML dependency is needed anywhere in this path.
- * @param {object} options
- * @param {string} options.dataDir - instance data directory.
- * @param {string} [options.policy] - system-prompt prefix, empty by default.
- * @param {string} [options.bridgePath] - the bridge module to load.
- * @returns {string} the patch path.
- */
-export function writeControlPatch({ dataDir, policy = '', bridgePath = DSH_BRIDGE_PATH, dshHomeMode = 'isolated', homeDir }) {
-  if (typeof dataDir !== 'string' || !dataDir) throw new Error('dataDir is required to write the DSH control patch');
-  const { run } = prepareDshEnvironment(dataDir, { dshHomeMode, homeDir });
-  const patch = buildDshPatch({ policy, bridgePath, mcp: null });
-  const patchPath = path.join(run, CONTROL_PATCH_FILE);
-  const temporary = `${patchPath}.${process.pid}.tmp`;
-  fs.writeFileSync(temporary, `${JSON.stringify(patch, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 });
-  fs.chmodSync(temporary, 0o600);
-  fs.renameSync(temporary, patchPath);
-  return patchPath;
-}
-
 /**
  * A live DSH process used only for configuration reads and writes.
  *
- * Every bridge call is retried through `retryDshNotReady`; any other failure is
+ * Every call is retried through `retryDshNotReady`; any other failure is
  * reported once. A request that exceeds its bound kills the process tree, so a
  * wedged DSH can never outlive the command.
  */
@@ -99,26 +68,29 @@ export class DshControlClient {
   constructor(child, {
     helloTimeoutMs = CONTROL_HELLO_TIMEOUT_MS,
     requestTimeoutMs = CONTROL_REQUEST_TIMEOUT_MS,
+    modelsTimeoutMs = CONTROL_MODELS_TIMEOUT_MS,
     shutdownTimeoutMs = CONTROL_SHUTDOWN_TIMEOUT_MS,
   } = {}) {
     this.child = child;
-    this.timeouts = { helloTimeoutMs, requestTimeoutMs, shutdownTimeoutMs };
-    this.pending = new Map();
-    this.nextId = 0;
+    this.timeouts = { helloTimeoutMs, requestTimeoutMs, modelsTimeoutMs, shutdownTimeoutMs };
     this.stderr = '';
     this.exited = null;
     this.closed = false;
     this.closePromise = null;
     this.failure = null;
 
-    this.framer = new DshBridgeFramer({
-      onFrame: ({ text }) => this._handleFrame(text),
-      onOversized: (prefix) => {
-        this.stderr = `${this.stderr}\n[control] dropped an oversized reply frame: ${prefix}`.slice(-STDERR_TAIL);
+    // A reply past the bound cannot be matched to its request any more, and
+    // what follows it may be a later part of it: this process is of no use.
+    this.peer = new JsonRpcPeer({
+      label: 'dsh-control', idPrefix: 'superagent-control', maxFrameBytes: DSH_MAX_FRAME_BYTES,
+      write: (text) => child.stdin.write(text),
+      onOverflow: () => {
+        this._fail(new DshControlError('the DSH control process sent an oversized reply', { stderr: this.stderr }));
+        terminateProcessTree(child, 'SIGKILL');
       },
     });
-    child.stdout.on('data', (chunk) => this.framer.push(chunk));
-    child.stdout.once('end', () => this.framer.end());
+    const decoder = new StringDecoder('utf8');
+    child.stdout.on('data', (chunk) => this.peer.read(decoder.write(chunk)));
     child.stderr.setEncoding('utf8');
     child.stderr.on('data', (chunk) => {
       this.stderr = `${this.stderr}${chunk}`.slice(-STDERR_TAIL);
@@ -134,7 +106,6 @@ export class DshControlClient {
     const endOfProcess = (detail) => {
       if (this.exited) return;
       this.exited = { code: null, signal: null };
-      this.framer.end();
       this._fail(new DshControlError(`the DSH control process ${detail} before answering`, { stderr: this.stderr }));
     };
     child.once('exit', (code, signal) => endOfProcess(`exited (${signal ? `signal ${signal}` : `code ${code}`})`));
@@ -142,7 +113,6 @@ export class DshControlClient {
     child.once('error', (error) => {
       if (this.exited) return;
       this.exited = { code: null, signal: null };
-      this.framer.end();
       this._fail(new DshControlError(`cannot run the DSH command: ${error.message}`, { stderr: this.stderr }));
     });
   }
@@ -154,26 +124,24 @@ export class DshControlClient {
    * @param {string} [options.bin] - the dsh executable.
    * @param {object} [options.env] - environment to sanitize and pass on.
    * @param {Function} [options.spawnImpl] - injectable spawn for tests.
-   * @param {string} [options.policy] - persona prefix of the temporary patch.
    * @param {number} [options.helloTimeoutMs] - startup bound.
-   * @returns {Promise<DshControlClient>} a client whose bridge is verified.
+   * @returns {Promise<DshControlClient>} a client whose protocol is verified.
    */
   static async open({
     // Platform spawn, like the DSH session runtime: npm installs `dsh` as a
     // .cmd shim on Windows, and a raw child_process.spawn of that shim throws
     // EINVAL (CreateProcess cannot run a batch file).
-    dataDir, bin = 'dsh', env = process.env, spawnImpl = spawn, policy = '',
+    dataDir, bin = 'dsh', env = process.env, spawnImpl = spawn,
     dshHomeMode = 'isolated', homeDir,
-    bridgePath = DSH_BRIDGE_PATH,
     helloTimeoutMs = CONTROL_HELLO_TIMEOUT_MS,
     requestTimeoutMs = CONTROL_REQUEST_TIMEOUT_MS,
+    modelsTimeoutMs = CONTROL_MODELS_TIMEOUT_MS,
     shutdownTimeoutMs = CONTROL_SHUTDOWN_TIMEOUT_MS,
   } = {}) {
     if (typeof dataDir !== 'string' || !path.isAbsolute(dataDir)) {
       throw new DshControlError('the instance data directory must be an absolute path');
     }
-    const patchPath = writeControlPatch({ dataDir, policy, bridgePath, dshHomeMode, homeDir });
-    const command = dshCommand({ bin, patchPath });
+    const command = dshCommand({ bin });
     let child;
     try {
       child = spawnImpl(command.command, command.args, {
@@ -190,7 +158,7 @@ export class DshControlClient {
       throw new DshControlError(`cannot run the DSH command: ${error.message}`);
     }
     const client = new DshControlClient(child, {
-      helloTimeoutMs, requestTimeoutMs, shutdownTimeoutMs,
+      helloTimeoutMs, requestTimeoutMs, modelsTimeoutMs, shutdownTimeoutMs,
     });
     try {
       await client.hello();
@@ -202,15 +170,15 @@ export class DshControlClient {
   }
 
   /**
-   * Verify the process runs the bridge surface this release edits through.
+   * Verify the process runs the host plugin this release edits through.
    * @returns {Promise<object>} the `superagent/hello` result.
    */
   async hello() {
-    const hello = await this._bridge('superagent/hello', {}, { timeoutMs: this.timeouts.helloTimeoutMs });
-    if (!bridgeHelloSupports(hello, DSH_BRIDGE_CLI_METHODS)) {
+    const hello = await this._request('superagent/hello', {}, { timeoutMs: this.timeouts.helloTimeoutMs });
+    if (!dshHostSupports(hello, DSH_CONTROL_METHODS)) {
       throw new DshControlError(
-        `this DSH does not expose the superagent bridge v2 configuration methods (${DSH_BRIDGE_CLI_METHODS.join(', ')}); `
-        + 'upgrade DSH or check that the bridge module loads',
+        `this DSH does not expose the superagent host v${DSH_HOST_PROTOCOL_VERSION} configuration methods (${DSH_CONTROL_METHODS.join(', ')}); `
+        + 'upgrade DSH or check that the host plugin loads',
         { stderr: this.stderr },
       );
     }
@@ -218,11 +186,11 @@ export class DshControlClient {
   }
 
   /**
-   * Read the `llm-pi-ai` settings document as the bridge sees it.
+   * Read the `llm-pi-ai` settings document as DSH sees it.
    * @returns {Promise<{ns: string, descriptor: object|null}>} namespace and view.
    */
   async describeSettings() {
-    return this._bridge('superagent/settings/describe', { ns: 'llm-pi-ai' });
+    return this._request('superagent/settings/describe', { ns: 'llm-pi-ai' });
   }
 
   /**
@@ -232,7 +200,7 @@ export class DshControlClient {
    */
   async mutateSettings(ops, expectedRevision) {
     if (!Array.isArray(ops) || ops.length === 0) throw new DshControlError('no settings operations were generated');
-    return this._bridge('superagent/settings/mutate', {
+    return this._request('superagent/settings/mutate', {
       ns: 'llm-pi-ai',
       ops,
       ...(expectedRevision === undefined ? {} : { expectedRevision }),
@@ -245,15 +213,23 @@ export class DshControlClient {
    * @param {string} value - the literal; never echoed.
    */
   async setCredential(ref, value) {
-    return this._bridge('superagent/credentials/set', { ref, value });
+    return this._request('superagent/credentials/set', { ref, value });
   }
 
   /**
-   * Remove one credential reference. Idempotent in the bridge.
+   * Remove one credential reference. Idempotent.
    * @param {string} ref - credential reference name.
    */
   async unsetCredential(ref) {
-    return this._bridge('superagent/credentials/unset', { ref });
+    return this._request('superagent/credentials/unset', { ref });
+  }
+
+  /**
+   * Ask the process for its current provider and model catalogue.
+   * @returns {Promise<{providers: Array<object>}>} the catalogue.
+   */
+  async listModels() {
+    return this._request('superagent/llm/models', {}, { timeoutMs: this.timeouts.modelsTimeoutMs });
   }
 
   /**
@@ -288,71 +264,36 @@ export class DshControlClient {
     terminateProcessTree(this.child, 'SIGTERM');
     try { this.child.stdin.end(); } catch {}
     this.closed = true;
-    const error = new DshControlError('the DSH control process was closed');
-    for (const [id, entry] of this.pending) {
-      clearTimeout(entry.timer);
-      this.pending.delete(id);
-      entry.reject(error);
-    }
+    this.peer.close(new DshControlError('the DSH control process was closed'));
   }
 
-  _bridge(method, params, options = {}) {
+  _request(method, params, options = {}) {
     return retryDshNotReady(() => this._send(method, params, options.timeoutMs ?? this.timeouts.requestTimeoutMs));
   }
 
-  _send(method, params = {}, timeoutMs = this.timeouts.requestTimeoutMs) {
-    if (this.closed) return Promise.reject(new DshControlError('the DSH control process was closed'));
-    if (this.failure) return Promise.reject(this.failure);
-    if (this.exited) {
-      return Promise.reject(new DshControlError(
-        `the DSH control process exited before ${method} was sent`, { stderr: this.stderr },
-      ));
-    }
-    const id = `superagent-control-${this.nextId += 1}`;
-    return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
-        this.pending.delete(id);
+  async _send(method, params = {}, timeoutMs = this.timeouts.requestTimeoutMs) {
+    if (this.closed) throw new DshControlError('the DSH control process was closed');
+    if (this.failure) throw this.failure;
+    let timer;
+    const expired = new Promise((_resolve, reject) => {
+      timer = setTimeout(() => {
         reject(new DshControlError(`DSH did not answer ${method} within ${timeoutMs}ms`, { stderr: this.stderr }));
         // A process that cannot answer the CLI must not keep running: the
         // caller gets its error and the instance is left unchanged.
         terminateProcessTree(this.child, 'SIGKILL');
       }, timeoutMs);
       timer.unref?.();
-      this.pending.set(id, { resolve, reject, timer, method });
-      try {
-        this.child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`);
-      } catch (error) {
-        clearTimeout(timer);
-        this.pending.delete(id);
-        reject(new DshControlError(`cannot send ${method} to DSH: ${error.message}`, { stderr: this.stderr }));
-      }
     });
-  }
-
-  _handleFrame(text) {
-    let message;
     try {
-      message = JSON.parse(text);
-    } catch {
-      return;
+      return await Promise.race([this.peer.request(method, params, Infinity), expired]);
+    } catch (error) {
+      if (error instanceof DshControlError) throw error;
+      throw new DshControlError(`${method}: ${error.message}`, {
+        code: Number.isSafeInteger(error.code) ? error.code : null, data: error.data, stderr: this.stderr,
+      });
+    } finally {
+      clearTimeout(timer);
     }
-    if (!message || typeof message !== 'object' || message.id === undefined) return;
-    const entry = this.pending.get(message.id);
-    if (!entry) return;
-    this.pending.delete(message.id);
-    clearTimeout(entry.timer);
-    if (message.error) {
-      entry.reject(new DshControlError(
-        `${entry.method}: ${message.error.message ?? 'the bridge refused the request'}`,
-        {
-          code: Number.isSafeInteger(message.error.code) ? message.error.code : null,
-          data: message.error.data,
-          stderr: this.stderr,
-        },
-      ));
-      return;
-    }
-    entry.resolve(message.result);
   }
 
   _waitExit(ms) {
@@ -374,11 +315,7 @@ export class DshControlClient {
   // One failure settles every pending call: a stopped process answers nothing.
   _fail(error) {
     this.failure ??= error;
-    for (const [id, entry] of this.pending) {
-      clearTimeout(entry.timer);
-      this.pending.delete(id);
-      entry.reject(error);
-    }
+    this.peer.close(this.failure);
   }
 }
 

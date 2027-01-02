@@ -29,6 +29,7 @@ export const TRANSCRIPT_FORMATS = Object.freeze({
   traex: 'TraeX rollout JSONL: conversation items in history_mutation append records or response_item lines',
   claude: 'Claude Code session JSONL: one event per line; `"type":"user"` and `"type":"assistant"` lines hold the conversation',
   qoder: 'Qoder CLI session JSONL (Claude Code format): `"type":"user"` and `"type":"assistant"` lines hold the conversation',
+  dsh: 'DSH worker transcript JSONL: one entry per line; `role` is input, worker (its words, in `text`) or tool (a call, `name` and `args`)',
   agy: 'Antigravity transcript JSONL: `"type":"USER_INPUT"` and `"type":"PLANNER_RESPONSE"` lines hold the conversation and tool calls',
 });
 
@@ -175,6 +176,11 @@ const READERS = {
       if (part?.type === 'tool_use') return [{ role: 'tool', name: part.name, args: part.input, text: call(part.name, part.input) }];
       return [];
     });
+  },
+  // Written by dsh-worker.mjs, in these entries' own terms.
+  dsh(entry) {
+    if (entry.role === 'tool') return [{ role: 'tool', name: entry.name, args: entry.args, text: call(entry.name, entry.args) }];
+    return ['input', 'worker'].includes(entry.role) && entry.text ? [{ role: entry.role, text: entry.text }] : [];
   },
   agy(event) {
     if (event.type === 'USER_INPUT') {

@@ -4,12 +4,15 @@
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { describe, it } from 'node:test';
 import { imageSize } from 'image-size';
 import { INLINE_IMAGE_LIMITS, inlineImageBlocks } from '../src/inline-images.mjs';
+import { startActionApi, stopActionApi } from '../src/actions/api.mjs';
+import { localSocketPath } from '../src/platform/index.mjs';
 
 function chunk(type, data) {
   const length = Buffer.alloc(4);
@@ -89,7 +92,7 @@ describe('inlineImageBlocks', () => {
     const options = { resizer: async () => async () => {
       active += 1;
       maxActive = Math.max(maxActive, active);
-      await new Promise(setImmediate);
+      await new Promise((resolve) => setTimeout(resolve, 15));
       active -= 1;
       return { data: 'cmVzaXplZA==', mimeType: 'image/jpeg' };
     } };
@@ -133,11 +136,19 @@ describe('inlineImageBlocks', () => {
     const workers = [inlineImageBlocks([file], held), inlineImageBlocks([file], held)];
     t.after(async () => { gate.resolve(); await Promise.allSettled(workers); });
     await started.promise;
-    const originalRead = fs.readFileSync;
+    const originalReadSync = fs.readFileSync;
+    const originalReadAsync = fs.promises.readFile;
     let queuedReads = 0;
+    let freshReads = 0;
     t.mock.method(fs, 'readFileSync', (filename, ...args) => {
       if (filename === queued.path) queuedReads += 1;
-      return originalRead(filename, ...args);
+      if (filename === file.path) freshReads += 1;
+      return originalReadSync(filename, ...args);
+    });
+    t.mock.method(fs.promises, 'readFile', (filename, ...args) => {
+      if (filename === queued.path) queuedReads += 1;
+      if (filename === file.path) freshReads += 1;
+      return originalReadAsync(filename, ...args);
     });
     const controller = new AbortController();
     const pending = Array.from({ length: 3 }, () => inlineImageBlocks([queued], { signal: controller.signal }));
@@ -149,6 +160,7 @@ describe('inlineImageBlocks', () => {
     gate.resolve();
     await fresh;
     await Promise.all(workers);
+    assert.ok(freshReads >= 1, 'sanity check: readFile spy must observe active reads');
     assert.equal(queuedReads, 0, 'cancelled queue entries must never read files later');
   });
 
@@ -200,5 +212,51 @@ describe('inlineImageBlocks', () => {
     gate.resolve();
     await new Promise(setImmediate);
     assert.equal(decoded, false);
+  });
+
+  it('POST /v1/call skips inlineImageBlocks when client disconnects during service.call()', { timeout: 2_000 }, async (t) => {
+    const file = mediaFile(t, 'wide.png', noisePng(2001, 1));
+    const socketPath = localSocketPath(path.dirname(file.path));
+    const started = Promise.withResolvers();
+    const finishCall = Promise.withResolvers();
+    const server = await startActionApi({
+      socketPath,
+      logger: { debug() {}, info() {}, warn() {}, error() {} },
+      service: {
+        tools: () => [],
+        async call() {
+          started.resolve();
+          await finishCall.promise;
+          return { text: 'downloaded', media: [file] };
+        },
+      },
+    });
+    t.after(() => stopActionApi(server));
+
+    const originalReadSync = fs.readFileSync;
+    const originalReadAsync = fs.promises.readFile;
+    let imageReads = 0;
+    t.mock.method(fs, 'readFileSync', (filename, ...args) => {
+      if (filename === file.path) imageReads += 1;
+      return originalReadSync(filename, ...args);
+    });
+    t.mock.method(fs.promises, 'readFile', (filename, ...args) => {
+      if (filename === file.path) imageReads += 1;
+      return originalReadAsync(filename, ...args);
+    });
+
+    const payload = JSON.stringify({ tool: 'download', input: {}, inline_images: true });
+    const req = http.request({
+      socketPath, path: '/v1/call', method: 'POST',
+      headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(payload) },
+    });
+    req.on('error', () => {});
+    req.end(payload);
+    await started.promise;
+    req.destroy();
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    finishCall.resolve();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    assert.equal(imageReads, 0, 'must not read or resize images after client disconnected during service.call()');
   });
 });

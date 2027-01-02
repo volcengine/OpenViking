@@ -301,7 +301,7 @@ suite does today.
 | copilot | Its protocol has `session.compaction.compact` (renamed in later SDKs), which the Core never calls | Its own thresholds are in the session configuration the Core sends and does not set; nothing the suite can reach | `src/runtime/drivers/copilot.mjs:89-108` |
 | droid | Unknown: Factory's documentation mentions compacting history but names no method | Unknown | `src/runtime/drivers/droid.mjs`; Factory `droid exec` documentation |
 | agy | Unknown: ACP has no compaction method, and whether agy offers one as a command is unverified | Unknown | `src/runtime/drivers/agy.mjs:24-44` |
-| dsh | Unknown: the bridge's method list has no compaction method, and DSH's own compaction service is not reachable through it | Unknown | `src/dsh-runtime.mjs:55-69` |
+| dsh | No compaction RPC is exposed on the host plugin yet | `session/event` with `type: 'compacted'`, after a compaction that succeeded | `packages/dsh-plugin/src/server.ts`, `packages/dsh-plugin/src/protocol.ts` |
 
 What it would take to test it: one method on the runtime contract, implemented
 where the protocol already has one (codex, pi, copilot, opencode), plus

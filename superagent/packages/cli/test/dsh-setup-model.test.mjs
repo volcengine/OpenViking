@@ -18,7 +18,7 @@ import test from 'node:test';
 import { DEFAULT_RUNTIME_ID, resolveRuntimeModelTarget } from '../../daemon/src/runtime-catalog.mjs';
 import { defaultDshSkillRoots } from '../../daemon/src/dsh-config.mjs';
 import { supportsFileModes } from '../../daemon/src/platform/index.mjs';
-import { DSH_BRIDGE_CLI_METHODS } from '../../daemon/src/dsh-runtime.mjs';
+import { DSH_CONTROL_METHODS, DSH_HOST_PROTOCOL, DSH_HOST_PROTOCOL_VERSION } from '../../daemon/src/dsh-runtime.mjs';
 import { test as dshTest } from '../../daemon/test/dsh-node-gate.mjs';
 import { installNodeCommand } from '../../daemon/test/fake-executable.mjs';
 import { addModelOps, modelIdProblem } from '../src/dsh-model-plan.mjs';
@@ -34,7 +34,7 @@ function dshRuntime(overrides = {}) {
     id: 'dsh', label: 'DeepSeek Harness', model: 'dsh',
     bin: '/opt/dsh/bin/dsh', binEnv: 'DSH_BIN', installed: true, available: true,
     route: '', fallbackRoute: 'deepseek-official/deepseek-flash',
-    note: 'SDK bridge compatible (0.2.2-rc.5); the built-in route deepseek-official/deepseek-flash needs DEEPSEEK_API_KEY',
+    note: 'DSH host compatible (0.4.0-rc.2); the built-in route deepseek-official/deepseek-flash needs DEEPSEEK_API_KEY',
     ...overrides,
   };
 }
@@ -180,7 +180,7 @@ test('a new DSH instance has a profile of its own and the default skill director
   assert.equal(agent.dshHomeMode, 'isolated');
   assert.deepEqual(agent.dshSkillRoots, defaultDshSkillRoots('isolated'));
   assert.equal(fs.existsSync(path.join(h.home, '.dsh')), false, 'host configuration is untouched');
-  assert.equal(fs.existsSync(path.join(h.dataDir, 'dsh', 'home', 'profiles', 'sdk', 'cordis.patch.yml')), true);
+  assert.equal(fs.existsSync(path.join(h.dataDir, 'dsh', 'home', 'profiles', 'sdk-preset', 'cordis.patch.yml')), true);
 });
 
 test('choosing DSH with no usable route offers the add-model step and writes it at save', async (t) => {
@@ -203,7 +203,7 @@ test('choosing DSH with no usable route offers the add-model step and writes it 
   assert.deepEqual(manifest.env, { DSH_BIN: '/opt/dsh/bin/dsh' });
 
   // The Cordis patch holds the route, and the credential holds the pasted key.
-  const settings = path.join(h.dataDir, 'dsh', 'home', 'profiles', 'sdk', 'cordis.patch.yml');
+  const settings = path.join(h.dataDir, 'dsh', 'home', 'profiles', 'sdk-preset', 'cordis.patch.yml');
   const document = JSON.parse(fs.readFileSync(settings, 'utf8'));
   assert.deepEqual(document.map((row) => row.id), ['llm-pi-ai']);
   const profile = document[0].config.providers.deepseek;
@@ -248,7 +248,7 @@ test('a corrected route keeps a typed reference, and a failed check can be kept'
   assert.equal(summaries, 2);
   assert.equal(h.manifest().agents[0].model, 'dsh:gateway2/model-a');
   const home = path.join(h.dataDir, 'dsh', 'home');
-  const { providers } = JSON.parse(fs.readFileSync(path.join(home, 'profiles', 'sdk', 'cordis.patch.yml'), 'utf8'))[0].config;
+  const { providers } = JSON.parse(fs.readFileSync(path.join(home, 'profiles', 'sdk-preset', 'cordis.patch.yml'), 'utf8'))[0].config;
   assert.deepEqual(Object.keys(providers), ['gateway2']);
   assert.equal(providers.gateway2.api, 'anthropic-messages');
   assert.equal(providers.gateway2.apiKeyEnv, 'ACME_TOKEN');
@@ -536,7 +536,7 @@ test('the draft check seeds a throwaway DSH home, then removes it', async (t) =>
       seen = {
         bin,
         dataDir,
-        settings: JSON.parse(fs.readFileSync(path.join(dataDir, 'dsh', 'home', 'profiles', 'sdk', 'cordis.patch.yml'), 'utf8')),
+        settings: JSON.parse(fs.readFileSync(path.join(dataDir, 'dsh', 'home', 'profiles', 'sdk-preset', 'cordis.patch.yml'), 'utf8')),
         credentials: fs.readFileSync(path.join(dataDir, 'dsh', 'home', '.credentials.yaml'), 'utf8'),
       };
       return { compatible: true, route: 'deepseek/deepseek-chat', routes: [{ provider: 'deepseek', models: ['deepseek-chat'], credential: true, error: '' }] };
@@ -584,7 +584,7 @@ test('an instance home that already has a settings document keeps every other ro
   // performs, so an existing route and its key survive.
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'superagent-setup-dsh-merge-'));
   t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
-  const document = path.join(dataDir, 'dsh', 'home', 'profiles', 'sdk', 'cordis.patch.yml');
+  const document = path.join(dataDir, 'dsh', 'home', 'profiles', 'sdk-preset', 'cordis.patch.yml');
   fs.mkdirSync(path.dirname(document), { recursive: true, mode: 0o700 });
   fs.writeFileSync(document, `${JSON.stringify([{
     id: 'llm-pi-ai',
@@ -658,13 +658,13 @@ test('the protocol defaults to what the gateway URL implies', () => {
   assert.equal(guessProtocol('https://gateway.test/codex/v1'), 'openai-responses');
 });
 
-// A bridge that answers the handshake and the read, and refuses one method.
+// A host that answers the handshake and the read, and refuses one method.
 const REFUSING_DSH = `#!/usr/bin/env node
 import fs from 'node:fs';
 import readline from 'node:readline';
-const methods = ${JSON.stringify(DSH_BRIDGE_CLI_METHODS)};
+const methods = ${JSON.stringify(DSH_CONTROL_METHODS)};
 const answers = {
-  'superagent/hello': { bridge: 'superagent-dsh-bridge', version: 2, methods },
+  'superagent/hello': { protocol: ${JSON.stringify(DSH_HOST_PROTOCOL)}, version: ${DSH_HOST_PROTOCOL_VERSION}, methods },
   'superagent/settings/describe': { ns: 'llm-pi-ai', descriptor: { revision: 0, value: { providers: {} } } },
 };
 readline.createInterface({ input: process.stdin }).on('line', (line) => {
@@ -683,7 +683,7 @@ function refusingWrite(t, refuse, code = '') {
   const calls = path.join(dataDir, 'calls');
   const home = path.join(dataDir, 'dsh', 'home');
   // An existing document is what sends the write through DSH.
-  const settings = path.join(home, 'profiles', 'sdk', 'cordis.patch.yml');
+  const settings = path.join(home, 'profiles', 'sdk-preset', 'cordis.patch.yml');
   fs.mkdirSync(path.dirname(settings), { recursive: true, mode: 0o700 });
   fs.writeFileSync(settings, '[]\n', { mode: 0o600 });
   return {
