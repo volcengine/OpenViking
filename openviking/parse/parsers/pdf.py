@@ -418,6 +418,12 @@ class PDFParser(BaseParser):
                         # Extract text
                         _prepare_actual_text_layout(page)
                         text = page.extract_text()
+                        # Check glyphs so literal text such as "(cid:123)" remains valid.
+                        if any(re.fullmatch(r"\(cid:\d+\)", char["text"]) for char in page.chars):
+                            raise ValueError(
+                                f"Page {page_num} contains unmapped PDF characters; "
+                                "use an OCR-capable PDF parser"
+                            )
                         if text and text.strip():
                             # Add page marker as HTML comment
                             parts.append(

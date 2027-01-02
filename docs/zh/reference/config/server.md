@@ -626,7 +626,7 @@ openviking-server --config /path/to/ov.conf
       <td class="ov-group" rowspan="5"><code>parsers</code><br>外部扩展</td>
       <td class="ov-key"><code>pdf</code></td>
       <td class="ov-def"><code>strategy: "auto"</code></td>
-      <td><code>"auto"</code> / <code>"local"</code> / <code>"mineru"</code>；支持 <code>mineru_endpoint</code>、<code>mineru_token</code>、<code>mineru_timeout</code>、<code>mineru_bodys</code></td>
+      <td><code>"auto"</code> / <code>"local"</code> / <code>"mineru"</code>；支持 <code>mineru_endpoint</code>、<code>mineru_token</code>、<code>mineru_timeout</code>、<code>mineru_bodys</code>。使用 <code>auto</code> 时，优先调用已配置的 MinerU。未配置或调用失败时转为本地解析。本地解析会拒绝未映射的字形并报告页码。正文中直接写出的 <code>(cid:123)</code> 不受影响。</td>
     </tr>
     <tr>
       <td class="ov-key"><code>code</code></td>

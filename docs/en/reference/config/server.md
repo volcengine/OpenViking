@@ -626,7 +626,7 @@ The database remains the source of truth. All account writers should use the sam
       <td class="ov-group" rowspan="5"><code>parsers</code><br>Extensions</td>
       <td class="ov-key"><code>pdf</code></td>
       <td class="ov-def"><code>strategy: "auto"</code></td>
-      <td><code>"auto"</code> / <code>"local"</code> / <code>"mineru"</code>; supports <code>mineru_endpoint</code>, <code>mineru_token</code>, <code>mineru_timeout</code>, <code>mineru_bodys</code></td>
+      <td><code>"auto"</code> / <code>"local"</code> / <code>"mineru"</code>; supports <code>mineru_endpoint</code>, <code>mineru_token</code>, <code>mineru_timeout</code>, <code>mineru_bodys</code>. In <code>auto</code> mode, the parser tries the configured MinerU endpoint first. If the endpoint is unavailable, local conversion runs. Local conversion rejects unmapped glyphs such as <code>(cid:123)</code> and reports the page number. Literal text with the same characters remains valid.</td>
     </tr>
     <tr>
       <td class="ov-key"><code>code</code></td>
