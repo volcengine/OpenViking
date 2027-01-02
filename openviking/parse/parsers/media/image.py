@@ -18,6 +18,7 @@ from PIL import Image
 
 from openviking.observability.log_safety import safe_path_for_log
 from openviking.parse.base import NodeType, ParseResult, ResourceNode
+from openviking.parse.decode_budget import MiB, decode_budget
 from openviking.parse.output import create_parse_artifact_writer
 from openviking.parse.parsers.base_parser import BaseParser
 from openviking.parse.parsers.media.constants import IMAGE_EXTENSIONS
@@ -74,6 +75,7 @@ class ImageParser(BaseParser):
             **kwargs: Additional configuration parameters
         """
         self.config = config or ImageConfig()
+        self.config.validate()
 
     @property
     def supported_extensions(self) -> List[str]:
@@ -105,6 +107,10 @@ class ImageParser(BaseParser):
         if not file_path.exists():
             raise FileNotFoundError(f"Image file not found: {source}")
 
+        return await self._parse_image(file_path, **kwargs)
+
+    @staticmethod
+    def _decode_image_sync(file_path, stem, config):
         # Load image (SVG is converted to PNG first since PIL doesn't support it)
         # For other formats not natively supported by VLM/embedding, convert to PNG
         # to ensure end-to-end compatibility with image understanding and vectorization
@@ -136,13 +142,23 @@ class ImageParser(BaseParser):
             img = Image.open(io.BytesIO(image_bytes))
             width, height = img.size
             format_str = img.format or file_path.suffix[1:].upper() if file_path.suffix else "JPEG"
+            res = process_large_image(file_path, img, filename_prefix=stem, config=config)
+            if not res.needs_processing and needs_png_conversion and image_bytes is file_bytes:
+                image_bytes = save_image_to_bytes(img, format="PNG")
+            img.close()
+            return width, height, format_str, needs_png_conversion, res, image_bytes
         except (OSError, SyntaxError, Image.DecompressionBombError) as e:
             raise InvalidArgumentError(f"Invalid image file: {file_path.name}. Error: {e}") from e
 
+    async def _parse_image(self, file_path, **kwargs):
         # Resolve names
         display_stem, stem, original_filename = resolve_media_names(
             file_path, file_path.suffix, **kwargs
         )
+        cap, args = self.config.max_concurrent_decode_mib * MiB, (file_path, stem, self.config)
+        est = max(16 * MiB, file_path.stat().st_size * 8)
+        out = await decode_budget.run(est, self._decode_image_sync, *args, max_budget_bytes=cap)
+        width, height, format_str, needs_png_conversion, large_image_result, image_bytes = out
         ext_no_dot = file_path.suffix[1:] if file_path.suffix else "jpg"
         if needs_png_conversion:
             # Convert to PNG and change extension for VLM/embedding compatibility
@@ -157,12 +173,6 @@ class ImageParser(BaseParser):
         )
         try:
             await writer.mkdir(root_dir_name)
-
-            # Process the image (check if large)
-            large_image_result = process_large_image(
-                file_path, img, filename_prefix=stem, config=self.config
-            )
-            img.close()
 
             # Create root node with metadata
             root_node = ResourceNode(
@@ -236,16 +246,6 @@ class ImageParser(BaseParser):
                     root_node.meta["original_height"] = height
 
             else:
-                # Small image: save as PNG if format is not VLM-supported, else as-is
-                if needs_png_conversion:
-                    # SVG was already converted to PNG bytes during loading
-                    if file_path.suffix.lower() == ".svg":
-                        image_bytes = converted_png_bytes
-                    else:
-                        with Image.open(file_path) as converted_img:
-                            image_bytes = save_image_to_bytes(converted_img, format="PNG")
-                else:
-                    image_bytes = file_path.read_bytes()
                 await writer.write_bytes(f"{root_dir_name}/{original_filename}", image_bytes)
 
             artifact_ref = await writer.finalize(resource_rel=root_dir_name)
