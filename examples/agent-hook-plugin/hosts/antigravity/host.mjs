@@ -52,7 +52,7 @@ export default {
   events: { "session-start": "start", "pre-invocation": "prompt", stop: "turnEnd" },
   budgets: { "session-start": 25_000, "pre-invocation": 17_000, stop: 25_000 },
   canDetach: true,
-  facts: { compactionDropsProfile: true },
+  facts: { compactionDropsProfile: true, historySession: "explicit" },
   read(event, payload, io) {
     const sessionId = String(payload.conversationId || "");
     if (event === "pre-invocation") return { sessionId, ...promptRead(payload, io) };

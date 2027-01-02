@@ -35,7 +35,7 @@ description: OpenViking Agent 插件的共享能力基线、Agent Plugins 1.0 �
 | Cursor | 实际不触发 |  |  |  |  | 仅拦读取 |
 | TRAE | 无结束事件 | 无，只有压缩后事件 |  | 需指定会话 |  | 不拦写入 |
 | TRAE CN | 无结束事件 | 无，只有压缩后事件 |  | 需指定会话 |  | 不拦写入 |
-| Antigravity | 无结束事件 | 无压缩事件 |  |  |  | 无 shell 提示 |
+| Antigravity | 无结束事件 | 无压缩事件 |  | 需指定会话 |  | 无 shell 提示 |
 | ZCode | 无结束事件 | 无压缩事件 |  |  |  | 仅拦读取 |
 | Kimi Code |  |  | 首次提问时 | 需指定会话 |  | 仅拦读取 |
 | CodeBuddy Code |  |  |  |  |  | 无 shell 提示 |

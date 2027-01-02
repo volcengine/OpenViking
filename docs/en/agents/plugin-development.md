@@ -35,7 +35,7 @@ Blank cells match the baseline. Generated from host modules and hook manifests (
 | Cursor | never runs |  |  |  |  | file reads only |
 | TRAE | no end event | no, post-compaction event only |  | session required |  | no write guard |
 | TRAE CN | no end event | no, post-compaction event only |  | session required |  | no write guard |
-| Antigravity | no end event | no compaction event |  |  |  | no shell notice |
+| Antigravity | no end event | no compaction event |  | session required |  | no shell notice |
 | ZCode | no end event | no compaction event |  |  |  | file reads only |
 | Kimi Code |  |  | first prompt | session required |  | file reads only |
 | CodeBuddy Code |  |  |  |  |  | no shell notice |
