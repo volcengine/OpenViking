@@ -232,6 +232,15 @@ canonical replacement; if it is only a duplicate new proposal, omit it.
                 "\n\nMerge the proposed experiences above with the historical experiences "
                 "using their content and reasoning."
             )
+            # Without this, the merge prompt reads as if historical experiences exist
+            # and the model can take the "no change" path, dropping new proposals.
+            has_history = (
+                call_id > 0
+                or bool(self.read_file_contents)
+                or any(patch.before_file is not None for patch in self.patches)
+            )
+            if not has_history:
+                patches_text += " No historical experiences are stored yet."
         messages.append(
             {
                 "role": "user",

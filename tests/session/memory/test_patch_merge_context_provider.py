@@ -78,6 +78,7 @@ async def test_patch_merge_context_provider_prefetch_reads_originals_and_renders
     assert "    +new line" in messages[1]["content"]
     assert "     keep line" in messages[1]["content"]  # n=1 context line
     assert "  status:" not in messages[1]["content"]
+    assert "No historical experiences are stored yet." not in messages[1]["content"]
 
 
 @pytest.mark.asyncio
@@ -301,6 +302,7 @@ async def test_patch_merge_context_provider_renders_compact_patch_metadata():
     assert "links" not in content
     assert "memory_fields" not in content
     assert "duplicated" not in content
+    assert "No historical experiences are stored yet." in content
 
     # Other memory types keep their independently supplied confidence metadata.
     provider.memory_type = "entities"
@@ -308,6 +310,7 @@ async def test_patch_merge_context_provider_renders_compact_patch_metadata():
     provider.patches[0].after_file.extra_fields["memory_type"] = "entities"
     messages = await provider.prefetch()
     assert 'meta: {"confidence": 0.9}' in messages[0]["content"]
+    assert "No historical experiences are stored yet." not in messages[0]["content"]
 
 
 @pytest.mark.asyncio
@@ -375,6 +378,51 @@ async def test_patch_merge_context_provider_renders_create_patch_from_dev_null()
     assert "--- content.before" not in messages[0]["content"]
     assert "+++ content.after" not in messages[0]["content"]
     assert "    +created line" in messages[0]["content"]
+    assert "No historical experiences are stored yet." in messages[0]["content"]
+
+
+@pytest.mark.asyncio
+async def test_experience_merge_omits_empty_history_clause_when_existing_file_is_seeded():
+    uri = "viking://user/u/memories/experiences/booking.md"
+    existing = _memory_file(name="booking", uri=uri, content="old line")
+    provider = PatchMergeContextProvider(
+        memory_type="experiences",
+        required_file_uris=[uri],
+        patches=[
+            PatchMergePatch(
+                before_file=None,
+                after_file=_memory_file(name="booking", uri=uri, content="new line"),
+            )
+        ],
+    )
+    provider.read_file_contents[uri] = existing
+    provider.read_file = AsyncMock(return_value=None)
+    provider.search_files = AsyncMock(return_value=[])
+
+    messages = await provider.prefetch()
+
+    assert "No historical experiences are stored yet." not in messages[-1]["content"]
+
+
+@pytest.mark.asyncio
+async def test_experience_merge_marks_empty_history_when_target_file_does_not_exist():
+    uri = "viking://user/u/memories/experiences/new_booking.md"
+    provider = PatchMergeContextProvider(
+        memory_type="experiences",
+        required_file_uris=[uri],
+        patches=[
+            PatchMergePatch(
+                before_file=None,
+                after_file=_memory_file(name="new_booking", uri=uri, content="created line"),
+            )
+        ],
+    )
+    provider.read_file = AsyncMock(return_value=None)
+
+    messages = await provider.prefetch()
+
+    provider.read_file.assert_awaited_once_with(uri)
+    assert "No historical experiences are stored yet." in messages[-1]["content"]
 
 
 def test_patch_merge_context_provider_get_memory_schema_single_type():
