@@ -498,6 +498,12 @@ class VLMProviderAdapter(LLMProvider):
         content_parts: list[str] = []
         reasoning_parts: list[str] = []
         tool_calls: dict[int, dict[str, Any]] = {}
+        tool_names = {
+            name
+            for tool in tools or []
+            if isinstance(function := tool.get("function"), dict)
+            and isinstance(name := function.get("name"), str)
+        }
         finish_reason = "stop"
         finish_error = None
         usage: dict[str, int] = {}
@@ -548,6 +554,7 @@ class VLMProviderAdapter(LLMProvider):
                         tool_calls,
                         delta_tool_call,
                         fallback_index=fallback_index,
+                        tool_names=tool_names,
                     )
 
         duration = time.perf_counter() - start_time
