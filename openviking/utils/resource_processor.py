@@ -1170,10 +1170,7 @@ class ResourceProcessor:
                     "resource.target_resolve.duration_ms",
                     round((time.perf_counter() - finalize_start) * 1000, 3),
                 )
-            except Exception as e:
-                result["status"] = "error"
-                result["errors"].append(f"Finalize from temp error: {e}")
-                telemetry.set_error("resource_processor.target_resolve", "PROCESSING_ERROR", str(e))
+            except (Exception, asyncio.CancelledError) as e:
                 stage_status = "error"
 
                 # Cleanup the parser-owned artifact through its own backend.
@@ -1187,6 +1184,11 @@ class ResourceProcessor:
                 except Exception:
                     pass
 
+                if isinstance(e, asyncio.CancelledError):
+                    raise
+                result["status"] = "error"
+                result["errors"].append(f"Finalize from temp error: {e}")
+                telemetry.set_error("resource_processor.target_resolve", "PROCESSING_ERROR", str(e))
                 return result
             finally:
                 try:

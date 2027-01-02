@@ -1,3 +1,4 @@
+import asyncio
 import json
 import os
 import sys
@@ -265,6 +266,41 @@ async def test_resource_processor_partial_directory_respects_strict(
         assert result["failed_files"] == failures
         assert rp._commit_directory_artifact_with_plan.await_args.kwargs["source_complete"] is False
         assert rp._summarizer.summarize.await_args.kwargs["temp_uris"] == [result["root_uri"]]
+
+
+@pytest.mark.asyncio
+async def test_cancelled_target_resolution_removes_parse_artifact(
+    monkeypatch, request_context, tmp_path
+):
+    from openviking.parse.output import LocalParseOutputStore
+    from openviking.utils.resource_processor import ResourceProcessor
+
+    _patch_viking_fs(monkeypatch, _FakeVikingFS())
+    store = LocalParseOutputStore(local_root=str(tmp_path))
+    ref = await store.create_artifact()
+    await store.write_bytes(ref, "repo/source.py", b"pass")
+    processor = ResourceProcessor(vikingdb=MagicMock(), media_storage=None)
+    monkeypatch.setattr(processor, "_build_parse_output_store", lambda: store)
+    media = MagicMock()
+    monkeypatch.setattr(processor, "_get_media_processor", lambda: media)
+    media.process = AsyncMock(
+        return_value=SimpleNamespace(
+            artifact_ref=ref,
+            temp_dir_path=ref.root,
+            source_path="repo",
+            source_format="repository",
+            meta={},
+            warnings=[],
+        )
+    )
+    monkeypatch.setattr(
+        processor.tree_builder, "finalize_from_temp", AsyncMock(side_effect=asyncio.CancelledError)
+    )
+
+    with pytest.raises(asyncio.CancelledError):
+        await processor.process_resource(path="repo", ctx=request_context)
+
+    assert not list(tmp_path.iterdir())
 
 
 @pytest.mark.asyncio
