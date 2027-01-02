@@ -1,0 +1,110 @@
+{
+  "id": "openviking-memory",
+  "name": "OpenViking Memory",
+  "version": "0.1.0",
+  "description": "Cross-machine shared memory for Alma, powered by OpenViking REST API (auto-recall, auto-capture, and memory tools).",
+  "author": {
+    "name": "solarhell",
+    "url": "https://github.com/solarhell"
+  },
+  "homepage": "https://github.com/volcengine/OpenViking",
+  "repository": "https://github.com/volcengine/OpenViking",
+  "license": "Apache-2.0",
+  "main": "main.ts",
+  "engines": {
+    "alma": ">=0.1.0"
+  },
+  "type": ["tool", "transform"],
+  "permissions": [
+    "tools:register",
+    "network:fetch",
+    "filesystem:read",
+    "chat:read",
+    "chat:write",
+    "settings:read",
+    "notifications"
+  ],
+  "activationEvents": ["onStartup"],
+  "contributes": {
+    "tools": [
+      {
+        "id": "search",
+        "name": "OpenViking Search",
+        "description": "Semantic search across OpenViking memories, resources, and skills."
+      },
+      {
+        "id": "read",
+        "name": "OpenViking Read",
+        "description": "Read full content of a viking:// URI from OpenViking."
+      },
+      {
+        "id": "remember",
+        "name": "OpenViking Remember",
+        "description": "Persist a fact, preference, or decision into OpenViking memory immediately."
+      },
+      {
+        "id": "status",
+        "name": "OpenViking Status",
+        "description": "Check OpenViking server connectivity, user space, and plugin sync status."
+      }
+    ],
+    "commands": [
+      {
+        "id": "status",
+        "title": "Check OpenViking Connection",
+        "category": "OpenViking"
+      }
+    ],
+    "configuration": {
+      "title": "OpenViking Memory",
+      "properties": {
+        "openviking.configPath": {
+          "type": "string",
+          "default": "~/.openviking/ovcli.conf",
+          "description": "Path to OpenViking CLI config JSON (reads url, api_key, account, user, actor_peer_id)."
+        },
+        "openviking.autoRecall": {
+          "type": "boolean",
+          "default": true,
+          "description": "Automatically retrieve relevant OpenViking memories and inject into system prompt before each turn."
+        },
+        "openviking.autoCapture": {
+          "type": "boolean",
+          "default": true,
+          "description": "Automatically capture completed user/assistant turns into OpenViking sessions."
+        },
+        "openviking.autoCommit": {
+          "type": "boolean",
+          "default": true,
+          "description": "Automatically commit captured OpenViking sessions when switching threads or quitting Alma."
+        },
+        "openviking.recallLimit": {
+          "type": "number",
+          "default": 6,
+          "minimum": 1,
+          "maximum": 20,
+          "description": "Maximum number of memories to recall per turn."
+        },
+        "openviking.minScore": {
+          "type": "number",
+          "default": 0.35,
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Minimum semantic relevance score (0-1) to inject a memory."
+        },
+        "openviking.recallTimeoutMs": {
+          "type": "number",
+          "default": 3000,
+          "minimum": 500,
+          "maximum": 15000,
+          "description": "Timeout in milliseconds for per-turn memory recall (falls through gracefully on timeout)."
+        },
+        "openviking.sessionPrefix": {
+          "type": "string",
+          "default": "alma",
+          "description": "Prefix used when mapping Alma thread IDs to OpenViking session IDs."
+        }
+      }
+    }
+  }
+}
