@@ -122,7 +122,9 @@ async def test_agent_experience_prefetch_reads_new_trajectory_without_conversati
     assert provider._get_registry().get("experiences").operation_mode == "upsert"
 
 
-def _history_provider(records, *, case_memory_type="cases", case_signature="returns"):
+def _history_provider(
+    records, *, case_memory_type="cases", case_signature="returns", created_at=None
+):
     root = "viking://user/user_1/memories"
     case_uri = f"{root}/cases/returns.md"
     provider = AgentExperienceContextProvider(
@@ -140,7 +142,8 @@ def _history_provider(records, *, case_memory_type="cases", case_signature="retu
     links = []
     for index, (name, outcome, content, extra) in enumerate(records):
         uri = name if name.startswith("viking://") else f"{root}/trajectories/{name}.md"
-        links.append({"to_uri": uri, "created_at": f"2026-10-28T00:{index:02}:00Z"})
+        timestamp = created_at[index] if created_at else f"2026-10-28T00:{index:02}:00Z"
+        links.append({"to_uri": uri, "created_at": timestamp})
         if content is not None:
             files[uri] = MemoryFileUtils.write(
                 MemoryFile(
@@ -267,3 +270,27 @@ async def test_experience_history_falls_back_to_recent_records_and_bounds_reads(
         for idx in range(count - 1, max(-1, count - 3), -1)
     ]
     assert provider._viking_fs.read_file.await_count == 1 + min(count, 20)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("older", "newer"),
+    [
+        ("2026-10-28T08:00:00+08:00", "2026-10-28T00:01:00Z"),
+        ("2026-10-28T00:00:00Z", "2026-10-28T00:00:00.500Z"),
+        ("invalid", "2026-10-28T00:00:00Z"),
+        ("2026-10-28T00:00:00", "2026-10-28T00:01:00+00:00"),
+    ],
+)
+async def test_experience_history_keeps_newest_link_for_duplicate_content(older, newer):
+    provider = _history_provider(
+        [
+            ("older", "failure", "Same execution.", {}),
+            ("newer", "success", "Same execution.", {}),
+        ],
+        created_at=[older, newer],
+    )
+
+    await provider.prefetch()
+
+    assert provider.history_uris == ["viking://user/user_1/memories/trajectories/newer.md"]
