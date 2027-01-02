@@ -40,10 +40,11 @@ def test_epub_table_preserves_pipes_in_inline_and_block_code(tmp_path):
               <head><title>Table</title></head>
               <body>
                 <table>
-                  <thead><tr><th>Expression</th><th>Meaning</th></tr></thead>
+                  <thead><tr><th colspan="2">Code</th></tr>
+                    <tr><th>Expression</th><th>Meaning</th></tr></thead>
                   <tbody>
-                    <tr><td><code>a|b</code></td><td>choice</td></tr>
-                    <tr><td><pre><code>left|right</code></pre></td><td>pipeline</td></tr>
+                    <tr><td><code>a|b</code></td><td rowspan="2">choice</td></tr>
+                    <tr><td><pre><code>left|right</code></pre></td></tr>
                     <tr><td><code>a\|b</code></td><td>literal backslash</td></tr>
                     <tr><td><ul><li><code>left|right</code></li></ul></td><td>list</td></tr>
                     <tr><td><blockquote><p><code>a\|b</code></p></blockquote></td><td>quote</td></tr>
@@ -57,8 +58,9 @@ def test_epub_table_preserves_pipes_in_inline_and_block_code(tmp_path):
     result = AnyDocConverter().convert(book, resource_name="table", storage=SimpleNamespace())
     lines = result.markdown.splitlines()
 
+    assert "| Code / Expression | Code / Meaning |" in lines
     assert r"| `a\|b` | choice |" in lines
-    assert r"| `left\|right` | pipeline |" in lines
+    assert r"| `left\|right` | choice |" in lines
     assert r"| `a\\|b` | literal backslash |" in lines
     assert r"| - `left\|right` | list |" in lines
     assert r"| `a\\|b` | quote |" in lines

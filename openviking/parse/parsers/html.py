@@ -10,6 +10,7 @@ For URL downloading, use HTTPAccessor in the new two-layer architecture.
 
 import re
 import time
+import uuid
 from pathlib import Path
 from typing import List, Optional, Union
 
@@ -20,6 +21,7 @@ from openviking.parse.base import (
     create_parse_result,
 )
 from openviking.parse.parsers.base_parser import BaseParser
+from openviking.parse.table_grid import expand_html_table_grid
 from openviking_cli.utils.config.parser_config import HTMLConfig
 
 logger = __import__("openviking_cli.utils.logger").utils.logger.get_logger(__name__)
@@ -122,7 +124,24 @@ class HTMLParser(BaseParser):
     def _html_to_markdown(self, html: str, base_url: str = "") -> str:
         """Convert HTML to Markdown using trafilatura."""
         html = self._preprocess_html(html)
+        tables: list[str] = []
+        tok = uuid.uuid4().hex
+        if "<table" in html.lower():
+            from bs4 import BeautifulSoup
+
+            soup = BeautifulSoup(html, "html.parser")
+            for t in soup.select("table:not(table table)"):
+                if table := expand_html_table_grid(t):
+                    t.replace_with(soup.new_tag("p", string=f"OVTBL{tok}_{len(tables)}END"))
+                    tables.append(table)
+                else:
+                    t.decompose()
+            html = str(soup)
         content = self._extract_markdown(html, base_url or "")
+        if tables:
+            content = re.sub(
+                rf"OVTBL{tok}_(\d+)END", lambda m: f"\n\n{tables[int(m[1])]}\n\n", content
+            )
         title = self._extract_title(html, base_url or "")
         content = self._clean_markdown(content)
         if not content:

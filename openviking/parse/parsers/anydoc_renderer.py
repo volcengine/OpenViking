@@ -11,6 +11,11 @@ from pathlib import Path
 from typing import Any, Iterable, Iterator
 
 from openviking.parse.image_validation import is_valid_image
+from openviking.parse.table_grid import (
+    MAX_TABLE_EXPANDED_CHARS,
+    MAX_TABLE_GRID_CELLS,
+    combine_headers,
+)
 from openviking_cli.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -416,16 +421,29 @@ class _AnyDocMarkdownRenderer:
             truncated_rows = len(grid) - self.max_table_rows
             grid = grid[: self.max_table_rows]
 
+        def _plain() -> str:
+            out = [
+                " ".join(filter(None, (self._render_cell(s.cell) for s in r if s.kind == "origin")))
+                for r in grid
+            ]
+            tail = [f"\n*... {truncated_rows} more rows truncated ...*"] if truncated_rows else []
+            return "\n".join(out + tail)
+
+        if len(grid) * max((len(row) for row in grid), default=0) > MAX_TABLE_GRID_CELLS:
+            return _plain()
         rows = self._render_table_rows(grid)
         while len(rows) > 1 and all(not text and not covered for text, covered in rows[-1]):
             rows.pop()
         width = self._table_width(rows)
         if width == 0:
             return ""
-        rows = [row[:width] for row in rows]
-        header = [text for text, _ in rows.pop(0)] if table.header_rows >= 1 else [""] * width
+        cells = [[text for text, _ in row[:width]] for row in rows]
+        if sum(len(t) for row in cells for t in row) > MAX_TABLE_EXPANDED_CHARS:
+            return _plain()
+        h_n = min(max(int(table.header_rows or 0), 0), len(cells))
+        header = combine_headers(cells[:h_n]) if h_n else [""] * width
         lines = [self._format_table_row(header), self._format_table_row(["---"] * width)]
-        lines.extend(self._format_table_row([text for text, _ in row]) for row in rows)
+        lines.extend(self._format_table_row(row) for row in cells[h_n:])
         if truncated_rows:
             lines.append(f"\n*... {truncated_rows} more rows truncated ...*")
         return "\n".join(lines)
@@ -433,12 +451,18 @@ class _AnyDocMarkdownRenderer:
     def _render_table_rows(self, grid: list[Any]) -> list[list[tuple[str, bool]]]:
         width = max((len(row) for row in grid), default=0)
         rows: list[list[tuple[str, bool]]] = []
-        for row in grid:
+        orig = {
+            (i, j): self._render_cell(s.cell)
+            for i, r in enumerate(grid)
+            for j, s in enumerate(r)
+            if s.kind == "origin"
+        }
+        for i, row in enumerate(grid):
             rendered = [
-                (self._render_cell(slot.cell), False)
+                (orig[i, j], False)
                 if slot.kind == "origin"
-                else ("", True)
-                for slot in row
+                else (orig.get((slot.origin_row, slot.origin_col), ""), True)
+                for j, slot in enumerate(row)
             ]
             rendered.extend(("", False) for _ in range(width - len(rendered)))
             rows.append(rendered)
