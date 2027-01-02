@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0
 """SemanticQueue: Semantic extraction queue."""
 
+import asyncio
 import threading
 import time
 from typing import Optional
@@ -86,7 +87,7 @@ class SemanticQueue(NamedQueue):
 
         msg.queue_enqueued_at = time.time()
 
-        return await super().enqueue(msg.to_dict())
+        return await super().enqueue(await asyncio.to_thread(msg.to_dict))
 
     async def _enqueue(self, ctx: EnqueueContext) -> str:
         # Settle persistence and publication together on cancellation; middleware
@@ -120,13 +121,13 @@ class SemanticQueue(NamedQueue):
 
         if "data" in data_dict and isinstance(data_dict["data"], str):
             try:
-                return SemanticMsg.from_json(data_dict["data"])
+                return await asyncio.to_thread(SemanticMsg.from_json, data_dict["data"])
             except Exception as e:
                 logger.debug("Failed to parse message data: %s", type(e).__name__)
                 return None
 
         try:
-            return SemanticMsg.from_dict(data_dict)
+            return await asyncio.to_thread(SemanticMsg.from_dict, data_dict)
         except Exception as e:
             logger.debug("Failed to create SemanticMsg from dict: %s", type(e).__name__)
             return None
@@ -139,11 +140,11 @@ class SemanticQueue(NamedQueue):
 
         if "data" in data_dict and isinstance(data_dict["data"], str):
             try:
-                return SemanticMsg.from_json(data_dict["data"])
+                return await asyncio.to_thread(SemanticMsg.from_json, data_dict["data"])
             except Exception:
                 return None
 
         try:
-            return SemanticMsg.from_dict(data_dict)
+            return await asyncio.to_thread(SemanticMsg.from_dict, data_dict)
         except Exception:
             return None

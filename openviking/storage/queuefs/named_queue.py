@@ -9,6 +9,7 @@ import time
 from dataclasses import dataclass, field
 from datetime import datetime
 from functools import partial
+from io import BytesIO
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Sequence, TypeVar, Union
 
 from openviking.observability.log_safety import short_hash
@@ -30,6 +31,15 @@ from openviking_cli.utils.logger import get_logger
 logger = get_logger(__name__)
 _ContextT = TypeVar("_ContextT")
 _ResultT = TypeVar("_ResultT")
+
+
+def _encode_payload(payload: Union[str, Dict[str, Any]]) -> bytes:
+    if not isinstance(payload, dict):
+        return payload.encode("utf-8")
+    output = BytesIO()
+    for part in json.JSONEncoder().iterencode(payload):
+        output.write(part.encode("utf-8"))
+    return output.getvalue()
 
 
 @dataclass
@@ -221,8 +231,7 @@ class NamedQueue:
         return EnqueueReceipt(message_id, ctx.work_id)
 
     async def _enqueue(self, ctx: EnqueueContext) -> str:
-        data = json.dumps(ctx.payload) if isinstance(ctx.payload, dict) else ctx.payload
-        payload = data.encode("utf-8")
+        payload = await asyncio.to_thread(_encode_payload, ctx.payload)
 
         async def write_and_commit() -> str:
             if ctx.group_key is not None or ctx.serial_key is not None:
@@ -291,15 +300,18 @@ class NamedQueue:
         content = await self._async_agfs.read(f"{self.path}/dequeue")
         if not content or content == b"{}":
             return None
-        if isinstance(content, bytes):
-            raw = content
-        elif isinstance(content, str):
-            raw = content.encode("utf-8")
-        elif hasattr(content, "content") and content.content is not None:
-            raw = content.content
-        else:
-            raw = str(content).encode("utf-8")
-        return json.loads(raw.decode("utf-8"))
+        def decode() -> Dict[str, Any]:
+            if isinstance(content, bytes):
+                raw = content
+            elif isinstance(content, str):
+                raw = content.encode("utf-8")
+            elif hasattr(content, "content") and content.content is not None:
+                raw = content.content
+            else:
+                raw = str(content).encode("utf-8")
+            return json.loads(raw.decode("utf-8"))
+
+        return await asyncio.to_thread(decode)
 
     async def dequeue(self) -> Optional[Dict[str, Any]]:
         """Dequeue and process a message, then ACK or retry its original delivery.
@@ -436,9 +448,9 @@ class NamedQueue:
             if not content or content == b"{}":
                 return None
             if isinstance(content, bytes):
-                return json.loads(content.decode("utf-8"))
+                return await asyncio.to_thread(lambda: json.loads(content.decode("utf-8")))
             elif isinstance(content, str):
-                return json.loads(content)
+                return await asyncio.to_thread(json.loads, content)
             else:
                 return None
         except Exception as e:

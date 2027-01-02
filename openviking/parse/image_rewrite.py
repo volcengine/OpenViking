@@ -38,7 +38,9 @@ _FENCE_PATTERN = re.compile(r"^(\s{0,3})(`{3,}|~{3,})")
 _LIST_ITEM_PATTERN = re.compile(r"^(\s{0,3})([-*+]|\d{1,9}[.)])(\s+)")
 
 
-def build_artifact_image_mappings(root_dir: Path) -> Dict[str, Dict[str, str]]:
+def build_artifact_image_mappings(
+    root_dir: Path, *, max_file_bytes: int | None = None
+) -> Dict[str, Dict[str, str]]:
     """Build the sidecar mapping for an already-materialized parser artifact.
 
     Understanding API artifacts already place each image next to the markdown
@@ -54,6 +56,8 @@ def build_artifact_image_mappings(root_dir: Path) -> Dict[str, Dict[str, str]]:
         if not md_path.is_file():
             continue
         try:
+            if max_file_bytes is not None and md_path.stat().st_size > max_file_bytes:
+                raise ValueError("Artifact Markdown exceeds the image mapping buffer limit")
             content = md_path.read_text(encoding="utf-8")
         except (OSError, UnicodeError):
             failed_files += 1

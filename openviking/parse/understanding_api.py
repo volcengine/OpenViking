@@ -19,6 +19,7 @@ import os
 import tempfile
 import time
 import zipfile
+from dataclasses import replace
 from pathlib import Path, PurePosixPath
 from typing import Any, Dict, List, Optional, Union
 from urllib.parse import urlparse
@@ -34,6 +35,7 @@ from openviking.parse.image_rewrite import (
 )
 from openviking.parse.output import (
     ARTIFACT_MANIFEST_NAME,
+    PARSE_FILE_BUFFER_LIMIT,
     ParseArtifactRef,
     create_parse_artifact_writer,
 )
@@ -54,7 +56,6 @@ from openviking.server.dependencies import get_server_config
 from openviking.service.task.tracker_concurrency import run_to_completion
 from openviking.storage.internal_names import WEBDAV_RESERVED_FILENAMES, is_storage_internal_name
 from openviking.storage.viking_fs import get_viking_fs
-from openviking.utils.content_hash import content_md5
 from openviking.utils.path_safety import (
     normalize_storage_path_segments,
     sanitize_relative_viking_path,
@@ -74,9 +75,9 @@ logger = get_logger(__name__)
 PREPARED_RESPONSE_ID_ARG = "understanding_response_id"
 PREPARED_FILE_ID_ARG = "understanding_file_id"
 
-ARTIFACT_ZIP_MAX_TOTAL_BYTES = 1024**3
-ARTIFACT_ZIP_MAX_FILES = 1024
-ARTIFACT_ZIP_MAX_ENTRIES = 1024
+ARTIFACT_ZIP_MAX_TOTAL_BYTES = 10 * 1024**3
+ARTIFACT_ZIP_MAX_FILES = 100_000
+ARTIFACT_ZIP_MAX_ENTRIES = 100_000
 _ARTIFACT_CONTROL_NAMES = WEBDAV_RESERVED_FILENAMES | {
     ARTIFACT_MANIFEST_NAME,
     ".source.json",
@@ -1056,12 +1057,21 @@ class UnderstandingAPI(BaseParser):
 
     @staticmethod
     def _extract_zip_artifact(
-        zip_path: Path, extract_path: Path
+        zip_path: Path, extract_path: Path, *, max_file_bytes: int | None = None
     ) -> tuple[list[tuple[Path, str, bool]], str]:
         """Validate, extract and scan a ZIP without using asynchronous storage."""
         with zipfile.ZipFile(zip_path, "r") as zf:
             has_content = False
             for rel_path, member in iter_safe_zip_members(zf):
+                is_file = not (member.is_dir() or member.filename.endswith(("/", "\\")))
+                if is_file and member.compress_type not in {zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED}:
+                    raise ValueError("Unsupported ZIP compression method for bounded extraction")
+                if (
+                    max_file_bytes is not None
+                    and is_file
+                    and member.file_size > max_file_bytes
+                ):
+                    raise ValueError("ZIP file exceeds the bytes-only store buffer limit")
                 for index, part in enumerate(rel_path.parts):
                     raw_name = part.strip().casefold()
                     normalized_name = normalize_storage_path_segments(part).casefold()
@@ -1096,7 +1106,7 @@ class UnderstandingAPI(BaseParser):
             for child in root_dir.rglob("*")
             if child.name.strip().casefold() != IMAGE_MAPPINGS_FILENAME
         ]
-        mappings = build_artifact_image_mappings(root_dir)
+        mappings = build_artifact_image_mappings(root_dir, max_file_bytes=PARSE_FILE_BUFFER_LIMIT)
         return entries, json.dumps(mappings, ensure_ascii=False) if mappings else ""
 
     @staticmethod
@@ -1114,27 +1124,34 @@ class UnderstandingAPI(BaseParser):
             viking_fs=get_viking_fs() if parse_output_store is None else None,
         )
         try:
+            limit = PARSE_FILE_BUFFER_LIMIT
+            store_limit = getattr(writer.store, "file_buffer_limit", None)
+            if store_limit is not None:
+                limit = min(limit, store_limit)
+            if writer.ref.max_file_bytes is not None:
+                limit = min(limit, writer.ref.max_file_bytes)
+            writer.ref = replace(writer.ref, max_file_bytes=limit)
             extract_dir = tempfile.TemporaryDirectory(dir=get_parser_download_temp_dir())
             try:
                 entries, mappings_json = await run_to_completion(
                     lambda: asyncio.to_thread(
-                        UnderstandingAPI._extract_zip_artifact, zip_path, Path(extract_dir.name)
+                        UnderstandingAPI._extract_zip_artifact,
+                        zip_path,
+                        Path(extract_dir.name),
+                        max_file_bytes=writer.ref.max_file_bytes,
                     )
                 )
                 await writer.mkdir(resource_rel)
-
-                def read_file(child: Path) -> tuple[bytes, str]:
-                    content = child.read_bytes()
-                    return content, content_md5(content)
 
                 for child, rel, is_dir in entries:
                     if is_dir:
                         await writer.mkdir(f"{resource_rel}/{rel}")
                     else:
-                        content, md5 = await run_to_completion(
-                            lambda child=child: asyncio.to_thread(read_file, child)
+                        await run_to_completion(
+                            lambda child=child, rel=rel: writer.write_file(
+                                f"{resource_rel}/{rel}", child
+                            )
                         )
-                        await writer.write_bytes(f"{resource_rel}/{rel}", content, md5=md5)
                 if mappings_json:
                     await writer.write_text(
                         f"{resource_rel}/{IMAGE_MAPPINGS_FILENAME}", mappings_json
