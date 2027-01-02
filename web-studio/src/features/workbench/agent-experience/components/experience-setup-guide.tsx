@@ -9,6 +9,7 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
+import { useAppConnection } from '#/features/connection/hooks/use-app-connection'
 import { copyTextToClipboard } from '#/shared/lib/clipboard'
 import { Button } from '#/shared/ui/button'
 import {
@@ -22,6 +23,8 @@ import {
 export function ExperienceSetupGuide() {
   const [expanded, setExpanded] = useState(false)
   const { t, i18n } = useTranslation('agentExperiencePage')
+  const { serverMode } = useAppConnection()
+  const isDevelopmentMode = serverMode === 'dev'
   const docsLanguage = i18n.language.startsWith('zh') ? 'zh' : 'en'
   const installCommand = `npx skills add https://github.com/volcengine/OpenViking/tree/main/examples/skills/${docsLanguage}/ov-experience-memory`
 
@@ -127,10 +130,14 @@ export function ExperienceSetupGuide() {
           <li className="py-3">
             <div className="flex flex-wrap items-center gap-3">
               <StepNumber number={3} />
-              <span>{t('setup.enable')}</span>
+              <span>
+                {t(isDevelopmentMode ? 'setup.enableDev' : 'setup.enable')}
+              </span>
             </div>
             <p className="mt-2 text-muted-foreground sm:ml-9">
-              {t('setup.enableHint')}
+              {t(
+                isDevelopmentMode ? 'setup.enableDevHint' : 'setup.enableHint',
+              )}
             </p>
           </li>
         </ol>
