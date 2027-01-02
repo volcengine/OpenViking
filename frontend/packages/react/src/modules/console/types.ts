@@ -127,7 +127,10 @@ export interface ConsoleCommandOptions {
   /** Opt in to browser-local command history. Provide a stable, credential-free key for the environment, library, and user. */
   historyKey?: string;
   /** Commands implemented by the host for its own service. Built-in command names take precedence. */
-  hostCommands?: readonly (CommandConsoleCommandDefinition & {
+  hostCommands?: readonly (Omit<
+    CommandConsoleCommandDefinition,
+    'inputAliases' | 'preserveInputPrefix'
+  > & {
     execute: (
       argumentsText: string,
       signal?: AbortSignal,

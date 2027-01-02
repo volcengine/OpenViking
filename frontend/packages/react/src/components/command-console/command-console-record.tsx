@@ -2,7 +2,7 @@ import { useRenderErrors } from './command-console-labels.js';
 import { ErrorBoundary } from '../../shared/error-boundary/error-boundary.js';
 import { TaskStatusList } from '../../shared/task-status/task-status.js';
 import {
-  getCommandConsoleCommandInputText,
+  matchedInputPrefix,
   matchCommandConsoleCommandInput,
 } from './command-input.js';
 import { CommandConsoleCommandText } from './command-console-command-text.js';
@@ -29,7 +29,7 @@ export function CommandConsoleRecordItem(props: CommandConsoleRecordProps) {
   const input = props.command
     ? matchCommandConsoleCommandInput(record.command, [props.command])
     : undefined;
-  const prefix = input ? getCommandConsoleCommandInputText(input.command) : '';
+  const prefix = input ? matchedInputPrefix(input) : '';
 
   return (
     <div className="ov-command-console__record" data-status={record.status}>

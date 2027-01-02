@@ -186,9 +186,8 @@ export function CommandConsoleContent({
           value={value}
           quickCommands={records.length ? shortcuts : undefined}
           onPickQuickCommand={pickShortcut}
-          history={history.map((record) =>
-            formatCommandConsoleCommandInput(record.command, commands),
-          )}
+          // Rewriting even a valid alias can turn its arguments into a different command.
+          history={history.map((record) => record.command)}
           labels={text}
           completion={completion}
           disabled={disabled}

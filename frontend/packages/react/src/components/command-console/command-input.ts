@@ -14,6 +14,15 @@ export function getCommandConsoleCommandInputText(
   return command.inputText?.trim() || command.name;
 }
 
+export function commandInputVariants(command: CommandConsoleCommandDefinition) {
+  const text = getCommandConsoleCommandInputText(command);
+  if (command.inputAliases) return [text, ...command.inputAliases];
+  if (!command.aliases?.length || !text.endsWith(' ' + command.name))
+    return [text];
+  const prefix = text.slice(0, -command.name.length);
+  return [text, ...command.aliases.map((alias) => prefix + alias)];
+}
+
 export function matchCommandConsoleCommandInput(
   value: string,
   commands: readonly CommandConsoleCommandDefinition[],
@@ -23,7 +32,7 @@ export function matchCommandConsoleCommandInput(
   const matches = commands.flatMap((command) => {
     const names = [command.name, ...(command.aliases ?? [])];
     return [
-      getCommandConsoleCommandInputText(command),
+      ...commandInputVariants(command),
       ...names,
       ...names.map((name) => `/${name}`),
     ].flatMap((prefix) => {
@@ -50,14 +59,33 @@ export function matchCommandConsoleCommandInput(
   )[0];
 }
 
-/** 仅用于接受候选、示例或历史；不改写用户正在编辑/组合的文本。 */
+// When either spelling starts a longer command, replacing the prefix may
+// turn an argument into part of that command.
+export function shouldPreserveMatchedInputPrefix(
+  match: CommandConsoleCommandInputMatch,
+): boolean {
+  const preserve = match.command.preserveInputPrefix;
+  if (!preserve) return false;
+  return (
+    preserve(match.prefix) ||
+    preserve(getCommandConsoleCommandInputText(match.command))
+  );
+}
+
+export function matchedInputPrefix(match: CommandConsoleCommandInputMatch) {
+  if (match.rest.trim() && shouldPreserveMatchedInputPrefix(match))
+    return match.prefix;
+  return getCommandConsoleCommandInputText(match.command);
+}
+
+/** 仅用于接受候选或示例；不改写用户正在编辑/组合的文本。 */
 export function formatCommandConsoleCommandInput(
   value: string,
   commands: readonly CommandConsoleCommandDefinition[],
 ): string {
   const match = matchCommandConsoleCommandInput(value, commands);
   return match
-    ? `${match.leadingWhitespace}${getCommandConsoleCommandInputText(match.command)}${match.rest}`
+    ? `${match.leadingWhitespace}${matchedInputPrefix(match)}${match.rest}`
     : value;
 }
 

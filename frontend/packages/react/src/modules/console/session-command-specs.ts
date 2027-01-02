@@ -9,12 +9,6 @@ import {
   sessionTelemetryArgument as telemetry,
 } from './session-message-command-specs.js';
 
-const autoCreate: Argument = {
-  name: 'auto-create',
-  valueKey: 'auto_create',
-  kind: 'boolean',
-  hidden: true,
-};
 const memoryPolicy: Argument = {
   name: 'memory-policy',
   valueKey: 'memory_policy',
@@ -112,15 +106,10 @@ export const SESSION_COMMAND_SPECS: readonly CommandSpec[] = [
   ...(['get', 'delete'] as const).map((action): CommandSpec => ({
     name: `session ${action}`,
     positional: [session],
-    flags: action === 'get' ? [autoCreate] : undefined,
     skeleton: action === 'get' ? 'status' : 'write',
-    request: ({ session_id, auto_create }) => ({
+    request: ({ session_id }) => ({
       method: action === 'get' ? 'GET' : 'DELETE',
       path: OV_PATH_BUILDERS.session(session_id as string),
-      query:
-        action === 'get'
-          ? { auto_create: auto_create as boolean | undefined }
-          : undefined,
     }),
   })),
   {

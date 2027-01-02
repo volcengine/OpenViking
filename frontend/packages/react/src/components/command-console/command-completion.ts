@@ -2,6 +2,7 @@ import type { CommandConsoleCommandDefinition } from './command-catalog.js';
 import { parseCommandConsoleCommandInput } from './command-catalog.js';
 import { filterCommandConsoleCommands } from './command-definitions.js';
 import {
+  commandInputVariants,
   getCommandConsoleCommandInputText,
   matchCommandConsoleCommandInput,
 } from './command-input.js';
@@ -52,7 +53,7 @@ export function getCommandConsoleCommandQuery(
   const entries = suggested.flatMap((command) =>
     (slash
       ? [command.name, ...(command.aliases ?? [])]
-      : [getCommandConsoleCommandInputText(command)]
+      : commandInputVariants(command)
     ).map((text) => ({ command, text: normalize(text) })),
   );
   const definitions = (items: typeof entries) => [
@@ -167,8 +168,12 @@ export function getCommandConsoleInlineCompletion(
       : undefined;
   }
   const text = getCommandConsoleCommandInputText(selected);
-  const normalized = normalize(text);
-  if (!normalized.toLowerCase().startsWith(content.toLowerCase())) {
+  const normalized = commandInputVariants(selected)
+    .map(normalize)
+    .find((candidate) =>
+      candidate.toLowerCase().startsWith(content.toLowerCase()),
+    );
+  if (!normalized) {
     return undefined;
   }
   const suffix = normalized.slice(content.length);

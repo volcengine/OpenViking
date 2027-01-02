@@ -96,7 +96,7 @@ test('grep renders linked hits with line context and reports result limits', asy
     { locale: 'en-US', onOpenUri },
   );
   try {
-    await host.execute('ov grep OpenViking -b 1 -a 1');
+    await host.execute('ov grep -u viking://resources OpenViking -b 1 -a 1');
     const record = host.records.at(-1);
     const items = rows(record);
     assert.equal(items.length, 2);
@@ -122,7 +122,7 @@ test('grep renders linked hits with line context and reports result limits', asy
     assert.doesNotMatch(localized.textContent, /More matches may exist/);
     assert.equal(rows(localized).length, 2);
 
-    await host.execute('ov grep missing');
+    await host.execute('ov grep -u viking://resources missing');
     const empty = host.records.at(-1);
     assert.equal(rows(empty).length, 0);
     assert.ok(empty.querySelector('.ov-command-console__no-result'));

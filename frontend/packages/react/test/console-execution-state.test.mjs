@@ -106,9 +106,7 @@ test('Console shows the transport message when add-resource fails', async () => 
     { modes: ['command'] },
   );
   try {
-    await host.execute(
-      'ov add-resource https://example.com/notes.md --wait=true',
-    );
+    await host.execute('ov add-resource https://example.com/notes.md --wait');
     const [record] = host.records;
     assert.equal(record.dataset.status, 'error');
     assert.equal(record.querySelector(resultBody).textContent, 'NetworkError');

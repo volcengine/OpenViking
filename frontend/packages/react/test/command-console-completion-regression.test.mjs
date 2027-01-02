@@ -171,3 +171,17 @@ test('slash discovery keeps multiword candidates, aliases and normalized whitesp
       value,
     );
 });
+
+test('an example cannot turn an argument into a different command after formatting', () => {
+  const command = {
+    name: 'archive',
+    inputText: 'ov save',
+    preserveInputPrefix: (prefix) => prefix === 'ov save',
+  };
+  const example = '/archive nightly';
+  assert.equal(formatCommandConsoleCommandInput(example, [command]), example);
+  assert.equal(
+    formatCommandConsoleCommandInput('/archive', [command]),
+    'ov save',
+  );
+});

@@ -4,7 +4,12 @@ import type {
   CommandConsoleRecordContent,
 } from '../../components/command-console/index.js';
 import type { Locale } from '../../shared/locale.js';
-import { COMMAND_SPECS, type CommandSpec } from './command-specs.js';
+import {
+  COMMAND_SPECS,
+  hostCommandCatalog,
+  preserveSharedPrefixes,
+  type CommandSpec,
+} from './command-specs.js';
 import type { Argument } from './command-parser.js';
 import { resolveCommandUriArguments } from './command-uri-arguments.js';
 import { resolveConsoleLocale } from './labels.js';
@@ -67,6 +72,7 @@ export function consoleCommands(
   const guides: Partial<Record<CommandSpec['name'], ConsoleCommandGuide>> =
     text.commandGuides;
   const descriptions: Record<string, string> = text.parameters;
+  const hosts = hostCommandCatalog(options);
   const catalog = new Map<string, CommandConsoleCommandDefinition>(
     COMMAND_SPECS.filter(
       (spec) =>
@@ -90,6 +96,7 @@ export function consoleCommands(
         spec.name,
         {
           name: spec.name,
+          aliases: spec.aliases?.filter((alias) => !hosts.reserved.has(alias)),
           inputText: `ov ${spec.name}`,
           description,
           summary: text.commands[spec.name],
@@ -141,25 +148,22 @@ export function consoleCommands(
     };
   }
 
-  return [
+  const commands = [
     ...Object.entries(COMMAND_GROUPS).flatMap(([group, names]) =>
       names.flatMap((name) => {
         const command = catalog.get(name);
         return command ? [{ ...command, group }] : [];
       }),
     ),
-    ...(options?.hostCommands ?? []).filter(
-      ({ name }) =>
-        !COMMAND_SPECS.some((spec) => spec.name === name) &&
-        options?.allowCommand?.(name) !== false,
+    ...hosts.commands.filter(
+      ({ name }) => options?.allowCommand?.(name) !== false,
     ),
   ];
+  return preserveSharedPrefixes(commands, hosts.reserved);
 }
 
 function parameterValue(flag: Argument) {
-  if (flag.kind === 'boolean') {
-    return '';
-  }
+  if (flag.kind === 'boolean') return '';
   const value = `<${flag.placeholder ?? flag.name}>`;
   return flag.kind === 'boolean-or-json' ? ` [${value}]` : ` ${value}`;
 }
