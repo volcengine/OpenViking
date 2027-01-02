@@ -51,7 +51,8 @@ import { SYMBOLS, box, padEnd, width, wrapText } from './ui.mjs';
 import { LANGUAGES, language, languageChoice, list, saveLanguage, setLanguage, t, tags } from './i18n.mjs';
 import { releaseInfo } from './version.mjs';
 import { EmailCancelled, askEmail, emailAccountPath, emailInstanceId, mailboxesOf, writeEmailAccount } from './email.mjs';
-import { GoBack, KEY_TAIL } from './prompt.mjs';
+import { GoBack, KEY_TAIL, PromptAborted } from './prompt.mjs';
+import { lacksRequired, offeredConnectors, turnOn } from './connectors.mjs';
 import { IM_LABELS, connectorsOf, imLabel, imList, imNames, instanceName, primaryMeaning } from './instances.mjs';
 import { connectTelegram } from './telegram.mjs';
 import { connectQQ } from './qq.mjs';
@@ -218,7 +219,12 @@ const policyRefusal = (appId, error, { made = false, typed = false } = {}) => t(
 );
 
 const ims = (state) => state.connectors.filter((connector) => connector !== 'email');
-const primaryIms = (state) => ims(state).filter((connector) => connector !== 'dingtalk');
+// The external connectors this run adds. Each is turned on once the instance is
+// saved with its built-in IMs, which it may need; one that fails costs nothing else.
+const addedExternal = (state, { installed, current }) => installed.filter(({ id }) => state.connectors.includes(id) && !(current && connectorsOf(current).includes(id)));
+// Only /primary can tell whether an installed connector reaches the owner: setup keeps one chosen there.
+const primaryIms = (state, { installed, current }) => ims(state).filter((connector) => connector !== 'dingtalk'
+  && (connector === current?.channel || !installed.some(({ id }) => id === connector)));
 
 // What a bot without these cannot do (missingCore).
 const coreShown = (core) => list(core.map((kind) => ({
@@ -332,7 +338,6 @@ function initialState({ current, runtime }) {
     workspace: current?.workspace ?? null,
     runtime,
     connectors,
-    externalConnectors: current?.externalConnectors ?? [],
     channel: current?.channel ?? connectors[0],
     ovConfig: current?.ovConfig,
     // A DSH route this run adds, kept in memory until the instance is saved;
@@ -462,7 +467,7 @@ function note(ctx, text) {
 
 // A primary IM that was dropped moves to what is left, Feishu first.
 function keepChannel(ctx, state) {
-  const choices = primaryIms(state);
+  const choices = primaryIms(state, ctx);
   if (choices.includes(state.channel)) return;
   const next = choices.includes('lark') ? 'lark' : choices[0];
   note(ctx, t(`主渠道原来是${imLabel(state.channel)}，它不再接入，改成${imLabel(next)}`,
@@ -503,16 +508,20 @@ async function addMailboxes(ctx, state) {
 async function askIms(ctx, state) {
   let connectors;
   for (;;) {
-    const choices = imChoices();
-    // An instance whose only IM is an external program can confirm this step
-    // without ticking a built-in one. The default still requires one.
-    const custom = (state.externalConnectors ?? []).map((item) => item.id);
+    const choices = [...imChoices(), ...ctx.installed.map(({ id }) => ({ label: id, value: id, hint: t('外部', 'external') }))];
+    // An instance whose only IM is an external program configured by hand can
+    // confirm this step without ticking another. The default still requires one.
+    const custom = (ctx.current?.externalConnectors ?? []).map(({ id }) => id).filter((id) => !ctx.installed.some((item) => item.id === id));
     connectors = await ctx.prompter.multiselect(t('接入哪些 IM', 'Which IMs to connect'), choices,
       { initial: choices.map(({ value }, index) => (state.connectors.includes(value) ? index : -1)).filter((index) => index >= 0),
         min: custom.length > 0 ? 0 : 1 });
-    if (primaryIms({ connectors }).length || custom.length > 0) {
+    if (primaryIms({ connectors }, ctx).length || custom.length > 0) {
       connectors = [...connectors, ...custom.filter((id) => !connectors.includes(id))];
       break;
+    }
+    if (ctx.installed.some(({ id }) => connectors.includes(id))) {
+      ctx.prompter.warn(t('主渠道先选一个内置 IM；外部渠道接好后，在它的私聊里发 /primary 切换。', 'Tick a built-in IM to be the primary channel; to change to an external connector later, send /primary in its direct chat.'));
+      continue;
     }
     if (connectors.includes('dingtalk')) {
       ctx.prompter.warn(t('钉钉群机器人需要另选一个支持 owner 私聊的主渠道。', 'DingTalk needs a separate primary IM with owner direct messages.'));
@@ -593,7 +602,7 @@ async function askLarkApp(ctx, state) {
 // The primary IM is its own question, Feishu unless it is left out; with a
 // single IM there is nothing to ask.
 async function askChannel(ctx, state) {
-  const choices = primaryIms(state);
+  const choices = primaryIms(state, ctx);
   if (choices.length > 1) {
     const preferred = [state.channel, 'lark'].find((im) => choices.includes(im)) ?? choices[0];
     state.channel = await ctx.prompter.select(t(`主渠道（${primaryMeaning()}）`, `Primary channel (${primaryMeaning()})`),
@@ -603,8 +612,8 @@ async function askChannel(ctx, state) {
   }
   state.channel = choices[0];
   if (ctx.menu) {
-    note(ctx, t(`只接了${imLabel(state.channel)}，主渠道只能是它；要换，先在「接入的 IM」里多接一个`,
-      `Only ${imLabel(state.channel)} is connected, so it is the primary channel; to change that, connect another IM first`));
+    note(ctx, t(`这里能选的主渠道只有${imLabel(state.channel)}；要换，先在「接入的 IM」里多接一个`,
+      `Only ${imLabel(state.channel)} can be chosen as the primary channel here; to change that, connect another IM first`));
   }
 }
 
@@ -2100,6 +2109,7 @@ async function setupFlow({
     soul: soul ?? { read: (input) => readOVSoul({ ...input, fetchImpl }), write: (input) => writeOVSoul({ ...input, fetchImpl }) },
     menu: Boolean(current), startOver: others, notes: [], agree,
     agents: manifest?.agents ?? [],
+    installed: offeredConnectors(current ?? {}, env),
     larkNeeds: current
       ? (await ready(prompter, memo.lacking, t('核对飞书应用', 'Checking the Feishu/Lark app'))).find((needs) => needs.agent.id === current.id) ?? null : null,
   };
@@ -2272,12 +2282,13 @@ async function setupFlow({
 
   // The instance as the manifest will hold it.
   const build = (emailAccounts = mailPlan(state).list) => {
+    const added = addedExternal(state, ctx);
     const agent = {
       ...(current ?? {}),
       id: state.id,
       displayName: state.displayName,
       channel: state.channel,
-      connectors: state.connectors,
+      connectors: state.connectors.filter((id) => !added.some((item) => item.id === id)),
       dataDir: state.dataDir,
       workspace: state.workspace,
       model: manifestModel(state, current),
@@ -2299,6 +2310,9 @@ async function setupFlow({
     }
     // The soul lives only in OpenViking; older manifests may still carry role.
     delete agent.role;
+    const external = (current?.externalConnectors ?? []).filter(({ id }) => state.connectors.includes(id));
+    if (external.length) agent.externalConnectors = external;
+    else delete agent.externalConnectors;
     if (state.connectors.includes('lark')) agent.profile = current?.profile ?? `superagent-${state.id}`;
     else delete agent.profile;
     // Retired: what the owner answered. Feishu/Lark knows what they granted.
@@ -2356,7 +2370,8 @@ async function setupFlow({
   // The whole instance is known before any page opens, so a manifest the daemon
   // would reject fails here rather than after the owner confirmed two of them.
   const problem = (agent) => {
-    try { validateManifest(configPath, manifestWith(agent)); return null; } catch (error) { return error.message; }
+    try { validateManifest(configPath, manifestWith(agent)); } catch (error) { return error.message; }
+    return ctx.installed.filter(({ id }) => state.connectors.includes(id)).map((item) => lacksRequired(item, state.connectors)).find(Boolean) ?? null;
   };
 
   const askFirstIm = async () => {
@@ -2365,6 +2380,16 @@ async function setupFlow({
       initial: Math.max(0, choices.findIndex(({ value }) => value === state.channel)), label: t('聊天', 'Chat'),
     });
     state.connectors = [state.channel];
+  };
+  const askExternal = async () => {
+    const choices = ctx.installed.filter((item) => !lacksRequired(item, state.connectors)).map(({ id }) => ({ label: id, value: id }));
+    const lacking = ctx.installed.map((item) => lacksRequired(item, state.connectors)).filter(Boolean);
+    if (lacking.length) note(ctx, lacking.join(t('；', '; ')));
+    const before = state.connectors;
+    const picked = choices.length ? await prompter.multiselect(t('再接哪些外部渠道', 'Which external connectors to add'), choices, {
+      initial: choices.flatMap(({ value }, index) => (before.includes(value) ? index : [])), min: 0, label: t('外部渠道', 'External connectors'),
+    }) : [];
+    state.connectors = [state.channel, ...picked];
   };
   // Feishu's bot is made on a page, which asks for what the owner agrees to
   // here. Without a soul in OpenViking the answer is also its role: an AI
@@ -2386,6 +2411,7 @@ async function setupFlow({
     { ask: chooseOV },
     { ask: pickRuntime, once: true },
     { ask: askFirstIm },
+    { ask: askExternal },
     { ask: askAgreement },
   ];
   const run = {};
@@ -2501,6 +2527,7 @@ async function setupFlow({
     }
   }
   live?.resume();
+  if (prompter.aborted) throw new PromptAborted();
   const id = state.id;
   const mail = mailPlan(state);
   for (const { config, account } of mail.write) writeEmailAccount(config, account);
@@ -2560,6 +2587,25 @@ async function setupFlow({
   registrations?.keep(agent.ovConfig);
   if (ov && agent.ovConfig !== current?.ovConfig) saveOVConnection(ov, { env, homeDir });
   for (const mailbox of mail.removed) fs.rmSync(mailbox.config, { force: true });
+
+  prompter.navigable = prompter.tty;
+  for (const connector of addedExternal(state, ctx)) {
+    try {
+      await turnOn({ connector, instance: id, prompter, env, canGoBack: prompter.tty });
+      prompter.success(t(`已接入 ${connector.id}`, `${connector.id} is connected`));
+    } catch (error) {
+      if (error instanceof PromptAborted || prompter.aborted) {
+        const command = `${cli} ${current ? 'restart' : 'start'} ${id}`;
+        prompter.warn(t(`已停止接入外部渠道，实例设置已保存；运行 ${command} 生效`, `Stopped connecting external connectors. The instance settings are saved; run ${command} to apply them`));
+        return 1;
+      }
+      // ← skips this one.
+      const why = error instanceof GoBack ? t('已跳过', 'skipped') : error.message;
+      const command = `${cli} connector on ${connector.id} ${id}`;
+      prompter.warn(t(`${connector.id} 没有接好：${why}。之后运行 ${command}`, `${connector.id} was not connected: ${why}. Later, run ${command}`));
+    }
+  }
+  prompter.navigable = false;
 
   // pm2's own progress lines stay out of the way; the spinners say it. A start
   // that reports failures (rather than throwing) is still a failed start: every
@@ -2765,6 +2811,9 @@ function describeChanges(before, after, mailboxes, homeDir, state) {
     }
     if (was.includes(im) && !after.connectors.includes(im)) changes.push(t(`不再接${IM_LABELS[im]}`, `Disconnect ${IM_LABELS[im]}`));
   }
+  const external = (agent) => (agent.externalConnectors ?? []).map(({ id }) => id);
+  for (const id of state.connectors) if (!was.includes(id) && !after.connectors.includes(id)) changes.push(t(`接入 ${id}`, `Connect ${id}`));
+  for (const id of external(before)) if (!after.connectors.includes(id)) changes.push(t(`不再接 ${id}`, `Disconnect ${id}`));
   if (state.larkRepair && larkSource(state, before) === 'keep') {
     changes.push(t('补齐飞书应用和你的授权（在浏览器里确认）', 'Complete the Feishu/Lark app and your authorization (confirmed in your browser)'));
   }

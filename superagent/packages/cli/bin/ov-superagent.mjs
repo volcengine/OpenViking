@@ -20,7 +20,13 @@ const commands = () => {
     [t('配置', 'Set up'), [
       ['setup', '', t('添加、修改或删除实例：接入消息渠道、设主渠道等',
         'Add, change or remove an instance: connect messaging channels, pick the primary channel')],
-      ['login', '<lark|weixin|email|telegram|slack|qq|onebot|dingtalk>', t('登录过期或改了密码后重新授权；后面可加实例名',
+      ['connector add', t('<Git 仓库> [渠道...] [--ref <版本>] [--yes]', '<Git repository> [connector...] [--ref <ref>] [--yes]'),
+        t('在本机安装或更新外部渠道', 'Install or update external connectors on this machine')],
+      ['connector on|off', t('<渠道> [实例]', '<connector> [instance]'),
+        t('给一个实例打开或关掉外部渠道；打开时可加 --variables <文件>', 'Turn an external connector on or off for one instance; on takes --variables <file>')],
+      ['connector list', '', t('查看装了哪些外部渠道、哪些实例打开了', 'Show the external connectors and the instances that have them on')],
+      ['connector remove', t('<渠道>', '<connector>'), t('从本机删除外部渠道', 'Remove an external connector from this machine')],
+      ['login', t('<lark|weixin|email|telegram|slack|qq|onebot|dingtalk|外部渠道>', '<lark|weixin|email|telegram|slack|qq|onebot|dingtalk|external>'), t('登录过期或改了密码后重新授权；后面可加实例名',
         'Authorize again after a login expired or a password changed; an instance name may follow')],
     ]],
     [t('运行', 'Run'), [
@@ -94,6 +100,17 @@ async function main([command, ...args], lang) {
       const prompter = new Prompter({ setupWizard: true });
       try {
         return await setupCommand({ prompter, lang });
+      } finally {
+        prompter.close();
+      }
+    }
+    case 'connector': {
+      const [{ connectorCommand }, { Prompter }] = await Promise.all([import('../src/connectors.mjs'), import('../src/prompt.mjs')]);
+      const prompter = new Prompter();
+      try {
+        const code = await connectorCommand(args, { prompter });
+        if (code === null) break;
+        return code;
       } finally {
         prompter.close();
       }

@@ -10,6 +10,8 @@ import path from 'node:path';
 import { PassThrough } from 'node:stream';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { commitConnector } from './connector-fixture.mjs';
+import { connectorCommand } from '../src/connectors.mjs';
 import { GoBack, Prompter } from '../src/prompt.mjs';
 import { appScopes, connectLark, expandHome, larkMessageListener, larkScopes, registerApp, setupCommand, syncLarkApp } from '../src/setup.mjs';
 import { suggestInstance, superagentCommand } from '../src/manifest.mjs';
@@ -828,6 +830,77 @@ test('an external connector keeps its id in the wizard and can be the only IM', 
   assert.deepEqual(after.externalConnectors, [external]);
   assert.equal(after.profile, undefined);
   assert.equal(before.profile, 'superagent-asd');
+});
+
+test('an installed external connector is ticked and unticked like the other IMs', async (t) => {
+  const install = async (h, more = {}) => {
+    const env = { ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('GIT_'))), ...h.options.env, PATH: process.env.PATH };
+    const repo = path.join(h.home, 'repo');
+    commitConnector({ repo, env, manifest: { schemaVersion: 1, id: 'demo', runtime: 'node', entry: 'main.mjs', notice: 'n', requires: ['lark'], ...more } });
+    const quiet = { info() {}, warn() {}, success() {} };
+    assert.equal(await connectorCommand(['add', repo, '--yes'], { prompter: quiet, env }), 0);
+  };
+  // Added together with the lark it needs, it is checked once lark is connected.
+  //                    change  IMs  lark+weixin+demo  new app  save
+  const h = harness(t, ['2',    '4', '1,2,9',          '1',     '10']);
+  existing(h, { channel: 'weixin', connectors: ['weixin'], profile: undefined });
+  await install(h);
+  const { lark } = h.options.connect;
+  h.options.connect.lark = (options) => {
+    assert.equal(fs.existsSync(path.join(h.manifest().agents[0].dataDir, 'connectors')), false);
+    return lark(options);
+  };
+  assert.equal(await setupCommand(h.options), 0);
+  const [on] = h.manifest().agents;
+  assert.deepEqual(on.connectors, ['lark', 'weixin', 'demo']);
+  assert.equal(on.externalConnectors[0].id, 'demo');
+  assert.ok(fs.existsSync(path.join(on.dataDir, 'connectors', path.dirname(on.externalConnectors[0].variables), 'state', 'seen.json')));
+  assert.deepEqual(h.calls.filter(([name]) => name === 'restart'), [['restart', 'asd']]);
+  assert.match(h.written(), /接入 demo/);
+
+  const again = (answers) => {
+    const next = harness(t, answers);
+    Object.assign(next.options, { env: h.options.env, homeDir: h.home });
+    return next;
+  };
+  // It needs lark.
+  const lacking = again(['2', '4', '2,9', '10']);
+  await assert.rejects(setupCommand(lacking.options), { name: 'PromptAborted' });
+  assert.match(lacking.written(), /demo 要先接入飞书/);
+  assert.deepEqual(h.manifest().agents, [on]);
+
+  // As after /primary in its chat: unticked, it gives that up.
+  existing(h, { ...on, channel: 'demo' });
+  const back = again(['2', '4', '1,2', '10']);
+  assert.equal(await setupCommand(back.options), 0);
+  const { externalConnectors, ...rest } = on;
+  assert.deepEqual(h.manifest().agents, [{ ...rest, channel: 'lark', connectors: ['lark', 'weixin'] }]);
+  assert.match(back.written(), /不再接 demo/);
+
+  // One that cannot be connected leaves the rest saved, and says how to do it later.
+  const failing = harness(t, ['2', '4', '1,2,9', '10', '']);
+  existing(failing, {});
+  await install(failing, { env: { DEMO_MODE: { default: 'broken' } } });
+  assert.equal(await setupCommand(failing.options), 0);
+  assert.deepEqual(failing.manifest().agents[0].connectors, ['lark', 'weixin']);
+  assert.equal(failing.manifest().agents[0].externalConnectors, undefined);
+  assert.match(failing.written(), /demo 没有接好.*connector on demo asd/);
+  assert.deepEqual(failing.calls.at(-1), ['restart', 'asd']);
+
+  // Cancelling then keeps what is saved, and says how to apply it.
+  const cancelled = harness(t, ['2', '4', '1,9', '10']);
+  existing(cancelled, {});
+  await install(cancelled, { env: { DEMO_TOKEN: { required: true } } });
+  assert.equal(await setupCommand(cancelled.options), 1);
+  assert.deepEqual(cancelled.manifest().agents[0].connectors, ['lark']);
+  assert.match(cancelled.written(), /实例设置已保存；运行 .*restart asd/);
+
+  // A new instance is offered it too.
+  const fresh = harness(t, ['', '1']);
+  await install(fresh);
+  assert.equal(await setupCommand(fresh.options), 0);
+  const [made] = fresh.manifest().agents;
+  assert.deepEqual([made.channel, made.connectors, made.externalConnectors[0].id], ['lark', ['lark', 'demo'], 'demo']);
 });
 
 test('changing an instance runtime saves the setup selector before restarting it', async (t) => {

@@ -29,7 +29,7 @@ const manifestDirEnv = (name, value) => (MANIFEST_DIR_ENV.includes(name) && Stri
   ? path.posix.resolve(value) : path.resolve(value));
 
 const sourceDir = path.dirname(fileURLToPath(import.meta.url));
-const { LISTEN_JUDGE_APIS, parseRuntimeJudge } = createRequire(import.meta.url)('../../../deployment-config.cjs');
+const { BUILTIN_CHANNELS, BUILTIN_CONNECTORS, EXTERNAL_CONNECTOR_ID, LISTEN_JUDGE_APIS, RESERVED_CONNECTOR_IDS, connectorStart, parseRuntimeJudge } = createRequire(import.meta.url)('../../../deployment-config.cjs');
 
 // TraeX installs under any of these names; without a configured binary, use
 // the first one on PATH.
@@ -49,8 +49,8 @@ function traexCommand(env = process.env) {
 export const moduleDir = path.resolve(sourceDir, '..');
 export const projectDir = path.resolve(moduleDir, '..', '..');
 
-function intEnv(name, fallback, { min = 0, max = Number.MAX_SAFE_INTEGER } = {}) {
-  const raw = process.env[name];
+function intEnv(name, fallback, { min = 0, max = Number.MAX_SAFE_INTEGER, env = process.env } = {}) {
+  const raw = env[name];
   if (raw === undefined || raw === '') return fallback;
   const value = Number.parseInt(raw, 10);
   if (!Number.isFinite(value) || value < min || value > max) {
@@ -59,8 +59,8 @@ function intEnv(name, fallback, { min = 0, max = Number.MAX_SAFE_INTEGER } = {})
   return value;
 }
 
-function boolEnv(name, fallback) {
-  const raw = process.env[name];
+function boolEnv(name, fallback, env = process.env) {
+  const raw = env[name];
   if (raw === undefined || raw === '') return fallback;
   if (['1', 'true', 'yes', 'on'].includes(raw.toLowerCase())) return true;
   if (['0', 'false', 'no', 'off'].includes(raw.toLowerCase())) return false;
@@ -94,8 +94,8 @@ function csvEnv(name) {
   );
 }
 
-function enumEnv(name, fallback, allowed) {
-  const value = process.env[name] || fallback;
+function enumEnv(name, fallback, allowed, env = process.env) {
+  const value = env[name] || fallback;
   if (!allowed.includes(value)) {
     throw new Error(`${name} must be one of: ${allowed.join(', ')}`);
   }
@@ -115,11 +115,6 @@ function jsonStringArrayEnv(name, fallback = []) {
   return value;
 }
 
-const BUILTIN_CONNECTORS = Object.freeze(['lark', 'weixin', 'email', 'telegram', 'slack', 'qq', 'onebot', 'dingtalk']);
-const BUILTIN_CHANNELS = Object.freeze(['lark', 'weixin', 'telegram', 'slack', 'qq', 'onebot']);
-// Internal event sources. `timer` is how a reminder is delivered.
-const RESERVED_CONNECTOR_IDS = Object.freeze(['timer']);
-const EXTERNAL_CONNECTOR_ID = /^[a-z][a-z0-9-]{0,63}$/;
 
 function readablePromptFile(filePath, label) {
   let info;
@@ -172,6 +167,7 @@ function externalConnectorsEnv() {
       id,
       command: path.normalize(command),
       args: Object.freeze([...args]),
+      ...connectorStart(entry, label),
       prompt: promptPath,
     });
   }));
@@ -246,6 +242,17 @@ function pathsOverlap(left, right) {
   if (!relative.startsWith('..') && !path.isAbsolute(relative)) return true;
   const reverse = path.relative(right, left);
   return !reverse.startsWith('..') && !path.isAbsolute(reverse);
+}
+
+// The settings every connector is given (childConfig in connectors/process.mjs).
+export function connectorSettings(env = process.env) {
+  return {
+    logLevel: enumEnv('OV_SUPERAGENT_LOG_LEVEL', 'info', ['debug', 'info', 'warn', 'error'], env),
+    sendTimeoutMs: intEnv('OV_SUPERAGENT_SEND_TIMEOUT_MS', 30_000, { min: 1_000, env }),
+    maxEventBytes: intEnv('OV_SUPERAGENT_MAX_EVENT_BYTES', 1_000_000, { min: 1_024, max: 10_000_000, env }),
+    retentionMs: intEnv('OV_SUPERAGENT_RETENTION_MS', 7_776_000_000, { min: 86_400_000, env }),
+    dryRun: boolEnv('OV_SUPERAGENT_DRY_RUN', false, env),
+  };
 }
 
 export function getConfig() {
@@ -437,15 +444,13 @@ export function getConfig() {
     host,
     port: intEnv('OV_SUPERAGENT_PORT', 3738, { min: 1, max: 65535 }),
     httpEnabled: boolEnv('OV_SUPERAGENT_HTTP_ENABLED', true),
-    logLevel: enumEnv('OV_SUPERAGENT_LOG_LEVEL', 'info', ['debug', 'info', 'warn', 'error']),
+    ...connectorSettings(),
     // Debugging only: every protocol frame of an engine runtime, prompts included (runtime/engine.mjs).
     runtimeTraceFile: (process.env.OV_SUPERAGENT_RUNTIME_TRACE ?? '').trim(),
     profile: daemonProfile || cliProfile,
     ignoredSenderIds: csvEnv('OV_SUPERAGENT_IGNORED_SENDER_IDS'),
-    sendTimeoutMs: intEnv('OV_SUPERAGENT_SEND_TIMEOUT_MS', 30_000, { min: 1_000 }),
     shutdownTimeoutMs: intEnv('OV_SUPERAGENT_SHUTDOWN_TIMEOUT_MS', 20_000, { min: 5_000, max: 25_000 }),
     maxReplyChars: intEnv('OV_SUPERAGENT_MAX_REPLY_CHARS', 30_000, { min: 100, max: 100_000 }),
-    maxEventBytes: intEnv('OV_SUPERAGENT_MAX_EVENT_BYTES', 1_000_000, { min: 1_024, max: 10_000_000 }),
     maxEventAgeMs: intEnv('OV_SUPERAGENT_MAX_EVENT_AGE_MS', 86_400_000, { min: 60_000 }),
     // 0 turns it off.
     maxLarkDeliveryLagMs: intEnv('OV_SUPERAGENT_MAX_LARK_DELIVERY_LAG_MS', 600_000, { min: 0 }),
@@ -530,8 +535,6 @@ export function getConfig() {
     // Replies to bot messages in one chat/thread with no person writing there
     // before the safety fuse holds further ones; 0 turns the fuse off.
     botReplyFuse: intEnv('OV_SUPERAGENT_BOT_REPLY_FUSE', 20, { min: 0, max: 1_000 }),
-    retentionMs: intEnv('OV_SUPERAGENT_RETENTION_MS', 7_776_000_000, { min: 86_400_000 }),
-    dryRun: boolEnv('OV_SUPERAGENT_DRY_RUN', false),
   };
 }
 

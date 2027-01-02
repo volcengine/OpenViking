@@ -738,5 +738,7 @@ export class Prompter {
 
   close() {
     this.lines?.return?.();
+    // A key watcher leaves the input open for the question after it.
+    this.input.pause();
   }
 }

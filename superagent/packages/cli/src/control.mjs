@@ -366,7 +366,7 @@ export async function removeManagedApps(targets, options = {}) {
 
 // The daemon's /ready body says which model it routes to and how each
 // connector is doing.
-async function daemonAnswer(spec, context) {
+export async function daemonAnswer(spec, context) {
   try {
     const response = await context.fetchImpl(spec.readyUrl, { signal: AbortSignal.timeout(1500) });
     return { ok: response.ok, body: (await response.json?.()?.catch(() => null)) ?? null };

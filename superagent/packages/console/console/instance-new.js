@@ -749,6 +749,7 @@ export function createInstanceNewPage({
         permissionsLine(h, result),
         h('div', { class: 'setup-actions form-actions' },
           h('a', { class: 'btn', href: '#/channels/new' }, t("继续添加其他渠道")),
+          preflight.externalConnectors?.length ? h('a', { class: 'btn', href: '#/setup' }, t("接入 {0}", preflight.externalConnectors.join(' / '))) : null,
           h('span', { class: 'grow' }),
           h('a', { class: 'btn primary', href: '#/status' }, t("进入实例概览 ›"))));
     }

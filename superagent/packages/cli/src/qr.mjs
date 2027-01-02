@@ -151,15 +151,16 @@ function waitLine(prompter, { label, actions, stopKey, stopLabel, onBack, listed
 }
 
 // The same line on its own, for something that arrives by itself; stopKey ends
-// the wait. Returns { pressed, status(label), stop() }.
-export function showWait(prompter, { label, stopKey, stopLabel }) {
+// the wait, and onBack, when given, runs on ← or Esc.
+// Returns { pressed, status(label), say(text), stop() }.
+export function showWait(prompter, { label, stopKey = null, stopLabel = '', onBack = null }) {
   // A prompter that is not a terminal has a spinner and a button (web-prompter.mjs).
   if (typeof prompter.scan === 'function') {
     const spinning = prompter.spin(label);
-    const watch = prompter.watchKey(stopKey);
-    return { pressed: watch.pressed, status: spinning.update, stop() { watch.stop(); spinning.stop(); } };
+    const watch = prompter.watchKey(stopKey, { onBack });
+    return { pressed: watch.pressed, status: spinning.update, say: (text) => prompter.info(text), stop() { watch.stop(); spinning.stop(); } };
   }
-  const wait = waitLine(prompter, { label, actions: {}, stopKey, stopLabel, onBack: null });
+  const wait = waitLine(prompter, { label, actions: {}, stopKey, stopLabel, onBack });
   wait.start();
   return wait;
 }
@@ -264,8 +265,10 @@ export function showScan(prompter, {
   const matrix = qrMatrix(url);
   const lines = terminalQr(matrix, s.enabled ? colorDepth(output, env) : 1);
   const qrWidth = Math.max(...lines.map((line) => width(line)));
+  // What an app reads from its code need not be a link to open.
+  const isLink = URL.canParse(url);
   // Without keys to press, the link is printed however long it is.
-  const linkShown = url.length <= LONG_LINK || !prompter.tty;
+  const linkShown = isLink && (url.length <= LONG_LINK || !prompter.tty);
   const lead = t(`扫不出来的话，在${where}里打开：`, `Can't scan it? Open in ${where}: `);
   const linkLine = prompter.fancy ? `  ${s.gray(lead)}${s.underline(s.accent(url))}\n` : `${lead}${url}\n`;
   const below = linkShown ? linkLine : '';
@@ -277,12 +280,12 @@ export function showScan(prompter, {
   const wait = waitLine(prompter, {
     label, stopKey, stopLabel, onBack,
     actions: {
-      ...(browserCommand(env) ? { o: [t('浏览器打开', 'open in browser'), () => {
+      ...(isLink && browserCommand(env) ? { o: [t('浏览器打开', 'open in browser'), () => {
         openInBrowser(url, { env }).then((opened) => wait.say(opened
           ? t('已在浏览器打开，按页面提示确认', 'Opened in the browser; follow the page')
           : t('浏览器打不开，用上面的二维码或链接', 'The browser did not open; use the code or the link above')));
       }] } : {}),
-      ...(linkShown ? {} : { l: [t('显示链接', 'show link'), () => wait.print(linkLine)] }),
+      ...(linkShown || !isLink ? {} : { l: [t('显示链接', 'show link'), () => wait.print(linkLine)] }),
       ...(imagePath && opener ? { i: [t('看图片', 'open image'), () => openImage(opener, imagePath, env,
         () => wait.say(t(`打不开，图片在 ${imagePath}`, `Could not open it; the image is at ${imagePath}`)))] } : {}),
       ...keys,
