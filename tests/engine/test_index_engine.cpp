@@ -6,6 +6,7 @@
 #include <iostream>
 #include <vector>
 #include <filesystem>
+#include <fstream>
 #include <cmath>
 #include "spdlog/spdlog.h"
 #include "common/log_utils.h"
@@ -656,6 +657,104 @@ void test_persist_store_write_error_is_actionable_and_path_safe() {
       "[Passed] test_persist_store_write_error_is_actionable_and_path_safe");
 }
 
+void test_persist_store_read_errors_are_actionable_and_path_safe() {
+  SPDLOG_INFO(
+      "[Running] test_persist_store_read_errors_are_actionable_and_path_safe...");
+
+#if defined(_WIN32)
+  SPDLOG_INFO(
+      "[Skipped] open LevelDB files cannot be modified reliably on Windows");
+  return;
+#endif
+
+  const std::string db_path = "test_data_cpp/persist_store_read_failure";
+  std::filesystem::remove_all(db_path);
+  std::filesystem::create_directories(db_path);
+
+  {
+    leveldb::Options options;
+    options.create_if_missing = true;
+    leveldb::DB* raw_db = nullptr;
+    const auto open_status = leveldb::DB::Open(options, db_path, &raw_db);
+    if (!open_status.ok() || raw_db == nullptr) {
+      SPDLOG_ERROR("Failed to prepare the persistent store read failure: {}",
+                   open_status.ToString());
+      exit(1);
+    }
+    leveldb::WriteOptions write_options;
+    const auto put_status =
+        raw_db->Put(write_options, "read-error-key", "value");
+    if (!put_status.ok()) {
+      SPDLOG_ERROR("Failed to seed the persistent store read failure: {}",
+                   put_status.ToString());
+      delete raw_db;
+      exit(1);
+    }
+    raw_db->CompactRange(nullptr, nullptr);
+    delete raw_db;
+  }
+
+  std::vector<std::filesystem::path> sst_files;
+  for (const auto& entry : std::filesystem::directory_iterator(db_path)) {
+    const auto extension = entry.path().extension();
+    if (extension == ".ldb") {
+      sst_files.push_back(entry.path());
+    } else if (extension == ".log") {
+      // The compacted value lives in an SST; keeping a WAL copy would make a
+      // point read succeed without exercising the corrupted table.
+      std::filesystem::remove(entry.path());
+    }
+  }
+  if (sst_files.empty()) {
+    SPDLOG_ERROR("Persistent store compaction did not produce an SST file");
+    exit(1);
+  }
+  for (const auto& file : sst_files) {
+    std::ofstream corrupt(file, std::ios::binary | std::ios::trunc);
+    corrupt.write("corrupt", 7);
+  }
+
+  std::string get_error;
+  std::string range_error;
+  std::string page_error;
+  {
+    PersistStore store(db_path);
+    try {
+      (void)store.get_data({"read-error-key"});
+    } catch (const std::runtime_error& error) {
+      get_error = error.what();
+    }
+    try {
+      (void)store.seek_range("read-error-key", "read-error-key\xff");
+    } catch (const std::runtime_error& error) {
+      range_error = error.what();
+    }
+    try {
+      (void)store.seek_range_page("read-error-key", "read-error-key\xff", 10,
+                                  1024, false);
+    } catch (const std::runtime_error& error) {
+      page_error = error.what();
+    }
+  }
+
+  for (const auto& [name, error_message] :
+       std::vector<std::pair<std::string, std::string>>{
+           {"get_data", get_error},
+           {"seek_range", range_error},
+           {"seek_range_page", page_error},
+       }) {
+    if (error_message.find("PersistStore::" + name + " failed: ") != 0 ||
+        error_message.find(db_path) != std::string::npos) {
+      SPDLOG_ERROR("Unexpected public persistent store {} error: {}", name,
+                   error_message);
+      exit(1);
+    }
+  }
+  std::filesystem::remove_all(db_path);
+  SPDLOG_INFO(
+      "[Passed] test_persist_store_read_errors_are_actionable_and_path_safe");
+}
+
 int main() {
   init_logging("INFO", "stdout", "%(asctime)s %(levelname)s %(name)s pid=%(process)d request_id=%(request_id)s trace_id=%(trace_id)s message=%(message)s");
   test_basic_workflow();
@@ -663,5 +762,6 @@ int main() {
   test_path_bitmap_lifecycle_and_reload();
   test_paged_store_scan();
   test_persist_store_write_error_is_actionable_and_path_safe();
+  test_persist_store_read_errors_are_actionable_and_path_safe();
   return 0;
 }
