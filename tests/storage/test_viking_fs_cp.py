@@ -725,8 +725,14 @@ async def test_transfer_stops_before_vector_write_when_agfs_copy_fails(
 
 
 @pytest.mark.asyncio
-async def test_cp_keeps_target_file_when_vector_copy_fails(monkeypatch):
-    agfs = _CopyAGFS()
+@pytest.mark.parametrize("target_existed", [False, True])
+async def test_cp_keeps_target_file_when_vector_copy_fails(monkeypatch, target_existed):
+    agfs = _DirectoryCopyAGFS()
+    source = "/local/acct/resources/source.md"
+    target = "/local/acct/resources/target.md"
+    agfs.files[source] = b"new content"
+    if target_existed:
+        agfs.files[target] = b"old content"
     fs = _viking_fs(monkeypatch, agfs)
     monkeypatch.setattr(
         fs,
@@ -742,10 +748,9 @@ async def test_cp_keeps_target_file_when_vector_copy_fails(monkeypatch):
             ctx=_ctx(),
         )
 
-    assert not any(
-        event[0:3] == ("rm", "/local/acct/resources/target.md", False) for event in agfs.events
-    )
-    assert agfs.target_exists
+    assert not any(event[:2] == ("rm", target) for event in agfs.events)
+    assert agfs.files[target] == b"new content"
+    assert agfs.files[source] == b"new content"
 
 
 @pytest.mark.asyncio
