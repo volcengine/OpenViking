@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
+import { allowsDirectDelegation } from './lark-delegation.mjs';
 import { normalizeEvent } from './event.mjs';
 import { senderLabel } from './runtime-input.mjs';
 
@@ -118,6 +119,7 @@ export class LarkMessageEdits {
   routeEdit(taskId, original, { chatId, updatedAt, text, mentions = original.mentions }) {
     if (chatId !== original.chatId || updatedAt <= Math.max(original.createTimeMs, original.data.message_updated_at ?? 0)
       || text === original.content) return;
+    if (taskId && !allowsDirectDelegation(this.store, this.connectors, original)) taskId = null;
     const event = normalizeEvent({
       ...original.envelope,
       id: `message_edit:${original.messageId}:${updatedAt}`,

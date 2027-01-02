@@ -181,10 +181,16 @@ export function withTurnSkills(items, options = {}) {
   return composeTurnInput(items, options).text;
 }
 
-export function deliveryItem({ text, seq = null, receiptId, skills = null, preferences, recall, onAttached }) {
+export function deliveryItem({ text, seq = null, receiptId, skills = null, preferences, recall, onAttached,
+  scope, chatType, directAccess }) {
   const item = receiptId === null || receiptId === undefined
     ? { text, seq }
     : { text, seq, receiptId };
+  // The engine normalizes both at submit and when returning unstarted work.
+  // Keep the routing facts the coordinator needs, separate from prompt text.
+  if (scope) item.scope = scope;
+  if (chatType !== undefined) item.chatType = chatType;
+  if (directAccess) item.directAccess = directAccess;
   if (preferences) item.preferences = preferences;
   if (recall) item.recall = recall;
   if (onAttached) item.onAttached = onAttached;
@@ -367,6 +373,11 @@ export function formatInboundLine(message, resolveName = null, authenticated = {
   const undecidedTag = authenticated?.undecided ? ' undecided=1' : '';
   // The sender is the owner this connector reported at check.
   const ownerTag = authenticated?.owner ? ' owner=1' : '';
+  const delegationTag = authenticated?.delegationDenied
+    ? ' worker_delegation=denied reply_guidance="For this input only, answer simple questions and chat normally. '
+      + 'For work beyond a direct reply, briefly decline once here before using tools. '
+      + 'Even if a tool suggests delegation, do not accept, perform, retry, delegate or schedule it or promise a handoff."'
+    : '';
   const replyTo = authenticated?.replyTo;
   // A quoted message Core has stored shows how it begins, whoever wrote it. One
   // Core never saw shows its full id, escaped like message_id=, so the model can match
@@ -388,7 +399,7 @@ export function formatInboundLine(message, resolveName = null, authenticated = {
     + (message.messageType === 'card_action' ? ` card=${message.parentId}` : '')
     + (['recall', 'reaction'].includes(message.messageType) ? ` target=${metadataTag(message.parentId)}` : '')
     + ` time=${isoMinute(message.createTimeMs)} from=${fromLabel(message.chatId, message.senderId, resolveName, message.source, message.senderName)}`
-    + `${userIdTag(message.source, message.senderType, message.senderId)}${ownerTag}`
+    + `${userIdTag(message.source, message.senderType, message.senderId)}${ownerTag}${delegationTag}`
     + `${BOT_SENDERS.has(message.senderType) ? ' sender=bot' : ''}${botsTag}${replyTag}${mentionTag}${mentionedUserIdsTag(message)}`
     + `${idleTag}${undecidedTag}] ${renderInboundContent(message)}`;
   const edit = larkEditNotice(message);

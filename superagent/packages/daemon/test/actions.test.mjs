@@ -37,6 +37,7 @@ import { ChatRoster } from '../src/roster.mjs';
 import { chatEvent, mailEvent, subjectEvent } from './event-fixture.mjs';
 import { fakeConnectors, larkConnectors } from './action-fixture.mjs';
 import { beforeFreshnessCheck } from './freshness-fixture.mjs';
+import { directDelegation, updateDirectDelegation } from '../src/lark-delegation.mjs';
 import { fakeOV } from './ov-server-fixture.mjs';
 
 const TOKEN = 'runtime-token';
@@ -70,7 +71,7 @@ function setup(t, { ids = ['lark'], run = null, roster = null, liveness = null, 
     logger: { debug() {}, info: record('info'), warn: record('warn'), error: record('error'), child() { return this; } },
   });
   if (beforeFinalFreshnessCheck) beforeFreshnessCheck(service, beforeFinalFreshnessCheck);
-  t.after(() => { store.close(); fs.rmSync(directory, { recursive: true, force: true }); });
+  t.after(() => { store.close(); fs.rmSync(directory, { recursive: true, force: true, maxRetries: 3 }); });
   const call = (tool, input, authority = TOKEN) => service.call(tool, input, { authority });
   const inbound = (fields) => {
     const row = store.ingest(chatEvent({ chatType: 'group', ...fields })).inbound;
@@ -3281,6 +3282,123 @@ describe('workers scheduler', () => {
     const names = service.tools().map((tool) => tool.name);
     assert.ok(names.includes('onboarding_finish'));
     assert.ok(!names.includes('onboarding_scan'));
+  });
+
+  it('does not settle or resend a private answer on timeout or an inconsistent receipt', async t => {
+    for (const receipt of [null, {}, { message_id: 'om_result', chat_id: 'other' },
+      { ok: false, message_id: 'om_result' }, { message_id: 'om_result', error: { code: 1 } }]) {
+      const sent = [];
+      const { service, store, inbound } = setup(t, { scheduler: 'workers',
+        run: (_connector, _action, input) => {
+          sent.push(input.content.text);
+          if (receipt === null) throw new Error('timeout');
+          return receipt;
+        } });
+      const row = inbound({ chatType: 'p2p', messageId: 'om_private' });
+      await assert.rejects(service.replyDirectText(row, 'one'));
+      await assert.rejects(service.replyDirectText(row, 'two'), { code: 'uncertain_not_retried' });
+      assert.deepEqual(sent, ['one']);
+      assert.equal(store.db.prepare('SELECT status FROM outbox').get().status, 'UNCERTAIN');
+      assert.notEqual(store.decisionOutcome(row.seq), 'delivered');
+    }
+  });
+
+  it('checks the actual CLI envelope and direct text result before accepting a private reply', async t => {
+    const client = Object.create(LarkClient.prototype);
+    client.config = {};
+    let reply;
+    client.registry = { run: async () => ({ code: 0, stdout: JSON.stringify(reply) }) };
+    const { service, store, inbound } = setup(t, { scheduler: 'workers',
+      run: (_, __, input) => client.replyMessage(input) });
+    const data = { message_id: 'om_result' };
+    let n = 0;
+    for (reply of [{ error: data }, { ok: false, data }, { code: 3, data }, { error: {}, data },
+      { ok: true, data: { ok: false, ...data } }, { data: { success: false, ...data } },
+      { data: { code: 2, ...data } }, { data: { quoted: data } },
+      { data, chat_id: 'other' }, { data: { ...data, chat_id: 'other' } }]) {
+      const row = inbound({ chatType: 'p2p', messageId: 'om_bad' + n++ });
+      await assert.rejects(service.replyDirectText(row, 'answer'));
+      assert.notEqual(store.decisionOutcome(row.seq), 'delivered');
+    }
+    assert.equal(store.db.prepare("SELECT COUNT(*) AS n FROM outbox WHERE status='UNCERTAIN'").get().n, n);
+    const row = inbound({ chatType: 'p2p', messageId: 'om_good' });
+    reply = { ok: true, data: { ...data, chat_id: row.chatId } };
+    await service.replyDirectText(row, 'answer');
+    assert.equal(store.decisionOutcome(row.seq), 'delivered');
+  });
+
+  it('confines an isolated answer to the original direct message as literal text', async (t) => {
+    const commands = [];
+    const client = Object.create(LarkClient.prototype);
+    client.im = async args => { commands.push(args); return { message_id: 'om_answer' }; };
+    const { service, store, inbound, call } = setup(t, { scheduler: 'workers',
+      run: (connector, action, input) => {
+        assert.equal(connector, 'lark');
+        assert.equal(action, 'message.reply');
+        return client.replyMessage(input);
+      } });
+    updateDirectDelegation(store, true);
+    const row = inbound({ messageId: 'om_private', chatType: 'p2p' });
+    const text = '**literal** ![file](./private.txt) --chat-id another-chat';
+    await service.replyDirectText(row, text);
+    assert.equal(commands.length, 1);
+    assert.deepEqual(commands[0].slice(0, 7), ['+messages-reply', '--as', 'bot', '--message-id', 'om_private', '--text', text]);
+    assert.equal(store.decisionOutcome(row.seq), 'delivered');
+    assert.equal(store.resolveMessageAuthor('om_answer').text, undefined);
+    const decision_id = row.eventId;
+    await assert.rejects(call('reply_message', { message_id: row.messageId, decision_id, markdown: 'extra' }), { code: 'not_owner' });
+    assert.equal(commands.length, 1);
+  });
+
+  it('limits Lark DM delegation per input, including mixed requests, context and reopens', async (t) => {
+    const { service, store, workspace, call } = setup(t, { scheduler: 'workers' });
+    const { tasks, turns } = attachTasks(service, store, workspace);
+    t.after(() => tasks.shutdown());
+    function event(name, fields) {
+      const messageId = 'om_dmPermission' + name;
+      store.ingest(chatEvent({ messageId, ...fields }));
+      return 'message:' + messageId;
+    }
+    const create = (...ids) => call('task', { action: 'create', trigger_ids: ids, title: 'Check' });
+    const first = event('First');
+    const other = event('Followup');
+    const owner = event('Owner', { senderId: OWNER.id });
+    const group = event('Group', { chatType: 'group', chatId: 'oc_group1234567' });
+    const route = (role) => call('task', { action: 'route', task_id: 't1', trigger_ids: [other], role });
+    const denied = (error) => error.code === 'not_owner';
+    assert.equal(directDelegation(store).ownerOnly, false);
+    await create(first);
+    updateDirectDelegation(store, true);
+    await assert.rejects(create(other), denied);
+    await assert.rejects(create(owner, other), denied);
+    await assert.rejects(route('owner'), denied);
+    await assert.rejects(route('context'), denied);
+    assert.equal(turns.length, 1);
+    tasks.stop('t1', 'done');
+    await assert.rejects(route('owner'), denied);
+    assert.equal(tasks.get('t1').round, 1);
+    assert.equal((await create(owner)).data.task_id, 't2');
+    assert.equal((await create(group)).data.task_id, 't3');
+    updateDirectDelegation(store, false);
+    assert.equal((await create(other)).data.task_id, 't4');
+  });
+
+  it('rechecks private delegation after worker discovery without revoking ordinary replies', async (t) => {
+    const { service, store, workspace, call } = setup(t, { scheduler: 'workers' });
+    const { tasks, turns } = attachTasks(service, store, workspace);
+    t.after(() => tasks.shutdown());
+    const id = 'om_privateChange1';
+    store.ingest(chatEvent({ messageId: id }));
+    const resolve = service.resolveWorker.bind(service);
+    service.resolveWorker = async (...args) => {
+      const result = await resolve(...args);
+      updateDirectDelegation(store, true);
+      return result;
+    };
+    await assert.rejects(call('task', { action: 'create', trigger_ids: ['message:' + id], title: 'Check' }),
+      (error) => error.code === 'not_owner' && /decline/i.test(error.message) && !/without a worker/i.test(error.message));
+    assert.equal(turns.length, 0);
+    await call('reply_message', { message_id: id, decision_id: 'message:' + id, markdown: 'I can help here.' });
   });
 
   it('task_create hands the named inputs to a worker and counts as the decision on them', async (t) => {

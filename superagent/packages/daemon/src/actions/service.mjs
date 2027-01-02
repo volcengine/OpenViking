@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
+import { allowsDirectDelegation } from '../lark-delegation.mjs';
 import { createHash, randomUUID } from 'node:crypto';
 import { conversationKeyFor, eventIdentity, normalizeEvent } from '../event.mjs';
 import { editCard, registerCard } from '../card-messages.mjs';
@@ -535,9 +536,19 @@ export class ActionService {
     return this.tasks;
   }
 
+  requireDirectDelegation(rows) {
+    for (const row of rows) {
+      if (row.source !== 'lark' || row.chat_type !== 'p2p') continue;
+      if (!allowsDirectDelegation(this.store, this.connectors, this.store.inboundBySeq(row.seq))) {
+        throw blocked('not_owner', `This Lark direct request cannot be delegated. Answer simple questions directly. For longer work, decline once in this chat. Do not start it yourself, retry or schedule it. ${NO_ACTION}`);
+      }
+    }
+  }
+
   async taskCreate(input) {
     const tasks = this.requireTasks();
     const rows = this.taskInputs(input.trigger_ids, input.decision_instance);
+    this.requireDirectDelegation(rows);
     // The runtime, model and effort asked for this task's worker, over the
     // workers' settings (agents[].taskWorkerChoice; call() refuses them where
     // it is off). They spend the owner's quota: only the owner's request
@@ -587,6 +598,8 @@ export class ActionService {
       throw blocked('unknown_task', `No task ${input.follows} to follow. ${NO_ACTION} Use a task ID from task_list or omit follows for independent work.`);
     }
     const requester = senderLabel(this.store.inboundBySeq(rows[0].seq));
+    // Worker discovery may have yielded while the administrator changed access.
+    this.requireDirectDelegation(rows);
     const task = tasks.create({ rows, title: input.title, note: input.note ?? '', reportToOwner: input.report_to_owner === true,
       leads: input.leads ?? '', requester, runtime, parent: input.follows ?? null,
       model: model || null, effort: effort || null, askedRuntime: askedRuntime || null, workerProfile: profile?.id ?? null });
@@ -609,6 +622,7 @@ export class ActionService {
   async taskRoute(input) {
     const tasks = this.requireTasks();
     const rows = this.taskInputs(input.trigger_ids, input.decision_instance);
+    this.requireDirectDelegation(rows);
     const target = tasks.get(input.task_id);
     // A task's worker reports to the chat it was asked in: lines from another
     // chat join it only when the owner wrote them.
@@ -1082,6 +1096,25 @@ export class ActionService {
     return { reason };
   }
 
+  // An isolated completion supplies text only. It cannot name the connector,
+  // destination, file, action, decision or task being answered.
+  async replyDirectText(event, text) {
+    if (event.source !== 'lark' || event.chatType !== 'p2p' || !event.messageId
+      || event.replyRoute?.action !== 'message.reply' || event.replyRoute.input?.message_id !== event.messageId
+      || typeof text !== 'string' || !text.trim() || text.length > Math.min(1500, this.config.maxReplyChars ?? Infinity)) {
+      throw blocked('invalid_input', 'A short reply to the original private message is required.');
+    }
+    const result = await this.deliver({
+      caller: { trace: { purpose: 'direct-text' } }, connector: event.connectorInstance, action: 'message.reply',
+      input: { message_id: event.messageId, content: { type: 'text', text } },
+      key: actionKey('daemon', 'direct-text', eventIdentity(event)), summary: text,
+      scope: { chatId: event.chatId, threadId: event.threadId, convKey: event.conversationKey },
+      inboundSeq: event.seq, metadata: { replyOnly: true },
+    });
+    if (!result.dry_run) this.store.recordDecision({ row: event, outcome: 'delivered' });
+    return result;
+  }
+
   // Daemon-authored reply (slash command result, failure notice) on an event's
   // own reply route. Never carries model output; keyed once per event+purpose.
   // With a card, the reply is that card where the route takes cards, else the
@@ -1278,6 +1311,17 @@ export class ActionService {
       throw blocked('decision_ambiguous', `${verb}: decision_id is an event on ${rows.length} instances. Pass that line's instance= (or source= when it has none) as decision_instance. ${NO_ACTION}`);
     }
     const [row] = rows;
+    if (this.config.scheduler === 'workers' && row.source === 'lark' && row.chat_type === 'p2p') {
+      const event = this.store.inboundBySeq(row.seq);
+      if (!allowsDirectDelegation(this.store, this.connectors, event)) {
+        // A turn already running when the setting changed may still answer
+        // its own message once, using the same literal-text-only path.
+        if (caller.trace.tool !== 'reply_message' || input.message_id !== event.messageId
+          || input.covers || input.card_images || input.reply_in_thread || this.store.decisionOutcome(row.seq)
+          || !this.store.wasSharedInput(row.seq)) this.requireDirectDelegation([row]);
+        caller.textOnly = event;
+      }
+    }
     Object.assign(caller.trace, { decisionSeq: row.seq, conversationRef: opaqueRef(row.scope_key) });
     caller.convKey = row.conv_key;
     return row;
@@ -1366,6 +1410,7 @@ export class ActionService {
       if (row.seq > decision.seq) {
         throw blocked('covers_rejected', `${verb}: covers[${index}] is newer than decision_id. Use the newest input as decision_id and list what you handle in covers. ${NO_ACTION}`);
       }
+      if (this.config.scheduler === 'workers') this.requireDirectDelegation([row]);
       rows.set(row.seq, row);
     });
     return [...rows.values()].sort((one, two) => one.seq - two.seq);
@@ -1490,7 +1535,9 @@ export class ActionService {
       caller.trace.inboxDelivered = waiting;
       return { text: `${waiting} newer input(s) there were waiting in your inbox; they follow as your next input. Read them, then use the newest event= as decision_id if the action still fits.` };
     }
-    const { rows, total } = this.store.newerAccepted(scopeKey, seq, QUOTE_INPUTS);
+    const newer = this.store.newerAccepted(scopeKey, seq, QUOTE_INPUTS);
+    const rows = newer.rows.filter(event => !this.store.restrictedDirect?.(event));
+    const total = newer.total;
     if (rows.length === 0) return { text: 'Decide on an input from there.' };
     const quote = (event) => {
       const chars = [...oneLine([event.title, event.content, ...(event.attachments ?? [])
@@ -1769,7 +1816,7 @@ export class ActionService {
     }
     const reservation = this.store.reserveOutbox({
       connector, action, idempotencyKey: key, payload: input, summary,
-      caller: caller.authority ? 'agent' : 'daemon', retryUncertain: Boolean(spec.idempotent),
+      caller: caller.authority ? 'agent' : 'daemon', retryUncertain: Boolean(spec.idempotent) && !metadata.replyOnly,
       chatId: scope.chatId ?? null, threadId: scope.threadId ?? null, convKey: scope.convKey ?? null,
       inboundSeq, runtimeToken: caller.authority ?? null, metadata,
     });
@@ -1792,6 +1839,12 @@ export class ActionService {
     let result;
     try {
       result = await this.connectors.invoke(connector, action, { ...input, idempotency_key: key });
+      if (metadata.replyOnly && (result?.error || result?.ok === false || result?.success === false
+          || (result?.code != null && ![0, '0'].includes(result.code))
+          || typeof result?.message_id !== 'string' || !result.message_id.trim()
+          || (result.chat_id != null && result.chat_id !== scope.chatId))) {
+        throw blocked('uncertain_not_retried', 'Private reply receipt could not be verified.');
+      }
     } catch (error) {
       // A rejection on retry cannot rule out delivery on an earlier timeout.
       const rejected = action === 'message.reply' && error?.code === 'message_recalled' && reservation.attempt === 1;
@@ -1924,6 +1977,11 @@ export class ActionService {
       throw blocked('unsupported', `${connector} does not support thread replies. ${NO_ACTION}`);
     }
     const fence = this.fence(input, caller);
+    if (caller.textOnly) {
+      if (caller.textOnly.connectorInstance !== connector) throw blocked('not_owner', NO_ACTION);
+      const result = await this.replyDirectText(caller.textOnly, input.markdown);
+      return { text: result.dry_run ? 'Dry run.' : 'Replied with plain text.' };
+    }
     // The reply lands where its target is. A target outside any chat (a mail)
     // has no chat: it never borrows the decision's.
     const chatId = target ? target.chat_id : fence.chat_id;

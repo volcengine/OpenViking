@@ -747,3 +747,31 @@ for reply, progress, event and completed-work presentation. The headings are
 examples, not required configuration keys. Lookup defaults to checking memory for each substantive request; SOUL may change that cadence.
 General timer management and raw OV writes need a live undecided owner input.
 A pending reminder may manage its own follow-up and write its occurrence record.
+
+## Task delegation in Lark direct messages
+
+With the workers scheduler enabled, the verified owner of the receiving Lark
+account can use these commands in a direct message to the bot:
+
+- `/worker delegation` shows the current setting without changing it.
+- `/worker delegation owner` restricts delegation to verified owners.
+- `/worker delegation default` removes this restriction.
+
+The setting applies to all Lark accounts on this instance and persists across
+restarts. It defaults to unrestricted. If the stored setting is damaged, the
+restriction stays in effect. Use `/worker delegation owner` to repair it.
+
+When enabled, only the owner verified by the receiving Lark account can
+create, update or reopen Worker tasks in direct messages. This also covers
+shared context and edits. Without a verified owner the restriction still applies.
+The daemon checks each input again before delegating. For restricted senders,
+the daemon keeps the message out of the shared Router turn, including on
+redelivery. For short text questions it uses the selected Pi model or an
+isolated Codex turn with no tools, no shared history and a 15-second deadline.
+The only output is a plain-text reply to the original message. Other runtimes,
+attachments, inputs over 4,096 characters or unavailable isolation get a short
+notice instead. Under overload further messages may be left unanswered.
+This does not change SOUL.md or restrict other inputs in the same turn.
+
+Lark groups can still delegate when their own permissions allow it. Other
+channels, existing tasks and authorized timers keep their own rules.

@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
+import { directInputFacts } from './lark-delegation.mjs';
 import { normalizeEvent, deterministicFilter } from './event.mjs';
 import { commandCandidate, parseCommand } from './commands.mjs';
 import { GroupBurstRouter } from './group-burst.mjs';
@@ -40,7 +41,7 @@ function addressing({ owner, mention, replyTo }) {
 
 // What an inbox notice says about a waiting input: where it is and who wrote
 // it, never its text.
-function inputMeta(event, { owner = false, mention = null } = {}) {
+function inputMeta(event, { owner = false, mention = null, delegationDenied = false } = {}) {
   return {
     chatId: event.chatId ?? null,
     threadId: event.threadId ?? null,
@@ -50,8 +51,27 @@ function inputMeta(event, { owner = false, mention = null } = {}) {
     chatType: event.chatId ? event.chatType ?? null : null,
     from: event.senderId || event.senderName ? senderLabel(event) : null,
     owner: Boolean(owner),
+    ...(delegationDenied ? { delegationDenied } : {}),
     mention: mention ?? null,
   };
+}
+
+// Only the connector supplies the identity. Retain the daemon's formatting
+// inputs separately from the message and the task/onboarding lines after it.
+function queuedAccess(event, facts, line, options) {
+  if (event.source !== 'lark' || event.chatType !== 'p2p') return {};
+  const { source, chatType, connectorInstance, senderId, senderType } = event;
+  return { directAccess: { ...facts, seq: event.seq, sender: { source, chatType, connectorInstance, senderId, senderType },
+    lineLength: line.length, options } };
+}
+
+// Older inbox entries contain one formatted line before the daemon hints.
+// Recover display timing only from that header, never access from prompt text.
+function legacyOptions(text, meta) {
+  const header = /^(?:\[Lark edit [^\]]+\] )?\[chat=([^\]]*)\] /.exec(text)?.[1] ?? '';
+  const idle = / idle=(\d+)s(?: undecided=1)?$/.exec(header);
+  return { mention: meta?.mention, undecided: meta?.undecided ?? header.endsWith(' undecided=1'),
+    ...(idle && { idleForMs: Number(idle[1]) * 1000 }) };
 }
 
 // The harness: canonical Connector EVENT -> persistence -> AgentRuntime.submit.
@@ -72,6 +92,7 @@ export class Harness {
     recall = null,
     prepareEvent = (event) => event,
     eventHandler = () => null,
+    directReplies = null,
     onSlashCommand,
     approvalReply = () => null,
     onInboundChat = null,
@@ -94,6 +115,7 @@ export class Harness {
     this.recall = recall;
     this.prepareEvent = prepareEvent;
     this.eventHandler = eventHandler;
+    this.directReplies = directReplies;
     this.onSlashCommand = onSlashCommand;
     this.approvalReply = approvalReply;
     this.onInboundChat = onInboundChat;
@@ -181,7 +203,7 @@ export class Harness {
     try {
       result = this.store.ingest(event, command ? 'slash_command' : approval ? 'approval_reply' : filterReason,
         Date.now(), {
-          journal: !handler,
+          journal: !handler && !this.directReplies?.restricted(event),
           // Keep the authenticated address even when a runtime omits, clips
           // or reformats its input. Never persist the quote in activity metadata.
           ...(input && event.chatId ? { address: { mention, replyToBot: replyTo?.kind === 'me' } } : {}),
@@ -328,6 +350,11 @@ export class Harness {
   // Prepares an accepted line and routes it to the runtime. Runs on the
   // ingress queue.
   async deliver(event, inbound, { owner, mention, replyTo }, { context = true, batch } = {}) {
+    // No recall, skill lookup or task context for a text-only message.
+    if (this.directReplies?.restricted(event)) {
+      this.directReplies.handle(inbound);
+      return;
+    }
     const idleHint = event.chatId && event.replyRoute && this.liveness?.beforeInbound(event, inbound, {
       modelBusy: this.runtime.snapshot().work.turnInProgress,
     });
@@ -341,19 +368,21 @@ export class Harness {
       const warming = this.roster?.warm(event.chatId);
       if (!event.senderName) await warming;
     }
+    if (this.directReplies?.restricted(event)) return this.directReplies.handle(inbound);
     const memory = await this.deliveryMemory(event, inbound.seq, { owner, ...recallScope(event, mention) });
+    if (this.directReplies?.restricted(event)) return this.directReplies.handle(inbound);
     if (event.chatType === 'group' && event.external == null) {
       event = { ...event, external: groupExternal(this.store.db, inbound.seq) };
     }
-    const line = formatInboundLine(event, null, {
+    const facts = directInputFacts(this.store, event, owner, this.config.scheduler);
+    const options = {
       ...(idleHint ?? {}),
-      owner,
       mention,
-      replyTo,
       // How long only bots have been talking here: the model's cue to stop.
       ...(BOT_SENDERS.has(event.senderType)
         ? { botsSinceHuman: this.store.botsSincePerson(event.scopeKey, inbound.seq) } : {}),
-    });
+    };
+    const line = formatInboundLine(event, null, { ...options, ...facts, replyTo });
     const hint = event.chatId ? this.taskHint?.(event, { owner, seq: inbound.seq }) ?? '' : '';
     const block = context ? scopeContext(this.store, event, inbound.seq, {
       padding: this.contextPadding, batch,
@@ -361,10 +390,11 @@ export class Harness {
       isOwner: (message) => this.isOwner(message), canList: this.canListMessages(event), config: this.config,
     }) : '';
     this.route(eventDeliveryItem(event, inbound.seq, {
+      ...queuedAccess(event, facts, line, options),
       text: [line, hint, block].filter(Boolean).join('\n'),
       ...memory,
     }),
-      inputMeta(event, { owner, mention }));
+      inputMeta(event, { ...facts, mention }));
   }
 
   async deliveryMemory(event, seq, scope) {
@@ -389,16 +419,17 @@ export class Harness {
   // The receiving runtime may never have seen these inputs. Restore standing
   // preferences without repeating search, Skills, group padding or wake logic.
   async resumeItem(row) {
+    if (this.directReplies?.restricted(row)) return this.redelivery(row, { seq: row.seq, undecided: false }).item;
     const { item, meta } = this.redelivery(row, { seq: row.seq, undecided: false });
+    let memory;
     try {
-      const memory = await this.deliveryMemory(row, row.seq, {
+      memory = await this.deliveryMemory(row, row.seq, {
         owner: meta.owner, sender: recallScope(row, meta.mention).sender, search: false, skills: false,
       });
-      return { ...item, ...memory };
     } catch {
       this.logger.warn('runtime_switch_preferences_failed', { seq: row.seq });
-      return item;
     }
+    return this.refreshDirectInput({ ...item, ...memory }, meta, row);
   }
 
   // What recall attached to a line, for the console's memory page. Nothing was
@@ -463,19 +494,36 @@ export class Harness {
   // An accepted line shown again, as redeliverUndecided routes it; a runtime
   // switch hands these to its target itself (AgentRuntime._resumeCut).
   redelivery(row, { seq = null, undecided = true } = {}) {
-    const owner = this.isOwner(row);
+    const facts = directInputFacts(this.store, row, this.isOwner(row), this.config.scheduler);
     const mention = this.mentionTarget(row);
+    const options = { mention, undecided };
+    const text = formatInboundLine(row, null, { ...facts, ...options, replyTo: resolveReplyTarget(this.store, row) });
     return {
-      item: eventDeliveryItem(row, seq, {
-        text: formatInboundLine(row, null, {
-          owner,
-          mention,
-          replyTo: row.messageType === 'card_action' ? { kind: 'me' } : resolveReplyTarget(this.store, row),
-          undecided,
-        }),
-      }),
-      meta: { ...inputMeta(row, { owner, mention }), undecided },
+      item: eventDeliveryItem(row, seq, { ...queuedAccess(row, facts, text, options), text }),
+      meta: { ...inputMeta(row, { ...facts, mention }), undecided },
     };
+  }
+
+  // Recheck the connector identity and the current switch. Unchanged inputs,
+  // including ordinary owner DMs, need neither an event read nor a new prompt.
+  refreshDirectInput(item, meta, row) {
+    if (!Number.isSafeInteger(item.seq)) return item;
+    const source = meta?.source ?? item.scope?.kind;
+    const chatType = meta?.chatType ?? item.chatType;
+    if ((source && source !== 'lark') || (chatType !== undefined && chatType !== 'p2p')) return item;
+    const before = item.directAccess;
+    if (!before?.sender) row ??= this.store.inboundBySeq(item.seq);
+    const sender = row ?? before?.sender;
+    if (sender?.source !== 'lark' || sender.chatType !== 'p2p') return item;
+    const facts = directInputFacts(this.store, sender, this.isOwner(sender), this.config.scheduler);
+    if (before?.sender && facts.owner === before.owner && !!facts.delegationDenied === !!before.delegationDenied) return item;
+
+    row ??= this.store.inboundBySeq(item.seq);
+    if (row?.source !== 'lark' || row.chatType !== 'p2p') return item;
+    const end = before?.lineLength ?? item.text.split('\n', 1)[0].length;
+    const options = before?.options ?? legacyOptions(item.text, meta);
+    const line = formatInboundLine(row, null, { ...facts, ...options, replyTo: resolveReplyTarget(this.store, row) });
+    return { ...item, ...queuedAccess(row, facts, line, options), text: line + item.text.slice(end) };
   }
 
   // A slash command and every later accepted message share one global order.

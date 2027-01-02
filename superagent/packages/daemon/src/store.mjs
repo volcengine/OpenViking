@@ -468,7 +468,7 @@ export class Store {
     this.getInboundByMessage = this.db.prepare('SELECT * FROM connector_events WHERE connector_instance = ? AND message_id = ? ORDER BY seq DESC LIMIT 1');
     this.getInboundByEvent = this.db.prepare('SELECT * FROM connector_events WHERE connector_instance = ? AND event_id = ?');
     this.getJournalActorByMessage = this.db.prepare(
-      "SELECT actor, text FROM cognition_journal WHERE COALESCE(json_extract(detail_json, '$.connectorInstance'), json_extract(detail_json, '$.source'), 'lark') = ? AND message_id = ? ORDER BY seq DESC LIMIT 1",
+      "SELECT actor, text, json_extract(detail_json, '$.replyOnly') AS reply_only FROM cognition_journal WHERE COALESCE(json_extract(detail_json, '$.connectorInstance'), json_extract(detail_json, '$.source'), 'lark') = ? AND message_id = ? ORDER BY seq DESC LIMIT 1",
     );
     this.getMetaStatement = this.db.prepare('SELECT value FROM meta WHERE key = ?');
     this.setMetaStatement = this.db.prepare(`
@@ -1397,13 +1397,14 @@ export class Store {
       // author; only the quote is lost.
       try {
         const message = rowToInbound(inbound);
+        if (this.restrictedDirect?.(message)) return author;
         return { ...author, senderName: message.senderName ?? null, message };
       } catch {
         return author;
       }
     }
     const journal = this.getJournalActorByMessage.get(instance, messageId);
-    if (journal?.actor === 'me') return { kind: 'me', text: journal.text };
+    if (journal?.actor === 'me') return journal.reply_only ? { kind: 'me' } : { kind: 'me', text: journal.text };
     return null;
   }
 
@@ -1414,6 +1415,17 @@ export class Store {
       FROM connector_events WHERE connector_instance = ? AND chat_id = ? AND status = 'DONE'
     `).get(instance, chatId);
     return number(row?.seq);
+  }
+
+  // A message queued before a policy change already has a journal entry.
+  // Preserve history, but never replay its text into an agent session.
+  wasSharedInput(seq) {
+    return Boolean(this.db.prepare(`SELECT 1 FROM cognition_journal WHERE inbound_seq = ? AND kind = 'inbound'
+      AND json_extract(detail_json, '$.replyOnly') IS NULL`).get(seq));
+  }
+
+  isolateDirectInput(seq) {
+    this.db.prepare("UPDATE cognition_journal SET detail_json = json_set(detail_json, '$.replyOnly', 1) WHERE inbound_seq = ? AND kind = 'inbound'").run(seq);
   }
 
   inboundBySeq(seq) {

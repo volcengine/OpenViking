@@ -83,6 +83,13 @@ function findField(value, field, depth = 0) {
   return null;
 }
 
+// The CLI envelope and its direct result must agree. Never treat an ID from
+// an error, quoted message or nested attachment as the delivery receipt.
+function failedReceipt(value) {
+  return value?.error || value?.ok === false || value?.success === false
+    || (value?.code != null && ![0, '0'].includes(value.code));
+}
+
 function deliveredMessage(data) {
   const result = {};
   for (const field of ['message_id', 'chat_id', 'thread_id', 'root_id']) {
@@ -355,7 +362,7 @@ export class LarkClient {
     return this.cli(['im', ...args], label, options);
   }
 
-  async cli(args, label, { cwd = this.config.projectDir, timeoutMs = this.config.sendTimeoutMs, messagePage = false } = {}) {
+  async cli(args, label, { cwd = this.config.projectDir, timeoutMs = this.config.sendTimeoutMs, messagePage = false, textReceipt = false } = {}) {
     const result = await this.registry.run(this.config.larkCliBin, ['--profile', this.profile, ...args], {
       cwd, timeoutMs, stdoutLimit: messagePage ? MESSAGE_PAGE_STDOUT_LIMIT : undefined,
     });
@@ -384,13 +391,24 @@ export class LarkClient {
       throw new Error(`lark-cli ${label} failed: ${redactSensitive(detail).slice(-2_000)}`);
     }
     if (!parsed || typeof parsed !== 'object') throw new Error(`lark-cli ${label} returned invalid JSON`);
+    if (textReceipt && (result.stdoutTruncated || failedReceipt(parsed)
+      || (parsed.data && ['message_id', 'chat_id'].some(k => parsed[k] != null && parsed[k] !== parsed.data[k])))) {
+      throw new Error('Conflicting Lark text receipt.');
+    }
     return parsed.data ?? parsed;
   }
 
   async deliver(target, content, idempotencyKey) {
     const suffix = ['--idempotency-key', idempotencyKey, '--format', 'json'];
     let data;
-    if (content.type === 'markdown') {
+    if (content.type === 'text') {
+      // A restricted answer is a single literal value, never a rich post or upload.
+      data = await this.im([...target, '--text', content.text, ...suffix], 'send message', { textReceipt: true });
+      if (failedReceipt(data) || typeof data?.message_id !== 'string' || !data.message_id.trim()) {
+        throw new Error('Lark returned no confirmed message ID for the text.');
+      }
+      return { message_id: data.message_id, ...(data.chat_id != null && { chat_id: data.chat_id }) };
+    } else if (content.type === 'markdown') {
       const flag = larkMessageFormat(content.text) === 'post' ? '--markdown' : '--text';
       data = await this.im([...target, flag, renderMentions(content.text, content.mentions), ...suffix], 'send message');
     } else if (content.type === 'file') {

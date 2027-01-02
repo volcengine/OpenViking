@@ -14,6 +14,7 @@ export const HISTORY_TOKENS = 48_000;
 const HISTORY_PAGE = 200;
 
 export function formatCognitionJournalLine(item) {
+  if (item.metadata?.replyOnly) return '[private reply omitted]';
   if (item.kind === 'inbound') {
     if (item.metadata?.event) return formatInboundLine(normalizeEvent(item.metadata.event));
     const from = lookupMemberName(item.chatId, item.actor) ?? shortenId(item.actor);
@@ -59,6 +60,7 @@ export function cognitionHistoryPrefix(store, epoch, throughSeq = 0, afterSeq = 
   for (let through = throughSeq; ;) {
     const page = store.recentCognitionJournal(epoch, through, HISTORY_PAGE);
     for (const item of page) {
+      if (item.kind === 'inbound' && item.metadata?.event && store.restrictedDirect?.(normalizeEvent(item.metadata.event))) continue;
       const line = oneLine(formatCognitionJournalLine(item));
       tokens += estimateTokens(line) + 1;
       if (tokens > HISTORY_TOKENS) break;

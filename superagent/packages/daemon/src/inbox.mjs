@@ -99,12 +99,14 @@ export class MessageInbox {
     now = Date.now,
     setTimer = setTimeout,
     clearTimer = clearTimeout,
+    prepareInput = item => item,
     isObsolete = () => false,
   }) {
     if (!db) throw new TypeError('db is required');
     if (!runtime) throw new TypeError('runtime is required');
     Object.assign(this, { db, runtime, capabilities, logger, recordActivity, maxAgeMs,
       noticeDelayMs, wakeDelayMs, wakeBatch, now, setTimer, clearTimer, isObsolete });
+    this.prepareInput = prepareInput;
     this.db.exec(SCHEMA);
     this.insertRow = this.db.prepare(`
       INSERT INTO inbox_pending(scope_key, seq, item_json, meta_json, created_at_ms) VALUES (?, ?, ?, ?, ?)
@@ -209,15 +211,20 @@ export class MessageInbox {
     this.wakeTimer = null;
   }
 
+  prune() {
+    this.remove(this.entries.filter(entry => this.isObsolete(entry)
+      || (!entry.meta.kind?.startsWith('task.') && this.runtime.isolateInput?.(entry.item))));
+  }
+
   deliveryItems(entries) {
     return entries.map(({ item, meta }) => meta.kind === 'task.report' && this.prepareReport
-      ? this.prepareReport(item) : item);
+      ? this.prepareReport(item) : this.prepareInput(item, meta));
   }
 
   // The runtime is idle: start a turn with the oldest waiting inputs. The rest
   // are noticed at the end of that turn's input, so they are not a surprise.
   wake() {
-    this.remove(this.entries.filter(this.isObsolete));
+    this.prune();
     if (this.stopped || this.entries.length === 0) return false;
     if (!this.usable()) return this.drain() > 0;
     if (this.busy()) {
@@ -249,7 +256,7 @@ export class MessageInbox {
   }
 
   notify() {
-    this.remove(this.entries.filter(this.isObsolete));
+    this.prune();
     if (this.stopped || this.entries.length === 0) return false;
     if (!this.busy()) {
       this.schedule();
@@ -286,7 +293,7 @@ export class MessageInbox {
   // chat (and thread) or scope. They go through the runtime's submit path, so
   // a working turn takes them as steered input right after the tool returns.
   check({ chatId = null, threadId = null, source = null, scopeKey = null, limit = CHECK_LIMIT } = {}) {
-    this.remove(this.entries.filter(this.isObsolete));
+    this.prune();
     const matches = this.entries.filter((entry) => (!scopeKey || entry.scopeKey === scopeKey)
       && (!chatId || entry.meta.chatId === chatId)
       && (!threadId || entry.meta.threadId === threadId)
@@ -311,6 +318,7 @@ export class MessageInbox {
   }
 
   hasWaiting(scopeKey) {
+    this.prune();
     return this.entries.some((entry) => entry.scopeKey === scopeKey);
   }
 
@@ -329,7 +337,7 @@ export class MessageInbox {
   // Everything waiting, at once and in order, the legacy way: for a runtime
   // that cannot read the inbox.
   drain() {
-    this.remove(this.entries.filter(this.isObsolete));
+    this.prune();
     if (this.stopped || this.entries.length === 0) return 0;
     const taken = [...this.entries];
     const result = this.runtime.submit(this.deliveryItems(taken), { admission: 'enqueue' });
