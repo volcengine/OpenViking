@@ -541,13 +541,23 @@ RecallResultPtr SorterOp::_calc_topk_result_with_small_bitmap(
         for (std::pair<RangedMapPtr, bool>& condition : conditions) {
           double value_l = condition.first->get_score_by_offset(idx_l);
           double value_r = condition.first->get_score_by_offset(idx_r);
-          const double eps = 1e-9;
-          const double diff = value_l - value_r;
-          if (diff > eps || diff < -eps) {
+          // Rows without the field sort below every score. RangedMap has no
+          // entry for them after the last row that has the field.
+          const uint32_t map_size = condition.first->size();
+          if (idx_l >= map_size || std::isnan(value_l)) {
+            value_l = -HUGE_VAL;
+          }
+          if (idx_r >= map_size || std::isnan(value_r)) {
+            value_r = -HUGE_VAL;
+          }
+          if (value_l != value_r) {
             return (value_l < value_r) ^ condition.second;
           }
         }
-        return false;
+        // Order equal scores by offset, as RangedMap does. The heap alone would
+        // order them by whatever else passed the filter, so a paged scan that
+        // narrows the filter between pages would skip or repeat records.
+        return conditions[0].second ? idx_l > idx_r : idx_l < idx_r;
       };
       break;
     case SorterOpType::SORT_CENTER_1D:
