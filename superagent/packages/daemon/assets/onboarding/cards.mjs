@@ -281,20 +281,6 @@ const source = (facts, example) => ({
   example: { ...sentences, description: `Instead of facts, when nothing reliable was found: 2-3 sentences, ${LENGTH}: ${example}` },
 });
 
-// What a click on one of these cards asks for: the language of its label and
-// the page that label opens, when its text is fixed. `page` is null for what
-// the agent has to look up; null for a click on anything else.
-export function clicked(value) {
-  const label = value?.request;
-  for (const [language, t] of Object.entries(TEXT)) {
-    const fixed = { guide: t.guide, tones: t.tones, advanced: t.advanced.summary };
-    const page = Object.keys(fixed).find((key) => fixed[key] === label);
-    if (page) return { language, page, label };
-    if ([t.soul, t.todos].includes(label)) return { language, page: null, label };
-  }
-  return null;
-}
-
 // What the agent passes to a delivery tool. The daemon lays the card out, so the
 // model never writes or copies card JSON.
 export const ONBOARDING_CARD = {

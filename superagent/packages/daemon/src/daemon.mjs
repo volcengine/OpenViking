@@ -58,7 +58,6 @@ import { OVRecall } from './ov-recall.mjs';
 import { skillSummary } from './ov-skills.mjs';
 import { loadSoul, offersOnboardingCards, onboardingPrompt, rolePrompt } from './conversation-policy.mjs';
 import { introducesItself, offersOnboarding, readTodo, seedOnboardingPrompt, welcomeEvent, welcomeStep } from './onboarding.mjs';
-import { clicked } from '../assets/onboarding/cards.mjs';
 import { savedLanguage } from '../../cli/src/i18n.mjs';
 import { soulRole } from '../../cli/src/soul.mjs';
 import { TimerConnector, TimerRepository } from './timers.mjs';
@@ -84,9 +83,6 @@ class DisabledMeetingPlugin {
   async stop() {}
   async handleEvent() { return false; }
 }
-
-// The same onboarding button within this time is one click, not two.
-const ONBOARDING_CLICK_MS = 15_000;
 
 // Composition root and process lifecycle. The moving parts live in their own
 // modules: the Harness owns the inbound pipe, FailurePolicy owns turn-failure
@@ -570,8 +566,8 @@ export class PersonalAgentDaemon {
         canListMessages: (event) => this.actions.supporting(event.threadId ? 'thread.messages' : 'chat.messages', 'queries')
           .includes(event.connectorInstance),
         inbox: this.inbox,
-        // Lines that may belong to a task, and onboarding pages sent without the model.
-        taskHint: (event, options) => [this.tasks?.hintFor(event, options), this.openedPages(event)].filter(Boolean).join('\n'),
+        // Lines that may belong to a task.
+        taskHint: (event, options) => this.tasks?.hintFor(event, options) ?? '',
         config: this.config,
         store: this.store,
         logger: this.logger,
@@ -596,11 +592,6 @@ export class PersonalAgentDaemon {
             return (accepted) => { void this.handleWorkerCard(accepted)
               .catch((error) => this.logger.error('worker_card_failed', { error: safeError(error) })); };
           }
-          // A button of an onboarding card: a page whose text is fixed is sent
-          // at once, and the model hears of it with the owner's next line.
-          const click = this.onboardingClick(event);
-          if (click?.again) return () => this.logger.info('onboarding_click_repeated', {});
-          if (click?.page) return (accepted) => { void this.openOnboardingPage(accepted, click); };
           // The owner answered an approval card: the Core sends or drops the
           // draft itself, off the ingress queue (an SMTP send may be slow).
           // The model then hears what actually went out.
@@ -624,8 +615,6 @@ export class PersonalAgentDaemon {
         },
         onInboundChat: (chatId) => this.chatNames.schedule(chatId),
         afterEvent: (event) => {
-          // What the model has to look up takes seconds: show that the click arrived.
-          if (this.onboardingClick(event, { peek: true })?.page === null) void this.actions.showWorking(event);
           const card = settledChoiceCard(event);
           if (card) return editCard(this.connectors, event.parentId, card, { waitMs: this.cardEditWaitMs });
         },
@@ -1098,38 +1087,6 @@ export class PersonalAgentDaemon {
     } catch (error) {
       return skillsCommandReply({ recallEnabled: this.recall.skillRecall, error: safeError(error) });
     }
-  }
-
-  // The owner's click on an onboarding card in the private chat (cards.mjs,
-  // clicked), or null. `again` marks the same button pressed once more while
-  // the first press is being answered.
-  onboardingClick(event, { peek = false } = {}) {
-    if (event.messageType !== 'card_action' || event.chatType !== 'p2p' || !offersOnboardingCards(this.config)
-      || !this.connectors.isOwner(event)) return null;
-    const click = clicked(event.data?.interaction?.value);
-    if (!click || peek) return click;
-    const last = this.lastOnboardingClick;
-    if (last && last.eventId !== event.eventId && last.card === event.parentId && last.label === click.label
-      && Date.now() - last.at < ONBOARDING_CLICK_MS) return { ...click, again: true };
-    this.lastOnboardingClick = { eventId: event.eventId, card: event.parentId, label: click.label, at: Date.now() };
-    return click;
-  }
-
-  async openOnboardingPage(event, { page, language, label }) {
-    try {
-      await this.actions.sendOnboardingPage(event, { page, language });
-      this.onboardingOpened = [...(this.onboardingOpened ?? []), { scope: event.conversationKey, page, label }].slice(-5);
-    } catch (error) {
-      this.logger.warn('onboarding_page_failed', { page, error: safeError(error) });
-    }
-  }
-
-  openedPages(event) {
-    const opened = (this.onboardingOpened ?? []).filter(({ scope }) => scope === event.conversationKey);
-    if (opened.length === 0) return '';
-    this.onboardingOpened = this.onboardingOpened.filter(({ scope }) => scope !== event.conversationKey);
-    return `[daemon context] before this line the owner pressed ${opened.map(({ label, page }) =>
-      `"${label}"${page === 'tones' ? ' (a preview: first brief, second playful, third thorough)' : ''}`).join(', ')} on an onboarding card, and the daemon already sent the card for it. Do not send it again.`;
   }
 
   // A control on the owner's /worker card in the direct chat it was sent to:

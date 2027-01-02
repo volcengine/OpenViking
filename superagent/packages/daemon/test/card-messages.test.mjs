@@ -549,38 +549,6 @@ it('puts a click on the card that opened the chat in the same conversation as th
   assert.equal(clicked.conversationKey, message.conversationKey);
 });
 
-it('answers a click on a fixed page itself, shows the rest as being worked on, and takes a double click once', async (t) => {
-  const f = welcomeFixture(t, { run: (_connector, action) => action === 'message.react' ? { reaction_id: 're_working' } : { message_id: remoteId, chat_id: chatId } });
-  const daemon = { config: f.service.config, connectors: f.service.connectors, actions: f.service, logger };
-  for (const name of ['onboardingClick', 'openOnboardingPage', 'openedPages']) daemon[name] = PersonalAgentDaemon.prototype[name];
-  const press = (eventId, label, extra = {}) => ({ messageType: 'card_action', chatType: 'p2p', chatId, senderId: userId, eventId, parentId: remoteId,
-    connectorInstance: 'lark', conversationKey: 'chat-1', data: { interaction: { value: { page: 'welcome', request: label } } }, ...extra });
-  const guideClick = press('e1', 'OVSA 怎么用');
-  const click = daemon.onboardingClick(guideClick);
-  assert.deepEqual(click, { language: 'zh', page: 'guide', label: 'OVSA 怎么用' });
-  assert.equal(daemon.onboardingClick(press('e2', 'OVSA 怎么用')).again, true);
-  assert.equal(daemon.onboardingClick(press('e3', 'Try three tones')).page, 'tones');
-  daemon.lastOnboardingClick.at -= 60_000;
-  assert.equal(daemon.onboardingClick(press('e4', 'Try three tones')).again, undefined, 'later it is a new wish');
-  assert.equal(daemon.onboardingClick(press('e5', '看看 SOUL')).page, null);
-  for (const other of [press('e6', '别的'), press('e6', 'OVSA 怎么用', { chatType: 'group' }), press('e6', 'OVSA 怎么用', { senderId: 'ou_else' })]) {
-    assert.equal(daemon.onboardingClick(other), null);
-  }
-
-  await daemon.openOnboardingPage(guideClick, click);
-  const [sent] = f.service.connectors.calls;
-  assert.deepEqual([sent.action, sent.input.chat_id, sent.input.content.card], ['message.send', chatId, guide()]);
-  assert.ok(f.store.db.prepare('SELECT 1 FROM lark_cards WHERE message_id = ?').get(remoteId), 'its own buttons work');
-  assert.equal(daemon.openedPages({ conversationKey: 'chat-2' }), '');
-  assert.match(daemon.openedPages({ conversationKey: 'chat-1' }), /pressed "OVSA 怎么用".*Do not send it again/);
-  assert.equal(daemon.openedPages({ conversationKey: 'chat-1' }), '', 'told once');
-
-  await f.service.showWorking(press('e7', '看看 SOUL'));
-  assert.deepEqual(f.service.connectors.calls.at(-1).input.emoji_type, 'OnIt');
-  await f.service.clearTemporaryReaction('chat-1');
-  assert.equal(f.service.connectors.calls.at(-1).action, 'message.reaction.delete');
-});
-
 it('draws every page in the language asked for, else that of its texts, else the one chosen at setup', () => {
   const english = { knowledge: { example: ['Send me a file and say “remember this”.', 'Ask about it next month and I will look it up.'] },
     work: { example: ['Forward me a long thread.', 'I will tell you what was decided and who is waiting for you.'] } };

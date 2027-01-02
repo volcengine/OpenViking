@@ -464,8 +464,6 @@ On instances with workers and OpenViking, setup checks connectivity. On Lark a n
 
 The [card renderer](../packages/daemon/assets/onboarding/cards.mjs) uses the local release metadata, falling back to the source package version. Every page is sent with the `onboarding_card` field of the message tools: the agent supplies only the page name and its short texts, and the daemon draws the card. It copies the illustration to the workspace as `.ovsa-qutang-v2.jpg` for regular image delivery. An unwritable workspace or a different file at that path leaves the art out. Incomplete or overlong texts are refused with the reason, and old summaries are never loaded.
 
-**Buttons.** A page with fixed text (the guide, the three tones) is sent by the daemon as soon as its button is pressed, without the model; the model is told with the owner's next message. “看看 SOUL” and “找群里的待办” go to the model, and the daemon puts a working reaction on the card until the answer is there. The same button pressed again within 15 seconds counts once.
-
 **Progress.** The agent records a single welcome item and the optional examples in `viking://~/resources/onboarding/todo.md`. These examples never start jobs or reminders. Instances on the same OpenViking user share progress. The list is ticked only once the welcome card is out. Ask to restart or skip it.
 
 A **Q&A assistant** skips the personal work preview and gets to know the project and its documents instead. It stores its brief at `viking://~/resources/onboarding/brief.md`.
