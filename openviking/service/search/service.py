@@ -427,7 +427,6 @@ class SearchService:
         search_type: SearchType = "semantic",
         query_vector: Optional[List[float]] = None,
         sparse_query_vector: Optional[Dict[str, float]] = None,
-        keywords_args: Optional[Dict[str, Any]] = None,
     ) -> FindResult:
         """Execute a quick retrieval using precomputed vectors (or keywords) without embedding."""
         from openviking.retrieve.hierarchical_retriever import HierarchicalRetriever, RetrieverMode
@@ -455,7 +454,6 @@ class SearchService:
             events_time_decay_protection=events_time_decay_protection,
             request_now=request_now,
             search_type=search_type,
-            keywords_args=keywords_args,
             query_vector=query_vector,
             sparse_query_vector=sparse_query_vector,
         )
@@ -704,8 +702,6 @@ class SearchService:
             )
 
         fs = self._ensure_initialized()
-        if search_type == "hybrid" and not filter_only:
-            await self.ensure_keywords_search_supported(ctx, search_type=search_type)
         real_ctx, retrieval_targets = self._prepare_targets(fs, ctx, target_uri)
         if search_as_item:
             return await self._retrieve_items(
@@ -736,7 +732,7 @@ class SearchService:
             raise RuntimeError("Vector store not initialized. Call OpenViking.initialize() first.")
 
         query_vector, sparse_query_vector = None, None
-        if search_type in ("semantic", "hybrid"):
+        if search_type == "semantic":
             embedder = fs._get_embedder(real_ctx)
             if not embedder:
                 raise RuntimeError("Embedder not configured.")
@@ -761,7 +757,6 @@ class SearchService:
             image_query=bool(resolved_image_url),
             events_time_decay_protection=events_time_decay_protection,
             search_type=search_type,
-            keywords_args=args,
             query_vector=query_vector,
             sparse_query_vector=sparse_query_vector,
         )
@@ -883,7 +878,7 @@ class SearchService:
         if not storage:
             raise RuntimeError("Vector store not initialized. Call OpenViking.initialize() first.")
         query_vector, sparse_vector = None, None
-        if search_type in ("semantic", "hybrid"):
+        if search_type == "semantic":
             embedder = fs._get_embedder(ctx)
             if not embedder:
                 raise RuntimeError("Embedder not configured.")

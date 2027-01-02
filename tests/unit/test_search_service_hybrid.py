@@ -126,37 +126,6 @@ async def test_search_hybrid_gates_embeds_and_forwards(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_find_hybrid_gates_embeds_and_forwards_args(monkeypatch):
-    captured = {}
-
-    async def fake_find_with_vector(self, query, **kwargs):
-        captured.update({"query": query, **kwargs})
-        return FindResult(memories=[], resources=[], skills=[])
-
-    monkeypatch.setattr(SearchService, "_find_with_vector", fake_find_with_vector)
-    fs, embedder, fulltext, store = _fake_fs()
-
-    await SearchService(fs).find(
-        query="q",
-        ctx=_ctx(),
-        search_type="hybrid",
-        limit=5,
-        args={"bm25_b": 0.5},
-    )
-
-    fulltext.assert_awaited_once_with(
-        store,
-        _ctx(),
-        supported_modes=("volcengine", "vikingdb", "opengauss"),
-        raise_on_error=True,
-    )
-    assert embedder.embed_async.await_count == 1
-    assert captured["search_type"] == "hybrid"
-    assert captured["keywords_args"] == {"bm25_b": 0.5}
-    assert captured["query_vector"] == [1.0]
-
-
-@pytest.mark.asyncio
 async def test_find_scopes_hybrid_embeds_and_forwards(monkeypatch):
     captured = []
 
