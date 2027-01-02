@@ -335,6 +335,7 @@ class HTTPTaskWorkStore(TaskWorkStore):
         context_count_delta: int,
         account_id: str,
         user_id: str,
+        token_usage: Optional[list[dict]] = None,
     ) -> StoreOperationResult:
         request = wire.TasksFinishWorkRequest(
             task_id=task_id,
@@ -345,6 +346,7 @@ class HTTPTaskWorkStore(TaskWorkStore):
             context_count_delta=context_count_delta,
             account_id=account_id,
             user_id=user_id,
+            token_usage=token_usage,
         )
         return await self._service.request(wire.OPERATIONS["tasks", "finish_work"], request)
 
@@ -420,7 +422,7 @@ class HTTPTaskWorkStore(TaskWorkStore):
         )
 
     async def get_task_statuses(
-        self, items: Sequence[tuple[str, str, str]]
+        self, items: Sequence[tuple[str, str, str]], *, bypass_cache: bool = False
     ) -> dict[tuple[str, str, str], TaskStatus]:
         statuses: dict[tuple[str, str, str], TaskStatus] = {}
         for task_id, account_id, user_id in dict.fromkeys(items):

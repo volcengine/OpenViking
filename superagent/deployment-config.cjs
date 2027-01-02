@@ -42,6 +42,7 @@ const DAEMON_ENV_FIELDS = Object.freeze([
   'OV_SUPERAGENT_IDLE_REACTION_AFTER_MS',
   'OV_SUPERAGENT_TIMER_OCCURRENCE_CHECK_DELAY_MS',
   'OV_SUPERAGENT_TIMER_STORAGE',
+  'OV_SUPERAGENT_OV_TIMER_CAS',
   'OV_SUPERAGENT_COMPACT_TOOLS',
   'OV_SUPERAGENT_RETENTION_MS',
   'OV_SUPERAGENT_TASK_DIR_PRUNE_DAYS',
@@ -127,7 +128,6 @@ const AGENT_FIELDS = Object.freeze([
   'connectors',
   'externalConnectors',
   'profile',
-  'larkMessageAccess',
   'larkOwnerOpenId',
   'larkVoiceExactDuration',
   'larkVoiceFileFallback',
@@ -154,33 +154,17 @@ const AGENT_FIELDS = Object.freeze([
   'dwsAuthMode',
   'meetingNotes',
   'emailAccounts',
-  'privacyConsent',
+  'channelNames',
   'listenJudge',
+  'listenJudgeRuntime',
+  // Retired, and read by nothing: what the owner answered at setup. What an
+  // instance may do is what Feishu/Lark has granted (lark-access.mjs).
+  'larkMessageAccess',
+  'privacyConsent',
 ]);
 // The roles shipped with the release (packages/daemon/agent/roles/<name>.md),
 // which setup can seed the instance's soul in OpenViking with.
 const ROLE_PRESETS = Object.freeze(['colleague', 'qa']);
-// agents[].larkMessageAccess: `owner` adds the owner's user access to the
-// bot's; `bot` has no user access, only what is shared with the app and the
-// chats the bot has joined.
-const LARK_MESSAGE_ACCESS = Object.freeze(['owner', 'bot']);
-// agents[].privacyConsent: what the owner agreed to at setup, after reading
-// what each capability exposes. `version` is the disclaimer they read; a newer
-// PRIVACY_CONSENT_VERSION makes setup (and start) ask again. `capabilities`
-// are the ones switched on, from PRIVACY_CAPABILITIES. An instance without it
-// predates the question and keeps the behaviour it always had.
-const PRIVACY_CONSENT_VERSION = 1;
-const PRIVACY_CAPABILITIES = Object.freeze([
-  // Search and read chat history with the owner's identity (search_messages,
-  // as: "user"); off, reads stay in the chats the bot has joined.
-  'ownerMessages',
-  // Read and search documents, wiki and Base with the owner's identity.
-  'ownerDocs',
-  // Read the owner's calendar and look people up as the owner.
-  'ownerCalendar',
-  // Give a group read access to a document when posting its link there.
-  'linkAutoGrant',
-]);
 
 // agents[].soulUri: where the instance's soul is kept (a viking:// address or an
 // absolute local file path). Setup pins it for each instance; manifests made
@@ -409,6 +393,16 @@ function readablePromptFile(filePath, label) {
   }
 }
 
+// How an external connector starts, for one `ovsa connector on` turned on:
+// its directory, its variables file under <dataDir>/connectors and the names it
+// gets from there. The file is relative, so a copied instance never runs with
+// another's login.
+function connectorStart({ cwd, variables, env = [] }, label) {
+  if (variables != null && (typeof variables !== 'string' || !/^[a-z0-9-]+\/[a-z0-9-]+\.json$/.test(variables))) throw new Error(`${label}.variables must be <directory>/<name>.json`);
+  if (!Array.isArray(env) || env.some((name) => !/^[A-Z][A-Z0-9_]*$/.test(name))) throw new Error(`${label}.env must list variable names`);
+  return { ...(cwd == null ? {} : { cwd: manifestAbsolutePath(cwd, `${label}.cwd`) }), ...(variables == null ? {} : { variables, env }) };
+}
+
 // A Connector the operator supplies: an absolute command that speaks protocol
 // 0.2. Its id is listed in `connectors` like a built-in one.
 function manifestExternalConnectors(value, label, ignored) {
@@ -418,7 +412,7 @@ function manifestExternalConnectors(value, label, ignored) {
   return value.map((entry, index) => {
     const entryLabel = `${label}[${index}]`;
     if (!entry || typeof entry !== 'object' || Array.isArray(entry)) throw new Error(`${entryLabel} must be an object`);
-    ignoreUnknownFields(entry, ['id', 'command', 'args', 'prompt'], `${entryLabel}.`, ignored);
+    ignoreUnknownFields(entry, ['id', 'command', 'args', 'cwd', 'variables', 'env', 'prompt'], `${entryLabel}.`, ignored);
     const id = manifestString(entry.id, `${entryLabel}.id`, { maxLength: 64 });
     if (!EXTERNAL_CONNECTOR_ID.test(id)) throw new Error(`${entryLabel}.id is invalid`);
     if (BUILTIN_CONNECTORS.includes(id)) throw new Error(`${entryLabel}.id must not reuse a built-in connector`);
@@ -433,7 +427,7 @@ function manifestExternalConnectors(value, label, ignored) {
     }
     const prompt = entry.prompt == null ? null : manifestAbsolutePath(entry.prompt, `${entryLabel}.prompt`);
     if (prompt !== null) readablePromptFile(prompt, `${entryLabel}.prompt`);
-    return Object.freeze({ id, command, args: Object.freeze(args), prompt });
+    return Object.freeze({ id, command, args: Object.freeze(args), ...connectorStart(entry, entryLabel), prompt });
   });
 }
 
@@ -495,17 +489,22 @@ function parseAgent(value, index, ignored) {
   if (connectors.includes('email') !== (emailAccounts.length > 0)) {
     throw new Error(`${label}.emailAccounts and the email connector must be configured together`);
   }
+  // Display names are local to the console. Only configured connector instances
+  // can have one, and mailbox keys are per account, never the generic 'email'.
+  const channelNames = {};
+  if (value.channelNames !== undefined) {
+    if (!value.channelNames || typeof value.channelNames !== 'object' || Array.isArray(value.channelNames)) {
+      throw new Error(`${label}.channelNames must be an object`);
+    }
+    for (const key of [...connectors.filter((type) => type !== 'email'), ...emailAccounts.map((item) => item.id)]) {
+      if (Object.hasOwn(value.channelNames, key)) {
+        channelNames[key] = manifestString(value.channelNames[key], `${label}.channelNames.${key}`, { maxLength: 40 });
+      }
+    }
+  }
   // The lark-cli profile belongs to the lark connector; other instances have none.
   if (!connectors.includes('lark') && value.profile !== undefined) {
     throw new Error(`${label}.profile is only used by the lark connector`);
-  }
-  // Whether the bot also has the owner's user access (the default) or only its
-  // own. Chosen when the app is connected; the permissions it asks for follow it.
-  if (!connectors.includes('lark') && value.larkMessageAccess !== undefined) {
-    throw new Error(`${label}.larkMessageAccess is only used by the lark connector`);
-  }
-  if (value.larkMessageAccess !== undefined && !LARK_MESSAGE_ACCESS.includes(value.larkMessageAccess)) {
-    throw new Error(`${label}.larkMessageAccess must be ${LARK_MESSAGE_ACCESS.join(' or ')}`);
   }
   // The owner of a bot-only bot, which has no user login to tell them by.
   if (!connectors.includes('lark') && value.larkOwnerOpenId !== undefined) {
@@ -554,12 +553,10 @@ function parseAgent(value, index, ignored) {
   if (value.meetingNotes && !connectors.includes('lark')) {
     throw new Error(`${label}.meetingNotes requires the lark connector`);
   }
-  // Meeting notes are read as the owner; a bot-only instance has no user access.
-  if (value.meetingNotes && value.larkMessageAccess === 'bot') {
-    throw new Error(`${label}.meetingNotes needs the owner's user access, which larkMessageAccess bot does not have`);
-  }
-  const privacyConsent = manifestPrivacyConsent(value.privacyConsent, `${label}.privacyConsent`, ignored);
-  const listenJudge = manifestListenJudge(value.listenJudge, `${label}.listenJudge`, ignored);
+  const localJudge = value.listenJudgeRuntime;
+  if (value.listenJudge != null && localJudge != null) throw new Error('Ambiguous listen judge source');
+  const listenJudge = localJudge != null ? parseRuntimeJudge(localJudge)
+    : manifestListenJudge(value.listenJudge, `${label}.listenJudge`, ignored);
   const dwsAuthMode = value.dwsAuthMode ?? 'isolated';
   if (!['isolated', 'shared'].includes(dwsAuthMode)) {
     throw new Error(`${label}.dwsAuthMode must be isolated or shared`);
@@ -591,7 +588,6 @@ function parseAgent(value, index, ignored) {
     connectors: Object.freeze(connectors),
     externalConnectors: Object.freeze(externalConnectors),
     profile: connectors.includes('lark') ? manifestString(value.profile, `${label}.profile`) : null,
-    larkMessageAccess: connectors.includes('lark') ? value.larkMessageAccess ?? 'owner' : null,
     larkOwnerOpenId: connectors.includes('lark') ? value.larkOwnerOpenId ?? null : null,
     larkVoiceExactDuration: connectors.includes('lark') ? value.larkVoiceExactDuration ?? false : null,
     larkVoiceFileFallback: connectors.includes('lark') ? value.larkVoiceFileFallback ?? false : null,
@@ -624,9 +620,9 @@ function parseAgent(value, index, ignored) {
     dshHomeMode,
     dshSkillRoots: Object.freeze([...dshSkillRoots]),
     dwsAuthMode,
-    meetingNotes: value.meetingNotes ?? false,
+    meetingNotes: Boolean(value.meetingNotes),
     emailAccounts: Object.freeze(emailAccounts),
-    privacyConsent,
+    channelNames: Object.freeze(channelNames),
     listenJudge,
   });
 }
@@ -639,6 +635,19 @@ function listenJudgeUrlProblem(value, api) {
   try { url = new URL(value); } catch {}
   if (!url || !['http:', 'https:'].includes(url.protocol) || url.search || url.hash) return 'url';
   return value.replace(/\/+$/, '').endsWith(LISTEN_JUDGE_APIS[api].path) ? 'path' : null;
+}
+
+// A runtime decision needs no endpoint or secret. Keep the existing API schema separate.
+function parseRuntimeJudge(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('invalid_judge');
+  const keys = Object.keys(value);
+  if (value.source === 'router' && keys.length === 1) return Object.freeze({ source: 'router' });
+  if (value.source !== 'pi' || keys.some(k => !['source', 'model', 'effort'].includes(k))
+      || typeof value.model !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._:/\[\]-]{0,255}$/.test(value.model)
+      || (value.effort != null && (typeof value.effort !== 'string' || !/^[a-z][a-z0-9_-]{0,31}$/.test(value.effort)))) {
+    throw new Error('invalid_judge');
+  }
+  return Object.freeze({ source: value.source, model: value.model, ...(value.effort ? { effort: value.effort } : {}) });
 }
 
 // With each api's defaults applied, which is what the daemon receives.
@@ -672,23 +681,6 @@ function manifestListenJudge(value, label, ignored) {
     api: value.api, model, baseUrl, threshold: value.threshold ?? LISTEN_JUDGE_THRESHOLD, apiKeyEnv, ...(body ? { body } : {}),
   });
 }
-
-function manifestPrivacyConsent(value, label, ignored) {
-  if (value === undefined || value === null) return null;
-  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error(`${label} must be an object`);
-  ignoreUnknownFields(value, ['version', 'acceptedAt', 'capabilities'], `${label}.`, ignored);
-  if (!Number.isInteger(value.version) || value.version < 1) throw new Error(`${label}.version must be a positive integer`);
-  if (typeof value.acceptedAt !== 'string' || Number.isNaN(Date.parse(value.acceptedAt))) {
-    throw new Error(`${label}.acceptedAt must be an ISO date`);
-  }
-  if (!Array.isArray(value.capabilities)
-    || value.capabilities.some((entry) => !PRIVACY_CAPABILITIES.includes(entry))
-    || new Set(value.capabilities).size !== value.capabilities.length) {
-    throw new Error(`${label}.capabilities must contain unique values from ${PRIVACY_CAPABILITIES.join(', ')}`);
-  }
-  return Object.freeze({ version: value.version, acceptedAt: value.acceptedAt, capabilities: Object.freeze([...value.capabilities]) });
-}
-
 
 function manifestEmailAccounts(value, label, ignored) {
   if (value === undefined || value === null) return [];
@@ -778,6 +770,12 @@ function loadDeploymentManifest(env) {
   } catch {
     throw new Error(`deployment manifest must be valid JSON: ${manifestPath}`);
   }
+  return parseDeploymentManifest(value, manifestPath);
+}
+
+// Offline consoles supply a manifest in memory, with the same validation
+// and defaults as a deployment loaded from disk.
+function parseDeploymentManifest(value, manifestPath = null) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     throw new Error('deployment manifest must be an object');
   }
@@ -910,11 +908,9 @@ function applyDeploymentAgentEnv(env, deployment, requestedId) {
   if (agent.profile) {
     env.OV_SUPERAGENT_LARK_PROFILE = agent.profile;
     env.LARKSUITE_CLI_PROFILE = agent.profile;
-    env.OV_SUPERAGENT_LARK_MESSAGE_ACCESS = agent.larkMessageAccess;
   } else {
     delete env.OV_SUPERAGENT_LARK_PROFILE;
     delete env.LARKSUITE_CLI_PROFILE;
-    delete env.OV_SUPERAGENT_LARK_MESSAGE_ACCESS;
   }
   // Set or removed, so another instance's owner never leaks in.
   if (agent.larkOwnerOpenId) env.OV_SUPERAGENT_LARK_OWNER_OPEN_ID = agent.larkOwnerOpenId;
@@ -937,9 +933,6 @@ function applyDeploymentAgentEnv(env, deployment, requestedId) {
   env.OV_SUPERAGENT_TASK_WORKER_CHOICE = agent.taskWorkerChoice ? 'true' : 'false';
   env.OV_SUPERAGENT_TASK_PROGRESS_ENABLED = agent.taskProgress ? 'true' : 'false';
   env.OV_SUPERAGENT_MEETING_NOTES = agent.meetingNotes ? 'true' : 'false';
-  // Set or removed, so another instance's consent never leaks in.
-  if (agent.privacyConsent) env.OV_SUPERAGENT_PRIVACY_CONSENT_JSON = JSON.stringify(agent.privacyConsent.capabilities);
-  else delete env.OV_SUPERAGENT_PRIVACY_CONSENT_JSON;
   if (agent.dshVersion) {
     env.DSH_BIN = managedDshBin(agent.dshVersion, env);
     env.OV_SUPERAGENT_DSH_VERSION = agent.dshVersion;
@@ -978,11 +971,13 @@ module.exports = {
   AGENT_FIELDS,
   BUILTIN_CHANNELS,
   BUILTIN_CONNECTORS,
+  EXTERNAL_CONNECTOR_ID,
   INSTANCE_ID,
   LISTEN_JUDGE_APIS,
+  connectorStart,
+  parseRuntimeJudge,
   LISTEN_JUDGE_KEY_ENV,
-  PRIVACY_CAPABILITIES,
-  PRIVACY_CONSENT_VERSION,
+  RESERVED_CONNECTOR_IDS,
   RESERVED_INSTANCE_IDS,
   ROLE_PRESETS,
   SCHEDULERS,
@@ -998,6 +993,7 @@ module.exports = {
   applyDeploymentDaemonEnv,
   deploymentDaemonEnvOverrides,
   loadDeploymentManifest,
+  parseDeploymentManifest,
   listenJudgeUrlProblem,
   loadSecretsFile,
   openVikingAgentEnv,

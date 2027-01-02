@@ -6,7 +6,7 @@ import { spawnDetached, processOptions } from '../platform/index.mjs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { sanitizeNonArkChildEnv, terminateProcessTree } from '../process-utils.mjs';
+import { connectorEnv, readConnectorVariables, sanitizeNonArkChildEnv, terminateProcessTree } from '../process-utils.mjs';
 import { safeError } from '../logger.mjs';
 import { connectorManifest, parseProtocolLine, requestMessage } from './protocol.mjs';
 import { mentionTarget } from '../runtime-input.mjs';
@@ -55,7 +55,8 @@ export function connectorInstances(config) {
     }
     const custom = external.get(type);
     if (!custom) return [{ id: type, type }];
-    return [{ id: type, type, command: custom.command, args: [...(custom.args ?? [])] }];
+    const { prompt: _prompt, ...start } = custom;
+    return [{ ...start, id: type, type, args: [...(custom.args ?? [])] }];
   });
 }
 
@@ -150,10 +151,15 @@ export class ConnectorProcess {
     const args = externalCommand
       ? [...(this.instance.args ?? [])]
       : [this.config.connectorWorkerPath || defaultWorkerPath, this.type];
-    const env = sanitizeNonArkChildEnv(process.env);
+    let env;
+    if (this.instance.variables) {
+      const file = path.join(this.config.dataDir, 'connectors', this.instance.variables);
+      env = connectorEnv(readConnectorVariables(file), this.instance.env);
+      args.push(path.join(path.dirname(file), 'state'));
+    } else env = sanitizeNonArkChildEnv(process.env);
     env.PERSONAL_AGENT_CONNECTOR_CONFIG = JSON.stringify(childConfig(this.config, this.instance));
     const child = this.registry.register(spawn(command, args, {
-      cwd: this.config.projectDir,
+      cwd: this.instance.cwd ?? this.config.projectDir,
       env,
       shell: false,
       detached: spawnDetached,
@@ -303,6 +309,7 @@ export class ConnectorProcess {
     this.profile = checked?.profile || this.profile;
     this.owner = ownerIdentity(checked?.owner) ?? this.owner;
     this.self = selfIdentity(checked?.self) ?? this.self;
+    this.nickname = typeof checked?.nickname === 'string' ? checked.nickname.trim().slice(0, 120) : '';
     return {
       profile: this.profile,
       version: checked?.version || this.manifest.version,
@@ -586,6 +593,7 @@ export class ConnectorManager {
         version: connector.manifest?.version ?? null,
         // Which bot account this Connector runs as, so the console can tell them apart.
         account: connector.self?.id ?? null,
+        ...(connector.nickname ? { nickname: connector.nickname } : {}),
         ...(state === 'restarting' ? {
           failures: connector.failures,
           error: connector.lastError,

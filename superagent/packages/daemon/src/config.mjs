@@ -16,6 +16,7 @@ import { defaultDshSkillRoots, dshSkillRootChoices } from './dsh-config.mjs';
 import { qoderConfigDirEnv, qoderDefaultCli } from './qoder-runtime.mjs';
 import { loadUsableWorkerProfiles } from './worker-profiles.mjs';
 import { RUNTIME_IDS } from './runtime-catalog.mjs';
+import { runtimeOverrides } from './runtime-env.mjs';
 
 // A deployment manifest may name its storage directories with POSIX paths even
 // when setup reads it on Windows. Only those manifest settings keep POSIX
@@ -28,7 +29,7 @@ const manifestDirEnv = (name, value) => (MANIFEST_DIR_ENV.includes(name) && Stri
   ? path.posix.resolve(value) : path.resolve(value));
 
 const sourceDir = path.dirname(fileURLToPath(import.meta.url));
-const { LISTEN_JUDGE_APIS } = createRequire(import.meta.url)('../../../deployment-config.cjs');
+const { BUILTIN_CHANNELS, BUILTIN_CONNECTORS, EXTERNAL_CONNECTOR_ID, LISTEN_JUDGE_APIS, RESERVED_CONNECTOR_IDS, connectorStart, parseRuntimeJudge } = createRequire(import.meta.url)('../../../deployment-config.cjs');
 
 // TraeX installs under any of these names; without a configured binary, use
 // the first one on PATH.
@@ -48,8 +49,8 @@ function traexCommand(env = process.env) {
 export const moduleDir = path.resolve(sourceDir, '..');
 export const projectDir = path.resolve(moduleDir, '..', '..');
 
-function intEnv(name, fallback, { min = 0, max = Number.MAX_SAFE_INTEGER } = {}) {
-  const raw = process.env[name];
+function intEnv(name, fallback, { min = 0, max = Number.MAX_SAFE_INTEGER, env = process.env } = {}) {
+  const raw = env[name];
   if (raw === undefined || raw === '') return fallback;
   const value = Number.parseInt(raw, 10);
   if (!Number.isFinite(value) || value < min || value > max) {
@@ -58,8 +59,8 @@ function intEnv(name, fallback, { min = 0, max = Number.MAX_SAFE_INTEGER } = {})
   return value;
 }
 
-function boolEnv(name, fallback) {
-  const raw = process.env[name];
+function boolEnv(name, fallback, env = process.env) {
+  const raw = env[name];
   if (raw === undefined || raw === '') return fallback;
   if (['1', 'true', 'yes', 'on'].includes(raw.toLowerCase())) return true;
   if (['0', 'false', 'no', 'off'].includes(raw.toLowerCase())) return false;
@@ -93,8 +94,8 @@ function csvEnv(name) {
   );
 }
 
-function enumEnv(name, fallback, allowed) {
-  const value = process.env[name] || fallback;
+function enumEnv(name, fallback, allowed, env = process.env) {
+  const value = env[name] || fallback;
   if (!allowed.includes(value)) {
     throw new Error(`${name} must be one of: ${allowed.join(', ')}`);
   }
@@ -114,11 +115,6 @@ function jsonStringArrayEnv(name, fallback = []) {
   return value;
 }
 
-const BUILTIN_CONNECTORS = Object.freeze(['lark', 'weixin', 'email', 'telegram', 'slack', 'qq', 'onebot', 'dingtalk']);
-const BUILTIN_CHANNELS = Object.freeze(['lark', 'weixin', 'telegram', 'slack', 'qq', 'onebot']);
-// Internal event sources. `timer` is how a reminder is delivered.
-const RESERVED_CONNECTOR_IDS = Object.freeze(['timer']);
-const EXTERNAL_CONNECTOR_ID = /^[a-z][a-z0-9-]{0,63}$/;
 
 function readablePromptFile(filePath, label) {
   let info;
@@ -171,6 +167,7 @@ function externalConnectorsEnv() {
       id,
       command: path.normalize(command),
       args: Object.freeze([...args]),
+      ...connectorStart(entry, label),
       prompt: promptPath,
     });
   }));
@@ -184,6 +181,7 @@ function listenJudgeEnv() {
   if (raw === undefined || raw === '') return null;
   let value = null;
   try { value = JSON.parse(raw); } catch {}
+  if (value?.source) return parseRuntimeJudge(value);
   const { api, model, baseUrl, threshold, apiKeyEnv, body } = value ?? {};
   if (!Object.hasOwn(LISTEN_JUDGE_APIS, api ?? '') || typeof model !== 'string' || !model
     || !/^https?:\/\//.test(baseUrl ?? '') || !(threshold > 0 && threshold <= 1) || !/^[A-Z][A-Z0-9_]*$/.test(apiKeyEnv ?? '')
@@ -246,6 +244,17 @@ function pathsOverlap(left, right) {
   return !reverse.startsWith('..') && !path.isAbsolute(reverse);
 }
 
+// The settings every connector is given (childConfig in connectors/process.mjs).
+export function connectorSettings(env = process.env) {
+  return {
+    logLevel: enumEnv('OV_SUPERAGENT_LOG_LEVEL', 'info', ['debug', 'info', 'warn', 'error'], env),
+    sendTimeoutMs: intEnv('OV_SUPERAGENT_SEND_TIMEOUT_MS', 30_000, { min: 1_000, env }),
+    maxEventBytes: intEnv('OV_SUPERAGENT_MAX_EVENT_BYTES', 1_000_000, { min: 1_024, max: 10_000_000, env }),
+    retentionMs: intEnv('OV_SUPERAGENT_RETENTION_MS', 7_776_000_000, { min: 86_400_000, env }),
+    dryRun: boolEnv('OV_SUPERAGENT_DRY_RUN', false, env),
+  };
+}
+
 export function getConfig() {
   const configuredDataDir = process.env.OV_SUPERAGENT_DATA_DIR
     || path.join(os.homedir(), '.ov-superagent', 'data');
@@ -293,7 +302,9 @@ export function getConfig() {
   if (pathsOverlap(workspace, dataDir)) {
     throw new Error('OV_SUPERAGENT_WORKSPACE must not overlap OV_SUPERAGENT_DATA_DIR');
   }
-  const qoderSite = enumEnv('OV_SUPERAGENT_QODER_SITE', 'cn', ['cn', 'global']);
+  const overrides = runtimeOverrides(process.env);
+  const qoderSite = overrides.qoderSite || 'cn';
+  if (!['cn', 'global'].includes(qoderSite)) throw new Error('OV_SUPERAGENT_QODER_SITE must be one of: cn, global');
   const dshHomeMode = enumEnv('OV_SUPERAGENT_DSH_HOME_MODE', 'isolated', ['isolated', 'shared']);
   const dshSkillRoots = jsonStringArrayEnv('OV_SUPERAGENT_DSH_SKILL_ROOTS', defaultDshSkillRoots(dshHomeMode));
   const allowedDshSkillRoots = new Set(dshSkillRootChoices(dshHomeMode));
@@ -346,6 +357,7 @@ export function getConfig() {
     agentName: process.env.OV_SUPERAGENT_AGENT_NAME || process.env.OV_SUPERAGENT_INSTANCE_ID || 'Agent',
     instanceId: process.env.OV_SUPERAGENT_INSTANCE_ID || 'default',
     timerStorage: enumEnv('OV_SUPERAGENT_TIMER_STORAGE', 'ov', ['ov', 'sqlite']),
+    ovTimerCas: boolEnv('OV_SUPERAGENT_OV_TIMER_CAS', false),
     compactTools: boolEnv('OV_SUPERAGENT_COMPACT_TOOLS', true),
     upgradeTarget: process.env.OV_SUPERAGENT_UPGRADE_TARGET || process.env.OV_SUPERAGENT_INSTANCE_ID || '',
     channel,
@@ -366,16 +378,16 @@ export function getConfig() {
       min: 5_000,
       max: 120_000,
     }),
-    codexBin: process.env.CODEX_BIN || 'codex',
-    traexBin: process.env.TRAEX_BIN || process.env.TRAECLI_BIN || traexCommand(),
-    claudeBin: process.env.CLAUDE_BIN || 'claude',
-    piBin: process.env.PI_BIN || managedPiBin(),
-    opencodeBin: process.env.OPENCODE_BIN || 'opencode',
-    agyBin: process.env.AGY_BIN || 'agy',
-    copilotBin: process.env.COPILOT_BIN || 'copilot',
-    droidBin: process.env.DROID_BIN || 'droid',
-    deerflowBin: process.env.DEERFLOW_BIN || 'deerflow',
-    deerflowPython: process.env.DEERFLOW_PYTHON || '',
+    codexBin: overrides.codexBin || 'codex',
+    traexBin: overrides.traexBin || traexCommand(),
+    claudeBin: overrides.claudeBin || 'claude',
+    piBin: overrides.piBin || managedPiBin(),
+    opencodeBin: overrides.opencodeBin || 'opencode',
+    agyBin: overrides.agyBin || 'agy',
+    copilotBin: overrides.copilotBin || 'copilot',
+    droidBin: overrides.droidBin || 'droid',
+    deerflowBin: overrides.deerflowBin || 'deerflow',
+    deerflowPython: overrides.deerflowPython || '',
     deerflowConfig: process.env.DEERFLOW_CONFIG || process.env.DEER_FLOW_CONFIG_PATH || '',
     deerflowExtensionsConfig: process.env.DEERFLOW_EXTENSIONS_CONFIG || process.env.DEER_FLOW_EXTENSIONS_CONFIG_PATH || '',
     initialModel: process.env.OV_SUPERAGENT_MODEL || '',
@@ -392,7 +404,7 @@ export function getConfig() {
     ),
     // Qoder CN by default (the package and the CLI are separate for Global);
     // qoderConfigDir pins the CLI's config home.
-    qoderBin: process.env.QODER_BIN || process.env.QODERCLI_PATH || qoderDefaultCli({ qoderSite }),
+    qoderBin: overrides.qoderBin || qoderDefaultCli({ qoderSite }),
     qoderMcpConfig: process.env.OV_SUPERAGENT_QODER_MCP_CONFIG || '',
     qoderSite,
     qoderConfigDir: process.env[qoderConfigDirEnv({ qoderSite })] || '',
@@ -404,7 +416,7 @@ export function getConfig() {
     ),
     deerflowEffort: enumEnv('OV_SUPERAGENT_DEERFLOW_EFFORT', '', ['', 'minimal', 'low', 'medium', 'high']),
     deerflowSubagents: boolEnv('OV_SUPERAGENT_DEERFLOW_SUBAGENTS', false),
-    dshBin: process.env.DSH_BIN || 'dsh',
+    dshBin: overrides.dshBin || 'dsh',
     dshVersion: process.env.OV_SUPERAGENT_DSH_VERSION || null,
     dshHomeMode,
     dshSkillRoots: Object.freeze([...dshSkillRoots]),
@@ -432,15 +444,13 @@ export function getConfig() {
     host,
     port: intEnv('OV_SUPERAGENT_PORT', 3738, { min: 1, max: 65535 }),
     httpEnabled: boolEnv('OV_SUPERAGENT_HTTP_ENABLED', true),
-    logLevel: enumEnv('OV_SUPERAGENT_LOG_LEVEL', 'info', ['debug', 'info', 'warn', 'error']),
+    ...connectorSettings(),
     // Debugging only: every protocol frame of an engine runtime, prompts included (runtime/engine.mjs).
     runtimeTraceFile: (process.env.OV_SUPERAGENT_RUNTIME_TRACE ?? '').trim(),
     profile: daemonProfile || cliProfile,
     ignoredSenderIds: csvEnv('OV_SUPERAGENT_IGNORED_SENDER_IDS'),
-    sendTimeoutMs: intEnv('OV_SUPERAGENT_SEND_TIMEOUT_MS', 30_000, { min: 1_000 }),
     shutdownTimeoutMs: intEnv('OV_SUPERAGENT_SHUTDOWN_TIMEOUT_MS', 20_000, { min: 5_000, max: 25_000 }),
     maxReplyChars: intEnv('OV_SUPERAGENT_MAX_REPLY_CHARS', 30_000, { min: 100, max: 100_000 }),
-    maxEventBytes: intEnv('OV_SUPERAGENT_MAX_EVENT_BYTES', 1_000_000, { min: 1_024, max: 10_000_000 }),
     maxEventAgeMs: intEnv('OV_SUPERAGENT_MAX_EVENT_AGE_MS', 86_400_000, { min: 60_000 }),
     // 0 turns it off.
     maxLarkDeliveryLagMs: intEnv('OV_SUPERAGENT_MAX_LARK_DELIVERY_LAG_MS', 600_000, { min: 0 }),
@@ -503,12 +513,9 @@ export function getConfig() {
     // leaves the working set the router's task hints draw on: only a reply
     // to its messages, its thread or its id still finds it. 0 turns it off.
     taskDormantDays: intEnv('OV_SUPERAGENT_TASK_DORMANT_DAYS', 5, { min: 0, max: 3_650 }),
-    // agents[].larkMessageAccess: `bot` keeps every Lark read (history and
-    // search) inside the chats the bot has joined, read as the bot.
-    larkMessageAccess: enumEnv('OV_SUPERAGENT_LARK_MESSAGE_ACCESS', 'owner', ['owner', 'bot']),
-    // agents[].privacyConsent.capabilities: what the owner switched on at
-    // setup (conversation-policy.mjs ownerAllows); null for an instance set up before the question.
-    privacyConsent: jsonStringArrayEnv('OV_SUPERAGENT_PRIVACY_CONSENT_JSON', null),
+    // `bot` keeps every Lark read (history and search) inside the chats the bot
+    // has joined, read as the bot. Told by the owner's login (lark-access.mjs).
+    larkMessageAccess: 'owner',
     // agents[].larkOwnerOpenId: the owner of a bot-only instance, which has no
     // user login to tell them by (setup keeps who confirmed the app's scan).
     larkOwnerOpenId: openIdEnv('OV_SUPERAGENT_LARK_OWNER_OPEN_ID'),
@@ -528,8 +535,6 @@ export function getConfig() {
     // Replies to bot messages in one chat/thread with no person writing there
     // before the safety fuse holds further ones; 0 turns the fuse off.
     botReplyFuse: intEnv('OV_SUPERAGENT_BOT_REPLY_FUSE', 20, { min: 0, max: 1_000 }),
-    retentionMs: intEnv('OV_SUPERAGENT_RETENTION_MS', 7_776_000_000, { min: 86_400_000 }),
-    dryRun: boolEnv('OV_SUPERAGENT_DRY_RUN', false),
   };
 }
 

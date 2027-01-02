@@ -81,9 +81,8 @@ export function askOVSwitch(prompter, { lines, tokens, seconds }) {
   const count = lines.toLocaleString('en-US');
   return prompter.select(t('换到另一个 OpenViking 了，旧对话要不要也补进去？', 'This is another OpenViking: send the conversation so far there too?'), [
     {
-      label: t('只从现在开始同步（推荐）', 'Sync from now on (recommended)'),
-      hint: t('旧对话留在本机，接着聊不受影响，只是不进新库的记忆',
-        'it stays on this machine and the agent still picks up from it; it just stays out of the new memory'),
+      label: t('只从现在开始同步', 'Sync from now on'),
+      hint: t('旧对话保留在本机，不同步到新库', 'earlier conversations stay on this machine'),
       value: 'from-now',
     },
     {

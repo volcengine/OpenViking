@@ -13,13 +13,19 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { PassThrough } from 'node:stream';
+import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { DEFAULT_RUNTIME_ID, resolveRuntimeModelTarget } from '../../daemon/src/runtime-catalog.mjs';
+import { defaultDshSkillRoots } from '../../daemon/src/dsh-config.mjs';
 import { supportsFileModes } from '../../daemon/src/platform/index.mjs';
+import { DSH_BRIDGE_CLI_METHODS } from '../../daemon/src/dsh-runtime.mjs';
+import { test as dshTest } from '../../daemon/test/dsh-node-gate.mjs';
 import { installNodeCommand } from '../../daemon/test/fake-executable.mjs';
+import { addModelOps, modelIdProblem } from '../src/dsh-model-plan.mjs';
 import { Prompter } from '../src/prompt.mjs';
+import { foundRuntimes } from '../src/runtimes.mjs';
 import { setupCommand } from '../src/setup.mjs';
-import { validateDshModelDraft, writeDshModelDraft } from '../src/dsh-model-wizard.mjs';
+import { guessProtocol, routeFromGateway, validateDshModelDraft, writeDshModelDraft } from '../src/dsh-model-wizard.mjs';
 
 // A DeepSeek Harness detected in a throwaway home: the protocol works, no route
 // serves a model. This is the state setup used to accept silently.
@@ -51,14 +57,14 @@ class ScriptedPrompter extends Prompter {
     this.onAsk = onAsk;
   }
 
-  scripted(question, choices = []) {
+  scripted(question, choices = [], options = {}) {
     this.asked += 1;
     this.questions.push(question);
     this.choices.set(question, choices);
     this.onAsk(question);
     const hit = this.script.find((entry) => entry.match.test(question));
     if (!hit) throw new Error(`unscripted question: ${question}`);
-    return typeof hit.answer === 'function' ? hit.answer(choices) : hit.answer;
+    return typeof hit.answer === 'function' ? hit.answer(choices, options) : hit.answer;
   }
 
   async text(question, { initial = '' } = {}) {
@@ -70,8 +76,8 @@ class ScriptedPrompter extends Prompter {
     return Boolean(await this.scripted(question));
   }
 
-  async select(question, choices) {
-    const value = await this.scripted(question, choices);
+  async select(question, choices, options) {
+    const value = await this.scripted(question, choices, options);
     return typeof value === 'number' ? choices[value].value : value;
   }
 
@@ -113,10 +119,12 @@ function harness(t, { runtimes, detectDsh, script = [], answers = [], onAsk = ()
     env: { HOME: home, PATH: '', LARK_CLI_BIN: '/opt/lark/bin/lark-cli', OV_SUPERAGENT_LANG: 'en' },
     homeDir: home,
     detect: {
-      runtimes: async () => runtimes,
+      search: () => foundRuntimes(runtimes),
       openViking: async () => ({ configPath: null, url: 'http://127.0.0.1:1933', usable: true }),
       dsh: async (args) => dsh.probe(args),
     },
+    newer: async () => null,
+    suggest: () => ({ id: 'primary', displayName: 'Primary' }),
     dshModels: { validate: dsh.validate },
     configureOV: async ({ preferredConfigPath, detect, ...rest }) => {
       const detected = await detect({ ...rest, configPath: preferredConfigPath });
@@ -125,7 +133,11 @@ function harness(t, { runtimes, detectDsh, script = [], answers = [], onAsk = ()
     connect: {
       qq: async ({ plan }) => { calls.push(['qq', plan.dataDir]); },
       telegram: async ({ plan }) => { calls.push(['telegram', plan.dataDir]); },
-      lark: async ({ plan, profile }) => { calls.push(['lark', plan.id, profile]); return { profile, ownerOpenId: 'ou_owner' }; },
+      lark: async ({ plan, profile: own, resolveProfile }) => {
+        const profile = resolveProfile ? await resolveProfile(null, []) : own;
+        calls.push(['lark', plan.id, profile]);
+        return { profile, ownerOpenId: 'ou_owner' };
+      },
       weixin: async ({ plan }) => { calls.push(['weixin', plan.dataDir]); },
       greet: async (message) => { calls.push(['greet', message.userId]); },
     },
@@ -145,14 +157,9 @@ function harness(t, { runtimes, detectDsh, script = [], answers = [], onAsk = ()
 }
 
 // Every answer the DSH questions need, in a terminal flow, with `weixin` as the
-// only IM (no Feishu scan, so the DSH questions are the only interactive ones).
-function dshAnswers({ add = true, pasteKey = 'sk-test-only', skills = null } = {}) {
+// chat app (no Feishu page, so the DSH questions are the only interactive ones).
+function dshAnswers({ add = true, pasteKey = 'sk-test-only' } = {}) {
   return [
-    { match: /Bot name/, answer: 'OpenViking SuperAgent' },
-    { match: /Its role/, answer: 'colleague' },
-    { match: /Workspace/, answer: '' },
-    { match: /Agent runtime/, answer: (choices) => choices.find((choice) => choice.value?.id === 'dsh').value },
-    { match: /Which skill directories/, answer: (choices) => skills ?? choices.map(choice => choice.value) },
     { match: /Add a model route now\?/, answer: add },
     // The route id is derived from this host (`api.deepseek.com` -> `deepseek`),
     // so the four answers below are the whole wizard.
@@ -162,23 +169,16 @@ function dshAnswers({ add = true, pasteKey = 'sk-test-only', skills = null } = {
     { match: /^Credential$/, answer: 'paste' },
     { match: /Key value/, answer: pasteKey },
     { match: /Write it this way\?/, answer: true },
-    { match: /Which IMs/, answer: ['weixin'] },
-    { match: /Start scanning\?/, answer: true },
+    { match: /Where to chat with it/, answer: 'weixin' },
   ];
 }
 
-test('DSH setup keeps an independent profile while selecting a host skill root', async (t) => {
-  const h = harness(t, {
-    runtimes: [dshRuntime(), ...OTHER_RUNTIMES], detectDsh: () => null,
-    script: dshAnswers({ skills: ['host-dsh'] }),
-  });
+test('a new DSH instance has a profile of its own and the default skill directories, without being asked about them', async (t) => {
+  const h = harness(t, { runtimes: [dshRuntime(), ...OTHER_RUNTIMES], detectDsh: () => null, script: dshAnswers() });
   assert.equal(await setupCommand(h.options), 0);
   const agent = h.manifest().agents[0];
   assert.equal(agent.dshHomeMode, 'isolated');
-  assert.deepEqual(agent.dshSkillRoots, ['host-dsh']);
-  const skills = h.prompter.choices.get('Which skill directories are enabled (6 isolated; unchecked roots stay off)');
-  assert.equal(skills.length, 6);
-  assert.equal(h.prompter.questions.includes('DSH configuration'), false);
+  assert.deepEqual(agent.dshSkillRoots, defaultDshSkillRoots('isolated'));
   assert.equal(fs.existsSync(path.join(h.home, '.dsh')), false, 'host configuration is untouched');
   assert.equal(fs.existsSync(path.join(h.dataDir, 'dsh', 'home', 'profiles', 'sdk', 'cordis.patch.yml')), true);
 });
@@ -224,6 +224,37 @@ test('choosing DSH with no usable route offers the add-model step and writes it 
   });
 });
 
+test('a corrected route keeps a typed reference, and a failed check can be kept', async (t) => {
+  let summaries = 0;
+  const h = harness(t, {
+    runtimes: [dshRuntime(), ...OTHER_RUNTIMES],
+    detectDsh: () => null,
+    script: [
+      { match: /Add a model route now\?/, answer: true },
+      { match: /Gateway base URL/, answer: 'https://api.anthropic.com/v1' },
+      // Enter: the protocol the URL implies.
+      { match: /^Protocol$/, answer: (choices, { initial }) => choices[initial].value },
+      { match: /Model id/, answer: 'model-a' },
+      { match: /^Credential$/, answer: 'ref' },
+      { match: /^Credential reference$/, answer: 'ACME_TOKEN' },
+      { match: /Write it this way\?/, answer: () => (summaries += 1) > 1 },
+      { match: /^Route id$/, answer: 'gateway2' },
+      { match: /Keep this route anyway\?/, answer: true },
+      { match: /Where to chat with it/, answer: 'weixin' },
+    ],
+  });
+  h.options.dshModels.validate = async () => ({ ok: false, reason: 'no model', note: '' });
+  assert.equal(await setupCommand(h.options), 0);
+  assert.equal(summaries, 2);
+  assert.equal(h.manifest().agents[0].model, 'dsh:gateway2/model-a');
+  const home = path.join(h.dataDir, 'dsh', 'home');
+  const { providers } = JSON.parse(fs.readFileSync(path.join(home, 'profiles', 'sdk', 'cordis.patch.yml'), 'utf8'))[0].config;
+  assert.deepEqual(Object.keys(providers), ['gateway2']);
+  assert.equal(providers.gateway2.api, 'anthropic-messages');
+  assert.equal(providers.gateway2.apiKeyEnv, 'ACME_TOKEN');
+  assert.equal(fs.existsSync(path.join(home, '.credentials.yaml')), false, 'a reference alone stores no value');
+});
+
 test('the draft is not written to the instance home before the instance is saved', async (t) => {
   let existingAtSavePrompt;
   const h = harness(t, {
@@ -231,7 +262,7 @@ test('the draft is not written to the instance home before the instance is saved
     detectDsh: () => null,
     script: dshAnswers(),
     onAsk: (question) => {
-      if (/Start scanning\?/.test(question)) existingAtSavePrompt = fs.existsSync(h.dataDir);
+      if (/Where to chat with it/.test(question)) existingAtSavePrompt = fs.existsSync(h.dataDir);
     },
   });
   assert.equal(await setupCommand(h.options), 0);
@@ -247,11 +278,7 @@ test('declining the model offer explains the problem and saves nothing', async (
   assert.equal(h.prompter.questions.some((question) => /Gateway base URL/.test(question)), false);
   assert.equal(fs.existsSync(path.join(h.home, '.ov-superagent', 'config.json')), false);
   assert.equal(fs.existsSync(path.join(h.dataDir, 'dsh')), false);
-  // Adding is the menu's job now: the hint is the command that opens it, with
-  // the instance named, not a flag form the CLI no longer has.
-  assert.match(h.written(), /dsh model --instance primary/, 'the command to open the menu is shown');
-  assert.match(h.written(), /"Add a model"/, 'and which menu entry to pick');
-  assert.doesNotMatch(h.written(), /dsh model add /);
+  assert.match(h.written(), /Add a model route: run .* setup/);
 });
 
 test('without a terminal, setup prints the hint and refuses to save a model-less DSH', async (t) => {
@@ -259,14 +286,10 @@ test('without a terminal, setup prints the hint and refuses to save a model-less
     runtimes: [dshRuntime()],
     detectDsh: () => null,
     // A line-driven Prompter (no isTTY): the wizard must not add a question.
-    // name, role, workspace, runtime, DSH mode, skill roots, IMs, confirm
-    answers: ['小V', '', '', '1', '1', '', '2', 'y'],
+    answers: [],
   });
   await assert.rejects(setupCommand(h.options), /DeepSeek Harness has no usable model; nothing was saved/);
-  // On Windows the command is the batch launcher, so the hint names
-  // `ov-superagent.cmd`; the arguments after it are the same.
-  assert.match(h.written(), /ov-superagent(?:\.cmd)? dsh model --instance/);
-  assert.doesNotMatch(h.written(), /ovsa dsh model add /);
+  assert.match(h.written(), /Add a model route: run .* setup/);
   assert.equal(fs.existsSync(path.join(h.home, '.ov-superagent', 'config.json')), false);
 });
 
@@ -284,7 +307,7 @@ test('editing an instance that already has DSH routes probes its own home and do
   const script = [
     { match: /What to do/, answer: (choices) => choices.find((choice) => choice.value?.id === 'primary').value },
     {
-      match: /Change OpenViking SuperAgent \(primary\)/,
+      match: /Change Primary/,
       answer: (choices) => {
         menuCalls += 1;
         // First the "Agent runtime" row, then give up on the changes.
@@ -321,7 +344,7 @@ test('an existing DSH instance can change skill roots directly', async (t) => {
   let menuCalls = 0;
   const script = [
     { match: /What to do/, answer: (choices) => choices.find(choice => choice.value?.id === 'primary').value },
-    { match: /Change OpenViking SuperAgent \(primary\)/, answer: (choices) => {
+    { match: /Change Primary/, answer: (choices) => {
       menuCalls += 1;
       return menuCalls === 1
         ? choices.find(choice => choice.label.trim() === 'DSH configuration & skills').value
@@ -354,7 +377,7 @@ test('editing a legacy shared profile migrates to an independent home without co
   let menuCalls = 0;
   const script = [
     { match: /What to do/, answer: (choices) => choices.find(choice => choice.value?.id === 'primary').value },
-    { match: /Change OpenViking SuperAgent \(primary\)/, answer: (choices) => {
+    { match: /Change Primary/, answer: (choices) => {
       menuCalls += 1;
       return menuCalls === 1
         ? choices.find(choice => choice.label.trim() === 'DSH configuration & skills').value
@@ -390,7 +413,7 @@ test('declining shared profile migration keeps its model, roots and home', async
   let menuCalls = 0;
   const script = [
     { match: /What to do/, answer: (choices) => choices.find(choice => choice.value?.id === 'primary').value },
-    { match: /Change OpenViking SuperAgent \(primary\)/, answer: (choices) => {
+    { match: /Change Primary/, answer: (choices) => {
       menuCalls += 1;
       return menuCalls === 1
         ? choices.find(choice => choice.label.trim() === 'DSH configuration & skills').value
@@ -427,7 +450,7 @@ test('declining migration after reselecting DSH restores the original runtime ch
   let menuCalls = 0;
   const script = [
     { match: /What to do/, answer: (choices) => choices.find(choice => choice.value?.id === 'primary').value },
-    { match: /Change OpenViking SuperAgent \(primary\)/, answer: (choices) => {
+    { match: /Change Primary/, answer: (choices) => {
       menuCalls += 1;
       return menuCalls === 1
         ? choices.find(choice => choice.label.trim() === 'Agent runtime').value
@@ -468,7 +491,7 @@ test('saving an instance whose own home serves a route replaces the bare dsh ali
   const script = [
     { match: /What to do/, answer: (choices) => choices.find((choice) => choice.value?.id === 'primary').value },
     {
-      match: /Change OpenViking SuperAgent \(primary\)/,
+      match: /Change Primary/,
       answer: (choices) => {
         menuCalls += 1;
         // Rename it (a change to save), then save.
@@ -559,7 +582,6 @@ test('an instance home that already has a settings document keeps every other ro
   // The merge path: once DSH has written the document, setup must not replace
   // it. It goes through the settings service, the same upsert the model menu
   // performs, so an existing route and its key survive.
-  const { FAKE_DSH } = await import('../../daemon/test/cli-fixture.mjs');
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'superagent-setup-dsh-merge-'));
   t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
   const document = path.join(dataDir, 'dsh', 'home', 'profiles', 'sdk', 'cordis.patch.yml');
@@ -568,7 +590,7 @@ test('an instance home that already has a settings document keeps every other ro
     id: 'llm-pi-ai',
     config: { providers: { existing: { api: 'openai-completions', baseURL: 'http://127.0.0.1:8/v1', apiKeyEnv: 'EXISTING_API_KEY', models: [{ id: 'kept-model' }] } } },
   }])}\n`, { mode: 0o600 });
-  const bin = installNodeCommand(dataDir, 'fake-dsh', { file: FAKE_DSH });
+  const bin = installNodeCommand(dataDir, 'fake-dsh', { file: fileURLToPath(new URL('../../daemon/test/fake-dsh.mjs', import.meta.url)) });
 
   const written = await writeDshModelDraft({
     dataDir,
@@ -583,4 +605,116 @@ test('an instance home that already has a settings document keeps every other ro
   assert.equal(providers.deepseek.api, 'openai-completions');
   assert.equal(written.keyRef, 'DEEPSEEK_API_KEY');
   assert.match(fs.readFileSync(path.join(dataDir, 'dsh', 'home', '.credentials.yaml'), 'utf8'), /DEEPSEEK_API_KEY: "?sk-test-only"?/);
+});
+
+test('adding a route keeps the fields and models it does not name', () => {
+  const spec = { route: 'deepseek', model: 'deepseek-chat', api: 'openai-completions', baseURL: 'http://one.test/v1', keyEnv: 'DEEPSEEK_API_KEY', name: 'DeepSeek' };
+  const existing = { api: 'openai-completions', baseURL: 'http://old.test/v1', apiKeyEnv: 'DEEPSEEK_API_KEY', transport: 'sse', models: [{ id: 'legacy', name: 'Legacy' }] };
+  const [{ path: at, value }] = addModelOps({ deepseek: existing }, spec);
+  assert.deepEqual(at, ['providers', 'deepseek']);
+  assert.deepEqual(value, { ...existing, baseURL: 'http://one.test/v1', models: [...existing.models, { id: 'deepseek-chat', name: 'DeepSeek' }] });
+  assert.deepEqual(addModelOps({ deepseek: value }, spec)[0].value, value, 'the same write again changes nothing');
+});
+
+test('a route write refuses a shared reference and the shapes the prompts refuse', () => {
+  const base = { route: 'r', model: 'm', api: 'openai-completions', baseURL: 'http://one.test/v1', keyEnv: 'R_API_KEY', name: null };
+  const providers = { other: { apiKeyEnv: 'R_API_KEY', models: [] } };
+  assert.throws(() => addModelOps(providers, base), (error) => /R_API_KEY/.test(error.message) && /other/.test(error.message));
+  for (const wrong of [{ route: 'has space' }, { route: 'a/b' }, { model: 'has space' }, { baseURL: 'ftp://one.test/v1' }, { keyEnv: 'BAD KEY' }]) {
+    assert.throws(() => addModelOps({}, { ...base, ...wrong }), undefined, JSON.stringify(wrong));
+  }
+  assert.equal(addModelOps({}, base)[0].value.apiKeyEnv, 'R_API_KEY');
+});
+
+test('a model id follows the /model grammar, measured with its route', () => {
+  for (const id of ['model@2026-01', 'm+v1', 'group/model', 'x'.repeat(247)]) assert.equal(modelIdProblem('deepseek', id), null, id);
+  for (const id of ['has space', 'model\x01', 'x'.repeat(248)]) assert.ok(modelIdProblem('deepseek', id), id);
+});
+
+test('a gateway route id comes from the registry label, not from a public suffix', () => {
+  // Two unrelated registries under the same public suffix must not collide: the
+  // route id is also the model id prefix the operator types.
+  assert.equal(routeFromGateway('https://api.example.co.uk/v1'), 'example');
+  assert.equal(routeFromGateway('https://api.example.com.cn/v1'), 'example');
+  assert.equal(routeFromGateway('https://gw.example.com.au/v1'), 'example');
+  assert.equal(routeFromGateway('https://a.b.c.d.example.co.uk/v1'), 'example');
+  assert.equal(routeFromGateway('https://api.corp.example.com.cn/v1'), 'example');
+  // The plain single-label suffix keeps its existing answer.
+  assert.equal(routeFromGateway('https://api.deepseek.com/v1'), 'deepseek');
+  // A host that is only a suffix has no registry label; the leftmost stands in
+  // rather than producing an empty id.
+  assert.equal(routeFromGateway('https://co.uk/v1'), 'co');
+  // Non-DNS hosts keep the generic answer.
+  assert.equal(routeFromGateway('http://192.0.2.10:3425/v1'), 'gateway');
+  assert.equal(routeFromGateway('http://[2001:db8::1]:8080/v1'), 'gateway');
+  assert.equal(routeFromGateway('not a url'), 'gateway');
+});
+
+test('the protocol defaults to what the gateway URL implies', () => {
+  assert.equal(guessProtocol('https://api.deepseek.com/v1'), 'openai-completions');
+  assert.equal(guessProtocol('https://api.anthropic.com/v1'), 'anthropic-messages');
+  assert.equal(guessProtocol('https://gateway.test/anthropic'), 'anthropic-messages');
+  assert.equal(guessProtocol('https://api.openai.com/v1'), 'openai-responses');
+  assert.equal(guessProtocol('https://gateway.test/codex/v1'), 'openai-responses');
+});
+
+// A bridge that answers the handshake and the read, and refuses one method.
+const REFUSING_DSH = `#!/usr/bin/env node
+import fs from 'node:fs';
+import readline from 'node:readline';
+const methods = ${JSON.stringify(DSH_BRIDGE_CLI_METHODS)};
+const answers = {
+  'superagent/hello': { bridge: 'superagent-dsh-bridge', version: 2, methods },
+  'superagent/settings/describe': { ns: 'llm-pi-ai', descriptor: { revision: 0, value: { providers: {} } } },
+};
+readline.createInterface({ input: process.stdin }).on('line', (line) => {
+  const { id, method } = JSON.parse(line);
+  fs.appendFileSync(process.env.CALLS, method + '\\n');
+  const reply = method === process.env.REFUSE
+    ? { error: { code: -32603, message: 'refused', data: { code: process.env.REFUSE_CODE } } }
+    : { result: answers[method] ?? {} };
+  process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id, ...reply }) + '\\n', () => { if (method === 'shutdown') process.exit(0); });
+});
+`;
+
+function refusingWrite(t, refuse, code = '') {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'superagent-dsh-route-'));
+  t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
+  const calls = path.join(dataDir, 'calls');
+  const home = path.join(dataDir, 'dsh', 'home');
+  // An existing document is what sends the write through DSH.
+  const settings = path.join(home, 'profiles', 'sdk', 'cordis.patch.yml');
+  fs.mkdirSync(path.dirname(settings), { recursive: true, mode: 0o700 });
+  fs.writeFileSync(settings, '[]\n', { mode: 0o600 });
+  return {
+    home,
+    calls: () => fs.readFileSync(calls, 'utf8').trim().split('\n'),
+    write: () => writeDshModelDraft({
+      dataDir,
+      draft: { route: 'newroute', model: 'm1', api: 'openai-completions', baseURL: 'http://new.test/v1', name: 'New', keyEnv: 'NEWROUTE_API_KEY', keyValue: 'sk-test' },
+      bin: installNodeCommand(dataDir, 'fake-dsh', { body: REFUSING_DSH }),
+      env: { PATH: process.env.PATH, CALLS: calls, REFUSE: refuse, REFUSE_CODE: code },
+    }),
+  };
+}
+
+dshTest('a refused key leaves the route unwritten', async (t) => {
+  const f = refusingWrite(t, 'superagent/credentials/set');
+  await assert.rejects(f.write(), /refused/);
+  assert.ok(!f.calls().includes('superagent/settings/mutate'));
+});
+
+dshTest('a refused route takes its key back, and an override names the home patch', async (t) => {
+  const f = refusingWrite(t, 'superagent/settings/mutate', 'SETTINGS_OVERRIDDEN');
+  await assert.rejects(f.write(), (error) => error.message.includes(path.join(f.home, 'cordis.patch.yml')));
+  assert.ok(f.calls().includes('superagent/credentials/unset'));
+});
+
+dshTest('a concurrent change is reported, and the stored key is kept', async (t) => {
+  const f = refusingWrite(t, 'superagent/settings/mutate', 'SETTINGS_CONFLICT');
+  await assert.rejects(f.write(), /请重试|try again/);
+  const calls = f.calls();
+  assert.equal(calls.filter((method) => method === 'superagent/settings/mutate').length, 1);
+  assert.ok(calls.includes('superagent/credentials/set'));
+  assert.ok(!calls.includes('superagent/credentials/unset'));
 });

@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { PassThrough } from 'node:stream';
 import test from 'node:test';
-import { Prompter, PromptAborted } from '../src/prompt.mjs';
+import { Prompter, PromptAborted, maskSecret } from '../src/prompt.mjs';
 import { stripAnsi, width } from '../src/ui.mjs';
 
 function piped(lines) {
@@ -46,18 +46,26 @@ const DOWN = '\x1b[B';
 const UP = '\x1b[A';
 
 // A terminal without colours: the same questions, in plain text.
-function plainTerminal() {
+function plainTerminal(size = {}, setupWizard = true) {
   const input = new PassThrough();
   input.isTTY = true;
   input.raw = false;
   input.setRawMode = (value) => { input.raw = value; };
   const output = new PassThrough();
-  Object.assign(output, { isTTY: true, columns: 80, getColorDepth: () => 1 });
+  Object.assign(output, { isTTY: true, columns: 80, rows: 24, getColorDepth: () => 1, ...size });
   let shown = '';
   output.on('data', (chunk) => { shown += chunk; });
   const type = (...keys) => setImmediate(() => { for (const key of keys) input.write(key); });
-  return { prompter: new Prompter({ input, output, env: {} }), input, type, shown: () => shown };
+  return { prompter: new Prompter({ input, output, env: {}, setupWizard }), input, type, shown: () => shown };
 }
+
+test('outside setup a plain menu keeps its original arrow controls and ignores resize', async () => {
+  const { prompter, type } = plainTerminal({ columns: 6 }, false);
+  const answer = prompter.select('Menu', [{ label: 'A', value: 'a' }, { label: 'B', value: 'b' }]);
+  assert.equal(prompter.output.listenerCount('resize'), 0);
+  type(DOWN, '\r');
+  assert.equal(await answer, 'b');
+});
 
 test('piped answers: defaults, numbered choices, and a retry after an invalid answer', async () => {
   const { prompter, written } = piped(['', 'bad id', 'agent2', '2', '1,2', 'y']);
@@ -131,6 +139,24 @@ test('drawn select: the cursor row is one highlighted bar, every mark is a squar
   assert.doesNotMatch(shown(), /[❯●○]/);
 });
 
+test('a choice can start with none made: Enter alone gives no answer, the arrows make one', async () => {
+  const choices = ['甲', '乙', '丙'].map((label, index) => ({ label, value: label, disabled: index === 0 }));
+  for (const { prompter, type, shown } of [drawnTerminal(), plainTerminal()]) {
+    type('\r', DOWN, '\r');
+    assert.equal(await prompter.select('选哪个', choices, { initial: null }), '乙', 'the first that can be chosen');
+    assert.match(stripAnsi(shown()), /还没选/);
+    type(UP, '\r');
+    assert.equal(await prompter.select('选哪个', choices, { initial: null }), '丙', '↑ from none is the last');
+  }
+});
+
+test('a notice stands out: its names in one column, its text wrapped beside a bar', () => {
+  const { prompter, shown } = drawnTerminal();
+  prompter.output.columns = 30;
+  prompter.notice('看清楚', [['能看', '文档、日历、通讯录、任务和会议纪要'], ['以后', '能改']]);
+  assert.deepEqual(stripAnsi(shown()).split('\n'), ['', '  ▲ 看清楚', '  │ 能看  文档、日历、通讯录、', '  │       任务和会议纪要', '  │ 以后  能改', '', '']);
+});
+
 test('drawn multiselect: the squares say what is ticked, the bar says where the cursor is', async () => {
   const { prompter, type, shown } = drawnTerminal();
   type(DOWN, ' ', '\r');
@@ -159,12 +185,92 @@ test('a select footer sits under the rows; a drawn one links the address it name
   const plain = plainTerminal();
   plain.type(DOWN, '\r');
   assert.equal(await plain.prompter.select('连接', [{ label: 'A', value: 'a' }, { label: 'B', value: 'b' }], { footer }), 'b');
-  assert.match(plain.shown(), /B\n {2}开通：https:\/\/example\.com\/ov\/\n/);
+  assert.match(plain.shown(), /B\s+开通：https:\/\/example\.com\/ov\//);
   assert.doesNotMatch(plain.shown(), /\x1b\]8;/);
 
   const piped1 = piped(['2']);
   assert.equal(await piped1.prompter.select('连接', [{ label: 'A', value: 'a' }, { label: 'B', value: 'b' }], { footer }), 'b');
   assert.match(piped1.written(), /2\) B\n {2}开通：https:\/\/example\.com\/ov\/\n/);
+});
+
+test('plain choices use static numbers when the screen size is unknown or the question cannot fit', async () => {
+  const choices = [{ label: '甲', value: 'a', disabled: true }, { label: '乙', value: 'b', blankBefore: true }];
+  for (const size of [{ columns: undefined }, { rows: undefined }, { columns: 6 }, { rows: 4 }, { isTTY: false }]) {
+    const { prompter, type, shown } = plainTerminal(size);
+    type('\r', '1', '\r', '2', '\r');
+    assert.equal(await prompter.select('选项', choices, { initial: null, footer: '帮助' }), 'b');
+    assert.match(shown(), /1\) 甲（不可选）\s+2\) 乙\s+帮助/);
+    assert.match(shown(), /还没选：输入一个编号/);
+    assert.match(shown(), /编号无效/);
+    assert.doesNotMatch(shown(), /\x1b/);
+    assert.equal(prompter.output.listenerCount('resize'), 0);
+  }
+});
+
+test('cancelling a wizard menu drops pending resize and late async updates', async () => {
+  const { prompter, input, shown } = plainTerminal();
+  const later = Promise.withResolvers();
+  const answer = prompter.select('IM', [{ label: 'A', value: 'a' }], { later: later.promise });
+  prompter.output.emit('resize');
+  input.write('\x03');
+  await assert.rejects(answer, PromptAborted);
+  const final = shown();
+  assert.ok(final.endsWith('\x1b[?25h'));
+  assert.equal(prompter.output.listenerCount('resize'), 0);
+  assert.equal(input.raw, false);
+  later.resolve([{ label: 'B', value: 'b' }]);
+  await new Promise((done) => setImmediate(done));
+  assert.equal(shown(), final);
+});
+
+test('static choices preserve a partially typed number across an async refresh and resize', async (context) => {
+  context.mock.timers.enable({ apis: ['setTimeout'] });
+  const { prompter, input, shown } = plainTerminal({ columns: 7 });
+  const choices = Array.from({ length: 12 }, (_, index) => ({ label: `item${index + 1}`, value: index + 1 }));
+  const { promise, resolve } = Promise.withResolvers();
+  const result = prompter.select('Which', choices, { later: promise });
+  input.write('1');
+  prompter.output.columns = 60;
+  prompter.output.emit('resize');
+  resolve(choices.map((choice) => ({ ...choice, hint: 'ready' })));
+  await new Promise((done) => setImmediate(done));
+  context.mock.timers.tick(200);
+  assert.match(shown(), /12\) item12  ready/);
+  assert.doesNotMatch(shown(), /\x1b/);
+  input.write('2\r');
+  assert.equal(await result, 12);
+});
+
+test('static multiselect accepts multiple numbers and validates the minimum', async () => {
+  const { prompter, type, shown } = plainTerminal({ rows: 2 });
+  const choices = ['A', 'B', 'C'].map((label) => ({ label, value: label }));
+  type('1\r', '3，1,3\r');
+  assert.deepEqual(await prompter.multiselect('选项', choices, { min: 2 }), ['A', 'C']);
+  assert.match(shown(), /至少选 2 项/);
+  type('0\r');
+  assert.deepEqual(await prompter.multiselect('选项', choices, { initial: [1], min: 0 }), []);
+  assert.doesNotMatch(shown(), /\x1b/);
+});
+
+test('what takes time to find out joins the open question where the cursor is; a script waits for it', async () => {
+  const known = [{ label: '新建一个实例', value: 'new' }, { label: '修改 Bob', value: 'bob', hint: '缺 3 个权限' }];
+  const bare = known.map(({ label, value }) => ({ label, value }));
+  const ticks = async () => { for (let i = 0; i < 3; i += 1) await new Promise((resolve) => { setImmediate(resolve); }); };
+  for (const { prompter, type, shown } of [drawnTerminal(), plainTerminal()]) {
+    let find;
+    const asked = prompter.select('要做什么', bare, { later: new Promise((resolve) => { find = resolve; }) });
+    type(DOWN);
+    await ticks();
+    assert.doesNotMatch(shown(), /缺 3 个权限/);
+    find(known);
+    await ticks();
+    assert.match(stripAnsi(shown()), /修改 Bob +缺 3 个权限/);
+    type('\r');
+    assert.equal(await asked, 'bob');
+  }
+  const script = piped(['2']);
+  assert.equal(await script.prompter.select('要做什么', bare, { later: Promise.resolve(known) }), 'bob');
+  assert.match(script.written(), /2\) 修改 Bob {2}缺 3 个权限/);
 });
 
 test('terminal: typed text, backspace, and ctrl-c', async () => {
@@ -200,7 +306,32 @@ test('terminal: a key can interrupt a wait, and a secret shows only stars', asyn
   type('abcd efgh', 'x', '\x7f', '\r');
   assert.equal(await asked, 'abcd efgh');
   assert.match(echoed, /没有收到输入/);
-  assert.match(echoed, /授权码: \*{10}\x08 \x08\n/);
+  assert.match(echoed, /授权码: \*{9}\n/);
+});
+
+test('a secret is one short mask on one line; a long key ends with its last characters', async () => {
+  const key = `${'k'.repeat(160)}7k2qx`;
+  assert.equal(maskSecret(key), '******', 'a password never shows any of itself, nor how long it is');
+  assert.equal(maskSecret('short-key', { tail: 5 }), '******', 'too short to be a generated key');
+  assert.equal(maskSecret('abc', { tail: 5, typing: true }), '***');
+  assert.equal(maskSecret(key, { typing: true }), '*'.repeat(15));
+
+  const { prompter, type, shown } = drawnTerminal();
+  type(key, '\r');
+  assert.equal(await prompter.secret('API Key', { tail: 5 }), key);
+  const lines = stripAnsi(shown());
+  assert.match(lines, /(?<!\*)\*{6}7k2qx.*(?<!\*)\*{6}7k2qx\n$/s);
+  assert.doesNotMatch(lines, /\*{16}|kkk|165/);
+});
+
+test('a secret refused by its check is asked again', async () => {
+  const { prompter, type, shown } = drawnTerminal();
+  const asked = prompter.secret('API Key', { tail: 5, validate: (value) => (/\s/.test(value) ? '不能有空格' : null) });
+  type('a b', '\r');
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  type('ab', '\r');
+  assert.equal(await asked, 'ab');
+  assert.match(stripAnsi(shown()), /不能有空格/);
 });
 
 test('terminal: a yes/no question is typed and then submitted, as text is', async () => {
@@ -234,46 +365,4 @@ test('terminal: a confirm that is typed into and then interrupted leaves raw mod
   type('y', '\x03');
   await assert.rejects(prompter.confirm('开始？'), PromptAborted);
   assert.equal(input.raw, false);
-});
-
-test('terminal: a yes/no question gives up when no key ever arrives', async () => {
-  const { prompter, input, shown } = drawnTerminal();
-  const started = Date.now();
-  assert.equal(await prompter.confirm('开始？', true, { timeoutMs: 80 }), null, 'no answer, not yes and not no');
-  assert.ok(Date.now() - started >= 60, 'it waited for the answer first');
-  assert.equal(input.raw, false, 'raw mode is given back');
-  assert.match(stripAnsi(shown()), /· （没有回答）\n$/, 'the question folds, saying nothing came');
-});
-
-test('terminal: a line-mode yes/no takes y, n or Enter, and anything else is asked again', async () => {
-  const { prompter, input, type, shown } = drawnTerminal();
-  type('y', '\r');
-  assert.equal(await prompter.confirm('开始？', true, { line: true }), true);
-  type('\r');
-  assert.equal(await prompter.confirm('开始？', false, { line: true }), false, 'Enter takes the value in brackets');
-  type('n', '\r');
-  assert.equal(await prompter.confirm('开始？', true, { line: true }), false);
-  type('maybe', '\r', 'yes', '\r');
-  assert.equal(await prompter.confirm('开始？', true, { line: true }), true);
-  assert.match(stripAnsi(shown()), /输入 y 或 n 再回车/, 'a word that is not y/n says what is expected');
-  assert.equal(input.raw, false, 'the console keeps its own line mode');
-  assert.equal(await prompter.confirm('开始？', true, { line: true, timeoutMs: 60 }), null, 'no line at all is still an answer-less end');
-});
-
-test('plain terminal: the yes/no question reads the line the console completes, and gives up too', async () => {
-  const { prompter, input, type, shown } = plainTerminal();
-  assert.equal(prompter.fancy, false, 'the colours are off');
-  type('y', '\r');
-  assert.equal(await prompter.confirm('开始？', true, { line: true }), true);
-  type('\r');
-  assert.equal(await prompter.confirm('开始？', false, { line: true }), false, 'Enter takes the value in brackets');
-  type('n', '\r');
-  assert.equal(await prompter.confirm('开始？', true, { line: true }), false);
-  type('maybe', '\r', 'yes', '\r');
-  assert.equal(await prompter.confirm('开始？', true, { line: true }), true);
-  assert.match(shown(), /不是 y 或 n/, 'a word that is not y/n says what is expected');
-  assert.equal(input.raw, false, 'the console keeps its own line mode');
-  const started = Date.now();
-  assert.equal(await prompter.confirm('开始？', true, { line: true, timeoutMs: 60 }), null, 'no line at all is still an answer-less end');
-  assert.ok(Date.now() - started >= 40, 'it waited for the answer first');
 });

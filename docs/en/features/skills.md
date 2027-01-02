@@ -30,7 +30,7 @@ OpenViking accepts four input forms:
 ### Prerequisites
 
 - **OpenViking service and CLI**: Configured via the [Quickstart](../getting-started/quickstart.md).
-- **VikingBot**: Enabled with a working model via [VikingBot](../agents/vikingbot.md) to run `ov chat`.
+- **VikingBot**: Enabled with a working model via [VikingBot](../superagent/vikingbot.md) to run `ov chat`.
 - **Permissions**: Write access to `viking://agent/skills/`, with the CLI and VikingBot connected to the same service.
 
 ### 1. Install and inspect the sample Skill
@@ -116,4 +116,4 @@ To remove the sample afterward, confirm `feedback-brief` in Studio and delete it
 - [Sessions and Memory API](../reference/api/sessions.md) — Session commit, Memory, and Agent Evolution endpoints
 - [Context Compilation](context-compilation.md) — use a Skill to build maintainable knowledge bases
 - [Memory and Sessions](memory-and-sessions.md) — capturing and committing sessions for memory extraction
-- [VikingBot](../agents/vikingbot.md) — configuring `ov chat` and skill execution
+- [VikingBot](../superagent/vikingbot.md) — configuring `ov chat` and skill execution

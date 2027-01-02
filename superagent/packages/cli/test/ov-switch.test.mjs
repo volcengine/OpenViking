@@ -72,12 +72,11 @@ test('no switch to ask about: the same OpenViking, nothing bound or sent yet, or
   assert.equal(await ovSwitchCost({ dataDir: fresh, configPath: bound.config('https://new.example'), fetchImpl }), null);
 });
 
-test('the question recommends starting from now and says what sending the rest costs', async () => {
+test('the question offers starting from now and says what sending the rest costs', async () => {
   let asked;
   const prompter = { select: async (question, choices, options) => { asked = { question, choices, options }; return choices[0].value; } };
   assert.equal(await askOVSwitch(prompter, { lines: 14_980, tokens: 4_200_000, seconds: 8_812 }), 'from-now');
   assert.deepEqual(asked.choices.map(({ value }) => value), ['from-now', 'all']);
-  assert.match(asked.choices[0].label, /推荐/);
   assert.match(asked.choices[1].label, /14,980 条/);
   assert.match(asked.choices[1].hint, /420 万 token.*2\.4 小时/);
   assert.deepEqual(asked.options, { back: false });

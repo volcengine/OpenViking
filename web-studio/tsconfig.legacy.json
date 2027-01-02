@@ -6,7 +6,8 @@
     "module": "ESNext",
     "paths": {
       "@ov-server/*": ["./types/ov-server/*"],
-      "#legacy/*": ["./legacy/*"]
+      "#legacy/*": ["./legacy/*"],
+      "#/*": ["./src/*"]
     },
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "types": ["vite/client"],

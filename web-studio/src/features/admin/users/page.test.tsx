@@ -13,6 +13,7 @@ import type { AdminUser } from '#/shared/api/admin'
 
 const mocks = vi.hoisted(() => ({
   create: vi.fn(),
+  regenerate: vi.fn(),
   switchIdentity: vi.fn(),
   result: vi.fn(),
   navigate: vi.fn(),
@@ -32,6 +33,11 @@ vi.mock('#/features/connection/hooks/use-app-connection', () => ({
     connection: mocks.connection,
     connectionRole: mocks.connectionRole,
     serverMode: mocks.serverMode,
+    serverHealth: {
+      role: mocks.connectionRole,
+      account_id: 'team',
+      user_id: 'owner',
+    },
     isConnectionRoleLoading: false,
     setGeneratedCredential: mocks.result,
     switchIdentity: mocks.switchIdentity,
@@ -40,6 +46,7 @@ vi.mock('#/features/connection/hooks/use-app-connection', () => ({
 vi.mock('#/shared/api/admin', async (original) => ({
   ...(await original<Record<string, unknown>>()),
   createAdminUser: mocks.create,
+  regenerateAdminUserKey: mocks.regenerate,
   fetchAdminUsersPage: async () => ({
     users: mocks.users,
     total: mocks.users.length,
@@ -90,17 +97,19 @@ it.each([
   ['Root-only', 'root', 'api_key', '', false],
   ['Account Admin data key', 'admin', 'api_key', 'my-key', true],
   ['trusted asserted user', 'root', 'trusted', '', true],
+  ['control key owner', 'admin', 'api_key', 'my-key', false, 'owner'],
+  ['other admin', 'admin', 'api_key', 'my-key', false, 'other-admin'],
 ] as const)(
-  'marks and protects only an actual data identity for %s',
-  async (_, role, serverMode, apiKey, current) => {
+  'marks the data identity and protects active credentials for %s',
+  async (_, role, serverMode, apiKey, current, userId: string = 'manager') => {
     mocks.connectionRole = role
     mocks.serverMode = serverMode
     mocks.connection.apiKey = apiKey
     mocks.users = [
       {
         accountId: 'team',
-        userId: 'manager',
-        role: 'user',
+        userId,
+        role: userId === 'manager' ? 'user' : 'admin',
         apiKey: 'member-key',
       },
     ]
@@ -112,7 +121,7 @@ it.each([
         <UserManagementPanel />
       </QueryClientProvider>,
     )
-    await screen.findByText('manager')
+    await screen.findByText(userId)
     expect(Boolean(screen.queryByText('actions.currentIdentity'))).toBe(current)
     expect(
       Boolean(
@@ -130,7 +139,7 @@ it.each([
       screen
         .getByRole('menuitem', { name: 'actions.removeUser' })
         .getAttribute('aria-disabled') === 'true',
-    ).toBe(current)
+    ).toBe(current || userId === 'owner')
     expect(
       Boolean(
         screen.queryByRole('menuitem', { name: 'actions.switchIdentity' }),
@@ -142,13 +151,49 @@ it.each([
       )
       await waitFor(() =>
         expect(mocks.switchIdentity).toHaveBeenCalledWith(
-          expect.objectContaining({ userId: 'manager', apiKey: 'member-key' }),
+          expect.objectContaining({ userId, apiKey: 'member-key' }),
         ),
       )
     }
     client.clear()
   },
 )
+it.each([
+  ['applies it for the current data user', 'my-key', true],
+  ['only shows it while Root has no data key', '', false],
+])('regenerates a key and %s', async (_, apiKey, applied) => {
+  mocks.connectionRole = 'root'
+  mocks.connection.apiKey = apiKey
+  mocks.users = [{ accountId: 'team', userId: 'manager', role: 'user' }]
+  const result = { accountId: 'team', userId: 'manager', apiKey: 'new-key' }
+  mocks.regenerate.mockResolvedValue(result)
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  render(
+    <QueryClientProvider client={client}>
+      <UserManagementPanel />
+    </QueryClientProvider>,
+  )
+  fireEvent.click(
+    await screen.findByRole('button', {
+      name: 'appShell:userManagement.userActions',
+    }),
+  )
+  fireEvent.click(screen.getByRole('menuitem', { name: 'actions.regenerate' }))
+  fireEvent.click(
+    await screen.findByRole('button', { name: 'actions.regenerate' }),
+  )
+  await waitFor(() => expect(mocks.result).toHaveBeenCalledWith(result))
+  await waitFor(() =>
+    expect(mocks.switchIdentity).toHaveBeenCalledTimes(applied ? 1 : 0),
+  )
+  if (applied)
+    expect(mocks.switchIdentity).toHaveBeenCalledWith(
+      expect.objectContaining(result),
+    )
+  client.clear()
+})
 it('creates a teammate and shows their credential without replacing the administrator data identity or navigating', async () => {
   const result = {
     accountId: 'team',

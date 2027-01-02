@@ -2,7 +2,7 @@
 description: "SuperAgent's Router and Worker scheduler: MCP tool boundaries, 8-state machine with Task Rounds, candidate task scoring, and 3-tier directory cleanup."
 ---
 
-# Router and Worker Scheduling Architecture
+# Router and Workers
 
 SuperAgent separates conversational response (**Router**, lightweight single egress) from long-running execution (**Workers**, isolated per-task directories and CLI sessions) behind a uniform MCP tool protocol and Core scheduler.
 

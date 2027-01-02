@@ -14,7 +14,7 @@ import type {
 export interface ModelWorkerRequest {
   source: ThreeDFileSource;
   maxFileBytes?: number | false;
-  format: Exclude<Supported3DFileFormat, "step">;
+  format: Supported3DFileFormat;
   resources: readonly File[];
   resourcePolicy: ThreeDResourcePolicy;
   geometry: ThreeDGeometryOptions;

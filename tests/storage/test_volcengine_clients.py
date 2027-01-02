@@ -312,45 +312,6 @@ def test_volcengine_collection_get_meta_data_returns_empty_on_collection_not_fou
     assert collection.get_meta_data() == {}
 
 
-def test_volcengine_collection_update_data_posts_to_update_endpoint(monkeypatch):
-    captured = {}
-
-    class _Response:
-        status_code = 200
-
-        @staticmethod
-        def json():
-            return {"result": {"updated": 1}}
-
-    collection = VikingDBCollection.from_volcengine(
-        ak="test-ak",
-        sk="test-sk",
-        region="cn-beijing",
-        meta_data={"ProjectName": "default", "CollectionName": "context"},
-    )
-
-    def _fake_do_req(method, path=None, req_params=None, req_body=None):
-        captured["method"] = method
-        captured["path"] = path
-        captured["req_params"] = req_params
-        captured["req_body"] = req_body
-        return _Response()
-
-    monkeypatch.setattr(collection.data_client, "do_req", _fake_do_req)
-
-    result = collection.update_data([{"id": "doc-1", "account_id": "tenant-a", "name": "updated"}])
-
-    assert result == {"updated": 1}
-    assert captured["method"] == "POST"
-    assert captured["path"] == "/api/vikingdb/data/update"
-    assert captured["req_body"] == {
-        "project": "default",
-        "collection_name": "context",
-        "data": [{"id": "doc-1", "name": "updated"}],
-        "ignore_unknown_fields": True,
-    }
-
-
 @pytest.mark.parametrize("failure_path", ["/search/scalar", "/delete"])
 @pytest.mark.parametrize("response_kind", [429, 500, "invalid_json", "success"])
 def test_volcengine_delete_propagates_request_failures(monkeypatch, failure_path, response_kind):
@@ -401,7 +362,7 @@ def test_volcengine_delete_propagates_request_failures(monkeypatch, failure_path
             assert deleted_ids == []
 
 
-def test_volcengine_collection_update_data_sanitizes_uri_fields(monkeypatch):
+def test_volcengine_collection_upsert_data_sanitizes_uri_fields(monkeypatch):
     captured = {}
 
     class _Response:
@@ -409,7 +370,7 @@ def test_volcengine_collection_update_data_sanitizes_uri_fields(monkeypatch):
 
         @staticmethod
         def json():
-            return {"result": {"updated": 1}}
+            return {"result": {}}
 
     collection = VikingDBCollection.from_volcengine(
         ak="test-ak",
@@ -426,15 +387,49 @@ def test_volcengine_collection_update_data_sanitizes_uri_fields(monkeypatch):
 
     monkeypatch.setattr(collection.data_client, "do_req", _fake_do_req)
 
-    collection.update_data(
-        [{"id": "doc-1", "uri": "viking://resources/demo", "parent_uri": "viking://resources"}]
+    adapter = VikingDBCollectionAdapter.from_config(
+        VectorDBBackendConfig(
+            backend="volcengine",
+            name="context",
+            volcengine=VolcengineConfig(ak="test-ak", sk="test-sk", region="cn-beijing"),
+        )
+    )
+    adapter._collection = Collection(collection)
+    nested_json = {
+        "uri": "https://example.com/a/",
+        "parent_uri": "viking://keep/me",
+        "op": "range",
+        "field": "created_at",
+        "empty": {},
+        "nil": None,
+        "items": [1, None, {}],
+    }
+    adapter.upsert(
+        [
+            {
+                "id": "doc-1",
+                "uri": "viking://resources/demo",
+                "parent_uri": "viking://resources",
+                "metadata": nested_json,
+                "cleared": {},
+            }
+        ]
     )
 
-    assert captured["path"] == "/api/vikingdb/data/update"
+    assert captured["path"] == "/api/vikingdb/data/upsert"
     assert captured["req_body"] == {
         "project": "default",
         "collection_name": "context",
-        "data": [{"id": "doc-1", "uri": "/resources/demo", "parent_uri": "/resources"}],
+        "data": [
+            {
+                "id": "doc-1",
+                "uri": "/resources/demo",
+                "parent_uri": "/resources",
+                "metadata": nested_json,
+                "cleared": {},
+            }
+        ],
+        "ttl": 0,
         "ignore_unknown_fields": True,
     }
 
@@ -599,8 +594,7 @@ def test_volcengine_collection_date_time_filter_is_idempotent(monkeypatch):
     assert "filter" not in captured["req_body"]
 
 
-@pytest.mark.parametrize("operation", ["upsert", "update_data"])
-def test_volcengine_adapter_truncates_abstract_at_remote_string_limit(operation):
+def test_volcengine_adapter_truncates_abstract_at_remote_string_limit():
     adapter = VikingDBCollectionAdapter(
         mode="volcengine",
         ak="test-ak",
@@ -617,14 +611,10 @@ def test_volcengine_adapter_truncates_abstract_at_remote_string_limit(operation)
             captured["data"] = data_list
             return None
 
-        def update_data(self, data_list):
-            captured["data"] = data_list
-            return {"updated": 1, "primary_keys": ["doc-1"]}
-
     adapter._collection = _Collection()
     abstract = "a" * (VIKINGDB_STRING_FIELD_BYTE_LIMIT - 3) + "你好"
 
-    getattr(adapter, operation)([{"id": "doc-1", "abstract": abstract}])
+    adapter.upsert([{"id": "doc-1", "abstract": abstract}])
 
     stored = captured["data"][0]["abstract"]
     assert len(stored.encode("utf-8")) <= VIKINGDB_STRING_FIELD_BYTE_LIMIT
@@ -632,7 +622,7 @@ def test_volcengine_adapter_truncates_abstract_at_remote_string_limit(operation)
     assert stored.endswith("你")
 
 
-def test_private_vikingdb_update_normalizes_remote_fields():
+def test_private_vikingdb_upsert_normalizes_remote_fields():
     adapter = VikingDBCollectionAdapter(
         mode="vikingdb",
         host="unused.invalid",
@@ -644,12 +634,12 @@ def test_private_vikingdb_update_normalizes_remote_fields():
     captured = {}
 
     class _Collection:
-        def update_data(self, data_list):
+        def upsert_data(self, data_list, ttl=0):
             captured["data"] = data_list
-            return {"updated": 1, "primary_keys": ["doc-1"]}
+            return None
 
     adapter._collection = _Collection()
-    result = adapter.update_data(
+    result = adapter.upsert(
         [
             {
                 "id": "doc-1",
@@ -676,54 +666,7 @@ def test_local_adapter_does_not_apply_remote_abstract_limit():
     assert normalized["abstract"] == abstract
 
 
-@pytest.mark.parametrize(
-    ("response", "expected_ids"),
-    [
-        ({"updated": 2, "primary_keys": ["stored-2", "stored-1"]}, ["stored-2", "stored-1"]),
-        ({"updated": 2, "ids": ["stored-1", "stored-2"]}, ["stored-1", "stored-2"]),
-        ({"updated": 2}, ["doc-1", "doc-2"]),
-        ({"updated": 1}, []),
-        ({"status": "ok"}, []),
-        (True, []),
-    ],
-    ids=[
-        "primary-keys",
-        "ids",
-        "exact-count",
-        "partial-count",
-        "missing-updated",
-        "unexpected-bool",
-    ],
-)
-def test_volcengine_adapter_update_data_returns_updated_ids(response, expected_ids):
-    records = [{"id": "doc-1", "name": "first"}, {"id": "doc-2", "name": "second"}]
-    for adapter in (
-        VikingDBCollectionAdapter(
-            mode="volcengine",
-            ak="test-ak",
-            sk="test-sk",
-            region="cn-beijing",
-            project_name="default",
-            collection_name="context",
-            index_name="default",
-        ),
-        VikingDBCollectionAdapter(
-            mode="vikingdb",
-            host="unused.invalid",
-            headers=None,
-            project_name="default",
-            collection_name="context",
-            index_name="default",
-        ),
-    ):
-        adapter._collection = SimpleNamespace(update_data=lambda rows: response)
-        assert adapter.update_data(records) == expected_ids
-        if response is True:
-            adapter._collection = SimpleNamespace(update_data=lambda rows: {"updated": True})
-            assert adapter.update_data([records[0]]) == []
-
-
-def test_http_collection_update_and_fetch_data(monkeypatch):
+def test_http_collection_upsert_and_fetch_data(monkeypatch):
     import json
     from dataclasses import asdict
     from types import SimpleNamespace
@@ -756,12 +699,13 @@ def test_http_collection_update_and_fetch_data(monkeypatch):
         meta_data={"ProjectName": "default", "CollectionName": "context"},
     )
 
-    assert collection.update_data([record]) == ["doc-1"]
-    assert captured["url"] == "http://127.0.0.1:1933/api/vikingdb/data/update"
+    assert collection.upsert_data([record]) == ["doc-1"]
+    assert captured["url"] == "http://127.0.0.1:1933/api/vikingdb/data/upsert"
     assert captured["json"] == {
         "project": "default",
         "collection_name": "context",
         "fields": json.dumps([record]),
+        "ttl": 0,
     }
     assert collection.fetch_data(["doc-1", "doc-2"]) == expected
 

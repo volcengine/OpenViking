@@ -19,9 +19,14 @@ def test_legacy_row_with_extra_fields_gets_both_kinds_of_schema_default():
         "count": {"FieldType": "int64", "DefaultValue": None},
         "status": {"FieldType": "string", "DefaultValue": "pending"},
         "score": {"FieldType": "int64", "DefaultValue": 3},
+        "metadata": {"FieldType": "json", "DefaultValue": None},
     }
     legacy = {"name": "hello", "score": 7, "persisted": 5, "legacy": "value"}
-    expected = {**legacy, "count": 0, "status": "pending"}
+    expected = {**legacy, "count": 0, "status": "pending", "metadata": {}}
 
-    assert fix_fields_data(legacy, meta) == expected
-    assert fix_fields_data(legacy, meta) == expected
+    first = fix_fields_data(dict(legacy), meta)
+    second = fix_fields_data(dict(legacy), meta)
+    assert first == expected
+    assert second == expected
+    first["metadata"]["mutated"] = True
+    assert second["metadata"] == {}

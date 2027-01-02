@@ -5,7 +5,7 @@
 .docs-home :is(a, button, input, summary):focus-visible { outline: 2px solid var(--vp-c-brand-1); outline-offset: 5px; }
 /* Extend the canvas behind the glass navbar, keeping the content at its original offset. */
 .home-hero { position: relative; isolation: isolate; padding-top: var(--vp-nav-height); border-bottom: 1px solid var(--home-line); }
-.hero-light { position: absolute; inset: 0; z-index: -1; overflow: hidden; background: radial-gradient(ellipse at 100% 0%, #668dc318, transparent 60%); mask-image: linear-gradient(#000 65%, transparent); }
+.hero-light { position: absolute; inset: 0; z-index: -1; overflow: hidden; background: radial-gradient(ellipse at 100% 0%, #5252ff14, transparent 60%); mask-image: linear-gradient(#000 65%, transparent); }
 .hero-light .side-rays-container { mix-blend-mode: multiply; }
 .dark .hero-light .side-rays-container { mix-blend-mode: screen; }
 .hero-inner { display: grid; grid-template-columns: 1fr 1fr; gap: 64px; padding-block: 92px 80px; align-items: center; }
@@ -14,6 +14,7 @@
 .status-dot { display: inline-block; width: 6px; height: 6px; flex: 0 0 6px; border-radius: 50%; background: var(--vp-c-brand-1); }
 .hero-copy h1 { font-family: var(--vp-font-family-display); margin: 28px 0 23px; font-size: clamp(44px, 5.3vw, 72px); line-height: 1.05; letter-spacing: -.058em; font-weight: 500; }
 .hero-copy h1 em { font-family: var(--vp-font-family-display); font-weight: 400; color: var(--vp-c-brand-1); letter-spacing: -.055em; }
+:lang(zh) .hero-copy h1, :lang(zh) .hero-copy h1 em { font-weight: 600; }
 :lang(zh) .hero-copy h1 { line-height: 1.25; letter-spacing: -.045em; }
 :lang(zh) .hero-copy h1 em { display: inline-block; max-width: 100%; font-style: normal; text-wrap: balance; }
 .hero-description { max-width: 490px; font-size: 17px; line-height: 1.85; color: var(--home-muted); }

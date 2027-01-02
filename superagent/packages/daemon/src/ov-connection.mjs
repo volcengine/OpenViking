@@ -151,11 +151,21 @@ export class OVConnection {
       if (failure) throw failure;
     }
     if (!response.ok || data?.status !== 'ok') {
-      const reason = diagnostic(data?.error, key);
+      const error = data?.error;
+      const reason = diagnostic(error, key);
       const message = `OpenViking request failed (HTTP ${response.status})${reason ? ': ' + reason : ''}`;
       const keywordsUnavailable = response.status === 400 && route === '/api/v1/search/search'
-        && data?.error?.code === 'INVALID_ARGUMENT' && data.error.message === KEYWORDS_UNAVAILABLE;
-      throw Object.assign(new OVUnavailableError(message, response.status), { keywordsUnavailable });
+        && error?.code === 'INVALID_ARGUMENT' && error.message === KEYWORDS_UNAVAILABLE;
+      const issues = error?.details?.validation_errors ?? data?.detail;
+      const fieldError = (field) => Array.isArray(issues)
+        ? issues.find((issue) => issue?.loc?.length === 2 && issue.loc[0] === 'body' && issue.loc[1] === field)?.type
+        : undefined;
+      throw Object.assign(new OVUnavailableError(message, response.status), {
+        keywordsUnavailable, ovCode: error?.code ?? null, conflictType: error?.details?.conflict_type ?? null,
+        actualTimestampVersion: error?.details?.actual_timestamp_version,
+        timestampVersionError: fieldError('expected_timestamp_version'), deferProcessingError: fieldError('defer_processing'),
+        processingModeError: fieldError('processing_mode'),
+      });
     }
     Object.defineProperty(data, OV_HTTP_STATUS, { value: response.status });
     return data;

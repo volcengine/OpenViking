@@ -2,7 +2,7 @@
 description: Retrieve context precisely with OpenViking path-prefix indexing, explicit tag filters, L0/L1/L2 tiers, event time decay, multimodal image search, and Item aggregation.
 ---
 
-# Semantic Retrieval and Filtering
+# Semantic Retrieval
 
 Unlike flat vector stores, OpenViking builds retrieval directly on top of the `viking://` virtual filesystem and dual-layer indexes: **path-prefix indexing**, **explicit tags**, **L0/L1/L2 tiers**, **time windows and decay**, and **ACL / Peer boundaries** apply consistently across retrieval calls.
 
@@ -13,8 +13,8 @@ OpenViking splits retrieval into three focused workflows (for compliance rule re
 | Goal | Capability | Guide |
 | --- | --- | --- |
 | Find context by meaning, path, tags, time, or image | `find` / `search(mode="list")` | **This page** |
-| Match exact symbols, error codes, regexes, or file paths | BM25 keywords / `grep` / `glob` | [Keyword, Regex, and Path Search](keyword-and-pattern-search.md) |
-| Assemble token-budgeted prompt context for agents | `search(mode="context")` + recall tuning | [Context Assembly and Recall Tuning](context-assembly.md) |
+| Match exact symbols, error codes, regexes, or file paths | BM25 keywords / `grep` / `glob` | [Keyword and Pattern Search](keyword-and-pattern-search.md) |
+| Assemble token-budgeted prompt context for agents | `search(mode="context")` + recall tuning | [Context Assembly & Recall](context-assembly.md) |
 
 For full HTTP/SDK parameters and response schemas, see [Retrieval API](../reference/api/retrieval.md). For intent analysis and reranking internals, see [Retrieval Mechanism](../concepts/retrieval.md).
 
@@ -107,8 +107,8 @@ Item Search requires `query` or `image_url` (no pure filter), skips session cont
 
 ## Related Documentation
 
-- [Keyword, Regex, and Path Search](keyword-and-pattern-search.md) — BM25 full-text search, `grep`, and `glob`
-- [Context Assembly and Recall Tuning](context-assembly.md) — Token-budgeted `search --mode context` and plugin latency tuning
+- [Keyword and Pattern Search](keyword-and-pattern-search.md) — BM25 full-text search, `grep`, and `glob`
+- [Context Assembly & Recall](context-assembly.md) — Token-budgeted `search --mode context` and plugin latency tuning
 - [Retrieval Mechanism](../concepts/retrieval.md) — Intent analysis, internal retrieval modes, and reranking internals
 - [Retrieval API](../reference/api/retrieval.md) — Complete HTTP and SDK contracts
 - [Filesystem](filesystem.md) — Organizing `viking://` directories and tagging with `ov attrs set-tags`

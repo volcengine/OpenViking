@@ -12,7 +12,7 @@ description: "介绍 OpenViking SuperAgent 支持的各类聊天渠道（飞书�
 
 | 渠道 | 私聊 | 群聊 | 主人绑定方式 | 能力与注意事项 |
 | --- | --- | --- | --- | --- |
-| **飞书 / Lark** | 支持 | 支持 | 扫码授权的飞书账号 | 功能最完整：支持文档评论、富文本、交互卡片、单选按钮、会议纪要收录与以你的身份搜索消息 |
+| **飞书 / Lark** | 支持 | 支持 | 在浏览器里授权的飞书账号 | 功能最完整：支持文档评论、富文本、交互卡片、单选按钮、会议纪要收录与以你的身份搜索消息 |
 | **Slack** | 支持 | 支持（频道） | 私聊发送一次性口令 | 基于 Socket Mode，不需要公网回调；Slack Connect 外部频道自动按外部群从严处理 |
 | **微信** | 支持 | 不支持 | 扫码的微信号 | 仅扫码本人可与它对话；每次重新扫码后需先发一条消息给它，它才能主动发消息给你 |
 | **QQ（官方机器人）** | 支持 | 不支持 | 私聊发送绑定码 | 使用 QQ 开放平台官方机器人，不占用个人号 |
@@ -25,15 +25,15 @@ description: "介绍 OpenViking SuperAgent 支持的各类聊天渠道（飞书�
 
 ## 接入和重新授权 {#connect}
 
-新建实例时在 `ovsa setup` 中勾选渠道；已有实例如需增删渠道，重新运行 `ovsa setup` 并选择“编辑”。当凭证过期或修改邮箱密码时，执行登录命令补全授权：
+新建实例时在 `ovsa setup` 里选一个渠道就能开始。要再接别的渠道、邮箱，或者去掉一个，重新运行 `ovsa setup` 并选这个实例。凭证过期或改了邮箱密码时，执行登录命令补全授权：
 
 ```bash
-ovsa login <渠道> [实例]   # 例如 ovsa login lark、ovsa login weixin primary
+ovsa login <渠道> [实例]   # 例如 ovsa login lark、ovsa login weixin bob
 ```
 
 各渠道的具体绑定方式：
 
-- **飞书**：两次扫码，第一次创建或选择飞书应用，第二次本人授权。复用已有应用时必须使用长连接模式，且不能同时被另一套机器人服务监听。
+- **飞书**：先选同不同意它用你的身份读写飞书，要申请哪些权限见 [飞书权限](./lark-permissions.md)。然后浏览器依次打开两个页面，第一个创建机器人，第二个由你授权，不同意就没有第二个。要用已有的机器人，在等第一个页面的时候按 `m`，填它的 App ID（`cli_` 开头）和 App Secret；建好实例之后也能在 `ovsa setup` 里换。它必须使用长连接模式，且不能同时被另一套机器人服务监听。
 - **微信**：扫描终端里的二维码并在手机端确认。一个微信号同一时间只能绑定一个机器人，用另一实例扫码会顶掉前一个连接。
 - **QQ 官方机器人**：在 [QQ 开放平台](https://q.qq.com/#/) 创建机器人，将 AppID 和 AppSecret 填入向导，3 分钟内把终端生成的 `superagent-bind …` 绑定码私聊发给机器人。
 - **QQ（OneBot）**：在 OneBot 实现中开启带 token 校验的 WebSocket 服务（仅限本机或内网访问）；向导中填入地址与 token 后，5 分钟内用你自己的 QQ（需已加该号好友）私聊发送一次性口令。
@@ -76,4 +76,4 @@ ovsa login <渠道> [实例]   # 例如 ovsa login lark、ovsa login weixin prim
 
 ## 接入其他聊天工具 {#external-connector}
 
-如需接入内置渠道之外的自研 IM 或内部系统，可以按协议编写一个独立的 Connector 可执行程序：在实例配置的 `externalConnectors` 中填写它的绝对路径，SuperAgent 就会将其作为独立渠道子进程启动并按 NDJSON 协议收发事件，凭证由该程序自行管理。具体协议字段见源码仓库 `superagent/docs/external-connector.md`。
+如需接入内置渠道之外的自研 IM 或内部系统，可以按协议编写一个独立的 Connector 可执行程序：在实例配置的 `externalConnectors` 中填写它的绝对路径，SuperAgent 就会将其作为独立渠道子进程启动并按 NDJSON 协议收发事件，凭证由该程序自行管理。Connector 放在 Git 仓库里时，用 `ovsa connector add <仓库>` 在本机安装一次，再在 `ovsa setup` 里给每个实例分别勾选。协议字段和仓库清单的写法见源码仓库 `superagent/docs/external-connector.md`。

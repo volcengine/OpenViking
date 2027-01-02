@@ -4,6 +4,7 @@
 
 
 import { onShutdown } from '../../daemon/src/platform/index.mjs';
+import { refreshRuntimePath } from '../../daemon/src/runtime-env.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ensureShortLauncher } from './publisher.mjs';
@@ -30,6 +31,7 @@ if (process.env.name === 'superagent-updater') {
 // that knows `ovsa` adds its launcher to a home that predates it.
 await ensureShortLauncher(path.dirname(path.resolve(process.env.OV_SUPERAGENT_CONSOLE_RELEASE_LINK || defaultReleaseLink()))).catch(() => {});
 
+await refreshRuntimePath();
 const upgradeServer = await createUpgradeServer();
 
 // The console's pages are served next to the upgrade socket. They must never

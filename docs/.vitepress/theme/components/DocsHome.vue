@@ -68,7 +68,7 @@ const agents = [
   <div class="docs-home">
     <section class="home-hero" aria-labelledby="home-title">
       <div class="hero-light" aria-hidden="true">
-        <SideRays :speed="0.65" :ray-color1="isDark ? '#e7b967' : '#a16207'" :ray-color2="isDark ? '#78aaff' : '#1d4ed8'" :intensity="isDark ? 1.8 : 1.15" :spread="2" :tilt="-8" :saturation="isDark ? 1.1 : 0.9" :blend="0.55" :falloff="1.6" :opacity="isDark ? 0.85 : 0.8" />
+        <SideRays :speed="0.65" :ray-color1="isDark ? '#e0a04a' : '#ff952b'" :ray-color2="isDark ? '#8086ff' : '#5252ff'" :intensity="isDark ? 1.8 : 1.15" :spread="2" :tilt="-8" :saturation="isDark ? 1.1 : 0.9" :blend="0.55" :falloff="1.6" :opacity="isDark ? 0.85 : 0.8" />
       </div>
       <div class="home-shell hero-inner">
         <div class="hero-copy">

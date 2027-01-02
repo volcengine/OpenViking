@@ -93,12 +93,15 @@ def resolve_git_human_peer(cwd: Optional[str], fallback: str) -> Optional[str]:
                 ["git", "-C", cwd, "config", "--get", key],
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 timeout=2.0,
             )
         except (OSError, subprocess.SubprocessError):
             break
-        if out.returncode == 0 and out.stdout.strip():
-            identity = out.stdout.strip()
+        stdout = (out.stdout or "").strip()
+        if out.returncode == 0 and stdout:
+            identity = stdout
             break
 
     resolved = safe_external_peer(identity) if identity else None

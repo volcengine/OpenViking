@@ -962,6 +962,10 @@ class _AccessMixin:
             prefix = prefix[:-1]
         return f"{prefix}_{hash_suffix}"
 
+    def _storage_relative_path(self, parts: Sequence[str]) -> str:
+        # Snapshot trees use the same component names as the mounted filesystem.
+        return "/".join(self._shorten_component(p, self._MAX_FILENAME_BYTES) for p in parts)
+
     def _uri_to_path(self, uri: str, ctx: Optional[RequestContext] = None) -> str:
         """Map virtual URI to account-isolated AGFS path.
 
@@ -976,8 +980,7 @@ class _AccessMixin:
         if not parts:
             return f"/local/{account_id}"
 
-        safe_parts = [self._shorten_component(p, self._MAX_FILENAME_BYTES) for p in parts]
-        return f"/local/{account_id}/{'/'.join(safe_parts)}"
+        return f"/local/{account_id}/{self._storage_relative_path(parts)}"
 
     def _alias_uri_for_path(
         self,
@@ -1209,8 +1212,8 @@ class _AccessMixin:
 
         ``viking://resources/proj_a/docs/a.md`` -> ``resources/proj_a/docs/a.md``.
 
-        Pure prefix stripping: removes the ``viking://`` scheme and any
-        ``/local/{account}/`` segment. Internal scopes that the Rust git layer
+        Match the on-disk names, including shortened UTF-8 components.
+        Internal scopes that the Rust git layer
         would prune (`_system`, `tasks`, `temp`, `queue`, `upload`) and the
         runtime lock name (`.path.ovlock`) are rejected with ``ValueError``
         — passing them through silently would result in a no-op commit and
@@ -1224,7 +1227,7 @@ class _AccessMixin:
             raise ValueError(f"Legacy session URI is not accepted internally: {uri}")
         if first in self._GIT_INTERNAL_FIRST_SEGMENTS:
             raise ValueError(f"git tree path rejects internal scope/segment {first!r}: {uri!r}")
-        return "/".join(parts)
+        return self._storage_relative_path(parts)
 
     def _tree_path_to_uri(self, tree_path: str) -> str:
         """Convert an account-relative git tree path to a viking:// URI.

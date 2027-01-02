@@ -2,7 +2,7 @@
 description: openviking-server 与 openviking-gateway 的完整命令、子命令、启动参数、服务角色与环境变量参考。
 ---
 
-# `openviking-server` CLI 命令参考
+# openviking-server 命令参考
 
 `openviking-server` 是 OpenViking 服务端可执行入口，用于启动 HTTP/MCP 服务、运行配置向导、执行离线诊断以及导入本地对话日志。独立网关部署另提供 `openviking-gateway` 命令。客户端 CLI 请见[`ov` CLI 参考](./ov.md)，`ov.conf` 字段说明请见[服务端配置](../config/server.md)。
 
@@ -77,7 +77,7 @@ openviking-server init [--config /path/to/ov.conf]
 - Embedding 与 VLM 提供商及凭据（支持 OpenAI Codex OAuth 登录/导入）
 - 可选拉取并配置本地 Ollama `query_planner` 轻量模型
 - 本地工作目录与服务监听/鉴权参数
-- 可选开启内嵌网关
+- 可选开启内嵌网关（API Key 模式下会生成 `ovgm_*` 管理密钥）
 
 按 `Ctrl+C` 取消时会以退出码 `130` 退出，不会写入半成品配置。
 
@@ -131,7 +131,7 @@ openviking-gateway [--config /path/to/gateway.conf]
 
 | 子命令 / 参数 | 说明 |
 |---|---|
-| `init` | 交互式创建或更新 `gateway.conf`（探测 OpenViking `/health`、配置监听地址与端口，并可选生成 `ovgm_*` 管理密钥） |
+| `init` | 交互式创建或更新 `gateway.conf`（探测 OpenViking `/health`、配置监听地址与端口，并默认生成 `ovgm_*` 管理密钥） |
 | `--config <path>` | 指定配置文件路径（同步写入 `OPENVIKING_GATEWAY_CONFIG_FILE`；默认依次查找 `~/.openviking/gateway.conf` 和 `/etc/openviking/gateway.conf`） |
 
 `openviking-gateway` 不接受 `--host`、`--port` 等其他启动参数（传入会报错提示）。运行配置请写入 `gateway.conf` 或使用 `OPENVIKING_GATEWAY_<字段>` 环境变量，详见[网关配置](../config/gateway.md)。
@@ -155,8 +155,8 @@ openviking-gateway [--config /path/to/gateway.conf]
 
 ## 相关文档
 
-- [服务端配置（`ov.conf`）](../config/server.md)
+- [服务端配置（ov.conf）](../config/server.md)
 - [网关配置](../config/gateway.md)
 - [`ov` CLI 参考](./ov.md)
 - [自托管部署](../../operate/deployment/self-hosted.md)
-- [VikingBot 使用指南](../../agents/vikingbot.md)
+- [VikingBot 使用指南](../../superagent/vikingbot.md)

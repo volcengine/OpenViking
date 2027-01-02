@@ -20,7 +20,13 @@ const commands = () => {
     [t('配置', 'Set up'), [
       ['setup', '', t('添加、修改或删除实例：接入消息渠道、设主渠道等',
         'Add, change or remove an instance: connect messaging channels, pick the primary channel')],
-      ['login', '<lark|weixin|email|telegram|slack|qq|onebot|dingtalk>', t('登录过期或改了密码后重新授权；后面可加实例名',
+      ['connector add', t('<Git 仓库> [渠道...] [--ref <版本>] [--yes]', '<Git repository> [connector...] [--ref <ref>] [--yes]'),
+        t('在本机安装或更新外部渠道', 'Install or update external connectors on this machine')],
+      ['connector on|off', t('<渠道> [实例]', '<connector> [instance]'),
+        t('给一个实例打开或关掉外部渠道；打开时可加 --variables <文件>', 'Turn an external connector on or off for one instance; on takes --variables <file>')],
+      ['connector list', '', t('查看装了哪些外部渠道、哪些实例打开了', 'Show the external connectors and the instances that have them on')],
+      ['connector remove', t('<渠道>', '<connector>'), t('从本机删除外部渠道', 'Remove an external connector from this machine')],
+      ['login', t('<lark|weixin|email|telegram|slack|qq|onebot|dingtalk|外部渠道>', '<lark|weixin|email|telegram|slack|qq|onebot|dingtalk|external>'), t('登录过期或改了密码后重新授权；后面可加实例名',
         'Authorize again after a login expired or a password changed; an instance name may follow')],
     ]],
     [t('运行', 'Run'), [
@@ -40,10 +46,6 @@ const commands = () => {
         t('查看实例锁是谁的；--break 删掉没人持有的锁', 'Show whose the instance lock is; --break removes one nothing holds')],
       ['autostart', '<enable|disable>', t('开机自动启动（不需要 sudo）', 'Start at login (no sudo needed)')],
       ['pi', t('[参数...]', '[arguments...]'), t('打开内置的 Pi（例如用 /login 登录模型）', 'Open the built-in Pi (e.g. /login to a model)')],
-    ]],
-    [t('模型', 'Models'), [
-      ['dsh model', t('[list|remove|import|repair|key]', '[list|remove|import|repair|key]'),
-        t('查看和修改实例的 DSH 模型与凭据', 'Show and change an instance’s DSH models and credentials')],
     ]],
     [t('选项', 'Options'), [
       ['--lang', '<zh|en>', t('切换界面语言，之后的命令都用它', 'Switch the interface language, for later commands too')],
@@ -95,9 +97,20 @@ async function main([command, ...args], lang) {
   switch (command) {
     case 'setup': {
       const [{ setupCommand }, { Prompter }] = await Promise.all([import('../src/setup.mjs'), import('../src/prompt.mjs')]);
-      const prompter = new Prompter();
+      const prompter = new Prompter({ setupWizard: true });
       try {
         return await setupCommand({ prompter, lang });
+      } finally {
+        prompter.close();
+      }
+    }
+    case 'connector': {
+      const [{ connectorCommand }, { Prompter }] = await Promise.all([import('../src/connectors.mjs'), import('../src/prompt.mjs')]);
+      const prompter = new Prompter();
+      try {
+        const code = await connectorCommand(args, { prompter });
+        if (code === null) break;
+        return code;
       } finally {
         prompter.close();
       }
@@ -187,21 +200,6 @@ async function main([command, ...args], lang) {
       const child = spawn(process.execPath, [managedPiBin(), ...args], { stdio: 'inherit' });
       return new Promise((resolve) => child.once('exit', (code) => resolve(code ?? 0)));
     }
-    case 'dsh': {
-      // `ovsa dsh model ...`: the only dsh subcommand today. A future one is
-      // added here, not as another top-level name.
-      if (args[0] !== 'model') break;
-      // The model command resolves its own instance (import --dry-run works
-      // without one), so the manifest is not required before it loads.
-      const [{ dshModelCommand }, { Prompter }] = await Promise.all([
-        import('../src/dsh-model.mjs'), import('../src/prompt.mjs')]);
-      const prompter = new Prompter();
-      try {
-        return await dshModelCommand(args.slice(1), { prompter });
-      } finally {
-        prompter.close();
-      }
-    }
     case '--version':
     case 'version': {
       const { releaseInfo } = await import('../src/version.mjs');
@@ -237,8 +235,8 @@ function takeLanguage(argv) {
   return { args, lang };
 }
 
+const { args, lang } = takeLanguage(process.argv.slice(2));
 try {
-  const { args, lang } = takeLanguage(process.argv.slice(2));
   setLanguage(languageChoice({ flag: lang }).language);
   if (lang !== null && !isLanguage(lang)) {
     process.stderr.write(t('--lang 只能是 zh 或 en\n', '--lang takes zh or en\n'));
@@ -250,17 +248,18 @@ try {
   } else {
     if (lang !== null) saveLanguage(lang);
     process.exitCode = await main(args, lang);
-    // A finished setup must return the terminal even when a stray handle keeps
-    // the event loop alive (an interactive setup has done exactly that), or the
-    // installer never reaches the shell prompt it is supposed to return to.
-    if (args[0] === 'setup' && process.stdin.isTTY) {
-      // Do not let the shell reclaim the terminal while the final summary is
-      // still queued (notably on Windows), then exit despite any stray handle.
-      await Promise.all([flushOutput(process.stdout), flushOutput(process.stderr)]);
-      process.exit(process.exitCode ?? 0);
-    }
   }
 } catch (error) {
   process.stderr.write(`${error.name === 'PromptAborted' ? t('已取消', 'Cancelled') : error.message}\n`);
   process.exitCode = 1;
+}
+// Setup must return the terminal once it is over, finished or cancelled, though
+// something it started still runs (the search for agents, an agent CLI being
+// updated) or a stray handle keeps the event loop alive: otherwise the installer
+// never reaches the shell prompt it is supposed to return to.
+if (args[0] === 'setup' && process.stdin.isTTY) {
+  // Do not let the shell reclaim the terminal while the final summary is
+  // still queued (notably on Windows).
+  await Promise.all([flushOutput(process.stdout), flushOutput(process.stderr)]);
+  process.exit(process.exitCode ?? 0);
 }

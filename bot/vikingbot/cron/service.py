@@ -84,7 +84,7 @@ class CronService:
 
         if self.store_path.exists():
             try:
-                data = json.loads(self.store_path.read_text())
+                data = json.loads(self.store_path.read_text(encoding="utf-8"))
                 jobs = []
                 for j in data.get("jobs", []):
                     jobs.append(
@@ -171,7 +171,7 @@ class CronService:
 
         temporary = self.store_path.with_name(f".{self.store_path.name}.{uuid.uuid4().hex}.tmp")
         try:
-            temporary.write_text(json.dumps(data, indent=2))
+            temporary.write_text(json.dumps(data, indent=2), encoding="utf-8")
             temporary.replace(self.store_path)
         finally:
             temporary.unlink(missing_ok=True)

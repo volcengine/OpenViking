@@ -83,6 +83,15 @@ describe('configuration safety', { concurrency: false }, () => {
     assert.throws(() => getConfig(), /OV_SUPERAGENT_TIMER_STORAGE/);
   });
 
+  it('requires an explicit opt-in to OV timer CAS', () => {
+    setEnv('OV_SUPERAGENT_OV_TIMER_CAS', undefined);
+    assert.equal(getConfig().ovTimerCas, false);
+    setEnv('OV_SUPERAGENT_OV_TIMER_CAS', 'true');
+    assert.equal(getConfig().ovTimerCas, true);
+    setEnv('OV_SUPERAGENT_OV_TIMER_CAS', 'false');
+    assert.equal(getConfig().ovTimerCas, false);
+  });
+
   it('defaults compact tools on and allows explicit boolean disable', () => {
     setEnv('OV_SUPERAGENT_COMPACT_TOOLS', undefined);
     assert.equal(getConfig().compactTools, true);
@@ -122,14 +131,17 @@ describe('configuration safety', { concurrency: false }, () => {
     setEnv('OV_SUPERAGENT_CHANNEL', 'mattermost');
     setEnv('OV_SUPERAGENT_CONNECTORS_JSON', '["mattermost","lark"]');
     setEnv('OV_SUPERAGENT_EXTERNAL_CONNECTORS_JSON', JSON.stringify([
-      { id: 'mattermost', command: '/usr/local/bin/ovsa-mattermost', args: ['--once'] },
+      { id: 'mattermost', command: '/usr/local/bin/ovsa-mattermost', args: ['--once'], cwd: '/srv/mattermost', variables: 'mattermost-1/variables.json', env: ['TOKEN'] },
     ]));
     const config = getConfig();
     assert.equal(config.channel, 'mattermost');
     assert.deepEqual(config.connectors, ['mattermost', 'lark']);
     assert.deepEqual(config.externalConnectors, [{
-      id: 'mattermost', command: path.normalize('/usr/local/bin/ovsa-mattermost'), args: ['--once'], prompt: null,
+      id: 'mattermost', command: path.normalize('/usr/local/bin/ovsa-mattermost'), args: ['--once'],
+      cwd: path.normalize('/srv/mattermost'), variables: 'mattermost-1/variables.json', env: ['TOKEN'], prompt: null,
     }]);
+    setEnv('OV_SUPERAGENT_EXTERNAL_CONNECTORS_JSON', JSON.stringify([{ id: 'mattermost', command: '/bin/true', variables: '../other/variables.json' }]));
+    assert.throws(() => getConfig(), /variables/);
     setEnv('OV_SUPERAGENT_CHANNEL', 'lark');
     setEnv('OV_SUPERAGENT_CONNECTORS_JSON', '["lark"]');
     setEnv('OV_SUPERAGENT_EXTERNAL_CONNECTORS_JSON', JSON.stringify([{ id: 'lark', command: '/bin/true' }]));
@@ -334,22 +346,6 @@ describe('configuration safety', { concurrency: false }, () => {
     setEnv('OV_SUPERAGENT_OV_SKILL_RECALL', 'sometimes');
     assert.throws(() => getConfig(), /OV_SUPERAGENT_OV_SKILL_RECALL must be a boolean/);
     setEnv('OV_SUPERAGENT_OV_SKILL_RECALL', undefined);
-  });
-  it('reads Lark messages with the owner\'s visibility unless the instance keeps to the bot\'s chats', () => {
-    setEnv('OV_SUPERAGENT_LARK_MESSAGE_ACCESS', undefined);
-    assert.equal(getConfig().larkMessageAccess, 'owner');
-    setEnv('OV_SUPERAGENT_LARK_MESSAGE_ACCESS', 'bot');
-    assert.equal(getConfig().larkMessageAccess, 'bot');
-    setEnv('OV_SUPERAGENT_LARK_MESSAGE_ACCESS', 'everyone');
-    assert.throws(() => getConfig(), /OV_SUPERAGENT_LARK_MESSAGE_ACCESS must be one of: owner, bot/);
-    setEnv('OV_SUPERAGENT_LARK_MESSAGE_ACCESS', undefined);
-  });
-  it('reads the owner\'s privacy consent as a capability list, or null when none was recorded', () => {
-    setEnv('OV_SUPERAGENT_PRIVACY_CONSENT_JSON', undefined);
-    assert.equal(getConfig().privacyConsent, null);
-    setEnv('OV_SUPERAGENT_PRIVACY_CONSENT_JSON', '["ownerDocs","linkAutoGrant"]');
-    assert.deepEqual(getConfig().privacyConsent, ['ownerDocs', 'linkAutoGrant']);
-    setEnv('OV_SUPERAGENT_PRIVACY_CONSENT_JSON', undefined);
   });
   it('knows a bot-only owner only by a well-formed open_id', () => {
     setEnv('OV_SUPERAGENT_LARK_OWNER_OPEN_ID', undefined);

@@ -40,7 +40,6 @@ from .exceptions import (
     GitConcurrentCommitError,
     GitRestoreWritebackPartialError,
 )
-from .helpers import cp, download, upload
 from .leader import LeaderCandidate, Leadership
 from .protocols import AGFSSyncClientProtocol
 
@@ -260,7 +259,4 @@ __all__ = [
     "AGFSPluginError",
     "GitConcurrentCommitError",
     "GitRestoreWritebackPartialError",
-    "cp",
-    "upload",
-    "download",
 ]

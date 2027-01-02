@@ -212,7 +212,6 @@ bot = [
   # release so bot installs cannot mix in the old 5.0.14 monolithic wheel that
   # ships overlapping volcenginesdkarkruntime files.
   "volcengine-python-sdk>=5.0.65",
-  "fusepy>=3.0.1",
   "opencode-ai>=0.1.0a0",
   # Auth dependencies
   "PyJWT[crypto]>=2.15.1,<3",

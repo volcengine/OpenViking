@@ -28,6 +28,7 @@ _OVERVIEW_TEMPLATES = Environment(
     auto_reload=False,
     undefined=StrictUndefined,
 )
+_MIN_NAVIGATION_SUMMARY_CHARS = 80
 
 
 @dataclass(frozen=True)
@@ -108,16 +109,28 @@ def _render_directory_overview(
         label = entry.get("title") or name
         label = label.replace("\\", "\\\\").replace("[", "\\[").replace("]", "\\]")
         label = " ".join(label.splitlines())
-        target = markdown_safe_viking_uri(f"{dir_uri.rstrip('/')}/{name}")
+        target = markdown_safe_viking_uri(f"./{name}")
         links.append(f"- [{label}]({target})")
-        summaries.append(" ".join(entry["summary"].splitlines()).strip())
+        summaries.append(
+            " ".join(
+                cleaned
+                for line in entry["summary"].splitlines()
+                if (cleaned := re.sub(r"^\s*#{1,6}\s+", "", line).strip())
+            )
+        )
 
-    if (
-        links
-        and len(render("\n".join(links), partial=partial, summary=directory_summary))
-        > overview_limit
-    ):
-        partial = True
+    separator = "：" if chinese else ": "
+    min_desc_costs = [
+        len(separator) + min(len(summary), _MIN_NAVIGATION_SUMMARY_CHARS) if summary else 0
+        for summary in summaries
+    ]
+    if not partial and links:
+        min_nav_chars = sum(len(link) for link in links) + len(links) - 1 + sum(min_desc_costs)
+        if (
+            len(render("", partial=False, summary=directory_summary)) + min_nav_chars
+            > overview_limit
+        ):
+            partial = True
     fixed_overview = render("", partial=partial, summary="")
     budget = overview_limit - len(fixed_overview)
     if budget < 0:
@@ -125,15 +138,20 @@ def _render_directory_overview(
     directory_summary = directory_summary[:budget].rstrip()
     budget -= len(directory_summary)
     selected: list[tuple[str, str]] = []
-    for link, summary in zip(links, summaries, strict=True):
-        cost = len(link) + bool(selected)
-        if cost <= budget:
-            selected.append((link, summary))
-            budget -= cost
+    used_links = 0
+    reserved_summaries = 0
+    for link, summary, min_desc in zip(links, summaries, min_desc_costs, strict=True):
+        link_cost = len(link) + bool(selected)
+        if used_links + link_cost + reserved_summaries + min_desc > budget:
+            continue
+        selected.append((link, summary))
+        used_links += link_cost
+        reserved_summaries += min_desc
+    budget -= used_links
 
-    separator = "：" if chinese else ": "
     # Give short descriptions their full text first and share the rest among
-    # longer descriptions. Links have already been budgeted independently.
+    # longer descriptions. Each selected summary already has at least its
+    # minimum budget reserved above.
     lines = [link for link, _ in selected]
     descriptions = sorted(
         (len(summary), index, summary) for index, (_, summary) in enumerate(selected) if summary
@@ -143,7 +161,11 @@ def _render_directory_overview(
         if limit <= 0:
             break
         if size > limit:
-            summary = summary[: limit - 1].rstrip() + "…"
+            candidate = summary[: limit - 1].rstrip()
+            word_boundary = candidate.rfind(" ")
+            if word_boundary > limit // 2:
+                candidate = candidate[:word_boundary].rstrip()
+            summary = candidate + "…"
         lines[index] += separator + summary
         budget -= len(separator) + len(summary)
     return render("\n".join(lines), partial=partial, summary=directory_summary)

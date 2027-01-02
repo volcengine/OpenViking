@@ -188,6 +188,7 @@ test('back at the hidden token prompt leaves the step, as the hint says, and the
   while (!f.text().includes('OneBot access token')) await delay(2);
   f.input.emit('keypress', 's', { name: 's' });
   f.input.emit('keypress', 'k', { name: 'k' });
+  await delay(5);
   f.input.emit('keypress', '', { name: 'backspace' });
   f.input.emit('keypress', '', { name: 'backspace' });
   f.input.emit('keypress', '', { name: 'left' });

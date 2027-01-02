@@ -11,7 +11,9 @@ from contextlib import asynccontextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from time import monotonic
-from typing import TYPE_CHECKING, Any, AsyncIterator, Optional, Sequence, cast
+from typing import TYPE_CHECKING, Any, AsyncIterator, Literal, Optional, Sequence, cast
+
+from jinja2 import Environment, FileSystemLoader, StrictUndefined
 
 from openviking.core.global_policy import (
     GlobalAccessPolicy,
@@ -37,6 +39,13 @@ POLICY_CACHE_TTL_SECONDS = 600
 POLICY_CACHE_MAX_ENTRIES = 10_000
 _POLICY_FILENAME = "GLOBAL_POLICY.md"
 _POLICY_URI = f"viking://user/{{owner_user_id}}/{_POLICY_FILENAME}"
+_POLICY_TEMPLATES = Environment(
+    loader=FileSystemLoader(SYSTEM_ASSETS_DIR / "user"),
+    auto_reload=False,
+    undefined=StrictUndefined,
+    trim_blocks=True,
+    keep_trailing_newline=True,
+)
 
 
 def is_user_global_policy_uri(uri: str) -> bool:
@@ -46,9 +55,13 @@ def is_user_global_policy_uri(uri: str) -> bool:
 
 
 async def ensure_global_policy_file(
-    viking_fs: "VikingFS", ctx: RequestContext, *, lease_ref: Any = None
+    viking_fs: "VikingFS",
+    ctx: RequestContext,
+    *,
+    language: Literal["zh-CN", "en"] = "en",
+    lease_ref: Any = None,
 ) -> None:
-    """Seed a user's GLOBAL policy from the packaged template, preserving existing content."""
+    """Create a missing GLOBAL_POLICY.md with shared rules and a localized body."""
     uri = _POLICY_URI.format(owner_user_id=ctx.user.user_id)
     try:
         await viking_fs.read_file(uri, ctx=ctx)
@@ -64,12 +77,12 @@ async def ensure_global_policy_file(
             lease = await guard.acquire(
                 lambda: viking_fs._async_agfs.pathlock_acquire_exact(path, timeout_secs=10.0)
             )
-            await ensure_global_policy_file(viking_fs, ctx, lease_ref=lease)
+            await ensure_global_policy_file(viking_fs, ctx, language=language, lease_ref=lease)
         finally:
             await guard.close()
         return
 
-    content = (SYSTEM_ASSETS_DIR / "user" / "GLOBAL_POLICY.md").read_text(encoding="utf-8")
+    content = _POLICY_TEMPLATES.get_template("GLOBAL_POLICY.md.j2").render(language=language)
     await viking_fs.write_file(uri, content, ctx=ctx, lease_ref=lease_ref)
 
 

@@ -258,6 +258,8 @@ export function StudioSetup({
   const isUnsupportedMode = Boolean(unsupportedModeKey)
   const isTrustedControlActive =
     controlVerified && effectiveMode === 'trusted' && Boolean(draft.adminApiKey)
+  const showKeyHelp =
+    draft.serviceSelection === 'opensource' && effectiveMode !== 'trusted'
   const connectDescriptionKey =
     effectiveMode === 'dev'
       ? 'connectDescriptionDev'
@@ -705,7 +707,9 @@ export function StudioSetup({
                       aria-describedby={
                         error === t('keyRequired')
                           ? 'setup-key-error'
-                          : undefined
+                          : showKeyHelp
+                            ? 'setup-key-help'
+                            : undefined
                       }
                       onChange={(event) =>
                         update({ apiKey: event.target.value })
@@ -733,6 +737,13 @@ export function StudioSetup({
                       className="text-sm text-destructive"
                     >
                       {error}
+                    </p>
+                  ) : showKeyHelp ? (
+                    <p
+                      id="setup-key-help"
+                      className="mt-1.5 text-xs text-muted-foreground"
+                    >
+                      {t('keyHelp')}
                     </p>
                   ) : null}
                 </div>

@@ -113,7 +113,7 @@ class LocalProject:
 
             # Read collection metadata
             try:
-                with open(meta_path, "r") as f:
+                with open(meta_path, "r", encoding="utf-8") as f:
                     meta_data = json.load(f)
 
                 collection_name = meta_data.get("CollectionName", entry)

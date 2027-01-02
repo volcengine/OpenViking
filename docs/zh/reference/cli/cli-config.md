@@ -163,7 +163,7 @@ printf '%s' "$MY_SECRET_KEY" | ov config add custom \
 
 ## 相关文档
 
-- [`ov` CLI 命令参考](./ov.md)
-- [客户端配置（`ovcli.conf`）](../config/client.md)
+- [ov 命令参考](./ov.md)
+- [客户端配置（ovcli.conf）](../config/client.md)
 - [`openviking-server` CLI 参考](./openviking-server.md)
 - [CLI 入门](../../getting-started/cli.md)

@@ -8,7 +8,7 @@ description: Manage versioned secrets in OpenViking Privacy spaces, mask credent
 
 For matching engine rules and envelope-encryption boundaries, see [Security & Privacy](../concepts/security-and-privacy.md). For full HTTP endpoints, see [Privacy Config API](../reference/api/privacy.md).
 
-> Privacy masking keeps plaintext secrets out of stored Markdown and centralizes rotation, but it **does not replace encryption at rest**. Combine it with storage encryption when disk-level ciphertext is required (see [Encryption and Public Access](../operate/security/encryption-and-proxy.md)).
+> Privacy masking keeps plaintext secrets out of stored Markdown and centralizes rotation, but it **does not replace encryption at rest**. Combine it with storage encryption when disk-level ciphertext is required (see [Encryption & Public Access](../operate/security/encryption-and-proxy.md)).
 
 ## Storing and Versioning Secrets
 
@@ -74,5 +74,5 @@ ov privacy scan --uri viking://~/memories --fix
 
 - [Security & Privacy](../concepts/security-and-privacy.md) — Matching engine, Skill/Session restoration paths, and encryption at rest
 - [Privacy Config API](../reference/api/privacy.md) — Versioning, resolution, scanning, and sealing HTTP endpoints
-- [Encryption and Public Access](../operate/security/encryption-and-proxy.md) — Storage-layer envelope encryption and KMS setup
+- [Encryption & Public Access](../operate/security/encryption-and-proxy.md) — Storage-layer envelope encryption and KMS setup
 - [Live Context](live-context.md) — Automatic extraction of MCP header and query credentials into Privacy space

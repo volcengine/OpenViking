@@ -4,6 +4,7 @@
 """Tests for content write endpoint."""
 
 import json
+from unittest.mock import patch
 
 import pytest
 
@@ -179,7 +180,7 @@ async def test_write_replaces_resource_and_preserves_manual_conflict_resolution(
     }
 
 
-@pytest.mark.parametrize(("wait", "defer_processing"), [(True, False), (False, True), (True, True)])
+@pytest.mark.parametrize(("wait", "defer_processing"), [(False, True), (True, True)])
 async def test_single_write_bypasses_tasks_and_queues(
     client, service, monkeypatch, wait, defer_processing
 ):
@@ -216,81 +217,18 @@ async def test_single_write_bypasses_tasks_and_queues(
     result = response.json()["result"]
     assert "task_id" not in result
     assert result.get("queue_status") is None
-    assert (
-        result["semantic_status"]
-        == result["vector_status"]
-        == ("deferred" if defer_processing else "complete")
-    )
+    assert result["semantic_status"] == result["vector_status"] == "deferred"
     ctx = RequestContext(user=service.user, role=Role.ROOT)
     assert await service.viking_fs.read_file(uri, ctx=ctx) == content
     record = await service.vikingdb_manager.fetch_by_uri(uri, ctx=ctx)
-    if defer_processing:
-        assert not record
-        parent_refresh.assert_not_awaited()
-        ensure_parents.assert_not_awaited()
-    else:
-        assert record["abstract"]
-        parent = uri.rsplit("/", 1)[0]
-        parent_refresh.assert_awaited_once()
-        assert parent_refresh.await_args.args == (parent, 1)
-        ensure_parents.assert_awaited_once()
+    assert not record
+    parent_refresh.assert_not_awaited()
+    ensure_parents.assert_not_awaited()
     create_task.assert_not_awaited()
     get_queue.assert_not_called()
 
 
-async def test_inline_write_observes_worker_breaker(client, service, monkeypatch):
-    from openviking.models.model_error import ModelError, ModelErrorKind
-    from openviking.utils.circuit_breaker import CircuitBreakerOpen
-
-    manager = service._queue_manager
-    worker = manager.get_queue(manager.SEMANTIC)._dequeue_handler
-    embedding = manager.get_queue(manager.EMBEDDING)._dequeue_handler
-    assert worker.inline_embedding_writer == embedding.write_embedding
-
-    checked = []
-
-    def unavailable():
-        checked.append(True)
-        raise CircuitBreakerOpen("provider unavailable")
-
-    breaker = worker._account_breaker(service.user.account_id)
-    monkeypatch.setattr(breaker, "check", unavailable)
-    response = await client.post(
-        "/api/v1/content/write",
-        json={
-            "uri": "viking://resources/inline/shared.md",
-            "content": "shared state",
-            "wait": True,
-        },
-    )
-    assert response.status_code == 503, response.text
-    assert response.json()["error"]["code"] == "UNAVAILABLE"
-    assert checked == [True]
-
-    def quota_exhausted():
-        checked.append("quota")
-        raise CircuitBreakerOpen("quota open") from ModelError(
-            ModelErrorKind.QUOTA_EXHAUSTED,
-            "AccountQuotaExceeded",
-            provider="volcengine",
-            status_code=429,
-        )
-
-    monkeypatch.setattr(breaker, "check", quota_exhausted)
-    quota_response = await client.post(
-        "/api/v1/content/write",
-        json={
-            "uri": "viking://resources/inline/shared.md",
-            "content": "shared state",
-            "wait": True,
-        },
-    )
-    assert quota_response.status_code == 429, quota_response.text
-    assert quota_response.json()["error"]["code"] == "RESOURCE_EXHAUSTED"
-    assert checked == [True, "quota"]
-
-
-async def test_inline_index_failure_preserves_content_and_allows_retry(
+async def test_wait_write_runs_through_queue_and_propagates_index_errors(
     client, service, monkeypatch
 ):
     from openviking.models.model_error import ModelError, ModelErrorKind
@@ -328,6 +266,10 @@ async def test_inline_index_failure_preserves_content_and_allows_retry(
     assert await service.viking_fs.read_file(uri, ctx=ctx) == request["content"]
     response = await client.post("/api/v1/content/write", json=request)
     assert response.status_code == 200, response.text
+    result = response.json()["result"]
+    assert "task_id" not in result
+    assert result["semantic_status"] == result["vector_status"] == "complete"
+    assert result["queue_status"] is not None
     record = await service.vikingdb_manager.fetch_by_uri(uri, ctx=ctx)
     assert record and record["abstract"]
 
@@ -387,22 +329,29 @@ async def test_write_rejects_removed_semantic_flags(client_with_resource):
     assert resp.status_code == 400
 
 
-async def test_api_create_overwrites_the_same_file_and_updates_persisted_tags(client):
+async def test_write_rejects_duplicate_create_and_updates_persisted_tags(client, service):
     uri = "viking://resources/write-contract/page.md"
 
-    for options, text, tags in (
+    for options, text, tags, ext_meta in (
         (
-            {"mode": "create", "tags": ["Team=Search"]},
+            {"mode": "create", "tags": ["Team=Search"], "metadata": {"doc_id": "d1"}},
             "first version",
             {"Team=Search"},
+            {"doc_id": "d1"},
         ),
         (
-            {"mode": "create", "tags": ["env=prod"], "tag_mode": "append"},
+            {"mode": "replace", "tags": ["env=prod"], "tag_mode": "append"},
             "replacement",
             {"env=prod", "Team=Search"},
+            {"doc_id": "d1"},
         ),
-        ({"mode": "replace"}, "plain replace", {"env=prod", "Team=Search"}),
-        ({"mode": "append", "tag_mode": "clear"}, "\naddition", set()),
+        ({"mode": "replace"}, "plain replace", {"env=prod", "Team=Search"}, {"doc_id": "d1"}),
+        (
+            {"mode": "append", "tag_mode": "clear", "metadata_mode": "clear"},
+            "\naddition",
+            set(),
+            {},
+        ),
     ):
         written = await client.post(
             "/api/v1/content/write",
@@ -410,6 +359,15 @@ async def test_api_create_overwrites_the_same_file_and_updates_persisted_tags(cl
         )
         assert written.status_code == 200, written.text
         assert written.json()["result"]["mode"] == options["mode"]
+        if options["mode"] == "create":
+            fs = service.viking_fs
+            with patch.object(fs, "stat_raw", wraps=fs.stat_raw) as stat:
+                duplicate = await client.post(
+                    "/api/v1/content/write", json={"uri": uri, "mode": "create", "content": "other"}
+                )
+            assert any(c.args == (uri,) and c.kwargs.get("refresh") for c in stat.await_args_list)
+            assert duplicate.status_code == 409, duplicate.text
+            assert duplicate.json()["error"]["code"] == "ALREADY_EXISTS"
         result = await client.get("/api/v1/content/read", params={"uri": uri})
         assert result.status_code == 200, result.text
         assert result.json()["result"] == (
@@ -418,6 +376,9 @@ async def test_api_create_overwrites_the_same_file_and_updates_persisted_tags(cl
         attrs = await client.get("/api/v1/fs/attrs", params={"uri": uri})
         assert attrs.status_code == 200, attrs.text
         assert set(attrs.json()["result"]["attrs"]["tags"]) == tags
+        meta = attrs.json()["result"]["attrs"]["metadata"]
+        assert meta["__file_info"]["size"] == len(result.json()["result"].encode("utf-8"))
+        assert {k: v for k, v in meta.items() if not k.startswith("__")} == ext_meta
 
 
 async def test_api_create_mode_invalid_extension_400(client):
@@ -452,55 +413,6 @@ async def test_api_create_mode_empty_content_success(client):
     body = resp.json()
     assert body["status"] == "ok"
     assert body["result"]["mode"] == "create"
-
-
-async def test_set_tags_omitted_tags_is_noop(client_with_resource):
-    client, root = client_with_resource
-    file_uri = await _first_file_uri(client, root)
-    tags = {"team=search", "env=prod"}
-    seeded = await client.post(
-        "/api/v1/fs/attrs/set_tags", json={"uri": file_uri, "tags": ["team=search"]}
-    )
-    assert seeded.status_code == 200, seeded.text
-
-    appended = await client.post(
-        "/api/v1/fs/attrs/set_tags",
-        json={"uri": root, "tags": ["env=prod"], "mode": "append", "recursive": True},
-    )
-    assert appended.status_code == 200, appended.text
-    attrs = await client.get("/api/v1/fs/attrs", params={"uri": file_uri})
-    assert set(attrs.json()["result"]["attrs"]["tags"]) == tags
-
-    omitted = await client.post("/api/v1/fs/attrs/set_tags", json={"uri": file_uri})
-    assert omitted.status_code == 200, omitted.text
-    assert omitted.json()["result"]["tags_updated"] is False
-    attrs = await client.get("/api/v1/fs/attrs", params={"uri": file_uri})
-    assert set(attrs.json()["result"]["attrs"]["tags"]) == tags
-
-    cleared = await client.post(
-        "/api/v1/fs/attrs/set_tags", json={"uri": file_uri, "mode": "clear"}
-    )
-    assert cleared.status_code == 200, cleared.text
-    assert cleared.json()["result"]["tags_updated"] is True
-    attrs = await client.get("/api/v1/fs/attrs", params={"uri": file_uri})
-    assert attrs.json()["result"]["attrs"]["tags"] == []
-
-
-async def test_set_tags_rejects_wait_and_timeout_fields(client_with_resource):
-    client, uri = client_with_resource
-    file_uri = await _first_file_uri(client, uri)
-    resp = await client.post(
-        "/api/v1/fs/attrs/set_tags",
-        json={
-            "uri": file_uri,
-            "tags": ["team=search"],
-            "wait": True,
-            "timeout": 3,
-        },
-    )
-    assert resp.status_code == 400
-    body = resp.json()
-    assert body["status"] == "error"
 
 
 async def test_tag_updates_preserve_content_and_isolate_batch_failures(
@@ -538,6 +450,14 @@ async def test_tag_updates_preserve_content_and_isolate_batch_failures(
                 "context_type": "resource",
                 "level": level,
                 "abstract": "original summary",
+                "metadata": {
+                    "__file_info": {
+                        "size": 16,
+                        "created_by": "orig_user",
+                        "updated_by": "orig_user",
+                    },
+                    "__source": {"kind": "feishu", "uri": "https://feishu.cn/docx/1"},
+                },
                 "created_at": timestamp,
                 "updated_at": timestamp,
                 "vector": [0.1] * service.vikingdb_manager.vector_dim,
@@ -623,5 +543,31 @@ async def test_tag_updates_preserve_content_and_isolate_batch_failures(
     assert rejected.status_code == 400, rejected.text
     assert rejected.json()["error"]["code"] == "INVALID_ARGUMENT"
     assert await service.vikingdb_manager.get_strict(record_ids, ctx=root_ctx) == after
+
+    # PATCH /api/v1/fs/attrs/metadata + extra_fields projection on ls/glob.
+    internal = {
+        "__file_info": {"size": 16, "created_by": "orig_user", "updated_by": "orig_user"},
+        "__source": {"kind": "feishu", "uri": "https://feishu.cn/docx/1"},
+    }
+    patch_body = {"uri": file_uri, "metadata": {"doc_id": "biz-1", "x": None}}
+    assert (await client.patch("/api/v1/fs/attrs/metadata", json=patch_body)).status_code == 200
+    expected = {**internal, "doc_id": "biz-1"}
+    listed = (
+        await client.get(
+            "/api/v1/fs/ls", params={"uri": root, "extra_fields": ["tags", "metadata"]}
+        )
+    ).json()["result"]
+    assert {e["uri"]: e["metadata"] for e in listed}[file_uri] == expected
+    matches = (
+        await client.post(
+            "/api/v1/search/glob",
+            json={"pattern": "*.md", "uri": root, "extra_fields": ["tags", "metadata"]},
+        )
+    ).json()["result"]["matches"]
+    assert {m["uri"]: m["metadata"] for m in matches}[file_uri] == expected
+    clear_body = {"uri": root, "mode": "clear", "recursive": True}
+    assert (await client.patch("/api/v1/fs/attrs/metadata", json=clear_body)).status_code == 200
+    attrs_res = await client.get("/api/v1/fs/attrs", params={"uri": file_uri})
+    assert attrs_res.json()["result"]["attrs"]["metadata"] == internal
     for uri, owner in [(file_uri, ctx), (unindexed, ctx), (foreign, foreign_ctx)]:
         assert await service.viking_fs.read_file(uri, ctx=owner) == "original content"

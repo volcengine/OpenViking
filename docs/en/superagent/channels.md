@@ -12,7 +12,7 @@ One SuperAgent instance can connect to multiple chat platforms simultaneously. A
 
 | Channel | Direct Chats | Groups | How Owner Is Bound | Capabilities and Notes |
 | --- | --- | --- | --- | --- |
-| **Feishu / Lark** | Yes | Yes | Feishu account authorized by QR scan | Fullest support: document comments, rich text, interactive cards, choice buttons, meeting notes, and message search as you |
+| **Feishu / Lark** | Yes | Yes | Feishu account that authorizes it in the browser | Fullest support: document comments, rich text, interactive cards, choice buttons, meeting notes, and message search as you |
 | **Slack** | Yes | Yes (channels) | One-time passphrase sent in DM | Socket Mode (no public callback needed); Slack Connect external channels are treated as external groups |
 | **WeChat** | Yes | No | Scanning WeChat account | Only the scanning account can chat; after each scan, send it one message before it can initiate messages to you |
 | **QQ (official bot)** | Yes | No | Binding code sent in DM | Official QQ Open Platform bot, not a personal account |
@@ -25,15 +25,15 @@ One SuperAgent instance can connect to multiple chat platforms simultaneously. A
 
 ## Connect and reauthorize {#connect}
 
-Select channels for a new instance during `ovsa setup`; to add or remove channels later, run `ovsa setup` again and choose edit. When tokens expire or passwords change, reauthorize with:
+A new instance starts with one channel, picked in `ovsa setup`. To add another channel or a mailbox, or to remove one, run `ovsa setup` again and choose the instance. When tokens expire or passwords change, reauthorize with:
 
 ```bash
-ovsa login <channel> [instance]   # e.g. ovsa login lark, ovsa login weixin primary
+ovsa login <channel> [instance]   # e.g. ovsa login lark, ovsa login weixin bob
 ```
 
 Binding steps per channel:
 
-- **Feishu**: Two QR scans—one to create or select the app and one for user authorization. Existing apps must use long-connection delivery and cannot be shared with another bot service.
+- **Feishu**: Say whether it may read and write Feishu as you; what it asks for is under [Feishu permissions](./lark-permissions.md). Two pages then open in your browser: the first creates the bot, the second is your authorization, which does not come up if you do not agree. To use a bot that exists, press `m` while the first page waits and enter its App ID (`cli_…`) and App Secret, or change the bot in `ovsa setup` once the instance is there. It must use long-connection delivery and cannot be shared with another bot service.
 - **WeChat**: Scan the terminal QR code and confirm on your phone. One WeChat account binds to one bot at a time; scanning for another instance disconnects the previous one.
 - **QQ official bot**: Create a bot on the [QQ Open Platform](https://q.qq.com/#/), enter AppID and AppSecret in setup, and send the terminal's `superagent-bind …` code to the bot in DM within 3 minutes.
 - **QQ (OneBot)**: Enable a token-protected WebSocket endpoint in your OneBot implementation reachable only locally or on your private network; enter address and token in setup, then send the one-time code from your own QQ (friended with the account) within 5 minutes.
@@ -76,4 +76,4 @@ Note that a OneBot account connects to every group it belongs to by default, all
 
 ## Other chat apps {#external-connector}
 
-To integrate a chat tool that is not built in, write a standalone Connector executable and register its absolute path under `externalConnectors` in instance config. SuperAgent launches it as an isolated channel subprocess over NDJSON while the Connector manages its own credentials. Protocol fields are documented in `superagent/docs/external-connector.md` in the source repository.
+To integrate a chat tool that is not built in, write a standalone Connector executable and register its absolute path under `externalConnectors` in instance config. SuperAgent launches it as an isolated channel subprocess over NDJSON while the Connector manages its own credentials. For a Connector in a Git repository, `ovsa connector add <repository>` installs it once for the machine, and each instance turns it on or off in `ovsa setup`. Protocol fields and the repository's manifest are documented in `superagent/docs/external-connector.md` in the source repository.

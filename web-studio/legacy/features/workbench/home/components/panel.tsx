@@ -12,7 +12,7 @@ export function Panel({
   return (
     <section
       className={cn(
-        'animate-home-panel-in rounded-2xl border border-border/70 bg-card p-6 dark:border-[#363638] dark:bg-[#262628]',
+        'animate-home-panel-in wrap-anywhere rounded-2xl border border-border/70 bg-card p-6 dark:border-[#363638] dark:bg-[#262628]',
         className,
       )}
     >
@@ -49,7 +49,7 @@ export function DetailRow({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex min-h-8 flex-wrap items-center gap-x-2 py-1.5 text-xs">
       <span className="min-w-0 grow text-muted-foreground">{label}</span>
-      <span className="ml-auto font-medium tabular-nums text-foreground">
+      <span className="ml-auto text-right font-medium tabular-nums text-foreground">
         {value}
       </span>
     </div>

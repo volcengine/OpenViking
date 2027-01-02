@@ -35,7 +35,8 @@ export function bindLanguageMenu(root) {
       : (index + (event.key === 'ArrowDown' ? 1 : -1) + options.length) % options.length
     options[next]?.focus()
   }
-  const blur = event => { if (!root.contains(event.relatedTarget)) close() }
+  // Safari does not focus a clicked button, so relatedTarget is null there. Closing then would swallow the click.
+  const blur = event => { if (event.relatedTarget && !root.contains(event.relatedTarget)) close() }
   const outside = event => { if (!root.contains(event.target)) close() }
   const toggle = () => { trigger.setAttribute('aria-expanded', String(root.open)); if (!root.open) hoverOpened = false }
   const events = { pointerenter: enter, pointerleave: leave, click, keydown: key, focusout: blur, toggle }

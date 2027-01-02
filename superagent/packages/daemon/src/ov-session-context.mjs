@@ -634,17 +634,30 @@ export class OVSessionContext {
   // never synced. Retry even if the current head is unchanged, and don't let
   // one failed old session stop another session from making progress.
   async finalizeRetired() {
-    const retired = this.store.db.prepare(`SELECT j.epoch, MAX(j.seq) AS head
-      FROM cognition_journal j LEFT JOIN ov_session_sync s ON s.epoch=j.epoch
-      WHERE j.epoch<? AND j.status IN ('PENDING','COMMITTED','UNCERTAIN')
-        AND (s.identity=? OR (s.epoch IS NULL AND j.epoch>=?))
-      GROUP BY j.epoch HAVING MAX(j.seq)>COALESCE(s.finalized_seq,-1)
-      UNION
-      SELECT s.epoch, COALESCE((SELECT MAX(j.seq) FROM cognition_journal j
-        WHERE j.epoch=s.epoch AND j.status IN ('PENDING','COMMITTED','UNCERTAIN')),0) AS head
-      FROM ov_session_sync s WHERE s.epoch<? AND s.identity=? AND s.pending_task IS NOT NULL
-      ORDER BY epoch`).all(this.store.getCognitionState().epoch, this.identity, this.firstEpoch,
-        this.store.getCognitionState().epoch, this.identity);
+    // Seek to the next distinct epoch in (epoch, seq), then read its last
+    // eligible row. GROUP BY over every retired message blocked the event loop
+    // even when all sessions were already archived. A durable pending task
+    // still has to be resumed if its last source was cancelled.
+    const current = this.store.getCognitionEpoch();
+    this.retiredHeads ??= this.store.db.prepare(`
+      WITH RECURSIVE epochs(epoch) AS (
+        SELECT MIN(epoch) FROM cognition_journal WHERE epoch < ?
+        UNION ALL
+        SELECT (SELECT MIN(epoch) FROM cognition_journal WHERE epoch > e.epoch AND epoch < ?)
+        FROM epochs e WHERE e.epoch IS NOT NULL
+      ), candidates AS (
+        SELECT e.epoch FROM epochs e LEFT JOIN ov_session_sync s ON s.epoch=e.epoch
+        WHERE s.identity=? OR (s.epoch IS NULL AND e.epoch>=?)
+        UNION
+        SELECT epoch FROM ov_session_sync WHERE epoch<? AND identity=? AND pending_task IS NOT NULL
+      ), heads AS MATERIALIZED (
+        SELECT c.epoch, (SELECT MAX(seq) FROM cognition_journal WHERE epoch=c.epoch
+          AND status IN ('PENDING','COMMITTED','UNCERTAIN')) AS head FROM candidates c
+      )
+      SELECT h.epoch, COALESCE(h.head,0) AS head FROM heads h LEFT JOIN ov_session_sync s ON s.epoch=h.epoch
+      WHERE h.head>COALESCE(s.finalized_seq,-1) OR s.pending_task IS NOT NULL
+      ORDER BY h.epoch`);
+    const retired = this.retiredHeads.all(current, current, this.identity, this.firstEpoch, current, this.identity);
     for (const row of retired) {
       if (this.stopped) throw new Error('OV sync stopped');
       try {

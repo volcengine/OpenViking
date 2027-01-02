@@ -14,18 +14,35 @@ import {
   tree,
   workflow,
 } from './helpers/preview-native-dom.mjs';
+import {
+  formatCompileWallClockTime,
+  formatUtcOffsetLabel,
+  resolveCompileScheduleWeekday,
+  utcCompileScheduleToLocal,
+} from '@openviking/react/client';
 
 beforeEach(() => initI18n('en'));
 
-for (const [rule, english, chinese] of [
-  [{ frequency: 'weekly', weekday: 1 }, 'Every Monday', '每周一'],
-  [{ frequency: 'weekly', weekday: 4 }, 'Every Thursday', '每周四'],
-  [{ frequency: 'weekly', weekday: 7 }, 'Every Sunday', '每周日'],
-  [{ frequency: 'weekly' }, 'Every Monday', '每周一'],
-  [{ frequency: 'daily' }, 'Daily', '每日'],
-  [null, 'Do not update', '不更新'],
+const enWeekdays = [
+  'Monday',
+  'Tuesday',
+  'Wednesday',
+  'Thursday',
+  'Friday',
+  'Saturday',
+  'Sunday',
+];
+const zhWeekdays = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
+
+for (const [rule, labelName] of [
+  [{ frequency: 'weekly', weekday: 1 }, 'Every Monday'],
+  [{ frequency: 'weekly', weekday: 4 }, 'Every Thursday'],
+  [{ frequency: 'weekly', weekday: 7 }, 'Every Sunday'],
+  [{ frequency: 'weekly' }, 'Every Monday (default)'],
+  [{ frequency: 'daily' }, 'Daily'],
+  [null, 'Do not update'],
 ]) {
-  test(`compile summary: ${english}`, async () => {
+  test(`compile summary: ${labelName}`, async () => {
     const fetch = fixture(
       target,
       true,
@@ -45,7 +62,30 @@ for (const [rule, english, chinese] of [
     const view = await mount(tree(fetch, target));
     const summary = (label) =>
       workflow().querySelector(`[aria-label="${label}"]`).textContent;
-    const time = rule ? ' 02:33' : '';
+    const local = rule
+      ? utcCompileScheduleToLocal({
+          frequency: rule.frequency,
+          hour: 2,
+          minute: 33,
+          weekday:
+            rule.frequency === 'weekly'
+              ? resolveCompileScheduleWeekday(rule.weekday)
+              : undefined,
+        })
+      : null;
+    const time = local
+      ? ` ${formatCompileWallClockTime(local.hour, local.minute)} (${formatUtcOffsetLabel()})`
+      : '';
+    const english = !rule
+      ? 'Do not update'
+      : rule.frequency === 'daily'
+        ? 'Daily'
+        : `Every ${enWeekdays[(local.weekday ?? 1) - 1]}`;
+    const chinese = !rule
+      ? '不更新'
+      : rule.frequency === 'daily'
+        ? '每日'
+        : `每${zhWeekdays[(local.weekday ?? 1) - 1]}`;
     try {
       await openAction('Compile configuration');
       assert.equal(summary('Update schedule'), `${english}${time}`);

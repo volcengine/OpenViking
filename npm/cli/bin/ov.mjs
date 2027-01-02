@@ -8,6 +8,7 @@ const platforms = {
   "darwin-arm64":  "@openviking/cli-darwin-arm64",
   "darwin-x64":    "@openviking/cli-darwin-x64",
   "linux-arm64":   "@openviking/cli-linux-arm64",
+  "linux-riscv64": "@openviking/cli-linux-riscv64",
   "linux-x64":     "@openviking/cli-linux-x64",
   "win32-x64":     "@openviking/cli-win32-x64",
 };

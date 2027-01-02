@@ -58,7 +58,7 @@ ov --sudo admin register-user acme team-compiler --role global
 ```
 
 - Account `ADMIN` and `ROOT` may store account-wide compile references under `viking://system/compile/global/...` (account-isolated; read-only to `USER` and `GLOBAL`).
-- Prepare the shared output directory (for example `viking://resources/team-experiences`) and configure visibility with [Access Control and Knowledge Sharing](access-control.md) if needed.
+- Prepare the shared output directory (for example `viking://resources/team-experiences`) and configure visibility with [Access Control and Sharing](access-control.md) if needed.
 
 ## 3. Run Incremental Team Experience Compilation
 
@@ -108,12 +108,12 @@ ov write viking://system/strategy/search/context_quotas.json --content '{
 }'
 ```
 
-- Writing the file immediately invalidates the account's quota cache (30-second default TTL) so subsequent `search --mode context` calls pick up the new bucket. For full schema limits and precedence rules, see [Context Assembly and Recall Tuning](context-assembly.md#system-context-quotas).
+- Writing the file immediately invalidates the account's quota cache (30-second default TTL) so subsequent `search --mode context` calls pick up the new bucket. For full schema limits and precedence rules, see [Context Assembly & Recall](context-assembly.md#system-context-quotas).
 
 ## Related Documentation
 
 - [Context Compilation](context-compilation.md) — Named configs, incremental baselines, sandboxes, and schedules
 - [Compile Workflows](compile-workflows.md) — LLM Wiki, Knowledge Graph, Daily Report, and Knowledge Distillation
-- [Context Assembly and Recall Tuning](context-assembly.md) — `context_quotas.json` rules and token budgets
-- [Tenants, Users, and Peer Isolation](tenancy-and-peers.md) — `ROOT` / `ADMIN` / `USER` / `GLOBAL` role boundaries
+- [Context Assembly & Recall](context-assembly.md) — `context_quotas.json` rules and token budgets
+- [Tenants, Users, and Peers](tenancy-and-peers.md) — `ROOT` / `ADMIN` / `USER` / `GLOBAL` role boundaries
 - [Memory and Sessions](memory-and-sessions.md) — Member `experiences` extraction and Agent Evolution

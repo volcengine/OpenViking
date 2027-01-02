@@ -496,6 +496,14 @@ const workspace = {
   },
   tasksPage: {
     backToWorkbench: '返回工作台',
+    summary: {
+      successRate: '近 24 小时任务成功率',
+      loading: '正在加载统计...',
+      loadFailed: '任务统计加载失败',
+      counts: '成功 {{completed}} 次 / 失败 {{failed}} 次',
+      listEntries: '列表条目数',
+      listHint: '筛选、折叠后的条目；最多取最近 200 条任务',
+    },
     labels: {
       timing: '耗时',
       totalDuration: '总耗时',
@@ -1458,7 +1466,7 @@ const workspace = {
       apiKey: 'API 密钥',
       baseUrl: '服务地址',
       dataApiKey: '用户 API 密钥',
-      rootApiKey: 'Root 或管理员 API 密钥',
+      rootApiKey: '管理 API 密钥（可选）',
       userApiKey: '用户 API 密钥',
       role: '角色',
       user: '用户',
@@ -1488,7 +1496,10 @@ const workspace = {
       description:
         '请现在复制保存。离开当前状态后，OpenViking 可能只展示前缀。',
       dismiss: '收起',
+      signInAs:
+        '这是我自己的用户：以 {{user}} 的身份登录，并将此密钥保存在这个浏览器中',
       title: '新的 API 密钥',
+      useNewKey: '使用新密钥',
     },
     loading: '正在加载身份...',
     userList: {
@@ -1577,6 +1588,9 @@ const workspace = {
       keyRegenerated: 'API 密钥已重新生成',
       roleUpdated: '{{user}} 的角色已修改为 {{role}}',
       userCreated: '用户已创建',
+      userDeletionUnconfirmed:
+        '无法确认 {{user}} 是否已删除，请刷新用户列表查看结果。',
+      userDeleting: '{{user}} 已停用，后台正在清理相关数据',
       userRemoved: '{{user}} 已删除',
     },
   },

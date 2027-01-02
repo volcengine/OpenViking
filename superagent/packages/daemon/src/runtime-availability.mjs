@@ -11,7 +11,7 @@
 // and then failed to start.
 //
 // A local runtime is available when the command the daemon would spawn resolves, using
-// the same PATH lookup the spawn uses (the daemon's own environment, fixed at start).
+// the same lookup as spawn, including refreshed Windows runtime directories.
 // Being signed in is a separate question
 // this does not answer: a CLI that is installed but logged out still starts, and says
 // so in its own words.

@@ -3,6 +3,8 @@
 
 import { randomUUID } from 'node:crypto';
 import { isCompactTools } from './actions/tools.mjs';
+import { safeError } from './logger.mjs';
+import { localtimeZone } from './platform/index.mjs';
 
 const TIMER_ID_PREFIX = 'tm_';
 export const DEFAULT_OCCURRENCE_CHECK_DELAY_MS = 5 * 60 * 1000;
@@ -49,13 +51,41 @@ function occurrenceCheckRow(row) {
   };
 }
 
-function validateTimezone(value) {
-  const timezone = typeof value === 'string' && value.trim() ? value.trim() : Intl.DateTimeFormat().resolvedOptions().timeZone;
+function intlTimezone(zone) {
+  if (typeof zone !== 'string' || !zone) return null;
   try {
-    new Intl.DateTimeFormat('en-US', { timeZone: timezone }).format(new Date());
+    return new Intl.DateTimeFormat('en-US', { timeZone: zone }).resolvedOptions().timeZone;
   } catch {
-    throw new Error('timezone is invalid');
+    return null;
   }
+}
+
+export function defaultTimezone() {
+  // ICU can silently fall back to any host zone for an unsupported TZ.
+  // Only the two system-file spellings opt into localtime lookup.
+  const configured = process.env.TZ;
+  let tz = configured ? configured.trim() : Intl.DateTimeFormat().resolvedOptions().timeZone;
+  if (configured === ':/etc/localtime' || configured === '/etc/localtime') tz = localtimeZone();
+  const named = intlTimezone(tz?.replace(/^:(?=[A-Za-z])/, ''));
+  if (named) return named;
+
+  // Preserve ICU's signed GMT offsets (GMT+8 means +08:00). Fixed POSIX
+  // offsets instead give the distance *to* UTC (<+08>-8 means +08:00).
+  const normalized = tz?.replace(/^(GMT[+-]\d{1,2})(\d{2})$/i, '$1:$2');
+  const fixed = /^(<[A-Za-z0-9+-]{3,}>|[A-Za-z]{3,})([+-]?)(\d{1,2})(?::([0-5]\d)(?::00)?)?$/.exec(normalized);
+  if (fixed) {
+    const [, label, sign, hours, minutes = '00'] = fixed;
+    const east = label.toUpperCase() === 'GMT' && sign ? sign === '+' : sign === '-';
+    const offset = intlTimezone(`${east ? '+' : '-'}${hours.padStart(2, '0')}:${minutes}`);
+    if (offset) return offset;
+  }
+  throw new Error('Cannot determine the daemon timezone. Set TZ to an IANA time zone or specify a timer timezone.');
+}
+
+function validateTimezone(value) {
+  if (value == null) return defaultTimezone();
+  const timezone = typeof value === 'string' && value.trim();
+  if (!intlTimezone(timezone)) throw new Error('timezone is invalid');
   return timezone;
 }
 
@@ -126,7 +156,7 @@ export function zonedDateTime(ms, timezone) {
 
 function nextDaily(schedule, afterMs) {
   const timezone = validateTimezone(schedule.timezone);
-  const time = parseTime(schedule.time);
+  const time = { ...parseTime(schedule.time), second: 0 };
   let date = zonedParts(afterMs, timezone);
   let candidate = zonedTimeToUtcMs({ ...date, ...time }, timezone);
   if (candidate <= afterMs) {
@@ -598,6 +628,10 @@ function eventForOccurrenceCheck(check, nowMs, config = null) {
   };
 }
 
+// How long storage may keep failing before the owner is told, once per outage:
+// until it recovers no timer fires.
+const STORAGE_STUCK_MS = 10 * 60_000;
+
 export class TimerConnector {
   constructor({
     repository,
@@ -608,7 +642,12 @@ export class TimerConnector {
     idlePollMs = 60_000,
     occurrenceCheckDelayMs = DEFAULT_OCCURRENCE_CHECK_DELAY_MS,
     autoStart = true,
+    onStuck = null,
+    stuckAfterMs = STORAGE_STUCK_MS,
   }) {
+    this.onStuck = onStuck;
+    this.stuckAfterMs = stuckAfterMs;
+    this.outage = null;
     this.repository = repository;
     this.submitEvent = submitEvent;
     this.now = now;
@@ -641,14 +680,41 @@ export class TimerConnector {
     this.timer.unref?.();
   }
 
+  wakeForChange() {
+    if (!this.repository.needsRefresh) {
+      // A tool can recover storage without leaving any work for tick().
+      this.outage = null;
+      return this.wake();
+    }
+    // A failed tool refresh must not bring an existing retry forward.
+    if (this.timer === null && !this.running) this.wake(this.idlePollMs);
+  }
+
+  async notifyStuck(outage) {
+    try {
+      outage.notice = await this.onStuck({ since: outage.since }) ? 'settled' : null;
+    } catch (error) {
+      outage.notice = null;
+      this.logger?.warn?.('timer_storage_notice_failed', { error: safeError(error) });
+    }
+  }
+
   async tick() {
     if (this.running || this.stopped) return;
     this.running = true;
     let retryDelayMs = 0;
     try {
       while (!this.stopped && await this.fireDueOnce()) {}
-    } catch {
-      this.logger?.warn?.('timer_storage_failed', { retryInMs: this.idlePollMs });
+      this.outage = null;
+    } catch (error) {
+      const outage = this.outage ??= { since: this.now(), notice: null };
+      this.logger?.warn?.('timer_storage_failed', {
+        retryInMs: this.idlePollMs, status: error?.httpStatus ?? error?.storageStatus ?? null, error: safeError(error),
+      });
+      if (this.onStuck && !outage.notice && this.now() - outage.since >= this.stuckAfterMs) {
+        outage.notice = 'sending';
+        void this.notifyStuck(outage);
+      }
       retryDelayMs = this.idlePollMs;
     } finally {
       this.running = false;

@@ -1,5 +1,6 @@
 """Verify that AGFS startup wires the configured snapshot storage into the binding."""
 
+import asyncio
 from pathlib import Path
 
 import pytest
@@ -39,8 +40,12 @@ def test_git_reopens_snapshots_from_storage_directory(agfs_config, tmp_path, exp
     client = create_agfs_client(agfs_config, git_config=git_config)
     try:
         path = "/local/account/resources/note.md"
-        client.ensure_parent_dirs(path)
-        client.write(path, b"snapshot contents")
+
+        async def write_note() -> None:
+            await client.ensure_parent_dirs_async(path)
+            await client.write_async(path, b"snapshot contents")
+
+        asyncio.run(write_note())
         commit = client.git_commit(
             account="account",
             branch="main",
