@@ -165,3 +165,16 @@ for (const change of ["UPDATE tasks SET status='running'", 'UPDATE task_reports 
     assert.equal(f.service.timerRecords.get(id), undefined);
   });
 }
+
+test('a confirmed result with a recovered record needs only completion after a new check', async t => {
+  const f = await fixture(t);
+  await f.write();
+  const mark = f.repository.markOccurrenceCompleted;
+  f.repository.markOccurrenceCompleted = () => { throw new Error('completion was interrupted'); };
+  await assert.rejects(f.finish(), /completion was interrupted/);
+  f.repository.markOccurrenceCompleted = mark;
+  await f.advance();
+  assert.equal((await f.finish()).data.completed, true);
+  assert.equal(f.state.writes, 1);
+  assert.equal(f.connectors.calls.length, 1);
+});

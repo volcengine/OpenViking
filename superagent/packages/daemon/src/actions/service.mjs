@@ -18,7 +18,8 @@ import { opaqueRef, redactSensitive, safeError } from '../logger.mjs';
 import { BOT_SENDERS, externalTag, isoMinute, larkEditNotice, metadataTag, oneLine, plainFacts, readMetadataTag, senderLabel, userIdTag } from '../runtime-input.mjs';
 import { personDirectory, personId } from '../ov-person.mjs';
 import { TimerRecords, matchesTimerEvent } from './timer-record.mjs';
-import { TimerSchedule, defaultTimezone, deferredTaskText, timerRecordUri, zonedDateTime } from '../timers.mjs';
+import { storedTimerReceipt, timerReceipt } from '../timer-receipt.mjs';
+import { TimerSchedule, timerRecordDeadline, defaultTimezone, deferredTaskText, timerRecordUri, zonedDateTime } from '../timers.mjs';
 import {
   APPROVAL_SECONDS, approvalCard, approvalMessage, approvalNote, approvalQuestion, approvalStatusText, approvedText,
   parseApprovalReply, settledApprovalCard,
@@ -1771,21 +1772,55 @@ export class ActionService {
       metadata = { ...metadata, reportIds };
     }
     const { finishing } = caller;
+    const occurrence = timerDelivery(fence) && JSON.parse(fence.event_json).data.timer.occurrence_id;
+    const kind = this.manifest(connector)?.name;
+    const timed = Boolean(finishing);
+    const account = timed && this.connectors.self?.(connector)?.id;
+    if (finishing && metadata.notify === 'owner') {
+      const owner = this.connectors.owner?.(connector);
+      if (connector !== this.config.channel || !owner || owner.id !== scope.owner
+        || Object.entries(owner.target).some(([key, value]) => input[key] !== value)) {
+        throw blocked('timer_delivery_target', 'The owner changed during delivery preparation.');
+      }
+    }
+    const binding = timed && actionKey(this.config.instanceId, finishing.check.event, connector, kind, account,
+      caller.trace.tool, caller.taskIds, action, input, scope.chatId, key, this.timerRecords.get(finishing.id)?.token);
     const reservation = this.store.reserveOutbox({
-      beforeReserve: finishing && (() => {
+      beforeReserve: (finishing || (occurrence && this.timerRecords)) && (existing => {
+        const previous = this.timerRecords.claim(occurrence);
+        if (!finishing) {
+          if (previous || this.timerRecords.get(occurrence)) {
+            throw blocked('uncertain_not_retried', 'Check the pending timer result before sending another message.');
+          }
+          return;
+        }
         const { id, proof, context } = finishing;
         const check = this.timers.getOccurrenceCheck(id);
-        if (!check || check.status === 'completed' || this.timers.needsRefresh || this.timers.unconfirmed
+        if (id !== occurrence || !check || check.status === 'completed' || this.timers.needsRefresh || this.timers.unconfirmed
           || !matchesTimerEvent(fence, check) || !matchesTimerEvent(this.store.acceptedRow(inboundSeq), check)
           || caller.covers.some(row => !matchesTimerEvent(row, check))) {
           throw blocked('inactive_occurrence', 'The timer occurrence has changed.');
         }
+        if (check.status === 'exhausted' && this.clock() > timerRecordDeadline(check)) {
+          throw blocked('inactive_occurrence', 'Timer check expired.');
+        }
+        if (previous || existing) {
+          if (!previous || !existing || previous.binding !== binding || previous.outbox_id !== existing.id
+            || existing.payload_json !== JSON.stringify(input) || !matchesTimerEvent(this.store.acceptedRow(existing.inbound_seq), check)
+            || !storedTimerReceipt(kind, existing)) {
+            throw blocked('uncertain_not_retried', 'Cannot verify this timer result. Check delivery before proceeding.');
+          }
+          return;
+        }
         if (proof) this.timerRecords.recheck(proof, context);
         else if (this.timerRecords.get(id)) throw blocked('inactive_occurrence', 'Verify the timer record before sending.');
       }),
-      onReserve: finishing?.proof && (id => this.timerRecords.bindReport(finishing.proof, id, caller.trace.tool)),
+      onReserve: finishing && (id => {
+        this.timerRecords.reserve(finishing.check, id, binding);
+        if (finishing.proof) this.timerRecords.bindReport(finishing.proof, id, caller.trace.tool);
+      }),
       connector, action, idempotencyKey: key, payload: input, summary,
-      caller: caller.authority ? 'agent' : 'daemon', retryUncertain: Boolean(spec.idempotent),
+      caller: caller.authority ? 'agent' : 'daemon', retryUncertain: !timed && Boolean(spec.idempotent),
       chatId: scope.chatId ?? null, threadId: scope.threadId ?? null, convKey: scope.convKey ?? null,
       inboundSeq, runtimeToken: caller.authority ?? null, metadata,
     });
@@ -1793,7 +1828,7 @@ export class ActionService {
     if (!reservation.claimed) {
       if (reservation.status === 'SENT') {
         this.settleDecision(caller, fence, final);
-        return { ...reservation.result, duplicate: true };
+        return { ...reservation.result, ...(timed && { outbox_id: reservation.id }), duplicate: true };
       }
       if (reservation.status === 'FAILED') {
         throw blocked('delivery_failed', `Delivery blocked: an identical action was previously rejected. ${NO_ACTION}`);
@@ -1807,12 +1842,18 @@ export class ActionService {
     caller.trace.invoked = true;
     let result;
     try {
-      result = await this.connectors.invoke(connector, action, { ...input, idempotency_key: key });
+      result = await this.connectors.invoke(connector, action, {
+        ...input, idempotency_key: key, ...(timed && { require_receipt: true }),
+      });
+      if (timed && !timerReceipt(kind, input, scope.chatId, key, result)) {
+        throw blocked('uncertain_not_retried', 'Timer delivery has no verifiable receipt. Check delivery before proceeding.');
+      }
     } catch (error) {
       // A rejection on retry cannot rule out delivery on an earlier timeout.
       const rejected = action === 'message.reply' && error?.code === 'message_recalled' && reservation.attempt === 1;
       if (rejected) caller.trace.rejected = true;
       this.store.settleOutbox(reservation.id, rejected ? 'FAILED' : 'UNCERTAIN', { error: safeError(error) });
+      if (finishing && rejected) this.timerRecords.releaseRejected(reservation.id);
       throw error;
     }
     this.store.settleOutbox(reservation.id, 'SENT', { result, journalText });
@@ -1915,7 +1956,7 @@ export class ActionService {
         input: { ...owner.target, content: content.payload },
         key: this.key(input.idempotency_key, 'notify', connector, deliveryRef(fence), deliveryRef(responseTo), owner.id, content.canonical),
         summary: content.summary, journalText: content.journalText,
-        scope: {},
+        scope: { owner: owner.id },
         fence,
         inboundSeq: responseTo.seq,
         metadata: { notify: 'owner', decisionEvent: fence.event_id },
@@ -2846,7 +2887,11 @@ export class ActionService {
     }
     const context = { caller, decision, delivery: input.delivery?.input };
     let proof;
-    if (this.timerRecords.get(id)) {
+    const previous = this.timerRecords.claim(id);
+    if (previous && (!input.delivery || previous.status !== 'SENT')) {
+      throw blocked('uncertain_not_retried', 'Check the earlier timer delivery. It will not be retried.');
+    }
+    if (!previous && this.timerRecords.get(id)) {
       if (!decision) context.decision = this.timerRecords.currentInput(check);
       proof = await this.timerRecords.verify(id, context);
     }
@@ -2854,7 +2899,7 @@ export class ActionService {
       delivery = await this.call(input.delivery.tool, {
         ...input.delivery.input,
         decision_instance: 'timer',
-      }, { authority: caller.authority, via: caller.trace.via, finishing: { id, context, proof } });
+      }, { authority: caller.authority, via: caller.trace.via, finishing: { id, context, proof, check } });
       if (delivery.data?.dry_run) {
         return {
           text: `Timer occurrence is not complete: delivery was simulated for occurrence_id=${input.occurrence_id}.`,
@@ -2862,8 +2907,16 @@ export class ActionService {
         };
       }
     }
-    if (proof && !input.delivery) this.timerRecords.recheck(proof, context);
-    await this.timers.markOccurrenceCompleted(input.occurrence_id);
+    if (input.delivery) {
+      const claim = this.timerRecords.claim(id);
+      if (!claim || delivery.data?.outbox_id !== claim.outbox_id || !storedTimerReceipt(this.manifest(claim.connector)?.name, claim)) {
+        throw blocked('uncertain_not_retried', 'Cannot confirm the saved timer receipt.');
+      }
+    } else if (proof) this.timerRecords.recheck(proof, context);
+    this.assertAuthority(caller.authority);
+    if (!await this.timers.markOccurrenceCompleted(id)) {
+      throw blocked('inactive_occurrence', 'The occurrence was cancelled during delivery.');
+    }
     this.store.recordActivity({
       eventKey: `timer-completed:${input.occurrence_id}`,
       kind: 'timer.completed',

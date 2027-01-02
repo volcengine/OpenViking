@@ -467,7 +467,8 @@ describe('timer MCP tools', () => {
     };
     await assert.rejects(() => context.call('timer', input), /send timed out/);
     assert.equal(context.repository.getOccurrenceCheck(occurrenceId).status, 'pending');
-    await assert.rejects(() => context.call('timer', input), /send timed out/);
+    await assert.rejects(() => context.call('timer', input), { code: 'uncertain_not_retried' });
+    assert.equal(context.connectors.calls.length, 1);
     assert.equal(context.repository.getOccurrenceCheck(occurrenceId).status, 'pending');
     assert.equal(context.store.db.prepare('SELECT status FROM outbox').get().status, 'UNCERTAIN');
   });

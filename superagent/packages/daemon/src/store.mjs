@@ -1469,9 +1469,9 @@ export class Store {
     chatId = null, threadId = null, convKey = null, inboundSeq = null, runtimeToken = null, metadata = {},
   }, now = Date.now()) {
     return this.transaction(() => {
-      beforeReserve?.();
       const existing = this.db.prepare('SELECT * FROM outbox WHERE connector = ? AND idempotency_key = ?')
         .get(connector, idempotencyKey);
+      beforeReserve?.(existing);
       let id;
       let attempt = 1;
       if (existing) {

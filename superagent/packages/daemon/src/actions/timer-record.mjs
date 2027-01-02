@@ -121,7 +121,28 @@ export class TimerRecords {
       occurrence_id TEXT PRIMARY KEY, token TEXT NOT NULL, binding TEXT NOT NULL,
       status TEXT NOT NULL, expires_at_ms INTEGER NOT NULL
     );
-    CREATE INDEX IF NOT EXISTS timer_record_expiry ON timer_record_intents(expires_at_ms)`);
+    CREATE INDEX IF NOT EXISTS timer_record_expiry ON timer_record_intents(expires_at_ms);
+    CREATE TABLE IF NOT EXISTS timer_delivery_claims (
+      occurrence_id TEXT PRIMARY KEY, outbox_id INTEGER UNIQUE NOT NULL, binding TEXT NOT NULL, expires_at_ms INTEGER NOT NULL
+    )`);
+  }
+
+  // A single final result across all checks, even if the agent changes
+  // its text, idempotency label or destination after an uncertain delivery.
+  // A pruned outbox row is missing evidence, not a new right to send.
+  claim(id) {
+    return this.service.store.db.prepare(`SELECT c.binding, c.outbox_id, o.* FROM timer_delivery_claims c
+      LEFT JOIN outbox o ON o.id = c.outbox_id WHERE c.occurrence_id = ?`).get(id);
+  }
+
+  releaseRejected(outboxId) {
+    this.service.store.db.prepare(`DELETE FROM timer_delivery_claims WHERE outbox_id = ?
+      AND EXISTS (SELECT 1 FROM outbox WHERE id = outbox_id AND status = 'FAILED')`).run(outboxId);
+  }
+
+  reserve(check, outboxId, binding) {
+    this.service.store.db.prepare('INSERT INTO timer_delivery_claims VALUES (?, ?, ?, ?)')
+      .run(check.occurrenceId, outboxId, binding, timerRecordDeadline(check));
   }
 
   get(id) {
@@ -131,6 +152,7 @@ export class TimerRecords {
   async write({ check, row }, input, caller, write) {
     const id = check.occurrenceId;
     const { store, timers } = this.service;
+    requireRecord(!this.claim(id));
     const sha256 = digest(String(input.content ?? ''));
     const context = { caller, decision: row };
     const existing = this.get(id);
