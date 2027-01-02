@@ -715,6 +715,12 @@ async def test_search_prints_each_matching_line_once_with_a_per_item_cap(service
     page = await _call(action="read", id=f"{h}#1", offset=first.index("needle 7"), session=sid)
     assert _body_lines(page) == ["| needle 7", "| needle 8"]
 
+    # A global cut inside the first item must count even the matches beyond its line cap.
+    limited = await _call(action="search", query="NEEDLE", session=sid, limit=3)
+    assert _printed(limited) == printed[:3]
+    offset = first.index("needle 5")
+    assert f"7 newer matching lines not shown; they start at {h}#1 @{offset}." in limited
+
 
 async def test_far_apart_matches_in_a_long_line_each_get_a_window(service):
     sid = "hist-long-line-many"

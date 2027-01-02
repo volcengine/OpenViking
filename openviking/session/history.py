@@ -26,7 +26,6 @@ Every model-facing string lives in the "Wording" section below.
 from __future__ import annotations
 
 import asyncio
-import bisect
 import hashlib
 import heapq
 import json
@@ -1048,16 +1047,33 @@ class _Line:
     line_chars: int
 
 
-def _matching_lines(item: _Item, patterns: Sequence[re.Pattern]) -> tuple[List[_Line], bool]:
+@dataclass
+class _LineHits:
+    """Keep only the printable lines and the first omitted offset for read-back."""
+
+    lines: List[_Line] = field(default_factory=list)
+    total: int = 0
+    next_offset: int = 0
+
+    def add(self, start: int, end: int, line_chars: int) -> None:
+        if self.total < LINES_PER_ITEM:
+            self.lines.append(_Line(start, end, line_chars))
+        elif self.total == LINES_PER_ITEM:
+            self.next_offset = start
+        self.total += 1
+
+
+def _matching_lines(item: _Item, patterns: Sequence[re.Pattern]) -> tuple[_LineHits, bool]:
     """Distinct lines holding a counted match of any pattern, and whether one was hidden.
 
     A long line is printed as a window around a match; a match beyond the window gets its own.
     """
     text = item.text or ""
-    lines: List[_Line] = []
+    lines = _LineHits()
     hidden = False
-    starts: List[int] = []
-    ends: List[int] = []
+    breaks = map(re.Match.span, _LINE_BREAK_RE.finditer(text))
+    start = end = next_start = 0
+    last_line = (len(text), len(text) + 1)
     covered = 0  # matches before this position are already printed
     spans = heapq.merge(*(map(re.Match.span, pattern.finditer(text)) for pattern in patterns))
     for match_start, match_end in spans:
@@ -1065,36 +1081,34 @@ def _matching_lines(item: _Item, patterns: Sequence[re.Pattern]) -> tuple[List[_
         if not verdict:
             hidden = hidden or verdict is None
             continue
-        if lines and match_start < covered:
+        if match_start < covered:
             continue
-        if not lines:
-            breaks = [match.span() for match in _LINE_BREAK_RE.finditer(text)]
-            starts = [0, *(end for _start, end in breaks)]
-            ends = [*(start for start, _end in breaks), len(text)]
-        index = bisect.bisect_right(starts, match_start) - 1
-        start, end = starts[index], ends[index]
+        # Match spans arrive in order, so advance only as far as the current line.
+        while match_start >= next_start:
+            start = next_start
+            end, next_start = next(breaks, last_line)
         if end - start > LONG_LINE_CHARS:
             window_start = max(start, covered, match_start - LINE_WINDOW_CHARS)
             window_end = min(end, max(match_end, match_start + 1) + LINE_WINDOW_CHARS)
-            lines.append(_Line(window_start, window_end, end - start))
+            lines.add(window_start, window_end, end - start)
             covered = window_end
         else:
-            lines.append(_Line(start, end, 0))
-            covered = starts[index + 1] if index + 1 < len(starts) else len(text) + 1
+            lines.add(start, end, 0)
+            covered = next_start
     return lines, hidden
 
 
 def _match_all(
     items: Sequence[_Item], query: str, allow_fallback: bool
-) -> tuple[List[tuple[int, List[_Line]]], int, bool, bool]:
+) -> tuple[List[tuple[int, _LineHits]], int, bool, bool]:
     """(index, matching lines) per hit item, hidden items, fallback used, fallback tried."""
-    hits: List[tuple[int, List[_Line]]] = []
+    hits: List[tuple[int, _LineHits]] = []
     hidden = 0
     pattern = re.compile(re.escape(query), re.IGNORECASE)
     for index, item in enumerate(items):
         lines, item_hidden = _matching_lines(item, [pattern])
         hidden += item_hidden
-        if lines:
+        if lines.total:
             hits.append((index, lines))
     terms = query.split()
     if hits or not allow_fallback or len(terms) < 2:
@@ -1197,7 +1211,7 @@ async def _search(
         lines.extend(tail)
         return HistoryResult("\n".join(lines), has_more=next_entry is not None)
 
-    total = sum(len(item_lines) for _scope, _item, item_lines in hits)
+    total = sum(item_lines.total for _scope, _item, item_lines in hits)
     summary = _t_search_summary(query, total, len(hits), fallback)
     # Room for the summary and the longest form of the "newer lines" line.
     longest_id = max(
@@ -1213,15 +1227,15 @@ async def _search(
     for hit_index, (scope, item, item_lines) in enumerate(hits):
         text = item.text or ""
         id_ = scope.fmt_id(item)
-        capped = item_lines[:LINES_PER_ITEM]
+        capped = item_lines.lines
         for line_index, line in enumerate(capped):
             block = [
                 _t_line_address(id_, line.start, "" if line_index else _who(item), line.line_chars),
                 "| " + text[line.start : line.end],
             ]
-            more = len(item_lines) - len(capped)
+            more = item_lines.total - len(capped)
             if line_index == len(capped) - 1 and more:
-                block.append(_t_more_in_item(more, id_, item_lines[len(capped)].start))
+                block.append(_t_more_in_item(more, id_, item_lines.next_offset))
             cost = _tokens("\n".join(block))
             if printed >= limit or (printed and cost > budget):
                 stop = (hit_index, line_index)
@@ -1239,9 +1253,11 @@ async def _search(
     lines.extend(blocks)
     if stop is not None:
         hit_index, line_index = stop
-        left_out = sum(len(item_lines) for _s, _i, item_lines in hits[hit_index:]) - line_index
+        left_out = sum(item_lines.total for _s, _i, item_lines in hits[hit_index:]) - line_index
         scope, item, item_lines = hits[hit_index]
-        lines.append(_t_newer_left_out(left_out, scope.fmt_id(item), item_lines[line_index].start))
+        lines.append(
+            _t_newer_left_out(left_out, scope.fmt_id(item), item_lines.lines[line_index].start)
+        )
     lines.extend(tail)
     return HistoryResult(
         "\n".join(lines),
