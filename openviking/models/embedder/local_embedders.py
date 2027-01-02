@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import importlib
 import os
 from dataclasses import dataclass
@@ -13,7 +14,13 @@ from typing import Any, Dict, List, Optional
 
 import requests
 
-from openviking.models.embedder.base import DenseEmbedderBase, EmbedResult
+from openviking.concurrency import AsyncSemaphore
+from openviking.models.embedder.base import (
+    DenseEmbedderBase,
+    EmbeddingInput,
+    EmbedResult,
+    extract_text_from_content,
+)
 from openviking.storage.errors import EmbeddingConfigurationError
 from openviking_cli.utils import get_logger
 
@@ -108,6 +115,7 @@ class LocalDenseEmbedder(DenseEmbedderBase):
         self._resolved_model_path = self._resolve_model_path()
         self._llama = self._load_model()
         self._llama_lock = Lock()
+        self._async_slot = AsyncSemaphore(1)
 
     def _import_llama(self):
         try:
@@ -218,6 +226,20 @@ class LocalDenseEmbedder(DenseEmbedderBase):
             completion_tokens=0,
         )
         return result
+
+    async def embed_async(self, content: EmbeddingInput, is_query: bool = False) -> EmbedResult:
+        """Run local inference off the event loop while respecting document admission."""
+        from openviking.service.task.tracker_concurrency import run_to_completion
+
+        async def run() -> EmbedResult:
+            # Queue behind this model without tying up executor threads on the native lock.
+            async with self._async_slot:
+                text = extract_text_from_content(content)
+                return await run_to_completion(
+                    lambda: asyncio.to_thread(self.embed, text, is_query=is_query)
+                )
+
+        return await self._run_once_async(run, is_query=is_query, operation_name="local embedding")
 
     def get_dimension(self) -> int:
         return self._dimension
