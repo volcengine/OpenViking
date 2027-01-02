@@ -27,11 +27,10 @@ async def get_session_stats(
         session = await service.sessions.get(
             session_id, _ctx, auto_create=False, load_messages=False
         )
-        stats = session.stats
         result = {
             "session_id": session_id,
-            "total_turns": stats.total_turns,
-            "memories_extracted": stats.memories_extracted,
+            "total_turns": session.stats.total_turns,
+            "memories_extracted": session.meta.memories_extracted.get("total", 0),
         }
         return Response(status="ok", result=result)
     except (KeyError, NotFoundError):

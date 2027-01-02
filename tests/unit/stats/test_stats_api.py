@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0
 """Tests for the stats API router."""
 
+import json
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -9,7 +10,10 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from openviking.server.auth import get_request_context
+from openviking.server.identity import RequestContext, Role
 from openviking.server.routers.stats import router
+from openviking.service.session.service import SessionService
+from openviking_cli.session.user_id import UserIdentifier
 
 
 @pytest.fixture
@@ -24,7 +28,7 @@ def mock_service():
     mock_session.load = AsyncMock()
     mock_stats = MagicMock()
     mock_stats.total_turns = 5
-    mock_stats.memories_extracted = 3
+    mock_session.meta.memories_extracted = {"total": 3}
     mock_session.stats = mock_stats
     service.sessions.get = AsyncMock(return_value=mock_session)
 
@@ -34,7 +38,7 @@ def mock_service():
 @pytest.fixture
 def mock_ctx():
     """Create a mock request context."""
-    return MagicMock()
+    return RequestContext(user=UserIdentifier("acme", "alice"), role=Role(Role.USER))
 
 
 @pytest.fixture
@@ -62,6 +66,21 @@ class TestGetSessionStats:
         mock_service.sessions.get.assert_awaited_once_with(
             "test-session-123", mock_ctx, auto_create=False, load_messages=False
         )
+
+    @pytest.mark.parametrize("counts, expected", [({"total": 3, "events": 3}, 3), ({}, 0)])
+    def test_session_stats_after_reopening(self, client, mock_service, counts, expected):
+        fs = AsyncMock()
+        fs.read_file.return_value = json.dumps(
+            {"pending_tokens": 0, "commit_count": 1, "memories_extracted": counts}
+        )
+        mock_service.sessions = SessionService(viking_fs=fs)
+
+        response = client.get("/api/v1/stats/sessions/reopened")
+
+        assert response.status_code == 200
+        assert response.json()["result"]["memories_extracted"] == expected
+        fs.read_file.assert_awaited_once()
+        assert fs.read_file.await_args.args[0].endswith("/.meta.json")
 
     def test_session_not_found(self, client, mock_service):
         """Missing session returns NOT_FOUND error."""
