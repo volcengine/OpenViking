@@ -26,8 +26,9 @@ export default {
   },
   budgets: { "session-start": 25_000, "user-prompt-submit": 17_000, stop: 25_000 },
   canDetach: true,
-  // The rollout file is found by session id under HOME and may not be there.
-  facts: { transcript: "optional" },
+  // The rollout file is found by session id under HOME and may not be there,
+  // and can grow past V8's string limit when full request snapshots are kept.
+  facts: { transcript: "optional", transcriptAnchorField: "turnId" },
   read(event, payload) {
     const raw = payload.prompt || payload.user_prompt || payload.userMessage || payload.user_message
       || payload.message || "";
