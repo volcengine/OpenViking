@@ -145,9 +145,17 @@ class VikingDBClientMixin:
         if isinstance(sparse_data, list):
             for item in sparse_data:
                 if isinstance(item, dict):
-                    # Handle common formats
-                    key = item.get("key") or item.get("index") or item.get("token")
-                    val = item.get("value") or item.get("weight") or item.get("score")
+                    # Zero is a valid dimension and weight, so only skip missing or empty aliases.
+                    key = item.get("key")
+                    if key in (None, ""):
+                        key = item.get("index")
+                    if key in (None, ""):
+                        key = item.get("token")
+                    val = item.get("value")
+                    if val in (None, ""):
+                        val = item.get("weight")
+                    if val in (None, ""):
+                        val = item.get("score")
                     if key is not None and val is not None:
                         result[str(key)] = float(val)
         return result
