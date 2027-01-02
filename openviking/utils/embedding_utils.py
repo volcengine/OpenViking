@@ -878,18 +878,29 @@ async def vectorize_file(
                         del content
                         context.set_vectorize(Vectorize(text=embedding_text))
             elif content_type == ResourceContentType.IMAGE:
-                # Multimodal embedders consume both parts; text-only embedders fall back to summary.
-                image_uri = await _build_image_data_uri(
-                    file_path, file_name, resolved_fs, ctx, content=file_content
+                # Multimodal embedders consume both parts; text-only embedders use summary directly.
+                provider = getattr(resolved_fs, "_embedding_provider", None)
+                multimodal = (
+                    bool(await provider.supports_multimodal(ctx.account_id))
+                    if provider is not None
+                    else True
+                )
+                image_uri = (
+                    await _build_image_data_uri(
+                        file_path, file_name, resolved_fs, ctx, content=file_content
+                    )
+                    if multimodal
+                    else None
                 )
                 if image_uri:
                     context.set_vectorize(Vectorize(text=summary, images=[image_uri]))
                 elif summary:
-                    logger.info(
-                        "image unavailable; vectorizing summary uri=%s",
-                        safe_uri_for_log(file_path),
-                        extra={"degraded": True},
-                    )
+                    if multimodal:
+                        logger.info(
+                            "image unavailable; vectorizing summary uri=%s",
+                            safe_uri_for_log(file_path),
+                            extra={"degraded": True},
+                        )
                     context.set_vectorize(Vectorize(text=summary))
                 else:
                     logger.info(
