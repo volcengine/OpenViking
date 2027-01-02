@@ -5,6 +5,8 @@ from __future__ import annotations
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from openviking_cli.utils.ollama import (
     OllamaStartResult,
     detect_ollama_in_config,
@@ -78,10 +80,11 @@ class TestDetectOllamaInConfig:
         assert host == "localhost"
         assert port == 11434
 
-    def test_vlm_ollama_detected(self):
+    @pytest.mark.parametrize("prefix", ["ollama", "ollama_chat"])
+    def test_vlm_ollama_detected(self, prefix):
         config = _make_config(
             vlm_provider="litellm",
-            vlm_model="ollama/gemma4:e4b",
+            vlm_model=f"{prefix}/gemma4:e4b",
             vlm_api_base="http://localhost:11434",
         )
         uses, host, port = detect_ollama_in_config(config)
@@ -121,10 +124,11 @@ class TestDetectOllamaInConfig:
         assert host == "192.168.1.50"
         assert port == 8080
 
-    def test_query_planner_ollama_detected(self):
+    @pytest.mark.parametrize("prefix", ["ollama", "ollama_chat"])
+    def test_query_planner_ollama_detected(self, prefix):
         config = _make_config(
             query_planner_provider="litellm",
-            query_planner_model="ollama/guoxuter/ov_intent_analysis_sft:v4_q8",
+            query_planner_model=f"{prefix}/guoxuter/ov_intent_analysis_sft:v4_q8",
             query_planner_api_base="http://127.0.0.1:11434",
         )
         uses, host, port = detect_ollama_in_config(config)

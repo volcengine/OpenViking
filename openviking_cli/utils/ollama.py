@@ -27,6 +27,7 @@ from dataclasses import dataclass
 # Constants
 # ---------------------------------------------------------------------------
 
+_LITELLM_OLLAMA_PREFIXES = ("ollama/", "ollama_chat/")
 OLLAMA_DEFAULT_HOST = "localhost"
 OLLAMA_DEFAULT_PORT = 11434
 
@@ -254,7 +255,7 @@ def detect_ollama_in_config(config) -> tuple[bool, str, int]:
     if vlm is not None:
         vlm_provider = getattr(vlm, "provider", None)
         vlm_model = getattr(vlm, "model", None) or ""
-        if vlm_provider == "litellm" and vlm_model.startswith("ollama/"):
+        if vlm_provider == "litellm" and vlm_model.startswith(_LITELLM_OLLAMA_PREFIXES):
             if not uses_ollama:
                 # Only use VLM's URL if embedding didn't already set it
                 api_base = getattr(vlm, "api_base", None)
@@ -266,7 +267,7 @@ def detect_ollama_in_config(config) -> tuple[bool, str, int]:
     if query_planner is not None:
         qp_provider = getattr(query_planner, "provider", None)
         qp_model = getattr(query_planner, "model", None) or ""
-        if qp_provider == "litellm" and qp_model.startswith("ollama/"):
+        if qp_provider == "litellm" and qp_model.startswith(_LITELLM_OLLAMA_PREFIXES):
             if not uses_ollama:
                 # Only use the planner's URL if nothing earlier set it
                 api_base = getattr(query_planner, "api_base", None)
