@@ -48,6 +48,10 @@ from vikingbot.session.manager import SessionManager
 from vikingbot.utils.helpers import cal_str_tokens
 
 DEFAULT_OPENVIKING_AGENT_ID = "web-playground"
+API_KEY_ALLOWED_ROLES = frozenset({"user", "admin", "global"})
+API_KEY_UNUSABLE_IDENTITY_DETAIL = (
+    "OpenViking credentials did not resolve to a usable User/Admin/Global identity"
+)
 OPENVIKING_AUTH_TIMEOUT_SECONDS = 5.0
 OPENVIKING_PROXY_TIMEOUT_SECONDS = 300.0
 OPENVIKING_UPSTREAM_NOT_CONFIGURED_DETAIL = (
@@ -943,12 +947,10 @@ class OpenAPIChannel(BaseChannel):
             account_id = str(health.get("account_id") or "").strip()
             user_id = str(health.get("user_id") or "").strip()
             if auth_mode == "api_key":
-                if role not in {"user", "admin"} or not account_id or not user_id:
+                if role not in API_KEY_ALLOWED_ROLES or not account_id or not user_id:
                     raise HTTPException(
                         status_code=401,
-                        detail=(
-                            "OpenViking credentials did not resolve to a usable User/Admin identity"
-                        ),
+                        detail=API_KEY_UNUSABLE_IDENTITY_DETAIL,
                     )
                 api_key_type = "user"
             else:
@@ -1022,10 +1024,10 @@ class OpenAPIChannel(BaseChannel):
         role = str(health.get("role") or "").strip().lower()
         account_id = str(health.get("account_id") or "").strip()
         user_id = str(health.get("user_id") or "").strip()
-        if role not in {"user", "admin"} or not account_id or not user_id:
+        if role not in API_KEY_ALLOWED_ROLES or not account_id or not user_id:
             raise HTTPException(
                 status_code=401,
-                detail="OpenViking credentials did not resolve to a usable User/Admin identity",
+                detail=API_KEY_UNUSABLE_IDENTITY_DETAIL,
             )
         return self._build_openviking_connection(
             api_key=self._extract_api_key(request),
@@ -1455,7 +1457,7 @@ class OpenAPIChannel(BaseChannel):
             disabled_tools.append("message")
         if (
             request.openviking_connection
-            and request.openviking_connection.role == "user"
+            and request.openviking_connection.role in {"user", "global"}
             and "exec" not in disabled_tools
         ):
             disabled_tools.append("exec")

@@ -576,7 +576,10 @@ class TestOpenAPIAuth:
         assert response.status_code == 200
         assert response.json()["message"] == "ok"
 
-    @pytest.mark.parametrize(("role", "extra_disabled_tools"), [("user", ["exec"]), ("admin", [])])
+    @pytest.mark.parametrize(
+        ("role", "extra_disabled_tools"),
+        [("user", ["exec"]), ("global", ["exec"]), ("admin", [])],
+    )
     def test_chat_limits_tools_by_authenticated_role(
         self, message_bus, temp_workspace, role, extra_disabled_tools
     ):
@@ -1077,7 +1080,125 @@ class TestOpenAPIAuth:
         )
 
         assert response.status_code == 401
-        assert "User/Admin identity" in response.json()["detail"]
+        assert "User/Admin/Global identity" in response.json()["detail"]
+
+    def test_global_api_key_identity_runs_compile_tasks_and_keeps_same_principal(
+        self, message_bus, temp_workspace, monkeypatch
+    ):
+        class FakeCompileService:
+            scope = None
+            connection = None
+
+            async def create_task(self, request, *, principal_scope, task_id=None):
+                self.scope = principal_scope
+                self.connection = request.openviking_connection
+                return CompileAccepted(session_id="cmp_global", task_id="cmp_global", to=request.to)
+
+            async def get_task(self, task_id, *, principal_scope, include_recovery_proof=False):
+                if task_id != "cmp_global" or principal_scope != self.scope:
+                    return None
+                return {"task_id": task_id, "status": "running", "stage": "agent"}
+
+        config = SimpleNamespace(
+            gateway=SimpleNamespace(host="127.0.0.1", token="gateway-secret"),
+            ov_server=SimpleNamespace(
+                server_url="http://ov.local", effective_auth_mode="api_key", api_key_type="user"
+            ),
+        )
+        service = FakeCompileService()
+        channel = OpenAPIChannel(
+            OpenAPIChannelConfig(),
+            message_bus,
+            workspace_path=temp_workspace,
+            global_config=config,
+            compile_service=service,
+        )
+        identities = {
+            "global-key": ("global", "team-compiler"),
+            "root-key": ("root", "root"),
+            "unknown-key": ("service", "svc"),
+        }
+
+        def upstream(request):
+            role, uid = identities[request.headers["X-API-Key"]]
+            return httpx.Response(
+                200,
+                json={
+                    "status": "ok",
+                    "auth_mode": "api_key",
+                    "role": role,
+                    "account_id": "acct",
+                    "user_id": uid,
+                },
+            )
+
+        async_client = httpx.AsyncClient
+        monkeypatch.setattr(
+            "vikingbot.channels.openapi.httpx.AsyncClient",
+            lambda **kwargs: async_client(transport=httpx.MockTransport(upstream), **kwargs),
+        )
+        app = FastAPI()
+        app.include_router(channel.get_router(), prefix="/bot/v1")
+        app.include_router(channel.get_gateway_router())
+        base = {
+            "from": ["viking://user/alice/memories/experiences"],
+            "to": "viking://resources/example-output",
+            "skill": "viking://system/compile/example-skills/knowledge-distillation",
+        }
+        gw = {"X-Gateway-Token": "gateway-secret"}
+        with TestClient(app, client=("127.0.0.1", 50000)) as client:
+            created = client.post(
+                "/runtime/v1/tasks",
+                headers=gw,
+                json={
+                    "task_type": "compile",
+                    "payload": {
+                        **base,
+                        "openviking_connection": {
+                            "api_key": "global-key",
+                            "account_id": "forged-acct",
+                            "user_id": "forged-user",
+                            "role": "admin",
+                        },
+                    },
+                },
+            )
+            status_resp = client.post(
+                "/runtime/v1/tasks/status",
+                headers={**gw, "X-API-Key": "global-key"},
+                json={"session_id": "cmp_global"},
+            )
+            rejected_root = client.post(
+                "/runtime/v1/tasks",
+                headers=gw,
+                json={
+                    "task_type": "compile",
+                    "payload": {**base, "openviking_connection": {"api_key": "root-key"}},
+                },
+            )
+            rejected_unknown = client.post(
+                "/runtime/v1/tasks/status",
+                headers={**gw, "X-API-Key": "unknown-key"},
+                json={"session_id": "cmp_global"},
+            )
+
+        assert created.status_code == 202
+        assert status_resp.status_code == 200
+        assert service.scope == channel._principal_scope("openviking:acct:team-compiler")
+        assert service.connection is not None
+        assert (
+            service.connection.role,
+            service.connection.account_id,
+            service.connection.user_id,
+            service.connection.api_key_type,
+        ) == (
+            "global",
+            "acct",
+            "team-compiler",
+            "user",
+        )
+        assert rejected_root.status_code == 401
+        assert rejected_unknown.status_code == 401
 
     def test_chat_rejects_api_key_upstream_without_openviking_api_key(
         self, message_bus, temp_workspace, monkeypatch
