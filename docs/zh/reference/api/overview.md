@@ -120,8 +120,8 @@ curl "http://localhost:1933/api/v1/fs/ls?uri=viking://" -H "Authorization: Beare
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | GET | `/api/v1/content/read` | 读取完整内容（L2） |
-| GET | `/api/v1/content/abstract` | 读取摘要（L0） |
-| GET | `/api/v1/content/overview` | 读取概览（L1） |
+| GET | `/api/v1/content/abstract` | 读取目录的 L0 摘要或文件 L2 索引记录中的摘要 |
+| GET | `/api/v1/content/overview` | 读取指定目录或文件所在目录的 L1 概览 |
 | GET | `/api/v1/content/download` | 下载原始文件字节 |
 | POST | `/api/v1/content/write` | 写入内容并刷新语义索引 |
 | POST | `/api/v1/content/batch-write` | 写入多个文件并刷新索引 |

@@ -10,8 +10,8 @@ Read L0/L1/L2 content, download raw binary files, write or batch-write files wit
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/api/v1/content/abstract?uri={uri}` | Read directory L0 abstract or file stored L2 abstract |
-| GET | `/api/v1/content/overview?uri={uri}` | Read directory L1 overview |
+| GET | `/api/v1/content/abstract?uri={uri}` | Read a directory's L0 abstract or the abstract stored in a file's L2 index record |
+| GET | `/api/v1/content/overview?uri={uri}` | Read the L1 overview of a directory or a file's parent directory |
 | GET | `/api/v1/content/read?uri={uri}` | Read text file content (L0/L1/L2) with slicing and `timestamp_version` |
 | GET | `/api/v1/content/download?uri={uri}` | Download raw file bytes (`application/octet-stream`) |
 | POST | `/api/v1/content/write` | Write a UTF-8 text file with optional CAS and index refresh |
@@ -21,7 +21,7 @@ Read L0/L1/L2 content, download raw binary files, write or batch-write files wit
 
 ## Read & Download
 
-### Read Abstract (L0)
+### Read a Directory or File Abstract
 
 `GET /api/v1/content/abstract?uri={uri}` · Auth: `USER / ADMIN`
 
@@ -59,18 +59,18 @@ curl "http://localhost:1933/api/v1/content/abstract?uri=viking://resources/docs/
 
 `GET /api/v1/content/overview?uri={uri}` · Auth: `USER / ADMIN`
 
-Returns a directory's L1 overview from `.overview.md` (excluding the OKF header).
+For a directory URI, returns the L1 overview from that directory's `.overview.md` (excluding the OKF header). For a file URI, returns the parent directory's overview, which may describe other files in the same directory.
 
 **Parameters**
 
 | Parameter | In | Type | Required | Default | Description |
 |---|---|---|---|---|---|
-| `uri` | Query | string | Yes | — | Directory Viking URI |
+| `uri` | Query | string | Yes | — | File or directory Viking URI |
 
 **Request**
 
 ```bash
-curl "http://localhost:1933/api/v1/content/overview?uri=viking://resources/docs/" \
+curl "http://localhost:1933/api/v1/content/overview?uri=viking://resources/docs/api.md" \
   -H "Authorization: Bearer your-key"
 ```
 

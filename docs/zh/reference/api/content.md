@@ -10,8 +10,8 @@ description: 读取 L0/L1/L2 内容、下载原始字节、带 CAS 校验的单�
 
 | 方法 | 路径 | 用途 |
 |---|---|---|
-| GET | `/api/v1/content/abstract?uri={uri}` | 读取目录 L0 摘要或文件已存储的 L2 摘要 |
-| GET | `/api/v1/content/overview?uri={uri}` | 读取目录 L1 概览 |
+| GET | `/api/v1/content/abstract?uri={uri}` | 读取目录的 L0 摘要或文件 L2 索引记录中的摘要 |
+| GET | `/api/v1/content/overview?uri={uri}` | 读取指定目录或文件所在目录的 L1 概览 |
 | GET | `/api/v1/content/read?uri={uri}` | 读取文本文件（L0/L1/L2），支持按行切片与 `timestamp_version` |
 | GET | `/api/v1/content/download?uri={uri}` | 下载文件原始字节流（`application/octet-stream`） |
 | POST | `/api/v1/content/write` | 写入单个 UTF-8 文本文件，支持 CAS 与索引刷新 |
@@ -21,7 +21,7 @@ description: 读取 L0/L1/L2 内容、下载原始字节、带 CAS 校验的单�
 
 ## 读取与下载
 
-### 读取摘要（L0）
+### 读取目录或文件摘要
 
 `GET /api/v1/content/abstract?uri={uri}` · 权限：`USER / ADMIN`
 
@@ -59,18 +59,18 @@ curl "http://localhost:1933/api/v1/content/abstract?uri=viking://resources/docs/
 
 `GET /api/v1/content/overview?uri={uri}` · 权限：`USER / ADMIN`
 
-读取目录 `.overview.md` 中的 L1 概览（不含 OKF 文件头）。
+传入目录 URI 时，返回该目录 `.overview.md` 中的 L1 概览（不含 OKF 文件头）。传入文件 URI 时，返回该文件所在目录的概览，内容可能涉及同一目录下的其他文件。
 
 **请求参数**
 
 | 参数 | 位置 | 类型 | 必填 | 默认值 | 说明 |
 |---|---|---|---|---|---|
-| `uri` | Query | string | 是 | — | 目录 Viking URI |
+| `uri` | Query | string | 是 | — | 文件或目录 Viking URI |
 
 **请求示例**
 
 ```bash
-curl "http://localhost:1933/api/v1/content/overview?uri=viking://resources/docs/" \
+curl "http://localhost:1933/api/v1/content/overview?uri=viking://resources/docs/api.md" \
   -H "Authorization: Bearer your-key"
 ```
 

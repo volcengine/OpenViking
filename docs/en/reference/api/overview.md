@@ -120,8 +120,8 @@ Catalog of all routes mounted by `openviking-server`. Each heading links to its 
 | Method | Path | Description |
 |---|---|---|
 | GET | `/api/v1/content/read` | Read full content (L2) |
-| GET | `/api/v1/content/abstract` | Read an abstract (L0) |
-| GET | `/api/v1/content/overview` | Read an overview (L1) |
+| GET | `/api/v1/content/abstract` | Read a directory's L0 abstract or the abstract stored in a file's L2 index record |
+| GET | `/api/v1/content/overview` | Read the L1 overview of a directory or a file's parent directory |
 | GET | `/api/v1/content/download` | Download original file bytes |
 | POST | `/api/v1/content/write` | Write content and refresh semantic indexes |
 | POST | `/api/v1/content/batch-write` | Write multiple files and refresh their indexes |
