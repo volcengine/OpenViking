@@ -67,9 +67,35 @@ def test_claude_code(tmp_path):
     src = ClaudeCodeSource(_cfg(root), fallback_user="tester")
     ref, msgs, _ = _read_all(src)
     assert ref.native_session_id == "sess-1"
+    assert ref.started_at == "2026-06-01T00:00:00Z"
     assert [(m.role, m.text) for m in msgs] == [("user", "hello there"), ("assistant", "hi!")]
     assert msgs[1].peer_id == "claude_code__claude-opus-4-8"
     assert msgs[0].peer_id == "tester"  # no git repo -> configured fallback
+
+
+def test_claude_code_started_at_skips_noise_and_handles_missing_timestamp(tmp_path):
+    root = tmp_path / "projects"
+    scanned = root / "slug" / "sess-scan.jsonl"
+    scanned.parent.mkdir(parents=True)
+    scanned.write_text(
+        '{"type":"queue-operation","timestamp":"2026-05-31T23:59:59Z"}\n'
+        "not json\n"
+        '{"type":"summary","summary":"control","timestamp":"2026-05-31T23:59:58Z"}\n'
+        '{"type":"user","isMeta":true,"timestamp":"2026-05-31T23:59:57Z","message":{"role":"user","content":"meta"}}\n'
+        '{"type":"user","timestamp":" 2026-06-01T00:00:00Z ","message":{"role":"user","content":"hi"}}\n'
+    )
+    missing = root / "slug" / "sess-missing.jsonl"
+    _write_jsonl(
+        missing,
+        [
+            {"type": "queue-operation"},
+            {"type": "user", "message": {"role": "user", "content": "no time"}},
+        ],
+    )
+
+    refs = {ref.native_session_id: ref for ref in ClaudeCodeSource(_cfg(root)).discover_sessions()}
+    assert refs["sess-scan"].started_at == "2026-06-01T00:00:00Z"
+    assert refs["sess-missing"].started_at is None
 
 
 def test_codex(tmp_path):
