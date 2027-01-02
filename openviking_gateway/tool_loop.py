@@ -12,10 +12,11 @@ import orjson
 
 from .compaction import cut_messages
 from .notices import tool_tail
-from .observe import degrade
+from .observe import degrade, elapsed_ms
 from .protocols import SSEDecoder, replays_reasoning, usage_of
 from .records import RecordKind as K
 from .tool_catalog import notice_head
+from .tool_executor import UNKNOWN_OUTCOME
 from .tool_protocols import reply_chain, tool_protocol
 from .tool_protocols.common import PREFIX, ToolLoopError, ToolRound, add_usage
 from .windows import ALONE, NEW_CONTEXT, window_number
@@ -88,6 +89,8 @@ class HiddenToolLoop:
         self.hidden, self.window = False, None
         self.rounds, self.token_cost, self.refused = 0, 0, False
         self.returned = False
+        # Beside each entry of the record's ``tools``: its call's arguments and result text.
+        self.tool_content = []
         self.round = ToolRound([], [], {}, False)
         self.observe_upstream = None
         self.failed_response = None
@@ -185,14 +188,14 @@ class HiddenToolLoop:
         return [self.adapter.encode(e) for e in events] if self.body.get("stream") else []
 
     def closed(self):
+        """Why gateway calls are refused from here on, or ``""``."""
         budget = self.policy.get("tool_total_tokens") or float("inf")
         rounds = self.policy.get("tool_max_rounds") or float("inf")
-        return (
-            self.prepared.tools_closed
-            or self.adapter.tool_choice(self.body) == "none"
-            or self.rounds >= rounds
-            or self.token_cost >= budget
-        )
+        if self.prepared.tools_closed or self.adapter.tool_choice(self.body) == "none":
+            return "tools_closed"
+        if self.rounds >= rounds:
+            return "round_limit"
+        return "token_budget" if self.token_cost >= budget else ""
 
     def nested(self, calls):
         """Each client call with the gateway tool it reaches for from inside its code.
@@ -213,6 +216,31 @@ class HiddenToolLoop:
             found.append((call, name))
         return found
 
+    def tool_entry(self, name, call):
+        """The record's entry for a gateway call; ``unknown`` stands if the request ends first."""
+        written = self.adapter.invalid_arguments.get(
+            call.get("id"), call["function"].get("arguments") or ""
+        )
+        entry = {"round": self.rounds + 1, "name": name, "outcome": "unknown"}
+        self.prepared.metrics.setdefault("tools", []).append(entry)
+        self.tool_content.append({"arguments": written})
+        return entry
+
+    def finish_entry(self, entry, result, skipped=False):
+        """Complete the latest ``entry``; ``reason`` leaves ``result``: only the record gets it."""
+        failed, content = result.get("failed", False), result["content"]
+        reason = result.pop("reason", "tool_error" if failed else "")
+        if skipped:
+            entry["outcome"] = "skipped"
+        elif content != UNKNOWN_OUTCOME:
+            entry["outcome"] = "failed" if failed else "done"
+        entry["result_bytes"] = len(content.encode())
+        # Results are sealed only on their way to the model, so a sealing request repeats none.
+        if not self.unsealer:
+            self.tool_content[-1]["result"] = content
+        if reason:
+            entry["reason"] = reason
+
     async def execute(self, calls, returned=()):
         """Run gateway-owned calls, yielding the visible notice for each one.
 
@@ -227,7 +255,7 @@ class HiddenToolLoop:
             raise ToolLoopError(
                 "Model exceeded the hidden tool round limit", code="tool_loop_limit"
             )
-        self.refused = closed
+        self.refused = bool(closed)
         if not self.rounds:
             self.token_cost += added_tokens(calls)
         show = self.policy.get("show_tool_calls", True) and bool(calls)
@@ -238,20 +266,27 @@ class HiddenToolLoop:
             call["function"]["name"] == NEW_CONTEXT for call in calls
         )
         for call in calls:
-            skipped = closed or self.token_cost >= budget
+            skipped = closed or ("token_budget" if self.token_cost >= budget else "")
             if show:
                 # The head streams before a slow call runs; its outcome follows.
                 events.extend(self.adapter.notice("\n\n" + notice_head(call)))
                 for event in self.stream(events):
                     yield event
+            entry = self.tool_entry(call["function"]["name"], call)
             if skipped:
-                result = {"role": "tool", "tool_call_id": call["id"], "content": REFUSED}
+                result = {
+                    "role": "tool",
+                    "tool_call_id": call["id"],
+                    "content": REFUSED,
+                    "reason": skipped,
+                }
             elif call.get("invalid_arguments"):
                 result = {
                     "role": "tool",
                     "tool_call_id": call["id"],
                     "content": "Invalid tool arguments. Send a valid JSON object.",
                     "failed": True,
+                    "reason": "invalid_arguments",
                 }
             elif crowded:
                 result = {
@@ -259,11 +294,17 @@ class HiddenToolLoop:
                     "tool_call_id": call["id"],
                     "content": ALONE,
                     "failed": True,
+                    "reason": "new_context_not_alone",
                 }
             else:
-                result = await self.executor.execute(call)
+                started = time.monotonic()
+                try:
+                    result = await self.executor.execute(call)
+                finally:
+                    entry["duration_ms"] = elapsed_ms(started)
             window = result.pop("cut", window)
             skipped = result.pop("skipped", False) or skipped
+            self.finish_entry(entry, result, skipped)
             if show:
                 events = self.adapter.notice(tool_tail(result.get("failed", False), skipped))
             results.append(result)
@@ -279,7 +320,9 @@ class HiddenToolLoop:
                 "content": RETURNED.format(name),
                 "failed": True,
                 "custom": True,
+                "reason": "nested_call",
             }
+            self.finish_entry(self.tool_entry(name, call), result)
             results.append(result)
             self.token_cost += added_tokens(result)
             self.returned = True

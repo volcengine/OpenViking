@@ -29,7 +29,7 @@ const manifestDirEnv = (name, value) => (MANIFEST_DIR_ENV.includes(name) && Stri
   ? path.posix.resolve(value) : path.resolve(value));
 
 const sourceDir = path.dirname(fileURLToPath(import.meta.url));
-const { LISTEN_JUDGE_APIS } = createRequire(import.meta.url)('../../../deployment-config.cjs');
+const { LISTEN_JUDGE_APIS, parseRuntimeJudge } = createRequire(import.meta.url)('../../../deployment-config.cjs');
 
 // TraeX installs under any of these names; without a configured binary, use
 // the first one on PATH.
@@ -185,6 +185,7 @@ function listenJudgeEnv() {
   if (raw === undefined || raw === '') return null;
   let value = null;
   try { value = JSON.parse(raw); } catch {}
+  if (value?.source) return parseRuntimeJudge(value);
   const { api, model, baseUrl, threshold, apiKeyEnv, body } = value ?? {};
   if (!Object.hasOwn(LISTEN_JUDGE_APIS, api ?? '') || typeof model !== 'string' || !model
     || !/^https?:\/\//.test(baseUrl ?? '') || !(threshold > 0 && threshold <= 1) || !/^[A-Z][A-Z0-9_]*$/.test(apiKeyEnv ?? '')
@@ -507,12 +508,9 @@ export function getConfig() {
     // leaves the working set the router's task hints draw on: only a reply
     // to its messages, its thread or its id still finds it. 0 turns it off.
     taskDormantDays: intEnv('OV_SUPERAGENT_TASK_DORMANT_DAYS', 5, { min: 0, max: 3_650 }),
-    // agents[].larkMessageAccess: `bot` keeps every Lark read (history and
-    // search) inside the chats the bot has joined, read as the bot.
-    larkMessageAccess: enumEnv('OV_SUPERAGENT_LARK_MESSAGE_ACCESS', 'owner', ['owner', 'bot']),
-    // agents[].privacyConsent.capabilities: what the owner switched on at
-    // setup (conversation-policy.mjs ownerAllows); null for an instance set up before the question.
-    privacyConsent: jsonStringArrayEnv('OV_SUPERAGENT_PRIVACY_CONSENT_JSON', null),
+    // `bot` keeps every Lark read (history and search) inside the chats the bot
+    // has joined, read as the bot. Told by the owner's login (lark-access.mjs).
+    larkMessageAccess: 'owner',
     // agents[].larkOwnerOpenId: the owner of a bot-only instance, which has no
     // user login to tell them by (setup keeps who confirmed the app's scan).
     larkOwnerOpenId: openIdEnv('OV_SUPERAGENT_LARK_OWNER_OPEN_ID'),

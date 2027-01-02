@@ -693,6 +693,9 @@ class UnderstandingAPI(BaseParser):
             ):
                 usage_response_id = response_id or body.get("id")
                 if isinstance(usage_response_id, str) and usage_response_id.strip():
+                    from openviking.observability.task_usage import record_understanding_usage
+
+                    record_understanding_usage(usage_response_id, body)
                     try:
                         from openviking.observability.reporting.runtime import (
                             report_understanding_usage,
@@ -744,9 +747,7 @@ class UnderstandingAPI(BaseParser):
         return self._read_api_response(rsp, context="files api error")
 
     @staticmethod
-    def _build_user_content(
-        content: Dict[str, Any], instruction: str = ""
-    ) -> List[Dict[str, Any]]:
+    def _build_user_content(content: Dict[str, Any], instruction: str = "") -> List[Dict[str, Any]]:
         """Append the per-resource instruction as an input_text content part."""
         messages: List[Dict[str, Any]] = [content]
         if isinstance(instruction, str) and instruction.strip():
@@ -786,9 +787,7 @@ class UnderstandingAPI(BaseParser):
             content["lark_file"] = dict(lark_file)
 
         payload: Dict[str, Any] = {
-            "input": [
-                {"role": "user", "content": self._build_user_content(content, instruction)}
-            ],
+            "input": [{"role": "user", "content": self._build_user_content(content, instruction)}],
             "tools": [{"type": "understanding"}],
             "output_format": "zip",
             "store": True,

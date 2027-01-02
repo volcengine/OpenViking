@@ -6,6 +6,7 @@
 
 import os from 'node:os';
 import path from 'node:path';
+import { channelIdentities } from './channel-identity.mjs';
 import { isRuntimeDefaultModel, RUNTIME_IDS } from '../../../daemon/src/runtime-catalog.mjs';
 import { runtimeAvailability } from '../../../daemon/src/runtime-availability.mjs';
 import { readOVConfig } from '../../../daemon/src/ov-connection.mjs';
@@ -123,21 +124,13 @@ function routerState(health) {
   return 'idle';
 }
 
-function connectorStates(agent, health) {
+async function connectorStates(agent, health) {
   const live = health.body?.connectors ?? {};
-  // The manifest lists email once, but /health reports one connector per mailbox.
-  const ids = agent.connectors.flatMap((type) =>
-    type === 'email' && agent.emailAccounts?.length ? agent.emailAccounts.map(({ id }) => id) : [type]);
-  return ids.map((id) => {
-    const state = live[id];
+  return (await channelIdentities(agent, live)).map((identity) => {
+    const state = live[identity.id];
     const error = state?.error ?? state?.lastError;
     return {
-      id,
-      primary: id === agent.channel,
-      // Weixin account IDs and profile IDs are not display names.
-      ...(id === 'weixin' && typeof state?.nickname === 'string' && state.nickname.trim()
-        ? { nickname: clip(state.nickname.trim(), 120) } : {}),
-      account: typeof state?.account === 'string' && state.account ? clip(state.account, 120) : null,
+      ...identity,
       state: state ? (state.running ? 'connected' : state.state || 'stopped') : (health.reachable ? 'unknown' : 'offline'),
       retryAt: state?.retryAt ?? null,
       error: error ? clip(error, 200) : null,
@@ -209,7 +202,7 @@ export async function readStatus(agent, { fetchImpl = globalThis.fetch } = {}) {
       activeTurns: health.body?.activeTurns ?? null,
     },
     routerState: routerState(health),
-    connectors: connectorStates(agent, health),
+    connectors: await connectorStates(agent, health),
     agentInformation,
     ...data,
   };
@@ -283,6 +276,6 @@ export async function readChannels(agent, { fetchImpl = globalThis.fetch } = {})
     reachable: health.reachable,
     failure: health.failure,
     displayName: agent.displayName,
-    connectors: connectorStates(agent, health),
+    connectors: await connectorStates(agent, health),
   };
 }

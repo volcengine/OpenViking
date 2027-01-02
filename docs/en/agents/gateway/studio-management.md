@@ -2,7 +2,7 @@
 description: "Manage OpenViking Context API in Studio: permissions, upstreams and failover, context profiles, gateway keys, overview metrics, and request logs."
 ---
 
-# Manage OpenViking Context API in Studio
+# Context API in Studio
 
 Sign in to Studio with your OpenViking API key (none in local dev) and open **Context API** (standalone serves `/studio/`). Within an account, **Upstreams** and **Profiles** are shared; **Keys** and **Requests** are per user (admins/`root` see the whole account).
 
@@ -21,8 +21,8 @@ Sign in to Studio with your OpenViking API key (none in local dev) and open **Co
 
 ### Who can change what and unlocking editing {#who-can-change-what}
 
-- **No management key**: any signed-in account user can edit upstreams/profiles; users issue keys for self, admins for account users.
-- **Management key set (`ovgm_…`)**: viewing is open, but **all edits (even for admins and `root`) require clicking Enter gateway management key** (valid for the current browser tab; grants no extra key-issuing rights).
+- **Upstreams and profiles**: every account user can view them. To edit, click **Enter gateway management key** and paste the `ovgm_…` key (even as admin or `root`; valid for the current browser tab). If the deployment has no key, they stay read-only until the operator [sets one](operations.md#gateway-management-key). Local dev mode needs no key.
+- **Gateway keys**: users issue keys for self, admins for account users. The management key plays no part here.
 
 ### Get started checklist and Quick mode {#get-started-checklist}
 
@@ -146,4 +146,4 @@ Shows latest 1,000 records (30 s auto-refresh) with filters (**Issues**, **Reque
 
 ## Next steps {#next-steps}
 
-- [Operations & troubleshooting](operations.md) · [Connect clients & built-in tools](connect-clients.md) · [Gateway configuration reference](../../reference/config/gateway.md)
+- [Operations & troubleshooting](operations.md) · [Connect clients and tools](connect-clients.md) · [Gateway configuration reference](../../reference/config/gateway.md)

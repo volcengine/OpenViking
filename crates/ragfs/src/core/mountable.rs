@@ -44,7 +44,7 @@ use crate::cache_runtime::CacheRuntime;
 /// Information about a mounted filesystem
 #[derive(Clone)]
 struct MountInfo {
-    /// The mount path (e.g., "/memfs")
+    /// The mount path (e.g., "/localfs")
     path: String,
 
     /// The filesystem instance (wrapped with statistics)
@@ -109,7 +109,8 @@ impl MountableFS {
     /// semantics (`replace(temp, final)`). Keep this gate at the wrapper
     /// creation entrypoint so unsupported backends fail fast before mounting.
     fn supports_encrypted_publish(plugin_name: &str) -> bool {
-        matches!(plugin_name, "localfs" | "s3fs" | "memfs")
+        matches!(plugin_name, "localfs" | "s3fs")
+            || (cfg!(any(test, feature = "test-utils")) && plugin_name == "memfs")
     }
 
     /// Return the raw backend for one mounted path when raw access is supported.
@@ -901,6 +902,10 @@ impl FileSystem for ArcFileSystem {
         self.0.mkdir(path, mode).await
     }
 
+    async fn ensure_parent_dirs(&self, path: &str, mode: u32) -> Result<()> {
+        self.0.ensure_parent_dirs(path, mode).await
+    }
+
     async fn remove(&self, path: &str) -> Result<()> {
         self.0.remove(path).await
     }
@@ -915,6 +920,16 @@ impl FileSystem for ArcFileSystem {
 
     async fn write(&self, path: &str, data: &[u8], offset: u64, flags: WriteFlag) -> Result<u64> {
         self.0.write(path, data, offset, flags).await
+    }
+
+    async fn write_owned(
+        &self,
+        path: &str,
+        data: bytes::Bytes,
+        offset: u64,
+        flags: WriteFlag,
+    ) -> Result<u64> {
+        self.0.write_owned(path, data, offset, flags).await
     }
 
     async fn read_dir(
@@ -1025,6 +1040,20 @@ impl FileSystem for MountableFS {
     async fn write(&self, path: &str, data: &[u8], offset: u64, flags: WriteFlag) -> Result<u64> {
         let (mount_info, rel_path) = self.find_mount(path).await?;
         mount_info.fs.write(&rel_path, data, offset, flags).await
+    }
+
+    async fn write_owned(
+        &self,
+        path: &str,
+        data: bytes::Bytes,
+        offset: u64,
+        flags: WriteFlag,
+    ) -> Result<u64> {
+        let (mount_info, rel_path) = self.find_mount(path).await?;
+        mount_info
+            .fs
+            .write_owned(&rel_path, data, offset, flags)
+            .await
     }
 
     async fn compare_and_write(

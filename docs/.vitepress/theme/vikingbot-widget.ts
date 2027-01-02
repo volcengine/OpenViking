@@ -1,8 +1,6 @@
 /**
  * Loads the shared VikingBot embed widget for the docs site.
  *
- * Not mounted for now: the chat backend is offline.
- *
  * There is no docs-owned trigger any more: the widget renders its own bottom
  * entry pill and right-edge toggle, the same as on the marketing site and the
  * blog, and pushes the VitePress layout aside via the rail contract read in
@@ -28,6 +26,8 @@ type WidgetMountOptions = {
   layout?: 'push' | 'overlay'
   conversation?: 'thread' | 'channel'
   open?: boolean
+  /** Follows links to other pages of this site without closing the chat. */
+  navigate?: (path: string) => void
 }
 
 type WidgetApi = {
@@ -48,6 +48,7 @@ declare global {
 let scriptPromise: Promise<void> | null = null
 let mountedLocale: WidgetLocale | null = null
 let started = false
+let navigate: WidgetMountOptions['navigate']
 
 function loadScriptOnce(): Promise<void> {
   if (!scriptPromise) {
@@ -93,7 +94,8 @@ function mount(locale: WidgetLocale) {
     site: WIDGET_SITE,
     locale,
     trigger: 'composer',
-    layout: 'push'
+    layout: 'push',
+    navigate
   })
   mountedLocale = locale
 }
@@ -114,9 +116,10 @@ function whenIdle(run: () => void) {
 }
 
 /** Mounts the widget once per page load. Safe to call on every enhanceApp. */
-export function initVikingBotWidget() {
+export function initVikingBotWidget(go: (path: string) => void) {
   if (started) return
   started = true
+  navigate = go
 
   whenIdle(() => {
     void loadScriptOnce()

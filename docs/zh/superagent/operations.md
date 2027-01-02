@@ -27,13 +27,15 @@ ovsa --lang zh|en                   # 切换命令行界面语言
 ## 升级和回滚 {#upgrade-and-rollback}
 
 ```bash
-ovsa upgrade primary
-ovsa upgrade all --wait
+ovsa upgrade bob          # 一个实例
+ovsa upgrade all --wait   # 全部实例，等到完成
 ```
 
 ![版本目录结构、无痛升级与启动失败自动回滚：左侧展示 ~/.ov-superagent 下的 releases、current 软链、rollback 指针、config.json 与隔离 pm2 目录；右侧展示下载校验、组件自检、切换软链、逐实例重启以及启动失败自动回滚到上一版本的流程](/superagent/21-upgrade-rollback-topology.zh.svg)
 
 在 macOS / Linux 上，升级由控制台进程自动完成：拉取最新发布的版本包、校验 SHA-256 与文件大小、验证随包附带的 Node、Pi 和 `ovsa` 可执行无误后，将 `~/.ov-superagent/current` 切到新版本，同时把上一个版本保留在 `~/.ov-superagent/rollback`。随后按实例逐个重启；如果某个实例启动失败，自动回滚到 `rollback` 指向的旧版本。整套过程在用户机器上不执行 `npm ci`，也不依赖 git。
+
+升级不会更新 Codex 或 Claude Code，需要时请自己更新，再重启实例。
 
 Windows 走预览版通道，由随版本附带的 PowerShell 安装脚本完成同样的校验与切换，实例启动失败时整体退回上一版本。
 
@@ -57,15 +59,15 @@ ovsa restart
 ovsa autostart enable
 ```
 
-不同平台均以普通用户权限配置自启，不需要 root 或管理员权限：Linux 使用用户级 systemd 单元，macOS 使用 LaunchAgent，Windows 在当前用户的启动文件夹写入启动脚本。在 Linux 服务器上若希望退出 SSH 登录会话后实例继续常驻，额外执行一次 `loginctl enable-linger`。运行 `ovsa setup` 时若检测到尚未开启自启，向导也会主动提示开启。
+不同平台均以普通用户权限配置自启，不需要 root 或管理员权限：Linux 使用用户级 systemd 单元，macOS 使用 LaunchAgent，Windows 在当前用户的启动文件夹写入启动脚本。在 Linux 服务器上若希望退出 SSH 登录会话后实例继续常驻，额外执行一次 `loginctl enable-linger`。`ovsa setup` 建好第一个实例时会自动开启它。不需要的话运行 `ovsa autostart disable`，之后 setup 不会再打开。
 
 ## 多个实例 {#multiple-instances}
 
-一台机器可以同时运行多个角色不同的实例，例如用 `primary` 在内部研发群当协作同事，再起一个 `qa` 实例专门负责外部产品答疑。最省事的做法是再次运行 `ovsa setup` 并选择“新建”。
+一台机器可以同时运行多个角色不同的实例，例如用 `primary` 在内部研发群当协作同事，再起一个 `qa` 实例专门负责外部产品答疑。再次运行 `ovsa setup` 选“新建一个实例”，用另一个 OpenViking 用户的 Key，飞书权限那一问选不同意，它就是答疑助手。
 
 每个实例各自独立维护 ID、监听端口、数据目录、工作区、OpenViking 配置与用户身份，以及（使用飞书时）各自的飞书应用，彼此互不干扰；它们只共享同一份安装版本、控制台进程与内置 PM2。如果手动编辑了 `config.json` 里的 `agents` 列表，保存后执行 `ovsa start <新实例>` 和 `ovsa restart web` 让新实例和控制台同时生效。
 
-要停用并移除某个实例，在 `ovsa setup` 中选择“删除”（默认选项为取消，防止误操作）。删除只会移除配置项和运行进程，工作区代码、聊天记录、凭证、OpenViking 记忆和各平台上的机器人本身都会完整保留。
+要停用并移除某个实例，在 `ovsa setup` 中选择“删除一个实例”（默认选项为取消，防止误操作）。删除只会移除配置项和运行进程，工作区代码、聊天记录、凭证、OpenViking 记忆和各平台上的机器人本身都会完整保留。
 
 ![多实例隔离、本地控制台与备用 Runtime 故障切换：左上对比 primary 与 qa 双实例的隔离边界；右上展示本地控制台 :3737 的各功能视图与远程安全访问方式；底部展示主 Runtime 故障时自动切换 fallbackRuntime 重试及 3+1 后台并发槽配置](/superagent/22-multi-instance-and-failover.zh.svg)
 

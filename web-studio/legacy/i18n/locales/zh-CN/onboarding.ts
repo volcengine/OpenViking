@@ -2,11 +2,11 @@ export default {
   directoryOptions: '选择其他数据身份（高级）',
   rootSetupTitle: '开始使用工作台',
   rootSetupDescription:
-    'Root Key 用于管理服务，不能直接访问用户数据。当前 Account：{{account}}。创建使用身份后，可在凭据结果中进入工作台；团队成员的身份不会自动替换你的工作台身份。',
+    'Root Key 用于管理服务，不能直接访问用户数据。当前 Account：{{account}}。创建使用身份后，可在密钥弹窗中选择以该身份登录；团队成员的身份不会自动替换你的工作台身份。',
   rootSetupCreate: '创建使用身份',
   rootSetupExisting: '配置已有 User Key',
   verifyDirectoryHint:
-    '可选。需要额外的管理权限时填写。Account Admin 管理本 Account，Root 管理服务与所有 Account。',
+    '日常访问可留空。仅在需要额外管理权限时填写。账号管理员可管理所属账号，Root 可管理服务和所有账号。',
   loadDirectory: '加载 Account 和 User',
   directoryHint: '使用 Root 或 Admin API Key 浏览可选身份。',
   directoryControlRequired:
@@ -66,9 +66,9 @@ export default {
   healthRequestFailed: '检查服务健康状态时失败：',
   dataRequestFailed: '检查记忆访问权限时失败：',
   enter: '进入 Studio',
-  keyLabel: 'API Key',
+  keyLabel: '连接 API 密钥',
   keyHelp:
-    '可填写 User、Account Admin 或 Root Key，验证后自动识别权限和身份。开发模式无需填写。',
+    '查看个人数据，请填写用户或账号管理员密钥。Root 密钥可用于管理服务，不能直接访问用户数据。验证后会自动识别身份和角色。开发模式无需密钥。',
   hostedKeyHelp: '填写火山服务的用户 API Key，以访问当前用户的记忆。',
   advanced: '开源高级连接配置（选填）',
   loadUsers: '读取此账号的用户',

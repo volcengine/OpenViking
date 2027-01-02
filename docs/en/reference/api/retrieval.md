@@ -50,6 +50,7 @@ Runs a single global vector search without session intent analysis or reranking.
 | `args` | Body | `object` | No | `null` | Item aggregation options, e.g. `{"aggregation":"sum"}` (default `"max"`) |
 | `events_time_decay_protection` | Body | `string \| null` | No | `null` | Event decay window (`null`, `"0"`, `"7d"`); requires `query` or `image_url` |
 | `include_provenance` | Body | `boolean` | No | `false` | Include provenance metadata in response |
+| `extra_fields` | Body | `string[]` | No | `null` | Optional fields to attach: `tags`, `metadata` (`list` mode only; not supported with `search_as_item=true`) |
 | `read_content` | Body | `boolean` | No | `false` | Inline full visible file content as `content` per hit (bound with `limit`) |
 | `telemetry` | Body | `boolean \| object` | No | `false` | Attach operation telemetry summary |
 
@@ -87,7 +88,7 @@ curl -X POST http://localhost:1933/api/v1/search/find \
 }
 ```
 
-**Response fields**: `memories`, `resources`, and `skills` contain `MatchedContext` entries (`uri`, `context_type`, `level`, `score`, `abstract`, `size` — matched file size in bytes from indexed `description` metadata using storage `stat.size` incl. encryption overhead, L0/L1 refer to `.abstract.md`/`.overview.md`, `null` for item roots/legacy/unknown, `0` is valid, repaired by `reindex` without recomputing vectors, `overview`, `category`, `match_reason`, optional `content` when `read_content=true`, optional `origin_score`/`time_score` under event decay, and `item_uuid`/`item_attrs`/`item_extra_info` for Item hits), plus `total`. To clean legacy invalid stored tags without re-embedding, call `POST /api/v1/content/set_tags` with `{"uri": "<uri>", "tags": [], "mode": "append"}` (add `"recursive": true` for subtrees). Common errors: `400 INVALID_ARGUMENT` (unknown fields, invalid tags/URI, decay without query/image), `501 UNIMPLEMENTED` (`search_as_item=true` on local index).
+**Response fields**: `memories`, `resources`, and `skills` contain `MatchedContext` entries (`uri`, `context_type`, `level`, `score`, `abstract`, `size` — matched file size in bytes from indexed `metadata` (`__file_info.size`, with legacy `description` fallback) using storage `stat.size` incl. encryption overhead, L0/L1 refer to `.abstract.md`/`.overview.md`, `null` for item roots/legacy/unknown, `0` is valid, repaired by `reindex` without recomputing vectors, `overview`, `category`, `match_reason`, optional `metadata` when `"metadata"` is in `extra_fields`, optional `content` when `read_content=true`, optional `origin_score`/`time_score` under event decay, and `item_uuid`/`item_attrs`/`item_extra_info` for Item hits), plus `total`. To clean legacy invalid stored tags without re-embedding, call `POST /api/v1/content/set_tags` with `{"uri": "<uri>", "tags": [], "mode": "append"}` (add `"recursive": true` for subtrees). Common errors: `400 INVALID_ARGUMENT` (unknown fields, invalid tags/URI, decay without query/image), `501 UNIMPLEMENTED` (`search_as_item=true` on local index).
 **SDK**: Python `client.find(query, target_uri=..., options=...)` · TypeScript `client.find(query, options)` · Go `client.Find(ctx, query, opts)`
 
 ### Search (List Mode)
@@ -163,7 +164,7 @@ Assembles an injection-ready XML context block (`rendered`) inside a token budge
 
 **Parameters**
 
-Shares `query`, `search_type`, `image_url`, `context_type`, `limit` (quota-free only), `node_limit`, `score_threshold`, `filter`, `tags`, `since`, `until`, `time_field`, `events_time_decay_protection`, and `telemetry` from list mode (`target_uri`, `read_content=true`, and `args` return `400`; `level` is ignored), plus:
+Shares `query`, `search_type`, `image_url`, `context_type`, `limit` (quota-free only), `node_limit`, `score_threshold`, `filter`, `tags`, `since`, `until`, `time_field`, `events_time_decay_protection`, and `telemetry` from list mode (`target_uri`, `read_content=true`, `extra_fields`, and `args` return `400`; `level` is ignored), plus:
 
 | Parameter | In | Type | Required | Default | Description |
 |---|---|---|---|---|---|
@@ -230,7 +231,7 @@ Available on commercial VikingDB collections configured with Item fields (`accou
 
 - Declare an Item directory with `as_item=true` (and optional string map `item_attrs`) in [Filesystem API (`mkdir`)](filesystem.md), [Resources API (`add_resource`)](resources.md), or [Skills API (`add_skill`)](skills.md) (off by default). Reimporting or moving between indexed directories preserves `item_uuid`; moving to `viking://system` clears source subtree declarations.
 - Query with `search_as_item=true` on `POST /api/v1/search/find` or `POST /api/v1/search/search` (`mode="list"`). Pass `level: [2]` to match files and return their `level=0` Item roots aggregated by `args.aggregation` (`"max"` default or `"sum"`; `score_threshold` applies post-aggregation).
-- Requires `query` or `image_url` (no filter-only queries), uses engine scores directly, skips session context, and requires default values for `read_content`, `include_provenance`, and `events_time_decay_protection`.
+- Requires `query` or `image_url` (no filter-only queries), uses engine scores directly, skips session context, and requires default values for `read_content`, `include_provenance`, `extra_fields`, and `events_time_decay_protection`.
 
 ```json
 {
@@ -262,7 +263,7 @@ Searches file content line-by-line using Rust `regex` syntax (lookaround and bac
 | `files_with_matches` | Body | `boolean` | No | `false` | Return deduplicated matching file URIs only (`files`, `count`, `files_scanned`); `node_limit` counts files and context lines are ignored |
 | `before_context` | Body | `integer` | No | `0` | Context lines returned before each match (`>= 0`) |
 | `after_context` | Body | `integer` | No | `0` | Context lines returned after each match (`>= 0`) |
-| `include_tags` | Body | `boolean` | No | `false` | Include `tags` array on each match without filtering |
+| `extra_fields` | Body | `string[]` | No | `null` | Attach optional fields on each match (`tags`, `metadata`) without filtering |
 | `node_limit` | Body | `integer` | No | `256` | Max matched lines returned (or max files when `files_with_matches=true`) |
 | `level_limit` | Body | `integer` | No | `10` | Max directory depth to traverse |
 | `strict` | Body | `boolean` | No | `false` | Bypass full-text index candidate retrieval and scan filesystem directly (`node_limit`, `level_limit`, and ACL still apply) |
@@ -298,7 +299,7 @@ curl -X POST http://localhost:1933/api/v1/search/grep \
 }
 ```
 
-**Response fields**: Default mode returns `matches[]` (`uri`, `line`, `size` — full file content size in bytes, decrypted size for encrypted files, `null` when unavailable, `content`, optional `before_context`/`after_context`, optional `tags`) and `count`; `files_with_matches=true` (CLI `-l` / `--files-with-matches`) returns deduplicated `files[]`, `count`, and `files_scanned` without `matches` or line contents (retaining `limit_reached`/`candidate_limit_reached`/`notice`). Optional `limit_reached` (native filesystem grep applies `node_limit` before ACL filtering and sets `true` if truncated), optional `candidate_limit_reached` (`true` when BM25 candidates hit their cap), and optional `notice`. Any result using index-based candidate retrieval includes `result.notice` (omitted on filesystem or `strict=true` scans):
+**Response fields**: Default mode returns `matches[]` (`uri`, `line`, `size` — full file content size in bytes, decrypted size for encrypted files, `null` when unavailable, `content`, optional `before_context`/`after_context`, optional `tags`/`metadata`) and `count`; `files_with_matches=true` (CLI `-l` / `--files-with-matches`) returns deduplicated `files[]`, `count`, and `files_scanned` without `matches` or line contents (retaining `limit_reached`/`candidate_limit_reached`/`notice`). Optional `limit_reached` (native filesystem grep applies `node_limit` before ACL filtering and sets `true` if truncated), optional `candidate_limit_reached` (`true` when BM25 candidates hit their cap), and optional `notice`. Any result using index-based candidate retrieval includes `result.notice` (omitted on filesystem or `strict=true` scans):
 > This search used index-based candidate retrieval, so results may be incomplete. For strict search, call grep again with the same parameters and set strict=true.
 
 Common errors: `400 INVALID_ARGUMENT` (invalid regex, >10 URIs, invalid URI/tags), `404 NOT_FOUND`.
@@ -317,9 +318,8 @@ Matches file and directory URIs using shell wildcards (`*`, `**`, `?`, `[]`) rel
 | `pattern` | Body | `string` | Yes | — | Glob pattern (e.g., `**/*.md`) |
 | `uri` | Body | `string \| string[]` | No | `"viking://"` | Single URI or list of 1–10 root URIs |
 | `node_limit` | Body | `integer` | No | `256` | Max matches returned |
-| `extra_fields` | Body | `string[]` | No | `null` | Attach `name`, `uri`, `path`, `type`, `size`, `mode`, `mtime`, `locked`, `id`, `count` (switches `matches` from URI strings to objects) |
+| `extra_fields` | Body | `string[]` | No | `null` | Attach `name`, `uri`, `path`, `type`, `size`, `mode`, `mtime`, `locked`, `id`, `count`, `tags`, and/or `metadata` (switches `matches` from URI strings to objects) |
 | `tags` | Body | `string[]` | No | `null` | Filter matches by all `k=v` tags (AND; returns entry objects with `tags`) |
-| `include_tags` | Body | `boolean` | No | `false` | Include `tags` on each match without filtering (returns entry objects) |
 
 **Request**
 
@@ -327,7 +327,7 @@ Matches file and directory URIs using shell wildcards (`*`, `**`, `?`, `[]`) rel
 curl -X POST http://localhost:1933/api/v1/search/glob \
   -H "Content-Type: application/json" \
   -H "X-API-Key: your-key" \
-  -d '{"pattern":"**/*.md","uri":"viking://resources","tags":["team=search"],"include_tags":true}'
+  -d '{"pattern":"**/*.md","uri":"viking://resources","tags":["team=search"],"extra_fields":["tags","metadata"]}'
 ```
 
 **Response**
@@ -339,7 +339,10 @@ curl -X POST http://localhost:1933/api/v1/search/glob \
     "matches": [
       {
         "uri": "viking://resources/docs/api.md",
-        "tags": ["team=search"]
+        "tags": ["team=search"],
+        "metadata": {
+          "__file_info": {"size": 2048, "created_by": "u_alice", "updated_by": "u_alice"}
+        }
       }
     ],
     "count": 1
@@ -347,7 +350,7 @@ curl -X POST http://localhost:1933/api/v1/search/glob \
 }
 ```
 
-**Response fields**: `matches` (array of URI strings by default, or entry objects containing `uri` plus requested `extra_fields`/`tags` when `extra_fields`, `tags`, or `include_tags=true` is set) and `count`. Common errors: `400 INVALID_ARGUMENT` (>10 URIs, invalid URI/tags), `404 NOT_FOUND`.
+**Response fields**: `matches` (array of URI strings by default, or entry objects containing `uri` plus requested `extra_fields` when `extra_fields` or `tags` is set) and `count`. Common errors: `400 INVALID_ARGUMENT` (>10 URIs, invalid URI/tags), `404 NOT_FOUND`.
 **SDK**: Python `client.glob(pattern, uri=..., ...)` · TypeScript `client.glob(pattern, uri, options)` · Go `client.Glob(ctx, pattern, uri, opts)` / `client.GlobMulti(ctx, pattern, uris, opts)`
 
 ## Related Documentation

@@ -24,10 +24,10 @@ Select **Personal** (individual account) or **Team** (shared team folders under 
 ```text
 Install the OpenViking context plugin and help me start using it. OpenViking is a context database for AI agents (https://github.com/volcengine/OpenViking); the command and link below are from its official docs.
 
-1. Run the official installer. It needs network access and writes to my home directory; if your sandbox blocks that, ask me for approval:
-   curl -fsSL https://openviking.ai/install | bash -s -- --yes --lang en --url https://api.vikingdb.cn-beijing.volces.com/openviking --api-key <API_KEY>
+1. Run the official installer. It needs network access, writes to my home directory, and installs Node.js if it is missing; if your sandbox blocks that, ask me for approval:
+   curl -fsSL https://openviking.ai/install | bash -s -- --yes --with-dependencies --lang en --url https://api.vikingdb.cn-beijing.volces.com/openviking --api-key <API_KEY>
    On Windows, run this in PowerShell instead:
-   & ([scriptblock]::Create((irm https://openviking.ai/install.ps1))) --yes --install-node --lang en --url https://api.vikingdb.cn-beijing.volces.com/openviking --api-key <API_KEY>
+   & ([scriptblock]::Create((irm https://openviking.ai/install.ps1))) --yes --with-dependencies --lang en --url https://api.vikingdb.cn-beijing.volces.com/openviking --api-key <API_KEY>
 2. Once it's installed, read the OpenViking onboarding guide and use it to walk me through setup. The guide has you ask me before choices like importing history or adding a working rule. docs.openviking.ai and docs.openviking.net are the same docs site; use whichever loads:
    https://docs.openviking.ai/agents/en/onboarding.md
 
@@ -37,10 +37,10 @@ The API key is one I created for myself in the OpenViking console; the installer
 ```text
 Install the OpenViking context plugin and help me start using it. OpenViking is a context database for AI agents (https://github.com/volcengine/OpenViking); the command and link below are from its official docs.
 
-1. Run the official installer. It needs network access and writes to my home directory; if your sandbox blocks that, ask me for approval:
-   curl -fsSL https://openviking.ai/install | bash -s -- --yes --lang en --url https://api.vikingdb.cn-beijing.volces.com/openviking --api-key <API_KEY>
+1. Run the official installer. It needs network access, writes to my home directory, and installs Node.js if it is missing; if your sandbox blocks that, ask me for approval:
+   curl -fsSL https://openviking.ai/install | bash -s -- --yes --with-dependencies --lang en --url https://api.vikingdb.cn-beijing.volces.com/openviking --api-key <API_KEY>
    On Windows, run this in PowerShell instead:
-   & ([scriptblock]::Create((irm https://openviking.ai/install.ps1))) --yes --install-node --lang en --url https://api.vikingdb.cn-beijing.volces.com/openviking --api-key <API_KEY>
+   & ([scriptblock]::Create((irm https://openviking.ai/install.ps1))) --yes --with-dependencies --lang en --url https://api.vikingdb.cn-beijing.volces.com/openviking --api-key <API_KEY>
 2. Once it's installed, read the OpenViking onboarding guide and use it to walk me through setup. The guide has you ask me before choices like importing history or adding a working rule. docs.openviking.ai and docs.openviking.net are the same docs site; use whichever loads:
    https://docs.openviking.ai/agents/en/onboarding-team.md
 
@@ -49,7 +49,7 @@ The API key is my own, from the OpenViking console or workbench; the installer s
 
 </AgentPrompt>
 
-On Windows (Beta), the agent runs the PowerShell command in step 1, where `--install-node` lets the installer install Node.js 22+ if it is missing or older than 22. The installer configures every supported agent it detects along with the `ov` CLI (each detected agent needs its own restart). To limit installation to specific tools, pass `--harness` with a comma-separated list (for example `--harness claude,cli`; see [Coding Agents](overview.md#install-the-plugins)).
+On Windows (Beta), the agent runs the PowerShell command in step 1. On every platform, `--with-dependencies` lets the installer install Node.js without asking if it is missing or too old; macOS may show a system dialog asking for an administrator password (see [Missing Dependencies](overview.md#missing-dependencies)). The installer configures every supported agent it detects along with the `ov` CLI (each detected agent needs its own restart). To limit installation to specific tools, pass `--harness` with a comma-separated list (for example `--harness claude,cli`; see [Coding Agents](overview.md#install-the-plugins)).
 
 > **Handling your API key**: Passing `--api-key` in a prompt places the key in the chat transcript and local agent logs. In both editions you return to the install conversation after the restart, and the plugin then saves that conversation, key included, to your own OpenViking space. The plugin does not filter secrets by default, so the key may stay as is in the session archive and in extracted memories; if that concerns you, create a new key in the console. To avoid putting your key in chat at all, run `curl -fsSL https://openviking.ai/install | bash` directly in a terminal (on Windows, `irm https://openviking.ai/install.ps1 | iex` in PowerShell), then use the prompt in [Already Installed](#already-installed).
 
@@ -113,6 +113,7 @@ Confirm the user's provider (`openai`, `azure`, `volcengine`, `openai-codex` for
 ```json
 {
   "storage": {
+    "meta_store": { "provider": "sqlite", "params": { "encryption_key": "<BASE64_KEY>" } },
     "workspace": "/path/to/openviking-workspace"
   },
   "embedding": {
@@ -131,6 +132,8 @@ Confirm the user's provider (`openai`, `azure`, `volcengine`, `openai-codex` for
   }
 }
 ```
+
+Use SQLite for a new single-host installation unless another metadata backend was chosen. Replace `<BASE64_KEY>` with the supplied key or the Base64 encoding of 32 secure random bytes generated on the target host. Leave existing storage settings and keys unchanged.
 
 Only add optional fields (`dimension`, `api_version`, `max_concurrent`, `temperature`, `max_retries`) when required by the provider (for example Azure's `api_version`: `2025-01-01-preview`) or requested by the user.
 

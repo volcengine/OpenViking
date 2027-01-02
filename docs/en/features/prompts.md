@@ -2,7 +2,7 @@
 description: Customize OpenViking prompt templates and memory schema YAMLs, inspect active template keys and variables, and safely validate prompt overrides.
 ---
 
-# Prompt and Schema Customization
+# Prompts and Schemas
 
 OpenViking separates model instructions from memory data structures into two template layers:
 

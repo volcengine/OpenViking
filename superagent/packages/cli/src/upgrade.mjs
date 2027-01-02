@@ -44,12 +44,13 @@ export async function upgradeCommand(args, {
     return 1;
   }
   const wait = args.includes('--wait');
-  const [target = 'all', ...extra] = args.filter((arg) => arg !== '--wait');
-  if (extra.length > 0 || target.startsWith('-')) {
+  const [named = 'all', ...extra] = args.filter((arg) => arg !== '--wait');
+  if (extra.length > 0 || named.startsWith('-')) {
     stderr.write(`usage: ovsa upgrade [${upgradeTargetNames().join('|')}] [--wait]\n`);
     return 2;
   }
-  assertUpgradeTarget(target);
+  // The name people see (Bob) works too, as in the other commands.
+  const target = assertUpgradeTarget(named.toLowerCase());
   const socketPath = env.OV_SUPERAGENT_CONSOLE_SOCKET || defaultConsoleEndpoint();
   const token = await readConsoleToken().catch(() => '');
   // The environment this command would restart the apps with (console-client.mjs).

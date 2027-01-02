@@ -413,7 +413,7 @@ onUnmounted(() => {
 }
 
 .ov-lightbox__btn:focus-visible {
-  outline: 2px solid #5eead4;
+  outline: 2px solid #8086ff;
   outline-offset: 1px;
 }
 

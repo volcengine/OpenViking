@@ -177,7 +177,6 @@ export function GatewayLayout() {
       </header>
       <ManagementKeyDialog />
       <AccessNotices
-        key={connection.baseUrl}
         objectsTab={activeTab === 'upstreams' || activeTab === 'profiles'}
       />
       <SectionTabs activeTab={activeTab} />

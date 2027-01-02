@@ -1,4 +1,4 @@
-import { localized, t } from './i18n.js';
+import { language, localized, t } from './i18n.js';
 
 // Shared channel form and in-page binding flow component used by both
 // "Add channel" (#/channels/new) and "New instance" Step 3 (#/instances/new).
@@ -17,7 +17,7 @@ const KNOWN_EMAIL_PROVIDERS = [
 const OAUTH_ONLY_DOMAINS = new Set(['outlook.com', 'hotmail.com', 'live.com', 'msn.com']);
 
 const CHANNEL_INFO = localized(() => ({
-  lark: { label: t("飞书 / Lark"), desc: t("扫码创建或手动填密钥，支持完整用户权限或仅机器人权限") },
+  lark: { label: t("飞书 / Lark"), desc: t("在飞书页面上点创建就有机器人，不用填密钥") },
   weixin: { label: t("微信"), desc: t("手机微信扫码登录，无需手动配置密钥") },
   email: { label: t("邮箱"), desc: t("IMAP/SMTP 收发邮件，支持同时接入多个邮箱") },
   telegram: { label: 'Telegram', desc: t("BotFather 创建 Bot，填 Token 后扫码点击 Start 绑定") },
@@ -27,15 +27,9 @@ const CHANNEL_INFO = localized(() => ({
   dingtalk: { label: t("钉钉（群机器人）"), desc: t("企业内部 Stream 模式群机器人，填 AppKey/AppSecret 即可") },
 }));
 
-const PRIVACY_LABELS = localized(() => ({
-  ownerDocs: [t("以你的身份读文档"), t("搜索和读取你能看到的云文档、知识库和多维表格；内容可能被引用到回复里。")],
-  ownerCalendar: [t("以你的身份看日历和通讯录"), t("读取你的日程、忙闲状态和通讯录信息。")],
-  ownerMessages: [t("以你的身份读聊天记录"), t("搜索和读取你所在的单聊和群聊；关闭时只读机器人所在的会话。")],
-  linkAutoGrant: [t("发文档链接时给群开权限"), t("在群里发文档链接时顺带给群成员开通阅读权限；关闭时只发链接。")],
-}));
-
 const ERROR_TEXT = localized(() => ({
   required: t("这一项不能为空。"),
+  invalid_channel_name: t("渠道名称最多 40 个字符，不能包含控制字符。"),
   invalid_email: t("请输入正确的邮箱地址。"),
   email_oauth_unsupported: t("Outlook / Hotmail 仅支持 OAuth 登录，当前暂不支持接入。"),
   email_already_connected: t("这个邮箱已经接入当前实例。"),
@@ -47,14 +41,14 @@ const ERROR_TEXT = localized(() => ({
   invalid_onebot_url: t("WebSocket 地址应以 ws:// 或 wss:// 开头，例如 ws://127.0.0.1:3001。"),
   invalid_onebot_token: t("Access Token 不能为空，且不能包含空格。"),
   invalid_lark_app_id: t("App ID 应以 cli_ 开头。"),
-  privacy_consent_required: t("请先阅读隐私说明并勾选同意后继续。"),
+  privacy_consent_required: t("还没选同意还是不同意。"),
   lark_cli_missing: t("当前环境缺少 lark-cli，无法接入飞书渠道，请检查安装。"),
   lark_policy_refused: t("飞书平台拒绝给该应用签发访问凭证（常见于受限账号），请更换企业账号或应用。"),
   lark_credentials_invalid: t("App ID 或 App Secret 无效，或者租户（飞书 / Lark）选错了。"),
   lark_webhook_unsupported: t("该应用当前使用 Webhook 回调，请先在开放平台将事件与回调改为长连接后再接入。"),
   lark_unreachable: t("暂时连不上飞书开放平台，请检查网络后重试。"),
-  lark_registration_failed: t("飞书扫码注册未完成，请重试。"),
-  lark_user_identity_missing: t("飞书用户授权未返回用户身份，请重新扫码授权。"),
+  lark_registration_failed: t("飞书页面上没有完成创建，请重试。"),
+  lark_user_identity_missing: t("飞书没有返回授权人的身份，请重新授权。"),
   email_auth_failed: t("IMAP / SMTP 登录失败，请确认填写的是邮箱专用密码/授权码而非网页登录密码。"),
   telegram_conflict: t("这个 Bot 正被其他程序接收消息，请先停止原程序或新建独立 Bot。"),
   telegram_webhook_active: t("这个 Bot 已配置 Webhook，请先移除 Webhook 或使用独立 Bot。"),
@@ -84,24 +78,32 @@ const ERROR_TEXT = localized(() => ({
 const WARNING_TEXT = localized(() => ({
   lark_domain_switched: t("已识别为国际版 Lark 租户。"),
   lark_inspect_skipped: t("未能读取飞书应用完整配置，已跳过权限核对。"),
-  lark_missing_config: t("该飞书应用缺少部分推荐权限或事件，接入后可在飞书开放平台或实例管理里补齐。"),
-  lark_different_owner_accounts: t("两次扫码使用的是不同飞书账号，机器人会把第 2 次扫码的人当作主人。"),
+  lark_missing_config: t("飞书应用缺少部分权限或事件，相关功能用不了。"),
+  lark_missing_core: t("飞书应用缺少收发消息的核心权限或事件，机器人可能收不到或发不出消息。"),
+  lark_unavailable: t("飞书没有开放其中几个权限，用到它们的功能会用不了，其他不受影响。"),
+  lark_awaiting: t("机器人在等管理员审核，通过后自动生效，不用重新绑定。"),
+  lark_different_owner_accounts: t("两个页面确认的不是同一个飞书账号，机器人把授权的那个当作主人。"),
 }));
 
 const SCAN_TITLES = localized(() => ({
-  lark_scan_app_single: () => t("用飞书扫码创建或选择机器人应用"),
-  lark_scan_app_first: () => t("第 1 步（共 2 步）：用飞书扫码创建或选择机器人应用"),
-  lark_scan_user_single: () => t("用飞书扫码授权用户身份"),
-  lark_scan_user_second: () => t("第 2 步（共 2 步）：用飞书扫码授权用户身份"),
+  lark_create: (name) => t("创建飞书机器人 {0}", name),
+  lark_select: () => t("新建或选一个飞书机器人"),
+  lark_authorize: (name) => t("授权 {0} 用你的身份读写飞书", name),
   weixin_scan: () => t("用手机微信扫码并在手机上确认"),
   weixin_scan_refreshed: () => t("二维码已刷新，请用手机微信重新扫码"),
   telegram_bind: (username) => t("绑定 @{0}：扫码或打开链接，在私聊里点 Start", username || 'bot'),
   slack_bind: (target) => t("扫码或打开 Slack，向 {0} 私聊发送下方口令", target || 'Slack Bot'),
 }));
 
+// What to do on a page that is opened rather than scanned, and what is waited for.
+const PAGE_TEXT = localized(() => ({
+  lark_create: [t("名字和头像在页面上就能改，改好点“立即创建”。"), t("等你在页面上创建…")],
+  lark_select: [t("在页面上选好并确认"), t("等你在页面上确认…")],
+  lark_authorize: [t("在页面上点授权"), t("等你在页面上授权…")],
+}));
+
 const SCAN_STATUS = localized(() => ({
   waiting_scan: t("等待扫码…"),
-  waiting_auth: t("等待飞书授权确认…"),
   waiting_confirm: t("已扫码，请在手机上点确认…"),
   waiting_start: t("等待你在 Telegram 私聊点击 Start（3 分钟内）…"),
   waiting_code: t("等待你在 Slack 私聊发送口令（5 分钟内）…"),
@@ -134,6 +136,44 @@ export function qrImage(matrix) {
   path.setAttribute('d', d);
   svg.append(path);
   return svg;
+}
+
+// What to know before agreeing, set apart from the lines around it: a heading
+// and rows of [name, text].
+export function noticePanel(h, title, rows, extra = null) {
+  return h('section', { class: 'notice' },
+    h('h3', {}, title),
+    h('dl', {}, rows.map(([name, text]) => [h('dt', {}, name), h('dd', {}, text)])),
+    extra);
+}
+
+// Where the permissions of the Feishu/Lark app just connected are edited, once
+// a flow is done; nothing for another channel.
+export function permissionsLine(h, { permissionsUrl = null }) {
+  return permissionsUrl ? h('p', { class: 'form-done-tip' }, t("可在飞书开放平台修改权限。"), ' ',
+    h('a', { class: 'link', href: permissionsUrl, target: '_blank', rel: 'noopener noreferrer' }, t("打开它的权限页 ↗"))) : null;
+}
+
+// A page to confirm in the browser: the button opens it in a new tab. Its code
+// is folded away for who would rather use a phone, and drawn large, since the
+// link of a page that makes an app carries all it asks for.
+export function pageCard(h, { title, todo, status, url, where, matrix, phone, onPhone, actions = [] }) {
+  return [
+    h('h3', {}, title),
+    todo ? h('p', { class: 'setup-todo' }, todo) : null,
+    h('div', { class: 'setup-actions' },
+      h('a', { class: 'btn primary', href: url, target: '_blank', rel: 'noopener noreferrer' }, t("打开{0} ↗", where)),
+      h('button', { class: 'btn', type: 'button', onclick: (event) => {
+        const button = event.currentTarget;
+        navigator.clipboard?.writeText(url).then(() => { button.textContent = t("已复制"); }, () => {});
+      } }, t("复制链接")),
+      h('span', { class: 'grow' }),
+      actions),
+    h('div', { class: 'setup-line' }, h('span', { class: 'spin' }), h('span', {}, status)),
+    h('details', { class: 'setup-phone', open: phone, ontoggle: (event) => onPhone(event.target.open) },
+      h('summary', {}, t("用手机扫码")),
+      h('div', { class: 'setup-qr' }, qrImage(matrix))),
+  ];
 }
 
 export function channelErrorText(code, detailMessage = '') {
@@ -190,17 +230,18 @@ export function createChannelForm({
 
   const formState = {
     channelType: defaultSelected,
+    names: new Map(),
     setPrimary: mode === 'create',
     // Per-channel values kept across switching so users don't lose typing.
     lark: {
-      source: 'select',
-      access: 'owner',
+      source: mode === 'create' ? 'create' : 'select',
+      // Whether it may act as them: nothing until chosen, so sending the form
+      // alone agrees to nothing.
+      consent: null,
+      moreOpen: false,
       appId: '',
       appSecret: '',
       brand: 'feishu',
-      consentAccepted: false,
-      consentCaps: new Set((catalog.privacyConsent?.capabilities ?? [])
-        .filter((c) => c.initial || (catalog.role && c.initialRoles?.includes(catalog.role))).map((c) => c.value)),
     },
     email: { address: '', password: '', customServers: false, imapHost: '', imapPort: '993', smtpHost: '', smtpPort: '465' },
     slack: { botToken: '', appToken: '' },
@@ -218,6 +259,7 @@ export function createChannelForm({
   let alive = true;
   let verifyCodeInputValue = '';
   let verifyCodeSending = false;
+  let phoneCode = false;
 
   const root = h('div', { class: 'ch-form-host' });
 
@@ -327,21 +369,21 @@ export function createChannelForm({
       extra);
   }
 
+  // What the consent says and the two answers, one of which an app typed in does
+  // not have: only the owner's login ties it to them (cli/src/privacy-consent.mjs).
+  function larkConsent() {
+    const { choices, typedChoices, ...notice } = catalog.consent[language];
+    return { ...notice, choices: formState.lark.source === 'manual' ? typedChoices : choices };
+  }
+
   function currentPayload() {
     const type = formState.channelType;
     if (type === 'lark') {
       const s = formState.lark;
-      const requireConsent = mode === 'create' || catalog.privacyConsent?.outdated !== false;
       return {
         source: s.source,
-        access: s.source === 'manual' ? 'owner' : s.access,
+        consent: s.consent,
         ...(s.source === 'manual' ? { appId: s.appId, appSecret: s.appSecret, brand: s.brand } : {}),
-        ...(requireConsent ? {
-          privacyConsent: {
-            accepted: s.consentAccepted,
-            capabilities: [...s.consentCaps],
-          },
-        } : {}),
       };
     }
     if (type === 'email') {
@@ -372,112 +414,58 @@ export function createChannelForm({
   }
 
   function defaultSubmitText() {
-    if (submitLabel) return submitLabel(formState.channelType);
     const type = formState.channelType;
+    if (type === 'lark') return t("打开飞书");
+    if (submitLabel) return submitLabel(type);
     if (type === 'dingtalk' || type === 'email') return t("验证并添加渠道");
     if (type === 'weixin') return t("生成扫码二维码");
-    if (type === 'lark') return formState.lark.source === 'manual' ? t("验证凭证并扫码授权") : t("开始扫码授权");
     return t("验证并获取绑定口令");
   }
 
+  // What it may do is said first and then asked; what has a default is under
+  // "more settings".
   function renderLarkFields() {
     const s = formState.lark;
-    const requireConsent = mode === 'create' || catalog.privacyConsent?.outdated !== false;
-    const botOnly = s.source === 'select' && s.access === 'bot';
-    const modeTabs = h('div', { class: 'seg-pill form-seg', role: 'radiogroup', 'aria-label': t("飞书接入方式") },
-      h('button', {
-        type: 'button', class: s.source === 'select' ? 'active' : '', role: 'radio', 'aria-checked': String(s.source === 'select'),
-        onclick: () => { s.source = 'select'; fieldErrors = {}; draw(); },
-      }, t("扫码创建或选择机器人（推荐）")),
-      h('button', {
-        type: 'button', class: s.source === 'manual' ? 'active' : '', role: 'radio', 'aria-checked': String(s.source === 'manual'),
-        onclick: () => { s.source = 'manual'; s.access = 'owner'; fieldErrors = {}; draw(); },
-      }, t("手动填写 App ID 和 App Secret")));
+    const manual = s.source === 'manual';
+    const { title: noticeTitle, rows, url, choices } = larkConsent();
+    const answer = choices.find(({ value, disabled }) => value === s.consent && !disabled);
+    const next = !answer ? t("选好再打开飞书页面。")
+      : manual ? t("接下来打开一个飞书页面，授权它用你的身份读写飞书。")
+        : answer.access === 'bot' ? t("接下来打开一个飞书页面，建机器人。")
+          : t("接下来打开两个飞书页面：建机器人，再授权它用你的身份读写飞书。");
+    const radio = (key, options) => h('div', { class: 'setup-options', role: 'radiogroup' }, options.map(([value, title, hint, disabled = false]) => h('button', {
+      type: 'button', class: 'setup-option', role: 'radio', 'aria-checked': String(s[key] === value && !disabled), disabled,
+      onclick: () => { s[key] = value; fieldErrors = {}; topError = ''; draw(); },
+    }, h('span', { class: 'setup-mark' }), h('span', { class: 'setup-option-text' }, h('b', {}, title), hint ? h('small', {}, hint) : null))));
 
-    const accessOptions = s.source === 'select'
-      ? field('access', t("授予飞书权限范围"), h('div', { class: 'setup-options', role: 'radiogroup' },
-        [
-          ['owner', t("完整用户权限（默认）"), t("机器人权限 + 你的用户权限，可访问文档、消息、日历等；需要扫码两次")],
-          ['bot', t("仅机器人权限"), t("不获取用户权限，仅访问机器人所在会话和显式授权的资源；只需扫码一次")],
-        ].map(([val, title, desc]) => h('button', {
-          type: 'button', class: 'setup-option', role: 'radio', 'aria-checked': String(s.access === val),
-          onclick: () => { s.access = val; draw(); },
-        }, h('span', { class: 'setup-mark' }), h('span', { class: 'setup-option-text' }, h('b', {}, title), h('small', {}, desc))))))
-      : null;
-
-    const manualFields = s.source === 'manual'
-      ? [
-        guideBox(t("在飞书开放平台获取凭证"), [
-          t("打开应用详情页「凭证与基础信息」，复制 App ID 与 App Secret。"),
-          t("确认「事件与回调」已切换为长连接模式（不支持 Webhook 回调）。"),
-          t("手动填写凭证后，仍需扫码一次授权用户身份以绑定主人。"),
-        ]),
-        field('appId', 'App ID', textInput({
-          value: s.appId, placeholder: 'cli_a1b2c3d4e5', mono: true,
-          onInput: (val) => { s.appId = val; },
-        }), { hint: t("以 cli_ 开头") }),
-        field('appSecret', 'App Secret', secretInput({
-          value: s.appSecret, placeholder: t("输入 App Secret"),
-          onInput: (val) => { s.appSecret = val; },
-        })),
-        field('brand', t("租户版本"), h('div', { class: 'seg-pill form-seg', role: 'radiogroup', 'aria-label': t("租户版本") },
-          h('button', {
-            type: 'button', class: s.brand === 'feishu' ? 'active' : '', role: 'radio', 'aria-checked': String(s.brand === 'feishu'),
-            onclick: () => { s.brand = 'feishu'; draw(); },
-          }, t("飞书（国内版）")),
-          h('button', {
-            type: 'button', class: s.brand === 'lark' ? 'active' : '', role: 'radio', 'aria-checked': String(s.brand === 'lark'),
-            onclick: () => { s.brand = 'lark'; draw(); },
-          }, t("Lark（国际版）")))),
-      ]
-      : [
-        guideBox(t("扫码接入说明"), [
-          t("点击下方按钮后将生成二维码，使用飞书 App 扫码即可新建机器人或选择你是管理员的已有应用。"),
-          t("确认页会自动补齐长连接事件、卡片回调与所需权限；确保该应用没有在其他机器同时接收消息。"),
-        ]),
-      ];
-
-    const consentBlock = requireConsent
-      ? h('div', { class: `form-consent ${fieldErrors.privacyConsent ? 'has-error' : ''}` },
-        h('div', { class: 'form-consent-head' }, t("数据与隐私授权")),
-        h('p', { class: 'form-consent-desc' }, t("对话和机器人读取的内容会存入 OpenViking 记忆并在后续对话中被引用。请勾选允许机器人执行的能力：")),
-        h('div', { class: 'setup-options', role: 'group', 'aria-label': t("允许机器人做哪些事") },
-          (catalog.privacyConsent?.capabilities ?? []).map((cap) => {
-            const [capTitle, capHint] = PRIVACY_LABELS[cap.value] ?? [cap.value, ''];
-            const disabled = botOnly && cap.owner;
-            const checked = !disabled && s.consentCaps.has(cap.value);
-            return h('button', {
-              type: 'button', class: 'setup-option', role: 'checkbox', disabled, 'aria-checked': String(checked),
-              onclick: () => {
-                if (s.consentCaps.has(cap.value)) s.consentCaps.delete(cap.value);
-                else s.consentCaps.add(cap.value);
-                draw();
-              },
-            },
-            h('span', { class: 'setup-mark box' }),
-            h('span', { class: 'setup-option-text' },
-              h('b', {}, capTitle),
-              h('small', {}, disabled ? t("仅机器人权限下不使用你的个人身份") : capHint)));
-          })),
-        h('button', {
-          type: 'button',
-          class: 'setup-option consent-agree',
-          role: 'checkbox',
-          'aria-checked': String(s.consentAccepted),
-          onclick: () => { s.consentAccepted = !s.consentAccepted; delete fieldErrors.privacyConsent; draw(); },
-        },
-        h('span', { class: 'setup-mark box' }),
-        h('span', { class: 'setup-option-text' },
-          h('b', {}, t("我已了解上述数据使用方式并同意接入")),
-          h('small', {}, t("群内回复所有人可见，以你的身份读取到的内容只应返回给提问者。")))),
-        fieldErrors.privacyConsent ? h('div', { class: 'form-error', role: 'alert' }, channelErrorText(fieldErrors.privacyConsent)) : null)
-      : null;
+    const manualFields = [
+      field('appId', 'App ID', textInput({
+        value: s.appId, placeholder: 'cli_a1b2c3d4e5', mono: true,
+        onInput: (val) => { s.appId = val; },
+      }), { hint: t("在飞书开放平台的「凭证与基础信息」里，App Secret 也在那里。「事件与回调」要用长连接。") }),
+      field('appSecret', 'App Secret', secretInput({
+        value: s.appSecret, placeholder: t("输入 App Secret"),
+        onInput: (val) => { s.appSecret = val; },
+      })),
+      field('brand', t("租户版本"), radio('brand', [['feishu', t("飞书（国内版）")], ['lark', t("Lark（国际版）")]])),
+    ];
 
     return [
-      field('source', t("接入方式"), modeTabs),
-      ...manualFields,
-      accessOptions,
-      consentBlock,
+      noticePanel(h, noticeTitle, rows, h('a', { class: 'link', href: url, target: '_blank', rel: 'noopener noreferrer' }, t("权限说明 ↗"))),
+      field('consent', t("同意它用你的身份读写飞书吗"), radio('consent', choices.map(({ value, label, hint, disabled }) => [value, label, hint, disabled])),
+        { hint: [next, answer?.later].filter(Boolean).map((line) => h('div', {}, line)) }),
+      h('details', {
+        class: 'form-more', open: s.moreOpen || manual,
+        ontoggle: (event) => { s.moreOpen = event.target.open; },
+      },
+      h('summary', {}, t("更多设置"), h('span', { class: 'muted' }, t("不改也能用"))),
+      h('div', { class: 'form-section' },
+        field('source', t("用哪个机器人"), radio('source', [
+          ['create', t("新建一个")],
+          ['select', t("在飞书页面上新建，或从你管理的应用里选")],
+          ['manual', t("用已有的，填 App ID 和 App Secret")],
+        ])),
+        manual ? manualFields : null)),
     ];
   }
 
@@ -701,7 +689,9 @@ export function createChannelForm({
       : null;
     const scanStatusText = scan ? (SCAN_STATUS[scan.statusKey] ?? t("等待确认…")) : '';
 
-    const warnings = (flow.warnings ?? []).map((code) => h('div', { class: 'banner warn form-flow-warn' }, WARNING_TEXT[code] ?? code));
+    const warnings = (flow.warnings ?? []).map((code) => h('div', { class: 'banner warn form-flow-warn' }, WARNING_TEXT[code] ?? code,
+      ...(['lark_missing_config', 'lark_inspect_skipped'].includes(code)
+        ? [' ', h('a', { class: 'link', href: `${larkConsent().url}#missing`, target: '_blank', rel: 'noopener noreferrer' }, t("怎么补 ↗"))] : [])));
 
     let bodyNode = null;
     if (isCommitting) {
@@ -759,7 +749,10 @@ export function createChannelForm({
         h('span', { class: 'grow' }),
         h('button', { type: 'submit', class: 'btn primary', disabled: verifyCodeSending }, verifyCodeSending ? t("提交中…") : t("提交验证码"))));
     } else if (scan || challenge) {
-      const scanBlock = scan ? h('div', { class: 'setup-scan form-scan-box' },
+      const scanBlock = scan?.page ? h('div', { class: 'setup-page' }, pageCard(h, {
+        title: scanTitle, todo: PAGE_TEXT[scan.titleKey]?.[0], status: PAGE_TEXT[scan.titleKey]?.[1] ?? scanStatusText,
+        url: scan.url, where: info.label.split(' / ')[0], matrix: scan.matrix, phone: phoneCode, onPhone: (open) => { phoneCode = open; },
+      })) : scan ? h('div', { class: 'setup-scan form-scan-box' },
         h('div', { class: 'setup-qr' }, qrImage(scan.matrix)),
         h('div', { class: 'setup-scan-text' },
           h('h3', {}, scanTitle),
@@ -827,6 +820,7 @@ export function createChannelForm({
         channelType: formState.channelType,
         payload: currentPayload(),
         setPrimary: formState.setPrimary,
+        channelName: formState.setPrimary ? '' : formState.names.get(formState.channelType) ?? '',
       });
       if (!alive) return;
       if (response?.flow) {
@@ -920,9 +914,9 @@ export function createChannelForm({
     const form = h('form', { class: 'panel form-card', onsubmit: handleSubmit },
       h('div', { class: 'form-section' },
         h('div', { class: 'form-section-head' },
-          h('h2', {}, mode === 'create' ? t("选择主渠道") : t("选择渠道类型")),
+          h('h2', {}, mode === 'create' ? t("在哪里和它聊天") : t("选择渠道类型")),
           h('p', { class: 'muted' }, mode === 'create'
-            ? t("下拉选择首个主渠道，确定后即可填写对应配置；邮箱、钉钉等附加渠道可在实例创建后于消息渠道页添加。")
+            ? t("先接一个，其他的以后在消息渠道页添加。")
             : t("下拉选择要接入的消息平台，页面会展示对应配置项并就地完成校验或扫码绑定。"))),
         field('channelType', t("消息渠道"), channelSelect.el, { hint: selectedInfo.desc })),
       h('hr', { class: 'form-divider' }),
@@ -930,17 +924,23 @@ export function createChannelForm({
         h('div', { class: 'form-section-head' },
           h('div', { class: 'form-channel-heading' },
             channelLogo(formState.channelType, 'sm'),
-            h('h2', {}, t("{0} 配置", selectedInfo.label)))),
+            h('h2', {}, formState.channelType === 'lark' ? selectedInfo.label : t("{0} 配置", selectedInfo.label)))),
+        mode === 'add' && !formState.setPrimary && !noAvailableChannel
+          ? field('channelName', t("渠道名称（可选）"), h('input', {
+            class: 'setup-input', maxlength: 40, autocomplete: 'off', 'aria-label': t("渠道名称（可选）"),
+            value: formState.names.get(formState.channelType) ?? '',
+            placeholder: formState.channelType === 'weixin' ? t("例如，工作微信") : t("留空使用自动名称"),
+            oninput: (event) => formState.names.set(formState.channelType, event.target.value),
+          }), { hint: formState.channelType === 'weixin' ? t("微信不提供个人昵称。留空时显示“微信”。") : null })
+          : null,
         ...renderChannelSpecificFields()),
       primaryOption ? [h('hr', { class: 'form-divider' }), h('div', { class: 'form-section' }, primaryOption)] : null,
       isInsecureRemote() && hasSecretField()
         ? h('div', { class: 'setup-foot warn' }, t("这个页面不是 HTTPS，填写的密钥会明文经过网络。不放心的话改用 ssh 隧道或终端里的 ovsa setup。"))
         : null,
       topError ? h('div', { class: 'banner bad form-top-error', role: 'alert' }, topError) : null,
-      h('div', { class: 'form-foot-note muted' },
-        mode === 'create'
-          ? t("确认并完成绑定后，将写入实例配置并自动启动新实例。")
-          : t("验证并保存后，将自动重启当前实例以加载新渠道（耗时约数秒）。")),
+      mode === 'add'
+        ? h('div', { class: 'form-foot-note muted' }, t("验证并保存后，将自动重启当前实例以加载新渠道（耗时约数秒）。")) : null,
       h('div', { class: 'setup-actions form-actions' },
         backButton,
         h('span', { class: 'grow' }),

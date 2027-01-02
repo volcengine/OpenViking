@@ -30,7 +30,7 @@ OpenViking 支持四种技能输入形式：
 ### 前置条件
 
 - **OpenViking 服务与 CLI**：按[快速开始](../getting-started/quickstart.md)完成连接。
-- **VikingBot**：按 [VikingBot](../agents/vikingbot.md) 启用并配置模型，以运行 `ov chat`。
+- **VikingBot**：按 [VikingBot](../superagent/vikingbot.md) 启用并配置模型，以运行 `ov chat`。
 - **目录权限**：当前账号具备 `viking://agent/skills/` 写入权限，且 CLI 与 VikingBot 连接同一服务。
 
 ### 1. 安装并查看样例技能
@@ -116,4 +116,4 @@ metadata:
 - [会话与记忆 API](../reference/api/sessions.md) — 会话提交、记忆与 Agent Evolution 接口
 - [上下文编译](context-compilation.md) — 让 Agent 结合技能生成可维护的知识库文件
 - [记忆与会话](memory-and-sessions.md) — 记录与提交会话以提取长期记忆
-- [VikingBot](../agents/vikingbot.md) — 配置 `ov chat` 与技能执行环境
+- [VikingBot](../superagent/vikingbot.md) — 配置 `ov chat` 与技能执行环境

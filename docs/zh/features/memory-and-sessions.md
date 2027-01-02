@@ -16,7 +16,7 @@ OpenViking 会话用于记录对话消息，并在提交（commit）后提取值
 
 ## 前置条件
 
-- **服务、CLI 与 Agent**：按[快速开始](../getting-started/quickstart.md)连接服务；如需通过 `ov chat` 验证召回，启用 [VikingBot](../agents/vikingbot.md)。
+- **服务、CLI 与 Agent**：按[快速开始](../getting-started/quickstart.md)连接服务；如需通过 `ov chat` 验证召回，启用 [VikingBot](../superagent/vikingbot.md)。
 - **同一用户身份**：CLI 与 Agent 必须连接**同一服务且使用同一用户身份**，新会话才能访问前面写入的记忆。
 - **模型可用**：服务端需配置可用的记忆提取（VLM）和 Embedding 模型。建议用独立演示账号体验，方便后续清理。
 
@@ -231,4 +231,4 @@ OpenViking 默认设置 `working_memory.enabled=false`。在此默认值下，co
 - [会话与记忆 API](../reference/api/sessions.md) — commit、归档、上下文与记忆管理接口
 - [检索](retrieval.md) — 路径范围限定、标签过滤、时间衰减与上下文组装检索
 - [插件开发与能力对照](../agents/plugin-development.md) — 各集成插件的捕获、提交与召回能力
-- [VikingBot](../agents/vikingbot.md) — 会话上下文模式与 CLI 对话配置
+- [VikingBot](../superagent/vikingbot.md) — 会话上下文模式与 CLI 对话配置

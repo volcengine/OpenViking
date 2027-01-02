@@ -17,6 +17,8 @@ For the lists of business components and blocks, see the [business component](./
 
 Use Node.js `^20.19.0 || >=22.12.0` (the `engines` field in `package.json`); CI runs Node.js 22.
 
+Routine frontend development, builds, tests and CI do not require Rust: the built-in STEP preview worker is committed as a prebuilt single file under [`packages/agentic-ui/step/prebuilt/`](./packages/agentic-ui/step/prebuilt/). A Rust toolchain (1.88+ with the `wasm32-unknown-unknown` target) is only needed when modifying Rust sources under `packages/agentic-ui/step/src/` and rebuilding the prebuilt artifact via `npm run build:step` in `packages/agentic-ui`; see [the STEP preview README](./packages/agentic-ui/step/README.md).
+
 ```bash
 cd frontend
 npm ci

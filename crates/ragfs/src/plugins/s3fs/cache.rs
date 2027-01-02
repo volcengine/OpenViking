@@ -223,6 +223,22 @@ impl S3StatCache {
     pub async fn invalidate_parent(&self, path: &str) {
         self.cache.invalidate_parent(path).await;
     }
+
+    /// Evict cached "not found" entries on ancestor directories of `path`.
+    pub async fn invalidate_negative_ancestors(&self, path: &str) {
+        let mut inner = self.cache.inner.write().await;
+        let mut current = path.trim_end_matches('/');
+        while let Some(pos) = current.rfind('/').filter(|&pos| pos > 0) {
+            current = &current[..pos];
+            if inner
+                .cache
+                .peek(current)
+                .is_some_and(|entry| entry.value.is_none())
+            {
+                inner.cache.pop(current);
+            }
+        }
+    }
 }
 
 #[cfg(test)]

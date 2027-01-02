@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import { isActivityEvidence } from '../../../daemon/src/activity.mjs';
-import { batchMembers } from './router-batch.mjs';
+import { hasBatchInput, matchesInput } from './router-batch.mjs';
 import { clip, marks, parseJson, withDatabase } from './instance.mjs';
 
 // Activity trace: the daemon's activities journal, row by row, for the page
@@ -31,9 +31,8 @@ function chatOfConversation(convKey) {
   return Array.isArray(key) && typeof key[3] === 'string' ? { source: key[0], chatId: key[3] } : null;
 }
 
-function activityView(row, chats, names) {
+function activityView(row, chat, names) {
   const detail = parseJson(row.detail_json, null) ?? {};
-  const chat = chatOfConversation(row.conv_key) ?? chats.get(row.inbound_seq) ?? null;
   const known = chat ? names.get(chat.chatId) : null;
   return {
     id: row.id,
@@ -57,15 +56,18 @@ function activityView(row, chats, names) {
 // The id window of the turn that took `seq` up: from its message to the turn
 // that finished with it in its batch (or the newest row while it still runs).
 function focusWindow(reader, seq) {
+  const extra = reader.has('activity_batch_members')
+    ? 'a.id IN (SELECT activity_id FROM activity_batch_members WHERE inbound_seq = ?)'
+    : hasBatchInput;
   const first = reader.get(`SELECT MIN(id) AS id FROM (
-    SELECT MIN(id) AS id FROM activities WHERE inbound_seq = ?
+    SELECT MIN(id) AS id FROM ${reader.activityIndex} WHERE inbound_seq = ?
     UNION ALL
     SELECT MIN(a.id) FROM activities a WHERE a.kind IN ('agent.turn_started','agent.steered')
-      AND EXISTS (SELECT 1 FROM ${batchMembers} m WHERE m.value = ?)
+      AND ${extra}
   )`, seq, seq)?.id;
   if (first == null) return null;
   const end = reader.get(`SELECT a.id FROM activities a WHERE a.kind = 'agent.turn_completed' AND a.id >= ?
-    AND (a.inbound_seq = ? OR EXISTS (SELECT 1 FROM ${batchMembers} m WHERE m.value = ?))
+    AND ${matchesInput(reader)}
     ORDER BY a.id LIMIT 1`, first, seq, seq);
   const start = reader.get(`
     SELECT MAX(id) AS id FROM activities WHERE kind = 'agent.turn_started' AND id <= ?
@@ -78,7 +80,7 @@ function focusWindow(reader, seq) {
 function inputWindow(reader, seq, input) {
   const row = reader.get(`SELECT id, kind FROM activities a
     WHERE id = ? AND kind IN ('agent.turn_started','agent.steered')
-      AND (? IS NULL OR a.inbound_seq = ? OR EXISTS (SELECT 1 FROM ${batchMembers} m WHERE m.value = ?))`,
+      AND (? IS NULL OR a.inbound_seq = ? OR ${hasBatchInput})`,
     input, seq, seq, seq);
   if (!row) return null;
   const start = reader.get("SELECT id, kind FROM activities WHERE id <= ? AND kind IN ('agent.turn_started','agent.turn_completed') ORDER BY id DESC LIMIT 1", row.id);
@@ -97,14 +99,14 @@ export function readActivity(agent, { before = null, after = null, seq = null, i
       focus = input == null ? focusWindow(reader, seq) : inputWindow(reader, seq, input);
       if (!focus) return { activities: [], nextBefore: null, focus: { seq, missing: true } };
       rows = reader.all(`
-        SELECT * FROM activities WHERE id >= ? AND (? IS NULL OR id <= ?) AND ${hidden}
-        ORDER BY id LIMIT ?`, focus.from, focus.to, focus.to, ...ACTIVITY_HIDDEN, ACTIVITY_FOCUS_MAX);
+        SELECT * FROM activities WHERE id >= ? AND id <= COALESCE(?, 9223372036854775807) AND ${hidden}
+        ORDER BY id LIMIT ?`, focus.from, focus.to, ...ACTIVITY_HIDDEN, ACTIVITY_FOCUS_MAX);
       const truncated = rows.length >= ACTIVITY_FOCUS_MAX;
       if (input != null && truncated && !rows.some((row) => row.id === input)) {
         // Keep a long turn inspectable even if the requested input arrived
         // after the first page of activities.
-        rows = reader.all(`SELECT * FROM activities WHERE id >= ? AND (? IS NULL OR id <= ?) AND ${hidden}
-          ORDER BY id LIMIT ?`, input, focus.to, focus.to, ...ACTIVITY_HIDDEN, ACTIVITY_FOCUS_MAX);
+        rows = reader.all(`SELECT * FROM activities WHERE id >= ? AND id <= COALESCE(?, 9223372036854775807) AND ${hidden}
+          ORDER BY id LIMIT ?`, input, focus.to, ...ACTIVITY_HIDDEN, ACTIVITY_FOCUS_MAX);
         focus.from = input;
       }
       focus = { seq, ...focus, truncated };
@@ -113,8 +115,8 @@ export function readActivity(agent, { before = null, after = null, seq = null, i
         after, ...ACTIVITY_HIDDEN, limit);
     } else {
       const page = reader.all(`
-        SELECT * FROM activities WHERE (? IS NULL OR id < ?) AND ${hidden}
-        ORDER BY id DESC LIMIT ?`, before, before, ...ACTIVITY_HIDDEN, limit + 1);
+        SELECT * FROM activities WHERE ${before == null ? '' : 'id < ? AND '}${hidden}
+        ORDER BY id DESC LIMIT ?`, ...(before == null ? [] : [before]), ...ACTIVITY_HIDDEN, limit + 1);
       if (page.length > limit) nextBefore = page[limit - 1].id;
       rows = page.slice(0, limit).reverse();
     }
@@ -122,9 +124,12 @@ export function readActivity(agent, { before = null, after = null, seq = null, i
     const chats = new Map(reader.all(`
       SELECT seq, chat_id, source FROM connector_events WHERE chat_id IS NOT NULL AND seq IN (${marks(seqs)})`, ...seqs)
       .map((row) => [row.seq, { chatId: row.chat_id, source: row.source }]));
-    const names = new Map(reader.all('SELECT chat_id, name FROM chat_sources WHERE name IS NOT NULL').map((row) => [row.chat_id, row]));
+    const sources = rows.map(row => chatOfConversation(row.conv_key) ?? chats.get(row.inbound_seq));
+    const ids = [...new Set(sources.map(chat => chat?.chatId).filter(id => id != null))];
+    const names = new Map(reader.all(`SELECT chat_id, name FROM chat_sources
+      WHERE name IS NOT NULL AND chat_id IN (${marks(ids)})`, ...ids).map(row => [row.chat_id, row]));
     return {
-      activities: rows.map((row) => activityView(row, chats, names)),
+      activities: rows.map((row, index) => activityView(row, sources[index], names)),
       nextBefore,
       focus,
     };

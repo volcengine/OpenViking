@@ -31,7 +31,7 @@ pub(crate) enum McpCommands {
         #[arg(short = 'p', long = "uri", value_name = "uri")]
         target_uri: Option<String>,
     },
-    /// Remove a registered MCP server
+    /// Remove a registered MCP server (existing mounts require --unmount)
     Remove {
         /// MCP server name
         #[arg(value_name = "name")]
@@ -39,6 +39,9 @@ pub(crate) enum McpCommands {
         /// Restrict to this tools root; defaults to private first, then shared
         #[arg(short = 'p', long = "uri", value_name = "uri")]
         target_uri: Option<String>,
+        /// Remove all associated live context nodes before removing the MCP server
+        #[arg(long)]
+        unmount: bool,
     },
     /// List registered MCP servers
     List {
@@ -134,7 +137,7 @@ pub(crate) enum McpCommands {
         #[arg(short = 'w', long)]
         wait: bool,
     },
-    /// List all live context mounts, optionally filtered by MCP server
+    /// List live context mounts, optionally filtered by MCP server
     Mounts {
         /// Filter by MCP server name; defaults to all servers
         #[arg(long = "mcp", value_name = "name")]
@@ -161,9 +164,15 @@ pub(crate) enum McpCommands {
         /// Optional MCP tool name
         #[arg(long = "tool", value_name = "tool")]
         tool: Option<String>,
-        /// Restrict to this tools root; without --mcp, defaults to both spaces
+        /// Filter by Live Context node URI or directory; defaults to all nodes in both spaces
         #[arg(short = 'p', long = "uri", value_name = "uri")]
         target_uri: Option<String>,
+        /// Number of matching mounts to skip
+        #[arg(long, default_value_t = 0)]
+        offset: u32,
+        /// Maximum mounts to return (1-1000)
+        #[arg(long, default_value_t = 100, value_parser = clap::value_parser!(u32).range(1..=1000))]
+        limit: u32,
     },
     /// Invoke a registered MCP tool
     Invoke {

@@ -10,7 +10,7 @@ import test from 'node:test';
 import { updateManifest } from '../../daemon/src/deployment-manifest.mjs';
 import { InstanceLock } from '../../daemon/src/lock.mjs';
 import {
-  allocatePort, instanceIdProblem, readManifest, suggestInstanceId, validateManifest, superagentCommand,
+  allocatePort, instanceIdProblem, readManifest, suggestInstance, validateManifest, superagentCommand,
   withDefaultTempDir, withInstance, writeManifest,
 } from '../src/manifest.mjs';
 
@@ -59,8 +59,21 @@ test('instance ids follow the manifest rules and stay unique', () => {
   assert.match(instanceIdProblem('primary', manifest), /已经有/);
   assert.match(instanceIdProblem('web', manifest), /保留/);
   assert.match(instanceIdProblem('Bad_Id', manifest), /小写字母/);
-  assert.equal(suggestInstanceId(null), 'primary');
-  assert.equal(suggestInstanceId({ agents: [agent('primary'), agent('agent2')] }), 'agent3');
+});
+
+test('a new instance comes with a name nobody has to type, unused here and elsewhere', () => {
+  const first = suggestInstance(null, { random: () => 0 });
+  assert.deepEqual(first, { id: 'bob', displayName: 'Bob' });
+  assert.equal(instanceIdProblem(first.id, null), null);
+  assert.notDeepEqual(suggestInstance(null, { random: () => 0.99 }), first, 'colleagues do not all get the same one');
+  // Taken: another instance's id or the name it goes by, and ids seen in OpenViking.
+  const manifest = { agents: [agent('primary', { displayName: 'Ken' }), agent('bob')] };
+  assert.deepEqual(suggestInstance(manifest, { taken: ['alice'], random: () => 0 }), { id: 'leo', displayName: 'Leo' });
+  // Every name taken once: they come round again with a number.
+  const taken = [];
+  for (let count = 0; count < 24; count += 1) taken.push(suggestInstance(null, { taken, random: () => 0 }).id);
+  assert.equal(new Set(taken).size, 24);
+  assert.deepEqual(suggestInstance(null, { taken, random: () => 0 }), { id: 'bob2', displayName: 'Bob2' });
 });
 
 test('a new instance gets the lowest port that no instance, the Web, or another process holds', async () => {

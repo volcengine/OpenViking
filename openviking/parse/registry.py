@@ -7,13 +7,12 @@ Provides automatic parser selection based on file type.
 """
 
 from pathlib import Path
-from typing import Dict, List, Optional, Union
+from typing import Dict, Optional, Union
 
 from openviking.parse.base import ParseResult
 from openviking.parse.parsers.anydoc import AnyDocParser
 from openviking.parse.parsers.base_parser import BaseParser
 from openviking.parse.parsers.constants import TYPESCRIPT_MPEG_TS_EXTENSION
-from openviking.parse.parsers.directory import DirectoryParser
 
 # Import will be handled dynamically to avoid dependency issues
 from openviking.parse.parsers.html import HTMLParser
@@ -62,7 +61,6 @@ class ParserRegistry:
             ),
         )
         self._register("zip", ZipParser())
-        self._register("directory", DirectoryParser())
 
         self._register("image", ImageParser(config=self._parser_configs.get("image")))
         self._register("audio", AudioParser())
@@ -125,13 +123,10 @@ class ParserRegistry:
         if is_potential_path:
             path = Path(source)
             if path.exists():
-                # Directory → route to DirectoryParser
                 if path.is_dir():
-                    dir_parser = self._parsers.get("directory")
-                    if dir_parser:
-                        return await dir_parser.parse(path, **kwargs)
                     raise ValueError(
-                        f"Source is a directory but DirectoryParser is not registered: {path}"
+                        "ParserRegistry only parses files and raw content; "
+                        f"use DirectoryParser for directories: {path}"
                     )
 
                 parser = self.get_parser_for_file(path)
@@ -142,14 +137,6 @@ class ParserRegistry:
 
         # Content string - use text parser
         return await self._parsers["text"].parse_content(source_str, **kwargs)
-
-    def list_parsers(self) -> List[str]:
-        """List registered parser names."""
-        return list(self._parsers.keys())
-
-    def list_supported_extensions(self) -> List[str]:
-        """List all supported file extensions."""
-        return list(self._extension_map.keys())
 
 
 # Global registry instance

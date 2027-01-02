@@ -194,7 +194,7 @@ async def test_skill_shutdown_releases_lock_after_embedding_worker_exits(
     )
     monkeypatch.setattr(
         "openviking.storage.collection_schemas.TextEmbeddingHandler",
-        lambda *_: SimpleNamespace(write_embedding=AsyncMock()),
+        lambda *_: SimpleNamespace(),
     )
     manager = QueueManager(
         object(),
@@ -283,7 +283,7 @@ async def test_initialized_manager_preserves_middleware_for_each_new_queue(tmp_p
             raise AssertionError("mutating the caller's list changed the queue middleware")
 
     client = create_agfs_client(
-        RagfsBindingConfig(agfs=AGFSConfig(path=str(tmp_path), backend="memory"))
+        RagfsBindingConfig(agfs=AGFSConfig(path=str(tmp_path), backend="local"))
     )
     monkeypatch.setattr(queue_module, "_instance", None)
     try:

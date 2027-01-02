@@ -130,6 +130,7 @@ test('off: a worker cannot file an interim result, the router has no tool to sen
 test('on: the brief says when to file one, and task_report and the router\'s tools carry it', async (t) => {
   const s = setup(t);
   await s.start();
+  assert.match(PROGRESS_BRIEF, /Honor requested updates.*routine calculations.*final report/);
   assert.ok(s.turns[0].prompt.endsWith(`\n\n${PROGRESS_BRIEF}`));
   const taskReport = s.service.tools({ authority: s.turns[0].authority }).find((tool) => tool.name === 'task_report');
   assert.equal(taskReport.inputSchema.properties.public_progress.maxLength, 600);
@@ -160,6 +161,7 @@ test('the first interim result reaches the router at once, with nothing the work
   assert.match(lines[4], /^\| Verified: the install command fails in CI without --accept-capabilities /);
   assert.doesNotMatch(offer.text, /sk-abcdefghijklmnop1234/);
   assert.match(lines[5], /^This is the one exception to saying nothing of substance about a tasked input: /);
+  assert.match(lines[5], /origin chat.*Never add OnIt for this input/);
   assert.match(lines[5], /Soul's rules for showing work in progress[\s\S]*send_task_progress and this progress_id/);
   assert.doesNotMatch(offer.text, /Router-only dispatch note|Private memory lead|private evidence|not public/);
   assert.equal(s.tasks.get(id).draft, 'not public', 'the task record is as before');
@@ -202,6 +204,54 @@ test('the router sends it in its own words as an interim reply to the request; t
   assert.equal(s.tasks.delivery(s.tasks.get(id)).state, 'sent');
 });
 
+test('final-only Lark groups skip progress before offering it and recheck pending offers', async t => {
+  const s = setup(t);
+  const prefs = s.tasks.config.groupPreferences = { hideIntermediateToolNoise: true };
+  const id = await s.start();
+  assert.doesNotMatch(s.turns[0].prompt, /Interim results/);
+  await s.report({ state: 'progress', public_progress: 'A useful result' });
+  assert.equal(s.waiting().length, 0);
+  assert.equal(s.round(id).progress_forwarded_at_ms, null);
+  prefs.hideIntermediateToolNoise = false;
+  await s.report({ state: 'progress', public_progress: 'Now visible' });
+  const [offer] = s.take();
+  prefs.hideIntermediateToolNoise = true;
+  await assert.rejects(s.send(offer.id), refused(/takes no interim update/));
+  assert.equal(s.round(id).progress_sent, 0);
+  assert.equal(s.outcomes().includes('failed'), false);
+  assert.equal(s.replies().length, 0);
+  prefs.hideIntermediateToolNoise = false;
+  assert.equal((await s.send(offer.id)).data.sent, true);
+});
+
+test('final-only groups still deliver a verified completed report in parts, never a progress substitute', async t => {
+  const s = setup(t);
+  s.tasks.config.groupPreferences = { hideIntermediateToolNoise: true };
+  const id = await s.start();
+  const target = { source: 'lark', message_id: s.accepted.messageId, reply_in_thread: true,
+    decision_id: s.accepted.eventId, covers: [s.accepted.eventId] };
+  const reply = (fields) => s.call('reply_message', { ...target, ...fields });
+  await assert.rejects(reply({ interim: true, markdown: 'Still running' }), { code: 'intermediate_output_disabled' });
+  await s.report({ state: 'done', draft: 'Verified result and evidence' });
+  s.turns[0].finish({ text: '' });
+  await settle();
+  const part = { task_ids: [id], markdown: 'Verified result', interim: true };
+  await reply(part);
+  assert.notEqual(s.tasks.delivery(s.tasks.get(id)).state, 'sent');
+  await reply({ task_ids: [id], markdown: 'Evidence' });
+  assert.equal(s.tasks.delivery(s.tasks.get(id)).state, 'sent');
+  await assert.rejects(reply({ ...part, markdown: 'Unrelated' }), { code: 'intermediate_output_disabled' });
+  assert.deepEqual(s.replies().map(r => r.input.content.text), ['Verified result', 'Evidence']);
+});
+
+test('final-only groups do not silence direct progress', async t => {
+  const s = setup(t, { eventFields: { chatType: 'p2p', threadId: null } });
+  s.tasks.config.groupPreferences = { hideIntermediateToolNoise: true };
+  await s.start();
+  await s.report({ state: 'progress', public_progress: 'A direct result' });
+  assert.equal((await s.send(s.take()[0].id)).data.sent, true);
+});
+
 test('a completed report can span replies with progress disabled and settles only on the last part', async (t) => {
   const s = setup(t, { enabled: false });
   const id = await s.start();
@@ -215,14 +265,18 @@ test('a completed report can span replies with progress disabled and settles onl
   const delivery = () => s.tasks.delivery(s.tasks.get(id)).state;
   const pending = delivery();
   assert.notEqual(pending, 'sent');
-  const first = { ...target, markdown: 'Findings', interim: true };
+  const first = { ...target, markdown: 'Findings', mention_user_ids: ['ou_requester12345'], interim: true };
+  const card = { schema: '2.0', body: { elements: [{ tag: 'markdown', content: 'Evidence' }] } };
   await s.call('reply_message', first);
   assert.equal(delivery(), pending);
   assert.equal((await s.call('reply_message', first)).data.duplicate, true);
-  await s.call('reply_message', { ...target, markdown: 'Evidence' });
+  await s.call('reply_message', { ...target, card });
   assert.equal(delivery(), 'sent');
   assert.equal((await s.call('reply_message', first)).data.duplicate, true);
-  assert.deepEqual(s.replies().map(({ input }) => input.content.text), ['Findings', 'Evidence']);
+  assert.deepEqual(s.replies().map(({ input }) => input.content), [
+    { type: 'markdown', text: 'Findings', mentions: [{ id: 'ou_requester12345' }] },
+    { type: 'card', card },
+  ]);
 });
 
 test('a newer thread input interrupts delivery and reoffers only the outstanding work', async (t) => {

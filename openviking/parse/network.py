@@ -15,7 +15,14 @@ from urllib.parse import urlparse
 import httpx
 
 from openviking.utils.git_auth import append_git_process_config
-from openviking.utils.network_guard import RequestValidator
+from openviking.utils.network_guard import (
+    PinnedPublicHTTPTransport,
+    RequestValidator,
+    build_httpx_request_validation_hooks,
+    ensure_public_remote_target,
+)
+
+_DEFAULT_ASYNC_CLIENT = httpx.AsyncClient
 
 
 class _ValidatedRedirectHandler(urllib.request.HTTPRedirectHandler):
@@ -127,6 +134,7 @@ def create_parser_httpx_client(
     context: ParserNetworkContext,
     *,
     client_cls: type[httpx.AsyncClient] = httpx.AsyncClient,
+    request_validator: RequestValidator | None = None,
     **client_kwargs: Any,
 ) -> httpx.AsyncClient:
     """Create a parser HTTP client while preserving caller-owned safeguards."""
@@ -141,6 +149,19 @@ def create_parser_httpx_client(
             # The adapter transport owns proxy/direct routing. Environment
             # lookup here would reintroduce process-wide proxy side effects.
             client_kwargs["trust_env"] = False
+
+    if request_validator is not None:
+        client_kwargs["trust_env"] = False
+        if (
+            request_validator is ensure_public_remote_target
+            and client_kwargs.get("transport") is None
+            and isinstance(client_cls, type)
+            and issubclass(client_cls, _DEFAULT_ASYNC_CLIENT)
+        ):
+            client_kwargs["transport"] = PinnedPublicHTTPTransport()
+        else:
+            client_kwargs["event_hooks"] = build_httpx_request_validation_hooks(request_validator)
+
     return client_cls(**client_kwargs)
 
 

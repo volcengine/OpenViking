@@ -5,7 +5,7 @@ import { TelegramState } from '../../daemon/src/telegram/state.mjs';
 import { TelegramError } from '../../daemon/src/telegram/api.mjs';
 import { loginTelegram } from '../../daemon/src/telegram/auth.mjs';
 import { t } from './i18n.mjs';
-import { GoBack, PromptAborted } from './prompt.mjs';
+import { GoBack, KEY_TAIL, PromptAborted } from './prompt.mjs';
 import { showScan } from './qr.mjs';
 
 function explain(error) {
@@ -21,8 +21,8 @@ function explain(error) {
   return t('Telegram 连接失败，请检查网络和 Bot token 后重试。', 'Could not connect to Telegram; check the network and the bot token, then try again.');
 }
 
-export async function connectTelegram({ plan, prompter, fetchImpl = globalThis.fetch, canGoBack = false }) {
-  prompter.section('Telegram');
+export async function connectTelegram({ plan, prompter, fetchImpl = globalThis.fetch, canGoBack = false, heading = 'Telegram' }) {
+  if (heading) prompter.section(heading);
   prompter.info(t('在官方 @BotFather 中发送 /newbot 创建独立 Bot，复制 Bot token。每个 OpenViking SuperAgent 实例使用一个 Bot。',
     'Send /newbot to the official @BotFather to create a bot for OpenViking SuperAgent, and copy its token. Each OpenViking SuperAgent instance uses its own bot.'));
   prompter.info(t('接入后只接受你的私聊；普通 Bot 对话不是端到端加密对话。',
@@ -31,7 +31,7 @@ export async function connectTelegram({ plan, prompter, fetchImpl = globalThis.f
   try {
     for (;;) {
       prompter.navigable = canGoBack;
-      const token = await prompter.secret('Telegram Bot token');
+      const token = await prompter.secret('Telegram Bot token', { tail: KEY_TAIL });
       prompter.navigable = false;
       try {
         await verify({ plan, prompter, token, fetchImpl, canGoBack });

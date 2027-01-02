@@ -2,9 +2,9 @@
 description: Complete command, subcommand, and flag reference for the ov CLI client.
 ---
 
-# `ov` CLI Reference
+# ov CLI Reference
 
-`ov` is the Rust command-line client for OpenViking Server (also aliased as `openviking` when installed via the Python package, or installed standalone with `npm install -g @openviking/cli`). For HTTP endpoints and language SDKs, see [API Overview](../api/overview.md). For `ovcli.conf` profiles and environment variables, see [CLI Configuration and Profiles](./cli-config.md).
+`ov` is the Rust command-line client for OpenViking Server (also aliased as `openviking` when installed via the Python package, or installed standalone with `npm install -g @openviking/cli`). For HTTP endpoints and language SDKs, see [API Overview](../api/overview.md). For `ovcli.conf` profiles and environment variables, see [CLI Config and Profiles](./cli-config.md).
 
 ## Usage and Global Flags
 
@@ -34,7 +34,7 @@ Legacy pre-command upload flags (`--progress`, `--no-progress`, `-v`/`--verbose`
 
 | Command | Signature & Key Options | Purpose |
 |---|---|---|
-| `ov config` | `ov config [show \| validate \| list \| switch [name] \| add ov-service\|custom \| edit <name> \| delete <name>]` | Manage `ovcli.conf` profiles (run without subcommand for interactive wizard). Full options in [CLI Configuration and Profiles](./cli-config.md) |
+| `ov config` | `ov config [show \| validate \| list \| switch [name] \| add ov-service\|custom \| edit <name> \| delete <name>]` | Manage `ovcli.conf` profiles (run without subcommand for interactive wizard). Full options in [CLI Config and Profiles](./cli-config.md) |
 | `ov language` (`lang`) | `ov language [en\|zh-CN]` | Set CLI display language in `~/.openviking/ovcli.settings.conf` (interactive picker when omitted on TTY) |
 | `ov version` | `ov version` | Print CLI version (does not require `ovcli.conf`) |
 | `ov tui` | `ov tui [uri]` (default `/`) | Launch interactive terminal file explorer |
@@ -163,13 +163,14 @@ Manage Streamable HTTP MCP servers, tool catalogs, and Live Context mounts (see 
 |---|---|---|
 | `ov mcps add` | `ov mcps add <json> [-w/--wait] [-p/--uri <uri>]` | Register MCP server(s) from `{"mcpServers": {...}}` JSON |
 | `ov mcps validate` | `ov mcps validate <json>` | Validate connectivity and tool discovery without registering |
-| `ov mcps list` / `show` / `status` / `remove` | `ov mcps list [-p <uri>]`<br>`ov mcps show\|status\|remove <name> [-p <uri>]` | List, inspect, probe, or delete a registered MCP server |
+| `ov mcps list` / `show` / `status` | `ov mcps list [-p <uri>]`<br>`ov mcps show\|status <name> [-p <uri>]` | List, inspect, or probe a registered MCP server |
+| `ov mcps remove` | `ov mcps remove <name> [-p/--uri <uri>] [--unmount]` | Refuse removal with `CONFLICT` if associated mounts exist; `--unmount` deletes their nodes and mount records before removing the server |
 | `ov mcps sync` | `ov mcps sync <name> [-w/--wait] [-p/--uri <uri>]` | Refresh a registered MCP server's tool catalog |
 | `ov mcps find` | `ov mcps find <query> [-n/--limit 10] [-p/--uri <uri>]` | Search registered MCP tool catalogs (`limit` `1`–`100`) |
 | `ov mcps invoke` | `ov mcps invoke <tool-uri> [--args <json>] [--timeout-seconds <sec>]` | Invoke a registered MCP tool |
 | `ov mcps mount` | `ov mcps mount <mcp-tool-uri> <live-context-node-uri> --title <title> [--description <text>] [--timeout-seconds 60] [--args <json>] [-w/--wait]` | Mount an MCP tool as a Live Context Markdown node |
 | `ov mcps unmount` | `ov mcps unmount <live-context-node-uri> [-w/--wait]` | Remove a Live Context mount |
-| `ov mcps mounts` | `ov mcps mounts [--mcp <name>] [--tool <tool>] [--status VALID,REVIEW,INVALID,REMOVED,UNKNOWN] [-p/--uri <uri>]` | List Live Context mounts with optional status/server filters |
+| `ov mcps mounts` | `ov mcps mounts [--mcp <name>] [--tool <tool>] [--status VALID,REVIEW,INVALID,REMOVED,UNKNOWN] [-p/--uri <uri>] [--offset <N>] [--limit <N>]` | List Live Context mounts in both spaces; `--uri` filters by node URI or directory; defaults to offset 0 and limit 100 (maximum 1000) |
 
 ### `ov compile`
 
@@ -271,7 +272,7 @@ Requires ROOT (`ov --sudo admin ...`) or Account ADMIN credentials depending on 
 
 ## Related Pages
 
-- [CLI Configuration and Profiles](./cli-config.md)
-- [`openviking-server` CLI Reference](./openviking-server.md)
-- [Client Configuration (`ovcli.conf`)](../config/client.md)
+- [CLI Config and Profiles](./cli-config.md)
+- [openviking-server Reference](./openviking-server.md)
+- [Client Config (ovcli.conf)](../config/client.md)
 - [CLI Setup](../../getting-started/cli.md)

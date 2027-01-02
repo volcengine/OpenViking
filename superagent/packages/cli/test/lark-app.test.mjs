@@ -2,9 +2,12 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import test from 'node:test';
 import {
-  CALLBACKS, EVENTS, LarkCredentialsError, LarkPolicyError, grantedUserScopes, inspectApp, lacksAny, missingConfig, missingScopes, scanApp,
+  CALLBACKS, EVENTS, LarkCredentialsError, LarkPolicyError, MESSAGE_EVENT, grantedUserScopes, inspectApp, lacksAny, missingConfig, missingCore, missingScopes, permissionsUrl, scanApp,
 } from '../src/lark-app.mjs';
 
 const SCOPES = { tenant: ['im:message:send_as_bot', 'im:message.group_msg'], user: ['search:message'] };
@@ -79,8 +82,7 @@ function platform({ app = {}, version = null, token = { code: 0, tenant_access_t
     }
     if (url.includes('/app_versions/oav_1?')) {
       return { json: async () => (version ?? { code: 0, data: { app_version: { event_infos: [
-        { event_type: 'im.message.receive_v1' }, { event_type: 'drive.notice.comment_add_v1' },
-        { event_type: 'im.message.recalled_v1' }, { event_type: 'im.message.reaction.created_v1' }, { event_type: 'im.message.reaction.deleted_v1' },
+        ...EVENTS.map((event_type) => ({ event_type })),
       ] } } }) };
     }
     return { json: async () => ({ code: 0, bot: { activate_status: 2, app_name: '小助手' } }) };
@@ -96,8 +98,7 @@ test('reads back what the app has and names what is missing', async () => {
   assert.equal(inspected.pendingReview, false);
   assert.equal(inspected.botActive, true);
   assert.equal(inspected.botName, '小助手');
-  assert.deepEqual(inspected.events, ['im.message.receive_v1', 'drive.notice.comment_add_v1',
-    'im.message.recalled_v1', 'im.message.reaction.created_v1', 'im.message.reaction.deleted_v1']);
+  assert.deepEqual(inspected.events, [...EVENTS]);
   assert.ok(calls.slice(1).every(({ auth }) => auth === 'Bearer t-1'));
   assert.ok(calls.some(({ url }) => url === 'https://open.feishu.cn/open-apis/application/v6/applications/me?lang=zh_cn'));
   assert.deepEqual(missingScopes(SCOPES, inspected.granted), { tenant: ['im:message.group_msg'], user: [] });
@@ -152,4 +153,26 @@ test('the owner is asked only for user scopes the app has, unless it has none of
   assert.deepEqual(grantedUserScopes(scopes, granted(['search:message'])), ['search:message']);
   assert.deepEqual(grantedUserScopes(scopes, granted([])), scopes.user);
   assert.deepEqual(grantedUserScopes(scopes, null), scopes.user, 'unread, every scope is asked for');
+});
+
+test('a permission Feishu is known not to offer is asked for but never reported as missing', () => {
+  const inspected = { granted: [], events: EVENTS, callbacks: { type: 'websocket', items: CALLBACKS } };
+  const missing = missingConfig({ tenant: [], user: ['mail:user_mailbox:readonly', 'search:message'] }, inspected);
+  assert.deepEqual(missing.scopes, { tenant: [], user: ['search:message'] });
+});
+
+test('the permissions of an app are edited in the developer console of its own platform', () => {
+  assert.equal(permissionsUrl({ appId: 'cli_a', brand: 'feishu' }), 'https://open.feishu.cn/app/cli_a/auth');
+  assert.equal(permissionsUrl({ appId: 'cli_a', brand: 'lark' }), 'https://open.larksuite.com/app/cli_a/auth');
+});
+
+test('what messages need is the event, direct messages, sending and group mentions, each by any scope that gives it', () => {
+  const app = (events, ...scopes) => ({ events, granted: scopes.map((scope) => ({ scope, tokenTypes: ['tenant'] })) });
+  const direct = 'im:message.p2p_msg:readonly';
+  const group = 'im:message.group_at_msg:readonly';
+  assert.deepEqual(missingCore(app(EVENTS, direct, group, 'im:message:send_as_bot')), []);
+  assert.deepEqual(missingCore(app(null, direct, 'im:message.group_msg', 'im:message')), [], 'events that could not be read are not missing');
+  assert.deepEqual(missingCore(app(EVENTS, 'im:chat:read')), ['direct', 'send', 'group']);
+  assert.deepEqual(missingCore(app([])), ['receive', 'send'], 'without the event the others say nothing new');
+  assert.deepEqual(missingCore({ events: EVENTS, granted: [{ scope: direct, tokenTypes: ['user'] }] }), ['direct', 'send', 'group']);
 });

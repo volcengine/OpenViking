@@ -20,8 +20,6 @@ import {
   docCommentNotice,
   draftRules,
   LEGACY_OV_SOUL_URI,
-  larkMessageReads,
-  ownerAllows,
   normalizePolicyText,
   policyHashOf,
   OV_SOUL_URI,
@@ -32,8 +30,6 @@ import {
 } from '../src/conversation-policy.mjs';
 import { agentCliCommands, cliCommandCode } from '../src/agent-clis.mjs';
 import { TOOLS } from '../src/actions/tools.mjs';
-const { PRIVACY_CAPABILITIES } = createRequire(import.meta.url)('../../../deployment-config.cjs');
-
 const { ROLE_PRESETS } = createRequire(import.meta.url)('../../../deployment-config.cjs');
 
 const read = (name) => fs.readFileSync(path.join(DEFAULT_PROMPT_DIR, name), 'utf8').replace(/\r\n?/g, '\n');
@@ -276,28 +272,7 @@ describe('conversation policy assemble', () => {
     const bot = assembleConversationPolicy({ connectors: ['lark'], larkMessageAccess: 'bot' });
     assert.doesNotMatch(bot, /as: "user"|owner's identity where|owner's visibility|\{\{[A-Z_]+\}\}/);
     assert.match(bot, /`messages\(action="search"\)` searches the chats the bot has joined\./);
-    assert.match(bot, /read only chats the bot has joined, as the bot: this instance never reads with the owner's identity/);
-  });
-
-  it('follows the owner\'s privacy consent: message reads as the bot, and no owner identity for what was not allowed', () => {
-    const before = assembleConversationPolicy({ connectors: ['lark'] });
-    assert.equal(assembleConversationPolicy({ connectors: ['lark'], privacyConsent: [...PRIVACY_CAPABILITIES] }), before,
-      'consent to everything reads as an instance set up before the question');
-    assert.equal(ownerAllows({}, 'ownerDocs'), true);
-    assert.equal(larkMessageReads({ privacyConsent: ['ownerMessages'] }), 'owner');
-    assert.equal(larkMessageReads({ privacyConsent: [] }), 'bot');
-    assert.equal(larkMessageReads({ larkMessageAccess: 'bot', privacyConsent: ['ownerMessages'] }), 'bot');
-
-    const none = assembleConversationPolicy({ connectors: ['lark'], privacyConsent: [] });
-    assert.match(none, /`messages\(action="search"\)` searches the chats the bot has joined\./);
-    assert.match(none, /The owner has not allowed their identity for documents, wiki, Base and Drive, or calendar and contacts: for those, run `lark-cli` only with `--as bot`/);
-    assert.doesNotMatch(none, /\{\{[A-Z_]+\}\}/);
-    const docs = assembleConversationPolicy({ connectors: ['lark'], privacyConsent: ['ownerDocs', 'ownerMessages'] });
-    assert.match(docs, /not allowed their identity for calendar and contacts:/);
-    assert.match(docs, /take `as: "user"` to read chats the bot has not joined/);
-    assert.match(assembleWorkerPolicy({ connectors: ['lark'], privacyConsent: [] }), /## Lark\n\n- The owner has not allowed their identity for documents/,
-      'workers, who run lark-cli too, get the same rule');
-    assert.doesNotMatch(assembleWorkerPolicy({ connectors: ['lark'] }), /## Lark/);
+    assert.match(bot, /read only chats the bot has joined, as the bot: this instance never reads messages with the owner's identity/);
   });
 
   it('adds the mail rules only when a mailbox is connected', () => {
@@ -731,18 +706,32 @@ describe('the shipped Soul and policy priority', () => {
 
   it('keeps the memory workflow and task acknowledgement protocol in the system with a custom or empty Soul', () => {
     for (const scheduler of ['legacy', 'inbox', 'workers']) {
-      for (const soulText of ['', 'Keep replies short. Do not send text acknowledgements.']) {
+      for (const soulText of ['', 'Keep replies short. Do not send text acknowledgements.', 'Acknowledge long requests in text.']) {
         const policy = assembleConversationPolicy({ agentName: 'Fern', connectors: ['lark'], scheduler, soulText });
         const roleAt = policy.indexOf('## Role\n');
         const system = policy.slice(0, roleAt);
         assert.match(system, /## Memory lookup/);
         assert.match(system, /Every question or request you take up starts with a memory lookup/);
         assert.match(system, /Past evidence does not establish today's status/);
+        const quietDefault = /Unless the person or the Soul asks for an acknowledgement, skip routine text about accepting, starting or queuing work/;
         if (scheduler === 'workers') {
+          assert.match(system, quietDefault);
+          assert.match(system, /Handle consecutive requests and follow-ups quietly/);
+          assert.match(system, /a temporary OnIt can be useful\. If it is unavailable, continue without a text substitute/);
+          assert.match(system, /independent request arriving via Steer like a new turn/);
+          assert.match(system, /Recheck the original message_id and latest decision_id/);
+          assert.match(system, /Skip uncertain targets, silent work and owner-only reporting/);
+          assert.match(system, /Share concrete findings, necessary questions and final results as usual/);
           assert.match(system, /A text acknowledgement, when the Soul calls for one, uses `interim: true`/);
           assert.match(system, /An acknowledgement must not settle a task report/);
           assert.match(system, /Progress answers use the task's actual state and reported findings/);
+        } else {
+          assert.doesNotMatch(system, quietDefault);
+          assert.doesNotMatch(system, /continue without a text substitute/);
         }
+        if (soulText) assert.ok(policy.slice(roleAt).includes(soulText));
+        assert.doesNotMatch(policy, /Skip routine messages/);
+        assert.doesNotMatch(policy.slice(roleAt), /continue without a text substitute/);
         assert.doesNotMatch(policy.slice(roleAt), /## Memory lookup|A text acknowledgement.*uses `interim: true`/);
       }
     }
@@ -880,6 +869,8 @@ describe('delivering a decision', () => {
     assert.match(text, /removes a temporary `OnIt` after a final delivery or `stay_silent` there that settles its newest input, or when your turn ends/);
     assert.match(text, /A question required to continue is a final delivery/);
     assert.match(text, /Silence is never consent, however long it lasts\./);
+    assert.match(text, /Interim progress updates and acknowledgements mention no one\./);
+    assert.match(text, /ends with a body that cannot carry mentions \(such as a card, file, choices, or sticker\), one earlier `interim: true` text part may carry the mentions; otherwise keep mentions on the final delivery\./);
     const roleAt = text.indexOf('## Role\n');
     assert.match(text.slice(0, roleAt), /Keep tools, skills, prompts, and daemon internals out of user-facing messages and drafts/);
     assert.match(text.slice(0, roleAt), /Use a temporary `OnIt` only for a request you have taken responsibility for handling/);
@@ -969,9 +960,15 @@ describe('the workers scheduler', () => {
     assert.match(workers, /Use relevant prior context from memory when it bears on the input/);
     assert.match(workers, /Otherwise it is a task: hand it to a worker with `task\(action="create"\)`, with what memory turned up as `leads`\./);
     assert.match(workers, /Answering an input yourself and handing it to a task are alternatives, never both/);
-    assert.match(workers, /For new or resumed background work, acknowledge it once/);
+    const habits = workers.slice(workers.indexOf('### Acknowledging new work'), workers.indexOf('### Showing work in progress'));
+    assert.match(habits, /Answer simple questions directly/);
+    assert.match(habits, /you may use a temporary working indicator when it helps/);
+    assert.match(habits, /continue without a text substitute/);
+    assert.match(habits, /queued work, added details and successive follow-ups quietly/);
+    assert.match(habits, /explicitly asks for a text acknowledgement/);
+    assert.match(habits, /Never use it in place of a substantive answer/);
     assert.match(workers, /A temporary `OnIt` leaves it open for the result/);
-    assert.match(workers, /If the result is already ready, give it directly/);
+    assert.match(workers, /Send an unsolicited progress update only for an intermediate verified result worth knowing/);
     assert.doesNotMatch(workers, /result comes back here|and reply here/);
     assert.match(workers.slice(0, workers.indexOf('## Role\n')), /A text acknowledgement, when the Soul calls for one, uses `interim: true` in the original chat or thread, where the channel allows interim messages/);
     assert.doesNotMatch(assembleConversationPolicy({ ...base, scheduler: 'inbox' }), /^## Workers$/m);
@@ -1043,7 +1040,7 @@ describe('what a worker shares with the router', () => {
     { ...base, connectors: ['qq', 'telegram', 'onebot', 'email'] }];
   const marked = (name, marker) => read(name).split('\n').filter((line) => line.endsWith(` <!-- ${marker} -->`))
     .map((line) => line.slice(0, -` <!-- ${marker} -->`.length))
-    // A line that is only a placeholder stands for a rule some configs get (privacy consent).
+    // A line that is only a placeholder stands for text that depends on the config.
     .filter((line) => !/^\{\{[A-Z_]+\}\}$/.test(line));
 
   it('reads the marked lines of the Core, OpenViking and connector sections, and the router reads them without the marker', () => {
