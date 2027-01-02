@@ -31,6 +31,13 @@ Follow this order before upgrading any self-hosted deployment:
 
 ## Recent Action-Required Migrations
 
+### Snapshot GC scheduling {#snapshot-gc-scheduling}
+
+- `git.snapshot.gc.scheduler` is ignored. With Git and GC enabled (both default), the server uses the configured Expiry store or creates `_system/expiry/expiry.db` under the workspace. Even if no other feature uses Expiry, the scheduler role starts a publisher (a separate process by default), and a queue worker must be running.
+- If you embed the service without launching a separate publisher, set `expiry.publisher_separate_process: false` and run the `scheduler` and `queue_worker` roles.
+- For multi-host deployments, configure shared Redis and upgrade all publishers and queue workers before resuming snapshot deletes. Existing Expiry jobs continue when the store, namespace, and shard count stay the same.
+- Pending `local` timers do not survive a restart. To finish outstanding collections before upgrading, pause snapshot deletes and let those collections complete. Otherwise, the deleted snapshots remain hidden, but their objects can occupy space until that account's next GC.
+
 ### Upgrading Compile with HTTP Task Service {#compile-http-task-service}
 
 When `storage.meta_store.provider="http"`, upgrade in this order. Older Task Service instances may reject requests containing `sync_status` with HTTP 422 or leave the latest task status at `queued`.

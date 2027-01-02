@@ -65,7 +65,7 @@ def warn_unknown_fields(
     """
     messages = []
     for key in data:
-        if key in valid_fields:
+        if key in valid_fields or (path_prefix == "git.snapshot.gc" and key == "scheduler"):
             continue
         field_path = f"{path_prefix}.{key}" if path_prefix else key
         # Config files are JSON, but from_dict() is also called programmatically;
