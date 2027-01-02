@@ -40,9 +40,11 @@ from openviking.session.memory.constants import (
 )
 from openviking.session.memory.dataclass import (
     MemoryFile,
+    MemoryOperationSkipCode,
     MemoryOperationSource,
     ResolvedOperation,
     ResolvedOperations,
+    SkippedMemoryOperation,
     StoredLink,
 )
 from openviking.session.memory.memory_isolation_handler import MemoryIsolationHandler
@@ -808,8 +810,26 @@ class SessionCompressorV3:
         )
         operations, _tools_used = await orchestrator.run()
         if operations is None:
-            tracer.info("[v3_patch_merge] No memory operations generated")
-            return _V3ExtractionResult()
+            # None means the response could not be parsed; a valid no-op returns
+            # an empty ResolvedOperations. No target URI or type was resolved.
+            skipped = SkippedMemoryOperation(
+                memory_type="unknown",
+                reason_code=MemoryOperationSkipCode.PARSE_ERROR,
+                reason="Memory extraction response could not be parsed after format retries",
+            )
+            skips = _serialize_skipped_operations([skipped])
+            return _V3ExtractionResult(
+                skipped_operations=skips,
+                memory_diff=_make_memory_diff(
+                    archive_uri=archive_uri,
+                    adds=[],
+                    updates=[],
+                    deletes=[],
+                    skipped_operations=skips,
+                )
+                if archive_uri
+                else None,
+            )
 
         # Attach caller-provided custom scalar tags to event memories so they
         # ride the same first write into the vector index (人填标量).

@@ -346,6 +346,9 @@ curl -X POST http://localhost:1933/api/v1/sessions/a1b2c3d4/commit \
 ```
 
 **Response fields**: Archived commits return `status: "accepted"`, `task_id`, `archive_uri`, `archived: true`, and `effective_enable_working_memory`; poll `GET /api/v1/tasks/{task_id}` ([Tasks API](system-and-ops.md)) until `completed` and handle `failed`/`cancelled`. No-op commits (empty or all messages retained) return `status: "skipped"`, `task_id: null`, `archive_uri: null`, `archived: false`, and `reason`. Mentions of `viking://resources/...` in extracted memories are preserved as Markdown links in `MEMORY_FIELDS.resource_refs`. The former standalone `extract` endpoint is removed. Errors: `412 FAILED_PRECONDITION` if an earlier failed archive lacks `.done`; `400 INVALID_ARGUMENT` on invalid retention/reset combinations.
+
+A completed task may have skipped a memory extraction batch. If the model response remains unparseable after retries, `result.memory_extraction.skipped_operations` contains one `parse_error` entry for that batch, with no target URI. A valid response with no operations does not count as a skip. This warning does not make a completed archive retryable.
+
 **SDK**: Python `client.commit_session(session_id, keep_recent_count=..., options=...)` · TypeScript `client.commitSession(sessionId, options)` · Go `client.CommitSession(ctx, sessionID, opts)`
 
 ### Get Session Context
