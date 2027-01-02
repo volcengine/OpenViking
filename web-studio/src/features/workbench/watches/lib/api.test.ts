@@ -47,6 +47,7 @@ describe('watch API normalization', () => {
       instruction: 'Keep the docs current',
       isActive: true,
       lastExecutionTime: null,
+      lastStatus: null,
       nextExecutionTime: '2026-08-11T10:00:00',
       path: 'https://github.com/volcengine/OpenViking',
       reason: 'Track upstream changes',
@@ -54,6 +55,13 @@ describe('watch API normalization', () => {
       toUri: 'viking://resources/OpenViking',
       watchInterval: 1440,
     })
+  })
+
+  it('preserves the last sync result independently of the schedule', () => {
+    const [task] = normalizeWatchList({
+      tasks: [{ ...watch, last_status: 'partial' }],
+    })
+    expect(task).toMatchObject({ isActive: true, lastStatus: 'partial' })
   })
 
   it('drops malformed tasks from list responses', () => {
