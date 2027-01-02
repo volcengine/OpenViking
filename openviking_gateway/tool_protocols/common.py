@@ -103,7 +103,19 @@ def add_usage(total, usage):
 
 def merge_usage(total, usage):
     """Overlay a later usage event; nulls, and zeros over counts, never erase earlier ones."""
-    total.update({k: v for k, v in usage.items() if v is not None and (v or not total.get(k))})
+    for key, value in usage.items():
+        previous = total.get(key)
+        if (
+            key in ("prompt_tokens_details", "input_tokens_details")
+            and isinstance(previous, dict)
+            and isinstance(value, dict)
+        ):
+            # A relay may report cache reads and writes in separate chunks.
+            details = previous.copy()
+            merge_usage(details, value)
+            total[key] = details
+        elif value is not None and (value or not previous):
+            total[key] = value
 
 
 def without(value, path):

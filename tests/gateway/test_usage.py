@@ -192,20 +192,32 @@ def test_anthropic_delta_carries_relayed_cache():
     assert capture.usage["cached_tokens"] == 88
 
 
-def test_chat_stream_null_details_keep_cache():
+@pytest.mark.parametrize("field", ["prompt_tokens_details", "input_tokens_details"])
+@pytest.mark.parametrize(
+    ("details", "cached", "written"),
+    [
+        (None, 800, 0),
+        ({"cached_tokens": None}, 800, 0),
+        ({"cached_tokens": 0}, 800, 0),
+        ({"cache_write_tokens": 50}, 800, 50),
+        ({"cached_tokens": 850}, 850, 0),
+    ],
+)
+def test_chat_stream_merges_cache_details(field, details, cached, written):
     capture = ResponseCapture("chat")
     capture.event(
         {
             "id": "x",
             "choices": [],
-            "usage": {"prompt_tokens": 950, "prompt_tokens_details": {"cached_tokens": 800}},
+            "usage": {"prompt_tokens": 950, field: {"cached_tokens": 800}},
         }
     )
     capture.event(
         {
             "id": "x",
             "choices": [],
-            "usage": {"prompt_tokens": 950, "completion_tokens": 20, "prompt_tokens_details": None},
+            "usage": {"prompt_tokens": 950, "completion_tokens": 20, field: details},
         }
     )
-    assert capture.usage["cached_tokens"] == 800
+    assert capture.usage["cached_tokens"] == cached
+    assert capture.usage["cache_write_tokens"] == written
