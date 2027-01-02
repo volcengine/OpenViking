@@ -237,6 +237,27 @@ where
         .is_some_and(|response| matches!(response.status().as_u16(), 409 | 412))
 }
 
+fn unsatisfiable_range_total<E, R>(sdk_err: &SdkError<E, R>) -> Option<Option<u64>>
+where
+    E: ProvideErrorMetadata,
+    R: 'static,
+{
+    use std::any::Any;
+    let SdkError::ServiceError(se) = sdk_err else {
+        return None;
+    };
+    let http = (se.raw() as &dyn Any).downcast_ref::<HttpResponse>();
+    if se.err().code() != Some("InvalidRange") && !http.is_some_and(|r| r.status().as_u16() == 416)
+    {
+        return None;
+    }
+    Some(
+        http.and_then(|r| r.headers().get("content-range"))
+            .and_then(|v| v.trim().strip_prefix("bytes */"))
+            .and_then(|n| n.parse::<u64>().ok()),
+    )
+}
+
 fn format_generic_s3_error(
     op: &str,
     bucket: &str,
@@ -669,9 +690,9 @@ impl S3Client {
     /// Get an object's contents with range request
     pub async fn get_object_range(&self, key: &str, offset: u64, size: u64) -> Result<Vec<u8>> {
         let range = if size == 0 {
-            format!("bytes={}-", offset)
+            format!("bytes={offset}-")
         } else {
-            format!("bytes={}-{}", offset, offset + size - 1)
+            format!("bytes={offset}-{}", offset.saturating_add(size - 1))
         };
 
         let resp = match self
@@ -692,6 +713,34 @@ impl S3Client {
                     })
                 {
                     return Err(Error::NotFound(key.to_string()));
+                }
+                if let Some(reported_total) = unsatisfiable_range_total(&sdk_err) {
+                    let confirmed_total = match reported_total {
+                        Some(len) => Some(len),
+                        None => match self
+                            .client
+                            .head_object()
+                            .bucket(&self.bucket)
+                            .key(key)
+                            .send()
+                            .await
+                        {
+                            Ok(head) => head
+                                .content_length()
+                                .and_then(|n| u64::try_from(n).ok()),
+                            Err(head_err)
+                                if head_err.as_service_error().is_some_and(|err| {
+                                    err.is_not_found() || is_s3_compatible_not_found_code(err)
+                                }) =>
+                            {
+                                return Err(Error::NotFound(key.to_string()));
+                            }
+                            Err(_) => None,
+                        },
+                    };
+                    if confirmed_total.is_some_and(|total| offset >= total) {
+                        return Ok(Vec::new());
+                    }
                 }
                 return Err(format_sdk_s3_error(
                     "GetObjectRange",
