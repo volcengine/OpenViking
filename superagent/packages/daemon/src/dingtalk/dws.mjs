@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
+import { timerSend, negativeReceipt } from '../connectors/operations.mjs';
 import { once } from 'node:events';
 import { lstat, mkdtemp, realpath, rm } from 'node:fs/promises';
 import { createInterface } from 'node:readline';
@@ -41,11 +42,21 @@ async function runDwsJson(registry, config, args, { timeoutMs, cwd, input, opera
     const detail = operation === 'query' ? '' : safeError(result.stderr?.trim() ?? '');
     throw new Error(`DingTalk DWS ${operation} failed (exit ${result.code})${detail ? `: ${detail}` : ''}`);
   }
-  try {
-    return JSON.parse(result.stdout);
-  } catch {
+  let parsed;
+  try { parsed = JSON.parse(result.stdout); } catch {
     throw new Error(`DingTalk DWS ${operation} returned invalid JSON`);
   }
+  if (timerSend.getStore()) {
+    // Only an unfinished file task may still be polled, never re-sent.
+    const receipt = parsed?.sendReceipt ?? parsed;
+    const polling = (args.includes('--file') || args.includes('+messages-query-send-status'))
+      && !receipt?.messageRef?.openMessageId;
+    if (result.stdoutTruncated || negativeReceipt(parsed, polling) || negativeReceipt(parsed?.data, polling)
+      || negativeReceipt(parsed?.sendReceipt, polling) || negativeReceipt(receipt?.messageRef)) {
+      throw new Error('Conflicting DWS response.');
+    }
+  }
+  return parsed;
 }
 
 export async function queryDws(registry, config, args, timeoutMs, cwd) {
@@ -330,6 +341,8 @@ export async function sendDws(registry, config, { group, message, text, file, ke
   }
   const response = output?.data ?? output;
   const id = response?.openMessageId ?? response?.messageId;
+  if (timerSend.getStore() && [response?.openConversationId, response?.conversationId]
+    .some(address => address != null && address !== group)) throw new Error('DingTalk receipt names another group.');
   if (response?.deliveryStatus !== 'delivered' || !id) throw new Error('DingTalk DWS did not confirm delivery');
   return id;
 }

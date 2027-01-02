@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
+import { timerSend, negativeReceipt } from '../connectors/operations.mjs';
 // OneBot v11 over a forward WebSocket (https://github.com/botuniverse/onebot-11):
 // this process is the client of the implementation's WebSocket server
 // (NapCat, LLOneBot, Lagrange.OneBot). One connection carries the events and
@@ -204,6 +205,7 @@ export class OneBotSocket {
     const ws = this.ws;
     if (!ws || ws.readyState !== OPEN) return Promise.reject(new OneBotError(`OneBot is not connected; ${action} was not sent`));
     if (signal?.aborted) return Promise.reject(new OneBotError(`OneBot ${action} was cancelled before it was sent`));
+    const requireReceipt = timerSend.getStore();
     const echo = `superagent-${++this.sequence}`;
     return new Promise((resolve, reject) => {
       try { ws.send(JSON.stringify({ action, params, echo })); } catch {
@@ -225,6 +227,10 @@ export class OneBotSocket {
         fail,
         answer: (response) => {
           settle();
+          if (requireReceipt && (negativeReceipt(response) || negativeReceipt(response.data))) {
+            reject(new OneBotError('Conflicting OneBot receipt.'));
+            return;
+          }
           if (response.retcode === 0 && response.status !== 'failed') {
             resolve(response.data ?? null);
             return;

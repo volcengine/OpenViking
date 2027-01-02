@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
+import { timerSend, negativeReceipt } from '../connectors/operations.mjs';
 import { setTimeout as delay } from 'node:timers/promises';
 
 // https://docs.slack.dev/apis/web-api/ — one workspace-internal app per
@@ -96,6 +97,8 @@ export class SlackApi {
       if (signal.aborted) throw new Error('Slack request cancelled or timed out');
       throw new Error('Slack request failed');
     }
+    if (timerSend.getStore() && (result?.ok === true || result?.ts || result?.files)
+      && (!response.ok || negativeReceipt(result))) throw new Error('Conflicting Slack receipt.');
     if (response.status === 429 || result?.error === 'ratelimited') {
       throw new SlackError(method, 'ratelimited', response.status, Number.parseInt(response.headers.get('retry-after') ?? '', 10));
     }
