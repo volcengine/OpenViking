@@ -366,6 +366,8 @@ export function createConsoleClient({ baseUrl = '', source = null, apiKey = null
         activity: ({ before, after, seq, input } = {}) => get(`${base}/activity`, { before, after, seq, input }),
         /** Every live task and the most recent ended ones. @returns {Promise<{ enabled: boolean, tasks: TaskSummary[] }>} */
         tasks: () => get(`${base}/tasks`),
+        goals: () => get(`${base}/goals`),
+        changeGoal: (input) => get(`${base}/goals`, undefined, input),
         /** @returns {Promise<Task>} */
         task: (taskId) => get(`${base}/tasks/${encodeURIComponent(taskId)}`),
         /** @returns {Promise<TaskSession>} */

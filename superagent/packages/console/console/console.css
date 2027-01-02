@@ -7614,3 +7614,78 @@ html.kbd-nav .task-artifact-link:focus-visible {
   .th-drawer-shell { height: auto; min-height: 100%; }
   .th-drawer-body { flex: 1 0 auto; overflow-y: visible; }
 }
+/* OV Kanban. A step consumes part of the approved turn budget, independent
+   of how much of the objective still remains. */
+.goal-page {
+  container-type: inline-size;
+  padding: 18px 20px 24px;
+  font-size: 13px;
+}
+.goal-page [hidden] { display: none; }
+.goal-compose { display: grid; gap: 10px; margin: 0 0 21px; }
+.goal-compose > label { font-size: 14px; font-weight: 600; }
+.goal-page textarea, .goal-page input {
+  box-sizing: border-box;
+  min-width: 0;
+  padding: 9px 11px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--conv-input);
+  font: inherit;
+  line-height: 1.6;
+  color: var(--text);
+}
+.goal-page textarea { display: block; width: 100%; min-height: 68px; resize: vertical; }
+.goal-page input { width: 64px; padding: 4px 8px; }
+.goal-page :is(textarea, input):focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
+.goal-controls, .goal-controls label, .goal-buttons, .goal-submit, .goal-lane h2, .goal-meta, .goal-budget {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.goal-controls, .goal-buttons, .goal-submit { flex-wrap: wrap; }
+.goal-controls > .muted { font-size: 12px; }
+.goal-controls > .goal-submit, .goal-meta time { margin-inline-start: auto; }
+.goal-page .banner { margin-bottom: 14px; }
+.goal-board { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+.goal-lane { min-width: 0; border-top: 1px solid var(--line); }
+.goal-lane h2 { margin: 15px 0 13px; font-size: 14px; font-weight: 600; }
+.goal-lane h2 .num { color: var(--muted); font-weight: 500; font-size: 12px; }
+.goal-dot { width: 8px; height: 8px; border-radius: 100%; background: var(--goal-color); }
+.goal-backlog { --goal-color: var(--violet); --goal-bg: var(--violet-bg); }
+.goal-active { --goal-color: var(--blue); --goal-bg: var(--blue-bg); }
+.goal-attention { --goal-color: var(--amber); --goal-bg: var(--amber-bg); }
+.goal-finished { --goal-color: var(--green); --goal-bg: var(--green-bg); }
+.goal-empty { text-align: center; padding: 26px 8px; margin: 0; border: 1px dashed var(--line); border-radius: 10px; }
+.goal-card { padding: 14px; border-radius: 11px; border: 1px solid var(--line); background: var(--panel); margin-bottom: 12px; overflow-wrap: anywhere; }
+.goal-meta, .goal-budget { font-size: 12px; color: var(--muted); }
+.goal-label { padding: 2px 7px; border-radius: 6px; color: var(--goal-color); background: var(--goal-bg); font-weight: 600; }
+.goal-card h3 { font-size: 15px; margin: 12px 0 8px; line-height: 1.5; }
+.goal-card p { margin: 7px 0; white-space: pre-wrap; line-height: 1.6; }
+.goal-card .goal-warning { color: var(--amber); }
+.goal-next strong { color: var(--muted); font-weight: 600; }
+.goal-handoff { margin: 10px 0; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface-inset); font-size: 12px; }
+.goal-handoff-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
+.goal-handoff p { margin: 3px 0; }
+.goal-budget { margin: 14px 0; font-variant-numeric: tabular-nums; }
+.goal-budget progress { flex: 1; min-width: 0; height: 6px; accent-color: var(--goal-color); }
+.goal-card details { padding-top: 10px; border-top: 1px solid var(--line); }
+.goal-card summary { cursor: pointer; color: var(--muted); font-size: 12px; }
+.goal-card h4 { margin: 12px 0 4px; }
+.goal-uri { padding: 8px; margin: 8px 0; border-radius: 6px; font-size: 11px; background: var(--surface-inset); color: var(--muted); }
+.goal-buttons:not(:empty), .goal-edit { margin-top: 12px; }
+.goal-edit .goal-buttons { justify-content: end; }
+.goal-edit .goal-controls { margin-top: 8px; font-size: 12px; }
+.goal-card details.goal-warning { margin-top: 10px; }
+.goal-card details.goal-warning summary { color: var(--amber); }
+@container (max-width: 1080px) {
+  .goal-board { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container (max-width: 720px) {
+  .goal-board { grid-template-columns: 1fr; }
+  .goal-controls > .muted { order: 3; flex-basis: 100%; }
+}
+@media (max-width: 620px) {
+  .goal-page { padding: 14px; }
+  .goal-page input, .goal-page textarea { font-size: 16px; }
+}

@@ -15,6 +15,7 @@
 
 import { formatBytes } from './task-dirs.mjs';
 import { TONE, cardText, commandCard, commandSummary, factLines, factStrip, heading, markdown, md, note } from './command-cards.mjs';
+import { GOAL_LABELS, GoalError, goalConfirmation, goalErrorMessage, goalSyncMessage } from './goals.mjs';
 import { workerCard, workerOverview } from './worker-card.mjs';
 import { applyWorkerSetting } from './worker-settings-actions.mjs';
 
@@ -92,7 +93,29 @@ const SOURCE = { lark: '飞书', weixin: '微信', slack: 'Slack', telegram: 'Te
 // Where a task was asked: a group by its name (clipped), a direct chat as one
 // (it has no name; the requester says with whom), a mail by its source. A
 // group whose name is not known yet shows the end of its id.
+const TERMINAL_GOAL = new Set(['done', 'cancelled']);
+
+function goalStateKey(task) {
+  const goal = task.goal;
+  if (!goal) return null;
+  if (goal.syncError) return 'sync_error';
+  if (goal.status === 'active') {
+    if (task.status === 'running') return 'running';
+    if (task.status === 'queued') return 'queued';
+    return 'active';
+  }
+  return goal.status;
+}
+
+function goalLabel(task) {
+  const goal = task.goal;
+  if (!goal) return '';
+  if (goal.syncError) return '同步受阻';
+  return `${GOAL_LABELS[goal.status] ?? goal.status}${goal.pending ? '（同步中）' : ''}`;
+}
+
 function where(task) {
+  if (task.kanban_id) return '私聊';
   const source = SOURCE[task.origin_source] ?? task.origin_source ?? '';
   const chat = task.chatName ? oneLine(task.chatName, 20)
     : task.origin_chat_type === 'p2p' ? `${source}私聊`
@@ -109,6 +132,23 @@ function elapsed(task, now) {
 }
 
 function state(task, now) {
+  if (task.goal) {
+    const kind = goalStateKey(task);
+    const goal = task.goal;
+    const at = goal.updatedAt ?? task.updated_at_ms;
+    if (kind === 'sync_error') return `同步受阻 · ${since(at, now)}前`;
+    if (kind === 'running') return `运行 ${task.turnStartedAt ? since(task.turnStartedAt, now) : ''}（第 ${task.turns}/${goal.until} 轮）`.replace(' （', '（');
+    if (kind === 'queued') return `排队 ${since(task.updated_at_ms, now)}`;
+    if (kind === 'active') return `推进中（第 ${goal.turns}/${goal.until} 轮）`;
+    if (kind === 'handing_off') return goal.handoff?.status === 'restarting' ? '重启交接中' : '交接中';
+    if (kind === 'needs_user') return `等你答复 ${since(at, now)}`;
+    if (kind === 'proposed') return `待确认建议 ${since(at, now)}`;
+    if (kind === 'open') return '待办';
+    if (kind === 'paused') return `已暂停 · ${since(at, now)}前`;
+    if (kind === 'blocked') return `受阻 · ${since(at, now)}前`;
+    if (kind === 'done') return `完成 · ${since(task.ended_at_ms ?? at, now)}前`;
+    if (kind === 'cancelled') return `已取消 · ${since(task.ended_at_ms ?? at, now)}前`;
+  }
   if (task.status === 'running') return `运行 ${elapsed(task, now)}`.replace(' （', '（');
   if (task.status === 'queued') return `排队 ${elapsed(task, now)}`;
   if (task.status === 'waiting') return `等 ${task.requester_name ?? '请求人'} 回复 ${elapsed(task, now)}`;
@@ -122,6 +162,13 @@ function moved(task) {
 
 // What else marks a task in a list: more than one round, the task it follows.
 function extras(task) {
+  if (task.goal) {
+    return [
+      `多轮 ${task.goal.turns}/${task.goal.until} 轮`,
+      ...(task.goal.pending ? ['同步中'] : []),
+      ...(task.movedFrom ? [moved(task)] : []),
+    ];
+  }
   return [
     ...(task.round > 1 ? [`${task.round} 次请求`] : []),
     ...(task.parent_id ? [`跟进 ${task.parent_id}`] : []),
@@ -137,6 +184,7 @@ function extras(task) {
 
 // What became of its latest result, for a task that has one to show.
 function delivered(task, labels = DELIVERY) {
+  if (task.goal) return '';
   return task.report?.delivery && ['done', 'dropped', 'failed', 'waiting', 'blocked'].includes(task.status)
     ? labels[task.report.delivery] ?? '' : '';
 }
@@ -146,23 +194,45 @@ function line(task, now) {
   return `${task.id} ${state(task, now)}「${oneLine(task.title, 40)}」${task.requester_name ?? '未知'} · ${where(task)}${extras(task).map((extra) => ` · ${extra}`).join('')}${result ? ` · 结果${result}` : ''}`;
 }
 
+function isRunningTask(task) {
+  return task.goal ? ['running', 'active', 'handing_off'].includes(goalStateKey(task)) : task.status === 'running';
+}
+
+function isQueuedTask(task) {
+  return task.goal ? goalStateKey(task) === 'queued' : task.status === 'queued';
+}
+
+function isWaitingTask(task) {
+  return task.goal ? ['needs_user', 'proposed'].includes(goalStateKey(task)) : task.status === 'waiting' && !task.dormant;
+}
+
+function isPausedTask(task) {
+  return task.goal ? ['paused', 'blocked', 'sync_error'].includes(goalStateKey(task)) : false;
+}
+
+function isBacklogTask(task) {
+  return task.goal ? goalStateKey(task) === 'open' : false;
+}
+
 // The tasks that have not ended, by what they are doing: a worker on them
-// (running, or queued for a slot), a question waiting for a person, or one
-// nobody answered for days (dormant).
+// (running, or queued for a slot), a question waiting for a person, paused or
+// blocked multi-turn tasks, backlog items, or one nobody answered for days (dormant).
 function liveCounts(live) {
   const count = (test) => live.filter(test).length;
   return [
-    ['运行中', count((task) => task.status === 'running')],
-    ['排队', count((task) => task.status === 'queued')],
-    ['等待回复', count((task) => task.status === 'waiting' && !task.dormant)],
+    ['运行中', count(isRunningTask)],
+    ['排队', count(isQueuedTask)],
+    ['等待回复', count(isWaitingTask)],
+    ['已暂停', count(isPausedTask)],
+    ['待办', count(isBacklogTask)],
     ['久未回复', count((task) => task.dormant)],
   ];
 }
 
 // The one line /status adds when there are tasks at work.
-export function taskStatusLine(tasks) {
+export function taskStatusLine(tasks, { includeGoals = false } = {}) {
   if (!tasks) return '';
-  const { live } = tasks.overview({ recent: 0 });
+  const { live } = tasks.overview({ recent: 0, includeGoals });
   if (live.length === 0) return '';
   const parts = liveCounts(live).filter(([, n]) => n > 0).map(([label, n]) => `${label} ${n}`);
   return `后台任务：${parts.join(' · ')}（/tasks 查看）`;
@@ -190,17 +260,20 @@ function section(lines, title, tasks, now) {
 // question nobody answers never takes the place of work being done.
 function overviewParts(view) {
   const { live, ended, total, slots, disk } = view;
-  const waiting = live.filter((task) => task.status === 'waiting').sort((a, b) => b.updated_at_ms - a.updated_at_ms);
+  const byUpdated = (a, b) => (b.goal?.updatedAt ?? b.updated_at_ms) - (a.goal?.updatedAt ?? a.updated_at_ms);
+  const optional = new Set(['已暂停', '待办', '久未回复']);
   return {
-    counts: liveCounts(live).filter(([label, n]) => n > 0 || label !== '久未回复'),
+    counts: liveCounts(live).filter(([label, n]) => n > 0 || !optional.has(label)),
     slots: `共 ${total} 个 · worker 槽位 ${slots.used}/${slots.of}（跟进预留 ${slots.reserved}/${slots.reservedOf}）`,
     disk: disk ? `任务目录占用 ${formatBytes(disk.bytes)}${disk.budget > 0 ? `（上限 ${formatBytes(disk.budget)}）` : ''}` : null,
     sections: [
-      ['进行中', [...live.filter((task) => task.status === 'running'), ...live.filter((task) => task.status === 'queued')]],
-      ['等待回复', waiting.filter((task) => !task.dormant)],
+      ['进行中', [...live.filter(isRunningTask), ...live.filter(isQueuedTask)]],
+      ['等待回复', live.filter(isWaitingTask).sort(byUpdated)],
+      ['已暂停', live.filter(isPausedTask).sort(byUpdated)],
+      ['待办', live.filter(isBacklogTask).sort(byUpdated)],
       ['最近结束', ended],
     ],
-    dormant: waiting.filter((task) => task.dormant),
+    dormant: live.filter((task) => task.dormant).sort(byUpdated),
   };
 }
 
@@ -255,10 +328,30 @@ function plain(content, style = {}) {
 // One group of tasks as a table without a header row, a task a line: its id,
 // its status, then the title over when it ran, who asked and where in small
 // print, and how long it took at the end. A task at work has no result yet.
+const GOAL_TAG = {
+  sync_error: ['同步受阻', 'red'],
+  running: ['运行中', 'blue'],
+  queued: ['排队', 'wathet'],
+  active: ['推进中', 'blue'],
+  handing_off: ['交接中', 'wathet'],
+  needs_user: ['等你答复', 'orange'],
+  proposed: ['待确认', 'orange'],
+  open: ['待办', 'wathet'],
+  paused: ['已暂停', 'orange'],
+  blocked: ['受阻', 'red'],
+  done: ['完成', 'green'],
+  cancelled: ['已取消', 'neutral'],
+};
+
+function taskTag(task) {
+  if (task.goal) return GOAL_TAG[goalStateKey(task)] ?? [task.goal.status, 'wathet'];
+  return TAG[task.status] ?? [task.status, 'wathet'];
+}
+
 function taskRows(tasks, now, { result }) {
   const cell = (width, content, extra = {}) => ({ tag: 'column', width, ...extra, elements: [{ tag: 'markdown', content }] });
   return tasks.slice(0, LIVE_SHOWN).map((task) => {
-    const [label, color] = TAG[task.status] ?? [task.status, 'wathet'];
+    const [label, color] = taskTag(task);
     const more = extras(task);
     const title = md(`${oneLine(task.title, 120)}${more.length ? `（${more.join(' · ')}）` : ''}`);
     const detail = md([ranBetween(task), task.requester_name ?? '未知', where(task),
@@ -375,9 +468,197 @@ function detailCard(task, parts, now, { live, publicView = false }) {
     template: HEADER[task.status] ?? TONE.neutral, elements, update: true });
 }
 
+function clipText(text, max = 3000) {
+  const value = String(text ?? '');
+  return value.length > max ? `${value.slice(0, max).toWellFormed()}\n…后文已省略，完整内容保留在 OpenViking 文件中。` : value;
+}
+
+function goalHeaderTone(goal) {
+  if (goal.syncError || goal.status === 'blocked') return TONE.failed;
+  if (['needs_user', 'proposed', 'paused'].includes(goal.status)) return TONE.attention;
+  if (goal.status === 'done') return TONE.done;
+  if (goal.status === 'cancelled') return TONE.stopped;
+  return TONE.neutral;
+}
+
+function goalCommandHint(task) {
+  const goal = task.goal;
+  if (goal.syncError) return `/tasks retry ${task.id} 重试同步 · /tasks stop ${task.id} 取消任务`;
+  if (goal.status === 'active' || goal.status === 'handing_off') return `/tasks pause ${task.id} 暂停 · /tasks stop ${task.id} 取消任务`;
+  if (goal.status === 'needs_user') return `/tasks answer ${task.id} <答复> 回复并继续 · /tasks stop ${task.id} 取消任务`;
+  if (['paused', 'blocked'].includes(goal.status)) return `/tasks resume ${task.id} [说明] 继续 · /tasks stop ${task.id} 取消任务`;
+  if (goal.status === 'proposed') return `/tasks start ${task.id} 开始 · /tasks approve ${task.id} 收入待办 · /tasks stop ${task.id} 驳回`;
+  if (goal.status === 'open') return `/tasks start ${task.id} 开始 · /tasks stop ${task.id} 取消`;
+  return '';
+}
+
+function goalActionButton(name, label, arg, rev, type = 'default') {
+  return {
+    tag: 'button', name, text: plain(label), type, size: 'medium',
+    behaviors: [{ type: 'callback', value: { [CARD_COMMAND]: '/tasks', arg, rev, refresh: true } }],
+  };
+}
+
+function goalButtonRow(buttons) {
+  return {
+    tag: 'column_set', flex_mode: 'none', horizontal_spacing: '8px',
+    columns: buttons.map((button) => ({ tag: 'column', width: 'auto', elements: [button] })),
+  };
+}
+
+function goalControls(task) {
+  const goal = task.goal;
+  const id = task.id;
+  const rev = goal.revision;
+  if (TERMINAL_GOAL.has(goal.status) && !goal.syncError) return [];
+  if (goal.syncError) {
+    return [goalButtonRow([
+      goalActionButton(`retry_${id}`, '重试同步', `retry ${id}`, rev, 'primary'),
+      goalActionButton(`stop_${id}`, '取消任务', `stop ${id}`, rev),
+    ])];
+  }
+  if (goal.status === 'active' || goal.status === 'handing_off') {
+    return [goalButtonRow([
+      goalActionButton(`pause_${id}`, '暂停', `pause ${id}`, rev, 'default'),
+      goalActionButton(`stop_${id}`, '取消任务', `stop ${id}`, rev),
+    ])];
+  }
+  if (goal.status === 'needs_user' || ['paused', 'blocked'].includes(goal.status)) {
+    const isAnswer = goal.status === 'needs_user';
+    const isHandoffApproval = isAnswer && goal.handoff?.status === 'awaiting_approval';
+    const action = isAnswer ? 'answer' : 'resume';
+    return [{
+      tag: 'form', name: `goal_${action}_${id}`,
+      elements: [
+        {
+          tag: 'input', name: 'reply', input_type: 'multiline_text', rows: 2, auto_resize: true, max_rows: 6,
+          max_length: 3000, width: 'fill',
+          placeholder: plain(isHandoffApproval ? '输入答复（如：同意执行）…' : isAnswer ? '输入你的答复…' : '可选：补充说明…'),
+        },
+        goalButtonRow([
+          {
+            tag: 'button', name: `submit_${action}`, text: plain(isHandoffApproval ? '答复并交接' : isAnswer ? '答复并继续' : '继续推进'),
+            type: 'primary', size: 'medium', form_action_type: 'submit',
+            behaviors: [{ type: 'callback', value: { [CARD_COMMAND]: '/tasks', action, id, rev, refresh: true } }],
+          },
+          goalActionButton(`stop_${id}`, '取消任务', `stop ${id}`, rev),
+        ]),
+      ],
+    }];
+  }
+  if (goal.status === 'proposed') {
+    return [goalButtonRow([
+      goalActionButton(`start_${id}`, '开始推进', `start ${id}`, rev, 'primary'),
+      goalActionButton(`approve_${id}`, '收入待办', `approve ${id}`, rev),
+      goalActionButton(`stop_${id}`, '驳回', `stop ${id}`, rev),
+    ])];
+  }
+  if (goal.status === 'open') {
+    return [goalButtonRow([
+      goalActionButton(`start_${id}`, '开始推进', `start ${id}`, rev, 'primary'),
+      goalActionButton(`stop_${id}`, '取消任务', `stop ${id}`, rev),
+    ])];
+  }
+  return [];
+}
+
+const HANDOFF_STATUS_LABELS = {
+  awaiting_approval: '等你确认',
+  pending_router: '待交接',
+  dispatched: '已交接给主对话',
+  executing: '执行中',
+  restarting: '正在重启，启动后自动核验',
+  succeeded: '已完成',
+  failed: '失败',
+  cancelled: '已取消',
+};
+
+function handoffSummaryLine(handoff) {
+  if (!handoff) return '';
+  const kindLabel = handoff.kind === 'restart' ? '重启' : '外部操作';
+  const statusLabel = HANDOFF_STATUS_LABELS[handoff.status] ?? handoff.status;
+  return `${kindLabel} · ${handoff.target} · ${statusLabel}${handoff.action ? `（${oneLine(handoff.action, 160)}）` : ''}`;
+}
+
+function goalDetailCard(task, now, { notice = null } = {}) {
+  const goal = task.goal;
+  const syncProblem = goalSyncMessage(goal.syncError);
+  const handoffLine = handoffSummaryLine(goal.handoff);
+  const elements = [
+    factStrip([['类型', '多轮任务'], ['轮数', `${goal.turns}/${goal.until} 轮`], ['状态', goalLabel(task)]]),
+    ...(notice ? [{ tag: 'div', text: plain(notice, { text_size: 'notation', text_color: 'orange' }) }] : []),
+    ...(syncProblem ? [{ tag: 'div', text: plain(`同步受阻：${syncProblem}`, { text_color: 'red' }) }] : []),
+    ...(handoffLine ? [factLines([['交接', handoffLine]])] : []),
+    ...(goal.question ? [heading('等你答复'), { tag: 'div', text: plain(clipText(goal.question, 1500)) }] : []),
+    ...(goal.reason ? [heading('当前原因'), { tag: 'div', text: plain(clipText(goal.reason, 1500)) }] : []),
+    ...(goal.next ? [heading('下一步'), { tag: 'div', text: plain(clipText(goal.next, 1000)) }] : []),
+    ...(goal.rationale ? [factLines([['背景', oneLine(goal.rationale, 600)]])] : []),
+    heading('验收条件'),
+    { tag: 'div', text: plain(clipText(goal.objective, 3000)) },
+  ];
+  if (goal.progress?.length) {
+    elements.push(heading(`每轮进展（${goal.progress.length}）`),
+      { tag: 'markdown', content: goal.progress.slice(-10).map((entry) => `- ${md(clipText(entry, 400))}`).join('\n') });
+  }
+  if (goal.decisions?.length) {
+    elements.push(heading(`答复与决策（${goal.decisions.length}）`),
+      { tag: 'markdown', content: goal.decisions.slice(-10).map((entry) => `- ${md(clipText(entry, 400))}`).join('\n') });
+  }
+  if (goal.artifacts?.length) {
+    elements.push(factLines([['产出', goal.artifacts.slice(0, 10).join('、')]]));
+  }
+  if (goal.result) {
+    elements.push(heading('最终结果'), { tag: 'div', text: plain(clipText(goal.result, 3000)) });
+  }
+  elements.push(...goalControls(task));
+  const hint = goalCommandHint(task);
+  const footer = [drawnAt(now), hint, '/tasks 查看全部任务'].filter(Boolean).join(' · ');
+  elements.push(controls(note(footer), refreshButton(task.id)));
+  return commandCard({
+    title: cardText(`${task.id}「${oneLine(task.title, 80)}」`),
+    subtitle: cardText(state(task, now)),
+    template: goalHeaderTone(goal),
+    elements,
+    update: true,
+  });
+}
+
+function goalDetailText(task, now, { notice = null } = {}) {
+  const goal = task.goal;
+  const syncProblem = goalSyncMessage(goal.syncError);
+  const handoffLine = handoffSummaryLine(goal.handoff);
+  const lines = [
+    `${task.id}「${task.title}」`,
+    `状态：${state(task, now)} · 多轮任务（${goal.turns}/${goal.until} 轮）`,
+    ...(notice ? [`提示：${notice}`] : []),
+    ...(syncProblem ? [`同步受阻：${syncProblem}`] : []),
+    ...(handoffLine ? [`交接：${handoffLine}`] : []),
+    ...(goal.question ? [`等你答复：${goal.question}`] : []),
+    ...(goal.reason ? [`当前原因：${goal.reason}`] : []),
+    ...(goal.next ? [`下一步：${goal.next}`] : []),
+    ...(goal.rationale ? [`背景：${goal.rationale}`] : []),
+    '验收条件：',
+    ...clipText(goal.objective, 3000).split('\n').map((entry) => `  ${entry}`),
+  ];
+  if (goal.progress?.length) {
+    lines.push(`每轮进展（${goal.progress.length}）：`);
+    for (const entry of goal.progress.slice(-10)) lines.push(`  - ${oneLine(entry, 400)}`);
+  }
+  if (goal.decisions?.length) {
+    lines.push(`答复与决策（${goal.decisions.length}）：`);
+    for (const entry of goal.decisions.slice(-10)) lines.push(`  - ${oneLine(entry, 400)}`);
+  }
+  if (goal.artifacts?.length) lines.push(`产出：${goal.artifacts.slice(0, 10).join('、')}`);
+  if (goal.result) lines.push('最终结果：', ...clipText(goal.result, 3000).split('\n').map((entry) => `  ${entry}`));
+  const hint = goalCommandHint(task);
+  if (hint) lines.push(`操作：${hint}`);
+  lines.push(`记录：${goal.uri}`);
+  return lines.join('\n');
+}
+
 function overview(tasks, now, { chatId = null } = {}) {
-  const view = tasks.overview({ recent: RECENT, chatId });
   const publicView = chatId !== null;
+  const view = tasks.overview({ recent: RECENT, chatId, includeGoals: !publicView });
   if (view.total === 0 && !publicView) return { ok: true, text: `还没有后台任务。\n${USAGE}` };
   return { ok: true, text: overviewText(view, now, { publicView }), card: overviewCard(view, now, { publicView }) };
 }
@@ -467,10 +748,18 @@ function detailText(task, parts) {
   return lines.join('\n');
 }
 
-function detail(tasks, taskId, now, { chatId = null } = {}) {
-  if (chatId && tasks.get(taskId)?.origin_chat !== chatId) return { ok: false, text: `本群没有任务 ${taskId}。` };
+function detail(tasks, taskId, now, { chatId = null, notice = null } = {}) {
+  const raw = tasks.get(taskId);
+  if (chatId && (!raw || raw.kanban_id || raw.origin_chat !== chatId)) return { ok: false, text: `本群没有任务 ${taskId}。` };
   const task = tasks.detail(taskId);
   if (!task) return { ok: false, text: `没有任务 ${taskId}。\n${USAGE}` };
+  if (task.goal && !chatId) {
+    return {
+      ok: true,
+      text: goalDetailText(task, now, { notice }),
+      card: goalDetailCard(task, now, { notice }),
+    };
+  }
   const parts = detailParts(task, now);
   return { ok: true, text: detailText(task, parts), card: detailCard(task, parts, now, { live: tasks.isLive(task), publicView: chatId !== null }) };
 }
@@ -515,6 +804,39 @@ export async function executeWorkerCommand(command, { event, connectors, tasks, 
   };
 }
 
+async function runGoalAction(tasks, taskId, verb, rawValue, { now, fromCard, expectedRevision }) {
+  if (!tasks.kanban) return { ok: false, noCard: !fromCard, text: '多轮任务功能需要启用 workers 调度和 OpenViking 工具。' };
+  const action = { action: verb, id: taskId };
+  if (Number.isSafeInteger(expectedRevision) && expectedRevision >= 1) action.revision = expectedRevision;
+  if (rawValue) {
+    const rounds = !fromCard ? /^--rounds\s+(\d{1,2})(?:\s+([\s\S]+))?$/.exec(rawValue) : null;
+    if (!fromCard && rawValue.startsWith('--rounds') && !rounds) {
+      const msg = '轮数参数格式：--rounds <1–50>';
+      return { ok: false, noCard: true, text: msg };
+    }
+    if (rounds) action.limit = Number(rounds[1]);
+    const text = rounds ? rounds[2] : rawValue;
+    if (text) action.text = text;
+  }
+  if (verb === 'answer' && !action.text?.trim()) {
+    const msg = '请输入答复内容。';
+    return fromCard ? { ...detail(tasks, taskId, now, { notice: msg }), ok: false } : { ok: false, noCard: true, text: msg };
+  }
+  try {
+    const updated = await tasks.kanban.apply(action);
+    const confirmation = goalConfirmation(updated, verb);
+    return fromCard
+      ? { ...detail(tasks, taskId, now, { notice: confirmation }), ok: true, text: confirmation }
+      : { ok: true, noCard: true, text: confirmation };
+  } catch (error) {
+    if (!(error instanceof GoalError)) throw error;
+    const msg = goalErrorMessage(error.code);
+    return fromCard
+      ? { ...detail(tasks, taskId, now, { notice: msg }), ok: false, text: msg }
+      : { ok: false, noCard: true, text: msg };
+  }
+}
+
 export function executeTasksCommand(command, { event, connectors, tasks, now = Date.now(), publicView = false }) {
   const arg = String(command.arg ?? '').trim();
   if (publicView) {
@@ -529,15 +851,31 @@ export function executeTasksCommand(command, { event, connectors, tasks, now = D
   }
   if (!tasks) return { ok: false, text: '这个实例没有启用 workers 调度（agents[].scheduler = "workers"），没有后台任务。' };
   if (command.name === 'task') return TASK_ID.test(arg.toLowerCase()) ? detail(tasks, arg.toLowerCase(), now) : { ok: false, text: '用法：/task <编号> 查看任务详情' };
+  const fromCard = event?.messageType === 'card_action';
+  const expectedRevision = event?.data?.interaction?.value?.rev;
   const [verb = '', ...rest] = arg.split(/\s+/).filter(Boolean);
   if (!verb) return overview(tasks, now);
   if (TASK_ID.test(verb.toLowerCase()) && rest.length === 0) return detail(tasks, verb.toLowerCase(), now);
+  const goalVerb = /^(pause|resume|answer|start|approve|retry)\s+(t[0-9]{1,6})(?:\s+([\s\S]+))?$/i.exec(arg);
+  if (goalVerb) {
+    const action = goalVerb[1].toLowerCase();
+    const taskId = goalVerb[2].toLowerCase();
+    const task = tasks.get(taskId);
+    if (!task) return { ok: false, noCard: !fromCard, text: `没有任务 ${taskId}。` };
+    if (!task.kanban_id) return { ok: false, noCard: !fromCard, text: `${taskId} 不是多轮任务。${USAGE}` };
+    return runGoalAction(tasks, taskId, action, goalVerb[3], { now, fromCard, expectedRevision });
+  }
   if (verb.toLowerCase() === 'stop' && TASK_ID.test(String(rest[0] ?? '').toLowerCase())) {
     const taskId = rest[0].toLowerCase();
     const task = tasks.get(taskId);
-    if (!task) return { ok: false, text: `没有任务 ${taskId}。` };
+    if (!task) return { ok: false, noCard: !fromCard, text: `没有任务 ${taskId}。` };
     if (!tasks.isLive(task)) {
-      return { ok: false, text: `${taskId} 已结束（${STATUS[task.status] ?? task.status}），无需停止。` };
+      const msg = `${taskId} 已结束（${STATUS[task.status] ?? task.status}），无需停止。`;
+      return fromCard ? { ...detail(tasks, taskId, now, { notice: msg }), ok: false, text: msg } : { ok: false, text: msg };
+    }
+    if (task.kanban_id) {
+      if (!tasks.kanban) return { ok: false, noCard: !fromCard, text: '多轮任务功能需要启用 workers 调度和 OpenViking 工具。' };
+      return runGoalAction(tasks, taskId, 'cancel', '', { now, fromCard, expectedRevision });
     }
     const reason = rest.slice(1).join(' ');
     tasks.stop(taskId, `owner /tasks stop${reason ? `: ${reason}` : ''}`);

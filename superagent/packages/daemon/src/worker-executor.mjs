@@ -529,7 +529,7 @@ export class WorkerExecutor {
   start({ task, prompt, skillQuery = '', authority, fork = null, onSession = null }) {
     const definition = RUNTIMES[task.runtime];
     if (!definition) throw new Error(`workers do not run on ${task.runtime}; they need ${WORKER_RUNTIMES.join(', ')}`);
-    let child = null;
+    let stopChild = null;
     let stopped = false;
     const done = (async () => {
       const scratch = path.join(this.config.dataDir, 'workers', task.id);
@@ -590,7 +590,7 @@ export class WorkerExecutor {
       }
       let stderr = '';
       return await new Promise((resolve) => {
-        child = this.spawn(command, args, {
+        const child = this.spawn(command, args, {
           cwd: task.workdir, env, shell: false, detached: spawnDetached, stdio: ['ignore', 'pipe', 'pipe'],
         });
         if (task.native_session) this.onAgentSession?.(task.runtime, task.native_session);
@@ -600,22 +600,51 @@ export class WorkerExecutor {
         });
         child.stderr.setEncoding('utf8');
         child.stderr.on('data', (chunk) => { stderr = tail(stderr + chunk, 4_000); });
-        child.once('error', (error) => resolve({ ...reader.state, error: safeError(error), transient: false }));
+        let killTimer;
+        const finish = (result) => {
+          clearTimeout(killTimer);
+          stopChild = null;
+          resolve(result);
+        };
+        stopChild = () => {
+          terminateProcessTree(child, 'SIGTERM');
+          killTimer = setTimeout(() => {
+            // A descendant can hold the pipes open after the CLI exits.
+            // Once stopped, only the child's exit is needed to release the slot.
+            terminateProcessTree(child, 'SIGKILL');
+            const ended = () => {
+              child.stdout.destroy();
+              child.stderr.destroy();
+              finish({ ...reader.state, error: 'stopped', transient: false });
+            };
+            if (child.pid && child.exitCode == null && child.signalCode == null) child.once('exit', ended);
+            else ended();
+          }, 2_000);
+          killTimer.unref?.();
+        };
+        child.on('error', (error) => {
+          // A failed kill also emits 'error'. A live process still owns the
+          // workdir until we see it exit, even if the first signal failed.
+          if (stopped && child.pid && child.exitCode == null && child.signalCode == null) return;
+          finish({ ...reader.state, error: safeError(error), transient: false });
+        });
         // exit can precede the last stdout/stderr data. Wait for both pipes
         // to close so the final result or model error is included.
         child.once('close', (code, signal) => {
+          if (!stopChild) return;
           reader.close?.();
           const failed = stopped ? 'stopped' : reader.state.error ?? (code === 0 ? reader.incompleteError ?? null : `exit ${code ?? signal}: ${tail(stderr, 600)}`);
           const sessionLost = Boolean(failed && !stopped && task.native_session && SESSION_LOST.test(`${failed}\n${stderr}`));
-          resolve({ ...reader.state, error: failed, transient: Boolean(failed && !stopped && (TRANSIENT.test(failed) || classifyModelError(reader.failure).retryable)), ...(sessionLost ? { sessionLost } : {}) });
+          finish({ ...reader.state, error: failed, transient: Boolean(failed && !stopped && (TRANSIENT.test(failed) || classifyModelError(reader.failure).retryable)), ...(sessionLost ? { sessionLost } : {}) });
         });
       });
     })();
     return {
       done,
       stop: () => {
+        if (stopped) return;
         stopped = true;
-        if (child && child.exitCode === null) terminateProcessTree(child, 'SIGTERM');
+        stopChild?.();
       },
     };
   }

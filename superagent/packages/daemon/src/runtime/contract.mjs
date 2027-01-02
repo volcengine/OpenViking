@@ -99,6 +99,9 @@ export const RUNTIME_METHODS = Object.freeze([
   // the CLI was seen to take. False while the turn is being cancelled. The action service uses it
   // to accept a decision only for input the model is answering now.
   'hasTurnInput',
+  // (receiptId) -> boolean, synchronous. Same live-turn check for a non-chat receipt item
+  // (such as a dispatched [goal handoff]).
+  'hasTurnReceipt',
 ]);
 
 // The constructor callbacks. Every input a submit() accepted ends in exactly

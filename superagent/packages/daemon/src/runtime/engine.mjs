@@ -699,6 +699,14 @@ export class SessionRuntime {
     return itemsOf(prompts).some((item) => item.seq === seq);
   }
 
+  hasTurnReceipt(receiptId) {
+    if (typeof receiptId !== 'string' || !receiptId) return false;
+    const turn = this.turn;
+    if (this.phase !== 'turn' || !turn || turn.cancelling) return false;
+    const prompts = [turn.prompt, ...turn.steers.filter((steer) => steer.taken).map((steer) => steer.prompt)];
+    return itemsOf(prompts).some((item) => item.receiptId === receiptId);
+  }
+
   cancelTurn() {
     if (this.phase !== 'turn' || this.capabilities.turnCancel === 'none') return false;
     this.turn.cancelling = true;

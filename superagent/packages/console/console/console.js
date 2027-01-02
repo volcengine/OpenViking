@@ -13,6 +13,7 @@ import { routerReviewView } from './router-review.js';
 import { createReviewCasePage, filteredReactionHint, reviewLookup } from './review-cases.js';
 import { createTaskHistoryDrawer, shouldInterceptTaskHistoryClick } from './task-history-drawer.js';
 import { createActivityInspector, renderHighlightedJson } from './activity-inspector.js';
+import { goalView } from './goals.js';
 import { clipPreviewText, parseInboundContent, resolveDecisionPresentation, splitReplySegments } from './activity-card.js';
 import { formatTaskModelSummary, parseTaskInput, resolveTimelineStepMeta } from './task-detail.js';
 import { avatarInitial } from './session-feed.js';
@@ -1469,6 +1470,7 @@ const TASK_STOP_ERRORS = localized(() => ({
   api_key_required: t("配置管理台 API Key 后才能结束任务。"),
   task_already_ended: t("这个任务已经结束。"),
   tasks_disabled: t("这个实例没有启用后台任务。"),
+  goals_disabled: t("目标功能需要启用 Workers 调度和 OpenViking 工具。"),
   task_not_found: t("任务不存在，或不属于当前实例。"),
   router_unavailable: t("当前实例未运行或尚未升级，暂时无法结束任务。"),
 }));
@@ -1844,7 +1846,9 @@ async function openTask(taskId, card, { confirmStop = false } = {}) {
     const triggerStopBtn = local && live ? h('button', {
       class: 'btn small danger', type: 'button',
       disabled: !canStop,
-      title: canStop ? t("结束这个任务") : t("配置管理台 API Key 后可在页面结束任务，或在私聊发送 /tasks stop {0}", task.id),
+      title: canStop ? (task.isGoal ? t("取消目标") : t("结束这个任务"))
+        : (task.isGoal ? t("配置管理台 API Key 后可在页面取消目标，或在私聊发送 /tasks stop {0}", task.id)
+          : t("配置管理台 API Key 后可在页面结束任务，或在私聊发送 /tasks stop {0}", task.id)),
       onclick: () => {
         if (!canStop || stopping) return;
         stopError = '';
@@ -1852,14 +1856,15 @@ async function openTask(taskId, card, { confirmStop = false } = {}) {
         drawStopArea();
         if (confirming) stopArea.querySelector('[data-confirm-stop]')?.focus();
       },
-    }, t("结束任务")) : null;
+    }, task.isGoal ? t("取消目标") : t("结束任务")) : null;
 
     async function runStop() {
       if (!canStop || stopping) return;
       stopping = true;
       stopError = '';
       drawStopArea();
-      let result = t("已结束任务。请求人不会自动收到通知，未读的追加消息已交回 Router。");
+      let result = task.isGoal ? t("已取消目标，记录已保留。")
+        : t("已结束任务。请求人不会自动收到通知，未读的追加消息已交回 Router。");
       try {
         await api().stopTask(task.id, {});
       } catch (error) {
@@ -1873,7 +1878,7 @@ async function openTask(taskId, card, { confirmStop = false } = {}) {
         result = TASK_STOP_ERRORS.task_already_ended;
       }
       if (!sameInstance()) return;
-      if (state.page === 'tasks' || state.page === 'status') void render();
+      if (state.page === 'tasks' || state.page === 'status' || state.page === 'goals') void render();
       if (!shell.isConnected) return;
       confirming = false;
       triggerStopBtn.disabled = true;
@@ -1886,10 +1891,12 @@ async function openTask(taskId, card, { confirmStop = false } = {}) {
       if (notice) nodes.push(h('div', { class: 'task-stop-note ok', role: 'status' }, notice));
       if (confirming && canStop) {
         nodes.push(h('div', { class: 'task-stop-confirm' },
-          h('p', {}, t("结束后任务会移入“已停止”，不会自动通知请求人；Worker 还没读到的追加消息会交回 Router。")),
+          h('p', {}, task.isGoal ? t("取消后将停止执行，保留历史，无法再恢复。")
+            : t("结束后任务会移入“已停止”，不会自动通知请求人；Worker 还没读到的追加消息会交回 Router。")),
           h('div', { class: 'service-confirm-actions' },
             h('button', { class: 'btn small', type: 'button', disabled: stopping, onclick: () => { confirming = false; stopError = ''; drawStopArea(); triggerStopBtn?.focus(); } }, t("取消")),
-            h('button', { class: 'btn small danger', type: 'button', disabled: stopping, 'data-confirm-stop': '1', onclick: runStop }, stopping ? t("正在结束…") : t("确认结束")))));
+            h('button', { class: 'btn small danger', type: 'button', disabled: stopping, 'data-confirm-stop': '1', onclick: runStop },
+              stopping ? t("正在结束…") : (task.isGoal ? t("确认取消") : t("确认结束"))))));
       } else if (local && live && !canStop) {
         nodes.push(h('div', { class: 'muted small-line' }, t("只读模式：配置 API Key 后可在此结束，或在私聊发送 "), h('span', { class: 'mono' }, `/tasks stop ${task.id}`), t("。")));
       }
@@ -3369,6 +3376,21 @@ async function renderOpenViking(seq) {
       memoryRecordTable(data.attached), memoryInputEvidence(data.inputMemory)));
 }
 
+// ---------------------------------------------------------------- Goals
+
+async function renderGoals(seq) {
+  const instance = api();
+  const initial = await instance.goals();
+  if (seq !== state.seq) return;
+  const view = goalView({ api: instance, initial, alive: () => state.seq === seq, time, openTask, errorText,
+    onUnauthorized: () => showLogin() });
+  show(pageHead(t("目标"), [instanceName(), view.count], refreshButton(() => view.refresh(true))), view.root);
+  if (initial.enabled) {
+    clearPageRefresh();
+    state.timer = setInterval(() => { if (drawer.hidden && seq === state.seq) void view.refresh(); }, 10_000);
+  }
+}
+
 // ---------------------------------------------------------------- Timers
 
 function scheduleText(schedule) {
@@ -4333,6 +4355,7 @@ const PAGES = localized(() => ({
   status: [t("概览"), renderStatus],
   activity: [t("活动轨迹"), renderActivity],
   tasks: [t("后台任务"), renderTasks],
+  goals: [t("目标"), renderGoals],
   'router-review': [t("会话"), renderRouterReview],
   'task-history': [t("任务历程"), renderTaskHistory],
   quality: [t("质量分析"), async (seq) => {

@@ -13,6 +13,7 @@ import { classifyWorkerFailure, refusedSetting } from './worker-settings.mjs';
 import { listedModel } from './worker-profiles.mjs';
 import { recentTranscript, TRANSCRIPT_FORMATS } from './worker-transcript.mjs';
 import { PROGRESS_BRIEF } from './extensions/task-progress.mjs';
+import { validateGoalReport } from './goals.mjs';
 
 // Workers (agents[].scheduler = workers). The main session is the router: it
 // reads every input (through the inbox), answers what is quick, and hands
@@ -85,6 +86,9 @@ const MOVES_PER_ROUND = 2;
 const SUMMARY_CHARS = 600;
 const LEGACY_OWNER_REPORT_NOTE = 'for the owner: report to them privately';
 const REPORT_RETRY_MS = 1_000;
+// The CLI only needs to wrap up after a final task_report. A progress
+// report, or time spent working before a final report, has no such limit.
+const REPORT_EXIT_GRACE_MS = 30_000;
 const CANDIDATES = 3;
 // Tasks of one thread an input's hint may draw on past the working set.
 const THREAD_TASKS = 10;
@@ -257,6 +261,11 @@ const ORIGIN = ['origin_seq', 'origin_event', 'origin_instance', 'origin_scope',
 
 // Columns added after the first release of this schema.
 const COLUMNS = [
+  ['tasks', 'kanban_id', 'TEXT'],
+  ['tasks', 'kanban_criteria_version', 'INTEGER'],
+  ['task_reports', 'kanban_json', 'TEXT'],
+  ['task_reports', 'kanban_turn', 'INTEGER'],
+  ['task_reports', 'kanban_handoff_json', 'TEXT'],
   ['tasks', 'parent_id', 'TEXT'],
   // What the router's memory lookups turned up, for the worker to start from.
   ['tasks', 'leads', "TEXT NOT NULL DEFAULT ''"],
@@ -484,12 +493,14 @@ export class TaskManager {
     return this.#workingRows('*');
   }
 
+  // Private goals have their own owner controls. They never appear as
+  // routing candidates, even when their text matches a chat message.
   #workingRows(columns) {
     this.workingQueries ??= new Map();
     if (!this.workingQueries.has(columns)) {
-      const live = this.db.prepare(`SELECT ${columns} FROM tasks WHERE ended_at_ms IS NULL
+      const live = this.db.prepare(`SELECT ${columns} FROM tasks WHERE kanban_id IS NULL AND ended_at_ms IS NULL
         AND status NOT IN ${ENDED_SQL} AND (status != 'waiting' OR updated_at_ms >= ?) ORDER BY created_at_ms`);
-      const ended = this.db.prepare(`SELECT ${columns} FROM tasks WHERE ended_at_ms IS NOT NULL
+      const ended = this.db.prepare(`SELECT ${columns} FROM tasks WHERE kanban_id IS NULL AND ended_at_ms IS NOT NULL
         AND status IN ${ENDED_SQL} ORDER BY ended_at_ms DESC LIMIT ?`);
       this.workingQueries.set(columns, { live, ended });
     }
@@ -518,7 +529,7 @@ export class TaskManager {
 
   // The dormant tasks, the last to move first.
   dormant() {
-    return this.db.prepare(`SELECT * FROM tasks WHERE ended_at_ms IS NULL AND status = 'waiting' AND updated_at_ms < ?
+    return this.db.prepare(`SELECT * FROM tasks WHERE kanban_id IS NULL AND ended_at_ms IS NULL AND status = 'waiting' AND updated_at_ms < ?
       ORDER BY updated_at_ms DESC`).all(this.dormantBefore());
   }
 
@@ -664,12 +675,12 @@ export class TaskManager {
   list({ taskId = null, query = '', includeEnded = false, requester = null } = {}) {
     if (taskId) {
       const task = this.get(taskId);
-      return task ? [this.card(task, { detail: true })] : [];
+      return task && !task.kanban_id ? [this.card(task, { detail: true })] : [];
     }
     // A search looks past the working set at the dormant tasks too.
     let rows = requester
       ? this.askedBy(requester, ASKER_TASKS)
-      : includeEnded ? this.db.prepare('SELECT * FROM tasks ORDER BY created_at_ms DESC LIMIT 200').all()
+      : includeEnded ? this.db.prepare('SELECT * FROM tasks WHERE kanban_id IS NULL ORDER BY created_at_ms DESC LIMIT 200').all()
         : [...this.workingSet(), ...(query ? this.dormant() : [])];
     if (query) {
       const grams = bigrams(query);
@@ -689,7 +700,7 @@ export class TaskManager {
   // The tasks a person asked for, newest first: in a direct chat all of
   // theirs, in a group only those asked there (a group hears only of its own).
   askedBy(requester, limit = -1) {
-    return this.db.prepare(`SELECT * FROM tasks WHERE id IN (SELECT task_id FROM task_rounds
+    return this.db.prepare(`SELECT * FROM tasks WHERE kanban_id IS NULL AND id IN (SELECT task_id FROM task_rounds
         WHERE requester_id = ?${requester.direct ? '' : ' AND origin_chat = ?'})
       ORDER BY updated_at_ms DESC, rowid DESC LIMIT ?`).all(...[requester.id, ...(requester.direct ? [] : [requester.chatId]), limit]);
   }
@@ -785,7 +796,7 @@ export class TaskManager {
       // match. A missing round still needs the legacy origin fallback below.
       this.waitingFor ??= this.db.prepare(`SELECT t.id, t.round, t.status, t.updated_at_ms FROM tasks t
         LEFT JOIN task_rounds r ON r.task_id=t.id AND r.round=t.round
-        WHERE t.ended_at_ms IS NULL AND t.status='waiting' AND t.updated_at_ms>=?
+        WHERE t.kanban_id IS NULL AND t.ended_at_ms IS NULL AND t.status='waiting' AND t.updated_at_ms>=?
           AND (r.task_id IS NULL OR (r.requester_id IS ? AND r.origin_scope IS ?))
         ORDER BY t.created_at_ms`);
       this.legacyThread ??= this.db.prepare(`SELECT 1 FROM tasks t WHERE t.origin_chat=? AND t.origin_thread=?
@@ -795,7 +806,7 @@ export class TaskManager {
       }
     }
     pool ??= this.#workingRows(owner ? fields + ', title, summary' : fields);
-    this.hintTask ??= this.db.prepare(`SELECT ${details} FROM tasks WHERE id=?`);
+    this.hintTask ??= this.db.prepare(`SELECT ${details} FROM tasks WHERE kanban_id IS NULL AND id=?`);
     const known = new Set(pool.map((task) => task.id));
     for (const id of [replyTask, ...threads]) {
       if (!id || known.has(id)) continue;
@@ -912,20 +923,35 @@ export class TaskManager {
 
   // rows: accepted connector_events rows (oldest first); the first one is the
   // origin the result answers.
-  create({ rows, title, note = '', reportToOwner = false, leads = '', requester = null, runtime = null, parent = null, model = null, effort = null, askedRuntime = null, workerProfile = null }) {
+  create({ rows, title, note = '', reportToOwner = false, leads = '', requester = null, runtime = null, parent = null, model = null, effort = null, askedRuntime = null, workerProfile = null, goal = null, goalOriginEvent = null, goalDedupeKey = null, goalOriginScope = null, goalMaxPerScope = null }) {
     if (!rows.length) throw new Error('a task needs at least one input');
-    if (parent && !this.get(parent)) throw new Error(`no task ${parent} to follow`);
+    if (parent) {
+      const follows = this.get(parent);
+      if (!follows) throw new Error(`no task ${parent} to follow`);
+      if (follows.kanban_id) throw new Error('A private goal cannot be forked into a chat task');
+    }
     const [origin] = rows;
-    const id = this.nextId();
     const time = this.now();
-    const workdir = path.join(this.config.workspace, 'tasks', id);
-    fs.mkdirSync(workdir, { recursive: true });
     // A task asked onto a runtime starts there, whatever workers run on now.
     if (askedRuntime) runtime = askedRuntime;
     // An asked model is one of the runtime it was checked against.
     const asked = { asked_model: model || null, asked_model_runtime: model ? runtime : null, asked_effort: effort || null };
     const settings = this.settingsFor(runtime, asked);
+    let createdId = null;
+    let duplicateGoal = null;
     this.transaction(() => {
+      if (goal) {
+        const check = this.kanban.reserveInTx({ dedupeKey: goalDedupeKey, originScope: goalOriginScope, maxPerScope: goalMaxPerScope });
+        if (check?.duplicate) {
+          duplicateGoal = check.row;
+          return;
+        }
+      }
+      const id = this.nextId();
+      const workdir = path.join(this.config.workspace, 'tasks', id);
+      // Commit the goal's id first. Both immediate and backlog starts prepare
+      // the directory in runTurn, where failure blocks only that goal.
+      if (!goal) fs.mkdirSync(workdir, { recursive: true });
       this.db.prepare(`INSERT INTO tasks(id, title, status, origin_seq, origin_event, origin_instance, origin_scope, origin_chat,
         origin_thread, origin_message, origin_chat_type, origin_source, requester_id, requester_name, note, report_to_owner, leads, runtime, model, effort,
         worker_profile, asked_model, asked_effort, asked_runtime, asked_model_runtime, session_id, workdir, parent_id, created_at_ms, updated_at_ms)
@@ -936,17 +962,26 @@ export class TaskManager {
         workerProfile, asked.asked_model, asked.asked_effort, askedRuntime || null, asked.asked_model_runtime, randomUUID(), workdir, parent, time, time,
       );
       this.insertRound(id, 1, origin, requester, { firstTurn: 1 });
-      for (const row of rows) this.addInput(id, row, 'owner', 1);
+      if (goal) {
+        this.db.prepare('UPDATE tasks SET kanban_id = ? WHERE id = ?').run(goal.name, id);
+        this.db.prepare("INSERT INTO task_inputs(task_id, role, text, created_at_ms) VALUES (?, 'owner', ?, ?)")
+          .run(id, goal.objective, time);
+        this.kanban.bind(id, goal, { originEvent: goalOriginEvent, dedupeKey: goalDedupeKey, originScope: goalOriginScope });
+      } else {
+        for (const row of rows) this.addInput(id, row, 'owner', 1);
+      }
       // The asked runtime cannot serve now: the task starts where a task
       // leaving it would go, as a move off it; the asked model waits for it.
       const start = askedRuntime ? this.startRuntime(askedRuntime) : null;
       if (start && start !== askedRuntime) {
         this.handOver(this.get(id), start, { reason: 'exhausted', detail: this.runtimes?.unavailable?.(askedRuntime)?.reason ?? '' });
       }
+      createdId = id;
     });
-    this.recordActivity('task.created', { summary: `${id} ${title}`, inboundSeq: origin.seq, metadata: { task: id, ...(workerProfile ? { workerProfile } : {}), ...(parent ? { parent } : {}) } });
-    this.request(id);
-    return this.get(id);
+    if (duplicateGoal) return { duplicateGoal };
+    this.recordActivity('task.created', { summary: `${createdId} ${title}`, inboundSeq: origin.seq, metadata: { task: createdId, ...(workerProfile ? { workerProfile } : {}), ...(parent ? { parent } : {}) } });
+    if (!goal) this.request(createdId);
+    return this.get(createdId);
   }
 
   addInput(taskId, row, role, round = this.get(taskId)?.round ?? 1) {
@@ -972,6 +1007,7 @@ export class TaskManager {
   // blocked it. A stopped task stays stopped, and background reopens nothing.
   route(taskId, rows, role, { requester = null } = {}) {
     const task = this.get(taskId);
+    if (task?.kanban_id) throw new Error('Only the owner can change this multi-turn task using /tasks or the console');
     if (!task) throw new Error(`no task ${taskId}`);
     const ended = ENDED.has(task.status);
     if (task.status === 'stopped') {
@@ -1225,10 +1261,13 @@ export class TaskManager {
     const task = this.get(taskId);
     if (!task) throw new Error(`no task ${taskId}`);
     if (ENDED.has(task.status)) return task;
+    if (task.kanban_id) {
+      if (!this.kanban) throw new Error('Goal management is unavailable');
+      return this.kanban.interrupt(this.kanban.current(taskId), 'cancel');
+    }
     this.pending = this.pending.filter((id) => id !== taskId);
     this.progress?.end(taskId, 'stopped');
-    const slot = this.running.get(taskId);
-    slot?.handle?.stop?.();
+    this.running.get(taskId)?.stop?.();
     this.db.prepare("UPDATE tasks SET status = 'stopped', ended_at_ms = ?, updated_at_ms = ? WHERE id = ?").run(this.now(), this.now(), taskId);
     this.endRound(task, 'stopped');
     this.recordActivity('task.ended', { summary: `${taskId} stopped${reason ? `: ${reason}` : ''}`, metadata: { task: taskId, status: 'stopped' } });
@@ -1348,7 +1387,11 @@ export class TaskManager {
       this.db.prepare('DELETE FROM task_input_claims WHERE task_id = ?').run(task.id);
       // Only a successful turn is a checkpoint we can resume. After an
       // interrupted/failed turn, reconstruct from our ledger in a new session.
-      const session = result.error ? null : result.nativeSession ?? (['codex', 'agy'].includes(task.runtime) ? null : task.session_id);
+      // Private OV Kanban turns carry the full board file every step, so each
+      // step starts fresh without accumulating stale session context.
+      // Preserve native_session if a chat worker was stopped after filing its final report.
+      const keepSession = reported && result.error === 'stopped';
+      const session = task.kanban_id || (result.error && !keepSession) ? null : result.nativeSession ?? (['codex', 'agy'].includes(task.runtime) ? null : task.session_id);
       // The session this turn ran in, failed or not: a handover points to it.
       const ran = result.nativeSession ?? (['codex', 'traex', 'agy'].includes(task.runtime) ? task.native_session : task.session_id);
       this.db.prepare('UPDATE tasks SET native_session = ?, last_session = COALESCE(?, last_session) WHERE id = ?')
@@ -1411,14 +1454,19 @@ export class TaskManager {
     return { task, round: this.roundOf(task), turn: slot.turn, origin };
   }
 
-  report(taskId, { state, summary = '', draft = '', question = '', artifacts = [], publicProgress = '' }) {
+  report(taskId, { state, summary = '', draft = '', question = '', artifacts = [], publicProgress = '', goal = null, handoff = null }) {
     if (!REPORT_STATES.includes(state)) throw new Error(`state must be one of ${REPORT_STATES.join(', ')}`);
     const task = this.get(taskId);
     if (!task) throw new Error(`no task ${taskId}`);
+    if (task.kanban_id) {
+      const slot = this.running.get(taskId);
+      if (!slot || slot.interrupted || slot.finalReported || task.status !== 'running') throw new Error('Goal step already closed');
+      validateGoalReport({ state, goal, handoff, summary, draft, question });
+    } else if (goal || handoff) throw new Error('A goal checkpoint requires a goal worker');
     const reportArtifacts = [...new Set(artifacts.map((item) => clip(item, 300)))];
-    this.db.prepare(`INSERT INTO task_reports(task_id, state, summary, draft, question, structured, created_at_ms, round, artifacts_json, worker)
-      VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?)`).run(taskId, state, clip(summary, 4_000), clip(draft, 20_000), clip(question, 2_000), this.now(), task.round ?? 1,
-      JSON.stringify(reportArtifacts), this.workerLine(task));
+    this.db.prepare(`INSERT INTO task_reports(task_id, state, summary, draft, question, structured, created_at_ms, round, artifacts_json, worker, kanban_json, kanban_turn, kanban_handoff_json)
+      VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?)`).run(taskId, state, clip(summary, 4_000), clip(draft, 20_000), clip(question, 2_000), this.now(), task.round ?? 1,
+      JSON.stringify(reportArtifacts), this.workerLine(task), goal ? JSON.stringify(goal) : null, task.kanban_id ? task.turns : null, handoff ? JSON.stringify(handoff) : null);
     const known = JSON.parse(task.artifacts_json);
     const merged = [...new Set([...known, ...artifacts.map((item) => clip(item, 300))])].slice(0, 50);
     this.db.prepare(`UPDATE tasks SET summary = ?, question = ?, draft = ?, artifacts_json = ?, updated_at_ms = ? WHERE id = ?`)
@@ -1428,7 +1476,21 @@ export class TaskManager {
       if (this.progress && publicProgress) this.progress.submit(taskId, publicProgress);
     } else {
       const slot = this.running.get(taskId);
-      if (slot) slot.finalReported = true;
+      if (slot && !slot.finalReported) {
+        slot.finalReported = true;
+        // Apply the post-report exit deadline only to multi-turn goal workers
+        // so ordinary chat workers keep their natural wrap-up and session checkpoint.
+        if (task.kanban_id) {
+          slot.exitTimer = setTimeout(() => {
+            if (this.stopped || this.running.get(taskId) !== slot) return;
+            this.logger?.warn('task_report_exit_timeout', { task: taskId, turn: slot.turn });
+            // Keep the slot until the executor confirms exit. The usual
+            // afterTurn path consumes the filed report exactly once.
+            slot.stop();
+          }, REPORT_EXIT_GRACE_MS);
+          slot.exitTimer.unref?.();
+        }
+      }
       // The result supersedes any update still on its way.
       this.progress?.drop(taskId, 'final_report');
       this.db.prepare('UPDATE task_input_claims SET reported = 1 WHERE task_id = ?').run(taskId);
@@ -1468,17 +1530,20 @@ export class TaskManager {
       // and only while all turns together stay under both counts: after a
       // lowered limit, the normal turns past it use up the reserved slots too.
       if (index < 0 && this.running.size < slots + reservedSlots) {
-        index = this.pending.findIndex((id) => { const task = this.get(id); return (task?.turns ?? 0) > 0 || Boolean(task?.parent_id); });
+        index = this.pending.findIndex((id) => { const task = this.get(id); return !task?.kanban_id && ((task?.turns ?? 0) > 0 || Boolean(task?.parent_id)); });
       }
       if (index < 0) return;
       const [taskId] = this.pending.splice(index, 1);
       const task = this.get(taskId);
-      if (!task || task.status === 'stopped') continue;
-      void this.runTurn(task, { reserved: normal >= slots });
+      if (!task || task.status === 'stopped' || (task.kanban_id && (!this.kanban || task.status !== 'queued'))) continue;
+      void this.runTurn(task, { reserved: normal >= slots }).catch((error) => {
+        this.logger?.error('task_run_turn_failed', { task: task.id, error: safeError(error) });
+      });
     }
   }
 
   brief(task, inputs) {
+    if (task.kanban_id) return this.kanban.brief(task);
     const round = (task.round ?? 1) > 1 ? this.roundOf(task) : null;
     // The first turn of a round that reopened the task.
     const opening = Boolean(round) && task.turns + 1 === round.first_turn;
@@ -1690,6 +1755,29 @@ export class TaskManager {
   }
 
   async runTurn(task, { reserved = false } = {}) {
+    let criteriaVersion = null;
+    if (task.kanban_id) {
+      // Hold the slot across the final OV read. A pause/cancel during that
+      // read consumes no turn and cannot race a second worker into the slot.
+      const grant = { reserved, checking: true, startedAt: this.now() };
+      this.running.set(task.id, grant);
+      const check = await this.kanban.canStart(task.id);
+      this.running.delete(task.id);
+      if (this.stopped) return;
+      if (check.state !== 'ready' || grant.interrupted) {
+        if (grant.interrupted || check.state === 'retry') this.kanban.wake(task.id);
+        this.pump();
+        return;
+      }
+      criteriaVersion = check.criteriaVersion;
+      try {
+        fs.mkdirSync(task.workdir, { recursive: true });
+      } catch (error) {
+        this.kanban.failStart(task.id, safeError(error));
+        this.pump();
+        return;
+      }
+    }
     task = this.leaveUnavailable(task);
     task = this.refreshProfile(task);
     const token = randomUUID();
@@ -1702,11 +1790,19 @@ export class TaskManager {
     const reportsBefore = this.db.prepare('SELECT COALESCE(MAX(id), 0) AS id FROM task_reports WHERE task_id = ?').get(task.id).id;
     this.transaction(() => {
       this.db.prepare(`UPDATE tasks SET status = 'running', turns = turns + 1, recovering = 0, updated_at_ms = ?, ended_at_ms = NULL,
-        session_id = ? WHERE id = ?`).run(this.now(), task.turns > 0 && !task.native_session ? randomUUID() : task.session_id, task.id);
+        session_id = ?, kanban_criteria_version = ? WHERE id = ?`)
+        .run(this.now(), task.turns > 0 && !task.native_session ? randomUUID() : task.session_id, criteriaVersion, task.id);
       this.claimInputs(this.get(task.id), inputs);
     });
     this.tokens.set(token, task.id);
-    const slot = { handle: null, reserved, startedAt: this.now(), turn: task.turns + 1 };
+    const slot = {
+      handle: null, reserved, startedAt: this.now(), turn: task.turns + 1,
+      stop: () => {
+        // Revoke authority now. Retain the execution slot until done settles.
+        clearTimeout(slot.exitTimer);
+        if (this.tokens.delete(token)) slot.handle?.stop?.();
+      },
+    };
     this.running.set(task.id, slot);
     this.recordActivity('task.turn_started', { summary: `${task.id} ${task.title}`, metadata: { task: task.id, round: task.round ?? 1, turn: task.turns + 1, inputs: inputs.length } });
     let result;
@@ -1724,6 +1820,7 @@ export class TaskManager {
     } catch (error) {
       result = { text: '', error: safeError(error) };
     } finally {
+      clearTimeout(slot.exitTimer);
       this.tokens.delete(token);
       this.progress?.end(task.id);
       this.running.delete(task.id);
@@ -1731,7 +1828,8 @@ export class TaskManager {
     // Shutting down: the task stays `running`, and restore() resumes it.
     if (this.stopped) return;
     try {
-      this.afterTurn(task.id, result ?? {}, reportsBefore, slot);
+      if (slot.interrupted) this.kanban.wake(task.id);
+      else this.afterTurn(task.id, result ?? {}, reportsBefore, slot);
     } catch (error) {
       this.logger?.error('task_after_turn_failed', { task: task.id, error: safeError(error) });
     }
@@ -1757,7 +1855,7 @@ export class TaskManager {
     this.settleInputs(task, result, { reported: Boolean(final) });
     this.recordActivity('task.turn_completed', {
       summary: `${taskId} ${result.error ? `failed${final ? ' after its report' : ''}: ${result.error}` : 'turn ended'}`,
-      status: result.error ? 'failed' : 'completed',
+      status: failed ? 'failed' : 'completed',
       metadata: { ...(result.usage ?? {}), task: taskId, round: task.round ?? 1,
         runtime: task.runtime, durationMs: this.now() - slot.startedAt },
     });
@@ -1766,6 +1864,12 @@ export class TaskManager {
     // failed turn goes on at once on another runtime, without retrying here.
     const failure = result.error ? classifyWorkerFailure(result.error) : null;
     if (failure?.exhausted) this.runtimes?.markUnavailable?.(task.runtime, result.error);
+    if (task.kanban_id) {
+      // The private board owns continuation and notifications. Never relay
+      // a goal as a chat report or retry an unverified step here.
+      this.kanban.finish(task, final, result.error ?? '');
+      return;
+    }
     if (failed && failure.exhausted && this.moveOff(task, 'exhausted', result.error)) return;
     // The CLI refused a model or effort task_create asked for: the turn runs
     // again at once on the workers' setting, and the report says so.
@@ -2118,7 +2222,7 @@ export class TaskManager {
       // durable outbox. Only the latest final report of a settled task is eligible.
       this.db.prepare(`INSERT OR IGNORE INTO task_report_deliveries(report_id, created_at_ms)
         SELECT r.id, ? FROM tasks t JOIN task_reports r ON r.task_id = t.id
-        WHERE t.status IN ('done', 'waiting', 'blocked', 'dropped', 'failed') AND r.state != 'progress'
+        WHERE t.kanban_id IS NULL AND t.status IN ('done', 'waiting', 'blocked', 'dropped', 'failed') AND r.state != 'progress'
           AND r.relayed_at_ms IS NULL AND r.id = (SELECT MAX(id) FROM task_reports WHERE task_id = t.id)`).run(this.now());
       this.db.exec("UPDATE tasks SET native_session = NULL WHERE status IN ('queued', 'running')");
       // Reports a router turn of the previous daemon held and never settled.
@@ -2127,7 +2231,7 @@ export class TaskManager {
           AND NOT EXISTS (SELECT 1 FROM inbox_pending i WHERE i.id = task_report_deliveries.inbox_id)`);
     });
     this.flushReports();
-    for (const task of this.db.prepare("SELECT * FROM tasks WHERE status IN ('queued', 'running') ORDER BY updated_at_ms").all()) {
+    for (const task of this.db.prepare("SELECT * FROM tasks WHERE kanban_id IS NULL AND status IN ('queued', 'running') ORDER BY updated_at_ms").all()) {
       if (task.status === 'running') this.db.prepare("UPDATE tasks SET status = 'queued', recovering = 1 WHERE id = ?").run(task.id);
       this.request(task.id);
     }
@@ -2335,9 +2439,17 @@ export class TaskManager {
   // it was asked, and what became of its latest final report.
   facts(task) {
     const delivery = this.delivery(task);
+    let goal = null;
+    if (task.kanban_id) {
+      try {
+        const goalRow = this.kanban?.row(task.id);
+        if (goalRow) goal = this.kanban.view(goalRow);
+      } catch { /* board detached or unavailable */ }
+    }
     return {
       ...task,
-      dormant: this.isDormant(task),
+      ...(goal ? { goal } : {}),
+      dormant: task.kanban_id ? false : this.isDormant(task),
       turnStartedAt: this.running.get(task.id)?.startedAt ?? null,
       chatName: this.chatName(task.origin_chat),
       movedFrom: this.movedFrom(task),
@@ -2349,23 +2461,27 @@ export class TaskManager {
 
   // chatId scopes the view to the tasks asked in one conversation, as a group
   // may only see its own; without it the view is the whole instance (owner).
-  // Each task carries when its round was asked, so a round that reopened a
-  // task is measured from its own start.
-  overview({ recent = 5, chatId = null } = {}) {
+  // Multi-turn private goals are included only when explicitly requested by an
+  // unscoped owner view (never when chatId is set). Each task carries when its
+  // round was asked, so a round that reopened a task is measured from its own start.
+  overview({ recent = 5, chatId = null, includeGoals = false } = {}) {
+    const goalFilter = includeGoals && !chatId ? '' : 't.kanban_id IS NULL AND ';
+    const countGoalFilter = includeGoals && !chatId ? '' : 'kanban_id IS NULL';
     const scope = chatId ? ' AND t.origin_chat = ?' : '';
     const scopeArgs = chatId ? [chatId] : [];
+    const countWhere = [countGoalFilter, ...(chatId ? ['origin_chat = ?'] : [])].filter(Boolean).join(' AND ');
     const live = this.db.prepare(`SELECT t.*, r.opened_at_ms AS round_opened_at_ms FROM tasks t
       LEFT JOIN task_rounds r ON r.task_id = t.id AND r.round = t.round
-      WHERE t.status NOT IN ${ENDED_SQL}${scope} ORDER BY t.created_at_ms`).all(...scopeArgs);
+      WHERE ${goalFilter}t.status NOT IN ${ENDED_SQL}${scope} ORDER BY t.created_at_ms`).all(...scopeArgs);
     const ended = this.db.prepare(`SELECT t.*, r.opened_at_ms AS round_opened_at_ms FROM tasks t
       LEFT JOIN task_rounds r ON r.task_id = t.id AND r.round = t.round
-      WHERE t.status IN ${ENDED_SQL}${scope} ORDER BY t.ended_at_ms DESC LIMIT ?`).all(...scopeArgs, recent);
+      WHERE ${goalFilter}t.status IN ${ENDED_SQL}${scope} ORDER BY t.ended_at_ms DESC LIMIT ?`).all(...scopeArgs, recent);
     const reserved = [...this.running.values()].filter((slot) => slot.reserved).length;
     const { slots, reservedSlots } = this.limits();
     return {
       live: live.map((task) => this.facts(task)),
       ended: ended.map((task) => this.facts(task)),
-      total: Number(this.db.prepare(`SELECT COUNT(*) AS n FROM tasks${chatId ? ' WHERE origin_chat = ?' : ''}`).get(...scopeArgs).n),
+      total: Number(this.db.prepare(`SELECT COUNT(*) AS n FROM tasks${countWhere ? ` WHERE ${countWhere}` : ''}`).get(...scopeArgs).n),
       slots: { used: this.running.size - reserved, of: slots, reserved, reservedOf: reservedSlots },
       disk: this.disk,
       dormantDays: this.dormantDays(),
@@ -2402,6 +2518,6 @@ export class TaskManager {
     this.reportRetry = null;
     for (const timer of this.sweepTimers ?? []) clearTimeout(timer);
     this.sweepTimers = null;
-    for (const slot of this.running.values()) slot.handle?.stop?.();
+    for (const slot of this.running.values()) slot.stop?.();
   }
 }
