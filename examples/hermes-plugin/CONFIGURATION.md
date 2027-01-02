@@ -33,6 +33,7 @@ Quick Local uses `${OPENVIKING_QUICK_LOCAL_API_KEY}` and explicit `default` acco
 | Setting | Default | Meaning |
 | --- | --- | --- |
 | `recall_scope` | `shared` when unset | `shared` searches all peers; `peer` limits reads to the current sender. |
+| `recall_events_decay_protection` | `30d` | Protect recent event memories from score decay on automatic recall. Use `0` or a duration such as `15m`, `2h` or `7d`. Use `off` to omit the setting. |
 | `recall_limit` | 6 | Maximum recalled items. Shared flow caps this at 50. |
 | `recall_max_tokens` | Server default | Token budget for dynamic recall, independent of `profile_token_budget`. Integers are clamped to 64–32,000. Leave unset to omit `max_tokens` from the search request. |
 | `recall_score_threshold` | 0.15 | Minimum relevance score. |
