@@ -38,6 +38,7 @@ import {
   parentUri,
 } from '#/shared/lib/viking-fs'
 import type { VikingFsEntry } from '#/shared/types/viking-fs'
+import { McpServerHint } from '#/shared/components/mcp-server-hint'
 import { Button } from '#/shared/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '#/shared/ui/tabs'
 import { Textarea } from '#/shared/ui/textarea'
@@ -549,6 +550,7 @@ export function SharedFilePreview({
   }
   return (
     <div className="flex min-h-0 flex-1 flex-col">
+      {!file.isDir && query.isSuccess && <McpServerHint uri={file.uri} />}
       <FilePreview
         key={`${identityScopeKey}:${file.uri}`}
         tabs={[tab]}

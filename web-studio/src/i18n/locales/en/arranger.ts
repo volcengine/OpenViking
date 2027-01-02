@@ -85,6 +85,9 @@ const arranger = {
         'The mount status could not be determined. Check the tool definition and read permissions.',
     },
     badge: 'Live',
+    inspectServer: 'Inspect MCP server {{server}} in {{root}}',
+    inspectServerHelp:
+      'Run this command with the same CLI connection to view server details and tools.',
     boundTool: 'Bound tool',
     destructiveHint: 'May modify data',
     incomplete: 'Live context inventory unavailable',

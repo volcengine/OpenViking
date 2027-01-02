@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, waitFor, act } from '@testing-library/react'
+import { cleanup, render, screen, waitFor, act } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type {
   FilePreviewProps,
@@ -77,6 +77,38 @@ afterEach(() => {
   cleanup()
   vi.resetAllMocks()
 })
+it.each([
+  'viking://~/tools',
+  'viking://user/alice/tools',
+  'viking://agent/tools',
+])(
+  'keeps the owning tools root when inspecting a server under %s',
+  async (root) => {
+    mocks.read.mockResolvedValue({ content: '{}', truncated: false })
+    const uri = `${root}/weather/current.json`
+    setup({ file: { ...file, name: 'current.json', uri } })
+    expect(
+      await screen.findByText(`ov mcps show -p '${root}' -o json -- 'weather'`),
+    ).toBeTruthy()
+  },
+)
+
+it('does not offer an MCP command for unrelated JSON files', async () => {
+  mocks.read.mockResolvedValue({
+    content: '{"server":"weather"}',
+    truncated: false,
+  })
+  setup({
+    file: {
+      ...file,
+      name: 'current.json',
+      uri: 'viking://resources/tools/weather/current.json',
+    },
+  })
+  await waitFor(() => expect(mocks.read).toHaveBeenCalled())
+  expect(screen.queryByText(/ov mcps show/)).toBeNull()
+})
+
 it('loads truncated previews but edits and saves full content, and clears the navigation guard', async () => {
   mocks.read.mockResolvedValue({ content: '# Preview', truncated: true })
   mocks.download.mockResolvedValue({ data: '# Full content' })

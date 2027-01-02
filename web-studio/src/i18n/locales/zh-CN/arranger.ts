@@ -80,6 +80,9 @@ const arranger = {
       UNKNOWN: '无法确认挂载状态，请检查工具定义和读取权限。',
     },
     badge: '实时',
+    inspectServer: '查看 {{root}} 下的 MCP 服务 {{server}}',
+    inspectServerHelp:
+      '请在连接到同一服务且使用相同身份的 CLI 中运行此命令，查看服务详情和工具列表。',
     boundTool: '绑定工具',
     destructiveHint: '可能修改数据',
     incomplete: '实时上下文清单不可用',

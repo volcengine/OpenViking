@@ -13,6 +13,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 
 import { Badge } from '#/shared/ui/badge'
+import { McpServerHint } from '#/shared/components/mcp-server-hint'
 import { Button } from '#/shared/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '#/shared/ui/tabs'
 import { formatDateTime } from '#/i18n/format'
@@ -144,6 +145,7 @@ export function LiveContextInspector({
               <span className="text-muted-foreground">{t('fields.tool')}</span>
               <span className="truncate font-mono">{mount.tool}</span>
             </div>
+            <McpServerHint uri={mount.tool_uri} />
           </section>
 
           <section className="space-y-3 p-4">
