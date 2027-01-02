@@ -583,8 +583,6 @@ class VLMProviderAdapter(LLMProvider):
         if self._tool_result_media_mode(vlm) == "user_message":
             messages = tool_images_as_user_messages(messages)
         provider = getattr(vlm, "provider", None)
-        configured_max_tokens = getattr(vlm, "max_tokens", None)
-        effective_max_tokens = max_tokens if max_tokens is not None else configured_max_tokens
         # A wrapped credential owns its model.  The model passed by AgentLoop is
         # the outer/default model and must not overwrite a backup credential.
         effective_model = (
@@ -604,6 +602,9 @@ class VLMProviderAdapter(LLMProvider):
             effective_temperature = getattr(vlm, "temperature", temperature)
             if effective_temperature is not None:
                 kwargs["temperature"] = effective_temperature
+            effective_max_tokens = (
+                max_tokens if max_tokens is not None else getattr(vlm, "max_tokens", None)
+            )
             if effective_max_tokens is not None:
                 kwargs["max_tokens"] = effective_max_tokens
             reasoning_effort = getattr(vlm, "reasoning_effort", None)
@@ -622,18 +623,11 @@ class VLMProviderAdapter(LLMProvider):
             tools=tools,
             tool_choice="auto" if tools else None,
             thinking=getattr(vlm, "thinking", None),
+            max_tokens=max_tokens,
         )
         kwargs["model"] = effective_model
         kwargs["stream"] = True
         kwargs["stream_options"] = {"include_usage": True}
-        if effective_max_tokens is not None:
-            token_key = (
-                "max_completion_tokens"
-                if "max_completion_tokens" in kwargs
-                or ("max_tokens" not in kwargs and "reasoning_effort" in kwargs)
-                else "max_tokens"
-            )
-            kwargs[token_key] = effective_max_tokens
         return kwargs
 
     @staticmethod
