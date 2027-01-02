@@ -77,7 +77,8 @@ fields:
       Compact JSON object string describing the executable case input.
       JSON keys must remain stable English identifiers; generated string values should use {{ language }} while preserving exact source literals needed for task matching.
       Include the user request summary and any stable preconditions needed to reproduce/evaluate the task.
-      Example: {"summary":"用户要求处理重复预订并保留有效订单","preconditions":["存在两个相似订单候选"]}
+      The value must be a JSON-encoded string, not a Python dict literal.
+      Example: "{\"summary\":\"用户要求处理重复预订并保留有效订单\",\"preconditions\":[\"存在两个相似订单候选\"]}"
     merge_op: immutable
 
   - name: rubric
@@ -85,8 +86,8 @@ fields:
     description: |
       Compact JSON object string defining what good means and how to check it.
       JSON keys must remain stable English identifiers; generated string values should use {{ language }} while preserving exact tool names, required literals, and observable evaluation labels.
-      Required shape:
-      {"name":"...","description":"...","criteria":[{"name":"...","description":"observable success condition","required":true,"weight":1.0}]}
+      The value must be a JSON-encoded string, not a Python dict/list literal.
+      Required shape: "{\"name\":\"...\",\"description\":\"...\",\"criteria\":[{\"name\":\"...\",\"description\":\"observable success condition\",\"required\":true,\"weight\":1.0}]}"
       Criteria must be observable from rollout messages/tool results; include both success rate and execution efficiency when relevant.
       Use 1-5 criteria. Weight values should be positive.
     merge_op: immutable
