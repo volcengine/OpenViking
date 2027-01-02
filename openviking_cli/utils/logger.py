@@ -17,6 +17,7 @@ import threading
 import warnings
 from contextlib import contextmanager
 from datetime import datetime, timezone
+from importlib import import_module
 from logging.handlers import QueueHandler, QueueListener, TimedRotatingFileHandler
 from pathlib import Path
 from typing import Any, Iterator, Optional, Tuple
@@ -33,47 +34,61 @@ from openviking.observability.log_safety import (
     safe_path_for_log,
 )
 
-# Try to import opentelemetry - will be None if not installed
+# Trace context and span events work independently of OTLP log export.
 try:
     from opentelemetry import trace as otel_trace
-    from opentelemetry._logs import set_logger_provider
-    from opentelemetry.sdk._logs import LoggerProvider, LoggingHandler
-    from opentelemetry.sdk._logs.export import BatchLogRecordProcessor
-    from opentelemetry.sdk.resources import Resource
     from opentelemetry.trace import Status, StatusCode, format_span_id, format_trace_id
-
-    # Try to import the gRPC exporter.
-    try:
-        from opentelemetry.exporter.otlp.proto.grpc._log_exporter import (
-            OTLPLogExporter as OTLPGrpcLogExporter,
-        )
-    except ImportError:
-        OTLPGrpcLogExporter = None
-
-    # Try to import the HTTP exporter.
-    try:
-        from opentelemetry.exporter.otlp.proto.http._log_exporter import (
-            OTLPLogExporter as OTLPHttpLogExporter,
-        )
-    except ImportError:
-        OTLPHttpLogExporter = None
 except ImportError:
     otel_trace = None
-    set_logger_provider = None
-    LoggerProvider = None
-    LoggingHandler = None
-    BatchLogRecordProcessor = None
-    OTLPGrpcLogExporter = None
-    OTLPHttpLogExporter = None
-    Resource = None
     Status = None
     StatusCode = None
     format_span_id = None
     format_trace_id = None
 
+try:
+    from opentelemetry.instrumentation.logging.handler import LoggingHandler as _LoggingHandler
+except ImportError:
+    LoggingHandler = None
+else:
+    LoggingHandler = _LoggingHandler
+
+try:
+    from opentelemetry.sdk.resources import Resource
+
+    # OpenTelemetry 1.46 promoted the logs API and SDK to public modules.
+    try:
+        from opentelemetry.logs import set_logger_provider
+        from opentelemetry.sdk.logs import LoggerProvider
+        from opentelemetry.sdk.logs.export import BatchLogRecordProcessor
+    except ImportError:
+        from opentelemetry._logs import set_logger_provider
+        from opentelemetry.sdk._logs import LoggerProvider
+        from opentelemetry.sdk._logs.export import BatchLogRecordProcessor
+except ImportError:
+    set_logger_provider = None
+    LoggerProvider = None
+    BatchLogRecordProcessor = None
+    Resource = None
+
+
+def _load_log_exporter(protocol: str) -> Any:
+    package = f"opentelemetry.exporter.otlp.proto.{protocol}"
+    for name in ("log_exporter", "_log_exporter"):
+        try:
+            module = import_module(f"{package}.{name}")
+        except ImportError:
+            continue
+        return getattr(module, "OTLPLogExporter", None)
+    return None
+
+
+OTLPGrpcLogExporter = _load_log_exporter("grpc")
+OTLPHttpLogExporter = _load_log_exporter("http")
+
 
 # Global OTel log handler state
 _otel_log_handler_initialized = False
+_otel_log_failure_reported = False
 _otel_log_handler: Any = None
 
 _MANAGED_LOGGER_ROOTS = ("openviking", "openviking_cli", "uvicorn")
@@ -555,6 +570,18 @@ def bind_log_execution_trace(trace_id: Optional[str] = None, span_id: Optional[s
         yield effective_trace_id, effective_span_id
 
 
+def _report_otel_log_failure(error_code: str, error_type: str) -> None:
+    global _otel_log_failure_reported
+    level = logging.INFO if _otel_log_failure_reported else logging.ERROR
+    _otel_log_failure_reported = True
+    get_logger(__name__).log(
+        level,
+        "otel log export unavailable error_type=%s degraded=true",
+        error_type,
+        extra={"degraded": True, "error_code": error_code},
+    )
+
+
 def init_otel_log_handler(
     protocol: str = "grpc",  # "grpc" or "http"
     endpoint: str = "localhost:4317",  # gRPC default: 4317; HTTP default: 4318
@@ -589,13 +616,17 @@ def init_otel_log_handler(
     if protocol not in ["grpc", "http"]:
         protocol = "grpc"
 
+    if LoggingHandler is None:
+        _report_otel_log_failure("OTEL_LOG_HANDLER_UNAVAILABLE", "ImportError")
+        return None
+
     if (
         set_logger_provider is None
         or LoggerProvider is None
-        or LoggingHandler is None
         or BatchLogRecordProcessor is None
         or Resource is None
     ):
+        _report_otel_log_failure("OTEL_LOG_SDK_UNAVAILABLE", "ImportError")
         return None
 
     try:
@@ -653,6 +684,7 @@ def init_otel_log_handler(
         _otel_log_handler = LoggingHandler(
             level=logging.NOTSET,
             logger_provider=logger_provider,
+            log_code_attributes=True,
         )
         level_name, _, _, _ = _load_log_config()
         _otel_log_handler.addFilter(_ConfiguredLevelFilter(getattr(logging, level_name)))
@@ -669,12 +701,7 @@ def init_otel_log_handler(
 
         return _otel_log_handler
     except Exception as e:
-        logger = get_logger(__name__)
-        logger.info(
-            "otel log export unavailable error_type=%s degraded=true",
-            type(e).__name__,
-            extra={"degraded": True},
-        )
+        _report_otel_log_failure("OTEL_LOG_INIT_FAILED", type(e).__name__)
         return None
 
 

@@ -335,17 +335,17 @@ def test_otel_destination_filters_fields_thresholds_and_duplicate_propagation(tm
         import logging, sys
         from openviking_cli.utils import logger as module
         from openviking.observability.log_safety import DEFAULT_LOG_FORMAT
-        from opentelemetry.sdk._logs import LoggerProvider, LoggingHandler
-        from opentelemetry.sdk._logs.export import SimpleLogRecordProcessor, InMemoryLogRecordExporter
+        try:
+            from opentelemetry.logs import get_logger_provider
+            from opentelemetry.sdk.logs.export import InMemoryLogRecordExporter
+        except ImportError:
+            from opentelemetry._logs import get_logger_provider
+            from opentelemetry.sdk._logs.export import InMemoryLogRecordExporter
         exporter = InMemoryLogRecordExporter()
-        provider = LoggerProvider()
-        provider.add_log_record_processor(SimpleLogRecordProcessor(exporter))
-        handler = LoggingHandler(logger_provider=provider)
-        handler.addFilter(module._ConfiguredLevelFilter(logging.ERROR))
-        handler.addFilter(module.TraceContextFilter())
-        handler.addFilter(module._SafeLogRecordFilter())
-        module._otel_log_handler = handler
+        module.OTLPGrpcLogExporter = lambda **kwargs: exporter
         module._load_log_config = lambda: ('ERROR', DEFAULT_LOG_FORMAT, sys.argv[1], None)
+        assert module.init_otel_log_handler() is not None
+        provider = get_logger_provider()
         module.configure_server_logging()
         module.attach_otel_log_handler_to_existing_loggers()
         logging.getLogger('mcp.probe').warning('filtered')
@@ -353,6 +353,7 @@ def test_otel_destination_filters_fields_thresholds_and_duplicate_propagation(tm
         logging.getLogger('mcp.probe').error('failure=%(exc)s', {'exc': private},
             exc_info=(RuntimeError, private, None), extra={'api_key': 'private-key'})
         module.get_logger('openviking.probe').error('owned error', extra={'error_code': 'PROBE_FAILED'})
+        assert provider.force_flush(timeout_millis=1000)
         records = [item.log_record for item in exporter.get_finished_logs()]
         assert len(records) == 2
         failure = records[0]
@@ -360,6 +361,7 @@ def test_otel_destination_filters_fields_thresholds_and_duplicate_propagation(tm
         assert 'api_key' not in failure.attributes
         assert 'exception.message' not in failure.attributes
         assert not failure.attributes.get('code.file.path')
+        assert failure.attributes['code.line.number'] > 0
         assert failure.attributes['error_type'] == 'RuntimeError'
         assert records[1].attributes['error_code'] == 'PROBE_FAILED'
         provider.shutdown()
@@ -368,6 +370,38 @@ def test_otel_destination_filters_fields_thresholds_and_duplicate_propagation(tm
         [sys.executable, "-c", script, str(tmp_path / "otel.log")], capture_output=True, text=True
     )
     assert result.returncode == 0, result.stderr
+
+
+def test_missing_otel_log_handler_reports_failure_and_preserves_span_events(tmp_path):
+    import subprocess
+    import sys
+    import textwrap
+
+    output = tmp_path / "otel.log"
+    script = textwrap.dedent("""
+        import logging, sys
+        sys.modules['opentelemetry.instrumentation.logging.handler'] = None
+        from openviking_cli.utils import logger as module
+        from opentelemetry.sdk.trace import TracerProvider
+
+        module._load_log_config = lambda: ('INFO', module.DEFAULT_LOG_FORMAT, sys.argv[1], None)
+        assert module.init_otel_log_handler(enabled=False) is None
+        assert module.init_otel_log_handler() is None
+        assert module.init_otel_log_handler() is None
+        with TracerProvider().get_tracer('probe').start_as_current_span('active') as span:
+            record = logging.LogRecord('probe', logging.INFO, '', 1, 'event', (), None)
+            module.TraceContextFilter().filter(record)
+            assert record.trace_id == f'{span.get_span_context().trace_id:032x}'
+            module.LogToSpanEventFilter().filter(record)
+            assert [event.name for event in span.events] == ['log']
+    """)
+    result = subprocess.run(
+        [sys.executable, "-c", script, str(output)], capture_output=True, text=True
+    )
+    assert result.returncode == 0, result.stderr
+    failure, retry = output.read_text().splitlines()
+    assert " ERROR " in failure and "OTEL_LOG_HANDLER_UNAVAILABLE" in failure
+    assert " INFO " in retry and "OTEL_LOG_HANDLER_UNAVAILABLE" in retry
 
 
 def test_log_field_transformations_omit_private_fields_and_hash_paths():

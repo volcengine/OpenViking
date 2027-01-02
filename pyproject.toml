@@ -89,6 +89,7 @@ dependencies = [
     "opentelemetry-exporter-otlp-proto-grpc>=1.40,<2",
     "opentelemetry-exporter-otlp-proto-http>=1.40,<2",
     "opentelemetry-instrumentation-asyncio>=0.61b0",
+    "opentelemetry-instrumentation-logging>=0.61b0",
     "loguru>=0.7.3",
     "cryptography>=48.0.1",
     "argon2-cffi>=23.0.0",
