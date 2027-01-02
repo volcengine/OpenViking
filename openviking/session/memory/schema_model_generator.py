@@ -90,7 +90,7 @@ class SchemaModelGenerator:
         self._template_context = dict(template_context or {})
         # self._include_decision_reasoning = include_decision_reasoning
         self._model_cache: Dict[str, Type[BaseModel]] = {}
-        self._flat_data_models: Dict[str, Type[BaseModel]] = {}
+        self._flat_data_models: Dict[Tuple[str, bool], Type[BaseModel]] = {}
         self._operations_model: Optional[Type[BaseModel]] = None
 
     def _render_description(self, description: str) -> str:
@@ -118,10 +118,9 @@ class SchemaModelGenerator:
         """
         # Determine cache key based on role_scope
         has_peer_scope = bool(role_scope and role_scope.peer_ids)
-        cache_key = memory_type.memory_type
+        cache_key = (memory_type.memory_type, has_peer_scope)
         model_name = f"{to_pascal_case(memory_type.memory_type)}Data"
         if has_peer_scope:
-            cache_key = f"{cache_key}_peer"
             model_name = f"{model_name}Peer"
 
         # Check cache for both single and multi-user cases

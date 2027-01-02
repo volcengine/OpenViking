@@ -215,6 +215,18 @@ class TestPromptSchemaCache:
         for variant in variants:
             assert variant[0] is not first[0]
 
+    def test_peer_scope_does_not_alias_a_type_with_peer_suffix(self):
+        schema = _schema()
+        suffixed = schema.model_copy(update={"memory_type": "cache_probe_peer"})
+        scope = _scope(peer_ids=("peer_a",))
+        generator, operations, _ = _artifacts(schemas=[schema, suffixed], role_scope=scope)
+
+        data = operations.model_validate(
+            {"cache_probe": [{"page_id": 100, "peer_id": "peer_a", "content": "note"}]}
+        )
+        assert data.cache_probe[0].peer_id == "peer_a"
+        assert "peer_id" not in generator.create_flat_data_model(suffixed).model_fields
+
     def test_ten_user_round_robin_keeps_cache_hot(self):
         schema = _schema()
         first = _artifacts(schemas=[schema], role_scope=_scope(user_ids=("user-0",)))
