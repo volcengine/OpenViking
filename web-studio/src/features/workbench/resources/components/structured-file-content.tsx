@@ -1050,18 +1050,15 @@ export function JsonlPreview({ content }: { content: string }) {
   })
   const records = useMemo(() => parseJsonlRecords(content), [content])
   const messages = useMemo(() => records.map(getJsonlMessage), [records])
-  // Hiding tool calls strips the tool parts but keeps any text the same message
-  // carried; a message left with nothing to show drops out entirely.
   const visibleMessages = useMemo(() => {
     if (showTools) return messages
-    return messages
-      .map((message) => ({
-        ...message,
-        parts: message.parts.filter(
-          (part) => part.kind !== 'tool-call' && part.kind !== 'tool-result',
-        ),
-      }))
-      .filter((message) => message.parts.length > 0)
+    return messages.flatMap((message) => {
+      if (!hasJsonlToolPart(message.parts)) return [message]
+      const parts = message.parts.filter(
+        (part) => part.kind !== 'tool-call' && part.kind !== 'tool-result',
+      )
+      return parts.length ? [{ ...message, parts }] : []
+    })
   }, [messages, showTools])
   // Raw rows cannot be split part by part, so a record hidden in dialog mode is
   // hidden here too; a mixed text+tool record keeps its whole line.
