@@ -27,12 +27,12 @@ fn classify_key(key: &str) -> Result<KeyKind> {
         return Ok(KeyKind::Uri);
     }
     if key.to_ascii_lowercase().starts_with("viking://") {
-        return Err(Error::Parse(format!(
+        return Err(Error::Client(format!(
             "URI scheme is case-sensitive — use lowercase `viking://` (got {key:?})"
         )));
     }
     if key.contains("://") {
-        return Err(Error::Parse(format!(
+        return Err(Error::Client(format!(
             "Key {key:?} looks like a URI but does not start with `viking://`. \
              If you meant a task_id, drop the scheme."
         )));
@@ -44,7 +44,7 @@ fn classify_key(key: &str) -> Result<KeyKind> {
 /// negatives, and NaN.
 fn validate_interval_minutes(minutes: f64) -> Result<()> {
     if !(minutes > 0.0) {
-        return Err(Error::Parse(format!(
+        return Err(Error::Client(format!(
             "minutes must be > 0 (got {minutes}). To pause a watch task, use `ov task watch pause`."
         )));
     }
@@ -145,7 +145,7 @@ fn build_update_body(
         body.insert("instruction".into(), json!(ins));
     }
     if body.is_empty() {
-        return Err(Error::Parse(
+        return Err(Error::Client(
             "At least one of --interval, --active, --reason, --instruction is required".into(),
         ));
     }
@@ -213,8 +213,8 @@ mod tests {
     fn classify_rejects_uppercase_viking_scheme() {
         let err = classify_key("Viking://resources/foo").expect_err("should reject");
         match err {
-            Error::Parse(msg) => assert!(msg.contains("case-sensitive"), "got: {msg}"),
-            other => panic!("expected Parse error, got {other:?}"),
+            Error::Client(msg) => assert!(msg.contains("case-sensitive"), "got: {msg}"),
+            other => panic!("expected Client error, got {other:?}"),
         }
     }
 
@@ -223,8 +223,8 @@ mod tests {
         for bad in ["http://example.com", "https://example.com", "file:///etc"] {
             let err = classify_key(bad).expect_err("should reject");
             match err {
-                Error::Parse(msg) => assert!(msg.contains("looks like a URI"), "got: {msg}"),
-                other => panic!("expected Parse error, got {other:?}"),
+                Error::Client(msg) => assert!(msg.contains("looks like a URI"), "got: {msg}"),
+                other => panic!("expected Client error, got {other:?}"),
             }
         }
     }
@@ -241,8 +241,8 @@ mod tests {
         for bad in [0.0_f64, -1.0, -42.5, f64::NAN] {
             let err = validate_interval_minutes(bad).expect_err("should reject");
             match err {
-                Error::Parse(msg) => assert!(msg.contains("minutes must be > 0"), "got: {msg}"),
-                other => panic!("expected Parse error, got {other:?}"),
+                Error::Client(msg) => assert!(msg.contains("minutes must be > 0"), "got: {msg}"),
+                other => panic!("expected Client error, got {other:?}"),
             }
         }
     }
@@ -251,8 +251,8 @@ mod tests {
     fn update_body_requires_at_least_one_flag() {
         let err = build_update_body(None, None, None, None).expect_err("should reject");
         match err {
-            Error::Parse(msg) => assert!(msg.contains("At least one"), "got: {msg}"),
-            other => panic!("expected Parse error, got {other:?}"),
+            Error::Client(msg) => assert!(msg.contains("At least one"), "got: {msg}"),
+            other => panic!("expected Client error, got {other:?}"),
         }
     }
 
@@ -281,8 +281,8 @@ mod tests {
     fn update_body_validates_interval() {
         let err = build_update_body(Some(0.0), None, None, None).expect_err("should reject");
         match err {
-            Error::Parse(msg) => assert!(msg.contains("minutes must be > 0"), "got: {msg}"),
-            other => panic!("expected Parse error, got {other:?}"),
+            Error::Client(msg) => assert!(msg.contains("minutes must be > 0"), "got: {msg}"),
+            other => panic!("expected Client error, got {other:?}"),
         }
     }
 }

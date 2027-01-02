@@ -1300,15 +1300,15 @@ Usage: ov config [OPTIONS] [COMMAND]
     }
 
     #[test]
-    fn parse_error_uses_nested_command_specific_help_action() {
-        let error = Error::Parse(
+    fn invalid_argument_uses_nested_command_specific_help_action() {
+        let error = Error::Client(
             "minutes must be > 0 (got 0). To pause a watch task, use `ov task watch pause`."
                 .to_string(),
         );
         let report = report_for_runtime_error("ov task watch update demo --interval 0", &error);
         let rendered = strip_ansi(&render_report(&report, false));
 
-        assert!(rendered.contains("Parse Error"));
+        assert!(rendered.contains("Command Error"));
         assert!(rendered.contains("Minutes must be > 0"));
         assert!(!rendered.contains("minutes must be > 0"));
         assert!(rendered.contains("ov task watch update --help"));
