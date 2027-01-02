@@ -1,39 +1,43 @@
 import { useCallback, useSyncExternalStore } from 'react'
 
 const STORAGE_KEY = 'ov-session-titles'
-const snapshots = new Map<string, Record<string, string>>()
+type Titles = Record<string, string>
+const snapshots = new Map<string, { raw: string | null; titles: Titles }>()
 
 export function createSessionTitleStorageKey(identityScopeKey: string): string {
   return `${STORAGE_KEY}.${encodeURIComponent(identityScopeKey)}`
 }
 
-function readTitles(storageKey: string): Record<string, string> {
-  try {
-    const raw = localStorage.getItem(storageKey)
-    return raw ? (JSON.parse(raw) as Record<string, string>) : {}
-  } catch {
-    return {}
-  }
-}
-
-function getTitlesSnapshot(storageKey: string): Record<string, string> {
+function getTitlesSnapshot(storageKey: string): Titles {
   const current = snapshots.get(storageKey)
-  if (current) {
-    return current
+  let raw: string | null = null
+  try {
+    raw = localStorage.getItem(storageKey)
+  } catch {
+    if (current) return current.titles
   }
-  const initial = readTitles(storageKey)
-  snapshots.set(storageKey, initial)
-  return initial
+  if (current?.raw === raw) return current.titles
+
+  let titles: Titles = {}
+  try {
+    if (raw) titles = JSON.parse(raw) as Titles
+  } catch {
+    // Keep a stable empty snapshot until the stored value changes.
+  }
+  snapshots.set(storageKey, { raw, titles })
+  return titles
 }
 
-function writeTitles(storageKey: string, titles: Record<string, string>) {
+function writeTitles(storageKey: string, titles: Titles) {
   const serialized = JSON.stringify(titles)
+  let raw: string | null = serialized
   try {
     localStorage.setItem(storageKey, serialized)
   } catch {
-    // Keep the in-memory snapshot usable in restricted browser environments.
+    // Keep local edits until another tab changes the last readable value.
+    raw = snapshots.get(storageKey)?.raw ?? null
   }
-  snapshots.set(storageKey, titles)
+  snapshots.set(storageKey, { raw, titles })
   window.dispatchEvent(
     new StorageEvent('storage', { key: storageKey, newValue: serialized }),
   )
@@ -41,21 +45,7 @@ function writeTitles(storageKey: string, titles: Record<string, string>) {
 
 function subscribe(storageKey: string, onStoreChange: () => void) {
   const handler = (event: StorageEvent) => {
-    if (event.key === storageKey || event.key === null) {
-      if (event.key === storageKey && event.newValue !== null) {
-        try {
-          snapshots.set(
-            storageKey,
-            JSON.parse(event.newValue) as Record<string, string>,
-          )
-        } catch {
-          snapshots.set(storageKey, readTitles(storageKey))
-        }
-      } else {
-        snapshots.set(storageKey, readTitles(storageKey))
-      }
-      onStoreChange()
-    }
+    if (event.key === storageKey || event.key === null) onStoreChange()
   }
   window.addEventListener('storage', handler)
   return () => window.removeEventListener('storage', handler)
