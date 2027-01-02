@@ -132,7 +132,7 @@ Save — you are the only thing that saves
 | `invoke_mcp_tool` | 执行 `find_mcp_tools` 选出的上游工具，透传 `content`、`structuredContent` 与 `isError`，不自动重试 | `tool_uri`, `arguments`, `timeout_seconds`（默认 60） |
 | `find` | 无会话上下文的快速语义检索；仅传 `context_type="skill"` 时按包去重并返回 `SKILL.md` URI，覆盖个人与账号共享（`viking://agent/skills`）技能 | `query`, `target_uri`, `limit`, `min_score`, `level`, `context_type`, `tags`（`k=v`）, `read_content`, `events_time_decay_protection` |
 | `search` | 深度语义检索；`mode="context"` 组装可直接注入的上下文（替代原 `recall`）；`list` 模式在 `limit` 后按 skill 包合并 | `query`, `mode`（`list`/`context`）, `target_uri`（list）, `session_id`, `limit`, `min_score`, `level`（list）, `context_type`, `tags`, `events_time_decay_protection`；context 模式另含 `quotas`, `purpose`, `max_tokens`, `detail`/`detail_by_category`, `dedup_turns`, `exclude_uris`, `peer_scope`, `other_peer_penalty`/`other_peer_penalties`, `rewrite`（`off`/`auto`） |
-| `read` | 读取一个或多个 `viking://` URI；PNG/JPEG/GIF/WebP 返回原生图片块，WAV/MP3/FLAC/OGG/M4A 返回原生音频块；视频及其他常见二进制文件（如 PDF、Office 文档、压缩包）会被拦截并提示改用 `download` 或 `ov get` | `uri` 或 `uris`, `offset`, `limit`（行数）, `raw` |
+| `read` | 读取一个或多个 `viking://` URI；PNG/JPEG/GIF/WebP 返回原生图片块，WAV/MP3/FLAC/OGG/M4A 返回原生音频块；视频及其他常见二进制文件（如 PDF、Office 文档、压缩包）会被拦截并提示改用 `download` 或 `ov get` | `uri` 或 `uris`, `offset`, `limit`（行数）, `raw`、`max_tokens`、`cursor`（显式启用有界文本分页） |
 | `download` | 返回单文件的短时单次 `curl` 下载链接（支持任意文件类型，不支持目录） | `uri` |
 | `list` | 列出目录条目并附带已有摘要（每条最多 256 字符） | `uri`, `recursive`, `offset`, `limit`, `sort_by`, `sort_order`, `tags`, `include_tags` |
 | `tree` | 缩进展示递归目录树（单层列表用 `list`，按名匹配用 `glob`） | `uri`, `level_limit`（3）, `node_limit`（1000）, `offset`, `limit`, `include_abstract`, `tags`, `include_tags` |
@@ -156,6 +156,46 @@ Save — you are the only thing that saves
 - 飞书/Lark 未传 `args.feishu_access_token` 时保持应用/tenant token 行为并支持 watch；一次性用户 token 导入只传 `args.feishu_access_token`；用户 token watch 还须传入 `args.feishu_refresh_token`，并使用服务端应用凭据（或请求级 `feishu_app_id`/`feishu_app_secret`，须与用户 token 签发应用一致）。
 
 ## 关键工具工作流
+
+### 有界的已存储文本读取
+
+`read(uri="viking://resources/large.md", max_tokens=2000)` 启用无损单文件文本分页。
+普通读取保持原返回格式。服务器需显式配置独立的随机密钥：
+
+```json
+{"server": {"read_cursor_signing_key": "${OV_READ_CURSOR_KEY}"}}
+```
+
+通过部署环境的密钥管理提供至少 32 个 UTF-8 字节的随机密钥，不要复用 API key。
+所有 worker 和副本必须使用相同密钥；服务器不会自动生成进程级备用密钥。
+同密钥重启后游标仍可使用，轮换密钥使旧游标失效。游标本身可在密钥、调用者作用域和
+可见数据相同的 worker 之间使用，但不会改变存储后端的多进程或共享限制；完整的多实例
+共享存储集成尚未验证。游标没有基于时间的过期机制，
+也不授予访问权限，每页都会重新执行原有授权和可见内容读取。
+
+轮换密钥时，应协调整个 MCP 端点的切换。可以先排空在途请求或暂停流量，更换密钥，
+确认所有提供服务的 worker 和副本都使用新密钥后再恢复流量；也可以将流量原子切换到
+已使用新密钥的一组副本。不要在同一个端点后同时使用新旧密钥的副本，否则一个副本
+签发的游标可能被另一个副本拒绝。每个服务器只使用一个有效密钥，没有旧密钥宽限期。
+
+用旧密钥签发的游标会收到 `INVALID_ARGUMENT`。客户端在轮换后遇到游标被拒绝时，
+应丢弃该次读取已收集的页面，用原来的 URI 和预算重新发起不带 `cursor` 的读取。
+不要重试旧游标，也不要将新一轮读取的页面拼接到旧页面上。
+
+返回单个 JSON 文本块，包含 `uri`、`content`、`version`、`has_more`、`next_cursor`，
+不重复返回 structuredContent。续读时传相同的 `uri`、`max_tokens` 和返回的 `cursor`。
+直接拼接 JSON 解码后的 `content` 可还原完整可见文本，包括 CRLF 和超长行的片段。
+结束时 `has_more=false`、`next_cursor=null`。
+
+预算使用 OpenViking 的 token 估算器计算完整序列化 JSON，包含转义和元数据，
+不包含 JSON-RPC 外层，也不等同于任意模型的 tokenizer。每页另外受 1 MiB UTF-8
+JSON 上限约束；预算过小时明确报错，不返回无法前进的空页。版本是生成该页的同一份
+可见字符串的内容指纹；文本变化返回 `FAILED_PRECONDITION`，需不带游标重新开始。
+它检测内容变化，不提供历史存储版本。每页仍在原读取限制内读取并计算完整可见文件的
+指纹，不承诺减少存储 I/O 或提供文件系统原子快照。文件删除、权限撤销沿用原错误。
+
+分页模式不接受批量 `uris`、非默认 `offset`/`limit`、`raw=true`、媒体、Live Context、委托读取或
+ACL bypass。游标绑定规范 URI、调用者范围和预算，更换这些参数需重新开始。
 
 ### 删除与移动注意事项（`rm`、`mv`）
 
