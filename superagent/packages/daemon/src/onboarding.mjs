@@ -90,8 +90,8 @@ export async function readTodo(client) {
 
 export async function recordWelcome(client, language) {
   const content = language === 'en'
-    ? '- [x] Welcome the owner\n\n## Advanced examples\n\n- Plan a book club meeting\n- Compare two versions of a proposal\n- Turn a week of notes into a report\n'
-    : '- [x] 欢迎主人\n\n## 进阶用法\n\n- 筹备一场读书会\n- 比较两版方案\n- 把一周的零散记录写成周报\n';
+    ? '- [x] Welcome the owner\n- [ ] Get a first task done for them\n\n## Advanced examples\n\n- Plan a book club meeting\n- Compare two versions of a proposal\n- Turn a week of notes into a report\n'
+    : '- [x] 欢迎主人\n- [ ] 帮主人办成第一件事\n\n## 进阶用法\n\n- 筹备一场读书会\n- 比较两版方案\n- 把一周的零散记录写成周报\n';
   await client.json(WRITE, { uri: ONBOARDING_TODO_URI, content, mode: 'create', wait: false });
 }
 

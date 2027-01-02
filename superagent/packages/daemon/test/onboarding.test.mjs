@@ -31,7 +31,7 @@ function fakeOV(files = {}) {
 it('ships a prompt whose version goes up with every change to it', () => {
   const [header] = onboardingPromptFile(onboardingPrompt()).split('\n');
   // Changed agent/onboarding.md? Raise ONBOARDING_PROMPT_VERSION and put the new line here.
-  assert.equal(header, '<!-- ovsa-onboarding v1 25c6141934b4b8d9 -->');
+  assert.equal(header, '<!-- ovsa-onboarding v1 cca73fba3dc3d85e -->');
   assert.doesNotMatch(onboardingPrompt(), /\{\{/);
   // The task notes it spells out fit task_create's limit.
   const notes = [...onboardingPrompt().matchAll(/as its note: "([^"]+)"/g)];
@@ -104,6 +104,8 @@ it('asks for the welcome once, in the language of the setup, and records it in t
     assert.equal(await readTodo(ov), null);
     await recordWelcome(ov, language);
     assert.match(ov.files[TODO], new RegExp(`^## ${title}$`, 'm'));
-    assert.equal(finishesIntroduction({ uri: TODO, content: ov.files[TODO] }), true);
+    // The welcome alone is not the end: a first task is.
+    assert.equal(finishesIntroduction({ uri: TODO, content: ov.files[TODO] }), false);
+    assert.equal(finishesIntroduction({ uri: TODO, content: ov.files[TODO].replace('- [ ]', '- [x]') }), true);
   }
 });

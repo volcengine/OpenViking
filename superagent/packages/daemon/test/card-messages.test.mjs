@@ -491,7 +491,7 @@ it('sends the startup welcome again after a failure, never after a success or an
   assert.equal(f.todo(), undefined);
   await notify('onboarding:welcome:2', { onboarding_card: { page: 'welcome', ...examples } });
   assert.match(f.todo(), /- \[x\]/);
-  assert.doesNotMatch(f.files['viking://~/SOUL.md'], /onboarding:start/);
+  assert.match(f.files['viking://~/SOUL.md'], /onboarding:start/, 'until a first task is done');
   assert.deepEqual((await f.start()).events, []);
   // The card went out and the note of it was lost.
   delete f.files['viking://~/resources/onboarding/todo.md'];
@@ -525,7 +525,7 @@ it('puts an onboarding card only into the owner\'s own private chat, and ticks t
   f.service.connectors.isOwner = () => true;
   await ask(f);
   assert.match(f.todo(), /- \[x\]/);
-  assert.doesNotMatch(f.files['viking://~/SOUL.md'], /onboarding:start/);
+  assert.match(f.files['viking://~/SOUL.md'], /onboarding:start/, 'until a first task is done');
   // A click on a card that came as a notification, whose chat is not on record.
   const told = welcomeFixture(t);
   await told.call('notify_owner', { decision_id: decisionEvent, onboarding_card: { page: 'guide' } });

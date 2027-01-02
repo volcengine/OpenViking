@@ -1647,12 +1647,12 @@ export class ActionService {
   }
 
   // A welcome card is out: only now does the todo file say so. One that is
-  // there already stays as it is.
+  // there already stays as it is. The introduction goes on until the agent ticks
+  // off a first task (openvikingWrite).
   async finishWelcome({ language } = {}) {
     try {
       const client = this.ovToolClient().conn();
       if (await readTodo(client) === null) await recordWelcome(client, language ?? savedLanguage() ?? 'zh');
-      await this.endIntroduction();
     } catch (error) {
       this.logger.warn('onboarding_welcome_unrecorded', { error: safeError(error) });
     }

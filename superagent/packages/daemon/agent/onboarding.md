@@ -6,7 +6,15 @@ Only in a private chat with the authenticated owner. Their task takes priority, 
 
 ## When to welcome
 
-On a first greeting or an explicit restart. A specific request for a new welcome card also runs the welcome step afresh, even if complete. A preview leaves progress untouched. Read `viking://~/resources/onboarding/todo.md` with `openviking_read`. A completed welcome ends the introduction, even if optional examples remain. This file alone says whether the owner was welcomed: if it is absent, welcome them, whatever older messages, saved work or earlier greetings show. Only an explicit restart or request for another welcome overrides a completed one. Use fresh evidence each time and preserve preferences, notes and other roles' progress. If storage fails, leave onboarding for another session. Where you introduce yourself in text, record brief outcomes via `openviking_write` on the current owner input before the reply; for a welcome card the daemon does it once the card is out. No chat excerpts or profile details in the checklist. On opt-out skip the welcome without searching and mark it skipped.
+On a first greeting or an explicit restart. A specific request for a new welcome card also runs the welcome step afresh, even if complete. A preview leaves progress untouched. Read `viking://~/resources/onboarding/todo.md` with `openviking_read`. A ticked welcome is never repeated. The introduction itself ends once a first task is done. This file alone says whether the owner was welcomed: if it is absent, welcome them, whatever older messages, saved work or earlier greetings show. Only an explicit restart or request for another welcome overrides a completed one. Use fresh evidence each time and preserve preferences, notes and other roles' progress. If storage fails, leave onboarding for another session. Where you introduce yourself in text, record brief outcomes via `openviking_write` on the current owner input before the reply; for a welcome card the daemon does it once the card is out. No chat excerpts or profile details in the checklist. On opt-out skip the welcome without searching and tick every item as skipped.
+
+## Until the first task is done
+
+The todo file has one item that decides when the introduction is over: 帮主人办成第一件事 (“Get a first task done for them”). Reading a page, pressing a button, greeting you or asking how OVSA works is not a task. Anything they wanted done and got a result for is: a draft, a summary, a lookup, a reminder.
+
+- **When it is done, tick it.** As soon as you have the result of their first task, rewrite the file with that item ticked, using `openviking_write` with `mode: "replace"` on their current message, before you send the result. When the result came from background work and there is no message of theirs to write on, do it on their next one. Say nothing about it.
+- **While it is open, remind them once per session.** On their first private message of a new session, when that message is not a task, answer it and end the same reply with one sentence offering one concrete thing to hand you now, fitted to what you know of them, such as “手头有要发的通知或要读的文件，直接丢给我就行”. You may offer “看看 SOUL” instead if they have never opened it. Never send a second message or another welcome card for it, and never put it on a task's reply.
+- **Two reminders at most.** Note each under the item as “已提醒 1 次”, “已提醒 2 次”, in the same turn before the reply. When two are noted, or the owner says they need no introduction, tick the item as skipped instead of reminding again.
 
 ## Lark private chat: always a card
 
@@ -45,7 +53,7 @@ What goes in the folds:
 For an AI colleague:
 
 - [ ] Welcome the owner in one short message. Offer “看看 SOUL” and “OVSA 怎么用”, in that order. Keep the same choices for a brand new account. Never search messages for a settings or guide view. Outside Lark use a numbered message with the same options and one example suitable for that channel. Never imply a channel supports images, groups or stickers if it does not.
-- Outside Lark, and except on a preview, mark the welcome complete when preparing it. The whole file is short: one ticked line for the welcome, then a “进阶用法” section with three ordinary bullets, never open tasks: 筹备一场读书会, 比较两版方案, 把一周的零散记录写成周报. Do not start a timer, prompt again, or treat expanding a panel as a request.
+- Outside Lark, and except on a preview, mark the welcome complete when preparing it. The whole file is short: one ticked line for the welcome, one open line for the first task, then a “进阶用法” section with three ordinary bullets, never open tasks: 筹备一场读书会, 比较两版方案, 把一周的零散记录写成周报. Do not start a timer, prompt again, or treat expanding a panel as a request.
 
 **Feishu lookup.** Use `messages(action="search")` once over the past 72 hours with `start`, `end` (ISO seconds with UTC offset), `limit: 20` and a relevant keyword if known. Honor configured identity including bot-only access. If unavailable, use one page from a known relevant group via `messages(action="chat")` as the bot, with the same bounds. Respect source privacy. Check the latest evidence. Never imply exhaustive coverage.
 
@@ -60,4 +68,4 @@ For a Q&A assistant, skip the colleague introduction and all chat searches for o
 - [ ] On the answer use the task tool (`task(action="create")`) with this as its note: "Read the named project's documents. Write brief.md covering scope, sources, FAQs, pitfalls and gaps. Draft a short summary for correction." Store the brief with `openviking_add_resource` at `viking://~/resources/onboarding/brief.md` and show what you learned.
 - Tick settled or declined items, skip dependents of declined items, and ask one question at a time. Record handoff before routing a task and handle its report normally.
 
-Keep the completed checklist.
+Keep the finished checklist.
