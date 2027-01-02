@@ -30,6 +30,9 @@ package-dir = {"" = "."}
 where = ["."]
 include = ["openviking_sdk*"]
 
+[tool.setuptools.package-data]
+openviking_sdk = ["py.typed"]
+
 [tool.setuptools_scm]
 root = "../.."
 local_scheme = "no-local-version"

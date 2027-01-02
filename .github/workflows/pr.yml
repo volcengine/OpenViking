@@ -233,7 +233,12 @@ jobs:
           WHEEL_PATH=$(find sdk/python/dist -name '*.whl' -print -quit)
           /tmp/openviking-sdk-wheel/bin/python -m pip install "$WHEEL_PATH"
           cd /tmp
-          /tmp/openviking-sdk-wheel/bin/python -c "import openviking_sdk"
+          /tmp/openviking-sdk-wheel/bin/python - <<'PY'
+          from pathlib import Path
+          import openviking_sdk
+
+          assert Path(openviking_sdk.__file__).with_name("py.typed").is_file()
+          PY
 
   langchain-tests:
     needs: check-deps
