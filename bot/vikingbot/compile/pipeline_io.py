@@ -208,6 +208,7 @@ class PipelineResume:
         root = f"{COMPILE_DRAFT_ROOT}/{row['attempt_id']}/output"
         documents = []
         hashes = {}
+        pending_writes = []
         try:
             for name in row["outputs"]:
                 relative = f"{root}/{sanitize_relative_viking_path(name)}"
@@ -216,7 +217,7 @@ class PipelineResume:
                 if not name.lower().endswith(".md") or not body.strip():
                     return None
                 hashes[name] = content_hash(body)
-                await runtime.files.sandbox.write_file(relative, body)
+                pending_writes.append((relative, body))
                 documents.append(
                     Document(
                         name,
@@ -226,9 +227,12 @@ class PipelineResume:
                         row.get("target_revisions", {}).get(name),
                     )
                 )
+            if row.get("output_hash") not in (None, digest(hashes)):
+                return None
+            # Copy only the bytes validated as a complete assignment.
+            for relative, body in pending_writes:
+                await runtime.files.sandbox.write_file(relative, body)
         except (ValueError, OSError):
-            return None
-        if row.get("output_hash") not in (None, digest(hashes)):
             return None
         if row.get("read_all_evidence"):
             runtime.recovery_evidence.update(fields["source_refs"])
