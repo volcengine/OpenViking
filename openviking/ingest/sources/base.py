@@ -205,7 +205,7 @@ class SqliteLogSource(LogSource):
             raise NotSupportedError(f"{self.name}: database not found at {path}")
         # mode=ro honors the WAL for live polling; immutable=1 (static snapshot) ignores it.
         suffix = "mode=ro&immutable=1" if immutable else "mode=ro"
-        conn = sqlite3.connect(f"file:{path}?{suffix}", uri=True, timeout=5.0)
+        conn = sqlite3.connect(f"{path.absolute().as_uri()}?{suffix}", uri=True, timeout=5.0)
         conn.row_factory = sqlite3.Row
         return conn
 
