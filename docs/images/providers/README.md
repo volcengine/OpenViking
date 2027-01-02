@@ -69,5 +69,6 @@ Unless noted, icons come from [`@lobehub/icons-static-svg`](https://www.npmjs.co
 | `openrouter.svg`, `openrouter-dark.svg` | `openrouter.svg` |
 | `zai.svg`, `zai-dark.svg` | `zai.svg` |
 | `byteplus.svg` | Not from the package: [BytePlus ModelArk console icon](https://res.gcloudcache.com/bp-fe/console-ark/ark-new-main/byteplusIcon.svg), a vendor asset not covered by the package licence, with the `viewBox` padded to a square |
+| `quicksilverpro.svg`, `quicksilverpro-dark.svg` | Not from the package: the mark from the [QuickSilver Pro logo](https://quicksilverpro.io/qs-logo-new.svg), without the wordmark, with the `viewBox` set to a square |
 
 Logos are trademarks of their respective owners; their use here identifies the provider and does not imply endorsement.

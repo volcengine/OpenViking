@@ -1083,6 +1083,48 @@
           }
         }
       ]
+    },
+    {
+      "id": "quicksilverpro",
+      "family": "quicksilverpro",
+      "region": "intl",
+      "name": {
+        "en": "QuickSilver Pro",
+        "zh": "QuickSilver Pro"
+      },
+      "website": "https://quicksilverpro.io",
+      "docs_url": "https://quicksilverpro.io/docs/",
+      "api_key_url": "https://quicksilverpro.io/dashboard/",
+      "icon": "quicksilverpro.svg",
+      "icon_dark": "quicksilverpro-dark.svg",
+      "vendor": "generic",
+      "plans": [
+        {
+          "id": "payg",
+          "name": {
+            "en": "Pay-as-you-go",
+            "zh": "按量付费"
+          },
+          "coding_plan": false,
+          "protocols": {
+            "chat": {
+              "base_url": "https://api.quicksilverpro.io/v1",
+              "endpoint": "https://api.quicksilverpro.io/v1/chat/completions",
+              "models_url": "https://api.quicksilverpro.io/v1/models"
+            },
+            "responses": {
+              "base_url": "https://api.quicksilverpro.io/v1",
+              "endpoint": "https://api.quicksilverpro.io/v1/responses",
+              "models_url": "https://api.quicksilverpro.io/v1/models"
+            },
+            "anthropic": {
+              "base_url": "https://api.quicksilverpro.io",
+              "endpoint": "https://api.quicksilverpro.io/v1/messages",
+              "models_url": "https://api.quicksilverpro.io/v1/models"
+            }
+          }
+        }
+      ]
     }
   ]
 }
