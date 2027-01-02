@@ -3,97 +3,17 @@
 from pathlib import Path
 from typing import Any, Dict
 
-from pydantic import (
-    BaseModel,
-    Field,
-    field_validator,
-    model_serializer,
-    model_validator,
-)
+from pydantic import BaseModel, Field, model_validator
 
 from openviking_cli.utils.logger import get_logger
 
 from .agfs_config import AGFSConfig
-from .meta_store_config import MetaStoreConfig
+from .meta_store_config import MetaStoreConfig, reject_legacy_meta_store_config
 from .parse_output_config import ParseOutputConfig
 from .transaction_config import TransactionConfig
 from .vectordb_config import VectorDBBackendConfig
 
 logger = get_logger(__name__)
-
-_DOMAIN_STORES = ("task_store", "watch_store", "compile_store")
-
-
-class TaskStoreConfig(BaseModel):
-    """Durable Task/Work backend selection."""
-
-    provider: str = "file"
-    params: Dict[str, Any] = Field(default_factory=dict)
-
-    @field_validator("provider")
-    @classmethod
-    def normalize_provider(cls, provider: str) -> str:
-        provider = provider.strip().lower()
-        if provider not in {"file", "mysql", "postgres", "sqlite"}:
-            raise ValueError(
-                "storage.task_store.provider must be 'file', 'mysql', 'postgres' or 'sqlite', "
-                f"got {provider!r}"
-            )
-        return provider
-
-
-class WatchStoreConfig(BaseModel):
-    """Watch store: a single-process control file or shared relational metadata."""
-
-    provider: str = "file"
-    params: Dict[str, Any] = Field(default_factory=dict)
-
-    @model_validator(mode="after")
-    def normalize_provider(self):
-        self.provider = self.provider.strip().lower()
-        if self.provider not in {"file", "mysql", "postgres", "sqlite"}:
-            raise ValueError(
-                "storage.watch_store.provider must be 'file', 'mysql', 'postgres' or 'sqlite', "
-                f"got {self.provider!r}"
-            )
-        if self.provider == "sqlite":
-            unknown = self.params.keys() - {
-                "path",
-                "busy_timeout_ms",
-                "table",
-                "credential_encryption_key",
-            }
-            if unknown:
-                raise ValueError(
-                    f"Unknown SQLite watch store parameters: {', '.join(sorted(unknown))}"
-                )
-            path = self.params.get("path")
-            if path is not None and (
-                not isinstance(path, str) or not path or not Path(path).is_absolute()
-            ):
-                raise ValueError("storage.watch_store.params.path must be an absolute local path")
-            timeout = self.params.get("busy_timeout_ms", 5000)
-            if isinstance(timeout, bool) or not isinstance(timeout, int) or timeout <= 0:
-                raise ValueError(
-                    "storage.watch_store.params.busy_timeout_ms must be a positive integer"
-                )
-        return self
-
-
-class CompileStoreConfig(BaseModel):
-    """Persistent Compile configuration and run history backend."""
-
-    provider: str = "file"
-    params: Dict[str, Any] = Field(default_factory=dict)
-
-    @model_validator(mode="after")
-    def normalize_provider(self):
-        self.provider = self.provider.strip().lower()
-        if self.provider not in {"file", "mysql", "postgres", "sqlite"}:
-            raise ValueError(
-                "storage.compile_store.provider must be 'file', 'mysql', 'postgres' or 'sqlite'"
-            )
-        return self
 
 
 class StorageConfig(BaseModel):
@@ -131,17 +51,6 @@ class StorageConfig(BaseModel):
         description="Where parsers write intermediate artifacts (agfs temp or local dir)",
     )
 
-    task_store: TaskStoreConfig = Field(
-        default_factory=TaskStoreConfig,
-        description="Persistent Task/Work storage backend",
-    )
-
-    watch_store: WatchStoreConfig = Field(
-        default_factory=WatchStoreConfig,
-        description="Watch task and scheduling storage backend",
-    )
-
-    compile_store: CompileStoreConfig = Field(default_factory=CompileStoreConfig)
     meta_store: MetaStoreConfig | None = None
 
     params: Dict[str, Any] = Field(
@@ -150,25 +59,13 @@ class StorageConfig(BaseModel):
 
     @model_validator(mode="before")
     @classmethod
-    def warn_legacy_store_configs(cls, data: Any) -> Any:
-        if isinstance(data, dict) and data.get("meta_store") is None:
-            legacy = [f"storage.{name}" for name in _DOMAIN_STORES if name in data]
-            if legacy:
-                logger.error(
-                    "legacy metadata store configuration (%s) is deprecated and will be "
-                    "removed in the next version; use storage.meta_store instead",
-                    ", ".join(legacy),
-                )
+    def reject_legacy_store_configs(cls, data: Any) -> Any:
+        reject_legacy_meta_store_config(data)
         return data
 
     @model_validator(mode="after")
     def resolve_paths(self):
         """Normalize storage paths and map legacy transaction settings into native pathlock config."""
-        if self.meta_store is not None and self.model_fields_set.intersection(_DOMAIN_STORES):
-            raise ValueError(
-                "storage.meta_store cannot be combined with task_store, watch_store, "
-                "or compile_store"
-            )
         if "lock_timeout" in self.transaction.model_fields_set:
             logger.info(
                 "'transaction.lock_timeout' is deprecated and ignored. The runtime wait timeout is fixed at 0.0 seconds.",
@@ -222,15 +119,17 @@ class StorageConfig(BaseModel):
         from openviking.service.task.store_file import FileTaskWorkStore
         from openviking.service.task.tracker import TaskTracker
 
-        if self.meta_store is not None and self.meta_store.provider == "http":
-            return TaskTracker(store=self._build_task_service(self.meta_store).tasks)
-        provider = self.meta_store.provider if self.meta_store else self.task_store.provider
-        if self.meta_store is None and "provider" not in self.task_store.model_fields_set:
+        meta = self.meta_store
+        if meta is None:
             provider = "file" if FileTaskWorkStore.has_task_store(agfs) else "sqlite"
+        elif meta.provider == "http":
+            return TaskTracker(store=self._build_task_service(meta).tasks)
+        else:
+            provider = meta.provider
         params = (
-            self.meta_store.store_params("task", self.workspace)
-            if self.meta_store and provider != "file"
-            else dict(self.task_store.params)
+            meta.store_params("task", self.workspace)
+            if meta is not None and provider != "file"
+            else {}
         )
 
         store: TaskWorkStore
@@ -253,14 +152,15 @@ class StorageConfig(BaseModel):
 
     def build_watch_store(self, *, service_name: str, viking_fs: Any):
         """Build the configured Watch store."""
-        if self.meta_store is not None and self.meta_store.provider == "http":
-            return self._build_task_service(self.meta_store).watches
-        provider = self.meta_store.provider if self.meta_store else self.watch_store.provider
-        params = (
-            self.meta_store.store_params("watch", self.workspace)
-            if self.meta_store and provider != "file"
-            else dict(self.watch_store.params)
-        )
+        meta = self.meta_store
+        if meta is None or meta.provider == "file":
+            from openviking.resource.watch_store_file import FileWatchStore
+
+            return FileWatchStore(viking_fs)
+        if meta.provider == "http":
+            return self._build_task_service(meta).watches
+        provider = meta.provider
+        params = meta.store_params("watch", self.workspace)
         if provider == "postgres":
             from openviking.resource.watch_store_postgres import PostgresWatchStore
 
@@ -269,30 +169,21 @@ class StorageConfig(BaseModel):
             from openviking.resource.watch_store_mysql import MySQLWatchStore
 
             return MySQLWatchStore(service_name=service_name, params=params)
-        if provider == "sqlite":
-            from openviking.resource.watch_store_sqlite import SQLiteWatchStore
+        from openviking.resource.watch_store_sqlite import SQLiteWatchStore
 
-            if params.get("path") is None:
-                params["path"] = str(Path(self.workspace) / "_system" / "watch" / "watch.db")
-            return SQLiteWatchStore(service_name=service_name, params=params)
-        from openviking.resource.watch_store_file import FileWatchStore
-
-        return FileWatchStore(viking_fs)
+        return SQLiteWatchStore(service_name=service_name, params=params)
 
     def build_compile_store(self, service_name: str):
         """Build the selected Compile store; file is wired with AGFS."""
-        if self.meta_store is not None and self.meta_store.provider == "http":
+        meta = self.meta_store
+        if meta is None or meta.provider == "file":
+            return None
+        if meta.provider == "http":
             from openviking.storage.task_service.compile import HTTPCompileStore
 
-            return HTTPCompileStore(self._build_task_service(self.meta_store))
-        provider = self.meta_store.provider if self.meta_store else self.compile_store.provider
-        if provider == "file":
-            return None
-        params = (
-            self.meta_store.store_params("compile", self.workspace)
-            if self.meta_store
-            else dict(self.compile_store.params)
-        )
+            return HTTPCompileStore(self._build_task_service(meta))
+        provider = meta.provider
+        params = meta.store_params("compile", self.workspace)
         try:
             if provider == "mysql":
                 from openviking.service.compile.store_mysql import MySQLCompileStore
@@ -304,7 +195,6 @@ class StorageConfig(BaseModel):
                 return PostgresCompileStore(params=params, service_name=service_name)
             from openviking.service.compile.store_sqlite import SQLiteCompileStore
 
-            params.setdefault("path", str(Path(self.workspace) / "compile_store" / "compile.db"))
             return SQLiteCompileStore(params=params, service_name=service_name)
         except ImportError as exc:
             raise RuntimeError(
@@ -316,11 +206,3 @@ class StorageConfig(BaseModel):
         from openviking.storage.task_service import HTTPTaskService
 
         return HTTPTaskService.from_meta_store(meta.params)
-
-    @model_serializer(mode="wrap")
-    def _serialize_storage(self, handler):
-        data = handler(self)
-        if self.meta_store is not None:
-            for field in _DOMAIN_STORES:
-                data.pop(field, None)
-        return data

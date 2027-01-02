@@ -30,7 +30,13 @@ def test_postgres_factory_and_tls_settings():
         "sslrootcert": "/ca.pem",
     }
     tracker = StorageConfig(
-        task_store={"provider": " POSTGRES ", "params": params}
+        meta_store={
+            "provider": " POSTGRES ",
+            "params": {
+                **{key: value for key, value in params.items() if key != "service_name"},
+                "encryption_key": "a" * 43 + "=",
+            },
+        }
     ).build_task_tracker(None, service_name="production")
     store = tracker._store
     assert isinstance(store, PostgresTaskWorkStore)

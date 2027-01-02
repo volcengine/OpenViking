@@ -13,9 +13,8 @@
        python -m scripts.maintenance.task_store.migrate_file_to_sqlite --config ov.conf
     3. 正式迁移：写入 Task、事件和 Work。
        python -m scripts.maintenance.task_store.migrate_file_to_sqlite --config ov.conf --execute
-    4. 确认退出码为 0 后，修改 ov.conf，再启动服务：
-       storage.task_store.provider = "sqlite"
-       如果覆盖了目标路径、表名前缀或 service_name，服务配置也要与迁移参数一致。
+    4. 确认退出码为 0 后，按统一元存储迁移说明配置 storage.meta_store，再启动服务：
+       见 scripts/maintenance/meta_store/README.md，目标路径和 service_name 须与服务一致。
 
 常用参数：
     --workspace /path/to/data       覆盖配置中的源工作目录。
