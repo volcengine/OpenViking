@@ -285,15 +285,32 @@ result = client.add_resource(
 
 ### Filesystem Operations
 
+Choose a new directory in your private resources. The example creates a file
+before reading it. `if_absent` prevents overwriting an existing file.
+`defer_processing` skips indexing so you can read the saved text directly.
+
 ```python
 from openviking_sdk import SyncHTTPClient
 
 client = SyncHTTPClient(url="http://127.0.0.1:1933", api_key="your-user-key")
 client.initialize()
 
-client.mkdir(uri="viking://resources/demo-dir")
-print(client.ls(uri="viking://resources"))
-print(client.read(uri="viking://resources/demo-dir/example.md"))
+root = "viking://~/resources/demo-dir"
+uri = f"{root}/example.md"
+client.mkdir(uri=root)
+client.batch_write(
+    root,
+    [{"uri": uri, "content": "Hello OpenViking", "if_absent": True}],
+    options={"defer_processing": True},
+)
+print(client.ls(uri=root))
+print(client.read(uri=uri))  # Hello OpenViking
+```
+
+For a separate tag update, use files that are already indexed and writable
+by your user.
+
+```python
 print(client.batch_set_tags(
     ["viking://resources/demo-dir/a.md", "viking://resources/demo-dir/b.md"],
     ["used_count+=1"],
