@@ -49,6 +49,7 @@ from openviking.utils.git_credentials import (
     GitAuthReference,
     normalize_git_auth_source,
     parse_git_auth_config,
+    parse_git_auth_reference,
     resolve_git_auth,
 )
 from openviking.utils.network_guard import RequestValidator
@@ -102,11 +103,8 @@ class GitAccessor(DataAccessor):
         """
         source_str = str(source)
 
-        auth_value = kwargs.get("auth_config")
-        if isinstance(auth_value, dict) and (
-            "provider" in auth_value or "credential_id" in auth_value
-        ):
-            reference = parse_git_auth_config(auth_value, source_str)
+        reference = parse_git_auth_reference(kwargs.get("auth_config"))
+        if reference is not None:
             normalize_git_auth_source(reference, source_str)
             return True
 

@@ -63,16 +63,20 @@ def _provider(reference: GitAuthReference) -> GitCredentialProvider:
     return provider
 
 
+def parse_git_auth_reference(value: object) -> GitAuthReference | None:
+    if not isinstance(value, dict) or not {"provider", "credential_id"}.intersection(value):
+        return None
+    if set(value) != {"provider", "credential_id"}:
+        raise InvalidArgumentError(
+            "Git credential references require only provider and credential_id."
+        )
+    return GitAuthReference(**value)
+
+
 def parse_git_auth_config(
     value: object, repo_url: str
 ) -> GitHttpAuthConfig | GitAuthReference | None:
-    if isinstance(value, dict) and ("provider" in value or "credential_id" in value):
-        if set(value) != {"provider", "credential_id"}:
-            raise InvalidArgumentError(
-                "Git credential references require only provider and credential_id."
-            )
-        return GitAuthReference(**value)
-    return parse_git_http_auth_config(value, repo_url)
+    return parse_git_auth_reference(value) or parse_git_http_auth_config(value, repo_url)
 
 
 def normalize_git_auth_source(reference: GitAuthReference, source: str) -> str:

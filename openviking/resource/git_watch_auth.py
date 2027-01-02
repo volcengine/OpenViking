@@ -7,7 +7,7 @@ from __future__ import annotations
 from typing import Any, Dict, Optional
 
 from openviking.utils.git_auth import GitHttpAuthConfig, parse_git_http_auth_config
-from openviking.utils.git_credentials import GitAuthReference, parse_git_auth_config
+from openviking.utils.git_credentials import GitAuthReference, parse_git_auth_reference
 from openviking_cli.exceptions import InvalidArgumentError
 
 GIT_HTTP_AUTH_PROVIDER = "git_http_basic"
@@ -52,8 +52,8 @@ def git_http_auth_config_from_state(
         )
 
     if auth_state.get("provider") == GIT_REFERENCE_AUTH_PROVIDER:
-        reference = parse_git_auth_config(auth_state.get("reference"), repo_url)
-        if not isinstance(reference, GitAuthReference):
+        reference = parse_git_auth_reference(auth_state.get("reference"))
+        if reference is None:
             raise InvalidArgumentError("Stored Git credential reference is invalid.")
         return reference.to_dict()
 

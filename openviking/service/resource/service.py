@@ -93,6 +93,7 @@ from openviking.utils.git_credentials import (
     GitAuthReference,
     normalize_git_auth_source,
     parse_git_auth_config,
+    parse_git_auth_reference,
     resolve_git_auth,
 )
 from openviking.utils.ingest_options import IngestOptions
@@ -1290,16 +1291,10 @@ class ResourceService:
             finally:
                 prepared.cleanup()
 
-        auth_value = processor_kwargs.get("auth_config")
-        reference = (
-            parse_git_auth_config(auth_value, path)
-            if isinstance(auth_value, dict)
-            and ("provider" in auth_value or "credential_id" in auth_value)
-            else None
-        )
-        if isinstance(reference, GitAuthReference):
+        reference = parse_git_auth_reference(processor_kwargs.get("auth_config"))
+        if reference is not None:
             path = normalize_git_auth_source(reference, path)
-        git_source = isinstance(reference, GitAuthReference) or is_git_repo_url(path)
+        git_source = reference is not None or is_git_repo_url(path)
         feishu_source = FeishuAccessor._is_feishu_url(path)
         remote_source = is_remote_resource_source(path)
         local_source = False
@@ -2217,13 +2212,8 @@ class ResourceService:
             if isinstance(args, dict) and "auth_config" in args
             else kwargs.get("auth_config")
         )
-        git_reference = (
-            parse_git_auth_config(auth_value, path)
-            if isinstance(auth_value, dict)
-            and ("provider" in auth_value or "credential_id" in auth_value)
-            else None
-        )
-        if isinstance(git_reference, GitAuthReference):
+        git_reference = parse_git_auth_reference(auth_value)
+        if git_reference is not None:
             if add_type is not None or connector_auth_config is not None:
                 raise InvalidArgumentError(
                     "Git credential references require native Git imports without an external Connector."
@@ -2335,9 +2325,7 @@ class ResourceService:
             acl = AclSpec.model_validate(acl)
 
         connector = self._connector
-        delegate_to_connector = not isinstance(
-            git_reference, GitAuthReference
-        ) and connector.should_delegate(
+        delegate_to_connector = git_reference is None and connector.should_delegate(
             path,
             ctx=ctx,
             declared_add_type=add_type,
@@ -2488,7 +2476,7 @@ class ResourceService:
         from openviking.parse.accessors.feishu_accessor import FeishuAccessor
 
         if is_active is False and not (
-            isinstance(git_reference, GitAuthReference)
+            git_reference is not None
             or FeishuAccessor._is_feishu_url(path)
             or is_git_repo_url(path)
         ):
@@ -2502,7 +2490,7 @@ class ResourceService:
         async with feishu_auth_scope(
             connector, path=path, ctx=ctx, args=kwargs, state=normalized_args.watch_auth_state
         ) as watch_auth_state:
-            if isinstance(git_reference, GitAuthReference):
+            if git_reference is not None:
                 watch_auth_state = create_git_http_auth_state(git_reference, path)
             if (
                 watch_auth_state is None
