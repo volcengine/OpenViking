@@ -12,7 +12,7 @@ import secrets
 import weakref
 from collections.abc import Awaitable, Callable, Coroutine, Sequence
 from threading import Lock
-from typing import TYPE_CHECKING, Any, TypeVar
+from typing import TYPE_CHECKING, Any, TypeVar, cast
 
 from openviking.pyagfs.protocols import CacheRuntimeHandleProtocol
 from openviking.server.account_stores.base import AccountStore
@@ -754,13 +754,33 @@ class RedisSQLAccountStore(AccountStore):
         )
 
     async def get_user(self, account_id: str, user_id: str) -> UserSummary | None:
+        def read_payload(payload: dict[str, Any] | None) -> tuple[bool, Any]:
+            hit, value = self._read_nullable(payload)
+            if not hit or payload is None:
+                return False, None
+            if payload["found"] is False:
+                return payload.get("value") is None and "value" in payload, None
+            if not isinstance(value, dict) or value.get("user_id") != user_id:
+                return False, None
+            allowed = {"user_id", "role", "api_key", "key_prefix"}
+            if not set(value).issubset(allowed) or not all(
+                isinstance(v, str) for v in value.values()
+            ):
+                return False, None
+            try:
+                Role.parse(value.get("role", ""))
+            except ValueError:
+                return False, None
+            return True, value
+
         value = await self._read_through(
             account_id,
             self._user_key(account_id, user_id),
             lambda: self._authority.get_user(account_id, user_id),
             user_id=user_id,
+            read_payload=read_payload,
         )
-        return value if value is None else UserSummary(value)
+        return value if value is None else cast(UserSummary, dict(value))
 
     async def get_user_memberships(
         self, account_id: str, user_ids: Sequence[str]
@@ -772,11 +792,23 @@ class RedisSQLAccountStore(AccountStore):
         )
 
     async def get_user_group_ids(self, account_id: str, user_id: str) -> tuple[str, ...]:
+        def read_payload(payload: dict[str, Any] | None) -> tuple[bool, Any]:
+            hit, value = self._read_nullable(payload)
+            valid = (
+                hit
+                and payload is not None
+                and payload["found"] is True
+                and isinstance(value, list)
+                and all(isinstance(g, str) for g in value)
+            )
+            return (True, value) if valid else (False, None)
+
         value = await self._read_through(
             account_id,
             self._group_ids_key(account_id, user_id),
             lambda: self._authority.get_user_group_ids(account_id, user_id),
             user_id=user_id,
+            read_payload=read_payload,
         )
         return tuple(value or ())
 
