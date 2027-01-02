@@ -1804,12 +1804,12 @@ def source_trace_id_for_operation(op: ResolvedOperation) -> str | None:
 
 
 def is_cross_extraction_group(operations: list[ResolvedOperation]) -> bool:
-    extraction_ids = {
-        extraction_id
-        for extraction_id in (source_extraction_id_for_operation(op) for op in operations)
-        if extraction_id
-    }
-    return len(extraction_ids) > 1
+    extraction_ids: set[str] = set()
+    for op in operations:
+        extraction_ids.update(_operation_source_extraction_ids(op))
+        if len(extraction_ids) > 1:
+            return True
+    return False
 
 
 def _optional_str(value: Any) -> str | None:
