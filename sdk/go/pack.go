@@ -192,6 +192,12 @@ func (c *Client) waitForPackTask(ctx context.Context, taskID string) (*packBundl
 		if err != nil {
 			return nil, err
 		}
+		if task == nil {
+			return nil, &Error{
+				Code:    "NOT_FOUND",
+				Message: fmt.Sprintf("OVPack task not found: %s", taskID),
+			}
+		}
 		status, _ := task["status"].(string)
 		switch status {
 		case "completed":
