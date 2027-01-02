@@ -790,12 +790,13 @@ class PDFParser(BaseParser):
             PNG-encoded image bytes or None if extraction fails
         """
         try:
-            # pdfplumber coordinates: ``top`` is measured from the top of the page.
+            # Image coordinates include the page origin, which need not be (0, 0).
+            left, top, right, bottom = page.bbox
             bbox = (
-                max(0, img_info["x0"]),
-                max(0, img_info["top"]),
-                min(page.width, img_info["x1"]),
-                min(page.height, img_info["bottom"]),
+                max(left, img_info["x0"]),
+                max(top, img_info["top"]),
+                min(right, img_info["x1"]),
+                min(bottom, img_info["bottom"]),
             )
 
             # Skip degenerate / zero-area boxes that cannot be cropped.
