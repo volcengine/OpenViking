@@ -347,14 +347,6 @@ export class HostedSession {
     return this.pulling;
   }
 
-  // `/compact` as DSH runs it: it answers why it could not, it does not throw.
-  async compact(): Promise<{ ok: boolean; message: string }> {
-    const agent = this.agent();
-    const execution = await requireService(this.host.ctx, 'commands').execute(agent, '/compact', [], this.abort.signal);
-    if (!execution) throw new ProtocolError(-32601, 'this session has no /compact command');
-    return { ok: execution.result.kind === 'success', message: String(execution.result.text ?? '') };
-  }
-
   // The last of what was said, oldest first, within `maxBytes`.
   async transcript(maxBytes = TRANSCRIPT_MAX_BYTES): Promise<{ entries: TranscriptEntry[] }> {
     const { id } = this.agent();

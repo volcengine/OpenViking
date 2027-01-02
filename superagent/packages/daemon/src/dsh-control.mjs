@@ -135,6 +135,7 @@ export class DshControlClient {
     dshHomeMode = 'isolated', homeDir,
     helloTimeoutMs = CONTROL_HELLO_TIMEOUT_MS,
     requestTimeoutMs = CONTROL_REQUEST_TIMEOUT_MS,
+    modelsTimeoutMs = CONTROL_MODELS_TIMEOUT_MS,
     shutdownTimeoutMs = CONTROL_SHUTDOWN_TIMEOUT_MS,
   } = {}) {
     if (typeof dataDir !== 'string' || !path.isAbsolute(dataDir)) {
@@ -157,7 +158,7 @@ export class DshControlClient {
       throw new DshControlError(`cannot run the DSH command: ${error.message}`);
     }
     const client = new DshControlClient(child, {
-      helloTimeoutMs, requestTimeoutMs, shutdownTimeoutMs,
+      helloTimeoutMs, requestTimeoutMs, modelsTimeoutMs, shutdownTimeoutMs,
     });
     try {
       await client.hello();

@@ -301,3 +301,11 @@ test('an unrunnable dsh binary is reported, not thrown from spawn', async (t) =>
     (error) => error instanceof DshControlError && /cannot run the DSH command/.test(error.message),
   );
 });
+
+test('DshControlClient.open forwards modelsTimeoutMs to the client', async (t) => {
+  const dataDir = instanceDataDir(t);
+  const fake = fakeDsh(t);
+  const client = await DshControlClient.open({ dataDir, bin: fake.script, env: fake.env, modelsTimeoutMs: 120 });
+  t.after(() => client.close());
+  assert.equal(client.timeouts.modelsTimeoutMs, 120);
+});

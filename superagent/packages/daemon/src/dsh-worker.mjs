@@ -105,7 +105,14 @@ export function runDshWorker({ config, logger = null, task, prompt, authority, m
     try {
       const { entries } = await peer.request('session/transcript', {}, TRANSCRIPT_TIMEOUT_MS);
       const file = dshTranscriptFile(config.dataDir, task.id, state.nativeSession);
-      fs.writeFileSync(file, entries.map((entry) => `${JSON.stringify(entry)}\n`).join(''), { mode: 0o600 });
+      const temporary = `${file}.${process.pid}.${randomUUID().slice(0, 8)}.tmp`;
+      try {
+        await fs.promises.writeFile(temporary, entries.map((entry) => `${JSON.stringify(entry)}\n`).join(''), { mode: 0o600 });
+        await fs.promises.rename(temporary, file);
+      } catch (writeError) {
+        await fs.promises.unlink(temporary).catch(() => {});
+        throw writeError;
+      }
     } catch (error) {
       logger?.warn?.('dsh_worker_transcript_failed', { task: task.id, error: safeError(error) });
     }

@@ -324,24 +324,6 @@ test('a fork is measured by what it copies, and one far too large is not read at
   assert.deepEqual(forks, [1]);
 });
 
-test('/compact answers what DSH says of it, and says so when there is none', async (t) => {
-  const seen = [];
-  let result = { kind: 'success', text: 'Compacted 4 history items.' };
-  const services = { commands: { execute: async (agent, line) => { seen.push([agent.id, line]); return result && { result }; } } };
-  const { bound, spec } = await fixture(t, { services });
-  const client = await bound(spec('a'));
-  assert.match((await client.ask('session/compact')).error.message, /not opened/);
-  await client.ask('session/open', { sessionId: 's', ...ROUTE });
-  assert.deepEqual((await client.ask('session/compact')).result, { ok: true, message: 'Compacted 4 history items.' });
-  result = { kind: 'error', text: 'the agent is not idle' };
-  assert.deepEqual((await client.ask('session/compact')).result, { ok: false, message: 'the agent is not idle' });
-  result = undefined;
-  assert.equal((await client.ask('session/compact')).error.code, -32601);
-  delete services.commands;
-  assert.equal((await client.ask('session/compact')).error.code, -32002);
-  assert.deepEqual(seen, Array(3).fill(['s', '/compact']));
-});
-
 test('a worker turn aborts after 12 consecutive failed tool calls and resets on success', async (t) => {
   const { bound, spec, agents, events } = await fixture(t);
   const client = await bound(spec('w1', { role: 'worker', preset: 'worker' }));

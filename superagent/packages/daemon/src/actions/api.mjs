@@ -71,9 +71,21 @@ export async function startActionApi({ socketPath, service, logger }) {
       });
       // The MCP adapter inlines images itself. The DSH host plugin cannot: the
       // resizer is this package's dependency, and the plugin imports none of it.
-      const images = body.inline_images === true ? await inlineImageBlocks(result?.media) : [];
+      let images = [];
+      if (body.inline_images === true && Array.isArray(result?.media) && result.media.length > 0) {
+        const controller = new AbortController();
+        const onClose = () => { if (!response.writableEnded) controller.abort(new Error('client disconnected')); };
+        response.once('close', onClose);
+        try {
+          images = await inlineImageBlocks(result.media, { signal: controller.signal });
+        } finally {
+          response.off('close', onClose);
+        }
+        if (response.writableEnded || controller.signal.aborted) return;
+      }
       send(response, 200, { ok: true, result: images.length > 0 ? { ...result, images } : result });
     } catch (error) {
+      if (response.writableEnded || response.destroyed) return;
       // ActionService.call already logged the refusal with its code. Its detail
       // (an input it quotes) is for the model only.
       const text = error instanceof Error ? [error.message, error.detail].filter(Boolean).join('\n') : String(error);

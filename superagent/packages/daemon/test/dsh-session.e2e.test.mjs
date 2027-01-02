@@ -117,9 +117,6 @@ test('a router\'s own tools are counted by the daemon, and its shell may not wai
   socket.write(`${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'session/bind', params: { token: session.token } })}\n`);
   assert.match(await refused, /unknown or used session token/);
 
-  const compacted = await session.request('session/compact', {}, 60_000);
-  assert.equal(typeof compacted.ok, 'boolean');
-  assert.ok(compacted.message);
   await session.close();
 });
 

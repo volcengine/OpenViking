@@ -193,14 +193,21 @@ test('a host that does not leave when asked is killed', async t => {
 
 test('changed settings wait for the sessions there are, then get a host of their own', async t => {
   const { config, host, children, spec } = fixture(t);
-  const { socket } = await host.connect(spec('router'));
+  const { socket: router } = await host.connect(spec('router'));
   const document = dshProfilePatchPath(config);
   fs.mkdirSync(path.dirname(document), { recursive: true });
   fs.writeFileSync(document, '[]');
-  await assert.rejects(host.connect(spec('worker')), /DSH settings changed; finish active sessions/);
-  assert.equal(socket.destroyed, false);
-  const closed = new Promise(resolve => socket.once('close', resolve));
-  socket.destroy();
+  // Active sessions are not interrupted, and new workers can still run on the
+  // live host until all sessions drain.
+  const { socket: worker } = await host.connect(spec('worker'));
+  assert.equal(children.length, 1);
+  assert.equal(router.destroyed, false);
+  const closed = Promise.all([
+    new Promise(resolve => router.once('close', resolve)),
+    new Promise(resolve => worker.once('close', resolve)),
+  ]);
+  router.destroy();
+  worker.destroy();
   await closed;
   await host.connect(spec('worker'));
   assert.equal(children.length, 2);

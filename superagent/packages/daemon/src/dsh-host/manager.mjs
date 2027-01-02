@@ -85,8 +85,7 @@ export class DshHost {
     // Do not mutate an active host's composition. A new run after a model
     // settings change waits for old sessions to leave rather than killing them.
     if (this.host?.isReady && this.host.profileHash !== dshProfilePatchHash(this.config)) {
-      if (this.clients.size + this.opening > 0) throw new Error('DSH settings changed; finish active sessions before reconnecting');
-      this.retire(new Error('configuration changed'));
+      if (this.clients.size + this.opening === 0) this.retire(new Error('configuration changed'));
     }
     clearTimeout(this.idleTimer);
     this.opening += 1;
@@ -118,7 +117,7 @@ export class DshHost {
       }
       this.clients.add(socket);
       socket.once('close', () => { this.clients.delete(socket); this.settle(); });
-      return { socket, token };
+      return { socket, token, profileHash: host.profileHash };
     } finally {
       clearTimeout(timer);
       this.opening -= 1;
@@ -245,6 +244,10 @@ export class DshHost {
   settle() {
     clearTimeout(this.idleTimer);
     if (!this.host || this.clients.size + this.opening > 0) return;
+    if (this.host.isReady && this.host.profileHash !== dshProfilePatchHash(this.config)) {
+      this.retire(new Error('configuration changed'));
+      return;
+    }
     this.idleTimer = setTimeout(() => {
       if (this.clients.size + this.opening === 0) this.retire(new Error('idle'));
     }, IDLE_MS);

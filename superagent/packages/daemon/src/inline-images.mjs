@@ -83,7 +83,10 @@ async function inlineImage(item, resizer, signal) {
   if (!Number.isFinite(item.size) || item.size > MAX_INLINE_IMAGE_FILE_BYTES) return [];
   return withImageSlot(async () => {
     let bytes;
-    try { bytes = fs.readFileSync(item.path); } catch { return []; }
+    try { bytes = await fs.promises.readFile(item.path, { signal }); } catch (error) {
+      if (signal?.aborted) throw error;
+      return [];
+    }
     if (fitsAsIs(bytes)) return [{ type: 'image', data: bytes.toString('base64'), mimeType }];
 
     const resizeImage = await resizer();

@@ -64,7 +64,6 @@ function withTimeout<T>(promise: Promise<T> | T, ms: number, label: string): Pro
     timer = setTimeout(() => {
       reject(Object.assign(new Error(`${label} timed out after ${ms}ms`), { code: 'BRIDGE_TIMEOUT' }));
     }, ms);
-    timer.unref();
   });
   return Promise.race([guarded, expired]).finally(() => clearTimeout(timer));
 }

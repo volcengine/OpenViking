@@ -168,13 +168,13 @@ export function createDshDriver({ config, logger, host, timeouts, probe }) {
     async launch({ systemPrompt, authorityToken, model, effort }) {
       const attached = link;
       attached.requested = { model: model || DSH_DEFAULT_MODEL, effort };
-      attached.profileHash = dshProfilePatchHash(home);
-      const { socket, token } = await dshHost(config, { logger }).connect({
+      const { socket, token, profileHash } = await dshHost(config, { logger }).connect({
         role: 'router', owner: 'router', policy: systemPrompt, cwd: config.workspace, authority: authorityToken,
         // A legacy router hands nothing off: it works with a worker's tools.
         preset: config.scheduler === 'legacy' ? 'worker' : 'router',
         enforceRouterBudget: config.scheduler === 'workers',
       }, { timeoutMs: timeouts.startTimeoutMs });
+      attached.profileHash = profileHash ?? dshProfilePatchHash(home);
       attached.token = token;
       return socket;
     },
