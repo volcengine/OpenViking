@@ -1209,6 +1209,29 @@ class ExtractLoop:
                             f"Delete references its own URI without a surviving update: {delete_uri}"
                         )
                     continue
+                if replacement_uri.casefold() == delete_uri.casefold():
+                    replacement_op = next(
+                        (
+                            op
+                            for op in upsert_operations
+                            if op.page_id == replacement_page_id
+                            and op.uris == [replacement_uri]
+                            and op.old_memory_file_content is None
+                            and not op.resolution_skip
+                        ),
+                        None,
+                    )
+                    if replacement_op is not None and not any(
+                        op is not replacement_op
+                        and not op.resolution_skip
+                        and delete_uri in op.uris
+                        for op in upsert_operations
+                    ):
+                        replacement_op.uris = [delete_uri]
+                        for source_key, target_val in list(delete_replacements.items()):
+                            if target_val == replacement_uri:
+                                delete_replacements[source_key] = delete_uri
+                        continue
 
             if all(file.uri != old_content.uri for file in delete_file_contents):
                 delete_file_contents.append(old_content)
@@ -1618,7 +1641,21 @@ class ExtractLoop:
             user_space=user_space,
             extract_context=self._extract_context,
         )
-        return candidate_uri if candidate_uri != source_uri else source_uri
+        if candidate_uri == source_uri:
+            return source_uri
+        if candidate_uri.casefold() == source_uri.casefold():
+            try:
+                previous_uri = generate_uri(
+                    memory_type=schema,
+                    fields=dict(old_content.extra_fields or {}),
+                    user_space=user_space,
+                    extract_context=self._extract_context,
+                )
+            except ValueError:
+                previous_uri = None
+            if previous_uri != source_uri:
+                return source_uri
+        return candidate_uri
 
     def _normalize_delete_ids(self, raw_delete_ids: List[Any]) -> List[DeleteId]:
         delete_ids: List[DeleteId] = []
