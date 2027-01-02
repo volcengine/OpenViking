@@ -139,6 +139,7 @@ class JevRerankClient(RerankBase):
         extra_headers: Optional[Dict[str, str]] = None,
         candidates_visible: bool = False,
         api_url: Optional[str] = None,
+        extra_body: Optional[Dict[str, object]] = None,
     ):
         super().__init__()
         if mode not in (MODE_NOUL, MODE_CHOICE):
@@ -156,6 +157,7 @@ class JevRerankClient(RerankBase):
         self.api_url = resolve_jev_api_url(self.api_base, api_url)
         self.timeout = timeout
         self.log_payloads = log_payloads
+        self.extra_body = extra_body
         self.provider = "jev"
         self._client = httpx.Client(
             headers={
@@ -185,6 +187,10 @@ class JevRerankClient(RerankBase):
                 "state": state,
                 "questions": self._strategy.build_questions(documents),
             }
+            if self.extra_body:
+                # Protocol fields win on conflict; routing fields such as
+                # data_collection only ever come from the config.
+                body = {**self.extra_body, **body}
             if self.log_payloads:
                 logger.debug(
                     "rerank request summary total=%d payload=true",
@@ -270,4 +276,5 @@ class JevRerankClient(RerankBase):
             extra_headers=extra_headers,
             candidates_visible=config.candidates_visible,
             api_url=api_url,
+            extra_body=getattr(config, "extra_body", None),
         )
