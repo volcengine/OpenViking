@@ -80,7 +80,7 @@ const dsh = {
       child: payload.subagent ? "subagent" : undefined,
       prompt: event === "agent/pre-step" ? String(payload.prompt || "") : undefined,
       resumed: payload.resumed === "resume" ? "resume" : "",
-      // Only an idle agent takes an injected message at startup.
+      // Only an idle agent's startup context is delivered on the next prompt.
       defer: event === "agent/created" && payload.idle === false,
     };
   },

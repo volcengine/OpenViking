@@ -170,7 +170,11 @@ export function apply(ctx, input = {}) {
     return pending;
   };
   const open = new Map();
-  const end = session => (open.delete(session.id) ? run("session/dispose", session) : undefined);
+  const pendingStartup = new Map();
+  const end = session => {
+    pendingStartup.delete(session.id);
+    return open.delete(session.id) ? run("session/dispose", session) : undefined;
+  };
   ctx.effect(() => () => Promise.all([...open.values()].map(end)), "openvikingMemory.endSessions()");
 
   // DSH 0.1.5 and earlier emit `agent/created` without `source`.
@@ -195,7 +199,7 @@ export function apply(ctx, input = {}) {
       const output = await run("agent/created", agent.session, { resumed: source, idle: agent.status === "idle" });
       const message = host.emit("agent/created", output);
       if (message && !signal?.aborted && agent.status === "idle" && policyFor(agent.session) !== "off") {
-        agent.inject(message);
+        pendingStartup.set(agent.session.id, message);
       }
     })(), signal);
     return undefined;
@@ -207,18 +211,28 @@ export function apply(ctx, input = {}) {
     const decision = await next();
     if (unsupported || decision.kind !== "enter" || signal.aborted) return decision;
     if (policyFor(agent.session) === "off") {
+      pendingStartup.delete(agent.session.id);
       const cleaned = decision.messages.filter(m => !isOvInjectedMessage(m));
       return cleaned.length !== decision.messages.length ? { ...decision, messages: cleaned } : decision;
     }
     const prompt = promptText(decision.messages);
     if (!prompt) return decision;
+    const startup = pendingStartup.get(agent.session.id);
     const output = await run("agent/pre-step", agent.session, { prompt, agent, signal });
     const message = host.emit("agent/pre-step", output);
+    if (signal.aborted || policyFor(agent.session) === "off") {
+      if (policyFor(agent.session) === "off") pendingStartup.delete(agent.session.id);
+      return decision;
+    }
+    if (startup) pendingStartup.delete(agent.session.id);
     // Keep the rest of the decision: goal-round-driver marks its entries with
     // `startsRequestSeries`, and rebuilding the object would drop that flag.
-    return message && !signal.aborted && policyFor(agent.session) !== "off"
-      ? { ...decision, messages: [...decision.messages, message] }
-      : decision;
+    const messages = [
+      ...(startup ? [startup] : []),
+      ...decision.messages,
+      ...(message ? [message] : [])
+    ];
+    return messages.length !== decision.messages.length ? { ...decision, messages } : decision;
   }, { prepend: true });
 
   ctx.on("session/event", (session, event) => {

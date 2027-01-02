@@ -84,16 +84,21 @@ test("a session runs through the flow: profile at startup, recall per prompt, or
   const { handlers, requests } = setup(t);
   const agent = agentFor("s1");
   assert.equal(await handlers.get("agent/created")({ agent, source: "startup" }), undefined);
-  assert.equal(agent.injected.length, 1);
-  assert.equal(agent.injected[0].source.form, "instructions");
-  assert.match(agent.injected[0].content[0].text, /User likes blue\./);
+  assert.equal(agent.injected.length, 0, "an idle startup must not leave context in next-step");
   assert.ok(!requests.some(r => r.path === "/health" || (r.method === "POST" && r.path === "/api/v1/sessions")));
 
   const batch = [message("what colour do we deploy with?")];
   const decision = await handlers.get("agent/pre-step")({ agent, signal: new AbortController().signal }, async () => ({ kind: "enter", messages: batch, startsRequestSeries: true }));
   assert.equal(decision.startsRequestSeries, true);
+  assert.equal(decision.messages.length, 2);
+  assert.equal(decision.messages[0].source.form, "instructions");
+  assert.match(decision.messages[0].content[0].text, /User likes blue\./);
+  assert.equal(decision.messages[1], batch[0]);
   const search = requests.find(r => r.path.startsWith("/api/v1/search/"));
   assert.equal(search.body.query, "what colour do we deploy with?");
+
+  const next = await handlers.get("agent/pre-step")({ agent, signal: new AbortController().signal }, async () => ({ kind: "enter", messages: [message("next question")] }));
+  assert.equal(next.messages.length, 1);
 
   const onEvent = handlers.get("session/event");
   onEvent(agent.session, { type: "user/message", data: message("first") });
