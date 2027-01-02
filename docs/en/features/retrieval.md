@@ -23,7 +23,7 @@ For full HTTP/SDK parameters and response schemas, see [Retrieval API](../refere
 | Aspect | `find` | `search` (`mode="list"`) |
 | --- | --- | --- |
 | Session intent & query planning | Disabled | Enabled when `session_id` has history and `retrieval.enable_intent=true` (0–5 planned queries) |
-| Reranking | Never (vector scores only) | Text queries when a reranker is configured |
+| Reranking | Never (vector scores only) | Text queries with a configured reranker, plus image queries when multimodal reranking is enabled |
 | Default score threshold | `0` when `score_threshold` is omitted | `rerank.threshold` (`0.1`) on reranked paths; `0` on vector fallback |
 | Pure metadata filter (omit `query`) | Supported | Not supported (requires `query` or `image_url`) |
 | Best for | Direct lookup, low latency, image search, pure filters | Multi-turn conversational semantic search |
@@ -84,11 +84,33 @@ ov search "recent architecture decisions" --session-id dev-101 --events-time-dec
 
 ### Multimodal Image Search
 
-With a multimodal embedding model configured, `find` and `search` accept `--image` (HTTP `image_url`) as a local file path, `data:image/...;base64,...`, HTTP URL, or `viking://` URI. Image queries skip text reranking and default to L2 leaf nodes:
+With a multimodal embedding model configured, `find` and `search` accept `--image` (HTTP `image_url`) as a local file path, `data:image/...;base64,...`, HTTP URL, or `viking://` URI. By default, image queries skip text reranking and search L2 leaf nodes. For example, use a sketch to find similar designs.
 
 ```bash
 ov find --image ./arch-sketch.png --uri viking://resources/design-docs --limit 5
 ```
+
+#### Enable multimodal reranking
+
+If your rerank endpoint accepts images, set `input` for the `openai` provider in the server configuration. This example assumes a local model server on port 8000.
+
+```json
+{
+  "rerank": {
+    "provider": "openai",
+    "api_base": "http://127.0.0.1:8000/rerank",
+    "api_key": "your-endpoint-key",
+    "model": "Qwen/Qwen3-VL-Reranker-2B",
+    "input": "multimodal"
+  }
+}
+```
+
+`search(mode="list")` sends query images and recalled L2 image files to the reranker. The model also sees image candidates for text queries. OpenViking reads each candidate with the current request’s permissions, limits each file to 20 MiB, and uses previews for oversized dimensions. Unreadable images keep their vector scores.
+
+The flat protocol uses `{"content": [...]}` to preserve mixed text and image queries and multiple images. The native DashScope protocol accepts one part per input and represents a single image as `{"image": "..."}`. Mixed or multi-image queries on that protocol fall back to vector scores for the entire batch. Failed rerank requests also fall back to vector scores.
+
+The default `input` is `text`. The behavior of `find` and `context` mode is unchanged. Image recall still requires a multimodal embedding model and compatible indexed vectors.
 
 ### Item Search (Entity Aggregation, Preview)
 

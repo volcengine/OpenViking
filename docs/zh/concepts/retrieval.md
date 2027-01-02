@@ -55,7 +55,7 @@ OpenViking 在统一的双层存储（RAGFS + 向量/全文索引）之上执行
 
 - **与 LLM 思考参数无关**：`QUICK` / `THINKING` 是检索层内部模式，不控制大模型的推理参数或意图分析。
 - **Context 模式（`search(mode="context")`）**：通过 `find()` 召回候选（默认按向量分数排序）；当服务端启用 `retrieval.apply_rerank_to_context` 时，会在按配额与 Token 上限裁剪之前，结合原始查询及会话扩展查询，对合并后的候选集统一重排一次。
-- **图像查询**：跳过文本重排，召回 `limit` 条候选；未显式指定 `level` 时默认搜索 `level=2`。
+- **图像查询**：默认跳过文本重排，召回 `limit` 条候选。为支持图片的端点设置 `rerank.input="multimodal"` 后，`search(mode="list")` 在 `THINKING` 模式下召回 `2 × limit` 条候选，用查询图片与候选内容重排。未指定 `level` 时仍只检索 L2。
 
 ## 过滤边界、BM25 召回与事件时间衰减
 

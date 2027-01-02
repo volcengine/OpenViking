@@ -13,6 +13,7 @@ from typing import Dict, List, Optional
 import requests
 
 from openviking.models.rerank.base import RerankBase
+from openviking.models.rerank.input import RerankInput
 from openviking_cli.utils import get_logger
 
 logger = get_logger(__name__)
@@ -51,6 +52,7 @@ class OpenAIRerankClient(RerankBase):
         model_name: str,
         extra_headers: Optional[Dict[str, str]] = None,
         timeout: float = 30.0,
+        input_type: str = "text",
     ) -> None:
         """
         Initialize OpenAI-compatible rerank client.
@@ -62,6 +64,7 @@ class OpenAIRerankClient(RerankBase):
             extra_headers: Optional extra headers for API requests
             timeout: HTTP request timeout in seconds. Defaults to 30. Increase for
                 local LLM servers that incur model cold-start latency on the first call.
+            input_type: Set to "multimodal" only for endpoints that accept image content.
         """
         super().__init__()
         self.api_key = api_key
@@ -71,8 +74,27 @@ class OpenAIRerankClient(RerankBase):
         self.timeout = timeout
         self.provider = "openai"
         self._uses_nested_envelope = _uses_nested_envelope(api_base)
+        self.supports_multimodal = input_type == "multimodal"
 
-    def _build_request_body(self, query: str, documents: List[str]) -> dict:
+    def _encode_input(self, content: RerankInput):
+        if isinstance(content, str):
+            return content
+        if not self.supports_multimodal:
+            raise ValueError("This reranker is configured for text input")
+        if not self._uses_nested_envelope:
+            return {"content": content}
+        # DashScope's native API documents one modality per query/document.
+        # Do not silently discard a mixed or multi-image query.
+        if len(content) != 1:
+            raise ValueError("DashScope native rerank requires one content part per input")
+        part = content[0]
+        if part["type"] == "text":
+            return {"text": part["text"]}
+        if part["type"] == "image_url":
+            return {"image": part["image_url"]["url"]}
+        raise ValueError("Unsupported rerank content part")
+
+    def _build_request_body(self, query: RerankInput, documents: List[RerankInput]) -> dict:
         """Build the request body for the rerank API.
 
         DashScope native API uses a nested envelope:
@@ -81,12 +103,14 @@ class OpenAIRerankClient(RerankBase):
         Standard OpenAI/Cohere and DashScope compatible-api use a flat body:
             {"model": ..., "query": ..., "documents": [...]}
         """
+        encoded_query = self._encode_input(query)
+        encoded_documents = [self._encode_input(document) for document in documents]
         if self._uses_nested_envelope:
             return {
                 "model": self.model_name,
                 "input": {
-                    "query": query,
-                    "documents": documents,
+                    "query": encoded_query,
+                    "documents": encoded_documents,
                 },
                 "parameters": {
                     "return_documents": False,
@@ -94,8 +118,8 @@ class OpenAIRerankClient(RerankBase):
             }
         return {
             "model": self.model_name,
-            "query": query,
-            "documents": documents,
+            "query": encoded_query,
+            "documents": encoded_documents,
             # Required by some OpenAI-compatible providers (e.g. Scaleway);
             # matches CohereRerankClient and is harmless elsewhere.
             "top_n": len(documents),
@@ -115,13 +139,15 @@ class OpenAIRerankClient(RerankBase):
             return None
         return response_json.get("results")
 
-    def rerank_batch(self, query: str, documents: List[str]) -> Optional[List[float]]:
+    def rerank_batch(
+        self, query: RerankInput, documents: List[RerankInput]
+    ) -> Optional[List[float]]:
         """
         Batch rerank documents against a query.
 
         Args:
-            query: Query text
-            documents: List of document texts to rank
+            query: Query text or multimodal content parts
+            documents: Text or multimodal content for each candidate
 
         Returns:
             List of rerank scores for each document (same order as input),
@@ -130,9 +156,8 @@ class OpenAIRerankClient(RerankBase):
         if not documents:
             return []
 
-        req_body = self._build_request_body(query, documents)
-
         try:
+            req_body = self._build_request_body(query, documents)
             headers = {
                 "Authorization": f"Bearer {self.api_key}",
                 "Content-Type": "application/json",
@@ -215,4 +240,5 @@ class OpenAIRerankClient(RerankBase):
             model_name=config.model or "qwen3-rerank",
             extra_headers=config.extra_headers,
             timeout=config.timeout,
+            input_type=config.input,
         )

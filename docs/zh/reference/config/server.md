@@ -189,7 +189,7 @@ openviking-server --config /path/to/ov.conf
       <td>音视频理解：<code>max_concurrent: 2</code>、<code>video_fps: 1.0</code>（<code>0.2</code>–<code>5.0</code>）、<code>file_processing_timeout: 1800</code></td>
     </tr>
     <tr>
-      <td class="ov-group" rowspan="5"><code>rerank</code></td>
+      <td class="ov-group" rowspan="6"><code>rerank</code></td>
       <td class="ov-key"><code>provider</code></td>
       <td class="ov-def">自动推断</td>
       <td><code>vikingdb</code>、<code>openai</code>、<code>cohere</code>、<code>litellm</code>、<code>jev</code>（不支持 <code>credentials</code> 与 <code>max_retries</code>）</td>
@@ -210,9 +210,14 @@ openviking-server --config /path/to/ov.conf
       <td>最低重排分（<code>0.0</code>–<code>1.0</code>，仅过滤重排分；请求级 <code>score_threshold</code> 优先）</td>
     </tr>
     <tr>
+      <td class="ov-key"><code>input</code></td>
+      <td class="ov-def"><code>text</code></td>
+      <td>设置为 <code>multimodal</code> 可在列表检索中重排查询图片与 L2 图片候选。仅适用于支持图片的 <code>openai</code> 重排端点。</td>
+    </tr>
+    <tr>
       <td class="ov-key"><code>max_input_tokens</code> / <code>timeout</code></td>
       <td class="ov-def"><code>0</code> / <code>30s</code></td>
-      <td>每对 query-doc 最大估算 token（<code>0</code> 不截断）；单次请求超时；Jev 另支持 <code>api_url</code> / <code>mode</code></td>
+      <td>每对查询与文档的文本 token 上限（不含图片）（<code>0</code> 不截断）；单次请求超时；Jev 另支持 <code>api_url</code> / <code>mode</code></td>
     </tr>
   </tbody>
 </table>

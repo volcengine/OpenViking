@@ -55,7 +55,7 @@ Additional mode rules:
 
 - **Independent of LLM reasoning**: `QUICK` / `THINKING` are internal retrieval modes, unrelated to LLM reasoning parameters or intent analysis.
 - **Context mode (`search(mode="context")`)**: Recalls via `find()` (vector scores by default). When the server enables `retrieval.apply_rerank_to_context`, merged candidates are reranked once per request against the original query and session expansions before quotas and token budgets apply.
-- **Image queries**: Skip text reranking, recall `limit` candidates, and default to `level=2` unless `level` is explicitly specified.
+- **Image queries**: By default, image queries skip text reranking and recall `limit` candidates. With `rerank.input="multimodal"` and a compatible endpoint, `search(mode="list")` in `THINKING` mode recalls `2 × limit` candidates and reranks them against the query image. The default scope remains `level=2` unless you specify `level`.
 
 ## Filtering Boundaries, BM25 Recall, and Event Time Decay
 

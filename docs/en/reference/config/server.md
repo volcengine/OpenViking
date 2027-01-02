@@ -189,7 +189,7 @@ All four blocks validate independently; omitting `query_planner` falls back to `
       <td>Audio/video understanding: <code>max_concurrent: 2</code>, <code>video_fps: 1.0</code> (<code>0.2</code>–<code>5.0</code>), <code>file_processing_timeout: 1800</code></td>
     </tr>
     <tr>
-      <td class="ov-group" rowspan="5"><code>rerank</code></td>
+      <td class="ov-group" rowspan="6"><code>rerank</code></td>
       <td class="ov-key"><code>provider</code></td>
       <td class="ov-def">Auto</td>
       <td><code>vikingdb</code>, <code>openai</code>, <code>cohere</code>, <code>litellm</code>, <code>jev</code> (no <code>credentials</code> or <code>max_retries</code>)</td>
@@ -210,9 +210,14 @@ All four blocks validate independently; omitting `query_planner` falls back to `
       <td>Min rerank score (<code>0.0</code>–<code>1.0</code>, filters rerank score only; request <code>score_threshold</code> wins)</td>
     </tr>
     <tr>
+      <td class="ov-key"><code>input</code></td>
+      <td class="ov-def"><code>text</code></td>
+      <td>Set to <code>multimodal</code> to rerank image queries and L2 image candidates in list searches. Requires an <code>openai</code> rerank endpoint that accepts images.</td>
+    </tr>
+    <tr>
       <td class="ov-key"><code>max_input_tokens</code> / <code>timeout</code></td>
       <td class="ov-def"><code>0</code> / <code>30s</code></td>
-      <td>Max tokens per query-doc pair (<code>0</code> no truncation); timeout; Jev also supports <code>api_url</code> / <code>mode</code></td>
+      <td>Max text tokens per query-document pair, excluding images (<code>0</code> no truncation); timeout; Jev also supports <code>api_url</code> / <code>mode</code></td>
     </tr>
   </tbody>
 </table>

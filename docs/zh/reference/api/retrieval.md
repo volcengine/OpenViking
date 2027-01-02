@@ -17,7 +17,7 @@ description: 语义查找（find）、会话感知与上下文组装检索（sea
 
 **通用检索规则：**
 - **目标解析与 Peer 范围**：`target_uri` 为空时，默认搜索当前用户根 `viking://user/{user}` 与共享 `viking://resources`。个人目录别名须写为 `viking://~/memories`、`viking://~/resources`、`viking://~/skills`（服务端按身份展开为规范路径；无 uid 的 `viking://user/memories` 会被拒绝）。按单 peer 过滤集合请传请求头 `X-OpenViking-Actor-Peer: <peer_id>`（或 SDK `actor_peer_id`），见[多租户与访问控制](../../concepts/multi-tenant-and-access.md)。
-- **重排序与分数阈值**：`find` 从不重排（仅用向量分）；`search(mode="list")` 在配置 reranker 时对文本查询执行重排（每条规划查询召回 `2 × limit` 条候选）；`search(mode="context")` 仅在开启 `retrieval.apply_rerank_to_context=true` 时重排。省略 `score_threshold` 时，重排路径默认采用 `rerank.threshold`（`0.1`），纯向量路径（含重排失败回退）默认为 `0`。`score` 尺度取决于底层向量度量与后处理，见[系统与运维 API](system-and-ops.md)。
+- **重排序与分数阈值**：`find` 从不重排（仅用向量分）；`search(mode="list")` 在配置重排模型后重排文本查询，仅当兼容端点启用 `rerank.input="multimodal"` 时才重排图片查询（每条参与重排的查询召回 `2 × limit` 条候选）；`search(mode="context")` 仅在开启 `retrieval.apply_rerank_to_context=true` 时重排。省略 `score_threshold` 时，重排路径默认采用 `rerank.threshold`（`0.1`），纯向量路径（含重排失败回退）默认为 `0`。`score` 尺度取决于底层向量度量与后处理，见[系统与运维 API](system-and-ops.md)。
 - **图片检索**：多模态 embedding 模型接受 `image_url`（`data:image/...;base64,...`、`http(s)://` 或 `viking://` URI），默认检索 L2 叶子节点；纯文本模型会拒绝图片输入。
 - **事件时间衰减**：作用于语义 `find` 与 `search`（`list`/`context`）中带 `memory_type=events` 标签的命中。`events_time_decay_protection` 取 `null`（关闭）、`"0"`（立即衰减）或 `"Xm"`/`"Xh"`/`"Xd"`（保护期内保持原分，之后基于已索引 `updated_at` 指数衰减）。衰减在向量引擎召回阶段、模型重排前完成；`list` 响应在最终 `score` 外另返回召回阶段的 `origin_score` 与 `time_score`。
 

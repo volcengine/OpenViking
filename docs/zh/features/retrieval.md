@@ -23,7 +23,7 @@ OpenViking 按场景提供三套核心检索能力（规则合规召回见[规�
 | 维度 | `find` | `search`（`mode="list"`） |
 | --- | --- | --- |
 | 会话意图分析与查询规划 | 不启用 | 传入 `session_id` 且 `retrieval.enable_intent=true` 时启用（0–5 条规划查询） |
-| 重排（Rerank） | 永不重排（仅向量分） | 配置可用 Reranker 时对文本查询执行重排 |
+| 重排（Rerank） | 永不重排（仅向量分） | 配置重排模型后可重排文本查询，图片查询需显式启用多模态重排 |
 | 默认分数阈值 | 省略 `score_threshold` 时默认 `0` | 走重排路径默认 `rerank.threshold`（`0.1`），回退纯向量时默认 `0` |
 | 纯过滤查询（省略 `query`） | 支持 | 不支持（须传 `query` 或 `image_url`） |
 | 典型场景 | 简单直查、低延迟检索、以图搜图、纯条件筛选 | 依赖对话历史的复杂语义检索 |
@@ -84,11 +84,33 @@ ov search "最近的架构决策" --session-id dev-101 --events-time-decay-prote
 
 ### 多模态以图搜图
 
-服务端配置多模态 Embedding 模型后，`find` 与 `search` 支持通过 `--image`（HTTP 为 `image_url`）传入本地文件路径、`data:image/...;base64,...`、HTTP URL 或 `viking://` URI。图片查询跳过文本重排，默认检索 L2 叶子节点：
+服务端配置多模态 Embedding 模型后，`find` 与 `search` 支持通过 `--image`（HTTP 为 `image_url`）传入本地文件路径、`data:image/...;base64,...`、HTTP URL 或 `viking://` URI。图片查询默认跳过文本重排，只检索 L2 叶子节点。例如，可以用一张草图查找相似的设计文档。
 
 ```bash
 ov find --image ./arch-sketch.png --uri viking://resources/design-docs --limit 5
 ```
+
+#### 启用多模态重排
+
+如果重排端点支持图片，可在服务端配置中为 `openai` 提供商设置 `input`。以下示例假设模型服务运行在本机的 8000 端口。
+
+```json
+{
+  "rerank": {
+    "provider": "openai",
+    "api_base": "http://127.0.0.1:8000/rerank",
+    "api_key": "your-endpoint-key",
+    "model": "Qwen/Qwen3-VL-Reranker-2B",
+    "input": "multimodal"
+  }
+}
+```
+
+`search(mode="list")` 会将查询图片和召回的 L2 图片文件发给重排端点。文本查询命中图片时，模型也能看到图片内容。服务按当前请求的权限读取候选图片，每个文件上限为 20 MiB，尺寸过大时使用预览图。无法读取的图片保留向量分数。
+
+扁平协议用 `{"content": [...]}` 保留图文混合或多图查询。DashScope 原生协议每个输入只接受一个内容项，单图使用 `{"image": "..."}`。原生协议遇到混合或多图查询时，整批回退到向量分数。重排请求失败时也会回退。
+
+`input` 默认为 `text`。`find` 和 `context` 模式的行为保持不变。图片召回仍需要多模态嵌入模型和匹配的索引向量。
 
 ### Item Search（实体聚合检索，Preview）
 
