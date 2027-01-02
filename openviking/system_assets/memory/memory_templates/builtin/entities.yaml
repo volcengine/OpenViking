@@ -8,7 +8,7 @@ description: |
   works, artworks, products, possessions, places, events, and activities remain separate
   even when they share a theme, owner, participants, appearance, or use.
 directory: "viking://user/{{ user_space }}/memories/entities"
-filename_template: "{{ category|lower }}/{{ name|lower }}.md"
+filename_template: "{{ category|lower }}/{{ name }}.md"
 directory_maintenance:
   field: category
   instructions: |
@@ -57,13 +57,19 @@ fields:
   - name: name
     type: string
     description: |
-      - Entity name in Chinese or English. If English, use lowercase with underscores, max 3 words.
+      Use the entity's own name. For ordinary terms, follow the user's wording and
+      natural spacing in {{ language }}. Preserve proper names and casing (OpenViking,
+      ChatGPT, FinJobBench). Omit redundant project, category and technical prefixes.
+      Add only the qualifier needed to distinguish namesakes.
+      Keep the name stable (e.g. 图片记忆). Put status and progress in the body.
+      Reuse the existing card and spelling even if the conversation language changes.
     merge_op: replace
 
   - name: content
     type: string
     description: |
-      Compact Markdown card for a third-party entity.
+      Compact Markdown card for a third-party entity. Write headings and facts naturally
+      in {{ language }}, following the user's terminology. Preserve proper names and identifiers.
 
       Required shape: one H1 display name, then one plain sentence on the next line; 
       it must not start with "-", "*", or "1.". 

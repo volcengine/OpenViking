@@ -7,7 +7,7 @@ description: |
   Topics can be: code style, communication style, tools, workflow, food, commute, etc.
   Store different topics as separate memory files, do NOT mix unrelated preferences.
 directory: "viking://user/{{ user_space }}/memories/preferences"
-filename_template: "{{ user|lower }}/{{ topic|lower }}.md"
+filename_template: "{{ user|lower }}/{{ topic }}.md"
 directory_maintenance:
   field: user
   instructions: |
@@ -49,10 +49,11 @@ fields:
   - name: topic
     type: string
     description: |
-      Preference topic written in {{ language }}.
-      {% if language == 'en' %}Use lowercase with underscores, max 3 words.{% else %}Keep the topic concise and natural in {{ language }}.{% endif %}
-      Preference topic used to uniquely identify this preference memory.
-      Should be a semantic topic description such as "Python code style", "Communication style", "Food preference", "Commute preference", etc.
+      Name the stable topic in {{ language }} using the user's wording and natural
+      spacing (e.g. 周报写法 or Python code style). Preserve proper names and casing.
+      Omit redundant owner, project or category prefixes. Qualify only when needed.
+      Put the specific choice in the body. Reuse the existing card and topic for the
+      same preference even if the choice or conversation language changes.
       This topic is an identity component together with user. Merge only true aliases for
       the same owner's same behavioral choice dimension. Related dimensions may share words
       but remain separate; for example, preferred movie genres and preferred games are not
@@ -62,7 +63,8 @@ fields:
   - name: content
     type: string
     description: |
-      Preference content in Markdown format describing "what the user prefers/is accustomed to".
+      Describe the user's preferences in natural Markdown in {{ language }} using
+      their terminology. Preserve proper names and identifiers.
       Write one concise bullet per distinct, reusable preference; omit exact duplicates,
       events, dates, and plans. Preserve the specific choice, list members, conditions,
       exceptions, and user-stated reason or emotional meaning when they make the preference

@@ -31,6 +31,7 @@ from openviking.session.memory.memory_updater import ExtractContext
 from openviking.session.memory.merge_op import FieldType, MergeOp
 from openviking.session.memory.page_id_map import PageIdMap
 from openviking.session.memory.schema_model_generator import SchemaModelGenerator
+from openviking.session.memory.utils.description_template import render_description_template
 from openviking.system_assets import builtin_memory_templates_dir
 from openviking_cli.session.user_id import UserIdentifier
 
@@ -281,7 +282,14 @@ def test_python_contract_includes_link_rules_when_enabled():
 @pytest.mark.parametrize("language", ["en", "zh-CN"])
 @pytest.mark.parametrize(
     ("memory_type", "field_name"),
-    [("preferences", "topic"), ("entities", "category"), ("events", "event_name")],
+    [
+        ("preferences", "topic"),
+        ("preferences", "content"),
+        ("entities", "category"),
+        ("entities", "name"),
+        ("entities", "content"),
+        ("events", "event_name"),
+    ],
 )
 def test_python_contract_renders_builtin_field_descriptions_like_json(
     language, memory_type, field_name
@@ -299,11 +307,18 @@ def test_python_contract_renders_builtin_field_descriptions_like_json(
     model_ref = json_schema["properties"][memory_type]["items"]["$ref"].rsplit("/", 1)[1]
     rendered = json_schema["$defs"][model_ref]["properties"][field_name]["description"]
 
-    assert rendered.strip() in python_contract
+    # JSON wraps editable content in patch instructions, while Python exposes the field directly.
+    expected = render_description_template(original, {"language": language}).strip()
+    assert expected in rendered
+    assert expected in python_contract
     assert language in rendered
     assert "{{ language }}" not in python_contract
     assert "{% if language" not in python_contract
-    assert ("Use lowercase with underscores" in rendered) == (language == "en")
+    if field_name in {"category", "event_name"}:
+        assert ("Use lowercase with underscores" in rendered) == (language == "en")
+    else:
+        assert "lowercase" not in rendered
+        assert "proper names" in rendered
     assert (
         next(field.description for field in schema.fields if field.name == field_name) == original
     )

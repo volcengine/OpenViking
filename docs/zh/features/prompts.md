@@ -94,7 +94,7 @@ llm_config: {}
 memory_type: "entities"
 description: "Describe third-party entities in {{ language or 'English' }}."
 directory: "viking://user/{{ user_space }}/memories/entities"
-filename_template: "{{ category|lower }}/{{ name|lower }}.md"
+filename_template: "{{ category|lower }}/{{ name }}.md"
 enabled: true
 operation_mode: "upsert"
 stage: "user"
@@ -123,6 +123,8 @@ overview_template: |-
   - [{{ item.file_content.name|default(item.file_name, true) }}](./{{ item.file_name }})
   {% endfor %}
 ```
+
+内置实体和偏好卡片按输出语言书写，沿用用户的惯用术语。新文件名保留专有名词的大小写，例如 `OpenViking.md`。URI 中的空格会转成下划线。更新时沿用原名，把变化写进正文。升级不会批量重命名已有文件。
 
 关键字段说明：
 - `stage`：默认 `user`（参与会话用户记忆抽取）；`agent` 保留给执行态产物（如 `trajectories`、`experiences`）。
