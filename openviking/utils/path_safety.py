@@ -51,6 +51,8 @@ def normalize_storage_path_segments(path: str) -> str:
 def validate_safe_viking_uri_path(uri: str) -> str:
     """Validate a literal storage path, where ``#`` is part of the filename."""
     normalized = VikingURI(uri.strip()).uri.rstrip("/")
+    if normalized == f"{VikingURI.SCHEME}:":
+        normalized = f"{VikingURI.SCHEME}://"
     if "?" in normalized:
         raise ValueError(f"Unsafe Viking URI path rejected: {uri}")
     path = normalized[len(f"{VikingURI.SCHEME}://") :]
