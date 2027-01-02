@@ -1005,16 +1005,17 @@ describe('the workers scheduler', () => {
       assert.match(section, /Never search messages for a settings or guide view/);
       assert.match(section, /Compose each welcome from scratch/);
       assert.match(section, /both sources afresh on this turn, independently/);
-      assert.match(section, /openviking_find.*openviking_read/);
+      assert.match(section, /openviking_find[\s\S]*openviking_read/);
       assert.match(section, /compare with the last card in this private chat/);
       assert.match(section, /Never recycle a previous summary/);
-      assert.match(section, /welcome --stdin/);
-      assert.match(section, /knowledge.example.*work.example/);
+      assert.match(section, /`onboarding_card` with `page: "welcome"`/);
+      assert.match(section, /never run a shell command/);
+      assert.match(section, /temporary `OnIt`/);
       assert.match(section, /delivery retry/);
-      assert.match(section, /one specific saved item/);
+      assert.match(section, /One specific saved item/);
       assert.match(section, /Distinguish proposals from shipped behavior/);
       assert.match(section, /save a useful document or preference/);
-      assert.match(section, /work.example.*“我能做什么”/);
+      assert.match(section, /for `work` \(shown as “我能做什么”\)/);
       assert.match(section, /current SOUL/);
       assert.match(section, /preview only/);
       assert.match(section, /never changes settings/);
@@ -1023,7 +1024,6 @@ describe('the workers scheduler', () => {
       assert.match(section, /bot-only access/);
       assert.match(section, /greeting in the same message/);
       assert.match(section, /explicit restart/);
-      assert.match(section, /cards\.mjs/);
       assert.match(section, /never open tasks/);
       assert.match(section, /optional examples remain/);
       assert.match(section, /latest evidence/);
@@ -1032,7 +1032,7 @@ describe('the workers scheduler', () => {
       assert.match(section, /Q&A assistant, skip the colleague introduction and all chat searches/);
     }
     const textOnly = onboarding({ connectors: ['telegram'] });
-    assert.doesNotMatch(textOnly, /messages\(action="search"\)|card action|cards\.mjs|\{\{/);
+    assert.doesNotMatch(textOnly, /messages\(action="search"\)|card action|onboarding_card|\{\{/);
     assert.match(textOnly, /numbered message/);
     for (const section of [textOnly, onboarding({ connectors: ['lark'] })]) {
       assert.match(section, /看看 SOUL/);

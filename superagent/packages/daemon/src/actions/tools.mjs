@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import { CONTENT_PROPERTIES } from './content.mjs';
+import { ONBOARDING_CARD } from '../../assets/onboarding/cards.mjs';
 
 // One tool surface for every runtime. The MCP adapter relays these definitions
 // and calls to the Core; it neither validates nor executes.
@@ -21,7 +22,8 @@ import { CONTENT_PROPERTIES } from './content.mjs';
 // under task authority, subject to its connector and capability requirements.
 // Both discovery and execution use this metadata; `workersInput` holds
 // the fields a delivery gains with the workers scheduler (the tasks it
-// answers for), and `workerChoiceInput` those task_create gains on an
+// answers for), `onboardingInput` the ready-made cards an instance that
+// introduces itself on Lark may send, and `workerChoiceInput` those task_create gains on an
 // instance that lets a task choose its worker (agents[].taskWorkerChoice).
 // Where the instance shares interim results (agents[].taskProgress), the
 // router's tool marked `taskProgress` is offered, and task_report gains its
@@ -232,6 +234,7 @@ export const TOOLS = [
       ...DELIVERY_FIELDS, idempotency_key: IDEMPOTENCY, ...INTERIM,
     }, ['chat_id', 'decision_id']),
     workersInput: TASK_IDS,
+    onboardingInput: { onboarding_card: ONBOARDING_CARD },
     annotations: WRITE,
   },
   {
@@ -263,6 +266,7 @@ export const TOOLS = [
       ...DELIVERY_FIELDS, idempotency_key: IDEMPOTENCY, ...INTERIM,
     }, ['message_id', 'decision_id']),
     workersInput: TASK_IDS,
+    onboardingInput: { onboarding_card: ONBOARDING_CARD },
     annotations: WRITE,
   },
   {
@@ -1047,7 +1051,7 @@ function rewriteCompactSchemaText(text) {
 
 export function toolDefinition(tool, {
   larkMessageAccess = 'owner', workers = false, taskProgress = false,
-  workerChoice = null, workerProfiles = [], supportedActions = null, compact = false,
+  workerChoice = null, workerProfiles = [], supportedActions = null, compact = false, onboarding = false,
 } = {}) {
   const botOnly = larkMessageAccess === 'bot';
   const progress = Boolean(tool.progressInput && taskProgress);
@@ -1063,6 +1067,7 @@ export function toolDefinition(tool, {
       description: 'Select one approved profile by task fit. Omit for the default worker.',
     } } : {}),
     ...(workers ? tool.workersInput : {}),
+    ...(onboarding ? tool.onboardingInput : {}),
     ...(progress ? tool.progressInput : {}),
     ...(choice ? tool.workerChoiceInput : {}),
     ...(botOnly && tool.identityInput ? {

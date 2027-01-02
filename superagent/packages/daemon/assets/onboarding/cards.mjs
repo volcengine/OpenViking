@@ -1,10 +1,10 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
-// Render the two summaries supplied by the conversation agent. No network, delivery, decisions or state.
+// The onboarding cards, filled with the short texts the conversation agent supplies.
+// No network, delivery, decisions or state.
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { releaseInfo } from '../../../cli/src/version.mjs';
 
 const plain = (content) => ({ tag: 'plain_text', content });
@@ -56,7 +56,7 @@ function summary(sentences) {
   const lines = sentences.map((s) => line(s, 64));
   if (lines.includes('') || new Set(lines).size !== lines.length) return '';
   const text = lines.join('\n');
-  return Array.from(text).length <= 100 ? text : '';
+  return Array.from(text).length <= 120 ? text : '';
 }
 
 // A missing source calls for an example composed this turn. Never silently
@@ -69,7 +69,7 @@ function fold(key, input) {
   const text = summary(example ? input.example : input?.facts);
   if (!text || (example && input.facts !== undefined) ||
       (titled ? !subject : input.subject !== undefined)) {
-    throw new Error(`Invalid ${key}: supply 2–3 sentences in facts or example, with a subject only for saved knowledge`);
+    throw new Error(`Invalid ${key}: supply facts or example, never both, as 2–3 different one-line sentences of at most 64 characters each and 120 in total, without < or >${key === 'knowledge' ? '; facts need a one-line subject of at most 48 characters and example takes none' : ''}`);
   }
   return panel(title, titled ? `**${subject}**\n${text}` : text);
 }
@@ -158,13 +158,6 @@ export function advanced() {
   ]);
 }
 
-// Opt-in examples are reference material, outside the one-item completion check.
-export function checklist() {
-  return ['# 第一次见面', '', '- [x] 已准备欢迎卡和用法入口。', '',
-    '## 进阶用法（按需查看）', '', '这里只存例子，不会自动执行。', '',
-    ...practice.map(([title, input, request]) => `- **${title}**　${input}${request}`), ''].join('\n');
-}
-
 // Prepare one public illustration under the current workspace. Never replace a file
 // or attach arbitrary existing bytes if the filename is already in use.
 function preparePicture(workspace) {
@@ -191,18 +184,42 @@ export function welcomeBody(workspace, options = {}) {
   return { card };
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const page = process.argv[2];
-  const fields = () => process.argv[3] === '--stdin' ? JSON.parse(fs.readFileSync(0, 'utf8')) : {};
-  if (page === 'welcome') {
-    if (process.argv[3] !== '--stdin') throw new Error('Use welcome --stdin with freshly composed knowledge and work');
-    const { greeting, knowledge, work } = fields();
-    console.log(JSON.stringify(welcomeBody(process.cwd(), { greeting, knowledge, work })));
-  } else if (page === 'persona') console.log(JSON.stringify({ card: persona(fields()) }));
-  else if (page === 'tones') console.log(JSON.stringify({ card: tones() }));
-  else if (page === 'guide') console.log(JSON.stringify({ card: guide() }));
-  else if (page === 'advanced') console.log(JSON.stringify({ card: advanced() }));
-  else if (page === 'todo') console.log(checklist());
-  else if (page === 'sample') console.log(JSON.stringify({ card: sample() }));
-  else throw new Error('Expected welcome, persona, tones, guide, advanced, sample or todo');
+const pages = { persona, tones, guide, advanced, sample };
+const PAGE_FIELDS = { welcome: ['greeting', 'knowledge', 'work'], persona: ['location', 'habits'] };
+
+const sentences = { type: 'array', minItems: 2, maxItems: 3, items: { type: 'string', minLength: 1, maxLength: 64 } };
+const source = (facts, example) => ({
+  facts: { ...sentences, description: `2-3 complete sentences, at most 120 characters in total: ${facts}` },
+  example: { ...sentences, description: `Instead of facts, when nothing reliable was found: 2-3 sentences, at most 120 characters in total: ${example}` },
+});
+
+// What the agent passes to a delivery tool. The daemon lays the card out, so the
+// model never writes or copies card JSON.
+export const ONBOARDING_CARD = {
+  type: 'object', additionalProperties: false, required: ['page'],
+  description: 'Lark private chat with the owner only: a ready-made onboarding card, used as the message body in place of markdown or card. See Onboarding for when to send each page.',
+  properties: {
+    page: { type: 'string', enum: ['welcome', ...Object.keys(pages)] },
+    greeting: { type: 'string', maxLength: 48, description: 'welcome only: one short greeting with your name.' },
+    knowledge: { type: 'object', additionalProperties: false, description: 'welcome only, required there.', properties: {
+      subject: { type: 'string', maxLength: 48, description: 'Title of the saved item. Required with facts, omitted with example.' },
+      ...source('one item saved in OpenViking.', 'what to save in OpenViking and how it helps later.'),
+    } },
+    work: { type: 'object', additionalProperties: false, description: 'welcome only, required there.',
+      properties: source('recent Feishu work that matters to the owner.', 'a first task and its result.') },
+    location: { type: 'string', maxLength: 200, description: 'persona only: viking:// location of the persona.' },
+    habits: { type: 'array', maxItems: 3, items: { type: 'string', maxLength: 48 }, description: 'persona only, required there: up to three rules on how you reply now, from your SOUL and the owner\'s preferences; [] only if neither has any.' },
+  },
+};
+
+// The message body for one page: { card, card_images? }.
+export function onboardingBody({ page, ...fields }, workspace) {
+  for (const key of Object.keys(fields)) {
+    if (!PAGE_FIELDS[page]?.includes(key)) throw new Error(`onboarding_card.${key} does not belong on the ${page} page`);
+  }
+  // Without this the model often leaves them out, and the page looks unfinished.
+  if (page === 'persona' && !fields.habits) {
+    throw new Error('onboarding_card.habits is required on the persona page: up to three reply rules from your SOUL and the owner\'s preferences, or [] if neither has any after you read them');
+  }
+  return page === 'welcome' ? welcomeBody(workspace, fields) : { card: pages[page](fields) };
 }

@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { it } from 'node:test';
 import { Store } from '../src/store.mjs';
-import { welcome, persona, tones, guide, sample, advanced, checklist, practice, COMMUNITY_URL, WEBSITE_URL } from '../assets/onboarding/cards.mjs';
+import { welcome, persona, tones, guide, sample, advanced, practice, onboardingBody, COMMUNITY_URL, WEBSITE_URL } from '../assets/onboarding/cards.mjs';
 import { ActionService } from '../src/actions/service.mjs';
 import { MAX_FILE_BYTES } from '../src/actions/content.mjs';
 import { Harness } from '../src/harness.mjs';
@@ -352,7 +352,7 @@ it('renders independent fresh facts or examples without putting either in notifi
       assert.equal(first.elements[0].content, knowledge.facts ?
         '**湖边露营清单**\n' + saved.facts.join('\n') : knowledge.example.join('\n'));
       assert.equal(second.elements[0].content, (work.facts ?? work.example).join('\n'));
-      assert.doesNotMatch(JSON.stringify([card.config, card.body.elements.slice(0, -2), checklist()]),
+      assert.doesNotMatch(JSON.stringify([card.config, card.body.elements.slice(0, -2)]),
         /露营|帐篷|带水|报价单|家长群/);
     }
   }
@@ -415,11 +415,30 @@ it('keeps optional examples folded, with no implicit tasks', () => {
     assert.ok(panel.elements.every((e) => e.tag === 'markdown'));
   }
   assert.equal(panels(advanced()).length, practice.length);
-  assert.equal(checklist().match(/^- \[x\]/gm)?.length, 1);
-  assert.doesNotMatch(checklist(), /^- \[ \]/m);
-  for (const [title, , request] of practice) {
-    assert.ok(checklist().includes(title) && checklist().includes(request));
+});
+
+it('draws every onboarding page from short texts, only where the owner is introduced on Lark', async (t) => {
+  const f = fixture(t, { chatType: 'p2p' });
+  const send = (onboarding_card, extra = {}) => f.call('send_message', { chat_id: chatId, decision_id: decisionEvent, onboarding_card, ...extra });
+  await assert.rejects(send({ page: 'guide' }), /unknown field: onboarding_card/);
+  assert.equal(f.calls.length, 0);
+  Object.assign(f.service.config, { scheduler: 'workers', openVikingConfigPath: '/ov.json', connectors: ['lark'] });
+  for (const [input, extra, reason] of [
+    [{ page: 'welcome', ...examples, habits: ['短句'] }, {}, /does not belong on the welcome page/],
+    [{ page: 'welcome', knowledge: examples.knowledge }, {}, /Invalid work/],
+    [{ page: 'welcome', work: { example: ['一句'] } }, {}, /needs at least 2 items/],
+    [{ page: 'secret' }, {}, /must be one of/],
+    [{ page: 'persona' }, {}, /habits is required on the persona page/],
+    [{ page: 'guide' }, { markdown: '你好' }, /exactly one of/],
+    [{ page: 'guide' }, { card: guide() }, /leave out card/],
+  ]) await assert.rejects(send(input, extra), reason);
+  assert.equal(f.calls.length, 0, 'nothing is sent for a refused page');
+  for (const [page, fields, expected] of [['persona', { habits: ['先说结论'] }, persona({ habits: ['先说结论'] })],
+    ['tones', {}, tones()], ['guide', {}, guide()], ['advanced', {}, advanced()], ['sample', {}, sample()]]) {
+    assert.deepEqual(onboardingBody({ page, ...fields }, f.workspace), { card: expected });
   }
+  await send({ page: 'guide' });
+  assert.ok(f.calls.at(-1).args.some((arg) => arg.includes(COMMUNITY_URL)));
 });
 
 it('accepts raw SDK form callbacks without leaking tokens and keeps separate actions on one card', async (t) => {

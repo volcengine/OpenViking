@@ -23,6 +23,8 @@ import {
   parseApprovalReply, settledApprovalCard,
 } from './approval.mjs';
 import { resolveContent } from './content.mjs';
+import { onboardingBody } from '../../assets/onboarding/cards.mjs';
+import { offersOnboardingCards } from '../conversation-policy.mjs';
 import { toolCallTimeoutMs } from './api.mjs';
 import { unsendableVideoError } from '../lark-video.mjs';
 import { LARK_SENDER_ID, LEGACY_TO_COMPACT_TOOL, TOOLS, dropIgnoredInput, isCompactTools, isWorkerTool, publicTool, toolDefinition, validateActionInput, validateInput } from './tools.mjs';
@@ -884,6 +886,7 @@ export class ActionService {
       workerChoice: tool.workerChoiceInput ? this.workerChoiceNote() : null,
       supportedActions,
       compact: isCompactTools(this.config),
+      onboarding: offersOnboardingCards(this.config),
     });
   }
 
@@ -974,6 +977,7 @@ export class ActionService {
           throw blocked('task_working', `Delivery blocked: ${working.join(', ')} got new input from the requester's side after that report, and its worker is working on it again; its next [task report] replaces this one. Do not relay the old report. ${NO_ACTION}`);
         }
       }
+      if (effectiveInput.onboarding_card) effectiveInput = this.onboardingCard(effectiveInput);
       let result = await this[HANDLERS[name]](effectiveInput, caller);
       // A delivery settles reports as it enters the outbox (settleDecision).
       if (this.tasks && silence) {
@@ -1628,6 +1632,19 @@ export class ActionService {
     }
     caller.trace.interim = true;
     return true;
+  }
+
+  // The daemon draws an onboarding card from the agent's short texts; from here
+  // on it is an ordinary card delivery.
+  onboardingCard({ onboarding_card: fields, ...input }) {
+    if (input.card !== undefined || input.card_images !== undefined) {
+      throw blocked('invalid_input', `onboarding_card is the whole message body: leave out card and card_images. ${NO_ACTION}`);
+    }
+    try {
+      return { ...input, ...onboardingBody(fields, this.config.workspace) };
+    } catch (error) {
+      throw blocked('invalid_content', `${error.message}. Fix it and send again. ${NO_ACTION}`);
+    }
   }
 
   async content(input, connector, action, { chatId, fence, caller, answerer = fence.sender_id }) {
