@@ -8,6 +8,7 @@ via api_key + api_base configuration.
 """
 
 # For logging, use Python's built-in logging
+import math
 from typing import Dict, List, Optional
 
 import requests
@@ -165,15 +166,43 @@ class OpenAIRerankClient(RerankBase):
             # Both "relevance_score" (singular) and "relevance_scores" (plural)
             # are accepted — DashScope uses the singular form.
             scores = [0.0] * len(documents)
+            seen_indices: set[int] = set()
             for item in results:
+                if not isinstance(item, dict):
+                    logger.info(
+                        "rerank item invalid; using vector scores degraded=true",
+                        extra={"degraded": True},
+                    )
+                    return None
                 idx = item.get("index")
-                if idx is None or not (0 <= idx < len(documents)):
+                if (
+                    isinstance(idx, bool)
+                    or not isinstance(idx, int)
+                    or not (0 <= idx < len(documents))
+                    or idx in seen_indices
+                ):
                     logger.info(
                         "rerank index invalid; using vector scores degraded=true",
                         extra={"degraded": True},
                     )
                     return None
-                scores[idx] = item.get("relevance_score", item.get("relevance_scores", 0.0))
+                seen_indices.add(idx)
+                raw_score = (
+                    item["relevance_score"]
+                    if "relevance_score" in item
+                    else item.get("relevance_scores")
+                )
+                if (
+                    isinstance(raw_score, bool)
+                    or not isinstance(raw_score, (int, float))
+                    or not math.isfinite(score := float(raw_score))
+                ):
+                    logger.info(
+                        "rerank score invalid; using vector scores degraded=true",
+                        extra={"degraded": True},
+                    )
+                    return None
+                scores[idx] = score
 
             if len(results) != len(documents):
                 logger.info(

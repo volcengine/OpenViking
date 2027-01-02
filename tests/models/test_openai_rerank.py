@@ -116,6 +116,55 @@ def test_empty_documents_do_not_call_rerank_provider(provider_post):
         ),
         pytest.param(
             COMPATIBLE_URL,
+            200,
+            {"results": [{"index": True, "relevance_score": 0.9}]},
+            id="bool-index",
+        ),
+        pytest.param(
+            COMPATIBLE_URL,
+            200,
+            {
+                "results": [
+                    {"index": 0, "relevance_score": 0.9},
+                    {"index": 0, "relevance_score": 0.1},
+                ]
+            },
+            id="duplicate-index",
+        ),
+        pytest.param(COMPATIBLE_URL, 200, {"results": ["invalid"]}, id="non-dict-item"),
+        pytest.param(COMPATIBLE_URL, 200, {"results": [{"index": 0}]}, id="missing-score"),
+        pytest.param(
+            COMPATIBLE_URL,
+            200,
+            {"results": [{"index": 0, "relevance_score": None}]},
+            id="null-score",
+        ),
+        pytest.param(
+            COMPATIBLE_URL,
+            200,
+            {"results": [{"index": 0, "relevance_score": True}]},
+            id="bool-score",
+        ),
+        pytest.param(
+            COMPATIBLE_URL,
+            200,
+            {"results": [{"index": 0, "relevance_score": "NaN"}]},
+            id="string-score",
+        ),
+        pytest.param(
+            COMPATIBLE_URL,
+            200,
+            {"results": [{"index": 0, "relevance_score": float("nan")}]},
+            id="nan-score",
+        ),
+        pytest.param(
+            COMPATIBLE_URL,
+            200,
+            {"results": [{"index": 0, "relevance_score": float("inf")}]},
+            id="inf-score",
+        ),
+        pytest.param(
+            COMPATIBLE_URL,
             503,
             {"results": [{"index": 0, "relevance_score": 0.9}]},
             id="http-failure",
