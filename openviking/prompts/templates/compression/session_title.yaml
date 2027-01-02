@@ -1,0 +1,32 @@
+metadata:
+  id: "compression.session_title"
+  name: "Session Title Extraction"
+  description: "Extract a short, readable title from a session's natural-language conversation"
+  version: "1.0.0"
+  language: "en"
+  category: "compression"
+
+variables:
+  - name: "messages"
+    type: "string"
+    description: "Filtered conversation excerpt containing user and assistant natural-language text"
+    required: true
+  - name: "output_language"
+    type: "string"
+    description: "Target language matching the conversation"
+    required: false
+    default: "en"
+
+template: |
+  Generate a concise, readable title summarizing the core topic or task of the following conversation.
+
+  Rules:
+  - Write the title in {{ output_language }}, matching the language of the conversation.
+  - Focus on the user's actual question, goal, or problem and the assistant's substantive response.
+  - Ignore boilerplate, greetings, environment/setup wrappers, and raw tool logs.
+  - Keep it short and natural (at most 12 words in English or 24 characters in Chinese/Japanese/Korean).
+  - Output ONLY the plain title text on a single line. Do not add quotes, markdown formatting, bullet points, or prefixes like "Title:".
+  - If the conversation has no identifiable topic or meaningful task, output exactly: NO_TITLE
+
+  Conversation excerpt:
+  {{ messages }}

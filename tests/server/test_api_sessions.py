@@ -1072,10 +1072,7 @@ async def test_add_message_persists_image_part_to_memory_bucket(client: httpx.As
     assert await service.viking_fs.read_file_bytes(image_part.url, ctx=ctx) == image_bytes
     context = await client.get(f"/api/v1/sessions/{session_id}/context")
     assert context.status_code == 200, context.text
-    assert (
-        context.json()["result"]["messages"][0]["parts"][1]["image_url"]["url"]
-        == image_part.url
-    )
+    assert context.json()["result"]["messages"][0]["parts"][1]["image_url"]["url"] == image_part.url
 
 
 async def test_add_message_rejects_image_part_without_url(client: httpx.AsyncClient):
@@ -1688,3 +1685,225 @@ async def test_retry_archive_validates_request_and_missing_archive(client: httpx
     missing = await client.post(url, json={"expected_messages_sha256": "0" * 64})
     assert missing.status_code == 404
     assert missing.json()["error"]["details"] == {"type": "archive", "resource": "archive_001"}
+
+
+async def test_session_title_extracted_on_first_archive_and_stable_across_later_commits(
+    client: httpx.AsyncClient,
+    service,
+):
+    """First archive extracts and persists a title from natural-language turns;
+    later reads and archives keep the title stable without re-calling the VLM.
+    """
+    prompts_seen: list[str] = []
+
+    class _TitleVLM:
+        def is_available(self) -> bool:
+            return True
+
+        async def get_completion_async(self, prompt: str, **kwargs):
+            del kwargs
+            prompts_seen.append(prompt)
+            return '"排查流水线测试超时"'
+
+    create_resp = await client.post(
+        "/api/v1/sessions",
+        json={"memory_policy": {"memory_types": [], "working_memory": {"enabled": False}}},
+    )
+    assert create_resp.status_code == 200
+    session_id = create_resp.json()["result"]["session_id"]
+    assert "title" not in create_resp.json()["result"]
+
+    await client.post(
+        f"/api/v1/sessions/{session_id}/messages",
+        json=_message_request(
+            "user",
+            content=(
+                "<system-reminder>Injected host config block</system-reminder>\n"
+                "请帮我排查流水线测试超时的原因"
+            ),
+        ),
+    )
+    await client.post(
+        f"/api/v1/sessions/{session_id}/messages",
+        json=_message_request(
+            "assistant",
+            parts=[
+                {
+                    "type": "tool",
+                    "tool_id": "t1",
+                    "tool_name": "bash",
+                    "tool_output": "RAW_TOOL_LOG_SHOULD_BE_SKIPPED",
+                    "tool_status": "completed",
+                },
+                {"type": "text", "text": "我检查了 CI 日志，发现是测试夹具清理超时。"},
+            ],
+        ),
+    )
+
+    async def _fake_get_vlm(self):
+        del self
+        return _TitleVLM()
+
+    with patch("openviking.session.session.Session._get_vlm_config", new=_fake_get_vlm):
+        commit1 = await client.post(f"/api/v1/sessions/{session_id}/commit")
+        assert commit1.status_code == 200
+        task1 = await _wait_for_task(client, commit1.json()["result"]["task_id"])
+        assert task1["status"] == "completed"
+
+        assert len(prompts_seen) == 1
+        assert "排查流水线测试超时的原因" in prompts_seen[0]
+        assert "Injected host config block" not in prompts_seen[0]
+        assert "RAW_TOOL_LOG_SHOULD_BE_SKIPPED" not in prompts_seen[0]
+
+        detail = (await client.get(f"/api/v1/sessions/{session_id}")).json()["result"]
+        assert detail["title"] == "排查流水线测试超时"
+
+        listed = (await client.get("/api/v1/sessions")).json()["result"]
+        matched = [item for item in listed if item["session_id"] == session_id]
+        assert len(matched) == 1
+        assert matched[0]["title"] == "排查流水线测试超时"
+        # Reading list/detail must never invoke the model.
+        assert len(prompts_seen) == 1
+
+        # Second archive keeps the persisted title stable with zero new VLM calls.
+        await client.post(
+            f"/api/v1/sessions/{session_id}/messages",
+            json=_message_request("user", content="顺便把文档也更新一下"),
+        )
+        commit2 = await client.post(f"/api/v1/sessions/{session_id}/commit")
+        assert commit2.status_code == 200
+        task2 = await _wait_for_task(client, commit2.json()["result"]["task_id"])
+        assert task2["status"] == "completed"
+        assert len(prompts_seen) == 1
+
+        detail_after = (await client.get(f"/api/v1/sessions/{session_id}")).json()["result"]
+        assert detail_after["title"] == "排查流水线测试超时"
+
+
+async def test_session_title_failure_is_non_blocking_and_retries_on_later_archive(
+    client: httpx.AsyncClient,
+    service,
+):
+    """Title extraction failure must not fail the commit or overwrite an existing title,
+    and a subsequent archive retries while the session remains untitled.
+    """
+    calls = 0
+
+    class _FlakyTitleVLM:
+        def is_available(self) -> bool:
+            return True
+
+        async def get_completion_async(self, prompt: str, **kwargs):
+            del prompt, kwargs
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                raise RuntimeError("transient VLM outage")
+            return "Title: Fix group chat command routing"
+
+    create_resp = await client.post(
+        "/api/v1/sessions",
+        json={"memory_policy": {"memory_types": [], "working_memory": {"enabled": False}}},
+    )
+    session_id = create_resp.json()["result"]["session_id"]
+
+    async def _fake_get_vlm(self):
+        del self
+        return _FlakyTitleVLM()
+
+    with patch("openviking.session.session.Session._get_vlm_config", new=_fake_get_vlm):
+        await client.post(
+            f"/api/v1/sessions/{session_id}/messages",
+            json=_message_request("user", content="Help me fix group chat command routing"),
+        )
+        commit1 = await client.post(f"/api/v1/sessions/{session_id}/commit")
+        task1 = await _wait_for_task(client, commit1.json()["result"]["task_id"])
+        assert task1["status"] == "completed"
+        assert calls == 1
+
+        detail1 = (await client.get(f"/api/v1/sessions/{session_id}")).json()["result"]
+        assert "title" not in detail1
+
+        # Second archive retries since no valid title was saved yet.
+        await client.post(
+            f"/api/v1/sessions/{session_id}/messages",
+            json=_message_request("user", content="Let's verify the mention parser too"),
+        )
+        commit2 = await client.post(f"/api/v1/sessions/{session_id}/commit")
+        task2 = await _wait_for_task(client, commit2.json()["result"]["task_id"])
+        assert task2["status"] == "completed"
+        assert calls == 2
+
+        detail2 = (await client.get(f"/api/v1/sessions/{session_id}")).json()["result"]
+        assert detail2["title"] == "Fix group chat command routing"
+
+    # Client-provided title on create is persisted and never overwritten by archive.
+    explicit_resp = await client.post(
+        "/api/v1/sessions",
+        json={
+            "title": "  Custom release checklist  ",
+            "memory_policy": {"memory_types": [], "working_memory": {"enabled": False}},
+        },
+    )
+    assert explicit_resp.status_code == 200
+    explicit_id = explicit_resp.json()["result"]["session_id"]
+    assert explicit_resp.json()["result"]["title"] == "Custom release checklist"
+
+    with patch("openviking.session.session.Session._get_vlm_config", new=_fake_get_vlm):
+        await client.post(
+            f"/api/v1/sessions/{explicit_id}/messages",
+            json=_message_request("user", content="Walk through deployment verification steps"),
+        )
+        commit3 = await client.post(f"/api/v1/sessions/{explicit_id}/commit")
+        task3 = await _wait_for_task(client, commit3.json()["result"]["task_id"])
+        assert task3["status"] == "completed"
+        # Existing title skipped model call completely.
+        assert calls == 2
+
+    explicit_detail = (await client.get(f"/api/v1/sessions/{explicit_id}")).json()["result"]
+    assert explicit_detail["title"] == "Custom release checklist"
+
+
+async def test_session_title_excerpt_filtering_and_legacy_fallback(
+    client: httpx.AsyncClient,
+    service,
+):
+    from openviking.session.title import build_title_excerpt, normalize_session_title
+
+    # Wrapper-only / insufficient messages produce no excerpt (no LLM call).
+    wrapper_only = [
+        Message(
+            id="m1",
+            role="user",
+            parts=[TextPart("<environment_context>cwd=/tmp</environment_context>")],
+        )
+    ]
+    assert build_title_excerpt(wrapper_only) == ("", "")
+    assert normalize_session_title("NO_TITLE") == ""
+    assert normalize_session_title("标题：修复鉴权超时\n补充说明") == "修复鉴权超时"
+
+    # Legacy session .meta.json without title loads and lists cleanly without title key.
+    legacy_id = "legacy-untitled-session"
+    ctx = RequestContext(user=DEFAULT_USER, role=Role.ROOT)
+    await service.viking_fs.mkdir(
+        f"viking://user/default/sessions/{legacy_id}", exist_ok=True, ctx=ctx
+    )
+    await service.viking_fs.write_file(
+        uri=f"viking://user/default/sessions/{legacy_id}/.meta.json",
+        content=json.dumps({"session_id": legacy_id, "message_count": 0}),
+        ctx=ctx,
+    )
+    await service.viking_fs.write_file(
+        uri=f"viking://user/default/sessions/{legacy_id}/messages.jsonl",
+        content="",
+        ctx=ctx,
+    )
+
+    detail = (await client.get(f"/api/v1/sessions/{legacy_id}")).json()["result"]
+    assert detail["session_id"] == legacy_id
+    assert "title" not in detail
+
+    listed = (await client.get("/api/v1/sessions")).json()["result"]
+    legacy_items = [item for item in listed if item["session_id"] == legacy_id]
+    assert len(legacy_items) == 1
+    assert "title" not in legacy_items[0]

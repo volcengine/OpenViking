@@ -82,6 +82,7 @@ from openviking.session.retention import (
     is_user_query,
     plan_retention,
 )
+from openviking.session.title import extract_session_title, normalize_session_title
 from openviking.session.tool_output_externalizer import ToolOutputExternalizer
 from openviking.session.working_memory import (
     WM_CREATE_WITH_CHECKPOINTS_TOOL,
@@ -329,6 +330,7 @@ class SessionMeta:
     """Session metadata persisted in .meta.json."""
 
     session_id: str = ""
+    title: str = ""
     created_at: str = ""
     updated_at: str = ""
     created_by_account_id: str = ""
@@ -413,6 +415,8 @@ class SessionMeta:
             "last_auto_commit_at": self.last_auto_commit_at,
             "last_idle_commit_accepted_at": self.last_idle_commit_accepted_at,
         }
+        if self.title:
+            data["title"] = self.title
         if self.total_message_count is not None:
             data["total_message_count"] = self.total_message_count
         if self.event_search_tags is not None:
@@ -434,6 +438,7 @@ class SessionMeta:
 
         return cls(
             session_id=data.get("session_id", ""),
+            title=normalize_session_title(data.get("title")),
             created_at=data.get("created_at", ""),
             updated_at=data.get("updated_at", ""),
             created_by_account_id=data.get("created_by_account_id", "")
@@ -1959,10 +1964,7 @@ class Session:
         """
         # ponytail: reuse archive ordering; no second session identity or context store.
         newest = f"{self._session_uri}/history/archive_{self._compression_index:03d}"
-        if (
-            self._compression_index > 0
-            and await self._archives.is_context_reset_archive(newest)
-        ):
+        if self._compression_index > 0 and await self._archives.is_context_reset_archive(newest):
             return  # Context is already empty; no second boundary needed.
         self._compression_index += 1
         archive_uri = f"{self._session_uri}/history/archive_{self._compression_index:03d}"
@@ -3005,6 +3007,8 @@ class Session:
                                     extra={"degraded": True, "error_type": type(exc).__name__},
                                 )
 
+                    generated_title = await self._maybe_extract_session_title(extraction_messages)
+
                 try:
                     task_context = get_task_context()
                     await tracker.wait_for_task_work(
@@ -3033,6 +3037,7 @@ class Session:
                 memories_extracted=memories_extracted,
                 telemetry_snapshot=snapshot,
                 record_auto_commit_success=record_auto_commit_success,
+                generated_title=generated_title,
             )
             # Keep the response schema stable when cumulative statistics are
             # unavailable. This zero snapshot is never persisted to the session.
@@ -3493,6 +3498,25 @@ class Session:
             completed_memory_steps,
         )
 
+    async def _maybe_extract_session_title(self, messages: List[Message]) -> str:
+        """Best-effort title extraction for untitled sessions during archive processing."""
+        try:
+            current_meta = await self._read_commit_meta()
+        except Exception:
+            current_meta = self._meta
+        if current_meta.title:
+            return ""
+        try:
+            vlm = await self._get_vlm_config()
+        except Exception as exc:
+            logger.info(
+                "session title extraction skipped; VLM unavailable error_type=%s",
+                type(exc).__name__,
+                extra={"degraded": True, "error_type": type(exc).__name__},
+            )
+            return ""
+        return await extract_session_title(messages, vlm)
+
     async def _merge_and_save_commit_meta(
         self,
         archive_index: int,
@@ -3500,6 +3524,7 @@ class Session:
         telemetry_snapshot: Any,
         *,
         record_auto_commit_success: bool = False,
+        generated_title: str = "",
     ) -> Optional[SessionMeta]:
         """Return saved metadata, or None when its read fails and statistics are skipped."""
         async with self._state_lock(".meta.json") as lease:
@@ -3535,6 +3560,9 @@ class Session:
                     latest_meta.memories_extracted.get("total", 0) + count
                 )
             latest_meta.last_commit_at = get_current_timestamp()
+            normalized_title = normalize_session_title(generated_title)
+            if normalized_title and not latest_meta.title:
+                latest_meta.title = normalized_title
             if record_auto_commit_success:
                 # Mirror the Phase 1 success stamp so the persisted meta reflects
                 # a clean auto-commit even after Phase 2 reloads the latest meta.

@@ -178,6 +178,7 @@ class CreateSessionRequest(BaseModel):
     """Request model for creating a session."""
 
     session_id: Optional[str] = None
+    title: Optional[str] = None
     memory_policy: Optional[Dict[str, Any]] = None
     auto_commit_policy: Optional[AutoCommitPolicyRequest] = None
     memory_extraction_config: Optional[MemoryExtractionConfigRequest] = None
@@ -320,12 +321,13 @@ async def create_session(
         session = await service.sessions.create(
             _ctx,
             request.session_id,
+            title=request.title,
             memory_policy=request.memory_policy,
             auto_commit_policy=auto_commit_policy_payload,
             update_auto_commit_policy=update_auto_commit_policy,
             event_tags=event_tags,
         )
-        return {
+        payload: dict[str, Any] = {
             "session_id": session.session_id,
             "uri": session.uri,
             "user": session.user.to_dict(),
@@ -334,6 +336,9 @@ async def create_session(
                 session
             ),
         }
+        if session.meta.title:
+            payload["title"] = session.meta.title
+        return payload
 
     execution = await run_operation(
         operation="session.create",
