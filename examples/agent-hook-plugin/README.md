@@ -51,6 +51,10 @@ agent-hook-plugin/
 
 Host events per host are listed in the capability reference; how to add a host is in [18-plugin-development.md](../../docs/en/agent-integrations/18-plugin-development.md).
 
+## File previews in captured tool calls
+
+Set `OPENVIKING_CAPTURE_TOOL_INPUT_MAX_CHARS=2000` or `plugin.captureToolInputMaxChars` in `ovcli.conf` to limit each captured `Write.content`, `Edit.old_string` and `Edit.new_string` with a `file_path`. The default (`0`) keeps the full input. Previews are cut after capture filters, with a length marker when it fits. The host's actual file edits and tool results are unchanged.
+
 ## Diagnostics
 
 ```bash

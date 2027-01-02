@@ -1,6 +1,8 @@
 import test from "node:test"
 import assert from "node:assert/strict"
+import { resolveKnobs } from "../agent-hook-plugin/lib/config-schema.mjs"
 import {
+  buildCaptureMessage,
   collectToolNamesByIdFromEntries,
   extractCaptureTurns,
   extractPartsFromPayload,
@@ -123,6 +125,27 @@ test("an OpenAI chat message keeps its text and each of its tool_calls", () => {
     { type: "tool", tool_id: "call_1", tool_name: "read_file", tool_status: "running", tool_input: { path: "a" } },
     { type: "tool", tool_id: "call_2", tool_name: "terminal", tool_status: "running", tool_input: { command: "ls" } },
   ])
+})
+
+test("file input previews keep the wire object and run after capture filters", () => {
+  const content = "secret " + "x".repeat(2000)
+  const write = { file_path: "src/a.js", content }
+  const edit = { file_path: "src/b.js", old_string: content, new_string: "  short  ", replace_all: true }
+  const payload = { content: [
+    { type: "tool_use", name: "Write", id: "w", input: write },
+    { type: "tool_use", name: "Edit", id: "e", input: edit },
+    { type: "tool_use", name: "Read", id: "r", input: { file_path: content } },
+  ] }
+  const { settings } = resolveKnobs({ env: { OPENVIKING_CAPTURE_TOOL_INPUT_MAX_CHARS: "80" } })
+  const cfg = { ...settings, captureFilters: ["s/secret/redacted/g"] }
+  const [w, e, r] = buildCaptureMessage(payload, "assistant", cfg).parts
+  assert.equal(w.tool_input.file_path, write.file_path)
+  assert.match(w.tool_input.content, /^redacted .*2009 chars/)
+  assert.ok(w.tool_input.content.length <= 80)
+  assert.deepEqual(e.tool_input, { ...edit, old_string: w.tool_input.content })
+  assert.equal(r.tool_input.file_path, content.replace("secret", "redacted"))
+  assert.equal(write.content, content)
+  assert.equal(buildCaptureMessage(payload, "assistant").parts[0].tool_input.content, content)
 })
 
 test("a tool result given as content blocks keeps its text and line breaks", () => {

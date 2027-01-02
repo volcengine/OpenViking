@@ -455,12 +455,32 @@ export function filterCaptureParts(parts, role, cfg = {}) {
   return { parts: out, dropped: out.length === 0 };
 }
 
+function compactFileInput(part, limit) {
+  const input = part.tool_input;
+  if (part.type !== "tool" || typeof input?.file_path !== "string") return part;
+  const keys = part.tool_name === "Write" ? ["content"]
+    : part.tool_name === "Edit" ? ["old_string", "new_string"] : [];
+  let compact = input;
+  for (const key of keys) {
+    const text = input[key];
+    if (typeof text !== "string" || text.length <= limit) continue;
+    const label = `… [${text.length} chars]`;
+    const suffix = label.length < limit ? label : "…";
+    const prefix = text.slice(0, limit - suffix.length).replace(/[\uD800-\uDBFF]$/, "");
+    compact = { ...compact, [key]: prefix + suffix };
+  }
+  return compact === input ? part : { ...part, tool_input: compact };
+}
+
 /** Sanitize already-extracted message parts before applying capture rules. */
 export function shapeCaptureParts(parts, role, cfg = {}) {
   const sanitized = (parts || []).map((part) => part?.type === "text"
     ? { ...part, text: sanitizeCapturedText(part.text) }
     : part);
-  return filterCaptureParts(sanitized, role, cfg);
+  const result = filterCaptureParts(sanitized, role, cfg);
+  const limit = cfg.captureToolInputMaxChars;
+  if (limit > 0) result.parts = result.parts.map(part => compactFileInput(part, limit));
+  return result;
 }
 
 function faithfulCaptureDecision(text, cfg) {
