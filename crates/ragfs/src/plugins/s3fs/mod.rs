@@ -2562,8 +2562,33 @@ mod tests {
                     String,
                     Vec<(String, String)>,
                     Vec<u8>,
-                ) = if method == "GET" {
+                ) = if method == "GET"
+                    && url.query().is_some_and(|q| q.contains("list-type=2"))
+                {
+                    let xml =
+                        b"<ListBucketResult><IsTruncated>false</IsTruncated></ListBucketResult>";
+                    ("200 OK".to_string(), Vec::new(), xml.to_vec())
+                } else if method == "GET" {
                     match objects.get(&key) {
+                        Some((stored, etag)) if headers.contains_key("range") => {
+                            let r = headers["range"].strip_prefix("bytes=").unwrap();
+                            let (s, e) = r.split_once('-').unwrap();
+                            let start: usize = s.parse().unwrap();
+                            if stored.is_empty() || start >= stored.len() {
+                                let cr = format!("bytes */{}", stored.len());
+                                let hdrs = vec![("Content-Range".into(), cr)];
+                                let body = b"<Error><Code>InvalidRange</Code></Error>".to_vec();
+                                ("416 Range Not Satisfiable".into(), hdrs, body)
+                            } else {
+                                let last = e.parse().unwrap_or(usize::MAX).min(stored.len() - 1);
+                                let cr = format!("bytes {start}-{last}/{}", stored.len());
+                                let hdrs = vec![
+                                    ("Content-Range".into(), cr),
+                                    ("ETag".into(), etag.clone()),
+                                ];
+                                ("206 Partial Content".into(), hdrs, stored[start..=last].to_vec())
+                            }
+                        }
                         Some((stored, etag)) => (
                             "200 OK".to_string(),
                             vec![
@@ -2705,6 +2730,17 @@ mod tests {
         );
         assert_eq!(fs.stat("/file").await.unwrap().size, 11);
         assert_eq!(fs.read("/file", 0, 0).await.unwrap(), b"hello world");
+        assert_eq!(fs.read("/file", 6, 5).await.unwrap(), b"world");
+        assert_eq!(fs.read("/file", 99, 10).await.unwrap(), b"");
+        assert_eq!(
+            fs.write("/empty", b"", 0, WriteFlag::Create).await.unwrap(),
+            0
+        );
+        assert_eq!(fs.read("/empty", 0, 64).await.unwrap(), b"");
+        assert!(matches!(
+            fs.read("/missing", 0, 64).await,
+            Err(Error::NotFound(path)) if path == "append/missing" || path == "/missing"
+        ));
         assert!(matches!(
             fs.write("/missing", b"data", 0, WriteFlag::Append).await,
             Err(Error::NotFound(path)) if path == "/missing"
