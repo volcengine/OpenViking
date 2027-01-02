@@ -19,7 +19,6 @@ from openviking_cli.exceptions import InvalidArgumentError, PermissionDeniedErro
 from openviking_cli.utils.config.grep_config import GrepEngine
 from openviking_cli.utils.uri import VikingURI
 
-_GREP_LS_PAGE_SIZE = 1000
 _FULLTEXT_UNSUPPORTED_CACHE_TTL = 60.0
 
 
@@ -1061,54 +1060,42 @@ class _GrepMixin:
                 )
                 return
 
-            offset = 0
-            while True:
-                try:
-                    entries = await self.ls(
-                        normalized_current_uri,
-                        node_limit=_GREP_LS_PAGE_SIZE,
-                        offset=offset,
-                        ctx=ctx,
-                    )
-                except PermissionDeniedError as _log_error:
-                    # A denial on the first page means this child subtree is
-                    # no longer visible and can be skipped. Once traversal has
-                    # consumed a page, swallowing the error would misreport a
-                    # partial result as complete.
-                    if current_depth == 0 or offset > 0:
-                        raise
+            try:
+                # The whole directory at once: every page of a listing has to
+                # check access from the first entry again.
+                entries = await self.ls(normalized_current_uri, node_limit=None, ctx=ctx)
+            except PermissionDeniedError as _log_error:
+                # A child subtree that is not visible can be skipped.
+                if current_depth == 0:
+                    raise
+                logger.debug(
+                    "Skipping inaccessible directory during grep: %s error_type=%s",
+                    safe_uri_for_log(str(normalized_current_uri)),
+                    type(_log_error).__name__,
+                )
+                return
+
+            for entry in entries:
+                entry_uri = VikingURI(normalized_current_uri).join(entry["name"]).uri
+                if excluded_prefix and (
+                    entry_uri == excluded_prefix or entry_uri.startswith(excluded_prefix + "/")
+                ):
                     logger.debug(
-                        "Skipping inaccessible directory during grep: %s error_type=%s",
-                        safe_uri_for_log(str(normalized_current_uri)),
-                        type(_log_error).__name__,
+                        "Skipping excluded uri during grep: %s",
+                        safe_uri_for_log(str(entry_uri)),
                     )
-                    return
+                    continue
+                if entry.get("access") == "denied":
+                    logger.debug(
+                        "Skipping inaccessible uri during grep: %s",
+                        safe_uri_for_log(str(entry_uri)),
+                    )
+                    continue
 
-                for entry in entries:
-                    entry_uri = VikingURI(normalized_current_uri).join(entry["name"]).uri
-                    if excluded_prefix and (
-                        entry_uri == excluded_prefix or entry_uri.startswith(excluded_prefix + "/")
-                    ):
-                        logger.debug(
-                            "Skipping excluded uri during grep: %s",
-                            safe_uri_for_log(str(entry_uri)),
-                        )
-                        continue
-                    if entry.get("access") == "denied":
-                        logger.debug(
-                            "Skipping inaccessible uri during grep: %s",
-                            safe_uri_for_log(str(entry_uri)),
-                        )
-                        continue
-
-                    if entry.get("isDir"):
-                        await search_recursive(entry_uri, current_depth + 1)
-                    else:
-                        file_uris.append(entry_uri)
-
-                if len(entries) < _GREP_LS_PAGE_SIZE:
-                    break
-                offset += len(entries)
+                if entry.get("isDir"):
+                    await search_recursive(entry_uri, current_depth + 1)
+                else:
+                    file_uris.append(entry_uri)
 
         active_scopes: List[tuple[str, bool]] = []
         for scope_uri in uris:
