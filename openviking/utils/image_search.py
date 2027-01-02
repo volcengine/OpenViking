@@ -23,23 +23,31 @@ from openviking.utils.image_input import (
     is_animated_or_high_bit_depth,
 )
 from openviking.utils.media_limits import is_large_image_by_size
-from openviking.utils.multimodal import IMAGE_MIME_BY_EXTENSION
+from openviking.utils.multimodal import IMAGE_MIME_BY_EXTENSION, detect_image_format_or_none
 from openviking_cli.utils.config.parser_config import ImageConfig
 
 
-def image_mime_type(file_name: str = "") -> str:
+def image_mime_type(
+    file_name: str = "",
+    data: bytes | bytearray | memoryview | None = None,
+) -> str:
     suffix = Path(file_name or "").suffix.lower()
     if suffix in IMAGE_MIME_BY_EXTENSION:
         return IMAGE_MIME_BY_EXTENSION[suffix]
     mime_type, _ = mimetypes.guess_type(file_name or "")
     if mime_type and mime_type.startswith("image/"):
         return mime_type
+    if data is not None:
+        detected = detect_image_format_or_none(bytes(data))
+        if detected:
+            return detected
     return "image/png"
 
 
 def image_bytes_to_data_uri(data: bytes | bytearray | memoryview, file_name: str = "") -> str:
-    encoded = base64.b64encode(bytes(data)).decode("ascii")
-    return f"data:{image_mime_type(file_name)};base64,{encoded}"
+    raw = bytes(data)
+    encoded = base64.b64encode(raw).decode("ascii")
+    return f"data:{image_mime_type(file_name, raw)};base64,{encoded}"
 
 
 _UNIVERSAL_IMAGE_FORMATS = {"PNG", "JPEG", "GIF", "WEBP"}

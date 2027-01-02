@@ -52,6 +52,26 @@ def test_image_helpers_accept_base64_bytes_and_image_uris(tmp_path):
     assert normalize_client_image_input(image_path).startswith("data:image/jpeg;base64,")
 
 
+@pytest.mark.parametrize(
+    ("format", "expected_mime"),
+    [
+        ("PNG", "image/png"),
+        ("JPEG", "image/jpeg"),
+        ("GIF", "image/gif"),
+        ("WEBP", "image/webp"),
+    ],
+)
+def test_image_bytes_without_filename_detect_mime_from_content(format, expected_mime):
+    buf = io.BytesIO()
+    Image.new("RGB", (8, 8), color=(255, 0, 0)).save(buf, format=format)
+    data = buf.getvalue()
+
+    assert image_bytes_to_data_uri(data).startswith(f"data:{expected_mime};base64,")
+    assert normalize_client_image_input(data).startswith(f"data:{expected_mime};base64,")
+    assert image_bytes_to_model_data_uri(data).startswith(f"data:{expected_mime};base64,")
+    assert image_bytes_to_data_uri(data, "photo.bin").startswith(f"data:{expected_mime};base64,")
+
+
 def test_model_image_input_downsamples_jpeg_incompatible_modes():
     buf = io.BytesIO()
     Image.new("LA", (80, 220), color=(255, 255)).save(buf, format="PNG")
