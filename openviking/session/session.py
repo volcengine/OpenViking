@@ -3733,7 +3733,7 @@ class Session:
         * No prior WM -> call ``compression.ov_wm_v2`` with a plain completion
           and return the full 7-section markdown.
         * Has prior WM -> call ``compression.ov_wm_v2_update`` with the
-          ``update_working_memory`` tool forced on; parse per-section
+          ``update_working_memory`` tool available; parse per-section
           decisions and merge them against the previous WM. Invalid response
           content may fall back to the creation prompt. Model-call failures
           propagate to the task owner; retries belong to the VLM provider.
@@ -3794,6 +3794,17 @@ class Session:
             return (
                 f"# Session Summary\n\n**Overview**: {turn_count} turns, {len(messages)} messages"
             )
+
+        def _tool_choice(name: str):
+            # OpenAI-compatible relays can enable reasoning independently of the thinking flag.
+            effort = reasoning_effort
+            if effort is None:
+                effort = getattr(vlm, "reasoning_effort", None)
+            extra_body = getattr(vlm, "extra_request_body", None) or {}
+            effort = extra_body.get("reasoning_effort", effort)
+            if getattr(vlm, "thinking", False) or effort not in (None, "", "none"):
+                return "auto"
+            return {"type": "function", "function": {"name": name}}
 
         async def _complete(*, prompt="", messages=None, tools=None, **kwargs):
             used_tokens = estimate_text_tokens(prompt) + sum(
@@ -3965,11 +3976,7 @@ class Session:
                 response = await _complete(
                     prompt=prompt,
                     tools=[WM_CREATE_WITH_CHECKPOINTS_TOOL],
-                    tool_choice=(
-                        "auto"
-                        if getattr(vlm, "thinking", False)
-                        else {"type": "function", "function": {"name": "create_working_memory"}}
-                    ),
+                    tool_choice=_tool_choice("create_working_memory"),
                 )
                 if not (
                     getattr(response, "has_tool_calls", False)
@@ -4022,11 +4029,7 @@ class Session:
         resp = await _complete(
             prompt=update_prompt,
             tools=[WM_UPDATE_TOOL],
-            tool_choice=(
-                "auto"
-                if getattr(vlm, "thinking", False)
-                else {"type": "function", "function": {"name": "update_working_memory"}}
-            ),
+            tool_choice=_tool_choice("update_working_memory"),
         )
 
         has_tc = bool(getattr(resp, "has_tool_calls", False) and getattr(resp, "tool_calls", None))
