@@ -7,9 +7,10 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import tempfile
 import threading
 import zipfile
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, contextmanager
 from dataclasses import asdict, replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -27,6 +28,7 @@ from openviking.storage.live_context_mount_store import (
     LiveContextMountRecord,
     SQLiteLiveContextMountStore,
 )
+from openviking.storage.ovpack import format as ovpack_format
 from openviking.storage.ovpack import operations
 from openviking.storage.ovpack.backup_files import (
     LIVE_CONTEXT_PATH,
@@ -1086,27 +1088,207 @@ async def test_pack_backup_restore_distinguish_account_permission_errors(monkeyp
 
 
 @pytest.mark.asyncio
+async def test_finalize_includes_pending_members_once(request_ctx: RequestContext, tmp_path: Path):
+    path = tmp_path / "demo.ovpack"
+    builder = operations._PartArchiveBuilder(path, tmp_path, "demo", "viking://resources/demo")
+    try:
+        builder.add_file({"rel_path": "first"}, b"first", [])
+        await builder.flush_members()
+        builder.add_directory({"rel_path": "sub"}, [])
+        builder.add_file({"rel_path": "sub/last"}, b"last", [])
+        await builder.finalize(None, request_ctx)
+    finally:
+        builder.close()
+
+    with zipfile.ZipFile(path) as archive:
+        manifest = json.loads(archive.read("demo/_ovpack/manifest.json"))
+        assert [entry["path"] for entry in manifest["entries"]] == ["", "first", "sub", "sub/last"]
+        members = [name for name in archive.namelist() if name.startswith("demo/files/")]
+        assert members == [
+            "demo/files/",
+            "demo/files/first",
+            "demo/files/sub/",
+            "demo/files/sub/last",
+        ]
+        assert archive.read("demo/files/sub/last") == b"last"
+
+
+@pytest.mark.asyncio
+async def test_export_releases_pending_members_on_size_error(
+    request_ctx: RequestContext, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    fs = FakeExportVikingFS()
+    # The last file grew after tree() reported its size, before this window was flushed.
+    fs.binary_files["viking://resources/demo/notes.txt"] = b"x" * 64
+    close = operations._PartArchiveBuilder.close
+    pending_counts: list[int] = []
+
+    def record_close(builder):
+        pending_counts.append(len(builder._pending_members))
+        close(builder)
+        pending_counts.append(len(builder._pending_members))
+
+    monkeypatch.setattr(operations._PartArchiveBuilder, "close", record_close)
+    with pytest.raises(InvalidArgumentError, match="max_part_size"):
+        await export_ovpack(
+            fs, "viking://resources/demo", str(tmp_path), request_ctx, max_single_file_bytes=32
+        )
+    assert pending_counts[0] > 0 and pending_counts[-1] == 0
+    assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("bundle", [False, True])
-async def test_backup_keeps_the_event_loop_responsive_during_index_compression(
+async def test_backup_propagates_member_write_failure(
     request_ctx: RequestContext, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, bundle: bool
 ):
+    caller = threading.get_ident()
+
+    def fail_write(*args):
+        assert threading.get_ident() != caller
+        raise OSError("member write failed")
+
+    monkeypatch.setattr(operations, "_write_zip_member", fail_write)
+    dest = tmp_path / "backup.ovpack"
+    dest.write_bytes(b"previous")
+    with pytest.raises(OSError, match="member write failed"):
+        if bundle:
+            await operations.backup_ovpack_bundle(
+                FakeBackupVikingFS(), request_ctx, output_dir=str(tmp_path / "bundle")
+            )
+        else:
+            await backup_ovpack(FakeBackupVikingFS(), str(dest), ctx=request_ctx)
+    assert list(tmp_path.iterdir()) == [dest]
+    assert dest.read_bytes() == b"previous"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("bundle", [False, True])
+@pytest.mark.parametrize(
+    "member",
+    [
+        "openviking-backup/files/resources/README.md",
+        "openviking-backup/_ovpack/index_records.jsonl",
+        "demo/files/notes.txt",
+    ],
+)
+async def test_archive_keeps_the_event_loop_responsive_during_compression(
+    request_ctx: RequestContext,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    bundle: bool,
+    member: str,
+):
     loop = asyncio.get_running_loop()
-    original = zipfile.ZipFile.write
+    original = zipfile.ZipFile.open
     progressed = threading.Event()
 
-    def write(archive, filename, *args, **kwargs):
-        if Path(filename).name == "index_records.jsonl":
+    def open_member(archive, name, mode="r", *args, **kwargs):
+        filename = name.filename if isinstance(name, zipfile.ZipInfo) else name
+        if mode == "w" and filename == member:
             loop.call_soon_threadsafe(progressed.set)
-            assert progressed.wait(timeout=2), "index compression blocked the event loop"
-        return original(archive, filename, *args, **kwargs)
+            assert progressed.wait(timeout=2), f"{member} compression blocked the event loop"
+        return original(archive, name, mode, *args, **kwargs)
 
-    monkeypatch.setattr(zipfile.ZipFile, "write", write)
-    fs = FakeBackupVikingFS()
-    if bundle:
-        await operations.backup_ovpack_bundle(fs, request_ctx, output_dir=str(tmp_path))
+    monkeypatch.setattr(zipfile.ZipFile, "open", open_member)
+    if member.startswith("demo/"):
+        uri = "viking://resources/demo"
+        if bundle:
+            await export_ovpack_bundle(
+                FakeExportVikingFS(), uri, request_ctx, output_dir=str(tmp_path)
+            )
+        else:
+            await export_ovpack(FakeExportVikingFS(), uri, str(tmp_path), request_ctx)
+    elif bundle:
+        await operations.backup_ovpack_bundle(
+            FakeBackupVikingFS(), request_ctx, output_dir=str(tmp_path)
+        )
     else:
-        await backup_ovpack(fs, str(tmp_path / "backup.ovpack"), ctx=request_ctx)
+        await backup_ovpack(FakeBackupVikingFS(), str(tmp_path / "backup.ovpack"), ctx=request_ctx)
     assert progressed.is_set()
+
+
+@pytest.mark.parametrize(
+    ("bundle", "member"),
+    [
+        (False, "files/resources/README.md"),
+        (True, "files/resources/README.md"),
+        (False, "_ovpack/index_records.jsonl"),
+        (True, "_ovpack/index_records.jsonl"),
+        (True, "part-hash"),
+    ],
+)
+def test_backup_drains_archive_io_on_loop_shutdown(
+    request_ctx: RequestContext,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    bundle: bool,
+    member: str,
+):
+    original = zipfile.ZipFile.open
+    release = threading.Event()
+    ready = AsyncMock()
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+
+    async def shutdown():
+        loop = asyncio.get_running_loop()
+        entered = asyncio.Event()
+
+        def wait_for_shutdown():
+            loop.call_soon_threadsafe(entered.set)
+            assert release.wait(timeout=5)
+
+        def open_member(archive, name, mode="r", *args, **kwargs):
+            stream = original(archive, name, mode, *args, **kwargs)
+            filename = name.filename if isinstance(name, zipfile.ZipInfo) else name
+            if mode == "w" and filename == f"openviking-backup/{member}":
+                try:
+                    wait_for_shutdown()
+                except BaseException:
+                    stream.close()
+                    raise
+            return stream
+
+        @contextmanager
+        def open_part(path, mode):
+            with open(path, mode) as stream:
+                wait_for_shutdown()
+                yield stream
+
+        fs = FakeBackupVikingFS()
+        job: asyncio.Task[object]
+        if member == "part-hash":
+            monkeypatch.setattr(ovpack_format, "open", open_part, raising=False)
+        else:
+            monkeypatch.setattr(zipfile.ZipFile, "open", open_member)
+        if bundle:
+            job = asyncio.create_task(
+                operations.backup_ovpack_bundle(
+                    fs, request_ctx, max_part_size=5, on_part_ready=ready
+                )
+            )
+        else:
+            job = asyncio.create_task(
+                backup_ovpack(fs, str(tmp_path / "backup.ovpack"), ctx=request_ctx)
+            )
+        try:
+            await asyncio.wait_for(entered.wait(), timeout=5)
+            # Runner shutdown cancels child tasks directly, even behind shield().
+            pending = asyncio.all_tasks() - {asyncio.current_task()}
+            for task in pending:
+                task.cancel()
+            await asyncio.gather(*(pending - {job}), return_exceptions=True)
+            await asyncio.sleep(0)
+            finished_early = job.done()
+        finally:
+            release.set()
+        with pytest.raises(asyncio.CancelledError):
+            await job
+        assert not finished_early
+
+    asyncio.run(shutdown())
+    ready.assert_not_awaited()
+    assert not list(tmp_path.iterdir())
 
 
 @pytest.mark.asyncio
