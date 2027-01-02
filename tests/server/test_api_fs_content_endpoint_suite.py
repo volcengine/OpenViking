@@ -213,6 +213,44 @@ async def test_consistency_reports_missing_index_until_sync_reindex(
     assert after.json()["result"]["missing_records"] == []
 
 
+async def test_reindex_memory_after_deferred_write(client):
+    root = "viking://user/default/memories/preferences"
+    uri = f"{root}/refunds.md"
+
+    async def write(content, *, defer=False):
+        response = await client.post(
+            "/api/v1/content/write",
+            json={"uri": uri, "content": content, "defer_processing": defer, "wait": True},
+        )
+        assert response.status_code == 200, response.text
+
+    async def reindex_and_find():
+        rebuilt = await client.post(
+            "/api/v1/content/reindex",
+            json={"uri": uri, "mode": "vectors_only", "wait": True},
+        )
+        assert rebuilt.status_code == 200, rebuilt.text
+        assert rebuilt.json()["result"]["status"] == "completed"
+        found = await client.post(
+            "/api/v1/search/find", json={"query": "refunds", "target_uri": root, "level": 2}
+        )
+        assert found.status_code == 200, found.text
+        [hit] = found.json()["result"]["memories"]
+        assert hit["uri"] == uri
+        return hit["abstract"]
+
+    initial = "Refunds within 7 days."
+    updated = "Refunds within 30 days."
+    await write(initial)
+    await write(updated, defer=True)
+    assert await reindex_and_find() == updated
+
+    # A regular write must replace the fingerprint left by the preceding reindex.
+    await write(initial)
+    await write(updated, defer=True)
+    assert await reindex_and_find() == updated
+
+
 async def test_reindex_async_task_produces_an_index_for_its_target(
     client, service, request_context: RequestContext
 ):
