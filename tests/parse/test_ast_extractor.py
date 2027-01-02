@@ -195,6 +195,30 @@ export const log = () => {};
     } <= lines
 
 
+@pytest.mark.parametrize("with_helper", [False, True], ids=["alone", "with-named-export"])
+@pytest.mark.parametrize(
+    "declaration",
+    [
+        "export default class extends Model {}",
+        "export default (class extends Model {});",
+        "export default ((class extends Model {}));",
+    ],
+    ids=["direct", "parenthesized", "nested-parentheses"],
+)
+def test_javascript_skeleton_keeps_anonymous_default_class(with_helper, declaration):
+    helper = "export function helper() {}"
+    content = f"{helper}\n\n{declaration}\n" if with_helper else f"{declaration}\n"
+
+    result = extract_skeleton_result("model.js", content)
+
+    assert result.provider == "aider_repomap"
+    assert result.text
+    lines = result.text.splitlines()
+    assert declaration in lines
+    if with_helper:
+        assert helper in lines
+
+
 @pytest.mark.parametrize("file_name", ["sample.cpp", "kernel.cu"])
 def test_cpp_tags_capture_top_level_function_template_declarations_only(file_name):
     content = """#include <vector>

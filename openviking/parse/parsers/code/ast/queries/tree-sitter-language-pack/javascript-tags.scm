@@ -16,6 +16,9 @@
   (#select-adjacent! @doc @definition.class)
 )
 
+; Anchor anonymous classes on the keyword, regardless of surrounding parentheses.
+(class !name "class" @name.definition.class) @definition.class
+
 (
   (comment)* @doc
   .
