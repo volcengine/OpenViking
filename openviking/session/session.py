@@ -109,6 +109,7 @@ from openviking_cli.utils.config import get_openviking_config
 
 if TYPE_CHECKING:
     from openviking.config.vlm import VLMResolver
+    from openviking.service.compile.migrations import MemoryMigrationManager
     from openviking.session.compressor_v3 import SessionCompressorV3 as SessionCompressor
     from openviking.storage import VikingDBManager
     from openviking.storage.queuefs.session_commit_msg import SessionCommitMsg
@@ -508,12 +509,14 @@ class Session:
         privacy_config_service: Optional[UserPrivacyConfigService] = None,
         privacy_sanitizer: Optional[PrivacySanitizer] = None,
         runtime_config_manager: Any = None,
+        memory_migrations: Optional["MemoryMigrationManager"] = None,
     ):
         self._viking_fs = viking_fs
         self._privacy_config_service = privacy_config_service
         self._privacy_sanitizer = privacy_sanitizer
         self._vikingdb_manager = vikingdb_manager
         self._session_compressor = session_compressor
+        self._memory_migrations = memory_migrations
         self._runtime_config_manager = runtime_config_manager
         self.user = user or UserIdentifier.the_default_user()
         self.ctx = ctx or RequestContext(user=self.user, role=Role.ROOT)
@@ -3037,6 +3040,7 @@ class Session:
             # Keep the response schema stable when cumulative statistics are
             # unavailable. This zero snapshot is never persisted to the session.
             usage_meta = updated_meta if updated_meta is not None else SessionMeta()
+            effective_types = _effective_memory_types(effective_policy)
 
             result_payload = {
                 "session_id": self.session_id,
@@ -3053,9 +3057,7 @@ class Session:
                     "skipped_operations": skipped_memory_operations,
                 },
                 "usage_events_extracted": usage_events_extracted,
-                "effective_memory_types": sorted(
-                    _effective_memory_types(MemoryPolicy.from_dict(memory_policy))
-                ),
+                "effective_memory_types": sorted(effective_types),
                 "agent_evolution_enabled": agent_evolution_enabled,
                 "agent_memory_skip_reason": agent_memory_skip_reason,
                 "token_usage": {
@@ -3091,6 +3093,29 @@ class Session:
                     completed_memory_steps
                 ),
             )
+
+            # A recovered archive may already have finished its long-term step.
+            # Only dispatch after .done, outside the commit's success criteria.
+            user_types = effective_types - AGENT_EVOLUTION_MEMORY_TYPES
+            if (
+                self._memory_migrations is not None
+                and memory_extraction_enabled
+                and completed_memory_steps.get("long_term")
+                and user_types
+                and (self_memory_enabled or allowed_peer_ids)
+            ):
+                try:
+                    self._memory_migrations.schedule(
+                        self.ctx,
+                        self_enabled=self_memory_enabled,
+                        peer_ids=allowed_peer_ids,
+                        memory_types=user_types,
+                    )
+                except Exception as exc:
+                    logger.warning(
+                        "Failed to schedule memory migrations error_type=%s",
+                        type(exc).__name__,
+                    )
 
             logger.debug(
                 "session memory extraction completed session_hash=%s",

@@ -23,6 +23,7 @@ from openviking.service.compile.consolidation_context_provider import (
     ConsolidationExtractContextProvider,
     build_consolidation_isolation_handler,
 )
+from openviking.service.compile.migrations import MigrationRun
 from openviking.service.compile.targets import commit_snapshot
 from openviking.service.filesystem.service import FSService
 from openviking.service.task.domain import (
@@ -211,6 +212,50 @@ class MemoryCompileRunner:
         )
         return current or task
 
+    async def run_migration(self, target: str, ctx: RequestContext, run: MigrationRun) -> None:
+        """Track a versioned compile in the background task that owns its receipt."""
+        try:
+            canonical, memory_type, peer_id = await self._normalize_target(target, ctx)
+        except NotFoundError:
+            await run.claim.finish()
+            return
+        if canonical != target or memory_type != run.migration.memory_type:
+            raise InvalidArgumentError("Unexpected memory migration target")
+        task = await get_task_tracker().create(
+            self.task_type,
+            resource_id=target,
+            account_id=ctx.account_id,
+            user_id=ctx.user.user_id,
+            meta={
+                "request": {
+                    "to": target,
+                    "skill": "memory",
+                    "migration_id": run.migration.migration_id,
+                }
+            },
+        )
+        run.task_id = task.task_id
+        try:
+            result = await self._run(
+                task_id=task.task_id,
+                target=target,
+                memory_type=memory_type,
+                peer_id=peer_id,
+                instruction=None,
+                ctx=ctx,
+                migration=run,
+            )
+            if result is None or result["errors"]:
+                raise RuntimeError("Memory migration did not complete")
+        except (Exception, asyncio.CancelledError):
+            await run.claim.finish("failed", task_id=task.task_id, snapshot_oid=run.snapshot_oid)
+            raise
+        await run.claim.finish(
+            "needs_review" if run.review else "completed",
+            task_id=task.task_id,
+            **run.task_details(),
+        )
+
     async def _normalize_target(
         self,
         target: str,
@@ -240,25 +285,26 @@ class MemoryCompileRunner:
         peer_id: Optional[str],
         instruction: Optional[str],
         ctx: RequestContext,
-    ) -> None:
+        migration: MigrationRun | None = None,
+    ) -> dict[str, Any] | None:
         tracker = get_task_tracker()
-        running_work_id = await tracker.register_running_task(
-            task_id,
-            account_id=ctx.account_id,
-            user_id=ctx.user.user_id,
-        )
         root_token = None
-        if bind_root_observability_context is not None:
-            root_attrs = create_root_span_attributes(
-                http_method="TASK",
-                http_route="/compile/memory",
-                request_id=task_id,
-                url_path=target,
-            )
-            root_attrs.account_id = ctx.account_id
-            root_attrs.user_id = ctx.user.user_id
-            root_token = bind_root_observability_context(root_attrs)
         try:
+            running_work_id = await tracker.register_running_task(
+                task_id,
+                account_id=ctx.account_id,
+                user_id=ctx.user.user_id,
+            )
+            if bind_root_observability_context is not None:
+                root_attrs = create_root_span_attributes(
+                    http_method="TASK",
+                    http_route="/compile/memory",
+                    request_id=task_id,
+                    url_path=target,
+                )
+                root_attrs.account_id = ctx.account_id
+                root_attrs.user_id = ctx.user.user_id
+                root_token = bind_root_observability_context(root_attrs)
             with tracer.start_as_current_span(name="compile.memory.consolidate"):
                 trace_id = tracer.get_trace_id() or ""
                 await tracker.start(
@@ -274,7 +320,8 @@ class MemoryCompileRunner:
                     work_id=running_work_id,
                     task_type="compile",
                 ):
-                    await self._snapshot(target, task_id, "start", ctx)
+                    if migration is None:
+                        await self._snapshot(target, task_id, "start", ctx)
                     with model_admission_scope():
                         result = await self._consolidate(
                             target=target,
@@ -282,9 +329,21 @@ class MemoryCompileRunner:
                             peer_id=peer_id,
                             instruction=instruction,
                             ctx=ctx,
+                            migration=migration,
                         )
+                if migration:
+                    result.update(migration.task_details(failed=bool(result["errors"])))
                 result = {"to": target, "skill": "memory", "trace_id": trace_id, **result}
                 if result["errors"]:
+                    if migration:
+                        await tracker.fail(
+                            task_id,
+                            "MEMORY_MIGRATION_FAILED: Review partial changes",
+                            account_id=ctx.account_id,
+                            user_id=ctx.user.user_id,
+                            result=result,
+                        )
+                        return result
                     if not any(result[key] for key in ("adds", "updates", "deletes")):
                         await tracker.fail(
                             task_id,
@@ -327,23 +386,43 @@ class MemoryCompileRunner:
                     ctx.user.user_id,
                     work_id=running_work_id,
                 ):
-                    await self._snapshot(target, task_id, "finish", ctx)
+                    if migration is None or migration.snapshot_oid:
+                        await self._snapshot(target, task_id, "finish", ctx)
                 await tracker.complete(
                     task_id,
                     result,
                     account_id=ctx.account_id,
                     user_id=ctx.user.user_id,
                 )
+                return result
         except asyncio.CancelledError:
-            return
+            if migration is None:
+                return None
+            details = migration.task_details(failed=True)
+            message = (
+                "Check the listed paths against the snapshot"
+                if details["review"]
+                else "Stopped before writing"
+            )
+            await tracker.fail(
+                task_id,
+                f"MEMORY_MIGRATION_INTERRUPTED: {message}",
+                account_id=ctx.account_id,
+                user_id=ctx.user.user_id,
+                result=details,
+            )
+            raise
         except Exception as exc:  # noqa: BLE001 - surface any failure as task error
             tracer.error(f"Memory-mode compile failed: {exc}")
+            failure = mapped_error_result(exc)
+            if migration:
+                failure = {**(failure or {}), **migration.task_details(failed=True)}
             await tracker.fail(
                 task_id,
                 f"MEMORY_CONSOLIDATION_FAILED: {exc}",
                 account_id=ctx.account_id,
                 user_id=ctx.user.user_id,
-                result=mapped_error_result(exc),
+                result=failure,
             )
         finally:
             if root_token is not None and reset_root_observability_context is not None:
@@ -383,6 +462,7 @@ class MemoryCompileRunner:
         peer_id: Optional[str],
         instruction: Optional[str],
         ctx: RequestContext,
+        migration: MigrationRun | None = None,
     ) -> dict[str, Any]:
         default_registry = get_default_registry()
         viking_fs = self._fs._ensure_initialized()
@@ -409,12 +489,24 @@ class MemoryCompileRunner:
         }
         if not memory_types:
             return result
+        if migration:
+            schema = registry.get(memory_type)
+            if not schema or not schema.enabled or (peer_id and not schema.peer_enabled):
+                return result
         config = get_openviking_config()
         vlm = (
             await self._vlm_resolver.get_vlm(ctx.account_id)
             if self._vlm_resolver is not None
             else config.vlm.get_vlm_instance()
         )
+        if migration:
+            await migration.migration.plan(
+                migration, fs=viking_fs, target=target, ctx=ctx, schema=schema, vlm=vlm
+            )
+            migration.validate()
+            if not migration.after:
+                return result
+
         from openviking.config.generation import get_output_language_override
 
         output_language_override = await get_output_language_override(
@@ -439,26 +531,43 @@ class MemoryCompileRunner:
         )
         isolation_handler.prepare_messages()
         provider.bind_isolation_handler(isolation_handler)
-        await provider.prepare_extraction_messages()
+        if migration:
+            operations = migration.operations
+        else:
+            await provider.prepare_extraction_messages()
 
-        orchestrator = ExtractLoop(
-            vlm=vlm,
-            viking_fs=viking_fs,
-            ctx=ctx,
-            context_provider=provider,
-            isolation_handler=isolation_handler,
-            # Compile is offline and user-initiated; allow a longer agentic loop
-            # so the model can ls/search/read across the directory before writing.
-            max_iterations=10,
-        )
-        operations, _tools_used = await orchestrator.run()
-        if operations is None:
-            return result
+            orchestrator = ExtractLoop(
+                vlm=vlm,
+                viking_fs=viking_fs,
+                ctx=ctx,
+                context_provider=provider,
+                isolation_handler=isolation_handler,
+                # Compile is offline and user-initiated; allow a longer agentic loop
+                # so the model can ls/search/read across the directory before writing.
+                max_iterations=10,
+            )
+            operations, _tools_used = await orchestrator.run()
+            if operations is None:
+                return result
 
         _validate_operation_targets(operations, target, ctx)
 
+        if migration:
+            oid = await commit_snapshot(
+                viking_fs, [target], f"Before {migration.migration.migration_id}", ctx
+            )
+            if not oid:
+                raise RuntimeError("Memory migration requires a recovery snapshot")
+            await migration.verify_snapshot(viking_fs, ctx, oid)
         lease = await acquire_memory_operation_lease(operations, viking_fs, ctx)
         try:
+            if migration:
+                await migration.verify(viking_fs, ctx, written=False)
+                await migration.claim.before_write(
+                    migration.task_id,
+                    migration.snapshot_oid,
+                    sorted(set(migration.review) | migration.after.keys()),
+                )
             updater = MemoryUpdater(
                 registry=registry,
                 vikingdb=self._vikingdb,
@@ -469,16 +578,26 @@ class MemoryCompileRunner:
                 ctx,
                 extract_context=extract_context,
                 isolation_handler=isolation_handler,
+                raise_on_enqueue_failure=migration is not None,
             )
+            if migration and not apply_result.errors:
+                await migration.verify(viking_fs, ctx, written=True)
         finally:
             if lease is not None:
                 await viking_fs._async_agfs.pathlock_release(lease)
+
+        if migration and not apply_result.errors:
+            await migration.prune_empty(viking_fs, ctx, target, schema)
 
         # Classify each touched URI as add vs update using the files the model
         # actually read. ExtractLoop's write-before-read guard guarantees any
         # modified pre-existing file is in read_file_contents, so a written URI
         # absent from it is a genuinely new file.
-        before_uris = set(provider.read_file_contents.keys())
+        before_uris = (
+            {uri for uri, raw in migration.before.items() if raw is not None}
+            if migration
+            else set(provider.read_file_contents.keys())
+        )
         adds: list[str] = []
         updates: list[str] = []
         for uri in apply_result.written_uris:

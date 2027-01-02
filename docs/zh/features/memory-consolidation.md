@@ -56,3 +56,24 @@ ov compile memory \
 - [知识编译场景](compile-workflows.md) — LLM Wiki、知识图谱、日报与知识蒸馏
 - [记忆与会话](memory-and-sessions.md) — 会话记忆提取、User/Peer 作用域与 `memory_diff.json` 审计
 - [快照与版本管理](snapshots.md) — 在大规模整理前提交快照以便比对和回滚
+
+## 自动迁移记忆
+
+### 升级后会发生什么
+
+如果新版本包含迁移任务，继续正常使用会话即可。一次成功的会话提交启用了相应类型的长期记忆抽取后，OpenViking 会在后台安排迁移。个人空间和各个 Peer 空间分别处理。尚未使用的项目会等到该项目首次符合条件的提交再迁移。你无需运行 `ov compile memory`。
+
+修改文件前，系统会创建恢复快照并逐一核对原件。迁移失败不影响会话提交。写入前失败时，后续符合条件的提交可触发重试，总共最多尝试三次。迁移进度在服务重启后仍然有效。
+
+标为 `needs_review` 的版本不会自动重跑。查看 `review_reason` 可以区分两种情况。
+
+- `unresolved_items` 表示部分条目未能确定归属，原件保留，后续版本可以继续。
+- `unverified_write` 表示写入中断或结果无法核实。系统保留快照标识和相关路径，暂停同一目录的后续迁移。其他目录仍可独立处理。
+
+用 `ov task list --task-type compile` 查找后台任务，再用 `ov task status <task_id> -o json` 查看结果。重点核对迁移标识 `migration_id`、待确认项 `review`、错误 `errors` 和恢复快照标识 `snapshot_oid`。
+
+### 开发者如何添加迁移任务
+
+在 `openviking/service/compile/memory_migrations/` 下新增随服务发布的 `vNNNN_name.py` 模块。系统按文件名顺序加载。每个模块声明唯一且稳定的 `migration_id` 和目标记忆类型 `memory_type`。实现 `async def plan(run, *, fs, target, ctx, schema, vlm)`，检查目标目录，在 `run.operations` 中填写操作，在 `run.before` 和 `run.after` 中分别记录原文件和预期正文。无法确定的条目放入 `run.review`。由执行器统一锁定相关文件、检查并发修改、写入并核验结果。
+
+系统按账号、目标目录和迁移标识保存进度，记录位于记忆目录之外。后续目录结构再次变化时，使用新的迁移标识。没有注册迁移任务的版本不会触发整理。

@@ -56,3 +56,24 @@ Completed tasks return file URI lists (`adds`, `updates`, `deletes`), counts, `m
 - [Compile Workflows](compile-workflows.md) — LLM Wiki, Knowledge Graph, Daily Report, and Knowledge Distillation
 - [Memory and Sessions](memory-and-sessions.md) — Session extraction, User/Peer scopes, and `memory_diff.json` audits
 - [Snapshots and Versioning](snapshots.md) — Snapshot memories before large consolidation runs for diffing and rollback
+
+## Automatic memory migrations
+
+### What happens after an upgrade
+
+If a release includes a migration, keep using your sessions as usual. After a successful commit that enables long-term extraction for the affected memory type, OpenViking schedules the migration in the background. Personal memories and each Peer space are handled separately. A project you have not used yet waits for its own eligible commit. You do not need to run `ov compile memory`.
+
+OpenViking verifies each original file in a recovery snapshot before writing. A failed migration leaves the session commit intact. Failures before writing can retry on later eligible commits, up to three attempts in total. Migration progress survives restarts.
+
+OpenViking does not automatically retry a version marked `needs_review`. Check `review_reason` to see what happens next.
+
+- `unresolved_items` means the migration left uncertain items in place. Later versions can proceed.
+- `unverified_write` means a write was interrupted or could not be verified. OpenViking retains the snapshot ID and affected paths and blocks later versions for this directory. Other directories can still migrate.
+
+Use `ov task list --task-type compile` to find the background task and `ov task status <task_id> -o json` to inspect its result. Check `migration_id`, `review`, `errors`, and the recovery snapshot ID in `snapshot_oid`.
+
+### Adding a migration
+
+Add a bundled `vNNNN_name.py` module under `openviking/service/compile/memory_migrations/`. Modules run in filename order. Give each module a unique, stable `migration_id` and a `memory_type`. Implement `async def plan(run, *, fs, target, ctx, schema, vlm)` to inspect the target and populate `run.operations`, the original files in `run.before`, and expected bodies in `run.after`. Record uncertain cases in `run.review`. Leave writes to the runner so it can lock the affected files, detect concurrent edits, and verify the result.
+
+The server tracks each migration ID per account and target directory outside the memory tree. Use a new ID for a later layout change. A release with no registered migrations schedules no work.

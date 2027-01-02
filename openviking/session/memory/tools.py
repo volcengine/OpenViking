@@ -358,8 +358,8 @@ class MemoryReadTool(MemoryTool):
                     f"offset ({offset + 1}). The file has {line_count(plain_content)} lines.</system-reminder>"
                 )
             return llm_result
-        except NotFoundError as e:
-            return {"error": str(e)}
+        except (NotFoundError, FileNotFoundError) as e:
+            return {"error": str(e), "error_code": "NOT_FOUND"}
         except Exception as e:
             tracer.error(f"Failed to execute read: {e}")
             return {"error": str(e)}

@@ -35,7 +35,7 @@ from openviking.session.memory.dataclass import (
     StoredLink,
 )
 from openviking.session.memory.memory_type_registry import MemoryTypeRegistry, get_default_registry
-from openviking.session.memory.merge_op import MergeOpFactory
+from openviking.session.memory.merge_op import MergeOp, MergeOpFactory
 from openviking.session.memory.page_id_map import PageIdMap
 from openviking.session.memory.tools import memory_directory_entries
 from openviking.session.memory.utils.memory_file_utils import (
@@ -881,6 +881,8 @@ class MemoryUpdater:
         extract_context: ExtractContext = None,
         isolation_handler: MemoryIsolationHandler = None,
         search_tags_by_uri: Dict[str, List[str]] = None,
+        *,
+        raise_on_enqueue_failure: bool = False,
     ) -> MemoryUpdateResult:
         result = MemoryUpdateResult()
         viking_fs = self._get_viking_fs()
@@ -1052,8 +1054,12 @@ class MemoryUpdater:
                         task_id=getattr(resolved_op.source, "task_id", None),
                         source_task_ids=getattr(resolved_op.source, "task_ids", None),
                     ):
+                        op = resolved_op.model_copy(update={"uris": [uri]})
+                        if uri in uri_memory_type_map:
+                            # This batch already created the target itself.
+                            op.missing_uris = set()
                         await self._apply_upsert(
-                            resolved_op.model_copy(update={"uris": [uri]}),
+                            op,
                             ctx,
                             extract_context=extract_context,
                             lease_ref=self._transaction_handle,
@@ -1210,6 +1216,7 @@ class MemoryUpdater:
             extract_context=extract_context,
             uri_memory_type_map=uri_memory_type_map,
             search_tags_by_uri=effective_search_tags_by_uri,
+            raise_on_enqueue_failure=raise_on_enqueue_failure,
         )
 
         # Apply links to endpoint files not covered by upsert_operations
@@ -1775,6 +1782,8 @@ class MemoryUpdater:
 
         async def read_fresh_memory(uri: str):
             try:
+                if getattr(getattr(viking_fs, "_read_cache", None), "enabled", False) is True:
+                    return (await viking_fs.read_file(uri, ctx=ctx, with_meta=True)).content
                 return await viking_fs.read_file(uri, ctx=ctx)
             except (ConflictError, NotFoundError, FileNotFoundError):
                 raise
@@ -1870,6 +1879,20 @@ class MemoryUpdater:
                             current_value = old_content.plain_content()
                         else:
                             current_value = old_content.extra_fields.get(field.name)
+                    # A full update has no search context. A concurrent migration
+                    # may have added facts after this writer read the original.
+                    if (
+                        field.name == "content"
+                        and field.merge_op == MergeOp.PATCH
+                        and isinstance(patch_value, str)
+                        and patch_value
+                        and current_value != patch_value
+                        and resolved_op.content_changed(uri, current_value)
+                    ):
+                        raise ConflictError(
+                            "Memory changed before full replacement. Re-read it before updating.",
+                            resource=uri,
+                        )
                     # Use merge_op to process field value
                     merge_op = MergeOpFactory.from_field(field)
                     try:

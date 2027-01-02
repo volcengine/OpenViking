@@ -53,6 +53,85 @@ async def _marker_exists(session, archive_uri: str, name: str) -> bool:
 class TestCommit:
     """Test commit"""
 
+    @pytest.mark.parametrize("recovered", [False, True])
+    async def test_migrations_follow_committed_scope_after_done(
+        self, session, service, monkeypatch, recovered
+    ):
+        await session.add_message_async("user", [TextPart("Use Vim")], peer_id="project")
+        extract = AsyncMock(return_value=[])
+        monkeypatch.setattr(session._session_compressor, "extract_long_term_memories", extract)
+        if recovered:
+            # Phase 2 can resume after the long-term step already succeeded.
+            prepare = Session._prepare_phase2_archive_messages
+
+            async def resume(self, archive_uri, messages):
+                result = await prepare(self, archive_uri, messages)
+                result[-1]["long_term"] = {m.id for m in messages}
+                return result
+
+            monkeypatch.setattr(Session, "_prepare_phase2_archive_messages", resume)
+
+        order = []
+        scheduled = asyncio.Event()
+        write_done = Session._write_done_file
+
+        async def done(self, *args, **kwargs):
+            await write_done(self, *args, **kwargs)
+            order.append("done")
+
+        def unavailable(*args, **kwargs):
+            order.append("schedule")
+            scheduled.set()
+            raise RuntimeError("migration scheduler unavailable")
+
+        schedule = MagicMock(side_effect=unavailable)
+        monkeypatch.setattr(Session, "_write_done_file", done)
+        monkeypatch.setattr(service._memory_migrations, "schedule", schedule)
+        result = await session.commit_async(
+            memory_policy={
+                "self": {"enabled": False},
+                "peer": {"enabled": True},
+                "memory_types": ["preferences", "experiences"],
+            }
+        )
+        task = await _wait_for_task(result["task_id"])
+        assert task["status"] == "completed"
+        await asyncio.wait_for(scheduled.wait(), timeout=5)
+        assert order == ["done", "schedule"]
+        assert not await _marker_exists(session, result["archive_uri"], ".failed.json")
+        assert extract.await_count == (0 if recovered else 1)
+        schedule.assert_called_once_with(
+            session.ctx, self_enabled=False, peer_ids={"project"}, memory_types={"preferences"}
+        )
+
+    @pytest.mark.parametrize(
+        "enabled,policy",
+        [
+            (False, {"memory_types": ["preferences"]}),
+            (True, {"memory_types": ["experiences"]}),
+            (True, {"memory_types": []}),
+            (True, {"self": {"enabled": False}}),
+        ],
+    )
+    async def test_no_migrations_without_user_memory_scope(
+        self, session_with_messages, service, monkeypatch, enabled, policy
+    ):
+        session = session_with_messages
+        schedule = MagicMock()
+        monkeypatch.setattr(service._memory_migrations, "schedule", schedule)
+        monkeypatch.setattr(
+            "openviking.session.session.get_memory_extraction_enabled",
+            AsyncMock(return_value=enabled),
+        )
+        monkeypatch.setattr(
+            session._session_compressor, "extract_long_term_memories", AsyncMock(return_value=[])
+        )
+        result = await session.commit_async(memory_policy=policy)
+        task = await _wait_for_task(result["task_id"])
+        assert task["status"] == "completed"
+        assert await _marker_exists(session, result["archive_uri"], ".done")
+        schedule.assert_not_called()
+
     async def test_commit_completes_after_memory_parse_retries(
         self, session_with_messages, monkeypatch
     ):
@@ -1037,6 +1116,8 @@ class TestCommit:
         partial state — but a failed archive must not block the next commit.
         """
         session = client(session_id="failed_archive_does_not_block_commit")
+        schedule = MagicMock()
+        monkeypatch.setattr(session._memory_migrations, "schedule", schedule)
         await session.ensure_exists()
 
         extract = AsyncMock(
@@ -1063,6 +1144,7 @@ class TestCommit:
         )
         assert failed_payload.get("skipped") is True
         assert "synthetic extraction failure" in failed_payload["error"]
+        schedule.assert_not_called()
 
         extract.side_effect = None
         message = await session.add_message_async("user", [TextPart("Second round message")])

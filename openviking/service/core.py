@@ -24,6 +24,7 @@ from openviking.resource.watch_manager import WatchManager
 from openviking.resource.watch_runtime import WatchRuntime
 from openviking.server.identity import RequestContext, Role
 from openviking.service.agent_evolution.service import AgentEvolutionService
+from openviking.service.compile.migrations import MemoryMigrationManager
 from openviking.service.compile.scheduler import CompileScheduler, build_credential_encryptor
 from openviking.service.compile.service import CompileService
 from openviking.service.compile.targets import CompileLifecycle, CompileStateStore, CompileStore
@@ -142,6 +143,7 @@ class OpenVikingService:
         self._usage_reporter: Optional[Any] = None
         self._server_config: Optional[ServerConfig] = None
         self._compile_scheduler: Optional[CompileScheduler] = None
+        self._memory_migrations: Optional[MemoryMigrationManager] = None
         self._close_compile_store: Optional[Callable[[], Awaitable[None]]] = None
         self.compile_config_cleanup: Optional[Callable[[str, Optional[str]], Awaitable[None]]] = (
             None
@@ -821,6 +823,11 @@ class OpenVikingService:
             runtime_config_manager=self._runtime_config_manager,
         )
         self._external_task_service.register(self._resource_service._connector)
+        self._memory_runner = self._compile_service.configure_memory_runner(
+            vikingdb=self._vikingdb_manager,
+            runtime_config_manager=self._runtime_config_manager,
+            vlm_resolver=self._vlm_resolver,
+        )
         self._session_service.set_dependencies(
             vikingdb=self._vikingdb_manager,
             viking_fs=self._viking_fs,
@@ -855,11 +862,6 @@ class OpenVikingService:
         self._agent_evolution_service.set_dependencies(
             vikingdb=self._vikingdb_manager,
             viking_fs=self._viking_fs,
-        )
-        self._compile_service.configure_memory_runner(
-            vikingdb=self._vikingdb_manager,
-            runtime_config_manager=self._runtime_config_manager,
-            vlm_resolver=self._vlm_resolver,
         )
         self._rule_service.set_dependencies(
             fs=self._fs_service,
@@ -1072,6 +1074,10 @@ class OpenVikingService:
     async def start_queue_worker(self) -> None:
         """Start queue workers after guards are installed."""
         if self._queue_manager is not None:
+            # Commit workers dispatch migrations on the current service loop.
+            if self._memory_migrations is None:
+                self._memory_migrations = MemoryMigrationManager(self._memory_runner)
+                self._session_service.set_memory_migrations(self._memory_migrations)
             self._queue_manager.start()
 
     async def start_background(self, *, queue_worker: bool = True, scheduler: bool = True) -> None:
@@ -1140,6 +1146,10 @@ class OpenVikingService:
         """Stop callbacks, then drain writers while reporting remains available."""
         if getattr(self, "_expiry_runtime", None) is not None:
             await self._expiry_runtime.stop_roles(keep_reporting=True)
+        if getattr(self, "_memory_migrations", None) is not None:
+            self._session_service.set_memory_migrations(None)
+            await self._memory_migrations.close()
+            self._memory_migrations = None
         if self._queue_manager:
             await asyncio.to_thread(self._queue_manager.stop_workers)
             logger.info("Queue workers stopped")
