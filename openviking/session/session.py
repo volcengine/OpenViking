@@ -3402,39 +3402,74 @@ class Session:
             "messages": merged_messages,
         }
 
+    async def _has_queued_archive_work(self, archive_uri: str) -> bool:
+        """Check unacknowledged work when no task ID can identify the owner."""
+        from openviking.storage.queuefs import QueueManager, get_queue_manager
+
+        manager = get_queue_manager()
+        config = get_openviking_config().storage.agfs.queuefs
+        if manager.mount_point != "/queue" or config.mode != "shared" or config.backend == "memory":
+            raise ValueError("Archive ownership requires a shared queue")
+        queue = manager.get_queue(QueueManager.SESSION_COMMIT)
+        for item in await queue.snapshot(strict=True):
+            payload = self._queue_payload(item)
+            uri = payload.get("archive_uri")
+            if not isinstance(uri, str) or not uri:
+                raise ValueError("Invalid SessionCommit archive URI")
+            if uri != archive_uri:
+                continue
+            user = payload.get("user")
+            account = user.get("account_id") if isinstance(user, dict) else None
+            if not isinstance(account, str) or not account:
+                raise ValueError("Missing SessionCommit account")
+            if account == self.ctx.account_id:
+                return True
+        return False
+
+    async def _predecessor_owner(self, archive_uri: str) -> tuple[bool, str]:
+        """Return readiness and current owner, distinguishing legacy from malformed metadata."""
+        meta = await self._archives.read_meta(archive_uri, strict=True)
+        phase1 = meta.get("phase1", {})
+        if not isinstance(phase1, dict):
+            raise ValueError("Invalid Phase 1 metadata")
+        for record in (phase1.get("queue_message", {}), meta.get("recovery", {})):
+            if not isinstance(record, dict) or not isinstance(record.get("task_id", ""), str):
+                raise ValueError("Invalid archive owner")
+        return not phase1 or phase1.get("status") == "ready", self._archive_owner_task_id(meta)
+
     async def _can_run_archive(self, archive_index: int) -> bool:
         """Resolve an orphaned direct predecessor before this Archive runs."""
         if archive_index <= 1 or not self._viking_fs:
             return True
 
         predecessor_uri = f"{self._session_uri}/history/archive_{archive_index - 1:03d}"
-        if not await self._viking_fs.exists(predecessor_uri, ctx=self.ctx):
-            return True
-        if await self._archives.terminal_state(predecessor_uri) != "pending":
-            return True
-
-        meta = await self._archives.read_meta(predecessor_uri)
-        phase1 = meta.get("phase1")
-        if not isinstance(phase1, dict) or not phase1:
-            return False
-        if phase1.get("status") != "ready":
-            return not await self._ensure_phase1_ready(predecessor_uri)
-
-        task_id = self._archive_owner_task_id(meta)
-        if not task_id:
+        try:
+            return await self._resolve_predecessor(predecessor_uri)
+        except Exception as exc:
+            logger.warning(
+                "Cannot resolve predecessor; deferring uri=%s error_type=%s",
+                safe_uri_for_log(predecessor_uri),
+                type(exc).__name__,
+            )
             return False
 
+    async def _resolve_predecessor(self, predecessor_uri: str) -> bool:
         from openviking.service.task.tracker import get_task_tracker
 
-        tracker = get_task_tracker()
-        if await tracker.has_work(str(task_id)):
+        if not await self._viking_fs.exists(predecessor_uri, ctx=self.ctx, bypass_cache=True):
+            return True
+        if await self._archives.terminal_state(predecessor_uri, bypass_cache=True) != "pending":
+            return True
+        ready, task_id = await self._predecessor_owner(predecessor_uri)
+        if not ready:
+            return not await self._ensure_phase1_ready(predecessor_uri)
+        if task_id and await get_task_tracker().has_work(task_id):
             return False
 
         # A ready archive can still be between Task creation and QueueFS
         # publication. The producer holds this lease until that publication
         # attempt has settled; defer rather than declaring an orphan.
         predecessor_path = self._viking_fs._uri_to_path(predecessor_uri, ctx=self.ctx)
-        publication_lease = None
         try:
             publication_lease = await self._viking_fs._async_agfs.pathlock_acquire_exact(
                 predecessor_path,
@@ -3448,21 +3483,29 @@ class Session:
             return False
 
         try:
-            if await tracker.has_work(str(task_id)):
+            ready, task_id = await self._predecessor_owner(predecessor_uri)
+            if not ready:
                 return False
-
+            if task_id:
+                if await get_task_tracker().has_work(task_id):
+                    return False
+            elif await self._has_queued_archive_work(predecessor_uri):
+                return False
+            if await self._archives.terminal_state(predecessor_uri, bypass_cache=True) != "pending":
+                return True
             error = "Session commit queue work is missing"
             await self._write_failed_marker(
                 predecessor_uri,
                 stage="queue_missing",
                 error=error,
             )
-            await tracker.fail(
-                str(task_id),
-                error,
-                account_id=self.ctx.account_id,
-                user_id=self.ctx.user.user_id,
-            )
+            if task_id:
+                await get_task_tracker().fail(
+                    task_id,
+                    error,
+                    account_id=self.ctx.account_id,
+                    user_id=self.ctx.user.user_id,
+                )
             logger.info(
                 "orphaned session archive skipped uri=%s",
                 safe_uri_for_log(predecessor_uri),

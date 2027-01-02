@@ -200,13 +200,16 @@ class ArchiveStore:
         except Exception:
             return False
 
-    async def terminal_state(self, archive_uri: str) -> str:
+    async def terminal_state(self, archive_uri: str, *, bypass_cache: bool = False) -> str:
         """Return ``completed``, ``failed``, or ``pending`` for one archive."""
         if not self._viking_fs:
             return "pending"
+        options = {"bypass_cache": True} if bypass_cache else {}
         for marker, state in ((".done", "completed"), (".failed.json", "failed")):
             try:
-                if await self._viking_fs.exists(f"{archive_uri}/{marker}", ctx=self._ctx):
+                if await self._viking_fs.exists(
+                    f"{archive_uri}/{marker}", ctx=self._ctx, **options
+                ):
                     return state
             except Exception as exc:
                 if is_storage_not_found(exc):
@@ -509,12 +512,17 @@ class ArchiveStore:
         raw = await self._viking_fs.read_file(f"{archive_uri}/messages.jsonl", ctx=self._ctx)
         return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
-    async def read_meta(self, archive_uri: str) -> Dict[str, Any]:
+    async def read_meta(self, archive_uri: str, *, strict: bool = False) -> Dict[str, Any]:
+        """In strict mode only a missing file counts as absent metadata."""
         try:
             content = await self._viking_fs.read_file(f"{archive_uri}/.meta.json", ctx=self._ctx)
             parsed = json.loads(content)
+            if strict and not isinstance(parsed, dict):
+                raise ValueError("Invalid archive metadata")
             return parsed if isinstance(parsed, dict) else {}
-        except Exception:
+        except Exception as exc:
+            if strict and not is_storage_not_found(exc):
+                raise
             return {}
 
     # ------------------------------------------------------------------
