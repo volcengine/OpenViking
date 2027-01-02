@@ -983,7 +983,7 @@ export class TaskManager {
     }
     const known = new Set(this.db.prepare('SELECT seq FROM task_inputs WHERE task_id = ? AND seq IS NOT NULL').all(taskId).map((row) => row.seq));
     rows = rows.filter((row) => !known.has(row.seq));
-    if (rows.length === 0) return task;
+    if (rows.length === 0) return { ...task, routedCount: 0 };
     const opened = this.transaction(() => {
       const round = ended ? this.openRound(task, rows[0], requester) : null;
       for (const row of rows) this.addInput(taskId, row, role, round?.round ?? task.round);
@@ -995,12 +995,13 @@ export class TaskManager {
       this.recordActivity('task.reopened', { summary: `${taskId} round ${opened.round}`, inboundSeq: rows[0].seq ?? null,
         metadata: { task: taskId, round: opened.round, from: task.status, workdir: opened.workdir_state, session: opened.session_state } });
     }
+    this.running.get(taskId)?.handle?.checkInputs?.();
     if (role === 'owner') {
       // The request changed: an update from before is out of date.
       this.progress?.drop(taskId, 'request_changed');
       this.request(taskId);
     }
-    return this.get(taskId);
+    return { ...this.get(taskId), routedCount: rows.length };
   }
 
   // A task that ended takes a new request: the next round, asked by origin.
@@ -1621,7 +1622,7 @@ export class TaskManager {
       ...(parent.draft ? ['Its last answer to the requester:', quoted(clip(parent.draft, PARENT_DRAFT_CHARS))] : []),
       ...(artifacts.length ? [`Its artifacts: ${artifacts.map(oneLine).join(', ')}`] : []),
       ...this.parentDirBrief(parent),
-      'Do only what this task asks; check what that work already did before redoing it.',
+      `Do only what THIS task (${task.id}) asks; ${parent.id} is finished background only. Never re-answer ${parent.id} or submit ${parent.id}'s summary, draft or artifacts as ${task.id}'s report.`,
     ];
   }
 
@@ -1643,6 +1644,7 @@ export class TaskManager {
     if (!task.parent_id || task.turns > 0) return null;
     const parent = this.get(task.parent_id);
     if (!parent || parent.runtime !== task.runtime || parent.runtime === 'agy') return null;
+    if (parent.origin_chat && task.origin_chat && parent.origin_chat !== task.origin_chat) return null;
     if ((parent.worker_profile ?? null) !== (task.worker_profile ?? null)) return null;
     const sessionId = parent.native_session ?? (parent.turns > 0 && parent.runtime !== 'codex' ? parent.session_id : null);
     return sessionId ? { taskId: parent.id, runtime: parent.runtime, sessionId } : null;

@@ -538,6 +538,16 @@ export class ActionService {
   async taskCreate(input) {
     const tasks = this.requireTasks();
     const rows = this.taskInputs(input.trigger_ids, input.decision_instance);
+    const chats = new Set(rows.map((row) => row.chat_id).filter(Boolean));
+    if (chats.size > 1) {
+      throw blocked('other_chat', `Not created: trigger_ids must come from one chat; do not mix messages from different chats into one task (${rows.map((row) => `event=${row.event_id}`).join(', ')}). ${NO_ACTION}`);
+    }
+    if (rows.length > 1 && typeof this.store.decisionOutcome === 'function') {
+      const delivered = rows.filter((row) => this.store.decisionOutcome(row.seq) === 'delivered');
+      if (delivered.length > 0 && delivered.length < rows.length) {
+        throw blocked('already_delivered', `Not created: ${delivered.map((row) => `event=${row.event_id}`).join(', ')} was already delivered earlier and cannot be mixed with new requests as trigger_ids. Pass only the new request event=(s). ${NO_ACTION}`);
+      }
+    }
     // The runtime, model and effort asked for this task's worker, over the
     // workers' settings (agents[].taskWorkerChoice; call() refuses them where
     // it is off). They spend the owner's quota: only the owner's request
@@ -631,9 +641,16 @@ export class ActionService {
         data: { task_id: task.id, status: task.status, round: task.round },
       };
     }
+    const routed = task.routedCount ?? rows.length;
+    if (routed === 0) {
+      return {
+        text: `No new inputs routed to ${task.id}: these trigger_ids are already in ${task.id} (status ${task.status}). Pass a new trigger_id to reopen it, or create a new task.`,
+        data: { task_id: task.id, status: task.status, routed: 0 },
+      };
+    }
     return {
-      text: `Routed ${rows.length} input(s) to ${task.id} as ${input.role}; status ${task.status}.`,
-      data: { task_id: task.id, status: task.status },
+      text: `Routed ${routed} input(s) to ${task.id} as ${input.role}; status ${task.status}.`,
+      data: { task_id: task.id, status: task.status, routed },
     };
   }
 
@@ -1000,7 +1017,7 @@ export class ActionService {
       }
       let result = await this[HANDLERS[name]](effectiveInput, caller);
       // A delivery settles reports as it enters the outbox (settleDecision).
-      if (this.tasks && silence) {
+      if (this.tasks && silence && !result.data?.delivered) {
         const settled = this.tasks.settleReports({ taskIds, seqs: caller.covers.map((row) => row.seq),
           by: name, outboxId: null });
         if (settled) trace.settledReports = settled;
