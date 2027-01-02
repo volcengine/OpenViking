@@ -257,7 +257,10 @@ curl -X DELETE "http://localhost:1933/api/v1/acl?uri=viking://resources/project-
 {
   "acl": {
     "acl_mode": "restricted",
-    "entries": [{"principal": "user:bob", "level": "read"}]
+    "entries": [
+      {"principal": "user:alice", "level": "manage"},
+      {"principal": "user:bob", "level": "read"}
+    ]
   }
 }
 ```
