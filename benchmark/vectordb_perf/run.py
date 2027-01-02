@@ -1112,7 +1112,7 @@ async def run_search_phase(
     quality_hits = 0
     quality_total = 0
 
-    async def one_query(query: QueryCase) -> tuple[Event, list[dict[str, Any]]]:
+    async def one_query(query: QueryCase) -> tuple[Event, list[dict[str, Any]] | None]:
         target_directories = [query.filter_path] if filtered else None
         return await async_timed_event(
             phase,
@@ -1132,7 +1132,7 @@ async def run_search_phase(
         )
 
     events: list[Event] = []
-    results: list[tuple[QueryCase, list[dict[str, Any]]]] = []
+    results: list[tuple[QueryCase, list[dict[str, Any]] | None]] = []
     workers = max(1, concurrency)
     progress(f"{phase}: start queries={len(queries)} concurrency={workers} top_k={top_k}")
     started_at = time.perf_counter()
@@ -1142,7 +1142,7 @@ async def run_search_phase(
         for query in queries:
             event, rows = await one_query(query)
             events.append(event)
-            results.append((query, rows or []))
+            results.append((query, rows))
             done += 1
             last_reported_at = progress_count(
                 phase,
@@ -1160,7 +1160,7 @@ async def run_search_phase(
 
         async for query, event, rows in map_bounded_as_completed(queries, tagged_query, workers):
             events.append(event)
-            results.append((query, rows or []))
+            results.append((query, rows))
             done += 1
             last_reported_at = progress_count(
                 phase,
@@ -1174,8 +1174,10 @@ async def run_search_phase(
     for query, rows in results:
         if not rows:
             validation_errors.append(f"{phase}: query {query.query_id} returned no results")
-            continue
-        if filtered:
+            # async_timed_event returns None on failure. A successful empty search is a miss.
+            if rows is None:
+                continue
+        elif filtered:
             leaked = [
                 row.get("id")
                 for row in rows
