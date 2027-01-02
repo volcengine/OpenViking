@@ -136,6 +136,52 @@ describe('WorkerExecutor', () => {
     assert.equal(result.transient, true);
   });
 
+  it('releases a stopped turn when the CLI exited but its pipes are still open', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const { config, task } = setup(t);
+    config.piBin = 'fake-pi';
+    const started = Promise.withResolvers();
+    const child = Object.assign(new EventEmitter(), { stdout: new PassThrough(), stderr: new PassThrough() });
+    const spawn = () => { started.resolve(); return child; };
+    const handle = new WorkerExecutor({ config, spawn }).start({ task: task(), prompt: 'p', authority: 'x' });
+    await started.promise;
+    child.exitCode = 0;
+    child.emit('exit', 0, null);
+    handle.stop();
+    t.mock.timers.tick(1_999);
+    assert.equal(child.stdout.destroyed, false);
+    handle.stop();
+    t.mock.timers.tick(1);
+    assert.equal((await handle.done).error, 'stopped');
+    assert.equal(child.stdout.destroyed, true);
+    assert.equal(child.stderr.destroyed, true);
+    child.emit('close', 0, null);
+  });
+
+  it('waits for a live CLI that ignores SIGTERM to exit after escalation', {
+    skip: process.platform === 'win32', timeout: 15_000,
+  }, async (t) => {
+    const { dir, config, task } = setup(t);
+    config.piBin = installNodeCommand(dir, 'stubborn-pi', { commonjs: true, body:
+      '#!/usr/bin/env node\nprocess.on("SIGTERM", () => {});\nconsole.log("ready");\nsetTimeout(() => {}, 30_000);\n' });
+    const { spawn: nodeSpawn } = await import('../src/platform/index.mjs');
+    const ready = Promise.withResolvers();
+    const spawn = (...args) => {
+      const child = nodeSpawn(...args);
+      child.stdout.once('data', () => ready.resolve(child));
+      child.once('error', ready.reject);
+      t.after(() => { if (child.exitCode == null && child.signalCode == null) child.kill('SIGKILL'); });
+      return child;
+    };
+    const handle = new WorkerExecutor({ config, spawn }).start({ task: task(), prompt: 'p', authority: 'x' });
+    const child = await ready.promise;
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    handle.stop();
+    t.mock.timers.tick(2_000);
+    assert.equal((await handle.done).error, 'stopped');
+    assert.equal(child.signalCode, 'SIGKILL');
+  });
+
   it('selects the platform shell tool in a Pi worker argv', async (t) => {
     const { dir, config, task } = setup(t);
     config.piBin = fakeCli(dir, 'pi', [

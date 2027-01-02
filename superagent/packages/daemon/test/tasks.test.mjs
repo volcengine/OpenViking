@@ -1348,6 +1348,37 @@ describe('TaskManager', () => {
     assert.equal(executor.turns[1].task.native_session, null);
   });
 
+  it('does not force-stop ordinary chat workers after a final report, preserving native_session and clean completion status', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const { tasks, executor, relayed, activities } = setup(t, { slots: 1, reservedSlots: 0 });
+    tasks.create({ rows: [row()], title: 'X', runtime: 'pi' });
+    const [first] = executor.turns;
+    tasks.report('t1', { state: 'done', draft: 'Verified' });
+    t.mock.timers.tick(60_000);
+    await settle();
+    assert.equal(first.stopped, false, 'ordinary chat workers have no post-report forced exit deadline');
+    first.finish({ text: '', nativeSession: 'sess-keep-1' });
+    await settle();
+    assert.equal(tasks.get('t1').status, 'done');
+    assert.equal(tasks.get('t1').native_session, 'sess-keep-1');
+    assert.equal(relayed.length, 1);
+    assert.match(relayed[0].item.text, /Verified/);
+    const completed = activities.filter((entry) => entry.kind === 'task.turn_completed').at(-1);
+    assert.equal(completed.status, 'completed');
+  });
+
+  it('preserves native_session and records completed status if an ordinary worker is stopped after its final report', async (t) => {
+    const { tasks, executor, activities } = setup(t);
+    tasks.create({ rows: [row()], title: 'X', runtime: 'pi' });
+    tasks.report('t1', { state: 'done', draft: 'Done' });
+    executor.turns[0].finish({ text: '', error: 'stopped', nativeSession: 'sess-after-stop' });
+    await settle();
+    assert.equal(tasks.get('t1').status, 'done');
+    assert.equal(tasks.get('t1').native_session, 'sess-after-stop');
+    const completed = activities.filter((entry) => entry.kind === 'task.turn_completed').at(-1);
+    assert.equal(completed.status, 'completed');
+  });
+
   it('keeps a final report its worker filed before a passing failure, and does not run the turn again', async (t) => {
     const { tasks, executor, relayed, db } = setup(t);
     tasks.create({ rows: [row({ content: '修一下这个 bug 并提 PR' })], title: 'X', runtime: 'pi' });
