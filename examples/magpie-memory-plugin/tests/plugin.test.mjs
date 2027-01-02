@@ -482,6 +482,54 @@ for (const protocol of ["chat", "responses", "anthropic", "gemini"]) {
   });
 }
 
+test("Paseo machine notification envelopes are ignored as turns while mixed batches search with human text only", async (t) => {
+  const queries = [];
+  const f = await fixture(t, (call) => {
+    queries.push(call.body.query);
+    return { rendered: `paseo-mem-${queries.length}` };
+  });
+  const frame = (kind, text, id = "m1") => `${text}\n\n<paseo-message kind="${kind}" message-id="${id}" length="${text.length}"/>`;
+  const notifWithEmoji = frame("agent-notification", "Agent 11111111 (Worker 🎉) finished.\n<agent-response>OK 🚀</agent-response>", "n1");
+  const legacySchedule = "<paseo-system>\nScheduled check ran.\n</paseo-system>";
+
+  // Pure machine notification (even with UTF-16 surrogate emoji) is skipped without calling OpenViking.
+  for (const pure of [notifWithEmoji, legacySchedule]) {
+    const ctx = context({ session: "paseo-pure", query: pure });
+    assert.equal(await recallRequest({ model: "test-model", messages: [{ role: "user", content: pure }] }, ctx, f.env), undefined);
+    assert.deepEqual(ctx.reports, [["skipped", 0]]);
+  }
+  assert.equal(queries.length, 0);
+
+  // Mixed batch (notification first + human second, and reverse) binds normally and searches only human text.
+  const humanPrompt = "What is my PVE address?";
+  const mixedNotifFirst = `${notifWithEmoji}\n\n${frame("user-message", humanPrompt, "u1")}`;
+  const out1 = await recallRequest(
+    { model: "test-model", messages: [{ role: "user", content: mixedNotifFirst }] },
+    context({ session: "paseo-mixed-1", query: mixedNotifFirst }),
+    f.env,
+  );
+  assert.match(out1.messages[0].content, /paseo-mem-1/);
+
+  const mixedHumanFirst = `${frame("user-message", "Check router config", "u2")}\n\n${notifWithEmoji}`;
+  const out2 = await recallRequest(
+    { model: "test-model", messages: [{ role: "user", content: mixedHumanFirst }] },
+    context({ session: "paseo-mixed-2", query: mixedHumanFirst }),
+    f.env,
+  );
+  assert.match(out2.messages[0].content, /paseo-mem-2/);
+
+  // A human quoting `<paseo-message .../>` inside a user-message frame keeps their literal text.
+  const quoted = 'Why does <paseo-message kind="agent-notification"/> trigger recall?';
+  const framedQuote = frame("user-message", quoted, "u3");
+  const out3 = await recallRequest(
+    { model: "test-model", messages: [{ role: "user", content: framedQuote }] },
+    context({ session: "paseo-quote", query: framedQuote }),
+    f.env,
+  );
+  assert.match(out3.messages[0].content, /paseo-mem-3/);
+  assert.deepEqual(queries, [humanPrompt, "Check router config", quoted]);
+});
+
 test("concurrent retries share one decision and later anchors preserve the flow recall cache", async (t) => {
   let count = 0;
   const f = await fixture(t, async () => { const n = ++count; await new Promise((r) => setTimeout(r, 30)); return { rendered: `fixed-${n}` }; });
