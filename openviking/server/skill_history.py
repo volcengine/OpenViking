@@ -82,11 +82,16 @@ def skill_history_summary(record: Optional[Dict[str, Any]]) -> Dict[str, Any]:
 
 async def skill_package_hash(viking_fs, ctx: RequestContext, root_uri: str) -> str:
     """Hash package paths and bytes, excluding derived semantic summaries."""
+    from openviking.storage.viking_fs import LS_ALL_NODES
+
     page = await viking_fs.tree(
         root_uri,
         ctx=ctx,
         output="original",
         show_all_hidden=True,
+        # FSService requests one extra entry to detect pagination on delete.
+        node_limit=LS_ALL_NODES - 1,
+        level_limit=None,
     )
     entries = getattr(page, "entries", page)
     manifest = []
