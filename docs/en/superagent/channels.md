@@ -72,7 +72,9 @@ Note that a OneBot account connects to every group it belongs to by default, all
 - **Lazy inbound media**: Incoming images, files, audio, and video arrive as lightweight references rather than bloating context; the model fetches them only when needed.
 - **Outbound file limits**: Sent files come from the instance workspace, capped at **20 MiB** each; images send as native images.
 - **Per-platform formatting**: Feishu uses plain text for regular replies, rich text when Markdown is present, interactive cards and single-choice buttons, audio as voice messages, and `.mp4`/`.mov` as video; WeChat, Telegram, Slack, QQ, and OneBot support text and files; DingTalk groups support Markdown text only.
-- **Feishu document comments**: An `@mention` in a comment, or a reply inside a comment thread it joined, wakes the agent and replies inline in plain text. Share the document with the bot first.
+- **Feishu document comments** can wake the agent when someone uses an `@mention` to address the bot or replies in a thread it joined. The bot replies in plain text. If it receives the event but cannot read the comment, the agent still wakes with a failure notice.
+
+  Event delivery depends on the app's subscriptions and document access in your tenant. SuperAgent does not check whether the bot was explicitly added as a collaborator. Organization-wide sharing may let the bot read and answer comments even if nobody shared the document directly with it. To limit access, narrow the app's visibility scope or restrict default document sharing.
 
 ## Other chat apps {#external-connector}
 
