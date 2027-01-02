@@ -325,6 +325,7 @@ export class SessionRuntime {
   // it has set one in which input waits, and moves on when this resolves.
   async _connect() {
     let resume = this.ledger.resumeId;
+    let settingsRelaunched = false;
     let opened;
     while (!opened) {
       try {
@@ -334,7 +335,10 @@ export class SessionRuntime {
         // for another launch: without the session it could not load (fallback
         // 1), or with the settings as the catalogue of this one fits them.
         if (!error.relaunch) throw error;
-        if (error.relaunch === 'fresh') {
+        if (error.relaunch === 'settings') {
+          if (settingsRelaunched) throw error;
+          settingsRelaunched = true;
+        } else if (error.relaunch === 'fresh') {
           this.logger.warn(`${this.runtime}_session_load_failed_fresh_start`, { error: safe(error) });
           resume = null;
         }

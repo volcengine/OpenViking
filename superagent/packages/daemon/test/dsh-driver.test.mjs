@@ -188,6 +188,23 @@ test('configuration content change requests an Engine relaunch', async t => {
   assert.equal(await f.driver.applySettings({ model: 'test/model', effort: '' }), null);
 });
 
+test('configuration change defers router reload while another session holds the shared host', async t => {
+  const f = await fixture(t);
+  const host = dshHost(f.config);
+  const worker = { destroyed: false };
+  host.clients.add(worker);
+  const file = dshProfilePatchPath({ dataDir: f.config.dataDir });
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, '[]');
+  assert.equal(f.driver.needsReload(), false);
+  const selected = await f.driver.applySettings({ model: 'test/model', effort: '' });
+  assert.deepEqual(selected, { model: 'test/model', effort: '' });
+  // Once the worker leaves, the router is the sole client and can reload.
+  host.clients.delete(worker);
+  assert.equal(f.driver.needsReload(), true);
+  assert.equal(await f.driver.applySettings({ model: 'test/model', effort: '' }), null);
+});
+
 test('cancel clears the inbox and waits for whole-agent idle', async t => {
   const f = await fixture(t);
   f.driver.prompt('input', f.turn);

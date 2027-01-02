@@ -4,12 +4,15 @@
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { describe, it } from 'node:test';
 import { imageSize } from 'image-size';
 import { INLINE_IMAGE_LIMITS, inlineImageBlocks } from '../src/inline-images.mjs';
+import { startActionApi, stopActionApi } from '../src/actions/api.mjs';
+import { localSocketPath } from '../src/platform/index.mjs';
 
 function chunk(type, data) {
   const length = Buffer.alloc(4);
@@ -200,5 +203,46 @@ describe('inlineImageBlocks', () => {
     gate.resolve();
     await new Promise(setImmediate);
     assert.equal(decoded, false);
+  });
+
+  it('POST /v1/call skips inlineImageBlocks when client disconnects during service.call()', { timeout: 2_000 }, async (t) => {
+    const file = mediaFile(t, 'wide.png', noisePng(2001, 1));
+    const socketPath = localSocketPath(path.dirname(file.path));
+    const started = Promise.withResolvers();
+    const finishCall = Promise.withResolvers();
+    const server = await startActionApi({
+      socketPath,
+      logger: { debug() {}, info() {}, warn() {}, error() {} },
+      service: {
+        tools: () => [],
+        async call() {
+          started.resolve();
+          await finishCall.promise;
+          return { text: 'downloaded', media: [file] };
+        },
+      },
+    });
+    t.after(() => stopActionApi(server));
+
+    const originalRead = fs.readFileSync;
+    let imageReads = 0;
+    t.mock.method(fs, 'readFileSync', (filename, ...args) => {
+      if (filename === file.path) imageReads += 1;
+      return originalRead(filename, ...args);
+    });
+
+    const payload = JSON.stringify({ tool: 'download', input: {}, inline_images: true });
+    const req = http.request({
+      socketPath, path: '/v1/call', method: 'POST',
+      headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(payload) },
+    });
+    req.on('error', () => {});
+    req.end(payload);
+    await started.promise;
+    req.destroy();
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    finishCall.resolve();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    assert.equal(imageReads, 0, 'must not read or resize images after client disconnected during service.call()');
   });
 });

@@ -152,7 +152,11 @@ export function createDshDriver({ config, logger, host, timeouts, probe }) {
     return error;
   }
 
-  const dirty = () => Boolean(link && link.profileHash !== dshProfilePatchHash(home));
+  const dirty = () => Boolean(
+    link
+    && link.profileHash !== dshProfilePatchHash(home)
+    && dshHost(config, { logger }).canReload(link.socket),
+  );
   return {
     id: 'dsh', transport: 'socket', policyVersion: 'dsh-shared-host-v1', clearsEffort: true, needsReload: dirty,
     async preflight() {
@@ -175,6 +179,7 @@ export function createDshDriver({ config, logger, host, timeouts, probe }) {
         enforceRouterBudget: config.scheduler === 'workers',
       }, { timeoutMs: timeouts.startTimeoutMs });
       attached.profileHash = profileHash ?? dshProfilePatchHash(home);
+      attached.socket = socket;
       attached.token = token;
       return socket;
     },

@@ -342,3 +342,26 @@ test('a worker turn aborts after 12 consecutive failed tool calls and resets on 
   const waited = await waiting;
   assert.match(waited.error?.message ?? '', /Worker aborted after 12 consecutive failed tool calls \(last: todo_write\)/);
 });
+
+test('session/transcript reads events backwards in bounded pages and stops once maxBytes is reached', async (t) => {
+  const total = 600;
+  const stored = Array.from({ length: total }, (_, seq) => ({
+    type: 'user/message', seq,
+    data: { source: { kind: 'user' }, content: [{ type: 'text', text: `msg-${seq}-${'x'.repeat(80)}` }] },
+  }));
+  const ranges = [];
+  const { bound, spec } = await fixture(t, { services: {
+    sessionQuery: { observeSession: async () => ({ cursor: total - 1, [Symbol.dispose]() {}, data: {
+      seq: total,
+      readEvents: async (from, to) => { ranges.push([from, to]); return stored.slice(from, to); },
+    } }) },
+  } });
+  const client = await bound(spec('w1', { role: 'worker', preset: 'worker' }));
+  await client.ask('session/open', { sessionId: 'w-transcript', ...ROUTE });
+  const res = await client.ask('session/transcript', { maxBytes: 1_000 });
+  assert.equal(res.error, undefined);
+  assert.ok(res.result.entries.length > 0);
+  assert.equal(res.result.entries.at(-1).text, `msg-${total - 1}-${'x'.repeat(80)}`);
+  // Must only read the last page [344, 600), never older history [0, 344).
+  assert.deepEqual(ranges, [[total - 256, total]]);
+});

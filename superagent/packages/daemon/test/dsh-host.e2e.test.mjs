@@ -152,18 +152,24 @@ test('one real DSH host serves native router/worker presets with separate author
   const two = run('keep-two', null, 'held worker two');
   await waitFor(() => hasPrompt('held worker one') && hasPrompt('held worker two'));
   const profile = path.join(root.dataDir, 'dsh', 'home', 'profiles', 'sdk-preset', 'cordis.patch.yml');
-  const oldProfile = fs.readFileSync(profile);
   fs.appendFileSync(profile, '\n');
-  const blocked = await run('config-changed');
-  assert.match(blocked.error, /DSH settings changed/);
-  assert.equal(blocked.nativeSession, null, 'a refused connection has no resumable session');
-  fs.writeFileSync(profile, oldProfile);
+  // Active workers keep the live host alive; new workers and router turns reuse
+  // it instead of failing or spinning in a reload loop.
+  const reused = await run('config-changed');
+  assert.equal(reused.error, null, diagnostic + '\n' + reused.error);
+  assert.ok(reused.nativeSession, 'a reused host still opens a resumable session');
+  assert.equal(hostStarts, 1);
   oneHandle.stop();
   assert.equal((await one).error, 'stopped');
   await turn('router while worker runs');
+  assert.ok((await runtime.listModels()).length > 0);
   assert.equal(hostStarts, 1);
   provider.release();
   assert.equal((await two).error, null);
+  // Once every worker has left, the router reloads onto a fresh host with the
+  // updated profile on its next turn.
+  await turn('router after workers drained');
+  assert.equal(hostStarts, 2);
 
   const crash = run('crash', null, 'held worker crash');
   await waitFor(() => hasPrompt('held worker crash'));
@@ -175,7 +181,7 @@ test('one real DSH host serves native router/worker presets with separate author
   await runtime.stop(); runtime = factory(options); await runtime.start();
   assert.equal(runtime.threadId, routerId);
   await turn('router after host crash');
-  assert.equal(hostStarts, 2);
+  assert.equal(hostStarts, 3);
   assert.doesNotMatch(diagnostic, /did not activate|not found|invalid config/i);
 
 });

@@ -213,6 +213,24 @@ test('changed settings wait for the sessions there are, then get a host of their
   assert.equal(children.length, 2);
 });
 
+test('canReload tracks other live clients and ignores already-destroyed sockets', async t => {
+  const { config, host, children, spec } = fixture(t);
+  const { socket: router } = await host.connect(spec('router'));
+  assert.equal(host.canReload(router), true);
+  const { socket: worker } = await host.connect(spec('worker'));
+  assert.equal(host.canReload(router), false);
+  worker.destroy();
+  // Destroyed is synchronous before the async close event fires.
+  assert.equal(host.canReload(router), true);
+  const document = dshProfilePatchPath(config);
+  fs.mkdirSync(path.dirname(document), { recursive: true });
+  fs.writeFileSync(document, '[]');
+  router.destroy();
+  // Reconnecting immediately before close fires must still retire the old host.
+  await host.connect(spec('router'));
+  assert.equal(children.length, 2);
+});
+
 test('a stopped host connects nobody and leaves no socket behind', async t => {
   const { host, spec, dir } = fixture(t);
   const { socket } = await host.connect(spec('router'));

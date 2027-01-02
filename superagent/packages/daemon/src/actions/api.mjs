@@ -65,25 +65,26 @@ export async function startActionApi({ socketPath, service, logger }) {
         send(response, 200, { ok: true, result });
         return;
       }
-      const result = await service.call(body.tool, body.input ?? {}, {
-        authority: request.headers[AUTHORITY_HEADER],
-        via: request.headers[CLIENT_HEADER] === 'mcp' ? 'mcp' : 'unknown',
-      });
-      // The MCP adapter inlines images itself. The DSH host plugin cannot: the
-      // resizer is this package's dependency, and the plugin imports none of it.
-      let images = [];
-      if (body.inline_images === true && Array.isArray(result?.media) && result.media.length > 0) {
-        const controller = new AbortController();
-        const onClose = () => { if (!response.writableEnded) controller.abort(new Error('client disconnected')); };
-        response.once('close', onClose);
-        try {
+      const controller = new AbortController();
+      const onClose = () => { if (!response.writableEnded) controller.abort(new Error('client disconnected')); };
+      response.once('close', onClose);
+      try {
+        const result = await service.call(body.tool, body.input ?? {}, {
+          authority: request.headers[AUTHORITY_HEADER],
+          via: request.headers[CLIENT_HEADER] === 'mcp' ? 'mcp' : 'unknown',
+        });
+        if (response.destroyed || response.writableEnded || controller.signal.aborted) return;
+        // The MCP adapter inlines images itself. The DSH host plugin cannot: the
+        // resizer is this package's dependency, and the plugin imports none of it.
+        let images = [];
+        if (body.inline_images === true && Array.isArray(result?.media) && result.media.length > 0) {
           images = await inlineImageBlocks(result.media, { signal: controller.signal });
-        } finally {
-          response.off('close', onClose);
+          if (response.destroyed || response.writableEnded || controller.signal.aborted) return;
         }
-        if (response.writableEnded || controller.signal.aborted) return;
+        send(response, 200, { ok: true, result: images.length > 0 ? { ...result, images } : result });
+      } finally {
+        response.off('close', onClose);
       }
-      send(response, 200, { ok: true, result: images.length > 0 ? { ...result, images } : result });
     } catch (error) {
       if (response.writableEnded || response.destroyed) return;
       // ActionService.call already logged the refusal with its code. Its detail

@@ -18,6 +18,7 @@ import type { AgentHandle, DshAgent, ModelSelection, SessionEvent, SessionSpec }
 
 const sessionExists = () => new ProtocolError(-32603, 'Session identity already exists', { code: 'SESSION_EXISTS' });
 const TRANSCRIPT_MAX_BYTES = 2 * 1024 * 1024;
+const TRANSCRIPT_PAGE_EVENTS = 256;
 // Stop a worker turn that loops on malformed or rejected tool calls instead of
 // burning unbounded tokens and wall-clock time.
 const MAX_CONSECUTIVE_TOOL_ERRORS = 12;
@@ -350,17 +351,37 @@ export class HostedSession {
   // The last of what was said, oldest first, within `maxBytes`.
   async transcript(maxBytes = TRANSCRIPT_MAX_BYTES): Promise<{ entries: TranscriptEntry[] }> {
     const { id } = this.agent();
+    const limit = Math.min(maxBytes, TRANSCRIPT_MAX_BYTES);
     const observed = await requireService(this.host.ctx, 'sessionQuery')
       .observeSession(id, { signal: this.abort.signal, projectionMode: 'none' });
     try {
-      const events: SessionEvent[] = await observed.data.readEvents();
       const entries: TranscriptEntry[] = [];
       let bytes = 0;
-      for (let index = events.length - 1; index >= 0; index -= 1) {
-        const batch = transcriptEntries(events[index]);
-        bytes += batch.length === 0 ? 0 : Buffer.byteLength(JSON.stringify(batch));
-        if (bytes > Math.min(maxBytes, TRANSCRIPT_MAX_BYTES)) break;
-        entries.push(...batch.reverse());
+      const collect = (events: readonly SessionEvent[]): boolean => {
+        for (let index = events.length - 1; index >= 0; index -= 1) {
+          const batch = transcriptEntries(events[index]);
+          bytes += batch.length === 0 ? 0 : Buffer.byteLength(JSON.stringify(batch));
+          if (bytes > limit) return true;
+          entries.push(...batch.reverse());
+        }
+        return false;
+      };
+      const total = typeof observed.data?.seq === 'number'
+        ? observed.data.seq
+        : typeof observed.cursor === 'number'
+          ? observed.cursor + 1
+          : null;
+      if (total === null) {
+        const events: SessionEvent[] = await observed.data.readEvents();
+        collect(events);
+      } else {
+        let to = total;
+        while (to > 0) {
+          const from = Math.max(0, to - TRANSCRIPT_PAGE_EVENTS);
+          const events: SessionEvent[] = await observed.data.readEvents(from, to);
+          if (collect(events)) break;
+          to = from;
+        }
       }
       return { entries: entries.reverse() };
     } finally {

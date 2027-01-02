@@ -77,6 +77,18 @@ export class DshHost {
     return env;
   }
 
+  activeClients(excluding = null) {
+    let count = 0;
+    for (const socket of this.clients) {
+      if (socket !== excluding && !socket.destroyed) count += 1;
+    }
+    return count;
+  }
+
+  canReload(socket = null) {
+    return this.opening === 0 && this.activeClients(socket) === 0;
+  }
+
   // A connection for one session, and the token it binds with. `spec` says what
   // the session is: { role, preset, owner, policy, cwd, authority,
   // enforceRouterBudget }.
@@ -85,7 +97,7 @@ export class DshHost {
     // Do not mutate an active host's composition. A new run after a model
     // settings change waits for old sessions to leave rather than killing them.
     if (this.host?.isReady && this.host.profileHash !== dshProfilePatchHash(this.config)) {
-      if (this.clients.size + this.opening === 0) this.retire(new Error('configuration changed'));
+      if (this.activeClients() + this.opening === 0) this.retire(new Error('configuration changed'));
     }
     clearTimeout(this.idleTimer);
     this.opening += 1;
@@ -243,13 +255,13 @@ export class DshHost {
   // often follows at once.
   settle() {
     clearTimeout(this.idleTimer);
-    if (!this.host || this.clients.size + this.opening > 0) return;
+    if (!this.host || this.activeClients() + this.opening > 0) return;
     if (this.host.isReady && this.host.profileHash !== dshProfilePatchHash(this.config)) {
       this.retire(new Error('configuration changed'));
       return;
     }
     this.idleTimer = setTimeout(() => {
-      if (this.clients.size + this.opening === 0) this.retire(new Error('idle'));
+      if (this.activeClients() + this.opening === 0) this.retire(new Error('idle'));
     }, IDLE_MS);
     this.idleTimer.unref();
   }
