@@ -4,6 +4,7 @@
 
 import time
 from dataclasses import dataclass
+from itertools import islice
 from typing import Dict, List, TypeVar
 
 import httpx
@@ -138,6 +139,7 @@ class RuleJevClient(_JevJudgeClient):
     """Jev client for Rule applicability and exception judgments."""
 
     log_name = "RuleJev"
+    _MAX_QUESTIONS_PER_REQUEST = 64
 
     @staticmethod
     def _questions(rules: List[RuleJevInput]) -> Dict[str, dict]:
@@ -205,11 +207,14 @@ class RuleJevClient(_JevJudgeClient):
                 "task_context": task_context,
                 "rules": [{"name": rule.name, "content": rule.content} for rule in rules],
             },
-            "questions": questions,
         }
-        answers = self._request_answers(body, item_count=len(rules))
-        if answers is None:
-            return None
+        answers = {}
+        remaining = iter(questions.items())
+        while batch := dict(islice(remaining, self._MAX_QUESTIONS_PER_REQUEST)):
+            result = self._request_answers({**body, "questions": batch}, item_count=len(rules))
+            if result is None:
+                return None
+            answers.update({key: result[key] for key in batch if key in result})
         try:
             return [
                 RuleJevScore(
