@@ -22,6 +22,7 @@ mod path;
 pub mod postgres_provider;
 pub mod provider;
 pub mod resolver;
+mod scope;
 pub mod sqlite_provider;
 pub mod types;
 pub mod wrapper;

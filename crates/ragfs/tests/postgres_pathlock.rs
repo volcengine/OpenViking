@@ -29,6 +29,24 @@ fn request(path: &str, kind: PathLockKind) -> PathLockRequest {
 fn namespace() -> String {
     format!("pg-test-{}", uuid::Uuid::new_v4())
 }
+fn scope_suffix(path: &str) -> String {
+    if path == "/" || path == "/local" {
+        return "global".into();
+    }
+    if let Some(rest) = path.strip_prefix("/local/") {
+        let first = rest.split('/').next().unwrap_or("");
+        if first == "_system" {
+            return "scope:_system".into();
+        }
+        if !first.is_empty() {
+            return format!("scope:account:{first}");
+        }
+    }
+    "default".into()
+}
+fn scoped_namespace(namespace: &str, path: &str) -> String {
+    format!("{namespace}\x1f{}", scope_suffix(path))
+}
 async fn provider(namespace: &str) -> Arc<PostgresPathLockProvider> {
     let namespace = namespace.to_owned();
     Arc::new(
@@ -71,6 +89,63 @@ async fn cleanup(provider: &PostgresPathLockProvider, paths: &[&str]) {
     }
 }
 
+async fn expect_ok(
+    provider: &PostgresPathLockProvider,
+    path: &str,
+    kind: PathLockKind,
+    owner: &str,
+) {
+    acquire(provider, path, kind, owner, "h").await.unwrap();
+}
+
+async fn expect_conflict(
+    provider: &PostgresPathLockProvider,
+    path: &str,
+    kind: PathLockKind,
+    owner: &str,
+) {
+    assert!(matches!(
+        acquire(provider, path, kind, owner, "h").await,
+        Err(PathLockError::Conflict { .. })
+    ));
+}
+
+async fn expect_busy(
+    provider: &PostgresPathLockProvider,
+    path: &str,
+    kind: PathLockKind,
+    owner: &str,
+) {
+    assert!(matches!(
+        acquire(provider, path, kind, owner, "h").await,
+        Err(PathLockError::Busy { .. })
+    ));
+}
+
+async fn hold_path_locks(
+    scoped: String,
+    locks: &[&'static str],
+) -> (std::sync::mpsc::Sender<()>, tokio::task::JoinHandle<()>) {
+    let locks: Vec<String> = locks.iter().map(|lock| (*lock).to_string()).collect();
+    let (ready_tx, ready_rx) = tokio::sync::oneshot::channel();
+    let (release_tx, release_rx) = std::sync::mpsc::channel();
+    let blocker = tokio::task::spawn_blocking(move || {
+        let dsn = std::env::var("OV_TEST_PG_DSN").unwrap();
+        let mut admin = postgres::Client::connect(&dsn, postgres::NoTls).unwrap();
+        let mut tx = admin.transaction().unwrap();
+        tx.query_one(
+            "SELECT public.ov_pathlock_lock_paths($1, $2)",
+            &[&scoped, &locks],
+        )
+        .unwrap();
+        ready_tx.send(()).unwrap();
+        release_rx.recv_timeout(Duration::from_secs(15)).unwrap();
+        tx.commit().unwrap();
+    });
+    ready_rx.await.unwrap();
+    (release_tx, blocker)
+}
+
 async fn database_now() -> u128 {
     tokio::task::spawn_blocking(|| {
         let dsn = std::env::var("OV_TEST_PG_DSN").unwrap();
@@ -96,19 +171,20 @@ async fn inject_token(namespace: &str, paths: &[String], token: &LockToken) {
         let dsn = std::env::var("OV_TEST_PG_DSN").unwrap();
         let mut admin = postgres::Client::connect(&dsn, postgres::NoTls).unwrap();
         let mut tx = admin.transaction().unwrap();
-        tx.query_one(
-            "SELECT pg_advisory_xact_lock(187003452, hashtext($1))",
-            &[&namespace],
-        )
-        .unwrap();
         for path in paths {
+            let scoped = scoped_namespace(&namespace, &path);
+            tx.query_one(
+                "SELECT public.ov_pathlock_lock_paths($1, ARRAY['P' || $2])",
+                &[&scoped, &path],
+            )
+            .unwrap();
             assert_eq!(
                 tx.execute(
                     "UPDATE public.ov_pathlock_tokens SET owner=$3,time_ns=$4,token=$5
                      WHERE md5(namespace)=md5($1) AND namespace=$1
                      AND md5(path)=md5($2) AND path=$2",
                     &[
-                        &namespace,
+                        &scoped,
                         &path,
                         &token.owner_id,
                         &format!("{:039}", token.time_ns),
@@ -223,7 +299,7 @@ async fn manager_long_paths_batch_renewal_and_tree_boundaries() {
     ));
     assert!(matches!(
         manager.acquire_tree("/", Duration::ZERO, None).await,
-        Err(PathLockError::Timeout { .. })
+        Err(PathLockError::InvalidRequest(_))
     ));
     // A short lock inserted before a conflicting long path must roll back.
     assert!(matches!(
@@ -383,13 +459,15 @@ async fn independent_connections_serialize_tree_and_descendant() {
         providers[0].scan_descendant_locks("/a").await.unwrap(),
         Vec::<String>::new()
     );
-    assert_eq!(
-        providers[0].scan_descendant_locks("/").await.unwrap().len(),
-        2
-    );
+    // Root scans are scoped to the global scope; these legacy paths use the default scope.
+    assert!(providers[0]
+        .scan_descendant_locks("/")
+        .await
+        .unwrap()
+        .is_empty());
     assert!(matches!(
         acquire(&providers[0], "/", PathLockKind::Tree, "third", "h").await,
-        Err(PathLockError::Conflict { .. })
+        Err(PathLockError::InvalidRequest(_))
     ));
     cleanup(&providers[0], &["/a", "/a-backup/中文"]).await;
     acquire(&providers[0], "/a/child", PathLockKind::Exact, "one", "h")
@@ -886,23 +964,9 @@ async fn configured_stacks_share_postgres_locks_without_cache() {
 async fn database_contention_returns_busy_and_recovers() {
     let ns = namespace();
     let p = provider(&ns).await;
-    let dsn = std::env::var("OV_TEST_PG_DSN").unwrap();
-    let (ready_tx, ready_rx) = tokio::sync::oneshot::channel();
-    let (release_tx, release_rx) = std::sync::mpsc::channel();
-    let blocker = tokio::task::spawn_blocking(move || {
-        let mut admin = postgres::Client::connect(&dsn, postgres::NoTls).unwrap();
-        let mut tx = admin.transaction().unwrap();
-        tx.query_one(
-            "SELECT pg_advisory_xact_lock(187003452, hashtext($1))",
-            &[&ns],
-        )
-        .unwrap();
-        ready_tx.send(()).unwrap();
-        release_rx.recv_timeout(Duration::from_secs(15)).unwrap();
-        tx.commit().unwrap();
-    });
-    ready_rx.await.unwrap();
-    let result = p.read_token("/busy").await;
+    let scoped = scoped_namespace(&ns, "/busy");
+    let (release_tx, blocker) = hold_path_locks(scoped, &["P/busy"]).await;
+    let result = acquire(&p, "/busy", PathLockKind::Exact, "owner", "h").await;
     release_tx.send(()).unwrap();
     blocker.await.unwrap();
     assert!(matches!(result, Err(PathLockError::Busy { .. })));
@@ -981,4 +1045,230 @@ fn invalid_expiry_is_rejected_before_connecting() {
             Err(PathLockError::InvalidRequest(_))
         ));
     }
+}
+
+#[tokio::test]
+#[ignore = "requires OV_TEST_PG_DSN"]
+async fn scope_isolation_separates_accounts_system_and_global() {
+    let p = provider(&namespace()).await;
+    let a_child = "/local/account-a/user/u1/memories/a.md";
+    let b_child = "/local/account-b/user/u1/memories/a.md";
+    let system_child = "/local/_system/tasks/other.json";
+    // An account root Tree only excludes its own subtree.
+    expect_ok(&p, "/local/account-a", PathLockKind::Tree, "a-owner").await;
+    expect_conflict(&p, a_child, PathLockKind::Exact, "b-owner").await;
+    expect_ok(&p, b_child, PathLockKind::Exact, "b-owner").await;
+    // Global exact roots are isolated from account scopes.
+    for path in ["/", "/local"] {
+        expect_ok(&p, path, PathLockKind::Exact, "b-owner").await;
+    }
+    // The system root Tree excludes system descendants but not accounts.
+    expect_ok(&p, "/local/_system", PathLockKind::Tree, "system-owner").await;
+    expect_conflict(&p, system_child, PathLockKind::Exact, "b-owner").await;
+    expect_ok(
+        &p,
+        "/local/account-b/other.md",
+        PathLockKind::Exact,
+        "b-owner",
+    )
+    .await;
+    // Tree locks spanning scopes are rejected.
+    for root in ["/", "/local"] {
+        assert!(matches!(
+            acquire(&p, root, PathLockKind::Tree, "any", "h").await,
+            Err(PathLockError::InvalidRequest(_))
+        ));
+    }
+    // Cross-scope batches are rejected without writing anything.
+    let now = now();
+    let result = p
+        .try_acquire_holders_atomic(
+            &[
+                request("/local/account-a/new.md", PathLockKind::Exact),
+                request("/local/account-b/new.md", PathLockKind::Exact),
+            ],
+            "batch-owner",
+            "h",
+            now,
+            now.saturating_sub(30_000_000_000),
+            None,
+        )
+        .await;
+    assert!(matches!(result, Err(PathLockError::InvalidRequest(_))));
+    for path in ["/local/account-a/new.md", "/local/account-b/new.md"] {
+        assert!(p.read_token(path).await.unwrap().is_none());
+    }
+    cleanup(
+        &p,
+        &[
+            "/local/account-a",
+            b_child,
+            "/local/account-b/other.md",
+            "/local/_system",
+            "/",
+            "/local",
+        ],
+    )
+    .await;
+}
+
+#[tokio::test]
+#[ignore = "requires OV_TEST_PG_DSN"]
+async fn legacy_namespace_rows_are_backfilled_to_scopes() {
+    let ns = namespace();
+    // Ensure the schema exists before seeding pre-scope rows.
+    let _ = provider(&ns).await;
+    let live_time = database_now().await;
+    let live = LockToken::held("legacy-owner", "h", PathLockKind::Exact, live_time);
+    let global = LockToken::held("legacy-owner", "h", PathLockKind::Exact, live_time);
+    let (seed_ns, live_clone, global_clone) = (ns.clone(), live.clone(), global.clone());
+    tokio::task::spawn_blocking(move || {
+        let dsn = std::env::var("OV_TEST_PG_DSN").unwrap();
+        let mut admin = postgres::Client::connect(&dsn, postgres::NoTls).unwrap();
+        for (path, token) in [
+            ("/local/account-a/file.md", &live_clone),
+            ("/", &global_clone),
+        ] {
+            admin
+                .execute(
+                    "INSERT INTO public.ov_pathlock_tokens(namespace,path,owner,time_ns,token)
+                     VALUES ($1,$2,$3,$4,$5)",
+                    &[
+                        &seed_ns,
+                        &path,
+                        &token.owner_id,
+                        &format!("{:039}", token.time_ns),
+                        &LockTokenCodec::encode(token),
+                    ],
+                )
+                .unwrap();
+        }
+    })
+    .await
+    .unwrap();
+    let p = provider(&ns).await;
+    assert_eq!(
+        p.read_token("/local/account-a/file.md").await.unwrap(),
+        Some(live.clone())
+    );
+    assert_eq!(p.read_token("/").await.unwrap(), Some(global.clone()));
+    let check_ns = ns.clone();
+    let rows = tokio::task::spawn_blocking(move || {
+        let dsn = std::env::var("OV_TEST_PG_DSN").unwrap();
+        let mut admin = postgres::Client::connect(&dsn, postgres::NoTls).unwrap();
+        admin
+            .query(
+                "SELECT namespace, path FROM public.ov_pathlock_tokens
+                 WHERE owner='legacy-owner'
+                   AND (namespace=$1 OR namespace LIKE $1 || chr(31) || '%')
+                 ORDER BY path",
+                &[&check_ns],
+            )
+            .unwrap()
+            .into_iter()
+            .map(|row| (row.get::<_, String>(0), row.get::<_, String>(1)))
+            .collect::<Vec<_>>()
+    })
+    .await
+    .unwrap();
+    assert_eq!(
+        rows,
+        vec![
+            (scoped_namespace(&ns, "/"), "/".to_string()),
+            (
+                scoped_namespace(&ns, "/local/account-a/file.md"),
+                "/local/account-a/file.md".to_string()
+            ),
+        ]
+    );
+    // Reinitialization is idempotent and keeps backfilled rows visible.
+    let p2 = provider(&ns).await;
+    assert_eq!(
+        p2.read_token("/local/account-a/file.md").await.unwrap(),
+        Some(live)
+    );
+    expect_conflict(
+        &p,
+        "/local/account-a/file.md",
+        PathLockKind::Exact,
+        "other-owner",
+    )
+    .await;
+    cleanup(&p, &["/local/account-a/file.md", "/"]).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "requires OV_TEST_PG_DSN"]
+async fn pool_serves_concurrent_account_scopes() {
+    let p = provider(&namespace()).await;
+    let tasks = 8;
+    let gate = Arc::new(tokio::sync::Barrier::new(tasks));
+    let mut handles = Vec::new();
+    for i in 0..tasks {
+        let p = p.clone();
+        let gate = gate.clone();
+        handles.push(tokio::spawn(async move {
+            let path = format!("/local/account-{i}");
+            acquire(&p, &path, PathLockKind::Tree, &format!("owner-{i}"), "h")
+                .await
+                .unwrap();
+            gate.wait().await;
+            let token = p.read_token(&path).await.unwrap().unwrap();
+            assert!(p.compare_and_remove_token(&path, &token).await.unwrap());
+        }));
+    }
+    for handle in handles {
+        handle.await.unwrap();
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "requires OV_TEST_PG_DSN"]
+async fn hierarchical_locks_only_block_overlapping_paths() {
+    let ns = namespace();
+    let p = provider(&ns).await;
+    let root = "/local/acct-a/user/u1/memories";
+    let branch = "/local/acct-a/user/u2/memories/b.md";
+    let ancestor = "/local/acct-a/user/u1";
+    let child = "/local/acct-a/user/u1/memories/a.md";
+    let sibling = "/local/acct-a/user/u1/memories/b.md";
+    let exact_path = "/local/acct-a/user/u1/memories/c.md";
+    let (release_tx, blocker) = hold_path_locks(
+        scoped_namespace(&ns, root),
+        &[
+            "S/local/acct-a",
+            "S/local/acct-a/user",
+            "S/local/acct-a/user/u1",
+            "X/local/acct-a/user/u1/memories",
+            "P/local/acct-a/user/u1/memories",
+        ],
+    )
+    .await;
+    // Different branch and Exact ancestor are not covered by the Tree lock.
+    expect_ok(&p, branch, PathLockKind::Exact, "other").await;
+    expect_ok(&p, ancestor, PathLockKind::Exact, "ancestor").await;
+    // Exact below the Tree root waits for the advisory lock and hits lock_timeout.
+    expect_busy(&p, child, PathLockKind::Exact, "descendant").await;
+    release_tx.send(()).unwrap();
+    blocker.await.unwrap();
+    expect_ok(&p, child, PathLockKind::Exact, "descendant").await;
+
+    // Exact locks share ancestor nodes and only serialize the same path.
+    let (release_tx, blocker) = hold_path_locks(
+        scoped_namespace(&ns, exact_path),
+        &[
+            "S/local/acct-a",
+            "S/local/acct-a/user",
+            "S/local/acct-a/user/u1",
+            "S/local/acct-a/user/u1/memories",
+            "P/local/acct-a/user/u1/memories/c.md",
+        ],
+    )
+    .await;
+    expect_ok(&p, sibling, PathLockKind::Exact, "other").await;
+    expect_busy(&p, exact_path, PathLockKind::Exact, "same").await;
+    release_tx.send(()).unwrap();
+    blocker.await.unwrap();
+    expect_ok(&p, exact_path, PathLockKind::Exact, "same").await;
+    cleanup(&p, &[branch, ancestor, child, sibling, exact_path]).await;
 }
