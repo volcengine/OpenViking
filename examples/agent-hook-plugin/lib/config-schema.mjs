@@ -141,6 +141,7 @@ export const KNOBS = [
   { name: "nativeAgents", type: "list", default: [], capability: "capture" },
   { name: "captureMode", type: "enum", values: ["semantic", "keyword"], default: "semantic", env: "OPENVIKING_CAPTURE_MODE", capability: "capture" },
   { name: "captureMaxLength", type: "int", default: 24000, min: 200, max: 100000, env: "OPENVIKING_CAPTURE_MAX_LENGTH", capability: "capture" },
+  { name: "captureToolInputMaxChars", type: "int", default: 0, min: 0, max: 1000000, env: "OPENVIKING_CAPTURE_TOOL_INPUT_MAX_CHARS", capability: "capture" },
   // Tool output is reported verbatim; the server owns truncation via
   // tool_output_externalization. This cap only guards pathological payloads.
   { name: "captureToolMaxChars", type: "int", default: 1000000, min: 200, max: 1000000, env: "OPENVIKING_CAPTURE_TOOL_MAX_CHARS", capability: "capture" },

@@ -51,6 +51,10 @@ agent-hook-plugin/
 
 各宿主的事件列在能力参考中；如何接入新宿主见 [18-plugin-development.md](../../docs/zh/agent-integrations/18-plugin-development.md)。
 
+## 采集工具调用中的文件预览
+
+设置 `OPENVIKING_CAPTURE_TOOL_INPUT_MAX_CHARS=2000`，或在 `ovcli.conf` 中设置 `plugin.captureToolInputMaxChars`，可分别限制含 `file_path` 的 `Write.content`、`Edit.old_string` 和 `Edit.new_string` 的采集长度。默认值 `0` 保留完整输入。预览在采集过滤后截取，空间允许时标明过滤后的原长度。实际文件编辑和工具结果不受影响。
+
 ## 体检
 
 ```bash
