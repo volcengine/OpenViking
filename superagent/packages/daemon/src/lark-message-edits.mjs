@@ -28,7 +28,7 @@ export class LarkMessageEdits {
     const routedVersion = tasks ? `
           OR EXISTS (
             SELECT 1 FROM task_inputs routed
-            WHERE routed.task_id = t.id AND routed.seq = e.seq AND routed.handed_back_at_ms IS NULL
+            WHERE routed.task_id = t.id AND routed.seq = e.seq AND routed.role != 'reference' AND routed.handed_back_at_ms IS NULL
           )` : '';
     this.inputs = store.db.prepare(`
       SELECT task_id, seq, message_id FROM (

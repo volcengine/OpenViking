@@ -408,7 +408,7 @@ function detailParts(task, now) {
       .map((input) => ({
         at: input.created_at_ms, text: said(input.text),
         round: input.round ?? 1,
-        tag: input.handed_back_at_ms ? '已退回' : input.role === 'owner' ? '追加' : input.role === 'context' ? '背景' : '备注',
+        tag: input.handed_back_at_ms ? '已退回' : input.role === 'owner' ? '追加' : ['context', 'reference'].includes(input.role) ? '背景' : '备注',
         // Whether its worker has seen it; a line handed back is no longer its.
         read: input.handed_back_at_ms ? null : Boolean(input.seen_at_ms || input.delivered_at_ms),
       })),

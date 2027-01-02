@@ -325,6 +325,17 @@ const INDEXES = `
   CREATE INDEX IF NOT EXISTS task_rounds_thread ON task_rounds(origin_chat, origin_thread);
 `;
 
+// An explicit route gets its own row for reply attribution. When it repeats
+// background, keep the reference's position and delivery state, even while a
+// worker has claimed it. A new request, on the other hand, must reach the worker.
+const TASK_INPUTS = `SELECT i.* FROM task_inputs i WHERE i.task_id = ?
+  AND (i.role != 'context' OR NOT EXISTS (
+    SELECT 1 FROM task_inputs r WHERE r.seq = i.seq AND r.task_id = i.task_id AND r.role = 'reference'
+  ))
+  AND (i.role != 'reference' OR NOT EXISTS (
+    SELECT 1 FROM task_inputs o WHERE o.seq = i.seq AND o.task_id = i.task_id AND o.role = 'owner' AND o.handed_back_at_ms IS NULL
+  ))`;
+
 // A session larger than this is not carried on into a new round: the round
 // starts a fresh one from the task record, as when the session was lost.
 export const ROUND_SESSION_MAX_BYTES = 4 * 1024 * 1024;
@@ -727,7 +738,7 @@ export class TaskManager {
     if (!messageId) return null;
     if (!ownOnly) {
       this.viaInput ??= this.db.prepare(`SELECT i.task_id FROM task_inputs i JOIN connector_events e ON e.seq = i.seq
-        WHERE e.message_id = ? ORDER BY i.id DESC LIMIT 1`);
+        WHERE e.message_id = ? AND i.role != 'reference' ORDER BY i.id DESC LIMIT 1`);
       const viaInput = this.viaInput.get(messageId);
       if (viaInput) return viaInput.task_id;
     }
@@ -912,7 +923,7 @@ export class TaskManager {
 
   // rows: accepted connector_events rows (oldest first); the first one is the
   // origin the result answers.
-  create({ rows, title, note = '', reportToOwner = false, leads = '', requester = null, runtime = null, parent = null, model = null, effort = null, askedRuntime = null, workerProfile = null }) {
+  create({ rows, context = [], title, note = '', reportToOwner = false, leads = '', requester = null, runtime = null, parent = null, model = null, effort = null, askedRuntime = null, workerProfile = null }) {
     if (!rows.length) throw new Error('a task needs at least one input');
     if (parent && !this.get(parent)) throw new Error(`no task ${parent} to follow`);
     const [origin] = rows;
@@ -937,6 +948,8 @@ export class TaskManager {
       );
       this.insertRound(id, 1, origin, requester, { firstTurn: 1 });
       for (const row of rows) this.addInput(id, row, 'owner', 1);
+      // A reference supplies background without routing the event or claiming its replies.
+      for (const row of context) this.addInput(id, row, 'reference', 1);
       // The asked runtime cannot serve now: the task starts where a task
       // leaving it would go, as a move off it; the asked model waits for it.
       const start = askedRuntime ? this.startRuntime(askedRuntime) : null;
@@ -981,7 +994,8 @@ export class TaskManager {
     if (ended && role !== 'owner') {
       throw Object.assign(new Error(`${taskId} has ended (${task.status}): a context line does not reopen it`), { code: 'task_ended' });
     }
-    const known = new Set(this.db.prepare('SELECT seq FROM task_inputs WHERE task_id = ? AND seq IS NOT NULL').all(taskId).map((row) => row.seq));
+    const known = new Set(this.db.prepare(`SELECT seq FROM task_inputs WHERE task_id = ? AND seq IS NOT NULL
+      AND role != 'reference'`).all(taskId).map((row) => row.seq));
     rows = rows.filter((row) => !known.has(row.seq));
     if (rows.length === 0) return task;
     const opened = this.transaction(() => {
@@ -1314,7 +1328,7 @@ export class TaskManager {
   }
 
   undelivered(taskId) {
-    return this.db.prepare(`SELECT * FROM task_inputs WHERE task_id = ? AND delivered_at_ms IS NULL AND handed_back_at_ms IS NULL
+    return this.db.prepare(`${TASK_INPUTS} AND delivered_at_ms IS NULL AND handed_back_at_ms IS NULL
       AND id NOT IN (SELECT input_id FROM task_input_claims) ORDER BY id`).all(taskId);
   }
 
@@ -1496,7 +1510,7 @@ export class TaskManager {
         ? 'Your session from the earlier rounds of this task grew too long to carry on: you start a fresh one from this brief, rebuilt from the task record.'
         : 'Your session from the earlier rounds of this task was deleted to save disk some days after it ended: this brief is rebuilt from the task record.']
       : recovery ? ['The previous worker session could not be safely resumed. Check existing work before repeating any outside action.'] : [];
-    if (recovery) inputs = this.db.prepare('SELECT * FROM task_inputs WHERE task_id = ? AND handed_back_at_ms IS NULL ORDER BY id').all(task.id);
+    if (recovery) inputs = this.db.prepare(`${TASK_INPUTS} AND handed_back_at_ms IS NULL ORDER BY id`).all(task.id);
     const owner = inputs.filter((row) => row.role === 'owner');
     const context = inputs.filter((row) => row.role !== 'owner');
     const dirNote = opening ? this.roundDirBrief(task, round) : [];
@@ -2039,7 +2053,8 @@ export class TaskManager {
     for (const seq of seqs) {
       const origin = this.db.prepare('SELECT round FROM task_rounds WHERE task_id = ? AND origin_seq = ?').get(taskId, seq);
       if (origin) rounds.add(origin.round);
-      const input = this.db.prepare('SELECT round FROM task_inputs WHERE task_id = ? AND seq = ? ORDER BY id DESC LIMIT 1').get(taskId, seq);
+      const input = this.db.prepare(`SELECT round FROM task_inputs WHERE task_id = ? AND seq = ?
+        AND role != 'reference' ORDER BY id DESC LIMIT 1`).get(taskId, seq);
       if (input) rounds.add(input.round);
     }
     if (rounds.size === 0) {
@@ -2382,7 +2397,7 @@ export class TaskManager {
     } catch { /* no activity table (tests) */ }
     return {
       ...this.facts(task),
-      inputs: this.db.prepare('SELECT * FROM task_inputs WHERE task_id = ? ORDER BY id').all(task.id),
+      inputs: this.db.prepare(`${TASK_INPUTS} ORDER BY id`).all(task.id),
       reports: this.db.prepare(`SELECT r.*, d.inbox_id, d.settled_at_ms, d.settled_by, d.offers FROM task_reports r
         LEFT JOIN task_report_deliveries d ON d.report_id = r.id WHERE r.task_id = ? ORDER BY r.id`).all(task.id),
       children: this.db.prepare('SELECT id, title, status FROM tasks WHERE parent_id = ? ORDER BY created_at_ms').all(task.id),
