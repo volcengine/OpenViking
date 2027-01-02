@@ -616,6 +616,8 @@ def test_summary_and_paired_counts():
 def test_exact_mcnemar_p_value():
     assert mcnemar_exact_p_value({"python_only": 0, "json_only": 0}) == 1.0
     assert mcnemar_exact_p_value({"python_only": 1, "json_only": 4}) == 0.375
+    assert mcnemar_exact_p_value({"python_only": 512, "json_only": 512}) == 1.0
+    assert mcnemar_exact_p_value({"python_only": 1024, "json_only": 0}) == 2**-1023
 
 
 def test_grade_is_json_serializable():
