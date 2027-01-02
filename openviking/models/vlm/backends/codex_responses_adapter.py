@@ -201,12 +201,19 @@ def _build_final_response_from_stream_events(
     collected_text_deltas: List[str],
     has_function_calls: bool,
 ) -> Any:
-    output = getattr(completed_response, "output", None) if completed_response is not None else None
-    if output:
+    def has_output(items: Optional[List[Any]]) -> bool:
+        # Keep the existing fallback for streams without a completion event.
+        if completed_response is None:
+            return bool(items)
+        # Reasoning alone produces neither text nor a tool call in the chat
+        # response, so it must not hide the next source of output.
+        return any(_item_get(item, "type") != "reasoning" for item in items or ())
+
+    if has_output(getattr(completed_response, "output", None)):
         return completed_response
 
     fallback_output: List[Any] = []
-    if collected_output_items:
+    if has_output(collected_output_items):
         fallback_output = list(collected_output_items)
     elif collected_text_deltas and not has_function_calls:
         fallback_output = [
