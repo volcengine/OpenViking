@@ -35,7 +35,7 @@ from openviking.session.memory.dataclass import (
     StoredLink,
 )
 from openviking.session.memory.memory_type_registry import MemoryTypeRegistry, get_default_registry
-from openviking.session.memory.merge_op import MergeOpFactory
+from openviking.session.memory.merge_op import MergeOp, MergeOpFactory
 from openviking.session.memory.page_id_map import PageIdMap
 from openviking.session.memory.tools import memory_directory_entries
 from openviking.session.memory.utils.memory_file_utils import (
@@ -1870,6 +1870,21 @@ class MemoryUpdater:
                             current_value = old_content.plain_content()
                         else:
                             current_value = old_content.extra_fields.get(field.name)
+                    # A string replaces the entire body. Only structured edits can be
+                    # applied to a newer body without discarding another session's work.
+                    if (
+                        field.name == "content"
+                        and field.merge_op == MergeOp.PATCH
+                        and isinstance(patch_value, str)
+                        and patch_value
+                        and source_content is not None
+                        and source_content.uri == uri
+                        and current_value != patch_value.strip()
+                        and current_value != source_content.plain_content()
+                    ):
+                        raise ConflictError(
+                            f"Memory content changed since extraction: {uri}", resource=uri
+                        )
                     # Use merge_op to process field value
                     merge_op = MergeOpFactory.from_field(field)
                     try:
