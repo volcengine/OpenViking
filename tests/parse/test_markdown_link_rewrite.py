@@ -83,6 +83,14 @@ class TestRewriteRelativeLinks:
         )
         assert out == "见 [x](../目录甲/目录乙/目录丙/文档/)"
 
+    async def test_parenthesized_title_is_not_part_of_the_path(self, tmp_path: Path):
+        kb = self._make_tree(tmp_path)
+        content = r"[x](./目录甲/目录乙/目录丙/文档.md (guide \(v2\))) [y](./img/a.png (preview))"
+        out = await self._rewrite(self._parser(), kb, content)
+        assert (
+            out == r"[x](../目录甲/目录乙/目录丙/文档/ (guide \(v2\))) [y](../img/a.png (preview))"
+        )
+
     async def test_nonempty_subpath_adds_one_more_parent(self, tmp_path: Path):
         kb = self._make_tree(tmp_path)
         out = await self._rewrite(
