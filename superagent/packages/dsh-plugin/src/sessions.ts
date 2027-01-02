@@ -18,6 +18,9 @@ import type { AgentHandle, DshAgent, ModelSelection, SessionEvent, SessionSpec }
 
 const sessionExists = () => new ProtocolError(-32603, 'Session identity already exists', { code: 'SESSION_EXISTS' });
 const TRANSCRIPT_MAX_BYTES = 2 * 1024 * 1024;
+// Stop a worker turn that loops on malformed or rejected tool calls instead of
+// burning unbounded tokens and wall-clock time.
+const MAX_CONSECUTIVE_TOOL_ERRORS = 12;
 
 // What a stored session was made for. Only the same owner, tools, directory and
 // policy continue it. `role` names the tools, as in the files written so far.
@@ -94,6 +97,8 @@ export class HostedSession {
   // been told the session is through.
   private pulling: Promise<boolean> = Promise.resolve(false);
   private settled = false;
+  private consecutiveToolErrors = 0;
+  private toolErrorAbort: Error | null = null;
 
   constructor({ host, spec, emit }: { host: SessionHost; spec: SessionSpec; emit: (sessionId: string, event: HostEvent) => void }) {
     this.host = host;
@@ -321,6 +326,7 @@ export class HostedSession {
       else await this.pulling;
       this.assertLive();
       if (busy || agent.status !== 'idle' || agent.session.seq !== seq) continue;
+      if (this.toolErrorAbort) throw this.toolErrorAbort;
       if (this.failure && !this.ending) throw this.failure;
       this.settled = true;
       return;
@@ -380,7 +386,23 @@ export class HostedSession {
       if (usage) this.emit(this.sessionId, usage);
       return;
     }
-    if (event.type === 'user/message') { this.failure = null; this.ending = null; }
+    if (event.type === 'user/message') {
+      this.failure = null; this.ending = null; this.consecutiveToolErrors = 0; this.toolErrorAbort = null;
+    }
+    if (event.type === 'tool/result' && this.spec.role === 'worker') {
+      const message = event.data?.message ?? {};
+      const failed = message.isError === true || Boolean(event.data?.error);
+      if (failed) {
+        this.consecutiveToolErrors += 1;
+        if (this.consecutiveToolErrors >= MAX_CONSECUTIVE_TOOL_ERRORS && !this.toolErrorAbort && this.handle) {
+          const toolName = message.toolName || message.name || 'tool';
+          this.toolErrorAbort = new Error(`Worker aborted after ${this.consecutiveToolErrors} consecutive failed tool calls (last: ${toolName})`);
+          try { this.handle.agent.cancel({ kind: 'user' }, { keepInbox: false }); } catch {}
+        }
+      } else {
+        this.consecutiveToolErrors = 0;
+      }
+    }
     if (event.type === 'turn/end') this.ending = event.data?.reason?.kind ?? 'unknown';
     for (const translated of translateEvent(event)) this.emit(id, translated);
   }

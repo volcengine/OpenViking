@@ -67,7 +67,7 @@ function fakeDsh(services = {}) {
     scopeParentOf: () => null,
     createMcpToolDefinition: (_ctx, options) => options,
   };
-  return { ctx, dsh, agents, disposed };
+  return { ctx, dsh, agents, disposed, events };
 }
 
 async function fixture(t, { service = {}, services } = {}) {
@@ -340,4 +340,23 @@ test('/compact answers what DSH says of it, and says so when there is none', asy
   delete services.commands;
   assert.equal((await client.ask('session/compact')).error.code, -32002);
   assert.deepEqual(seen, Array(3).fill(['s', '/compact']));
+});
+
+test('a worker turn aborts after 12 consecutive failed tool calls and resets on success', async (t) => {
+  const { bound, spec, agents, events } = await fixture(t);
+  const client = await bound(spec('w1', { role: 'worker', preset: 'worker' }));
+  await client.ask('session/open', { sessionId: 'w-loop', ...ROUTE });
+  await client.ask('session/steer', { sessionId: 'w-loop', contentBlocks: [{ type: 'text', text: 'go' }] });
+  const waiting = client.ask('session/wait', { sessionId: 'w-loop' });
+  const emitResult = (isError, toolName = 'todo_write') => events.emit('session/event', { id: 'w-loop' }, {
+    type: 'tool/result', seq: 1, data: { message: { toolCallId: 'c', toolName, isError, content: [] } },
+  });
+  for (let i = 0; i < 11; i += 1) emitResult(true);
+  assert.equal(agents.get('w-loop').status, 'running', '11 errors must not abort yet');
+  emitResult(false);
+  for (let i = 0; i < 11; i += 1) emitResult(true);
+  assert.equal(agents.get('w-loop').status, 'running', 'a success must reset the counter');
+  emitResult(true, 'todo_write');
+  const waited = await waiting;
+  assert.match(waited.error?.message ?? '', /Worker aborted after 12 consecutive failed tool calls \(last: todo_write\)/);
 });
