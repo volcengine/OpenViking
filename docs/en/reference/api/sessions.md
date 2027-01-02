@@ -151,7 +151,7 @@ curl "http://localhost:1933/api/v1/sessions/a1b2c3d4?auto_create=false" -H "X-AP
 
 `PATCH /api/v1/sessions/{session_id}/config` · Auth: `USER / ADMIN`
 
-Partially updates mutable extraction defaults or `auto_commit_policy` (only `/config` accepts `PATCH`). Saving `auto_commit_policy` immediately evaluates pending backlog thresholds in the background.
+Partially updates mutable extraction defaults or `auto_commit_policy` (only `/config` accepts `PATCH`). Saving `auto_commit_policy` immediately evaluates pending backlog thresholds in the background. In distributed mode, enabling idle auto-commit for pending messages registers a deadline based on the last saved message time.
 
 **Parameters**
 

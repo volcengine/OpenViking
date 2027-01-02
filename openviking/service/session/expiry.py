@@ -85,7 +85,8 @@ class SessionExpiryAdapter:
             mode=ExpiryMode.IDLE_ONESHOT,
         )
 
-    async def report_after_append(self, snapshot: SessionExpirySnapshot) -> None:
+    async def report_idle_deadline(self, snapshot: SessionExpirySnapshot) -> None:
+        """Report the idle deadline for saved session activity if enabled."""
         try:
             report = self.build_report(snapshot)
             if report is not None:

@@ -151,7 +151,7 @@ curl "http://localhost:1933/api/v1/sessions/a1b2c3d4?auto_create=false" -H "X-AP
 
 `PATCH /api/v1/sessions/{session_id}/config` · 权限：`USER / ADMIN`
 
-部分更新会话的记忆提取默认配置或 `auto_commit_policy`（仅 `/config` 子路径接受 `PATCH`）。保存 `auto_commit_policy` 会立即检查现有积压，超阈值时在后台触发自动提交。
+部分更新会话的记忆提取默认配置或 `auto_commit_policy`（仅 `/config` 子路径接受 `PATCH`）。保存 `auto_commit_policy` 会立即检查现有积压，超阈值时在后台触发自动提交。使用分布式调度时，为已有积压启用空闲自动提交后，系统会按最后一条已保存消息的时间登记截止时间。
 
 **请求参数**
 
