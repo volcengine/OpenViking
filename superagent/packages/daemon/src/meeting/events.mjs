@@ -11,6 +11,54 @@ export const MEETING_EVENT_TYPES = Object.freeze([
 ]);
 
 const MEETING_EVENT_SET = new Set(MEETING_EVENT_TYPES);
+const MEETING_ENDED_ERROR_CODES = new Set([20001, 122001, 120004, 10005]);
+const MEETING_ENDED_ERROR_RE = /(?:failed\s*\(|code[":=\s]+)(20001|122001|120004|10005)\b|\bMEETING_END(?:ED)?\b/i;
+const NON_CHAT_ACTIVITY_KEYS = [
+  'transcript_received_items', 'transcript_items',
+  'magic_share_started_items', 'share_started_items',
+  'magic_share_ended_items', 'share_ended_items',
+  'document_context_changed_items',
+];
+
+function userIdString(value) {
+  if (typeof value === 'string') return value.trim() || null;
+  if (value && typeof value === 'object' && !Array.isArray(value)) {
+    return textValue(value.open_id ?? value.openId ?? value.id ?? value.user_id ?? value.userId);
+  }
+  return null;
+}
+
+export function isMeetingEndedError(error) {
+  if (!error) return false;
+  const code = Number(error?.code ?? error?.error?.code);
+  if (MEETING_ENDED_ERROR_CODES.has(code)) return true;
+  return MEETING_ENDED_ERROR_RE.test(String(error));
+}
+
+export function hasMeetingEndedLeaveReason(payload, activityType = '') {
+  const items = arraysNamed(payload, new Set(['participant_left_items']));
+  if (!items.length && /participant_left/i.test(String(activityType))) items.push(payload);
+  return items.some((item) => textValue(namedValue(item, new Set(['leave_reason', 'leaveReason']))) === '2');
+}
+
+function isOwnChatItem(item, payload, { selfId = null } = {}) {
+  const explicit = item?.operator ?? item?.sender ?? item?.participant ?? item?.user ?? null;
+  const actor = explicit
+    ?? (Array.isArray(payload?.actors) && payload.actors.length === 1 ? payload.actors[0] : null);
+  if (!actor || typeof actor !== 'object') return false;
+  const senderId = userIdString(actor);
+  const participantType = textValue(actor.participant_type ?? actor.participantType ?? actor.role)?.toLowerCase();
+  const isBot = Number(actor.user_type ?? actor.userType) === 10 || participantType === 'bot';
+  if (selfId && senderId) return senderId === selfId;
+  return isBot;
+}
+
+export function isOwnChatPayload(payload, identity = {}) {
+  const chatItems = arraysNamed(payload, new Set(['chat_received_items', 'chat_items']));
+  if (!chatItems.length) return false;
+  if (arraysNamed(payload, new Set(NON_CHAT_ACTIVITY_KEYS)).length > 0) return false;
+  return chatItems.every((item) => isOwnChatItem(item, payload, identity));
+}
 
 export function object(value) {
   return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
@@ -132,6 +180,20 @@ export function meetingContextLines(payload, activityType = 'meeting_activity') 
     const title = firstText(item, ['title', 'name']) ?? 'shared content';
     lines.push(`[meeting share] ${actorLabel(item, outerActor)} shared ${cleanLine(title)}`);
   }
+  for (const [key, label] of [
+    ['participant_joined_items', 'joined'], ['participant_left_items', 'left'],
+    ['magic_share_ended_items', 'stopped sharing'], ['share_ended_items', 'stopped sharing'],
+    ['document_context_changed_items', 'document focus'],
+  ]) {
+    const items = arraysNamed(payload, new Set([key]));
+    if (!items.length && String(activityType).toLowerCase() === key.slice(0, -6)) items.push(payload);
+    for (const item of items) {
+      const detail = ['share_id', 'document_id', 'comment_id', 'chapter_id', 'element_id', 'title', 'change_type', 'leave_reason']
+        .map(name => [name, firstText(item, [name])]).filter(([, value]) => value)
+        .map(([name, value]) => name + '=' + cleanLine(value)).join(' ');
+      lines.push(('[meeting ' + label + '] ' + cleanLine(actorLabel(item, outerActor)) + ' ' + detail).trim());
+    }
+  }
   if (lines.length === 0 && /transcript/i.test(String(activityType))) {
     const content = firstText(payload, ['content', 'text', 'transcript', 'sentence']);
     if (content) lines.push(`[transcript] ${outerActor}: ${cleanLine(content)}`);
@@ -193,6 +255,7 @@ export function semanticFragments(item, meetingId, activityType, fallbackAtMs) {
     { kind: 'transcript', keys: ['transcript_received_items', 'transcript_items'], outputKey: 'transcript_received_items', idKeys: ['sentence_id', 'sentenceId'], timeKeys: ['end_time_ms', 'start_time_ms'] },
     { kind: 'chat', keys: ['chat_received_items', 'chat_items'], outputKey: 'chat_received_items', idKeys: ['message_id', 'messageId'], timeKeys: ['send_time', 'time'] },
     { kind: 'share_started', keys: ['magic_share_started_items', 'share_started_items'], outputKey: 'magic_share_started_items', idKeys: ['share_id', 'shareId'], timeKeys: ['time'] },
+    { kind: 'document', keys: ['document_context_changed_items'], outputKey: 'document_context_changed_items', idKeys: ['event_id'], timeKeys: ['time', 'event_time'] },
     { kind: 'share_ended', keys: ['magic_share_ended_items', 'share_ended_items'], outputKey: 'magic_share_ended_items', idKeys: ['share_id', 'shareId'], timeKeys: ['time'] },
     { kind: 'participant_joined', keys: ['participant_joined_items'], outputKey: 'participant_joined_items', idKeys: ['join_time'], timeKeys: ['join_time'] },
     { kind: 'participant_left', keys: ['participant_left_items'], outputKey: 'participant_left_items', idKeys: ['leave_time'], timeKeys: ['leave_time'] },

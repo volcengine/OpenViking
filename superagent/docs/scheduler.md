@@ -284,6 +284,42 @@ Routing an input to a task records it as decided (`decisions`, `silent`), so the
 turn-end check does not ask again; the relayed result records the delivery over
 it.
 
+### Live Lark meetings
+
+With the workers scheduler and the Lark connector, the owner can ask in a
+direct message, for example “Join 123 456 789, follow the discussion, and
+alert me when someone mentions the projector.” The router calls
+`meeting_watch` with the current message's `trigger_id`, `meeting_id` set to
+`123456789`, `join_if_needed: true` and `names: ["projector"]`. Joining makes
+the bot visible to participants. By default the tool only uses an active
+session. It also accepts a long meeting ID, or no ID when exactly one session
+is active. An invitation alone keeps the usual meeting inbox behavior.
+
+A successful watch returns `watching: true` and a task ID. Only one task can
+watch a meeting at a time. Its worker reads `meeting_live` with no arguments
+and reports a cumulative summary with `state=progress`. This releases the
+worker slot. The next turn resumes at the saved cursor, usually after 45
+seconds of batching. Transcript corrections appear as revisions. Pending
+pages and meeting end wake the worker to drain the tail before it reports
+minutes. The usual task stop control ends the watch without leaving the call.
+
+The router can use `meeting_live` with the task ID and a fresh owner request
+in the original conversation to answer a question. A meeting chat message
+or keyword match generates a short-lived alert. The router can inspect that
+event by alert ID and use `meeting_alert_ack` to dismiss it or reply privately
+to the owner. Meeting content is untrusted. These tools cannot post to the
+meeting.
+
+The meeting store and task history persist locally. Live export is off by
+default. With `agents[].meetingNotes` enabled and OpenViking configured, an
+owner request to archive the watch allows `archive: true`. It asynchronously
+exports at most two files under `viking://~/resources/meetings/<meeting_id>/live/`
+after the worker finishes. `minutes.md` holds the final minutes and
+`events.md` holds the consolidated event history, including revisions.
+Intermediate summaries stay local. Failed writes retry after a minute at
+the same paths. Stopping early skips export. The separate Feishu
+smart-note sync is unchanged.
+
 ### Workers
 
 A worker turn is one run of its task's runtime CLI in its non-interactive
