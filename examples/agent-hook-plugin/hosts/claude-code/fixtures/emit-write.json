@@ -1,10 +1,8 @@
 {
-  "what": "a write event approves",
+  "what": "a write event answers an empty object so a sibling Stop hook's block is not overridden",
   "emit": {
     "event": "Stop",
     "output": {}
   },
-  "expect": {
-    "decision": "approve"
-  }
+  "expect": {}
 }
