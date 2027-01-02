@@ -42,6 +42,26 @@ Peer does not change the authenticated OpenViking user and is not automatically 
 }
 ```
 
+### LM Studio with a local OpenViking server
+
+If OpenViking runs on the same machine at its default address, open `http://127.0.0.1:1933/health` in a browser and check `auth_mode`.
+
+For `dev`, add the `openviking` entry below to [LM Studio's `mcp.json`](https://lmstudio.ai/docs/app/mcp). It connects to `/mcp` over Streamable HTTP without an API key.
+
+```json
+{
+  "mcpServers": {
+    "openviking": {
+      "url": "http://127.0.0.1:1933/mcp"
+    }
+  }
+}
+```
+
+For `api_key`, keep the local URL and add the `headers` block from the preceding example with a User or Admin key.
+
+After connecting, check that OpenViking's `search` tool appears in LM Studio.
+
 ### Claude Code
 
 Claude Code requires `"type": "http"`. Add via CLI (append `--scope user` to share globally across projects):
