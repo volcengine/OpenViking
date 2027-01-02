@@ -128,6 +128,14 @@ similarPosters, err := client.Search(ctx, "similar poster", &openviking.SearchOp
 	Limit:     5,
 })
 
+// Tune keyword search on a backend that supports BM25.
+matches, err := client.Search(ctx, "OAuth token", &openviking.SearchOptions{
+	SearchType:        "keywords",
+	IncludeProvenance: openviking.Bool(false),
+	ReadContent:       openviking.Bool(false),
+	Args:              map[string]any{"bm25_k1": 1.2, "bm25_b": 0.75, "post_process_input_limit": 100},
+})
+
 // Work with sessions.
 session, err := client.CreateSession(ctx, &openviking.CreateSessionOptions{
 	SessionID: "demo-session",
@@ -160,6 +168,7 @@ commit, err := client.CommitSession(ctx, "demo-session", &openviking.CommitSessi
 })
 
 _, _, _, _ = resource, updated, imageResults, similarPosters
+_ = matches
 _ = session
 _ = commit
 ```

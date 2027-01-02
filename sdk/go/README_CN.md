@@ -80,6 +80,20 @@ similarPosters, err := client.Search(ctx, "红色海报风格", &openviking.Sear
 _, _, _ = imageResults, storedImageResults, similarPosters
 ```
 
+## 关键词检索示例
+
+在支持 BM25 的后端上，可以通过 `SearchOptions.Args` 调整关键词检索参数。
+
+```go
+matches, err := client.Search(ctx, "OAuth token", &openviking.SearchOptions{
+    SearchType:        "keywords",
+    IncludeProvenance: openviking.Bool(false),
+    ReadContent:       openviking.Bool(false),
+    Args:              map[string]any{"bm25_k1": 1.2, "bm25_b": 0.75, "post_process_input_limit": 100},
+})
+_, _ = matches, err
+```
+
 ## 已实现接口
 
 | 模块 | Go 方法 |
