@@ -116,6 +116,8 @@ class _AnyDocMarkdownRenderer:
             if not text:
                 return ""
             level = min(max(int(block.level or 1), 1), 6)
+            # A space followed by trailing hashes closes an ATX heading.
+            text = re.sub(r"([ \t])(#+)$", r"\1\\\2", text)
             return f"{'#' * level} {text}"
         if kind == "paragraph":
             return self._render_inlines(block.content, context="block").strip()
