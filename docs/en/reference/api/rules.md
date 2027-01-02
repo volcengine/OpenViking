@@ -97,7 +97,7 @@ Poll `GET /api/v1/tasks/{task_id}` ([System & Ops API](system-and-ops.md)) until
 }
 ```
 
-**Response fields**: Initial response returns a background task (`task_id`, `task_type`, `status`, `resource_id`, `stage`). Completed `task.result` includes `rules_root`, `source_uris`, `plan_reason`, `batch_count`, `operations[]`, `written_uris[]`, and `write_result`. Errors: `400 INVALID_ARGUMENT` (missing input, overlong text, unknown fields, multimodal media sources); background failures appear in `task.error` with code `RULE_COMPILE_FAILED`.
+**Response fields**: Initial response returns a background task (`task_id`, `task_type`, `status`, `resource_id`, `stage`). Completed `task.result` includes `rules_root`, `source_uris`, `plan_reason`, `batch_count`, `operations[]`, `written_uris[]`, `write_result`, and `corrections`. Rules accept only evidence that exactly matches the input. `corrections` reports every compiler call (`model_calls`; `attempts[]` with `batch`, `attempt`, `mode`, `seconds`, `response_chars`, `problems[]` of `index`/`rule`/`kind`, and `error_type` when a call returns no answer) and every applied quote correction (`corrected_quotes[]` with `batch`, `attempt`, `index`, `rule`, `field`, `original`, `used`). `mode` is `full` for a complete plan and `quotes` for a quote-only correction request. A failed task also includes `corrections` in `task.result`. Errors: `400 INVALID_ARGUMENT` (missing input, overlong text, unknown fields, multimodal media sources); background failures appear in `task.error` with code `RULE_COMPILE_FAILED`.
 **SDK**: Python `client.rule_compile(instruction=..., options={"sources": ...})` · TypeScript N/A · Go N/A
 
 ### Search Rules

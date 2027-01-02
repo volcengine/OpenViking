@@ -21,9 +21,14 @@ LEGACY_LOG_FORMAT = "%(asctime)s - %(name)s - %(levelname)s - %(message)s"
 LOG_FIELDS = frozenset(
     "ts account_id user_id request_id trace_id span_id operation http_method http_route "
     "http_status_code duration_ms role task_id task_type task_status task_stage "
-    "attempt retry_limit delay queue_depth error_code error_type error_cause error_stack file_type "
+    "attempt batch mode seconds response_chars problem_count problem_kinds corrected_quote_count "
+    "retry_limit delay queue_depth error_code error_type error_cause error_stack file_type "
     "target_id "
     "degraded sensitive truncated payload total failed skipped original_length".split()
+)
+_PROBLEM_COUNTS = re.compile(
+    r"(?:(?:no_json|invalid_shape|too_many_mutations|conflicting_operations|missing_evidence|"
+    r"quote_not_found|applicability|target|lifecycle|carried_over|no_supporting_quote):[0-9]+(?:,|$))*"
 )
 _TEXT_ID = re.compile(r"^[A-Za-z0-9_.:/{}@-]{1,256}$")
 _ERROR_STACK = re.compile(r"^[A-Za-z0-9_./:<>,-]{1,512}$")
@@ -38,7 +43,10 @@ _OWNED_PACKAGE_ROOTS = (
     "vikingbot",
 )
 _COUNTS = frozenset(
-    "http_status_code duration_ms attempt retry_limit delay queue_depth total failed skipped original_length".split()
+    (
+        "http_status_code duration_ms attempt batch seconds response_chars problem_count "
+        "corrected_quote_count retry_limit delay queue_depth total failed skipped original_length"
+    ).split()
 )
 _FLAGS = frozenset("degraded sensitive truncated payload".split())
 
@@ -122,6 +130,12 @@ def safe_log_fields(fields: Mapping[str, Any]) -> dict[str, Any]:
                     or (isinstance(value, float) and math.isfinite(value))
                 )
             ):
+                safe[key] = value
+        elif key == "mode":
+            if isinstance(value, str) and value in {"full", "quotes"}:
+                safe[key] = value
+        elif key == "problem_kinds":
+            if isinstance(value, str) and len(value) <= 512 and _PROBLEM_COUNTS.fullmatch(value):
                 safe[key] = value
         elif isinstance(value, str):
             if key == "target_id":
