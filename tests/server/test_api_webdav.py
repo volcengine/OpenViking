@@ -7,7 +7,9 @@ import xml.etree.ElementTree as ET
 from unittest.mock import AsyncMock
 
 import httpx
+from starlette.requests import Request
 
+from openviking.server.routers import webdav as webdav_router
 from openviking.utils.summarizer import Summarizer
 
 
@@ -47,6 +49,53 @@ async def test_webdav_get_content_length_uses_delivered_body_size(client, servic
     assert fetched.content == body
     assert fetched.headers["content-length"] == str(len(body))
     assert fetched.headers["last-modified"] == head.headers["last-modified"]
+
+
+async def test_webdav_put_new_file_refreshes_written_uri(monkeypatch):
+    """A new-file PUT passes the written URI to the current refresh API (#6234)."""
+    file_uri = "viking://resources/scratch/notes.md"
+    parent_uri = "viking://resources/scratch"
+    calls: list[tuple[str, str, str]] = []
+
+    class FakeFS:
+        async def stat(self, uri: str, ctx=None, skip_count=False):
+            if uri == parent_uri:
+                return {"isDir": True, "name": "scratch"}
+            return None
+
+        async def write_file(self, uri: str, content: str, ctx=None, **kwargs):
+            calls.append(("write", uri, content))
+
+    async def refresh(self, *, file_uri, ctx):
+        calls.append(("refresh", file_uri, ""))
+
+    class FakeService:
+        fs = FakeFS()
+        viking_fs = FakeFS()
+
+    monkeypatch.setattr(webdav_router, "get_service", lambda: FakeService())
+    monkeypatch.setattr(Summarizer, "refresh_file_parent", refresh)
+
+    async def receive():
+        return {"type": "http.request", "body": b"# orchard irrigation", "more_body": False}
+
+    request = Request(
+        {
+            "type": "http",
+            "method": "PUT",
+            "path": "/webdav/resources/scratch/notes.md",
+            "headers": [(b"content-type", b"text/markdown")],
+        },
+        receive=receive,
+    )
+
+    resp = await webdav_router.put(request, "scratch/notes.md", None)
+
+    assert resp.status_code == 201
+    assert calls == [
+        ("write", file_uri, "# orchard irrigation"),
+        ("refresh", file_uri, ""),
+    ]
 
 
 async def test_webdav_options_advertises_dav(client: httpx.AsyncClient):
