@@ -19,7 +19,7 @@ import { BOT_SENDERS, externalTag, isoMinute, larkEditNotice, metadataTag, oneLi
 import { personDirectory, personId } from '../ov-person.mjs';
 import { TimerRecords, matchesTimerEvent } from './timer-record.mjs';
 import { storedTimerReceipt, timerReceipt } from '../timer-receipt.mjs';
-import { TimerSchedule, timerRecordDeadline, defaultTimezone, deferredTaskText, timerRecordUri, zonedDateTime } from '../timers.mjs';
+import { MAX_OCCURRENCE_CHECK_ATTEMPTS, TimerSchedule, timerRecordDeadline, defaultTimezone, deferredTaskText, timerRecordUri, zonedDateTime } from '../timers.mjs';
 import {
   APPROVAL_SECONDS, approvalCard, approvalMessage, approvalNote, approvalQuestion, approvalStatusText, approvedText,
   parseApprovalReply, settledApprovalCard,
@@ -212,6 +212,8 @@ function changesState(tool, result, input = null) {
   return Boolean(tool?.action) || STATE_TOOLS.has(tool?.name);
 }
 
+const TIMER_ALERT = Symbol('timer owner alert');
+
 function actionKey(...parts) {
   return `ld_${createHash('sha256').update(JSON.stringify(parts)).digest('hex').slice(0, 40)}`;
 }
@@ -332,6 +334,7 @@ export class ActionService {
     this.reactionRemovals = new Set();
     this.timerRecords = timers ? new TimerRecords(this) : null;
     this.timerOperations = new Set();
+    this.timerAlerts = new Set();
     // Cards on their way after an owner notice (ownerCard), waited for at close.
     this.ownerCards = new Set();
     this.ovHistory = new OVHistoryReader(store);
@@ -1209,7 +1212,7 @@ export class ActionService {
   // so it is waited for here: the Connectors stop right after.
   async close() {
     await this.clearTemporaryReactions('shutdown');
-    await Promise.allSettled([...this.reactionRemovals, ...this.ownerCards]);
+    await Promise.allSettled([...this.reactionRemovals, ...this.ownerCards, ...this.timerAlerts]);
   }
 
   // A turn that ended is no longer working on anything, whatever it delivered:
@@ -1537,17 +1540,22 @@ export class ActionService {
 
   // A notice from the daemon to the owner, sent once per purpose and key
   // (a list of parts).
-  tellOwner(purpose, key, text) {
+  tellOwner(purpose, key, text, dispatch) {
     const connector = this.config.channel;
-    const owner = connector ? this.connectors.owner?.(connector) : null;
-    if (!owner) return;
-    this.deliver({
-      caller: { trace: { purpose } }, connector, action: 'message.send',
+    const alert = dispatch === TIMER_ALERT;
+    const owner = alert ? this.connectors.privateOwner?.(connector) : connector && this.connectors.owner?.(connector);
+    if (!owner || (alert && !this.supporting('message.send', 'actions').includes(connector))) return;
+    const pending = this.deliver({
+      caller: { trace: { purpose } }, connector, action: 'message.send', dispatch,
       input: { ...owner.target, content: { type: 'markdown', text } },
-      key: actionKey('daemon', purpose, ...key), summary: text, scope: {},
+      key: actionKey('daemon', purpose, ...key), summary: text, scope: alert ? { owner: owner.id } : {}, metadata: alert ? { notify: 'owner' } : {},
     }).catch((error) => {
       if (error.code !== 'in_progress') this.logger.warn('owner_notice_failed', { purpose, error: safeError(error) });
     });
+    if (alert) {
+      this.timerAlerts.add(pending);
+      void pending.finally(() => this.timerAlerts.delete(pending));
+    }
   }
 
   // Attribution is separate from freshness: a response may fulfill an earlier
@@ -1734,6 +1742,7 @@ export class ActionService {
 
   async deliver({
     caller, connector, action, input, key, summary, journalText, scope, fence = null, inboundSeq = null, metadata = {}, final = true,
+    dispatch = null,
   }) {
     // Preparing the content may have awaited (a mention lookup), and a newer
     // message or a runtime switch could have landed meanwhile. Re-check right
@@ -1774,7 +1783,8 @@ export class ActionService {
     const { finishing } = caller;
     const occurrence = timerDelivery(fence) && JSON.parse(fence.event_json).data.timer.occurrence_id;
     const kind = this.manifest(connector)?.name;
-    const timed = Boolean(finishing);
+    const alert = dispatch === TIMER_ALERT;
+    const timed = alert || Boolean(finishing);
     const account = timed && this.connectors.self?.(connector)?.id;
     if (finishing && metadata.notify === 'owner') {
       const owner = this.connectors.owner?.(connector);
@@ -1783,7 +1793,7 @@ export class ActionService {
         throw blocked('timer_delivery_target', 'The owner changed during delivery preparation.');
       }
     }
-    const binding = timed && actionKey(this.config.instanceId, finishing.check.event, connector, kind, account,
+    const binding = finishing && actionKey(this.config.instanceId, finishing.check.event, connector, kind, account,
       caller.trace.tool, caller.taskIds, action, input, scope.chatId, key, this.timerRecords.get(finishing.id)?.token);
     const reservation = this.store.reserveOutbox({
       beforeReserve: (finishing || (occurrence && this.timerRecords)) && (existing => {
@@ -1845,7 +1855,8 @@ export class ActionService {
       result = await this.connectors.invoke(connector, action, {
         ...input, idempotency_key: key, ...(timed && { require_receipt: true }),
       });
-      if (timed && !timerReceipt(kind, input, scope.chatId, key, result)) {
+      if ((timed && !timerReceipt(kind, input, scope.chatId, key, result))
+        || (alert && this.alertReceiptConflict(result, connector, kind, scope.owner))) {
         throw blocked('uncertain_not_retried', 'Timer delivery has no verifiable receipt. Check delivery before proceeding.');
       }
     } catch (error) {
@@ -2837,6 +2848,50 @@ export class ActionService {
       text: cancelled ? `Timer cancelled: timer_id=${input.timer_id}.` : `Timer was not active: timer_id=${input.timer_id}.`,
       data: { timer_id: input.timer_id, cancelled },
     };
+  }
+
+  alertReceiptConflict(result, connector, kind, owner) {
+    if (result.user_id != null && result.user_id !== owner) return true;
+    if (result.chat_type === 'group' || result.data?.chat_type === 'group') return true;
+    if (!result.chat_id) return false;
+    // An unknown chat may be the first DM. Never use a bare chat ID from
+    // another connector to infer a conflict.
+    if (this.store.db.prepare(`SELECT 1 FROM connector_events WHERE connector_instance = ? AND source = ?
+      AND chat_id = ? AND chat_type = 'group' AND kind = 'message.created' AND status = 'DONE' LIMIT 1`)
+      .get(connector, kind, result.chat_id)) return true;
+    return false;
+  }
+
+  timerChecksExhausted(id) {
+    const check = this.timers.getOccurrenceCheck(id);
+    if (!check || check.status !== 'exhausted' || this.timers.needsRefresh || this.timers.unconfirmed
+      || check.nextCheckAtMs > this.clock()) return;
+    if (this.timerRecords.busy.has(id) || this.timerOperations.has(id)
+      || this.timerRecords.hasPendingWorker(check) || this.timerRecords.claim(id)?.status === 'PENDING') return;
+    const [last] = this.store.acceptedEvents(`timer-check:${id}:${check.attempt}`, 'timer');
+    if (last && (this.hasTurnInput(last.seq)
+      || (this.store.db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='inbox_pending'").get()
+        && this.store.db.prepare('SELECT 1 FROM inbox_pending WHERE seq = ?').get(last.seq)))) return;
+    this.store.recordActivity({ eventKey: 'timer.unresolved:' + id, kind: 'timer.unresolved',
+      category: 'system', severity: 'warn', priority: 80, status: 'PENDING', title: 'Timer checks exhausted',
+      summary: `${id} still open after ${check.attempt} checks. Verify before retrying.` });
+    // Keep the console warning immediate. Give a disconnected primary a
+    // bounded chance to finish normal preflight, with no new wakeup or send.
+    if (this.clock() < check.nextCheckAtMs + 120_000 && this.connectors.available?.(this.config.channel) === false) return;
+    const { scheduled_time_ms: scheduled, timezone } = check.event.data?.timer ?? {};
+    if (check.attempt === MAX_OCCURRENCE_CHECK_ATTEMPTS && this.clock() <= timerRecordDeadline(check)
+      && Number.isSafeInteger(scheduled) && Math.abs(scheduled) <= 8.64e15
+      && this.timerRecords.claimAlert(id, this.clock())) {
+      let zone = 'UTC';
+      if (typeof timezone === 'string' && timezone.trim()) {
+        try { zone = new Intl.DateTimeFormat('en', { timeZone: timezone.trim() }).resolvedOptions().timeZone; }
+        catch { /* Older checks may have an invalid zone. */ }
+      }
+      const time = zonedDateTime(scheduled, zone).slice(0, 16).replace('T', ' ');
+      this.tellOwner('timer-unresolved', [this.config.instanceId, id],
+        `定时任务（计划于 ${time} ${zone}）已用完检查次数，仍未确认完成。请在管理台核实记录和投递状态，避免重复发送。`, TIMER_ALERT);
+    }
+    return true;
   }
 
   async finishTimerOccurrence(input, caller) {

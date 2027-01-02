@@ -649,11 +649,16 @@ export class TimerConnector {
     idlePollMs = 60_000,
     occurrenceCheckDelayMs = DEFAULT_OCCURRENCE_CHECK_DELAY_MS,
     verifyRecord = null,
+    onExhausted = null,
+    reviewChecks = null,
     autoStart = true,
     onStuck = null,
     stuckAfterMs = STORAGE_STUCK_MS,
   }) {
     this.verifyRecord = verifyRecord;
+    this.onExhausted = onExhausted;
+    this.reviewChecks = reviewChecks;
+    this.nextReview = 0;
     this.onStuck = onStuck;
     this.stuckAfterMs = stuckAfterMs;
     this.outage = null;
@@ -736,6 +741,12 @@ export class TimerConnector {
     const nowMs = this.now();
     const cleanupAtMs = this.repository.nextOccurrenceCleanupAtMs();
     if (cleanupAtMs !== null && cleanupAtMs <= nowMs) await this.repository.pruneOccurrenceChecks(nowMs);
+    // Allow the last check its own turn. Revisit on the ordinary idle
+    // poll, including after restart, without another model wakeup.
+    if (this.reviewChecks && nowMs >= this.nextReview && !this.repository.unconfirmed) {
+      this.nextReview = nowMs + this.idlePollMs;
+      try { this.reviewChecks(nowMs); } catch { this.logger?.warn?.('timer_review_failed'); }
+    }
     const check = this.repository.nextDueOccurrenceCheck(nowMs);
     const timer = this.repository.nextDue(nowMs);
     if (check && (!timer || check.nextCheckAtMs <= timer.nextRunAtMs)) {
@@ -795,10 +806,12 @@ export class TimerConnector {
         error: error instanceof Error ? error.message : String(error),
       });
     } finally {
-      await this.repository.rescheduleOccurrenceCheck(check.occurrenceId, {
-        attempt,
-        nextCheckAtMs: nowMs + this.occurrenceCheckDelayMs,
-      });
+      const nextCheckAtMs = nowMs + this.occurrenceCheckDelayMs;
+      if (attempt === MAX_OCCURRENCE_CHECK_ATTEMPTS) {
+        try { this.onExhausted?.({ ...check, attempt, nextCheckAtMs, status: 'exhausted' }); }
+        catch { this.logger?.warn?.('timer_review_failed'); }
+      }
+      await this.repository.rescheduleOccurrenceCheck(check.occurrenceId, { attempt, nextCheckAtMs });
       if (attempt >= MAX_OCCURRENCE_CHECK_ATTEMPTS) {
         this.logger?.warn?.('timer_occurrence_checks_exhausted', { occurrenceId: check.occurrenceId, attempt });
       }

@@ -124,7 +124,64 @@ export class TimerRecords {
     CREATE INDEX IF NOT EXISTS timer_record_expiry ON timer_record_intents(expires_at_ms);
     CREATE TABLE IF NOT EXISTS timer_delivery_claims (
       occurrence_id TEXT PRIMARY KEY, outbox_id INTEGER UNIQUE NOT NULL, binding TEXT NOT NULL, expires_at_ms INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS timer_check_reviews (
+      occurrence_id TEXT PRIMARY KEY, review_at_ms INTEGER NOT NULL, expires_at_ms INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS timer_owner_alerts (
+      occurrence_id TEXT PRIMARY KEY, instance TEXT NOT NULL, expires_at_ms INTEGER NOT NULL, claimed INTEGER NOT NULL DEFAULT 0
     )`);
+  }
+
+  // Stage before the final status commit. Review requires actual exhaustion,
+  // so neither a failed commit nor an old occurrence produces a warning.
+  schedule(check) {
+    const { store, config } = this.service;
+    const until = timerRecordDeadline(check);
+    store.transaction(() => {
+      // Older pending console reviews are never eligible for a private notice.
+      store.db.prepare(`INSERT OR IGNORE INTO timer_owner_alerts(occurrence_id, instance, expires_at_ms)
+        SELECT ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM timer_check_reviews WHERE occurrence_id = ?)`)
+        .run(check.occurrenceId, config.instanceId ?? 'default', until, check.occurrenceId);
+      store.db.prepare(`INSERT INTO timer_check_reviews VALUES (?, ?, ?)
+        ON CONFLICT(occurrence_id) DO UPDATE SET review_at_ms = excluded.review_at_ms, expires_at_ms = excluded.expires_at_ms`)
+        .run(check.occurrenceId, check.nextCheckAtMs, until);
+    });
+  }
+
+  claimAlert(id, now) {
+    return this.service.store.db.prepare(`UPDATE timer_owner_alerts SET claimed = 1
+      WHERE occurrence_id = ? AND instance = ? AND expires_at_ms >= ? AND claimed = 0
+      AND EXISTS (SELECT 1 FROM timer_check_reviews WHERE occurrence_id = ? AND review_at_ms <= ?)`)
+      .run(id, this.service.config.instanceId ?? 'default', now, id, now).changes === 1;
+  }
+
+  // A veto on early alerts only. Even ambiguous or multiple workers can
+  // be active, but none of them gains authority to send or write here.
+  hasPendingWorker(check) {
+    const { store } = this.service;
+    return rounds(store, events(store, check)).some(task =>
+      task.current_round === task.round && task.role === 'owner' && task.handed_back_at_ms == null
+      && task.status !== 'stopped' && (['running', 'queued', 'waiting'].includes(task.status)
+        || store.db.prepare(`SELECT 1 FROM task_reports r JOIN task_report_deliveries d ON d.report_id = r.id
+          WHERE r.task_id = ? AND r.round = ? AND d.while_working = 0 AND d.settled_at_ms IS NULL LIMIT 1`)
+          .get(task.task_id, task.round)));
+  }
+
+  review(now) {
+    const { store, timers } = this.service;
+    if (timers.needsRefresh || timers.unconfirmed) return;
+    // The admission deadline is checked independently on every new write.
+    store.db.prepare('DELETE FROM timer_record_intents WHERE expires_at_ms < ?').run(now);
+    store.db.prepare('DELETE FROM timer_delivery_claims WHERE expires_at_ms < ?').run(now);
+    store.db.prepare('DELETE FROM timer_owner_alerts WHERE expires_at_ms < ?').run(now);
+    const done = store.db.prepare('DELETE FROM timer_check_reviews WHERE occurrence_id = ?');
+    for (const review of store.db.prepare('SELECT * FROM timer_check_reviews WHERE review_at_ms <= ?').all(now)) {
+      const id = review.occurrence_id;
+      const check = timers.getOccurrenceCheck(id);
+      if (now > review.expires_at_ms || !check || check.status !== 'exhausted'
+        || this.service.timerChecksExhausted(id)) done.run(id);
+    }
   }
 
   // A single final result across all checks, even if the agent changes
