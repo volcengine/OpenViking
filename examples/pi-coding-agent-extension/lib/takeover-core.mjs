@@ -132,6 +132,22 @@ function currentBranch(branchOrGetter) {
   return Array.isArray(branchOrGetter) ? branchOrGetter : [];
 }
 
+async function readBranch(branchOrGetter) {
+  if (branchOrGetter === undefined) return { ok: true, entries: [] };
+  try {
+    const value = typeof branchOrGetter === "function"
+      ? await branchOrGetter()
+      : await branchOrGetter;
+    return Array.isArray(value) ? { ok: true, entries: value } : { ok: false, entries: [] };
+  } catch {
+    return { ok: false, entries: [] };
+  }
+}
+
+async function resolveBranch(branchOrGetter) {
+  return (await readBranch(branchOrGetter)).entries;
+}
+
 function flattenValue(value) {
   if (typeof value === "string") return value;
   if (Array.isArray(value)) return value.map(flattenValue).filter(Boolean).join("");
@@ -644,7 +660,7 @@ export class TakeoverCore {
     // One snapshot is frozen, synced and counted, so the archive and
     // keep_recent_count describe the same entries even if pi appends more
     // while this commit is in flight.
-    const snapshot = currentBranch(branch);
+    const snapshot = await resolveBranch(branch);
     const frozen = this.freezeBoundary(snapshot);
     if (!frozen) {
       this.log("takeover: no advanceable boundary; commit skipped");
@@ -766,11 +782,18 @@ export class TakeoverCore {
     // A branch switch or a pi compaction during the wait can take the frozen
     // prefix out of the active context; the advance is then abandoned, never
     // moved somewhere else.
-    if (!pending.nativeCompaction && !this.inActiveContext(branch, pending.coveredThroughEntryId)) {
-      this.pendingArchive = null;
-      this.persist();
-      this.log("takeover: frozen boundary no longer in history; advance abandoned");
-      return this.fail("the archived turns left the active context (branch switch or compaction); advance abandoned");
+    if (!pending.nativeCompaction) {
+      const boundaryState = await this.checkBoundaryState(branch, pending.coveredThroughEntryId);
+      if (boundaryState === "read_failed") {
+        this.log("takeover: branch read failed; pending archive retained for retry");
+        return this.fail("branch read failed; pending archive retained for retry");
+      }
+      if (boundaryState !== "present") {
+        this.pendingArchive = null;
+        this.persist();
+        this.log("takeover: frozen boundary no longer in history; advance abandoned");
+        return this.fail("the archived turns left the active context (branch switch or compaction); advance abandoned");
+      }
     }
 
     let overview = await this.readOverviewOnce(pending.archiveUri);
@@ -808,8 +831,17 @@ export class TakeoverCore {
   }
 
   /** Move the boundary to a summarized archive, re-checking the frozen prefix first. */
-  advanceTo(branch, frozen, overview) {
-    if (!this.inActiveContext(branch, frozen.coveredThroughEntryId)) {
+  async advanceTo(branch, frozen, overview) {
+    const boundaryState = await this.checkBoundaryState(branch, frozen.coveredThroughEntryId);
+    if (boundaryState === "read_failed") {
+      if (!this.pendingArchive) {
+        this.pendingArchive = frozen;
+        this.persist();
+      }
+      this.log("takeover: branch read failed during advance; pending archive retained for retry");
+      return this.fail("branch read failed; pending archive retained for retry");
+    }
+    if (boundaryState !== "present") {
       this.pendingArchive = null;
       this.persist();
       this.log("takeover: frozen boundary no longer in history; advance abandoned");
@@ -841,9 +873,15 @@ export class TakeoverCore {
     return false;
   }
 
-  inActiveContext(branch, entryId) {
-    if (!entryId) return false;
-    return projectContextEntries(currentBranch(branch)).some((entry) => entry?.id === entryId);
+  async checkBoundaryState(branch, entryId) {
+    if (!entryId) return "missing";
+    const result = await readBranch(branch);
+    if (!result.ok) return "read_failed";
+    return projectContextEntries(result.entries).some((entry) => entry?.id === entryId) ? "present" : "missing";
+  }
+
+  async inActiveContext(branch, entryId) {
+    return (await this.checkBoundaryState(branch, entryId)) === "present";
   }
 
   deadlineFrom(deadline) {
@@ -933,7 +971,7 @@ export class TakeoverCore {
       // Sync the latest branch first; native compaction archives all captured
       // history (keepRecentCount 0) and hands pi its own firstKeptEntryId, so
       // the summary and the retained tail may overlap.
-      if (!(await this.confirmDelivery(currentBranch(branch), until))) return undefined;
+      if (!(await this.confirmDelivery(await resolveBranch(branch), until))) return undefined;
       if (preparation.signal?.aborted) return undefined;
 
       const left = this.remaining(until);

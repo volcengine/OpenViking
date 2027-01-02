@@ -100,8 +100,15 @@ export default async function (pi: ExtensionAPI) {
   let watermark = 0;
   let dropped = 0;
 
-  const branchOf = (ctx: any): any[] =>
-    typeof ctx?.sessionManager?.getBranch === "function" ? ctx.sessionManager.getBranch() : [];
+  const branchOf = async (ctx: any): Promise<any[]> => {
+    if (typeof ctx?.sessionManager?.getBranch !== "function") return [];
+    try {
+      const branch = await ctx.sessionManager.getBranch();
+      return Array.isArray(branch) ? branch : [];
+    } catch {
+      return [];
+    }
+  };
 
   const run = (ctx: any, event: string, extra: Record<string, unknown> = {}, outcome: Outcome = {}) => runStage(
     host,
@@ -236,7 +243,7 @@ export default async function (pi: ExtensionAPI) {
       ovSessionId = ovSessionIdFor(piSessionId);
       recall.openLedger(piSessionId);
 
-      const branch = branchOf(ctx);
+      const branch = await branchOf(ctx);
       if (config.takeoverEnabled) takeover.restore(branch);
       const output = await run(ctx, "session_start", {
         branch,
@@ -357,9 +364,15 @@ export default async function (pi: ExtensionAPI) {
     // ledger. Compatible hosts may omit buildContextEntries(), so fail closed
     // to nullable IDs rather than guessing from another SessionManager API.
     const sessionManager = ctx.sessionManager;
-    const entries = typeof sessionManager?.buildContextEntries === "function"
-      ? sessionManager.buildContextEntries()
-      : [];
+    let entries: any[] = [];
+    if (typeof sessionManager?.buildContextEntries === "function") {
+      try {
+        const rawEntries = await sessionManager.buildContextEntries();
+        if (Array.isArray(rawEntries)) entries = rawEntries;
+      } catch {
+        entries = [];
+      }
+    }
     const userEntryIds = entries
       .filter((entry: any) => entry?.type === "message" && entry.message?.role === "user")
       .map((entry: any): string | undefined => typeof entry.id === "string" ? entry.id : undefined);
@@ -376,7 +389,7 @@ export default async function (pi: ExtensionAPI) {
     // Takeover's boundary is a branch entry id; it maps it onto these messages
     // through pi's context projection of the branch.
     const afterTakeover = config.takeoverEnabled
-      ? takeover.transformContext(event.messages as any, branchOf(ctx))
+      ? takeover.transformContext(event.messages as any, await branchOf(ctx))
       : event.messages;
     const messages = recall.injectRecall(
       afterTakeover,
@@ -418,7 +431,7 @@ export default async function (pi: ExtensionAPI) {
 
     // The host's 30s cap covers this whole handler, capture included.
     const deadline = Date.now() + HANDLER_BUDGET_MS;
-    const result = await capture(branchOf(ctx), ctx);
+    const result = await capture(await branchOf(ctx), ctx);
     logger.log("turn_end", { added: result.added, tokens: result.tokens });
     if ((result.permanentFailures ?? 0) > 0) takeover.recordCaptureGap();
     // The branch is what the boundary is frozen against and re-confirmed on, so
@@ -443,14 +456,14 @@ export default async function (pi: ExtensionAPI) {
       }, () => ctx.sessionManager.getBranch(), { deadline });
     }
 
-    await run(ctx, "session_before_compact", { branch: branchOf(ctx) });
+    await run(ctx, "session_before_compact", { branch: await branchOf(ctx) });
     // Return nothing → pi proceeds with default compaction
   });
 
   pi.on("session_compact", async (_event, ctx) => {
     if (!started || bypassed || closed) return;
     compactedInRun = true;
-    const output = await run(ctx, "session_compact", { branch: branchOf(ctx) });
+    const output = await run(ctx, "session_compact", { branch: await branchOf(ctx) });
     if (output.context) opening = output.context;
   });
 
@@ -476,7 +489,7 @@ export default async function (pi: ExtensionAPI) {
     } else {
       // The host awaits this handler before releasing the terminal; what does
       // not finish inside the budget is queued and replayed at the next start.
-      await run(ctx, "session_shutdown", { branch: branchOf(ctx) });
+      await run(ctx, "session_shutdown", { branch: await branchOf(ctx) });
     }
   });
 
@@ -523,7 +536,7 @@ export default async function (pi: ExtensionAPI) {
           return;
         }
         const outcome: Outcome = {};
-        await run(ctx, "viking_commit", { branch: branchOf(ctx) }, outcome);
+        await run(ctx, "viking_commit", { branch: await branchOf(ctx) }, outcome);
         if (outcome.committed) {
           ctx.ui.notify("OpenViking: committed successfully", "info");
         } else {

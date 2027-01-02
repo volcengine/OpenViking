@@ -137,13 +137,23 @@ export class TakeoverCore {
   restore(entries: any[]): TakeoverState;
   /** `branch` is pi's `getBranch()`; the boundary is located on its context projection. */
   transformContext(messages: TakeoverMessage[], branch?: any[] | (() => any[])): TakeoverMessage[];
-  onTurnSynced(estTokens: number, branch?: any[] | (() => any[]), opts?: HandlerDeadline): Promise<boolean>;
+  onTurnSynced(
+    estTokens: number,
+    branch?: any[] | Promise<any[]> | (() => any[] | Promise<any[]>),
+    opts?: HandlerDeadline,
+  ): Promise<boolean>;
   /** One check of a pending archive, e.g. before a prompt; true when the boundary advanced. */
-  resumePending(branch?: any[] | (() => any[]), opts?: HandlerDeadline): Promise<boolean>;
-  commitAndAdvance(branch?: any[] | (() => any[]), opts?: HandlerDeadline): Promise<boolean>;
+  resumePending(
+    branch?: any[] | Promise<any[]> | (() => any[] | Promise<any[]>),
+    opts?: HandlerDeadline,
+  ): Promise<boolean>;
+  commitAndAdvance(
+    branch?: any[] | Promise<any[]> | (() => any[] | Promise<any[]>),
+    opts?: HandlerDeadline,
+  ): Promise<boolean>;
   handleBeforeCompact(
     preparation?: { firstKeptEntryId?: string; tokensBefore?: number; signal?: AbortSignal },
-    branch?: any[] | (() => any[]),
+    branch?: any[] | Promise<any[]> | (() => any[] | Promise<any[]>),
     opts?: HandlerDeadline,
   ): Promise<
     | {
