@@ -12,9 +12,19 @@ import time
 import uuid
 import zipfile
 from contextlib import AsyncExitStack, asynccontextmanager, contextmanager
+from contextvars import copy_context
 from dataclasses import replace
 from pathlib import Path
-from typing import Any, AsyncContextManager, AsyncIterator, Awaitable, Callable, Iterable, Optional
+from typing import (
+    Any,
+    AsyncContextManager,
+    AsyncIterator,
+    Awaitable,
+    Callable,
+    Iterable,
+    Optional,
+    TypeVar,
+)
 
 from openviking.concurrency import FILE_TASK_CONCURRENCY, bounded_map
 from openviking.core.namespace import (
@@ -127,6 +137,7 @@ _SIDECAR_LEVEL_BY_NAME = {".abstract.md": 0, ".overview.md": 1}
 _VECTORIZE_CONCURRENCY = 32
 _EXPORT_PREFETCH_BATCH_FILES = 32
 _EXPORT_PREFETCH_BATCH_BYTES = 16 * 1024 * 1024
+_T = TypeVar("_T")
 
 
 def _entry_vector_targets(
@@ -493,6 +504,14 @@ async def _collect_bounded_entries(
     return entries
 
 
+async def _run_archive_io(function: Callable[[], _T]) -> _T:
+    # Loop shutdown cancels even shielded to_thread tasks. Wait on the executor
+    # future itself so cleanup cannot race a worker still using the archive.
+    loop = asyncio.get_running_loop()
+    context = copy_context()
+    return await run_to_completion(lambda: loop.run_in_executor(None, context.run, function))
+
+
 def _write_zip_member(zf: zipfile.ZipFile, zip_path: str, data: bytes) -> None:
     """Write a member into a ZIP archive in bounded chunks to avoid full-file zlib output buffers."""
     zinfo = zipfile.ZipInfo(zip_path, date_time=time.localtime(time.time())[:6])
@@ -572,6 +591,7 @@ class _PartArchiveBuilder:
         self.expected_dir_levels: dict[str, set[int]] = {}
 
         self._index_writer = StreamingIndexWriter(work_dir)
+        self._pending_members: list[tuple[str, bytes | None]] = []
         self._zf = zipfile.ZipFile(self.archive_path, "w", zipfile.ZIP_DEFLATED, allowZip64=True)
         self._zf.writestr(base_name + "/", "")
         self._zf.writestr(f"{base_name}/{OVPACK_FILES_DIR}/", "")
@@ -627,7 +647,7 @@ class _PartArchiveBuilder:
             self.seen_paths.add(prefix)
             self._record_scope(prefix)
             zip_path = get_ovpack_zip_path(self.base_name, prefix)
-            self._zf.writestr(zip_path.rstrip("/") + "/", "")
+            self._pending_members.append((zip_path.rstrip("/") + "/", None))
 
     def append_root_index(self, records: list[dict[str, Any]]) -> None:
         root_user_id = owner_fields_for_uri(self.root_uri).get("owner_user_id")
@@ -660,7 +680,7 @@ class _PartArchiveBuilder:
             self.seen_paths.add(rel_path)
             self._record_scope(rel_path)
             zip_path = get_ovpack_zip_path(self.base_name, rel_path)
-            self._zf.writestr(zip_path.rstrip("/") + "/", "")
+            self._pending_members.append((zip_path.rstrip("/") + "/", None))
         if "acl" in entry:
             self.manifest_directory_entries[rel_path]["acl"] = entry["acl"]
         self.consistency_entries.append(entry)
@@ -700,7 +720,7 @@ class _PartArchiveBuilder:
         self.consistency_entries.append(entry)
 
         zip_path = get_ovpack_zip_path(self.base_name, rel_path)
-        _write_zip_member(self._zf, zip_path, data)
+        self._pending_members.append((zip_path, data))
         self.file_count += 1
         self.content_bytes += size
         self.payload_bytes += size
@@ -713,6 +733,23 @@ class _PartArchiveBuilder:
                 user_id=entry_user_id,
             )
 
+    async def flush_members(self) -> None:
+        """Write in entry order, once per prefetch window or part boundary."""
+        if not self._pending_members:
+            return
+
+        def write_members() -> None:
+            for path, data in self._pending_members:
+                if data is None:
+                    self._zf.writestr(path, "")
+                else:
+                    _write_zip_member(self._zf, path, data)
+
+        try:
+            await _run_archive_io(write_members)
+        finally:
+            self._pending_members.clear()
+
     async def finalize(
         self,
         vector_config_resolver,
@@ -720,6 +757,7 @@ class _PartArchiveBuilder:
         *,
         set_part_scopes: bool = False,
     ) -> dict[str, Any]:
+        await self.flush_members()
         if set_part_scopes and self.root_uri == "viking://":
             self.manifest["scopes"] = [
                 scope for scope in OVPACK_SCOPES if scope in self.scopes_seen
@@ -731,7 +769,7 @@ class _PartArchiveBuilder:
             settings = await vector_config_resolver.resolve(ctx.account_id)
             embedding = settings.embedding
 
-        return await run_to_completion(lambda: asyncio.to_thread(self._finish_archive, embedding))
+        return await _run_archive_io(lambda: self._finish_archive(embedding))
 
     def _finish_archive(self, embedding) -> dict[str, Any]:
         self.manifest["content_sha256"] = manifest_content_sha256(self.manifest_file_entries)
@@ -763,6 +801,7 @@ class _PartArchiveBuilder:
         if self._closed:
             return
         self._closed = True
+        self._pending_members.clear()
         self._index_writer.close()
         self._zf.close()
 
@@ -978,6 +1017,7 @@ async def _write_single_archive(
                         builder.add_file(entry, data, records)
                         del data
 
+                await builder.flush_members()
                 window = await anext(windows, None)
 
             if include_vectors:
@@ -1256,6 +1296,7 @@ async def _write_bundle_parts(
     ) -> bool:
         nonlocal total_files, total_bytes, total_dense_count, bundle_embedding
         try:
+            await builder.flush_members()
             if include_vectors:
                 report = await check_index_consistency(
                     viking_fs,
@@ -1279,9 +1320,7 @@ async def _write_bundle_parts(
                 ctx,
                 set_part_scopes=(package_type == OVPACK_BACKUP_TYPE),
             )
-            archive_size, archive_sha256 = await run_to_completion(
-                lambda: asyncio.to_thread(sha256_file, part_path)
-            )
+            archive_size, archive_sha256 = await _run_archive_io(lambda: sha256_file(part_path))
             dense_info = manifest_dense_info(manifest)
             has_dense = dense_info is not None
             dense_count = dense_info["count"] if dense_info is not None else 0
@@ -1405,6 +1444,7 @@ async def _write_bundle_parts(
                     )
                     current_builder.add_directory(entry, records)
 
+            await current_builder.flush_members()
             window = await anext(windows, None)
 
         await seal_part(part_index, current_temp_dir, current_builder, current_part_path)
