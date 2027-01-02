@@ -1746,8 +1746,8 @@ async function confirmReceiving({ prompter, listener, greeted, name, id, cli, ma
 export function greeting({ name, newInstance, primary, preview = false }) {
   if (newInstance) {
     const invitation = preview
-      ? t('回一句「你好」，我会翻翻知识库和近三天的飞书消息。也可以直接交代事情。',
-        'Say “Hi” for a glimpse of your saved work and the last three days of accessible Feishu messages, or send a task.')
+      ? t('回一句「你好」，我会翻翻知识库和近三天的飞书消息，做一张欢迎卡片发给你。也可以直接交代事情。',
+        'Say “Hi” and I’ll send you a welcome card with a glimpse of your saved work and the last three days of accessible Feishu messages. Or just send a task.')
       : t('回我一句「你好」，也可以直接说想让我做什么。', 'Say “Hi” or send me a task.');
     return t(`你好，我是 ${name}\n飞书已经连好了。\n${invitation}\n想看例子就问「OVSA 怎么用」。发 /help 可以查看命令。`,
       `Hi, I’m ${name}. We’re connected on Feishu/Lark. ${invitation}\nAsk “How do I use OVSA?” for examples or send /help for commands.`);

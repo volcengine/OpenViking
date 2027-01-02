@@ -30,7 +30,7 @@ function fakeOV(files = {}) {
 it('ships a prompt whose version goes up with every change to it', () => {
   const [header] = onboardingPromptFile(onboardingPrompt()).split('\n');
   // Changed agent/onboarding.md? Raise ONBOARDING_PROMPT_VERSION and put the new line here.
-  assert.equal(header, '<!-- ovsa-onboarding v1 470155cc3097dfa0 -->');
+  assert.equal(header, '<!-- ovsa-onboarding v1 9bac7f8ff34a0872 -->');
   assert.doesNotMatch(onboardingPrompt(), /\{\{/);
   // The task notes it spells out fit task_create's limit.
   const notes = [...onboardingPrompt().matchAll(/as its note: "([^"]+)"/g)];

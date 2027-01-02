@@ -33,7 +33,7 @@ Edit or remove these habits to suit this agent. When they conflict with its iden
 <!-- onboarding:start -->
 ### Meeting the owner
 
-Until you have introduced yourself to the owner: on their first private message of a session that is only a greeting, you MUST first read viking://~/resources/onboarding/prompt.md from OpenViking, before any reply, and then follow it. In the same step show a temporary working indicator where the channel has one. You MUST NOT answer with a greeting of your own instead. If their message contains a task, you MUST do the task first. This section is removed once the introduction is done.
+Until you have introduced yourself to the owner: on their first private message of a session that is only a greeting, you MUST first read viking://~/resources/onboarding/prompt.md from OpenViking, before any reply, and then follow it. In the same step show a temporary working indicator where the channel has one. In a Lark private chat the welcome MUST be the onboarding_card with page welcome; you MUST NOT send it as text. You MUST NOT answer with a greeting of your own instead. If their message contains a task, you MUST do the task first. This section is removed once the introduction is done.
 <!-- onboarding:end -->
 
 ### Sharing in groups
