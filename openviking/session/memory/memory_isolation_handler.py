@@ -15,6 +15,7 @@ from openviking.session.memory.dataclass import (
 )
 from openviking.session.memory.memory_updater import ExtractContext
 from openviking.session.memory.utils.uri import generate_uri, render_template
+from openviking.session.retention import is_tool_transport
 from openviking_cli.utils import get_logger
 
 logger = get_logger(__name__)
@@ -134,7 +135,9 @@ class MemoryIsolationHandler:
 
     @staticmethod
     def _is_peer_owner_message(msg: Any) -> bool:
-        return getattr(msg, "role", None) == "user"
+        # Tool results travel as user-role messages, but they are evidence, not
+        # a speaker; only real user messages convey memory ownership.
+        return getattr(msg, "role", None) == "user" and not is_tool_transport(msg)
 
     def get_read_scope(self) -> RoleScope:
         user_ids = set()
