@@ -1643,7 +1643,7 @@ class FSService:
                 scope_kwargs["content_transform"] = _visible_grep_content
             return dict(await viking_fs.grep(scope, pattern, **scope_kwargs))
 
-        results, matches, truncated = await self._search_pattern_scopes(
+        coro = self._search_pattern_scopes(
             uri,
             ctx,
             grep_scope,
@@ -1658,6 +1658,8 @@ class FSService:
             unsupported_fields=unsupported_fields,
             run_batch=grep_batch,
         )
+        wrap = getattr(viking_fs, "_with_scan_scopes", lambda c, _: c)
+        results, matches, truncated = await wrap(coro, node_limit)
         if not files_with_matches and (project_tags or project_metadata):
             need_tags = project_tags and any("tags" not in m for m in matches)
             need_metadata = project_metadata and any("metadata" not in m for m in matches)
@@ -1682,6 +1684,8 @@ class FSService:
                 result["limit_reached"] = truncated or any(
                     scope.get("limit_reached") for scope in results
                 )
+            if hit := next((s for s in results if s.get("truncated")), None):
+                result.update(truncated=True, truncate_reason=hit["truncate_reason"])
             if any(scope.get("candidate_limit_reached") for scope in results):
                 result["candidate_limit_reached"] = True
 
@@ -1689,6 +1693,8 @@ class FSService:
             result["notice"] = INDEXED_GREP_NOTICE
         if node_limit is not None and node_limit > 0 and len(matches) >= node_limit:
             result["limit_reached"] = True
+        if result.get("limit_reached"):
+            result.pop("truncated", None), result.pop("truncate_reason", None)
         if files_with_matches:
             files = list(dict.fromkeys(match["uri"] for match in matches))
             return {

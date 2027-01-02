@@ -5,8 +5,11 @@
 import asyncio
 import sys
 import time
+from contextlib import nullcontext, suppress
+from contextvars import ContextVar
 from typing import Any, Callable, Dict, List, Optional, Sequence, Set
 
+import openviking_cli.exceptions as errors
 from openviking.core.namespace import is_session_uri
 from openviking.observability.log_safety import safe_uri_for_log
 from openviking.pyagfs import compile_grep_pattern
@@ -21,6 +24,56 @@ from openviking_cli.utils.uri import VikingURI
 
 _GREP_LS_PAGE_SIZE = 1000
 _FULLTEXT_UNSUPPORTED_CACHE_TTL = 60.0
+
+
+class ScanBudget:
+    def __init__(self, files=2000, max_bytes=64 * 1024 * 1024, timeout=8.0):
+        self.files, self.bytes, self.deadline = files, max_bytes, time.monotonic() + timeout
+        self.reason, self.completed, self.sizes = None, [], {}
+        self.scanned, self.search_mode, self.cut, self.lock = 0, "filesystem", False, asyncio.Lock()
+
+    def expired(self) -> bool:
+        self.reason = self.reason or ("timeout" if time.monotonic() >= self.deadline else None)
+        return bool(self.reason)
+
+    def reserve(self, size: int, count: int = 1) -> bool:
+        if self.expired() or count > self.files or size > self.bytes:
+            self.reason = self.reason or ("max_files" if count > self.files else "max_bytes")
+            return False
+        self.files, self.bytes = self.files - count, self.bytes - size
+        return True
+
+
+_scan: ContextVar[Optional[ScanBudget]] = ContextVar("grep_scan_budget", default=None)
+
+
+async def _run_budget(vfs, coro, limit, scopes=False):
+    c = vfs.grep_config
+    b = ScanBudget(*((c.max_scan_files, c.max_scan_bytes, c.scan_timeout_seconds) if c else ()))
+    tok, t = _scan.set(b), asyncio.create_task(coro)
+    try:
+        done, _ = await asyncio.wait([t], timeout=max(0.0, b.deadline - time.monotonic()))
+    finally:
+        _scan.reset(tok)
+        t.cancel() if not t.done() else None
+        await asyncio.gather(t, return_exceptions=True)
+    b.reason = b.reason if done else (b.reason or "timeout")
+    h = b.completed[:limit] if limit and limit > 0 else list(b.completed)
+    fb = {"matches": h, "count": len(h), "match_count": len(h), "files_scanned": b.scanned}
+    fb["search_mode"] = b.search_mode
+    out = t.result() if done else (([fb], h, False) if scopes else fb)
+    res = out[0][0] if scopes and out[0] else (out if not scopes else {})
+    if b.reason and not res.get("limit_reached"):
+        res.update(truncated=True, truncate_reason=b.reason)
+    return out
+
+
+def _bounded_scan(g):
+    def w(s, *a, **k):
+        c, n = g(s, *a, **k), k.get("node_limit", a[4] if len(a) > 4 else None)
+        return c if _scan.get() else _run_budget(s, c, n)
+
+    return w
 
 
 def _pkg():
@@ -74,11 +127,40 @@ class _GrepMixin:
         ctx = self.authorize_read(self._ctx_or_default(ctx), uris)
         await self._ensure_traversable(uris, ctx)
         stats = await asyncio.gather(*(self.stat_raw(u, ctx=ctx) for u in uris))
+        if b := _scan.get():
+            b.sizes.update((u, s) for u, s in zip(uris, stats, strict=True) if isinstance(s, dict))
         return ctx, {
             u: bool(isinstance(s, dict) and s.get("isDir"))
             for u, s in zip(uris, stats, strict=True)
         }
 
+    def _with_scan_scopes(self, coro, node_limit):
+        return coro if _scan.get() else _run_budget(self, coro, node_limit, True)
+
+    async def _scan_read(self, uri, ctx, authorized=True):
+        if not (b := _scan.get()):
+            return await (self._read_bytes(uri, ctx) if authorized else self.read(uri, ctx=ctx))
+        st = None if b.expired() else b.sizes.get(uri)
+        if not b.reason and b.files > 0 and not isinstance((st or {}).get("size"), int):
+            with suppress(Exception):
+                st = b.sizes[uri] = await self.stat_raw(uri, ctx=ctx)
+        kn = st.get("size") if isinstance(st, dict) and isinstance(st.get("size"), int) else None
+        async with b.lock if kn is None and b.bytes < 65536 else nullcontext():
+            if not b.reserve(sz := kn or 0):
+                return None
+            ok, fs = False, st if kn is not None else {}
+            try:
+                rd = self._read_bytes(uri, ctx, max_bytes=b.bytes, file_stat=fs)
+                raw = await (rd if authorized else self.read(uri, ctx=ctx))
+                n = len(raw if isinstance(raw, bytes) else str(raw).encode())
+                ok = n <= sz or b.reserve(n - sz, 0)
+            except errors.ResourceExhaustedError:
+                b.reason = "max_bytes"
+            b.scanned += ok
+            b.files, b.bytes = b.files + (not ok), b.bytes + (0 if ok else sz)
+            return raw if ok else None
+
+    @_bounded_scan
     async def grep(
         self,
         uri: str | Sequence[str],
@@ -700,6 +782,9 @@ class _GrepMixin:
 
         paths = [self._uri_to_path(uri, ctx=real_ctx) for uri in file_uris]
         try:
+            if b := _scan.get():
+                b.search_mode = "indexed"
+                raise AGFSNotSupportedError
             native = await self._async_agfs.grep_files(
                 paths,
                 pattern=pattern,
@@ -739,7 +824,10 @@ class _GrepMixin:
         for file_uri in file_uris:
             files_scanned += 1
             try:
-                content_bytes = await self._read_bytes(file_uri, real_ctx)
+                content_bytes = await self._scan_read(file_uri, real_ctx)
+                if content_bytes is None:
+                    files_scanned -= 1
+                    break
                 content = content_bytes.decode("utf-8", errors="replace")
             except Exception:
                 continue
@@ -756,6 +844,7 @@ class _GrepMixin:
             for match in matches:
                 match["size"] = len(content_bytes)
             results.extend(matches)
+            b.completed.extend(matches) if b else None
             if results and node_limit and len(results) >= node_limit:
                 break
 
@@ -851,7 +940,18 @@ class _GrepMixin:
                     ) from exc
                 raise
 
+        b, fn, bn, tr = _scan.get(), 0, 0, hasattr(self.agfs, "tree_directory_async")
         try:
+            for p, u in zip(paths, uris, strict=True) if b and tr else ():
+                st, d = b.sizes.get(u) or {}, level_limit
+                d = d + 1 if not single_scope and is_session_uri(u) and d is not None else d
+                lim, is_f = b.files - fn + 1, not st.get("isDir", True)
+                es = [st] if is_f else await self._async_agfs.tree_directory(p, True, lim, d)
+                fs_e = [e.get("info", e) for e in es if isinstance(e, dict)]
+                szs = [i.get("size") for i in fs_e if not i.get("isDir")]
+                fn, bn = fn + len(szs), bn + sum(s for s in szs if isinstance(s, int))
+                if b.expired() or None in szs or max(len(es), fn) > b.files or bn > b.bytes:
+                    raise AGFSNotSupportedError
             raw_results = await asyncio.gather(
                 *(_run_agfs(path, scope_uri) for path, scope_uri in zip(paths, uris, strict=True))
             )
@@ -930,6 +1030,10 @@ class _GrepMixin:
         else:
             files_scanned = len(files_scanned_set)
 
+        if b:
+            u_n = fn or min(b.files, files_scanned)
+            b.files, b.bytes, b.scanned = b.files - u_n, b.bytes - bn, b.scanned + u_n
+            b.completed += results
         return {
             "matches": results,
             "count": len(results),
@@ -1045,6 +1149,13 @@ class _GrepMixin:
     ) -> List[str]:
         uris = [uri] if isinstance(uri, str) else list(dict.fromkeys(uri))
         file_uris: List[str] = []
+        seen, b = set(), _scan.get()
+
+        def _add_file(u: str, meta: Any = None) -> bool:
+            b.sizes.__setitem__(u, meta) if b and isinstance(meta, dict) else None
+            cut = bool(b and (b.cut or (u not in seen and len(file_uris) > b.files)))
+            b.__setattr__("cut", True) if cut else None
+            return not cut and (u in seen or not (seen.add(u) or file_uris.append(u)))
 
         async def search_recursive(current_uri: str, current_depth: int) -> None:
             if current_depth > level_limit:
@@ -1085,6 +1196,8 @@ class _GrepMixin:
                     return
 
                 for entry in entries:
+                    if b and (b.expired() or b.cut):
+                        return
                     entry_uri = VikingURI(normalized_current_uri).join(entry["name"]).uri
                     if excluded_prefix and (
                         entry_uri == excluded_prefix or entry_uri.startswith(excluded_prefix + "/")
@@ -1103,8 +1216,8 @@ class _GrepMixin:
 
                     if entry.get("isDir"):
                         await search_recursive(entry_uri, current_depth + 1)
-                    else:
-                        file_uris.append(entry_uri)
+                    elif not _add_file(entry_uri, entry):
+                        return
 
                 if len(entries) < _GREP_LS_PAGE_SIZE:
                     break
@@ -1159,11 +1272,14 @@ class _GrepMixin:
             if not candidates:
                 return []
             access = await self._can_access_many(candidates, ctx)
-            return [u for u in candidates if access.get(u, False)]
+            out = [u for u in candidates if access.get(u, False)]
+            if b:
+                b.cut = b.cut or len(out) > b.files
+            return out[: b.files + 1] if b else out
 
         for scope_uri, scope_is_dir in active_scopes:
             if not scope_is_dir:
-                file_uris.append(scope_uri)
+                _add_file(scope_uri)
             else:
                 await search_recursive(scope_uri, 0)
         return list(dict.fromkeys(file_uris)) if len(active_scopes) > 1 else file_uris
@@ -1185,6 +1301,8 @@ class _GrepMixin:
         files_scanned = 0
         concurrency = _pkg()._DEFAULT_GREP_FILE_CONCURRENCY
         for start in range(0, len(file_uris), concurrency):
+            if (b := _scan.get()) and b.expired():
+                break
             batch_uris = file_uris[start : start + concurrency]
             remaining_limit = node_limit - len(results) if node_limit else None
             batch_jobs = [
@@ -1207,7 +1325,8 @@ class _GrepMixin:
                     results.append(match)
                     if node_limit and len(results) >= node_limit:
                         return results, files_scanned
-
+        if (b := _scan.get()) and b.cut and not b.reason:
+            b.reason = "max_files"
         return results, files_scanned
 
     async def _grep_single_file(
@@ -1223,11 +1342,9 @@ class _GrepMixin:
         authorized: bool = False,
     ) -> tuple[List[Dict[str, Any]], int]:
         try:
-            content = (
-                await self._read_bytes(entry_uri, self._ctx_or_default(ctx))
-                if authorized
-                else await self.read(entry_uri, ctx=ctx)
-            )
+            content = await self._scan_read(entry_uri, self._ctx_or_default(ctx), authorized)
+            if content is None:
+                return [], 0
             size = len(content)
             if isinstance(content, bytes):
                 content = content.decode("utf-8", errors="replace")
@@ -1244,6 +1361,7 @@ class _GrepMixin:
             )
             for match in matches:
                 match["size"] = size
+            b.completed.extend(matches) if (b := _scan.get()) else None
             return matches, 1
         except Exception as e:
             logger.debug(
