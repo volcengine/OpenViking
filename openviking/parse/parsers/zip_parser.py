@@ -15,10 +15,12 @@ from pathlib import Path
 from typing import List, Optional, Union
 
 from openviking.parse.base import ParseResult
+from openviking.parse.decode_budget import MiB, decode_budget
 from openviking.parse.parsers.base_parser import BaseParser
 from openviking.parse.temp import get_parser_download_temp_dir
 from openviking.utils.zip_safe import safe_extract_zip
 from openviking_cli.exceptions import InvalidArgumentError
+from openviking_cli.utils.config.parser_config import ParserConfig
 from openviking_cli.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -42,6 +44,10 @@ class ZipParser(BaseParser):
     - Supports nested ZIP files (via DirectoryParser recursion)
     - Preserves temporary directory for TreeBuilder
     """
+
+    def __init__(self, config: Optional[ParserConfig] = None):
+        self.config = config or ParserConfig()
+        self.config.validate()
 
     @property
     def supported_extensions(self) -> List[str]:
@@ -72,6 +78,7 @@ class ZipParser(BaseParser):
                 dir=get_parser_download_temp_dir(),
             )
         )
+        handed: list[int] = []
         try:
             # Extract zip (non-blocking)
             def _extract_zip():
@@ -83,7 +90,10 @@ class ZipParser(BaseParser):
                         f"Not a valid ZIP file: {path.name}. Error: {exc}"
                     ) from exc
 
-            await asyncio.to_thread(_extract_zip)
+            cap = self.config.max_concurrent_decode_mib * MiB
+            kw = {"on_handed": lambda: handed.append(1), "max_budget_bytes": cap}
+            kw["on_abandon"] = lambda _: shutil.rmtree(temp_dir, ignore_errors=True)
+            await decode_budget.run(max(32 * MiB, path.stat().st_size * 4), _extract_zip, **kw)
 
             # Check if extracted content has a single root directory (non-blocking)
             def _list_entries():
@@ -138,7 +148,10 @@ class ZipParser(BaseParser):
             result.parser_name = "ZipParser"
             return result
 
-        except Exception:
+        except BaseException:
+            if handed:
+                raise
+
             # Clean up on error (non-blocking)
             def _cleanup_temp_on_error():
                 try:

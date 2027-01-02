@@ -43,6 +43,7 @@ class ParserConfig:
     max_section_size: int = 2048  # Legacy compatibility; splitting uses max_section_chars
     section_size_flexibility: float = 0.3  # Allow 30% overflow to maintain coherence
     max_section_chars: int = 2000  # Target character limit per section
+    max_concurrent_decode_mib: int = 1024
 
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> "ParserConfig":
@@ -96,6 +97,9 @@ class ParserConfig:
         Raises:
             ValueError: If configuration is invalid
         """
+        v = self.max_concurrent_decode_mib
+        if isinstance(v, bool) or not isinstance(v, int) or v <= 0:
+            raise ValueError("max_concurrent_decode_mib must be a positive integer")
         if self.max_content_length <= 0:
             raise ValueError("max_content_length must be positive")
 

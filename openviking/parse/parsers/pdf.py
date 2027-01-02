@@ -39,6 +39,7 @@ from openviking.parse.base import (
     create_parse_result,
     lazy_import,
 )
+from openviking.parse.decode_budget import MiB, decode_budget
 from openviking.parse.image_rewrite import rewrite_image_targets, unwrap_link_destination
 from openviking.parse.parsers.base_parser import BaseParser
 from openviking.utils.time_utils import parse_iso_datetime
@@ -319,7 +320,12 @@ class PDFParser(BaseParser):
     ) -> tuple[str, Dict[str, Any]]:
         # pdfplumber / pdfminer 的解析与图片/表格提取通常是 CPU/IO 密集且为同步实现，
         # 放到线程池中执行，避免阻塞事件循环。
-        return await asyncio.to_thread(self._convert_local_sync, pdf_path, storage, resource_name)
+        est, cap = (
+            max(64 * MiB, pdf_path.stat().st_size * 4),
+            self.config.max_concurrent_decode_mib * MiB,
+        )
+        args = (pdf_path, storage, resource_name)
+        return await decode_budget.run(est, self._convert_local_sync, *args, max_budget_bytes=cap)
 
     def _convert_local_sync(
         self, pdf_path: Path, storage=None, resource_name: Optional[str] = None
