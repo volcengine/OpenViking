@@ -4721,12 +4721,6 @@
           "title": "Ak",
           "type": "string"
         },
-        "capture_content": {
-          "default": true,
-          "description": "Include content in trace exports; set false for structure-only content-free traces",
-          "title": "Capture Content",
-          "type": "boolean"
-        },
         "enabled": {
           "default": false,
           "description": "Enable OpenTelemetry tracing",

@@ -1,5 +1,7 @@
 """Langfuse integration for LLM observability."""
 
+import os
+import threading
 from contextlib import contextmanager
 from typing import Any, Generator
 
@@ -16,6 +18,9 @@ try:
     propagate_attributes = _propagate_attributes
 except ImportError:
     pass
+
+_LANGFUSE_INIT_LOCK = threading.Lock()
+_LANGFUSE_MEDIA_UPLOAD_ENABLED_ENV = "LANGFUSE_MEDIA_UPLOAD_ENABLED"
 
 
 class LangfuseClient:
@@ -63,11 +68,19 @@ class LangfuseClient:
                 "host": base_url,
             }
             if not self.capture_content:
-                init_kwargs["media_upload_thread_count"] = 0
-            try:
-                self._client = Langfuse(**init_kwargs)
-            except TypeError:
-                init_kwargs.pop("media_upload_thread_count", None)
+                # Langfuse v3 reads LANGFUSE_MEDIA_UPLOAD_ENABLED during client
+                # initialization for both MediaManager and MediaUploadConsumer threads.
+                with _LANGFUSE_INIT_LOCK:
+                    previous_media_env = os.environ.get(_LANGFUSE_MEDIA_UPLOAD_ENABLED_ENV)
+                    os.environ[_LANGFUSE_MEDIA_UPLOAD_ENABLED_ENV] = "false"
+                    try:
+                        self._client = Langfuse(**init_kwargs)
+                    finally:
+                        if previous_media_env is None:
+                            os.environ.pop(_LANGFUSE_MEDIA_UPLOAD_ENABLED_ENV, None)
+                        else:
+                            os.environ[_LANGFUSE_MEDIA_UPLOAD_ENABLED_ENV] = previous_media_env
+            else:
                 self._client = Langfuse(**init_kwargs)
             self._client.auth_check()
         except Exception as e:
