@@ -42,6 +42,8 @@ curl "http://localhost:1933/health?profile=1"
 **返回字段**：`status`（`"ok"`）、`healthy`（`boolean`）、`version`（`string`）、`auth_mode`（`"dev"` / `"api_key"` / `"trusted"`）、可选 `root_api_key_required`（`trusted` 模式下为 `true`）、解析出的身份字段（`account_id`、`user_id`、`role`）及可选 `profile`（`string[]`）。不使用 `result` 包装。凭据无效时返回 `401 UNAUTHENTICATED`。
 **SDK**：Python `client.health()` · TypeScript `client.health()` · Go `client.Health(ctx)`
 
+这些方法返回布尔值表示服务是否正常，Go 另有错误返回值。要查看服务端版本、认证模式或解析出的身份，请读取 HTTP 响应的顶层字段。核对账号和用户时，请在请求中携带凭据。
+
 ### 就绪探针
 
 `GET /ready` · 权限：`无`
