@@ -312,6 +312,8 @@ pub(super) async fn create_user_in_account(
 }
 
 pub(super) fn root_admin_client(config: &Config, root_api_key: &str) -> BaseClient {
+    let mut config = config.clone();
+    config.view = None;
     BaseClient::new(
         &config.url,
         Some(root_api_key.to_string()),

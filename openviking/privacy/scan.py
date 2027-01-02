@@ -106,6 +106,7 @@ async def _scan_privacy_content(
     node_limit: int,
 ) -> dict[str, Any]:
     root = resolve_request_uri(uri, ctx)
+    ctx = ctx.native_for(root, write=fix)
     started_at = time.monotonic()
     files: list[dict[str, Any]] = []
     truncated = False

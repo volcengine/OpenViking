@@ -302,6 +302,18 @@
       ],
       "default": null,
       "title": "Verbose"
+    },
+    "view": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "View"
     }
   },
   "title": "OVCLIConfig",

@@ -13,6 +13,7 @@ import json
 import os
 import sqlite3
 import threading
+from unittest.mock import ANY
 from uuid import uuid4
 
 import pytest
@@ -154,6 +155,7 @@ async def test_mysql_credentials_groups_conditional_rotation_and_service_isolati
         "user_id": "alice",
         "role": "user",
         "group_ids": (),
+        "user_pk": ANY,
     }
     await other.create_account("acme", "admin")
     with pytest.raises(UnauthenticatedError):

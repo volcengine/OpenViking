@@ -31,6 +31,8 @@ class LocalCollectionAdapter(CollectionAdapter):
         self.mode = "local"
         self._project_path = project_path
         self._collection_config = dict(collection_config or {})
+        # Verified on the native engine, not on a GPU index.
+        self.supports_cross_account_query = "dense_search" not in self._collection_config
         self._load_lock = threading.RLock()
 
     @classmethod

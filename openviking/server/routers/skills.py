@@ -24,7 +24,7 @@ from openviking.core.uri_validation import validate_request_viking_uri
 from openviking.retrieve.skill_results import skill_root_uri
 from openviking.server.auth import get_request_context
 from openviking.server.dependencies import get_service
-from openviking.server.identity import RequestContext
+from openviking.server.identity import RequestContext, without_view
 from openviking.server.models import Response
 from openviking.server.skill_history import (
     read_skill_history,
@@ -141,6 +141,8 @@ async def _list_skills_from_root(
     exists under the entry; only then is the directory accepted.  This keeps
     nested directories like ``<skill>/scripts`` out of the listing.
     """
+    if not ctx.visible_entries(root_uri):
+        return []
     try:
         page = await service.fs.ls(
             root_uri,
@@ -154,6 +156,9 @@ async def _list_skills_from_root(
     except NotFoundError:
         return []
 
+    if ctx.view:
+        entries = [entry for entry in entries if ctx.view.covers(entry["uri"])]
+        ctx = without_view(ctx)
     dir_entries = [
         entry for entry in entries if isinstance(entry, dict) and entry.get("isDir", False)
     ]
@@ -285,8 +290,16 @@ def _skill_root_from_hit_uri(hit_uri: str) -> str:
 async def _require_skill(
     service, ctx: RequestContext, skill_name: str, target_uri: Optional[str] = None
 ) -> str:
+    defaults = [
+        _skill_root_uri(ctx, skill_name),
+        _skill_root_uri(ctx, skill_name, "viking://agent/skills"),
+    ]
+    visible = [uri for uri in defaults if ctx.view is None or ctx.view.covers(uri)]
+    roots = visible
     if target_uri:
-        root_uri = _skill_root_uri(ctx, skill_name, target_uri)
+        roots = [_skill_root_uri(ctx, skill_name, target_uri), *visible]
+        ctx.native_for(roots[0], write=False)
+    for root_uri in roots:
         try:
             stat = await service.fs.stat(root_uri, ctx=ctx)
             if stat and stat.get("isDir", False):
@@ -296,27 +309,9 @@ async def _require_skill(
         except Exception as exc:
             raise NotFoundError(root_uri, "skill") from exc
 
-    user_root_uri = _skill_root_uri(ctx, skill_name)
-    try:
-        stat = await service.fs.stat(user_root_uri, ctx=ctx)
-        if stat and stat.get("isDir", False):
-            return user_root_uri
-    except NotFoundError:
-        pass
-    except Exception as exc:
-        raise NotFoundError(user_root_uri, "skill") from exc
-
-    agent_root_uri = _skill_root_uri(ctx, skill_name, "viking://agent/skills")
-    try:
-        stat = await service.fs.stat(agent_root_uri, ctx=ctx)
-        if stat and stat.get("isDir", False):
-            return agent_root_uri
-    except NotFoundError:
-        pass
-    except Exception as exc:
-        raise NotFoundError(agent_root_uri, "skill") from exc
-
-    raise NotFoundError(_skill_root_uri(ctx, skill_name), "skill")
+    if not visible:
+        ctx.native_for(defaults[0], write=False)
+    raise NotFoundError(defaults[0], "skill")
 
 
 async def _list_skill_files(
@@ -561,6 +556,8 @@ async def list_skills(
         resolved_uri = validate_request_viking_uri(
             resolve_path_variables(target_uri), _ctx, field_name="target_uri"
         )
+        if not _ctx.visible_entries(resolved_uri):
+            _ctx.native_for(resolved_uri, write=False)
         skills = await _list_skills_from_root(service, _ctx, resolved_uri, limit)
         return Response(
             status="ok", result={"root_uri": resolved_uri, "skills": skills, "total": len(skills)}
@@ -599,6 +596,8 @@ async def find_skills(
         resolved_uri = validate_request_viking_uri(
             resolve_path_variables(target_uri), _ctx, field_name="target_uri"
         )
+        if not _ctx.visible_entries(resolved_uri):
+            _ctx.native_for(resolved_uri, write=False)
         search_target: str | list[str] = resolved_uri
         root_payload: Dict[str, Any] = {"root_uri": resolved_uri}
     else:
@@ -629,7 +628,9 @@ async def find_skills(
         raw_hits = raw_hits[: request.limit]
     hits = (
         list(
-            await asyncio.gather(*(_skill_summary_from_hit(hit, service, _ctx) for hit in raw_hits))
+            await asyncio.gather(
+                *(_skill_summary_from_hit(hit, service, without_view(_ctx)) for hit in raw_hits)
+            )
         )
         if raw_hits
         else []
@@ -676,8 +677,12 @@ async def get_skill_audit(
             _skill_root_uri(_ctx, skill_name, "viking://agent/skills"),
         ]
     )
-    for root_uri in candidate_roots:
-        history = await read_skill_history(service.fs, _ctx, root_uri)
+    visible = [uri for uri in candidate_roots if _ctx.view is None or _ctx.view.covers(uri)]
+    if not visible:
+        _ctx.native_for(candidate_roots[0], write=False)
+    for root_uri in visible:
+        # The history of every skill is kept in the skills root, outside a single mounted skill.
+        history = await read_skill_history(service.fs, without_view(_ctx), root_uri)
         if history is not None:
             result = dict(history)
             result["events"] = history["events"][-limit:]
@@ -707,6 +712,7 @@ async def get_skill(
         root_uri = f"{SYSTEM_EXAMPLE_SKILLS_ROOT}/{_validate_skill_name(skill_name)}"
     else:
         root_uri = await _require_skill(service, _ctx, skill_name, target_uri)
+    _ctx = _ctx.native_for(root_uri, write=False)
     result = await _read_skill_detail(
         service,
         _ctx,
@@ -731,6 +737,7 @@ async def update_skill(
     """Replace an existing agent skill with new content."""
     service = get_service()
     root_uri = await _require_skill(service, _ctx, skill_name, request.target_uri)
+    _ctx = _ctx.native_for(root_uri.rpartition("/")[0])
     before_hash = None
 
     data = request.data
@@ -943,6 +950,7 @@ async def delete_skill(
     """Remove one installed agent skill."""
     service = get_service()
     root_uri = await _require_skill(service, _ctx, skill_name, target_uri)
+    _ctx = _ctx.native_for(root_uri.rpartition("/")[0])
     before_hash = await skill_package_hash(service.fs, _ctx, root_uri)
     result = await service.fs.rm(root_uri, ctx=_ctx, recursive=True)
     history = await record_skill_change(

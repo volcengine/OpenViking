@@ -239,10 +239,15 @@ class TrustedAuthPlugin(AuthPlugin):
             account_id=effective_account_id,
             user_id=effective_user_id,
             group_ids=group_ids,
+            view_owner=snapshot.get("user_pk") if snapshot else None,
         )
         if auto_register and not is_admin_path and effective_account_id and effective_user_id:
             await self._queue_trusted_identity(
                 effective_account_id, effective_user_id, snapshot=snapshot
+            )
+            request.state.registration_pending = any(
+                effective_user_id in queue.get(effective_account_id, ())
+                for queue in (self._pending, self._in_flight)
             )
         return identity
 

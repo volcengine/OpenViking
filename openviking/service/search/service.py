@@ -16,7 +16,7 @@ from openviking.core.context import ContextLevel
 from openviking.core.item_search import validate_item_search_options
 from openviking.core.namespace import context_type_for_uri
 from openviking.core.namespace_policy import is_file_only_namespace
-from openviking.core.retrieval_targets import resolve_retrieval_targets
+from openviking.core.retrieval_targets import ReaderDirectories, resolve_retrieval_targets
 from openviking.core.retrieval_types import SearchType
 from openviking.core.search_args import validate_search_args
 from openviking.models.embedder.base import EmbedResult, embed_compat
@@ -25,7 +25,9 @@ from openviking.observability.log_safety import safe_log_fields
 from openviking.observability.reporting.token_sources import bind_dashboard_token_source_type
 from openviking.retrieve.rerank_scoring import Reranker
 from openviking.retrieve.skill_results import SkillResultResolver
-from openviking.server.identity import RequestContext
+from openviking.server.identity import RequestContext, without_view
+from openviking.service.view.operations import operation
+from openviking.service.view.retrieval import retrieve, source_images
 from openviking.storage.acl import AclAction
 from openviking.storage.viking_fs import VikingFS
 from openviking.storage.viking_fs._base import (
@@ -138,6 +140,10 @@ class SearchService:
             return None
         if not self._viking_fs.retrieval_config.apply_rerank_to_context:
             return None
+        return self.reranker()
+
+    def reranker(self) -> Optional[Reranker]:
+        """The configured reranker, or None without a usable provider config."""
         rerank_config = self._viking_fs.rerank_config
         if not rerank_config or not rerank_config.is_available():
             return None
@@ -165,6 +171,7 @@ class SearchService:
                 "indexing is not enabled for the content field."
             )
 
+    @operation(source_images)
     async def _resolve_image_url(
         self,
         image_url: str | list[str] | None,
@@ -296,6 +303,8 @@ class SearchService:
         level: Optional[List[int]],
         search_type: SearchType,
         args: Optional[Dict[str, Any]],
+        reader_directories: ReaderDirectories | None = None,
+        embed: Any = None,
     ) -> FindResult:
         """Ask the storage engine for ordered Item groups, then assemble FindResult."""
         storage = fs._get_vector_store()
@@ -310,7 +319,7 @@ class SearchService:
             embedder = fs._get_embedder(ctx)
             if embedder is None:
                 raise FailedPreconditionError("Item semantic search requires an embedder")
-            embedded = await embed_compat(
+            embedded = await (embed or embed_compat)(
                 embedder,
                 build_multimodal_embedding_input(query, image_url) if image_url else query,
                 is_query=True,
@@ -324,7 +333,7 @@ class SearchService:
             ctx,
             query_vector=query_vector,
             sparse_query_vector=sparse_query_vector,
-            target_directories=target_directories,
+            target_directories=reader_directories or target_directories,
             extra_filter=filter,
             level=level,
             limit=limit,
@@ -374,6 +383,7 @@ class SearchService:
         target_directories: Any,
         limit: int,
         level: Optional[List[int]] = None,
+        reader_directories: ReaderDirectories | None = None,
     ) -> FindResult:
         """Resolve a query-less find purely from the metadata filter."""
         from openviking.storage.vikingdb_manager import VikingDBManagerProxy
@@ -388,7 +398,7 @@ class SearchService:
 
         proxy = VikingDBManagerProxy(store, ctx)
         records = await proxy.filter_in_tenant(
-            target_directories=list(target_directories or []),
+            target_directories=reader_directories or list(target_directories or []),
             extra_filter=filter,
             level=level,
             limit=limit,
@@ -415,6 +425,7 @@ class SearchService:
         search_type: SearchType = "semantic",
         query_vector: Optional[List[float]] = None,
         sparse_query_vector: Optional[Dict[str, float]] = None,
+        reader_directories: ReaderDirectories | None = None,
     ) -> FindResult:
         """Execute a quick retrieval using precomputed vectors (or keywords) without embedding."""
         from openviking.retrieve.hierarchical_retriever import HierarchicalRetriever, RetrieverMode
@@ -444,12 +455,14 @@ class SearchService:
             search_type=search_type,
             query_vector=query_vector,
             sparse_query_vector=sparse_query_vector,
+            reader_directories=reader_directories,
         )
         find_result = self._contexts_to_find_result(fs, result.matched_contexts, real_ctx)
         get_current_telemetry().set("vector.returned", find_result.total)
         return find_result
 
     @_search_retry_scope
+    @operation(retrieve)
     async def search(
         self,
         query: str,
@@ -466,20 +479,31 @@ class SearchService:
         context_types: Optional[List[ContextType]] = None,
         args: Optional[Dict[str, Any]] = None,
         search_as_item: bool = False,
+        reader_directories: ReaderDirectories | None = None,
+        embed: Any = None,
+        execute: Any = None,
+        read_abstract: Any = None,
     ) -> Any:
-        """Search with session context."""
+        """Search with session context.
+
+        Only a view plan passes ``execute``, after authorizing every source. It receives the
+        rewritten queries and runs them on those sources, so the checks of the visible target
+        are skipped here. ``read_abstract`` then describes that target to the query planner.
+        """
         args = self._validate_options(
             query=query,
             search_type=search_type,
             image_url=image_url,
-            limit=limit,
+            # A view already checked the limit of the request, before raising it to rerank.
+            limit=0 if execute or reader_directories else limit,
             args=args,
             search_as_item=search_as_item,
             events_time_decay_protection=events_time_decay_protection,
         )
         resolved_image_url = await self._resolve_image_url(image_url, ctx)
         _validate_query(query, resolved_image_url)
-        _reject_system_targets(target_uri)
+        if execute is None:
+            _reject_system_targets(target_uri)
         if events_time_decay_protection is not None:
             parse_duration_ms(
                 events_time_decay_protection, parameter_name="events_time_decay_protection"
@@ -487,7 +511,7 @@ class SearchService:
         request_now = (
             datetime.now(timezone.utc) if events_time_decay_protection is not None else None
         )
-        if search_type == "keywords" and not search_as_item:
+        if execute is None and search_type == "keywords" and not search_as_item:
             await self.ensure_keywords_search_supported(ctx)
         fs = self._ensure_initialized()
         from openviking.retrieve.hierarchical_retriever import HierarchicalRetriever
@@ -503,7 +527,10 @@ class SearchService:
             session_info = await session.get_context_for_search(query)
 
         telemetry = get_current_telemetry()
-        real_ctx, retrieval_targets = self._prepare_targets(fs, ctx, target_uri)
+        if execute is None:
+            real_ctx, retrieval_targets = self._prepare_targets(fs, ctx, target_uri)
+        else:
+            real_ctx, retrieval_targets = ctx, resolve_retrieval_targets(target_uri, ctx)
         if search_as_item:
             return await self._retrieve_items(
                 fs=fs,
@@ -517,6 +544,8 @@ class SearchService:
                 level=level,
                 search_type=search_type,
                 args=args,
+                reader_directories=reader_directories,
+                embed=embed,
             )
 
         primary_target_uri = retrieval_targets.first_explicit_directory
@@ -525,7 +554,8 @@ class SearchService:
         )
         current_messages = session_info.get("current_messages") if session_info else None
         query_plan: Optional[QueryPlan] = None
-        await fs._ensure_retrieval_scope(retrieval_targets.target_directories, real_ctx)
+        if execute is None:
+            await fs._ensure_retrieval_scope(retrieval_targets.target_directories, real_ctx)
 
         retrieval_config = fs.retrieval_config or RetrievalConfig()
         typed_queries = [
@@ -552,8 +582,9 @@ class SearchService:
             target_abstract = ""
             if primary_target_uri:
                 try:
+                    read = read_abstract or fs.abstract
                     with telemetry.measure("search.target_abstract"):
-                        target_abstract = await fs.abstract(primary_target_uri, ctx=real_ctx)
+                        target_abstract = await read(primary_target_uri, ctx=real_ctx)
                 except Exception:
                     target_abstract = ""
             try:
@@ -592,11 +623,17 @@ class SearchService:
                         tq.context_type = context_types[0]
                     elif context_types and tq.context_type not in context_types:
                         tq.context_type = None
+        if execute is not None:
+            return await execute(typed_queries, query_plan)
+        if reader_directories and reader_directories.planned_query:
+            typed_queries = [reader_directories.planned_query]
         telemetry.set("search.typed_queries_count", len(typed_queries))
 
         storage = fs._get_vector_store()
         embedder = fs._get_embedder(real_ctx)
-        retriever = HierarchicalRetriever(storage=storage, rerank_config=fs.rerank_config)
+        retriever = HierarchicalRetriever(
+            storage=storage, rerank_config=None if reader_directories else fs.rerank_config
+        )
 
         def _embed_key(tq: TypedQuery):
             raw = getattr(tq, "embedding_input", None) or tq.query
@@ -609,7 +646,10 @@ class SearchService:
                 for tq in typed_queries
             }
             embedded_list = await asyncio.gather(
-                *(embed_compat(embedder, raw, is_query=True) for raw in unique_inputs.values())
+                *(
+                    (embed or embed_compat)(embedder, raw, is_query=True)
+                    for raw in unique_inputs.values()
+                )
             )
             embeddings = dict(zip(unique_inputs, embedded_list, strict=True))
 
@@ -635,6 +675,7 @@ class SearchService:
                 keywords_args=args,
                 query_vector=emb.dense_vector if emb else None,
                 sparse_query_vector=emb.sparse_vector if emb else None,
+                reader_directories=reader_directories,
             )
 
         query_results = await asyncio.gather(*[_execute(tq) for tq in typed_queries])
@@ -649,6 +690,7 @@ class SearchService:
         return find_result
 
     @_search_retry_scope
+    @operation(retrieve)
     async def find(
         self,
         query: str,
@@ -663,6 +705,8 @@ class SearchService:
         search_type: SearchType = "semantic",
         search_as_item: bool = False,
         args: Optional[Dict[str, Any]] = None,
+        reader_directories: ReaderDirectories | None = None,
+        embed: Any = None,
     ) -> Any:
         """Search without session context."""
         args = self._validate_options(
@@ -702,6 +746,8 @@ class SearchService:
                 level=level,
                 search_type=search_type,
                 args=args,
+                reader_directories=reader_directories,
+                embed=embed,
             )
         if filter_only:
             return await self._find_by_filter(
@@ -710,6 +756,7 @@ class SearchService:
                 target_directories=retrieval_targets.target_directories,
                 limit=limit,
                 level=level,
+                reader_directories=reader_directories,
             )
 
         await fs._ensure_retrieval_scope(retrieval_targets.target_directories, real_ctx)
@@ -727,7 +774,7 @@ class SearchService:
                 if resolved_image_url
                 else query
             )
-            embedded = await embed_compat(embedder, content, is_query=True)
+            embedded = await (embed or embed_compat)(embedder, content, is_query=True)
             query_vector, sparse_query_vector = embedded.dense_vector, embedded.sparse_vector
 
         return await self._find_with_vector(
@@ -745,6 +792,7 @@ class SearchService:
             search_type=search_type,
             query_vector=query_vector,
             sparse_query_vector=sparse_query_vector,
+            reader_directories=reader_directories,
         )
 
     @_search_retry_scope
@@ -853,6 +901,14 @@ class SearchService:
         _validate_query(query)
         _reject_system_targets(target_uri)
         fs = self._ensure_initialized()
+        embed = embed_compat
+        if ctx.view is not None:
+            embed = ctx.view.embed
+            roots = [target_uri] if isinstance(target_uri, str) else target_uri
+            target_uri = [uri for root in roots for uri in ctx.visible_entries(root)]
+            if not target_uri:
+                return FindResult(memories=[], resources=[], skills=[])
+            ctx = without_view(ctx)
         targets = resolve_retrieval_targets(target_uri, ctx).target_directories
         await fs._ensure_retrieval_scope(targets, ctx)
         storage = fs._get_vector_store()
@@ -864,7 +920,7 @@ class SearchService:
             if not embedder:
                 raise RuntimeError("Embedder not configured.")
             with bind_dashboard_token_source_type("skill_search"):
-                embedded = await embed_compat(embedder, query, is_query=True)
+                embedded = await embed(embedder, query, is_query=True)
             query_vector, sparse_vector = embedded.dense_vector, embedded.sparse_vector
         return await self._retrieve_skills_with_vector(
             query=query,

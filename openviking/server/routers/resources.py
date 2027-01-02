@@ -23,6 +23,7 @@ from openviking.server.skill_ingest import install_skills
 from openviking.server.telemetry import run_operation
 from openviking.server.temp_upload import TEMP_UPLOAD_OPENAPI, handle_temp_upload
 from openviking.server.temp_upload_store import TempUploadStore
+from openviking.service.view.operations import check_ingest
 from openviking.telemetry import TelemetryRequest
 from openviking_cli.exceptions import InvalidArgumentError
 
@@ -205,6 +206,7 @@ async def add_skill(
             kind="skill",
             field_name="target_uri",
         )
+    await check_ingest(_ctx, to=target_uri, skill=True, list_only=request.list_only)
     data = request.data
     allow_local_path_resolution = False
     resolved = None

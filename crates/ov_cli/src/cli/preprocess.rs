@@ -656,7 +656,28 @@ impl CliInvocation {
             && args
                 .iter()
                 .any(|arg| arg == "--args" || arg.to_string_lossy().starts_with("--args="));
-        let display_args = if trailing_arg(command).is_some() || private_compile_args {
+        // The variable name can be a key by mistake, also in front of `view`.
+        let private_view_args = path.get(1).is_none_or(|name| name == "view")
+            && args
+                .iter()
+                .any(|arg| arg.to_string_lossy().starts_with("--source-key"));
+        // Clap resolves global values at each subcommand level. Reject ambiguous selection
+        // even when one --view precedes the command and another follows it.
+        let options = args.iter().take_while(|arg| *arg != "--");
+        if cli.as_ref().is_ok_and(|cli| cli.view.is_some())
+            && options
+                .clone()
+                .filter(|arg| *arg == "--view" || arg.to_string_lossy().starts_with("--view="))
+                .count()
+                > 1
+        {
+            cli = Err(command.clone().error(
+                clap::error::ErrorKind::ArgumentConflict,
+                "Select exactly one --view",
+            ));
+        }
+        let private_args = private_compile_args || private_view_args;
+        let display_args = if trailing_arg(command).is_some() || private_args {
             if let Err(error) = &mut cli
                 && error.use_stderr()
             {
@@ -675,6 +696,9 @@ impl CliInvocation {
                 } else {
                     path.push("--args=<redacted>".into());
                 }
+            }
+            if private_view_args {
+                path.push("--source-key-env=<redacted>".into());
             }
             path
         } else {

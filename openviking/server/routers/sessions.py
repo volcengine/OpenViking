@@ -13,7 +13,7 @@ from openviking.core.uri_validation import validate_request_viking_uri
 from openviking.message.part import Part, TextPart, part_from_dict
 from openviking.server.auth import get_session_request_context
 from openviking.server.dependencies import get_service
-from openviking.server.identity import RequestContext
+from openviking.server.identity import RequestContext, without_view
 from openviking.server.models import Response
 from openviking.server.responses import error_response
 from openviking.server.telemetry import run_operation
@@ -236,6 +236,15 @@ def _session_pending_tokens(session: Any) -> int:
         return 0
 
 
+def _message_image_url(url: str, ctx: RequestContext) -> str:
+    """Resolve an image URL exactly as it is read later, and check it against the view."""
+    url = resolve_path_variables(url).strip()
+    if is_viking_uri(url):
+        url = validate_request_viking_uri(url, ctx, field_name="image_url")
+        ctx.native_for(url, write=False)
+    return url
+
+
 def _part_request_to_part(raw_part: Dict[str, Any], ctx: RequestContext) -> Part:
     """Convert request part payload into an internal Part."""
     if not isinstance(raw_part, dict):
@@ -264,21 +273,9 @@ def _part_request_to_part(raw_part: Dict[str, Any], ctx: RequestContext) -> Part
     if part_copy.get("type") == "image_url":
         image_url = part_copy.get("image_url")
         if isinstance(image_url, dict) and "url" in image_url:
-            image_url = dict(image_url)
-            resolved_url = resolve_path_variables(image_url["url"])
-            if is_viking_uri(resolved_url):
-                resolved_url = validate_request_viking_uri(
-                    resolved_url, ctx, field_name="image_url"
-                )
-            image_url["url"] = resolved_url
-            part_copy["image_url"] = image_url
+            part_copy["image_url"] = {**image_url, "url": _message_image_url(image_url["url"], ctx)}
         elif isinstance(image_url, str):
-            resolved_url = resolve_path_variables(image_url)
-            part_copy["image_url"] = (
-                validate_request_viking_uri(resolved_url, ctx, field_name="image_url")
-                if is_viking_uri(resolved_url)
-                else resolved_url
-            )
+            part_copy["image_url"] = _message_image_url(image_url, ctx)
     try:
         return part_from_dict(part_copy)
     except ValueError as exc:
@@ -853,7 +850,8 @@ async def add_message(
 
     async def _add() -> dict[str, Any]:
         parts = _resolve_message_parts(request, _ctx)
-        session = await service.sessions.open(session_id, _ctx, auto_create=True)
+        ctx = without_view(_ctx)
+        session = await service.sessions.open(session_id, ctx, auto_create=True)
 
         specs = [
             {
@@ -870,7 +868,7 @@ async def add_message(
         await session.add_messages_async(specs)
         await service.sessions.maybe_schedule_auto_commit(
             session_id,
-            _ctx,
+            ctx,
             reason_hint="message_write",
             session=session,
         )
@@ -919,11 +917,12 @@ async def batch_add_messages(
                     "source_message_ids": msg_request.source_message_ids,
                 }
             )
-        session = await service.sessions.open(session_id, _ctx, auto_create=True)
+        ctx = without_view(_ctx)
+        session = await service.sessions.open(session_id, ctx, auto_create=True)
         msgs = await session.add_messages_async(specs)
         await service.sessions.maybe_schedule_auto_commit(
             session_id,
-            _ctx,
+            ctx,
             reason_hint="message_write",
             session=session,
         )

@@ -11,6 +11,7 @@ from openviking.core.namespace import (
     resolve_request_uri,
     uri_parts,
 )
+from openviking.utils.path_safety import validate_safe_viking_uri_path
 from openviking_cli.exceptions import InvalidURIError, PermissionDeniedError
 from openviking_cli.utils.uri import VikingURI
 
@@ -82,6 +83,8 @@ def validate_request_viking_uri(
         allowed_scopes=allowed_scopes,
     )
     try:
+        if getattr(ctx, "view", None) is not None:
+            validate_safe_viking_uri_path(raw_uri)
         return resolve_request_uri(raw_uri, ctx)
     except (ValueError, NamespaceShapeError) as exc:
         raise InvalidURIError(raw_uri, str(exc)) from exc

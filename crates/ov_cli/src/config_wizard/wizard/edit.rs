@@ -621,6 +621,7 @@ pub(super) async fn run_edit_config(store: &ConfigStore, ui: &mut LiveRegion) ->
                             stage = Stage::Account;
                             continue;
                         }
+                        config.view = configs[selected].config.view.clone();
                         match prompt_save_action(
                             ui,
                             section_edit(),

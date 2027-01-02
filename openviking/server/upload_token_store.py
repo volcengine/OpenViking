@@ -39,6 +39,7 @@ from typing import Optional, Tuple
 
 from openviking.resource.processing_mode import DEFAULT_PROCESSING_MODE, ProcessingMode
 from openviking.server.identity import Role
+from openviking.service.view.model import RequestView
 from openviking.storage.acl import AclSpec
 
 _TOKEN_ALPHABET = string.ascii_letters + string.digits  # base62
@@ -72,6 +73,8 @@ class _TokenInfo:
     uri: str = ""
     as_item: bool = False
     item_attrs: Optional[dict[str, str]] = None
+    view_name: str | None = None
+    checked_view: RequestView | None = None
 
 
 @dataclass(frozen=True)
@@ -98,6 +101,8 @@ class ConsumedUploadToken:
     uri: str = ""
     as_item: bool = False
     item_attrs: Optional[dict[str, str]] = None
+    view_name: str | None = None
+    checked_view: RequestView | None = None
 
 
 class UploadTokenStore:
@@ -128,6 +133,8 @@ class UploadTokenStore:
         uri: str = "",
         as_item: bool = False,
         item_attrs: Optional[dict[str, str]] = None,
+        view_name: str | None = None,
+        checked_view: RequestView | None = None,
     ) -> Tuple[str, float]:
         """Mint a fresh token bound to the caller identity and ingestion parameters.
 
@@ -160,6 +167,8 @@ class UploadTokenStore:
             uri,
             as_item,
             dict(item_attrs) if item_attrs is not None else None,
+            view_name,
+            checked_view,
         )
         for _ in range(8):
             token = "".join(secrets.choice(_TOKEN_ALPHABET) for _ in range(_TOKEN_LENGTH))
@@ -197,6 +206,8 @@ class UploadTokenStore:
             from_oauth=info.from_oauth,
             uri=info.uri,
             as_item=info.as_item,
+            view_name=info.view_name,
+            checked_view=info.checked_view,
             item_attrs=dict(info.item_attrs) if info.item_attrs is not None else None,
         )
 

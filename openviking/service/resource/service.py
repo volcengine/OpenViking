@@ -60,7 +60,7 @@ from openviking.resource.processing_mode import (
     ProcessingMode,
     normalize_processing_mode,
 )
-from openviking.server.identity import RequestContext
+from openviking.server.identity import RequestContext, without_view
 from openviking.server.local_input_guard import (
     is_remote_resource_source,
     require_remote_resource_source,
@@ -817,6 +817,7 @@ class ResourceService:
         msg: Any,
         *,
         queue_name: str,
+        task_parent: Optional[str] = None,
         resource_lock: Optional[Dict[str, Any]] = None,
         task_auth: Optional[Dict[str, Any]] = None,
         on_enqueued: Optional[Callable[[], None]] = None,
@@ -838,15 +839,16 @@ class ResourceService:
         )
         lock_guard = PathLockGuard(lock_ops, resource_lock)
         try:
+            meta = {"internal": True} if msg.internal_task else {"source_path": msg.source_path}
+            if task_parent:
+                meta["parent"] = task_parent
             task = await tracker.create(
                 "add_resource",
                 resource_id=None if msg.defer_target_resolution else msg.root_uri,
                 account_id=msg.account_id,
                 user_id=msg.user_id,
                 task_id=msg.task_id,
-                meta=(
-                    {"internal": True} if msg.internal_task else {"source_path": msg.source_path}
-                ),
+                meta=meta,
                 auth=task_auth,
             )
             task_account_id = getattr(task, "account_id", msg.account_id)
@@ -1592,6 +1594,7 @@ class ResourceService:
         enforce_public_remote_targets: bool,
         processor_kwargs: Dict[str, Any],
         internal_task: bool,
+        view_target: Optional[str] = None,
         is_active: Optional[bool] = None,
         task_id: Optional[str] = None,
         on_task_created: Optional[Callable[[Any], Awaitable[None]]] = None,
@@ -1671,6 +1674,7 @@ class ResourceService:
                 metadata_mode=metadata_mode,
                 as_item=processor_kwargs.get("as_item", False),
                 item_attrs=processor_kwargs.get("item_attrs"),
+                view=ctx.checked_view and list(ctx.checked_view.table.stored),
                 allow_local_path_resolution=(
                     True
                     if (plan.staged_source is not None or plan.shared_source is not None)
@@ -1768,6 +1772,7 @@ class ResourceService:
             task = await self._enqueue_add_resource_job(
                 msg,
                 queue_name=queue_name,
+                task_parent=view_target if defer_target_resolution else None,
                 resource_lock=enqueue_lock,
                 task_auth=plan.task_auth,
                 on_enqueued=(transfer_staged_source if plan.staged_source is not None else None),
@@ -2282,7 +2287,7 @@ class ResourceService:
 
             default_parent = await effective_resource_add_target(
                 viking_fs=self._viking_fs,
-                ctx=ctx,
+                ctx=without_view(ctx),
                 server_config=get_server_config(),
             )
             if default_parent:
@@ -2320,6 +2325,12 @@ class ResourceService:
             metadata_mode=metadata_mode,
             kwargs=kwargs,
         )
+        view_target = None
+        if ctx.view or ctx.checked_view:
+            view_target = normalize_storage_target_uri(to or parent or "viking://resources")
+            # A Connector also syncs a content root itself. Other imports only add to it.
+            root = is_content_root_uri(to or "", kind="resource") and not delegate_to_connector
+            ctx = ctx.native_for(view_target, whole=bool(to) and not root)
         if skip_parsing and delegate_to_connector:
             raise InvalidArgumentError("parse_mode='none' does not support Connector sources.")
         if not delegate_to_connector and connector_auth_config:
@@ -2518,6 +2529,7 @@ class ResourceService:
             result = await self._enqueue_source_plan(
                 source_plan,
                 ctx=ctx,
+                view_target=view_target,
                 to=target_to,
                 parent=target_parent,
                 create_parent=target_create_parent,
@@ -3063,9 +3075,11 @@ class ResourceService:
 
             target_uri = await effective_skill_add_target(
                 viking_fs=self._viking_fs,
-                ctx=ctx,
+                ctx=without_view(ctx),
                 server_config=get_server_config(),
             )
+        skill_root = SkillProcessor._resolve_skill_root_uri(ctx, target_uri)
+        ctx = ctx.native_for(skill_root)
         from openviking.service.task.tracker import get_task_tracker
         from openviking.service.task.tracker_concurrency import run_to_completion
         from openviking.service.task.work_index import bind_task_context
@@ -3083,6 +3097,7 @@ class ResourceService:
                 nonlocal task
                 task = await task_tracker.create(
                     "add_skill",
+                    meta={"target_uri": skill_root},
                     account_id=ctx.account_id,
                     user_id=ctx.user.user_id,
                     task_id=task_id,

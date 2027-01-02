@@ -827,6 +827,7 @@ class CompileService:
             inputs = CompileInputs.model_validate(
                 {key: record[key] for key in ("from", "to", "skill", "instruction", "args")}
             )
+            inputs = self._normalize_request_uris(inputs, ctx)
             submitted, submitted_private = {"compile_name": compile_name}, {}
             # Omitted and explicit self owners share a retry identity.
             if owner_user_id != ctx.user.user_id:
@@ -1409,6 +1410,7 @@ class CompileService:
             )
         target = _resolved_compile_target(request.to, ctx)
         self._validate_target(target)
+        ctx.native_for(*sources, target)
         return request.model_copy(update={"from_": sources, "to": target, "skill": skill})
 
     async def _normalize_request(

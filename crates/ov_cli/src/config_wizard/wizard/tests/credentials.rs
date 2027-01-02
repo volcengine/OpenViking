@@ -1,3 +1,4 @@
+use super::super::admin::{list_root_accounts, root_admin_client};
 use super::super::prompts::input_live_lines;
 use super::super::test_support::strip_ansi;
 use super::{
@@ -12,7 +13,7 @@ use super::{
 use crate::config::Config;
 use crate::config_wizard::store::{
     ApiKeyRole, BYTEPLUS_SERVICE_URL, ConfigDraft, ConfigKind, OPENVIKING_SERVICE_URL,
-    validate_account_id_value, validate_user_id_value,
+    validate_account_id_value, validate_candidate_config_with_role, validate_user_id_value,
 };
 use crate::i18n::Language;
 use crate::theme;
@@ -451,6 +452,23 @@ async fn separate_root_key_candidate_regular_user_key_returns_regular_root_candi
     assert_eq!(validated.config.root_api_key, None);
 }
 
+#[tokio::test]
+async fn config_checks_and_root_requests_do_not_send_the_view() {
+    let mut config = Config::default();
+    config.url = spawn_root_probe_server("root-key").await;
+    config.api_key = Some("root-key".to_string());
+    config.view = Some("deleted".to_string());
+
+    let role = validate_candidate_config_with_role(&config, true)
+        .await
+        .expect("the view should not affect the check");
+    let accounts = list_root_accounts(&root_admin_client(&config, "root-key")).await;
+
+    assert_eq!(role, Some(ApiKeyRole::Root));
+    assert!(accounts.is_ok());
+    assert_eq!(config.view.as_deref(), Some("deleted"));
+}
+
 async fn spawn_root_probe_server(root_api_key: &'static str) -> String {
     let listener = TcpListener::bind("127.0.0.1:0")
         .await
@@ -470,6 +488,8 @@ async fn spawn_root_probe_server(root_api_key: &'static str) -> String {
             let root_header = format!("x-api-key: {root_api_key}");
             let response = if request.starts_with("GET /health ") {
                 http_response(200, r#"{"healthy":true,"auth_mode":"api_key"}"#)
+            } else if lower_request.contains("x-openviking-view") {
+                http_response(403, r#"{"error":{"message":"not in a view"}}"#)
             } else if request.starts_with("GET /api/v1/system/status ") {
                 if lower_request.contains(&root_header) {
                     http_response(200, r#"{"status":"ok","result":{"initialized":true}}"#)
