@@ -64,3 +64,17 @@ test('copied L1 links open the same resources from a different directory', async
     assert.equal(copyOverviewText(copy, 'viking://user/alice'), copy);
   }
 });
+
+test('copied links keep entity-encoded delimiters before literal ones', () => {
+  for (const [input, suffix] of [
+    ['guide.md&#63;view=full#part', '?view=full#part'],
+    ['guide.md&num;part?x=1', '#part?x=1'],
+  ]) {
+    const copy = copyOverviewText(
+      `[guide](${input})`,
+      'viking://resources/docs',
+    );
+    const target = fromMarkdown(copy).children[0].children[0].url;
+    assert.equal(target, 'viking://resources/docs/guide.md' + suffix);
+  }
+});
