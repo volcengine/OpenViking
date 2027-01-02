@@ -168,6 +168,37 @@ def test_empty_endpoint_never_spawns(external_provider, monkeypatch):
     assert provider._flow.run("turnEnd", {}) == ""
 
 
+@pytest.mark.parametrize(
+    ("context", "setting", "override", "expected"),
+    [
+        ("cron", None, None, "context"),
+        ("cron", False, None, ""),
+        ("cron", False, "true", "context"),
+        ("cron", True, "off", ""),
+        ("primary", False, None, "context"),
+        ("subagent", False, None, "context"),
+        ("flush", False, None, "context"),
+    ],
+)
+def test_cron_recall_is_profile_scoped(
+    external_provider, monkeypatch, context, setting, override, expected
+):
+    home, provider, _ = wired(external_provider)
+    provider._agent_context = context
+    if setting is not None:
+        with (home / "config.yaml").open("a", encoding="utf-8") as config:
+            config.write(f"    cron_recall: {str(setting).lower()}\n")
+    if override:
+        (home / ".env").write_text(f"OPENVIKING_CRON_RECALL={override}\n", encoding="utf-8")
+
+    def recall(event, payload, **kwargs):
+        assert expected, "disabled cron recall must not invoke the bridge"
+        return "context"
+
+    monkeypatch.setattr(provider._flow, "run", recall)
+    assert provider.prefetch("scheduled check") == expected
+
+
 def test_callbacks_preserve_turn_author_and_session_boundaries(external_provider, monkeypatch):
     _, provider, _ = wired(external_provider)
     provider._gateway_platform = "telegram"
