@@ -23,6 +23,8 @@ import { dirname, join, resolve as resolvePath } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { resolveConfig } from "../config.mjs";
+import { isCaptureEnabled } from "../shared/capture-utils.mjs";
+import { isRecallEnabled } from "../shared/recall-core.mjs";
 import { stateDir } from "../shared/workspace-identity.mjs";
 import {
   countDirEntries,
@@ -128,12 +130,18 @@ function checkConfig(report, cfg, host) {
   report.info(`auth mode ${cfg.authMode} (identity headers ${cfg.sendIdentityHeaders ? "sent" : "not sent"})`);
   const peer = reportPeer(report, cfg);
   reportTimeouts(report, cfg, host);
+  const recall = isRecallEnabled(cfg);
+  const capture = isCaptureEnabled(cfg);
   reportToggles(report, cfg, host, [
-    `auto-recall ${cfg.autoRecall ? "on" : "OFF"}`,
-    `auto-capture ${cfg.autoCapture ? "on" : "OFF"}`,
+    `auto-recall ${recall ? "on" : "OFF"}`,
+    `auto-capture ${capture ? "on" : "OFF"}`,
     `MCP tools ${cfg.mcpEnabled === false ? "OFF" : "on"}`,
     `write path ${cfg.writePathAsync ? "async" : "sync"}`,
   ]);
+  if (!recall && !capture && cfg.enabled !== false && !cfg.noAutoInject) {
+    report.info("startup profile is still enabled",
+      "Turning off recall and capture does not set the live DSH session privacy policy.");
+  }
   sweepEnv(report, cfg, host);
   return { keyInfo, peer, ovConf };
 }
