@@ -46,12 +46,12 @@ class ModelProviderProbeCollector(ProbeMetricCollector):
         provider, ok = state.get("provider", ("unknown", False))
         provider = str(provider)
         self._last_provider = provider
-        base = {"provider": provider}
+        # This probe reports one active provider, which may replace an initial "unknown".
         self.replace_gauge(
             registry,
             self.READINESS,
             1.0 if ok else 0.0,
-            match_labels=base,
+            match_labels={},
             labels={"provider": provider, "valid": "1"},
             label_names=("provider", "valid"),
         )
@@ -59,12 +59,11 @@ class ModelProviderProbeCollector(ProbeMetricCollector):
     def collect_error_hook(self, registry, error: Exception) -> None:
         """Export invalid model-provider readiness using the last known provider label."""
         provider = self._last_provider
-        base = {"provider": provider}
         self.replace_gauge(
             registry,
             self.READINESS,
             0.0,
-            match_labels=base,
+            match_labels={},
             labels={"provider": provider, "valid": "0"},
             label_names=("provider", "valid"),
         )
