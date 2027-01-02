@@ -605,7 +605,7 @@ function updateStatus(
   const tools = (config as any).mcpEnabled !== false && !toolsReady ? " · tools ✗" : "";
   const status = `OV${tools} · ↩${added}${pending} · ${sessionId ? sessionId.slice(0, 12) : "none"}`;
   try {
-    setter("openviking", status);
+    setter("openviking", config.showStatus ? status : undefined);
   } catch {
     // Best effort; pi API shape may vary across fast-moving versions.
   }
