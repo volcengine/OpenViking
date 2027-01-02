@@ -82,6 +82,8 @@ OpenViking -> RAGFS / MountableFS
 
 `CacheRuntime` is configured under top-level `cache.instances` (must include `default`), and `service_name` (default `"openviking-server"`) supplies the Redis key namespace. Use distinct `service_name` values for independent deployments.
 
+Valkey can use the same built-in `redis` provider and `redis://` or `rediss://` endpoints. The compatibility tests reported in [issue #6425](https://github.com/volcengine/OpenViking/issues/6425) covered Valkey 7.2.14, 8.0.11, 8.1.10, 9.0.6, and 9.1.2 for RAGFS cache features. To run a local Valkey server, use `valkey-server` instead of `redis-server`.
+
 ### Configuration Example
 
 ```json
