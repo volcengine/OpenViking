@@ -26,6 +26,10 @@ from openviking.utils.git_credentials import (
 )
 from openviking_cli.exceptions import InvalidArgumentError, OpenVikingError
 from openviking_cli.session.user_id import UserIdentifier
+from openviking_cli.utils.config.open_viking_config import (
+    OpenVikingConfig,
+    OpenVikingConfigSingleton,
+)
 
 URL = "https://private.example/org/repo.git"
 AUTH = {"provider": "test", "credential_id": "app-1"}
@@ -35,6 +39,8 @@ SHA = "a" * 40
 @pytest.fixture
 def provider(monkeypatch):
     monkeypatch.setattr(git_credentials, "_PROVIDERS", {})
+    config = OpenVikingConfig()
+    monkeypatch.setattr(OpenVikingConfigSingleton, "get_instance", lambda: config)
     tokens = iter(("fresh-1", "fresh-2", "fresh-3", "fresh-4"))
 
     def resolve(reference, repo_url):
