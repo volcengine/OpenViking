@@ -270,7 +270,6 @@ class MarkdownParser(BaseParser):
         self._numbered_list_pattern = re.compile(r"^(\s*)\d+\.\s+(.+)$", re.MULTILINE)
         # Optional CR so LF and Windows CRLF documents share the same delimiters.
         self._frontmatter_pattern = re.compile(r"^---\r?\n(.*?)\r?\n---\r?\n", re.DOTALL)
-        self._html_comment_pattern = re.compile(r"<!--.*?-->", re.DOTALL)
         self._indented_code_pattern = re.compile(r"^(?:    |\t).+$", re.MULTILINE)
 
         # Cache for VikingFS instance
@@ -681,9 +680,8 @@ class MarkdownParser(BaseParser):
         for match in self._code_block_pattern.finditer(content):
             excluded_ranges.append((match.start(), match.end()))
 
-        # HTML comments <!-- ... -->
-        for match in self._html_comment_pattern.finditer(content):
-            excluded_ranges.append((match.start(), match.end()))
+        # HTML comments <!-- ... -->, ignoring delimiter-looking text in inline code.
+        excluded_ranges.extend(self._find_html_comment_ranges(content, excluded_ranges))
 
         # Four-space or tab indented code blocks
         for match in self._indented_code_pattern.finditer(content):
@@ -711,6 +709,38 @@ class MarkdownParser(BaseParser):
             headings.append((match.start(), match.end(), title, level))
 
         return headings
+
+    def _find_html_comment_ranges(
+        self, content: str, protected_ranges: List[Tuple[int, int]]
+    ) -> List[Tuple[int, int]]:
+        """Find HTML comments while respecting Markdown inline code spans."""
+        comments: List[Tuple[int, int]] = []
+        i = 0
+        while i < len(content):
+            protected = next((end for start, end in protected_ranges if start <= i < end), None)
+            if protected is not None:
+                i = protected
+                continue
+
+            if content.startswith("<!--", i):
+                end = content.find("-->", i + 4)
+                if end >= 0:
+                    comments.append((i, end + 3))
+                    i = end + 3
+                    continue
+
+            if content[i] == "`":
+                run_end = i + 1
+                while run_end < len(content) and content[run_end] == "`":
+                    run_end += 1
+                delimiter = content[i:run_end]
+                span_end = content.find(delimiter, run_end)
+                i = len(content) if span_end < 0 else span_end + len(delimiter)
+                continue
+
+            i += 1
+
+        return comments
 
     def _smart_split_content(self, content: str, max_size: int) -> List[str]:
         """Split by character budget, preserving an indivisible Markdown table row."""
