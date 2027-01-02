@@ -45,6 +45,12 @@ export interface HostFacts {
    * "optional" where the file may be absent: `decode` then gets "" and does the same.
    */
   transcript?: false | "optional";
+  /**
+   * JSONL field holding each record's intrinsic turn id (not positional).
+   * Large transcripts are read backwards from EOF up to the cursor's
+   * `lastTurnId` or bounded byte/record limits instead of loading the whole file.
+   */
+  transcriptAnchorField?: string;
   /** How many queued writes a session start replays; the queue's own default when absent. */
   replayLimit?: number;
 }

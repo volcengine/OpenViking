@@ -5,7 +5,7 @@
  * catch-up are this one function; only the commit rule tells them apart.
  */
 
-import { readFile } from "node:fs/promises";
+import { open, readFile } from "node:fs/promises";
 
 import {
   addAgentMessages,
@@ -27,16 +27,77 @@ const LOCK_HEARTBEAT_MS = 10_000;
 // have no transcript to catch up from, so they wait for their turn.
 const IN_PROCESS_WAIT_MS = 10 * 60_000;
 
-export async function readTranscript(host, ref) {
+// ZCode records full request snapshots. Read from EOF so that even when the
+// cursor is stale or absent, the newest complete JSONL records fit in memory.
+async function readTail(path, field, anchor, log) {
+  const file = await open(path, "r");
+  try {
+    const { size } = await file.stat();
+    const floor = Math.max(0, size - 128 * 1024 * 1024);
+    const lines = [];
+    let end = size;
+    const partial = [];
+    const needle = anchor && JSON.stringify(String(anchor)).slice(1, -1);
+    while (end > floor) {
+      const start = Math.max(floor, end - 8 * 1024 * 1024);
+      const chunk = Buffer.allocUnsafe(end - start);
+      const { bytesRead } = await file.read(chunk, 0, chunk.length, start);
+      if (bytesRead !== chunk.length) throw new Error("Transcript changed during read");
+      end = start;
+      // Keep the unfinished line as bytes until its UTF-8 prefix is available.
+      let right = chunk.length;
+      while (right > 0) {
+        const newline = chunk.lastIndexOf(10, right - 1);
+        const part = chunk.subarray(newline + 1, right);
+        if (newline < 0 && start > 0) {
+          partial.push(part);
+          break;
+        }
+        const bytes = partial.length ? Buffer.concat([...partial, part].reverse()) : part;
+        partial.length = 0;
+        right = newline;
+        if (!bytes.length) continue;
+        const line = bytes.toString("utf8");
+        if (needle && line.includes(needle)) {
+          try {
+            if (String(JSON.parse(line)?.[field]) === String(anchor)) {
+              // An empty string asks the optional host to replay its payload.
+              return lines.reverse().join("\n") || "\n";
+            }
+          } catch { /* Like parseJsonl, ignore incomplete records. */ }
+        }
+        lines.push(line);
+        if (lines.length === 100_000) {
+          log?.("capture_transcript_bounded", { size, scannedBytes: size - start });
+          return lines.reverse().join("\n");
+        }
+      }
+    }
+    if (floor) log?.("capture_transcript_bounded", { size, scannedBytes: size - floor });
+    return lines.reverse().join("\n");
+  } finally {
+    await file.close();
+  }
+}
+
+export async function readTranscript(host, ref, { cursor, log } = {}) {
   const kind = host.facts?.transcript;
   const none = { status: "ok", text: "" };
   if (!ref && kind === false) return none;
   const path = ref && host.locate ? await host.locate(ref) : ref;
   if (!path) return kind === "optional" ? none : { status: "missing" };
+  const anchorField = host.facts?.transcriptAnchorField;
   try {
+    if (anchorField) {
+      const text = await readTail(path, anchorField, cursor?.lastTurnId, log);
+      return { status: "ok", text };
+    }
     return { status: "ok", text: await readFile(path, "utf8") };
   } catch (error) {
-    if (kind === "optional") return none;
+    if (kind === "optional") {
+      if (error?.code !== "ENOENT") log?.("capture_transcript_fallback", { error: error?.code });
+      return none;
+    }
     // Not an empty transcript: a read that failed must not acknowledge turns
     // nobody saw.
     return { status: "unreadable", error: error?.code || "read_failed" };
@@ -78,21 +139,22 @@ export function turnMessages(decoded, cfg) {
 async function captureTurns(ctx, state, stateFile) {
   const { host, cfg, log } = ctx;
   const boundary = BOUNDARY[ctx.stage] || "";
-  const source = await readTranscript(host, ctx.read.transcript);
+  // Until this flow stores a cursor, the one an earlier version of the plugin
+  // left: in a file of the host's own, or in the session state. What that
+  // version sent may still be uncommitted, so the next boundary commits.
+  const legacy = state.cursor === undefined ? host.legacyCursor?.(ctx.nativeSessionId, ctx.read) : undefined;
+  const cursor = state.cursor ?? legacy ?? state;
+  const source = await readTranscript(host, ctx.read.transcript, { cursor, log });
   if (source.status !== "ok") {
     ctx.outcome.error = `transcript_${source.status}`;
     log(`capture_${source.status}`, source.error ? { error: source.error } : {});
     return state;
   }
   const notes = await readNotes(stateFile);
-  // Until this flow stores a cursor, the one an earlier version of the plugin
-  // left: in a file of the host's own, or in the session state. What that
-  // version sent may still be uncommitted, so the next boundary commits.
-  const legacy = state.cursor === undefined ? host.legacyCursor?.(ctx.nativeSessionId, ctx.read) : undefined;
   if (legacy !== undefined) state = { ...state, capturedSinceCommit: Math.max(1, Number(state.capturedSinceCommit) || 0) };
   const decoded = host.decode({
     text: source.text,
-    cursor: state.cursor ?? legacy ?? state,
+    cursor,
     notes,
     payload: ctx.payload,
     cfg,

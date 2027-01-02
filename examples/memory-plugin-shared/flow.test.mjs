@@ -4,7 +4,7 @@ import { join } from "node:path";
 import test from "node:test";
 
 import { loadAgentHookConfig } from "../agent-hook-plugin/lib/agent-hook-runtime.mjs";
-import { turnMessages } from "../agent-hook-plugin/lib/flow/capture.mjs";
+import { readTranscript, turnMessages } from "../agent-hook-plugin/lib/flow/capture.mjs";
 import { mayDetach, runStage, toolCall } from "../agent-hook-plugin/lib/flow/index.mjs";
 import { parseJsonl, resumeTurns } from "../agent-hook-plugin/lib/flow/turns.mjs";
 import {
@@ -930,4 +930,24 @@ test("aborting an event awaiting its first batch ACK prevents the remaining batc
       assert.equal(calls("/config").length, 0);
     }, { as });
   }
+});
+
+test("a large rollout resumes after the last captured turn across byte boundaries", async (t) => {
+  const files = await writeCredentialFiles("ov-tail-", { ovcli: {}, ov: {} });
+  t.after(() => rmSync(files.dir, { recursive: true, force: true }));
+  const file = join(files.dir, "rollout.jsonl");
+  const host = { facts: { transcript: "optional", transcriptAnchorField: "turnId" } };
+  const read = (lastTurnId) => readTranscript(host, file, { cursor: { lastTurnId } });
+  const last = { turnId: "t3", text: "界".repeat(3_000_000) };
+  writeFileSync(file, [
+    JSON.stringify({ turnId: "t1" }),
+    '{ "turnId": "t2" }',
+    JSON.stringify(last),
+  ].join("\n"));
+
+  assert.deepEqual(parseJsonl((await read("t2")).text), [last]);
+  assert.deepEqual(parseJsonl((await read("stale")).text).map((r) => r.turnId), ["t1", "t2", "t3"]);
+  const caughtUp = await read("t3");
+  assert.ok(caughtUp.text, "avoid falling back to the Stop payload");
+  assert.deepEqual(parseJsonl(caughtUp.text), []);
 });
