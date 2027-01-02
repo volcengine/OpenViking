@@ -153,9 +153,10 @@ def _get_origin_type(annotation) -> Type:
     origin = get_origin(annotation)
     if origin is Union or origin is UnionType:
         args = get_args(annotation)
-        # Handle Optional[T] which is Union[T, None]
-        if len(args) == 2 and args[1] is type(None):
-            return _get_origin_type(args[0])
+        # Handle Optional[T] which is Union[T, None] or None | T
+        if len(args) == 2 and type(None) in args:
+            non_none = args[0] if args[1] is type(None) else args[1]
+            return _get_origin_type(non_none)
     elif origin is list:
         return list
     return annotation
@@ -176,8 +177,9 @@ def _get_arg_type(annotation) -> Optional[Type]:
     origin = get_origin(annotation)
     if origin is Union or origin is UnionType:
         args = get_args(annotation)
-        if len(args) == 2 and args[1] is type(None):
-            return _get_arg_type(args[0])
+        if len(args) == 2 and type(None) in args:
+            non_none = args[0] if args[1] is type(None) else args[1]
+            return _get_arg_type(non_none)
     elif origin is list:
         args = get_args(annotation)
         if args:
@@ -340,8 +342,8 @@ def parse_value_with_tolerance(value, annotation):
     except Exception as e:
         tracer.info(f"TypeAdapter validation failed (recoverable): {e}")
 
-        # For list types, try filtering invalid items
-        if get_origin(annotation) is list and isinstance(parsed_value, list):
+        # For list types (including Optional[List[T]] / list[T] | None), try filtering invalid items
+        if origin_type is list and isinstance(parsed_value, list):
             filtered_items = []
             item_type = _get_arg_type(annotation)
             if item_type is not None:
