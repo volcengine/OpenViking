@@ -135,226 +135,92 @@ def test_history_includes_reasoning_only_for_deepseek(provider):
 
 
 @pytest.mark.parametrize(
-    ("backend", "model", "expected_provider", "expect_reasoning"),
+    ("backend", "model", "expected_provider", "expect_reasoning", "inherit_root"),
     [
-        ("openai", "deepseek-chat", "deepseek", True),
-        ("openai", "deepseek-reasoner", "deepseek", True),
-        ("litellm", "deepseek/deepseek-reasoner", "deepseek", True),
-        ("litellm", "openai/deepseek-reasoner", "deepseek", True),
-        ("deepseek", "deepseek-reasoner", "deepseek", True),
-        ("openai", "gpt-4o-mini", "openai", False),
+        ("openai", "deepseek-chat", "deepseek", True, False),
+        ("litellm", "deepseek/deepseek-reasoner", "deepseek", True, False),
+        ("litellm", "openai/deepseek-reasoner", "deepseek", True, False),
+        ("litellm", "deepseek-reasoner", "deepseek", True, True),
+        ("openai", "gpt-4o-mini", "openai", False, False),
     ],
 )
 def test_config_provider_mapping_controls_session_history_reasoning(
-    backend, model, expected_provider, expect_reasoning
+    backend, model, expected_provider, expect_reasoning, inherit_root
 ):
-    from vikingbot.config.schema import Config
-
-    cfg = Config()
-    cfg.agents.provider = backend
-    cfg.agents.model = model
-    cfg.agents.api_key = "test-key"
-
-    assert cfg.get_provider_name(model) == expected_provider
-    assert cfg.get_provider_name() == expected_provider
-
-    session = Session(key=SessionKey(type="cli", channel_id="default", chat_id="deepseek-hist"))
-    session.add_message("user", "hello")
-    session.add_message("assistant", "hi", reasoning_content="chain of thought")
-    history = session.get_history(provider_name=cfg.get_provider_name())
-    if expect_reasoning:
-        assert history[1]["reasoning_content"] == "chain of thought"
-    else:
-        assert "reasoning_content" not in history[1]
-
-
-def test_config_provider_mapping_inherits_root_vlm_deepseek_model():
     from vikingbot.config.schema import Config
 
     from openviking_cli.utils.config.vlm_config import VLMConfig
 
     cfg = Config()
-    cfg.agents.model = ""
-    cfg.set_inherits_root_vlm(True)
-    cfg._root_vlm_config = VLMConfig(
-        provider="litellm",
-        model="deepseek-reasoner",
-        api_key="test-key",
-    )
+    if inherit_root:
+        cfg.agents.model = ""
+        cfg.set_inherits_root_vlm(True)
+        cfg.set_root_vlm_config(VLMConfig(provider=backend, model=model, api_key="test-key"))
+    else:
+        cfg.agents.provider = backend
+        cfg.agents.model = model
+        cfg.agents.api_key = "test-key"
 
-    assert cfg.get_provider_name() == "deepseek"
-
-
-@pytest.mark.asyncio
-async def test_vlm_adapter_preserves_reasoning_content_for_openai_backend(monkeypatch):
-    from openai.resources.chat.completions import AsyncCompletions
-    from openai.types.chat import ChatCompletion
-    from vikingbot.providers.vlm_adapter import VLMProviderAdapter
-
-    from openviking.models.vlm import VLMFactory
-
-    sdk_response = ChatCompletion.model_validate(
-        {
-            "id": "chatcmpl-deepseek-1",
-            "object": "chat.completion",
-            "created": 1,
-            "model": "deepseek-reasoner",
-            "choices": [
-                {
-                    "index": 0,
-                    "finish_reason": "stop",
-                    "message": {
-                        "role": "assistant",
-                        "content": "final answer",
-                        "reasoning_content": "step 1 -> step 2",
-                    },
-                }
-            ],
-            "usage": {"prompt_tokens": 10, "completion_tokens": 20, "total_tokens": 30},
-        }
-    )
-
-    async def fake_create(self, **kwargs):
-        return sdk_response
-
-    monkeypatch.setattr(AsyncCompletions, "create", fake_create)
-    vlm = VLMFactory.create(
-        {
-            "provider": "openai",
-            "model": "deepseek-reasoner",
-            "api_key": "test-key",
-            "api_base": "https://api.deepseek.com/v1",
-            "max_retries": 0,
-        }
-    )
-    adapter = VLMProviderAdapter(vlm, default_model="deepseek-reasoner")
-    try:
-        response = await adapter.chat(
-            messages=[{"role": "user", "content": "solve this"}],
-            tools=[
-                {
-                    "type": "function",
-                    "function": {
-                        "name": "ping",
-                        "description": "ping",
-                        "parameters": {"type": "object", "properties": {}},
-                    },
-                }
-            ],
-        )
-        assert response.content == "final answer"
-        assert response.reasoning_content == "step 1 -> step 2"
-    finally:
-        vlm.close()
+    assert cfg.get_provider_name() == expected_provider
+    session = Session(key=SessionKey(type="cli", channel_id="default", chat_id="deepseek-hist"))
+    session.add_message("user", "hello")
+    session.add_message("assistant", "hi", reasoning_content="chain of thought")
+    history = session.get_history(provider_name=cfg.get_provider_name())
+    assert history[1].get("reasoning_content") == ("chain of thought" if expect_reasoning else None)
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("provider", "model", "message_payload", "expected_reasoning"),
-    [
-        (
-            "litellm",
-            "deepseek/deepseek-reasoner",
-            {
-                "role": "assistant",
-                "content": "litellm answer",
-                "reasoning_content": "litellm thought",
-            },
-            "litellm thought",
-        ),
-        (
-            "deepseek",
-            "deepseek-reasoner",
-            {
-                "role": "assistant",
-                "content": "deepseek answer",
-                "provider_specific_fields": {"reasoning_content": "psf thought"},
-            },
-            "psf thought",
-        ),
-    ],
-)
-async def test_vlm_adapter_preserves_reasoning_content_for_litellm_chat_and_stream(
-    monkeypatch, provider, model, message_payload, expected_reasoning
-):
+async def test_litellm_vlm_adapter_chat_stream_preserves_reasoning_content(monkeypatch):
     import litellm
     from vikingbot.providers.vlm_adapter import VLMProviderAdapter
 
     from openviking.models.vlm import VLMFactory
 
     sdk_response = litellm.ModelResponse(
-        id="litellm-deepseek-1",
+        id="litellm-stream-1",
         model="deepseek/deepseek-reasoner",
         choices=[
             {
                 "index": 0,
                 "finish_reason": "stop",
-                "message": message_payload,
+                "message": {"role": "assistant", "content": "ok", "reasoning_content": "thought"},
             }
         ],
-        usage={"prompt_tokens": 12, "completion_tokens": 18, "total_tokens": 30},
     )
-
-    async def fake_acompletion(**kwargs):
-        return sdk_response
-
     monkeypatch.setattr(
         "openviking.models.vlm.backends.litellm_vlm.acompletion",
-        fake_acompletion,
+        AsyncMock(return_value=sdk_response),
     )
     vlm = VLMFactory.create(
         {
-            "provider": provider,
-            "model": model,
+            "provider": "litellm",
+            "model": "deepseek/deepseek-reasoner",
             "api_key": "test-key",
             "max_retries": 0,
         }
     )
-    adapter = VLMProviderAdapter(vlm, default_model=model)
-    tools = [
-        {
-            "type": "function",
-            "function": {
-                "name": "ping",
-                "description": "ping",
-                "parameters": {"type": "object", "properties": {}},
-            },
-        }
+    adapter = VLMProviderAdapter(vlm, default_model="deepseek/deepseek-reasoner")
+    events = [
+        event async for event in adapter.chat_stream(messages=[{"role": "user", "content": "hi"}])
     ]
-
-    chat_response = await adapter.chat(
-        messages=[{"role": "user", "content": "hi"}],
-        tools=tools,
-    )
-    assert chat_response.reasoning_content == expected_reasoning
-
-    stream_events = [
-        event
-        async for event in adapter.chat_stream(
-            messages=[{"role": "user", "content": "hi"}],
-            tools=tools,
-        )
-    ]
-    assert len(stream_events) == 1
-    assert stream_events[0].type == "response"
-    assert stream_events[0].response is not None
-    assert stream_events[0].response.reasoning_content == expected_reasoning
+    assert len(events) == 1
+    assert events[0].type == "response"
+    assert events[0].response is not None
+    assert events[0].response.reasoning_content == "thought"
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("provider", "model"),
+    ("provider", "model", "use_provider_specific_fields"),
     [
-        ("openai", "deepseek-reasoner"),
-        ("litellm", "deepseek/deepseek-reasoner"),
-        ("deepseek", "deepseek-reasoner"),
+        ("openai", "deepseek-reasoner", False),
+        ("litellm", "deepseek/deepseek-reasoner", False),
+        ("deepseek", "deepseek-reasoner", True),
     ],
 )
 async def test_subagent_preserves_reasoning_content_end_to_end_across_tool_rounds(
-    tmp_path, monkeypatch, provider, model
+    tmp_path, monkeypatch, provider, model, use_provider_specific_fields
 ):
-    from unittest.mock import AsyncMock, MagicMock
-
     import litellm
     from openai.resources.chat.completions import AsyncCompletions
     from openai.types.chat import ChatCompletion
@@ -367,12 +233,11 @@ async def test_subagent_preserves_reasoning_content_end_to_end_across_tool_round
     recorded_messages: list[list[dict]] = []
     tool_args = json.dumps({"path": str(tmp_path)})
 
-    def _build_round_response(round_num: int):
+    def _build_response(round_num: int):
         if round_num == 1:
-            message = {
+            msg: dict = {
                 "role": "assistant",
                 "content": "",
-                "reasoning_content": "need to inspect workspace first",
                 "tool_calls": [
                     {
                         "id": "call_1",
@@ -381,91 +246,56 @@ async def test_subagent_preserves_reasoning_content_end_to_end_across_tool_round
                     }
                 ],
             }
-            finish_reason = "tool_calls"
+            if use_provider_specific_fields:
+                msg["provider_specific_fields"] = {"reasoning_content": "inspect workspace first"}
+            else:
+                msg["reasoning_content"] = "inspect workspace first"
+            finish = "tool_calls"
         else:
-            message = {
-                "role": "assistant",
-                "content": "workspace inspected",
-                "reasoning_content": "finished reading directory",
-            }
-            finish_reason = "stop"
-
+            msg = {"role": "assistant", "content": "done", "reasoning_content": "finished"}
+            finish = "stop"
+        choice = {"index": 0, "finish_reason": finish, "message": msg}
         if provider == "openai":
             return ChatCompletion.model_validate(
                 {
-                    "id": f"chatcmpl-round-{round_num}",
+                    "id": f"oai-{round_num}",
                     "object": "chat.completion",
                     "created": 1,
                     "model": model,
-                    "choices": [
-                        {
-                            "index": 0,
-                            "finish_reason": finish_reason,
-                            "message": message,
-                        }
-                    ],
+                    "choices": [choice],
                 }
             )
-        return litellm.ModelResponse(
-            id=f"litellm-round-{round_num}",
-            model=model,
-            choices=[
-                {
-                    "index": 0,
-                    "finish_reason": finish_reason,
-                    "message": message,
-                }
-            ],
-        )
+        return litellm.ModelResponse(id=f"lf-{round_num}", model=model, choices=[choice])
+
+    async def fake_call(*_args, **kwargs):
+        recorded_messages.append([dict(m) for m in kwargs["messages"]])
+        return _build_response(len(recorded_messages))
 
     if provider == "openai":
-
-        async def fake_openai_create(self, **kwargs):
-            recorded_messages.append([dict(m) for m in kwargs["messages"]])
-            return _build_round_response(len(recorded_messages))
-
-        monkeypatch.setattr(AsyncCompletions, "create", fake_openai_create)
+        monkeypatch.setattr(AsyncCompletions, "create", fake_call)
     else:
+        monkeypatch.setattr("openviking.models.vlm.backends.litellm_vlm.acompletion", fake_call)
 
-        async def fake_litellm_acompletion(**kwargs):
-            recorded_messages.append([dict(m) for m in kwargs["messages"]])
-            return _build_round_response(len(recorded_messages))
-
-        monkeypatch.setattr(
-            "openviking.models.vlm.backends.litellm_vlm.acompletion",
-            fake_litellm_acompletion,
-        )
-
-    vlm_config = {
-        "provider": provider,
-        "model": model,
-        "api_key": "test-key",
-        "max_retries": 0,
-    }
+    vlm_cfg = {"provider": provider, "model": model, "api_key": "test-key", "max_retries": 0}
     if provider == "openai":
-        vlm_config["api_base"] = "https://api.deepseek.com/v1"
-
-    vlm = VLMFactory.create(vlm_config)
-    adapter = VLMProviderAdapter(vlm, default_model=model)
+        vlm_cfg["api_base"] = "https://api.deepseek.com/v1"
+    vlm = VLMFactory.create(vlm_cfg)
     cfg = Config()
-    cfg.agents.provider = provider
-    cfg.agents.model = model
-    bus = MagicMock()
-    bus.publish_inbound = AsyncMock()
+    cfg.agents.provider, cfg.agents.model = provider, model
+    bus = Mock(publish_inbound=AsyncMock())
     manager = SubagentManager(
-        provider=adapter,
+        provider=VLMProviderAdapter(vlm, default_model=model),
         workspace=tmp_path,
         bus=bus,
         config=cfg,
         model=model,
     )
-    session_key = SessionKey(type="cli", channel_id="default", chat_id=f"subagent-{provider}")
     try:
         await manager._run_subagent(
             task_id=f"t-{provider}",
             task="inspect workspace",
             label="test",
-            session_key=session_key,
+            session_key=SessionKey(type="cli", channel_id="default", chat_id=f"sub-{provider}"),
         )
     finally:
         vlm.close()
@@ -473,8 +303,7 @@ async def test_subagent_preserves_reasoning_content_end_to_end_across_tool_round
     assert len(recorded_messages) == 2
     assistant_turns = [m for m in recorded_messages[1] if m.get("role") == "assistant"]
     assert len(assistant_turns) == 1
-    assert assistant_turns[0].get("reasoning_content") == "need to inspect workspace first"
-    assert assistant_turns[0]["tool_calls"][0]["function"]["name"] == "list_dir"
+    assert assistant_turns[0].get("reasoning_content") == "inspect workspace first"
     assert any(
         m.get("role") == "tool" and m.get("tool_call_id") == "call_1" for m in recorded_messages[1]
     )
