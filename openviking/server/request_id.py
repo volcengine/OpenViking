@@ -52,6 +52,8 @@ class RequestIdMiddleware:
         request_id, invalid = _resolve_request_id(scope)
         scope.setdefault("state", {})["request_id"] = request_id
         method = scope["method"]
+        client = scope.get("client")
+        client_addr = f"{client[0]}:{client[1]}" if client else None
         status_code = 500
 
         async def send_with_request_id(message: Message) -> None:
@@ -84,12 +86,15 @@ class RequestIdMiddleware:
                     duration_ms = (time.perf_counter() - started_at) * 1000
                     route = scope_route_template(scope)
                     _completion_logger.info(
-                        "HTTP request completed method=%s route=%s status=%d duration_ms=%.1f",
+                        "HTTP request completed method=%s route=%s status=%d "
+                        "duration_ms=%.1f client_addr=%s",
                         method,
                         route,
                         status_code,
                         duration_ms,
+                        client_addr or "-",
                         extra={
+                            "client_addr": client_addr,
                             "http_method": method,
                             "http_route": route,
                             "http_status_code": status_code,

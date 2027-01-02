@@ -256,3 +256,32 @@ async def test_concurrent_requests_do_not_mix_or_leak_request_ids() -> None:
         "first": "request-first",
         "second": "request-second",
     }
+
+
+async def test_completion_log_includes_client_addr() -> None:
+    app = _make_test_app()
+    records: list[logging.LogRecord] = []
+    server_logger = logging.getLogger("openviking")
+    handler = _CaptureHandler(records)
+    completion_logger = logging.getLogger("openviking.observability.http")
+    level = completion_logger.level
+    completion_logger.setLevel(logging.INFO)
+    server_logger.addHandler(handler)
+
+    @app.get("/items/{item_id}")
+    async def item(item_id: str):
+        return {"item_id": item_id}
+
+    try:
+        transport = httpx.ASGITransport(app=app, client=("10.0.0.4", 51000))
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            response = await client.get("/items/42")
+    finally:
+        server_logger.removeHandler(handler)
+        completion_logger.setLevel(level)
+
+    assert response.status_code == 200
+    completion_records = [record for record in records if hasattr(record, "http_status_code")]
+    assert len(completion_records) == 1
+    assert completion_records[0].client_addr == "10.0.0.4:51000"
+    assert "client_addr=10.0.0.4:51000" in completion_records[0].getMessage()

@@ -19,7 +19,7 @@ DEFAULT_LOG_FORMAT = (
 LEGACY_LOG_FORMAT = "%(asctime)s - %(name)s - %(levelname)s - %(message)s"
 
 LOG_FIELDS = frozenset(
-    "ts account_id user_id request_id trace_id span_id operation http_method http_route "
+    "ts account_id user_id request_id trace_id span_id operation http_method http_route client_addr "
     "http_status_code duration_ms role task_id task_type task_status task_stage "
     "attempt retry_limit delay queue_depth error_code error_type error_cause error_stack file_type "
     "target_id "
