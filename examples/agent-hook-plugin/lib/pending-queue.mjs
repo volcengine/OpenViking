@@ -90,8 +90,17 @@ function makeDedupKey(type, sessionId, payload) {
     .digest("hex");
 }
 
-function pendingFilename(dedupKey, retries = 0) {
-  return `${dedupKey}_${Math.max(0, Number(retries) || 0)}.json`;
+const SESSION_PREFIX_RE = /^s_[0-9a-f]{16}_/;
+const READ_CONCURRENCY = 32;
+
+function sessionTag(sessionId) {
+  if (typeof sessionId !== "string" || sessionId.length === 0) return "";
+  const hash = createHash("sha256").update(sessionId).digest("hex").slice(0, 16);
+  return `s_${hash}_`;
+}
+
+function pendingFilename(sessionId, dedupKey, retries = 0) {
+  return `${sessionTag(sessionId)}${dedupKey}_${Math.max(0, Number(retries) || 0)}.json`;
 }
 
 function retryFilename(filename, retries) {
@@ -119,7 +128,7 @@ async function readEntry(dir, filename) {
   return JSON.parse(raw);
 }
 
-async function findExistingByDedupKey(dir, dedupKey) {
+async function findExistingByDedupKey(dir, dedupKey, sessionId) {
   let files;
   try {
     files = await readdir(dir);
@@ -127,18 +136,16 @@ async function findExistingByDedupKey(dir, dedupKey) {
     return null;
   }
 
-  // Fast path: filenames are `${dedupKey}_${retries}.json` (or
-  // .processing). `dedupKey` is a sha256 hex produced by makeDedupKey
-  // (no underscores), so `${dedupKey}_` is a unique prefix per key.
-  // Filter on prefix BEFORE opening the file to avoid readFile +
-  // JSON.parse on every entry in the directory on every enqueue call —
-  // the previous implementation was O(n²) in queue size. Worst case here
-  // is O(n) readdir entries, but only the (typically single) prefix
-  // match actually gets opened and parsed.
-  const prefix = `${dedupKey}_`;
+  // Fast path: new filenames are `s_<16hex>_${dedupKey}_${retries}.json`
+  // (or .processing), while legacy filenames are `${dedupKey}_${retries}.json`.
+  // Filter on prefix BEFORE opening the file to avoid readFile + JSON.parse
+  // on every entry in the directory.
+  const legacyPrefix = `${dedupKey}_`;
+  const tag = sessionTag(sessionId);
+  const sessionPrefix = tag ? `${tag}${dedupKey}_` : null;
 
   for (const f of files) {
-    if (!f.startsWith(prefix)) continue;
+    if (!f.startsWith(legacyPrefix) && !(sessionPrefix && f.startsWith(sessionPrefix))) continue;
     if (!f.endsWith(".json") && !f.endsWith(".processing")) continue;
     try {
       const entry = await readEntry(dir, f);
@@ -189,7 +196,7 @@ export async function enqueue(type, sessionId, payload, options = {}) {
   const dir = getPendingDir(options);
   const now = Number.isFinite(options.createdAt) ? options.createdAt : Date.now();
   const dedupKey = makeDedupKey(type, sessionId, payload);
-  const filename = pendingFilename(dedupKey, 0);
+  const filename = pendingFilename(sessionId, dedupKey, 0);
   const entry = {
     type,
     sessionId,
@@ -205,7 +212,7 @@ export async function enqueue(type, sessionId, payload, options = {}) {
     return { ok: false, error: err?.message || String(err), dedupKey };
   }
 
-  const existing = await findExistingByDedupKey(dir, dedupKey);
+  const existing = await findExistingByDedupKey(dir, dedupKey, sessionId);
   if (existing) {
     return { ok: true, path: existing.filename, deduped: true, dedupKey };
   }
@@ -223,7 +230,7 @@ export async function enqueue(type, sessionId, payload, options = {}) {
     }
   }
 
-  const duplicate = await findExistingByDedupKey(dir, dedupKey);
+  const duplicate = await findExistingByDedupKey(dir, dedupKey, sessionId);
   if (duplicate) {
     return { ok: true, path: duplicate.filename, deduped: true, dedupKey };
   }
@@ -244,14 +251,34 @@ export async function listPending(options = {}) {
     return [];
   }
 
-  const entries = [];
+  const sessionId = typeof options.sessionId === "string" && options.sessionId.length > 0 ? options.sessionId : null;
+  const wantedTag = sessionId ? sessionTag(sessionId) : null;
+  const candidates = [];
   for (const f of files) {
     if (!f.endsWith(".json")) continue;
-    try {
-      const entry = await readEntry(dir, f);
-      entries.push({ filename: f, entry });
-    } catch {
-      // Corrupted file - skip.
+    // Skip files explicitly prefixed for a different session without opening them;
+    // legacy unprefixed files are still read and filtered by entry.sessionId below.
+    if (wantedTag && SESSION_PREFIX_RE.test(f) && !f.startsWith(wantedTag)) continue;
+    candidates.push(f);
+  }
+
+  const entries = [];
+  for (let i = 0; i < candidates.length; i += READ_CONCURRENCY) {
+    const batch = candidates.slice(i, i + READ_CONCURRENCY);
+    const results = await Promise.all(
+      batch.map(async (f) => {
+        try {
+          const entry = await readEntry(dir, f);
+          if (sessionId && entry?.sessionId !== sessionId) return null;
+          return { filename: f, entry };
+        } catch {
+          // Corrupted file - skip.
+          return null;
+        }
+      }),
+    );
+    for (const item of results) {
+      if (item) entries.push(item);
     }
   }
 
@@ -500,7 +527,7 @@ export async function replayPending(fetchJSON, log, options = {}) {
  * @returns the session's rows still queued afterwards (empty when drained).
  */
 export async function drainSessionPending(fetchJSON, sessionId, log = () => {}, options = {}) {
-  const left = async () => (await listPending(options)).filter(({ entry }) => entry.sessionId === sessionId);
+  const left = async () => listPending({ ...options, sessionId });
   let rows = await left();
   while (rows.length) {
     let round;
@@ -517,7 +544,7 @@ export async function drainSessionPending(fetchJSON, sessionId, log = () => {}, 
 
 /** Whether the queue still holds messages for this session. */
 export async function hasPendingWrites(sessionId, options = {}) {
-  return (await listPending(options)).some(
+  return (await listPending({ ...options, sessionId })).some(
     ({ entry }) => entry.type === "addMessage" && entry.sessionId === sessionId,
   );
 }
@@ -530,7 +557,7 @@ export async function hasPendingWrites(sessionId, options = {}) {
  */
 export async function enqueueCommitAfterWrites(sessionId, payload = {}, options = {}) {
   let lastWrite = 0;
-  for (const { filename, entry } of await listPending(options)) {
+  for (const { filename, entry } of await listPending({ ...options, sessionId })) {
     if (entry.sessionId !== sessionId) continue;
     if (entry.type === "addMessage") lastWrite = Math.max(lastWrite, entry.createdAt || 0);
     else if (entry.type === "commitSession") await dequeue(filename, options);
@@ -557,7 +584,7 @@ export async function deferCommitBehindPendingWrites(fetchJSON, sessionId, paylo
   while (await hasPendingWrites(sessionId, options)) {
     let round;
     try {
-      round = await replayPending(fetchJSON, log, { consumeRetries: false, pendingDir: options.pendingDir });
+      round = await replayPending(fetchJSON, log, { consumeRetries: false, pendingDir: options.pendingDir, sessionId });
     } catch {
       break;
     }
