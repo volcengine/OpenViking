@@ -65,12 +65,8 @@ def test_langfuse_client_capture_content_false_disables_real_sdk_media_upload(mo
     import os
     from uuid import uuid4
 
-    import langfuse
+    langfuse = pytest.importorskip("langfuse")
     from langfuse._client.resource_manager import LangfuseResourceManager
-    from vikingbot.config.schema import LangfuseConfig
-
-    assert LangfuseConfig().capture_content is True
-    assert LangfuseConfig(capture_content=False).capture_content is False
 
     unique_pk = f"pk-lf-content-free-{uuid4().hex}"
     monkeypatch.delenv("LANGFUSE_MEDIA_UPLOAD_ENABLED", raising=False)
@@ -101,9 +97,13 @@ def test_langfuse_client_capture_content_false_disables_real_sdk_media_upload(mo
 async def test_langfuse_client_and_vlm_adapter_omit_content_when_capture_content_false():
     from contextlib import contextmanager
 
+    from vikingbot.config.schema import LangfuseConfig
     from vikingbot.providers.vlm_adapter import VLMProviderAdapter
 
     from openviking.models.vlm.base import VLMResponse
+
+    assert LangfuseConfig().capture_content is True
+    assert LangfuseConfig(capture_content=False).capture_content is False
 
     recorded: list[tuple[str, dict]] = []
 
