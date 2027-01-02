@@ -11,6 +11,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from vikingbot.compile.hashing import content_hash, digest
 from vikingbot.compile.models import COMPILE_DRAFT_ROOT
 from vikingbot.compile.pipeline_io import PipelineResume, TaskFiles
 from vikingbot.config.schema import Config, SessionKey
@@ -131,7 +132,8 @@ async def test_task_files_publishes_shard_beyond_max_path(tmp_path, monkeypatch,
 
 
 @pytest.mark.asyncio
-async def test_pipeline_resume_restores_long_draft_name(tmp_path, monkeypatch):
+@pytest.mark.parametrize("case", ["valid", "missing_sibling", "changed_content", "legacy"])
+async def test_pipeline_resume_restores_long_draft_name(tmp_path, monkeypatch, case):
     root = _deep_workspace(tmp_path)
     attempt_id = "c" * 32
     name = f"notes-{'d' * 100}.md"
@@ -139,19 +141,24 @@ async def test_pipeline_resume_restores_long_draft_name(tmp_path, monkeypatch):
     retained = root / "cmp_previous" / relative
     assert len(str(retained)) >= MAX_PATH
     os.makedirs(winpath.extended_path(retained.parent), exist_ok=True)
-    body = "# Retained draft\n"
+    body = "# Retained draft"
     with open(winpath.extended_path(retained), "w", encoding="utf-8") as stream:
         stream.write(body)
 
     fields = {"source_refs": ["source-1"], "inputs": []}
     instructions = "Summarize source"
     identity = {"task_id": "cmp_previous", "attempt_id": attempt_id, "stage": "draft"}
+    outputs = [name, "missing.md"] if case == "missing_sibling" else [name]
+    result = {**identity, "kind": "draft_result", "content": "Draft summary", "outputs": outputs}
+    if case != "legacy":
+        expected = "# Previous version" if case == "changed_content" else body
+        result["output_hash"] = digest({path: content_hash(expected) for path in outputs})
     resume = PipelineResume(
         root,
         {},
         [
             {**identity, **fields, "kind": "assignment", "content": instructions},
-            {**identity, "kind": "draft_result", "content": "Draft summary", "outputs": [name]},
+            result,
         ],
     )
     active = root / "cmp_active"
@@ -162,6 +169,10 @@ async def test_pipeline_resume_restores_long_draft_name(tmp_path, monkeypatch):
     with monkeypatch.context() as patch:
         _simulate_windows_path_limit(patch)
         documents = await resume.drafts(runtime, "draft", instructions, fields)
+        if case in {"missing_sibling", "changed_content"}:
+            assert documents is None
+            assert not os.path.exists(winpath.extended_path(active / relative))
+            return
         assert documents is not None
         copied = await backend.read_file(relative)
 
