@@ -9,7 +9,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from openviking.message.message import Message
-from openviking.message.part import TextPart
+from openviking.message.part import TextPart, ToolPart
 from openviking.server.identity import RequestContext, Role
 from openviking.session.memory.dataclass import MemoryOperationSkipCode
 from openviking.session.memory.memory_isolation_handler import (
@@ -1305,3 +1305,40 @@ class TestCalculateMemoryUris:
         assert operation.resolution_skip.reason_code == MemoryOperationSkipCode.INVALID_PEER_ID
         assert "peer_id" not in operation.memory_fields
         mock_generate_uri.assert_not_called()
+
+
+def test_range_targets_ignore_tool_only_user_messages():
+    """Tool-only user rows are not a second speaker and must not add __self."""
+    messages = [
+        create_message("user", "Use blue.", peer_id="peer-demo"),
+        Message(
+            id="msg_tool",
+            role="user",
+            parts=[ToolPart(tool_id="t1", tool_name="preview", tool_output="OK")],
+        ),
+        create_message("user", "Confirmed.", peer_id="peer-demo"),
+    ]
+    extract_ctx = ExtractContext(messages)
+    handler = MemoryIsolationHandler(
+        None,
+        extract_ctx,
+        allow_self=True,
+        allowed_peer_ids={"peer-demo"},
+    )
+    for span in ("0,2", "0-2"):
+        assert handler._range_targets(span).target_ids == ["peer-demo"]
+
+    # A genuine self-authored text message still contributes __self.
+    self_messages = [
+        create_message("user", "Use blue.", peer_id="peer-demo"),
+        create_message("user", "Self note."),
+        create_message("user", "Confirmed.", peer_id="peer-demo"),
+    ]
+    self_handler = MemoryIsolationHandler(
+        None,
+        ExtractContext(self_messages),
+        allow_self=True,
+        allowed_peer_ids={"peer-demo"},
+    )
+    assert set(self_handler._range_targets("0-2").target_ids) == {"__self", "peer-demo"}
+
