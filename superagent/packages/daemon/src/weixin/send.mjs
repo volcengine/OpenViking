@@ -1,18 +1,12 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
-import { createHash } from 'node:crypto';
+import { timerSend, negativeReceipt } from '../connectors/operations.mjs';
+import { clientIdFor } from './client-id.mjs';
 import { sendItems, sendText } from './api.mjs';
 import { readOutboundMedia, uploadOutboundMedia } from './media.mjs';
 
 const WEIXIN_TEXT_LIMIT = 4_000;
-
-// The Core outbox owns the idempotency key; deriving the provider client id
-// from it keeps a retried attempt on the same Weixin message id.
-function clientIdFor(idempotencyKey, peerId) {
-  const digest = createHash('sha256').update(idempotencyKey).update('\0').update(peerId).digest('hex');
-  return `superagent-${digest.slice(0, 32)}`;
-}
 
 // Weixin shows a bot's text the way Markdown does: a single line break turns
 // into a space, and only a blank line starts a new line. Each line break is
@@ -59,6 +53,12 @@ export async function sendWeixinMessage({ state, to, content, idempotencyKey }) 
     response = await sendItems({ ...common, items: [item] });
   } else {
     throw new Error(`Weixin does not support ${content.type} messages`);
+  }
+  if (timerSend.getStore()) {
+    if (negativeReceipt(response)
+      || (response.to_user_id != null && response.to_user_id !== to)
+      || (response.client_id != null && response.client_id !== clientId)) throw new Error('Conflicting Weixin receipt.');
+    return { message_id: response.message_id ?? null, client_id: clientId, chat_id: to, ret: response.ret };
   }
   return { message_id: response.message_id ?? null, client_id: clientId };
 }

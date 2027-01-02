@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
+import { timerSend, negativeReceipt } from '../connectors/operations.mjs';
 import { setTimeout as delay } from 'node:timers/promises';
 
 // https://core.telegram.org/bots/api — use the hosted Bot API, never a user session.
@@ -64,6 +65,10 @@ export class TelegramApi {
       let result;
       try { result = JSON.parse((await readBounded(response, 4 * 1024 * 1024)).toString('utf8')); }
       catch { throw new Error(`Telegram API returned an invalid response (HTTP ${response.status})`); }
+      if (timerSend.getStore() && (result?.ok === true || result?.result != null)
+        && (!response.ok || negativeReceipt(result) || negativeReceipt(result.result))) {
+        throw new Error('Conflicting Telegram receipt.');
+      }
       if (!response.ok || result?.ok !== true) throw new TelegramError(response.status, result?.error_code, result?.parameters?.retry_after);
       if (!Object.hasOwn(result, 'result')) throw new Error('Telegram API returned no result');
       return result.result;

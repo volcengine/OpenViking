@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
+import { timerSend, negativeReceipt } from './connectors/operations.mjs';
 import { larkTimestampMs } from './lark-time.mjs';
 import { spawnDetached } from './platform/index.mjs';
 
@@ -84,6 +85,14 @@ function findField(value, field, depth = 0) {
 }
 
 function deliveredMessage(data) {
+  // Never use the ID of a quoted message or attachment as confirmation.
+  if (timerSend.getStore()) {
+    if (negativeReceipt(data) || typeof data?.message_id !== 'string' || !data.message_id.trim()) {
+      throw new Error('Missing Lark timer receipt.');
+    }
+    const { message_id, chat_id, chat_type, user_id, thread_id, root_id } = data;
+    return { message_id, chat_id, ...(chat_type != null && { chat_type }), user_id, thread_id, root_id };
+  }
   const result = {};
   for (const field of ['message_id', 'chat_id', 'thread_id', 'root_id']) {
     const value = findField(data, field);
@@ -375,7 +384,9 @@ export class LarkClient {
         if (!failure) {
           try { failure = JSON.parse(result.stderr); } catch {}
         }
-        if (failure?.ok === false && String(failure.error?.code) === '230011') {
+        if (failure?.ok === false && String(failure.error?.code) === '230011'
+          && (!timerSend.getStore() || (!result.stdoutTruncated && !result.stderrTruncated
+            && (parsed || !result.stdout.trim()) && failure.data == null && !findField(failure, 'message_id')))) {
           throw Object.assign(new Error('Lark rejected the reply (230011): the original message was withdrawn.'),
             { code: 'message_recalled' });
         }
@@ -384,6 +395,16 @@ export class LarkClient {
       throw new Error(`lark-cli ${label} failed: ${redactSensitive(detail).slice(-2_000)}`);
     }
     if (!parsed || typeof parsed !== 'object') throw new Error(`lark-cli ${label} returned invalid JSON`);
+    if (timerSend.getStore() && (result.stdoutTruncated || negativeReceipt(parsed) || negativeReceipt(parsed.data)
+      || (parsed.data && ['message_id', 'chat_id', 'user_id'].some(k => parsed[k] != null && parsed[k] !== parsed.data[k])))) {
+      throw new Error('Conflicting Lark timer receipt.');
+    }
+    if (timerSend.getStore() && parsed.data && parsed.chat_type != null) {
+      if (parsed.data.chat_type != null && parsed.data.chat_type !== parsed.chat_type) {
+        throw new Error('Conflicting Lark timer receipt.');
+      }
+      return { ...parsed.data, chat_type: parsed.chat_type };
+    }
     return parsed.data ?? parsed;
   }
 
@@ -931,6 +952,7 @@ export class LarkClient {
   async replyToComment(target, content) {
     if (content.type !== 'markdown') throw new Error('a document comment takes text only');
     const card = await this.queryComment(target);
+    const receiptId = (data, key) => timerSend.getStore() ? data?.[key] : findField(data, key);
     const delivered = (commentId, replyId) => ({
       ...(commentId && replyId ? { message_id: commentMessageId({ ...target, commentId, replyId }) } : {}),
       chat_id: docChatId(target.fileType, target.fileToken),
@@ -940,7 +962,7 @@ export class LarkClient {
       const data = await this.cli(['drive', '+add-reply', '--as', 'bot', ...commentTarget(target),
         '--comment-id', target.commentId, '--content', JSON.stringify(commentContent(content.text)), '--format', 'json'],
       'reply to comment');
-      return delivered(target.commentId, findField(data, 'reply_id'));
+      return delivered(target.commentId, receiptId(data, 'reply_id'));
     }
     if (!WHOLE_COMMENT_TYPES.has(target.fileType)) {
       throw new Error('this comment is resolved, and this kind of document takes no new whole-document comment to answer in');
@@ -951,7 +973,7 @@ export class LarkClient {
     const data = await this.cli(['drive', '+add-comment', '--as', 'bot', '--doc', target.fileToken, '--type', target.fileType,
       '--full-comment', '--content', JSON.stringify(commentContent(content.text, mention)), '--format', 'json'],
     'add whole-document comment');
-    return delivered(findField(data, 'comment_id'), findField(data, 'reply_id'));
+    return delivered(receiptId(data, 'comment_id'), receiptId(data, 'reply_id'));
   }
 
   reactToComment(target, emoji, action) {

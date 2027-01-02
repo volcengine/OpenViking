@@ -1465,11 +1465,13 @@ export class Store {
   // reclaimed only when the provider honours the idempotency key.
   reserveOutbox({
     connector, action, idempotencyKey, payload, summary = '', caller, retryUncertain = false,
+    beforeReserve = null, onReserve = null,
     chatId = null, threadId = null, convKey = null, inboundSeq = null, runtimeToken = null, metadata = {},
   }, now = Date.now()) {
     return this.transaction(() => {
       const existing = this.db.prepare('SELECT * FROM outbox WHERE connector = ? AND idempotency_key = ?')
         .get(connector, idempotencyKey);
+      beforeReserve?.(existing);
       let id;
       let attempt = 1;
       if (existing) {
@@ -1500,6 +1502,7 @@ export class Store {
         inboundSeq, outboxId: id, status: 'PENDING', summary, occurredAtMs: now,
         metadata: { connector, action, attempt },
       }, now);
+      onReserve?.(id);
       return { id, claimed: true, status: 'PENDING', attempt, result: null };
     });
   }

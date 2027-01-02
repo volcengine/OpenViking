@@ -9,6 +9,7 @@ import { spawn } from 'node:child_process';
 import { connectorEnv, readConnectorVariables, sanitizeNonArkChildEnv, terminateProcessTree } from '../process-utils.mjs';
 import { safeError } from '../logger.mjs';
 import { connectorManifest, parseProtocolLine, requestMessage } from './protocol.mjs';
+import { negativeReceipt } from './operations.mjs';
 import { mentionTarget } from '../runtime-input.mjs';
 import { LARK_VIDEO_PREP_MS, isLarkVideo } from '../lark-video.mjs';
 import { LARK_AUDIO_PREP_MS, isLarkAudio, needsVoiceConversion } from '../lark-audio.mjs';
@@ -120,6 +121,8 @@ export class ConnectorProcess {
     this.profile = this.type === 'lark' ? config.profile : null;
     // Kept across restarts: the last owner and bot identity this Connector reported.
     this.owner = null;
+    this.checkedOwner = null;
+    this.checkedSelf = null;
     this.self = null;
     this.checked = false;
     this.started = false;
@@ -241,7 +244,9 @@ export class ConnectorProcess {
       if (!pending) return;
       this.pending.delete(message.request_id);
       clearTimeout(pending.timer);
-      if (message.ok) pending.resolve(message.result);
+      if (pending.requireReceipt && (message.ok ? negativeReceipt(message) : message.result != null)) {
+        pending.reject(new Error('Conflicting connector result.'));
+      } else if (message.ok) pending.resolve(message.result);
       else {
         const error = new Error(message.error || `connector ${this.id} request failed`);
         if (this.type === 'lark' && message.code === 'message_recalled') error.code = message.code;
@@ -277,6 +282,13 @@ export class ConnectorProcess {
   // Only preflight starts a worker. Any other request to a worker that is gone
   // fails here instead of starting one that never passed check.
   request(operation, payload = {}, timeoutMs = 30_000) {
+    const requireReceipt = operation === 'action' && payload.input?.require_receipt === true;
+    if (requireReceipt && this.instance.command) {
+      // The external protocol already requires a delivered message_id.
+      // Only built-in workers understand this additional request flag.
+      const { require_receipt, ...input } = payload.input;
+      payload = { ...payload, input };
+    }
     const message = requestMessage(operation, payload);
     return new Promise((resolve, reject) => {
       if (!this.child) {
@@ -288,7 +300,7 @@ export class ConnectorProcess {
         reject(new Error(`connector ${this.id} ${operation} timed out after ${timeoutMs}ms`));
       }, timeoutMs);
       timer.unref?.();
-      this.pending.set(message.id, { resolve, reject, timer });
+      this.pending.set(message.id, { resolve, reject, timer, requireReceipt });
       try {
         this.child.stdin.write(`${JSON.stringify(message)}\n`);
       } catch (error) {
@@ -300,6 +312,8 @@ export class ConnectorProcess {
   }
 
   async preflight() {
+    this.checkedOwner = null;
+    this.checkedSelf = null;
     this.spawn();
     const spec = await this.request('spec', {}, 10_000);
     this.manifest = connectorManifest(spec?.manifest);
@@ -307,8 +321,10 @@ export class ConnectorProcess {
     const checked = await this.request('check', {}, 30_000);
     this.checked = true;
     this.profile = checked?.profile || this.profile;
-    this.owner = ownerIdentity(checked?.owner) ?? this.owner;
-    this.self = selfIdentity(checked?.self) ?? this.self;
+    this.checkedOwner = ownerIdentity(checked?.owner);
+    this.owner = this.checkedOwner ?? this.owner;
+    this.checkedSelf = selfIdentity(checked?.self);
+    this.self = this.checkedSelf ?? this.self;
     this.nickname = typeof checked?.nickname === 'string' ? checked.nickname.trim().slice(0, 120) : '';
     return {
       profile: this.profile,
@@ -542,6 +558,29 @@ export class ConnectorManager {
 
   owner(id) {
     return this.connectors.get(id)?.owner ?? null;
+  }
+
+  // Unsolicited private alerts must not use a cached owner from a previous
+  // login or infer a direct conversation from a generic send target.
+  privateOwner(id) {
+    const connector = this.connectors.get(id);
+    const owner = connector?.checkedOwner;
+    if (this.closed || id !== this.config.channel || !connector?.available || connector.instance.command
+      || !owner || owner !== connector.owner || connector.type !== connector.manifest?.name) return null;
+    const { id: actor, target } = owner;
+    if (Object.keys(target).length !== 1 || typeof Object.values(target)[0] !== 'string') return null;
+    const { chat_id: chat, user_id: user } = target;
+    switch (connector.type) {
+      case 'lark': return user === actor && /^ou_[\w-]+$/.test(actor)
+        && (!this.config.larkOwnerOpenId || this.config.larkOwnerOpenId === actor) ? owner : null;
+      case 'dingtalk': return user === actor && /^~dingtalk-owner:[a-f0-9]{64}$/.test(actor) ? owner : null;
+      case 'slack': return /^[UW][A-Z0-9]{2,30}$/.test(actor) && /^D[A-Z0-9]{2,30}$/.test(chat) ? owner : null;
+      case 'onebot': return /^[1-9]\d{0,15}$/.test(actor) && chat === 'private:' + actor ? owner : null;
+      case 'telegram': return chat === actor && /^[1-9]\d*$/.test(actor) && Number.isSafeInteger(Number(actor)) ? owner : null;
+      case 'qq': return chat === actor && /^[\w-]{1,256}$/.test(actor) ? owner : null;
+      case 'weixin': return chat === actor && /^[\w.-]+@im\.wechat$/.test(actor) ? owner : null;
+      default: return null;
+    }
   }
 
   // Whether an event's sender is the owner its Connector reported at check.

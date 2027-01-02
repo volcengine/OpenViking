@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
+import { timerSend, negativeReceipt } from '../connectors/operations.mjs';
 // QQ Open Platform API v2. The gateway transport uses Tencent's MIT SDK;
 // HTTP stays here so Core timeouts, cancellation and log redaction also cover uploads.
 export const QQ_VERSION = 'qq-bot-api/v2';
@@ -83,6 +84,7 @@ export class QQApi {
       const result = JSON.parse((await readBounded(response, 1024 * 1024)).toString('utf8'));
       if (!response.ok || [201, 202].includes(response.status)
         || !result || typeof result !== 'object' || Array.isArray(result)
+        || (timerSend.getStore() && negativeReceipt(result))
         || (result.code !== undefined && Number(result.code) !== 0)
         || (result.err_code !== undefined && Number(result.err_code) !== 0)) {
         throw new QQError(response.status, result?.code ?? result?.err_code);

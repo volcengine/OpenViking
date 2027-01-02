@@ -1,6 +1,8 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
+import { timerSend, negativeReceipt } from '../connectors/operations.mjs';
+
 const API = 'https://api.dingtalk.com/v1.0';
 
 export async function requestDingTalk(route, body, timeoutMs, token) {
@@ -24,9 +26,14 @@ export async function requestDingTalk(route, body, timeoutMs, token) {
 
 export async function sendGroup({ group, robotCode, text, timeoutMs, token }) {
   const title = Array.from(text.trim().split(/\r?\n/, 1)[0]).slice(0, 20).join('');
-  const { processQueryKey } = await requestDingTalk('/robot/groupMessages/send', {
+  const result = await requestDingTalk('/robot/groupMessages/send', {
     robotCode, openConversationId: group, msgKey: 'sampleMarkdown', msgParam: JSON.stringify({ title, text }),
   }, timeoutMs, token);
+  const { processQueryKey } = result;
+  if (timerSend.getStore() && (negativeReceipt(result)
+    || (result.openConversationId != null && result.openConversationId !== group))) {
+    throw new Error('Conflicting DingTalk group receipt.');
+  }
   if (!processQueryKey) throw new Error('DingTalk did not return a group message process query key');
   return processQueryKey;
 }
