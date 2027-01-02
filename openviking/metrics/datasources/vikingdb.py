@@ -90,7 +90,7 @@ class VikingDBEventDataSource(EventMetricDataSource):
         elif result is False and operation in _FALSE_RESULT_FAILURE_OPERATIONS:
             outcome = "error"
             error_source, error_code, error_category = "backend", "FALSE_RESULT", "backend_error"
-        elif operation == "upsert" and not result:
+        elif operation == "upsert" and result is not None and not result:
             outcome = "error"
             error_source, error_code, error_category = "backend", "EMPTY_RESULT", "backend_error"
         payload = {
