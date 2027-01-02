@@ -622,7 +622,8 @@ class AsyncHTTPClient:
 
         normalized_request_id = request_id.strip() if request_id is not None else ""
         scoped = copy.copy(self)
-        scoped._request_id = normalized_request_id or None
+        if normalized_request_id:
+            scoped._request_id = normalized_request_id
         scoped._owns_http = False
         scoped._observer = None
         scoped._snapshot = None

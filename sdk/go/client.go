@@ -71,7 +71,9 @@ func NewClient(cfg Config) (*Client, error) {
 // HTTP client and connection pool. It does not mutate the original client.
 func (c *Client) WithOptions(opts ClientOptions) *Client {
 	scoped := *c
-	scoped.requestID = strings.TrimSpace(opts.RequestID)
+	if requestID := strings.TrimSpace(opts.RequestID); requestID != "" {
+		scoped.requestID = requestID
+	}
 	if user := strings.TrimSpace(opts.User); user != "" {
 		scoped.requestUser = user
 	}
