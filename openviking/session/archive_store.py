@@ -491,6 +491,9 @@ class ArchiveStore:
 
     async def read_messages(self, archive_uri: str) -> List[Message]:
         """Read archived messages from one archive."""
+        if await self.is_context_reset_archive(archive_uri):
+            # Reset boundaries have a completion marker but no messages.jsonl.
+            return []
         content = await self._viking_fs.read_file(f"{archive_uri}/messages.jsonl", ctx=self._ctx)
         if not content:
             return []
@@ -506,6 +509,8 @@ class ArchiveStore:
         persisted = phase1.get("messages_sha256") if isinstance(phase1, dict) else None
         if isinstance(persisted, str) and persisted:
             return persisted
+        if await self.is_context_reset_archive(archive_uri):
+            return hashlib.sha256(b"").hexdigest()
         raw = await self._viking_fs.read_file(f"{archive_uri}/messages.jsonl", ctx=self._ctx)
         return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
