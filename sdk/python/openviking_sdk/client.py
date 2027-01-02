@@ -472,6 +472,13 @@ class AsyncHTTPClient:
             headers, GATEWAY_TOKEN_HEADER
         )
 
+    def _build_request_headers(self, headers: Optional[Mapping[str, str]] = None) -> Dict[str, str]:
+        merged = _request_actor_peer_headers()
+        if self._request_id:
+            merged["X-Request-ID"] = self._request_id
+        merged.update(dict(headers or {}))
+        return merged
+
     async def _gateway_token_required(self) -> bool:
         if self._http is None:
             raise RuntimeError("Client is not initialized")
@@ -509,8 +516,7 @@ class AsyncHTTPClient:
             raise RuntimeError("Client is not initialized")
 
         request_kwargs = dict(kwargs)
-        headers = _request_actor_peer_headers()
-        headers.update(dict(request_kwargs.pop("headers", {}) or {}))
+        headers = self._build_request_headers(request_kwargs.pop("headers", None))
         has_explicit_gateway_header = self._has_explicit_gateway_header(headers)
 
         stream_method = getattr(self._http, "stream", None)
@@ -582,10 +588,7 @@ class AsyncHTTPClient:
             raise RuntimeError("Client is not initialized")
 
         request_kwargs = dict(kwargs)
-        headers = _request_actor_peer_headers()
-        if self._request_id:
-            headers["X-Request-ID"] = self._request_id
-        headers.update(dict(request_kwargs.pop("headers", {}) or {}))
+        headers = self._build_request_headers(request_kwargs.pop("headers", None))
         has_explicit_gateway_header = self._has_explicit_gateway_header(headers)
 
         # Multipart streams cannot be replayed safely after the first request. Probe the
