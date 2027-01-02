@@ -457,6 +457,7 @@ class ResolvedOperations(BaseModel):
     resolved_links: List[StoredLink] = Field(default_factory=list)
     delete_replacements: Dict[str, str] = Field(default_factory=dict)
     directory_merges: list[DirectoryOperation] = Field(default_factory=list)
+    skipped_deletes: List[SkippedMemoryOperation] = Field(default_factory=list, exclude=True)
 
     def has_errors(self) -> bool:
         return len(self.errors) > 0
