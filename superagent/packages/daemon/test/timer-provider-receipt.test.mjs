@@ -146,7 +146,7 @@ const strictSend = sendMessage => invokeOperation({ sendMessage }, 'message.send
 test('DWS rejects conflicting group confirmation but keeps file polling within a single send', async () => {
   const responses = [
     { data: { deliveryStatus: 'delivered', openConversationId: 'other', openMessageId: 'id' } },
-    { sendReceipt: { openTaskId: 'task', status: 'pending' } },
+    { sendReceipt: { openTaskId: 'task', status: 'pending', sendStatus: 'PENDING' } },
     { messageRef: { openConversationId: chat, openMessageId: 'id' } },
   ];
   const registry = { run: async () => ({ code: 0, stdout: JSON.stringify(responses.shift()) }) };
@@ -154,6 +154,58 @@ test('DWS rejects conflicting group confirmation but keeps file polling within a
   await assert.rejects(send(), /another group/);
   assert.equal(await send('local.txt'), 'id');
   assert.equal(responses.length, 0);
+});
+
+test('DWS file confirmation is bound to the upload task, delivery state and group', async () => {
+  const messageRef = { openConversationId: chat, openMessageId: 'file-id' };
+  const upload = { sendReceipt: { openTaskId: 'task' } };
+  const send = async (query, strict = true, initial = upload) => {
+    const replies = [initial, query];
+    const registry = { run: async (_, args) => {
+      if (replies.length === 1) assert.equal(args[args.indexOf('--open-task-id') + 1], 'task');
+      return { code: 0, stdout: JSON.stringify(replies.shift()) };
+    } };
+    const run = () => sendDws(registry, {}, { group: chat, file: 'local.txt', timeoutMs: 500 });
+    return strict ? strictSend(run) : run();
+  };
+  for (const fields of [
+    { openTaskId: 'other' }, { result: { openTaskId: 'other' } },
+    { result: { sendStatus: 'FAILED' } }, { sendStatus: 'PENDING' },
+    { result: { sendStatus: 'PENDING' } }, { readyForMessageActions: false },
+    { sendStatus: 'SUCCESS', deliveryStatus: 'FAILED' },
+    { conversationId: 'other' }, { result: { openConversationId: 'other' } },
+    { result: { messageRef: { ...messageRef, openMessageId: 'other' } } },
+    { messageRef: { ...messageRef, conversationId: 'other' } },
+  ]) await assert.rejects(send({ messageRef, ...fields }), /Conflicting/);
+  await assert.rejects(send(null, true, { sendReceipt: { messageRef, sendStatus: 'FAILED' } }), /Conflicting/);
+  assert.equal(await send({ messageRef, openTaskId: 'task', result: { sendStatus: 'SUCCESS' } }), 'file-id');
+  assert.equal(await send({ messageRef }), 'file-id');
+  assert.equal(await send(null, true, { sendReceipt: { messageRef } }), 'file-id');
+  assert.equal(await send({ messageRef, openTaskId: 'other' }, false), 'file-id');
+});
+
+test('strict Slack file completion confirms the uploaded file before asynchronous sharing', async () => {
+  const file = { bytes: Buffer.from('report'), name: 'report.txt', channel: 'C12345' };
+  const id = 'F12345';
+  const upload = async (completion, strict = true) => {
+    const replies = [{ ok: true, upload_url: 'https://files.slack.com/upload/test', file_id: id },
+      {}, { ok: true, ...completion }];
+    const api = new SlackApi('xoxb-' + 'x'.repeat(12), { fetchImpl: async () => Response.json(replies.shift()) });
+    const run = () => api.upload(file, AbortSignal.timeout(1000));
+    return strict ? strictSend(run) : run();
+  };
+  for (const result of [
+    { files: [{ id: 'F98765' }] }, { files: [{ id }, { id: 'F98765' }] },
+    { files: [{ id, error: 'failed' }] }, { files: [{ id }], channel_id: 'C98765' },
+    { files: [{ id }], file_id: 'F98765' }, { files: [{ id, channel_id: 'C98765' }] },
+    { files: [] }, { file_id: 'F98765' },
+  ]) await assert.rejects(upload(result), /Conflicting/);
+  assert.equal(await upload({ files: [{ id }] }), id);
+  assert.equal(await upload({ files: [{ id: 'F98765' }] }, false), id);
+  const api = new SlackApi('xoxb-' + 'x'.repeat(12), {
+    fetchImpl: async () => Response.json({ ok: true, file: { id: 'F98765' } }),
+  });
+  await assert.rejects(strictSend(() => api.call('files.info', { file: id })), /Conflicting/);
 });
 
 test('raw provider error indicators survive normalization, including contradictory rate limits', async () => {

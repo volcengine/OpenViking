@@ -104,6 +104,9 @@ export class SlackApi {
     }
     if (!result || typeof result !== 'object') throw new Error(`Slack ${method} returned an invalid response (HTTP ${response.status})`);
     if (result.ok !== true) throw new SlackError(method, result.error, response.status);
+    if (timerSend.getStore() && method === 'files.info' && result.file?.id != null && result.file.id !== params.file) {
+      throw new Error('Conflicting Slack file identity.');
+    }
     return result;
   }
 
@@ -151,8 +154,18 @@ export class SlackApi {
       throw new Error('Slack file upload failed');
     }
     if (!response.ok) throw new Error(`Slack file upload failed (HTTP ${response.status})`);
-    await this.send('files.completeUploadExternal', { files: [{ id, title: name }], channel_id: channel,
+    const completed = await this.send('files.completeUploadExternal', { files: [{ id, title: name }], channel_id: channel,
       ...(threadTs ? { thread_ts: threadTs } : {}) }, signal);
+    // The upload URL reserves an ID. Only completion confirms the share,
+    // whose message timestamp may still be unavailable in files.info.
+    if (timerSend.getStore()) {
+      const files = completed.files;
+      if (!Array.isArray(files) || files.length !== 1 || files[0]?.id !== id || negativeReceipt(files[0])
+        || [completed.file_id, completed.file?.id].some(value => value != null && value !== id)
+        || [completed.channel_id, completed.channel, files[0].channel_id].some(value => value != null && value !== channel)) {
+        throw new Error('Conflicting Slack file completion.');
+      }
+    }
     return id;
   }
 

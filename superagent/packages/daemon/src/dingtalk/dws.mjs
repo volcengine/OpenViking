@@ -337,7 +337,7 @@ export async function sendDws(registry, config, { group, message, text, file, ke
     cwd: file ? path.dirname(file) : cwd, timeoutMs, input: body, operation: 'send (delivery unconfirmed)',
   });
   if (file) {
-    return confirmFileDelivery(registry, config, group, output?.sendReceipt, deadline);
+    return confirmFileDelivery(registry, config, group, output, deadline);
   }
   const response = output?.data ?? output;
   const id = response?.openMessageId ?? response?.messageId;
@@ -389,10 +389,36 @@ export async function sendDwsDirect(registry, config, { route, text, key, cwd, t
   return id;
 }
 
+// Older shortcuts omit the task or status in the query response. When
+// present, both the shortcut and its underlying result must agree.
+function checkFileReceipt(output, ref, taskId, group) {
+  const polling = !ref?.openMessageId;
+  const parts = [output, output?.data, output?.result, output?.sendReceipt, output?.sendReceipt?.result].filter(Boolean);
+  for (const part of [...parts, ...parts.map(p => p.messageRef).filter(Boolean)]) {
+    if (negativeReceipt(part, polling)
+      || [part.openTaskId, part.taskId].some(id => id != null && id !== taskId)
+      || [part.openConversationId, part.conversationId].some(id => id != null && id !== group)
+      || (part.openMessageId != null && part.openMessageId !== ref?.openMessageId)
+      || (!polling && part.readyForMessageActions === false)) {
+      throw new Error('Conflicting DWS file receipt.');
+    }
+    for (const value of [part.sendStatus, part.deliveryStatus]) {
+      if (value == null) continue;
+      const state = String(value).trim().toLowerCase();
+      if (polling && ['pending', 'queued', 'sending', 'processing'].includes(state)) continue;
+      if (!['success', 'succeeded', 'sent', 'delivered', 'completed'].includes(state)) {
+        throw new Error('Conflicting DWS file delivery status.');
+      }
+    }
+  }
+}
+
 // DWS wait-delivery supports text only. Poll the existing file send task
 // without repeating the upload or sending a second message.
-async function confirmFileDelivery(registry, config, group, receipt, deadline) {
+async function confirmFileDelivery(registry, config, group, output, deadline) {
+  let receipt = output?.sendReceipt;
   const taskId = receipt?.openTaskId;
+  if (timerSend.getStore()) checkFileReceipt(output, receipt?.messageRef, taskId, group);
   for (;;) {
     const reference = receipt?.messageRef;
     if (reference?.openConversationId && reference.openConversationId !== group) {
@@ -403,6 +429,7 @@ async function confirmFileDelivery(registry, config, group, receipt, deadline) {
     if (!taskId || remaining <= 0) break;
     receipt = await queryDws(registry, config,
       ['+messages-query-send-status', '--open-task-id', taskId], remaining);
+    if (timerSend.getStore()) checkFileReceipt(receipt, receipt?.messageRef, taskId, group);
     // The shortcut exposes sendStatus in the underlying result, not a stable
     // status === PENDING contract. Poll the same task until we have its ID.
     if (!receipt?.messageRef?.openConversationId || !receipt.messageRef.openMessageId) {
