@@ -6,6 +6,7 @@ Async helper utilities for running coroutines from sync code.
 
 import asyncio
 import atexit
+import os
 import threading
 from typing import Coroutine, TypeVar
 
@@ -16,19 +17,34 @@ _loop: asyncio.AbstractEventLoop | None = None
 _loop_thread: threading.Thread | None = None
 
 
+def _reset_after_fork() -> None:
+    # A forked child inherits neither the worker thread nor a usable lock; without
+    # resetting them, run_async would schedule work on a loop that never runs.
+    global _lock, _loop, _loop_thread
+    _lock = threading.Lock()
+    _loop = _loop_thread = None
+
+
+if hasattr(os, "register_at_fork"):
+    os.register_at_fork(after_in_child=_reset_after_fork)
+
+
 def _get_loop() -> asyncio.AbstractEventLoop:
     """Get or create a shared event loop running in a background thread."""
     global _loop, _loop_thread
-    if _loop is not None and not _loop.is_closed():
-        return _loop
+    loop, thread = _loop, _loop_thread
+    if loop is not None and not loop.is_closed() and thread is not None and thread.is_alive():
+        return loop
     with _lock:
-        if _loop is not None and not _loop.is_closed():
-            return _loop
-        _loop = asyncio.new_event_loop()
-        _loop_thread = threading.Thread(target=_loop.run_forever, daemon=True)
-        _loop_thread.start()
+        loop, thread = _loop, _loop_thread
+        if loop is not None and not loop.is_closed() and thread is not None and thread.is_alive():
+            return loop
+        loop = asyncio.new_event_loop()
+        thread = threading.Thread(target=loop.run_forever, daemon=True)
+        _loop, _loop_thread = loop, thread
+        thread.start()
         atexit.register(_shutdown_loop)
-    return _loop
+        return loop
 
 
 def _shutdown_loop():
@@ -57,6 +73,9 @@ def run_async(coro: Coroutine[None, None, T]) -> T:
     running on the current thread (e.g. Session methods invoked by async code
     on the shared loop), the coroutine is executed on a fresh event loop in a
     new thread to avoid deadlock.
+
+    Fork-safe: a child process starts its own background loop instead of
+    inheriting the parent's thread and loop.
 
     Args:
         coro: The coroutine to run
