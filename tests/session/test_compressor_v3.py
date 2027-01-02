@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import inspect
+import logging
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -21,6 +22,7 @@ from openviking.session.compressor_v3 import (
     _visible_experience_snapshot_uris,
 )
 from openviking.session.memory.dataclass import (
+    DirectoryOperation,
     MemoryFile,
     MemoryOperationSkipCode,
     ResolvedOperation,
@@ -1746,3 +1748,90 @@ async def test_v3_training_commits_snapshot_without_rewriting_link_endpoints(mon
             "ctx": _ctx(),
         }
     ]
+
+
+@pytest.mark.asyncio
+async def test_v3_extract_logs_operation_types(monkeypatch, caplog):
+    class DummyRegistry:
+        async def initialize_memory_files(self, ctx, allowed_memory_types=None):
+            del ctx, allowed_memory_types
+
+    operations = ResolvedOperations(
+        upsert_operations=[
+            ResolvedOperation(
+                old_memory_file_content=None,
+                memory_fields={"topic": "comments", "content": "Use Chinese."},
+                memory_type="preferences",
+                uris=["viking://user/u/memories/preferences/comments.md"],
+            ),
+            ResolvedOperation(
+                old_memory_file_content=None,
+                memory_fields={"category": "rules", "name": "comments"},
+                memory_type="entities",
+                uris=["viking://user/u/memories/entities/rules/comments.md"],
+            ),
+        ],
+        delete_file_contents=[MemoryFile(memory_type="events")],
+        errors=[],
+        directory_merges=[
+            DirectoryOperation(
+                source_uri="viking://user/u/memories/cases/old",
+                target_uri="viking://user/u/memories/cases/new",
+            )
+        ],
+    )
+
+    class DummyOrchestrator:
+        prompt_chars = 123
+        response_chars = 45
+        parse_error_kind = None
+        llm_calls = 1
+
+        async def run(self):
+            return operations, []
+
+    class FakeStreamingUpdater:
+        async def submit(self, request):
+            del request
+            return SimpleNamespace(
+                operations=operations,
+                apply_result=MemoryUpdateResult(),
+            )
+
+    monkeypatch.setattr(
+        "openviking.session.compressor_v3.get_viking_fs",
+        lambda: SimpleNamespace(),
+    )
+    monkeypatch.setattr(
+        "openviking.session.compressor_v3.get_default_registry",
+        lambda: DummyRegistry(),
+    )
+    monkeypatch.setattr(
+        "openviking.session.memory.account_templates.resolve_account_memory_registry",
+        AsyncMock(return_value=DummyRegistry()),
+    )
+    monkeypatch.setattr(
+        "openviking.session.compressor_v3.get_streaming_memory_updater",
+        AsyncMock(return_value=FakeStreamingUpdater()),
+    )
+    compressor = SessionCompressorV3(
+        vikingdb=None,
+        rollout_analyzer=SimpleNamespace(),
+        vlm_resolver=SimpleNamespace(get_vlm=AsyncMock(return_value=SimpleNamespace())),
+    )
+    compressor._get_or_create_react = lambda **kwargs: DummyOrchestrator()
+
+    with caplog.at_level(logging.INFO, logger="openviking.session.compressor_v3"):
+        await compressor.extract_long_term_memories(
+            messages=_messages(),
+            ctx=_ctx(),
+            allowed_memory_types={"preferences", "entities", "events", "cases"},
+            agent_evolution_enabled=False,
+        )
+
+    assert any(
+        "step=long_term_user" in message
+        and "operation_count=4" in message
+        and "operation_types=cases:1/entities:1/events:1/preferences:1" in message
+        for message in caplog.messages
+    )
