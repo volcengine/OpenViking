@@ -104,7 +104,7 @@ Gateway 使用多层安全边界：
 
 ## Langfuse 与日志
 
-设置 `bot.langfuse.enabled=true` 后，模型调用、token usage、耗时、工具事件和结果 metadata 会写入 Langfuse。Langfuse 初始化失败不会阻断 Bot 主链路。
+设置 `bot.langfuse.enabled=true` 后，模型调用、token usage、耗时、工具事件和结果 metadata 会写入 Langfuse；将 `bot.langfuse.capture_content` 设为 `false` 可关闭提示词、模型输出、工具入参/出参、报错文本、结果详情与媒体上传，仅保留结构时序与 token 用量。Langfuse 初始化失败不会阻断 Bot 主链路。
 
 运行日志使用 Loguru；Gateway 的 `--verbose` 可以开启更详细日志。分析专用事件与普通回复分离，不会被误发到聊天平台。
 

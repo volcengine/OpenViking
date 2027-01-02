@@ -655,6 +655,118 @@ async def test_semantic_processor_binds_registered_operation_telemetry(monkeypat
     assert "embedding" not in summary["tokens"]
 
 
+def test_init_tracer_content_free_encodes_real_spans_and_strips_content(tmp_path, monkeypatch):
+    from opentelemetry.sdk.trace import TracerProvider
+    from opentelemetry.trace import Status, StatusCode
+
+    from openviking.server.config import (
+        ObservabilityConfig,
+        OTelExporterConfig,
+        ServerConfig,
+    )
+
+    trace_file = tmp_path / "content_free_traces.jsonl"
+    providers: list[TracerProvider] = []
+    monkeypatch.setattr(tracer_module, "_otel_tracer", None)
+    monkeypatch.setattr(tracer_module, "_propagator", None)
+    monkeypatch.setattr(tracer_module.otel_trace, "set_tracer_provider", providers.append)
+    monkeypatch.setattr(
+        tracer_module.otel_trace, "get_tracer", lambda name: providers[0].get_tracer(name)
+    )
+    monkeypatch.setattr(tracer_module, "_setup_logging", lambda: None)
+    monkeypatch.setattr(tracer_module, "_init_asyncio_instrumentation", lambda: None)
+
+    server_cfg = ServerConfig(
+        observability=ObservabilityConfig(
+            traces=OTelExporterConfig(
+                enabled=True,
+                protocol="local",
+                local_path=str(trace_file),
+                service_name="openviking-test",
+                capture_content=False,
+            )
+        )
+    )
+    assert OTelExporterConfig().capture_content is True
+    try:
+        tracer = tracer_module.init_tracer_from_server_config(server_cfg)
+        assert tracer is not None
+        with tracer.start_as_current_span("search.find") as span:
+            span.set_attribute("http.method", "POST")
+            span.set_attribute("http.route", "/api/v1/search/find?q=secret_token")
+            span.set_attribute("http.target", "/api/v1/search/find?token=secret_token")
+            span.set_attribute("http.status_code", 500)
+            span.set_attribute("telemetry_id", "tm_abc123")
+            span.set_attribute("status", "error")
+            span.set_attribute("errors.stage", "embed")
+            span.set_attribute("errors.error_code", "E_RATE_LIMIT")
+            span.set_attribute("tokens.total", 42)
+            span.set_attribute("is_retry", True)
+            span.set_attribute("http.request.body", '{"prompt": "secret corpus"}')
+            span.set_attribute("user.query", "secret query")
+            span.add_event("exception", {"exception.message": "secret exception detail"})
+            span.set_status(Status(StatusCode.ERROR, "secret status message"))
+        assert providers[0].force_flush(timeout_millis=3000)
+    finally:
+        for provider in providers:
+            provider.shutdown()
+
+    raw_text = trace_file.read_text(encoding="utf-8")
+    assert "secret" not in raw_text
+    batch = json.loads(raw_text.splitlines()[0])
+    exported_span = batch["resourceSpans"][0]["scopeSpans"][0]["spans"][0]
+    assert exported_span["name"] == "search.find"
+    assert not exported_span.get("events")
+    assert not exported_span.get("links")
+    assert not exported_span.get("status", {}).get("message")
+
+    attrs = {}
+    for item in exported_span.get("attributes", []):
+        value_dict = item["value"]
+        attrs[item["key"]] = next(iter(value_dict.values()))
+
+    assert attrs["http.method"] == "POST"
+    assert attrs["http.route"] == "/api/v1/search/find"
+    assert "http.target" not in attrs
+    assert int(attrs["http.status_code"]) == 500
+    assert attrs["telemetry_id"] == "tm_abc123"
+    assert attrs["status"] == "error"
+    assert attrs["errors.stage"] == "embed"
+    assert attrs["errors.error_code"] == "E_RATE_LIMIT"
+    assert int(attrs["tokens.total"]) == 42
+    assert attrs["is_retry"] is True
+    assert "http.request.body" not in attrs
+    assert "user.query" not in attrs
+
+
+@pytest.mark.parametrize("capture_content", [True, False])
+def test_create_app_respects_traces_capture_content_for_dump_body(monkeypatch, capture_content):
+    from openviking.server.app import create_app
+    from openviking.server.config import (
+        ObservabilityConfig,
+        OTelExporterConfig,
+        ServerConfig,
+    )
+    from openviking_cli.utils.config.open_viking_config import OpenVikingConfig
+
+    monkeypatch.setattr(
+        "openviking.server.app.get_openviking_config",
+        lambda: OpenVikingConfig.from_dict({}),
+    )
+    cfg = ServerConfig(
+        observability=ObservabilityConfig(
+            dump_body={"enabled": True},
+            traces=OTelExporterConfig(capture_content=capture_content),
+        )
+    )
+    app = create_app(config=cfg, service=SimpleNamespace(_initialized=False))
+    has_dump_middleware = any(
+        getattr(m.kwargs.get("dispatch"), "__name__", "") == "dump_http_body"
+        for m in app.user_middleware
+    )
+    assert has_dump_middleware is capture_content
+
+
 @pytest.mark.asyncio
 async def test_semantic_processor_binds_metric_account_context(monkeypatch):
     resolver = SimpleNamespace(get_vlm=AsyncMock())

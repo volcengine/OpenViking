@@ -104,7 +104,7 @@ When the user continues the conversation, Outcome Evaluator can infer whether th
 
 ## Langfuse and Logging
 
-With `bot.langfuse.enabled=true`, model calls, token usage, latency, tool events, and outcome metadata are sent to Langfuse. A Langfuse initialization failure does not block the main Bot flow.
+With `bot.langfuse.enabled=true`, model calls, token usage, latency, tool events, and outcome metadata are sent to Langfuse. Set `bot.langfuse.capture_content=false` to omit prompts, model outputs, tool inputs/outputs, error text, outcome payloads, and media uploads while preserving structural timings and token usage. A Langfuse initialization failure does not block the main Bot flow.
 
 Runtime logs use Loguru. Gateway's `--verbose` flag enables more detailed logs. Analytics-only events are separated from normal replies and are not accidentally sent to chat platforms.
 
