@@ -136,11 +136,19 @@ describe('inlineImageBlocks', () => {
     const workers = [inlineImageBlocks([file], held), inlineImageBlocks([file], held)];
     t.after(async () => { gate.resolve(); await Promise.allSettled(workers); });
     await started.promise;
-    const originalRead = fs.readFileSync;
+    const originalReadSync = fs.readFileSync;
+    const originalReadAsync = fs.promises.readFile;
     let queuedReads = 0;
+    let freshReads = 0;
     t.mock.method(fs, 'readFileSync', (filename, ...args) => {
       if (filename === queued.path) queuedReads += 1;
-      return originalRead(filename, ...args);
+      if (filename === file.path) freshReads += 1;
+      return originalReadSync(filename, ...args);
+    });
+    t.mock.method(fs.promises, 'readFile', (filename, ...args) => {
+      if (filename === queued.path) queuedReads += 1;
+      if (filename === file.path) freshReads += 1;
+      return originalReadAsync(filename, ...args);
     });
     const controller = new AbortController();
     const pending = Array.from({ length: 3 }, () => inlineImageBlocks([queued], { signal: controller.signal }));
@@ -152,6 +160,7 @@ describe('inlineImageBlocks', () => {
     gate.resolve();
     await fresh;
     await Promise.all(workers);
+    assert.ok(freshReads >= 1, 'sanity check: readFile spy must observe active reads');
     assert.equal(queuedReads, 0, 'cancelled queue entries must never read files later');
   });
 
@@ -224,11 +233,16 @@ describe('inlineImageBlocks', () => {
     });
     t.after(() => stopActionApi(server));
 
-    const originalRead = fs.readFileSync;
+    const originalReadSync = fs.readFileSync;
+    const originalReadAsync = fs.promises.readFile;
     let imageReads = 0;
     t.mock.method(fs, 'readFileSync', (filename, ...args) => {
       if (filename === file.path) imageReads += 1;
-      return originalRead(filename, ...args);
+      return originalReadSync(filename, ...args);
+    });
+    t.mock.method(fs.promises, 'readFile', (filename, ...args) => {
+      if (filename === file.path) imageReads += 1;
+      return originalReadAsync(filename, ...args);
     });
 
     const payload = JSON.stringify({ tool: 'download', input: {}, inline_images: true });
