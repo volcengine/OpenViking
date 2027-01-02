@@ -27,25 +27,26 @@ def merge_links(existing_links: List[Dict], new_links: List[Dict]) -> List[Dict]
     """
     link_map: Dict[str, Dict[str, Any]] = {}
 
-    # Process existing links first
-    for link in existing_links:
+    # Existing links first, then new links; duplicates within either list
+    # merge through the same path as existing/new conflicts.
+    for link in [*existing_links, *new_links]:
         key = _dedup_key(link)
-        link_map[key] = dict(link)
-
-    # Process new links (override existing on conflict)
-    for link in new_links:
-        key = _dedup_key(link)
-        if key in link_map:
-            existing = link_map[key]
-            # Weight: take max
-            existing["weight"] = max(existing.get("weight", 1.0), link.get("weight", 1.0))
-            # link_type and description: latest write wins
-            if "link_type" in link:
-                existing["link_type"] = link["link_type"]
-            if "description" in link:
-                existing["description"] = link["description"]
-            # created_at: keep the original
-        else:
+        if key not in link_map:
             link_map[key] = dict(link)
+            continue
+        existing = link_map[key]
+        # Weight: take max of the weights actually present; a missing
+        # weight on either side must not inject a default.
+        weights = [
+            weight for weight in (existing.get("weight"), link.get("weight")) if weight is not None
+        ]
+        if weights:
+            existing["weight"] = max(weights)
+        # link_type and description: latest write wins
+        if "link_type" in link:
+            existing["link_type"] = link["link_type"]
+        if "description" in link:
+            existing["description"] = link["description"]
+        # created_at: keep the original
 
     return list(link_map.values())
