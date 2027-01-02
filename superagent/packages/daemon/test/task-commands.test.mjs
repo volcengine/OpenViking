@@ -11,7 +11,8 @@ import { DatabaseSync } from 'node:sqlite';
 import { TaskManager } from '../src/tasks.mjs';
 import { MessageInbox } from '../src/inbox.mjs';
 import { executeTasksCommand, executeWorkerCommand, refreshesCard, taskStatusLine } from '../src/task-commands.mjs';
-import { executeCommand, helpText, parseCommand } from '../src/commands.mjs';
+import { executeCommand, commandCandidate, helpText, parseCommand } from '../src/commands.mjs';
+import { GoalBoard } from '../src/goals.mjs';
 import { WorkerSettings } from '../src/worker-settings.mjs';
 
 const settle = () => new Promise((resolve) => setImmediate(resolve));
@@ -436,5 +437,172 @@ describe('/worker slots text path', () => {
     const result = await executeWorkerCommand({ name: 'worker', arg: 'slots 16' }, { event: OWNER_DM, connectors, tasks: null, settings: null });
     assert.equal(result.ok, false);
     assert.match(result.text, /没有启用 workers 调度/);
+  });
+});
+
+describe('unified /tasks with multi-turn goals', () => {
+  function goalSetup(t) {
+    const base = setup(t);
+    const files = new Map();
+    const client = {
+      namespace: 'private-a',
+      async json(route, body) {
+        const parsed = new URL(route, 'http://ov');
+        const uri = body?.uri ?? parsed.searchParams.get('uri');
+        const prev = files.get(uri);
+        if (!body) {
+          if (!prev) throw Object.assign(new Error('not found'), { httpStatus: 404 });
+          const offset = Number(parsed.searchParams.get('offset') ?? 0);
+          const limit = Number(parsed.searchParams.get('limit') ?? -1);
+          const lines = prev.content.match(/[^\r\n\v\f\x1c-\x1e\x85\u2028\u2029]*(?:\r\n|[\r\n\v\f\x1c-\x1e\x85\u2028\u2029]|$)/g)?.filter((l) => l.length > 0) ?? [];
+          const sliced = limit === -1 ? lines.slice(offset) : lines.slice(offset, offset + limit);
+          return { result: sliced.join(''), meta: { timestamp_version: prev.version } };
+        }
+        if (body.mode === 'create' && prev) {
+          throw Object.assign(new Error('exists'), { httpStatus: 409, ovCode: 'ALREADY_EXISTS' });
+        }
+        const content = (body.mode === 'append' ? prev?.content ?? '' : '') + body.content;
+        files.set(uri, { content, version: (prev?.version ?? 0) + 1 });
+        return { status: 'ok' };
+      },
+    };
+    const board = new GoalBoard({
+      tasks: base.tasks, client, instanceId: 'primary',
+      resolveWorker: async () => ({ runtime: 'pi' }),
+      notify: async () => ({ ok: true }),
+      logger: { debug() {}, info() {}, warn() {}, error() {} },
+    });
+    t.after(() => board.stop());
+    const runTask = (arg, event = OWNER_DM, publicView = false) => executeTasksCommand(
+      { name: 'tasks', arg }, { event, connectors, tasks: base.tasks, publicView },
+    );
+    return { ...base, board, client, runTask };
+  }
+
+  it('shows multi-turn tasks in owner /tasks grouped by state, keeps them out of groups and ordinary /status, and removes /goal from commands', async (t) => {
+    const { tasks, turns, row, board, runTask } = goalSetup(t);
+    assert.doesNotMatch(helpText({}), /\/goal/);
+    assert.equal(parseCommand('/goal').name, null);
+
+    // One ordinary group task + 2 multi-turn goals (active, paused).
+    tasks.create({ rows: [row({ content: '本群普通任务' })], title: '本群普通任务', requester: 'Alice', runtime: 'pi' });
+    await board.create('修复导出逻辑\n1. 单测通过\n2. 回归通过', 3);
+    await board.create('精简底部文案\n保留两行提示', 5);
+    await settle();
+    await board.apply({ action: 'pause', id: 't3' });
+
+    const ownerView = runTask('');
+    assert.equal(ownerView.ok, true);
+    assert.match(ownerView.text, /运行中 2 · 排队 0 · 等待回复 0 · 已暂停 1 · 共 3 个/);
+    assert.match(ownerView.text, /\n进行中\n[\s\S]*t1[\s\S]*t2[\s\S]*多轮 1\/3 轮/);
+    assert.match(ownerView.text, /\n已暂停\nt3 已暂停[\s\S]*精简底部文案[\s\S]*多轮 1\/5 轮/);
+    assert.doesNotMatch(ownerView.text, /待办|久未回复|ov-kanban/);
+
+    // Owner /status includes multi-turn tasks; group /status and /tasks never leak them.
+    assert.match(taskStatusLine(tasks, { includeGoals: true }), /运行中 2 · 已暂停 1/);
+    assert.match(taskStatusLine(tasks, { includeGoals: false }), /^后台任务：运行中 1（\/tasks 查看）$/);
+    const groupEvent = { chatType: 'group', chatId: 'oc_group', senderType: 'user', senderId: 'ou_alice' };
+    const groupOverview = runTask('', groupEvent, true);
+    assert.match(groupOverview.text, /本群普通任务/);
+    assert.doesNotMatch(groupOverview.text, /修复导出逻辑|精简底部文案|t2|t3/);
+    const groupDetail = executeTasksCommand({ name: 'task', arg: 't3' }, { event: groupEvent, connectors, tasks, publicView: true });
+    assert.equal(groupDetail.ok, false);
+    assert.match(groupDetail.text, /本群没有任务 t3/);
+
+    const serialized = JSON.stringify(ownerView.card);
+    assert.match(serialized, /"value":"t3"/);
+    turns.forEach((turn) => turn.finish({ text: '' }));
+    await settle();
+  });
+
+  it('renders acceptance criteria, per-turn progress and interactive pause/reply/resume controls on /tasks detail and handles card callbacks safely', async (t) => {
+    const { tasks, turns, board, runTask } = goalSetup(t);
+    const g = await board.create('排查交接停滞\n1. 复现问题\n2. 补回归测试', 4);
+    await settle();
+    tasks.report(g.id, { state: 'done', summary: '已复现问题', goal: { complete: false, evidence: '复现脚本稳定命中', next: '补回归测试' } });
+    turns[0].finish({});
+    await settle();
+    tasks.report(g.id, { state: 'needs_user', question: '是否允许先改副本？' });
+    turns[1].finish({});
+    await settle();
+
+    const detail = runTask(g.id);
+    assert.equal(detail.ok, true);
+    assert.match(detail.text, /验收条件：[\s\S]*1\. 复现问题[\s\S]*2\. 补回归测试/);
+    assert.match(detail.text, /每轮进展（1）：[\s\S]*已复现问题/);
+    assert.match(detail.text, /等你答复：是否允许先改副本？/);
+    assert.match(detail.text, /\/tasks answer t1 <答复>/);
+    const cardJson = JSON.stringify(detail.card);
+    assert.match(cardJson, /"tag":"form"/);
+    assert.match(cardJson, /"action":"answer"/);
+    assert.match(cardJson, /答复并继续/);
+    assert.match(cardJson, /取消任务/);
+
+    const baseCardEvent = {
+      kind: 'message.action', messageType: 'card_action', chatType: 'p2p', chatId: 'oc_dm',
+      replyRoute: { action: 'message.reply', input: { message_id: 'om_card123456' } },
+      senderType: 'user', senderId: 'ou_owner',
+    };
+    const rev = board.current(g.id).revision;
+    const answerAction = {
+      ...baseCardEvent,
+      data: { interaction: { value: { superagent_command: '/tasks', action: 'answer', id: g.id, rev, refresh: true }, form: { reply: '可以，先改副本' } } },
+    };
+    assert.equal(commandCandidate(answerAction), `/tasks answer ${g.id} 可以，先改副本`);
+    assert.equal(commandCandidate({ ...answerAction, chatType: 'group' }), null);
+    assert.equal(commandCandidate({ ...baseCardEvent, data: { interaction: { value: { superagent_command: '/tasks', arg: `pause ${g.id}`, refresh: true } } } }), null);
+    assert.equal(commandCandidate({ ...baseCardEvent, data: { interaction: { value: { superagent_command: '/tasks', action: 'answer', id: g.id, refresh: true }, form: { reply: 'hi' } } } }), null);
+
+    // Card answer resumes task and redraws the detail card in place.
+    const answered = await runTask(`answer ${g.id} 可以，先改副本`, answerAction);
+    assert.equal(answered.ok, true);
+    assert.equal(board.current(g.id).status, 'active');
+    assert.match(JSON.stringify(answered.card), /"arg":"pause t1"/);
+
+    // Stale revision click is refused cleanly.
+    const stalePause = {
+      ...baseCardEvent,
+      data: { interaction: { value: { superagent_command: '/tasks', arg: `pause ${g.id}`, rev, refresh: true } } },
+    };
+    const staleOutcome = await runTask(`pause ${g.id}`, stalePause);
+    assert.equal(staleOutcome.ok, false);
+    assert.match(staleOutcome.text, /已变化/);
+    assert.equal(board.current(g.id).status, 'active');
+
+    // Fresh revision pause and card resume with literal "--rounds" text.
+    const paused = await runTask(`pause ${g.id}`, { ...baseCardEvent, data: { interaction: { value: { superagent_command: '/tasks', arg: `pause ${g.id}`, rev: board.current(g.id).revision, refresh: true } } } });
+    assert.equal(paused.ok, true);
+    assert.equal(board.current(g.id).status, 'paused');
+
+    const resumedLiteral = await runTask(`resume ${g.id} --rounds 笔记说明`, {
+      ...baseCardEvent,
+      data: { interaction: { value: { superagent_command: '/tasks', action: 'resume', id: g.id, rev: board.current(g.id).revision, refresh: true }, form: { reply: '--rounds 笔记说明' } } },
+    });
+    assert.equal(resumedLiteral.ok, true);
+    assert.match(board.current(g.id).decisions.at(-1), /--rounds 笔记说明/);
+    turns.forEach((turn) => turn.finish({ text: '' }));
+    await settle();
+  });
+
+  it('shows sync_error retry and cancelled state cleanly', async (t) => {
+    const { board, client, runTask } = goalSetup(t);
+    const origJson = client.json.bind(client);
+    const g = await board.create('测试同步受阻', 2);
+    await settle();
+    client.json = async () => { throw Object.assign(new Error('offline'), { httpStatus: 503 }); };
+    await board.apply({ action: 'pause', id: g.id });
+    await settle();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    const syncDetail = runTask(g.id);
+    assert.match(syncDetail.text, /同步受阻/);
+    assert.match(JSON.stringify(syncDetail.card), /重试同步/);
+    client.json = origJson;
+    await board.apply({ action: 'retry', id: g.id });
+    await settle();
+    await board.apply({ action: 'cancel', id: g.id });
+    await settle();
+    const cancelledCard = JSON.stringify(runTask(g.id).card);
+    assert.doesNotMatch(cancelledCard, /暂停|取消任务/);
+    assert.match(cancelledCard, /已取消/);
   });
 });

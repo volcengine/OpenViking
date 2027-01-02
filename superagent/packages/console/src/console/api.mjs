@@ -26,7 +26,7 @@ import { createLarkReader } from './lark.mjs';
 import { SERVICE_ACTIONS, ServiceError, createService, workerProfileSettings } from './service.mjs';
 import { createSetupSessions } from './setup.mjs';
 import { listMemoryArchive, readMemoryArchive, readMemorySoul, readOpenViking, readInputMemoryDetail } from './openviking.mjs';
-import { callGovernance, callRouter, stopTask } from './router.mjs';
+import { callGoals, callGovernance, callRouter, stopTask } from './router.mjs';
 import { readReviewCase, readReviewFlow, readReviewInbox } from './review-cases.mjs';
 import { readChannels, readRuntime, readStatus } from './status.mjs';
 import { refreshRuntimePath } from '../../../daemon/src/runtime-env.mjs';
@@ -173,6 +173,7 @@ const ROUTES = [
 const GOVERNANCE = /^\/api\/instances\/([a-z][a-z0-9-]{0,31})\/governance$/;
 const PROFILES = /^\/api\/instances\/([a-z][a-z0-9-]{0,31})\/worker-profiles$/;
 const ROUTER = /^\/api\/instances\/([a-z][a-z0-9-]{0,31})\/router(?:\/(scheduler))?$/;
+const GOALS = /^\/api\/instances\/([a-z][a-z0-9-]{0,31})\/goals$/;
 const TASK_STOP = /^\/api\/instances\/([a-z][a-z0-9-]{0,31})\/tasks\/(t\d{1,6})\/stop$/;
 const SERVICE_ACTION = new RegExp(`^/api/instances/([a-z][a-z0-9-]{0,31})/service/(${SERVICE_ACTIONS.join('|')})$`);
 const CHANNEL_WRITE = /^\/api\/instances\/([a-z][a-z0-9-]{0,31})\/channels(?:\/(catalog|flows|name)(?:\/([0-9a-f]{16})(?:\/(input|cancel))?)?)?$/;
@@ -305,6 +306,18 @@ export function createConsoleApi({
       if (!writable) throw new ApiError(403, 'api_key_required');
       if (method !== 'POST' || !Array.isArray(body?.profiles)) throw new ApiError(400, 'invalid_body');
       return service.changeWorkerProfiles(agent, body);
+    }
+    const goalsId = GOALS.exec(url.pathname)?.[1];
+    if (goalsId) {
+      if (archive) {
+        if (method !== 'GET') throw new ApiError(403, 'api_key_required');
+        return { enabled: false, writable: false, goals: [] };
+      }
+      const agent = instance(goalsId);
+      if (method === 'GET') return { ...await callGoals(agent, fetchImpl), writable };
+      if (!writable) throw new ApiError(403, 'api_key_required');
+      if (method !== 'POST' || !body || typeof body !== 'object' || Array.isArray(body)) throw new ApiError(400, 'invalid_goal');
+      return callGoals(agent, fetchImpl, body);
     }
     const [, routerId, scheduler] = ROUTER.exec(url.pathname) ?? [];
     if (routerId) {

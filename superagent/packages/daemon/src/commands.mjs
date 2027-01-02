@@ -82,10 +82,18 @@ export function commandCandidate(event, { mention = null } = {}) {
   // by. Only that command, with no argument or a task id: never text anyone
   // wrote.
   if (event.kind === 'message.action' && event.messageType === 'card_action') {
-    const { value, option } = event.data?.interaction ?? {};
+    const { value, option, form } = event.data?.interaction ?? {};
     if (event.chatType !== 'p2p' || !event.chatId || !event.replyRoute || value?.[CARD_COMMAND] !== '/tasks') return null;
     const arg = value.refresh === true ? value.arg : option;
     if (value.refresh === true && arg === '') return '/tasks';
+    const validRev = Number.isSafeInteger(value.rev) && value.rev >= 1;
+    if (value.refresh === true && validRev && /^(?:pause|resume|start|approve|retry|stop) t[0-9]{1,6}$/.test(arg ?? '')) {
+      return `/tasks ${arg}`;
+    }
+    if (value.refresh === true && validRev && ['answer', 'resume'].includes(value.action) && /^t[0-9]{1,6}$/.test(value.id ?? '')) {
+      const reply = String(form?.reply ?? '').trim();
+      return reply ? `/tasks ${value.action} ${value.id} ${reply}` : `/tasks ${value.action} ${value.id}`;
+    }
     return /^t[0-9]{1,6}$/.test(arg ?? '') ? `/tasks ${arg}` : null;
   }
   if (event.kind !== 'message.created' || !event.chatId || !event.messageId

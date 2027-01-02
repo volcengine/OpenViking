@@ -31,6 +31,7 @@ function timerRow(row) {
     schedule: JSON.parse(row.schedule_json),
     maxRuns: row.max_runs === null ? null : number(row.max_runs),
     delivery: JSON.parse(row.delivery_json),
+    purpose: row.purpose ?? null,
     createdFromEventId: row.created_from_event_id,
     createdFromSource: row.created_from_source,
     createdAtMs: number(row.created_at_ms),
@@ -300,6 +301,7 @@ export class TimerRepository {
         schedule_json TEXT NOT NULL,
         max_runs INTEGER,
         delivery_json TEXT NOT NULL,
+        purpose TEXT,
         created_from_event_id TEXT NOT NULL,
         created_from_source TEXT NOT NULL,
         created_at_ms INTEGER NOT NULL,
@@ -321,15 +323,17 @@ export class TimerRepository {
       CREATE INDEX IF NOT EXISTS timer_occurrence_checks_next
         ON timer_occurrence_checks(next_check_at_ms);
     `);
+    const cols = new Set(this.db.prepare('PRAGMA table_info(timers)').all().map(({ name }) => name));
+    if (!cols.has('purpose')) this.db.exec('ALTER TABLE timers ADD COLUMN purpose TEXT');
   }
 
   prepare() {
     this.insertTimer = this.db.prepare(`
       INSERT INTO timers(
         timer_id, title, text, timezone, next_run_at_ms, schedule_json, max_runs,
-        delivery_json, created_from_event_id, created_from_source, created_at_ms,
+        delivery_json, purpose, created_from_event_id, created_from_source, created_at_ms,
         last_run_at_ms, run_count
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 0)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 0)
     `);
     this.getTimer = this.db.prepare('SELECT * FROM timers WHERE timer_id = ?');
     this.getByDecision = this.db.prepare('SELECT * FROM timers WHERE created_from_source = ? AND created_from_event_id = ?');
@@ -438,6 +442,7 @@ export class TimerRepository {
     nextRunAtMs,
     maxRuns,
     delivery,
+    purpose = null,
     createdFromEventId,
     createdFromSource,
     createdAtMs = Date.now(),
@@ -451,6 +456,7 @@ export class TimerRepository {
       JSON.stringify(schedule),
       maxRuns,
       JSON.stringify(delivery),
+      purpose ?? null,
       createdFromEventId,
       createdFromSource,
       createdAtMs,
@@ -594,6 +600,7 @@ function eventForTimer(timer, nowMs, config = null) {
         timezone: timer.timezone,
         occurrence_id: occurrenceId,
         delivery: timer.delivery,
+        ...(timer.purpose ? { purpose: timer.purpose } : {}),
       },
     },
   };

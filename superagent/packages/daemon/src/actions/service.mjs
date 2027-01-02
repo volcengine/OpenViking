@@ -33,6 +33,7 @@ import { getRuntimeDefinition, staticModelEntries } from '../runtime-catalog.mjs
 import { sanitizeMemberName } from '../roster.mjs';
 import { listedModel, workerModelProblem } from '../worker-profiles.mjs';
 import { updateListenFileAsync } from '../listen-config.mjs';
+import { GoalError } from '../goals.mjs';
 
 const NO_ACTION = 'No action was taken.';
 // Replies to bot messages in one chat/thread with no person writing there,
@@ -67,6 +68,7 @@ const HANDLERS = {
   task_route: 'taskRoute',
   task_stop: 'taskStop',
   task: 'taskAction',
+  goal: 'goalAction',
   task_list: 'taskList',
   task_check: 'taskCheck',
   task_report: 'taskReport',
@@ -205,6 +207,7 @@ function changesState(tool, result, input = null) {
   if (tool?.name === 'task_create' || (tool?.name === 'task' && input?.action === 'create')) return Boolean(result?.data?.task_id);
   if (tool?.name === 'finish_timer_occurrence' || (tool?.name === 'timer' && input?.action === 'finish')) return result?.data?.completed === true;
   if (tool?.name === 'timer') return input?.action === 'create' || input?.action === 'cancel';
+  if (tool?.name === 'goal') return !['list', 'get'].includes(input?.action) && !result?.data?.duplicate;
   if (tool?.openviking) return Boolean(result?.data?.task_id || result?.data?.root_uri
     || result?.data?.stored || result?.data?.removed || result?.data?.downloaded);
   return Boolean(tool?.action) || STATE_TOOLS.has(tool?.name);
@@ -337,10 +340,15 @@ export class ActionService {
     // runtime exists; null under the legacy scheduler.
     this.inbox = null;
     this.tasks = null;
+    this.goals = null;
   }
 
   attachInbox(inbox) {
     this.inbox = inbox;
+  }
+
+  attachGoals(goals) {
+    this.goals = goals;
   }
 
   // The workers scheduler's tasks (tasks.mjs), and the workers' runtime, on
@@ -583,7 +591,8 @@ export class ActionService {
         throw blocked('task_exists', `Not created: event=${row.event_id} is already part of ${holder}, which is still working on it. Leave it there, or ${routeHint} other lines to it. ${NO_ACTION}`);
       }
     }
-    if (input.follows && !tasks.get(input.follows)) {
+    const parent = input.follows ? tasks.get(input.follows) : null;
+    if (input.follows && (!parent || parent.kanban_id)) {
       throw blocked('unknown_task', `No task ${input.follows} to follow. ${NO_ACTION} Use a task ID from task_list or omit follows for independent work.`);
     }
     const requester = senderLabel(this.store.inboundBySeq(rows[0].seq));
@@ -638,6 +647,7 @@ export class ActionService {
   }
 
   async taskStop(input) {
+    if (this.tasks?.get(input.task_id)?.kanban_id) throw blocked('owner_required', 'Manage this private multi-turn task with /tasks or the console.');
     let task;
     try { task = this.requireTasks().stop(input.task_id, input.reason ?? ''); } catch (error) {
       if (error.code) throw error;
@@ -698,13 +708,16 @@ export class ActionService {
       this.requireTasks().report(caller.task, {
         state: input.state, summary: input.summary ?? '', draft: input.draft ?? '', question: input.question ?? '', artifacts: input.artifacts ?? [],
         publicProgress: input.public_progress ?? '',
+        goal: input.goal ?? null,
       });
     } catch (error) {
       throw blocked('invalid_input', `${error.message}. ${NO_ACTION}`);
     }
+    const kanban = Boolean(this.tasks?.get(caller.task)?.kanban_id);
     return {
       text: input.state === 'progress' ? 'Recorded. Keep working; finish with a final report.'
-        : 'Recorded. End your turn now: the agent relays your report.',
+        : kanban ? 'Recorded. End your turn now: the Core updates the board from your report.'
+          : 'Recorded. End your turn now: the agent relays your report.',
       data: { state: input.state },
     };
   }
@@ -845,6 +858,7 @@ export class ActionService {
     // onboarding_scan only where onboarding has a reading (Onboarding.reads).
     if (tool.onboarding) return this.onboarding?.isOpen() === true && (tool.onboarding !== 'scan' || this.onboarding.reads());
     if (tool.inbox) return ['inbox', 'workers'].includes(this.config.scheduler);
+    if (tool.goals) return this.config.scheduler === 'workers' && Boolean(this.goals);
     if (tool.router) return this.config.scheduler === 'workers' && (!tool.taskProgress || Boolean(this.tasks?.progress));
     if (tool.worker) return false;
     return true;
@@ -856,8 +870,9 @@ export class ActionService {
   // its own (api.mjs, toolCallTimeoutMs). A tool may declare its own instead.
   tools({ authority = null } = {}) {
     const budget = toolCallTimeoutMs(this.config.sendTimeoutMs);
-    const publish = (tool) => ({ ...publicTool(this.definition(tool)), timeoutMs: tool.timeoutMs ?? budget });
-    if (this.workerTask(authority)) {
+    const task = this.workerTask(authority);
+    const publish = (tool) => ({ ...publicTool(this.definition(tool, { task })), timeoutMs: tool.timeoutMs ?? budget });
+    if (task) {
       return TOOLS.filter((tool) => this.workerMay(tool)).map(publish);
     }
     return TOOLS.filter((tool) => this.offered(tool)).map(publish);
@@ -889,7 +904,7 @@ export class ActionService {
   // A tool as offered here. `accepting`: the schema a call is checked
   // against, which takes any profile configured here, so that a call naming
   // one the router was offered earlier reaches task_create.
-  definition(tool, { accepting = false } = {}) {
+  definition(tool, { accepting = false, task = null } = {}) {
     let workerProfiles = [];
     if (tool.workerChoiceInput) workerProfiles = accepting ? this.configuredProfiles() : this.workerProfiles();
     const supportedActions = tool.actionQueries
@@ -897,9 +912,11 @@ export class ActionService {
         .filter(([, query]) => this.supporting(query, 'queries').length > 0)
         .map(([action]) => action)
       : null;
+    const kanban = Boolean(task && tool.goalInput && this.tasks?.get?.(task)?.kanban_id);
     return toolDefinition(tool, {
       larkMessageAccess: this.config.larkMessageAccess, workers: this.config.scheduler === 'workers' && Boolean(this.tasks),
-      taskProgress: Boolean(this.tasks?.progress),
+      taskProgress: Boolean(this.tasks?.progress) && !kanban,
+      kanban,
       workerProfiles,
       workerChoice: tool.workerChoiceInput ? this.workerChoiceNote() : null,
       supportedActions,
@@ -955,7 +972,7 @@ export class ActionService {
       }
       let effectiveInput = input;
       try {
-        const schemaDef = this.definition(tool, { accepting: true }).inputSchema;
+        const schemaDef = this.definition(tool, { accepting: true, task: caller.task }).inputSchema;
         if (tool.actionRules) {
           if (!effectiveInput || typeof effectiveInput !== 'object' || Array.isArray(effectiveInput)) {
             throw new Error('input must be an object');
@@ -2374,6 +2391,155 @@ export class ActionService {
     throw blocked('invalid_input', `unsupported action "${action}" for task`);
   }
 
+  // Private goals belong to the owner's direct chat (p2p). Only a trusted
+  // timer occurrence explicitly configured with purpose="goal_review" and
+  // delivery.mode="owner" may inspect the board (list/get) and file unstarted
+  // proposals (propose); ordinary or chat-delivery timers are refused by default.
+  ownerGoalDecision(input, caller, { allowTimer = false } = {}) {
+    const { row, check } = this.ownerOrTimerDecision(input, caller);
+    if (check) {
+      const timerMeta = check.event?.data?.timer;
+      const isGoalReview = timerMeta?.purpose === 'goal_review' && timerMeta?.delivery?.mode === 'owner';
+      if (!allowTimer || !isGoalReview) {
+        throw blocked('owner_required', !allowTimer
+          ? `This goal action requires a direct message from the owner, not a timer reminder. ${NO_ACTION}`
+          : `Only an owner-configured goal_review timer delivering to the owner may list or propose goals. ${NO_ACTION}`);
+      }
+      return { row, timer: check };
+    }
+    const event = normalizeEvent(JSON.parse(row.event_json));
+    if (event.chatType !== 'p2p') {
+      throw blocked('owner_required', `Goals are private and can only be viewed or managed in the owner's direct chat (p2p). ${NO_ACTION}`);
+    }
+    return { row, event, timer: null };
+  }
+
+  async goalAction(input, caller) {
+    if (!this.goals) throw blocked('unsupported', `Goals are not enabled on this instance. ${NO_ACTION}`);
+    const { action } = input;
+    const compact = (goal) => ({
+      id: goal.id, revision: goal.revision, criteriaVersion: goal.criteriaVersion ?? 1,
+      status: goal.status, source: goal.source ?? 'owner',
+      turns: goal.turns, until: goal.until, batch: goal.batch,
+      title: goal.title, objective: goal.objective, rationale: goal.rationale || null,
+      question: goal.question || null, reason: goal.reason || null,
+      next: goal.next || null, progress: goal.progress, decisions: goal.decisions ?? [],
+      artifacts: goal.artifacts ?? [], result: goal.result || null,
+      uri: goal.uri, syncError: goal.syncError, pending: goal.pending,
+    });
+    const summary = (goal) => `${goal.id} [${goal.syncError ? `sync_error=${goal.syncError}` : goal.status} rev=${goal.revision} ${goal.turns}/${goal.until}] ${goal.title}`
+      + (goal.rationale ? ` | rationale: ${goal.rationale}` : '')
+      + (goal.question ? ` | question: ${goal.question}` : '')
+      + (goal.reason ? ` | reason: ${goal.reason}` : '')
+      + (goal.next ? ` | next: ${goal.next}` : '')
+      + (goal.progress?.length ? ` | latest: ${goal.progress.at(-1)}` : '');
+    const detailText = (goal) => {
+      const sections = [
+        `${goal.id} [${goal.syncError ? `sync_error=${goal.syncError}` : goal.status} rev=${goal.revision} criteria_v=${goal.criteriaVersion} ${goal.turns}/${goal.until}]`,
+        `Objective:\n${goal.objective}`,
+        goal.rationale ? `Rationale:\n${goal.rationale}` : '',
+        goal.question ? `Question:\n${goal.question}` : '',
+        goal.reason ? `Reason:\n${goal.reason}` : '',
+        goal.next ? `Next:\n${goal.next}` : '',
+        goal.decisions?.length ? `Decisions:\n${goal.decisions.map((item) => `- ${item}`).join('\n')}` : '',
+        goal.progress?.length ? `Progress:\n${goal.progress.map((item) => `- ${item}`).join('\n')}` : '',
+        goal.artifacts?.length ? `Artifacts:\n${goal.artifacts.map((item) => `- ${item}`).join('\n')}` : '',
+        goal.result ? `Result:\n${goal.result}` : '',
+      ].filter(Boolean).join('\n\n');
+      const limit = 12_000;
+      const body = sections.length > limit
+        ? `${sections.slice(0, limit).toWellFormed()}\n…(truncated; use openviking_read on ${goal.uri} for the full file)`
+        : sections;
+      return `${body}\n\nURI: ${goal.uri}`;
+    };
+    const mapGoalError = (error) => {
+      if (!(error instanceof GoalError)) throw error;
+      const notes = {
+        goal_not_found: 'No goal with that id. Call goal(action="list") to see current goals.',
+        goal_stale: 'Goal revision is stale: call goal(action="get") or goal(action="list") to inspect the latest state and revision before retrying.',
+        goal_state: 'This action is not valid in the goal\'s current state. Inspect the goal first.',
+        goal_sensitive: 'Remove credentials, tokens or control characters from the goal text before submitting.',
+        goal_proposal_limit: 'At most 5 candidate goals may be proposed in one review reminder. Summarize the existing proposals for the owner instead.',
+        worker_unavailable: 'No worker runtime is available right now. Tell the owner to check /worker settings.',
+        goal_storage: 'OpenViking storage or sync is currently blocked. Tell the owner to check OpenViking connectivity or retry from /tasks.',
+        goal_identity: 'OpenViking identity or instance ID configuration is invalid for goals. Tell the owner to check instance settings.',
+        invalid_goal: 'Invalid goal parameters (objective/text up to 3000 chars, rationale up to 600 chars, rounds 1-50; edit requires objective or rounds).',
+      };
+      return blocked(error.code, `${notes[error.code] ?? error.code} ${NO_ACTION}`);
+    };
+    const { row, timer } = this.ownerGoalDecision(input, caller, { allowTimer: ['list', 'get', 'propose'].includes(action) });
+    if (action === 'list') {
+      const goals = this.goals.list().slice(0, 20).map(compact);
+      return {
+        text: goals.length ? goals.map(summary).join('\n') : 'No goals.',
+        data: { goals },
+      };
+    }
+    if (action === 'get') {
+      const goalRow = this.goals.row(input.goal_id);
+      if (!goalRow) throw mapGoalError(new GoalError('goal_not_found', 404));
+      const goal = compact(this.goals.view(goalRow));
+      return { text: detailText(goal), data: { goal } };
+    }
+    caller.trace.invoked = true;
+    try {
+      if (action === 'create') {
+        const originEvent = `${row.connector_instance}:${row.event_id}`;
+        const dedupeKey = `create:${originEvent}`;
+        const initialStatus = input.status ?? 'active';
+        const result = await this.goals.create(input.objective, input.rounds, {
+          originEvent, dedupeKey, status: initialStatus, source: 'owner', rationale: input.rationale ?? '',
+        });
+        const created = compact(result);
+        if (result.duplicate) {
+          return {
+            text: `Already created ${summary(created)} from this message. Briefly confirm the existing deliverable and its current status without management details.`,
+            data: { goal: created, duplicate: true },
+          };
+        }
+        const guidance = initialStatus === 'open'
+          ? `Added ${summary(created)} to the backlog (not started). Briefly confirm the item is saved for later without management details.`
+          : `Created ${summary(created)}. Briefly confirm only the deliverable and what you will verify.`;
+        return { text: guidance, data: { goal: created } };
+      }
+      if (action === 'propose') {
+        const sourceRef = timer ? `timer:${timer.occurrenceId}` : `${row.connector_instance}:${row.event_id}`;
+        const normalizedObjective = String(input.objective ?? '').trim().replaceAll('\r', '').replace(/\s+/g, ' ').toLowerCase();
+        const objectiveHash = createHash('sha256').update(normalizedObjective, 'utf8').digest('hex');
+        const dedupeKey = `propose:${sourceRef}:${objectiveHash}`;
+        const originScope = timer ? `propose:${sourceRef}` : null;
+        const result = await this.goals.create(input.objective, input.rounds, {
+          originEvent: sourceRef, dedupeKey, originScope, maxPerScope: timer ? 5 : null,
+          status: 'proposed', source: timer ? 'review' : 'owner', rationale: input.rationale ?? '',
+        });
+        const proposed = compact(result);
+        if (result.duplicate) {
+          return {
+            text: `Already proposed ${summary(proposed)} in this turn. Present it to the owner for review.`,
+            data: { goal: proposed, duplicate: true },
+          };
+        }
+        return {
+          text: `Proposed ${summary(proposed)} (not started; awaiting owner approval). Present the proposal to the owner so they can start, approve into backlog, or dismiss it.`,
+          data: { goal: proposed },
+        };
+      }
+      const payload = {
+        action, id: input.goal_id, revision: input.revision,
+        ...(action === 'edit' && input.objective !== undefined ? { text: input.objective } : {}),
+        ...(['start', 'answer', 'resume'].includes(action) && input.text !== undefined ? { text: input.text } : {}),
+        ...(['start', 'edit', 'answer', 'resume'].includes(action) && input.rounds !== undefined ? { limit: input.rounds } : {}),
+      };
+      const updated = compact(await this.goals.apply(payload));
+      return {
+        text: `Updated ${summary(updated)}. Briefly confirm the change without management details unless requested.`,
+        data: { goal: updated },
+      };
+    } catch (error) {
+      throw mapGoalError(error);
+    }
+  }
+
   async chatsAction(input, caller) {
     const { action, ...rest } = input;
     if (action === 'list') return this.listChats(rest, caller);
@@ -2675,12 +2841,21 @@ export class ActionService {
     const { row: request, check } = this.ownerOrTimerDecision(input, caller);
     const delivery = this.normalizeDelivery(input.delivery);
     const decisionId = check?.eventId ?? request.event_id;
+    let purpose = null;
     if (check) {
       const target = check.event.data.timer.delivery;
+      purpose = check.event.data.timer.purpose ?? null;
       if (input.schedule.type !== 'once' || (input.max_runs ?? 1) !== 1 || delivery.mode !== target.mode
-        || delivery.source !== target.source || delivery.chat_id !== target.chat_id) {
+        || delivery.source !== target.source || delivery.chat_id !== target.chat_id
+        || (input.purpose !== undefined && input.purpose !== purpose)) {
         throw blocked('timer_scope', 'A reminder can defer its own work once to the same delivery target.');
       }
+    } else if (input.purpose !== undefined) {
+      if (input.purpose !== 'goal_review') throw blocked('invalid_input', 'purpose must be "goal_review"');
+      if (delivery.mode !== 'owner') throw blocked('invalid_input', 'A goal_review timer must use delivery={mode:"owner"}');
+      const event = normalizeEvent(JSON.parse(request.event_json));
+      if (event.chatType !== 'p2p') throw blocked('owner_required', `A goal_review timer can only be created from the owner's direct chat (p2p). ${NO_ACTION}`);
+      purpose = 'goal_review';
     }
     const existing = check?.event.data.timer.deferred_timer ?? (this.timers.needsRefresh ? null
       : this.timers.findByDecision(request.connector_instance, decisionId));
@@ -2708,6 +2883,7 @@ export class ActionService {
       nextRunAtMs: normalized.nextRunAtMs,
       maxRuns,
       delivery,
+      ...(purpose ? { purpose } : {}),
       createdFromEventId: decisionId,
       createdFromSource: request.connector_instance,
       createdAtMs: nowMs,
@@ -2733,6 +2909,7 @@ export class ActionService {
       schedule: timer.schedule,
       max_runs: timer.maxRuns,
       delivery: timer.delivery,
+      ...(timer.purpose ? { purpose: timer.purpose } : {}),
       run_count: timer.runCount,
       duplicate,
     };
@@ -2757,6 +2934,7 @@ export class ActionService {
       schedule: timer.schedule,
       max_runs: timer.maxRuns,
       delivery: timer.delivery,
+      ...(timer.purpose ? { purpose: timer.purpose } : {}),
       run_count: timer.runCount,
     }));
     if (timers.length === 0) return { text: 'No active timers.', data: { timers } };

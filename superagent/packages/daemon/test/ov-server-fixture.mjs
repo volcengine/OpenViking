@@ -323,7 +323,13 @@ export async function fakeOV(t, { failParse = [], slowParse = [], apiKeys = {} }
       const limit = url.searchParams.get('limit');
       const meta = !state.legacyWrites && url.searchParams.get('with_meta') === 'true'
         ? { meta: { timestamp_version: versionOf(uri) } } : {};
-      if (limit === '-1' || limit === null) return reply(200, text, meta);
+      if (limit === '-1' || limit === null) {
+        if (offset > 0) {
+          const lines = (text.match(/[^\r\n\v\f\x1c-\x1e\x85\u2028\u2029]*(?:\r\n|[\r\n\v\f\x1c-\x1e\x85\u2028\u2029]|$)/g) ?? []).filter((line) => line.length > 0);
+          return reply(200, lines.slice(offset).join(''), meta);
+        }
+        return reply(200, text, meta);
+      }
       const size = Number(limit);
       return reply(200, text.split('\n').slice(offset, offset + size).join('\n'), meta);
     }
