@@ -58,6 +58,12 @@ def chat_finish_error(finish_reason: str | None, provider: str) -> ModelError | 
 
 
 _CODE_KINDS = {
+    # Transient upstream service overload or internal failures.
+    "SERVICEUNAVAILABLE": ModelErrorKind.TRANSIENT_SERVICE_ERROR,
+    "INTERNALERROR": ModelErrorKind.TRANSIENT_SERVICE_ERROR,
+    "INTERNALSERVERERROR": ModelErrorKind.TRANSIENT_SERVICE_ERROR,
+    "SYSTEMBUSY": ModelErrorKind.TRANSIENT_SERVICE_ERROR,
+    "SERVEROVERLOADED": ModelErrorKind.TRANSIENT_SERVICE_ERROR,
     # Authentication and authorization.
     "APIKEYINVALID": ModelErrorKind.AUTHENTICATION_ERROR,
     "INVALIDAPIKEY": ModelErrorKind.AUTHENTICATION_ERROR,
@@ -74,6 +80,8 @@ _CODE_KINDS = {
     "BILLINGHARDLIMITREACHED": ModelErrorKind.QUOTA_EXHAUSTED,
     "ACCOUNTOVERDUE": ModelErrorKind.QUOTA_EXHAUSTED,
     # Request rate limits.
+    "THROTTLING": ModelErrorKind.RATE_LIMIT_ERROR,
+    "THROTTLINGRATEQUOTA": ModelErrorKind.RATE_LIMIT_ERROR,
     "RATELIMITEXCEEDED": ModelErrorKind.RATE_LIMIT_ERROR,
     "REQUESTLIMITEXCEEDED": ModelErrorKind.RATE_LIMIT_ERROR,
     "REQUESTBURSTTOOFAST": ModelErrorKind.RATE_LIMIT_ERROR,
