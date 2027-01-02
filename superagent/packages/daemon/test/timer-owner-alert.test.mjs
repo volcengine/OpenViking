@@ -254,6 +254,7 @@ for (const [cause, send] of Object.entries({
   conflict: async () => ({ ...valid, data: { message_id: 'other' } }),
   negative: async () => ({ ...valid, ok: false }),
   recipient: async () => ({ ...valid, user_id: 'ou_someone_else' }),
+  group: async () => ({ ...valid, chat_type: 'group', chat_id: 'oc_unknown' }),
 })) {
   test(cause + ' keeps an uncertain private alert without retry', async t => {
     const f = await rig(t, { disk: true, send });

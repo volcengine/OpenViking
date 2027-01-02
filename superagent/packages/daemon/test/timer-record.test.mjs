@@ -16,7 +16,7 @@ const id = 'tm_result:' + start;
 const body = 'Synthetic result 世界\n';
 const uri = timerRecordUri(id);
 
-async function fixture(t, { backend = 'sqlite', compact = true, run } = {}) {
+async function fixture(t, { backend = 'sqlite', compact = true, run, delivery = { mode: 'owner' } } = {}) {
   let now = start;
   const f = setup(t, { now: () => now, run });
   const { service, store, call, admit } = f;
@@ -51,7 +51,7 @@ async function fixture(t, { backend = 'sqlite', compact = true, run } = {}) {
     verifyRecord: key => service.timerRecords.verify(key).catch(() => null),
   });
   await repository.create({ timerId: 'tm_result', title: 'Test', text: 'Prepare a result', timezone: 'UTC',
-    schedule: { type: 'once', run_at_ms: start }, nextRunAtMs: start, maxRuns: 1, delivery: { mode: 'owner' },
+    schedule: { type: 'once', run_at_ms: start }, nextRunAtMs: start, maxRuns: 1, delivery,
     createdFromSource: 'lark', createdFromEventId: 'evt-test', createdAtMs: start });
   await timer.fireDueOnce();
   const write = (content = body) => call('openviking_write', { decision_id: state.event.id, uri, content, mode: 'replace' });
@@ -225,4 +225,27 @@ test('a pending progress write cannot race completion or another write', async t
   }
   assert.equal(f.check().status, 'pending');
   assert.equal(f.service.timerRecords.busy.size, 0);
+});
+
+test('a recovered report can still reach its chat after an explicitly rejected reply', async t => {
+  const chat_id = 'oc_report_chat';
+  const message_id = 'om_original123';
+  const f = await fixture(t, { delivery: { mode: 'chat', source: 'lark', chat_id },
+    run: async (_, action) => {
+      if (action === 'message.reply') throw Object.assign(new Error('withdrawn'), { code: 'message_recalled' });
+      return { message_id: 'om_finalresult', chat_id };
+    } });
+  addReport(f);
+  await f.write();
+  f.acceptChat({ chatId: chat_id, messageId: message_id });
+  await f.advance();
+  const send = (tool, target) => f.call('timer', { action: 'finish', occurrence_id: id, result_delivery: {
+    tool, input: { decision_id: f.state.event.id, source: 'lark', markdown: 'Report', ...target },
+  } });
+  await assert.rejects(send('reply_message', { message_id }), { code: 'message_recalled' });
+  assert.equal(f.store.db.prepare('SELECT status FROM outbox').get().status, 'FAILED');
+  assert.equal(f.store.db.prepare('SELECT outbox_id FROM task_report_deliveries').get().outbox_id, null);
+  assert.equal((await send('send_message', { chat_id })).data.completed, true);
+  assert.equal(f.connectors.calls.length, 2);
+  assert.equal(f.store.db.prepare('SELECT outbox_id FROM task_report_deliveries').get().outbox_id, 2);
 });

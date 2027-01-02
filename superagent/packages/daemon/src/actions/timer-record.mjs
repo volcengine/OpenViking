@@ -141,15 +141,43 @@ export class TimerRecords {
       status TEXT NOT NULL, expires_at_ms INTEGER NOT NULL
     );
     CREATE INDEX IF NOT EXISTS timer_record_expiry ON timer_record_intents(expires_at_ms);
-    CREATE TABLE IF NOT EXISTS timer_delivery_claims (
-      occurrence_id TEXT PRIMARY KEY, outbox_id INTEGER UNIQUE NOT NULL, binding TEXT NOT NULL, expires_at_ms INTEGER NOT NULL
-    );
+    CREATE INDEX IF NOT EXISTS timer_outbox_inbound ON outbox(inbound_seq) WHERE inbound_seq IS NOT NULL;
     CREATE TABLE IF NOT EXISTS timer_check_reviews (
       occurrence_id TEXT PRIMARY KEY, review_at_ms INTEGER NOT NULL, expires_at_ms INTEGER NOT NULL
     );
     CREATE TABLE IF NOT EXISTS timer_owner_alerts (
       occurrence_id TEXT PRIMARY KEY, instance TEXT NOT NULL, expires_at_ms INTEGER NOT NULL, claimed INTEGER NOT NULL DEFAULT 0
     )`);
+    // Use the table itself as the migration marker. A crash must not
+    // publish an empty table and skip the admission check on restart.
+    if (!service.store.db.prepare("SELECT 1 FROM sqlite_master WHERE name='timer_delivery_claims'").get()) {
+      service.store.transaction(() => this.holdLegacyDeliveries());
+    }
+  }
+
+  // Older versions recorded no final-result flag. Hold possible final
+  // sends for review without treating them as receipts. Skip explicitly
+  // interim parts, approvals and definite failures.
+  holdLegacyDeliveries() {
+    const { db } = this.service.store;
+    db.exec(`CREATE TABLE IF NOT EXISTS timer_delivery_claims (
+      occurrence_id TEXT PRIMARY KEY, outbox_id INTEGER UNIQUE NOT NULL, binding TEXT NOT NULL, expires_at_ms INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS timer_delivery_expiry ON timer_delivery_claims(expires_at_ms);
+    INSERT OR IGNORE INTO timer_delivery_claims
+      SELECT json_extract(e.event_json, '$.data.timer.occurrence_id'), o.id, 'legacy', 0
+      FROM connector_events e JOIN outbox o ON o.inbound_seq = e.seq
+      LEFT JOIN cognition_journal j ON j.dedupe_key = 'outbox:' || o.id
+      WHERE e.connector_instance = 'timer' AND e.status = 'DONE' AND e.kind = 'reminder.due'
+        AND json_valid(e.event_json) AND json_type(e.event_json, '$.data.timer.occurrence_id') = 'text'
+        AND o.action IN ('message.send','message.reply') AND o.status IN ('SENT','UNCERTAIN','PENDING')
+        AND (e.event_id = 'timer:' || json_extract(e.event_json, '$.data.timer.occurrence_id')
+          OR e.event_id = 'timer-check:' || json_extract(e.event_json, '$.data.timer.occurrence_id') || ':'
+            || json_extract(e.event_json, '$.data.timer.check_attempt'))
+        AND CASE WHEN json_valid(j.detail_json) THEN
+          coalesce(json_extract(j.detail_json, '$.interim'), 0) = 0
+          AND coalesce(json_extract(j.detail_json, '$.timerStandalone'), 0) = 0
+          AND coalesce(json_extract(j.detail_json, '$.approval'), 0) = 0 ELSE 1 END`);
   }
 
   // Stage before the final status commit. Review requires actual exhaustion,
@@ -190,9 +218,15 @@ export class TimerRecords {
   review(now) {
     const { store, timers } = this.service;
     if (timers.needsRefresh || timers.unconfirmed) return;
-    // The admission deadline is checked independently on every new write.
-    store.db.prepare('DELETE FROM timer_record_intents WHERE expires_at_ms < ?').run(now);
-    store.db.prepare('DELETE FROM timer_delivery_claims WHERE expires_at_ms < ?').run(now);
+    // A daemon can be offline longer than retention while an occurrence
+    // is still pending. Expiry must never turn a claim into a new send.
+    for (const table of ['timer_record_intents', 'timer_delivery_claims']) {
+      const remove = store.db.prepare(`DELETE FROM ${table} WHERE occurrence_id = ? AND expires_at_ms < ?`);
+      for (const { occurrence_id: id } of store.db.prepare(`SELECT occurrence_id FROM ${table} WHERE expires_at_ms < ?`).all(now)) {
+        const check = timers.getOccurrenceCheck(id);
+        if (!check || check.status === 'completed') remove.run(id, now);
+      }
+    }
     store.db.prepare('DELETE FROM timer_owner_alerts WHERE expires_at_ms < ?').run(now);
     const done = store.db.prepare('DELETE FROM timer_check_reviews WHERE occurrence_id = ?');
     for (const review of store.db.prepare('SELECT * FROM timer_check_reviews WHERE review_at_ms <= ?').all(now)) {
@@ -211,9 +245,16 @@ export class TimerRecords {
       LEFT JOIN outbox o ON o.id = c.outbox_id WHERE c.occurrence_id = ?`).get(id);
   }
 
-  releaseRejected(outboxId) {
-    this.service.store.db.prepare(`DELETE FROM timer_delivery_claims WHERE outbox_id = ?
-      AND EXISTS (SELECT 1 FROM outbox WHERE id = outbox_id AND status = 'FAILED')`).run(outboxId);
+  releaseRejected(outboxId, proof) {
+    const { store } = this.service;
+    store.transaction(() => {
+      const released = store.db.prepare(`DELETE FROM timer_delivery_claims WHERE outbox_id = ?
+        AND EXISTS (SELECT 1 FROM outbox WHERE id = outbox_id AND status = 'FAILED')`).run(outboxId);
+      if (released.changes && proof?.intent.reportId) {
+        store.db.prepare(`UPDATE task_report_deliveries SET settled_by = 'unrelayed', outbox_id = NULL
+          WHERE outbox_id = ? AND report_id = ?`).run(outboxId, proof.intent.reportId);
+      }
+    });
   }
 
   reserve(check, outboxId, binding) {

@@ -1637,7 +1637,8 @@ export class ActionService {
     if (!this.supporting('message.send', 'actions').includes(connector)) {
       throw blocked('unsupported', `${connector} cannot notify the owner. ${NO_ACTION}`);
     }
-    const owner = this.connectors.owner?.(connector) ?? null;
+    const owner = caller.finishing && this.connectors.privateOwner
+      ? this.connectors.privateOwner(connector) : this.connectors.owner?.(connector);
     if (!owner) {
       throw blocked('owner_unknown', `Delivery blocked: the owner's ${connector} identity is unknown (for Lark, the daemon profile needs a lark-cli user login). ${NO_ACTION}`);
     }
@@ -1794,14 +1795,20 @@ export class ActionService {
     const timed = alert || Boolean(finishing);
     const account = timed && this.connectors.self?.(connector)?.id;
     if (finishing && metadata.notify === 'owner') {
-      const owner = this.connectors.owner?.(connector);
+      const owner = this.connectors.privateOwner
+        ? this.connectors.privateOwner(connector) : this.connectors.owner?.(connector);
       if (connector !== this.config.channel || !owner || owner.id !== scope.owner
         || Object.entries(owner.target).some(([key, value]) => input[key] !== value)) {
         throw blocked('timer_delivery_target', 'The owner changed during delivery preparation.');
       }
     }
-    const binding = finishing && actionKey(this.config.instanceId, finishing.id, originalTimer(finishing.check.event.data.timer), connector, kind, account,
-      caller.trace.tool, caller.taskIds, action, input, scope.chatId, key, this.timerRecords.get(finishing.id)?.token);
+    // key already binds the canonical content (including file name and
+    // byte digest). Compare the original outbox payload against its own
+    // fingerprint, never against a new upload's temporary snapshot path.
+    const binding = payload => actionKey(this.config.instanceId, finishing.id,
+      originalTimer(finishing.check.event.data.timer), connector, kind, account,
+      caller.trace.tool, caller.taskIds, action, payload, scope.chatId, key, this.timerRecords.get(finishing.id)?.token);
+    if (occurrence && !finishing) metadata = { ...metadata, timerStandalone: true };
     const reservation = this.store.reserveOutbox({
       beforeReserve: (finishing || (occurrence && this.timerRecords)) && (existing => {
         const previous = this.timerRecords.claim(occurrence);
@@ -1822,8 +1829,8 @@ export class ActionService {
           throw blocked('inactive_occurrence', 'Timer check expired.');
         }
         if (previous || existing) {
-          if (!previous || !existing || previous.binding !== binding || previous.outbox_id !== existing.id
-            || existing.payload_json !== JSON.stringify(input) || !matchesTimerEvent(this.store.acceptedRow(existing.inbound_seq), check)
+          if (!previous || !existing || previous.binding !== binding(existing.payload_json)
+            || previous.outbox_id !== existing.id || existing.action !== action || existing.chat_id !== (scope.chatId ?? null) || !matchesTimerEvent(this.store.acceptedRow(existing.inbound_seq), check)
             || !storedTimerReceipt(kind, existing)) {
             throw blocked('uncertain_not_retried', 'Cannot verify this timer result. Check delivery before proceeding.');
           }
@@ -1833,7 +1840,7 @@ export class ActionService {
         else if (this.timerRecords.get(id)) throw blocked('inactive_occurrence', 'Verify the timer record before sending.');
       }),
       onReserve: finishing && (id => {
-        this.timerRecords.reserve(finishing.check, id, binding);
+        this.timerRecords.reserve(finishing.check, id, binding(JSON.stringify(input)));
         if (finishing.proof) this.timerRecords.bindReport(finishing.proof, id, caller.trace.tool);
       }),
       connector, action, idempotencyKey: key, payload: input, summary,
@@ -1854,7 +1861,9 @@ export class ActionService {
         ? blocked('in_progress', `Delivery blocked: this identical action is still in progress. ${NO_ACTION}`)
         : blocked('uncertain_not_retried', `Delivery blocked: this identical action was already attempted and its outcome is uncertain. ${NO_ACTION}`);
     }
-    this.settleDecision(caller, fence, final);
+    // A definite rejection releases a recovered report. Leave its input
+    // undecided until the connector rules out that case.
+    if (!finishing?.proof) this.settleDecision(caller, fence, final);
     caller.trace.attempt = reservation.attempt;
     caller.trace.invoked = true;
     let result;
@@ -1871,10 +1880,12 @@ export class ActionService {
       const rejected = action === 'message.reply' && error?.code === 'message_recalled' && reservation.attempt === 1;
       if (rejected) caller.trace.rejected = true;
       this.store.settleOutbox(reservation.id, rejected ? 'FAILED' : 'UNCERTAIN', { error: safeError(error) });
-      if (finishing && rejected) this.timerRecords.releaseRejected(reservation.id);
+      if (finishing && rejected) this.timerRecords.releaseRejected(reservation.id, finishing.proof);
+      else if (finishing?.proof) this.settleDecision(caller, fence, final);
       throw error;
     }
     this.store.settleOutbox(reservation.id, 'SENT', { result, journalText });
+    if (finishing?.proof) this.settleDecision(caller, fence, final);
     // The agent answered in this conversation: the listen gate's grace after a
     // release ends, and the chat must be quiet again before the next one. A
     // reaction, a retract or an interim message is not that answer.

@@ -3,6 +3,8 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import fs from 'node:fs';
+import path from 'node:path';
 import { normalizeEvent } from '../src/event.mjs';
 import { ActionService } from '../src/actions/service.mjs';
 import { Store } from '../src/store.mjs';
@@ -154,3 +156,73 @@ test('a withdrawn reply is a definite rejection, not an uncertain send', async t
   assert.equal(ctx.status(), 'pending');
   assert.equal(ctx.store.db.prepare('SELECT 1 FROM timer_delivery_claims').get(), undefined);
 });
+
+test('the current preflight must identify the owner even without a record', async t => {
+  const ctx = await due(t, async () => valid);
+  ctx.connectors.privateOwner = () => null;
+  await assert.rejects(ctx.finish(), { code: 'owner_unknown' });
+  assert.equal(ctx.connectors.calls.length, 0);
+});
+
+test('attachment recovery matches bytes and name across private upload snapshots', async t => {
+  const ctx = await due(t, async () => valid);
+  const send = (file_path = 'sample.txt') => ctx.finish({ file_path });
+  const file = path.join(ctx.service.config.workspace, 'sample.txt');
+  fs.writeFileSync(file, 'original');
+  const mark = ctx.repository.markOccurrenceCompleted;
+  ctx.repository.markOccurrenceCompleted = () => { throw new Error('not saved'); };
+  await assert.rejects(send(), /not saved/);
+  ctx.repository.markOccurrenceCompleted = mark;
+  fs.writeFileSync(file, 'different');
+  await assert.rejects(send());
+  fs.writeFileSync(file, 'original');
+  fs.writeFileSync(path.join(ctx.service.config.workspace, 'other.txt'), 'original');
+  await assert.rejects(send('other.txt'));
+  assert.equal((await send()).data.completed, true);
+  assert.equal(ctx.connectors.calls.length, 1);
+});
+
+for (const sent of [true, false]) {
+  test('pending ' + (sent ? 'sent' : 'unknown') + ' outcome outlives eight days offline', async t => {
+    const ctx = await due(t, async () => sent ? valid : {});
+    ctx.repository.markOccurrenceCompleted = () => { throw new Error('not saved'); };
+    await assert.rejects(ctx.finish());
+    const later = now + 8 * 86400000;
+    ctx.service.timerRecords.review(later);
+    const timer = new TimerConnector({ repository: ctx.repository, now: () => later, autoStart: false,
+      submitEvent: event => ctx.admit(normalizeEvent(event)) });
+    await timer.fireDueOnce();
+    const occurrence_id = 'tm_check:' + now;
+    await assert.rejects(ctx.call('timer', { action: 'finish', occurrence_id, result_delivery: {
+      tool: 'notify_owner', input: { decision_id: 'timer-check:' + occurrence_id + ':1', markdown: 'Changed' },
+    } }));
+    assert.equal(ctx.connectors.calls.length, 1);
+  });
+}
+
+for (const [status, interim, retry] of [
+  ['SENT', false, false], ['PENDING', false, false], ['UNCERTAIN', false, false],
+  ['SENT', true, true], ['FAILED', false, true],
+]) {
+  test('pre-upgrade ' + status + (interim ? ' interim' : '') + ' on the first check', async t => {
+    const ctx = await due(t, async () => valid);
+    const occurrence_id = 'tm_check:' + now;
+    const timer = new TimerConnector({ repository: ctx.repository, now: () => now + 300000, autoStart: false,
+      submitEvent: event => ctx.admit(normalizeEvent(event)) });
+    await timer.fireDueOnce();
+    const decision_id = 'timer-check:' + occurrence_id + ':1';
+    const row = ctx.store.acceptedEvents(decision_id, 'timer')[0];
+    const attempt = ctx.store.reserveOutbox({ connector: 'lark', action: 'message.send', payload: {},
+      caller: 'agent', idempotencyKey: 'previous', inboundSeq: row.seq, metadata: { interim } });
+    if (status !== 'PENDING') ctx.store.settleOutbox(attempt.id, status, { result: valid });
+    ctx.store.db.exec('DROP TABLE timer_delivery_claims');
+    const service = new ActionService({ config: ctx.service.config, store: ctx.store, connectors: ctx.connectors,
+      timers: ctx.repository, logger, clock: () => now + 300000 });
+    const finish = () => service.call('timer', { action: 'finish', occurrence_id, result_delivery: {
+      tool: 'notify_owner', input: { decision_id, markdown: 'Updated' },
+    } }, { authority: TOKEN });
+    if (retry) assert.equal((await finish()).data.completed, true);
+    else await assert.rejects(finish());
+    assert.equal(ctx.connectors.calls.length, retry ? 1 : 0);
+  });
+}
