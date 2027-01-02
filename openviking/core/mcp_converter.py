@@ -4,6 +4,8 @@
 
 from typing import Any, Dict
 
+import yaml
+
 
 def mcp_to_skill(mcp_config: Dict[str, Any]) -> Dict[str, Any]:
     """Convert MCP tool definition to Skill format with YAML frontmatter."""
@@ -11,11 +13,16 @@ def mcp_to_skill(mcp_config: Dict[str, Any]) -> Dict[str, Any]:
     description = mcp_config.get("description", "")
     input_schema = mcp_config.get("inputSchema", {})
 
-    # Build YAML frontmatter
+    # Build YAML frontmatter safely so colons, newlines, and YAML indicators round-trip cleanly
+    frontmatter_yaml = yaml.safe_dump(
+        {"name": name, "description": description},
+        allow_unicode=True,
+        sort_keys=False,
+        default_flow_style=False,
+    )
     frontmatter_parts = [
         "---\n",
-        f"name: {name}\n",
-        f"description: {description}\n",
+        frontmatter_yaml,
         "---\n\n",
     ]
 
