@@ -1134,7 +1134,7 @@ export async function registerApp({
     mode,
     appId,
     name: plan.displayName,
-    description: t('https://openviking.ai/superagent 本机 coding agent 接入 Agent IM', 'https://openviking.ai/superagent Your local coding agent in Agent IM'),
+    description: 'I am https://openviking.ai/superagent',
     scopes,
     signal: controller.signal,
     ...(register ? { register } : {}),
