@@ -70,13 +70,10 @@ export function estimateTokens(text) {
 function scaleQuotas(limit, weights) {
   const slots = Math.max(1, Math.floor(Number(limit) || DEFAULT_CONTEXT_LIMIT));
   const order = Object.keys(weights);
-  const quotas = Object.fromEntries(order.map((key) => [key, 0]));
-  if (slots < order.length) {
-    for (const key of order) quotas[key] = 1;
-    return quotas;
-  }
-
-  for (const key of order) quotas[key] = 1;
+  // Reserve a slot per category only when the caller can afford all of them.
+  // Smaller limits start at zero and use the same weighted allocation below.
+  const minimum = slots >= order.length ? 1 : 0;
+  const quotas = Object.fromEntries(order.map((key) => [key, minimum]));
   const totalWeight = Object.values(weights).reduce((sum, weight) => sum + weight, 0);
   const ideals = Object.fromEntries(
     order.map((key) => [key, slots * weights[key] / totalWeight]),
