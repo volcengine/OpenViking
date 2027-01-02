@@ -101,6 +101,12 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
+# Lock-contention requeues must be bounded. failure_requeue_count is
+# persisted on every re-enqueue but was never checked, so messages that
+# keep losing lock acquisition requeued forever while waiters blocked on
+# their task works.
+SEMANTIC_LOCK_REQUEUE_LIMIT = 10
+
 _REQUIRED_DIRECTORY_REFRESH_TRIGGERS = {"resource_ingest", "reindex"}
 
 
@@ -383,6 +389,19 @@ class SemanticProcessor(DequeueHandlerBase):
         else:
             # Back off before publishing a replacement for an ordinary lock conflict.
             await asyncio.sleep(1.0)
+        requeue_count = int(msg.failure_requeue_count or 0) + 1
+        if requeue_count > SEMANTIC_LOCK_REQUEUE_LIMIT:
+            logger.error(
+                "Semantic message exhausted lock-contention requeues (%d), failing: uri=%s",
+                requeue_count - 1,
+                safe_uri_for_log(str(msg.uri)),
+            )
+            self._merge_request_stats(msg.telemetry_id, error_count=1)
+            await self._cleanup_local_artifact(msg)
+            return ProcessResult.failed(
+                f"Lock-contention requeue limit ({SEMANTIC_LOCK_REQUEUE_LIMIT}) reached: {error}"
+            )
+        msg.failure_requeue_count = requeue_count
         try:
             await work.reenqueue_after_error()
             self._merge_request_stats(msg.telemetry_id, requeue_count=1)
