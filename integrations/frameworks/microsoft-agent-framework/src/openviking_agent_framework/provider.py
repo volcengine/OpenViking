@@ -308,6 +308,13 @@ def _messages(messages: list[Message], recorded: set[str]) -> list[dict[str, Any
                         arguments = {"raw_arguments": arguments}
                 is_result = content.type == "function_result"
                 output = content.result
+                status = "pending"
+                if is_result:
+                    # A tool can return error content without raising an exception.
+                    failed = content.exception is not None or any(
+                        item.type == "error" for item in content.items or ()
+                    )
+                    status = "error" if failed else "completed"
                 parts.append(
                     {
                         "type": "tool",
@@ -321,9 +328,7 @@ def _messages(messages: list[Message], recorded: set[str]) -> list[dict[str, Any
                         )
                         if is_result
                         else "",
-                        "tool_status": ("error" if content.exception is not None else "completed")
-                        if is_result
-                        else "pending",
+                        "tool_status": status,
                     }
                 )
         if parts:

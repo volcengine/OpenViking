@@ -834,7 +834,10 @@ async def test_no_eligible_capture_does_not_create_or_commit_an_empty_session(co
 
 
 @pytest.mark.parametrize("stream", [False, True])
-async def test_real_sdk_writes_tool_evidence_before_threshold_commit(monkeypatch, stream):
+@pytest.mark.parametrize("structured_error", [False, True])
+async def test_real_sdk_writes_tool_evidence_before_threshold_commit(
+    monkeypatch, stream, structured_error
+):
     rows = []
     writes = []
     pending = 0
@@ -874,6 +877,9 @@ async def test_real_sdk_writes_tool_evidence_before_threshold_commit(monkeypatch
 
         def lookup_label(label: str = "LABEL"):
             """Return the current label."""
+            if structured_error:
+                error = Content.from_error(message="Lookup failed", error_details="Internal detail")
+                return [error] if label == "LABEL" else [Content.from_text("partial"), error]
             return label
 
         model = ChatClient(
@@ -911,7 +917,8 @@ async def test_real_sdk_writes_tool_evidence_before_threshold_commit(monkeypatch
             await agent.run("Question", tools=[lookup_label], session=session)
         assert writes == ["capture", "commit"]
         parts = [p for row in rows for p in row["parts"] if p["type"] == "tool"]
-        assert [p["tool_status"] for p in parts] == ["pending", "completed"] * 2
+        status = "error" if structured_error else "completed"
+        assert [p["tool_status"] for p in parts] == ["pending", status] * 2
         assert {p["tool_id"] for p in parts} == {"call-1"}
         assert [p["tool_input"] for p in parts] == [
             {},
@@ -919,10 +926,9 @@ async def test_real_sdk_writes_tool_evidence_before_threshold_commit(monkeypatch
             {"label": "SECOND"},
             {"label": "SECOND"},
         ]
-        assert [p["tool_output"] for p in parts if p["tool_status"] == "completed"] == [
-            "LABEL",
-            "SECOND",
-        ]
+        outputs = [p["tool_output"] for p in parts if p["tool_status"] == status]
+        assert outputs == (["", "partial"] if structured_error else ["LABEL", "SECOND"])
+        assert "Internal detail" not in json.dumps(rows)
         assert "Preferred format" not in json.dumps(rows)
     finally:
         await client.close()
