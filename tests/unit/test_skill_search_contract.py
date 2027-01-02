@@ -83,3 +83,35 @@ async def test_find_skills_applies_one_limit_across_same_named_skills_in_both_sp
         f"{user_root}/data.service",
     ]
     assert [hit["uri"] for hit in result["skills"]] == [agent_hit["uri"], user_hit["uri"]]
+    assert [hit["score"] for hit in result["skills"]] == [0.94, 0.89]
+    assert [hit["abstract"] for hit in result["skills"]] == [
+        agent_hit["abstract"],
+        user_hit["abstract"],
+    ]
+    assert all(hit["level"] == 2 for hit in result["skills"])
+
+
+async def test_find_skills_breaks_score_ties_by_package_root(fake_search, request_context):
+    user_root = f"viking://user/{request_context.user.user_id}/skills"
+    roots = [f"{user_root}/backup", f"{user_root}/backup.extra"]
+    fake_search.find.return_value = {"skills": [_grouped_hit(root) for root in reversed(roots)]}
+
+    response = await skills_router.find_skills(
+        skills_router.FindSkillsRequest(query="backup", limit=1), _ctx=request_context
+    )
+
+    assert [hit["root_uri"] for hit in response["result"]["skills"]] == roots[:1]
+    fake_search.abstract.assert_awaited_once_with(roots[0], ctx=request_context)
+
+
+async def test_find_skills_propagates_selected_abstract_failure(fake_search, request_context):
+    selected_root = "viking://agent/skills/shared"
+    fake_search.find.return_value = {"skills": [_grouped_hit(selected_root)]}
+    fake_search.abstract.side_effect = RuntimeError("Selected skill abstract is unavailable")
+
+    with pytest.raises(RuntimeError, match="Selected skill abstract is unavailable"):
+        await skills_router.find_skills(
+            skills_router.FindSkillsRequest(query="backup", limit=1), _ctx=request_context
+        )
+
+    fake_search.abstract.assert_awaited_once_with(selected_root, ctx=request_context)
